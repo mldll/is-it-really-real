@@ -91,6 +91,8 @@ uv add --group dev <package>              # dev-only dep
 ## Git
 
 - Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`).
+- No attribution in commits or PRs: no `Co-Authored-By` trailers, no session links, no
+  "Generated with" lines (also enforced by `attribution` in `.claude/settings.json`).
 - Branch per task (`task/<ID>-<slug>` where the branch name is yours to choose), PR body per
   `/finish-task`. Never force-push `main`.
 - Never commit run outputs (`irr-runs/`), caches (`.irr-cache/`), secrets, or media without a

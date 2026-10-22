@@ -21,6 +21,16 @@ disable-model-invocation: true
    - Verification: the final lines of `scripts/dev/verify.sh` output
    - Reviewer findings: blocking (should be none) and non-blocking
    - Needs User attention: decisions, risks, or validation to run (or "none")
+   No attribution trailers or "Generated with" lines in the commit or the PR body.
+
+   In cloud sessions `gh pr ...` subcommands are blocked (they use GraphQL); use the REST API
+   through `gh api`, with `OWNER/REPO` taken from `git remote get-url origin`:
+   - create: `gh api repos/OWNER/REPO/pulls -f title="..." -f head=BRANCH -f base=main -F body=@pr-body.md`
+     (write the body to a temporary file outside the repository first)
+   - checks: `gh api repos/OWNER/REPO/commits/SHA/check-runs --jq '.check_runs[] | [.name, .status, .conclusion]'`
+   - merge: `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge -f merge_method=squash`
+
+   CI may take a few minutes; poll the checks at most every 60 seconds, for at most 15 minutes.
 6. **Merge policy** (from `docs/WORKFLOW.md`):
    - Regular tasks: when CI is green and the reviewer found nothing blocking, squash-merge the PR.
    - `[ARCH]` and `[USER]` tasks, and any PR that changes `docs/EVIDENCE-RULES.md`: leave open for
