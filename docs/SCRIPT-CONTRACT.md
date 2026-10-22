@@ -1,0 +1,97 @@
+# Script contract
+
+Every script in `skills/is-it-really-real/scripts/` follows these rules. The `reviewer` subagent
+checks them; tests enforce the ones that can be tested.
+
+## 1. One job
+
+A script does one thing (`match.py` ranks candidates; it does not fetch them). Orchestrators
+(`intake.py`) call other scripts' functions, not their CLIs.
+
+## 2. PEP 723 header
+
+```python
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pydantic>=2.7", "pillow>=10.3"]
+# ///
+```
+
+List every third-party import used by the script and by the `irr_common` modules it imports.
+Every entry must also be present in `pyproject.toml` (checked by `scripts/dev/check_inline_deps.py`).
+
+## 3. Arguments
+
+- `--run DIR`: run directory (required for scripts that write outputs). Created if missing.
+- `--out PATH`: optional override of the output path; must resolve inside the run directory.
+- Inputs are explicit paths or IDs; no hidden discovery of "the latest file".
+- Network-using scripts accept `--offline` (equivalent to `IRR_OFFLINE=1`).
+- Scripts that upload subject media to third parties require `--allow-upload`; without it they
+  exit with code 4.
+- `--help` explains what the result **means and does not mean** (for example: "a high ELA score
+  is not evidence of manipulation on its own").
+
+## 4. Output: JSON envelope
+
+Written atomically (temporary file + rename), UTF-8, sorted keys, 2-space indent.
+
+```json
+{
+  "schema": "irr.match/1",
+  "tool": "match",
+  "tool_version": "0.1.0",
+  "created_at": "2026-01-01T00:00:00Z",
+  "run_id": "20260101T000000Z-1a2b3c4d",
+  "inputs": [{"path": "input/subject.jpg", "sha256": "..."}],
+  "params": {"top": 20},
+  "network": {"used": false, "requests": []},
+  "warnings": [],
+  "result": {}
+}
+```
+
+- `schema` is `irr.<script>/<major>`. Bump the major version on breaking changes to `result`.
+- `result` is a pydantic model defined next to the script logic. Its JSON schema can be exported
+  for tests.
+- `network.requests` lists every request: method, URL, status, from_cache, bytes, sha256 of body.
+- External text inside `result` is wrapped as `{"text": "...", "untrusted": true}`.
+
+## 5. Standard output and errors
+
+- stdout: a human summary of at most 25 lines, ending with `-> <output path>`.
+- stderr: diagnostics and actionable error messages ("exiftool not found: install
+  libimage-exiftool-perl (docs/DEV-SETUP.md)").
+
+## 6. Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Completed, but a check failed (e.g. `board.py check` found violations) |
+| 2 | Invalid usage or input (bad arguments, unreadable or unsupported file) |
+| 3 | Dependency or service unavailable (missing tool, network blocked, offline cache miss) |
+| 4 | Refused by policy (upload not allowed, path outside run directory, size limits) |
+| 70 | Internal error (unexpected exception; a bug). Traceback goes to stderr |
+
+## 7. Determinism
+
+Same inputs + same parameters give the same `result`: sorted collections, fixed random seeds,
+no wall-clock values in `result`. Tests assert this for every script.
+
+## 8. Network
+
+Only through `irr_common.http` (cache, timeouts, retries, offline replay, request log). No other
+module opens sockets. Tests run offline with recorded responses.
+
+## 9. Safety
+
+- Never execute or `eval` downloaded content. Downloaded files stay inside the run directory.
+- Guard image size (`PIL.Image.MAX_IMAGE_PIXELS`), download size, and number of items.
+- Subprocesses: argument lists, `shutil.which`, timeouts, never `shell=True`.
+- No model or LLM API calls.
+
+## 10. Tests
+
+Each script has `tests/test_<script>.py` covering: happy path on fixtures; malformed input
+(exit 2); missing dependency or service (exit 3); policy refusal where relevant (exit 4); offline
+behaviour; determinism; and the envelope schema.

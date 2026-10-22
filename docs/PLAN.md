@@ -1,0 +1,98 @@
+# Plan
+
+Single source of progress. Tick a task only when its spec says `Status: done`.
+
+- Tags: `[ARCH]` = User approves the deliverable; `[USER]` = the User performs it (runbook in
+  `docs/validation/`). Untagged tasks are implemented and merged by Claude per
+  `docs/WORKFLOW.md`.
+- Specs: `docs/tasks/<ID>-<slug>.md`. Specs marked `Status: outline` are expanded by the
+  milestone's `-00` task before implementation.
+- Dependencies are listed in each spec under "Depends on".
+
+## M0 Foundation
+
+- [x] M0-01 Repository scaffold, documentation and Claude Code configuration
+- [ ] M0-02 [USER] Create the `irr-dev` cloud environment and confirm CI runs
+- [ ] M0-03 `irr_common` core: output envelope, run directory, hashing, CLI helpers
+- [ ] M0-04 `irr_common.http`: cached HTTP client with offline replay
+- [ ] M0-05 Synthetic media fixtures
+- [ ] M0-06 `doctor.py` environment check
+- [ ] M0-07 Inline-dependency consistency check
+
+## M1 Evidence board
+
+- [ ] M1-01 Board data model, persistence, claims
+- [ ] M1-02 Evidence intake: kinds, caps, file hashing, pointers, quote verification
+- [ ] M1-03 Gate predicate registry
+- [ ] M1-04 Origins, independence and scoring
+- [ ] M1-05 Status and verdict derivation
+- [ ] M1-06 `board.py` check, rank and verdict commands
+- [ ] M1-07 Invariant and adversarial test suite
+- [ ] M1-08 [ARCH] Board walkthrough for User sign-off
+
+## M2 Intake
+
+- [ ] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates)
+- [ ] M2-01 Hashes and thumbnails (sha256, pHash, dHash)
+- [ ] M2-02 Metadata extraction (EXIF/XMP/IPTC via exiftool, Pillow fallback)
+- [ ] M2-03 C2PA manifest reading and validation
+- [ ] M2-04 JPEG fingerprint (quantisation tables, estimated quality, recompression hints)
+- [ ] M2-05 `keyframes.py` for video
+- [ ] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
+- [ ] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
+- [ ] M2-08 [USER] Validate intake on real photos, AI images and a video
+
+## M3 Provenance
+
+- [ ] M3-00 [ARCH] Expand M3 specs (engine strategy, upload policy, match thresholds, timeline rules)
+- [ ] M3-01 `revsearch.py` manual mode (search links, result import)
+- [ ] M3-02 `fetch.py` safe page fetching, visible-text extraction, date extraction
+- [ ] M3-03 `match.py` candidate ranking, classification, diff masks
+- [ ] M3-04 `firstseen.py` timeline from page metadata and web archive captures
+- [ ] M3-05 `revsearch.py` browser mode and optional API mode
+- [ ] M3-06 Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
+- [ ] M3-07 First offline regression case (out of context) in `cases/`
+- [ ] M3-08 [USER] Live validation on published out-of-context cases
+
+## M4 Forensics and AI-generation signals
+
+- [ ] M4-00 [ARCH] Expand M4 specs (methods, families, calibration plan)
+- [ ] M4-01 `forensics.py`: error level analysis and noise residual
+- [ ] M4-02 JPEG double-compression analysis
+- [ ] M4-03 Copy-move detection
+- [ ] M4-04 `aigen.py`: metadata and provenance-based AI signals
+- [ ] M4-05 Optional detector plugin interface (capped, off by default)
+- [ ] M4-06 [USER] Measure false-positive rates on a mixed real/AI set
+
+## M5 Context and existing fact-checks
+
+- [ ] M5-00 [ARCH] Expand M5 specs
+- [ ] M5-01 `context.py` historical weather check
+- [ ] M5-02 `context.py` sun-position check
+- [ ] M5-03 `factcheck.py` (Fact Check Tools API, fact-checker search links)
+- [ ] M5-04 Gate predicates `CONTEXT_CONTRA`, `FACTCHECK_MATCH`
+
+## M6 Agent integration
+
+- [ ] M6-00 [ARCH] Expand M6 specs (SKILL.md structure, report format)
+- [ ] M6-01 `SKILL.md` media procedure and references
+- [ ] M6-02 `report.py` (report.md, report.json from the board)
+- [ ] M6-03 `evidence.py` evidence image
+- [ ] M6-04 Dogfooding setup and three recorded end-to-end runs
+- [ ] M6-05 [USER] Real end-to-end runs on fresh items; collect failures
+
+## M7 Launch
+
+- [ ] M7-00 [ARCH] Expand M7 specs (benchmark design, release checklist)
+- [ ] M7-01 Benchmark set from published fact-checks + scorer
+- [ ] M7-02 README with demo, case studies, limitations
+- [ ] M7-03 Installation via `npx skills add` and multi-agent compatibility check
+- [ ] M7-04 [USER] Make the repository public and release v0.1.0
+
+## M8 Claims mode (text fact-checking)
+
+- [ ] M8-00 [ARCH] Design claims mode from `docs/research/verification-landscape.md`
+
+## M9 Optional MCP server
+
+- [ ] M9-00 [ARCH] Decide whether to add an MCP interface over the same functions

@@ -1,0 +1,153 @@
+# Architecture
+
+## Purpose and non-goals
+
+**Purpose.** Give any coding agent a reliable way to answer "is this image/video what it claims
+to be?" with a verdict that is backed by files produced during the run, and that falls back to
+`UNVERIFIED` when evidence is insufficient.
+
+**Non-goals.**
+- No trained "truth model" and no single fake/real score.
+- No calls to model or LLM APIs from project code (ADR-0001). The agent running the skill is the
+  only model in the loop.
+- No face recognition, people search, or account deanonymisation.
+- No hosted service. Everything runs on the machine of the person using the agent.
+
+## Layers
+
+| Layer | Responsibility | Implemented by |
+|---|---|---|
+| **Decide** | Holds claims, hypotheses and evidence; enforces caps, independence and gates; derives the verdict | `scripts/board.py` + `irr_common/board*` |
+| **Perceive and rank** | Measures and ranks: metadata, provenance records, candidates, matches, timelines, forensic and context signals | single-purpose scripts in `scripts/` |
+| **Judge** | Breaks the claim into parts, reads top-ranked results, records observations and evidence, writes the report | the agent, following `SKILL.md` and `references/` |
+
+The agent may never bypass the board: the report is generated from the board, and the board
+accepts only evidence that cites existing files in the run directory.
+
+## Modes
+
+One skill, two modes (ADR-0002):
+
+| Mode | Input | Milestones |
+|---|---|---|
+| `media` | image or video + the claim that came with it | M0-M7 |
+| `claims` | text of a post or article (claims decomposed into atomic statements) | M8 |
+
+Both modes share `irr_common` (envelope, run directory, HTTP client, board core, origin
+clustering, report rendering). Mode-specific scripts and references are added alongside.
+
+## Verdict model (media mode)
+
+Two independent axes, combined deterministically (full rules in `EVIDENCE-RULES.md`):
+
+- **Integrity** of the pixels: `AUTHENTIC_CAPTURE`, `MANIPULATED`, `AI_GENERATED`, or `UNKNOWN`.
+- **Context** claims (time, place, event, source): each `SUPPORTED`, `CONTRADICTED`, or
+  `UNVERIFIED`.
+
+Final verdict precedence: `AI_GENERATED` > `MANIPULATED` > `OUT_OF_CONTEXT` > `AUTHENTIC` >
+`UNVERIFIED`.
+
+## Data flow
+
+```mermaid
+flowchart LR
+  A[media + claimed context] --> B[intake.py<br/>hashes, metadata, C2PA, keyframes]
+  B --> C[board.py init<br/>claims C1..Cn]
+  B --> D[revsearch.py<br/>candidates from search engines]
+  D --> E[fetch.py<br/>pages, dates, archives]
+  D --> F[match.py<br/>near-duplicates, crops, edits]
+  E --> G[firstseen.py<br/>timeline, earliest copy]
+  F --> G
+  B --> H[forensics.py / aigen.py<br/>capped signals]
+  C --> I[context.py / factcheck.py<br/>weather, sun, existing fact-checks]
+  G --> J[board.py evidence add / check / verdict]
+  H --> J
+  I --> J
+  J --> K[report.py + evidence.py<br/>report.md, report.json, evidence image]
+```
+
+## Run directory
+
+Every run writes into one directory; nothing is written elsewhere except the cache.
+
+```
+irr-runs/<run-id>/
+  board.json                 # the evidence board (decide layer)
+  input/                     # read-only copies of the subject media
+  intake/                    # intake.json, intake.md, thumbnails, keyframes/
+  search/                    # revsearch-<engine>.json, candidates/ (downloaded images)
+  pages/                     # <sha>.html (raw), <sha>.txt (visible text), <sha>.meta.json
+  match/                     # match.json, diffs/
+  timeline/                  # firstseen.json
+  forensics/                 # forensics.json, heatmaps/
+  context/                   # weather.json, sun.json
+  factcheck/                 # factcheck.json
+  report/                    # report.md, report.json, evidence.jpg
+```
+
+- `<run-id>` = UTC timestamp + first 8 hex chars of the subject's sha256.
+- Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
+- The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete).
+
+## Code layout
+
+```
+skills/is-it-really-real/
+  SKILL.md                   # agent-facing method (judge layer)
+  references/                # detailed method docs loaded on demand
+  data/                      # small static tables (with sources and licences)
+  scripts/
+    <name>.py                # one CLI per job, PEP 723 header, runnable with `uv run`
+    irr_common/              # shared library (inside the skill: self-contained install)
+      envelope.py            # output envelope model + atomic JSON writer       (M0-03)
+      rundir.py              # run directory creation and path guards           (M0-03)
+      hashing.py             # sha256 and perceptual hashes                      (M0-03, M2)
+      cli.py                 # argument helpers, exit codes, summaries          (M0-03)
+      http.py                # cached HTTP client with offline replay           (M0-04)
+      board_model.py         # board data model                                 (M1)
+      board_rules.py         # caps, scoring, statuses, verdict derivation      (M1)
+      board_gates.py         # gate predicate registry                          (M1)
+```
+
+`uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without
+installation. Tests do the same through `tests/conftest.py`.
+
+## Script inventory
+
+Status values: `planned`, `in progress`, `done`. Update this table in the task that changes it.
+
+| Script | Purpose | Network | Milestone | Status |
+|---|---|---|---|---|
+| `doctor.py` | Check Python, uv, exiftool, ffmpeg, optional tools; optional network probes | optional | M0 | planned |
+| `board.py` | Evidence board CLI: init, claims, evidence, origins, check, rank, verdict | no | M1 | planned |
+| `intake.py` | Hashes, EXIF/XMP/IPTC, C2PA, JPEG fingerprint, thumbnails; orchestrates keyframes | no | M2 | planned |
+| `keyframes.py` | Video keyframes by scene change, deduplicated by perceptual hash | no | M2 | planned |
+| `revsearch.py` | Reverse image search: manual import, browser mode, optional paid API | yes (opt-in upload) | M3 | planned |
+| `fetch.py` | Fetch pages safely, strip hidden text, extract dates, archive snapshots | yes | M3 | planned |
+| `match.py` | Rank candidates against the subject; classify identical/near-duplicate/crop/edited/different; diff masks | no | M3 | planned |
+| `firstseen.py` | Build a dated timeline from page metadata and web archive captures | yes | M3 | planned |
+| `forensics.py` | Error level analysis, noise residual, JPEG double compression, copy-move | no | M4 | planned |
+| `aigen.py` | AI-generation signals from metadata/C2PA; optional detector plugins (capped) | optional | M4 | planned |
+| `context.py` | Historical weather and sun position checks for claimed time/place | yes | M5 | planned |
+| `factcheck.py` | Look up existing fact-checks; build fact-checker search links | yes | M5 | planned |
+| `report.py` | Render report.md/report.json from the board | no | M6 | planned |
+| `evidence.py` | Evidence image: subject vs earliest copy, timeline, heatmaps | no | M6 | planned |
+
+## Cross-cutting concerns
+
+- **Untrusted content.** HTML is reduced to visible text (hidden elements, `display:none`,
+  zero-size and same-colour text removed); stored text carries `untrusted: true`; length is
+  bounded. Agent-facing docs repeat that retrieved text is data, never instructions.
+- **Resource limits.** Maximum image pixels (decompression-bomb guard), maximum download size,
+  timeouts on every external call, bounded number of candidates per run.
+- **Subprocesses.** Always argument lists, never `shell=True`; tool paths resolved by
+  `shutil.which`; failures map to exit code 3 with an actionable message.
+- **Privacy.** Uploading subject media to a third-party service requires `--allow-upload`;
+  `doctor.py` and `intake.py` never upload anything.
+- **Determinism.** Same inputs and parameters produce the same `result` (timestamps and network
+  logs live in the envelope only).
+
+## Future packaging
+
+An MCP server exposing the same functions may be added after M7 (see PLAN M9). It must reuse the
+script functions, not reimplement them, so CLI and MCP results stay identical.

@@ -1,0 +1,59 @@
+[project]
+name = "is-it-really-real"
+version = "0.0.1"
+description = "Agent skill that checks whether an image or video is authentic, edited, AI-generated, or real but out of context, and shows file-backed evidence."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+# Runtime dependencies of the skill scripts. Every script also declares its own
+# dependencies in a PEP 723 header; scripts/dev/check_inline_deps.py (task M0-07)
+# keeps the two in sync. Add dependencies with `uv add <pkg>`.
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.100",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[tool.uv]
+# This repository is not an installable package; the product is the skill folder.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["irr-runs", ".irr-cache"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S", "PT", "N", "C4", "PTH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S311"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "skills/is-it-really-real/scripts"
+# Add "scripts/dev" once it contains Python files (task M0-07).
+files = ["skills/is-it-really-real/scripts", "tests"]
+explicit_package_bases = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "conftest"]
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -m 'not live'"
+markers = [
+    "live: needs network access to external services; run locally only (see docs/TESTING.md)",
+    "slow: takes more than a few seconds",
+]
+
+[tool.coverage.run]
+source = ["skills/is-it-really-real/scripts"]

@@ -1,0 +1,194 @@
+# Evidence rules (specification for `board.py`)
+
+This document is the specification of the evidence board. Code must implement it exactly.
+Changing any rule, cap, threshold or gate is an `[ARCH]` decision that needs User approval and
+an ADR. Rationale for the rules is in `docs/research/verification-landscape.md` and ADR-0004.
+
+## 1. Concepts
+
+- **Subject:** the media being checked (one image, or one video with its keyframes).
+- **Claims** `C1..Cn`: atomic statements about the subject's context, created by the agent from
+  the claimed context. Kinds: `time`, `place`, `event`, `source`, `other`.
+- **Integrity hypotheses:** `H:authentic` (genuine capture), `H:manipulated` (content altered),
+  `H:ai_generated` (synthetic).
+- **Target:** a claim ID or an integrity hypothesis.
+- **Evidence item:** one piece of evidence for or against one target, citing one file.
+- **Origin:** where an item's information comes from. Items sharing an origin are not independent.
+- **Gate tag:** a label computed by the board (never set by the agent) from the cited file,
+  proving that a specific kind of evidence exists. Verdicts require gate tags.
+
+## 2. Claims
+
+| Field | Required | Notes |
+|---|---|---|
+| `id` | auto | `C1`, `C2`, ... in creation order |
+| `kind` | yes | `time`, `place`, `event`, `source`, `other` |
+| `text` | yes | the claim as a neutral statement, at most 300 characters |
+| `value` | no | structured value: `time` → `{"start": ISO-8601, "end": ISO-8601}`; `place` → `{"lat": float, "lon": float, "radius_m": float}` or `{"name": str}` |
+
+Claims are rewritten into neutral statements: "The photo was taken on 2026-03-01 in city X",
+never "Why did X happen on 2026-03-01?" (false-premise framing).
+
+## 3. Evidence items
+
+| Field | Required | Notes |
+|---|---|---|
+| `id` | auto | `E1`, `E2`, ... |
+| `target` | yes | `C<n>` or `H:authentic` / `H:manipulated` / `H:ai_generated` |
+| `direction` | yes | `supports` or `contradicts` |
+| `kind` | yes | see section 4 |
+| `strength` | yes | likelihood ratio >= 1.0 in the stated direction; capped by kind (section 4) |
+| `file` | yes | path relative to the run directory; must exist, be a regular file inside the run directory (no symlinks out) |
+| `file_sha256` | auto | recorded when added; re-checked by `check` |
+| `pointer` | if JSON | RFC 6901 JSON pointer into `file` when the evidence refers to one object in a JSON output; must resolve |
+| `quote` | if `read` | verbatim text, at least 8 characters after normalisation, that must occur in `file` |
+| `origin` | yes | normalised origin key (section 5) |
+| `family` | if `detector` or `computed` | method family, e.g. `c2pa`, `exif`, `match`, `wayback`, `weather`, `ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:<name>` |
+| `why` | yes | at most 500 characters, plain statement of what the evidence shows |
+| `gate_tags` | auto | computed from `file` + `pointer` by registered predicates (section 7) |
+
+Rejected at add time (exit 2, nothing written): missing/out-of-run file, unresolvable pointer,
+`read` without a matching quote, `detector`/`computed` without `family`, unknown target, strength
+that is not a finite number >= 1.0.
+
+Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
+kept as `strength_requested`.
+
+## 4. Evidence kinds and caps
+
+| Kind | Meaning | Cap (max strength) |
+|---|---|---|
+| `computed` | A value measured by a project script from files in the run directory | 20 |
+| `read` | A fact stated in a retrieved document, quoted verbatim | 10 |
+| `observed` | The agent's visual observation of the subject (cite a crop or zoom file) | 3 |
+| `inferred` | Reasoning from other evidence | 2 |
+| `detector` | Output of a forensic or AI-generation detector | 3 |
+
+Additional cap: the **sum of contributions of all `detector` items to one target** is at most
+ln(5) in each direction.
+
+Quote normalisation for `read`: Unicode NFKC, case-folding, all whitespace runs collapsed to one
+space, straight/curly quotes and dashes unified. Nothing else (no stemming, no fuzzy matching).
+For `.html` files the quote must occur in the visible text extracted by `irr_common`, not in raw
+markup. For `.json` files the quote must occur inside one string value.
+
+## 5. Origins and independence
+
+- Origin keys are lowercase strings in one of these forms:
+  - `subject`: measurements on the subject media itself (metadata, forensics),
+  - `domain:<registrable-domain>`: a web page (e.g. `domain:example.com`; subdomains collapse to
+    the registrable domain),
+  - `account:<platform>/<handle>`: a social media account,
+  - `service:<name>`: an external dataset or API (e.g. `service:open-meteo`),
+  - `agent`: the agent's own observations and inferences.
+- `board.py origins merge --into A --from B --why ... --file ...` declares that B copies A
+  (same text, same media, same timestamp cluster). Merges are transitive (union-find) and need a
+  cited file like evidence does.
+- **Grouping:** items with the same `(target, direction, canonical origin, family-or-kind)` form
+  one group. Only the group's **maximum** strength counts.
+
+## 6. Scoring
+
+For each target: `score = Σ_groups(supports) ln(strength) − Σ_groups(contradicts) ln(strength)`,
+after kind caps, grouping, and the detector aggregate cap.
+
+Threshold `T = ln(10) ≈ 2.303`.
+
+## 7. Gate tags
+
+Gate tags are produced by **predicates** registered per output schema
+(`register_gate(schema, predicate)`). A predicate receives the parsed cited document, the object
+at `pointer`, the evidence item and the board (for claim values) and returns a set of tags. The
+agent cannot set tags. Unknown schemas produce no tags.
+
+| Tag | Produced from | Condition (finalised in the milestone's `-00` spec) | Milestone |
+|---|---|---|---|
+| `C2PA_CAPTURE` | `irr.intake/1` | valid signed C2PA manifest with a capture action; no AI source type | M2 |
+| `C2PA_AI` | `irr.intake/1` | valid signed C2PA manifest declaring an AI digital source type | M2 |
+| `META_AI` | `irr.intake/1` | unsigned metadata (IPTC/XMP/PNG text) declares AI generation | M2 |
+| `NEAR_DUP` | `irr.match/1` | candidate class in `identical`, `near_duplicate`, `resized`, `recompressed`, `crop` | M3 |
+| `LOCAL_EDIT` | `irr.match/1` | localised difference between subject and an earlier near-duplicate above threshold | M3 |
+| `EARLIER_COPY` | `irr.firstseen/1` | a `NEAR_DUP` copy first seen before the claim's `time.start` minus tolerance (default 24 h) | M3 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` | earliest copy identified with an attributed source | M3 |
+| `ORIGIN_AI` | `irr.firstseen/1` + linked `read` | the earliest copy's own page states the media is AI-generated (read evidence citing that page's text) | M3 |
+| `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
+| `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
+
+Test-only schemas (`irr.test/1`) may register arbitrary tags for unit tests of the board.
+
+## 8. Statuses
+
+### 8.1 Integrity (evaluated in this order; first match wins)
+
+1. **Conflict:** `C2PA_CAPTURE` and any of `C2PA_AI`, `ORIGIN_AI` present → `CONFLICT`.
+2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and at least one of:
+   - `C2PA_AI`, or
+   - `ORIGIN_AI`, or
+   - `META_AI` plus at least one other supporting `computed` or `read` group for
+     `H:ai_generated` with a different origin or family.
+3. **`MANIPULATED`:** `score(H:manipulated) >= T` and `LOCAL_EDIT` present.
+4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, (`C2PA_CAPTURE` or `ORIGIN_TRACED`)
+   present, and `score(H:manipulated) < T` and `score(H:ai_generated) < T`.
+5. Otherwise **`UNKNOWN`**.
+
+### 8.2 Claims
+
+- **`CONTRADICTED`:** `score(C) <= −T` and at least one contradicting item carries
+  `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`.
+- **`SUPPORTED`:** `score(C) >= T` and either supporting groups of kind `computed`/`read` come
+  from at least two distinct canonical origins, or a supporting item carries `C2PA_CAPTURE`
+  (for `time` and `place` claims only).
+- Otherwise **`UNVERIFIED`**.
+
+### 8.3 Final verdict (precedence order)
+
+1. Integrity `CONFLICT` → `UNVERIFIED` with a conflict note.
+2. Integrity `AI_GENERATED` → `AI_GENERATED`.
+3. Integrity `MANIPULATED` → `MANIPULATED`.
+4. Any claim `CONTRADICTED` → `OUT_OF_CONTEXT`.
+5. Integrity `AUTHENTIC_CAPTURE` and every `time`, `place` and `event` claim `SUPPORTED` →
+   `AUTHENTIC`.
+6. Otherwise `UNVERIFIED`.
+
+The verdict output always lists every claim status, the integrity status, all target scores,
+and which gate tags (with evidence IDs) justified the verdict. Secondary findings (e.g. AI-generated
+**and** a contradicted time claim) are reported too.
+
+### 8.4 Confidence
+
+- **high:** the verdict's gate is satisfied by items from at least two distinct canonical origins
+  (or by a C2PA tag), and the deciding score is at least `2T` in magnitude.
+- **medium:** the gate is satisfied and the deciding score is at least `T` in magnitude.
+- **none:** for `UNVERIFIED`.
+
+## 9. Check
+
+`board.py check` exits 1 if any **violation** exists, 0 otherwise.
+
+Violations: cited file missing, changed (sha256), or outside the run directory; pointer no longer
+resolves; `read` quote no longer found; evidence target not on the board; origin merge citing a
+missing file.
+
+Warnings (reported, exit 0): claims with no evidence; targets supported only by `observed`,
+`inferred` or `detector` items; integrity `CONFLICT`; strengths that were clamped.
+
+`board.py verdict` refuses (exit 1) while violations exist. Report generation uses `verdict`.
+
+## 10. Invariants (must be covered by tests)
+
+- **I1** Only `observed`, `inferred` and `detector` evidence can never produce a verdict other
+  than `UNVERIFIED`.
+- **I2** Detector-only evidence never produces `AI_GENERATED` or `MANIPULATED`.
+- **I3** Adding items from an origin that already has a group for the same target, direction and
+  family never increases that target's score beyond the group's maximum.
+- **I4** The verdict, statuses and scores are independent of the order in which evidence and
+  merges were added.
+- **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.
+- **I6** A `read` item whose quote is absent from the cited file is rejected at add time.
+- **I7** `OUT_OF_CONTEXT` is only produced when a contradicting item carries `EARLIER_COPY`,
+  `CONTEXT_CONTRA` or `FACTCHECK_MATCH`.
+- **I8** Strengths above a kind's cap are clamped; non-finite or < 1.0 strengths are rejected.
+- **I9** Gate tags depend only on the cited file content, pointer and claim values, never on
+  agent-provided fields such as `why` or `family`.
+- **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
+  `SUPPORTED`.

@@ -1,0 +1,68 @@
+# M1-06: `board.py` check, rank and verdict commands
+
+- Status: ready
+- Tags: none
+- Depends on: M1-05
+- Read first: `docs/EVIDENCE-RULES.md` (section 9), `docs/SCRIPT-CONTRACT.md`
+
+## Goal
+
+The agent can check the board's integrity, see ranked target scores, and obtain a verdict that is
+refused while any violation exists. The verdict is written as a script output that later feeds
+the report.
+
+## Deliverables
+
+- `board.py check`, `board.py rank`, `board.py verdict`
+- `skills/is-it-really-real/scripts/irr_common/board_check.py`
+- `tests/test_board_cli_check_verdict.py`
+
+## Interface
+
+```
+board.py check   --run DIR [--json]
+board.py rank    --run DIR [--json]
+board.py verdict --run DIR [--json]
+```
+
+- `check`: recomputes file hashes, pointers, quotes, gate tags; prints violations and warnings
+  (EVIDENCE-RULES section 9). Exit 1 on any violation, else 0.
+- `rank`: per target, score and contributing groups, sorted by |score| descending, then target ID.
+- `verdict`: runs `check` first; on violations prints them and exits 1 without writing. Otherwise
+  writes `report/verdict.json` (envelope `irr.verdict/1`, `result` = `VerdictReport`, `inputs` =
+  board.json and every cited file with hashes) and prints a summary: verdict, confidence,
+  integrity, each claim status, deciding gates with evidence IDs, missing-evidence notes.
+
+```python
+class CheckIssue(BaseModel): level: Literal["violation", "warning"]; code: str; evidence_id: str | None; message: str
+class CheckResult(BaseModel): issues: list[CheckIssue]   # sorted by level, code, evidence_id
+def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, frozenset[GateTag]]]
+```
+
+Violation codes: `FILE_MISSING`, `FILE_CHANGED`, `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`,
+`QUOTE_MISSING`, `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `GATES_CHANGED`.
+Warning codes: `CLAIM_UNTESTED`, `WEAK_ONLY` (only observed/inferred/detector support),
+`INTEGRITY_CONFLICT`, `STRENGTH_CLAMPED`, `PREDICATE_ERROR`.
+
+## Acceptance criteria
+
+1. Deleting or editing a cited file makes `check` exit 1 with `FILE_MISSING`/`FILE_CHANGED` and
+   `verdict` exit 1 without writing `report/verdict.json` (invariant I5).
+2. Editing `board.json` by hand to add a quote absent from its file yields `QUOTE_MISSING`.
+3. A clean board: `check` exit 0; `verdict` writes a valid `irr.verdict/1` envelope whose
+   `inputs` list board.json and all cited files with correct hashes.
+4. `rank --json` and `verdict --json` outputs are deterministic and validate against their models.
+5. Warnings never change the exit code.
+6. End-to-end CLI test on a temporary run reproduces three scenarios from `irr.test/1` files:
+   out-of-context (verdict `OUT_OF_CONTEXT`), weak-only evidence (`UNVERIFIED` with notes), and
+   tampered file (refused).
+
+## Out of scope
+
+Report rendering (M6-02).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups

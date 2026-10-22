@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Run outputs and caches produced by the skill
+irr-runs/
+.irr-cache/
+
+# Local secrets and personal settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Media that is not explicitly licensed for the repo (see cases/README.md)
+cases/**/media/
+*.local.*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
