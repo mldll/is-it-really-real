@@ -42,9 +42,8 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S", "PT", "N", "C4", "PT
 [tool.mypy]
 python_version = "3.11"
 strict = true
-mypy_path = "skills/is-it-really-real/scripts"
-# Add "scripts/dev" once it contains Python files (task M0-07).
-files = ["skills/is-it-really-real/scripts", "tests"]
+mypy_path = "skills/is-it-really-real/scripts:scripts/dev"
+files = ["skills/is-it-really-real/scripts", "scripts/dev", "tests"]
 explicit_package_bases = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]

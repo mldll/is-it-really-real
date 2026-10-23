@@ -17,7 +17,7 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [x] M0-04 `irr_common.http`: cached HTTP client with offline replay
 - [x] M0-05 Synthetic media fixtures
 - [x] M0-06 `doctor.py` environment check
-- [ ] M0-07 Inline-dependency consistency check
+- [x] M0-07 Inline-dependency consistency check
 
 ## M1 Evidence board
 
