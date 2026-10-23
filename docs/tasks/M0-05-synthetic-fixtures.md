@@ -1,6 +1,6 @@
 # M0-05: Synthetic media fixtures
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M0-03
 - Read first: `docs/TESTING.md` (synthetic media fixtures)
@@ -91,4 +91,13 @@ certificate).
 
 ## Outcome
 
+Built `tests/fixtures/make_fixtures.py` (`make_all`, `MediaFixtures`, `EditInfo`, CLI), a
+session-scoped `media` fixture in `tests/conftest.py`, and `tests/test_fixtures.py` (14 tests,
+one or more per acceptance criterion; one full generation takes about 0.8 s). `pillow` and
+`numpy` are runtime dependencies. The interface adds `MediaFixtures.crop_box` and
+`EditInfo.source`; other choices are listed under Decisions.
+
 ## Follow-ups
+
+- Skill scripts that first import `pillow`/`numpy` must also list them in their PEP 723 header
+  (checked by M0-07 once it exists).

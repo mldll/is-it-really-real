@@ -57,6 +57,14 @@ Warning codes: `CLAIM_UNTESTED`, `WEAK_ONLY` (only observed/inferred/detector su
    out-of-context (verdict `OUT_OF_CONTEXT`), weak-only evidence (`UNVERIFIED` with notes), and
    tampered file (refused).
 
+## Carried over
+
+From the M0-03 follow-ups (`board.py` is the first script that takes `--run` and writes outputs):
+
+- Refuse `--out` paths under the run's `input/` (`atomic_write_text` replaces read-only files).
+- Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with
+  `RunDir.open`, which requires an existing run.
+
 ## Out of scope
 
 Report rendering (M6-02).
