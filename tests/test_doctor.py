@@ -1,0 +1,393 @@
+"""Tests for doctor.py (task M0-06). One section per acceptance criterion."""
+
+import json
+import os
+import stat
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+import doctor
+import httpx
+import pytest
+from irr_common.envelope import Envelope
+
+ALL_TOOLS = {
+    "uv": "/usr/bin/uv",
+    "exiftool": "/usr/bin/exiftool",
+    "ffmpeg": "/usr/bin/ffmpeg",
+    "ffprobe": "/usr/bin/ffprobe",
+}
+OUTPUTS = {
+    "uv": "uv 0.5.0\n",
+    "exiftool": "12.76\n",
+    "ffmpeg": "ffmpeg version 6.1.1 Copyright (c) 2000-2023\nbuilt with gcc\n",
+    "ffprobe": "ffprobe version 6.1.1 Copyright (c) 2007-2023\n",
+}
+
+
+def fake_which(tools: dict[str, str]) -> Callable[[str], str | None]:
+    return tools.get
+
+
+def fake_run(calls: list[list[str]] | None = None) -> doctor.Runner:
+    def run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
+        assert isinstance(args, list)
+        assert timeout_s > 0
+        if calls is not None:
+            calls.append(list(args))
+        return 0, OUTPUTS[Path(args[0]).name]
+
+    return run
+
+
+def no_network_resolver(host: str) -> list[str]:
+    raise AssertionError(f"unexpected DNS lookup for {host}")
+
+
+def make_env(
+    tmp_path: Path,
+    *,
+    tools: dict[str, str] | None = None,
+    run: doctor.Runner | None = None,
+    environ: dict[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+) -> doctor.Environment:
+    return doctor.Environment(
+        which=fake_which(ALL_TOOLS if tools is None else tools),
+        run=run or fake_run(),
+        cwd=tmp_path,
+        environ=environ or {},
+        version_info=(3, 12, 1),
+        transport=transport,
+        resolver=lambda host: ["93.184.216.34"],
+    )
+
+
+def by_id(checks: list[doctor.Check]) -> dict[str, doctor.Check]:
+    return {check.id: check for check in checks}
+
+
+def files_under(path: Path) -> list[Path]:
+    return sorted(path.rglob("*"))
+
+
+# --- AC1: all tools present -> exit 0, every required check OK -------------------------------
+
+
+def test_all_tools_present_exit_0_and_required_ok(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[list[str]] = []
+    env = make_env(tmp_path, run=fake_run(calls))
+    result = doctor.run_checks(env, network=False, offline=False)
+    assert result.required_ok
+    required = [c for c in result.checks if c.required]
+    assert [c.id for c in required] == ["python", "uv", "exiftool", "ffmpeg", "workdir"]
+    assert all(c.status == "OK" for c in required)
+    checks = by_id(result.checks)
+    assert checks["exiftool"].detail == "12.76"
+    assert checks["ffmpeg"].detail == "ffmpeg 6.1.1, ffprobe 6.1.1"
+    assert checks["offline"].required is False
+    assert ["/usr/bin/exiftool", "-ver"] in calls
+    assert ["/usr/bin/ffprobe", "-version"] in calls
+
+    assert doctor.main([], env=env) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0].startswith("OK")
+    assert "all required checks passed" in out
+
+
+# --- AC2: exiftool missing -> exit 1, MISSING, install hint -----------------------------------
+
+
+def test_missing_exiftool_exit_1_with_install_hint(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tools = {k: v for k, v in ALL_TOOLS.items() if k != "exiftool"}
+    env = make_env(tmp_path, tools=tools)
+    check = by_id(doctor.run_checks(env, network=False, offline=False).checks)["exiftool"]
+    assert check.status == "MISSING"
+    assert check.hint is not None
+    assert "apt-get install libimage-exiftool-perl" in check.hint
+    assert "brew install exiftool" in check.hint
+
+    assert doctor.main([], env=env) == 1
+    out = capsys.readouterr().out
+    assert "MISSING" in out
+    assert "libimage-exiftool-perl" in out
+
+
+def test_missing_ffprobe_alone_fails_ffmpeg_check(tmp_path: Path) -> None:
+    tools = {k: v for k, v in ALL_TOOLS.items() if k != "ffprobe"}
+    check = by_id(
+        doctor.run_checks(make_env(tmp_path, tools=tools), network=False, offline=False).checks
+    )["ffmpeg"]
+    assert check.status == "MISSING"
+    assert check.hint is not None
+    assert "ffprobe" in check.detail
+
+
+def test_old_python_fails(tmp_path: Path) -> None:
+    env = make_env(tmp_path)
+    env.version_info = (3, 10, 4)
+    result = doctor.run_checks(env, network=False, offline=False)
+    assert by_id(result.checks)["python"].status == "MISSING"
+    assert not result.required_ok
+
+
+def test_unwritable_workdir_fails(tmp_path: Path) -> None:
+    env = make_env(tmp_path)
+    env.access = lambda path, mode: False
+    check = by_id(doctor.run_checks(env, network=False, offline=False).checks)["workdir"]
+    assert check.status == "MISSING"
+    assert check.hint is not None
+
+
+def test_workdir_entry_that_is_a_file_fails(tmp_path: Path) -> None:
+    (tmp_path / "irr-runs").write_text("not a directory", encoding="utf-8")
+    check = by_id(doctor.run_checks(make_env(tmp_path), network=False, offline=False).checks)[
+        "workdir"
+    ]
+    assert check.status == "MISSING"
+    assert "irr-runs" in check.detail
+
+
+def test_offline_check_is_informational(tmp_path: Path) -> None:
+    for environ, expected in (({}, "not set"), ({"IRR_OFFLINE": "1"}, "IRR_OFFLINE=1")):
+        env = make_env(tmp_path, environ=environ)
+        check = by_id(doctor.run_checks(env, network=False, offline=False).checks)["offline"]
+        assert check.required is False
+        assert expected in check.detail
+
+
+def test_optional_failures_never_change_exit_code(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    env = make_env(tmp_path, transport=httpx.MockTransport(handler))
+    assert doctor.main(["--network"], env=env) == 0
+
+
+# --- AC3: --json envelope, deterministic ordering, no files ------------------------------------
+
+
+def test_json_output_is_a_valid_envelope_and_writes_no_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = make_env(tmp_path)
+    before = files_under(tmp_path)
+    assert doctor.main(["--json"], env=env) == 0
+    out = capsys.readouterr().out
+    envelope = Envelope[doctor.DoctorResult].model_validate_json(out)
+    assert envelope.schema_ == "irr.doctor/1"
+    assert envelope.tool == "doctor"
+    assert envelope.run_id is None
+    assert envelope.inputs == []
+    assert envelope.network.used is False
+    assert files_under(tmp_path) == before
+    data = json.loads(out)
+    assert list(data) == sorted(data)
+
+
+def test_json_result_is_deterministic(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"ok")
+
+    outputs = []
+    for _ in range(2):
+        env = make_env(tmp_path, transport=httpx.MockTransport(handler))
+        doctor.main(["--json", "--network"], env=env)
+        outputs.append(json.loads(capsys.readouterr().out)["result"])
+    assert outputs[0] == outputs[1]
+    ids = [c["id"] for c in outputs[0]["checks"]]
+    assert ids == [
+        "python",
+        "uv",
+        "exiftool",
+        "ffmpeg",
+        "workdir",
+        "offline",
+        *sorted(i for i in ids if i.startswith("net:")),
+    ]
+
+
+def test_network_json_writes_no_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"ok")
+
+    env = make_env(tmp_path, transport=httpx.MockTransport(handler))
+    assert doctor.main(["--json", "--network"], env=env) == 0
+    assert files_under(tmp_path) == []
+    envelope = Envelope[doctor.DoctorResult].model_validate_json(capsys.readouterr().out)
+    assert envelope.network.used is True
+    assert len(envelope.network.requests) == len(doctor.PROBE_URLS)
+
+
+# --- AC4: network probes ----------------------------------------------------------------------
+
+
+def test_network_probes_ok_and_warn(tmp_path: Path) -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        assert request.method == "GET"
+        assert request.content == b""
+        if request.url.host == "huggingface.co":
+            raise httpx.ConnectError("blocked", request=request)
+        if request.url.host == "factchecktools.googleapis.com":
+            return httpx.Response(404)
+        if request.url.host == "web.archive.org":
+            return httpx.Response(503)
+        return httpx.Response(200)
+
+    env = make_env(tmp_path, transport=httpx.MockTransport(handler))
+    result = doctor.run_checks(env, network=True, offline=False)
+    checks = by_id(result.checks)
+    assert result.required_ok
+    assert checks["net:archive-api.open-meteo.com"].status == "OK"
+    assert checks["net:factchecktools.googleapis.com"].status == "OK"
+    assert "404" in checks["net:factchecktools.googleapis.com"].detail
+    assert checks["net:web.archive.org"].status == "OK"
+    assert "503" in checks["net:web.archive.org"].detail
+    hf = checks["net:huggingface.co"]
+    assert hf.status == "WARN"
+    assert hf.required is False
+    assert hf.hint is not None
+    assert sorted(seen) == sorted(doctor.PROBE_URLS)
+
+
+@pytest.mark.parametrize(
+    ("argv", "environ"), [(["--network", "--offline"], {}), (["--network"], {"IRR_OFFLINE": "1"})]
+)
+def test_offline_skips_probes_without_requests(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    environ: dict[str, str],
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request may be made offline")
+
+    env = make_env(tmp_path, environ=environ, transport=httpx.MockTransport(handler))
+    env.resolver = no_network_resolver
+    assert doctor.main([*argv, "--json"], env=env) == 0
+    envelope = Envelope[doctor.DoctorResult].model_validate_json(capsys.readouterr().out)
+    net = [c for c in envelope.result.checks if c.id.startswith("net:")]
+    assert len(net) == len(doctor.PROBE_URLS)
+    assert all(c.status == "SKIP" for c in net)
+    assert envelope.network.used is False
+    assert envelope.network.requests == []
+
+
+def test_without_network_flag_no_probes(tmp_path: Path) -> None:
+    result = doctor.run_checks(make_env(tmp_path), network=False, offline=False)
+    assert not [c for c in result.checks if c.id.startswith("net:")]
+
+
+# --- AC5: subprocess argument lists with timeouts; hangs are reported -------------------------
+
+
+def test_timeout_is_reported_not_raised(tmp_path: Path) -> None:
+    def run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
+        if Path(args[0]).name == "exiftool":
+            raise subprocess.TimeoutExpired(list(args), timeout_s)
+        return 0, OUTPUTS[Path(args[0]).name]
+
+    result = doctor.run_checks(make_env(tmp_path, run=run), network=False, offline=False)
+    check = by_id(result.checks)["exiftool"]
+    assert check.status == "WARN"
+    assert "timed out" in check.detail
+    assert not result.required_ok
+
+
+def test_failing_or_unrunnable_tool_is_warn(tmp_path: Path) -> None:
+    def run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
+        name = Path(args[0]).name
+        if name == "uv":
+            raise PermissionError(13, "Permission denied")
+        if name == "ffprobe":
+            return 1, ""
+        return 0, OUTPUTS[name]
+
+    checks = by_id(
+        doctor.run_checks(make_env(tmp_path, run=run), network=False, offline=False).checks
+    )
+    assert checks["uv"].status == "WARN"
+    assert checks["ffmpeg"].status == "WARN"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell script")
+def test_default_runner_kills_a_hanging_tool_within_the_timeout(tmp_path: Path) -> None:
+    tool = tmp_path / "exiftool"
+    # Not `exec`: the grandchild `sleep` keeps the pipe open unless the whole group is killed.
+    tool.write_text("#!/bin/sh\nsleep 30\necho never\n", encoding="utf-8")
+    tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+    start = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        doctor.default_run([str(tool), "-ver"], 0.5)
+    assert time.monotonic() - start < 5
+
+
+def test_default_runner_returns_code_and_stdout() -> None:
+    assert doctor.default_run([sys.executable, "-c", "print('hi')"], 10) == (0, "hi\n")
+
+
+def test_no_shell_true_in_doctor() -> None:
+    source = Path(doctor.__file__).read_text(encoding="utf-8")
+    assert "shell=True" not in source
+
+
+# --- AC6: --help states the privacy guarantee --------------------------------------------------
+
+
+def test_help_says_no_uploads_or_personal_data(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        doctor.main(["--help"])
+    assert exc.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "never uploads media" in text
+    assert "personal data" in text
+
+
+def test_bad_argument_exits_2() -> None:
+    with pytest.raises(SystemExit) as exc:
+        doctor.main(["--bogus"])
+    assert exc.value.code == 2
+
+
+def test_cli_runs_as_a_script(tmp_path: Path) -> None:
+    script = Path(doctor.__file__)
+    proc = subprocess.run(  # noqa: S603
+        [sys.executable, str(script), "--json", "--offline"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=tmp_path,
+        env={**os.environ, "IRR_OFFLINE": "1"},
+        check=False,
+    )
+    assert proc.returncode in (0, 1), proc.stderr
+    envelope = Envelope[doctor.DoctorResult].model_validate_json(proc.stdout)
+    assert envelope.schema_ == "irr.doctor/1"
+    assert files_under(tmp_path) == []
+
+
+def test_long_tool_output_is_capped(tmp_path: Path) -> None:
+    def run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
+        name = Path(args[0]).name
+        return 0, ("x" * 5000 + "\n") if name == "exiftool" else OUTPUTS[name]
+
+    check = by_id(
+        doctor.run_checks(make_env(tmp_path, run=run), network=False, offline=False).checks
+    )["exiftool"]
+    assert len(check.detail) == doctor.MAX_DETAIL_CHARS

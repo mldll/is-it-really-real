@@ -119,7 +119,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
-| `doctor.py` | Check Python, uv, exiftool, ffmpeg, optional tools; optional network probes | optional | M0 | planned |
+| `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode; optional network probes (`--network`) | optional | M0 | done |
 | `board.py` | Evidence board CLI: init, claims, evidence, origins, check, rank, verdict | no | M1 | planned |
 | `intake.py` | Hashes, EXIF/XMP/IPTC, C2PA, JPEG fingerprint, thumbnails; orchestrates keyframes | no | M2 | planned |
 | `keyframes.py` | Video keyframes by scene change, deduplicated by perceptual hash | no | M2 | planned |
