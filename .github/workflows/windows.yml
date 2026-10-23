@@ -21,6 +21,12 @@ permissions:
 jobs:
   test-windows:
     runs-on: windows-latest
+    # Oldest and newest supported Python: path handling on Windows differs between versions
+    # (a NUL byte in a path raised in 3.12 but not on a newer local install).
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
     timeout-minutes: 15
     defaults:
       run:
@@ -28,6 +34,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Test (offline)

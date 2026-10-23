@@ -176,6 +176,12 @@ Detecting winget, or package managers other than winget/brew/apt.
 - The junction tests passed on the first run: `Path.resolve` follows junctions, so
   `RunDir.resolve_inside` already refused them; no change to `rundir.py`.
 
+- Post-merge fix (found by the User on a local Windows run): `test_resolve_inside_nul_byte_is_bad_input`
+  failed there because `Path.resolve` did not raise on a NUL byte (CI's Windows runner had
+  Python 3.12.10 and did raise). `RunDir.resolve_inside` now refuses NUL bytes itself, with a test
+  that simulates a lenient `resolve` on any OS. The `windows` workflow now runs Python 3.11 and
+  3.14 (oldest and newest supported), since path handling differs between versions.
+
 ## Outcome
 
 - Static checks: `verify.sh` runs `mypy --platform win32` (own cache dir); ruff `PLW1514` on;
