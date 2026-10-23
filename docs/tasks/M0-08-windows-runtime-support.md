@@ -1,6 +1,6 @@
 # M0-08: Windows runtime support decision (ADR-0006)
 
-- Status: ready
+- Status: awaiting-user
 - Tags: [ARCH]
 - Depends on: M0-07
 - Read first: `docs/decisions/0001-agent-skill-packaging.md`,
@@ -85,6 +85,29 @@ platform.
 
 ## Decisions
 
+- Supported: Linux (primary) and native Windows x86_64 (Claude Code); macOS expected to work but
+  not checked in CI (10x billed minutes); Windows on Arm and WSL1 not checked. "Supported" covers
+  the skill folder only; dev tooling stays Linux/WSL2.
+- All eight options decided in ADR-0006: 1-7 adopted, 8 deferred to M2-00.
+- Follow-up tasks M0-09 (static checks, `.gitattributes`, contract rule, UTF-8 output), M0-10
+  (Windows CI job and fixes), M0-11 (doctor hints) are placed before M1 so the board's file I/O
+  is written against the portability checks from the start.
+- mypy win32 covers tests too: today its only error is `os.geteuid` in a test, fixed in M0-09.
+- `.gitattributes` goes beyond `*.sh`: `actions/checkout` on Windows uses `core.autocrlf=true`,
+  which would also rewrite hashed HTTP fixtures (`*.body`).
+- Found by reading the code, added to the specs: stdout on a pipe uses the ANSI code page on
+  Windows Python < 3.15 (M0-09 forces UTF-8 in `run_main`); read-only inputs cannot be replaced
+  or deleted on Windows and directory junctions act as symlinks (M0-10).
+- ruff `PLW1514` is a preview rule; enabled alone via `explicit-preview-rules` (current code passes).
+- Windows CI job runs on every PR and `main` push, no path filters (a filtered-out required check
+  stays pending).
+
 ## Outcome
+
+- `docs/decisions/0006-windows-runtime-support.md` (status `proposed`): supported platforms and a
+  decision for each of the eight options.
+- `ready` specs `docs/tasks/M0-09-portability-checks.md`, `M0-10-windows-ci-job.md`,
+  `M0-11-doctor-windows-hints.md`, listed in `docs/PLAN.md` before M1; the M2-00 line now names
+  both CI jobs.
 
 ## Follow-ups

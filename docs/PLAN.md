@@ -19,6 +19,9 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [x] M0-06 `doctor.py` environment check
 - [x] M0-07 Inline-dependency consistency check
 - [ ] M0-08 [ARCH] Windows runtime support decision (ADR-0006) and follow-up task specs
+- [ ] M0-09 Portability rules and static checks (mypy win32, `PLW1514`, `.gitattributes`, UTF-8 output)
+- [ ] M0-10 Windows CI job and Windows test fixes
+- [ ] M0-11 Platform-specific install hints in `doctor.py`
 
 ## M1 Evidence board
 
@@ -33,7 +36,7 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 
 ## M2 Intake
 
-- [ ] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates; bring exiftool/ffmpeg back into CI, see ADR-0005)
+- [ ] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates; bring exiftool/ffmpeg back into CI for the Linux and Windows jobs, see ADR-0005 and ADR-0006)
 - [ ] M2-01 Hashes and thumbnails (sha256, pHash, dHash)
 - [ ] M2-02 Metadata extraction (EXIF/XMP/IPTC via exiftool, Pillow fallback)
 - [ ] M2-03 C2PA manifest reading and validation
