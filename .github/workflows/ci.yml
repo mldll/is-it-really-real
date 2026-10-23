@@ -31,17 +31,19 @@ jobs:
       - name: Download system tools
         if: steps.apt-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
-        # Retries and a network timeout turn a stalled mirror into a retry instead of a hang;
-        # the update step is not -qq so a stall shows which mirror it is waiting on. ffmpeg skips
-        # recommended packages (GPU drivers, speech models); exiftool keeps its compression readers.
+        # Retries and a network timeout turn a stalled mirror into a retry instead of a hang. ffmpeg
+        # skips recommended packages (GPU drivers, speech models); exiftool keeps its compression
+        # readers.
         run: |
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
           DEBS="$HOME/apt-debs"
           mkdir -p "$DEBS"
+          # Downloads are not -qq: each "Get:" line names the mirror, so a stall shows its host.
+          echo "apt mirror list:"; cat /etc/apt/apt-mirrors.txt 2>/dev/null || true
           sudo apt-get update $APT_OPTS
-          sudo apt-get install -y -qq --download-only -o Dir::Cache::archives="$DEBS" $APT_OPTS \
+          sudo apt-get install -y --download-only -o Dir::Cache::archives="$DEBS" $APT_OPTS \
             libimage-exiftool-perl
-          sudo apt-get install -y -qq --download-only --no-install-recommends \
+          sudo apt-get install -y --download-only --no-install-recommends \
             -o Dir::Cache::archives="$DEBS" $APT_OPTS ffmpeg
           sudo rm -rf "$DEBS/partial" "$DEBS/lock"
           sudo chown -R "$USER" "$DEBS"
