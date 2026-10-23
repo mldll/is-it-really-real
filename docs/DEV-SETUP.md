@@ -72,3 +72,10 @@ macOS: `brew install exiftool ffmpeg`. Windows: use WSL2 (Ubuntu) for parity wit
 
 `.github/workflows/ci.yml` runs `scripts/dev/verify.sh` on pushes to `main` and on pull requests.
 CI is offline like the local verify run.
+
+CI installs **no system tools** (exiftool, ffmpeg): Ubuntu's package mirror stalled CI repeatedly,
+and until M2 no test needs them. Tests that need a tool must skip when it is missing
+(`shutil.which`), so they run in the cloud environment and locally but not in CI. The
+measurements, what was tried, and the options for bringing the tools back (apt package cache, own
+GitHub release mirror with pinned checksums) are in
+[ADR 0005](decisions/0005-ci-system-tools.md); M2-00 decides.
