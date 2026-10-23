@@ -28,11 +28,15 @@ disable-model-invocation: true
    - create: `gh api repos/OWNER/REPO/pulls -f title="..." -f head=BRANCH -f base=main -F body=@pr-body.md`
      (write the body to a temporary file outside the repository first)
    - checks: `gh api repos/OWNER/REPO/commits/SHA/check-runs --jq '.check_runs[] | [.name, .status, .conclusion]'`
-   - merge: `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge -f merge_method=squash`
+   - merge: `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge -f merge_method=squash -f commit_title="<PR title> (#NUMBER)" -f commit_message="<2-4 line summary>"`
 
    CI may take a few minutes; poll the checks at most every 60 seconds, for at most 15 minutes.
 6. **Merge policy** (from `docs/WORKFLOW.md`):
    - Regular tasks: when CI is green and the reviewer found nothing blocking, squash-merge the PR.
+   - Always pass an explicit `commit_title` and `commit_message` to the squash merge (any tool).
+     Without them GitHub writes its default message, which appends a `Co-authored-by:` trailer
+     for every commit author other than the merger, and cloud-session commits are authored by
+     Claude. The message carries no attribution lines.
    - `[ARCH]` and `[USER]` tasks, and any PR that changes `docs/EVIDENCE-RULES.md`: leave open for
      the User.
    - If merging is not possible from this session, leave the PR open and say so.
