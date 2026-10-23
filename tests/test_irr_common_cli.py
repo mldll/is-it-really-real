@@ -199,3 +199,24 @@ def test_run_main_leaves_streams_without_reconfigure_unchanged(
         run_main(_summary_main, [])
     assert sys.stdout is stream
     assert stream.getvalue() == "title: Жизнь\nok\n"
+
+
+def test_run_main_reconfigures_a_stream_with_an_unknown_encoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class OddStream(io.StringIO):
+        encoding = "x-unknown-codec"
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.reconfigured: dict[str, str] = {}
+
+        def reconfigure(self, **kwargs: str) -> None:
+            self.reconfigured = kwargs
+
+    stream = OddStream()
+    monkeypatch.setattr(sys, "stdout", stream)
+    with pytest.raises(SystemExit) as excinfo:
+        run_main(_summary_main, [])
+    assert excinfo.value.code == 0
+    assert stream.reconfigured == {"encoding": "utf-8", "errors": "replace"}

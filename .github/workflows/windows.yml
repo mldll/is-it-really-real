@@ -1,7 +1,7 @@
 name: windows
 
 # Runs the offline test suite on native Windows, where Claude Code runs the skill's scripts.
-# Manual only (workflow_dispatch): triggered on main before the PR of each milestone's last task
+# On demand (workflow_dispatch), not on every PR: triggered on main before the PR of each milestone's last task
 # and before a [USER] runbook is prepared, and on demand (docs/WORKFLOW.md, "Windows check").
 # Format, lint and mypy (including `mypy --platform win32`) run in the Linux `ci` workflow.
 # No system tools (exiftool, ffmpeg): tests that need them skip, as on Linux CI (ADR-0005).

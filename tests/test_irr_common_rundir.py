@@ -29,7 +29,7 @@ def _can_create_symlinks() -> bool:
 
 needs_symlinks = pytest.mark.skipif(
     not _can_create_symlinks(),
-    reason="creating symlinks needs Developer Mode or admin rights on Windows",
+    reason="cannot create symlinks here (on Windows: needs Developer Mode or admin rights)",
 )
 windows_only = pytest.mark.skipif(
     sys.platform != "win32", reason="directory junctions exist only on Windows"

@@ -20,7 +20,8 @@ def test_verify_runs_mypy_for_windows() -> None:
 
 
 def test_ruff_flags_text_io_without_encoding(tmp_path: Path) -> None:
-    # PLW1514 is a ruff preview rule; pyproject.toml enables it alone (explicit-preview-rules).
+    # PLW1514 is a ruff preview rule; pyproject.toml selects it and enables it alone
+    # (explicit-preview-rules). No --select here: the test must fail if the config drops it.
     sample = tmp_path / "sample.py"
     sample.write_text(
         'from pathlib import Path\n\nTEXT = Path("x.txt").read_text()\n', encoding="utf-8"
@@ -36,8 +37,6 @@ def test_ruff_flags_text_io_without_encoding(tmp_path: Path) -> None:
             "json",
             "--config",
             str(REPO_ROOT / "pyproject.toml"),
-            "--select",
-            "PLW1514",
             str(sample),
         ],
         capture_output=True,

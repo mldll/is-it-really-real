@@ -115,8 +115,11 @@ def _ensure_utf8(stream: TextIO) -> None:
     reconfigure = getattr(stream, "reconfigure", None)
     if reconfigure is None or not encoding:
         return
-    if codecs.lookup(encoding).name == "utf-8":
-        return
+    try:
+        if codecs.lookup(encoding).name == "utf-8":
+            return
+    except LookupError:  # an encoding Python does not know: UTF-8 is still the safe choice
+        pass
     reconfigure(encoding="utf-8", errors="replace")
 
 
