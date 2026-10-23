@@ -1,6 +1,6 @@
 # M0-02: Create the `irr-dev` cloud environment and confirm CI runs
 
-- Status: ready
+- Status: done
 - Tags: [USER]
 - Depends on: M0-01
 - Read first: `docs/DEV-SETUP.md`
@@ -32,4 +32,11 @@ default environment.
 
 ## Outcome
 
-(filled in after the User confirms)
+The User created `irr-dev`. In a session on it, `exiftool -ver` printed `12.76`,
+`ffmpeg -version` printed `6.1.1-3ubuntu5`, and `scripts/dev/verify.sh` passed. The User
+confirmed the `ci` workflow is green on `main`. Results: `docs/validation/M0-02-cloud-environment.md`.
+
+## Follow-ups
+
+- Cloud sessions print a `UV_NATIVE_TLS` deprecation warning from `uv`; it comes from the
+  platform's environment, is harmless, and is documented in `docs/DEV-SETUP.md` section 2.
