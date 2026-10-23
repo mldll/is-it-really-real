@@ -16,18 +16,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: System tools
+      # System tools come from Ubuntu's signed packages. The downloaded .deb files are kept in the
+      # GitHub Actions cache, so most runs install offline and the (sometimes stalling) mirror is
+      # contacted only when the cache key changes: a new runner image or a new package list.
+      - name: System tools cache key
+        id: apt-key
+        run: echo "key=apt-debs-v1-$ImageOS-$ImageVersion-exiftool-ffmpeg" >> "$GITHUB_OUTPUT"
+      - name: Restore system tools cache
+        id: apt-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
+      - name: Download system tools
+        if: steps.apt-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
-        env:
-          DEBIAN_FRONTEND: noninteractive
         # Retries and a network timeout turn a stalled mirror into a retry instead of a hang;
         # the update step is not -qq so a stall shows which mirror it is waiting on. ffmpeg skips
         # recommended packages (GPU drivers, speech models); exiftool keeps its compression readers.
         run: |
           APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          DEBS="$HOME/apt-debs"
+          mkdir -p "$DEBS"
           sudo apt-get update $APT_OPTS
-          sudo apt-get install -y -qq $APT_OPTS libimage-exiftool-perl
-          sudo apt-get install -y -qq --no-install-recommends $APT_OPTS ffmpeg
+          sudo apt-get install -y -qq --download-only -o Dir::Cache::archives="$DEBS" $APT_OPTS \
+            libimage-exiftool-perl
+          sudo apt-get install -y -qq --download-only --no-install-recommends \
+            -o Dir::Cache::archives="$DEBS" $APT_OPTS ffmpeg
+          sudo rm -rf "$DEBS/partial" "$DEBS/lock"
+          sudo chown -R "$USER" "$DEBS"
+          ls "$DEBS"/*.deb | wc -l
+      - name: Save system tools cache
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
+      - name: Install system tools
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        # dpkg installs exactly the cached files (apt would look for repository versions instead).
+        # The set is complete for this runner image, which is part of the cache key.
+        run: |
+          sudo dpkg -i "$HOME"/apt-debs/*.deb > /dev/null
+          echo "exiftool $(exiftool -ver)"
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Verify (offline)
