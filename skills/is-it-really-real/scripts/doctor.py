@@ -102,9 +102,11 @@ class DoctorResult(BaseModel):
 def default_run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
     """Run `args` (no shell) and return (exit code, stdout).
 
-    The process gets its own session so that, on timeout, the whole process group is killed
-    (a wrapper script's children would otherwise keep the pipe open). Raises
-    subprocess.TimeoutExpired after `timeout_s` and OSError if the program cannot start.
+    On POSIX the process gets its own session so that, on timeout, the whole process group is
+    killed (a wrapper script's children would otherwise keep the pipe open). Windows has no
+    process groups to kill: only the process itself is terminated, and the wait after it is
+    bounded. Raises subprocess.TimeoutExpired after `timeout_s` and OSError if the program
+    cannot start.
     """
     proc = subprocess.Popen(  # noqa: S603 - argument list from shutil.which, never a shell
         list(args),
@@ -118,8 +120,11 @@ def default_run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
     try:
         stdout, _ = proc.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        if sys.platform == "win32":
+            proc.kill()
+        else:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
         # Bounded: a grandchild that left the group could otherwise keep the pipe open.
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.communicate(timeout=1.0)
