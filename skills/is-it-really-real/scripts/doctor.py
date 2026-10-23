@@ -63,14 +63,27 @@ Runner = Callable[[Sequence[str], float], tuple[int, str]]
 
 HINTS = {
     "python": "install Python 3.11 or newer (for example `uv python install 3.12`)",
-    "uv": "install uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`"
-    " (macOS: `brew install uv`)",
-    "exiftool": "install exiftool: Debian/Ubuntu `sudo apt-get install libimage-exiftool-perl`;"
-    " macOS `brew install exiftool`",
-    "ffmpeg": "install ffmpeg (includes ffprobe): Debian/Ubuntu `sudo apt-get install ffmpeg`;"
-    " macOS `brew install ffmpeg`",
     "workdir": "run from a directory you can write to; irr-runs/ and .irr-cache/ are created there",
     "net": "check network access or the cloud allowlist (docs/DEV-SETUP.md); optional service",
+}
+# Install commands by platform: "win32", "darwin", anything else is treated as Linux (ADR-0006).
+INSTALL_HINTS = {
+    "win32": {
+        "uv": "install uv: `winget install --id astral-sh.uv -e`",
+        "exiftool": "install exiftool: `winget install --id OliverBetz.ExifTool -e`",
+        "ffmpeg": "install ffmpeg (includes ffprobe): `winget install --id Gyan.FFmpeg -e`,"
+        " then open a new terminal so PATH updates",
+    },
+    "darwin": {
+        "uv": "install uv: `brew install uv`",
+        "exiftool": "install exiftool: `brew install exiftool`",
+        "ffmpeg": "install ffmpeg (includes ffprobe): `brew install ffmpeg`",
+    },
+    "linux": {
+        "uv": "install uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`",
+        "exiftool": "install exiftool: Debian/Ubuntu `sudo apt-get install libimage-exiftool-perl`",
+        "ffmpeg": "install ffmpeg (includes ffprobe): Debian/Ubuntu `sudo apt-get install ffmpeg`",
+    },
 }
 
 
@@ -150,6 +163,12 @@ class Environment:
     resolver: Callable[[str], list[str]] | None = None
     tool_timeout_s: float = TOOL_TIMEOUT_S
     probe_timeout_s: float = PROBE_TIMEOUT_S
+    platform: str = sys.platform
+
+
+def install_hint(env: Environment, tool: str) -> str:
+    """The install command for `tool` on `env.platform`; unknown platforms get the Linux one."""
+    return INSTALL_HINTS.get(env.platform, INSTALL_HINTS["linux"])[tool]
 
 
 def _query_tool(env: Environment, name: str, flag: str) -> tuple[Status, str]:
@@ -192,7 +211,7 @@ def check_python(env: Environment) -> Check:
 
 def check_simple_tool(env: Environment, name: str, flag: str) -> Check:
     status, detail = _query_tool(env, name, flag)
-    hint = None if status == "OK" else HINTS[name]
+    hint = None if status == "OK" else install_hint(env, name)
     return Check(id=name, required=True, status=status, detail=detail, hint=hint)
 
 
@@ -204,7 +223,9 @@ def check_ffmpeg(env: Environment) -> Check:
         return Check(id="ffmpeg", required=True, status="OK", detail=detail)
     status: Status = "MISSING" if any(s == "MISSING" for _, s, _ in failed) else "WARN"
     detail = "; ".join(detail for _, _, detail in failed)
-    return Check(id="ffmpeg", required=True, status=status, detail=detail, hint=HINTS["ffmpeg"])
+    return Check(
+        id="ffmpeg", required=True, status=status, detail=detail, hint=install_hint(env, "ffmpeg")
+    )
 
 
 def check_workdir(env: Environment) -> Check:

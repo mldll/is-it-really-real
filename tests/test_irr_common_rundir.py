@@ -4,6 +4,8 @@ import hashlib
 import os
 import re
 import stat
+import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,6 +15,35 @@ from irr_common.cli import BadInputError, ExitCode
 from irr_common.rundir import RUN_ID_RE, PathOutsideRunError, RunDir
 
 FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
+
+
+def _can_create_symlinks() -> bool:
+    """Probe the capability: Windows allows symlinks only with Developer Mode or admin rights."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            (Path(tmp) / "link").symlink_to(Path(tmp) / "target")
+        except OSError:
+            return False
+    return True
+
+
+needs_symlinks = pytest.mark.skipif(
+    not _can_create_symlinks(),
+    reason="creating symlinks needs Developer Mode or admin rights on Windows",
+)
+windows_only = pytest.mark.skipif(
+    sys.platform != "win32", reason="directory junctions exist only on Windows"
+)
+
+
+def make_junction(link: Path, target: Path) -> None:
+    """Create a Windows directory junction `link` -> `target` (no special rights needed)."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        raise OSError("directory junctions exist only on Windows")
 
 
 @pytest.fixture
@@ -121,6 +152,7 @@ def test_resolve_inside_rejects_absolute_paths_outside(run: RunDir, tmp_path: Pa
         run.resolve_inside(run.path.parent / (run.run_id + "-evil") / "x")
 
 
+@needs_symlinks
 def test_resolve_inside_rejects_symlink_pointing_outside(run: RunDir, tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -134,6 +166,7 @@ def test_resolve_inside_rejects_symlink_pointing_outside(run: RunDir, tmp_path: 
         run.subdir("link")
 
 
+@needs_symlinks
 def test_resolve_inside_accepts_symlink_staying_inside(run: RunDir) -> None:
     target = run.subdir("intake")
     (run.path / "alias").symlink_to(target, target_is_directory=True)
@@ -154,7 +187,8 @@ def test_copy_input_stores_read_only_copy(run: RunDir, subject: Path) -> None:
     assert stored.read_bytes() == b"fake jpeg bytes"
     mode = stat.S_IMODE(stored.stat().st_mode)
     assert mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH) == 0
-    if os.geteuid() != 0:  # root ignores permission bits
+    geteuid = getattr(os, "geteuid", None)  # POSIX only; Windows has no superuser bypass here
+    if geteuid is None or geteuid() != 0:  # root ignores permission bits
         with pytest.raises(PermissionError):
             stored.write_bytes(b"tamper")
 
@@ -186,6 +220,7 @@ def test_copy_input_rejects_missing_source(run: RunDir, tmp_path: Path) -> None:
         run.copy_input(tmp_path / "nope.jpg")
 
 
+@needs_symlinks
 def test_copy_input_refuses_symlink_in_input(run: RunDir, subject: Path) -> None:
     input_dir = run.subdir("input")
     (input_dir / "subject.jpg").symlink_to(run.path / "report.md")
@@ -194,6 +229,7 @@ def test_copy_input_refuses_symlink_in_input(run: RunDir, subject: Path) -> None
     assert not (run.path / "report.md").exists()
 
 
+@needs_symlinks
 def test_copy_input_refuses_input_dir_symlinked_elsewhere_in_run(
     run: RunDir, subject: Path
 ) -> None:
@@ -222,6 +258,7 @@ def test_resolve_inside_nul_byte_is_bad_input(run: RunDir) -> None:
         run.resolve_inside("nul\0byte")
 
 
+@needs_symlinks
 def test_resolve_inside_symlink_loop_is_not_an_internal_error(run: RunDir) -> None:
     (run.path / "loop").symlink_to(run.path / "loop")
     # Python 3.11/3.12 raise on loops (mapped to BadInputError); 3.13+ resolves them silently.
@@ -231,3 +268,34 @@ def test_resolve_inside_symlink_loop_is_not_an_internal_error(run: RunDir) -> No
         assert "cannot resolve" in err.message  # noqa: PT017
     else:
         assert resolved.is_relative_to(run.path)
+
+
+# --- M0-09 AC8: directory junctions on Windows behave like symlinks for the guard -------------
+
+
+@windows_only
+def test_resolve_inside_rejects_junction_pointing_outside(run: RunDir, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    make_junction(run.path / "link", outside)
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside("link/secret.txt")
+    with pytest.raises(PathOutsideRunError):
+        run.subdir("link")
+
+
+@windows_only
+def test_resolve_inside_accepts_junction_staying_inside(run: RunDir) -> None:
+    target = run.subdir("intake")
+    make_junction(run.path / "alias", target)
+    assert run.resolve_inside("alias/x.json") == target / "x.json"
+
+
+@windows_only
+def test_copy_input_refuses_input_dir_junctioned_elsewhere_in_run(
+    run: RunDir, subject: Path
+) -> None:
+    make_junction(run.path / "input", run.subdir("report"))
+    with pytest.raises(PathOutsideRunError, match="input"):
+        run.copy_input(subject)
+    assert list((run.path / "report").iterdir()) == []

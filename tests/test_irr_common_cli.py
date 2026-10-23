@@ -1,6 +1,8 @@
-"""Tests for irr_common.cli (M0-03 acceptance criteria 8 and 9)."""
+"""Tests for irr_common.cli (M0-03 acceptance criteria 8 and 9; M0-09 criterion 4)."""
 
 import argparse
+import io
+import sys
 from pathlib import Path
 
 import pytest
@@ -143,3 +145,57 @@ def test_print_summary_custom_max_and_embedded_newlines(
     assert capsys.readouterr().out.splitlines() == ["a", "b", "... (3 more lines)"]
     print_summary(["a", "b", "c"], None, max_lines=3)
     assert capsys.readouterr().out.splitlines() == ["a", "b", "c"]
+
+
+# --- M0-09 AC4: UTF-8 output on streams that are not UTF-8 (Windows pipes) -------------------
+
+
+def _summary_main(argv: list[str] | None) -> int:
+    print_summary(["title: Жизнь", "ok"], None)
+    return 0
+
+
+def test_run_main_writes_utf8_on_a_cp1252_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
+    monkeypatch.setattr(sys, "stdout", stream)
+    with pytest.raises(SystemExit) as excinfo:
+        run_main(_summary_main, [])
+    stream.flush()
+    assert excinfo.value.code == 0
+    assert raw.getvalue() == "title: Жизнь\nok\n".encode()
+
+
+def test_run_main_writes_utf8_errors_on_a_cp1252_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
+    monkeypatch.setattr(sys, "stderr", stream)
+
+    def main(argv: list[str] | None) -> int:
+        raise BadInputError("unreadable: Жизнь.jpg")
+
+    with pytest.raises(SystemExit) as excinfo:
+        run_main(main, [])
+    stream.flush()
+    assert excinfo.value.code == 2
+    assert raw.getvalue() == "error: unreadable: Жизнь.jpg\n".encode()
+
+
+def test_run_main_leaves_utf8_streams_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
+    monkeypatch.setattr(sys, "stdout", stream)
+    with pytest.raises(SystemExit):
+        run_main(_summary_main, [])
+    assert sys.stdout is stream
+    assert stream.errors == "strict"
+
+
+def test_run_main_leaves_streams_without_reconfigure_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stream = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", stream)
+    with pytest.raises(SystemExit):
+        run_main(_summary_main, [])
+    assert sys.stdout is stream
+    assert stream.getvalue() == "title: Жизнь\nok\n"

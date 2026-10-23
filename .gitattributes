@@ -1,0 +1,11 @@
+# Keep LF everywhere, including Windows checkouts (core.autocrlf=true on Windows CI runners):
+# verify.sh must run under bash, and hashed fixtures must stay byte-identical (ADR-0006).
+* text=auto eol=lf
+*.body binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.webp binary
+*.gif binary
+*.mp4 binary
+*.mov binary
