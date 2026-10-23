@@ -93,8 +93,8 @@ cheaper than retrofitting it.
 - A behavioural Windows bug (encoding, read-only files, junctions) can sit on `main` until the
   next milestone-end run. It is found before the User validates, but the fix may land in a
   different task than the change that caused it.
-- CI cost: about 2 minutes per run (estimate; M0-09 records the measured time), billed at 2x
-  while the repository is private, a few runs per milestone.
+- CI cost: about 35 s per run (measured in M0-09; 1 billed minute, x2 while the repository is
+  private), a few runs per milestone.
 - New scripts must follow the portability rules; the reviewer subagent checks them, and mypy
   win32, `PLW1514` and the Windows job catch most violations automatically.
 - Behaviour that depends on the OS (process groups, permission bits, symlinks vs junctions) must

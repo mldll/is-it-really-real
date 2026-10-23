@@ -1,6 +1,6 @@
 # M0-09: Windows portability: static checks, Windows CI workflow, fixes, doctor hints
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M0-08
 - Read first: `docs/decisions/0006-windows-runtime-support.md`, `docs/SCRIPT-CONTRACT.md`,
@@ -146,6 +146,53 @@ Detecting winget, or package managers other than winget/brew/apt.
 
 ## Decisions
 
+- AC1 checked by hand: with `os.geteuid()` back in a test, the win32 step fails with
+  `error: Module has no attribute "geteuid"; maybe "getpid"?  [attr-defined]`.
+- Read-only targets: `atomic_write_bytes` **refuses** them on every platform (`RefusedError`,
+  exit 4) instead of clearing the attribute. Read-only files in a run are input copies; refusing
+  protects them and matches what Windows does anyway. The check reads the mode bits, so root on
+  Linux gets the same result.
+- `_ensure_utf8` reconfigures stdout/stderr when the encoding is not UTF-8 or unknown to Python
+  (`LookupError`); streams without `reconfigure` (StringIO, pythonw's `None`) are left alone.
+- Workflow trigger deviates from the spec: besides `workflow_dispatch`, a `pull_request` trigger
+  filtered to changes of `windows.yml` itself. GitHub dispatches a workflow only once its file is
+  on the default branch, so without it the first run (AC6) was impossible before merge; later it
+  validates every change to the workflow.
+- PLW1514 is enabled through `pyproject.toml` (`preview = true`, `explicit-preview-rules = true`);
+  the AC2 test runs ruff without `--select`, so it fails if the config drops the rule.
+- Skips added (AC7):
+  - `needs_symlinks` on 5 tests in `tests/test_irr_common_rundir.py` (symlink escape, symlink
+    inside, symlink in `input/`, `input/` symlinked, symlink loop): the machine or filesystem
+    cannot create symlinks (Windows without Developer Mode or admin rights). Probes the capability.
+    GitHub's Windows runner runs as admin, so they run there.
+  - `windows_only` on the 3 junction tests: directory junctions exist only on Windows.
+- Failures found by the first Windows run and how they were fixed (none skipped):
+  1. `test_print_summary_short`: the summary printed `-> irr-runs\r\match\match.json`. Skill bug:
+     unquoted in Git Bash the backslashes are escapes. Fix: `print_summary` prints
+     `out_path.as_posix()`.
+  2. `test_atomic_write_text_file_mode_is_0644`, `test_atomic_write_bytes`: Windows has no
+     permission bits (`st_mode & 0o777` is `0o666`). Test fix: on Windows assert the file is
+     not read-only, on POSIX keep `0o644`.
+- The junction tests passed on the first run: `Path.resolve` follows junctions, so
+  `RunDir.resolve_inside` already refused them; no change to `rundir.py`.
+
 ## Outcome
 
+- Static checks: `verify.sh` runs `mypy --platform win32` (own cache dir); ruff `PLW1514` on;
+  `.gitattributes` keeps LF and marks fixtures/media binary.
+- Runtime fixes: UTF-8 stdout/stderr in `run_main`; `/` in summary output paths; read-only
+  targets refused by `atomic_write_bytes`; doctor install hints by platform (winget/brew/apt).
+- `.github/workflows/windows.yml`: offline pytest on `windows-latest`, on demand (plus PRs that
+  change the file). First green run:
+  <https://github.com/mldll/is-it-really-real/actions/runs/39995742005> (34 s).
+- Docs: `SCRIPT-CONTRACT.md` section 11, `WORKFLOW.md` "Windows check" (and pointers in the
+  `next-task`/`finish-task` skills), validation runbook platform rule, `TESTING.md`,
+  `DEV-SETUP.md`.
+
 ## Follow-ups
+
+- `actions/checkout@v4` and `astral-sh/setup-uv@v6` target Node.js 20, which the runners
+  report as deprecated (forced to Node 24). Bump both workflows when newer major versions are
+  adopted.
+- The winget package IDs were not tried by hand on Windows; the M2-08 runbook (first with a
+  Windows run) should confirm `doctor.py` hints work.
