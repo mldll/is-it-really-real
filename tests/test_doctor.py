@@ -338,6 +338,21 @@ def test_default_runner_kills_a_hanging_tool_within_the_timeout(tmp_path: Path) 
     assert time.monotonic() - start < 5
 
 
+def test_default_runner_kills_a_hanging_tool_without_process_groups_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # os.killpg and signal.SIGKILL do not exist on Windows; the runner must not reach them there.
+    def no_killpg(pid: int, sig: int) -> None:
+        raise AssertionError("os.killpg is POSIX-only")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "killpg", no_killpg, raising=False)
+    start = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        doctor.default_run([sys.executable, "-c", "import time; time.sleep(30)"], 0.5)
+    assert time.monotonic() - start < 5
+
+
 def test_default_runner_returns_code_and_stdout() -> None:
     assert doctor.default_run([sys.executable, "-c", "print('hi')"], 10) == (0, "hi\n")
 
