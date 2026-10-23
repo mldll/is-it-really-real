@@ -54,4 +54,6 @@ A kickoff task may have no spec file of its own. Its deliverable is always the s
    and recorded responses needed.
 3. Write an ADR for any decision that changes architecture, evidence rules, privacy or scope.
 4. Add, split or reorder milestone tasks in `PLAN.md` if needed.
-5. Open a PR summarising the key decisions in at most 15 bullets, and stop for User approval.
+5. Open a PR summarising the key decisions in at most 15 bullets; merge it when green (specs
+   stay unapproved until the User approves, `docs/WORKFLOW.md`, "Merge policy") and stop for
+   User approval before implementing the milestone.

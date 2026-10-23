@@ -93,8 +93,13 @@ uv add --group dev <package>              # dev-only dep
 - Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`).
 - No attribution in commits or PRs: no `Co-Authored-By` trailers, no session links, no
   "Generated with" lines (also enforced by `attribution` in `.claude/settings.json`).
-- Branch per task (`task/<ID>-<slug>` where the branch name is yours to choose), PR body per
-  `/finish-task`. Never force-push `main`.
+- **One task = one branch = one PR = one squash commit on `main`** (`docs/WORKFLOW.md`, "Branches
+  and history"). The User authorises Claude to create these branches in any session, including
+  cloud sessions that were assigned a different branch: `task/<ID>-<slug>` for plan tasks,
+  `fix/<slug>` for fixes found after a task merged. Each starts from the latest `main`; never
+  stack a branch on an unmerged one. PR body per `/finish-task`. Never force-push `main`.
+- Several tasks per session are fine; each gets its own branch and PR, merged before the next
+  starts.
 - Never commit run outputs (`irr-runs/`), caches (`.irr-cache/`), secrets, or media without a
   recorded licence (see `cases/README.md`).
 
