@@ -1,6 +1,6 @@
 # M0-06: `doctor.py` environment check
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M0-03, M0-04
 - Read first: `docs/SCRIPT-CONTRACT.md`, `docs/DEV-SETUP.md`, `docs/DATA-SOURCES.md`
@@ -65,6 +65,41 @@ them).
 
 ## Decisions
 
+- A required check passes only with status `OK`. A tool that is found but times out, cannot
+  start, or exits non-zero is `WARN` and still fails the exit code (it is not usable).
+- `offline` is informational and always `OK`; its `detail` says whether `IRR_OFFLINE=1` is set.
+- `net:<domain>` checks appear only with `--network`, sorted by host name. A 5xx after which
+  `irr_common.http` raises still counts as reachable, because an HTTP status arrived. Probes use
+  `max_retries=0` and a 10 s timeout so doctor stays quick.
+- `irr_common.http` writes live responses to its cache even with `ttl_s=0`; to keep "no files",
+  probes use a temporary cache directory that is deleted afterwards (nothing in the working
+  directory or `.irr-cache/`).
+- `workdir` uses `os.access` and existence checks only; it never creates `irr-runs/` or
+  `.irr-cache/`.
+- `result` adds `required_ok: bool` next to `checks` so agents need not recompute the exit rule.
+- The default subprocess runner starts tools in their own session and kills the process group on
+  timeout, so a wrapper script whose child hangs cannot keep the pipe open past the timeout.
+- Exceptions to `docs/SCRIPT-CONTRACT.md`, as the spec requires: a missing required tool exits 1
+  (not 3), because doctor's job is the check itself; the human summary has no `-> <path>` line
+  because doctor writes no file.
+- Probes read at most 1 MiB per response; tool output in `detail` is capped at 200 characters.
+
 ## Outcome
 
+`skills/is-it-really-real/scripts/doctor.py` checks Python, uv, exiftool, ffmpeg/ffprobe, the
+working directory and offline mode, and with `--network` probes four public service URLs through
+`irr_common.http`. `--json` prints an `irr.doctor/1` envelope; no files are written. Everything
+the script inspects is injectable (`Environment`); `tests/test_doctor.py` covers AC1-AC6. A real
+run in the cloud environment reported `web.archive.org` unreachable (ConnectError) while the other
+three probes answered.
+
 ## Follow-ups
+
+- Probe answers refused by policy (body over the limit, refused redirect) are logged with
+  `status=None` and shown as `WARN` "unreachable" even though the host answered; only the
+  wording is affected.
+- `web.archive.org` is unreachable from the `irr-dev` cloud environment: the proxy allows the
+  connection, then web.archive.org resets it during the TLS handshake (it blocks the cloud
+  provider's addresses). `archive.org` endpoints, including `archive.org/wayback/available`,
+  work. M3-00 should design `firstseen.py` to prefer the `archive.org` endpoints and treat
+  web.archive.org as possibly unavailable; live Wayback checks run on a local machine.
