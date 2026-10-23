@@ -658,11 +658,20 @@ def test_same_origin_redirect_keeps_caller_headers(tmp_path: Path, clock: Clock)
     assert server.requests[1].headers["x-api-key"] == "k"
 
 
-def test_https_to_http_redirect_is_refused(tmp_path: Path) -> None:
-    server = Server(httpx.Response(302, headers={"location": "http://api.example.org/x"}))
+@pytest.mark.parametrize(
+    ("start", "location"),
+    [
+        ("https://api.example.org/x", "http://api.example.org/x"),
+        ("https://api.example.org/x", "HTTP://api.example.org/x"),
+        ("HTTPS://api.example.org/x", "http://api.example.org/x"),
+    ],
+)
+def test_https_to_http_redirect_is_refused(tmp_path: Path, start: str, location: str) -> None:
+    server = Server(httpx.Response(302, headers={"location": location}))
     client = make_client(tmp_path, server.transport)
     with pytest.raises(BlockedAddressError, match="https to http"):
-        client.get("https://api.example.org/x")
+        client.get(start)
+    assert len(server.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -759,3 +768,27 @@ def test_accept_encoding_identity(tmp_path: Path, clock: Clock) -> None:
     server = Server(ok())
     make_client(tmp_path, server.transport).get("https://example.org/")
     assert server.requests[0].headers["accept-encoding"] == "identity"
+
+
+def test_cross_origin_307_with_body_is_refused(tmp_path: Path) -> None:
+    server = Server(httpx.Response(307, headers={"location": "https://other.example.net/p"}))
+    client = make_client(tmp_path, server.transport)
+    with pytest.raises(BlockedAddressError, match="request body"):
+        client.post_json("https://api.example.org/p", {"secret": "payload"})
+    assert len(server.requests) == 1
+
+
+def test_same_origin_307_keeps_body(tmp_path: Path, clock: Clock) -> None:
+    server = Server(httpx.Response(307, headers={"location": "/q"}), ok(b"done"))
+    client = make_client(tmp_path, server.transport)
+    client.post_json("https://api.example.org/p", {"a": 1})
+    assert [r.method for r in server.requests] == ["POST", "POST"]
+    assert json.loads(server.requests[1].content) == {"a": 1}
+
+
+@pytest.mark.parametrize("url", ["http://a]b.org/", "http://user@[x/"])
+def test_urls_urlsplit_rejects_are_bad_input(tmp_path: Path, url: str) -> None:
+    client = make_client(tmp_path, failing_transport())
+    with pytest.raises(BadInputError) as info:
+        client.get(url)
+    assert info.value.__context__ is None

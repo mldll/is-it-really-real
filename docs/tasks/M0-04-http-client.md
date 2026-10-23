@@ -107,7 +107,10 @@ Browser automation (M3-05), HTML parsing (M3-02), rate limiting across processes
 - Redirects are followed by hand (at most 5) so every hop passes the scheme and address checks.
   303, and 301/302 after a POST, switch to GET without a body. A redirect to another origin
   (scheme, host or port) drops the caller's request headers, which may carry credentials; an
-  https-to-http redirect is refused (`BlockedAddressError`).
+  https-to-http redirect is refused (`BlockedAddressError`; schemes compared case-insensitively),
+  and so is a 307/308 that would resend a request body to another origin.
+- A URL is accepted only if both `httpx.URL` and `urlsplit` parse it, so every accepted URL has
+  its own redacted form and cache key; others are `BadInputError`.
 - Scheme checks also apply offline; host resolution happens only online.
 - Offline replay ignores `ttl_s` (stale cache is better than a miss); fixtures are checked before
   the cache. Online, fixtures are not consulted.
@@ -154,6 +157,10 @@ dependency. Decisions above record where the spec left room.
 - `timeout_s` is per operation (connect, read, ...), not an overall deadline, and the default
   resolver (`getaddrinfo`) has no timeout; a slow-drip server can hold a call for long. Add an
   overall deadline if M3 fetching shows the need.
+- `Accept-Encoding: identity` only helps with servers that honour it; a server that sends
+  `content-encoding: gzip` anyway is still decoded by httpx, and one decoded chunk can overshoot
+  `max_bytes` by the compression ratio (bounded, but large). Close it by refusing non-identity
+  encodings or decoding `iter_raw()` incrementally with a bound, before M3-02 fetches arbitrary pages.
 - Redaction covers exactly the parameter names in the spec. Names such as `client_secret`,
   `api-key`, `subscription-key` or `sig`, and credentials in headers (`X-Goog-Api-Key`), are
   not redacted in URLs; extend `SECRET_PARAMS` when a data source in `docs/DATA-SOURCES.md` uses

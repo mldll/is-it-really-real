@@ -6,6 +6,7 @@ request for the output envelope, and replays recorded fixtures offline without o
 socket. Format of cache entries and fixtures: tests/fixtures/http/README.md.
 """
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -135,6 +136,25 @@ def _is_ascii_digits(value: str) -> bool:
 def _same_origin(a: str, b: str) -> bool:
     ua, ub = httpx.URL(a), httpx.URL(b)
     return (ua.scheme, ua.host, ua.port) == (ub.scheme, ub.host, ub.port)
+
+
+def _parse_url(url: str) -> httpx.URL | None:
+    """Parse with httpx, requiring `urlsplit` to agree so every accepted URL has its own key."""
+    try:
+        urlsplit(url)
+        return httpx.URL(url)
+    except (httpx.InvalidURL, ValueError):
+        return None
+
+
+def _redirect_target(current: str, location: str) -> tuple[str, bool]:
+    """Resolve a Location header against `current`; return (target, is_cross_origin)."""
+    target: str | None = None
+    with contextlib.suppress(ValueError):
+        target = urljoin(current, location)
+    if target is None or _parse_url(target) is None:
+        raise UnavailableError(f"invalid redirect location from {redact_url(current)}")
+    return target, not _same_origin(current, target)
 
 
 def _retry_after_s(value: str | None) -> float | None:
@@ -379,14 +399,8 @@ class HttpClient:
             try:
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECT_STATUSES and location:
-                    try:
-                        target = urljoin(current, location)
-                        cross_origin = not _same_origin(current, target)
-                    except (ValueError, httpx.InvalidURL):
-                        raise UnavailableError(
-                            f"invalid redirect location from {redact_url(current)}"
-                        ) from None
-                    if current.startswith("https:") and target.startswith("http:"):
+                    target, cross_origin = _redirect_target(current, location)
+                    if httpx.URL(current).scheme == "https" and httpx.URL(target).scheme == "http":
                         raise BlockedAddressError(
                             f"refused redirect from https to http: {redact_url(target)}"
                         )
@@ -398,6 +412,11 @@ class HttpClient:
                     ):
                         method, body = "GET", b""
                         headers = {k: v for k, v in headers.items() if k.lower() != "content-type"}
+                    if cross_origin and body:
+                        raise BlockedAddressError(
+                            "refused to resend a request body to another origin: "
+                            f"{redact_url(target)}"
+                        )
                     continue
                 content = self._read_limited(response, url)
                 resp_headers = {k.lower(): v for k, v in response.headers.items()}
@@ -428,10 +447,10 @@ class HttpClient:
         With `resolve`, the host is resolved and every address must be global. This check
         does not pin the address httpx then connects to (DNS rebinding is not prevented).
         """
-        try:
-            parsed = httpx.URL(url)
-        except (httpx.InvalidURL, ValueError):
-            raise BadInputError(f"invalid URL: {redact_url(url)}") from None
+        parsed = _parse_url(url)
+        if parsed is None:
+            # Raised outside any except block: no parser exception stays in __context__.
+            raise BadInputError(f"invalid URL: {redact_url(url)}")
         redacted = redact_url(url)
         if parsed.scheme not in ("http", "https"):
             raise BlockedAddressError(
