@@ -1,0 +1,151 @@
+"""Run directories: creation, opening, sub-directories and path guards.
+
+A run directory holds every file a run produces (docs/ARCHITECTURE.md, "Run directory").
+All paths a script reads from or writes to inside a run go through `RunDir.resolve_inside`,
+which refuses anything that would end up outside the run, including via symlinks.
+"""
+
+import contextlib
+import re
+import shutil
+import stat
+from pathlib import Path
+
+from irr_common import envelope
+from irr_common.cli import BadInputError, RefusedError
+from irr_common.envelope import RUN_ID_RE, InputRef
+from irr_common.hashing import sha256_file
+
+__all__ = ["RUN_ID_RE", "PathOutsideRunError", "RunDir"]
+
+_SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
+
+
+class PathOutsideRunError(RefusedError):
+    """A path resolves outside the run directory (exit 4)."""
+
+
+class RunDir:
+    """An existing run directory. Construct with `RunDir.create` or `RunDir.open`."""
+
+    def __init__(self, path: Path, run_id: str):
+        self.path = path
+        self.run_id = run_id
+
+    @classmethod
+    def create(cls, root: Path, subject: Path, run_id: str | None = None) -> "RunDir":
+        """Create a new run directory `<root>/<run-id>` for `subject`.
+
+        The run ID is `YYYYMMDDTHHMMSSZ-<first 8 hex of sha256(subject)>` from `utc_now()`
+        unless given. Raises BadInputError if the subject is not a file, the run ID is
+        malformed, or the directory already exists (runs are never reused silently).
+        """
+        if not subject.is_file():
+            raise BadInputError(f"subject is not a readable file: {subject}")
+        if run_id is None:
+            stamp = envelope.utc_now().strftime("%Y%m%dT%H%M%SZ")
+            run_id = f"{stamp}-{sha256_file(subject)[:8]}"
+        if not re.fullmatch(RUN_ID_RE, run_id):
+            raise BadInputError(f"invalid run ID {run_id!r}", hint="expected YYYYMMDDTHHMMSSZ-hex8")
+        root.mkdir(parents=True, exist_ok=True)
+        path = root.resolve() / run_id
+        try:
+            path.mkdir()
+        except FileExistsError as err:
+            raise BadInputError(
+                f"run directory already exists: {path}",
+                hint="pass --run to continue that run, or wait a second for a new run ID",
+            ) from err
+        return cls(path, run_id)
+
+    @classmethod
+    def open(cls, path: Path) -> "RunDir":
+        """Open an existing run directory whose name is a valid run ID.
+
+        Raises BadInputError if it does not exist, is not a directory, or is badly named.
+        """
+        if not path.is_dir():
+            raise BadInputError(f"run directory does not exist: {path}")
+        resolved = path.resolve()
+        if not re.fullmatch(RUN_ID_RE, resolved.name):
+            raise BadInputError(
+                f"not a run directory (name is not a run ID): {path}",
+                hint="expected a directory named YYYYMMDDTHHMMSSZ-hex8",
+            )
+        return cls(resolved, resolved.name)
+
+    def subdir(self, name: str) -> Path:
+        """Return `<run>/<name>`, creating it if needed. `name` must be one safe path segment."""
+        if not _SEGMENT_RE.fullmatch(name):
+            raise BadInputError(f"invalid sub-directory name {name!r}")
+        path = self.resolve_inside(name)
+        path.mkdir(exist_ok=True)
+        return path
+
+    def resolve_inside(self, p: str | Path) -> Path:
+        """Resolve `p` (relative to the run, or absolute) and require it to stay inside the run.
+
+        Symlinks are followed, so a link inside the run that points outside is refused. The
+        path need not exist. Raises PathOutsideRunError (exit 4) on any escape and
+        BadInputError (exit 2) for unresolvable paths (symlink loops, NUL bytes). A path that
+        passes this check is inside the run now; it does not stop later symlink changes.
+        """
+        candidate = Path(p)
+        if not candidate.is_absolute():
+            candidate = self.path / candidate
+        try:
+            resolved = candidate.resolve()
+        except (OSError, RuntimeError, ValueError) as err:  # symlink loop, NUL byte
+            raise BadInputError(f"cannot resolve path {p!r}: {err}") from err
+        if not resolved.is_relative_to(self.path):
+            raise PathOutsideRunError(
+                f"path is outside the run directory: {p}",
+                hint=f"use a path inside {self.path}",
+            )
+        return resolved
+
+    def relative(self, p: Path) -> str:
+        """Return `p` as a POSIX-style path relative to the run directory (guarded)."""
+        return self.resolve_inside(p).relative_to(self.path).as_posix()
+
+    def copy_input(self, src: Path) -> InputRef:
+        """Copy `src` into `input/` as a read-only file and return its reference.
+
+        The original name is kept; if a different file already has that name, a suffix
+        (`-2`, `-3`, ...) is added. Copying the same content twice returns the existing copy.
+        A failed copy leaves no partial file. Raises BadInputError if `src` is not a readable
+        file and PathOutsideRunError if `input/` or the target name is a symlink.
+        """
+        if not src.is_file():
+            raise BadInputError(f"input is not a readable file: {src}")
+        digest = sha256_file(src)
+        input_dir = self.subdir("input")
+        if input_dir != self.path / "input":
+            raise PathOutsideRunError(
+                "input/ is a symlink", hint="input/ must be a plain directory in the run"
+            )
+        stem, suffix = Path(src.name).stem, Path(src.name).suffix
+        n = 1
+        while True:
+            name = src.name if n == 1 else f"{stem}-{n}{suffix}"
+            target = input_dir / name
+            if target.is_symlink():
+                raise PathOutsideRunError(
+                    f"refusing to copy onto a symlink in input/: {target}",
+                    hint="remove the symlink; input/ holds plain copies only",
+                )
+            if target.exists():
+                if target.is_file() and sha256_file(target) == digest:
+                    return InputRef(path=self.relative(target), sha256=digest)
+                n += 1
+                continue
+            try:
+                with src.open("rb") as fin, target.open("xb") as fout:
+                    shutil.copyfileobj(fin, fout)
+            except BaseException:
+                with contextlib.suppress(FileNotFoundError):
+                    target.unlink()
+                raise
+            target.chmod(_READ_ONLY)
+            return InputRef(path=self.relative(target), sha256=sha256_file(target))

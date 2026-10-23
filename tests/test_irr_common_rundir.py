@@ -1,0 +1,233 @@
+"""Tests for irr_common.rundir (M0-03 acceptance criteria 5, 6 and 7)."""
+
+import hashlib
+import os
+import re
+import stat
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from irr_common import envelope
+from irr_common.cli import BadInputError, ExitCode
+from irr_common.rundir import RUN_ID_RE, PathOutsideRunError, RunDir
+
+FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
+
+
+@pytest.fixture
+def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    monkeypatch.setattr(envelope, "utc_now", lambda: FIXED_NOW)
+    return FIXED_NOW
+
+
+@pytest.fixture
+def subject(tmp_path: Path) -> Path:
+    path = tmp_path / "src" / "subject.jpg"
+    path.parent.mkdir()
+    path.write_bytes(b"fake jpeg bytes")
+    return path
+
+
+@pytest.fixture
+def run(tmp_path: Path, subject: Path, fixed_clock: datetime) -> RunDir:
+    return RunDir.create(tmp_path / "irr-runs", subject)
+
+
+def test_create_derives_run_id_from_clock_and_subject_hash(
+    tmp_path: Path, subject: Path, fixed_clock: datetime
+) -> None:
+    run = RunDir.create(tmp_path / "irr-runs", subject)
+    digest = hashlib.sha256(b"fake jpeg bytes").hexdigest()
+    assert run.run_id == f"20260304T050607Z-{digest[:8]}"
+    assert re.fullmatch(RUN_ID_RE, run.run_id)
+    assert run.path == (tmp_path / "irr-runs" / run.run_id).resolve()
+    assert run.path.is_dir()
+
+
+def test_create_twice_with_same_id_is_rejected(
+    tmp_path: Path, subject: Path, fixed_clock: datetime
+) -> None:
+    RunDir.create(tmp_path / "irr-runs", subject)
+    with pytest.raises(BadInputError, match="already exists") as info:
+        RunDir.create(tmp_path / "irr-runs", subject)
+    assert info.value.code == ExitCode.BAD_INPUT
+
+
+def test_create_with_explicit_run_id(tmp_path: Path, subject: Path) -> None:
+    run = RunDir.create(tmp_path, subject, run_id="20200101T000000Z-deadbeef")
+    assert run.run_id == "20200101T000000Z-deadbeef"
+    with pytest.raises(BadInputError, match="run ID"):
+        RunDir.create(tmp_path, subject, run_id="../escape")
+
+
+def test_create_requires_existing_subject_file(tmp_path: Path) -> None:
+    with pytest.raises(BadInputError, match="subject"):
+        RunDir.create(tmp_path, tmp_path / "missing.jpg")
+    with pytest.raises(BadInputError, match="subject"):
+        RunDir.create(tmp_path, tmp_path)
+
+
+def test_open_existing_run(run: RunDir) -> None:
+    reopened = RunDir.open(run.path)
+    assert reopened.run_id == run.run_id
+    assert reopened.path == run.path
+
+
+def test_open_rejects_missing_or_badly_named_directory(tmp_path: Path) -> None:
+    with pytest.raises(BadInputError, match="does not exist"):
+        RunDir.open(tmp_path / "20260101T000000Z-00000000")
+    bad = tmp_path / "not-a-run"
+    bad.mkdir()
+    with pytest.raises(BadInputError, match="run ID"):
+        RunDir.open(bad)
+
+
+def test_subdir_created_on_demand(run: RunDir) -> None:
+    path = run.subdir("intake")
+    assert path == run.path / "intake"
+    assert path.is_dir()
+    assert run.subdir("intake") == path
+
+
+@pytest.mark.parametrize("name", ["..", ".", "", "a/b", "/abs", "a\\b", ".hidden"])
+def test_subdir_rejects_unsafe_names(run: RunDir, name: str) -> None:
+    with pytest.raises(BadInputError):
+        run.subdir(name)
+
+
+def test_resolve_inside_accepts_nested_relative_paths(run: RunDir) -> None:
+    assert run.resolve_inside("search/candidates/a.jpg") == run.path / "search/candidates/a.jpg"
+    assert run.resolve_inside(Path("match") / "x" / ".." / "y") == run.path / "match" / "y"
+    assert run.resolve_inside(run.path / "report" / "r.md") == run.path / "report" / "r.md"
+    assert run.resolve_inside(".") == run.path
+
+
+@pytest.mark.parametrize("bad", ["..", "../other", "a/../../x", "input/../../.."])
+def test_resolve_inside_rejects_dotdot_escapes(run: RunDir, bad: str) -> None:
+    with pytest.raises(PathOutsideRunError) as info:
+        run.resolve_inside(bad)
+    assert info.value.code == ExitCode.REFUSED
+    assert int(info.value.code) == 4
+
+
+def test_resolve_inside_rejects_absolute_paths_outside(run: RunDir, tmp_path: Path) -> None:
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside(tmp_path / "elsewhere.json")
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside("/etc/passwd")
+    # A sibling whose name merely starts with the run ID is still outside.
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside(run.path.parent / (run.run_id + "-evil") / "x")
+
+
+def test_resolve_inside_rejects_symlink_pointing_outside(run: RunDir, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (run.path / "link").symlink_to(outside, target_is_directory=True)
+    (run.path / "filelink").symlink_to(outside / "f.txt")
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside("link/secret.txt")
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside("filelink")
+    with pytest.raises(PathOutsideRunError):
+        run.subdir("link")
+
+
+def test_resolve_inside_accepts_symlink_staying_inside(run: RunDir) -> None:
+    target = run.subdir("intake")
+    (run.path / "alias").symlink_to(target, target_is_directory=True)
+    assert run.resolve_inside("alias/x.json") == target / "x.json"
+
+
+def test_relative_is_posix_and_guarded(run: RunDir, tmp_path: Path) -> None:
+    assert run.relative(run.path / "search" / "candidates" / "a.jpg") == "search/candidates/a.jpg"
+    with pytest.raises(PathOutsideRunError):
+        run.relative(tmp_path / "x")
+
+
+def test_copy_input_stores_read_only_copy(run: RunDir, subject: Path) -> None:
+    ref = run.copy_input(subject)
+    stored = run.path / "input" / "subject.jpg"
+    assert ref.path == "input/subject.jpg"
+    assert ref.sha256 == hashlib.sha256(b"fake jpeg bytes").hexdigest()
+    assert stored.read_bytes() == b"fake jpeg bytes"
+    mode = stat.S_IMODE(stored.stat().st_mode)
+    assert mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH) == 0
+    if os.geteuid() != 0:  # root ignores permission bits
+        with pytest.raises(PermissionError):
+            stored.write_bytes(b"tamper")
+
+
+def test_copy_input_same_file_twice_is_idempotent(run: RunDir, subject: Path) -> None:
+    first = run.copy_input(subject)
+    second = run.copy_input(subject)
+    assert first == second
+    assert sorted(p.name for p in (run.path / "input").iterdir()) == ["subject.jpg"]
+
+
+def test_copy_input_does_not_overwrite_different_file(
+    run: RunDir, subject: Path, tmp_path: Path
+) -> None:
+    other = tmp_path / "other" / "subject.jpg"
+    other.parent.mkdir()
+    other.write_bytes(b"different content")
+    first = run.copy_input(subject)
+    second = run.copy_input(other)
+    assert first.path == "input/subject.jpg"
+    assert second.path == "input/subject-2.jpg"
+    assert (run.path / "input" / "subject.jpg").read_bytes() == b"fake jpeg bytes"
+    assert (run.path / "input" / "subject-2.jpg").read_bytes() == b"different content"
+    assert second.sha256 == hashlib.sha256(b"different content").hexdigest()
+
+
+def test_copy_input_rejects_missing_source(run: RunDir, tmp_path: Path) -> None:
+    with pytest.raises(BadInputError):
+        run.copy_input(tmp_path / "nope.jpg")
+
+
+def test_copy_input_refuses_symlink_in_input(run: RunDir, subject: Path) -> None:
+    input_dir = run.subdir("input")
+    (input_dir / "subject.jpg").symlink_to(run.path / "report.md")
+    with pytest.raises(PathOutsideRunError, match="symlink"):
+        run.copy_input(subject)
+    assert not (run.path / "report.md").exists()
+
+
+def test_copy_input_refuses_input_dir_symlinked_elsewhere_in_run(
+    run: RunDir, subject: Path
+) -> None:
+    (run.path / "input").symlink_to(run.subdir("report"), target_is_directory=True)
+    with pytest.raises(PathOutsideRunError, match="input"):
+        run.copy_input(subject)
+    assert list((run.path / "report").iterdir()) == []
+
+
+def test_copy_input_failure_leaves_no_partial_file(
+    run: RunDir, subject: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    def failing_copy(fsrc: object, fdst: object, length: int = 0) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copyfileobj", failing_copy)
+    with pytest.raises(OSError, match="disk full"):
+        run.copy_input(subject)
+    assert list((run.path / "input").iterdir()) == []
+
+
+def test_resolve_inside_nul_byte_is_bad_input(run: RunDir) -> None:
+    with pytest.raises(BadInputError, match="cannot resolve"):
+        run.resolve_inside("nul\0byte")
+
+
+def test_resolve_inside_symlink_loop_is_not_an_internal_error(run: RunDir) -> None:
+    (run.path / "loop").symlink_to(run.path / "loop")
+    # Python 3.11/3.12 raise on loops (mapped to BadInputError); 3.13+ resolves them silently.
+    try:
+        resolved = run.resolve_inside("loop/x")
+    except BadInputError as err:
+        assert "cannot resolve" in err.message  # noqa: PT017
+    else:
+        assert resolved.is_relative_to(run.path)

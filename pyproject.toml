@@ -8,7 +8,9 @@ requires-python = ">=3.11"
 # Runtime dependencies of the skill scripts. Every script also declares its own
 # dependencies in a PEP 723 header; scripts/dev/check_inline_deps.py (task M0-07)
 # keeps the two in sync. Add dependencies with `uv add <pkg>`.
-dependencies = []
+dependencies = [
+    "pydantic>=2.7",
+]
 
 [dependency-groups]
 dev = [
@@ -42,6 +44,7 @@ mypy_path = "skills/is-it-really-real/scripts"
 files = ["skills/is-it-really-real/scripts", "tests"]
 explicit_package_bases = true
 warn_unreachable = true
+plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 module = ["tests.*", "conftest"]
@@ -57,3 +60,8 @@ markers = [
 
 [tool.coverage.run]
 source = ["skills/is-it-really-real/scripts"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
