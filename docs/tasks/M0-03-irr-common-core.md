@@ -151,8 +151,8 @@ the only addition is `jsonio.py` in the ARCHITECTURE code layout.
 ## Follow-ups
 
 - Scripts that take `--out` should refuse paths under `input/` (`atomic_write_text` replaces
-  read-only files); decide in the first script task that writes outputs (M0-06 / M1-06).
+  read-only files); decide in the first script task that writes outputs (carried over to M1-06).
 - `docs/SCRIPT-CONTRACT.md` section 3 says `--run DIR` is "created if missing", while
-  `RunDir.open` requires an existing run; reconcile when the first script wires `--run`.
+  `RunDir.open` requires an existing run; reconcile when the first script wires `--run` (carried over to M1-06).
 - `_load_json` has no size limit and does not map `RecursionError` from deeply nested JSON to
   exit 2; low risk because envelopes are written by the project itself.
