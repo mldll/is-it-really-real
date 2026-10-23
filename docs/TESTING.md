@@ -53,6 +53,11 @@ response use `httpx.MockTransport` instead.
 | `live` | talks to real external services | the User's machine: `uv run pytest -m live` |
 | `slow` | longer than a few seconds | everywhere; keep rare |
 
+Tests that need a system tool (exiftool, ffmpeg) skip when it is missing, with
+`pytest.mark.skipif(shutil.which("<tool>") is None, ...)`. CI installs no system tools until M2
+([ADR 0005](decisions/0005-ci-system-tools.md)), so these tests run in the cloud environment and
+locally only.
+
 ## Coverage targets
 
 - `irr_common/board*` and `scripts/board.py`: at least 95% line coverage and all invariants.

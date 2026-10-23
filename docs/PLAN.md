@@ -32,7 +32,7 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 
 ## M2 Intake
 
-- [ ] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates)
+- [ ] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates; bring exiftool/ffmpeg back into CI, see ADR-0005)
 - [ ] M2-01 Hashes and thumbnails (sha256, pHash, dHash)
 - [ ] M2-02 Metadata extraction (EXIF/XMP/IPTC via exiftool, Pillow fallback)
 - [ ] M2-03 C2PA manifest reading and validation
