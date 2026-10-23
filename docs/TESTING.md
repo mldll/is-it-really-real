@@ -65,7 +65,7 @@ The skill's scripts must run on native Windows
 
 - `verify.sh` runs `mypy --platform win32` over all configured files (tests included) and ruff
   `PLW1514` (text I/O without `encoding`).
-- The `windows` workflow runs `pytest` (offline) on `windows-latest` at milestone ends and before
+- The `windows` workflow runs `pytest` (offline) on `windows-latest` with Python 3.11 and 3.14 at milestone ends and before
   `[USER]` validation (`docs/WORKFLOW.md`, "Windows check"); about 35 s per run (first green run, 2026-10-23).
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe

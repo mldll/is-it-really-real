@@ -91,6 +91,9 @@ class RunDir:
         BadInputError (exit 2) for unresolvable paths (symlink loops, NUL bytes). A path that
         passes this check is inside the run now; it does not stop later symlink changes.
         """
+        if "\0" in str(p):
+            # Checked here, not left to resolve(): some Python versions on Windows accept it.
+            raise BadInputError(f"path contains a NUL byte: {p!r}")
         candidate = Path(p)
         if not candidate.is_absolute():
             candidate = self.path / candidate

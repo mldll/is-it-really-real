@@ -254,8 +254,20 @@ def test_copy_input_failure_leaves_no_partial_file(
 
 
 def test_resolve_inside_nul_byte_is_bad_input(run: RunDir) -> None:
-    with pytest.raises(BadInputError, match="cannot resolve"):
+    with pytest.raises(BadInputError, match="NUL"):
         run.resolve_inside("nul\0byte")
+
+
+def test_resolve_inside_nul_byte_is_bad_input_when_resolve_does_not_raise(
+    run: RunDir, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Some Python versions on Windows resolve a path with a NUL byte without raising; the guard
+    # must not depend on that (found on a local Windows run, M0-09).
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: self)
+    with pytest.raises(BadInputError, match="NUL"):
+        run.resolve_inside("nul\0byte")
+    with pytest.raises(BadInputError, match="NUL"):
+        run.resolve_inside(Path("sub") / "a\0b")
 
 
 @needs_symlinks
