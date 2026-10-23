@@ -28,16 +28,41 @@ the `evidence-auditor` subagent for board changes.
 | Tag | Meaning | What Claude does |
 |---|---|---|
 | (none) | regular implementation task | implement, verify, merge per policy |
-| `[ARCH]` | architecture/rules/scope decision | write specs, ADRs or walkthroughs; open PR; stop for User approval |
+| `[ARCH]` | architecture/rules/scope decision | write specs, ADRs or walkthroughs; merge the PR when green (ADR stays `proposed`); stop for User approval before dependent work |
 | `[USER]` | needs the User (real data, accounts, local machine) | write a runbook in `docs/validation/`; stop |
 
 Each milestone starts with an `-00 [ARCH]` task that expands the outline specs into detailed specs
 with acceptance criteria. This is the main User review point for the milestone.
 
+## Branches and history
+
+Goal: `main` reads as one commit per task or fix, so the User can review the history in one go.
+
+- **One task = one branch = one PR = one squash commit.** The repository allows squash merging
+  only. Commit title: `<type>(<scope>): <summary> (<task ID>) (#<PR>)`; message: 2-4 lines.
+- Branch names: `task/<ID>-<slug>` for a plan task, `fix/<slug>` for a fix found after a task
+  merged (the PR names the task it fixes), `docs/<slug>` or `chore/<slug>` for work outside the
+  plan. Claude creates them in any session (authorised in `CLAUDE.md`), always from the latest
+  `main`.
+- Several tasks in one session: finish and merge task A's PR, then branch task B from the updated
+  `main`. Never stack branches or put two tasks in one PR.
+- Commits on a branch may be small and are authored by the session (cloud sessions sign them as
+  Claude); the squash merge replaces them with one commit by the User's account.
+- A follow-up found during review of the same PR goes into that PR; one found after the merge
+  gets its own `fix/` PR.
+- Merged branches are deleted (GitHub setting "Automatically delete head branches").
+
 ## Merge policy
 
-- Regular tasks: squash-merge when CI is green and the `reviewer` reports nothing blocking.
-- `[ARCH]` / `[USER]` tasks and any change to `docs/EVIDENCE-RULES.md`: PR stays open for the User.
+- Every task type, `[ARCH]` and `[USER]` included: Claude squash-merges when CI is green and the
+  `reviewer` reports nothing blocking.
+- `[ARCH]`: the merge does not mean approval. A new ADR is merged with `Status: proposed` and the
+  task spec with `Status: awaiting-user`; tasks that depend on it do not start until the User
+  approves (ADR `accepted`, spec `done`, recorded in a small follow-up commit or the next task's
+  PR). Changes requested by the User go in a new PR.
+- `[USER]`: the runbook PR is merged; the task stays `awaiting-user` until the User's results
+  are recorded.
+- Exception: a PR that changes `docs/EVIDENCE-RULES.md` stays open until the User approves it.
 - If a session cannot merge, it leaves the PR open and says so.
 
 ## When to ask the User

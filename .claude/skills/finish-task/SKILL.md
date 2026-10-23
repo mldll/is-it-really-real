@@ -15,8 +15,10 @@ disable-model-invocation: true
    - make sure "Decisions" and "Follow-ups" are current.
 3. **`docs/PLAN.md`:** tick the task (`- [x]`) only when its status is `done`. Add new follow-up
    tasks to the right milestone if they are needed before the milestone can finish.
-4. **Commit** with a Conventional Commit subject that names the task, for example
-   `feat(board): evidence intake with caps and quote checks (M1-02)`.
+4. **Commit** on the task branch (`task/<ID>-<slug>`, never another task's branch) with a
+   Conventional Commit subject that names the task, for example
+   `feat(board): evidence intake with caps and quote checks (M1-02)`. The PR title uses the same
+   form; it becomes the squash commit on `main`.
 5. **Push** the branch and **open a PR** whose body contains:
    - Summary (3-6 bullets)
    - Acceptance criteria checklist copied from the spec, each ticked with the test that covers it
@@ -34,13 +36,17 @@ disable-model-invocation: true
 
    CI may take a few minutes; poll the checks at most every 60 seconds, for at most 15 minutes.
 6. **Merge policy** (from `docs/WORKFLOW.md`):
-   - Regular tasks: when CI is green and the reviewer found nothing blocking, squash-merge the PR.
+   - Every task type (`[ARCH]` and `[USER]` included): when CI is green and the reviewer found
+     nothing blocking, squash-merge the PR. Title `<PR title> (#NUMBER)`, where the PR title
+     already ends with the task ID. An `[ARCH]` merge is not approval: the ADR stays `proposed`
+     and the spec `awaiting-user` until the User approves.
    - Always pass an explicit `commit_title` and `commit_message` to the squash merge (any tool).
      Without them GitHub writes its default message, which appends a `Co-authored-by:` trailer
      for every commit author other than the merger, and cloud-session commits are authored by
      Claude. The message carries no attribution lines.
-   - `[ARCH]` and `[USER]` tasks, and any PR that changes `docs/EVIDENCE-RULES.md`: leave open for
-     the User.
+   - A PR that changes `docs/EVIDENCE-RULES.md`: leave open for the User.
+   - After the merge: `git fetch origin main`. A next task in the same session starts on a new
+     branch from `origin/main` (`/next-task` step 3), never on this one.
    - If merging is not possible from this session, leave the PR open and say so.
 7. **Report to the User** in at most 10 lines: task, PR link, merged or waiting, anything needing
    their attention, and the next task ID.

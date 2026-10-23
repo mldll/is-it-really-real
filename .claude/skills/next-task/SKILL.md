@@ -31,15 +31,23 @@ Follow these steps in order. Do not skip the stopping points.
    board, gates, or verdicts.
 3. Check the code that the spec names, so the plan matches what exists.
 
-## 3. Branch on the task type
+## 3. Create the task branch
+
+`git fetch origin main && git checkout -B task/<ID>-<slug> origin/main` (`docs/WORKFLOW.md`,
+"Branches and history"). Do this even if the session was assigned another branch, and for each
+further task in the same session after the previous task's PR is merged.
+
+## 3a. Branch on the task type
 
 - **`[ARCH]` task:** produce the deliverable named in the spec (expanded task specs, an ADR, a
-  walkthrough). Run `/verify` (docs-only changes still must keep tests green). Then commit, push,
-  open a PR, and **stop**. Ask the User to approve or comment. Do not implement code.
+  walkthrough). Run `/verify` (docs-only changes still must keep tests green). Then run
+  `/finish-task`: the PR is merged when green, with the ADR `proposed` and the spec
+  `awaiting-user`. **Stop** and ask the User to approve or comment. Do not implement code, and do
+  not start tasks that depend on the decision until it is approved.
 - **`[USER]` task:** first run the `windows` workflow on `main` and link the run in the runbook
   (`docs/WORKFLOW.md`, "Windows check"). Then write or update the runbook
   `docs/validation/<ID>-*.md` with exact commands, expected observations, and a results table
-  for the User to fill in. Commit, push, open a PR, and stop.
+  for the User to fill in. Run `/finish-task` (the PR is merged when green) and stop.
 - **Regular task:** continue with step 4.
 
 ## 4. Plan briefly, then implement test-first

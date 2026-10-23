@@ -37,7 +37,7 @@ Scenarios:
    run IDs).
 2. The document ends with the questions the User should answer (thresholds `T`, caps, gate
    choices), each with the current value and the trade-off.
-3. PR opened and left for User approval.
+3. PR merged when green; the spec stays `awaiting-user` until the User signs off.
 
 ## Out of scope
 
