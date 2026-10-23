@@ -18,10 +18,8 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [x] M0-05 Synthetic media fixtures
 - [x] M0-06 `doctor.py` environment check
 - [x] M0-07 Inline-dependency consistency check
-- [ ] M0-08 [ARCH] Windows runtime support decision (ADR-0006) and follow-up task specs
-- [ ] M0-09 Portability rules and static checks (mypy win32, `PLW1514`, `.gitattributes`, UTF-8 output)
-- [ ] M0-10 Windows CI job and Windows test fixes
-- [ ] M0-11 Platform-specific install hints in `doctor.py`
+- [x] M0-08 [ARCH] Windows runtime support decision (ADR-0006) and follow-up task specs
+- [ ] M0-09 Windows portability: static checks, Windows CI workflow, fixes, doctor hints
 
 ## M1 Evidence board
 

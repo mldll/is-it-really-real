@@ -32,4 +32,4 @@ Each with the reason it was not chosen.
 | [0003](0003-offline-first-testing.md) | Offline-first testing; real data validated by the User | accepted |
 | [0004](0004-gated-two-axis-verdicts.md) | Gated, two-axis verdict model with `UNVERIFIED` default | accepted |
 | [0005](0005-ci-system-tools.md) | CI installs no system tools until M2 (revisit at M2-00) | accepted |
-| [0006](0006-windows-runtime-support.md) | Skill scripts run on Windows; development stays on Linux | proposed |
+| [0006](0006-windows-runtime-support.md) | Skill scripts run on Windows; development stays on Linux | accepted |
