@@ -1,6 +1,6 @@
 # M0-04: `irr_common.http` - cached HTTP client with offline replay
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M0-03
 - Read first: `docs/SCRIPT-CONTRACT.md` (network, safety), `docs/TESTING.md` (recorded responses)
@@ -101,6 +101,40 @@ Browser automation (M3-05), HTML parsing (M3-02), rate limiting across processes
 
 ## Decisions
 
+- All literal IP hosts are refused unless `allow_private=True` (not only private ones): legitimate
+  services use host names, and it closes encodings such as decimal or IPv4-mapped forms.
+  Resolved addresses must be global (`is_global` and not multicast; IPv4-mapped IPv6 unwrapped).
+- Redirects are followed by hand (at most 5) so every hop passes the scheme and address checks.
+  303, and 301/302 after a POST, switch to GET without a body.
+- Scheme checks also apply offline; host resolution happens only online.
+- Offline replay ignores `ttl_s` (stale cache is better than a miss); fixtures are checked before
+  the cache. Online, fixtures are not consulted.
+- Cached statuses: 2xx/3xx, 404 and 410. Other 4xx are returned but not cached; 429/5xx are
+  retried and then raise `UnavailableError`. With `record_dir`, every final live response is
+  recorded.
+- Retries apply to httpx transport errors, 429 and 5xx; other httpx errors (decoding, invalid
+  URL) are not retried. Backoff 1 s, 2 s, ...; `Retry-After` in seconds or as an HTTP date,
+  capped at 30 s; an unparsable value falls back to backoff.
+- Log: one `NetworkRequest` per call (retries and redirect hops are not listed separately). A call
+  that fails after reaching the network is still logged (`status` of the last response, or None
+  after a transport error). Refused and offline-miss calls make no request and are not logged.
+- `UnavailableError` from transport failures is raised `from None` with only the exception type
+  name, because httpx messages can contain the unredacted URL.
+- Redaction also drops `user:password@` from URLs. The query is sorted (by name, then value) in
+  redacted URLs, so `HttpResponse.url` shows the sorted form.
+- The cache/fixture format is one `<key>.json` + `<key>.body` pair, shared by the cache and by
+  fixtures (`tests/fixtures/http/README.md`); entries whose body hash does not match are ignored.
+- `jsonio.atomic_write_bytes` was added (and `atomic_write_text` now uses it) for cache bodies.
+- `HttpClient` creates its `httpx.Client` lazily (never in offline mode) and supports `close()`
+  and use as a context manager.
+- The import allowlist test for `irr_common` now also allows `httpx`.
+
 ## Outcome
+
+Built `irr_common/http.py` (`HttpClient`, `HttpResponse`, `redact_url`, `cache_key`, and the
+three error types) with the interface above, `tests/test_irr_common_http.py` (55 tests, all
+through `httpx.MockTransport` with an autouse guard that fails any real socket or DNS call;
+~99% line coverage), and `tests/fixtures/http/README.md`. `httpx>=0.27` is a runtime
+dependency. Decisions above record where the spec left room.
 
 ## Follow-ups
