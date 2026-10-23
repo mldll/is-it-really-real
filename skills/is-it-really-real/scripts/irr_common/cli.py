@@ -125,6 +125,8 @@ def print_summary(lines: Sequence[str], out_path: Path | None, max_lines: int = 
 
     Embedded newlines count as separate lines. Overflow is replaced by `... (N more lines)`.
     When `out_path` is given, the final line is `-> <out_path>` and counts towards the limit.
+    The path is printed with `/` separators on every platform: Git Bash on Windows treats `\\`
+    as an escape, while `/` works there, in PowerShell and in Python alike.
     """
     body = [part for line in lines for part in (line.splitlines() or [""])]
     budget = max_lines - (1 if out_path is not None else 0)
@@ -134,6 +136,6 @@ def print_summary(lines: Sequence[str], out_path: Path | None, max_lines: int = 
         hidden = len(body) - (budget - 1)
         body = [*body[: budget - 1], f"... ({hidden} more lines)"]
     if out_path is not None:
-        body.append(f"-> {out_path}")
+        body.append(f"-> {out_path.as_posix()}")
     for line in body:
         print(line)
