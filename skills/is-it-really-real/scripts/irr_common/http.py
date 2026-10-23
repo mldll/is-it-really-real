@@ -25,7 +25,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue, Validation
 
 import irr_common
 from irr_common import envelope
-from irr_common.cli import BadInputError, RefusedError, UnavailableError
+from irr_common.cli import BadInputError, IrrError, RefusedError, UnavailableError
 from irr_common.envelope import NetworkLog, NetworkRequest
 from irr_common.hashing import sha256_bytes
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text, canonical_dumps
@@ -95,7 +95,10 @@ def redact_url(url: str) -> str:
     dropped. Sorting makes equivalent URLs compare equal. The result is for keys and logs;
     it is not a URL that still works against an API that needs the key.
     """
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "<unparsable URL>"
     query = sorted(
         (name, REDACTED if name.lower() in SECRET_PARAMS else value)
         for name, value in parse_qsl(parts.query, keep_blank_values=True)
@@ -124,10 +127,20 @@ def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return not ip.is_global or ip.is_multicast
 
 
+def _is_ascii_digits(value: str) -> bool:
+    """True for a non-empty run of 0-9 only (`str.isdigit` also accepts e.g. superscripts)."""
+    return value.isascii() and value.isdigit()
+
+
+def _same_origin(a: str, b: str) -> bool:
+    ua, ub = httpx.URL(a), httpx.URL(b)
+    return (ua.scheme, ua.host, ua.port) == (ub.scheme, ub.host, ub.port)
+
+
 def _retry_after_s(value: str | None) -> float | None:
     if not value:
         return None
-    if value.strip().isdigit():
+    if _is_ascii_digits(value.strip()):
         return min(float(value.strip()), MAX_RETRY_AFTER_S)
     try:
         when = parsedate_to_datetime(value)
@@ -280,9 +293,11 @@ class HttpClient:
         self, method: str, url: str, body: bytes, headers: Mapping[str, str], key: str
     ) -> tuple[_Entry, bytes]:
         redacted = redact_url(url)
+        self._check_url(url, resolve=True)  # first hop: refused before any network contact
         attempt = 0
         while True:
             self._log.used = True
+            failure: str | None = None
             try:
                 status, final_url, resp_headers, content = self._send(method, url, body, headers)
             except httpx.HTTPError as err:
@@ -290,22 +305,21 @@ class HttpClient:
                     self._sleep(float(2**attempt))
                     attempt += 1
                     continue
-                self._log.requests.append(
-                    NetworkRequest(
-                        method=method,
-                        url=redacted,
-                        status=None,
-                        from_cache=False,
-                        bytes=0,
-                        sha256=None,
-                    )
-                )
-                # `from None`: httpx messages may contain the unredacted URL.
+                failure = type(err).__name__
+            except IrrError:
+                # Refused redirect hop, oversized body, too many redirects: the network was
+                # reached, so the call is logged before the error propagates.
+                self._log_failure(method, redacted)
+                raise
+            if failure is not None:
+                # Raised outside the except block so neither __cause__ nor __context__ keeps
+                # the httpx exception, whose message may contain the unredacted URL.
+                self._log_failure(method, redacted)
                 raise UnavailableError(
-                    f"request failed: {method} {redacted}: {type(err).__name__}"
+                    f"request failed: {method} {redacted}: {failure}"
                     f" after {attempt + 1} attempt(s)",
                     hint="check network access (docs/DEV-SETUP.md) or run with --offline",
-                ) from None
+                )
             if status == 429 or status >= 500:
                 if attempt < self.max_retries:
                     wait = _retry_after_s(resp_headers.get("retry-after"))
@@ -340,20 +354,45 @@ class HttpClient:
             )
             return entry, content
 
+    def _log_failure(self, method: str, redacted: str) -> None:
+        self._log.requests.append(
+            NetworkRequest(
+                method=method, url=redacted, status=None, from_cache=False, bytes=0, sha256=None
+            )
+        )
+
     def _send(
         self, method: str, url: str, body: bytes, headers: Mapping[str, str]
     ) -> tuple[int, str, dict[str, str], bytes]:
-        """Send one request, following redirects by hand so every hop passes `_check_url`."""
+        """Send one request, following redirects by hand so every hop passes `_check_url`.
+
+        The caller checks the first hop. Redirects to another origin drop the caller's headers
+        (they may carry credentials); https-to-http redirects are refused.
+        """
         client = self._http()
         current = url
-        for _ in range(MAX_REDIRECTS + 1):
-            self._check_url(current, resolve=True)
+        for hop in range(MAX_REDIRECTS + 1):
+            if hop:
+                self._check_url(current, resolve=True)
             request = client.build_request(method, current, content=body or None, headers=headers)
             response = client.send(request, stream=True)
             try:
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECT_STATUSES and location:
-                    current = urljoin(current, location)
+                    try:
+                        target = urljoin(current, location)
+                        cross_origin = not _same_origin(current, target)
+                    except (ValueError, httpx.InvalidURL):
+                        raise UnavailableError(
+                            f"invalid redirect location from {redact_url(current)}"
+                        ) from None
+                    if current.startswith("https:") and target.startswith("http:"):
+                        raise BlockedAddressError(
+                            f"refused redirect from https to http: {redact_url(target)}"
+                        )
+                    if cross_origin:
+                        headers = {}
+                    current = target
                     if response.status_code == 303 or (
                         response.status_code in (301, 302) and method == "POST"
                     ):
@@ -369,7 +408,7 @@ class HttpClient:
 
     def _read_limited(self, response: httpx.Response, url: str) -> bytes:
         declared = response.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > self.max_bytes:
+        if _is_ascii_digits(declared) and int(declared) > self.max_bytes:
             raise ResponseTooLargeError(
                 f"response too large: {redact_url(url)} declares {declared} bytes"
                 f" (limit {self.max_bytes})"
@@ -391,7 +430,7 @@ class HttpClient:
         """
         try:
             parsed = httpx.URL(url)
-        except httpx.InvalidURL:
+        except (httpx.InvalidURL, ValueError):
             raise BadInputError(f"invalid URL: {redact_url(url)}") from None
         redacted = redact_url(url)
         if parsed.scheme not in ("http", "https"):
@@ -423,6 +462,8 @@ class HttpClient:
                 f"cannot resolve host {host!r}: {err.strerror or err}",
                 hint="check the host name and network access",
             ) from None
+        if not addresses:
+            raise UnavailableError(f"host {host!r} resolved to no addresses")
         for address in addresses:
             ip = ipaddress.ip_address(address.split("%", 1)[0])
             if _is_blocked_ip(ip):
@@ -437,7 +478,8 @@ class HttpClient:
                 transport=self._transport,
                 timeout=self.timeout_s,
                 follow_redirects=False,
-                headers={"user-agent": self.user_agent},
+                # identity: no compressed bodies, so decoding cannot inflate past max_bytes.
+                headers={"user-agent": self.user_agent, "accept-encoding": "identity"},
             )
         return self._client
 

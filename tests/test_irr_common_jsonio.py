@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 import pytest
-from irr_common.jsonio import atomic_write_text, canonical_dumps
+from irr_common.jsonio import atomic_write_bytes, atomic_write_text, canonical_dumps
 
 
 def test_canonical_dumps_is_independent_of_key_order() -> None:
@@ -86,3 +86,20 @@ def test_atomic_write_text_file_mode_is_0644(tmp_path: Path) -> None:
     target = tmp_path / "out.json"
     atomic_write_text(target, "x\n")
     assert target.stat().st_mode & 0o777 == 0o644
+
+
+def test_atomic_write_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "blob.bin"
+    atomic_write_bytes(target, b"\x00\xff old")
+    atomic_write_bytes(target, b"\x00\xff new")
+    assert target.read_bytes() == b"\x00\xff new"
+    assert target.stat().st_mode & 0o777 == 0o644
+
+    def failing_fsync(fd: int) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+    with pytest.raises(OSError, match="disk full"):
+        atomic_write_bytes(target, b"never")
+    assert target.read_bytes() == b"\x00\xff new"
+    assert _leftovers(tmp_path, "blob.bin") == []

@@ -350,7 +350,6 @@ def test_transport_error_message_is_redacted(tmp_path: Path) -> None:
         client.get(f"https://example.org/x?api_key={SECRET}")
     assert SECRET not in str(info.value)
     assert info.value.__cause__ is None
-    assert info.value.__suppress_context__
 
 
 # --- 5. address safety ----------------------------------------------------------------------
@@ -388,7 +387,7 @@ def test_hostname_resolving_to_private_address_is_refused(tmp_path: Path) -> Non
 
 
 def test_redirect_to_private_address_is_refused(tmp_path: Path) -> None:
-    server = Server(httpx.Response(301, headers={"location": "http://127.0.0.1/admin"}))
+    server = Server(httpx.Response(301, headers={"location": "https://127.0.0.1/admin"}))
     client = make_client(tmp_path, server.transport)
     with pytest.raises(BlockedAddressError):
         client.get("https://example.org/r")
@@ -439,15 +438,20 @@ def test_too_large_by_content_length(tmp_path: Path) -> None:
     assert not any((tmp_path / "cache").glob("*.body"))
 
 
-def test_too_large_while_streaming(tmp_path: Path) -> None:
-    def chunks() -> Iterator[bytes]:
-        for _ in range(20):
+def test_too_large_while_streaming_stops_reading(tmp_path: Path) -> None:
+    consumed = 0
+
+    def endless() -> Iterator[bytes]:
+        nonlocal consumed
+        while True:
+            consumed += 1
             yield b"y" * 10
 
-    server = Server(httpx.Response(200, content=chunks()))
+    server = Server(httpx.Response(200, content=endless()))
     client = make_client(tmp_path, server.transport, max_bytes=100)
     with pytest.raises(ResponseTooLargeError):
         client.get("https://example.org/stream")
+    assert consumed == 11  # stopped at the first chunk past the limit
     assert not any((tmp_path / "cache").glob("*.body"))
 
 
@@ -631,3 +635,127 @@ def test_default_resolver_uses_getaddrinfo(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(socket, "getaddrinfo", fake)
     assert http._default_resolver("example.org") == ["10.1.2.3"]
+
+
+# --- review follow-ups ----------------------------------------------------------------------
+
+
+def test_cross_origin_redirect_drops_caller_headers(tmp_path: Path, clock: Clock) -> None:
+    server = Server(
+        httpx.Response(302, headers={"location": "https://other.example.net/x"}), ok(b"x")
+    )
+    client = make_client(tmp_path, server.transport)
+    client.get("https://api.example.org/x", headers={"Authorization": f"Bearer {SECRET}"})
+    assert server.requests[0].headers["authorization"] == f"Bearer {SECRET}"
+    assert "authorization" not in server.requests[1].headers
+    assert server.requests[1].headers["user-agent"].startswith("is-it-really-real/")
+
+
+def test_same_origin_redirect_keeps_caller_headers(tmp_path: Path, clock: Clock) -> None:
+    server = Server(httpx.Response(302, headers={"location": "/y"}), ok(b"y"))
+    client = make_client(tmp_path, server.transport)
+    client.get("https://api.example.org/x", headers={"X-Api-Key": "k"})
+    assert server.requests[1].headers["x-api-key"] == "k"
+
+
+def test_https_to_http_redirect_is_refused(tmp_path: Path) -> None:
+    server = Server(httpx.Response(302, headers={"location": "http://api.example.org/x"}))
+    client = make_client(tmp_path, server.transport)
+    with pytest.raises(BlockedAddressError, match="https to http"):
+        client.get("https://api.example.org/x")
+
+
+@pytest.mark.parametrize(
+    ("responses", "error"),
+    [
+        ([httpx.Response(302, headers={"location": "https://127.0.0.1/"})], BlockedAddressError),
+        ([httpx.Response(200, content=b"x" * 200)], ResponseTooLargeError),
+        (
+            [httpx.Response(302, headers={"location": "/loop"}) for _ in range(6)],
+            UnavailableError,
+        ),
+    ],
+    ids=["blocked-hop", "too-large", "too-many-redirects"],
+)
+def test_failures_after_network_contact_are_logged(
+    tmp_path: Path, responses: list[httpx.Response], error: type[Exception]
+) -> None:
+    client = make_client(tmp_path, Server(*responses).transport, max_bytes=100)
+    with pytest.raises(error):
+        client.get(f"https://example.org/loop?key={SECRET}")
+    log = client.log
+    assert log.used is True
+    assert [(r.url, r.status, r.from_cache) for r in log.requests] == [
+        ("https://example.org/loop?key=REDACTED", None, False)
+    ]
+
+
+def test_refused_first_hop_is_not_logged_and_not_used(tmp_path: Path) -> None:
+    client = make_client(tmp_path, failing_transport(), resolver=lambda h: ["10.0.0.1"])
+    with pytest.raises(BlockedAddressError):
+        client.get("https://intranet.example.org/")
+    assert client.log.used is False
+    assert client.log.requests == []
+
+
+def test_transport_error_keeps_no_exception_context(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"fail {request.url}", request=request)
+
+    client = make_client(tmp_path, httpx.MockTransport(handler), max_retries=0)
+    with pytest.raises(UnavailableError) as info:
+        client.get(f"https://example.org/x?api_key={SECRET}")
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+
+
+def test_error_messages_are_redacted(tmp_path: Path) -> None:
+    def messages(client: HttpClient, url: str) -> str:
+        with pytest.raises(Exception) as info:  # noqa: PT011 - any IrrError subclass
+            client.get(url)
+        err = info.value
+        return f"{err} {getattr(err, 'hint', '')}"
+
+    blocked = make_client(tmp_path, failing_transport())
+    assert SECRET not in messages(blocked, f"http://127.0.0.1/?token={SECRET}")
+    assert SECRET not in messages(blocked, f"ftp://example.org/?token={SECRET}")
+    big = make_client(
+        tmp_path, Server(httpx.Response(200, content=b"x" * 50)).transport, max_bytes=10
+    )
+    assert SECRET not in messages(big, f"https://example.org/?token={SECRET}")
+    assert SECRET not in messages(blocked, f"http://exa\x00mple.org/?token={SECRET}")
+
+
+def test_non_ascii_digit_headers_do_not_crash(tmp_path: Path, clock: Clock) -> None:
+    sleeps = Sleeps()
+    server = Server(
+        httpx.Response(429, headers={b"retry-after": b"\xb2"}),
+        httpx.Response(200, content=b"ok", headers={b"content-length": b"\xb2"}),
+    )
+    resp = make_client(tmp_path, server.transport, sleep=sleeps).get("https://example.org/u")
+    assert sleeps.calls == [1.0]
+    assert resp.content == b"ok"
+
+
+def test_invalid_redirect_location_is_unavailable(tmp_path: Path) -> None:
+    # httpx rejects the header itself (RemoteProtocolError, a transport error).
+    server = Server(httpx.Response(302, headers={"location": "http://[::1/"}))
+    client = make_client(tmp_path, server.transport, max_retries=0)
+    with pytest.raises(UnavailableError, match="RemoteProtocolError"):
+        client.get("https://example.org/x")
+
+
+def test_redact_url_unparsable() -> None:
+    assert redact_url(f"http://[::1/?key={SECRET}") == "<unparsable URL>"
+
+
+def test_empty_resolution_is_refused(tmp_path: Path) -> None:
+    client = make_client(tmp_path, failing_transport(), resolver=lambda h: [])
+    with pytest.raises(UnavailableError, match="no addresses"):
+        client.get("https://example.org/")
+
+
+def test_accept_encoding_identity(tmp_path: Path, clock: Clock) -> None:
+    server = Server(ok())
+    make_client(tmp_path, server.transport).get("https://example.org/")
+    assert server.requests[0].headers["accept-encoding"] == "identity"

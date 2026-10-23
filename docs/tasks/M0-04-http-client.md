@@ -105,7 +105,9 @@ Browser automation (M3-05), HTML parsing (M3-02), rate limiting across processes
   services use host names, and it closes encodings such as decimal or IPv4-mapped forms.
   Resolved addresses must be global (`is_global` and not multicast; IPv4-mapped IPv6 unwrapped).
 - Redirects are followed by hand (at most 5) so every hop passes the scheme and address checks.
-  303, and 301/302 after a POST, switch to GET without a body.
+  303, and 301/302 after a POST, switch to GET without a body. A redirect to another origin
+  (scheme, host or port) drops the caller's request headers, which may carry credentials; an
+  https-to-http redirect is refused (`BlockedAddressError`).
 - Scheme checks also apply offline; host resolution happens only online.
 - Offline replay ignores `ttl_s` (stale cache is better than a miss); fixtures are checked before
   the cache. Online, fixtures are not consulted.
@@ -116,10 +118,17 @@ Browser automation (M3-05), HTML parsing (M3-02), rate limiting across processes
   URL) are not retried. Backoff 1 s, 2 s, ...; `Retry-After` in seconds or as an HTTP date,
   capped at 30 s; an unparsable value falls back to backoff.
 - Log: one `NetworkRequest` per call (retries and redirect hops are not listed separately). A call
-  that fails after reaching the network is still logged (`status` of the last response, or None
-  after a transport error). Refused and offline-miss calls make no request and are not logged.
-- `UnavailableError` from transport failures is raised `from None` with only the exception type
-  name, because httpx messages can contain the unredacted URL.
+  that fails after reaching the network is still logged: with the last status after persistent
+  429/5xx, and with `status: null` after a transport error, a refused redirect hop, an oversized
+  body or too many redirects. A call refused before any network contact (scheme, first-hop
+  address) or an offline miss makes no request: not logged, and `used` stays false.
+- `UnavailableError` from transport failures carries only the exception type name and is raised
+  outside the `except` block, so neither `__cause__` nor `__context__` holds the httpx
+  exception (its message can contain the unredacted URL).
+- Requests send `Accept-Encoding: identity`, so a compressed body cannot inflate far past
+  `max_bytes` while being decoded. Numeric headers (`Retry-After`, `Content-Length`) must be ASCII
+  digits; other values are ignored. A resolver result with no addresses is `UnavailableError`.
+  `redact_url` returns `<unparsable URL>` for URLs `urlsplit` cannot parse.
 - Redaction also drops `user:password@` from URLs. The query is sorted (by name, then value) in
   redacted URLs, so `HttpResponse.url` shows the sorted form.
 - The cache/fixture format is one `<key>.json` + `<key>.body` pair, shared by the cache and by
@@ -138,3 +147,14 @@ through `httpx.MockTransport` with an autouse guard that fails any real socket o
 dependency. Decisions above record where the spec left room.
 
 ## Follow-ups
+
+- DNS rebinding is not prevented: the address checked by the resolver is not pinned for the
+  connection httpx opens. Pinning needs a custom transport; consider it before any script fetches
+  URLs taken from untrusted pages at scale (M3-02).
+- `timeout_s` is per operation (connect, read, ...), not an overall deadline, and the default
+  resolver (`getaddrinfo`) has no timeout; a slow-drip server can hold a call for long. Add an
+  overall deadline if M3 fetching shows the need.
+- Redaction covers exactly the parameter names in the spec. Names such as `client_secret`,
+  `api-key`, `subscription-key` or `sig`, and credentials in headers (`X-Goog-Api-Key`), are
+  not redacted in URLs; extend `SECRET_PARAMS` when a data source in `docs/DATA-SOURCES.md` uses
+  one (M5-00 for the Fact Check Tools API key).
