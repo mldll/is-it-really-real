@@ -98,5 +98,8 @@ three probes answered.
 - Probe answers refused by policy (body over the limit, refused redirect) are logged with
   `status=None` and shown as `WARN` "unreachable" even though the host answered; only the
   wording is affected.
-- `web.archive.org` did not connect from the `irr-dev` cloud environment during M0-06, although
-  it is on the allowlist in `docs/DEV-SETUP.md`; check before M3-04 relies on it.
+- `web.archive.org` is unreachable from the `irr-dev` cloud environment: the proxy allows the
+  connection, then web.archive.org resets it during the TLS handshake (it blocks the cloud
+  provider's addresses). `archive.org` endpoints, including `archive.org/wayback/available`,
+  work. M3-00 should design `firstseen.py` to prefer the `archive.org` endpoints and treat
+  web.archive.org as possibly unavailable; live Wayback checks run on a local machine.

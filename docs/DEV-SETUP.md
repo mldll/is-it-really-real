@@ -22,6 +22,11 @@ cdn-lfs.huggingface.co
 *.hf.co
 ```
 
+Known limitation: `web.archive.org` resets connections from the cloud environment's addresses
+(during the TLS handshake, after the proxy has allowed it), although it is on the allowlist.
+`archive.org` endpoints such as `archive.org/wayback/available` work. Live Wayback checks run on
+a local machine.
+
 The defaults already cover PyPI, GitHub and Ubuntu packages. Search engines (Google, Yandex,
 Bing, TinEye web) are intentionally **not** allowed: reverse image search runs on a local
 machine (see section 3).
