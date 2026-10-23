@@ -71,6 +71,24 @@ certificate).
 
 ## Decisions
 
+- `crop` is 614x461 at `crop_box` (205, 153, 819, 614): 60% of each side rounded, centred with
+  floor division. `MediaFixtures` gains `crop_box`, and `EditInfo` gains `source` (the region the
+  patch was copied from); both are additive to the spec interface.
+- Derived copies (resized, crop, recompressed, no_meta) are made from the decoded `camera.jpg`, as
+  a re-upload would be, and carry no EXIF; `edited.jpg` keeps the camera EXIF (an edit that
+  preserves metadata). `no_meta` is the camera content re-saved without EXIF/XMP.
+- The edit box is centred and aligned to the 8-px JPEG grid so re-encoding noise stays inside it;
+  the source patch is the grid cell whose content differs most from the target (deterministic).
+- `MediaFixtures.exif` also records GPS refs (`N`, `E`); GPS is written as degrees/minutes/seconds
+  rationals (46 deg 12' N, 6 deg 9' E).
+- The `parameters` text chunk mimics common diffusion front-ends (prompt, negative prompt, Steps,
+  Sampler, CFG scale, Seed, Size, Model).
+- Video: libx264, yuv420p, 25 fps, `-threads 1 -bitexact`, no container metadata; frames within a
+  scene drift slightly in brightness. Scenes use seeds derived from the main seed.
+  The video is not asserted to be byte- or pixel-identical across runs (AC1 covers images only).
+  If ffmpeg fails or exceeds 60 s, `video` is `None` and the image fixtures still work.
+- AC7 is tested by timing one `make_all` (the session fixture runs it once).
+
 ## Outcome
 
 ## Follow-ups
