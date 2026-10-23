@@ -66,7 +66,13 @@ uv run pytest -m live               # live-service tests
 uv run skills/is-it-really-real/scripts/doctor.py --network   # from M0-06
 ```
 
-macOS: `brew install exiftool ffmpeg`. Windows: use WSL2 (Ubuntu) for parity with CI.
+macOS: `brew install exiftool ffmpeg`. Windows development: use WSL2 (Ubuntu) for parity with CI.
+
+Windows as a runtime: the skill's scripts run on native Windows (Claude Code with Windows Python
+and `uv`; [ADR 0006](decisions/0006-windows-runtime-support.md)), while development tooling
+(`verify.sh`, hooks) stays Linux/WSL2. Skill users on Windows install the tools with
+`winget install --id OliverBetz.ExifTool -e`, `winget install --id Gyan.FFmpeg -e` and
+`winget install --id astral-sh.uv -e`; `doctor.py` prints these hints on Windows.
 
 ## 4. Continuous integration
 
@@ -79,3 +85,7 @@ and until M2 no test needs them. Tests that need a tool must skip when it is mis
 measurements, what was tried, and the options for bringing the tools back (apt package cache, own
 GitHub release mirror with pinned checksums) are in
 [ADR 0005](decisions/0005-ci-system-tools.md); M2-00 decides.
+
+`verify.sh` (and so CI) also runs `mypy --platform win32`. A second workflow,
+`.github/workflows/windows.yml`, runs the offline tests on a Windows runner; it runs on demand at
+milestone ends, not on every PR (`docs/WORKFLOW.md`, "Windows check").

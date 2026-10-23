@@ -2,9 +2,12 @@
 
 import json
 import os
+import stat
+import sys
 from pathlib import Path
 
 import pytest
+from irr_common.cli import ExitCode, RefusedError
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text, canonical_dumps
 
 
@@ -28,6 +31,15 @@ def test_canonical_dumps_format() -> None:
 def test_canonical_dumps_rejects_nan() -> None:
     with pytest.raises(ValueError, match="Out of range float"):
         canonical_dumps({"x": float("nan")})
+
+
+def _assert_ordinary_file_mode(path: Path) -> None:
+    """0644 on POSIX; Windows has no permission bits, only a read-only attribute (must be off)."""
+    mode = path.stat().st_mode
+    if sys.platform == "win32":
+        assert mode & stat.S_IWRITE
+    else:
+        assert mode & 0o777 == 0o644
 
 
 def _leftovers(directory: Path, keep: str) -> list[str]:
@@ -85,7 +97,7 @@ def test_atomic_write_text_failed_write_without_previous_file(
 def test_atomic_write_text_file_mode_is_0644(tmp_path: Path) -> None:
     target = tmp_path / "out.json"
     atomic_write_text(target, "x\n")
-    assert target.stat().st_mode & 0o777 == 0o644
+    _assert_ordinary_file_mode(target)
 
 
 def test_atomic_write_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,7 +105,7 @@ def test_atomic_write_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     atomic_write_bytes(target, b"\x00\xff old")
     atomic_write_bytes(target, b"\x00\xff new")
     assert target.read_bytes() == b"\x00\xff new"
-    assert target.stat().st_mode & 0o777 == 0o644
+    _assert_ordinary_file_mode(target)
 
     def failing_fsync(fd: int) -> None:
         raise OSError("disk full")
@@ -103,3 +115,19 @@ def test_atomic_write_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         atomic_write_bytes(target, b"never")
     assert target.read_bytes() == b"\x00\xff new"
     assert _leftovers(tmp_path, "blob.bin") == []
+
+
+def test_atomic_write_refuses_read_only_target(tmp_path: Path) -> None:
+    # M0-09 AC5: the same result on Linux and Windows. POSIX could replace a read-only file
+    # (only the directory's permissions count), Windows cannot; both refuse, and keep the file.
+    target = tmp_path / "subject.jpg"
+    target.write_bytes(b"original")
+    target.chmod(stat.S_IRUSR)
+    try:
+        with pytest.raises(RefusedError, match="read-only") as excinfo:
+            atomic_write_bytes(target, b"replacement")
+        assert excinfo.value.code == ExitCode.REFUSED
+        assert target.read_bytes() == b"original"
+        assert _leftovers(tmp_path, "subject.jpg") == []
+    finally:
+        target.chmod(stat.S_IRUSR | stat.S_IWUSR)

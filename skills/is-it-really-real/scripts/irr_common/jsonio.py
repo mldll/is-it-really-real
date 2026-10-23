@@ -7,8 +7,11 @@ byte-stable (same content -> same bytes) and never left half-written.
 import contextlib
 import json
 import os
+import stat
 import tempfile
 from pathlib import Path
+
+from irr_common.cli import RefusedError
 
 # mkstemp creates 0600 files; outputs are ordinary readable files like any other write.
 _FILE_MODE = 0o644
@@ -38,10 +41,18 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
     The data goes to a temporary file in the same directory, is fsynced, and then replaces
     `path` with an atomic rename. Readers see either the old content or the complete new content,
     never a partial file; on failure the temporary file is removed and the error re-raised.
-    The file gets mode 0644. This does not create missing parent directories, does not guard
-    against concurrent writers (the last replace wins), and replaces read-only targets: callers
-    choose the path (see `RunDir.resolve_inside`).
+    The file gets mode 0644. A read-only target (for example an input copy, see
+    `RunDir.copy_input`) is refused with RefusedError (exit 4) and left unchanged, on every
+    platform: POSIX would allow the replace, Windows would not. This does not create missing
+    parent directories and does not guard against concurrent writers (the last replace wins);
+    callers choose the path (see `RunDir.resolve_inside`).
     """
+    with contextlib.suppress(FileNotFoundError):
+        if not path.stat().st_mode & stat.S_IWUSR:
+            raise RefusedError(
+                f"refusing to replace a read-only file: {path}",
+                hint="write the output to another path; read-only files in a run are inputs",
+            )
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:

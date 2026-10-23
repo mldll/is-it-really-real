@@ -1,6 +1,6 @@
 # M0-08: Windows runtime support decision (ADR-0006)
 
-- Status: ready
+- Status: done
 - Tags: [ARCH]
 - Depends on: M0-07
 - Read first: `docs/decisions/0001-agent-skill-packaging.md`,
@@ -85,6 +85,30 @@ platform.
 
 ## Decisions
 
+- Supported: Linux (primary) and native Windows x86_64 (Claude Code); macOS expected to work but
+  not checked in CI (10x billed minutes); Windows on Arm and WSL1 not checked. "Supported" covers
+  the skill folder only; dev tooling stays Linux/WSL2.
+- All eight options decided in ADR-0006: 1-7 adopted, 8 deferred to M2-00.
+- One follow-up task, M0-09 (static checks, `.gitattributes`, contract rule, UTF-8 output,
+  Windows CI workflow and fixes, doctor hints), before M1, so the board's file I/O is written
+  against the portability checks from the start. First drafted as three tasks (M0-09..M0-11);
+  merged into one at the User's request: each part is small and they share one check.
+- mypy win32 covers tests too: today its only error is `os.geteuid` in a test, fixed in M0-09.
+- `.gitattributes` goes beyond `*.sh`: `actions/checkout` on Windows uses `core.autocrlf=true`,
+  which would also rewrite hashed HTTP fixtures (`*.body`).
+- Found by reading the code, added to the specs: stdout on a pipe uses the ANSI code page on
+  Windows Python < 3.15 (M0-09 forces UTF-8 in `run_main`); read-only inputs cannot be replaced
+  or deleted on Windows and directory junctions act as symlinks (also M0-09).
+- ruff `PLW1514` is a preview rule; enabled alone via `explicit-preview-rules` (current code passes).
+- User review (2026-10-23): macOS "expected to work, not checked" accepted; the Windows CI job
+  runs on demand (`workflow_dispatch`) at milestone ends and before `[USER]` validation, not on
+  every PR (first draft proposed every PR); one task instead of three. ADR-0006 accepted.
+
 ## Outcome
+
+- `docs/decisions/0006-windows-runtime-support.md` (status `accepted`): supported platforms and a
+  decision for each of the eight options.
+- `ready` spec `docs/tasks/M0-09-windows-portability.md`, listed in `docs/PLAN.md` before M1;
+  the M2-00 line now names both CI jobs.
 
 ## Follow-ups

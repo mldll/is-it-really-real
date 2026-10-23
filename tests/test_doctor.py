@@ -54,6 +54,7 @@ def make_env(
     run: doctor.Runner | None = None,
     environ: dict[str, str] | None = None,
     transport: httpx.BaseTransport | None = None,
+    platform: str = "linux",
 ) -> doctor.Environment:
     return doctor.Environment(
         which=fake_which(ALL_TOOLS if tools is None else tools),
@@ -63,6 +64,7 @@ def make_env(
         version_info=(3, 12, 1),
         transport=transport,
         resolver=lambda host: ["93.184.216.34"],
+        platform=platform,
     )
 
 
@@ -112,7 +114,6 @@ def test_missing_exiftool_exit_1_with_install_hint(
     assert check.status == "MISSING"
     assert check.hint is not None
     assert "apt-get install libimage-exiftool-perl" in check.hint
-    assert "brew install exiftool" in check.hint
 
     assert doctor.main([], env=env) == 1
     out = capsys.readouterr().out
@@ -406,3 +407,61 @@ def test_long_tool_output_is_capped(tmp_path: Path) -> None:
         doctor.run_checks(make_env(tmp_path, run=run), network=False, offline=False).checks
     )["exiftool"]
     assert len(check.detail) == doctor.MAX_DETAIL_CHARS
+
+
+# --- M0-09 AC9: install hints by platform ------------------------------------------------------
+
+
+def hints_for(tmp_path: Path, platform: str) -> dict[str, str]:
+    env = make_env(tmp_path, tools={}, platform=platform)
+    checks = by_id(doctor.run_checks(env, network=False, offline=False).checks)
+    hints = {name: checks[name].hint for name in ("uv", "exiftool", "ffmpeg")}
+    assert all(hint is not None for hint in hints.values())
+    return {name: hint for name, hint in hints.items() if hint is not None}
+
+
+def test_windows_hints_are_winget_commands(tmp_path: Path) -> None:
+    hints = hints_for(tmp_path, "win32")
+    assert "winget install --id OliverBetz.ExifTool -e" in hints["exiftool"]
+    assert "winget install --id Gyan.FFmpeg -e" in hints["ffmpeg"]
+    assert "winget install --id astral-sh.uv -e" in hints["uv"]
+    for hint in hints.values():
+        assert "apt-get" not in hint
+        assert "brew" not in hint
+
+
+def test_macos_hints_are_brew_commands(tmp_path: Path) -> None:
+    hints = hints_for(tmp_path, "darwin")
+    assert "brew install exiftool" in hints["exiftool"]
+    assert "brew install ffmpeg" in hints["ffmpeg"]
+    assert "brew install uv" in hints["uv"]
+    for hint in hints.values():
+        assert "apt-get" not in hint
+        assert "winget" not in hint
+
+
+def test_linux_hints_are_apt_commands_and_uv_script(tmp_path: Path) -> None:
+    hints = hints_for(tmp_path, "linux")
+    assert "sudo apt-get install libimage-exiftool-perl" in hints["exiftool"]
+    assert "sudo apt-get install ffmpeg" in hints["ffmpeg"]
+    assert "https://astral.sh/uv/install.sh" in hints["uv"]
+    for hint in hints.values():
+        assert "brew" not in hint
+        assert "winget" not in hint
+
+
+def test_environment_platform_defaults_to_sys_platform() -> None:
+    assert doctor.Environment().platform == sys.platform
+
+
+def test_platform_hints_keep_schema_and_are_deterministic(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = make_env(tmp_path, tools={}, platform="win32")
+    outputs = []
+    for _ in range(2):
+        assert doctor.main(["--json"], env=env) == 1
+        outputs.append(capsys.readouterr().out)
+    first, second = (Envelope[doctor.DoctorResult].model_validate_json(o) for o in outputs)
+    assert first.schema_ == "irr.doctor/1"
+    assert first.result == second.result

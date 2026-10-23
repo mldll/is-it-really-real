@@ -15,6 +15,10 @@ uv run --frozen ruff check .
 step "mypy (strict)"
 uv run --frozen mypy
 
+# Skill scripts must also run on native Windows (ADR-0006): catch POSIX-only APIs here.
+step "mypy (strict, platform win32)"
+uv run --frozen mypy --platform win32 --cache-dir .mypy_cache/win32
+
 step "pytest (offline; live tests excluded)"
 uv run --frozen pytest -q
 

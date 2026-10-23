@@ -4,12 +4,13 @@ Exit codes and message formats follow docs/SCRIPT-CONTRACT.md sections 5 and 6.
 """
 
 import argparse
+import codecs
 import sys
 import traceback
 from collections.abc import Callable, Sequence
 from enum import IntEnum
 from pathlib import Path
-from typing import ClassVar, NoReturn
+from typing import ClassVar, NoReturn, TextIO
 
 
 class ExitCode(IntEnum):
@@ -83,7 +84,12 @@ def run_main(main: Callable[[list[str] | None], int], argv: list[str] | None = N
     code. Any other exception prints the traceback on stderr and exits 70: it signals a bug in
     the script, never a finding about the media. SystemExit (for example argparse usage
     errors, exit 2) and KeyboardInterrupt pass through unchanged.
+
+    stdout and stderr are switched to UTF-8 first (see `_ensure_utf8`), so external text in a
+    summary or error message never fails to print on Windows.
     """
+    _ensure_utf8(sys.stdout)
+    _ensure_utf8(sys.stderr)
     try:
         code = main(argv)
     except IrrError as err:
@@ -97,11 +103,33 @@ def run_main(main: Callable[[list[str] | None], int], argv: list[str] | None = N
     sys.exit(int(code))
 
 
+def _ensure_utf8(stream: TextIO) -> None:
+    """Reconfigure `stream` to UTF-8 (unencodable characters replaced) if it is not UTF-8.
+
+    On Windows, Python before 3.15 encodes piped stdout and stderr with the ANSI code page (for
+    example cp1252), so printing text outside it raised UnicodeEncodeError. Streams that are
+    already UTF-8, or cannot be reconfigured (for example `io.StringIO` in tests), are left as
+    they are. This does not change how the reader decodes the bytes.
+    """
+    encoding = getattr(stream, "encoding", None)
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is None or not encoding:
+        return
+    try:
+        if codecs.lookup(encoding).name == "utf-8":
+            return
+    except LookupError:  # an encoding Python does not know: UTF-8 is still the safe choice
+        pass
+    reconfigure(encoding="utf-8", errors="replace")
+
+
 def print_summary(lines: Sequence[str], out_path: Path | None, max_lines: int = 25) -> None:
     """Print a human summary of at most `max_lines` lines on stdout.
 
     Embedded newlines count as separate lines. Overflow is replaced by `... (N more lines)`.
     When `out_path` is given, the final line is `-> <out_path>` and counts towards the limit.
+    The path is printed with `/` separators on every platform: Git Bash on Windows treats `\\`
+    as an escape, while `/` works there, in PowerShell and in Python alike.
     """
     body = [part for line in lines for part in (line.splitlines() or [""])]
     budget = max_lines - (1 if out_path is not None else 0)
@@ -111,6 +139,6 @@ def print_summary(lines: Sequence[str], out_path: Path | None, max_lines: int = 
         hidden = len(body) - (budget - 1)
         body = [*body[: budget - 1], f"... ({hidden} more lines)"]
     if out_path is not None:
-        body.append(f"-> {out_path}")
+        body.append(f"-> {out_path.as_posix()}")
     for line in body:
         print(line)
