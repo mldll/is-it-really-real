@@ -58,6 +58,22 @@ Tests that need a system tool (exiftool, ffmpeg) skip when it is missing, with
 ([ADR 0005](decisions/0005-ci-system-tools.md)), so these tests run in the cloud environment and
 locally only.
 
+## Windows
+
+The skill's scripts must run on native Windows
+([ADR 0006](decisions/0006-windows-runtime-support.md)).
+
+- `verify.sh` runs `mypy --platform win32` over all configured files (tests included) and ruff
+  `PLW1514` (text I/O without `encoding`).
+- The `windows` workflow runs `pytest` (offline) on `windows-latest` at milestone ends and before
+  `[USER]` validation (`docs/WORKFLOW.md`, "Windows check"); about DURATION per run.
+- A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
+  platform lacks (for example symlink creation without Developer Mode); capability skips probe
+  the capability rather than `sys.platform`. Never skip a test because skill code fails on
+  Windows: fix the code.
+- Windows-only behaviour gets Windows-only tests (for example directory junctions in
+  `tests/test_irr_common_rundir.py`), which run in the `windows` workflow.
+
 ## Coverage targets
 
 - `irr_common/board*` and `scripts/board.py`: at least 95% line coverage and all invariants.

@@ -7,6 +7,8 @@ disable-model-invocation: true
 # Finish a task
 
 1. **Gate:** `/verify` must have passed on the final state. If not, run it now and stop on failure.
+   If this is the last task of a milestone, also run the `windows` workflow on `main` and link the
+   run in the PR (`docs/WORKFLOW.md`, "Windows check"); a red run is fixed first.
 2. **Task spec** (`docs/tasks/<ID>-*.md`):
    - set `Status: done` (or `Status: awaiting-user` for [ARCH]/[USER] tasks),
    - fill "Outcome" with 3-6 lines: what was built, where, and any deviation from the spec,

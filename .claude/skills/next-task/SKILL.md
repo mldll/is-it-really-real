@@ -36,9 +36,10 @@ Follow these steps in order. Do not skip the stopping points.
 - **`[ARCH]` task:** produce the deliverable named in the spec (expanded task specs, an ADR, a
   walkthrough). Run `/verify` (docs-only changes still must keep tests green). Then commit, push,
   open a PR, and **stop**. Ask the User to approve or comment. Do not implement code.
-- **`[USER]` task:** write or update the runbook `docs/validation/<ID>-*.md` with exact commands,
-  expected observations, and a results table for the User to fill in. Commit, push, open a PR,
-  and stop.
+- **`[USER]` task:** first run the `windows` workflow on `main` and link the run in the runbook
+  (`docs/WORKFLOW.md`, "Windows check"). Then write or update the runbook
+  `docs/validation/<ID>-*.md` with exact commands, expected observations, and a results table
+  for the User to fill in. Commit, push, open a PR, and stop.
 - **Regular task:** continue with step 4.
 
 ## 4. Plan briefly, then implement test-first
