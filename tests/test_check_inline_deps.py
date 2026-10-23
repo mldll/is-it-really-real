@@ -1,0 +1,282 @@
+"""Tests for scripts/dev/check_inline_deps.py (task M0-07). One section per acceptance criterion."""
+
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import check_inline_deps
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CHECKER = REPO_ROOT / "scripts" / "dev" / "check_inline_deps.py"
+
+PYPROJECT = """\
+[project]
+name = "demo"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27", "Pillow>=10.3", "pydantic>=2.7", "opencv_python_headless"]
+"""
+
+
+def header(deps: str = '["pydantic>=2.7"]', python: str = ">=3.11") -> str:
+    return f'# /// script\n# requires-python = "{python}"\n# dependencies = {deps}\n# ///\n'
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(textwrap.dedent(text), encoding="utf-8")
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Path:
+    """A consistent scripts directory plus pyproject.toml; tests break one thing each."""
+    scripts = tmp_path / "scripts"
+    write(scripts / "irr_common" / "__init__.py", '__version__ = "0.0.1"\n')
+    write(scripts / "irr_common" / "net.py", "import json\n\nimport httpx\n")
+    write(scripts / "irr_common" / "models.py", "from pydantic import BaseModel\n")
+    write(scripts / "irr_common" / "outer.py", "from irr_common import net\n")
+    write(
+        scripts / "plain.py",
+        header()
+        + "import argparse\nfrom pathlib import Path\n\nfrom irr_common.models import BaseModel\n",
+    )
+    write(
+        scripts / "imaging.py",
+        header('["pillow>=10.3", "opencv-python-headless", "httpx"]')
+        + "import cv2\nfrom PIL import Image\nfrom irr_common import net\n",
+    )
+    write(tmp_path / "pyproject.toml", PYPROJECT)
+    return tmp_path
+
+
+def run(tree: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    code = check_inline_deps.main(
+        ["--scripts-dir", str(tree / "scripts"), "--pyproject", str(tree / "pyproject.toml")]
+    )
+    return code, capsys.readouterr().out.splitlines()
+
+
+# AC1: a consistent temporary scripts directory passes.
+
+
+def test_consistent_tree_passes(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, lines = run(tree, capsys)
+    assert code == 0, lines
+    assert len(lines) == 1
+    assert "2 scripts" in lines[0]
+
+
+def test_stdlib_and_irr_common_imports_need_no_dependency(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(
+        tree / "scripts" / "stdlib_only.py",
+        header("[]") + "import __future__\nimport os.path\nimport irr_common\n",
+    )
+    code, lines = run(tree, capsys)
+    assert code == 0, lines
+
+
+def test_imports_inside_functions_are_checked(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "lazy.py", header() + "def f() -> None:\n    import numpy\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == ["lazy.py: imports 'numpy' (distribution 'numpy'), missing from its header"]
+
+
+# AC2: each problem produces exit 1 and a message naming the script and the problem.
+
+
+def test_missing_header_fails(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tree / "scripts" / "bare.py", "import os\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == ["bare.py: no PEP 723 'script' block"]
+
+
+def test_two_script_blocks_fail(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tree / "scripts" / "twice.py", header() + "\n" + header())
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == ["twice.py: more than one PEP 723 'script' block"]
+
+
+def test_invalid_header_toml_fails(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tree / "scripts" / "broken.py", "# /// script\n# dependencies = [\n# ///\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert len(lines) == 1
+    assert lines[0].startswith("broken.py: PEP 723 block is not valid TOML")
+
+
+@pytest.mark.parametrize("python", [">=3.12", ">=3.11,<4", ""])
+def test_wrong_requires_python_fails(
+    tree: Path, capsys: pytest.CaptureFixture[str], python: str
+) -> None:
+    write(tree / "scripts" / "old.py", header(python=python))
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == [f"old.py: requires-python is {python!r}, expected '>=3.11'"]
+
+
+def test_missing_requires_python_fails(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tree / "scripts" / "nopy.py", "# /// script\n# dependencies = []\n# ///\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == ["nopy.py: requires-python is missing, expected '>=3.11'"]
+
+
+def test_numpy_import_without_header_dependency_fails(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "arrays.py", header() + "import numpy as np\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == ["arrays.py: imports 'numpy' (distribution 'numpy'), missing from its header"]
+
+
+def test_mapped_import_names_the_distribution(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "conf.py", header() + "import yaml\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == ["conf.py: imports 'yaml' (distribution 'pyyaml'), missing from its header"]
+
+
+def test_irr_common_import_of_httpx_missing_from_header_fails(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "fetch.py", header() + "from irr_common import outer\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == [
+        "fetch.py: imports 'httpx' via irr_common/net.py (distribution 'httpx'),"
+        " missing from its header"
+    ]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["import irr_common.net", "from irr_common.net import httpx", "from irr_common import net"],
+)
+def test_irr_common_import_forms_are_followed(
+    tree: Path, capsys: pytest.CaptureFixture[str], statement: str
+) -> None:
+    write(tree / "scripts" / "fetch.py", header() + statement + "\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert len(lines) == 1
+    assert lines[0].startswith("fetch.py: imports 'httpx' via irr_common/net.py")
+
+
+def test_relative_import_inside_irr_common_is_followed(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "irr_common" / "rel.py", "from . import net\n")
+    write(tree / "scripts" / "fetch.py", header() + "from irr_common import rel\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert "'httpx' via irr_common/net.py" in lines[0]
+
+
+def test_header_dependency_absent_from_pyproject_fails(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "extra.py", header('["pydantic>=2.7", "Rich[jupyter]>=13"]'))
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == [
+        "extra.py: header dependency 'Rich[jupyter]>=13' is not in pyproject.toml"
+        " [project].dependencies"
+    ]
+
+
+def test_names_are_compared_after_pep503_normalisation(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(
+        tree / "scripts" / "norm.py",
+        header('["PYDANTIC", "Opencv.Python_Headless", "pillow"]')
+        + "import pydantic\nimport cv2\nimport PIL\n",
+    )
+    code, lines = run(tree, capsys)
+    assert code == 0, lines
+
+
+def test_problems_from_several_scripts_are_all_reported_in_order(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "b.py", "import os\n")
+    write(tree / "scripts" / "a.py", header(python=">=3.10"))
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert lines == [
+        "a.py: requires-python is '>=3.10', expected '>=3.11'",
+        "b.py: no PEP 723 'script' block",
+    ]
+
+
+def test_syntax_error_is_reported(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tree / "scripts" / "bad.py", header() + "def (:\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert len(lines) == 1
+    assert lines[0].startswith("bad.py: cannot parse")
+
+
+def test_unparsable_irr_common_module_is_named_by_path(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tree / "scripts" / "irr_common" / "net.py", "def (:\n")
+    code, lines = run(tree, capsys)
+    assert code == 1
+    assert len(lines) == 1
+    assert lines[0].startswith("imaging.py: cannot parse irr_common/net.py")
+
+
+def test_missing_scripts_dir_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tmp_path / "pyproject.toml", PYPROJECT)
+    code, lines = run(tmp_path, capsys)
+    assert code == 1
+    assert len(lines) == 1
+    assert "not a directory" in lines[0]
+
+
+def test_import_mapping_is_one_dict() -> None:
+    assert check_inline_deps.IMPORT_TO_DISTRIBUTION == {
+        "PIL": "pillow",
+        "cv2": "opencv-python-headless",
+        "yaml": "pyyaml",
+        "imagehash": "imagehash",
+        "c2pa": "c2pa-python",
+    }
+    assert check_inline_deps.distribution_for("some_pkg") == "some-pkg"
+
+
+# AC3 and AC4: the real repository passes, in under 2 seconds.
+
+
+def test_real_repository_passes_quickly(capsys: pytest.CaptureFixture[str]) -> None:
+    start = time.perf_counter()
+    code = check_inline_deps.main([])
+    elapsed = time.perf_counter() - start
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert elapsed < 2.0
+
+
+def test_cli_runs_on_real_repository() -> None:
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(CHECKER)],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO_ROOT,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

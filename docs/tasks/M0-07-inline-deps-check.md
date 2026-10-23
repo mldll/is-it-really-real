@@ -1,6 +1,6 @@
 # M0-07: Inline-dependency consistency check
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M0-06
 - Read first: `docs/SCRIPT-CONTRACT.md` (PEP 723 header)
@@ -52,6 +52,29 @@ Version-range compatibility between header and lock file.
 
 ## Decisions
 
+- Any top-level module or package present in the scripts directory counts as local (not only
+  `irr_common`) and is followed transitively; local names are checked before the stdlib list,
+  as at runtime.
+- Relative imports inside `irr_common` are followed. Importing `a.b` also follows `a/__init__.py`,
+  and `from a import name` follows `a/name.py` when it is a submodule.
+- Every import statement counts, including those inside functions, under `if TYPE_CHECKING:` and
+  in `try/except ImportError` (conservative; documented in the module docstring).
+- A missing, repeated or invalid header stops further checks for that script; a wrong
+  `requires-python` does not. Each missing distribution is reported once per script, naming the
+  local module it came through (`via irr_common/net.py`).
+- Dependency names are read with a PEP 508 name regex rather than `packaging`, so the check
+  needs no extra dependency. `scripts/dev` is on `mypy_path` and on the test `sys.path` (after
+  the skill scripts) so tests import the checker as a module.
+
 ## Outcome
 
+- `scripts/dev/check_inline_deps.py` checks header presence, `requires-python`, imports
+  (transitively through `irr_common`) against the header, and header against `pyproject.toml`.
+- `tests/test_check_inline_deps.py`: 26 tests covering every acceptance criterion; the real
+  repository passes in about 0.1 s.
+- `pyproject.toml`: `scripts/dev` added to mypy `files` and `mypy_path`. No deviation from the spec.
+
 ## Follow-ups
+
+- A namespace package (directory without `__init__.py`) in the scripts directory would be treated
+  as third-party; add support if one is ever introduced.

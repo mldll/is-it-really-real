@@ -1,7 +1,8 @@
 """Shared pytest configuration.
 
 Makes the skill's scripts directory importable, so tests can import `irr_common`
-and individual script modules exactly as `uv run scripts/<name>.py` would.
+and individual script modules exactly as `uv run scripts/<name>.py` would, and makes
+`scripts/dev` importable for tests of the developer tools.
 """
 
 import sys
@@ -10,9 +11,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = REPO_ROOT / "skills" / "is-it-really-real"
 SCRIPTS_DIR = SKILL_DIR / "scripts"
+DEV_SCRIPTS_DIR = REPO_ROOT / "scripts" / "dev"
 
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
+# Skill scripts go first on sys.path, so they win over a dev module of the same name.
+for path in (DEV_SCRIPTS_DIR, SCRIPTS_DIR):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
 import pytest  # noqa: E402
 
