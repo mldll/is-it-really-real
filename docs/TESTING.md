@@ -38,10 +38,12 @@ library versions.
 
 ## Recorded HTTP responses
 
-`irr_common.http` replays responses from `tests/fixtures/http/` when `IRR_OFFLINE=1` or when the
-test sets the fixture directory. Each recording is a JSON file keyed by request method + URL
-(+ body hash) with status, headers subset, body (or body file), and `recorded_at`. Secrets are
-never recorded.
+`irr_common.http` replays responses from a fixture directory (`fixtures_dir`, or
+`IRR_HTTP_FIXTURES`) when offline (`offline=True` or `IRR_OFFLINE=1`). Each recording is a
+`<key>.json` metadata file (status, headers subset, `recorded_at`, body hash) plus a `<key>.body`
+file, keyed by request method + redacted URL + request-body hash. Secrets are never recorded.
+Format and how to record: `tests/fixtures/http/README.md`. Tests that only need a scripted
+response use `httpx.MockTransport` instead.
 
 ## Markers
 

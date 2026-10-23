@@ -38,12 +38,15 @@ apt-get install -y -qq libimage-exiftool-perl ffmpeg >/dev/null
 **Environment variables:** none required. API keys (from M5) are added as network secrets on the
 environment, never as plain variables and never in the repository.
 
-Until `irr-dev` exists, the default environment is enough for milestones M0 and M1.
+`irr-dev` was created and validated in M0-02 (`docs/validation/M0-02-cloud-environment.md`).
 
 ## 2. What happens at session start
 
 `.claude/hooks/session-start.sh` runs `uv sync --frozen` in cloud sessions, reports missing
 system tools, and prints the first unchecked task from `docs/PLAN.md`.
+
+`uv` may warn that `UV_NATIVE_TLS` is deprecated in favour of `UV_SYSTEM_CERTS`. The variable is
+set by the cloud platform (for its HTTPS proxy), not by this repository; the warning is harmless.
 
 ## 3. Local machine (for live tests and real-data validation)
 

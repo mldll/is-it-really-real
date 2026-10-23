@@ -25,9 +25,17 @@ def canonical_dumps(obj: object) -> str:
 
 
 def atomic_write_text(path: Path, text: str) -> None:
-    """Write `text` (UTF-8, `\\n` newlines) to `path` atomically.
+    """Write `text` (UTF-8, `\\n` newlines) to `path` atomically; see `atomic_write_bytes`.
 
-    The text goes to a temporary file in the same directory, is fsynced, and then replaces
+    Text that cannot be encoded raises before anything is written.
+    """
+    atomic_write_bytes(path, text.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Write `data` to `path` atomically.
+
+    The data goes to a temporary file in the same directory, is fsynced, and then replaces
     `path` with an atomic rename. Readers see either the old content or the complete new content,
     never a partial file; on failure the temporary file is removed and the error re-raised.
     The file gets mode 0644. This does not create missing parent directories, does not guard
@@ -37,8 +45,8 @@ def atomic_write_text(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         tmp.chmod(_FILE_MODE)
