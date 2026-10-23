@@ -95,3 +95,19 @@ module opens sockets. Tests run offline with recorded responses.
 Each script has `tests/test_<script>.py` covering: happy path on fixtures; malformed input
 (exit 2); missing dependency or service (exit 3); policy refusal where relevant (exit 4); offline
 behaviour; determinism; and the envelope schema.
+
+## 11. Portability
+
+Scripts run on Linux, macOS and native Windows ([ADR 0006](decisions/0006-windows-runtime-support.md)).
+
+- Paths: `pathlib` only; paths stored in outputs are relative and use `/` (`as_posix()`).
+- Text files: always pass `encoding="utf-8"`; write `\n` newlines (`irr_common.jsonio`).
+  Console output is UTF-8 because `run_main` reconfigures stdout and stderr.
+- Subprocesses: argument lists from `shutil.which`; never rely on a shell, shebang or `.sh`.
+- No POSIX-only API (`os.killpg`, `signal.SIGKILL`, `os.geteuid`, `fcntl`, ...) without a
+  `sys.platform == "win32"` branch, and a test for each branch.
+- Correctness must not depend on permission bits or on symlinks alone: on Windows, read-only
+  files cannot be replaced or deleted (`atomic_write_bytes` refuses them on every platform), and
+  directory junctions behave like symlinks (`RunDir.resolve_inside` refuses both).
+- Checked by `mypy --platform win32` and ruff `PLW1514` in `verify.sh`, and by the `windows`
+  workflow at milestone ends (`docs/WORKFLOW.md`, "Windows check").

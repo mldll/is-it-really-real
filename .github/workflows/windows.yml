@@ -1,0 +1,34 @@
+name: windows
+
+# Runs the offline test suite on native Windows, where Claude Code runs the skill's scripts.
+# On demand (workflow_dispatch), not on every PR: triggered on main before the PR of each milestone's last task
+# and before a [USER] runbook is prepared, and on demand (docs/WORKFLOW.md, "Windows check").
+# Format, lint and mypy (including `mypy --platform win32`) run in the Linux `ci` workflow.
+# No system tools (exiftool, ffmpeg): tests that need them skip, as on Linux CI (ADR-0005).
+# Decision and scope: docs/decisions/0006-windows-runtime-support.md.
+
+on:
+  workflow_dispatch:
+  # A dispatchable workflow must already be on the default branch, so a PR that adds or changes
+  # this file also runs it (path filters on a PR compare the PR's whole diff with its base).
+  pull_request:
+    paths:
+      - .github/workflows/windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Sync dependencies
+        run: uv sync --frozen
+      - name: Test (offline)
+        run: uv run --frozen pytest -q

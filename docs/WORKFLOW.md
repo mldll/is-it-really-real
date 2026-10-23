@@ -51,6 +51,22 @@ choice, record it under "Decisions" in the task spec, and continue.
 Write `Status: blocked` and a `Blocked by:` line in the task spec, commit, push, and tell the User
 what is needed in one short paragraph.
 
+## Windows check
+
+The skill's scripts must run on native Windows
+([ADR 0006](decisions/0006-windows-runtime-support.md)). Every `verify.sh` run checks this
+statically (`mypy --platform win32`, ruff `PLW1514`); the `windows` workflow
+(`.github/workflows/windows.yml`) runs the offline tests on a Windows runner. It is not run on
+every PR. Claude triggers it on `main`:
+
+- before opening the PR of each milestone's last task, and
+- before preparing a `[USER]` runbook,
+
+and links the run in that PR or runbook. A red run is fixed before the milestone closes. How to
+trigger: the GitHub MCP tool `actions_run_trigger` (`run_workflow`, `workflow_id: windows.yml`,
+`ref: main`) or REST `POST repos/OWNER/REPO/actions/workflows/windows.yml/dispatches` with
+`{"ref": "main"}`. A PR that changes `windows.yml` runs it automatically.
+
 ## Real-data validation (`[USER]` tasks)
 
 Claude prepares `docs/validation/<ID>-<slug>.md` with: purpose, exact commands for the local
