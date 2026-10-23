@@ -1,0 +1,156 @@
+"""The JSON output envelope every script writes (docs/SCRIPT-CONTRACT.md section 4).
+
+The envelope carries provenance of a result: which tool and version produced it, when, from
+which inputs and parameters, and which network requests were made. Wall-clock values live
+here, never in `result`, so `result` stays deterministic.
+"""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any, Generic, TypeVar
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+    field_serializer,
+    field_validator,
+)
+
+from irr_common.cli import BadInputError
+from irr_common.jsonio import atomic_write_text, canonical_dumps
+
+SCHEMA_RE = r"^irr\.[a-z0-9_-]+/\d+$"
+RUN_ID_RE = r"^\d{8}T\d{6}Z-[0-9a-f]{8}$"
+
+ResultT = TypeVar("ResultT")
+
+Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class InputRef(BaseModel):
+    """An input file: its path relative to the run directory and its sha256."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: str = Field(min_length=1)
+    sha256: Sha256Hex
+
+    @field_validator("path")
+    @classmethod
+    def _relative_posix(cls, value: str) -> str:
+        parts = value.split("/")
+        if value.startswith("/") or "\\" in value or ".." in parts or "" in parts:
+            raise ValueError("path must be a relative POSIX path inside the run directory")
+        return value
+
+
+class NetworkRequest(BaseModel):
+    """One HTTP request made while producing a result (`status` is None if none arrived)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    method: str
+    url: str
+    status: int | None
+    from_cache: bool
+    bytes: int = Field(ge=0)
+    sha256: Sha256Hex | None
+
+
+class NetworkLog(BaseModel):
+    """Whether the network was used and every request made, in order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    used: bool = False
+    requests: list[NetworkRequest] = Field(default_factory=list)
+
+
+class Envelope(BaseModel, Generic[ResultT]):
+    """A script output: provenance fields plus a script-specific `result`.
+
+    A valid envelope proves only that the output is well-formed and traceable to its inputs;
+    it says nothing about whether the result is correct or what it implies for a verdict.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    schema_: str = Field(alias="schema", pattern=SCHEMA_RE)
+    tool: str = Field(min_length=1)
+    tool_version: str = Field(min_length=1)
+    created_at: AwareDatetime
+    run_id: Annotated[str, Field(pattern=RUN_ID_RE)] | None
+    inputs: list[InputRef]
+    params: dict[str, JsonValue]
+    network: NetworkLog = Field(default_factory=NetworkLog)
+    warnings: list[str] = Field(default_factory=list)
+    result: ResultT
+
+    @field_validator("created_at")
+    @classmethod
+    def _to_utc(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+    @field_serializer("created_at")
+    def _serialise_created_at(self, value: datetime) -> str:
+        return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def utc_now() -> datetime:
+    """Return the current UTC time, truncated to whole seconds.
+
+    This is the single clock for envelopes and run IDs; tests monkeypatch it.
+    """
+    return datetime.now(UTC).replace(microsecond=0)
+
+
+def write_envelope(path: Path, envelope: Envelope[Any]) -> None:
+    """Write `envelope` to `path` as canonical JSON, atomically."""
+    data = envelope.model_dump(mode="json", by_alias=True)
+    atomic_write_text(path, canonical_dumps(data))
+
+
+def read_envelope(path: Path, result_model: type[ResultT]) -> Envelope[ResultT]:
+    """Read and validate an envelope whose `result` must match `result_model`.
+
+    Raises BadInputError (exit 2) if the file is missing, not JSON, or fails validation.
+    """
+    data = _load_json(path)
+    try:
+        return Envelope[result_model].model_validate(data)  # type: ignore[valid-type]
+    except ValidationError as err:
+        raise BadInputError(f"{path}: invalid envelope: {err}") from err
+
+
+def read_any_envelope(path: Path) -> dict[str, Any]:
+    """Read an envelope, validate its provenance fields, and return it as a plain dict.
+
+    `result` is returned as parsed JSON without validation; callers that rely on its shape
+    must validate it themselves (or use `read_envelope`).
+    """
+    data = _load_json(path)
+    try:
+        Envelope[Any].model_validate(data)
+    except ValidationError as err:
+        raise BadInputError(f"{path}: invalid envelope: {err}") from err
+    if not isinstance(data, dict):  # pragma: no cover - model_validate rejects non-objects
+        raise BadInputError(f"{path}: envelope must be a JSON object")
+    return data
+
+
+def _load_json(path: Path) -> object:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as err:
+        raise BadInputError(f"{path}: cannot read file: {err.strerror or err}") from err
+    except UnicodeDecodeError as err:
+        raise BadInputError(f"{path}: not UTF-8 text") from err
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as err:
+        raise BadInputError(f"{path}: not valid JSON: {err}") from err

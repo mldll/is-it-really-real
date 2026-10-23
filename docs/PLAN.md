@@ -13,7 +13,7 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 
 - [x] M0-01 Repository scaffold, documentation and Claude Code configuration
 - [ ] M0-02 [USER] Create the `irr-dev` cloud environment and confirm CI runs
-- [ ] M0-03 `irr_common` core: output envelope, run directory, hashing, CLI helpers
+- [x] M0-03 `irr_common` core: output envelope, run directory, hashing, CLI helpers
 - [ ] M0-04 `irr_common.http`: cached HTTP client with offline replay
 - [ ] M0-05 Synthetic media fixtures
 - [ ] M0-06 `doctor.py` environment check

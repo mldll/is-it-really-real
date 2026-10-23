@@ -99,7 +99,8 @@ skills/is-it-really-real/
   scripts/
     <name>.py                # one CLI per job, PEP 723 header, runnable with `uv run`
     irr_common/              # shared library (inside the skill: self-contained install)
-      envelope.py            # output envelope model + atomic JSON writer       (M0-03)
+      jsonio.py              # canonical JSON and atomic file writes            (M0-03)
+      envelope.py            # output envelope model, read/write, utc_now()     (M0-03)
       rundir.py              # run directory creation and path guards           (M0-03)
       hashing.py             # sha256 and perceptual hashes                      (M0-03, M2)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)

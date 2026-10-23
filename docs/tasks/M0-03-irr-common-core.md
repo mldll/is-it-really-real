@@ -1,6 +1,6 @@
 # M0-03: `irr_common` core - output envelope, run directory, hashing, CLI helpers
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M0-01
 - Read first: `docs/SCRIPT-CONTRACT.md`, `docs/ARCHITECTURE.md` (run directory, code layout)
@@ -108,6 +108,51 @@ HTTP (M0-04), perceptual hashes (M2-01), board models (M1).
 
 ## Decisions
 
+- `PathOutsideRunError` subclasses `RefusedError` (itself an `IrrError`), so it maps to exit 4
+  without its own code.
+- `IrrError` takes an optional keyword `code` (default INTERNAL on the base class) so scripts can
+  raise exit 1 (`CHECK_FAILED`) without a dedicated subclass.
+- `read_envelope` / `read_any_envelope` wrap missing files, invalid JSON and validation errors
+  in `BadInputError` (exit 2: unreadable input). Constructing an invalid `Envelope` directly
+  raises pydantic's `ValidationError`.
+- Envelope models use `extra="forbid"`; `InputRef.sha256` and `NetworkRequest.sha256` must be
+  64 lowercase hex chars; `network` and `warnings` default to empty.
+- `created_at` accepts any aware datetime, is normalised to UTC and serialised with `Z`;
+  `utc_now()` truncates to whole seconds. `rundir` calls `envelope.utc_now()` through the module
+  so tests patch one clock.
+- `canonical_dumps` sets `allow_nan=False`: NaN/Infinity are not JSON.
+- `atomic_write_text` also fsyncs the parent directory after the rename (best effort).
+- `print_summary`'s `max_lines` counts every printed line, including the `... (N more lines)`
+  marker and the `-> <path>` line, so stdout never exceeds 25 lines.
+- `RunDir.path` is always resolved (absolute, symlink-free); `relative()` goes through
+  `resolve_inside()`, so it also refuses paths outside the run.
+- `copy_input` returns the existing copy when identical content with the same name is already
+  in `input/` (idempotent re-runs); otherwise it picks `<stem>-2<suffix>`, `-3`, ... and opens the
+  target with exclusive create so it never overwrites.
+- `subdir` names must match `[A-Za-z0-9][A-Za-z0-9._-]*` (bad name: `BadInputError`); a
+  subdirectory that is a symlink pointing outside is refused with `PathOutsideRunError`.
+- After review: `copy_input` refuses a symlinked `input/` or a symlink at the target name
+  (`PathOutsideRunError`) and removes a partial copy on failure; `resolve_inside` maps
+  unresolvable paths (NUL byte; symlink loop on Python < 3.13) to `BadInputError`.
+- After review: `RUN_ID_RE` lives in `envelope.py` (re-exported by `rundir`) so `Envelope.run_id`
+  is validated against it; `InputRef.path` must be a relative POSIX path without `..` or empty
+  segments; `atomic_write_text` sets mode 0644 (mkstemp would leave 0600).
+- AC10 is also covered by `tests/test_irr_common_imports.py` (AST scan: stdlib, pydantic and
+  `irr_common` only).
+
 ## Outcome
 
+Built `irr_common/{jsonio,hashing,cli,envelope,rundir}.py` with the interface above, plus
+`tests/test_irr_common_{jsonio,hashing,envelope,rundir,cli,imports}.py` (109 tests in total
+including existing ones; ~98% line coverage of `irr_common`). pydantic is a runtime dependency
+and the `pydantic.mypy` plugin is enabled. Deviations from the spec are listed under Decisions;
+the only addition is `jsonio.py` in the ARCHITECTURE code layout.
+
 ## Follow-ups
+
+- Scripts that take `--out` should refuse paths under `input/` (`atomic_write_text` replaces
+  read-only files); decide in the first script task that writes outputs (M0-06 / M1-06).
+- `docs/SCRIPT-CONTRACT.md` section 3 says `--run DIR` is "created if missing", while
+  `RunDir.open` requires an existing run; reconcile when the first script wires `--run`.
+- `_load_json` has no size limit and does not map `RecursionError` from deeply nested JSON to
+  exit 2; low risk because envelopes are written by the project itself.

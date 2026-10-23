@@ -1,0 +1,88 @@
+"""Tests for irr_common.jsonio (M0-03 acceptance criteria 1 and 2)."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+from irr_common.jsonio import atomic_write_text, canonical_dumps
+
+
+def test_canonical_dumps_is_independent_of_key_order() -> None:
+    a = {"b": 1, "a": {"y": [3, 2], "x": None}, "c": "z"}
+    b = {"c": "z", "a": {"x": None, "y": [3, 2]}, "b": 1}
+    assert canonical_dumps(a).encode("utf-8") == canonical_dumps(b).encode("utf-8")
+
+
+def test_canonical_dumps_format() -> None:
+    text = canonical_dumps({"b": "Grüße 東京", "a": 1})
+    assert text.endswith("\n")
+    assert not text.endswith("\n\n")
+    assert "Grüße 東京" in text
+    assert "\\u" not in text
+    assert text.index('"a"') < text.index('"b"')
+    assert text.splitlines()[1] == '  "a": 1,'
+    assert json.loads(text) == {"a": 1, "b": "Grüße 東京"}
+
+
+def test_canonical_dumps_rejects_nan() -> None:
+    with pytest.raises(ValueError, match="Out of range float"):
+        canonical_dumps({"x": float("nan")})
+
+
+def _leftovers(directory: Path, keep: str) -> list[str]:
+    return sorted(p.name for p in directory.iterdir() if p.name != keep)
+
+
+def test_atomic_write_text_writes_and_replaces(tmp_path: Path) -> None:
+    target = tmp_path / "out.json"
+    atomic_write_text(target, "first\n")
+    atomic_write_text(target, "second ✓\n")
+    assert target.read_bytes() == "second ✓\n".encode()
+    assert _leftovers(tmp_path, "out.json") == []
+
+
+def test_atomic_write_text_failed_encoding_keeps_previous_content(tmp_path: Path) -> None:
+    target = tmp_path / "out.json"
+    target.write_text("previous\n", encoding="utf-8")
+    # A lone surrogate cannot be encoded as UTF-8: the write fails part-way through.
+    with pytest.raises(UnicodeEncodeError):
+        atomic_write_text(target, "x" * 100_000 + "\ud800" + "tail")
+    assert target.read_text(encoding="utf-8") == "previous\n"
+    assert _leftovers(tmp_path, "out.json") == []
+
+
+def test_atomic_write_text_failed_fsync_keeps_previous_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "out.json"
+    target.write_text("previous\n", encoding="utf-8")
+
+    def failing_fsync(fd: int) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+    with pytest.raises(OSError, match="disk full"):
+        atomic_write_text(target, "new content\n")
+    assert target.read_text(encoding="utf-8") == "previous\n"
+    assert _leftovers(tmp_path, "out.json") == []
+
+
+def test_atomic_write_text_failed_write_without_previous_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "new.json"
+
+    def failing_replace(self: Path, target: Path) -> Path:
+        raise OSError("rename failed")
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+    with pytest.raises(OSError, match="rename failed"):
+        atomic_write_text(target, "content\n")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_atomic_write_text_file_mode_is_0644(tmp_path: Path) -> None:
+    target = tmp_path / "out.json"
+    atomic_write_text(target, "x\n")
+    assert target.stat().st_mode & 0o777 == 0o644
