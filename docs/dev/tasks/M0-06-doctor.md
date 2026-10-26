@@ -3,7 +3,7 @@
 - Status: done
 - Tags: none
 - Depends on: M0-03, M0-04
-- Read first: `docs/SCRIPT-CONTRACT.md`, `docs/DEV-SETUP.md`, `docs/DATA-SOURCES.md`
+- Read first: `docs/SCRIPT-CONTRACT.md`, `docs/dev/DEV-SETUP.md`, `docs/DATA-SOURCES.md`
 
 ## Goal
 

@@ -14,4 +14,4 @@ allowed-tools: Bash(bash scripts/dev/verify.sh) Bash(uv sync:*) Bash(uv run:*)
    - loosen a cap, gate, or threshold from `docs/EVIDENCE-RULES.md`,
    - add `# type: ignore` or `# noqa` without a one-line reason in the same comment.
 5. Live tests (`pytest -m live`) are not part of verify. Mention them only if the task touched
-   network code; they run on the User's machine (see `docs/TESTING.md`).
+   network code; they run on the maintainer's machine (see `docs/TESTING.md`).

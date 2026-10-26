@@ -10,8 +10,8 @@
    set; do not assert only that no exception was raised.
 4. **The board is tested hardest.** Property-based tests (Hypothesis) cover the invariants in
    `docs/EVIDENCE-RULES.md` section 10; the `evidence-auditor` subagent adds adversarial tests.
-5. **Real data is validated by the User.** Synthetic fixtures prove logic; `[USER]` tasks prove
-   behaviour on real media (see `docs/validation/`).
+5. **Real data is validated by the maintainer.** Synthetic fixtures prove logic; `[MAINTAINER]` tasks prove
+   behaviour on real media (see `docs/dev/validation/`).
 
 ## Layout
 
@@ -50,7 +50,7 @@ response use `httpx.MockTransport` instead.
 | Marker | Meaning | Where it runs |
 |---|---|---|
 | (none) | offline unit/integration test | everywhere, CI |
-| `live` | talks to real external services | the User's machine: `uv run pytest -m live` |
+| `live` | talks to real external services | the maintainer's machine: `uv run pytest -m live` |
 | `slow` | longer than a few seconds | everywhere; keep rare |
 
 Tests that need a system tool (exiftool, ffmpeg) skip when it is missing, with
@@ -66,7 +66,7 @@ The skill's scripts must run on native Windows
 - `verify.sh` runs `mypy --platform win32` over all configured files (tests included) and ruff
   `PLW1514` (text I/O without `encoding`).
 - The `windows` workflow runs `pytest` (offline) on `windows-latest` with Python 3.11 and 3.14 at milestone ends and before
-  `[USER]` validation (`docs/WORKFLOW.md`, "Windows check"); about 35 s per run (first green run, 2026-10-23).
+  `[MAINTAINER]` validation (`docs/dev/WORKFLOW.md`, "Windows check"); about 35 s per run (first green run, 2026-10-23).
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on
@@ -84,4 +84,4 @@ Run `uv run pytest --cov --cov-report=term-missing` to check.
 ## Regression cases
 
 `cases/` holds end-to-end cases (see `cases/README.md`). Offline cases (recorded inputs) run in
-CI from milestone M3; live cases run in `[USER]` validation tasks.
+CI from milestone M3; live cases run in `[MAINTAINER]` validation tasks.

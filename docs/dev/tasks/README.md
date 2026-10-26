@@ -1,15 +1,15 @@
 # Task specs
 
 One file per task: `<ID>-<slug>.md` (for example `M1-02-evidence-intake.md`). The ID must match
-`docs/PLAN.md`.
+`docs/dev/PLAN.md`.
 
 ## Template
 
 ```markdown
 # <ID>: <title>
 
-- Status: outline | ready | in-progress | blocked | awaiting-user | done
-- Tags: [ARCH] | [USER] | none
+- Status: outline | ready | in-progress | blocked | awaiting-maintainer | done
+- Tags: [ARCH] | [MAINTAINER] | none
 - Depends on: <IDs>
 - Read first: <docs and code paths>
 
@@ -45,15 +45,23 @@ them into `ready` specs.
 
 A kickoff task may have no spec file of its own. Its deliverable is always the same:
 
-1. Read the milestone's lines in `docs/PLAN.md`, the relevant sections of `ARCHITECTURE.md`,
-   `EVIDENCE-RULES.md` (gate tags for the milestone), `DATA-SOURCES.md` (re-verify terms, limits
-   and API details of every service the milestone uses, with links), and the results of earlier
-   `[USER]` validations in `docs/validation/`.
+1. Read the milestone's lines in `docs/dev/PLAN.md` **and every backlog item targeted at this
+   milestone or its tasks**, the relevant sections of `ARCHITECTURE.md`, `EVIDENCE-RULES.md`
+   (gate tags for the milestone), `DATA-SOURCES.md` (re-verify terms, limits and API details of
+   every service the milestone uses, with links), and earlier validation results in
+   `docs/VALIDATION.md`. Each targeted backlog item becomes part of a task spec (or a new task)
+   and is ticked in the backlog with a pointer to that task.
 2. Write a `ready` spec for every task of the milestone using the template above: exact
    interfaces, JSON result models, thresholds with their rationale, acceptance criteria, fixtures
    and recorded responses needed.
 3. Write an ADR for any decision that changes architecture, evidence rules, privacy or scope.
 4. Add, split or reorder milestone tasks in `PLAN.md` if needed.
 5. Open a PR summarising the key decisions in at most 15 bullets; merge it when green (specs
-   stay unapproved until the User approves, `docs/WORKFLOW.md`, "Merge policy") and stop for
-   User approval before implementing the milestone.
+   stay unapproved until the maintainer approves, `docs/dev/WORKFLOW.md`, "Merge policy") and
+   stop for maintainer approval before implementing the milestone.
+
+## Milestone close tasks (`Mx-99`)
+
+No spec file. `/next-task` runs `/close-milestone Mx` (`.claude/skills/close-milestone/`), which
+harvests the milestone's specs and runbooks and then deletes them. This directory therefore only
+ever holds the specs of the current and future milestones.

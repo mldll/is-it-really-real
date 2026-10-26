@@ -9,7 +9,7 @@ expanded into the public benchmark in M7.
 cases/<case-id>/
   case.json         # required
   recorded/         # optional: recorded HTTP responses and page texts for offline replay
-  media/            # optional, git-ignored: local copies fetched by the User
+  media/            # optional, git-ignored: local copies fetched by the maintainer
 ```
 
 ## `case.json`

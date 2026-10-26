@@ -4,7 +4,7 @@ Development normally happens in **Claude Code cloud sessions** started from clau
 Claude desktop app with **Cloud** selected. Live checks against real services happen on a local
 machine.
 
-## 1. Cloud environment `irr-dev` (one-time, done by the User)
+## 1. Cloud environment `irr-dev` (one-time, done by the maintainer)
 
 Create a cloud environment named `irr-dev` (environment selector at claude.ai/code → add or edit
 environment).
@@ -43,12 +43,12 @@ apt-get install -y -qq libimage-exiftool-perl ffmpeg >/dev/null
 **Environment variables:** none required. API keys (from M5) are added as network secrets on the
 environment, never as plain variables and never in the repository.
 
-`irr-dev` was created and validated in M0-02 (`docs/validation/M0-02-cloud-environment.md`).
+`irr-dev` was created and validated in M0-02 (`docs/dev/validation/M0-02-cloud-environment.md`).
 
 ## 2. What happens at session start
 
 `.claude/hooks/session-start.sh` runs `uv sync --frozen` in cloud sessions, reports missing
-system tools, and prints the first unchecked task from `docs/PLAN.md`.
+system tools, and prints the first unchecked task from `docs/dev/PLAN.md`.
 
 `uv` may warn that `UV_NATIVE_TLS` is deprecated in favour of `UV_SYSTEM_CERTS`. The variable is
 set by the cloud platform (for its HTTPS proxy), not by this repository; the warning is harmless.
@@ -69,7 +69,7 @@ uv run skills/is-it-really-real/scripts/doctor.py --network   # from M0-06
 macOS: `brew install exiftool ffmpeg`. Windows development: use WSL2 (Ubuntu) for parity with CI.
 
 Windows as a runtime: the skill's scripts run on native Windows (Claude Code with Windows Python
-and `uv`; [ADR 0006](decisions/0006-windows-runtime-support.md)), while development tooling
+and `uv`; [ADR 0006](../decisions/0006-windows-runtime-support.md)), while development tooling
 (`verify.sh`, hooks) stays Linux/WSL2. Skill users on Windows install the tools with
 `winget install --id OliverBetz.ExifTool -e`, `winget install --id Gyan.FFmpeg -e` and
 `winget install --id astral-sh.uv -e`; `doctor.py` prints these hints on Windows.
@@ -84,8 +84,8 @@ and until M2 no test needs them. Tests that need a tool must skip when it is mis
 (`shutil.which`), so they run in the cloud environment and locally but not in CI. The
 measurements, what was tried, and the options for bringing the tools back (apt package cache, own
 GitHub release mirror with pinned checksums) are in
-[ADR 0005](decisions/0005-ci-system-tools.md); M2-00 decides.
+[ADR 0005](../decisions/0005-ci-system-tools.md); M2-00 decides.
 
 `verify.sh` (and so CI) also runs `mypy --platform win32`. A second workflow,
 `.github/workflows/windows.yml`, runs the offline tests on a Windows runner; it runs on demand at
-milestone ends, not on every PR (`docs/WORKFLOW.md`, "Windows check").
+milestone ends, not on every PR (`docs/dev/WORKFLOW.md`, "Windows check").

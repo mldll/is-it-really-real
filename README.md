@@ -9,7 +9,7 @@ copies it could find, and a table of evidence in which every line points at a fi
 produced.
 
 > **Status: pre-alpha, under active development. Not ready for use.**
-> Progress is tracked in [`docs/PLAN.md`](docs/PLAN.md).
+> Progress is tracked in [`docs/dev/PLAN.md`](docs/dev/PLAN.md).
 
 ## Why
 
@@ -58,12 +58,20 @@ Use it on media you are allowed to analyse. The skill does not do face recogniti
 people, and it uploads media to third-party search services only when explicitly allowed.
 Verdicts describe media and its context, never the honesty of a person.
 
-## For contributors
+## Documentation
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): layers, data flow, scripts
 - [`docs/EVIDENCE-RULES.md`](docs/EVIDENCE-RULES.md): the verdict model and its rules
 - [`docs/SCRIPT-CONTRACT.md`](docs/SCRIPT-CONTRACT.md): what every script must do
-- [`docs/DEV-SETUP.md`](docs/DEV-SETUP.md) and [`docs/TESTING.md`](docs/TESTING.md)
+- [`docs/TESTING.md`](docs/TESTING.md) and [`docs/VALIDATION.md`](docs/VALIDATION.md): how it is
+  tested, offline and on real data
+- [`docs/decisions/`](docs/decisions/README.md) and [`docs/research/`](docs/research/verification-landscape.md):
+  why it is built this way
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). The project is developed with AI coding agents under a
+spec, test and review workflow; the process documents are in [`docs/dev/`](docs/dev/WORKFLOW.md).
 
 ## License
 

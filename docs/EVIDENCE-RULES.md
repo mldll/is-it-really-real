@@ -1,7 +1,7 @@
 # Evidence rules (specification for `board.py`)
 
 This document is the specification of the evidence board. Code must implement it exactly.
-Changing any rule, cap, threshold or gate is an `[ARCH]` decision that needs User approval and
+Changing any rule, cap, threshold or gate is an `[ARCH]` decision that needs maintainer approval and
 an ADR. Rationale for the rules is in `docs/research/verification-landscape.md` and ADR-0004.
 
 ## 1. Concepts

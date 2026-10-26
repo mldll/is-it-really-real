@@ -60,7 +60,7 @@ Written atomically (temporary file + rename), UTF-8, sorted keys, 2-space indent
 
 - stdout: a human summary of at most 25 lines, ending with `-> <output path>`.
 - stderr: diagnostics and actionable error messages ("exiftool not found: install
-  libimage-exiftool-perl (docs/DEV-SETUP.md)").
+  libimage-exiftool-perl (docs/dev/DEV-SETUP.md)").
 
 ## 6. Exit codes
 
@@ -110,4 +110,4 @@ Scripts run on Linux, macOS and native Windows ([ADR 0006](decisions/0006-window
   files cannot be replaced or deleted (`atomic_write_bytes` refuses them on every platform), and
   directory junctions behave like symlinks (`RunDir.resolve_inside` refuses both).
 - Checked by `mypy --platform win32` and ruff `PLW1514` in `verify.sh`, and by the `windows`
-  workflow at milestone ends (`docs/WORKFLOW.md`, "Windows check").
+  workflow at milestone ends (`docs/dev/WORKFLOW.md`, "Windows check").

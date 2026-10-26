@@ -1,6 +1,6 @@
 ---
 name: next-task
-description: Start the next development task from docs/PLAN.md (or the task ID given as an argument), load its spec, and work it through to a verified, committed result following docs/WORKFLOW.md.
+description: Start the next development task from docs/dev/PLAN.md (or the task ID given as an argument), load its spec, and work it through to a verified, committed result following docs/dev/WORKFLOW.md.
 argument-hint: "[task-id]"
 disable-model-invocation: true
 ---
@@ -11,19 +11,25 @@ Follow these steps in order. Do not skip the stopping points.
 
 ## 1. Select the task
 
-1. Read `docs/PLAN.md`.
+1. Read `docs/dev/PLAN.md`.
 2. If an argument was given (`$ARGUMENTS`), select that task ID.
 3. Otherwise select the **first unchecked task** (`- [ ]`) whose listed dependencies are all
-   checked, skipping tasks tagged `[USER]`.
-4. If a skipped `[USER]` task blocks the selected task (it appears in its "Depends on"), stop and
-   tell the User which `[USER]` task is needed and where its runbook is.
-5. State the selected task ID and title in one line.
+   checked, skipping tasks tagged `[MAINTAINER]`.
+4. If a skipped `[MAINTAINER]` task blocks the selected task (it appears in its "Depends on"),
+   stop and tell the maintainer which `[MAINTAINER]` task is needed and where its runbook is.
+5. A milestone close task (`Mx-99`) depends on every other task of its milestone (except tasks
+   `PLAN.md` places after it). If it is the first unchecked task but some of those are unchecked
+   or awaiting the maintainer, report what is missing and select nothing else from later
+   milestones.
+6. State the selected task ID and title in one line.
 
 ## 2. Load context
 
-1. Read the task spec `docs/tasks/<ID>-*.md`.
+1. Read the task spec `docs/dev/tasks/<ID>-*.md`.
    - Milestone kickoff tasks (`Mx-00 [ARCH]`) may have no spec file: follow "Milestone kickoff
-     tasks" in `docs/tasks/README.md`.
+     tasks" in `docs/dev/tasks/README.md`, including the backlog items targeted at the milestone.
+   - Milestone close tasks (`Mx-99`) have no spec file: run `/close-milestone Mx` and follow it
+     instead of steps 3a-6 below.
    - Any other task whose spec is missing or has `Status: outline`: stop. Report that the
      milestone's `-00` [ARCH] task must expand the specs first.
 2. Read every document listed under "Read first" in the spec, plus `docs/SCRIPT-CONTRACT.md`
@@ -33,7 +39,7 @@ Follow these steps in order. Do not skip the stopping points.
 
 ## 3. Create the task branch
 
-`git fetch origin main && git checkout -B task/<ID>-<slug> origin/main` (`docs/WORKFLOW.md`,
+`git fetch origin main && git checkout -B task/<ID>-<slug> origin/main` (`docs/dev/WORKFLOW.md`,
 "Branches and history"). Do this even if the session was assigned another branch, and for each
 further task in the same session after the previous task's PR is merged.
 
@@ -42,12 +48,12 @@ further task in the same session after the previous task's PR is merged.
 - **`[ARCH]` task:** produce the deliverable named in the spec (expanded task specs, an ADR, a
   walkthrough). Run `/verify` (docs-only changes still must keep tests green). Then run
   `/finish-task`: the PR is merged when green, with the ADR `proposed` and the spec
-  `awaiting-user`. **Stop** and ask the User to approve or comment. Do not implement code, and do
+  `awaiting-maintainer`. **Stop** and ask the maintainer to approve or comment. Do not implement code, and do
   not start tasks that depend on the decision until it is approved.
-- **`[USER]` task:** first run the `windows` workflow on `main` and link the run in the runbook
-  (`docs/WORKFLOW.md`, "Windows check"). Then write or update the runbook
-  `docs/validation/<ID>-*.md` with exact commands, expected observations, and a results table
-  for the User to fill in. Run `/finish-task` (the PR is merged when green) and stop.
+- **`[MAINTAINER]` task:** first run the `windows` workflow on `main` and link the run in the runbook
+  (`docs/dev/WORKFLOW.md`, "Windows check"). Then write or update the runbook
+  `docs/dev/validation/<ID>-*.md` with exact commands, expected observations, and a results table
+  for the maintainer to fill in. Run `/finish-task` (the PR is merged when green) and stop.
 - **Regular task:** continue with step 4.
 
 ## 4. Plan briefly, then implement test-first

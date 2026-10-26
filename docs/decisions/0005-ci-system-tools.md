@@ -40,7 +40,7 @@ When this decision was made, no test needed exiftool, and one test needed ffmpeg
 CI installs no system tools. `verify.sh` runs without exiftool and ffmpeg, and tests that need
 them skip (they must use a `skipif` on `shutil.which`, as `tests/test_fixtures.py` does). Those
 tests still run in the cloud environment (`irr-dev` setup script installs both tools,
-`docs/DEV-SETUP.md`) and on local machines.
+`docs/dev/DEV-SETUP.md`) and on local machines.
 
 ## Consequences
 
@@ -78,7 +78,7 @@ and tries to download it).
 1. Once per tool version, download the build from upstream and verify it against the upstream
    checksum or signature (for example BtbN FFmpeg-Builds `checksums.sha256`; exiftool from
    `github.com/exiftool/exiftool` verified by tag commit).
-2. Upload the verified files as assets of a release in a repository the User controls (for
+2. Upload the verified files as assets of a release in a repository the maintainer controls (for
    example tag `tools-ffmpeg-7.1`). Release assets are not part of git history and stay until
    deleted. Do not commit binaries to git: ffmpeg+ffprobe are 80-150 MB (GitHub refuses files
    over 100 MB without LFS, and every version stays in every clone).
@@ -97,14 +97,14 @@ Licence: full static ffmpeg builds are GPL; publishing them in a public reposito
 redistribution and needs the licence text and a pointer to the corresponding source.
 
 Agent sessions: the cloud session's safety checks refused downloading unverified third-party
-binaries. The User verifies and approves the source and checksums first (for example by running
+binaries. The maintainer verifies and approves the source and checksums first (for example by running
 `sha256sum` locally) before an agent writes the workflow.
 
 ### C. Keep tools out of CI permanently
 
 Only if M2 tests can be written so that tool-dependent parts are covered by recorded outputs
 (for example stored `exiftool -j` output) and the real tools are exercised in the cloud
-environment and `[USER]` validation only. Weakest coverage; listed for completeness.
+environment and `[MAINTAINER]` validation only. Weakest coverage; listed for completeness.
 
 ## Alternatives considered
 

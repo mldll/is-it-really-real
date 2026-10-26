@@ -5,7 +5,7 @@
 - Depends on: M0-08
 - Read first: `docs/decisions/0006-windows-runtime-support.md`, `docs/SCRIPT-CONTRACT.md`,
   `scripts/dev/verify.sh`, `pyproject.toml`, `.github/workflows/ci.yml`,
-  `docs/decisions/0005-ci-system-tools.md`, `docs/WORKFLOW.md`, `docs/validation/README.md`,
+  `docs/decisions/0005-ci-system-tools.md`, `docs/dev/WORKFLOW.md`, `docs/dev/validation/README.md`,
   `skills/is-it-really-real/scripts/irr_common/cli.py`,
   `skills/is-it-really-real/scripts/irr_common/rundir.py`,
   `skills/is-it-really-real/scripts/irr_common/jsonio.py`,
@@ -60,7 +60,7 @@ Windows users working install commands.
      `defaults.run.shell: bash`; steps `actions/checkout@v4`, `astral-sh/setup-uv@v6`,
      `uv sync --frozen`, `uv run --frozen pytest -q`. No format, lint or mypy; no system tools
      (ADR-0005; M2-00 decides);
-   - a comment pointing to ADR-0006 and the `docs/WORKFLOW.md` rule.
+   - a comment pointing to ADR-0006 and the `docs/dev/WORKFLOW.md` rule.
 8. Fixes for every failure the run shows, each either a fix in skill code with a test that fails
    without it, a fix in test code (wrong OS assumption), or `pytest.mark.skipif(...)` with a reason
    naming what the platform lacks. Capability-dependent skips (symlinks) probe the capability,
@@ -99,17 +99,17 @@ Windows users working install commands.
     >   files cannot be replaced or deleted, and directory junctions behave like symlinks.
     > - Checked by `mypy --platform win32` and ruff `PLW1514` in `verify.sh`, and by the Windows
     >   workflow at milestone ends.
-13. `docs/WORKFLOW.md`: section "Windows check": Claude triggers the `windows` workflow on `main`
-    before opening the PR of each milestone's last task and before preparing a `[USER]` runbook;
+13. `docs/dev/WORKFLOW.md`: section "Windows check": Claude triggers the `windows` workflow on `main`
+    before opening the PR of each milestone's last task and before preparing a `[MAINTAINER]` runbook;
     links the run in that PR or runbook; a red run is fixed before the milestone closes.
     `.claude/skills/finish-task/SKILL.md` and `.claude/skills/next-task/SKILL.md` get one line each
     pointing to it (how to trigger: GitHub REST
     `POST repos/OWNER/REPO/actions/workflows/windows.yml/dispatches` with `ref`, or the GitHub MCP
     `actions_run_trigger` tool).
-14. `docs/validation/README.md`: runbooks from M2-08 on include a run in Claude Code on native
+14. `docs/dev/validation/README.md`: runbooks from M2-08 on include a run in Claude Code on native
     Windows and one in a Linux product (Cowork or a cloud session); add a `Platform` column to the
     results table template.
-15. `docs/TESTING.md`, `docs/DEV-SETUP.md`: the mypy win32 step, the Windows workflow (when it
+15. `docs/TESTING.md`, `docs/dev/DEV-SETUP.md`: the mypy win32 step, the Windows workflow (when it
     runs, measured duration), the skip-reason rule, and a Windows line for skill users (winget
     commands) next to the existing "Windows: use WSL2" note for development.
 
@@ -176,7 +176,7 @@ Detecting winget, or package managers other than winget/brew/apt.
 - The junction tests passed on the first run: `Path.resolve` follows junctions, so
   `RunDir.resolve_inside` already refused them; no change to `rundir.py`.
 
-- Post-merge fix (found by the User on a local Windows run): `test_resolve_inside_nul_byte_is_bad_input`
+- Post-merge fix (found by the maintainer on a local Windows run): `test_resolve_inside_nul_byte_is_bad_input`
   failed there because `Path.resolve` did not raise on a NUL byte (CI's Windows runner had
   Python 3.12.10 and did raise). `RunDir.resolve_inside` now refuses NUL bytes itself, with a test
   that simulates a lenient `resolve` on any OS. The `windows` workflow now runs Python 3.11 and

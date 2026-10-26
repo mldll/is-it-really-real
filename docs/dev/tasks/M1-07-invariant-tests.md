@@ -29,7 +29,7 @@ review has tried to break the board.
 
 ## Out of scope
 
-Changing `docs/EVIDENCE-RULES.md`. If an invariant seems wrong, stop and raise it with the User
+Changing `docs/EVIDENCE-RULES.md`. If an invariant seems wrong, stop and raise it with the maintainer
 as an `[ARCH]` question.
 
 ## Decisions

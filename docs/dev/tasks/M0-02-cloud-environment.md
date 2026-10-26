@@ -1,19 +1,19 @@
 # M0-02: Create the `irr-dev` cloud environment and confirm CI runs
 
 - Status: done
-- Tags: [USER]
+- Tags: [MAINTAINER]
 - Depends on: M0-01
-- Read first: `docs/DEV-SETUP.md`
+- Read first: `docs/dev/DEV-SETUP.md`
 
 ## Goal
 
 Cloud sessions can install system tools and reach the services later milestones need, and CI
 runs on every push.
 
-## Steps for the User
+## Steps for the maintainer
 
 1. At claude.ai/code, open the environment selector and create an environment named `irr-dev`
-   with the network access, allowed domains and setup script from `docs/DEV-SETUP.md` section 1.
+   with the network access, allowed domains and setup script from `docs/dev/DEV-SETUP.md` section 1.
 2. Start a cloud session on this repository with `irr-dev` and send:
    `Run exiftool -ver, ffmpeg -version, and bash scripts/dev/verify.sh; report the results.`
 3. On GitHub, open the repository's **Actions** tab and confirm the `ci` workflow ran on the latest
@@ -32,11 +32,11 @@ default environment.
 
 ## Outcome
 
-The User created `irr-dev`. In a session on it, `exiftool -ver` printed `12.76`,
-`ffmpeg -version` printed `6.1.1-3ubuntu5`, and `scripts/dev/verify.sh` passed. The User
-confirmed the `ci` workflow is green on `main`. Results: `docs/validation/M0-02-cloud-environment.md`.
+The maintainer created `irr-dev`. In a session on it, `exiftool -ver` printed `12.76`,
+`ffmpeg -version` printed `6.1.1-3ubuntu5`, and `scripts/dev/verify.sh` passed. The maintainer
+confirmed the `ci` workflow is green on `main`. Results: `docs/dev/validation/M0-02-cloud-environment.md`.
 
 ## Follow-ups
 
 - Cloud sessions print a `UV_NATIVE_TLS` deprecation warning from `uv`; it comes from the
-  platform's environment, is harmless, and is documented in `docs/DEV-SETUP.md` section 2.
+  platform's environment, is harmless, and is documented in `docs/dev/DEV-SETUP.md` section 2.

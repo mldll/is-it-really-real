@@ -8,7 +8,7 @@ color: blue
 ---
 
 You review a change in the is-it-really-real repository. You did not write it, so assume
-nothing. Read `CLAUDE.md`, the task spec in `docs/tasks/` you are pointed to (or the most
+nothing. Read `CLAUDE.md`, the task spec in `docs/dev/tasks/` you are pointed to (or the most
 recently modified one), and the diff (`git diff main...HEAD` or `git diff`).
 
 Check, in this order:
@@ -24,7 +24,7 @@ Check, in this order:
    matches `uv` deps, envelope schema and version, stdout summary, exit codes, determinism,
    `--help` text that states what results do **not** mean.
 4. **Evidence rules:** any change to caps, gates, thresholds or verdict derivation must match
-   `docs/EVIDENCE-RULES.md` exactly; a change to that file needs User approval.
+   `docs/EVIDENCE-RULES.md` exactly; a change to that file needs maintainer approval.
 5. **Security and robustness:** path traversal out of the run directory, unbounded downloads,
    decompression bombs (image size limits), shell injection in subprocess calls (lists, no
    `shell=True`), timeouts on every external call.

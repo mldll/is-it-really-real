@@ -2,17 +2,20 @@
 
 Single source of progress. Tick a task only when its spec says `Status: done`.
 
-- Tags: `[ARCH]` = User approves the deliverable; `[USER]` = the User performs it (runbook in
-  `docs/validation/`). Untagged tasks are implemented and merged by Claude per
-  `docs/WORKFLOW.md`.
-- Specs: `docs/tasks/<ID>-<slug>.md`. Specs marked `Status: outline` are expanded by the
-  milestone's `-00` task before implementation.
-- Dependencies are listed in each spec under "Depends on".
+- Tags: `[ARCH]` = the maintainer approves the deliverable; `[MAINTAINER]` = the maintainer
+  performs it (runbook in `docs/dev/validation/`). Untagged tasks are implemented and merged by
+  Claude per `docs/dev/WORKFLOW.md`.
+- Specs: `docs/dev/tasks/<ID>-<slug>.md`. Specs marked `Status: outline` are expanded by the
+  milestone's `-00` task before implementation. Dependencies are listed in each spec under
+  "Depends on".
+- Every milestone ends with `Mx-99 Close milestone` (`/close-milestone`): decisions and follow-ups
+  are harvested into durable docs and the backlog below, then the milestone's specs and runbooks
+  are deleted (`docs/dev/WORKFLOW.md`, "Document lifecycle").
 
 ## M0 Foundation
 
 - [x] M0-01 Repository scaffold, documentation and Claude Code configuration
-- [x] M0-02 [USER] Create the `irr-dev` cloud environment and confirm CI runs
+- [x] M0-02 [MAINTAINER] Create the `irr-dev` cloud environment and confirm CI runs
 - [x] M0-03 `irr_common` core: output envelope, run directory, hashing, CLI helpers
 - [x] M0-04 `irr_common.http`: cached HTTP client with offline replay
 - [x] M0-05 Synthetic media fixtures
@@ -20,6 +23,7 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [x] M0-07 Inline-dependency consistency check
 - [x] M0-08 [ARCH] Windows runtime support decision (ADR-0006) and follow-up task specs
 - [x] M0-09 Windows portability: static checks, Windows CI workflow, fixes, doctor hints
+- [ ] M0-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M1 Evidence board
 
@@ -30,7 +34,8 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [ ] M1-05 Status and verdict derivation
 - [ ] M1-06 `board.py` check, rank and verdict commands
 - [ ] M1-07 Invariant and adversarial test suite
-- [ ] M1-08 [ARCH] Board walkthrough for User sign-off
+- [ ] M1-08 [ARCH] Board walkthrough for maintainer sign-off
+- [ ] M1-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M2 Intake
 
@@ -42,7 +47,8 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [ ] M2-05 `keyframes.py` for video
 - [ ] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
 - [ ] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
-- [ ] M2-08 [USER] Validate intake on real photos, AI images and a video
+- [ ] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video
+- [ ] M2-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M3 Provenance
 
@@ -54,7 +60,8 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [ ] M3-05 `revsearch.py` browser mode and optional API mode
 - [ ] M3-06 Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
 - [ ] M3-07 First offline regression case (out of context) in `cases/`
-- [ ] M3-08 [USER] Live validation on published out-of-context cases
+- [ ] M3-08 [MAINTAINER] Live validation on published out-of-context cases
+- [ ] M3-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M4 Forensics and AI-generation signals
 
@@ -64,7 +71,8 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [ ] M4-03 Copy-move detection
 - [ ] M4-04 `aigen.py`: metadata and provenance-based AI signals
 - [ ] M4-05 Optional detector plugin interface (capped, off by default)
-- [ ] M4-06 [USER] Measure false-positive rates on a mixed real/AI set
+- [ ] M4-06 [MAINTAINER] Measure false-positive rates on a mixed real/AI set
+- [ ] M4-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M5 Context and existing fact-checks
 
@@ -73,6 +81,7 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [ ] M5-02 `context.py` sun-position check
 - [ ] M5-03 `factcheck.py` (Fact Check Tools API, fact-checker search links)
 - [ ] M5-04 Gate predicates `CONTEXT_CONTRA`, `FACTCHECK_MATCH`
+- [ ] M5-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M6 Agent integration
 
@@ -81,7 +90,8 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [ ] M6-02 `report.py` (report.md, report.json from the board)
 - [ ] M6-03 `evidence.py` evidence image
 - [ ] M6-04 Dogfooding setup and three recorded end-to-end runs
-- [ ] M6-05 [USER] Real end-to-end runs on fresh items; collect failures
+- [ ] M6-05 [MAINTAINER] Real end-to-end runs on fresh items; collect failures
+- [ ] M6-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M7 Launch
 
@@ -89,7 +99,8 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 - [ ] M7-01 Benchmark set from published fact-checks + scorer
 - [ ] M7-02 README with demo, case studies, limitations
 - [ ] M7-03 Installation via `npx skills add` and multi-agent compatibility check
-- [ ] M7-04 [USER] Make the repository public and release v0.1.0
+- [ ] M7-99 Close milestone (harvest decisions and follow-ups, archive specs)
+- [ ] M7-04 [MAINTAINER] Audit the full history, make the repository public, release v0.1.0 (runs after M7-99, on a clean tree)
 
 ## M8 Claims mode (text fact-checking)
 
@@ -98,3 +109,12 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
 ## M9 Optional MCP server
 
 - [ ] M9-00 [ARCH] Decide whether to add an MCP interface over the same functions
+
+## Backlog
+
+Open follow-ups moved here at milestone close. One line each, with the task or milestone they
+must be done by; milestone kickoff tasks (`-00`) read the items targeted at their milestone.
+
+Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
+
+(empty until the first milestone close)

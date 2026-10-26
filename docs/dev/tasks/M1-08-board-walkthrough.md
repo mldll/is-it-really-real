@@ -1,4 +1,4 @@
-# M1-08: Board walkthrough for User sign-off
+# M1-08: Board walkthrough for maintainer sign-off
 
 - Status: ready
 - Tags: [ARCH]
@@ -7,7 +7,7 @@
 
 ## Goal
 
-The User can judge whether the verdict rules behave sensibly by reading concrete scenarios with
+The maintainer can judge whether the verdict rules behave sensibly by reading concrete scenarios with
 real command output, without reading the code.
 
 ## Deliverables
@@ -15,7 +15,7 @@ real command output, without reading the code.
 - `scripts/dev/board_demo.py`: registers demo predicates for `irr.test/1`, builds each scenario
   in a temporary run directory through the real `board.py` CLI, and prints the commands and
   outputs
-- `docs/validation/M1-08-board-walkthrough.md`: for each scenario, the story in two sentences,
+- `docs/dev/validation/M1-08-board-walkthrough.md`: for each scenario, the story in two sentences,
   the board commands, the `verdict` output, and a one-line "why"
 
 Scenarios:
@@ -35,9 +35,9 @@ Scenarios:
 1. `uv run python scripts/dev/board_demo.py` runs offline in under 10 seconds and reproduces the
    outputs in the walkthrough document exactly (a test compares them, ignoring timestamps and
    run IDs).
-2. The document ends with the questions the User should answer (thresholds `T`, caps, gate
+2. The document ends with the questions the maintainer should answer (thresholds `T`, caps, gate
    choices), each with the current value and the trade-off.
-3. PR merged when green; the spec stays `awaiting-user` until the User signs off.
+3. PR merged when green; the spec stays `awaiting-maintainer` until the maintainer signs off.
 
 ## Out of scope
 

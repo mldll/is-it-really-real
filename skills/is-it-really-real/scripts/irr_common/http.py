@@ -338,7 +338,7 @@ class HttpClient:
                 raise UnavailableError(
                     f"request failed: {method} {redacted}: {failure}"
                     f" after {attempt + 1} attempt(s)",
-                    hint="check network access (docs/DEV-SETUP.md) or run with --offline",
+                    hint="check network access (docs/dev/DEV-SETUP.md) or run with --offline",
                 )
             if status == 429 or status >= 500:
                 if attempt < self.max_retries:

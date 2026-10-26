@@ -8,7 +8,7 @@ compatibility: Requires Python 3.11+, uv, exiftool and ffmpeg. Some steps need n
 # is-it-really-real
 
 > **Status: under development.** The procedure below is completed in milestone M6
-> (see `docs/PLAN.md` in the repository). Hard rules already apply.
+> (see `docs/dev/PLAN.md` in the repository). Hard rules already apply.
 
 `${CLAUDE_SKILL_DIR}` is the folder that contains this file. Run every script with
 `uv run ${CLAUDE_SKILL_DIR}/scripts/<name>.py`. Other agents: replace the variable with

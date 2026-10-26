@@ -1,19 +1,21 @@
 ---
 name: finish-task
-description: Close the current development task - update PLAN.md and the task spec, commit, push, open a PR with a structured summary, merge according to the merge policy, and report to the User.
+description: Close the current development task - update PLAN.md and the task spec, commit, push, open a PR with a structured summary, merge according to the merge policy, and report to the maintainer.
 disable-model-invocation: true
 ---
 
 # Finish a task
 
 1. **Gate:** `/verify` must have passed on the final state. If not, run it now and stop on failure.
-   If this is the last task of a milestone, also run the `windows` workflow on `main` and link the
-   run in the PR (`docs/WORKFLOW.md`, "Windows check"); a red run is fixed first.
-2. **Task spec** (`docs/tasks/<ID>-*.md`):
-   - set `Status: done` (or `Status: awaiting-user` for [ARCH]/[USER] tasks),
+   (The Windows workflow runs in the milestone close task, `docs/dev/WORKFLOW.md`.)
+2. **Task spec** (`docs/dev/tasks/<ID>-*.md`):
+   - set `Status: done` (or `Status: awaiting-maintainer` for [ARCH]/[MAINTAINER] tasks),
    - fill "Outcome" with 3-6 lines: what was built, where, and any deviation from the spec,
    - make sure "Decisions" and "Follow-ups" are current.
-3. **`docs/PLAN.md`:** tick the task (`- [x]`) only when its status is `done`. Add new follow-up
+   - The spec is deleted at milestone close: any decision a future contributor needs must also be
+     in the code (docstring or comment) or a durable doc in this PR (`docs/dev/WORKFLOW.md`,
+     "Document lifecycle"). A "Decisions" item may simply point there.
+3. **`docs/dev/PLAN.md`:** tick the task (`- [x]`) only when its status is `done`. Add new follow-up
    tasks to the right milestone if they are needed before the milestone can finish.
 4. **Commit** on the task branch (`task/<ID>-<slug>`, never another task's branch) with a
    Conventional Commit subject that names the task, for example
@@ -24,7 +26,7 @@ disable-model-invocation: true
    - Acceptance criteria checklist copied from the spec, each ticked with the test that covers it
    - Verification: the final lines of `scripts/dev/verify.sh` output
    - Reviewer findings: blocking (should be none) and non-blocking
-   - Needs User attention: decisions, risks, or validation to run (or "none")
+   - Needs maintainer attention: decisions, risks, or validation to run (or "none")
    No attribution trailers or "Generated with" lines in the commit or the PR body.
 
    In cloud sessions `gh pr ...` subcommands are blocked (they use GraphQL); use the REST API
@@ -35,18 +37,18 @@ disable-model-invocation: true
    - merge: `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge -f merge_method=squash -f commit_title="<PR title> (#NUMBER)" -f commit_message="<2-4 line summary>"`
 
    CI may take a few minutes; poll the checks at most every 60 seconds, for at most 15 minutes.
-6. **Merge policy** (from `docs/WORKFLOW.md`):
-   - Every task type (`[ARCH]` and `[USER]` included): when CI is green and the reviewer found
+6. **Merge policy** (from `docs/dev/WORKFLOW.md`):
+   - Every task type (`[ARCH]` and `[MAINTAINER]` included): when CI is green and the reviewer found
      nothing blocking, squash-merge the PR. Title `<PR title> (#NUMBER)`, where the PR title
      already ends with the task ID. An `[ARCH]` merge is not approval: the ADR stays `proposed`
-     and the spec `awaiting-user` until the User approves.
+     and the spec `awaiting-maintainer` until the maintainer approves.
    - Always pass an explicit `commit_title` and `commit_message` to the squash merge (any tool).
      Without them GitHub writes its default message, which appends a `Co-authored-by:` trailer
      for every commit author other than the merger, and cloud-session commits are authored by
      Claude. The message carries no attribution lines.
-   - A PR that changes `docs/EVIDENCE-RULES.md`: leave open for the User.
+   - A PR that changes `docs/EVIDENCE-RULES.md`: leave open for the maintainer.
    - After the merge: `git fetch origin main`. A next task in the same session starts on a new
      branch from `origin/main` (`/next-task` step 3), never on this one.
    - If merging is not possible from this session, leave the PR open and say so.
-7. **Report to the User** in at most 10 lines: task, PR link, merged or waiting, anything needing
+7. **Report to the maintainer** in at most 10 lines: task, PR link, merged or waiting, anything needing
    their attention, and the next task ID.
