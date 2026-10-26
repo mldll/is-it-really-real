@@ -167,7 +167,7 @@ def read_envelope(path: Path, result_model: type[ResultT]) -> Envelope[ResultT]:
 
     Raises BadInputError (exit 2) if the file is missing, not JSON, or fails validation.
     """
-    data = _load_json(path)
+    data = load_json(path)
     try:
         return Envelope[result_model].model_validate(data)  # type: ignore[valid-type]
     except ValidationError as err:
@@ -180,7 +180,7 @@ def read_any_envelope(path: Path) -> dict[str, Any]:
     `result` is returned as parsed JSON without validation; callers that rely on its shape
     must validate it themselves (or use `read_envelope`).
     """
-    data = _load_json(path)
+    data = load_json(path)
     try:
         Envelope[Any].model_validate(data)
     except ValidationError as err:
@@ -202,7 +202,7 @@ def _no_constant(name: str) -> object:
     raise ValueError(f"{name} is not valid JSON")
 
 
-def _load_json(path: Path) -> object:
+def load_json(path: Path) -> object:
     """Parse strict JSON: duplicate keys and NaN/Infinity are refused, like any parse error.
 
     Every failure, including integers over Python's digit limit and nesting too deep to parse,

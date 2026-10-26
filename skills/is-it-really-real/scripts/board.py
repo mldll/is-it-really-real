@@ -1,14 +1,15 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pydantic>=2.7"]
+# dependencies = ["pydantic>=2.7", "tldextract>=5.1"]
 # ///
-"""The evidence board of a run: subject, claimed context, claims (and, from M1-02, evidence).
+"""The evidence board of a run: subject, claimed context, claims and evidence.
 
 Commands:
-    init       create a run (or use an empty one), copy the subject files into `input/` and
-               write `board.json` (`irr.board/1`, revision 1)
-    claim add  add a neutral, atomic claim `C<n>` (kind time, place, event, source or other)
-    show       print the board; `--json` prints the stored envelope
+    init          create a run (or use an empty one), copy the subject files into `input/` and
+                  write `board.json` (`irr.board/1`, revision 1)
+    claim add     add a neutral, atomic claim `C<n>` (kind time, place, event, source or other)
+    evidence add  add an evidence item `E<n>` citing a file in the run (EVIDENCE-RULES 3-5)
+    show          print the board; `--json` prints the stored envelope
 
 Output: `<run>/board.json`, an envelope whose `result` is the board. Every change increments
 its `revision`; a change is refused if the file changed since it was read.
@@ -23,6 +24,9 @@ Example:
     uv run scripts/board.py claim add --run irr-runs/<run-id> --kind time \\
         --text "The photo was taken on 2026-03-01." \\
         --value '{"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"}'
+    uv run scripts/board.py evidence add --run irr-runs/<run-id> --target C1 \\
+        --direction supports --kind read --strength 4 --file pages/abc.txt \\
+        --quote "taken on 1 March 2026" --origin domain:example.com --why "The page dates it."
 """
 
 import argparse
@@ -33,11 +37,16 @@ import unicodedata
 from pathlib import Path
 from typing import get_args
 
+from irr_common.board_evidence import EvidenceSpec, add_evidence
 from irr_common.board_model import (
     CONTEXT_MAX,
+    WHY_MAX,
     Board,
     Claim,
     ClaimKind,
+    Direction,
+    Evidence,
+    EvidenceKind,
     Subject,
     add_claim,
     format_validation_error,
@@ -60,14 +69,15 @@ from pydantic import ValidationError
 CONTEXT_PREVIEW_CHARS = 200
 DESCRIPTION = (
     "Evidence board of a run: create it from the subject media and its claimed context, add "
-    "neutral atomic claims, and show it. The board records claims and evidence; it does not "
-    "judge them. A claim is a statement to test, not a finding."
+    "neutral atomic claims and evidence that cites files in the run, and show it. The board "
+    "records claims and evidence; it does not judge them. A claim is a statement to test, not "
+    "a finding."
 )
 EPILOG = (
-    "Commands: init, claim add, show. Every change writes <run>/board.json (irr.board/1) with "
-    "the revision increased by one, and is refused (exit 2) if the file changed since it was "
-    "read. A valid board does not mean any claim is true or that cited files are unchanged; "
-    "statuses and the verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
+    "Commands: init, claim add, evidence add, show. Every change writes <run>/board.json "
+    "(irr.board/1) with the revision increased by one, and is refused (exit 2) if the file "
+    "changed since it was read. A valid board does not mean any claim is true or that cited "
+    "files are unchanged; statuses and the verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
 )
 
 
@@ -124,6 +134,67 @@ def build_parser() -> argparse.ArgumentParser:
     claim_add.add_argument("--kind", required=True, choices=get_args(ClaimKind))
     claim_add.add_argument("--text", required=True, help="the claim as a neutral statement")
     claim_add.add_argument("--value", metavar="JSON", help="structured value (time, place)")
+
+    evidence = commands.add_parser("evidence", help="manage evidence")
+    evidence_commands = evidence.add_subparsers(
+        dest="evidence_command", required=True, metavar="COMMAND"
+    )
+    evidence_add = evidence_commands.add_parser(
+        "add",
+        help="add an evidence item E<n>",
+        description=(
+            "Add one evidence item for or against one target, citing one file inside the run. "
+            "Refused (exit 2, nothing written) unless the file is a regular file in the run "
+            "(no symlinks), the pointer resolves (.json only), a read item quotes text found in "
+            "the file (at least 8 characters after normalisation; .txt, .md or .json, not "
+            ".html), detector/computed items name a family, the origin is valid and the "
+            "strength is a finite number >= 1. A strength above the kind's cap (computed 20, "
+            "read 10, observed 3, inferred 2, detector 3) is clamped and reported. Accepted "
+            "evidence is a checked citation, not a finding: weight and verdict follow fixed "
+            "rules (docs/EVIDENCE-RULES.md)."
+        ),
+    )
+    evidence_add.add_argument(
+        "--run", type=Path, required=True, metavar="DIR", help="run directory"
+    )
+    evidence_add.add_argument(
+        "--target",
+        required=True,
+        help="claim ID (C<n>) or H:authentic, H:manipulated, H:ai_generated",
+    )
+    evidence_add.add_argument("--direction", required=True, choices=get_args(Direction))
+    evidence_add.add_argument("--kind", required=True, choices=get_args(EvidenceKind))
+    evidence_add.add_argument(
+        "--strength",
+        required=True,
+        type=float,
+        metavar="S",
+        help="likelihood ratio >= 1 in the stated direction (capped by kind)",
+    )
+    evidence_add.add_argument(
+        "--file", required=True, metavar="REL", help="cited file, relative to the run directory"
+    )
+    evidence_add.add_argument(
+        "--origin",
+        required=True,
+        metavar="O",
+        help="subject, agent, domain:<host or URL>, account:<platform>/<handle> or "
+        "service:<name> (normalised before it is stored)",
+    )
+    evidence_add.add_argument(
+        "--why", required=True, metavar="TEXT", help=f"what the evidence shows (1-{WHY_MAX} chars)"
+    )
+    evidence_add.add_argument(
+        "--pointer", metavar="P", help="RFC 6901 pointer into a .json file (e.g. /result/x/0)"
+    )
+    evidence_add.add_argument(
+        "--quote", metavar="Q", help="verbatim text from the file (required for kind read)"
+    )
+    evidence_add.add_argument(
+        "--family",
+        metavar="F",
+        help="method family, required for detector and computed (e.g. match, exif, ela)",
+    )
 
     show = commands.add_parser(
         "show",
@@ -224,6 +295,39 @@ def cmd_claim_add(args: argparse.Namespace) -> int:
     return int(ExitCode.OK)
 
 
+def cmd_evidence_add(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    board = load_board(run)
+    try:
+        spec = EvidenceSpec(
+            target=args.target,
+            direction=args.direction,
+            kind=args.kind,
+            strength=args.strength,
+            file=args.file,
+            pointer=args.pointer,
+            quote=args.quote,
+            origin=args.origin,
+            family=args.family,
+            why=args.why,
+        )
+    except ValidationError as err:
+        raise BadInputError(f"invalid evidence: {format_validation_error(err)}") from err
+    updated, result = add_evidence(board, run, spec)
+    saved = save_board(run, updated, expected_revision=board.revision)
+    item = result.evidence
+    print_summary(
+        [
+            f"{item.id} added",
+            *result.notes,
+            f"{describe_evidence(item)}",
+            f"board revision {saved.revision}",
+        ],
+        board_path(run),
+    )
+    return int(ExitCode.OK)
+
+
 def one_line(text: str, limit: int) -> str:
     """Collapse whitespace, drop control and format characters, shorten to `limit` characters.
 
@@ -243,6 +347,17 @@ def describe_claim(claim: Claim) -> str:
     return line
 
 
+def describe_evidence(item: Evidence) -> str:
+    requested = (
+        f" (requested {item.strength_requested:g})" if item.strength_requested is not None else ""
+    )
+    family = f" family {item.family}" if item.family is not None else ""
+    return (
+        f"{item.id} {item.direction} {item.target} {item.kind} {item.strength:g}{requested} "
+        f"{one_line(item.origin, 200)} {item.file}{family}"
+    )
+
+
 def show_lines(board: Board, run: RunDir) -> list[str]:
     context = one_line(board.subject.claimed_context.text, CONTEXT_PREVIEW_CHARS) or "(empty)"
     return [
@@ -252,6 +367,7 @@ def show_lines(board: Board, run: RunDir) -> list[str]:
         f"claims: {len(board.claims)}",
         *(f"  {describe_claim(claim)}" for claim in board.claims),
         f"evidence: {len(board.evidence)} items",
+        *(f"  {describe_evidence(item)}" for item in board.evidence),
         f"origin merges: {len(board.merges)}",
     ]
 
@@ -272,6 +388,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_init(args)
     if args.command == "claim":
         return cmd_claim_add(args)
+    if args.command == "evidence":
+        return cmd_evidence_add(args)
     return cmd_show(args)
 
 

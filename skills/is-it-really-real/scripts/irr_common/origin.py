@@ -1,0 +1,140 @@
+"""Origin keys of evidence and origin merges (EVIDENCE-RULES section 5).
+
+An origin says where an item's information comes from; items sharing an origin are not
+independent. Each source must have exactly one spelling, otherwise one source under two
+spellings would count twice. `normalize_origin` defines that canonical form and the board
+refuses (at add time and at load) any origin that is not in it.
+
+Registrable domains come from tldextract's bundled Public Suffix List snapshot, ICANN section
+only, with no network fetch and no cache on disk. Hosts under a private suffix (`github.io`,
+`blogspot.com`) therefore collapse to that suffix's owner domain: separate sites there count as
+one origin, which can understate independence but never overstates it. A newer tldextract
+may ship a newer list, which can change the canonical form of a rare domain.
+"""
+
+import functools
+import ipaddress
+import re
+import unicodedata
+from urllib.parse import urlsplit
+
+import tldextract
+
+from irr_common.cli import BadInputError
+
+__all__ = ["ORIGIN_FORMS", "check_origin", "extractor", "normalize_origin"]
+
+ORIGIN_FORMS = (
+    "subject",
+    "agent",
+    "domain:<registrable domain>",
+    "account:<platform>/<handle>",
+    "service:<name>",
+)
+_ORIGIN_MAX = 200
+_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$")  # platform, service
+_HANDLE_RE = re.compile(r"^[\w.@-]+$")  # Unicode letters/digits, `_`, `.`, `@`, `-`
+_HOST_RE = re.compile(r"^[a-z0-9.-]+$")
+
+
+@functools.cache
+def extractor() -> tldextract.TLDExtract:
+    """The shared offline extractor: bundled suffix list, no fetch, no cache directory."""
+    return tldextract.TLDExtract(
+        cache_dir=None,
+        suffix_list_urls=(),
+        fallback_to_snapshot=True,
+        include_psl_private_domains=False,
+    )
+
+
+def _registrable_domain(value: str) -> str:
+    """Return the registrable domain (ASCII, lowercase) of a host or URL, or raise ValueError."""
+    if any(ch.isspace() for ch in value):
+        raise ValueError("a domain must not contain whitespace")
+    try:
+        host = urlsplit(value if "://" in value else f"//{value}").hostname or ""
+    except ValueError as err:  # malformed IPv6 brackets, invalid port
+        raise ValueError(f"no host in {value!r}") from err
+    host = host.rstrip(".")
+    if not host:
+        raise ValueError(f"no host in {value!r}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError(f"{host} is an IP address, not a registrable domain")
+    try:
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError as err:
+        raise ValueError(f"{host!r} is not a valid domain name") from err
+    if not _HOST_RE.fullmatch(host):
+        raise ValueError(f"{host!r} is not a valid domain name")
+    domain = extractor()(host).top_domain_under_public_suffix
+    if not domain:
+        raise ValueError(f"{host} has no registrable domain (a public suffix or a local name)")
+    return domain
+
+
+def _normalize(raw: str) -> str:
+    """Return the canonical origin key for `raw`; raise ValueError with the reason if invalid."""
+    # NFKC again after lower-casing, so that normalising a canonical key changes nothing.
+    text = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", raw).lower()).strip()
+    if not text:
+        raise ValueError("origin is empty")
+    prefix, sep, rest = text.partition(":")
+    if not sep:
+        if prefix in ("subject", "agent"):
+            return prefix
+        raise ValueError(f"unknown origin {text!r}")
+    rest = rest.strip()
+    if prefix == "domain":
+        key = f"domain:{_registrable_domain(rest)}"
+    elif prefix == "account":
+        platform, slash, handle = rest.partition("/")
+        handle = handle.removeprefix("@")
+        if not slash or not _NAME_RE.fullmatch(platform) or not _HANDLE_RE.fullmatch(handle):
+            raise ValueError("an account origin is account:<platform>/<handle>")
+        key = f"account:{platform}/{handle}"
+    elif prefix == "service":
+        if not _NAME_RE.fullmatch(rest):
+            raise ValueError("a service origin is service:<name> (letters, digits, . _ -)")
+        key = f"service:{rest}"
+    else:
+        raise ValueError(f"unknown origin prefix {prefix!r}")
+    if len(key) > _ORIGIN_MAX:
+        raise ValueError(f"origin is longer than {_ORIGIN_MAX} characters")
+    return key
+
+
+def normalize_origin(raw: str) -> str:
+    """Return the canonical origin key for `raw` (EVIDENCE-RULES section 5).
+
+    Forms: `subject`, `agent`, `domain:<registrable domain>`, `account:<platform>/<handle>`,
+    `service:<name>`. The result is lowercase; surrounding whitespace is dropped. A domain
+    value may be a host or a URL: scheme, user, port, path, query and subdomains are dropped,
+    internationalised names are converted to ASCII (`xn--`), and IP addresses, local names and
+    bare public suffixes are refused. A leading `@` of an account handle is dropped. No network
+    access happens. Raises BadInputError (exit 2) naming the problem.
+
+    The key identifies a source, not its reliability: two keys can still be copies of each
+    other (declared with an origin merge).
+    """
+    try:
+        return _normalize(raw)
+    except ValueError as err:
+        raise BadInputError(
+            f"invalid origin {raw!r}: {err}", hint=f"use one of: {', '.join(ORIGIN_FORMS)}"
+        ) from err
+
+
+def check_origin(value: str) -> str:
+    """Pydantic validator: return `value` if it is already canonical, else raise ValueError.
+
+    Used when a board is loaded, so a hand-edited origin cannot form a second spelling.
+    """
+    canonical = _normalize(value)
+    if canonical != value:
+        raise ValueError(f"origin {value!r} is not normalised (expected {canonical!r})")
+    return value

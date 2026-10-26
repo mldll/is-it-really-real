@@ -1,6 +1,6 @@
 # M1-02: Evidence intake - kinds, caps, file hashing, pointers, quote verification
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M1-01
 - Read first: `docs/EVIDENCE-RULES.md` (sections 3-5, 9), `docs/research/verification-landscape.md` (section 5)
@@ -95,6 +95,39 @@ From M1-01:
 Gate tag computation (M1-03, stored as an empty set here), origin merges and scoring (M1-04).
 
 ## Decisions
+
+1. Out-of-run paths (`../x`, absolute, symlink out) exit 2, not 4: the spec and EVIDENCE-RULES
+   section 3 say "rejected at add time (exit 2)". `resolve_cited_file` maps
+   `PathOutsideRunError` to BadInputError.
+2. A cited path may contain no symlink or junction at all, also one that stays inside the run:
+   the stored path must keep naming the same file for `check`. `.` segments are dropped and the
+   canonical path is stored. `board.json` cannot be cited (it changes with every save).
+3. `normalize_origin` lives in `irr_common/origin.py` (re-exported from `board_evidence`), so
+   `board_model` can refuse non-canonical origins at load (`check_origin` on `Evidence.origin`
+   and both `OriginMerge` origins) without a circular import; the M1-01 strict xfail now passes.
+4. Origin forms: lower-cased after NFKC; surrounding whitespace dropped; `domain:` accepts a
+   host or URL, converts IDN to `xn--`, refuses IP addresses, local names and bare public
+   suffixes; ICANN suffixes only (private suffixes such as `github.io` collapse to their owner,
+   which understates, never overstates, independence); `account:` drops a leading `@` from the
+   handle; platform and service names are `[a-z0-9._-]`. tldextract runs with
+   `cache_dir=None`, `suffix_list_urls=()`. See the `origin` module docstring.
+5. `family` is normalised (NFKC, lowercase, trimmed) and must match `FAMILY_RE`
+   (`[a-z0-9._-]`, one optional `:` as in `ai-detector:<name>`); the model refuses other
+   spellings at load, for the same reason as origins (grouping keys on it).
+6. A quote is verified whenever one is given, for any kind; it is required only for `read`.
+   With a pointer, a JSON quote is searched only below the pointed object
+   (`quote_in_file(..., pointer=...)`, a keyword argument beyond the spec's signature).
+   Quotes are limited to 1000 characters (`QUOTE_MAX`, also in the model; CLAUDE.md rule 6).
+7. `quote_in_file` accepts `.txt`, `.md`, `.json` (suffix case-insensitive); `.html`/`.htm`
+   are refused with a hint to cite the extracted `.txt`; other types are refused. Files over
+   16 MiB are refused with exit 4 (size limit, SCRIPT-CONTRACT section 6). Text is read as
+   UTF-8 with an optional BOM; JSON is parsed by `envelope.load_json` (made public, was
+   `_load_json`: strict, duplicate keys and NaN refused).
+8. Quote normalisation maps the curly single quotes and `‹›` to `'`, the curly double quotes
+   and `«»` to `"`, and hyphen/dash/minus variants to `-`; single and double quotes stay
+   distinct. NFKC is applied again after casefolding so normalisation is idempotent.
+9. JSON pointer array indices are ASCII digits without leading zeros; `-` never resolves.
+10. `show` lists each evidence item on one line (`describe_evidence`).
 
 ## Outcome
 

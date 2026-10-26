@@ -332,7 +332,7 @@ def test_malformed_board_json_exits_2_not_70(run: RunDir, old: str, new: str) ->
     """load_board: "BadInputError (exit 2) if board.json is ... not a valid envelope".
 
     json.loads raises plain ValueError (integer digit limit) or RecursionError (deep nesting),
-    which _load_json does not catch, so every board command exits 70 (internal error).
+    which load_json does not catch, so every board command exits 70 (internal error).
     """
     save_board(run, make_board(), expected_revision=0)
     text = (run.path / BOARD_FILE).read_text(encoding="utf-8")

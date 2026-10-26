@@ -1,10 +1,11 @@
 """Data model of the evidence board (docs/EVIDENCE-RULES.md sections 1-3).
 
 The board holds the subject, the claimed context, neutral atomic claims, evidence items and
-declared origin merges. These models check the shape of each field. They do not apply caps,
-compute gate tags, check that cited files exist, or derive statuses: those rules live in the
-board modules that use the model (`board_evidence`, `board_gates`, `board_rules`, M1-02 to
-M1-05). A board that validates is well-formed, not trustworthy.
+declared origin merges. These models check the shape of each field and the evidence rules
+that need no file (caps, required quote and family, canonical origins). They do not check
+cited files, compute gate tags or derive statuses: those rules live in the board modules that
+use the model (`board_evidence`, `board_gates`, `board_rules`, M1-02 to M1-05). A board that
+validates is well-formed, not trustworthy.
 """
 
 import re
@@ -15,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -26,6 +28,7 @@ from pydantic import (
 
 from irr_common.cli import BadInputError
 from irr_common.envelope import RUN_ID_RE, InputRef, RunRelativePath, Sha256Hex, UntrustedText
+from irr_common.origin import check_origin
 
 Mode = Literal["media", "claims"]
 ClaimKind = Literal["time", "place", "event", "source", "other"]
@@ -39,6 +42,10 @@ CONTEXT_MAX = 2000
 WHY_MAX = 500
 PLACE_NAME_MAX = 200
 ORIGIN_MAX = 200
+QUOTE_MAX = 1000
+FAMILY_MAX = 100
+# One spelling per method family, as for origins: grouping (section 5) keys on it.
+FAMILY_RE = r"^[a-z0-9][a-z0-9._-]*(:[a-z0-9][a-z0-9._-]*)?$"
 # Maximum strength per evidence kind (EVIDENCE-RULES section 4).
 KIND_CAPS: dict[str, float] = {
     "computed": 20.0,
@@ -58,10 +65,12 @@ Latitude = Annotated[float, Field(strict=True, ge=-90.0, le=90.0, allow_inf_nan=
 Longitude = Annotated[float, Field(strict=True, ge=-180.0, le=180.0, allow_inf_nan=False)]
 Radius = Annotated[float, Field(strict=True, gt=0.0, allow_inf_nan=False)]
 Why = Annotated[str, Field(min_length=1, max_length=WHY_MAX)]
-Origin = Annotated[str, Field(min_length=1, max_length=ORIGIN_MAX)]
+# Canonical keys only (`origin.normalize_origin`): a second spelling would be a second origin.
+Origin = Annotated[str, Field(min_length=1, max_length=ORIGIN_MAX), AfterValidator(check_origin)]
+Family = Annotated[str, Field(max_length=FAMILY_MAX, pattern=FAMILY_RE)]
 
 
-def _is_blank(text: str) -> bool:
+def is_blank(text: str) -> bool:
     """True if `text` has no visible character (only whitespace, control or format characters)."""
     return all(ch.isspace() or unicodedata.category(ch)[0] == "C" for ch in text)
 
@@ -130,7 +139,7 @@ class PlaceValue(BaseModel):
     @field_validator("name")
     @classmethod
     def _not_blank(cls, value: str | None) -> str | None:
-        if value is not None and _is_blank(value):
+        if value is not None and is_blank(value):
             raise ValueError("name must not be blank")
         return value
 
@@ -165,7 +174,7 @@ class Claim(BaseModel):
     @field_validator("text")
     @classmethod
     def _not_blank(cls, value: str) -> str:
-        if _is_blank(value):
+        if is_blank(value):
             raise ValueError("text must not be blank")
         return value
 
@@ -212,9 +221,11 @@ class Subject(BaseModel):
 class Evidence(BaseModel):
     """One evidence item for or against one target, citing one file (EVIDENCE-RULES section 3).
 
-    This model checks field shapes only. Whether the file exists and matches `file_sha256`,
-    whether `pointer` resolves and `quote` occurs, kind caps and gate tags are enforced when an
-    item is added (M1-02, M1-03) and re-checked by `board.py check`. `gate_tags` are always
+    This model checks field shapes and the add-time rules that need no file: kind caps,
+    `strength_requested`, `quote` for `read`, `family` for `detector`/`computed`, canonical
+    `origin` and `family` spellings. Whether the file exists and matches `file_sha256`, whether
+    `pointer` resolves and `quote` occurs are checked when an item is added
+    (`board_evidence.add_evidence`) and re-checked by `board.py check`. `gate_tags` are always
     computed by the board, never taken from the agent.
     """
 
@@ -230,9 +241,9 @@ class Evidence(BaseModel):
     file_sha256: Sha256Hex
     # RFC 6901 syntax: "" or "/"-separated tokens whose only escapes are ~0 and ~1.
     pointer: Annotated[str, Field(pattern=r"^(/([^~]|~[01])*)?$")] | None = None
-    quote: Annotated[str, Field(min_length=1)] | None = None
+    quote: Annotated[str, Field(min_length=1, max_length=QUOTE_MAX)] | None = None
     origin: Origin
-    family: Annotated[str, Field(min_length=1)] | None = None
+    family: Family | None = None
     why: Why
     gate_tags: list[GateTagName] = Field(default_factory=list)
 
