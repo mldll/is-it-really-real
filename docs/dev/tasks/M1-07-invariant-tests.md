@@ -12,15 +12,15 @@ review has tried to break the board.
 
 ## Deliverables
 
-- `tests/test_board_invariants.py`: one Hypothesis property test per invariant I1-I10, using
+- `tests/test_board_invariants.py`: one Hypothesis property test per invariant I1-I11, using
   generated boards (claims, evidence of all kinds, origins, merges, test-schema files with and
-  without gate tags)
+  without gate tags; weak-kind items carrying tags included, ADR-0007)
 - `tests/adversarial/` populated by the `evidence-auditor` subagent
 - Fixes to board code for any broken invariant (rules themselves unchanged)
 
 ## Acceptance criteria
 
-1. Each invariant I1-I10 has a named property test (`test_I1_...` to `test_I10_...`) with at least
+1. Each invariant I1-I11 has a named property test (`test_I1_...` to `test_I11_...`) with at least
    200 examples (`@settings(max_examples=200)`), deterministic via a fixed database/seed in CI.
 2. The `evidence-auditor` subagent has run; its report is summarised under "Outcome" with the
    list of attacks tried; all its tests pass after fixes.
