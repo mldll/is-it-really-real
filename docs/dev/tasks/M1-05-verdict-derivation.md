@@ -98,8 +98,9 @@ CLI output and violation checks (M1-06).
    `C2PA_AI` among the deciding tags. Deciding score: the hypothesis score for
    `AI_GENERATED`/`MANIPULATED`; for `OUT_OF_CONTEXT` each contradicted claim is rated on its
    own and the best rating wins (one contradiction decides); for `AUTHENTIC` the lowest of
-   score(H:authentic) and the time/place/event claim scores, with the origin condition taken
-   from the `H:authentic` gate (the claims' SUPPORTED status already needs two origins or C2PA).
+   score(H:authentic) and the time/place/event claim scores; its deciding gate items are those
+   of the `H:authentic` gate and the claims' `C2PA_CAPTURE` gates (reviewer: AC4 counts every
+   deciding gate item).
 6. **Secondary findings**: every status condition that holds but did not decide (the
    `AI_GENERATED`, `MANIPULATED` or `AUTHENTIC_CAPTURE` condition, contradicted claims), also
    under `CONFLICT`, in the form `C2 CONTRADICTED by EARLIER_COPY (E4)` /
@@ -117,3 +118,9 @@ CLI output and violation checks (M1-06).
 ## Outcome
 
 ## Follow-ups
+
+- (M1-08, [ARCH] question) An item of strength 1.0 contributes ln 1 = 0 to a score but still
+  supplies the second origin for `SUPPORTED`, the `META_AI` corroboration and the second
+  origin for `high` confidence (literal reading of 8.1, 8.2, 8.4; locked in by
+  `test_ai_generated_meta_ai_with_another_group`). Decide whether a group must contribute more
+  than 0 (or some minimum) to count as an origin.

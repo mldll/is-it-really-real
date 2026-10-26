@@ -270,7 +270,7 @@ Verdict = Literal["AUTHENTIC", "OUT_OF_CONTEXT", "MANIPULATED", "AI_GENERATED", 
 Confidence = Literal["high", "medium", "none"]
 
 # Section 8.0: only items of these kinds can satisfy a gate (or count for the conflict check).
-GATE_KINDS: frozenset[str] = frozenset({"computed", "read"})
+GATE_KINDS: frozenset[EvidenceKind] = frozenset({"computed", "read"})
 _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_MATCH)
 _AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI)  # also the conflict partners (8.1 step 1)
 _AUTH_TAGS = (GateTag.C2PA_CAPTURE, GateTag.ORIGIN_TRACED)
@@ -323,7 +323,9 @@ class VerdictReport(BaseModel):
     contradicted claim under an `AI_GENERATED` verdict. `notes` start with `conflict:`,
     `not counted:` (a tag whose item cannot satisfy a gate, and why) or `missing:` (for
     `UNVERIFIED`: what the closest verdicts lack). The report weighs only the cited evidence by
-    the rules; `UNVERIFIED` means the evidence does not decide, not that the media is fake.
+    the rules: `UNVERIFIED` means the evidence does not decide, not that the media is fake, and
+    any other verdict (also with `high` confidence) means the cited evidence meets the rules,
+    not that it proves the media or its context genuine or false.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -444,6 +446,7 @@ def _ai_generated(view: _View) -> _Check:
     corroborated = bool(meta) and len({view.group_key(e) for e in items}) >= 2
     if corroborated:
         meta_keys = [view.group_key(m) for m in meta]
+        # Any group but its own corroborates a META_AI item, another META_AI group included.
         others = [
             e for e in items if e not in meta and any(view.group_key(e) != key for key in meta_keys)
         ]
@@ -575,13 +578,20 @@ def _not_counted(view: _View) -> list[str]:
             if place is None:
                 continue
             where = f"{tag} for {item.target} ({item.direction})"
+            counts = _counts_at(tag, item, view.claims)
             if item.kind not in GATE_KINDS:
+                conflict = " or the conflict check" if tag in _CONFLICT_TAGS else ""
+                advice = (
+                    "cite the file as computed or read evidence"
+                    if counts
+                    else f"{tag} counts only on computed or read items {place}"
+                )
                 reason = (
-                    f"{where} as {item.kind} evidence; cite the file as computed or read evidence"
+                    f"{where} as {item.kind} evidence, which counts for no gate{conflict}; {advice}"
                 )
             elif item.target.startswith("C") and item.target not in view.claims:
                 reason = f"{where}, which is not a claim on the board"
-            elif not _counts_at(tag, item, view.claims):
+            elif not counts:
                 extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
                 reason = f"{where}; {tag} counts only on items {place}{extra}"
             else:
@@ -757,7 +767,7 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
             deciding.extend(supported[claim.id].uses)
         # Every part must hold: the deciding score is the weakest of them.
         score = min([view.scores["H:authentic"], *(view.scores[c.id] for c in required)])
-        confidence = _confidence(view, list(authentic.uses), score)
+        confidence = _confidence(view, deciding, score)
 
     secondary: list[str] = []
     if ai.holds and verdict != "AI_GENERATED":

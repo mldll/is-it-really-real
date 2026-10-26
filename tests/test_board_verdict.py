@@ -657,6 +657,63 @@ def test_confidence_authentic_uses_the_weakest_deciding_score() -> None:
     assert (report.verdict, report.confidence) == ("AUTHENTIC", "medium")
 
 
+def test_confidence_authentic_counts_the_c2pa_gate_of_a_claim() -> None:
+    """AC4: a C2PA tag among the deciding gate items, here on the time claim, allows high."""
+    report = verdict(
+        ev(1, "H:authentic", strength=20.0, family="match", tags=[C.ORIGIN_TRACED]),
+        ev(2, "H:authentic", strength=20.0, family="exif"),
+        ev(3, "C1", strength=20.0, family="c2pa", tags=[C.C2PA_CAPTURE]),
+        ev(4, "C1", strength=20.0, family="exif"),
+        claims=("time",),
+    )
+    assert [(g.target, g.tag) for g in report.deciding_gates] == [
+        ("H:authentic", C.ORIGIN_TRACED),
+        ("C1", C.C2PA_CAPTURE),
+    ]
+    assert (report.verdict, report.confidence) == ("AUTHENTIC", "high")
+
+
+def test_confidence_authentic_without_c2pa_needs_two_origins_in_its_gate() -> None:
+    items = [
+        ev(1, "H:authentic", strength=20.0, family="match", tags=[C.ORIGIN_TRACED]),
+        ev(2, "H:authentic", strength=20.0, family="exif"),
+        ev(3, "C1", kind="read", strength=10.0, origin="domain:a.com"),
+        ev(4, "C1", kind="read", strength=10.0, origin="domain:b.com"),
+    ]
+    assert verdict(*items, claims=("time",)).confidence == "medium"
+    second = ev(
+        5, "H:authentic", kind="read", strength=1.0, origin="domain:c.com", tags=[C.ORIGIN_TRACED]
+    )
+    assert verdict(*items, second, claims=("time",)).confidence == "high"
+
+
+def test_gate_use_reports_canonical_origins() -> None:
+    report = verdict(
+        ev(
+            1,
+            "C1",
+            "contradicts",
+            kind="read",
+            strength=10.0,
+            origin="domain:b.com",
+            tags=[C.EARLIER_COPY],
+        ),
+        ev(
+            2,
+            "C1",
+            "contradicts",
+            kind="read",
+            strength=10.0,
+            origin="domain:a.com",
+            tags=[C.EARLIER_COPY],
+        ),
+        merges=[("domain:b.com", "domain:a.com")],
+    )
+    [use] = report.deciding_gates
+    assert (use.evidence_ids, use.origins) == (["E1", "E2"], ["domain:a.com"])
+    assert report.confidence == "medium"  # one canonical origin
+
+
 def test_confidence_out_of_context_takes_the_best_claim() -> None:
     report = verdict(
         ev(1, "C1", "contradicts", tags=[C.EARLIER_COPY]),  # medium on its own
@@ -801,8 +858,8 @@ def test_adr_0007_observed_items_do_not_satisfy_a_gate() -> None:
     assert report.scores["C1"] <= -T
     assert (report.claims["C1"], report.verdict) == ("UNVERIFIED", "UNVERIFIED")
     assert (
-        "not counted: E1, E2, E3 carry EARLIER_COPY for C1 (contradicts) as observed evidence; "
-        "cite the file as computed or read evidence" in report.notes
+        "not counted: E1, E2, E3 carry EARLIER_COPY for C1 (contradicts) as observed evidence, "
+        "which counts for no gate; cite the file as computed or read evidence" in report.notes
     )
     assert any(
         "OUT_OF_CONTEXT needs a contradicting computed or read item" in n for n in missing(report)
@@ -851,10 +908,34 @@ OPPOSITE = {"supports": "contradicts", "contradicts": "supports"}
 GATE_CLAIMS = ("time", "time")
 
 
+@pytest.mark.parametrize(
+    ("kind", "strength"), [("computed", 20.0), ("read", 10.0)], ids=["computed", "read"]
+)
 @pytest.mark.parametrize(("status", "gate"), GATE_CASES)
-def test_gate_on_a_gate_item_is_satisfied(status: str, gate: Gate) -> None:
-    report = verdict(ev(1, gate.target, gate.direction, tags=[gate.tag]), claims=GATE_CLAIMS)
+def test_gate_on_a_gate_item_is_satisfied(
+    status: str, gate: Gate, kind: str, strength: float
+) -> None:
+    report = verdict(
+        ev(1, gate.target, gate.direction, kind=kind, strength=strength, tags=[gate.tag]),
+        claims=GATE_CLAIMS,
+    )
     assert gate.status(report) == status
+    assert not_counted(report) == []
+
+
+def test_weak_item_with_a_misplaced_tag_is_not_told_to_cite_as_computed() -> None:
+    report = verdict(ev(1, "H:authentic", kind="observed", strength=1.0, tags=[C.LOCAL_EDIT]))
+    assert not_counted(report) == [
+        "not counted: E1 carries LOCAL_EDIT for H:authentic (supports) as observed evidence, "
+        "which counts for no gate; LOCAL_EDIT counts only on computed or read items supporting "
+        "H:manipulated"
+    ]
+
+
+def test_weak_item_note_says_a_conflict_tag_does_not_count_for_the_conflict_check() -> None:
+    report = verdict(ev(1, "H:ai_generated", kind="detector", strength=1.0, tags=[C.C2PA_AI]))
+    [note] = not_counted(report)
+    assert "which counts for no gate or the conflict check; cite the file" in note
 
 
 @pytest.mark.parametrize("weak", ["observed", "inferred", "detector"])
