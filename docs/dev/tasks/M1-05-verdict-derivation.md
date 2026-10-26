@@ -1,6 +1,6 @@
 # M1-05: Status and verdict derivation
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M1-04
 - Read first: `docs/EVIDENCE-RULES.md` (section 8, invariants I1, I2, I7, I10, I11),
@@ -77,6 +77,80 @@ CLI output and violation checks (M1-06).
 
 ## Decisions
 
+1. **Tags come only from the `tags` argument.** Stored `gate_tags` are ignored; an item missing
+   from `tags` has none, IDs not on the board are ignored (`derive_verdict` docstring).
+2. **`GateUse` gains `target`** (an `OUT_OF_CONTEXT` verdict can rest on several claims, and
+   `AUTHENTIC` lists the `C2PA_CAPTURE` gates of its claims) **and `corroborated_by`** (for
+   `META_AI`: the other supporting gate items in a group other than a `META_AI` item's).
+   Deviation from the Interface; docstring of `GateUse`.
+3. **`META_AI` corroboration** (8.1 step 2): satisfied when the supporting gate items for
+   `H:ai_generated` (computed/read, section 8.0) form at least two groups (section 5 key:
+   canonical origin, family-or-kind) and one of them carries `META_AI`. Two `META_AI` items in
+   two groups corroborate each other. Implemented literally: one intake output cited twice under
+   two invented families would also pass; that is the M2-00 family check (M1-04 follow-up,
+   strict `xfail` `test_invented_families_do_not_multiply_one_computed_output`), not a change
+   of this rule.
+4. **"Supporting groups of kind computed/read" from two origins** (8.2) is read as "supporting
+   gate items from two distinct canonical origins": groups split by origin, and a group's
+   `kind` field (its strongest item) can be `detector` while it holds a `computed` item.
+5. **Confidence (8.4).** The items that satisfy a gate are the tag carriers in
+   `deciding_gates` plus `META_AI`'s corroborating items; "a C2PA tag" is `C2PA_CAPTURE` or
+   `C2PA_AI` among the deciding tags. Deciding score: the hypothesis score for
+   `AI_GENERATED`/`MANIPULATED`; for `OUT_OF_CONTEXT` each contradicted claim is rated on its
+   own and the best rating wins (one contradiction decides); for `AUTHENTIC` the lowest of
+   score(H:authentic) and the time/place/event claim scores; its deciding gate items are those
+   of the `H:authentic` gate and the claims' `C2PA_CAPTURE` gates (reviewer: AC4 counts every
+   deciding gate item).
+6. **Secondary findings**: every status condition that holds but did not decide (the
+   `AI_GENERATED`, `MANIPULATED` or `AUTHENTIC_CAPTURE` condition, contradicted claims), also
+   under `CONFLICT`, in the form `C2 CONTRADICTED by EARLIER_COPY (E4)` /
+   `H:manipulated meets MANIPULATED by LOCAL_EDIT (E3)`.
+7. **Notes** carry a prefix: `conflict:`, `not counted:`, `missing:`. `not counted:` covers a
+   tag on a weak-kind item, on a gate item where that tag decides nothing (wrong target or
+   direction, `C2PA_CAPTURE` on an event claim), or for a target not on the board; items with
+   the same reason share a note. `NEAR_DUP` gets no note: no gate uses it anywhere.
+8. **"Closest" verdicts for `missing:` notes**: relevant scores are score(H:ai_generated),
+   score(H:manipulated), the most negative claim score negated, and the lowest of
+   score(H:authentic) and the time/place/event claim scores. All verdicts at the highest
+   relevant score report every condition they miss, in precedence order. Under `CONFLICT` a
+   `missing:` note always asks for the conflict to be resolved.
+9. **Thresholds are decided on exact likelihood ratios** (`board_rules.likelihood_ratios`):
+   score >= T is a ratio >= 10, score <= -T a ratio <= 1/10, |score| >= 2T a ratio >= 100 or
+   <= 1/100, with strengths taken as the exact values of the stored floats. The evidence-auditor
+   showed that the float score (a sum of rounded logarithms) misses a ratio of exactly 10
+   (strengths 2 and 5) and reaches T with a ratio just below 10 (7.3 × 1.36986301369863).
+   `TargetScore.score` stays the displayed value; `missing:` notes show the score and the ratio.
+   This supersedes the M1-04 follow-up "use `TargetScore.score` for thresholds". A ratio
+   that 10 digits would round onto a threshold it misses prints as "just below 10" (second
+   auditor pass).
+
 ## Outcome
 
+`irr_common/board_rules.py` gains `derive_verdict` (sections 8.0-8.4 with ADR-0007),
+`VerdictReport`, `GateUse` and `likelihood_ratios` (exact ratios for every threshold
+comparison; `score_targets` shares its grouping). Tests: `tests/test_board_verdict.py` (by AC,
+tags computed by an `irr.test/1` predicate) and `tests/adversarial/test_board_verdict_attacks.py`
+(evidence-auditor). Deviations: `GateUse` gains `target` and `corroborated_by` (Decision 2);
+thresholds compare exact ratios instead of `TargetScore.score` (Decision 9).
+
 ## Follow-ups
+
+- (M2-00 [ARCH]) Unsigned `META_AI` with a corroborating group gives `AI_GENERATED` (even
+  `high`) over a `C2PA_CAPTURE` gate item for `H:authentic`, because 8.1 step 1 only makes
+  `C2PA_AI`/`ORIGIN_AI` conflict with a capture. Decide whether that is a `CONFLICT` or blocks
+  `AI_GENERATED`. Strict `xfail`
+  `test_unsigned_ai_metadata_does_not_override_a_signed_capture_manifest`.
+- (M1-08 [ARCH]) 8.3 step 5 holds vacuously without time, place or event claims: one
+  `C2PA_CAPTURE` item gives `AUTHENTIC` with the claimed context untested. Strict `xfail`
+  `test_authentic_needs_a_checked_context_claim`.
+- (M2-00) The `C2PA_CAPTURE` predicate must check the manifest's capture time or place
+  against the claim's value, since 8.2 lets that tag alone make a time or place claim
+  `SUPPORTED`.
+
+- (M1-08, [ARCH] question) An item of strength 1.0 contributes ln 1 = 0 to a score but still
+  supplies the second origin for `SUPPORTED`, the `META_AI` corroboration and the second
+  origin for `high` confidence (literal reading of 8.1, 8.2, 8.4; locked in by
+  `test_ai_generated_meta_ai_with_another_group`). Decide whether a group must contribute more
+  than 0 (or some minimum) to count as an origin. The same applies to the tag carrier itself: a
+  computed `EARLIER_COPY` item of strength 1.0 plus three observed items (−3.30) gives
+  `OUT_OF_CONTEXT` with all the weight from observed items.

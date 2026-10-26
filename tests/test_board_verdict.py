@@ -1,0 +1,1028 @@
+"""Tests for status and verdict derivation: board_rules.derive_verdict (task M1-05).
+
+One section per acceptance criterion. Boards are built directly; every gate tag is computed by a
+test-only predicate for `irr.test/1` from the envelope an item cites (`evaluate_gate_bytes`), so
+the tags reach `derive_verdict` the way `check` and `verdict` will pass them (M1-06).
+
+Strength 10 contributes exactly ln(10) = T and strength 9.99 just below it; two independent
+groups of strength 10 add up to exactly 2T.
+"""
+
+import json
+import math
+import random
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from irr_common.board_gates import (
+    GateContext,
+    GateTag,
+    clear_gates_for_tests,
+    evaluate_gate_bytes,
+    register_gate,
+)
+from irr_common.board_model import Board, Claim, Evidence, OriginMerge, Subject
+from irr_common.board_rules import (
+    T,
+    VerdictReport,
+    derive_verdict,
+    likelihood_ratios,
+    score_targets,
+)
+from irr_common.envelope import InputRef, UntrustedText
+
+RUN_ID = "20260304T050607Z-0123abcd"
+SHA = "a" * 64
+TEST_SCHEMA = "irr.test/1"
+QUOTE = "the photo was taken on 1 March 2026"
+JUST_BELOW = 9.99  # ln(9.99) < T
+HYPOTHESES = ("H:authentic", "H:manipulated", "H:ai_generated")
+
+
+def tags_from_file(ctx: GateContext) -> frozenset[GateTag]:
+    """Test predicate: the tags listed in the cited object's `tags` field."""
+    return frozenset(GateTag(t) for t in ctx.target_object.get("tags", ()))
+
+
+@pytest.fixture(autouse=True)
+def registry() -> Iterator[None]:
+    clear_gates_for_tests()
+    register_gate(TEST_SCHEMA, tags_from_file)
+    yield
+    clear_gates_for_tests()
+
+
+@dataclass(frozen=True)
+class Item:
+    evidence: Evidence
+    file_tags: tuple[str, ...]
+
+
+def ev(
+    number: int,
+    target: str,
+    direction: str = "supports",
+    *,
+    kind: str = "computed",
+    strength: float = 20.0,
+    origin: str = "subject",
+    family: str | None = None,
+    tags: Sequence[str | GateTag] = (),
+) -> Item:
+    """An item citing its own `irr.test/1` envelope whose file shows `tags`."""
+    if family is None and kind in ("computed", "detector"):
+        family = f"fam{number}"
+    evidence = Evidence.model_validate(
+        {
+            "id": f"E{number}",
+            "target": target,
+            "direction": direction,
+            "kind": kind,
+            "strength": strength,
+            "file": f"out/e{number}.json",
+            "file_sha256": SHA,
+            "quote": QUOTE if kind == "read" else None,
+            "origin": origin,
+            "family": family,
+            "why": "test item",
+        }
+    )
+    return Item(evidence, tuple(str(t) for t in tags))
+
+
+def envelope_bytes(tags: Sequence[str]) -> bytes:
+    return json.dumps(
+        {
+            "schema": TEST_SCHEMA,
+            "tool": "test",
+            "tool_version": "0.0.0",
+            "created_at": "2026-03-04T05:06:07Z",
+            "run_id": RUN_ID,
+            "inputs": [],
+            "params": {},
+            "result": {"tags": list(tags)},
+        }
+    ).encode()
+
+
+def make_board(
+    items: Sequence[Item],
+    claims: Sequence[str] = ("event",),
+    merges: Sequence[tuple[str, str]] = (),
+) -> Board:
+    return Board(
+        mode="media",
+        run_id=RUN_ID,
+        revision=1,
+        subject=Subject(
+            files=[InputRef(path="input/subject.jpg", sha256=SHA)],
+            claimed_context=UntrustedText(text="Flood in X"),
+        ),
+        claims=[
+            Claim(id=f"C{i + 1}", kind=kind, text=f"Claim {i + 1}.")  # type: ignore[arg-type]
+            for i, kind in enumerate(claims)
+        ],
+        evidence=[i.evidence for i in items],
+        merges=[
+            OriginMerge.model_validate(
+                {"into": a, "from": b, "file": "pages/copy.txt", "file_sha256": SHA, "why": "copy"}
+            )
+            for a, b in merges
+        ],
+    )
+
+
+def tags_of(board: Board, items: Sequence[Item]) -> dict[str, frozenset[GateTag]]:
+    return {
+        i.evidence.id: evaluate_gate_bytes(envelope_bytes(i.file_tags), i.evidence, board).tags
+        for i in items
+    }
+
+
+def verdict(
+    *items: Item, claims: Sequence[str] = ("event",), merges: Sequence[tuple[str, str]] = ()
+) -> VerdictReport:
+    board = make_board(items, claims, merges)
+    return derive_verdict(board, tags_of(board, items))
+
+
+def missing(report: VerdictReport) -> list[str]:
+    return [n for n in report.notes if n.startswith("missing:")]
+
+
+def not_counted(report: VerdictReport) -> list[str]:
+    return [n for n in report.notes if n.startswith("not counted:")]
+
+
+C = GateTag
+
+
+# --- AC1, 8.1 step 1: conflict -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ai_tag", [C.C2PA_AI, C.ORIGIN_AI])
+def test_conflict_capture_and_ai_tags_on_gate_items(ai_tag: GateTag) -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "H:ai_generated", kind="read", strength=10.0, origin="domain:a.com", tags=[ai_tag]),
+    )
+    assert report.integrity == "CONFLICT"
+    assert report.verdict == "UNVERIFIED"
+    assert report.confidence == "none"
+    assert report.deciding_gates == []
+    conflict = [n for n in report.notes if n.startswith("conflict:")]
+    assert len(conflict) == 1
+    assert "C2PA_CAPTURE (E1)" in conflict[0]
+    assert f"{ai_tag} (E2)" in conflict[0]
+    assert any("conflict resolved" in n for n in missing(report))
+
+
+def test_conflict_missed_without_an_ai_tag() -> None:
+    report = verdict(ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]))
+    assert report.integrity == "AUTHENTIC_CAPTURE"
+
+
+def test_conflict_missed_when_the_ai_tag_is_on_a_detector_item() -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "H:ai_generated", kind="detector", strength=1.0, tags=[C.C2PA_AI]),
+    )
+    assert report.integrity == "AUTHENTIC_CAPTURE"
+    assert any("E2 carries C2PA_AI" in n and "detector" in n for n in not_counted(report))
+
+
+def test_conflict_missed_when_the_capture_tag_is_on_an_observed_item() -> None:
+    report = verdict(
+        ev(1, "H:authentic", kind="observed", strength=1.0, tags=[C.C2PA_CAPTURE]),
+        ev(2, "H:ai_generated", tags=[C.C2PA_AI]),
+    )
+    assert report.integrity == "AI_GENERATED"
+
+
+# --- AC1, 8.1 step 2: AI_GENERATED ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("tag", [C.C2PA_AI, C.ORIGIN_AI])
+def test_ai_generated_strong_tag(tag: GateTag) -> None:
+    report = verdict(ev(1, "H:ai_generated", strength=10.0, tags=[tag]))
+    assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
+    assert [(g.target, g.tag, g.evidence_ids) for g in report.deciding_gates] == [
+        ("H:ai_generated", tag, ["E1"])
+    ]
+
+
+def test_ai_generated_missed_with_score_just_below_t() -> None:
+    report = verdict(ev(1, "H:ai_generated", strength=JUST_BELOW, tags=[C.C2PA_AI]))
+    assert (report.integrity, report.verdict) == ("UNKNOWN", "UNVERIFIED")
+    assert any("AI_GENERATED needs score(H:ai_generated) >= 2.303" in n for n in missing(report))
+
+
+def test_ai_generated_missed_without_a_gate() -> None:
+    report = verdict(ev(1, "H:ai_generated"))
+    assert report.integrity == "UNKNOWN"
+    assert any(
+        "AI_GENERATED needs a supporting computed or read item" in n for n in missing(report)
+    )
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"origin": "domain:b.com", "kind": "read"},  # different origin
+        {"origin": "subject", "kind": "computed", "family": "c2pa"},  # same origin, other family
+        {"origin": "subject", "kind": "read"},  # same origin, read groups by kind
+    ],
+)
+def test_ai_generated_meta_ai_with_another_group(other: dict[str, str]) -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", strength=10.0, family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", strength=1.0, **other),
+    )
+    assert report.verdict == "AI_GENERATED"
+    [use] = report.deciding_gates
+    assert (use.tag, use.evidence_ids, use.corroborated_by) == (C.META_AI, ["E1"], ["E2"])
+
+
+def test_ai_generated_meta_ai_alone_is_not_enough() -> None:
+    report = verdict(ev(1, "H:ai_generated", tags=[C.META_AI]))
+    assert report.verdict == "UNVERIFIED"
+    assert any("META_AI on E1 has no such group" in n for n in missing(report))
+
+
+def test_ai_generated_meta_ai_with_an_item_of_the_same_group_is_not_enough() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", family="exif"),
+    )
+    assert report.verdict == "UNVERIFIED"
+
+
+@pytest.mark.parametrize(
+    ("kind", "direction", "target"),
+    [
+        ("observed", "supports", "H:ai_generated"),  # not a gate item
+        ("detector", "supports", "H:ai_generated"),
+        ("read", "contradicts", "H:ai_generated"),  # other direction
+        ("read", "supports", "H:manipulated"),  # other target
+    ],
+)
+def test_ai_generated_meta_ai_corroboration_must_be_a_supporting_gate_group(
+    kind: str, direction: str, target: str
+) -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
+        ev(2, target, direction, kind=kind, strength=1.0, origin="domain:b.com"),
+    )
+    assert report.verdict == "UNVERIFIED"
+
+
+def test_two_meta_ai_items_from_two_origins_corroborate_each_other() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", kind="read", strength=1.0, origin="domain:b.com", tags=[C.META_AI]),
+    )
+    assert report.verdict == "AI_GENERATED"
+    [use] = report.deciding_gates
+    assert (use.evidence_ids, use.origins, use.corroborated_by) == (
+        ["E1", "E2"],
+        ["domain:b.com", "subject"],
+        [],
+    )
+
+
+# --- AC1, 8.1 step 3: MANIPULATED ----------------------------------------------------------------
+
+
+def test_manipulated() -> None:
+    report = verdict(ev(1, "H:manipulated", strength=10.0, tags=[C.LOCAL_EDIT]))
+    assert (report.integrity, report.verdict) == ("MANIPULATED", "MANIPULATED")
+
+
+def test_manipulated_missed_with_score_just_below_t() -> None:
+    report = verdict(ev(1, "H:manipulated", strength=JUST_BELOW, tags=[C.LOCAL_EDIT]))
+    assert report.integrity == "UNKNOWN"
+    assert any("MANIPULATED needs score(H:manipulated) >= 2.303" in n for n in missing(report))
+
+
+def test_manipulated_missed_without_local_edit() -> None:
+    report = verdict(ev(1, "H:manipulated", tags=[C.NEAR_DUP]))
+    assert report.integrity == "UNKNOWN"
+    assert any("MANIPULATED needs a supporting" in n for n in missing(report))
+    assert not_counted(report) == []  # NEAR_DUP is used by no gate: no note
+
+
+# --- AC1, 8.1 step 4: AUTHENTIC_CAPTURE ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("tag", [C.C2PA_CAPTURE, C.ORIGIN_TRACED])
+def test_authentic_capture(tag: GateTag) -> None:
+    report = verdict(ev(1, "H:authentic", strength=10.0, tags=[tag]), claims=())
+    assert report.integrity == "AUTHENTIC_CAPTURE"
+    assert report.verdict == "AUTHENTIC"
+
+
+def test_authentic_capture_missed_with_score_just_below_t() -> None:
+    report = verdict(ev(1, "H:authentic", strength=JUST_BELOW, tags=[C.ORIGIN_TRACED]), claims=())
+    assert report.integrity == "UNKNOWN"
+    assert any("AUTHENTIC needs score(H:authentic) >= 2.303" in n for n in missing(report))
+
+
+def test_authentic_capture_missed_without_a_gate() -> None:
+    report = verdict(ev(1, "H:authentic"), claims=())
+    assert report.integrity == "UNKNOWN"
+
+
+@pytest.mark.parametrize("other", ["H:manipulated", "H:ai_generated"])
+def test_authentic_capture_blocked_by_another_hypothesis_at_t(other: str) -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.ORIGIN_TRACED]),
+        ev(2, other, strength=10.0),  # exactly T, no gate: that status does not hold
+        claims=(),
+    )
+    assert report.integrity == "UNKNOWN"
+    assert any(f"AUTHENTIC needs score({other}) < 2.303" in n for n in missing(report))
+
+
+@pytest.mark.parametrize("other", ["H:manipulated", "H:ai_generated"])
+def test_authentic_capture_not_blocked_just_below_t(other: str) -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.ORIGIN_TRACED]),
+        ev(2, other, strength=JUST_BELOW),
+        claims=(),
+    )
+    assert report.integrity == "AUTHENTIC_CAPTURE"
+
+
+def test_unknown_on_an_empty_board() -> None:
+    report = verdict()
+    assert (report.integrity, report.verdict, report.confidence) == (
+        "UNKNOWN",
+        "UNVERIFIED",
+        "none",
+    )
+    assert report.claims == {"C1": "UNVERIFIED"}
+    assert report.scores == {
+        "C1": 0.0,
+        "H:authentic": 0.0,
+        "H:manipulated": 0.0,
+        "H:ai_generated": 0.0,
+    }
+    assert missing(report)
+
+
+# --- AC1, 8.2: claims ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("tag", [C.EARLIER_COPY, C.CONTEXT_CONTRA, C.FACTCHECK_MATCH])
+def test_claim_contradicted(tag: GateTag) -> None:
+    report = verdict(ev(1, "C1", "contradicts", strength=10.0, tags=[tag]))  # score exactly -T
+    assert report.claims == {"C1": "CONTRADICTED"}
+    assert report.verdict == "OUT_OF_CONTEXT"
+    assert [(g.target, g.tag, g.evidence_ids) for g in report.deciding_gates] == [
+        ("C1", tag, ["E1"])
+    ]
+
+
+def test_claim_contradicted_missed_with_score_just_above_minus_t() -> None:
+    report = verdict(ev(1, "C1", "contradicts", strength=JUST_BELOW, tags=[C.EARLIER_COPY]))
+    assert report.claims == {"C1": "UNVERIFIED"}
+    assert any("OUT_OF_CONTEXT needs score(C1) <= -2.303" in n for n in missing(report))
+
+
+def test_claim_contradicted_missed_without_a_gate() -> None:
+    report = verdict(ev(1, "C1", "contradicts"))
+    assert report.claims == {"C1": "UNVERIFIED"}
+    assert (
+        "missing: OUT_OF_CONTEXT needs a contradicting computed or read item with EARLIER_COPY, "
+        "CONTEXT_CONTRA or FACTCHECK_MATCH for claim C1" in report.notes
+    )
+
+
+def test_claim_supported_by_two_origins() -> None:
+    report = verdict(
+        ev(1, "C1", kind="read", strength=5.0, origin="domain:a.com"),
+        ev(2, "C1", kind="read", strength=5.0, origin="domain:b.com"),
+    )
+    assert report.claims == {"C1": "SUPPORTED"}
+
+
+def test_claim_supported_missed_with_one_origin() -> None:
+    # Two groups (families differ) give 2T, but both from one origin.
+    report = verdict(
+        ev(1, "C1", strength=10.0, family="exif"), ev(2, "C1", strength=10.0, family="c2pa")
+    )
+    assert report.claims == {"C1": "UNVERIFIED"}
+
+
+def test_claim_supported_missed_when_merged_origins_are_one() -> None:
+    items = (
+        ev(1, "C1", kind="read", strength=10.0, origin="domain:a.com"),
+        ev(2, "C1", strength=10.0, origin="domain:b.com"),
+    )
+    assert verdict(*items).claims == {"C1": "SUPPORTED"}
+    merged = verdict(*items, merges=[("domain:a.com", "domain:b.com")])
+    assert merged.claims == {"C1": "UNVERIFIED"}
+
+
+def test_claim_supported_missed_when_the_second_origin_is_observed() -> None:
+    report = verdict(
+        ev(1, "C1", kind="read", strength=10.0, origin="domain:a.com"),
+        ev(2, "C1", kind="observed", strength=3.0, origin="agent"),
+    )
+    assert report.claims == {"C1": "UNVERIFIED"}
+
+
+def test_claim_supported_missed_with_score_just_below_t() -> None:
+    report = verdict(
+        ev(1, "C1", kind="read", strength=3.0, origin="domain:a.com"),
+        ev(2, "C1", kind="read", strength=JUST_BELOW / 3.0, origin="domain:b.com"),
+    )
+    assert report.scores["C1"] < T
+    assert report.claims == {"C1": "UNVERIFIED"}
+
+
+@pytest.mark.parametrize("kind", ["time", "place"])
+def test_claim_supported_by_c2pa_capture_for_time_and_place(kind: str) -> None:
+    report = verdict(ev(1, "C1", strength=10.0, tags=[C.C2PA_CAPTURE]), claims=(kind,))
+    assert report.claims == {"C1": "SUPPORTED"}
+
+
+@pytest.mark.parametrize("kind", ["event", "source", "other"])
+def test_claim_c2pa_capture_does_not_support_other_kinds(kind: str) -> None:
+    report = verdict(ev(1, "C1", tags=[C.C2PA_CAPTURE]), claims=(kind,))
+    assert report.claims == {"C1": "UNVERIFIED"}
+    assert any("C2PA_CAPTURE counts only on items" in n for n in not_counted(report))
+
+
+def test_claim_supported_by_c2pa_capture_missed_with_score_just_below_t() -> None:
+    report = verdict(ev(1, "C1", strength=JUST_BELOW, tags=[C.C2PA_CAPTURE]), claims=("time",))
+    assert report.claims == {"C1": "UNVERIFIED"}
+
+
+# --- AC2: precedence -----------------------------------------------------------------------------
+
+
+def test_ai_generated_wins_over_a_contradicted_claim() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", tags=[C.C2PA_AI]),
+        ev(2, "C1", "contradicts", tags=[C.EARLIER_COPY]),
+        claims=("time",),
+    )
+    assert report.verdict == "AI_GENERATED"
+    assert report.claims == {"C1": "CONTRADICTED"}
+    assert report.secondary_findings == ["C1 CONTRADICTED by EARLIER_COPY (E2)"]
+
+
+def test_ai_generated_wins_over_manipulated() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", tags=[C.ORIGIN_AI]), ev(2, "H:manipulated", tags=[C.LOCAL_EDIT])
+    )
+    assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
+    assert report.secondary_findings == ["H:manipulated meets MANIPULATED by LOCAL_EDIT (E2)"]
+
+
+def test_manipulated_wins_over_a_contradicted_claim() -> None:
+    report = verdict(
+        ev(1, "H:manipulated", tags=[C.LOCAL_EDIT]),
+        ev(2, "C1", "contradicts", tags=[C.CONTEXT_CONTRA]),
+    )
+    assert report.verdict == "MANIPULATED"
+    assert report.secondary_findings == ["C1 CONTRADICTED by CONTEXT_CONTRA (E2)"]
+
+
+def test_conflict_gives_unverified_with_findings_kept() -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "H:ai_generated", tags=[C.C2PA_AI]),
+        ev(3, "C1", "contradicts", tags=[C.EARLIER_COPY]),
+    )
+    assert (report.integrity, report.verdict) == ("CONFLICT", "UNVERIFIED")
+    assert report.claims == {"C1": "CONTRADICTED"}
+    assert report.secondary_findings == [
+        "H:ai_generated meets AI_GENERATED by C2PA_AI (E2)",
+        "C1 CONTRADICTED by EARLIER_COPY (E3)",
+    ]
+    assert any(n.startswith("conflict:") for n in report.notes)
+
+
+def test_out_of_context_on_an_authentic_capture() -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "C1", "contradicts", tags=[C.EARLIER_COPY]),
+        claims=("time",),
+    )
+    assert (report.integrity, report.verdict) == ("AUTHENTIC_CAPTURE", "OUT_OF_CONTEXT")
+    assert report.secondary_findings == ["H:authentic meets AUTHENTIC_CAPTURE by C2PA_CAPTURE (E1)"]
+
+
+def test_out_of_context_lists_every_contradicted_claim() -> None:
+    report = verdict(
+        ev(1, "C2", "contradicts", tags=[C.FACTCHECK_MATCH]),
+        ev(2, "C1", "contradicts", origin="service:x", tags=[C.EARLIER_COPY, C.CONTEXT_CONTRA]),
+        claims=("time", "place"),
+    )
+    assert report.verdict == "OUT_OF_CONTEXT"
+    assert [(g.target, g.tag) for g in report.deciding_gates] == [
+        ("C1", C.EARLIER_COPY),
+        ("C1", C.CONTEXT_CONTRA),
+        ("C2", C.FACTCHECK_MATCH),
+    ]
+
+
+# --- AC3: AUTHENTIC needs every time, place and event claim SUPPORTED (I10) -----------------------
+
+
+def supported(number: int, claim: str) -> list[Item]:
+    """Two read items from two origins that make `claim` SUPPORTED (score 2 ln 5 > T)."""
+    return [
+        ev(number, claim, kind="read", strength=5.0, origin="domain:a.com"),
+        ev(number + 1, claim, kind="read", strength=5.0, origin="domain:b.com"),
+    ]
+
+
+def test_authentic_with_time_place_and_event_supported() -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        *supported(2, "C1"),
+        *supported(4, "C2"),
+        *supported(6, "C3"),
+        claims=("time", "place", "event"),
+    )
+    assert report.claims == {"C1": "SUPPORTED", "C2": "SUPPORTED", "C3": "SUPPORTED"}
+    assert report.verdict == "AUTHENTIC"
+
+
+@pytest.mark.parametrize("unsupported", ["C1", "C2", "C3"])
+def test_authentic_missed_when_one_required_claim_is_unverified(unsupported: str) -> None:
+    items = [ev(1, "H:authentic", tags=[C.C2PA_CAPTURE])]
+    for n, claim in enumerate(("C1", "C2", "C3")):
+        if claim != unsupported:
+            items.extend(supported(10 * (n + 1), claim))
+    report = verdict(*items, claims=("time", "place", "event"))
+    assert report.integrity == "AUTHENTIC_CAPTURE"
+    assert report.verdict == "UNVERIFIED"
+    assert any(f"AUTHENTIC needs claim {unsupported}" in n for n in missing(report))
+    assert report.secondary_findings == ["H:authentic meets AUTHENTIC_CAPTURE by C2PA_CAPTURE (E1)"]
+
+
+def test_source_and_other_claims_do_not_block_authentic() -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        *supported(2, "C1"),
+        claims=("time", "source", "other"),
+    )
+    assert report.claims == {"C1": "SUPPORTED", "C2": "UNVERIFIED", "C3": "UNVERIFIED"}
+    assert report.verdict == "AUTHENTIC"
+
+
+def test_authentic_lists_the_c2pa_gates_of_its_claims() -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "C1", tags=[C.C2PA_CAPTURE]),
+        claims=("time",),
+    )
+    assert report.verdict == "AUTHENTIC"
+    assert [(g.target, g.tag) for g in report.deciding_gates] == [
+        ("H:authentic", C.C2PA_CAPTURE),
+        ("C1", C.C2PA_CAPTURE),
+    ]
+
+
+# --- AC4: confidence -----------------------------------------------------------------------------
+
+
+def two_t(target: str, direction: str, tag: GateTag, second_origin: str) -> list[Item]:
+    """Two tagged gate items of strength 10 in two groups: exactly 2T in magnitude."""
+    return [
+        ev(1, target, direction, strength=10.0, origin="subject", tags=[tag]),
+        ev(2, target, direction, kind="read", strength=10.0, origin=second_origin, tags=[tag]),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("target", "direction", "tag", "expected"),
+    [
+        ("H:manipulated", "supports", C.LOCAL_EDIT, "MANIPULATED"),
+        ("C1", "contradicts", C.EARLIER_COPY, "OUT_OF_CONTEXT"),
+        ("H:ai_generated", "supports", C.ORIGIN_AI, "AI_GENERATED"),
+    ],
+)
+def test_confidence_high_needs_two_origins_and_2t(
+    target: str, direction: str, tag: GateTag, expected: str
+) -> None:
+    high = verdict(*two_t(target, direction, tag, "domain:b.com"))
+    assert (high.verdict, high.confidence) == (expected, "high")
+    assert math.isclose(abs(high.scores[target]), 2 * T)
+    # One origin (subject twice, two groups through different labels): medium.
+    one_origin = verdict(*two_t(target, direction, tag, "subject"))
+    assert (one_origin.verdict, one_origin.confidence) == (expected, "medium")
+    # Two origins, score just below 2T: medium.
+    items = two_t(target, direction, tag, "domain:b.com")
+    weaker = ev(
+        2, target, direction, kind="read", strength=JUST_BELOW, origin="domain:b.com", tags=[tag]
+    )
+    below = verdict(items[0], weaker)
+    assert (below.verdict, below.confidence) == (expected, "medium")
+
+
+def test_confidence_c2pa_tag_replaces_the_second_origin() -> None:
+    high = verdict(
+        ev(1, "H:ai_generated", strength=10.0, family="c2pa", tags=[C.C2PA_AI]),
+        ev(2, "H:ai_generated", strength=10.0, family="exif"),
+    )
+    assert (high.verdict, high.confidence) == ("AI_GENERATED", "high")
+    medium = verdict(ev(1, "H:ai_generated", tags=[C.C2PA_AI]))  # ln 20 < 2T
+    assert (medium.verdict, medium.confidence) == ("AI_GENERATED", "medium")
+
+
+def test_confidence_meta_ai_counts_the_corroborating_origin() -> None:
+    other_origin = verdict(
+        ev(1, "H:ai_generated", strength=10.0, family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", kind="read", strength=10.0, origin="domain:b.com"),
+    )
+    assert (other_origin.verdict, other_origin.confidence) == ("AI_GENERATED", "high")
+    same_origin = verdict(
+        ev(1, "H:ai_generated", strength=10.0, family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", strength=10.0, family="xmp"),
+    )
+    assert (same_origin.verdict, same_origin.confidence) == ("AI_GENERATED", "medium")
+
+
+def test_confidence_authentic_uses_the_weakest_deciding_score() -> None:
+    capture = ev(1, "H:authentic", strength=20.0, family="c2pa", tags=[C.C2PA_CAPTURE])
+    more = ev(2, "H:authentic", strength=20.0, family="exif")
+    strong_claim = [
+        ev(3, "C1", kind="read", strength=10.0, origin="domain:a.com"),
+        ev(4, "C1", kind="read", strength=10.0, origin="domain:b.com"),
+    ]
+    assert verdict(capture, more, *strong_claim, claims=("time",)).confidence == "high"
+    report = verdict(capture, more, *supported(3, "C1"), claims=("time",))  # C1: 2 ln 5 < 2T
+    assert (report.verdict, report.confidence) == ("AUTHENTIC", "medium")
+
+
+def test_confidence_authentic_counts_the_c2pa_gate_of_a_claim() -> None:
+    """AC4: a C2PA tag among the deciding gate items, here on the time claim, allows high."""
+    report = verdict(
+        ev(1, "H:authentic", strength=20.0, family="match", tags=[C.ORIGIN_TRACED]),
+        ev(2, "H:authentic", strength=20.0, family="exif"),
+        ev(3, "C1", strength=20.0, family="c2pa", tags=[C.C2PA_CAPTURE]),
+        ev(4, "C1", strength=20.0, family="exif"),
+        claims=("time",),
+    )
+    assert [(g.target, g.tag) for g in report.deciding_gates] == [
+        ("H:authentic", C.ORIGIN_TRACED),
+        ("C1", C.C2PA_CAPTURE),
+    ]
+    assert (report.verdict, report.confidence) == ("AUTHENTIC", "high")
+
+
+def test_confidence_authentic_without_c2pa_needs_two_origins_in_its_gate() -> None:
+    items = [
+        ev(1, "H:authentic", strength=20.0, family="match", tags=[C.ORIGIN_TRACED]),
+        ev(2, "H:authentic", strength=20.0, family="exif"),
+        ev(3, "C1", kind="read", strength=10.0, origin="domain:a.com"),
+        ev(4, "C1", kind="read", strength=10.0, origin="domain:b.com"),
+    ]
+    assert verdict(*items, claims=("time",)).confidence == "medium"
+    second = ev(
+        5, "H:authentic", kind="read", strength=1.0, origin="domain:c.com", tags=[C.ORIGIN_TRACED]
+    )
+    assert verdict(*items, second, claims=("time",)).confidence == "high"
+
+
+def test_gate_use_reports_canonical_origins() -> None:
+    report = verdict(
+        ev(
+            1,
+            "C1",
+            "contradicts",
+            kind="read",
+            strength=10.0,
+            origin="domain:b.com",
+            tags=[C.EARLIER_COPY],
+        ),
+        ev(
+            2,
+            "C1",
+            "contradicts",
+            kind="read",
+            strength=10.0,
+            origin="domain:a.com",
+            tags=[C.EARLIER_COPY],
+        ),
+        merges=[("domain:b.com", "domain:a.com")],
+    )
+    [use] = report.deciding_gates
+    assert (use.evidence_ids, use.origins) == (["E1", "E2"], ["domain:a.com"])
+    assert report.confidence == "medium"  # one canonical origin
+
+
+def test_confidence_out_of_context_takes_the_best_claim() -> None:
+    report = verdict(
+        ev(1, "C1", "contradicts", tags=[C.EARLIER_COPY]),  # medium on its own
+        ev(2, "C2", "contradicts", strength=10.0, tags=[C.EARLIER_COPY]),
+        ev(
+            3,
+            "C2",
+            "contradicts",
+            kind="read",
+            strength=10.0,
+            origin="domain:b.com",
+            tags=[C.EARLIER_COPY],
+        ),
+        claims=("time", "place"),
+    )
+    assert (report.verdict, report.confidence) == ("OUT_OF_CONTEXT", "high")
+
+
+def test_confidence_none_for_unverified() -> None:
+    assert (
+        verdict(ev(1, "H:ai_generated", strength=JUST_BELOW, tags=[C.C2PA_AI])).confidence == "none"
+    )
+
+
+# --- AC5 and AC6: missing notes, determinism (properties) ----------------------------------------
+
+TARGETS = ("C1", "C2", "C3", *HYPOTHESES)
+ORIGINS = ("subject", "agent", "domain:a.com", "domain:b.com", "service:x")
+KIND_STRENGTH = {"computed": 20.0, "read": 10.0, "observed": 3.0, "inferred": 2.0, "detector": 3.0}
+
+
+@st.composite
+def boards(draw: st.DrawFn) -> tuple[list[Item], list[tuple[str, str]]]:
+    count = draw(st.integers(min_value=0, max_value=10))
+    items: list[Item] = []
+    for n in range(1, count + 1):
+        kind = draw(st.sampled_from(sorted(KIND_STRENGTH)))
+        items.append(
+            ev(
+                n,
+                draw(st.sampled_from(TARGETS)),
+                draw(st.sampled_from(["supports", "contradicts"])),
+                kind=kind,
+                strength=draw(st.floats(min_value=1.0, max_value=KIND_STRENGTH[kind])),
+                origin=draw(st.sampled_from(ORIGINS)),
+                family=draw(st.sampled_from(["exif", "c2pa", "match"])),
+                tags=draw(st.lists(st.sampled_from(list(GateTag)), max_size=3, unique=True)),
+            )
+        )
+    merges = draw(
+        st.lists(st.tuples(st.sampled_from(ORIGINS), st.sampled_from(ORIGINS)), max_size=2)
+    )
+    return items, [(a, b) for a, b in merges if a != b]
+
+
+CLAIM_KINDS = ("time", "event", "source")
+
+
+@settings(max_examples=200, deadline=None)
+@given(boards())
+def test_unverified_always_has_a_missing_note(
+    drawn: tuple[list[Item], list[tuple[str, str]]],
+) -> None:
+    items, merges = drawn
+    report = verdict(*items, claims=CLAIM_KINDS, merges=merges)
+    assert (report.verdict == "UNVERIFIED") == (report.confidence == "none")
+    if report.verdict == "UNVERIFIED":
+        assert missing(report)
+        assert report.deciding_gates == []
+    else:
+        assert not missing(report)
+        assert report.deciding_gates
+
+
+@settings(max_examples=200, deadline=None)
+@given(boards(), st.randoms(use_true_random=False))
+def test_same_board_gives_an_identical_report(
+    drawn: tuple[list[Item], list[tuple[str, str]]], rng: random.Random
+) -> None:
+    items, merges = drawn
+    first = verdict(*items, claims=CLAIM_KINDS, merges=merges)
+    shuffled = list(items)
+    rng.shuffle(shuffled)
+    again = verdict(*shuffled, claims=CLAIM_KINDS, merges=list(reversed(merges)))
+    assert again.model_dump_json() == first.model_dump_json()
+
+
+@settings(max_examples=200, deadline=None)
+@given(boards())
+def test_exact_ratios_match_the_displayed_scores(
+    drawn: tuple[list[Item], list[tuple[str, str]]],
+) -> None:
+    """Thresholds use `likelihood_ratios`; it is exp(score) without rounding (same targets)."""
+    items, merges = drawn
+    board = make_board(items, CLAIM_KINDS, merges)
+    ratios, scores = likelihood_ratios(board), score_targets(board)
+    assert list(ratios) == list(scores)
+    for target, ratio in ratios.items():
+        log_ratio = math.log(ratio.numerator) - math.log(ratio.denominator)
+        assert math.isclose(log_ratio, scores[target].score, rel_tol=1e-12, abs_tol=1e-12)
+
+
+def test_threshold_is_decided_on_the_exact_ratio() -> None:
+    """Strengths 2 and 5 are a ratio of exactly 10 although ln 2 + ln 5 rounds below T."""
+    report = verdict(
+        ev(1, "H:manipulated", strength=2.0, tags=[C.LOCAL_EDIT]),
+        ev(2, "H:manipulated", strength=5.0, origin="domain:a.com"),
+    )
+    assert report.verdict == "MANIPULATED"
+    below = verdict(
+        ev(1, "H:manipulated", strength=2.0, tags=[C.LOCAL_EDIT]),
+        ev(2, "H:manipulated", strength=4.999999, origin="domain:a.com"),
+    )
+    assert below.verdict == "UNVERIFIED"
+    assert any(
+        "(likelihood ratio >= 10); it is 2.303 (ratio 9.999998)" in n for n in missing(below)
+    )
+
+
+def test_report_is_stable_when_claims_are_reordered() -> None:
+    items = [
+        ev(1, "C2", "contradicts", tags=[C.EARLIER_COPY]),
+        ev(2, "C1", "contradicts", tags=[C.EARLIER_COPY]),
+    ]
+    board = make_board(items, claims=("time", "place"))
+    reordered = board.model_copy(update={"claims": list(reversed(board.claims))})
+    tags = tags_of(board, items)
+    assert derive_verdict(reordered, tags) == derive_verdict(board, tags)
+    assert list(derive_verdict(reordered, tags).claims) == ["C1", "C2"]
+
+
+# --- Tags: recomputed only, never the stored ones ------------------------------------------------
+
+
+def test_stored_gate_tags_are_ignored() -> None:
+    item = ev(1, "C1", "contradicts")
+    stored = item.evidence.model_copy(update={"gate_tags": [C.EARLIER_COPY]})
+    board = make_board([Item(stored, ())])
+    assert derive_verdict(board, {}).verdict == "UNVERIFIED"
+    assert derive_verdict(board, {"E1": frozenset({C.EARLIER_COPY})}).verdict == "OUT_OF_CONTEXT"
+
+
+def test_tags_for_unknown_evidence_ids_are_ignored() -> None:
+    board = make_board([ev(1, "C1", "contradicts")])
+    assert derive_verdict(board, {"E9": frozenset({C.EARLIER_COPY})}).verdict == "UNVERIFIED"
+
+
+def test_tags_for_a_target_not_on_the_board_do_not_count() -> None:
+    report = verdict(ev(1, "C9", "contradicts", tags=[C.EARLIER_COPY]))
+    assert report.verdict == "UNVERIFIED"
+    assert any(
+        "for C9 (contradicts), which is not a claim on the board" in n for n in not_counted(report)
+    )
+
+
+# --- AC7: gate items (I11, ADR-0007) -------------------------------------------------------------
+
+
+def test_adr_0007_observed_items_do_not_satisfy_a_gate() -> None:
+    items = [
+        ev(
+            n,
+            "C1",
+            "contradicts",
+            kind="observed",
+            strength=3.0,
+            origin=f"domain:{d}.com",
+            tags=[C.EARLIER_COPY],
+        )
+        for n, d in ((1, "a"), (2, "b"), (3, "c"))
+    ]
+    report = verdict(*items, claims=("time",))
+    assert math.isclose(report.scores["C1"], -3 * math.log(3))
+    assert report.scores["C1"] <= -T
+    assert (report.claims["C1"], report.verdict) == ("UNVERIFIED", "UNVERIFIED")
+    assert (
+        "not counted: E1, E2, E3 carry EARLIER_COPY for C1 (contradicts) as observed evidence, "
+        "which counts for no gate; cite the file as computed or read evidence" in report.notes
+    )
+    assert any(
+        "OUT_OF_CONTEXT needs a contradicting computed or read item" in n for n in missing(report)
+    )
+
+
+def test_adr_0007_the_same_file_as_computed_decides() -> None:
+    report = verdict(ev(1, "C1", "contradicts", tags=[C.EARLIER_COPY]), claims=("time",))
+    assert (report.claims["C1"], report.verdict) == ("CONTRADICTED", "OUT_OF_CONTEXT")
+    assert not_counted(report) == []
+
+
+@dataclass(frozen=True)
+class Gate:
+    tag: GateTag
+    target: str
+    direction: str
+    other_target: str
+
+    def status(self, report: VerdictReport) -> str:
+        return report.claims["C1"] if self.target == "C1" else report.integrity
+
+
+GATES = {
+    "AI_GENERATED": [
+        Gate(C.C2PA_AI, "H:ai_generated", "supports", "H:manipulated"),
+        Gate(C.ORIGIN_AI, "H:ai_generated", "supports", "H:authentic"),
+    ],
+    "MANIPULATED": [Gate(C.LOCAL_EDIT, "H:manipulated", "supports", "H:ai_generated")],
+    "AUTHENTIC_CAPTURE": [
+        Gate(C.C2PA_CAPTURE, "H:authentic", "supports", "H:manipulated"),
+        Gate(C.ORIGIN_TRACED, "H:authentic", "supports", "H:ai_generated"),
+    ],
+    "CONTRADICTED": [
+        Gate(tag, "C1", "contradicts", "C2")
+        for tag in (C.EARLIER_COPY, C.CONTEXT_CONTRA, C.FACTCHECK_MATCH)
+    ],
+    "SUPPORTED": [Gate(C.C2PA_CAPTURE, "C1", "supports", "C2")],
+}
+GATE_CASES = [
+    pytest.param(status, gate, id=f"{status}-{gate.tag}")
+    for status, gates in GATES.items()
+    for gate in gates
+]
+OPPOSITE = {"supports": "contradicts", "contradicts": "supports"}
+GATE_CLAIMS = ("time", "time")
+
+
+@pytest.mark.parametrize(
+    ("kind", "strength"), [("computed", 20.0), ("read", 10.0)], ids=["computed", "read"]
+)
+@pytest.mark.parametrize(("status", "gate"), GATE_CASES)
+def test_gate_on_a_gate_item_is_satisfied(
+    status: str, gate: Gate, kind: str, strength: float
+) -> None:
+    report = verdict(
+        ev(1, gate.target, gate.direction, kind=kind, strength=strength, tags=[gate.tag]),
+        claims=GATE_CLAIMS,
+    )
+    assert gate.status(report) == status
+    assert not_counted(report) == []
+
+
+def test_weak_item_with_a_misplaced_tag_is_not_told_to_cite_as_computed() -> None:
+    report = verdict(ev(1, "H:authentic", kind="observed", strength=1.0, tags=[C.LOCAL_EDIT]))
+    assert not_counted(report) == [
+        "not counted: E1 carries LOCAL_EDIT for H:authentic (supports) as observed evidence, "
+        "which counts for no gate; LOCAL_EDIT counts only on computed or read items supporting "
+        "H:manipulated"
+    ]
+
+
+def test_weak_item_note_says_a_conflict_tag_does_not_count_for_the_conflict_check() -> None:
+    report = verdict(ev(1, "H:ai_generated", kind="detector", strength=1.0, tags=[C.C2PA_AI]))
+    [note] = not_counted(report)
+    assert "which counts for no gate or the conflict check; cite the file" in note
+
+
+@pytest.mark.parametrize("weak", ["observed", "inferred", "detector"])
+@pytest.mark.parametrize(("status", "gate"), GATE_CASES)
+def test_gate_tag_on_a_weak_item_does_not_satisfy(status: str, gate: Gate, weak: str) -> None:
+    report = verdict(
+        ev(1, gate.target, gate.direction),  # the score, without a tag
+        ev(2, gate.target, gate.direction, kind=weak, strength=1.0, tags=[gate.tag]),
+        claims=GATE_CLAIMS,
+    )
+    assert gate.status(report) != status
+    assert any(
+        n.startswith(f"not counted: E2 carries {gate.tag}") and weak in n for n in report.notes
+    )
+
+
+@pytest.mark.parametrize(("status", "gate"), GATE_CASES)
+def test_gate_tag_for_another_target_does_not_satisfy(status: str, gate: Gate) -> None:
+    report = verdict(
+        ev(1, gate.target, gate.direction),
+        ev(2, gate.other_target, gate.direction, strength=1.0, tags=[gate.tag]),
+        claims=GATE_CLAIMS,
+    )
+    assert gate.status(report) != status
+    if gate.other_target.startswith("H:"):  # on claim C2 the tag counts, for C2
+        assert any(n.startswith(f"not counted: E2 carries {gate.tag}") for n in report.notes)
+
+
+@pytest.mark.parametrize(("status", "gate"), GATE_CASES)
+def test_gate_tag_in_the_other_direction_does_not_satisfy(status: str, gate: Gate) -> None:
+    report = verdict(
+        ev(1, gate.target, gate.direction),
+        ev(2, gate.target, OPPOSITE[gate.direction], strength=1.0, tags=[gate.tag]),
+        claims=GATE_CLAIMS,
+    )
+    assert gate.status(report) != status
+    assert any(n.startswith(f"not counted: E2 carries {gate.tag}") for n in report.notes)
+
+
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+@pytest.mark.parametrize("target", ["C1", *HYPOTHESES])
+def test_c2pa_ai_on_a_read_item_for_any_target_triggers_conflict(
+    target: str, direction: str
+) -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(
+            2, target, direction, kind="read", strength=1.0, origin="domain:a.com", tags=[C.C2PA_AI]
+        ),
+    )
+    assert report.integrity == "CONFLICT"
+    assert report.verdict == "UNVERIFIED"
