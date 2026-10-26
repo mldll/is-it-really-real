@@ -109,8 +109,10 @@ Gate tag computation (M1-03, stored as an empty set here), origin merges and sco
    host or URL, converts IDN to `xn--`, refuses IP addresses, local names and bare public
    suffixes; ICANN suffixes only (private suffixes such as `github.io` collapse to their owner,
    which understates, never overstates, independence); `account:` drops a leading `@` from the
-   handle; platform and service names are `[a-z0-9._-]`. tldextract runs with
-   `cache_dir=None`, `suffix_list_urls=()`. See the `origin` module docstring.
+   handle; platform and service names are words of `[a-z0-9]` joined by single hyphens
+   (domain and underscore spellings refused; decided on 2026-10-26, see Follow-ups).
+   tldextract runs with `cache_dir=None`, `suffix_list_urls=()`. See the `origin` module
+   docstring.
 5. `family` is normalised (NFKC, lowercase, trimmed) and must match `FAMILY_RE`
    (`[a-z0-9._-]`, one optional `:` as in `ai-detector:<name>`); the model refuses other
    spellings at load, for the same reason as origins (grouping keys on it).
@@ -150,10 +152,10 @@ Gate tag computation (M1-03, stored as an empty set here), origin merges and sco
     - `computed` evidence must cite an `irr` output envelope (`.json`, valid `Envelope`) of the
       same run, from the definition of `computed` in EVIDENCE-RULES section 4. This shows the
       file has the form of a script output, not that a script wrote it.
-13. Not fixed in this task (decided afterwards, see Follow-ups): platform and service aliases (`account:x/h` vs
-    `account:twitter/h`, `service:open-meteo` vs `service:open_meteo`) give two origins. A
-    closed alias table in `data/` is world knowledge and a scope choice; until then origin
-    merges declare such copies. Strict xfail in the attack tests; see Follow-ups.
+13. Not fixed in this task (decided afterwards, see Follow-ups): platform and service aliases
+    (`account:x/h` vs `account:twitter/h`, `service:open-meteo` vs `service:open_meteo`) give
+    two origins. A closed alias table in `data/` is world knowledge and a scope choice; until
+    then origin merges declare such copies. Strict xfail in the attack tests.
 
 ## Outcome
 

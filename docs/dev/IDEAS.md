@@ -44,8 +44,9 @@ post by @BBCNews, found directly and again embedded in a quote-post. The agent r
 | Final verdict, if integrity is `AUTHENTIC_CAPTURE` | AUTHENTIC, confidence high | UNVERIFIED |
 
 One post is presented as two independent confirmations. Verdicts that need gate tags
-(`OUT_OF_CONTEXT`, `AI_GENERATED`, `MANIPULATED`) cannot be produced this way; only claim
-support and confidence are affected.
+(`OUT_OF_CONTEXT`, `AI_GENERATED`, `MANIPULATED`) still need their tag, which aliases cannot
+create; but once the tag is present, a duplicated alias can push a score that was below T over
+it (EVIDENCE-RULES sections 8.1 and 8.2), and it can raise any confidence.
 
 **Proposal.** A closed table in `skills/is-it-really-real/data/` mapping aliases to one
 canonical name, e.g. platforms `x` <- `twitter`; `youtube` <- `yt`; `telegram` <- `tg`, and

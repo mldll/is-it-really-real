@@ -112,8 +112,8 @@ Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
 ## Backlog
 
 Open follow-ups moved here at milestone close (and decisions taken between tasks). One line
-each, with the task or milestone they
-must be done by; milestone kickoff tasks (`-00`) read the items targeted at their milestone.
+each, with the task or milestone they must be done by; milestone kickoff tasks (`-00`) read
+the items targeted at their milestone.
 
 Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
 
