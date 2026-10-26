@@ -59,10 +59,11 @@ Warning codes: `CLAIM_UNTESTED`, `WEAK_ONLY` (only observed/inferred/detector su
 
 ## Carried over
 
-From the M0-03 follow-ups (`board.py` is the first script that takes `--run` and writes outputs):
+From the M0 backlog (`board.py` is the first script that takes `--run` and writes outputs):
 
-- Refuse `--out` paths under the run's `input/` (`atomic_write_text` replaces read-only files).
-- Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with
+- B-001: refuse `--out` paths under the run's `input/`. Since M0-09 `atomic_write_bytes` refuses
+  to replace a read-only input copy, but a new file can still be written into `input/`.
+- B-002: reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with
   `RunDir.open`, which requires an existing run.
 
 ## Out of scope

@@ -13,5 +13,13 @@ individuals.
 No product validation yet: the first real-data validation is M2-08 (intake on real photos, AI
 images and a video).
 
-Development environment: the cloud development environment and CI were set up and checked in M0
-(system tools present, offline checks and CI green).
+### M0 Foundation (closed 2026-10-26)
+
+- Cloud environment `irr-dev` and CI (M0-02, 2026-10-23): exiftool 12.76 and ffmpeg 6.1.1 present,
+  `scripts/dev/verify.sh` green, `ci` workflow green on `main`.
+- Native Windows (M0-09, ADR-0006): offline test suite green on the `windows` workflow
+  (`windows-latest`, Python 3.11 and 3.14), last run at milestone close:
+  <https://github.com/mldll/is-it-really-real/actions/runs/40319615429>. A local Windows run by
+  the maintainer found one NUL-byte path issue, fixed in M0-09.
+- `doctor.py --network` from the cloud environment: three of four probes reachable;
+  `web.archive.org` resets the connection (B-009).

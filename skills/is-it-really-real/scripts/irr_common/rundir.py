@@ -44,6 +44,7 @@ class RunDir:
         if not subject.is_file():
             raise BadInputError(f"subject is not a readable file: {subject}")
         if run_id is None:
+            # Called through the module so tests patch one clock for envelopes and run IDs.
             stamp = envelope.utc_now().strftime("%Y%m%dT%H%M%SZ")
             run_id = f"{stamp}-{sha256_file(subject)[:8]}"
         if not re.fullmatch(RUN_ID_RE, run_id):
@@ -86,7 +87,8 @@ class RunDir:
     def resolve_inside(self, p: str | Path) -> Path:
         """Resolve `p` (relative to the run, or absolute) and require it to stay inside the run.
 
-        Symlinks are followed, so a link inside the run that points outside is refused. The
+        Symlinks (and directory junctions on Windows, which `Path.resolve` follows too) are
+        followed, so a link inside the run that points outside is refused. The
         path need not exist. Raises PathOutsideRunError (exit 4) on any escape and
         BadInputError (exit 2) for unresolvable paths (symlink loops, NUL bytes). A path that
         passes this check is inside the run now; it does not stop later symlink changes.

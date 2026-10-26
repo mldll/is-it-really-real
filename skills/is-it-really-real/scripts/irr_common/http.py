@@ -179,6 +179,12 @@ class HttpClient:
     404, 410) and, with `record_dir`, written as a fixture. Offline (`offline=True` or
     IRR_OFFLINE=1): fixtures, then cache regardless of age, else OfflineMissError; no socket
     is opened and no host is resolved. A successful response proves only what the server sent.
+
+    Other 4xx responses are returned but not cached. Transport errors, 429 and 5xx are retried
+    up to `max_retries` times (backoff 1 s, 2 s, ...; a `Retry-After` in seconds or as an HTTP
+    date replaces the backoff, capped at MAX_RETRY_AFTER_S); persistent 429/5xx and transport
+    failures raise UnavailableError. `timeout_s` applies per operation (connect, read, ...); it
+    is not an overall deadline for the call.
     """
 
     def __init__(
@@ -216,7 +222,14 @@ class HttpClient:
 
     @property
     def log(self) -> NetworkLog:
-        """A copy of the request log, in call order, ready for the envelope's `network` field."""
+        """A copy of the request log, in call order, ready for the envelope's `network` field.
+
+        One entry per call: retries and redirect hops are not listed separately. A call that
+        reached the network and then failed is still logged (its last status, or `status`
+        None after a transport error or a refused hop, body or redirect count). A call that
+        fails before any network contact (refused scheme or first-hop address, failed host
+        lookup) or an offline miss is not logged and does not set `used`.
+        """
         return self._log.model_copy(deep=True)
 
     def get(
@@ -462,6 +475,9 @@ class HttpClient:
             raise BlockedAddressError(f"refused URL without a host: {redacted}")
         if self.allow_private:
             return
+        # Every literal IP is refused, not only private ones: services use host names. Other
+        # numeric spellings (decimal, hex) are host names here; their resolved addresses are
+        # checked like any other host's.
         try:
             ipaddress.ip_address(host)
         except ValueError:

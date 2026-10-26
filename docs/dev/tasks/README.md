@@ -41,6 +41,9 @@ Non-blocking issues found during the task.
 `Status: outline` specs contain only Goal and a sketch; the milestone's `-00` [ARCH] task turns
 them into `ready` specs.
 
+"Depends on" may name a task of a closed milestone (collapsed as `done` in `docs/dev/PLAN.md`);
+such a dependency counts as done.
+
 ## Milestone kickoff tasks (`Mx-00 [ARCH]`)
 
 A kickoff task may have no spec file of its own. Its deliverable is always the same:
