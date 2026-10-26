@@ -6,6 +6,7 @@ test_jsonpointer.py; this file covers their use at add time).
 
 import json
 import math
+import os
 import socket
 import sys
 from pathlib import Path
@@ -21,6 +22,7 @@ from irr_common.board_evidence import (
     AddResult,
     EvidenceSpec,
     add_evidence,
+    normalize_family,
     normalize_origin,
 )
 from irr_common.board_model import Board, Evidence
@@ -78,6 +80,12 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
         json.dumps(
             {
                 "schema": "irr.test/1",
+                "tool": "test",
+                "tool_version": "0.0.0",
+                "created_at": "2026-03-04T05:06:07Z",
+                "run_id": run.run_id,
+                "inputs": [],
+                "params": {"note": QUOTE},
                 "result": {
                     "candidates": [
                         {"class": "near_duplicate", "note": QUOTE},
@@ -282,6 +290,74 @@ def test_dot_segments(run: RunDir, rel: str) -> None:
             add_evidence(load_board(run), run, spec(file=rel))
 
 
+def write_envelope_file(run: RunDir, rel: str, run_id: str | None = None) -> None:
+    (run.path / rel).write_text(
+        json.dumps(
+            {
+                "schema": "irr.test/1",
+                "tool": "test",
+                "tool_version": "0.0.0",
+                "created_at": "2026-03-04T05:06:07Z",
+                "run_id": run_id or run.run_id,
+                "inputs": [],
+                "params": {},
+                "result": {"value": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def computed(**overrides: Any) -> EvidenceSpec:
+    return spec(kind="computed", family="match", quote=None, origin="subject", **overrides)
+
+
+def test_computed_cites_an_output_envelope_of_this_run(run: RunDir) -> None:
+    write_envelope_file(run, "match/ok.json")
+    _, result = add_evidence(load_board(run), run, computed(file="match/ok.json"))
+    assert result.evidence.file == "match/ok.json"
+    write_envelope_file(run, "match/other.json", run_id="20200101T000000Z-00000000")
+    (run.path / "match" / "plain.json").write_text('{"value": 1}', encoding="utf-8")
+    for rel in ("match/other.json", "match/plain.json", "pages/abc.txt", "crops/c1.png"):
+        with pytest.raises(BadInputError):
+            add_evidence(load_board(run), run, computed(file=rel))
+
+
+@pytest.mark.parametrize("kind", ["computed", "read", "observed", "inferred"])
+def test_ai_detector_family_needs_kind_detector(run: RunDir, kind: str) -> None:
+    with pytest.raises(BadInputError, match="detector"):
+        add_evidence(
+            load_board(run), run, spec(kind=kind, family="ai-detector:hive.v2", quote=None)
+        )
+    _, result = add_evidence(
+        load_board(run),
+        run,
+        spec(kind="detector", family="AI-Detector:Hive.v2", quote=None, strength=2.0),
+    )
+    assert result.evidence.family == "ai-detector:hive.v2"
+
+
+@pytest.mark.parametrize("family", ["match", "jpeg-dq", "copy-move", "c2pa", "ai-detector:x-1"])
+def test_family_spellings_accepted(family: str) -> None:
+    assert normalize_family(family) == family
+
+
+@pytest.mark.parametrize(
+    "family",
+    ["match.", "match-", "jpeg_dq", "jpeg--dq", "match:2", "exif:again", "ai-detector:", ""],
+)
+def test_family_spellings_refused(family: str) -> None:
+    with pytest.raises(BadInputError):
+        normalize_family(family)
+
+
+@pytest.mark.skipif(not hasattr(os, "link"), reason="no hard links")
+def test_hard_link_is_refused(run: RunDir) -> None:
+    os.link(run.path / "pages" / "abc.txt", run.path / "pages" / "twin.txt")
+    with pytest.raises(BadInputError, match="hard link"):
+        add_evidence(load_board(run), run, spec(file="pages/twin.txt"))
+
+
 def test_quote_in_json_must_be_below_the_pointer(run: RunDir) -> None:
     base = {"kind": "read", "file": "match/match.json"}
     _, ok = add_evidence(load_board(run), run, spec(**base, pointer="/result/candidates/0"))
@@ -414,6 +490,8 @@ def test_add_evidence_rejects_bad_strengths(run: RunDir, value: float) -> None:
         ("domain:http://user@www.example.org/", "domain:example.org"),
         ("domain:b\u00fccher.de", "domain:xn--bcher-kva.de"),
         ("domain:xn--bcher-kva.de", "domain:xn--bcher-kva.de"),
+        ("domain:xn--strae-oqa.de", "domain:strasse.de"),  # A-label decoded first
+        ("domain:stra\u00dfe.de", "domain:strasse.de"),
         ("  domain:example.com ", "domain:example.com"),
         ("account:X/SomeHandle", "account:x/somehandle"),
         ("account:x/@SomeHandle", "account:x/somehandle"),

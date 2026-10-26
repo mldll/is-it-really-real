@@ -29,6 +29,13 @@ from pydantic import (
 from irr_common.cli import BadInputError
 from irr_common.envelope import RUN_ID_RE, InputRef, RunRelativePath, Sha256Hex, UntrustedText
 from irr_common.origin import check_origin
+from irr_common.textnorm import normalize_text
+
+
+def is_blank(text: str) -> bool:
+    """True if `text` has no visible character (only whitespace, control or format characters)."""
+    return all(ch.isspace() or unicodedata.category(ch)[0] == "C" for ch in text)
+
 
 Mode = Literal["media", "claims"]
 ClaimKind = Literal["time", "place", "event", "source", "other"]
@@ -43,9 +50,13 @@ WHY_MAX = 500
 PLACE_NAME_MAX = 200
 ORIGIN_MAX = 200
 QUOTE_MAX = 1000
+QUOTE_MIN_CHARS = 8  # after textnorm.normalize_text (EVIDENCE-RULES section 3)
 FAMILY_MAX = 100
-# One spelling per method family, as for origins: grouping (section 5) keys on it.
-FAMILY_RE = r"^[a-z0-9][a-z0-9._-]*(:[a-z0-9][a-z0-9._-]*)?$"
+# One spelling per method family, as for origins: grouping (section 5) keys on it. Words of
+# [a-z0-9] joined by single hyphens; only AI detectors carry a `:<name>` (which may hold dots).
+AI_DETECTOR_PREFIX = "ai-detector:"
+FAMILY_RE = r"^(?:[a-z0-9]+(?:-[a-z0-9]+)*|ai-detector:[a-z0-9]+(?:[.-][a-z0-9]+)*)$"
+BOARD_FILE = "board.json"
 # Maximum strength per evidence kind (EVIDENCE-RULES section 4).
 KIND_CAPS: dict[str, float] = {
     "computed": 20.0,
@@ -64,15 +75,28 @@ Strength = Annotated[float, Field(strict=True, ge=1.0, allow_inf_nan=False)]
 Latitude = Annotated[float, Field(strict=True, ge=-90.0, le=90.0, allow_inf_nan=False)]
 Longitude = Annotated[float, Field(strict=True, ge=-180.0, le=180.0, allow_inf_nan=False)]
 Radius = Annotated[float, Field(strict=True, gt=0.0, allow_inf_nan=False)]
-Why = Annotated[str, Field(min_length=1, max_length=WHY_MAX)]
+
+
+def _visible(text: str) -> str:
+    if is_blank(text):
+        raise ValueError("must contain visible text")
+    return text
+
+
+def _cited_path(path: str) -> str:
+    # Canonical form written by evidence intake: no `.` segments, never the board itself.
+    if "." in path.split("/"):
+        raise ValueError("cited path must not contain '.' segments")
+    if path.casefold() == BOARD_FILE:
+        raise ValueError(f"{BOARD_FILE} cannot be cited")
+    return path
+
+
+Why = Annotated[str, Field(min_length=1, max_length=WHY_MAX), AfterValidator(_visible)]
+CitedPath = Annotated[RunRelativePath, AfterValidator(_cited_path)]
 # Canonical keys only (`origin.normalize_origin`): a second spelling would be a second origin.
 Origin = Annotated[str, Field(min_length=1, max_length=ORIGIN_MAX), AfterValidator(check_origin)]
 Family = Annotated[str, Field(max_length=FAMILY_MAX, pattern=FAMILY_RE)]
-
-
-def is_blank(text: str) -> bool:
-    """True if `text` has no visible character (only whitespace, control or format characters)."""
-    return all(ch.isspace() or unicodedata.category(ch)[0] == "C" for ch in text)
 
 
 class TimeValue(BaseModel):
@@ -237,7 +261,7 @@ class Evidence(BaseModel):
     kind: EvidenceKind
     strength: Strength
     strength_requested: Strength | None = None
-    file: RunRelativePath
+    file: CitedPath
     file_sha256: Sha256Hex
     # RFC 6901 syntax: "" or "/"-separated tokens whose only escapes are ~0 and ~1.
     pointer: Annotated[str, Field(pattern=r"^(/([^~]|~[01])*)?$")] | None = None
@@ -266,6 +290,15 @@ class Evidence(BaseModel):
             raise ValueError("read evidence needs a quote")
         if self.kind in ("detector", "computed") and self.family is None:
             raise ValueError(f"{self.kind} evidence needs a family")
+        if self.quote is not None and len(normalize_text(self.quote)) < QUOTE_MIN_CHARS:
+            raise ValueError(f"quote needs at least {QUOTE_MIN_CHARS} normalised characters")
+        if (
+            self.family is not None
+            and self.family.startswith(AI_DETECTOR_PREFIX)
+            and self.kind != "detector"
+        ):
+            # Section 4: detector output is capped as detector, whatever the agent calls it.
+            raise ValueError(f"family {self.family} is detector output; kind must be detector")
         return self
 
 
@@ -280,7 +313,7 @@ class OriginMerge(BaseModel):
 
     into: Origin
     from_: Origin = Field(alias="from")
-    file: RunRelativePath
+    file: CitedPath
     file_sha256: Sha256Hex
     why: Why
 

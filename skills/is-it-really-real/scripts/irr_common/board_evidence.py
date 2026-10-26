@@ -8,21 +8,26 @@ Acceptance says the citation is real, not that the evidence is right: weight and
 from the rules (M1-04, M1-05). Gate tags are computed by M1-03 and are empty here.
 """
 
+import hashlib
 import math
 import os
 import re
+import stat
 import unicodedata
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from irr_common.board_model import (
+    AI_DETECTOR_PREFIX,
+    BOARD_FILE,
     FAMILY_MAX,
     FAMILY_RE,
     HYPOTHESIS_IDS,
     KIND_CAPS,
     QUOTE_MAX,
+    QUOTE_MIN_CHARS,
     WHY_MAX,
     Board,
     Direction,
@@ -32,14 +37,12 @@ from irr_common.board_model import (
     is_blank,
     next_id,
 )
-from irr_common.board_store import BOARD_FILE
-from irr_common.cli import BadInputError
-from irr_common.envelope import check_run_relative_path, load_json
-from irr_common.hashing import sha256_file
+from irr_common.cli import BadInputError, RefusedError
+from irr_common.envelope import Envelope, check_run_relative_path, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
 from irr_common.origin import normalize_origin
 from irr_common.rundir import PathOutsideRunError, RunDir
-from irr_common.textnorm import normalize_text, quote_in_file
+from irr_common.textnorm import MAX_TEXT_BYTES, check_quote_suffix, normalize_text, quote_in_bytes
 
 __all__ = [
     "KIND_CAPS",
@@ -49,10 +52,9 @@ __all__ = [
     "add_evidence",
     "normalize_family",
     "normalize_origin",
+    "read_cited_file",
     "resolve_cited_file",
 ]
-
-QUOTE_MIN_CHARS = 8  # after normalize_text (EVIDENCE-RULES section 3)
 
 
 class EvidenceSpec(BaseModel):
@@ -114,7 +116,7 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
     (also one that stays inside: the cited path must keep naming the same file for `check`),
     and must not be `board.json`. `.` segments are dropped. Every refusal, including an
     escape from the run, is BadInputError (exit 2): EVIDENCE-RULES section 3 rejects such
-    evidence as invalid input.
+    evidence as invalid input. Hard links are refused when the file is read (`read_cited_file`).
     """
     try:
         check_run_relative_path(rel)
@@ -144,6 +146,65 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
     return resolved, canonical
 
 
+def read_cited_file(path: Path, canonical: str, *, keep: bool) -> tuple[str, bytes | None]:
+    """Read a cited file once; return its sha256 and, with `keep`, its bytes.
+
+    Checks run on the kept bytes, so the recorded hash is of exactly the content that was
+    verified, even if the file changes meanwhile. The file is opened without following a final
+    symlink (where the platform allows) and must be a regular file with a single link: a hard
+    link shares its data with a path that may lie outside the run. With `keep`, files over
+    `MAX_TEXT_BYTES` are refused (RefusedError, exit 4).
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as err:
+        raise BadInputError(f"cannot open cited file {canonical}: {err.strerror or err}") from err
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise BadInputError(f"cited file is not a regular file: {canonical}")
+        if info.st_nlink != 1:
+            raise BadInputError(
+                f"cited file has {info.st_nlink} hard links: {canonical}",
+                hint="cite a plain copy; a hard link shares its data with another path",
+            )
+        digest = hashlib.sha256()
+        chunks: list[bytes] = []
+        size = 0
+        while chunk := handle.read(1 << 20):
+            digest.update(chunk)
+            size += len(chunk)
+            if keep:
+                if size > MAX_TEXT_BYTES:
+                    raise RefusedError(
+                        f"{canonical} is over the {MAX_TEXT_BYTES}-byte limit for checked files",
+                        hint="cite a smaller extract of the document",
+                    )
+                chunks.append(chunk)
+    return digest.hexdigest(), b"".join(chunks) if keep else None
+
+
+def _check_computed_source(data: bytes, canonical: str, run: RunDir) -> None:
+    """Section 4: `computed` is a value measured by a project script, so the cited file must
+    be an `irr` output envelope of this run. This shows the file has the form of a script
+    output, not that a script wrote it."""
+    if Path(canonical).suffix.lower() != ".json":
+        raise BadInputError(
+            f"computed evidence must cite a script output (.json envelope), not {canonical}",
+            hint="cite the irr.<script>/<n> output that measured the value",
+        )
+    try:
+        doc = Envelope[Any].model_validate(parse_json_bytes(data, canonical))
+    except ValidationError as err:
+        raise BadInputError(
+            f"computed evidence must cite an irr output envelope; {canonical} is not one: "
+            f"{format_validation_error(err)}"
+        ) from err
+    if doc.run_id != run.run_id:
+        raise BadInputError(f"{canonical} is the output of another run, not {run.run_id}")
+
+
 def _check_target(board: Board, target: str) -> None:
     known = [*(c.id for c in board.claims), *HYPOTHESIS_IDS]
     if target not in known:
@@ -163,20 +224,16 @@ def _check_strength(strength: float, kind: str) -> tuple[float, float | None, li
     return cap, strength, [f"strength {strength:g} clamped to {cap:g} for kind {kind}"]
 
 
-def _check_pointer(path: Path, canonical: str, pointer: str) -> None:
-    try:
-        parse_pointer(pointer)
-    except PointerError as err:
-        raise BadInputError(f"invalid --pointer: {err}") from err
-    if path.suffix.lower() != ".json":
+def _check_pointer(data: bytes, canonical: str, pointer: str) -> None:
+    if Path(canonical).suffix.lower() != ".json":
         raise BadInputError(f"a pointer applies only to .json files, not {canonical}")
     try:
-        resolve_pointer(load_json(path), pointer)
+        resolve_pointer(parse_json_bytes(data, canonical), pointer)
     except PointerError as err:
         raise BadInputError(f"{canonical}: {err}") from err
 
 
-def _check_quote(path: Path, canonical: str, quote: str, pointer: str | None) -> None:
+def _check_quote(data: bytes, canonical: str, quote: str, pointer: str | None) -> None:
     if len(quote) > QUOTE_MAX:
         raise BadInputError(f"quote is {len(quote)} characters; the limit is {QUOTE_MAX}")
     normalised = normalize_text(quote)
@@ -185,11 +242,11 @@ def _check_quote(path: Path, canonical: str, quote: str, pointer: str | None) ->
             f"quote is {len(normalised)} characters after normalisation; at least "
             f"{QUOTE_MIN_CHARS} are needed",
         )
-    if not quote_in_file(path, quote, pointer=pointer):
+    if not quote_in_bytes(data, canonical, quote, pointer=pointer):
         raise BadInputError(
             f"quote not found in {canonical}" + (f" below {pointer}" if pointer else ""),
-            hint="quote the file verbatim; only case, whitespace, quote marks and dashes may "
-            "differ",
+            hint="quote the file verbatim, whole words; only case, whitespace, quote marks and "
+            "dashes may differ",
         )
 
 
@@ -199,10 +256,12 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     Checks, in order: target (an existing claim or an integrity hypothesis), `why` (1-500
     characters, not blank), strength (finite, >= 1; above the kind's cap it is clamped and the
     requested value kept), family (required for `detector` and `computed`; canonical spelling),
-    origin (`normalize_origin`), file (`resolve_cited_file`), pointer (only for `.json`, must
-    resolve), quote (required for `read`; any quote given must occur in the file, at least 8
-    normalised characters, below the pointer when one is given). Raises BadInputError (exit 2)
-    or RefusedError (exit 4, oversized quoted file) on the first failure. The input board is
+    an `ai-detector:*` family only with kind `detector`, origin (`normalize_origin`), file
+    (`resolve_cited_file`, read once by `read_cited_file`), a `computed` item cites an output
+    envelope of this run, pointer (only for `.json`, must resolve), quote (required for `read`;
+    any quote given must occur in the file as whole words, at least 8 normalised characters,
+    below the pointer when one is given). Raises BadInputError (exit 2) or RefusedError
+    (exit 4, oversized checked file) on the first failure. The input board is
     not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
@@ -214,14 +273,28 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         raise BadInputError(
             f"{spec.kind} evidence needs --family", hint="e.g. match, exif, ela, c2pa, wayback"
         )
+    if family is not None and family.startswith(AI_DETECTOR_PREFIX) and spec.kind != "detector":
+        raise BadInputError(f"family {family} is detector output: use --kind detector")
     origin = normalize_origin(spec.origin)
-    path, canonical = resolve_cited_file(run, spec.file)
     if spec.pointer is not None:
-        _check_pointer(path, canonical, spec.pointer)
+        try:
+            parse_pointer(spec.pointer)
+        except PointerError as err:
+            raise BadInputError(f"invalid --pointer: {err}") from err
     if spec.quote is None and spec.kind == "read":
         raise BadInputError("read evidence needs --quote: verbatim text from the cited file")
     if spec.quote is not None:
-        _check_quote(path, canonical, spec.quote, spec.pointer)
+        check_quote_suffix(spec.file)
+    path, canonical = resolve_cited_file(run, spec.file)
+    keep = spec.pointer is not None or spec.quote is not None or spec.kind == "computed"
+    sha256, data = read_cited_file(path, canonical, keep=keep)
+    if data is not None:
+        if spec.kind == "computed":
+            _check_computed_source(data, canonical, run)
+        if spec.pointer is not None:
+            _check_pointer(data, canonical, spec.pointer)
+        if spec.quote is not None:
+            _check_quote(data, canonical, spec.quote, spec.pointer)
     try:
         evidence = Evidence(
             id=next_id("E", (e.id for e in board.evidence)),
@@ -231,7 +304,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
             strength=strength,
             strength_requested=requested,
             file=canonical,
-            file_sha256=sha256_file(path),
+            file_sha256=sha256,
             pointer=spec.pointer,
             quote=spec.quote,
             origin=origin,

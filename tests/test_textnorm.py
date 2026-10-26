@@ -194,3 +194,72 @@ def test_oversized_file_is_refused(tmp_path: Path) -> None:
         handle.truncate(MAX_TEXT_BYTES + 1)
     with pytest.raises(RefusedError):
         quote_in_file(path, "something long")
+
+
+# --- word boundaries, hidden markup, envelope scope (evidence-auditor findings) ---------------
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "found"),
+    [
+        ("an inauthentic image of the flood", "authentic image of the flood", False),
+        ("the photo is really from 2019", "the photo is real", False),
+        ("the photo is real, says the agency", "the photo is real", True),
+        ("(the photo is real)", "the photo is real", True),
+        ("first: the photo is real; then", "the photo is real;", True),
+        ("authentic image of the flood", "authentic image of the flood", True),
+        ("the photo is real and the photo is realistic", "the photo is real", True),
+    ],
+)
+def test_quote_starts_and_ends_on_word_boundaries(
+    tmp_path: Path, text: str, quote: str, found: bool
+) -> None:
+    path = tmp_path / "w.txt"
+    path.write_text(text, encoding="utf-8")
+    assert quote_in_file(path, quote) is found
+
+
+@pytest.mark.parametrize(
+    "markup",
+    ["<!-- hidden -->", '<div style="display:none">x</div>', "<span>x</span>", "<br/>"],
+)
+def test_markdown_with_raw_html_is_refused(tmp_path: Path, markup: str) -> None:
+    path = tmp_path / "post.md"
+    path.write_text(f"The bridge collapsed in 2019.\n\n{markup}\n", encoding="utf-8")
+    with pytest.raises(BadInputError) as exc:
+        quote_in_file(path, "The bridge collapsed in 2019.")
+    assert exc.value.hint is not None
+    assert ".txt" in exc.value.hint
+
+
+def test_markdown_autolinks_and_comparisons_are_not_html(tmp_path: Path) -> None:
+    path = tmp_path / "post.md"
+    path.write_text("See <https://example.com/a> where 2 < 3.\n", encoding="utf-8")
+    assert quote_in_file(path, "See <https://example.com/a>")
+
+
+def test_envelope_quotes_come_from_result_only(tmp_path: Path) -> None:
+    path = tmp_path / "out.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema": "irr.test/1",
+                "params": {"query": "planted text the agent passed in"},
+                "warnings": ["another planted sentence"],
+                "result": {"text": "The photo was taken on 1 March 2026."},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert quote_in_file(path, "The photo was taken on 1 March")
+    assert not quote_in_file(path, "planted text the agent passed in")
+    assert not quote_in_file(path, "another planted sentence")
+    assert quote_in_file(path, "The photo was taken", pointer="/result")
+    with pytest.raises(BadInputError, match="/result"):
+        quote_in_file(path, "planted text the agent passed in", pointer="/params")
+
+
+def test_plain_json_is_searched_whole(tmp_path: Path) -> None:
+    path = tmp_path / "plain.json"
+    path.write_text(json.dumps({"params": "The photo was taken in 2019."}), encoding="utf-8")
+    assert quote_in_file(path, "The photo was taken")

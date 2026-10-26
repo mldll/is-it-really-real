@@ -9,8 +9,9 @@ Registrable domains come from tldextract's bundled Public Suffix List snapshot, 
 only, with no network fetch and no cache on disk. Hosts under a private suffix (`github.io`,
 `blogspot.com`) therefore collapse to that suffix's owner domain: separate sites there count as
 one origin, which can understate independence but never overstates it. Internationalised
-names are converted with Python's IDNA 2003 codec (`fa\u00df.de` becomes `fass.de`, unlike
-browsers), which can also merge distinct sources but never splits one. A newer tldextract
+names (and `xn--` A-labels, decoded first) are converted with Python's IDNA 2003 codec
+(`fa\u00df.de` and `xn--fa-hia.de` both become `fass.de`, unlike browsers), which can merge
+distinct sources but gives one source one key. A newer tldextract
 may ship a newer list, which can change the canonical form of a rare domain.
 """
 
@@ -68,7 +69,12 @@ def _registrable_domain(value: str) -> str:
     else:
         raise ValueError(f"{host} is an IP address, not a registrable domain")
     try:
-        host = host.encode("idna").decode("ascii").lower()
+        # A-labels (`xn--...`) are decoded first, so a name and its A-label get one key.
+        labels = [
+            label[4:].encode("ascii").decode("punycode") if label.startswith("xn--") else label
+            for label in host.split(".")
+        ]
+        host = ".".join(labels).encode("idna").decode("ascii").lower()
     except UnicodeError as err:
         raise ValueError(f"{host!r} is not a valid domain name") from err
     if not _HOST_RE.fullmatch(host):

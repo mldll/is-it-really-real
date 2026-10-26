@@ -69,6 +69,11 @@ From the M0 backlog (`board.py` is the first script that takes `--run` and write
 - From M1-01: `tests/adversarial/test_board_load_trust.py::test_agent_set_gate_tags_are_not_trusted_on_load`
   is a strict `xfail`. Hand-written gate tags must not survive `check`/`verdict` (`GATES_CHANGED`);
   rewrite the test against `check` and drop the marker.
+- From M1-02: `tests/adversarial/test_board_evidence_attacks.py::test_check_reapplies_intake_file_rules`
+  is a strict `xfail`. `check` re-applies the intake rules that need files
+  (`board_evidence.resolve_cited_file`, `read_cited_file`, pointer only on `.json`, quote
+  rules, `computed` cites an envelope of the run). Also decide how `check` reports an origin
+  whose canonical form changed with a newer tldextract (today `load_board` refuses it).
 
 ## Out of scope
 

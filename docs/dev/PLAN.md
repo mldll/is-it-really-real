@@ -27,7 +27,7 @@ Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
 ## M1 Evidence board
 
 - [x] M1-01 Board data model, persistence, claims
-- [ ] M1-02 Evidence intake: kinds, caps, file hashing, pointers, quote verification
+- [x] M1-02 Evidence intake: kinds, caps, file hashing, pointers, quote verification
 - [ ] M1-03 Gate predicate registry
 - [ ] M1-04 Origins, independence and scoring
 - [ ] M1-05 Status and verdict derivation

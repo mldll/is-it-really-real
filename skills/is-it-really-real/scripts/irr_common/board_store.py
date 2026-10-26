@@ -9,12 +9,11 @@ from pathlib import Path
 
 import irr_common
 from irr_common import envelope
-from irr_common.board_model import Board, next_id
+from irr_common.board_model import BOARD_FILE, Board, next_id
 from irr_common.cli import BadInputError
 from irr_common.envelope import Envelope, read_envelope, write_envelope
 from irr_common.rundir import RunDir
 
-BOARD_FILE = "board.json"
 BOARD_SCHEMA = "irr.board/1"
 BOARD_TOOL = "board"
 
