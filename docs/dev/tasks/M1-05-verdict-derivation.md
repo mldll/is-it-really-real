@@ -114,13 +114,34 @@ CLI output and violation checks (M1-06).
    score(H:authentic) and the time/place/event claim scores. All verdicts at the highest
    relevant score report every condition they miss, in precedence order. Under `CONFLICT` a
    `missing:` note always asks for the conflict to be resolved.
+9. **Thresholds are decided on exact likelihood ratios** (`board_rules.likelihood_ratios`):
+   score >= T is a ratio >= 10, score <= -T a ratio <= 1/10, |score| >= 2T a ratio >= 100 or
+   <= 1/100, with strengths taken as the exact values of the stored floats. The evidence-auditor
+   showed that the float score (a sum of rounded logarithms) misses a ratio of exactly 10
+   (strengths 2 and 5) and reaches T with a ratio just below 10 (7.3 × 1.36986301369863).
+   `TargetScore.score` stays the displayed value; `missing:` notes show the score and the ratio.
+   This supersedes the M1-04 follow-up "use `TargetScore.score` for thresholds".
 
 ## Outcome
 
 ## Follow-ups
 
+- (M2-00 [ARCH]) Unsigned `META_AI` with a corroborating group gives `AI_GENERATED` (even
+  `high`) over a `C2PA_CAPTURE` gate item for `H:authentic`, because 8.1 step 1 only makes
+  `C2PA_AI`/`ORIGIN_AI` conflict with a capture. Decide whether that is a `CONFLICT` or blocks
+  `AI_GENERATED`. Strict `xfail`
+  `test_unsigned_ai_metadata_does_not_override_a_signed_capture_manifest`.
+- (M1-08 [ARCH]) 8.3 step 5 holds vacuously without time, place or event claims: one
+  `C2PA_CAPTURE` item gives `AUTHENTIC` with the claimed context untested. Strict `xfail`
+  `test_authentic_needs_a_checked_context_claim`.
+- (M2-00) The `C2PA_CAPTURE` predicate must check the manifest's capture time or place
+  against the claim's value, since 8.2 lets that tag alone make a time or place claim
+  `SUPPORTED`.
+
 - (M1-08, [ARCH] question) An item of strength 1.0 contributes ln 1 = 0 to a score but still
   supplies the second origin for `SUPPORTED`, the `META_AI` corroboration and the second
   origin for `high` confidence (literal reading of 8.1, 8.2, 8.4; locked in by
   `test_ai_generated_meta_ai_with_another_group`). Decide whether a group must contribute more
-  than 0 (or some minimum) to count as an origin.
+  than 0 (or some minimum) to count as an origin. The same applies to the tag carrier itself: a
+  computed `EARLIER_COPY` item of strength 1.0 plus three observed items (−3.30) gives
+  `OUT_OF_CONTEXT` with all the weight from observed items.

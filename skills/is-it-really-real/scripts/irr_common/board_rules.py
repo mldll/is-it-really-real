@@ -3,8 +3,9 @@
 Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved
 to canonical origins (union-find), items are grouped by `(target, direction, canonical origin,
 family-or-kind)`, each group counts once with its maximum strength, and detector output shares
-the aggregate cap (`score_targets`). `derive_verdict` turns the scores and the gate tags of gate
-items (section 8.0) into the integrity status, claim statuses, verdict and confidence.
+the aggregate cap (`score_targets`, and exactly as `likelihood_ratios`). `derive_verdict` turns
+the ratios and the gate tags of gate items (section 8.0) into the integrity status, claim
+statuses, verdict and confidence.
 
 Every function here is pure and depends only on the board's content, never on the order of
 its lists (invariant I4). The functions do not read cited files: whether those are unchanged
@@ -44,6 +45,7 @@ __all__ = [
     "canonical_origins",
     "derive_verdict",
     "group_label",
+    "likelihood_ratios",
     "score_targets",
 ]
 
@@ -97,8 +99,9 @@ class TargetScore(BaseModel):
     `score` is the exact sum of the groups' parts (their non-detector parts and their capped
     detector parts), rounded once; the rounded group contributions may differ from it in the
     last digit. Positive means the evidence, as weighed by the rules, favours the target.
-    A score alone is not a status: section 8 also needs gate tags and independent origins
-    (M1-05).
+    A score alone is not a status: section 8 also needs gate tags and independent origins, and
+    compares the exact likelihood ratio (`likelihood_ratios`) with its thresholds, never this
+    rounded score.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -176,6 +179,10 @@ class _Parts:
         self.strength = max(e.strength for e in items)
         self.kind = min(items, key=lambda e: (-e.strength, _KIND_ORDER[e.kind])).kind
         self.other, self.detector = _split(items)
+        # The same split as likelihood ratios, exactly (`likelihood_ratios`).
+        others = [e.strength for e in items if e.kind != "detector"]
+        self.other_ratio = Fraction(max(others)) if others else Fraction(1)
+        self.detector_ratio = max(Fraction(1), Fraction(self.strength) / self.other_ratio)
 
     def sort_key(self) -> tuple[str, str, str]:
         return (self.direction, self.origin, self.label)
@@ -211,6 +218,47 @@ def _scale_detectors(parts: list[_Parts]) -> list[Fraction]:
     return [d * cap / total for d in raw]
 
 
+def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
+    """The groups of section 5, by target, in no particular order."""
+    canon = canonical_origins(board)
+    buckets: dict[tuple[str, Direction, str, str], list[Evidence]] = {}
+    for item in board.evidence:
+        key = (item.target, item.direction, canon[item.origin], group_label(item))
+        buckets.setdefault(key, []).append(item)
+    by_target: dict[str, list[_Parts]] = {}
+    for key, items in buckets.items():
+        by_target.setdefault(key[0], []).append(_Parts(key, items))
+    return by_target
+
+
+def likelihood_ratios(board: Board) -> dict[str, Fraction]:
+    """The exact likelihood ratio of every target, `exp(score)` without rounding (sections 4-6).
+
+    Per direction, the product of each group's strongest non-detector strength times the
+    product of the groups' detector excesses (`_split`), the latter capped at 5; the supporting
+    product divided by the contradicting one. Strengths are taken as the exact values of the
+    stored floats. Section 8 compares these with 10 (`T`) and 100 (`2T`): a sum of rounded
+    logarithms can miss a ratio of exactly 10 (strengths 2 and 5) by one ulp, or reach it with
+    a ratio just below 10. Same targets and order as `score_targets`; 1 without evidence.
+    """
+    by_target = _parts_by_target(board)
+    cap = Fraction(5)
+    ratios: dict[str, Fraction] = {}
+    for target in _targets(board):
+        ratio = Fraction(1)
+        for part_list, sign in (
+            ([p for p in by_target.get(target, []) if p.direction == "supports"], 1),
+            ([p for p in by_target.get(target, []) if p.direction == "contradicts"], -1),
+        ):
+            product, detectors = Fraction(1), Fraction(1)
+            for part in part_list:
+                product *= part.other_ratio
+                detectors *= part.detector_ratio
+            ratio *= (product * min(cap, detectors)) ** sign
+        ratios[target] = ratio
+    return ratios
+
+
 def score_targets(board: Board) -> dict[str, TargetScore]:
     """Score every target of the board (section 6), in `_targets` order.
 
@@ -226,14 +274,7 @@ def score_targets(board: Board) -> dict[str, TargetScore]:
     The score weighs only what the agent cited and how the rules count it: it is not a
     probability, and a score at or above `T` is not a verdict on its own (section 8).
     """
-    canon = canonical_origins(board)
-    buckets: dict[tuple[str, Direction, str, str], list[Evidence]] = {}
-    for item in board.evidence:
-        key = (item.target, item.direction, canon[item.origin], group_label(item))
-        buckets.setdefault(key, []).append(item)
-    by_target: dict[str, list[_Parts]] = {}
-    for key, items in buckets.items():
-        by_target.setdefault(key[0], []).append(_Parts(key, items))
+    by_target = _parts_by_target(board)
     scores: dict[str, TargetScore] = {}
     for target in _targets(board):
         parts = sorted(by_target.get(target, []), key=_Parts.sort_key)
@@ -293,6 +334,10 @@ _GATE_PLACES: dict[GateTag, str] = {
     GateTag.FACTCHECK_MATCH: "contradicting a claim",
 }
 _T_TEXT = f"{T:.3f}"
+# Section 8 thresholds as likelihood ratios: score >= T is a ratio >= 10, |score| >= 2T is a
+# ratio >= 100 or <= 1/100. Compared exactly (`likelihood_ratios`).
+_TEN = Fraction(10)
+_HUNDRED = Fraction(100)
 
 
 class GateUse(BaseModel):
@@ -318,14 +363,16 @@ class VerdictReport(BaseModel):
     """Statuses, verdict and confidence derived from a board (EVIDENCE-RULES section 8).
 
     `claims` holds every claim's status (by claim number), `scores` every target's score
-    (`score_targets` order). `deciding_gates` are the gate uses that justify the verdict (empty
-    for `UNVERIFIED`). `secondary_findings` are statuses that hold but did not decide, e.g. a
-    contradicted claim under an `AI_GENERATED` verdict. `notes` start with `conflict:`,
-    `not counted:` (a tag whose item cannot satisfy a gate, and why) or `missing:` (for
-    `UNVERIFIED`: what the closest verdicts lack). The report weighs only the cited evidence by
-    the rules: `UNVERIFIED` means the evidence does not decide, not that the media is fake, and
-    any other verdict (also with `high` confidence) means the cited evidence meets the rules,
-    not that it proves the media or its context genuine or false.
+    (`score_targets` order), for display: thresholds were decided on exact likelihood ratios,
+    so a score shown as T to the last digit may still be below it. `deciding_gates` are the
+    gate uses that justify the verdict (empty for `UNVERIFIED`). `secondary_findings` are
+    statuses that hold but did not decide, e.g. a contradicted claim under an `AI_GENERATED`
+    verdict. `notes` start with `conflict:`, `not counted:` (a tag whose item cannot satisfy a
+    gate, and why) or `missing:` (for `UNVERIFIED`: what the closest verdicts lack). The report
+    weighs only the cited evidence by the rules: `UNVERIFIED` means the evidence does not
+    decide, not that the media is fake, and any other verdict (also with `high` confidence)
+    means the cited evidence meets the rules, not that it proves the media or its context
+    genuine or false.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -373,7 +420,14 @@ class _View:
     tags: Mapping[str, frozenset[GateTag]]
     canon: Mapping[str, str]
     scores: Mapping[str, float]
+    ratios: Mapping[str, Fraction]
     claims: Mapping[str, Claim]
+
+    def score(self, target: str) -> float:
+        return self.scores.get(target, 0.0)
+
+    def ratio(self, target: str) -> Fraction:
+        return self.ratios.get(target, Fraction(1))
 
     def tags_of(self, item: Evidence) -> frozenset[GateTag]:
         return self.tags.get(item.id, frozenset())
@@ -416,8 +470,23 @@ class _View:
         return [self.use(target, tag, c) for tag in tags if (c := self.carrying(items, tag))]
 
 
-def _below(status: str, target: str, score: float) -> str:
-    return f"missing: {status} needs score({target}) >= {_T_TEXT}; it is {score:.3f}"
+def _ratio_text(ratio: Fraction) -> str:
+    try:
+        return f"{float(ratio):.10g}"
+    except OverflowError:  # a ratio beyond the float range
+        return "above 1e308"
+
+
+def _is_text(view: _View, target: str) -> str:
+    """`it is <score> (ratio <r>)`: the rounded score and the ratio that decided."""
+    return f"it is {view.score(target):.3f} (ratio {_ratio_text(view.ratio(target))})"
+
+
+def _below(status: str, view: _View, target: str) -> str:
+    return (
+        f"missing: {status} needs score({target}) >= {_T_TEXT} (likelihood ratio >= 10); "
+        + _is_text(view, target)
+    )
 
 
 def _conflict(view: _View) -> tuple[bool, str]:
@@ -438,7 +507,6 @@ def _conflict(view: _View) -> tuple[bool, str]:
 def _ai_generated(view: _View) -> _Check:
     """8.1 step 2: score(H:ai_generated) >= T and an AI gate on a supporting gate item."""
     target = "H:ai_generated"
-    score = view.scores.get(target, 0.0)
     items = view.gate_items(target, "supports")
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
     meta = view.carrying(items, GateTag.META_AI)
@@ -461,15 +529,14 @@ def _ai_generated(view: _View) -> _Check:
         if meta:
             text += f" (META_AI on {', '.join(_ids(meta))} has no such group)"
         missing.append(text)
-    if score < T:
-        missing.append(_below("AI_GENERATED", target, score))
+    if view.ratio(target) < _TEN:
+        missing.append(_below("AI_GENERATED", view, target))
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
 def _manipulated(view: _View) -> _Check:
     """8.1 step 3: score(H:manipulated) >= T and LOCAL_EDIT on a supporting gate item."""
     target = "H:manipulated"
-    score = view.scores.get(target, 0.0)
     uses = view.tag_uses(target, "supports", (GateTag.LOCAL_EDIT,))
     missing: list[str] = []
     if not uses:
@@ -477,8 +544,8 @@ def _manipulated(view: _View) -> _Check:
             "missing: MANIPULATED needs a supporting computed or read item for H:manipulated "
             "carrying LOCAL_EDIT"
         )
-    if score < T:
-        missing.append(_below("MANIPULATED", target, score))
+    if view.ratio(target) < _TEN:
+        missing.append(_below("MANIPULATED", view, target))
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
@@ -487,7 +554,6 @@ def _authentic_capture(view: _View) -> _Check:
     item, and both other hypotheses below T. Missing texts name `AUTHENTIC`, the verdict this
     status leads to."""
     target = "H:authentic"
-    score = view.scores.get(target, 0.0)
     uses = view.tag_uses(target, "supports", _AUTH_TAGS)
     missing: list[str] = []
     if not uses:
@@ -495,13 +561,13 @@ def _authentic_capture(view: _View) -> _Check:
             "missing: AUTHENTIC needs a supporting computed or read item for H:authentic "
             "carrying C2PA_CAPTURE or ORIGIN_TRACED"
         )
-    if score < T:
-        missing.append(_below("AUTHENTIC", target, score))
+    if view.ratio(target) < _TEN:
+        missing.append(_below("AUTHENTIC", view, target))
     for other in ("H:manipulated", "H:ai_generated"):
-        other_score = view.scores.get(other, 0.0)
-        if other_score >= T:
+        if view.ratio(other) >= _TEN:
             missing.append(
-                f"missing: AUTHENTIC needs score({other}) < {_T_TEXT}; it is {other_score:.3f}"
+                f"missing: AUTHENTIC needs score({other}) < {_T_TEXT} (likelihood ratio < 10); "
+                + _is_text(view, other)
             )
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
@@ -509,7 +575,6 @@ def _authentic_capture(view: _View) -> _Check:
 def _contradicted(view: _View, claim: Claim) -> _Check:
     """8.2: score(C) <= -T and EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH on a
     contradicting gate item for C."""
-    score = view.scores.get(claim.id, 0.0)
     uses = view.tag_uses(claim.id, "contradicts", _CONTRA_TAGS)
     missing: list[str] = []
     if not uses:
@@ -517,9 +582,10 @@ def _contradicted(view: _View, claim: Claim) -> _Check:
             "missing: OUT_OF_CONTEXT needs a contradicting computed or read item with "
             f"EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim {claim.id}"
         )
-    if score > -T:
+    if view.ratio(claim.id) > 1 / _TEN:
         missing.append(
-            f"missing: OUT_OF_CONTEXT needs score({claim.id}) <= -{_T_TEXT}; it is {score:.3f}"
+            f"missing: OUT_OF_CONTEXT needs score({claim.id}) <= -{_T_TEXT} "
+            f"(likelihood ratio <= 1/10); {_is_text(view, claim.id)}"
         )
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
@@ -532,7 +598,6 @@ def _supported(view: _View, claim: Claim) -> _Check:
     origin, so their origins are the canonical origins of the supporting gate items. Missing
     texts are fragments for the `AUTHENTIC` note.
     """
-    score = view.scores.get(claim.id, 0.0)
     origins = view.origins(view.gate_items(claim.id, "supports"))
     uses = (
         view.tag_uses(claim.id, "supports", (GateTag.C2PA_CAPTURE,))
@@ -540,8 +605,10 @@ def _supported(view: _View, claim: Claim) -> _Check:
         else []
     )
     missing: list[str] = []
-    if score < T:
-        missing.append(f"score({claim.id}) >= {_T_TEXT} (it is {score:.3f})")
+    if view.ratio(claim.id) < _TEN:
+        missing.append(
+            f"score({claim.id}) >= {_T_TEXT}, likelihood ratio >= 10 ({_is_text(view, claim.id)})"
+        )
     if len(origins) < 2 and not uses:
         text = (
             "supporting computed or read evidence from two distinct canonical origins "
@@ -553,16 +620,18 @@ def _supported(view: _View, claim: Claim) -> _Check:
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
-def _confidence(view: _View, uses: Sequence[GateUse], score: float) -> Confidence:
+def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confidence:
     """8.4 for a satisfied gate: `high` with two canonical origins among the gate items that
-    satisfy it (or a C2PA tag) and |score| >= 2T, else `medium`.
+    satisfy it (or a C2PA tag) and |score| >= 2T (`ratio`, the deciding likelihood ratio,
+    at least 100 or at most 1/100), else `medium`.
 
     The items that satisfy a `META_AI` gate include its corroborating group (8.1 step 2).
     """
     ids = {i for use in uses for i in (*use.evidence_ids, *use.corroborated_by)}
     origins = view.origins(e for e in view.evidence if e.id in ids)
     wide = len(origins) >= 2 or any(use.tag in _C2PA_TAGS for use in uses)
-    return "high" if wide and abs(score) >= 2 * T else "medium"
+    strong = ratio >= _HUNDRED or ratio <= 1 / _HUNDRED  # |score| >= 2T, exactly
+    return "high" if wide and strong else "medium"
 
 
 def _not_counted(view: _View) -> list[str]:
@@ -643,25 +712,26 @@ def _missing(
             "together with C2PA_AI or ORIGIN_AI; check which cited file is wrong"
         )
     claims = list(view.claims.values())
-    candidates: list[tuple[float, list[str]]] = [
-        (view.scores.get("H:ai_generated", 0.0), list(ai.missing)),
-        (view.scores.get("H:manipulated", 0.0), list(manipulated.missing)),
+    # Relevant scores as exact likelihood ratios (the order of ratios is the order of scores).
+    candidates: list[tuple[Fraction | None, list[str]]] = [
+        (view.ratio("H:ai_generated"), list(ai.missing)),
+        (view.ratio("H:manipulated"), list(manipulated.missing)),
     ]
     if claims:
-        closest = max(-view.scores.get(c.id, 0.0) for c in claims)
+        closest = max(1 / view.ratio(c.id) for c in claims)
         candidates.append(
             (
                 closest,
                 [
                     text
                     for c in claims
-                    if -view.scores.get(c.id, 0.0) == closest
+                    if 1 / view.ratio(c.id) == closest
                     for text in contradicted[c.id].missing
                 ],
             )
         )
     else:
-        candidates.append((-math.inf, ["missing: OUT_OF_CONTEXT needs a claim to contradict"]))
+        candidates.append((None, ["missing: OUT_OF_CONTEXT needs a claim to contradict"]))
     required = [c for c in claims if c.kind in _AUTHENTIC_CLAIM_KINDS]
     authentic_missing = list(authentic.missing)
     for claim in required:
@@ -671,19 +741,11 @@ def _missing(
                 + "; ".join(supported[claim.id].missing)
             )
     candidates.append(
-        (
-            min(
-                [
-                    view.scores.get("H:authentic", 0.0),
-                    *(view.scores.get(c.id, 0.0) for c in required),
-                ]
-            ),
-            authentic_missing,
-        )
+        (min([view.ratio("H:authentic"), *(view.ratio(c.id) for c in required)]), authentic_missing)
     )
-    best = max(score for score, _ in candidates)
-    for score, missing in candidates:
-        if score == best:
+    best = max(r for r, _ in candidates if r is not None)
+    for ratio, missing in candidates:
+        if ratio == best:
             notes.extend(missing)
     if not notes:  # pragma: no cover - an UNVERIFIED verdict always misses a condition
         notes.append("missing: no verdict's conditions are met")
@@ -700,7 +762,8 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
     `tags` maps evidence IDs to their gate tags recomputed from the cited files
     (`board_gates.evaluate_gates`); an item missing from it has no tags, and the tags stored
     on the board are ignored, so stale or hand-written tags decide nothing. IDs not on the
-    board are ignored. Scores come from `score_targets`. A gate counts only on gate items
+    board are ignored. Thresholds compare the exact `likelihood_ratios` (score >= T is a
+    ratio >= 10); the reported scores come from `score_targets`. A gate counts only on gate items
     (section 8.0); the conflict check considers every `computed` or `read` item. The function
     performs no I/O, does not check cited files (`board.py check` does, and a verdict of a
     board with violations means nothing) and gives the same report for the same board and
@@ -713,6 +776,7 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
         tags={e.id: frozenset(tags.get(e.id, frozenset())) for e in board.evidence},
         canon=canonical_origins(board),
         scores={t: s.score for t, s in target_scores.items()},
+        ratios=likelihood_ratios(board),
         claims={c.id: c for c in claims},
     )
     conflict, conflict_note = _conflict(view)
@@ -747,17 +811,17 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
         pass  # 8.3 step 1: UNVERIFIED, explained by the conflict note
     elif integrity == "AI_GENERATED":
         verdict, deciding = "AI_GENERATED", list(ai.uses)
-        confidence = _confidence(view, deciding, view.scores["H:ai_generated"])
+        confidence = _confidence(view, deciding, view.ratio("H:ai_generated"))
     elif integrity == "MANIPULATED":
         verdict, deciding = "MANIPULATED", list(manipulated.uses)
-        confidence = _confidence(view, deciding, view.scores["H:manipulated"])
+        confidence = _confidence(view, deciding, view.ratio("H:manipulated"))
     elif contradicted_ids:
         verdict = "OUT_OF_CONTEXT"
         levels: list[Confidence] = []
         for cid in contradicted_ids:
             uses = list(contradicted[cid].uses)
             deciding.extend(uses)
-            levels.append(_confidence(view, uses, view.scores[cid]))
+            levels.append(_confidence(view, uses, view.ratio(cid)))
         # One contradicted claim decides; the verdict holds as well as its best justification.
         confidence = "high" if "high" in levels else "medium"
     elif integrity == "AUTHENTIC_CAPTURE" and all(statuses[c.id] == "SUPPORTED" for c in required):
@@ -766,8 +830,8 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
         for claim in required:
             deciding.extend(supported[claim.id].uses)
         # Every part must hold: the deciding score is the weakest of them.
-        score = min([view.scores["H:authentic"], *(view.scores[c.id] for c in required)])
-        confidence = _confidence(view, deciding, score)
+        ratio = min([view.ratio("H:authentic"), *(view.ratio(c.id) for c in required)])
+        confidence = _confidence(view, deciding, ratio)
 
     secondary: list[str] = []
     if ai.holds and verdict != "AI_GENERATED":

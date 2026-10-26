@@ -25,7 +25,13 @@ from irr_common.board_gates import (
     register_gate,
 )
 from irr_common.board_model import Board, Claim, Evidence, OriginMerge, Subject
-from irr_common.board_rules import T, VerdictReport, derive_verdict
+from irr_common.board_rules import (
+    T,
+    VerdictReport,
+    derive_verdict,
+    likelihood_ratios,
+    score_targets,
+)
 from irr_common.envelope import InputRef, UntrustedText
 
 RUN_ID = "20260304T050607Z-0123abcd"
@@ -799,6 +805,38 @@ def test_same_board_gives_an_identical_report(
     rng.shuffle(shuffled)
     again = verdict(*shuffled, claims=CLAIM_KINDS, merges=list(reversed(merges)))
     assert again.model_dump_json() == first.model_dump_json()
+
+
+@settings(max_examples=200, deadline=None)
+@given(boards())
+def test_exact_ratios_match_the_displayed_scores(
+    drawn: tuple[list[Item], list[tuple[str, str]]],
+) -> None:
+    """Thresholds use `likelihood_ratios`; it is exp(score) without rounding (same targets)."""
+    items, merges = drawn
+    board = make_board(items, CLAIM_KINDS, merges)
+    ratios, scores = likelihood_ratios(board), score_targets(board)
+    assert list(ratios) == list(scores)
+    for target, ratio in ratios.items():
+        log_ratio = math.log(ratio.numerator) - math.log(ratio.denominator)
+        assert math.isclose(log_ratio, scores[target].score, rel_tol=1e-12, abs_tol=1e-12)
+
+
+def test_threshold_is_decided_on_the_exact_ratio() -> None:
+    """Strengths 2 and 5 are a ratio of exactly 10 although ln 2 + ln 5 rounds below T."""
+    report = verdict(
+        ev(1, "H:manipulated", strength=2.0, tags=[C.LOCAL_EDIT]),
+        ev(2, "H:manipulated", strength=5.0, origin="domain:a.com"),
+    )
+    assert report.verdict == "MANIPULATED"
+    below = verdict(
+        ev(1, "H:manipulated", strength=2.0, tags=[C.LOCAL_EDIT]),
+        ev(2, "H:manipulated", strength=4.999999, origin="domain:a.com"),
+    )
+    assert below.verdict == "UNVERIFIED"
+    assert any(
+        "(likelihood ratio >= 10); it is 2.303 (ratio 9.999998)" in n for n in missing(below)
+    )
 
 
 def test_report_is_stable_when_claims_are_reordered() -> None:
