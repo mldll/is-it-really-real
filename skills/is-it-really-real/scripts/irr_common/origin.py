@@ -35,7 +35,11 @@ ORIGIN_FORMS = (
     "service:<name>",
 )
 _ORIGIN_MAX = 200
-_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$")  # platform, service
+# Platform and service names: words of [a-z0-9] joined by single hyphens. No dots or
+# underscores, so `x.com`, `open_meteo` and `open-meteo.com` are refused rather than becoming
+# second spellings of `x` and `open-meteo`. Aliases (`twitter` vs `x`) are not resolved.
+_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_NAME_RULE = "words of a-z and 0-9 joined by single hyphens, no dots or underscores"
 _HANDLE_RE = re.compile(r"^[\w.@-]+$")  # Unicode letters/digits, `_`, `.`, `@`, `-`
 _HOST_RE = re.compile(r"^[a-z0-9.-]+$")
 
@@ -102,12 +106,19 @@ def _normalize(raw: str) -> str:
     elif prefix == "account":
         platform, slash, handle = rest.partition("/")
         handle = handle.lstrip("@")
-        if not slash or not _NAME_RE.fullmatch(platform) or not _HANDLE_RE.fullmatch(handle):
+        if not slash or not _HANDLE_RE.fullmatch(handle):
             raise ValueError("an account origin is account:<platform>/<handle>")
+        if not _NAME_RE.fullmatch(platform):
+            raise ValueError(
+                f"platform {platform!r} is not a valid name ({_NAME_RULE}; a name, not a "
+                "domain: e.g. x, youtube, or mastodon with handle user@instance)"
+            )
         key = f"account:{platform}/{handle}"
     elif prefix == "service":
         if not _NAME_RE.fullmatch(rest):
-            raise ValueError("a service origin is service:<name> (letters, digits, . _ -)")
+            raise ValueError(
+                f"service {rest!r} is not a valid name ({_NAME_RULE}; e.g. open-meteo)"
+            )
         key = f"service:{rest}"
     else:
         raise ValueError(f"unknown origin prefix {prefix!r}")
@@ -123,8 +134,11 @@ def normalize_origin(raw: str) -> str:
     `service:<name>`. The result is lowercase; surrounding whitespace is dropped. A domain
     value may be a host or a URL: scheme, user, port, path, query and subdomains are dropped,
     internationalised names are converted to ASCII (`xn--`), and IP addresses, local names and
-    bare public suffixes are refused. Leading `@` of an account handle are dropped. No network
-    access happens. Raises BadInputError (exit 2) naming the problem.
+    bare public suffixes are refused. Leading `@` of an account handle are dropped. Platform and
+    service names are words of `[a-z0-9]` joined by single hyphens (`x`, `open-meteo`), never
+    domains (`x.com`) or underscore variants (`open_meteo`); aliases such as `twitter` for `x`
+    are not resolved (docs/dev/IDEAS.md, I-001). No network access happens. Raises
+    BadInputError (exit 2) naming the problem.
 
     The key identifies a source, not its reliability: two keys can still be copies of each
     other (declared with an origin merge).

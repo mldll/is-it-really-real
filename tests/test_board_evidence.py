@@ -496,7 +496,14 @@ def test_add_evidence_rejects_bad_strengths(run: RunDir, value: float) -> None:
         ("account:X/SomeHandle", "account:x/somehandle"),
         ("account:x/@SomeHandle", "account:x/somehandle"),
         ("account:x/@@foo", "account:x/foo"),
-        ("account:mastodon.social/Some_User", "account:mastodon.social/some_user"),
+        (
+            "account:mastodon/Some_User@Mastodon.Social",
+            "account:mastodon/some_user@mastodon.social",
+        ),
+        ("account:bluesky/@Some.Handle", "account:bluesky/some.handle"),
+        ("service:fact-check-tools", "service:fact-check-tools"),
+        ("service:9gag", "service:9gag"),
+        ("account:Truth-Social/h", "account:truth-social/h"),
         ("service:Open-Meteo", "service:open-meteo"),
         ("SUBJECT", "subject"),
         ("agent", "agent"),
@@ -528,6 +535,20 @@ def test_normalize_origin(raw: str, expected: str) -> None:
         "account:x/two words",
         "service:",
         "service:two words",
+        # Platform and service names are names, never domains or underscore variants.
+        "account:x.com/somehandle",
+        "account:youtube.com/somechannel",
+        "account:mastodon.social/some_user",
+        "account:-x/h",
+        "account:x-/h",
+        "account:x--y/h",
+        "account:my_platform/h",
+        "service:open_meteo",
+        "service:open-meteo.com",
+        "service:open--meteo",
+        "service:-meteo",
+        "service:meteo-",
+        "account:x/@",
         "subject:extra",
         "agent:me",
         "domain:" + "a" * 300 + ".com",
@@ -569,6 +590,28 @@ def test_tldextract_is_configured_offline() -> None:
     assert tuple(extract.suffix_list_urls) == ()
     assert extract.fallback_to_snapshot
     assert not extract.include_psl_private_domains
+
+
+@pytest.mark.parametrize("origin", ["service:open_meteo", "account:x.com/somehandle"])
+def test_board_with_domain_or_underscore_name_is_not_loaded(run: RunDir, origin: str) -> None:
+    item = {
+        "id": "E1",
+        "target": "C1",
+        "direction": "supports",
+        "kind": "inferred",
+        "strength": 2.0,
+        "file": "pages/abc.txt",
+        "file_sha256": sha256_file(run.path / "pages" / "abc.txt"),
+        "origin": origin,
+        "why": "x",
+        "gate_tags": [],
+    }
+    path = run.path / BOARD_FILE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["result"]["evidence"].append(item)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(BadInputError, match="not a valid name"):
+        load_board(run)
 
 
 def test_board_with_non_normalised_merge_origin_is_not_loaded(run: RunDir) -> None:

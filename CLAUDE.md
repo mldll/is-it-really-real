@@ -48,6 +48,7 @@ building it.
 | `docs/decisions/` | Architecture decision records (ADRs) |
 | `docs/research/` | Background research that informs the design |
 | `docs/dev/PLAN.md` | Milestones, task checklist and backlog; the single source of progress |
+| `docs/dev/IDEAS.md` | Parked options with use case and trigger; no deadline, not planned |
 | `docs/dev/WORKFLOW.md` | How a task is run, reviewed, merged; maintainer gates; document lifecycle |
 | `docs/dev/DEV-SETUP.md` | Local and cloud development environment |
 | `docs/dev/tasks/` | Specs of open tasks (temporary, removed at milestone close) |

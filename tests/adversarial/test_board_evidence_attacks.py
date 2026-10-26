@@ -283,16 +283,10 @@ def test_internationalised_domain_has_one_key(a: str, b: str) -> None:
     assert same_source_or_refused(a, b)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="needs a maintainer decision (M1-02 follow-up): a closed table of platform and "
-    "service names with aliases in data/; until then origin merges declare such copies",
-)
 @pytest.mark.parametrize(
     ("a", "b"),
     [
         ("account:x/somehandle", "account:x.com/somehandle"),
-        ("account:x/somehandle", "account:twitter/somehandle"),
         ("account:youtube/somechannel", "account:youtube.com/somechannel"),
         ("service:open-meteo", "service:open_meteo"),
         ("service:open-meteo", "service:open-meteo.com"),
@@ -301,11 +295,30 @@ def test_internationalised_domain_has_one_key(a: str, b: str) -> None:
 def test_platform_and_service_names_have_one_spelling(a: str, b: str) -> None:
     """Section 5: `account:<platform>/<handle>` and `service:<name>` identify one source each.
 
-    Platform and service names are free-form `[a-z0-9._-]`, so one account is three origins
-    (`x`, `x.com`, `twitter`) and one API is several (`open-meteo`, `open_meteo`,
-    `open-meteo.com`), each forming its own group. A closed table of platform and service
-    names (with aliases) in `data/` would give one key.
+    With free-form `[a-z0-9._-]` names, one account was three origins (`x`, `x.com`,
+    `twitter`) and one API several (`open-meteo`, `open_meteo`, `open-meteo.com`), each forming
+    its own group. Names are now words joined by single hyphens, so the domain and underscore
+    spellings are refused.
     """
+    assert same_source_or_refused(a, b)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="owned by M3-00 (backlog B-013): origins of fetched files are derived from the "
+    "recorded URL (domain only), not from the agent's spelling; name aliases are not resolved "
+    "by a table (docs/dev/IDEAS.md, I-001); until then origin merges declare such copies",
+)
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("account:x/somehandle", "account:twitter/somehandle"),
+        ("service:open-meteo", "service:openmeteo"),
+    ],
+)
+def test_platform_and_service_aliases_have_one_key(a: str, b: str) -> None:
+    """Section 5: an alias (`twitter` for `x`, `openmeteo` for `open-meteo`) is a valid name
+    under the spelling rule, so one source still gets two keys and counts twice."""
     assert same_source_or_refused(a, b)
 
 
