@@ -180,13 +180,27 @@ def read_any_envelope(path: Path) -> dict[str, Any]:
     `result` is returned as parsed JSON without validation; callers that rely on its shape
     must validate it themselves (or use `read_envelope`).
     """
-    data = load_json(path)
+    return check_any_envelope(load_json(path), str(path))
+
+
+def parse_any_envelope(data: bytes, source: str) -> dict[str, Any]:
+    """`read_any_envelope` for bytes already read (and hashed) by the caller.
+
+    `source` names the bytes in errors. Raises BadInputError (exit 2) as `read_any_envelope`.
+    """
+    return check_any_envelope(parse_json_bytes(data, source), source)
+
+
+def check_any_envelope(data: object, source: str) -> dict[str, Any]:
+    """Validate the provenance fields of parsed JSON and return it as a plain dict."""
     try:
         Envelope[Any].model_validate(data)
     except ValidationError as err:
-        raise BadInputError(f"{path}: invalid envelope: {err}") from err
+        raise BadInputError(f"{source}: invalid envelope: {err}") from err
     if not isinstance(data, dict):  # pragma: no cover - model_validate rejects non-objects
-        raise BadInputError(f"{path}: envelope must be a JSON object")
+        raise BadInputError(f"{source}: envelope must be a JSON object")
+    if "schema" not in data:  # the model also accepts its field name `schema_`; files may not
+        raise BadInputError(f"{source}: invalid envelope: the key is 'schema', not 'schema_'")
     return data
 
 

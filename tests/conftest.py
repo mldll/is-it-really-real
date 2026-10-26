@@ -18,9 +18,20 @@ for path in (DEV_SCRIPTS_DIR, SCRIPTS_DIR):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
+from collections.abc import Iterator  # noqa: E402
+
 import pytest  # noqa: E402
+from irr_common.board_gates import strict_gates_for_tests  # noqa: E402
 
 from tests.fixtures.make_fixtures import MediaFixtures, make_all  # noqa: E402
+
+
+@pytest.fixture(autouse=True, scope="session")
+def strict_gate_predicates() -> Iterator[None]:
+    """A gate predicate returning a wrong type fails the test (M1-03) instead of warning."""
+    strict_gates_for_tests(True)
+    yield
+    strict_gates_for_tests(False)
 
 
 @pytest.fixture(scope="session")
