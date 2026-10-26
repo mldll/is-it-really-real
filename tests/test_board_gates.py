@@ -20,6 +20,7 @@ from hypothesis import strategies as st
 from irr_common.board_evidence import EvidenceSpec, add_evidence
 from irr_common.board_gates import (
     GateContext,
+    GateEvaluation,
     GatePredicateError,
     GateTag,
     clear_gates_for_tests,
@@ -34,6 +35,7 @@ from irr_common.board_store import load_board, save_board
 from irr_common.cli import run_main
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.rundir import RunDir
+from irr_common.textnorm import MAX_TEXT_BYTES
 from pydantic import ValidationError
 
 from tests.conftest import REPO_ROOT, SCRIPTS_DIR
@@ -228,6 +230,17 @@ def test_recomputation_on_an_unreadable_file_or_pointer_yields_a_warning(
     assert len(result.warnings) == 1
     assert result.warnings[0].startswith("E1: ")
     assert message in result.warnings[0]
+
+
+def test_recomputation_never_reads_non_json_files(run: RunDir) -> None:
+    """A large video or image is cited by observed evidence: no tags, and no warning either."""
+    register_gate(TEST_SCHEMA, near_dup)
+    big = run.path / "crops" / "big.mp4"
+    with big.open("wb") as handle:
+        handle.truncate(MAX_TEXT_BYTES + 1)
+    item, notes = add(run, file="crops/big.mp4", kind="observed", family=None, strength=2.0)
+    assert (item.gate_tags, notes) == ([], [])
+    assert evaluate_gates(item, run, load_board(run)) == GateEvaluation(frozenset())
 
 
 def test_gate_tags_are_exactly_the_rules_table() -> None:

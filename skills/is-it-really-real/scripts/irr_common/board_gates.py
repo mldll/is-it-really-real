@@ -9,8 +9,10 @@ evidence's target, direction and kind, and the claims (for claim values). A pred
 Only a `.json` file that is a valid `irr` envelope of this run can yield tags; anything else
 yields none. When any predicate for the document fails (raises, or returns something other than
 a `frozenset[GateTag]`), the evidence gets no tags from that document and a warning names the
-schema: a partial result could keep one tag while losing the tag that conflicts with it. With
-strict mode on (`strict_gates_for_tests`), a wrong return type raises GatePredicateError
+schema: a partial result could keep one tag while losing the tag that conflicts with it.
+This holds per evidence item: another item citing the same document under a different pointer
+is evaluated on its own and may keep its tags (rules that combine tags across items are M1-05's).
+With strict mode on (`strict_gates_for_tests`), a wrong return type raises GatePredicateError
 instead, so tests of a predicate fail fast.
 
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
@@ -234,6 +236,8 @@ def evaluate_gates(evidence: Evidence, run: RunDir, board: Board) -> GateEvaluat
     # Imported here: board_evidence imports this module to tag new evidence.
     from irr_common.board_evidence import read_cited_file, resolve_cited_file
 
+    if Path(evidence.file).suffix.lower() != ".json":  # never an envelope: do not read it
+        return _NO_TAGS
     try:
         path, canonical = resolve_cited_file(run, evidence.file)
         _, data = read_cited_file(path, canonical, keep=True)
