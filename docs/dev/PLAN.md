@@ -29,7 +29,7 @@ Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
 - [x] M1-01 Board data model, persistence, claims
 - [x] M1-02 Evidence intake: kinds, caps, file hashing, pointers, quote verification
 - [x] M1-03 Gate predicate registry
-- [ ] M1-04 Origins, independence and scoring
+- [x] M1-04 Origins, independence and scoring
 - [ ] M1-05 Status and verdict derivation
 - [ ] M1-06 `board.py` check, rank and verdict commands
 - [ ] M1-07 Invariant and adversarial test suite

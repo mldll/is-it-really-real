@@ -6,7 +6,7 @@ regular file inside the run (its sha256 recorded), a pointer that resolves, a qu
 in the file, a canonical origin, and a strength within its kind's cap (clamped above it).
 Acceptance says the citation is real, not that the evidence is right: weight and verdict come
 from the rules (M1-04, M1-05). Gate tags are computed from the same bytes by the predicates of
-`board_gates` (M1-03).
+`board_gates` (M1-03). `add_merge` applies the same file rules to origin merges (section 5).
 """
 
 import hashlib
@@ -35,10 +35,12 @@ from irr_common.board_model import (
     Direction,
     Evidence,
     EvidenceKind,
+    OriginMerge,
     format_validation_error,
     is_blank,
     next_id,
 )
+from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
@@ -52,6 +54,7 @@ __all__ = [
     "AddResult",
     "EvidenceSpec",
     "add_evidence",
+    "add_merge",
     "normalize_family",
     "normalize_origin",
     "read_cited_file",
@@ -132,17 +135,22 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
         resolved = run.resolve_inside(canonical)
     except PathOutsideRunError as err:
         raise BadInputError(err.message, hint="cite a file inside the run directory") from err
-    current = run.path
-    for part in parts:
-        current = current / part
-        if _is_link(current):
-            raise BadInputError(
-                f"cited path contains a symlink: {current.relative_to(run.path).as_posix()}",
-                hint="cite the file itself, inside the run directory",
+    try:
+        current = run.path
+        for part in parts:
+            current = current / part
+            if _is_link(current):
+                raise BadInputError(
+                    f"cited path contains a symlink: {current.relative_to(run.path).as_posix()}",
+                    hint="cite the file itself, inside the run directory",
+                )
+        if not resolved.is_file():
+            what = (
+                "a directory" if resolved.is_dir() else "missing" if not resolved.exists() else ""
             )
-    if not resolved.is_file():
-        what = "a directory" if resolved.is_dir() else "missing" if not resolved.exists() else ""
-        raise BadInputError(f"cited file is {what or 'not a regular file'}: {canonical}")
+            raise BadInputError(f"cited file is {what or 'not a regular file'}: {canonical}")
+    except OSError as err:  # e.g. a name over the file system's length limit
+        raise BadInputError(f"cannot use cited path {canonical}: {err.strerror or err}") from err
     if canonical.casefold() == BOARD_FILE:  # BOARD.json names it on case-insensitive systems
         raise BadInputError(f"{BOARD_FILE} cannot be cited: it changes with every save")
     return resolved, canonical
@@ -328,3 +336,44 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         notes = [*notes, *gates.warnings]
     updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
     return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)
+
+
+def add_merge(
+    board: Board, run: RunDir, *, into: str, from_: str, file: str, why: str
+) -> tuple[Board, OriginMerge]:
+    """Return a copy of `board` with an origin merge appended ("`from_` copies `into`").
+
+    Both origins are normalised (`normalize_origin`). Refused with BadInputError (exit 2),
+    nothing written, when `why` is blank or over 500 characters, when the two origins are one
+    (also after normalisation), when the merge already holds (the same merge in either
+    direction, or implied by earlier merges, section 5), or when the cited file fails the
+    evidence file rules (`resolve_cited_file`, `read_cited_file`; its sha256 is recorded for
+    `check`). An origin need not have evidence yet. A merge only lowers independence: merged
+    origins count once per target and direction (`board_rules.score_targets`), which never
+    adds a group but can move a score either way (joined contradicting copies weigh less).
+    """
+    if len(why) > WHY_MAX or is_blank(why):
+        raise BadInputError(f"--why must be 1-{WHY_MAX} characters with visible text")
+    into_key = normalize_origin(into)
+    from_key = normalize_origin(from_)
+    if into_key == from_key:
+        raise BadInputError(
+            f"cannot merge origin {into_key} into itself",
+            hint="a merge joins two different origins (--from copies --into)",
+        )
+    canon = canonical_origins(board)
+    if canon.get(into_key, into_key) == canon.get(from_key, from_key):
+        raise BadInputError(
+            f"{from_key} and {into_key} are already one origin "
+            f"(canonical {canon.get(into_key, into_key)})",
+            hint="the existing merges already join them; nothing to add",
+        )
+    path, canonical = resolve_cited_file(run, file)
+    sha256, _ = read_cited_file(path, canonical, keep=False)
+    try:
+        merge = OriginMerge(
+            into=into_key, from_=from_key, file=canonical, file_sha256=sha256, why=why
+        )
+    except ValidationError as err:
+        raise BadInputError(f"invalid merge: {format_validation_error(err)}") from err
+    return board.model_copy(update={"merges": [*board.merges, merge]}), merge
