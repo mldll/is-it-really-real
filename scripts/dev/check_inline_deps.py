@@ -15,7 +15,10 @@ Output: one line per problem (`<script>: <problem>`) and exit 1, or one summary 
 Meaning: exit 0 says every imported distribution is declared by name; it does not compare
 version ranges, and it cannot see imports done dynamically (`importlib`, `__import__`). It is
 conservative: every import statement counts, including those inside functions, under
-`if TYPE_CHECKING:` and in `try/except ImportError` blocks.
+`if TYPE_CHECKING:` and in `try/except ImportError` blocks. Every module or package directly
+in the scripts directory counts as local (checked before the stdlib list, as at runtime); a
+namespace package (a directory without `__init__.py`) is not recognised and would be reported
+as third-party.
 
 Example:
     uv run python scripts/dev/check_inline_deps.py

@@ -43,7 +43,7 @@ apt-get install -y -qq libimage-exiftool-perl ffmpeg >/dev/null
 **Environment variables:** none required. API keys (from M5) are added as network secrets on the
 environment, never as plain variables and never in the repository.
 
-`irr-dev` was created and validated in M0-02 (`docs/dev/validation/M0-02-cloud-environment.md`).
+`irr-dev` was created and validated in M0-02 (`docs/VALIDATION.md`).
 
 ## 2. What happens at session start
 

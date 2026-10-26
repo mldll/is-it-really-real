@@ -278,6 +278,8 @@ def probe_network(env: Environment, *, offline: bool) -> tuple[list[Check], Netw
         ]
         return skipped, NetworkLog()
     checks: list[Check] = []
+    # HttpClient caches live responses even with ttl_s=0; a throwaway cache keeps doctor from
+    # writing files (nothing in the working directory or .irr-cache/).
     with (
         tempfile.TemporaryDirectory(prefix="irr-doctor-") as cache,
         HttpClient(

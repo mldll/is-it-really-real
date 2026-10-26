@@ -113,6 +113,10 @@ skills/is-it-really-real/
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without
 installation. Tests do the same through `tests/conftest.py`.
 
+`irr_common` imports only the standard library, pydantic and httpx
+(`tests/test_irr_common_imports.py`), so every script can import it with a small PEP 723 header.
+Heavier libraries (Pillow, numpy, OpenCV) are imported by the scripts that need them.
+
 ## Script inventory
 
 Status values: `planned`, `in progress`, `done`. Update this table in the task that changes it.

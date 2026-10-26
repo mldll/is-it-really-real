@@ -58,7 +58,8 @@ Written atomically (temporary file + rename), UTF-8, sorted keys, 2-space indent
 
 ## 5. Standard output and errors
 
-- stdout: a human summary of at most 25 lines, ending with `-> <output path>`.
+- stdout: a human summary of at most 25 lines, ending with `-> <output path>`. A script that
+  writes no file (`doctor.py`) omits that line.
 - stderr: diagnostics and actionable error messages ("exiftool not found: install
   libimage-exiftool-perl (docs/dev/DEV-SETUP.md)").
 
@@ -73,6 +74,9 @@ Written atomically (temporary file + rename), UTF-8, sorted keys, 2-space indent
 | 4 | Refused by policy (upload not allowed, path outside run directory, size limits) |
 | 70 | Internal error (unexpected exception; a bug). Traceback goes to stderr |
 
+A script whose job is the check itself (`doctor.py`) reports a missing required tool as 1, not 3:
+the check ran and failed.
+
 ## 7. Determinism
 
 Same inputs + same parameters give the same `result`: sorted collections, fixed random seeds,
@@ -81,7 +85,9 @@ no wall-clock values in `result`. Tests assert this for every script.
 ## 8. Network
 
 Only through `irr_common.http` (cache, timeouts, retries, offline replay, request log). No other
-module opens sockets. Tests run offline with recorded responses.
+module opens sockets. Tests run offline with recorded responses. The envelope's `network` field
+is the client's `log`: one entry per call that reached the network or was served from cache or
+fixtures; a URL refused before any network contact, or an offline miss, is not a request.
 
 ## 9. Safety
 

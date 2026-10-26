@@ -20,7 +20,7 @@ change often.
 
 | Service | Used by | Auth / cost | Terms and risks | Domains (cloud allowlist) | Status |
 |---|---|---|---|---|---|
-| Wayback Machine CDX API | `firstseen.py` | none | rate limits; be polite (cache, backoff) | `web.archive.org`, `archive.org` | verify |
+| Wayback Machine CDX API | `firstseen.py` | none | rate limits; be polite (cache, backoff); `web.archive.org` resets connections from the cloud environment, `archive.org` endpoints (`archive.org/wayback/available`) work (`docs/dev/DEV-SETUP.md`) | `web.archive.org`, `archive.org` | verify |
 | Wayback Save Page Now | `fetch.py` (optional) | none / account for higher limits | rate limited; opt-in only | `web.archive.org` | verify |
 | archive.today | manual only | none | no API, CAPTCHAs; link generation only | n/a | — |
 | Open-Meteo historical weather | `context.py` | none (non-commercial) | attribution required | `archive-api.open-meteo.com`, `api.open-meteo.com` | verify |

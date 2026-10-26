@@ -14,7 +14,8 @@ Follow these steps in order. Do not skip the stopping points.
 1. Read `docs/dev/PLAN.md`.
 2. If an argument was given (`$ARGUMENTS`), select that task ID.
 3. Otherwise select the **first unchecked task** (`- [ ]`) whose listed dependencies are all
-   checked, skipping tasks tagged `[MAINTAINER]`.
+   checked (tasks of a milestone collapsed as `done` count as checked), skipping tasks tagged
+   `[MAINTAINER]`.
 4. If a skipped `[MAINTAINER]` task blocks the selected task (it appears in its "Depends on"),
    stop and tell the maintainer which `[MAINTAINER]` task is needed and where its runbook is.
 5. A milestone close task (`Mx-99`) depends on every other task of its milestone (except tasks

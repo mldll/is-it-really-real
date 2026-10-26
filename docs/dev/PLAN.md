@@ -12,18 +12,17 @@ Single source of progress. Tick a task only when its spec says `Status: done`.
   are harvested into durable docs and the backlog below, then the milestone's specs and runbooks
   are deleted (`docs/dev/WORKFLOW.md`, "Document lifecycle").
 
-## M0 Foundation
+## M0 Foundation - done 2026-10-26
 
-- [x] M0-01 Repository scaffold, documentation and Claude Code configuration
-- [x] M0-02 [MAINTAINER] Create the `irr-dev` cloud environment and confirm CI runs
-- [x] M0-03 `irr_common` core: output envelope, run directory, hashing, CLI helpers
-- [x] M0-04 `irr_common.http`: cached HTTP client with offline replay
-- [x] M0-05 Synthetic media fixtures
-- [x] M0-06 `doctor.py` environment check
-- [x] M0-07 Inline-dependency consistency check
-- [x] M0-08 [ARCH] Windows runtime support decision (ADR-0006) and follow-up task specs
-- [x] M0-09 Windows portability: static checks, Windows CI workflow, fixes, doctor hints
-- [ ] M0-99 Close milestone (harvest decisions and follow-ups, archive specs)
+Shared library `irr_common` (envelope, run directory, hashing, CLI helpers, cached HTTP client
+with offline replay), synthetic media fixtures, `doctor.py`, the inline-dependency check, and
+native Windows support ([ADR 0006](../decisions/0006-windows-runtime-support.md)). Rules and
+layout: `docs/ARCHITECTURE.md`, `docs/SCRIPT-CONTRACT.md`, `docs/TESTING.md`; validation:
+`docs/VALIDATION.md`.
+Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
+`git show 9d5783a:docs/dev/validation/` (archived at milestone close).
+
+- [x] M0-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M1 Evidence board
 
@@ -117,4 +116,15 @@ must be done by; milestone kickoff tasks (`-00`) read the items targeted at thei
 
 Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
 
-(empty until the first milestone close)
+- [ ] B-001 (M0-03) Refuse `--out` paths under the run's `input/` (new files can still be written there) - by: M1-06
+- [ ] B-002 (M0-03) Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with `RunDir.open` (requires an existing run) - by: M1-06
+- [ ] B-003 (M0-03) `envelope._load_json`: add a size limit and map `RecursionError` (deeply nested JSON) to exit 2 - by: any
+- [ ] B-004 (M0-04) `irr_common.http`: pin the checked address for the connection (DNS rebinding) before fetching URLs from untrusted pages at scale - by: M3-02
+- [ ] B-005 (M0-04) `irr_common.http`: add an overall per-call deadline (`timeout_s` is per operation; `getaddrinfo` has none) if M3 fetching needs it - by: M3-00
+- [ ] B-006 (M0-04) `irr_common.http`: refuse non-identity `content-encoding` or decode `iter_raw()` with a bound, so a compressed body cannot overshoot `max_bytes` - by: M3-02
+- [ ] B-007 (M0-04) Extend `SECRET_PARAMS` (and header redaction) for each data source's key names, starting with the Fact Check Tools API key - by: M5-00
+- [ ] B-008 (M0-06) `doctor.py`: probe answers refused by policy (oversized body, refused redirect) show as "unreachable"; reword as "answered, refused by policy" - by: any
+- [ ] B-009 (M0-06) Design `firstseen.py` to prefer `archive.org` endpoints and treat `web.archive.org` as possibly unavailable (it resets cloud connections); live Wayback checks run locally - by: M3-00
+- [ ] B-010 (M0-07) `check_inline_deps.py`: recognise namespace packages in the scripts directory if one is ever added - by: any
+- [ ] B-011 (M0-09) Bump `actions/checkout` and `astral-sh/setup-uv` in both workflows off Node.js 20 when new major versions are adopted - by: M2-00
+- [ ] B-012 (M0-09) Confirm the `doctor.py` winget install hints on a real Windows machine in the first Windows runbook - by: M2-08
