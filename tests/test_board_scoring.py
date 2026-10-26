@@ -339,21 +339,55 @@ def test_detector_cap_is_per_target() -> None:
     assert math.isclose(scores["C2"].score, math.log(5))
 
 
-def test_computed_and_detector_items_of_one_family_are_separate_groups() -> None:
-    """Every group holds one kind, so the detector cap covers exactly the detector items
-    (section 4) and computed evidence is never pulled under it."""
+def test_computed_and_detector_items_of_one_family_are_one_group() -> None:
+    """Section 5: one origin and family is one group whatever the kinds; a detector item below
+    the group's other evidence adds nothing and is not detector output."""
     board_ = make_board(
         [
             item(1, kind="computed", family="ela", strength=20.0, origin="subject"),
             item(2, kind="detector", family="ela", strength=3.0, origin="subject"),
         ]
     )
-    groups = score_targets(board_)["C1"].groups
-    assert [(g.kind, g.family_or_kind, g.strength) for g in groups] == [
-        ("computed", "ela", 20.0),
-        ("detector", "ela", 3.0),
+    (group,) = score_targets(board_)["C1"].groups
+    assert (group.kind, group.family_or_kind, group.strength) == ("computed", "ela", 20.0)
+    assert group.evidence_ids == ["E1", "E2"]
+    assert math.isclose(group.contribution, math.log(20.0))
+    assert group.detector_contribution == 0.0
+
+
+def test_only_the_detector_excess_of_a_group_shares_the_detector_cap() -> None:
+    """Section 4: a detector item stronger than the computed item of its group adds only its
+    excess, and only that excess is scaled by the aggregate cap; the computed part is not."""
+    detectors = [
+        item(n, kind="detector", family=f"ai-detector:d{n}", strength=3.0, origin="subject")
+        for n in range(1, 5)
     ]
-    assert math.isclose(score_targets(board_)["C1"].score, math.log(20.0) + math.log(3.0))
+    mixed = [
+        item(5, kind="computed", family="ela", strength=2.0, origin="subject"),
+        item(6, kind="detector", family="ela", strength=3.0, origin="subject"),
+    ]
+    score = score_targets(make_board([*detectors, *mixed]))["C1"]
+    (group,) = [g for g in score.groups if g.family_or_kind == "ela"]
+    assert (group.kind, group.strength) == ("detector", 3.0)
+    raw_detector = 4 * math.log(3.0) + (math.log(3.0) - math.log(2.0))
+    share = (math.log(3.0) - math.log(2.0)) * math.log(5) / raw_detector
+    assert math.isclose(group.detector_contribution, share)
+    assert math.isclose(group.contribution, math.log(2.0) + share)
+    assert math.fsum(g.detector_contribution for g in score.groups) <= math.log(5)
+    assert math.isclose(score.score, math.log(2.0) + math.log(5))
+
+
+def test_a_tie_names_the_group_after_the_weaker_kind() -> None:
+    board_ = make_board(
+        [
+            item(1, kind="computed", family="ela", strength=3.0, origin="subject"),
+            item(2, kind="detector", family="ela", strength=3.0, origin="subject"),
+        ]
+    )
+    (group,) = score_targets(board_)["C1"].groups
+    assert group.kind == "detector"
+    assert group.detector_contribution == 0.0  # nothing above the computed item
+    assert math.isclose(group.contribution, math.log(3.0))
 
 
 @pytest.mark.parametrize(
@@ -445,7 +479,7 @@ def dump(board_: Board) -> dict[str, Any]:
     }
 
 
-@settings(max_examples=150, deadline=None)
+@settings(max_examples=200, deadline=None)
 @given(rows=evidence_rows, merge_pairs=merge_rows, data=st.data())
 def test_scores_are_independent_of_insertion_order(
     rows: list[tuple[str, str, str, float, str, str]],

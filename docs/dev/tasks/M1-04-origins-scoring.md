@@ -25,7 +25,8 @@ DETECTOR_AGGREGATE_CAP = math.log(5)
 
 class GroupContribution(BaseModel):
     target: str; direction: str; origin: str          # canonical origin
-    family_or_kind: str; kind: str                     # kind added in M1-04 (Decision 2)
+    family_or_kind: str; kind: str                     # added in M1-04 (Decision 2)
+    detector_contribution: float                       # added in M1-04 (Decision 2)
     evidence_ids: list[str]                            # sorted
     strength: float                                    # max of the group, after caps
     contribution: float                                # signed ln(strength), after detector cap share
@@ -84,35 +85,40 @@ Statuses, gates in verdicts, confidence (M1-05).
    family, `read`/`observed`/`inferred` items by kind, even when intake stored a family on them.
    Intake keeps accepting such a family (it is harmless now). The M1-02 strict `xfail` is a
    passing test.
-2. **One kind per group.** The group key is `(target, direction, canonical origin, kind,
-   family-or-kind)`: a `computed` and a `detector` item with one family are two groups. A first
-   version followed section 5 literally (no kind in the key) and labelled a mixed group by its
-   strongest item; the reviewer showed that this breaks I3: a detector item added next to a
-   computed or read contradiction pulled that group under the detector cap and *raised* the
-   score (four capped detector contradictions plus `computed ela 3`: -2.71; add `detector
-   ela 3`: -1.61). With the kind in the key, the detector cap covers exactly the detector items
-   (section 4, "all `detector` items") and adding an item never shrinks its direction's
-   magnitude (property test). Cost: the same family cited as `computed` and as `detector` from
-   one origin counts in both, the detector part still under the aggregate cap. Reading
-   sections 4 and 5 together this way is put to the maintainer in M1-08 (follow-up below);
-   `docs/EVIDENCE-RULES.md` is not changed here. `GroupContribution` gains a `kind` field.
-3. **Closed family table: not now.** For `read`/`observed`/`inferred` the kind groups (1); for
+2. **Mixed groups and the detector cap.** The group key is section 5's, without the kind, so a
+   `computed` and a `detector` item of one origin and family are one group. Inside a group the
+   weight `ln(max)` is split (`board_rules._split`): `ln` of the strongest non-detector item,
+   plus the excess of the strongest item over it when that item is detector output. Only the
+   excess shares the detector cap. Two earlier versions failed review: labelling a mixed group
+   by its strongest item let a detector item pull computed or read evidence under the cap, so
+   adding a contradiction *raised* the score (reviewer); putting the kind into the key fixed
+   that but counted one origin and family twice, against section 5 and I3 (evidence-auditor).
+   The split satisfies both, keeps every direction's total non-decreasing when an item is added
+   (property test) and changes no rule. `GroupContribution` gains `kind` (the strongest item's
+   kind, ties naming the weaker kind) and `detector_contribution` (the scaled excess).
+3. **Detector cap rounding.** Scaled detector parts are lowered one float step at a time until
+   their exact sum is at most ln 5, and the score is the `fsum` of all parts, so rounding
+   cannot lift a score over `T` (evidence-auditor).
+4. **Closed family table: not now.** For `read`/`observed`/`inferred` the kind groups (1); for
    `detector` the aggregate cap bounds any split. For `computed` an agent can still split one
    output into invented families (`match`, `match-a`, ...) and count it several times. The fix
    needs the producing scripts (M2 onwards): each schema declares the families it measures, or
    the family is derived from the envelope. Recorded as a strict `xfail` owned by M2-00
    (`tests/adversarial/test_board_scoring_attacks.py`) and a follow-up below.
-4. **Merge intake** is `board_evidence.add_merge` (same file rules as evidence; next to them).
+5. **Merge intake** is `board_evidence.add_merge` (same file rules as evidence; next to them).
    Origins are normalised first, so `domain:www.a.com` into `domain:a.com` is a self-merge. A
    merge "already holds" when both origins share a canonical origin: the same merge, the
    reverse merge, or one implied transitively. Origins need no evidence yet.
-5. **Scored targets**: every claim (by number), then the three hypotheses, then any evidence
+6. **Scored targets**: every claim (by number), then the three hypotheses, then any evidence
    target not on the board (a `check` violation, still shown); a target without evidence
    scores 0.
-6. **Determinism**: groups sorted by `(direction, origin, family_or_kind)`, evidence IDs by
+7. **Determinism**: groups sorted by `(direction, origin, family_or_kind)`, evidence IDs by
    number, score summed with `math.fsum`; union-find roots are always the smallest member, so
    neither merge order nor the side of a merge matters.
-7. `board.py show` lists merges (`<from> copies <into> (<file>)`).
+8. `board.py show` lists merges (`<from> copies <into> (<file>)`).
+9. **M1-02 fix found by the auditor:** `resolve_cited_file` maps an `OSError` on the cited path
+   (a name over the file system's limit) to exit 2; it exited 70 for `evidence add` and
+   `origins merge`.
 
 ## Outcome
 
@@ -121,7 +127,11 @@ Statuses, gates in verdicts, confidence (M1-05).
 - (M2-00) Check the family of `computed` items against the cited output (per-schema declared
   families, or derived from the envelope), so one output cannot count once per invented
   family; turn `test_invented_families_do_not_multiply_one_computed_output` into a passing test.
-- (M1-08) Ask the maintainer to confirm Decision 2 (kind is part of the group key) and, if
-  confirmed, add "and kind" to the grouping sentence of `docs/EVIDENCE-RULES.md` section 5.
+- (M1-08) Show the maintainer that a merge's cited file is checked for existence, place and
+  hash only, never content: an agent can merge two independent contradicting origins citing
+  any file and so weaken a contradiction. Decide whether merges need a content rule (e.g. the
+  file must be fetched from one of the two origins, once B-013 records URLs).
+- (M3-00, with B-013) Origins of `observed`/`inferred` items are agent-typed too; the same weak
+  evidence filed under invented origins forms several groups (bounded by the kind caps).
 - (M1-06) `check` could report self-merges and duplicate merges in a hand-edited `board.json`
   (scoring handles them harmlessly).

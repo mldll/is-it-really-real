@@ -135,17 +135,22 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
         resolved = run.resolve_inside(canonical)
     except PathOutsideRunError as err:
         raise BadInputError(err.message, hint="cite a file inside the run directory") from err
-    current = run.path
-    for part in parts:
-        current = current / part
-        if _is_link(current):
-            raise BadInputError(
-                f"cited path contains a symlink: {current.relative_to(run.path).as_posix()}",
-                hint="cite the file itself, inside the run directory",
+    try:
+        current = run.path
+        for part in parts:
+            current = current / part
+            if _is_link(current):
+                raise BadInputError(
+                    f"cited path contains a symlink: {current.relative_to(run.path).as_posix()}",
+                    hint="cite the file itself, inside the run directory",
+                )
+        if not resolved.is_file():
+            what = (
+                "a directory" if resolved.is_dir() else "missing" if not resolved.exists() else ""
             )
-    if not resolved.is_file():
-        what = "a directory" if resolved.is_dir() else "missing" if not resolved.exists() else ""
-        raise BadInputError(f"cited file is {what or 'not a regular file'}: {canonical}")
+            raise BadInputError(f"cited file is {what or 'not a regular file'}: {canonical}")
+    except OSError as err:  # e.g. a name over the file system's length limit
+        raise BadInputError(f"cannot use cited path {canonical}: {err.strerror or err}") from err
     if canonical.casefold() == BOARD_FILE:  # BOARD.json names it on case-insensitive systems
         raise BadInputError(f"{BOARD_FILE} cannot be cited: it changes with every save")
     return resolved, canonical
