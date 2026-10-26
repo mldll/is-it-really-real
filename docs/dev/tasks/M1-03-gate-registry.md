@@ -96,7 +96,8 @@ Real predicates (registered by the milestones that create their schemas).
   (`strict_gates_for_tests`) that `tests/conftest.py` turns on for the session; off at runtime.
 - **Test cleanup.** `clear_gates_for_tests` removes only `irr.test/*` registrations, so
   production predicates (imported lazily from `irr_common.gates`) survive test cleanup.
-- **No `direction` or `kind` in `GateContext` (deviation from the interface above).** Both are
+- **No `direction` or `kind` in `GateContext` (deviation from the interface above; approved
+  by the maintainer 2026-10-26, ADR-0007, I9 reworded).** Both are
   chosen by the agent, and I9 allows tags to depend only on file content, pointer and claim
   values; the evidence-auditor showed a predicate could flip a tag with them
   (`tests/adversarial/test_board_gates_attacks.py`). `target` stays: it selects the claim whose
@@ -122,12 +123,16 @@ Deviation: `GateContext` has no `direction` or `kind` (I9, see Decisions). Tests
 
 - [ARCH] Envelopes can be forged: an agent-written `.json` with this run's `run_id` and a real
   schema yields tags (as `computed` intake accepts it, M1-02). Decide how an output is tied to a
-  script run before the first production predicate (M2-00).
+  script run before the first production predicate (M2-00). → Decided 2026-10-26: backlog
+  B-014 (output ledger and subject binding).
 - M1-05: count gate tags only from items whose kind can carry them (`computed`/`read`), or I1/I2
   can break when observed items cite a tagging envelope (auditor: 3 observed origins × ln 3 > T).
+  → Decided 2026-10-26: gate items, EVIDENCE-RULES 8.0 and I11 (ADR-0007); M1-05 AC7, M1-07.
 - M1-06: `verdict` must refuse on any violation, because recomputed tags use the current bytes
-  without comparing `file_sha256`; map gate warnings to `PREDICATE_ERROR`.
+  without comparing `file_sha256`; map gate warnings to `PREDICATE_ERROR`. → M1-06 "Carried
+  over".
 - M2-00/M3-06: consider limiting tag-bearing pointers to `/result/...` (a pointer may aim at
   `/params` or `""`, the whole envelope); real predicates must validate `target_object`.
+  → Backlog B-016. Related: `ORIGIN_AI` needs a second item → backlog B-015.
 - `clear_gates_for_tests` removes only `irr.test/*` registrations; a test that registers for a
-  production schema must remove it itself.
+  production schema must remove it itself. → Documented in `docs/TESTING.md`.

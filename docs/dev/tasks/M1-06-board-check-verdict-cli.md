@@ -75,6 +75,10 @@ From the M0 backlog (`board.py` is the first script that takes `--run` and write
   rules, `computed` cites an envelope of the run). Also decide how `check` reports an origin
   whose canonical form changed with a newer tldextract (today `load_board` refuses it).
 
+- From M1-03: recomputed gate tags (`board_gates.evaluate_gates`) use the current bytes without
+  comparing `file_sha256`, so `verdict` must refuse on any violation before it uses them, and
+  compare stored with recomputed tags (`GATES_CHANGED`). Gate warnings become `PREDICATE_ERROR`.
+
 ## Out of scope
 
 Report rendering (M6-02).
