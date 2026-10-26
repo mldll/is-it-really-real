@@ -29,6 +29,7 @@ import argparse
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import get_args
 
@@ -39,6 +40,7 @@ from irr_common.board_model import (
     ClaimKind,
     Subject,
     add_claim,
+    format_validation_error,
     parse_claim_value,
 )
 from irr_common.board_store import (
@@ -52,6 +54,7 @@ from irr_common.cli import BadInputError, ExitCode, print_summary, run_main
 from irr_common.envelope import RUN_ID_RE, InputRef, UntrustedText
 from irr_common.jsonio import canonical_dumps
 from irr_common.rundir import RunDir
+from pydantic import ValidationError
 
 CONTEXT_PREVIEW_CHARS = 200
 DESCRIPTION = (
@@ -124,7 +127,10 @@ def build_parser() -> argparse.ArgumentParser:
     show = commands.add_parser(
         "show",
         help="print the board",
-        description="Print the board. It does not check cited files (see board.py check).",
+        description=(
+            "Print the board (at most 25 lines; --json prints all of it). It does not check "
+            "cited files (see board.py check)."
+        ),
     )
     show.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
     show.add_argument("--json", action="store_true", help="print the board.json envelope")
@@ -164,6 +170,10 @@ def cmd_init(args: argparse.Namespace) -> int:
             f"--context is {len(context)} characters; the limit is {CONTEXT_MAX}",
             hint="pass the claimed context verbatim, shortened to its claims if needed",
         )
+    try:
+        claimed_context = UntrustedText(text=context)
+    except ValidationError as err:
+        raise BadInputError(f"invalid --context: {format_validation_error(err)}") from err
     run = open_run_for_init(args.run, subjects[0])
     refs: list[InputRef] = []
     for path in subjects:
@@ -174,7 +184,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         mode=args.mode,
         run_id=run.run_id,
         revision=0,
-        subject=Subject(files=refs, claimed_context=UntrustedText(text=context)),
+        subject=Subject(files=refs, claimed_context=claimed_context),
     )
     save_board(run, board, expected_revision=0)
     print_summary(
@@ -208,8 +218,13 @@ def cmd_claim_add(args: argparse.Namespace) -> int:
 
 
 def one_line(text: str, limit: int) -> str:
-    """Collapse whitespace (newlines included) and shorten to `limit` characters."""
-    flat = " ".join(text.split())
+    """Collapse whitespace, drop control and format characters, shorten to `limit` characters.
+
+    Board text can come from outside (the claimed context); terminal escapes and invisible
+    characters (bidi overrides, zero-width) must not reach the reader's terminal.
+    """
+    visible = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch)[0] != "C")
+    flat = " ".join(visible.split())
     return flat if len(flat) <= limit else flat[: limit - 3] + "..."
 
 

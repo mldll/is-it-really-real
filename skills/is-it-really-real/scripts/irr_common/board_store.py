@@ -105,5 +105,9 @@ def save_board(run: RunDir, board: Board, *, expected_revision: int) -> Board:
         warnings=[],
         result=saved,
     )
-    write_envelope(board_path(run), doc)
+    try:
+        # Encoding happens before any file is created, so a failure writes nothing.
+        write_envelope(board_path(run), doc)
+    except UnicodeEncodeError as err:
+        raise BadInputError("board contains text that is not valid Unicode") from err
     return saved

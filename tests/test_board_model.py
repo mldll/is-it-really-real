@@ -5,6 +5,7 @@ Model-level parts of acceptance criteria 2-5; the CLI side is in test_board_cli_
 
 import math
 from datetime import UTC, datetime, timedelta, timezone
+from json import loads as json_loads
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +101,8 @@ def test_time_value_allows_an_instant() -> None:
         ({"start": "2026-03-01T00:00:00Z"}, "end"),
         ({"start": "yesterday", "end": "2026-03-01T00:00:00Z"}, "start"),
         ({"start": "2026-03-01T00:00Z", "end": "2026-03-01T00:00Z", "tz": "x"}, "tz"),
+        ({"start": "0001-01-01T00:00:00+01:00", "end": "2026-03-01T00:00Z"}, "out of range"),
+        ({"start": "2026-03-01T00:00Z", "end": "9999-12-31T23:00:00-05:00"}, "out of range"),
     ],
 )
 def test_time_value_rejects(raw: dict[str, Any], message: str) -> None:
@@ -407,3 +410,19 @@ def test_save_and_load_round_trip_with_claim_values(run: RunDir) -> None:
     assert isinstance(loaded.claims[0].value, TimeValue)
     assert isinstance(loaded.claims[1].value, PlaceValue)
     assert loaded.claims[2].value is None
+
+
+def test_untrusted_text_rejects_lone_surrogates() -> None:
+    with pytest.raises(ValidationError, match="not valid Unicode"):
+        UntrustedText(text="bad \udcff byte")
+
+
+def test_save_refuses_unencodable_text_and_writes_nothing(run: RunDir) -> None:
+    # Validated fields already reject lone surrogates; model_copy skips validation, so the
+    # guard in save_board is the last line of defence.
+    board, claim = add_claim(make_board(), "other", "ok", None)
+    bad = claim.model_copy(update={"text": json_loads('"bad \\udcff"')})
+    board = board.model_copy(update={"claims": [bad]})
+    with pytest.raises(BadInputError, match="not valid Unicode"):
+        save_board(run, board, expected_revision=0)
+    assert list(run.path.iterdir()) == []

@@ -121,6 +121,13 @@ Evidence (M1-02), gates (M1-03), merges and scoring (M1-04), verdicts (M1-05/06)
 10. The relative-path check of `InputRef` became `envelope.check_run_relative_path` /
     `RunRelativePath`, reused by `Evidence.file` and `OriginMerge.file`.
 
+11. Reviewer findings fixed: text that cannot be encoded as UTF-8 (lone surrogates from
+    undecodable argv bytes) is rejected with exit 2 by `UntrustedText`, and `save_board` maps any
+    leftover encoding failure to exit 2 before a file is created; `init` validates the context
+    before creating the run. Times whose UTC conversion overflows (`0001-01-01T00:00+01:00`)
+    exit 2. `show` drops control and format characters (ANSI escapes, bidi overrides,
+    zero-width) from claim text and the context preview (`board.one_line`).
+
 ## Outcome
 
 ## Follow-ups
@@ -130,3 +137,10 @@ Evidence (M1-02), gates (M1-03), merges and scoring (M1-04), verdicts (M1-05/06)
   run become realistic - by: any.
 - `board.py init` requires an empty run directory. If `intake.py` (M2-06) creates the run before
   the board, `init` must accept a run that has intake outputs but no board - by: M2-00.
+- `PlaceValue` accepts a circle and a name together (Decision 3); EVIDENCE-RULES section 2 reads
+  "`{lat, lon, radius_m}` or `{name}`". The maintainer to confirm the "or" is inclusive, or the
+  wording is clarified - by: M1-08.
+- `Evidence.origin` checks only length; the origin forms of EVIDENCE-RULES section 5 belong to
+  `normalize_origin` - by: M1-02.
+- `PlaceValue.name` and claim text accept control characters (shown stripped by `show`); reject
+  Unicode Cc characters at input if they cause trouble elsewhere - by: any.

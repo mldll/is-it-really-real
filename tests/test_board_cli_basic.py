@@ -454,3 +454,46 @@ def test_cli_runs_as_a_script(tmp_path: Path, subject: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.rstrip().splitlines()[-1].startswith("-> ")
     assert proc.stdout.rstrip().endswith("/board.json")
+
+
+def test_init_rejects_undecodable_context_before_creating_the_run(
+    tmp_path: Path, subject: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "irr-runs"
+    code, _, err = cli(
+        ["init", "--run", str(root), "--subject", str(subject), "--context", "bad \udcff byte"],
+        capsys,
+    )
+    assert code == ExitCode.BAD_INPUT
+    assert "not valid Unicode" in err
+    assert not root.exists()
+
+
+def test_claim_add_rejects_unencodable_place_name(
+    tmp_path: Path, subject: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = init_run(tmp_path / "irr-runs", subject, capsys)
+    before = (run.path / BOARD_FILE).read_bytes()
+    code, _, _ = add(run, capsys, "--kind", "place", "--text", "In X.", "--value",
+                     '{"name": "bad \\udcff"}')  # fmt: skip
+    assert code == ExitCode.BAD_INPUT
+    assert (run.path / BOARD_FILE).read_bytes() == before
+
+
+def test_show_strips_terminal_escapes_and_invisible_characters(
+    tmp_path: Path, subject: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "irr-runs"
+    hostile = "a\x1b[2Jb\u202eevil\u200b"
+    code, out, _ = cli(
+        ["init", "--run", str(root), "--subject", str(subject), "--context", hostile], capsys
+    )
+    assert code == 0
+    run_path = next(line for line in out.splitlines() if line.startswith("run: "))[5:]
+    add(RunDir.open(Path(run_path)), capsys, "--kind", "other", "--text", hostile)
+    code, out, _ = cli(["show", "--run", run_path], capsys)
+    assert code == 0
+    for char in ("\x1b", "\u202e", "\u200b"):
+        assert char not in out
+    assert "context (untrusted): a[2Jbevil" in out
+    assert "C1 [other] a[2Jbevil" in out

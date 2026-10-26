@@ -77,7 +77,10 @@ class TimeValue(BaseModel):
     def _aware_utc(cls, value: datetime) -> datetime:
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("must include a timezone (e.g. Z or +01:00)")
-        return value.astimezone(UTC)
+        try:
+            return value.astimezone(UTC)
+        except OverflowError as err:  # e.g. 0001-01-01T00:00+01:00 is before datetime.min in UTC
+            raise ValueError("out of range after conversion to UTC") from err
 
     @model_validator(mode="after")
     def _ordered(self) -> "TimeValue":
@@ -237,9 +240,11 @@ class OriginMerge(BaseModel):
 class Board(BaseModel):
     """The evidence board of one run, stored as the `result` of `board.json` (`irr.board/1`).
 
-    `revision` counts saves (`board_store.save_board`); 0 means never saved. IDs are unique
-    within the board. A valid board says nothing about the verdict: statuses and the verdict
-    are derived from it by the rules (M1-05), never stored in it.
+    `run_id` repeats the envelope's run ID so a board copied into another run is refused; it
+    is the one clock-derived value in a result (SCRIPT-CONTRACT section 7), fixed for the
+    life of the run. `revision` counts saves (`board_store.save_board`); 0 means never saved.
+    IDs are unique within the board. A valid board says nothing about the verdict: statuses
+    and the verdict are derived from it by the rules (M1-05), never stored in it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

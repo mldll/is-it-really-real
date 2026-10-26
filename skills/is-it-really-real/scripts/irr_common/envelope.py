@@ -70,6 +70,16 @@ class UntrustedText(BaseModel):
     text: str
     untrusted: Literal[True] = True
 
+    @field_validator("text")
+    @classmethod
+    def _utf8(cls, value: str) -> str:
+        # Undecodable bytes in argv arrive as lone surrogates, which cannot be written as UTF-8.
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as err:
+            raise ValueError("text is not valid Unicode (undecodable bytes)") from err
+        return value
+
 
 class NetworkRequest(BaseModel):
     """One HTTP request made while producing a result (`status` is None if none arrived)."""
