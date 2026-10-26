@@ -226,9 +226,9 @@ class HttpClient:
 
         One entry per call: retries and redirect hops are not listed separately. A call that
         reached the network and then failed is still logged (its last status, or `status`
-        None after a transport error or a refused hop, body or redirect count). A call refused
-        before any network contact (scheme, first-hop address) or an offline miss is not
-        logged and leaves `used` false.
+        None after a transport error or a refused hop, body or redirect count). A call that
+        fails before any network contact (refused scheme or first-hop address, failed host
+        lookup) or an offline miss is not logged and does not set `used`.
         """
         return self._log.model_copy(deep=True)
 
@@ -476,7 +476,8 @@ class HttpClient:
         if self.allow_private:
             return
         # Every literal IP is refused, not only private ones: services use host names. Other
-        # numeric spellings (decimal, hex) are host names here; they are refused after resolution.
+        # numeric spellings (decimal, hex) are host names here; their resolved addresses are
+        # checked like any other host's.
         try:
             ipaddress.ip_address(host)
         except ValueError:

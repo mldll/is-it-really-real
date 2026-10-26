@@ -53,13 +53,14 @@ Written atomically (temporary file + rename), UTF-8, sorted keys, 2-space indent
 - `schema` is `irr.<script>/<major>`. Bump the major version on breaking changes to `result`.
 - `result` is a pydantic model defined next to the script logic. Its JSON schema can be exported
   for tests.
-- `network.requests` lists every request: method, URL, status, from_cache, bytes, sha256 of body.
+- `network.requests` lists every request: method, URL, status, from_cache, bytes, sha256 of body
+  (what counts as a request: section 8).
 - External text inside `result` is wrapped as `{"text": "...", "untrusted": true}`.
 
 ## 5. Standard output and errors
 
 - stdout: a human summary of at most 25 lines, ending with `-> <output path>`. A script that
-  writes no file (`doctor.py`) omits that line.
+  writes no file (`doctor.py`) omits that line; its envelope (`--json`) goes to stdout instead.
 - stderr: diagnostics and actionable error messages ("exiftool not found: install
   libimage-exiftool-perl (docs/dev/DEV-SETUP.md)").
 
