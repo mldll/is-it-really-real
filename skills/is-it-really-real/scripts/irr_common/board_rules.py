@@ -11,6 +11,7 @@ is `board.py check`'s job, and a score computed from a board with violations mea
 """
 
 import math
+from fractions import Fraction
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,14 +34,15 @@ T = math.log(10)
 DETECTOR_AGGREGATE_CAP = math.log(5)
 # Kinds whose items carry a method family that separates groups (section 3 requires it).
 FAMILY_KINDS: frozenset[str] = frozenset({"computed", "detector"})
-# Tie-break when items of different kinds share a group's maximum: the weaker kind (by cap)
-# names the group, so `kind` never overstates what a group rests on.
+# Tie-break when items of different kinds share a group's maximum. In a tie the weight lies in
+# the non-detector part (`_split`), so a non-detector kind names the group; among those the
+# weaker kind (by cap), so `kind` never overstates what a group rests on.
 _KIND_ORDER: dict[str, int] = {
-    "detector": 0,
-    "inferred": 1,
-    "observed": 2,
-    "read": 3,
-    "computed": 4,
+    "inferred": 0,
+    "observed": 1,
+    "read": 2,
+    "computed": 3,
+    "detector": 4,
 }
 
 
@@ -48,7 +50,7 @@ class GroupContribution(BaseModel):
     """One group of items that are not independent of each other, and what it adds.
 
     `origin` is the canonical origin, `family_or_kind` the grouping label (`group_label`),
-    `kind` the kind of the group's strongest item (ties name the weaker kind), `strength` the
+    `kind` the kind of the group's strongest item (`_KIND_ORDER` breaks ties), `strength` the
     group's maximum strength after kind caps. `contribution` is the signed natural log of that
     strength (negative for `contradicts`), except that its detector part is scaled down when
     the detector cap applies; `detector_contribution` is that detector part after scaling
@@ -74,7 +76,8 @@ class TargetScore(BaseModel):
     """The score of one target (section 6) and the groups it is made of.
 
     `score` is the exact sum of the groups' parts (their non-detector parts and their capped
-    detector parts): positive means the evidence, as weighed by the rules, favours the target.
+    detector parts), rounded once; the rounded group contributions may differ from it in the
+    last digit. Positive means the evidence, as weighed by the rules, favours the target.
     A score alone is not a status: section 8 also needs gate tags and independent origins
     (M1-05).
     """
@@ -146,7 +149,7 @@ def _targets(board: Board) -> list[str]:
 
 
 class _Parts:
-    """A group before the detector cap: its unsigned non-detector and detector parts."""
+    """A group before the detector cap: its exact unsigned non-detector and detector parts."""
 
     def __init__(self, key: tuple[str, Direction, str, str], items: list[Evidence]) -> None:
         self.target, self.direction, self.origin, self.label = key
@@ -159,36 +162,34 @@ class _Parts:
         return (self.direction, self.origin, self.label)
 
 
-def _split(items: list[Evidence]) -> tuple[float, float]:
+def _split(items: list[Evidence]) -> tuple[Fraction, Fraction]:
     """Return (other, detector): ln of the strongest non-detector item, and how far ln of the
     strongest item exceeds it when that item is detector output.
 
-    Together they are ln(group maximum), so a group counts once (section 5, I3). Only the
-    excess over the other evidence of the group is detector output and shares the aggregate
-    cap (section 4): detector items never pull other evidence under the cap, and adding an item
-    never shrinks its direction's total.
+    Together they are exactly ln(group maximum) (as a float), so a group counts once
+    (section 5, I3). Only the excess over the other evidence of the group is detector output
+    and shares the aggregate cap (section 4): detector items never pull other evidence under
+    the cap, and adding an item never shrinks its direction's total. The parts are exact
+    fractions so that no rounding enters before the score is rounded once.
     """
+    whole = Fraction(math.log(max(e.strength for e in items)))
     others = [e.strength for e in items if e.kind != "detector"]
-    other = math.log(max(others)) if others else 0.0
-    return other, max(0.0, math.log(max(e.strength for e in items)) - other)
+    other = Fraction(math.log(max(others))) if others else Fraction(0)
+    return other, max(Fraction(0), whole - other)
 
 
-def _scale_detectors(parts: list[_Parts]) -> list[float]:
-    """Return the detector parts of `parts` (one direction, sorted) after the aggregate cap.
+def _scale_detectors(parts: list[_Parts]) -> list[Fraction]:
+    """Return the detector parts of `parts` (one direction) after the aggregate cap.
 
-    If they sum to more than `DETECTOR_AGGREGATE_CAP`, they are scaled proportionally so they
-    sum to it; float rounding is corrected by lowering the last non-zero part one step at a
-    time, so their exact sum never exceeds the cap.
+    If their exact sum exceeds `DETECTOR_AGGREGATE_CAP`, they are scaled proportionally so
+    that it equals the cap exactly (exact rational arithmetic, no rounding).
     """
     raw = [p.detector for p in parts]
-    total = math.fsum(raw)
-    if total <= DETECTOR_AGGREGATE_CAP:
+    total = sum(raw, Fraction(0))
+    cap = Fraction(DETECTOR_AGGREGATE_CAP)
+    if total <= cap:
         return raw
-    scaled = [d * DETECTOR_AGGREGATE_CAP / total for d in raw]
-    last = max(i for i, d in enumerate(scaled) if d > 0.0)
-    while math.fsum(scaled) > DETECTOR_AGGREGATE_CAP:
-        scaled[last] = math.nextafter(scaled[last], 0.0)
-    return scaled
+    return [d * cap / total for d in raw]
 
 
 def score_targets(board: Board) -> dict[str, TargetScore]:
@@ -197,10 +198,11 @@ def score_targets(board: Board) -> dict[str, TargetScore]:
     Items are grouped by `(target, direction, canonical origin, group_label)`; a group counts
     once with its maximum strength (already capped by kind at intake), as `ln(strength)` for
     `supports` and `-ln(strength)` for `contradicts`. The detector parts of the groups
-    (`_split`) share the aggregate cap per target and direction. Groups are sorted by
-    direction, origin and label, and the score is the exact (`math.fsum`) sum of all parts, so
-    the result is the same for every order of the board's evidence and merges. A target
-    without evidence scores 0.
+    (`_split`) share the aggregate cap per target and direction. Sums and the cap are computed
+    exactly and rounded once, so the score does not depend on the order of the board's
+    evidence and merges, adding a supporting item never lowers it and adding a contradicting
+    item never raises it. Groups are sorted by direction, origin and label. A target without
+    evidence scores 0.
 
     The score weighs only what the agent cited and how the rules count it: it is not a
     probability, and a score at or above `T` is not a verdict on its own (section 8).
@@ -217,12 +219,13 @@ def score_targets(board: Board) -> dict[str, TargetScore]:
     for target in _targets(board):
         parts = sorted(by_target.get(target, []), key=_Parts.sort_key)
         groups: list[GroupContribution] = []
-        terms: list[float] = []
+        total = Fraction(0)
         for direction in ("contradicts", "supports"):
             in_direction = [p for p in parts if p.direction == direction]
-            sign = 1.0 if direction == "supports" else -1.0
+            sign = 1 if direction == "supports" else -1
             for part, detector in zip(in_direction, _scale_detectors(in_direction), strict=True):
-                terms += [sign * part.other, sign * detector]
+                contribution = sign * (part.other + detector)
+                total += contribution
                 groups.append(
                     GroupContribution(
                         target=target,
@@ -232,9 +235,9 @@ def score_targets(board: Board) -> dict[str, TargetScore]:
                         kind=part.kind,
                         evidence_ids=sorted((e.id for e in part.items), key=_id_number),
                         strength=part.strength,
-                        contribution=sign * (part.other + detector),
-                        detector_contribution=sign * detector,
+                        contribution=float(contribution),
+                        detector_contribution=float(sign * detector),
                     )
                 )
-        scores[target] = TargetScore(target=target, score=math.fsum(terms), groups=groups)
+        scores[target] = TargetScore(target=target, score=float(total), groups=groups)
     return scores

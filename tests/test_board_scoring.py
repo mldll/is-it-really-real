@@ -377,7 +377,9 @@ def test_only_the_detector_excess_of_a_group_shares_the_detector_cap() -> None:
     assert math.isclose(score.score, math.log(2.0) + math.log(5))
 
 
-def test_a_tie_names_the_group_after_the_weaker_kind() -> None:
+def test_a_tie_names_the_group_after_the_kind_that_carries_its_weight() -> None:
+    """In a tie the weight is in the non-detector part, so the non-detector kind names the
+    group (M1-05 counts computed/read groups by kind)."""
     board_ = make_board(
         [
             item(1, kind="computed", family="ela", strength=3.0, origin="subject"),
@@ -385,7 +387,7 @@ def test_a_tie_names_the_group_after_the_weaker_kind() -> None:
         ]
     )
     (group,) = score_targets(board_)["C1"].groups
-    assert group.kind == "detector"
+    assert group.kind == "computed"
     assert group.detector_contribution == 0.0  # nothing above the computed item
     assert math.isclose(group.contribution, math.log(3.0))
 
@@ -426,7 +428,7 @@ def test_adding_detector_output_never_weakens_a_contradiction(extra: dict[str, A
     before = score_targets(make_board([*detectors, *others]))["C1"].score
     added = item(7, strength=3.0, origin="subject", direction="contradicts", **extra)
     after = score_targets(make_board([*detectors, *others, added]))["C1"].score
-    assert after <= before + 1e-12
+    assert after <= before
     assert math.isclose(before, -(math.log(5) + 2 * math.log(3.0)))
 
 
@@ -513,7 +515,7 @@ def test_adding_items_from_a_grouped_origin_respects_the_group_maximum(
     first = items[0]
     copy = first.model_copy(update={"id": f"E{len(items) + 1}", "strength": 1.0})
     after = {k: v.score for k, v in score_targets(make_board([*items, copy])).items()}
-    assert after == pytest.approx(reference)
+    assert after == reference
 
 
 # --- AC7: board.py origins merge ----------------------------------------------------------------
@@ -749,6 +751,6 @@ def test_adding_an_item_moves_the_score_only_in_its_direction(
         if target != new.target:
             assert delta == 0.0
         elif new.direction == "supports":
-            assert delta >= -1e-12
+            assert delta >= 0.0
         else:
-            assert delta <= 1e-12
+            assert delta <= 0.0

@@ -96,9 +96,18 @@ Statuses, gates in verdicts, confidence (M1-05).
    The split satisfies both, keeps every direction's total non-decreasing when an item is added
    (property test) and changes no rule. `GroupContribution` gains `kind` (the strongest item's
    kind, ties naming the weaker kind) and `detector_contribution` (the scaled excess).
-3. **Detector cap rounding.** Scaled detector parts are lowered one float step at a time until
-   their exact sum is at most ln 5, and the score is the `fsum` of all parts, so rounding
-   cannot lift a score over `T` (evidence-auditor).
+3. **Exact arithmetic.** Parts, sums and the cap are `fractions.Fraction` values built from the
+   float logarithms (exact), and each score is rounded to a float once. A float version failed
+   the evidence-auditor three times: scaled detector parts could sum to ln 5 plus one ulp and
+   lift a score over `T`; the clamp loop correcting that could hang; and the rounded split
+   parts did not add up to `ln(max)`, so adding a supporting item could lower a score below `T`.
+   With exact sums the cap holds exactly, nothing loops, and the property tests compare
+   exactly (no tolerance). Cost is negligible (2000 items in 0.03 s).
+   Consequence of the split, by design: when the detector cap is active, adding a `computed`
+   item weaker than a detector item of its group can raise the score (up to the group's
+   maximum), because that weight is not detector output; the group still counts at most
+   `ln(max)` (I3). Tie-break of `kind`: in a tie the non-detector kind names the group (the
+   weight sits in the non-detector part), among non-detectors the weaker kind.
 4. **Closed family table: not now.** For `read`/`observed`/`inferred` the kind groups (1); for
    `detector` the aggregate cap bounds any split. For `computed` an agent can still split one
    output into invented families (`match`, `match-a`, ...) and count it several times. The fix

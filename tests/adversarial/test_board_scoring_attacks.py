@@ -223,3 +223,103 @@ def test_origins_merge_with_overlong_file_name_exits_2_not_70(
         )
     assert exc.value.code == ExitCode.BAD_INPUT, capsys.readouterr().err[-300:]
     assert (run.path / "board.json").read_bytes() == before
+
+
+# --- Regression tests: attacks on the float version of the split design ---------------------
+
+_HANG_CHILD = """
+import math, sys
+sys.path.insert(0, sys.argv[1])
+from irr_common.board_model import Board, Claim, Evidence, Subject
+from irr_common.board_rules import score_targets
+from irr_common.envelope import InputRef, UntrustedText
+
+def item(n, kind, strength, family):
+    return Evidence.model_validate({
+        "id": f"E{n}", "target": "C1", "direction": "supports", "kind": kind,
+        "strength": strength, "file": "out/match.json", "file_sha256": "a" * 64,
+        "origin": "subject", "family": family, "why": "attack item"})
+
+board = Board(
+    mode="media", run_id="20260304T050607Z-0123abcd", revision=1,
+    subject=Subject(files=[InputRef(path="input/subject.jpg", sha256="a" * 64)],
+                    claimed_context=UntrustedText(text="Flood in X")),
+    claims=[Claim(id="C1", kind="event", text="A flood in X.")],
+    evidence=[
+        item(1, "detector", 3.0, "ela"),
+        item(2, "detector", 2.7, "noise"),
+        item(3, "detector", 3.0, "zzz"),
+        item(4, "computed", math.nextafter(3.0, 0.0), "zzz"),
+    ])
+print(score_targets(board)["C1"].score)
+"""
+
+
+def test_detector_clamp_loop_terminates() -> None:
+    """Section 6 (a score exists for every valid board) and SCRIPT-CONTRACT (deterministic,
+    defined exit): scoring must terminate.
+
+    `_scale_detectors` lowers only the last non-zero scaled part, one `nextafter` step at a
+    time, until the scaled sum is at most ln 5. When the last part (in sort order) is smaller
+    than the rounding overshoot, it is stepped through every float down to 0.0 (about 2^60
+    steps), and at 0.0 `nextafter(0.0, 0.0)` stays 0.0 while the sum is still above ln 5: an
+    endless loop. Here detector groups `ela` 3 and `noise` 2.7 overshoot by one ulp, and group
+    `zzz` (sorted last: detector 3 over computed 2.9999999999999996, all accepted by intake)
+    has a detector excess of 2.2e-16, scaled to 1.7e-16. `score_targets` never returns, so any
+    command that scores this board hangs.
+    """
+    import subprocess
+    import sys
+
+    scripts = str(Path(board.__file__).parent)
+    try:
+        done = subprocess.run(  # noqa: S603 (constant child code, no untrusted input)
+            [sys.executable, "-I", "-c", _HANG_CHILD, scripts],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("score_targets did not return within 20 s (endless clamp loop)")
+    assert done.returncode == 0, done.stderr[-500:]
+
+
+def test_adding_a_supporting_item_never_lowers_the_score() -> None:
+    """Monotonicity (task Decision 2 / `_split` docstring: "adding an item never shrinks its
+    direction's total") and the threshold of section 6.
+
+    `read` 4 from `domain:a.com` and `detector` 2.5 (`subject`, family `ela`) score
+    fsum(ln 4, ln 2.5) = T exactly in float (ln 10 exactly in real arithmetic). Adding a
+    supporting `computed` item of strength 1.1 to the `subject`/`ela` group leaves the group
+    maximum at 2.5, so the exact score is unchanged; but the group is now split into ln 1.1 and
+    fl(ln 2.5 - ln 1.1), and the rounded parts sum one ulp lower: the score drops below T.
+    """
+    read = _item(
+        1,
+        kind="read",
+        strength=4.0,
+        origin="domain:a.com",
+        file="pages/a.txt",
+        quote="the photo was taken on 1 March 2026",
+    )
+    detector = _item(2, kind="detector", strength=2.5, origin="subject", family="ela")
+    before = score_targets(_board([read, detector]))["C1"].score
+    computed = _item(3, kind="computed", strength=1.1, origin="subject", family="ela")
+    after = score_targets(_board([read, detector, computed]))["C1"].score
+    assert before >= T
+    assert after >= before, f"supporting item lowered the score: {before!r} -> {after!r}"
+
+
+def test_weaker_item_in_a_group_never_raises_the_score() -> None:
+    """I3: adding items to an origin's existing group never raises the score beyond the
+    group's maximum.
+
+    A lone `detector` 2 group scores ln 2. Adding a weaker `computed` 1.1 of the same origin
+    and family splits the group into ln 1.1 + fl(ln 2 - ln 1.1); the rounded parts sum to
+    ln 2 + 1.1e-16, one ulp above the group maximum.
+    """
+    detector = _item(1, kind="detector", strength=2.0, origin="subject", family="ela")
+    computed = _item(2, kind="computed", strength=1.1, origin="subject", family="ela")
+    after = score_targets(_board([detector, computed]))["C1"].score
+    assert after <= math.log(2.0), f"score {after!r} > ln 2 = {math.log(2.0)!r}"
