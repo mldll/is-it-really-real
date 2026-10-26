@@ -45,6 +45,16 @@ file, keyed by request method + redacted URL + request-body hash. Secrets are ne
 Format and how to record: `tests/fixtures/http/README.md`. Tests that only need a scripted
 response use `httpx.MockTransport` instead.
 
+## Gate predicates in tests
+
+Board tests that need gate tags register predicates for the test-only schema `irr.test/1`
+(`irr_common.board_gates.register_gate`) inside the test, cite `irr.test/1` envelopes written by
+the test, and call `clear_gates_for_tests()` afterwards (production predicates stay registered).
+Production code never registers `irr.test/*` predicates (`tests/test_board_gates.py`).
+`tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
+other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a
+warning, so tests of real predicates (M2-07, M3-06, M5-04) fail fast.
+
 ## Markers
 
 | Marker | Meaning | Where it runs |

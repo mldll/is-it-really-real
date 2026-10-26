@@ -5,7 +5,8 @@ with BadInputError (exit 2) so that nothing is written. An accepted item cites a
 regular file inside the run (its sha256 recorded), a pointer that resolves, a quote that occurs
 in the file, a canonical origin, and a strength within its kind's cap (clamped above it).
 Acceptance says the citation is real, not that the evidence is right: weight and verdict come
-from the rules (M1-04, M1-05). Gate tags are computed by M1-03 and are empty here.
+from the rules (M1-04, M1-05). Gate tags are computed from the same bytes by the predicates of
+`board_gates` (M1-03).
 """
 
 import hashlib
@@ -19,6 +20,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from irr_common.board_gates import evaluate_gate_bytes
 from irr_common.board_model import (
     AI_DETECTOR_PREFIX,
     BOARD_FILE,
@@ -261,8 +263,10 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     envelope of this run, pointer (only for `.json`, must resolve), quote (required for `read`;
     any quote given must occur in the file as whole words, at least 8 normalised characters,
     below the pointer when one is given). Raises BadInputError (exit 2) or RefusedError
-    (exit 4, oversized checked file) on the first failure. The input board is
-    not changed and its revision is not touched (`save_board` does that).
+    (exit 4, oversized checked file, which includes every cited `.json` file) on the first
+    failure. Gate tags are then computed from the bytes that were hashed
+    (`board_gates.evaluate_gate_bytes`); predicate warnings are added to the result's notes.
+    The input board is not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
     if len(spec.why) > WHY_MAX or is_blank(spec.why):
@@ -286,7 +290,13 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     if spec.quote is not None:
         check_quote_suffix(spec.file)
     path, canonical = resolve_cited_file(run, spec.file)
-    keep = spec.pointer is not None or spec.quote is not None or spec.kind == "computed"
+    # A .json file may be an envelope that yields gate tags, computed from these same bytes.
+    keep = (
+        spec.pointer is not None
+        or spec.quote is not None
+        or spec.kind == "computed"
+        or Path(canonical).suffix.lower() == ".json"
+    )
     sha256, data = read_cited_file(path, canonical, keep=keep)
     if data is not None:
         if spec.kind == "computed":
@@ -310,9 +320,12 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
             origin=origin,
             family=family,
             why=spec.why,
-            gate_tags=[],  # computed from the cited file by the gate registry (M1-03)
         )
     except ValidationError as err:
         raise BadInputError(f"invalid evidence: {format_validation_error(err)}") from err
+    if data is not None:
+        gates = evaluate_gate_bytes(data, evidence, board)
+        evidence = evidence.model_copy(update={"gate_tags": sorted(gates.tags)})
+        notes = [*notes, *gates.warnings]
     updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
     return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)

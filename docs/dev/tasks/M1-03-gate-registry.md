@@ -1,6 +1,6 @@
 # M1-03: Gate predicate registry
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M1-02
 - Read first: `docs/EVIDENCE-RULES.md` (sections 7 and 10, invariant I9)
@@ -73,6 +73,32 @@ Rules:
 Real predicates (registered by the milestones that create their schemas).
 
 ## Decisions
+
+- **All or nothing per document.** If any predicate for the cited document raises or returns a
+  wrong type, the item gets no tags from it (not the union of the others) plus one warning per
+  failing predicate. A partial result could keep `C2PA_CAPTURE` while losing the `C2PA_AI` that
+  would make it a conflict. Module docstring of `board_gates`.
+- **Warnings channel.** `evaluate_gates` / `evaluate_gate_bytes` return `GateEvaluation(tags,
+  warnings)`; `compute_gate_tags` (spec interface) returns the tags only. `add_evidence` appends
+  the warnings to `AddResult.notes`, which `board.py evidence add` prints. M1-06 maps them to
+  `PREDICATE_ERROR`.
+- **Same bytes.** Tags at add time are computed from the bytes that were hashed
+  (`evaluate_gate_bytes`), so every cited `.json` file is now read in full at add time and is
+  refused over `MAX_TEXT_BYTES` (16 MiB, exit 4) like other checked files. Added
+  `envelope.parse_any_envelope` (bytes variant of `read_any_envelope`, same validation).
+- **Envelope of this run only.** An envelope whose `run_id` is not the board's yields no tags and
+  a warning, like `computed` evidence (M1-02). Only `.json` files are considered.
+- **Read-only context.** `document` and `target_object` are deep read-only views
+  (`MappingProxyType`, tuples); `claims` is a `MappingProxyType` of frozen claims. Without a
+  pointer `target_object` is the envelope's `result`. A pointer that no longer resolves at
+  recomputation yields no tags and a warning.
+- **Strict mode.** "Wrong return type raises in tests" is a module flag
+  (`strict_gates_for_tests`) that `tests/conftest.py` turns on for the session; off at runtime.
+- **Test cleanup.** `clear_gates_for_tests` removes only `irr.test/*` registrations, so
+  production predicates (imported lazily from `irr_common.gates`) survive test cleanup.
+- **Stored tags typed.** `Evidence.gate_tags` is `list[GateTag]` (was any upper-case name), so a
+  board with an unknown tag no longer loads. `GateTag` lives in `board_model` (the model needs
+  it) and is re-exported by `board_gates`. `board.py` summaries show `gates <TAGS>`.
 
 ## Outcome
 

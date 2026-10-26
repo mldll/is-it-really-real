@@ -111,8 +111,9 @@ skills/is-it-really-real/
       origin.py              # canonical origin keys (offline tldextract)       (M1-02)
       textnorm.py            # quote normalisation and quote-in-file checks     (M1-02)
       jsonpointer.py         # RFC 6901 JSON pointer resolution                 (M1-02)
+      board_gates.py         # gate predicate registry, tags from cited files   (M1-03)
+      gates/                 # production gate predicates, one module per schema (M2, M3, M5)
       board_rules.py         # caps, scoring, statuses, verdict derivation      (M1)
-      board_gates.py         # gate predicate registry                          (M1)
 ```
 
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without

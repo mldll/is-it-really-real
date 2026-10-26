@@ -13,6 +13,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -66,10 +67,30 @@ KIND_CAPS: dict[str, float] = {
     "detector": 3.0,
 }
 
+
+class GateTag(StrEnum):
+    """The gate tags of EVIDENCE-RULES section 7, exactly that table.
+
+    A tag says that a cited file shows a specific kind of evidence; only the predicates of
+    `board_gates` produce tags, never the agent. A tag alone is not a verdict: the rules of
+    section 8 also need the scores.
+    """
+
+    C2PA_CAPTURE = "C2PA_CAPTURE"
+    C2PA_AI = "C2PA_AI"
+    META_AI = "META_AI"
+    NEAR_DUP = "NEAR_DUP"
+    LOCAL_EDIT = "LOCAL_EDIT"
+    EARLIER_COPY = "EARLIER_COPY"
+    ORIGIN_TRACED = "ORIGIN_TRACED"
+    ORIGIN_AI = "ORIGIN_AI"
+    CONTEXT_CONTRA = "CONTEXT_CONTRA"
+    FACTCHECK_MATCH = "FACTCHECK_MATCH"
+
+
 ClaimId = Annotated[str, Field(pattern=r"^C[1-9][0-9]*$")]
 EvidenceId = Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
 Target = Annotated[str, Field(pattern=r"^(C[1-9][0-9]*|H:authentic|H:manipulated|H:ai_generated)$")]
-GateTagName = Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]*$")]
 # Finite numbers only; strict so that JSON strings and booleans are not coerced to numbers.
 Strength = Annotated[float, Field(strict=True, ge=1.0, allow_inf_nan=False)]
 Latitude = Annotated[float, Field(strict=True, ge=-90.0, le=90.0, allow_inf_nan=False)]
@@ -250,7 +271,8 @@ class Evidence(BaseModel):
     `origin` and `family` spellings. Whether the file exists and matches `file_sha256`, whether
     `pointer` resolves and `quote` occurs are checked when an item is added
     (`board_evidence.add_evidence`) and re-checked by `board.py check`. `gate_tags` are always
-    computed by the board, never taken from the agent.
+    computed by the board (`board_gates`), never taken from the agent; stored tags are a record
+    of the add, and `check` and `verdict` recompute them from the current files (M1-06).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -269,11 +291,11 @@ class Evidence(BaseModel):
     origin: Origin
     family: Family | None = None
     why: Why
-    gate_tags: list[GateTagName] = Field(default_factory=list)
+    gate_tags: list[GateTag] = Field(default_factory=list)
 
     @field_validator("gate_tags")
     @classmethod
-    def _sorted_unique(cls, tags: list[str]) -> list[str]:
+    def _sorted_unique(cls, tags: list[GateTag]) -> list[GateTag]:
         return sorted(set(tags))
 
     @model_validator(mode="after")

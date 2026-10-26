@@ -25,7 +25,9 @@ def top_level_imports(path: Path) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize("module", sorted(IRR_COMMON.glob("*.py")), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "module", sorted(IRR_COMMON.rglob("*.py")), ids=lambda p: p.relative_to(IRR_COMMON).as_posix()
+)
 def test_irr_common_imports_only_allowed_packages(module: Path) -> None:
     allowed = set(sys.stdlib_module_names) | ALLOWED_THIRD_PARTY | {"irr_common"}
     allowed |= ALLOWED_IN_MODULE.get(module.name, set())

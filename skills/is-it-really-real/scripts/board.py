@@ -149,9 +149,10 @@ def build_parser() -> argparse.ArgumentParser:
             "the file (at least 8 characters after normalisation; .txt, .md or .json, not "
             ".html), detector/computed items name a family, the origin is valid and the "
             "strength is a finite number >= 1. A strength above the kind's cap (computed 20, "
-            "read 10, observed 3, inferred 2, detector 3) is clamped and reported. Accepted "
-            "evidence is a checked citation, not a finding: weight and verdict follow fixed "
-            "rules (docs/EVIDENCE-RULES.md)."
+            "read 10, observed 3, inferred 2, detector 3) is clamped and reported. Gate tags "
+            "are computed from the cited file (an irr output envelope of this run), never set "
+            "by the agent. Accepted evidence is a checked citation, not a finding: weight and "
+            "verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
         ),
     )
     evidence_add.add_argument(
@@ -352,9 +353,10 @@ def describe_evidence(item: Evidence) -> str:
         f" (requested {item.strength_requested:g})" if item.strength_requested is not None else ""
     )
     family = f" family {item.family}" if item.family is not None else ""
+    gates = f" gates {','.join(item.gate_tags)}" if item.gate_tags else ""
     return (
         f"{item.id} {item.direction} {item.target} {item.kind} {item.strength:g}{requested} "
-        f"{one_line(item.origin, 200)} {one_line(item.file, 300)}{family}"
+        f"{one_line(item.origin, 200)} {one_line(item.file, 300)}{family}{gates}"
     )
 
 
