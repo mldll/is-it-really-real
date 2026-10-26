@@ -199,6 +199,8 @@ def check_any_envelope(data: object, source: str) -> dict[str, Any]:
         raise BadInputError(f"{source}: invalid envelope: {err}") from err
     if not isinstance(data, dict):  # pragma: no cover - model_validate rejects non-objects
         raise BadInputError(f"{source}: envelope must be a JSON object")
+    if "schema" not in data:  # the model also accepts its field name `schema_`; files may not
+        raise BadInputError(f"{source}: invalid envelope: the key is 'schema', not 'schema_'")
     return data
 
 

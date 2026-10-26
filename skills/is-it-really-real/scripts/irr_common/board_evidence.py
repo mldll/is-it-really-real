@@ -16,7 +16,7 @@ import re
 import stat
 import unicodedata
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -40,7 +40,7 @@ from irr_common.board_model import (
     next_id,
 )
 from irr_common.cli import BadInputError, RefusedError
-from irr_common.envelope import Envelope, check_run_relative_path, parse_json_bytes
+from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
 from irr_common.origin import normalize_origin
 from irr_common.rundir import PathOutsideRunError, RunDir
@@ -197,13 +197,12 @@ def _check_computed_source(data: bytes, canonical: str, run: RunDir) -> None:
             hint="cite the irr.<script>/<n> output that measured the value",
         )
     try:
-        doc = Envelope[Any].model_validate(parse_json_bytes(data, canonical))
-    except ValidationError as err:
+        doc = parse_any_envelope(data, canonical)
+    except BadInputError as err:
         raise BadInputError(
-            f"computed evidence must cite an irr output envelope; {canonical} is not one: "
-            f"{format_validation_error(err)}"
+            f"computed evidence must cite an irr output envelope; {err.message}"
         ) from err
-    if doc.run_id != run.run_id:
+    if doc["run_id"] != run.run_id:
         raise BadInputError(f"{canonical} is the output of another run, not {run.run_id}")
 
 

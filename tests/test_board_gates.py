@@ -304,15 +304,7 @@ def everything_visible(ctx: GateContext) -> frozenset[GateTag]:
 
 def test_context_has_no_agent_chosen_fields() -> None:
     fields = set(GateContext.__dataclass_fields__)
-    assert fields == {
-        "schema",
-        "document",
-        "target_object",
-        "target",
-        "direction",
-        "kind",
-        "claims",
-    }
+    assert fields == {"schema", "document", "target_object", "target", "claims"}
 
 
 @settings(
@@ -378,7 +370,7 @@ def test_predicate_receives_the_object_at_the_pointer(run: RunDir) -> None:
     assert set(seen[3]) == {"candidates"}  # no pointer: the envelope's result
 
 
-def test_context_carries_target_direction_kind_and_claims(run: RunDir) -> None:
+def test_context_carries_target_and_claims(run: RunDir) -> None:
     seen: list[GateContext] = []
 
     def record(ctx: GateContext) -> frozenset[GateTag]:
@@ -388,12 +380,7 @@ def test_context_carries_target_direction_kind_and_claims(run: RunDir) -> None:
     register_gate(TEST_SCHEMA, record)
     add(run, target="C2", direction="supports", kind="detector", family="ela")
     (ctx,) = seen
-    assert (ctx.schema, ctx.target, ctx.direction, ctx.kind) == (
-        TEST_SCHEMA,
-        "C2",
-        "supports",
-        "detector",
-    )
+    assert (ctx.schema, ctx.target) == (TEST_SCHEMA, "C2")
     assert ctx.document["schema"] == TEST_SCHEMA
     assert sorted(ctx.claims) == ["C1", "C2"]
     value = ctx.claims["C1"].value

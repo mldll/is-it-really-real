@@ -3,8 +3,9 @@
 A gate tag says that a cited file shows a specific kind of evidence (a valid C2PA capture, an
 earlier near-duplicate, ...). Tags are never taken from the agent: predicates registered per
 output schema compute them from the cited envelope, the object at the evidence's pointer, the
-evidence's target, direction and kind, and the claims (for claim values). A predicate never sees
-`why`, `family`, `origin` or `strength`, so those fields cannot influence a tag.
+evidence's target and the claims (for the target claim's value). A predicate never sees `why`,
+`family`, `origin`, `strength`, `direction` or `kind`, so the agent's choices cannot influence a
+tag (I9); the rules of section 8 check direction and kind where they matter.
 
 Only a `.json` file that is a valid `irr` envelope of this run can yield tags; anything else
 yields none. When any predicate for the document fails (raises, or returns something other than
@@ -60,16 +61,15 @@ class GateContext:
 
     `document` is the cited envelope (dicts as read-only mappings, lists as tuples) and
     `target_object` the object at the evidence's pointer, or the envelope's `result` when the
-    evidence has no pointer. `claims` maps claim IDs to (frozen) claims. Deliberately absent:
-    `why`, `family`, `origin` and `strength`, which the agent chooses freely (invariant I9).
+    evidence has no pointer. `target` names the claim (or hypothesis) whose value applies, and
+    `claims` maps claim IDs to (frozen) claims. Deliberately absent: `why`, `family`, `origin`,
+    `strength`, `direction` and `kind`, which the agent chooses freely (invariant I9).
     """
 
     schema: str
     document: Mapping[str, Any]
     target_object: Any
     target: str
-    direction: str
-    kind: str
     claims: Mapping[str, Claim]
 
 
@@ -193,8 +193,6 @@ def evaluate_gate_bytes(data: bytes, evidence: Evidence, board: Board) -> GateEv
             document=_freeze(document),
             target_object=_freeze(target_object),
             target=evidence.target,
-            direction=evidence.direction,
-            kind=evidence.kind,
             claims=MappingProxyType({claim.id: claim for claim in board.claims}),
         )
     except (PointerError, RecursionError) as err:
@@ -205,7 +203,7 @@ def evaluate_gate_bytes(data: bytes, evidence: Evidence, board: Board) -> GateEv
     for predicate in predicates:
         try:
             result = predicate(context)
-        except Exception as err:  # a predicate bug must never crash the board or yield a tag
+        except (Exception, SystemExit) as err:  # a predicate bug never crashes or yields a tag
             warnings.append(
                 f"{evidence.id}: gate predicate {_name(predicate)} for {schema} raised "
                 f"{type(err).__name__}; no gate tags from {file}"
