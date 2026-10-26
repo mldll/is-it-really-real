@@ -146,6 +146,9 @@ Evidence (M1-02), gates (M1-03), merges and scoring (M1-04), verdicts (M1-05/06)
     agent-set gate tags on load (M1-03 computes tags, M1-06 `check` reports `GATES_CHANGED`) and
     non-normalised origins (M1-02 `normalize_origin`). Noted in those specs under "Carried over".
 
+15. Decisions 1 (claimed context as untrusted text), 3 (circle and name together) and 13
+    (file-free add-time rules enforced at load) were approved by the maintainer on 2026-10-26.
+
 ## Outcome
 
 `irr_common/board_model.py` (board, subject, claim, time/place values, evidence and merge
@@ -162,9 +165,8 @@ already enforces the file-free add-time rules (Decision 13). Tests: `tests/test_
   run become realistic - by: any.
 - `board.py init` requires an empty run directory. If `intake.py` (M2-06) creates the run before
   the board, `init` must accept a run that has intake outputs but no board - by: M2-00.
-- `PlaceValue` accepts a circle and a name together (Decision 3); EVIDENCE-RULES section 2 reads
-  "`{lat, lon, radius_m}` or `{name}`". The maintainer to confirm the "or" is inclusive, or the
-  wording is clarified - by: M1-08.
+- Done: `PlaceValue` accepts a circle and a name together (Decision 3); the maintainer confirmed
+  the inclusive reading on 2026-10-26 and EVIDENCE-RULES section 2 now says so.
 - `Evidence.origin` checks only length; the origin forms of EVIDENCE-RULES section 5 belong to
   `normalize_origin` - by: M1-02.
 - `PlaceValue.name` and claim text accept control characters (shown stripped by `show`); reject

@@ -24,7 +24,7 @@ an ADR. Rationale for the rules is in `docs/research/verification-landscape.md` 
 | `id` | auto | `C1`, `C2`, ... in creation order |
 | `kind` | yes | `time`, `place`, `event`, `source`, `other` |
 | `text` | yes | the claim as a neutral statement, at most 300 characters |
-| `value` | no | structured value: `time` → `{"start": ISO-8601, "end": ISO-8601}`; `place` → `{"lat": float, "lon": float, "radius_m": float}` or `{"name": str}` |
+| `value` | no | structured value: `time` → `{"start": ISO-8601, "end": ISO-8601}`; `place` → `{"lat": float, "lon": float, "radius_m": float}`, `{"name": str}`, or both in one object (`lat`, `lon` and `radius_m` always together, `radius_m` > 0; the name is not geocoded or checked against the coordinates) |
 
 Claims are rewritten into neutral statements: "The photo was taken on 2026-03-01 in city X",
 never "Why did X happen on 2026-03-01?" (false-premise framing).
