@@ -274,7 +274,7 @@ def test_four_detector_groups_contribute_exactly_ln5() -> None:
     assert math.isclose(math.fsum(g.contribution for g in score.groups), math.log(5))
     assert all(math.isclose(g.contribution, math.log(5) / 4) for g in score.groups)
     assert all(g.strength == 3.0 for g in score.groups)
-    assert math.isclose(score.score, math.log(5))
+    assert score.score == math.log(5)  # exact: the cap is applied in exact arithmetic
 
 
 def test_detector_contributions_below_the_cap_are_not_scaled() -> None:

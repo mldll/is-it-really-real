@@ -50,7 +50,8 @@ origin into itself, or creating a merge that already holds, exits 2.
 
 Detector cap: within each target and direction, if the sum of `detector` group contributions
 exceeds ln(5), scale those contributions proportionally so their sum equals ln(5); record the
-scaled values in `contribution`.
+scaled values in `contribution`. (As built, only each group's detector excess is scaled:
+Decision 2.)
 
 ## Acceptance criteria
 
@@ -122,7 +123,7 @@ Statuses, gates in verdicts, confidence (M1-05).
    target not on the board (a `check` violation, still shown); a target without evidence
    scores 0.
 7. **Determinism**: groups sorted by `(direction, origin, family_or_kind)`, evidence IDs by
-   number, score summed with `math.fsum`; union-find roots are always the smallest member, so
+   number, score one exact `Fraction` sum rounded once (Decision 3); union-find roots are always the smallest member, so
    neither merge order nor the side of a merge matters.
 8. `board.py show` lists merges (`<from> copies <into> (<file>)`).
 9. **M1-02 fix found by the auditor:** `resolve_cited_file` maps an `OSError` on the cited path
@@ -149,5 +150,9 @@ exit-70 path in `resolve_cited_file` (Decision 9).
   file must be fetched from one of the two origins, once B-013 records URLs).
 - (M3-00, with B-013) Origins of `observed`/`inferred` items are agent-typed too; the same weak
   evidence filed under invented origins forms several groups (bounded by the kind caps).
+- (M1-05) Use `TargetScore.score` for thresholds, never a re-added sum of the rounded group
+  fields (`contribution`, `detector_contribution`), which can differ in the last digit.
+- (any) `FAMILY_RE` could refuse kind names (`read`, `observed`, `inferred`) as families; today
+  such a family joins that kind's group, which can only undercount.
 - (M1-06) `check` could report self-merges and duplicate merges in a hand-edited `board.json`
   (scoring handles them harmlessly).
