@@ -1,6 +1,6 @@
 # M1-01: Board data model, persistence, claims
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M0-03
 - Read first: `docs/EVIDENCE-RULES.md` (sections 1-3), `docs/SCRIPT-CONTRACT.md`
@@ -127,8 +127,33 @@ Evidence (M1-02), gates (M1-03), merges and scoring (M1-04), verdicts (M1-05/06)
     before creating the run. Times whose UTC conversion overflows (`0001-01-01T00:00+01:00`)
     exit 2. `show` drops control and format characters (ANSI escapes, bidi overrides,
     zero-width) from claim text and the context preview (`board.one_line`).
+12. Evidence-auditor findings fixed (tests in `tests/adversarial/`): ISO-8601 is parsed with
+    `datetime.fromisoformat`, so numeric strings are not read as Unix timestamps; subjects are
+    deduplicated by sha256 before copying; `check_run_relative_path` also refuses colons (Windows
+    drive paths) and control characters, and `init` refuses such subject file names before
+    creating the run; pointers must use only `~0`/`~1` escapes; `RUN_ID_RE` uses ASCII digits;
+    `add_claim` never reuses an ID that an evidence target still names; blank means "no visible
+    character"; `revision` is a strict integer; board envelopes must have `tool` `board` and
+    `inputs` equal to the subject files; `envelope._load_json` refuses duplicate keys and
+    NaN/Infinity and maps digit-limit and recursion errors to exit 2 (part of B-003; the size
+    limit is still open).
+13. The add-time rules of EVIDENCE-RULES sections 3-4 that need no file are enforced by the
+    `Evidence` model, so a hand-edited `board.json` cannot skip them: strength at most
+    `KIND_CAPS[kind]`, `strength_requested` only with a clamped strength, `read` needs `quote`,
+    `detector`/`computed` need `family`. `KIND_CAPS` therefore lives in `board_model.py`
+    (M1-02's spec names it in `board_evidence.py`; M1-02 imports it).
+14. Two auditor findings belong to later tasks and are strict `xfail` tests naming their owner:
+    agent-set gate tags on load (M1-03 computes tags, M1-06 `check` reports `GATES_CHANGED`) and
+    non-normalised origins (M1-02 `normalize_origin`). Noted in those specs under "Carried over".
 
 ## Outcome
+
+`irr_common/board_model.py` (board, subject, claim, time/place values, evidence and merge
+shapes, `add_claim`, `next_id`), `irr_common/board_store.py` (`board.json` as an `irr.board/1`
+envelope, revision-checked atomic saves) and `scripts/board.py` (`init`, `claim add`, `show`).
+Deviations: the claimed context is stored as untrusted text (Decision 1), and the Evidence model
+already enforces the file-free add-time rules (Decision 13). Tests: `tests/test_board_model.py`,
+`tests/test_board_cli_basic.py`, `tests/adversarial/test_board_*.py`.
 
 ## Follow-ups
 
@@ -144,3 +169,4 @@ Evidence (M1-02), gates (M1-03), merges and scoring (M1-04), verdicts (M1-05/06)
   `normalize_origin` - by: M1-02.
 - `PlaceValue.name` and claim text accept control characters (shown stripped by `show`); reject
   Unicode Cc characters at input if they cause trouble elsewhere - by: any.
+- `envelope._load_json` still has no size limit (rest of B-003) - by: any.

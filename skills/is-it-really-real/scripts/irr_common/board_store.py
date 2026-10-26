@@ -51,6 +51,8 @@ def load_board_envelope(run: RunDir) -> Envelope[Board]:
     if doc.schema_ != BOARD_SCHEMA:
         raise BadInputError(f"{path}: schema is {doc.schema_!r}, expected {BOARD_SCHEMA!r}")
     board = doc.result
+    if doc.tool != BOARD_TOOL or doc.inputs != board.subject.files:
+        raise BadInputError(f"{path}: envelope does not match the board (tool or inputs)")
     if doc.run_id != run.run_id or board.run_id != run.run_id:
         raise BadInputError(f"{path}: board belongs to another run, not {run.run_id}")
     if board.revision < 1:

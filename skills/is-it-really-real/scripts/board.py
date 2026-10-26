@@ -51,7 +51,8 @@ from irr_common.board_store import (
     save_board,
 )
 from irr_common.cli import BadInputError, ExitCode, print_summary, run_main
-from irr_common.envelope import RUN_ID_RE, InputRef, UntrustedText
+from irr_common.envelope import RUN_ID_RE, InputRef, UntrustedText, check_run_relative_path
+from irr_common.hashing import sha256_file
 from irr_common.jsonio import canonical_dumps
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
@@ -161,9 +162,18 @@ def open_run_for_init(target: Path, first_subject: Path) -> RunDir:
 
 def cmd_init(args: argparse.Namespace) -> int:
     subjects: list[Path] = args.subject
+    unique: dict[str, Path] = {}  # sha256 -> first path with that content
     for path in subjects:
         if not path.is_file():
             raise BadInputError(f"subject is not a readable file: {path}")
+        try:
+            check_run_relative_path(f"input/{path.name}")
+        except ValueError as err:
+            raise BadInputError(
+                f"unsupported subject file name {path.name!r}: {err}",
+                hint="rename the file (no colons or control characters)",
+            ) from err
+        unique.setdefault(sha256_file(path), path)
     context: str = args.context
     if len(context) > CONTEXT_MAX:
         raise BadInputError(
@@ -175,11 +185,8 @@ def cmd_init(args: argparse.Namespace) -> int:
     except ValidationError as err:
         raise BadInputError(f"invalid --context: {format_validation_error(err)}") from err
     run = open_run_for_init(args.run, subjects[0])
-    refs: list[InputRef] = []
-    for path in subjects:
-        ref = run.copy_input(path)
-        if ref not in refs:  # the same content twice is one subject file
-            refs.append(ref)
+    # The same content under two names is one subject file (the first name given).
+    refs: list[InputRef] = [run.copy_input(path) for path in unique.values()]
     board = Board(
         mode=args.mode,
         run_id=run.run_id,

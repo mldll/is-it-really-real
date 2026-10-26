@@ -66,6 +66,10 @@ From the M0 backlog (`board.py` is the first script that takes `--run` and write
 - B-002: reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with
   `RunDir.open`, which requires an existing run.
 
+- From M1-01: `tests/adversarial/test_board_load_trust.py::test_agent_set_gate_tags_are_not_trusted_on_load`
+  is a strict `xfail`. Hand-written gate tags must not survive `check`/`verdict` (`GATES_CHANGED`);
+  rewrite the test against `check` and drop the marker.
+
 ## Out of scope
 
 Report rendering (M6-02).

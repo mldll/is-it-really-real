@@ -8,6 +8,7 @@ M1-05). A board that validates is well-formed, not trustworthy.
 """
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -38,6 +39,14 @@ CONTEXT_MAX = 2000
 WHY_MAX = 500
 PLACE_NAME_MAX = 200
 ORIGIN_MAX = 200
+# Maximum strength per evidence kind (EVIDENCE-RULES section 4).
+KIND_CAPS: dict[str, float] = {
+    "computed": 20.0,
+    "read": 10.0,
+    "observed": 3.0,
+    "inferred": 2.0,
+    "detector": 3.0,
+}
 
 ClaimId = Annotated[str, Field(pattern=r"^C[1-9][0-9]*$")]
 EvidenceId = Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
@@ -50,6 +59,11 @@ Longitude = Annotated[float, Field(strict=True, ge=-180.0, le=180.0, allow_inf_n
 Radius = Annotated[float, Field(strict=True, gt=0.0, allow_inf_nan=False)]
 Why = Annotated[str, Field(min_length=1, max_length=WHY_MAX)]
 Origin = Annotated[str, Field(min_length=1, max_length=ORIGIN_MAX)]
+
+
+def _is_blank(text: str) -> bool:
+    """True if `text` has no visible character (only whitespace, control or format characters)."""
+    return all(ch.isspace() or unicodedata.category(ch)[0] == "C" for ch in text)
 
 
 class TimeValue(BaseModel):
@@ -67,10 +81,16 @@ class TimeValue(BaseModel):
     @field_validator("start", "end", mode="before")
     @classmethod
     def _iso_string(cls, value: object) -> object:
-        # Pydantic would also read numbers as Unix timestamps; claims use ISO-8601 only.
-        if not isinstance(value, str | datetime):
-            raise ValueError("must be an ISO-8601 string with a timezone, e.g. 2026-03-01T12:00Z")
-        return value
+        # Pydantic would also read numbers and numeric strings as Unix timestamps; claims use
+        # ISO-8601 only, so strings are parsed here.
+        if isinstance(value, datetime):
+            return value
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value)
+            except ValueError:
+                pass
+        raise ValueError("must be an ISO-8601 string with a timezone, e.g. 2026-03-01T12:00Z")
 
     @field_validator("start", "end")
     @classmethod
@@ -110,7 +130,7 @@ class PlaceValue(BaseModel):
     @field_validator("name")
     @classmethod
     def _not_blank(cls, value: str | None) -> str | None:
-        if value is not None and not value.strip():
+        if value is not None and _is_blank(value):
             raise ValueError("name must not be blank")
         return value
 
@@ -145,7 +165,7 @@ class Claim(BaseModel):
     @field_validator("text")
     @classmethod
     def _not_blank(cls, value: str) -> str:
-        if not value.strip():
+        if _is_blank(value):
             raise ValueError("text must not be blank")
         return value
 
@@ -208,7 +228,8 @@ class Evidence(BaseModel):
     strength_requested: Strength | None = None
     file: RunRelativePath
     file_sha256: Sha256Hex
-    pointer: Annotated[str, Field(pattern=r"^(/.*)?$")] | None = None
+    # RFC 6901 syntax: "" or "/"-separated tokens whose only escapes are ~0 and ~1.
+    pointer: Annotated[str, Field(pattern=r"^(/([^~]|~[01])*)?$")] | None = None
     quote: Annotated[str, Field(min_length=1)] | None = None
     origin: Origin
     family: Annotated[str, Field(min_length=1)] | None = None
@@ -219,6 +240,22 @@ class Evidence(BaseModel):
     @classmethod
     def _sorted_unique(cls, tags: list[str]) -> list[str]:
         return sorted(set(tags))
+
+    @model_validator(mode="after")
+    def _add_time_rules(self) -> "Evidence":
+        # The rules of section 3 that need no file: a hand-edited board.json cannot skip them.
+        cap = KIND_CAPS[self.kind]
+        if self.strength > cap:
+            raise ValueError(f"strength {self.strength:g} is above the cap {cap:g} of {self.kind}")
+        if self.strength_requested is not None and not (
+            self.strength == cap and self.strength_requested > cap
+        ):
+            raise ValueError("strength_requested is kept only when the strength was clamped")
+        if self.kind == "read" and self.quote is None:
+            raise ValueError("read evidence needs a quote")
+        if self.kind in ("detector", "computed") and self.family is None:
+            raise ValueError(f"{self.kind} evidence needs a family")
+        return self
 
 
 class OriginMerge(BaseModel):
@@ -251,7 +288,7 @@ class Board(BaseModel):
 
     mode: Mode
     run_id: str = Field(pattern=RUN_ID_RE)
-    revision: int = Field(ge=0)
+    revision: int = Field(strict=True, ge=0)
     subject: Subject
     claims: list[Claim] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
@@ -323,7 +360,8 @@ def add_claim(
     Raises BadInputError (exit 2) for blank text, text over 300 characters (never truncated),
     or a value that does not fit the kind.
     """
-    claim_id = next_id("C", (c.id for c in board.claims))
+    # Evidence targets count too: a claim removed by hand must not hand its ID to a new claim.
+    claim_id = next_id("C", [*(c.id for c in board.claims), *(e.target for e in board.evidence)])
     try:
         claim = Claim(id=claim_id, kind=kind, text=text, value=value)
     except ValidationError as err:

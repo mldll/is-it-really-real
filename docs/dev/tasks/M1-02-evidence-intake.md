@@ -79,6 +79,17 @@ hypothesis ID. `.html` files are not accepted for `read` until M3-02 adds visibl
    and out-of-range indices do not resolve.
 6. The board's `revision` increases by one per successful add and is unchanged after a rejection.
 
+## Carried over
+
+From M1-01:
+
+- `KIND_CAPS` and the file-free add-time rules (cap, clamp consistency, `read` quote, `family`)
+  already live in `irr_common/board_model.py` (`Evidence` validator); import them, do not
+  duplicate them.
+- `tests/adversarial/test_board_load_trust.py::test_non_normalised_origin_is_not_loaded` is a
+  strict `xfail`: once `normalize_origin` exists, a board whose origins are not normalised must
+  be refused at load (or reported by `check`); make the test pass and drop the marker.
+
 ## Out of scope
 
 Gate tag computation (M1-03, stored as an empty set here), origin merges and scoring (M1-04).
