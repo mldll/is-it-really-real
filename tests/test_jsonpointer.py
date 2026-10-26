@@ -71,6 +71,7 @@ def test_array_indices_and_nesting() -> None:
         "foo",  # must start with "/"
         "/m~2n",  # invalid escape
         "/m~",  # dangling tilde
+        "/foo/" + "1" * 5000,  # over Python's int digit limit: still a PointerError
     ],
 )
 def test_unresolvable_pointers_raise(pointer: str) -> None:

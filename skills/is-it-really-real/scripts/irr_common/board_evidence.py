@@ -67,7 +67,7 @@ class EvidenceSpec(BaseModel):
     target: str
     direction: Direction
     kind: EvidenceKind
-    strength: float
+    strength: Annotated[float, Field(strict=True)]
     file: str
     pointer: str | None = None
     quote: str | None = None
@@ -139,7 +139,7 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
     if not resolved.is_file():
         what = "a directory" if resolved.is_dir() else "missing" if not resolved.exists() else ""
         raise BadInputError(f"cited file is {what or 'not a regular file'}: {canonical}")
-    if canonical == BOARD_FILE:
+    if canonical.casefold() == BOARD_FILE:  # BOARD.json names it on case-insensitive systems
         raise BadInputError(f"{BOARD_FILE} cannot be cited: it changes with every save")
     return resolved, canonical
 

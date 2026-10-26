@@ -8,7 +8,9 @@ refuses (at add time and at load) any origin that is not in it.
 Registrable domains come from tldextract's bundled Public Suffix List snapshot, ICANN section
 only, with no network fetch and no cache on disk. Hosts under a private suffix (`github.io`,
 `blogspot.com`) therefore collapse to that suffix's owner domain: separate sites there count as
-one origin, which can understate independence but never overstates it. A newer tldextract
+one origin, which can understate independence but never overstates it. Internationalised
+names are converted with Python's IDNA 2003 codec (`fa\u00df.de` becomes `fass.de`, unlike
+browsers), which can also merge distinct sources but never splits one. A newer tldextract
 may ship a newer list, which can change the canonical form of a rare domain.
 """
 
@@ -93,7 +95,7 @@ def _normalize(raw: str) -> str:
         key = f"domain:{_registrable_domain(rest)}"
     elif prefix == "account":
         platform, slash, handle = rest.partition("/")
-        handle = handle.removeprefix("@")
+        handle = handle.lstrip("@")
         if not slash or not _NAME_RE.fullmatch(platform) or not _HANDLE_RE.fullmatch(handle):
             raise ValueError("an account origin is account:<platform>/<handle>")
         key = f"account:{platform}/{handle}"
@@ -115,7 +117,7 @@ def normalize_origin(raw: str) -> str:
     `service:<name>`. The result is lowercase; surrounding whitespace is dropped. A domain
     value may be a host or a URL: scheme, user, port, path, query and subdomains are dropped,
     internationalised names are converted to ASCII (`xn--`), and IP addresses, local names and
-    bare public suffixes are refused. A leading `@` of an account handle is dropped. No network
+    bare public suffixes are refused. Leading `@` of an account handle are dropped. No network
     access happens. Raises BadInputError (exit 2) naming the problem.
 
     The key identifies a source, not its reliability: two keys can still be copies of each

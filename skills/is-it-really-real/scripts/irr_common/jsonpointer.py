@@ -56,12 +56,13 @@ def resolve_pointer(document: object, pointer: str) -> object:
         elif isinstance(current, list):
             if not _INDEX_RE.fullmatch(token):
                 raise PointerError(f"pointer {pointer!r}: {token!r} is not an array index")
-            index = int(token)
-            if index >= len(current):
+            # Compared by length first: int() refuses strings over Python's digit limit.
+            if len(token) > len(str(len(current))) or int(token) >= len(current):
                 raise PointerError(
-                    f"pointer {pointer!r}: index {index} out of range ({len(current)} elements)"
+                    f"pointer {pointer!r}: index {token[:20]} out of range "
+                    f"({len(current)} elements)"
                 )
-            current = current[index]
+            current = current[int(token)]
         else:
             raise PointerError(f"pointer {pointer!r}: no value below depth {depth - 1}")
     return current

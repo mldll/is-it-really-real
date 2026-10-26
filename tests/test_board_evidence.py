@@ -386,6 +386,13 @@ def test_html_rejection_hints_at_extracted_text(
     assert ".txt" in err
 
 
+def test_spec_strength_is_strict() -> None:
+    with pytest.raises(ValueError, match="strength"):
+        spec(strength=True)
+    with pytest.raises(ValueError, match="strength"):
+        spec(strength="4")
+
+
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf, 0.5, -2.0, 0.0])
 def test_add_evidence_rejects_bad_strengths(run: RunDir, value: float) -> None:
     with pytest.raises(BadInputError):
@@ -410,6 +417,7 @@ def test_add_evidence_rejects_bad_strengths(run: RunDir, value: float) -> None:
         ("  domain:example.com ", "domain:example.com"),
         ("account:X/SomeHandle", "account:x/somehandle"),
         ("account:x/@SomeHandle", "account:x/somehandle"),
+        ("account:x/@@foo", "account:x/foo"),
         ("account:mastodon.social/Some_User", "account:mastodon.social/some_user"),
         ("service:Open-Meteo", "service:open-meteo"),
         ("SUBJECT", "subject"),

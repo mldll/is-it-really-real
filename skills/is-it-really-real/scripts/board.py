@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pydantic>=2.7", "tldextract>=5.1"]
+# dependencies = ["pydantic>=2.7", "tldextract>=5.3"]
 # ///
 """The evidence board of a run: subject, claimed context, claims and evidence.
 
@@ -354,7 +354,7 @@ def describe_evidence(item: Evidence) -> str:
     family = f" family {item.family}" if item.family is not None else ""
     return (
         f"{item.id} {item.direction} {item.target} {item.kind} {item.strength:g}{requested} "
-        f"{one_line(item.origin, 200)} {item.file}{family}"
+        f"{one_line(item.origin, 200)} {one_line(item.file, 300)}{family}"
     )
 
 
