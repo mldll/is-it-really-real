@@ -167,7 +167,7 @@ def read_envelope(path: Path, result_model: type[ResultT]) -> Envelope[ResultT]:
 
     Raises BadInputError (exit 2) if the file is missing, not JSON, or fails validation.
     """
-    data = _load_json(path)
+    data = load_json(path)
     try:
         return Envelope[result_model].model_validate(data)  # type: ignore[valid-type]
     except ValidationError as err:
@@ -180,7 +180,7 @@ def read_any_envelope(path: Path) -> dict[str, Any]:
     `result` is returned as parsed JSON without validation; callers that rely on its shape
     must validate it themselves (or use `read_envelope`).
     """
-    data = _load_json(path)
+    data = load_json(path)
     try:
         Envelope[Any].model_validate(data)
     except ValidationError as err:
@@ -202,23 +202,34 @@ def _no_constant(name: str) -> object:
     raise ValueError(f"{name} is not valid JSON")
 
 
-def _load_json(path: Path) -> object:
+def load_json(path: Path) -> object:
     """Parse strict JSON: duplicate keys and NaN/Infinity are refused, like any parse error.
 
     Every failure, including integers over Python's digit limit and nesting too deep to parse,
     raises BadInputError (exit 2), never an internal error.
     """
     try:
-        text = path.read_text(encoding="utf-8")
+        data = path.read_bytes()
     except OSError as err:
         raise BadInputError(f"{path}: cannot read file: {err.strerror or err}") from err
+    return parse_json_bytes(data, str(path))
+
+
+def parse_json_bytes(data: bytes, source: str) -> object:
+    """Parse UTF-8 bytes as strict JSON, as `load_json` does; `source` names them in errors.
+
+    For callers that must check the same bytes they hash (evidence intake). A UTF-8 BOM is
+    refused like any other non-JSON byte.
+    """
+    try:
+        text = data.decode("utf-8")
     except UnicodeDecodeError as err:
-        raise BadInputError(f"{path}: not UTF-8 text") from err
+        raise BadInputError(f"{source}: not UTF-8 text") from err
     try:
         return json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_no_constant)
     except json.JSONDecodeError as err:
-        raise BadInputError(f"{path}: not valid JSON: {err}") from err
+        raise BadInputError(f"{source}: not valid JSON: {err}") from err
     except ValueError as err:  # duplicate keys, NaN, integer digit limit
-        raise BadInputError(f"{path}: not valid JSON: {err}") from err
+        raise BadInputError(f"{source}: not valid JSON: {err}") from err
     except RecursionError as err:
-        raise BadInputError(f"{path}: not valid JSON: nested too deeply") from err
+        raise BadInputError(f"{source}: not valid JSON: nested too deeply") from err

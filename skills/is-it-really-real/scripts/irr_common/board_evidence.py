@@ -1,0 +1,318 @@
+"""Evidence intake: the add-time rules of EVIDENCE-RULES sections 3-5.
+
+`add_evidence` turns an agent's `EvidenceSpec` into a stored `Evidence` item, or refuses it
+with BadInputError (exit 2) so that nothing is written. An accepted item cites an existing
+regular file inside the run (its sha256 recorded), a pointer that resolves, a quote that occurs
+in the file, a canonical origin, and a strength within its kind's cap (clamped above it).
+Acceptance says the citation is real, not that the evidence is right: weight and verdict come
+from the rules (M1-04, M1-05). Gate tags are computed by M1-03 and are empty here.
+"""
+
+import hashlib
+import math
+import os
+import re
+import stat
+import unicodedata
+from pathlib import Path
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from irr_common.board_model import (
+    AI_DETECTOR_PREFIX,
+    BOARD_FILE,
+    FAMILY_MAX,
+    FAMILY_RE,
+    HYPOTHESIS_IDS,
+    KIND_CAPS,
+    QUOTE_MAX,
+    QUOTE_MIN_CHARS,
+    WHY_MAX,
+    Board,
+    Direction,
+    Evidence,
+    EvidenceKind,
+    format_validation_error,
+    is_blank,
+    next_id,
+)
+from irr_common.cli import BadInputError, RefusedError
+from irr_common.envelope import Envelope, check_run_relative_path, parse_json_bytes
+from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
+from irr_common.origin import normalize_origin
+from irr_common.rundir import PathOutsideRunError, RunDir
+from irr_common.textnorm import MAX_TEXT_BYTES, check_quote_suffix, normalize_text, quote_in_bytes
+
+__all__ = [
+    "KIND_CAPS",
+    "QUOTE_MIN_CHARS",
+    "AddResult",
+    "EvidenceSpec",
+    "add_evidence",
+    "normalize_family",
+    "normalize_origin",
+    "read_cited_file",
+    "resolve_cited_file",
+]
+
+
+class EvidenceSpec(BaseModel):
+    """What the agent asks to add; every field is checked by `add_evidence`.
+
+    `strength` is the likelihood ratio in `direction` before the kind's cap; `file` is relative
+    to the run directory; `origin` may be given in any spelling `normalize_origin` accepts.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    target: str
+    direction: Direction
+    kind: EvidenceKind
+    strength: Annotated[float, Field(strict=True)]
+    file: str
+    pointer: str | None = None
+    quote: str | None = None
+    origin: str
+    family: str | None = None
+    why: str
+
+
+class AddResult(BaseModel):
+    """The stored item, whether its strength was clamped, and notes for the summary."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    evidence: Evidence
+    clamped: bool
+    notes: Annotated[list[str], Field(default_factory=list)]
+
+
+def normalize_family(raw: str) -> str:
+    """Return the canonical spelling of a method family (`ela`, `ai-detector:<name>`).
+
+    NFKC, lower-cased, surrounding whitespace dropped; then it must match `FAMILY_RE`
+    (letters, digits, `.`, `_`, `-`, one optional `:`). Raises BadInputError otherwise. The
+    family groups items (section 5); it says nothing about the method's reliability.
+    """
+    family = unicodedata.normalize("NFKC", raw).lower().strip()
+    if len(family) > FAMILY_MAX or not re.fullmatch(FAMILY_RE, family):
+        raise BadInputError(
+            f"invalid family {raw!r}",
+            hint="e.g. c2pa, exif, match, wayback, ela, ai-detector:<name> (lowercase, no spaces)",
+        )
+    return family
+
+
+def _is_link(path: Path) -> bool:
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
+    return path.is_symlink() or bool(isjunction is not None and isjunction(path))
+
+
+def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
+    """Return the absolute path and the canonical run-relative path of a cited file.
+
+    The file must be a regular file inside the run, reached without any symlink or junction
+    (also one that stays inside: the cited path must keep naming the same file for `check`),
+    and must not be `board.json`. `.` segments are dropped. Every refusal, including an
+    escape from the run, is BadInputError (exit 2): EVIDENCE-RULES section 3 rejects such
+    evidence as invalid input. Hard links are refused when the file is read (`read_cited_file`).
+    """
+    try:
+        check_run_relative_path(rel)
+    except ValueError as err:
+        raise BadInputError(f"invalid --file {rel!r}: {err}") from err
+    parts = [part for part in rel.split("/") if part != "."]
+    if not parts:
+        raise BadInputError(f"invalid --file {rel!r}: names the run directory itself")
+    canonical = "/".join(parts)
+    try:
+        resolved = run.resolve_inside(canonical)
+    except PathOutsideRunError as err:
+        raise BadInputError(err.message, hint="cite a file inside the run directory") from err
+    current = run.path
+    for part in parts:
+        current = current / part
+        if _is_link(current):
+            raise BadInputError(
+                f"cited path contains a symlink: {current.relative_to(run.path).as_posix()}",
+                hint="cite the file itself, inside the run directory",
+            )
+    if not resolved.is_file():
+        what = "a directory" if resolved.is_dir() else "missing" if not resolved.exists() else ""
+        raise BadInputError(f"cited file is {what or 'not a regular file'}: {canonical}")
+    if canonical.casefold() == BOARD_FILE:  # BOARD.json names it on case-insensitive systems
+        raise BadInputError(f"{BOARD_FILE} cannot be cited: it changes with every save")
+    return resolved, canonical
+
+
+def read_cited_file(path: Path, canonical: str, *, keep: bool) -> tuple[str, bytes | None]:
+    """Read a cited file once; return its sha256 and, with `keep`, its bytes.
+
+    Checks run on the kept bytes, so the recorded hash is of exactly the content that was
+    verified, even if the file changes meanwhile. The file is opened without following a final
+    symlink (where the platform allows) and must be a regular file with a single link: a hard
+    link shares its data with a path that may lie outside the run. With `keep`, files over
+    `MAX_TEXT_BYTES` are refused (RefusedError, exit 4).
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as err:
+        raise BadInputError(f"cannot open cited file {canonical}: {err.strerror or err}") from err
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise BadInputError(f"cited file is not a regular file: {canonical}")
+        if info.st_nlink != 1:
+            raise BadInputError(
+                f"cited file has {info.st_nlink} hard links: {canonical}",
+                hint="cite a plain copy; a hard link shares its data with another path",
+            )
+        digest = hashlib.sha256()
+        chunks: list[bytes] = []
+        size = 0
+        while chunk := handle.read(1 << 20):
+            digest.update(chunk)
+            size += len(chunk)
+            if keep:
+                if size > MAX_TEXT_BYTES:
+                    raise RefusedError(
+                        f"{canonical} is over the {MAX_TEXT_BYTES}-byte limit for checked files",
+                        hint="cite a smaller extract of the document",
+                    )
+                chunks.append(chunk)
+    return digest.hexdigest(), b"".join(chunks) if keep else None
+
+
+def _check_computed_source(data: bytes, canonical: str, run: RunDir) -> None:
+    """Section 4: `computed` is a value measured by a project script, so the cited file must
+    be an `irr` output envelope of this run. This shows the file has the form of a script
+    output, not that a script wrote it."""
+    if Path(canonical).suffix.lower() != ".json":
+        raise BadInputError(
+            f"computed evidence must cite a script output (.json envelope), not {canonical}",
+            hint="cite the irr.<script>/<n> output that measured the value",
+        )
+    try:
+        doc = Envelope[Any].model_validate(parse_json_bytes(data, canonical))
+    except ValidationError as err:
+        raise BadInputError(
+            f"computed evidence must cite an irr output envelope; {canonical} is not one: "
+            f"{format_validation_error(err)}"
+        ) from err
+    if doc.run_id != run.run_id:
+        raise BadInputError(f"{canonical} is the output of another run, not {run.run_id}")
+
+
+def _check_target(board: Board, target: str) -> None:
+    known = [*(c.id for c in board.claims), *HYPOTHESIS_IDS]
+    if target not in known:
+        raise BadInputError(f"unknown target {target!r}", hint=f"targets: {', '.join(known)}")
+
+
+def _check_strength(strength: float, kind: str) -> tuple[float, float | None, list[str]]:
+    """Return (stored strength, strength_requested or None, notes); refuse invalid values."""
+    if not math.isfinite(strength) or strength < 1.0:
+        raise BadInputError(
+            f"invalid strength {strength:g}: must be a finite likelihood ratio >= 1",
+            hint="state evidence against a target with --direction contradicts",
+        )
+    cap = KIND_CAPS[kind]
+    if strength <= cap:
+        return strength, None, []
+    return cap, strength, [f"strength {strength:g} clamped to {cap:g} for kind {kind}"]
+
+
+def _check_pointer(data: bytes, canonical: str, pointer: str) -> None:
+    if Path(canonical).suffix.lower() != ".json":
+        raise BadInputError(f"a pointer applies only to .json files, not {canonical}")
+    try:
+        resolve_pointer(parse_json_bytes(data, canonical), pointer)
+    except PointerError as err:
+        raise BadInputError(f"{canonical}: {err}") from err
+
+
+def _check_quote(data: bytes, canonical: str, quote: str, pointer: str | None) -> None:
+    if len(quote) > QUOTE_MAX:
+        raise BadInputError(f"quote is {len(quote)} characters; the limit is {QUOTE_MAX}")
+    normalised = normalize_text(quote)
+    if len(normalised) < QUOTE_MIN_CHARS:
+        raise BadInputError(
+            f"quote is {len(normalised)} characters after normalisation; at least "
+            f"{QUOTE_MIN_CHARS} are needed",
+        )
+    if not quote_in_bytes(data, canonical, quote, pointer=pointer):
+        raise BadInputError(
+            f"quote not found in {canonical}" + (f" below {pointer}" if pointer else ""),
+            hint="quote the file verbatim, whole words; only case, whitespace, quote marks and "
+            "dashes may differ",
+        )
+
+
+def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, AddResult]:
+    """Return a copy of `board` with a new evidence item `E<n>` appended, and the add result.
+
+    Checks, in order: target (an existing claim or an integrity hypothesis), `why` (1-500
+    characters, not blank), strength (finite, >= 1; above the kind's cap it is clamped and the
+    requested value kept), family (required for `detector` and `computed`; canonical spelling),
+    an `ai-detector:*` family only with kind `detector`, origin (`normalize_origin`), file
+    (`resolve_cited_file`, read once by `read_cited_file`), a `computed` item cites an output
+    envelope of this run, pointer (only for `.json`, must resolve), quote (required for `read`;
+    any quote given must occur in the file as whole words, at least 8 normalised characters,
+    below the pointer when one is given). Raises BadInputError (exit 2) or RefusedError
+    (exit 4, oversized checked file) on the first failure. The input board is
+    not changed and its revision is not touched (`save_board` does that).
+    """
+    _check_target(board, spec.target)
+    if len(spec.why) > WHY_MAX or is_blank(spec.why):
+        raise BadInputError(f"--why must be 1-{WHY_MAX} characters with visible text")
+    strength, requested, notes = _check_strength(spec.strength, spec.kind)
+    family = normalize_family(spec.family) if spec.family is not None else None
+    if family is None and spec.kind in ("detector", "computed"):
+        raise BadInputError(
+            f"{spec.kind} evidence needs --family", hint="e.g. match, exif, ela, c2pa, wayback"
+        )
+    if family is not None and family.startswith(AI_DETECTOR_PREFIX) and spec.kind != "detector":
+        raise BadInputError(f"family {family} is detector output: use --kind detector")
+    origin = normalize_origin(spec.origin)
+    if spec.pointer is not None:
+        try:
+            parse_pointer(spec.pointer)
+        except PointerError as err:
+            raise BadInputError(f"invalid --pointer: {err}") from err
+    if spec.quote is None and spec.kind == "read":
+        raise BadInputError("read evidence needs --quote: verbatim text from the cited file")
+    if spec.quote is not None:
+        check_quote_suffix(spec.file)
+    path, canonical = resolve_cited_file(run, spec.file)
+    keep = spec.pointer is not None or spec.quote is not None or spec.kind == "computed"
+    sha256, data = read_cited_file(path, canonical, keep=keep)
+    if data is not None:
+        if spec.kind == "computed":
+            _check_computed_source(data, canonical, run)
+        if spec.pointer is not None:
+            _check_pointer(data, canonical, spec.pointer)
+        if spec.quote is not None:
+            _check_quote(data, canonical, spec.quote, spec.pointer)
+    try:
+        evidence = Evidence(
+            id=next_id("E", (e.id for e in board.evidence)),
+            target=spec.target,
+            direction=spec.direction,
+            kind=spec.kind,
+            strength=strength,
+            strength_requested=requested,
+            file=canonical,
+            file_sha256=sha256,
+            pointer=spec.pointer,
+            quote=spec.quote,
+            origin=origin,
+            family=family,
+            why=spec.why,
+            gate_tags=[],  # computed from the cited file by the gate registry (M1-03)
+        )
+    except ValidationError as err:
+        raise BadInputError(f"invalid evidence: {format_validation_error(err)}") from err
+    updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
+    return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)

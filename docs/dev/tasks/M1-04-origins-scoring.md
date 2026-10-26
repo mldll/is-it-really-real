@@ -63,6 +63,16 @@ scaled values in `contribution`.
    insertion order (Hypothesis property test, invariant I4).
 7. Merge validation: missing file, file outside run, self-merge and duplicate merge exit 2.
 
+## Carried over
+
+From M1-02:
+
+- `tests/adversarial/test_board_evidence_attacks.py::test_family_on_read_items_does_not_split_one_origin`
+  is a strict `xfail`: intake stores a `family` on `read`/`observed`/`inferred` items; grouping
+  must use the kind for those kinds (or intake must refuse the family). Drop the marker.
+- Families are spelled canonically (`board_model.FAMILY_RE`) but not from a closed table;
+  decide whether one is needed.
+
 ## Out of scope
 
 Statuses, gates in verdicts, confidence (M1-05).

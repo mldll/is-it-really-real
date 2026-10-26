@@ -27,7 +27,7 @@ Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
 ## M1 Evidence board
 
 - [x] M1-01 Board data model, persistence, claims
-- [ ] M1-02 Evidence intake: kinds, caps, file hashing, pointers, quote verification
+- [x] M1-02 Evidence intake: kinds, caps, file hashing, pointers, quote verification
 - [ ] M1-03 Gate predicate registry
 - [ ] M1-04 Origins, independence and scoring
 - [ ] M1-05 Status and verdict derivation
@@ -118,7 +118,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 
 - [ ] B-001 (M0-03) Refuse `--out` paths under the run's `input/` (new files can still be written there) - by: M1-06
 - [ ] B-002 (M0-03) Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with `RunDir.open` (requires an existing run) - by: M1-06
-- [ ] B-003 (M0-03) `envelope._load_json`: add a size limit and map `RecursionError` (deeply nested JSON) to exit 2 - by: any
+- [ ] B-003 (M0-03) `envelope.load_json` (was `_load_json`): add a size limit and map `RecursionError` (deeply nested JSON) to exit 2 - by: any
 - [ ] B-004 (M0-04) `irr_common.http`: pin the checked address for the connection (DNS rebinding) before fetching URLs from untrusted pages at scale - by: M3-02
 - [ ] B-005 (M0-04) `irr_common.http`: add an overall per-call deadline (`timeout_s` is per operation; `getaddrinfo` has none) if M3 fetching needs it - by: M3-00
 - [ ] B-006 (M0-04) `irr_common.http`: refuse non-identity `content-encoding` or decode `iter_raw()` with a bound, so a compressed body cannot overshoot `max_bytes` - by: M3-02

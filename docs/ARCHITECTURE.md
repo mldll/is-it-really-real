@@ -107,6 +107,10 @@ skills/is-it-really-real/
       http.py                # cached HTTP client with offline replay           (M0-04)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
       board_store.py         # board.json load/save with revision check         (M1-01)
+      board_evidence.py      # evidence intake: cited files, caps, pointers, quotes (M1-02)
+      origin.py              # canonical origin keys (offline tldextract)       (M1-02)
+      textnorm.py            # quote normalisation and quote-in-file checks     (M1-02)
+      jsonpointer.py         # RFC 6901 JSON pointer resolution                 (M1-02)
       board_rules.py         # caps, scoring, statuses, verdict derivation      (M1)
       board_gates.py         # gate predicate registry                          (M1)
 ```
@@ -114,8 +118,9 @@ skills/is-it-really-real/
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without
 installation. Tests do the same through `tests/conftest.py`.
 
-`irr_common` currently imports only the standard library, pydantic and httpx
-(`tests/test_irr_common_imports.py`), so every script can import it with a small PEP 723 header.
+`irr_common` currently imports only the standard library, pydantic and httpx, plus tldextract in
+`origin.py` (`tests/test_irr_common_imports.py`), so every script can import it with a small PEP
+723 header.
 A task that adds a third-party import to `irr_common` (for example perceptual hashes in M2-01)
 extends that allowlist and the headers of every script that imports the module.
 
@@ -126,7 +131,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
 | `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode; optional network probes (`--network`) | optional | M0 | done |
-| `board.py` | Evidence board CLI: init, claims, evidence, origins, check, rank, verdict (done: `init`, `claim add`, `show`) | no | M1 | in progress |
+| `board.py` | Evidence board CLI: init, claims, evidence, origins, check, rank, verdict (done: `init`, `claim add`, `evidence add`, `show`) | no | M1 | in progress |
 | `intake.py` | Hashes, EXIF/XMP/IPTC, C2PA, JPEG fingerprint, thumbnails; orchestrates keyframes | no | M2 | planned |
 | `keyframes.py` | Video keyframes by scene change, deduplicated by perceptual hash | no | M2 | planned |
 | `revsearch.py` | Reverse image search: manual import, browser mode, optional paid API | yes (opt-in upload) | M3 | planned |

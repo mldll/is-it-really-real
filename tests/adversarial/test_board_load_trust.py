@@ -133,11 +133,6 @@ def test_detector_or_computed_without_family_is_not_loaded(run: RunDir, kind: st
     assert loads_or_refuses(run) is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="owned by M1-02: normalize_origin (tldextract) defines the canonical form; "
-    "load or check must refuse an origin that is not normalised",
-)
 @pytest.mark.parametrize(
     "origin",
     [

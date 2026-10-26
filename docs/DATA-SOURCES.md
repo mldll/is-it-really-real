@@ -15,6 +15,7 @@ change often.
 | OpenCV (headless) | `match.py`, `forensics.py` | ORB/SIFT features, homography, filters | PyPI `opencv-python-headless` |
 | imagehash | `intake.py`, `match.py`, `keyframes.py` | pHash/dHash | PyPI `ImageHash` |
 | astral or equivalent | `context.py` | sun position (azimuth/elevation) | pure computation |
+| tldextract | `board.py` (`irr_common/origin.py`) | registrable domain of `domain:` origins | PyPI `tldextract`; bundled Public Suffix List snapshot only (`suffix_list_urls=()`, no cache directory, ICANN section only), never fetched |
 
 ## Web services (media mode)
 
