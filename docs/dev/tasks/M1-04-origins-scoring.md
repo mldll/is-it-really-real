@@ -1,6 +1,6 @@
 # M1-04: Origins, independence and scoring
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M1-03
 - Read first: `docs/EVIDENCE-RULES.md` (sections 4-6, invariants I3 and I4)
@@ -130,6 +130,13 @@ Statuses, gates in verdicts, confidence (M1-05).
    `origins merge`.
 
 ## Outcome
+
+`irr_common/board_rules.py` holds `canonical_origins` (union-find, smallest member) and
+`score_targets` (section 5 grouping, group maximum, detector cap on each group's detector
+excess, exact rational sums rounded once). `board_evidence.add_merge` and `board.py origins merge`
+record merges with the evidence file rules; `show` lists them. Deviations from the Interface:
+`GroupContribution` gains `kind` and `detector_contribution` (Decisions 2-3). Also fixed an M1-02
+exit-70 path in `resolve_cited_file` (Decision 9).
 
 ## Follow-ups
 
