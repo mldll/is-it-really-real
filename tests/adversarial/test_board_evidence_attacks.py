@@ -351,20 +351,15 @@ def test_file_free_add_time_rule_holds_at_load(
 # --- Owned by later tasks ----------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="owned by M1-04 (grouping key family-or-kind): intake accepts a free-form family on "
-    "read/observed/inferred items; grouping must use the kind for them (or M1-02 must refuse "
-    "the family)",
-)
 def test_family_on_read_items_does_not_split_one_origin(run: RunDir) -> None:
     """Section 5 grouping and I3: one origin, one target, one direction, one kind = one group.
 
     `family` is only defined for `detector`/`computed`, yet intake stores any family on a
     `read` item. If grouping keys on "family-or-kind" literally, three `read` items from
-    `domain:example.com` with families `a`, `b`, `c` count 3 x ln 10 instead of ln 10.
+    `domain:example.com` with families `a`, `b`, `c` count 3 x ln 10 instead of ln 10. Fixed in
+    M1-04: `board_rules.group_label` uses the kind for these items.
     """
-    from irr_common.board_rules import score_targets  # type: ignore[import-not-found]
+    from irr_common.board_rules import score_targets
 
     board = load_board(run)
     for family in ("a", "b", "c"):

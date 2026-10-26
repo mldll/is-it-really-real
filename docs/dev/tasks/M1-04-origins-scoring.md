@@ -1,6 +1,6 @@
 # M1-04: Origins, independence and scoring
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M1-03
 - Read first: `docs/EVIDENCE-RULES.md` (sections 4-6, invariants I3 and I4)
@@ -79,6 +79,37 @@ Statuses, gates in verdicts, confidence (M1-05).
 
 ## Decisions
 
+1. **Family-or-kind** (`board_rules.group_label`): `computed` and `detector` items group by
+   family, `read`/`observed`/`inferred` items by kind, even when intake stored a family on them.
+   Intake keeps accepting such a family (it is harmless now). The M1-02 strict `xfail` is a
+   passing test.
+2. **Mixed groups.** A `computed` and a `detector` item of one origin and family form one group
+   (the key has no kind, as section 5 says; merging only lowers the score). The group's `kind`
+   (a field added to `GroupContribution`) is the kind of its strongest item, ties going to the
+   weaker kind, so a tie never takes detector output out of the detector cap. A detector item
+   below a stronger computed item of its group adds nothing, so nothing escapes the cap.
+3. **Closed family table: not now.** For `read`/`observed`/`inferred` the kind groups (1); for
+   `detector` the aggregate cap bounds any split. For `computed` an agent can still split one
+   output into invented families (`match`, `match-a`, ...) and count it several times. The fix
+   needs the producing scripts (M2 onwards): each schema declares the families it measures, or
+   the family is derived from the envelope. Recorded as a strict `xfail` owned by M2-00
+   (`tests/adversarial/test_board_scoring_attacks.py`) and a follow-up below.
+4. **Merge intake** is `board_evidence.add_merge` (same file rules as evidence; next to them).
+   Origins are normalised first, so `domain:www.a.com` into `domain:a.com` is a self-merge. A
+   merge "already holds" when both origins share a canonical origin: the same merge, the
+   reverse merge, or one implied transitively. Origins need no evidence yet.
+5. **Scored targets**: every claim (by number), then the three hypotheses, then any evidence
+   target not on the board (a `check` violation, still shown); a target without evidence
+   scores 0.
+6. **Determinism**: groups sorted by `(direction, origin, family_or_kind)`, evidence IDs by
+   number, score summed with `math.fsum`; union-find roots are always the smallest member, so
+   neither merge order nor the side of a merge matters.
+7. `board.py show` lists merges (`<from> copies <into> (<file>)`).
+
 ## Outcome
 
 ## Follow-ups
+
+- (M2-00) Check the family of `computed` items against the cited output (per-schema declared
+  families, or derived from the envelope), so one output cannot count once per invented
+  family; turn `test_invented_families_do_not_multiply_one_computed_output` into a passing test.

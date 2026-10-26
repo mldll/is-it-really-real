@@ -9,6 +9,7 @@ Commands:
                   write `board.json` (`irr.board/1`, revision 1)
     claim add     add a neutral, atomic claim `C<n>` (kind time, place, event, source or other)
     evidence add  add an evidence item `E<n>` citing a file in the run (EVIDENCE-RULES 3-5)
+    origins merge declare that one origin copies another, citing a file that shows it
     show          print the board; `--json` prints the stored envelope
 
 Output: `<run>/board.json`, an envelope whose `result` is the board. Every change increments
@@ -27,6 +28,8 @@ Example:
     uv run scripts/board.py evidence add --run irr-runs/<run-id> --target C1 \\
         --direction supports --kind read --strength 4 --file pages/abc.txt \\
         --quote "taken on 1 March 2026" --origin domain:example.com --why "The page dates it."
+    uv run scripts/board.py origins merge --run irr-runs/<run-id> --into domain:example.com \\
+        --from domain:mirror.example --file pages/def.txt --why "Reposts the article verbatim."
 """
 
 import argparse
@@ -37,7 +40,7 @@ import unicodedata
 from pathlib import Path
 from typing import get_args
 
-from irr_common.board_evidence import EvidenceSpec, add_evidence
+from irr_common.board_evidence import EvidenceSpec, add_evidence, add_merge
 from irr_common.board_model import (
     CONTEXT_MAX,
     WHY_MAX,
@@ -47,11 +50,13 @@ from irr_common.board_model import (
     Direction,
     Evidence,
     EvidenceKind,
+    OriginMerge,
     Subject,
     add_claim,
     format_validation_error,
     parse_claim_value,
 )
+from irr_common.board_rules import canonical_origins
 from irr_common.board_store import (
     BOARD_FILE,
     board_path,
@@ -74,10 +79,11 @@ DESCRIPTION = (
     "a finding."
 )
 EPILOG = (
-    "Commands: init, claim add, evidence add, show. Every change writes <run>/board.json "
-    "(irr.board/1) with the revision increased by one, and is refused (exit 2) if the file "
-    "changed since it was read. A valid board does not mean any claim is true or that cited "
-    "files are unchanged; statuses and the verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
+    "Commands: init, claim add, evidence add, origins merge, show. Every change writes "
+    "<run>/board.json (irr.board/1) with the revision increased by one, and is refused (exit 2)"
+    " if the file changed since it was read. A valid board does not mean any claim is true or "
+    "that cited files are unchanged; statuses and the verdict follow fixed rules "
+    "(docs/EVIDENCE-RULES.md)."
 )
 
 
@@ -195,6 +201,43 @@ def build_parser() -> argparse.ArgumentParser:
         "--family",
         metavar="F",
         help="method family, required for detector and computed (e.g. match, exif, ela)",
+    )
+
+    origins = commands.add_parser("origins", help="manage origins")
+    origins_commands = origins.add_subparsers(
+        dest="origins_command", required=True, metavar="COMMAND"
+    )
+    origins_merge = origins_commands.add_parser(
+        "merge",
+        help="declare that --from copies --into",
+        description=(
+            "Declare that origin --from copies origin --into (same text, same media, same "
+            "timestamp cluster), citing a file inside the run that shows it (same rules as "
+            "evidence files; its sha256 is recorded). Merges are transitive: merged origins "
+            "count as one origin, named by the alphabetically smallest member. Refused (exit 2, "
+            "nothing written) for a self-merge, a merge that already holds (also in the other "
+            "direction or implied by earlier merges), an invalid origin or file. A merge only "
+            "lowers independence: it never adds weight to any target."
+        ),
+    )
+    origins_merge.add_argument(
+        "--run", type=Path, required=True, metavar="DIR", help="run directory"
+    )
+    origins_merge.add_argument(
+        "--into", required=True, metavar="ORIGIN", help="the origin that is copied"
+    )
+    origins_merge.add_argument(
+        "--from",
+        dest="from_",
+        required=True,
+        metavar="ORIGIN",
+        help="the origin that copies it (normalised like evidence origins)",
+    )
+    origins_merge.add_argument(
+        "--file", required=True, metavar="REL", help="cited file showing the copy"
+    )
+    origins_merge.add_argument(
+        "--why", required=True, metavar="TEXT", help=f"what shows the copy (1-{WHY_MAX} chars)"
     )
 
     show = commands.add_parser(
@@ -329,6 +372,26 @@ def cmd_evidence_add(args: argparse.Namespace) -> int:
     return int(ExitCode.OK)
 
 
+def cmd_origins_merge(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    board = load_board(run)
+    updated, merge = add_merge(
+        board, run, into=args.into, from_=args.from_, file=args.file, why=args.why
+    )
+    saved = save_board(run, updated, expected_revision=board.revision)
+    canon = canonical_origins(saved)
+    members = sorted(o for o, root in canon.items() if root == canon[merge.into])
+    print_summary(
+        [
+            f"merge added: {describe_merge(merge)}",
+            f"one origin now: {one_line(canon[merge.into], 200)} ({len(members)} origins)",
+            f"board revision {saved.revision}",
+        ],
+        board_path(run),
+    )
+    return int(ExitCode.OK)
+
+
 def one_line(text: str, limit: int) -> str:
     """Collapse whitespace, drop control and format characters, shorten to `limit` characters.
 
@@ -360,6 +423,13 @@ def describe_evidence(item: Evidence) -> str:
     )
 
 
+def describe_merge(merge: OriginMerge) -> str:
+    return (
+        f"{one_line(merge.from_, 200)} copies {one_line(merge.into, 200)} "
+        f"({one_line(merge.file, 300)})"
+    )
+
+
 def show_lines(board: Board, run: RunDir) -> list[str]:
     context = one_line(board.subject.claimed_context.text, CONTEXT_PREVIEW_CHARS) or "(empty)"
     return [
@@ -371,6 +441,7 @@ def show_lines(board: Board, run: RunDir) -> list[str]:
         f"evidence: {len(board.evidence)} items",
         *(f"  {describe_evidence(item)}" for item in board.evidence),
         f"origin merges: {len(board.merges)}",
+        *(f"  {describe_merge(merge)}" for merge in board.merges),
     ]
 
 
@@ -392,6 +463,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_claim_add(args)
     if args.command == "evidence":
         return cmd_evidence_add(args)
+    if args.command == "origins":
+        return cmd_origins_merge(args)
     return cmd_show(args)
 
 
