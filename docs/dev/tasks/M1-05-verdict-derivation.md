@@ -1,6 +1,6 @@
 # M1-05: Status and verdict derivation
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M1-04
 - Read first: `docs/EVIDENCE-RULES.md` (section 8, invariants I1, I2, I7, I10, I11),
@@ -76,6 +76,43 @@ contradicting item with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for clai
 CLI output and violation checks (M1-06).
 
 ## Decisions
+
+1. **Tags come only from the `tags` argument.** Stored `gate_tags` are ignored; an item missing
+   from `tags` has none, IDs not on the board are ignored (`derive_verdict` docstring).
+2. **`GateUse` gains `target`** (an `OUT_OF_CONTEXT` verdict can rest on several claims, and
+   `AUTHENTIC` lists the `C2PA_CAPTURE` gates of its claims) **and `corroborated_by`** (for
+   `META_AI`: the other supporting gate items in a group other than a `META_AI` item's).
+   Deviation from the Interface; docstring of `GateUse`.
+3. **`META_AI` corroboration** (8.1 step 2): satisfied when the supporting gate items for
+   `H:ai_generated` (computed/read, section 8.0) form at least two groups (section 5 key:
+   canonical origin, family-or-kind) and one of them carries `META_AI`. Two `META_AI` items in
+   two groups corroborate each other. Implemented literally: one intake output cited twice under
+   two invented families would also pass; that is the M2-00 family check (M1-04 follow-up,
+   strict `xfail` `test_invented_families_do_not_multiply_one_computed_output`), not a change
+   of this rule.
+4. **"Supporting groups of kind computed/read" from two origins** (8.2) is read as "supporting
+   gate items from two distinct canonical origins": groups split by origin, and a group's
+   `kind` field (its strongest item) can be `detector` while it holds a `computed` item.
+5. **Confidence (8.4).** The items that satisfy a gate are the tag carriers in
+   `deciding_gates` plus `META_AI`'s corroborating items; "a C2PA tag" is `C2PA_CAPTURE` or
+   `C2PA_AI` among the deciding tags. Deciding score: the hypothesis score for
+   `AI_GENERATED`/`MANIPULATED`; for `OUT_OF_CONTEXT` each contradicted claim is rated on its
+   own and the best rating wins (one contradiction decides); for `AUTHENTIC` the lowest of
+   score(H:authentic) and the time/place/event claim scores, with the origin condition taken
+   from the `H:authentic` gate (the claims' SUPPORTED status already needs two origins or C2PA).
+6. **Secondary findings**: every status condition that holds but did not decide (the
+   `AI_GENERATED`, `MANIPULATED` or `AUTHENTIC_CAPTURE` condition, contradicted claims), also
+   under `CONFLICT`, in the form `C2 CONTRADICTED by EARLIER_COPY (E4)` /
+   `H:manipulated meets MANIPULATED by LOCAL_EDIT (E3)`.
+7. **Notes** carry a prefix: `conflict:`, `not counted:`, `missing:`. `not counted:` covers a
+   tag on a weak-kind item, on a gate item where that tag decides nothing (wrong target or
+   direction, `C2PA_CAPTURE` on an event claim), or for a target not on the board; items with
+   the same reason share a note. `NEAR_DUP` gets no note: no gate uses it anywhere.
+8. **"Closest" verdicts for `missing:` notes**: relevant scores are score(H:ai_generated),
+   score(H:manipulated), the most negative claim score negated, and the lowest of
+   score(H:authentic) and the time/place/event claim scores. All verdicts at the highest
+   relevant score report every condition they miss, in precedence order. Under `CONFLICT` a
+   `missing:` note always asks for the conflict to be resolved.
 
 ## Outcome
 
