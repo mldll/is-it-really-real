@@ -1,0 +1,326 @@
+"""Data model of the evidence board (docs/EVIDENCE-RULES.md sections 1-3).
+
+The board holds the subject, the claimed context, neutral atomic claims, evidence items and
+declared origin merges. These models check the shape of each field. They do not apply caps,
+compute gate tags, check that cited files exist, or derive statuses: those rules live in the
+board modules that use the model (`board_evidence`, `board_gates`, `board_rules`, M1-02 to
+M1-05). A board that validates is well-formed, not trustworthy.
+"""
+
+import re
+from collections import Counter
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+
+from irr_common.cli import BadInputError
+from irr_common.envelope import RUN_ID_RE, InputRef, RunRelativePath, Sha256Hex, UntrustedText
+
+Mode = Literal["media", "claims"]
+ClaimKind = Literal["time", "place", "event", "source", "other"]
+HypothesisId = Literal["H:authentic", "H:manipulated", "H:ai_generated"]
+Direction = Literal["supports", "contradicts"]
+EvidenceKind = Literal["computed", "read", "observed", "inferred", "detector"]
+
+HYPOTHESIS_IDS: tuple[HypothesisId, ...] = ("H:authentic", "H:manipulated", "H:ai_generated")
+CLAIM_TEXT_MAX = 300
+CONTEXT_MAX = 2000
+WHY_MAX = 500
+PLACE_NAME_MAX = 200
+ORIGIN_MAX = 200
+
+ClaimId = Annotated[str, Field(pattern=r"^C[1-9][0-9]*$")]
+EvidenceId = Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]
+Target = Annotated[str, Field(pattern=r"^(C[1-9][0-9]*|H:authentic|H:manipulated|H:ai_generated)$")]
+GateTagName = Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]*$")]
+# Finite numbers only; strict so that JSON strings and booleans are not coerced to numbers.
+Strength = Annotated[float, Field(strict=True, ge=1.0, allow_inf_nan=False)]
+Latitude = Annotated[float, Field(strict=True, ge=-90.0, le=90.0, allow_inf_nan=False)]
+Longitude = Annotated[float, Field(strict=True, ge=-180.0, le=180.0, allow_inf_nan=False)]
+Radius = Annotated[float, Field(strict=True, gt=0.0, allow_inf_nan=False)]
+Why = Annotated[str, Field(min_length=1, max_length=WHY_MAX)]
+Origin = Annotated[str, Field(min_length=1, max_length=ORIGIN_MAX)]
+
+
+class TimeValue(BaseModel):
+    """A claimed time interval `[start, end]`, both timezone-aware, stored in UTC.
+
+    An instant is `start == end`. The value states what the claim says; it is not evidence
+    that the media was made at that time.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    start: datetime
+    end: datetime
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _iso_string(cls, value: object) -> object:
+        # Pydantic would also read numbers as Unix timestamps; claims use ISO-8601 only.
+        if not isinstance(value, str | datetime):
+            raise ValueError("must be an ISO-8601 string with a timezone, e.g. 2026-03-01T12:00Z")
+        return value
+
+    @field_validator("start", "end")
+    @classmethod
+    def _aware_utc(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("must include a timezone (e.g. Z or +01:00)")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "TimeValue":
+        if self.start > self.end:
+            raise ValueError("start must not be after end")
+        return self
+
+    @field_serializer("start", "end")
+    def _serialise(self, value: datetime) -> str:
+        return value.isoformat().replace("+00:00", "Z")
+
+
+class PlaceValue(BaseModel):
+    """A claimed place: a circle (`lat`, `lon`, `radius_m` > 0), a `name`, or both.
+
+    Coordinates are WGS84 degrees. The value states what the claim says; a name is not
+    geocoded and is not checked against the coordinates.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    lat: Latitude | None = None
+    lon: Longitude | None = None
+    radius_m: Radius | None = None
+    name: Annotated[str, Field(max_length=PLACE_NAME_MAX)] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("name must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def _circle_or_name(self) -> "PlaceValue":
+        coords = (self.lat, self.lon, self.radius_m)
+        given = [c is not None for c in coords]
+        if any(given) and not all(given):
+            raise ValueError("lat, lon and radius_m must be given together")
+        if not any(given) and self.name is None:
+            raise ValueError("a place needs lat, lon and radius_m, or a name")
+        return self
+
+
+ClaimValue = TimeValue | PlaceValue
+
+
+class Claim(BaseModel):
+    """One neutral, atomic statement about the subject's context (EVIDENCE-RULES section 2).
+
+    A claim is a statement to test, not a finding: it says nothing about whether it is true.
+    Only `time` claims take a `TimeValue` and only `place` claims a `PlaceValue`.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: ClaimId
+    kind: ClaimKind
+    text: Annotated[str, Field(min_length=1, max_length=CLAIM_TEXT_MAX)]
+    value: ClaimValue | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def _value_matches_kind(self) -> "Claim":
+        expected = {"time": TimeValue, "place": PlaceValue}.get(self.kind)
+        if self.value is not None and (expected is None or not isinstance(self.value, expected)):
+            raise ValueError(f"kind {self.kind} does not take a {type(self.value).__name__}")
+        return self
+
+
+class Subject(BaseModel):
+    """The media being checked (copies in `input/`) and the context it was shared with.
+
+    `claimed_context` is external text (a caption or post), kept as untrusted data.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    files: Annotated[list[InputRef], Field(min_length=1)]
+    claimed_context: UntrustedText
+
+    @field_validator("files")
+    @classmethod
+    def _input_copies(cls, files: list[InputRef]) -> list[InputRef]:
+        for ref in files:
+            if not ref.path.startswith("input/"):
+                raise ValueError(f"subject file must be a copy in input/: {ref.path}")
+        duplicates = sorted(p for p, n in Counter(r.path for r in files).items() if n > 1)
+        if duplicates:
+            raise ValueError(f"duplicate subject file: {', '.join(duplicates)}")
+        return files
+
+    @field_validator("claimed_context")
+    @classmethod
+    def _context_length(cls, value: UntrustedText) -> UntrustedText:
+        if len(value.text) > CONTEXT_MAX:
+            raise ValueError(
+                f"claimed context is {len(value.text)} characters; the limit is {CONTEXT_MAX}"
+            )
+        return value
+
+
+class Evidence(BaseModel):
+    """One evidence item for or against one target, citing one file (EVIDENCE-RULES section 3).
+
+    This model checks field shapes only. Whether the file exists and matches `file_sha256`,
+    whether `pointer` resolves and `quote` occurs, kind caps and gate tags are enforced when an
+    item is added (M1-02, M1-03) and re-checked by `board.py check`. `gate_tags` are always
+    computed by the board, never taken from the agent.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: EvidenceId
+    target: Target
+    direction: Direction
+    kind: EvidenceKind
+    strength: Strength
+    strength_requested: Strength | None = None
+    file: RunRelativePath
+    file_sha256: Sha256Hex
+    pointer: Annotated[str, Field(pattern=r"^(/.*)?$")] | None = None
+    quote: Annotated[str, Field(min_length=1)] | None = None
+    origin: Origin
+    family: Annotated[str, Field(min_length=1)] | None = None
+    why: Why
+    gate_tags: list[GateTagName] = Field(default_factory=list)
+
+    @field_validator("gate_tags")
+    @classmethod
+    def _sorted_unique(cls, tags: list[str]) -> list[str]:
+        return sorted(set(tags))
+
+
+class OriginMerge(BaseModel):
+    """A declaration that origin `from` copies origin `into`, citing the file that shows it.
+
+    Merges are transitive (EVIDENCE-RULES section 5). A merge only lowers independence; it
+    never adds support to any target.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    into: Origin
+    from_: Origin = Field(alias="from")
+    file: RunRelativePath
+    file_sha256: Sha256Hex
+    why: Why
+
+
+class Board(BaseModel):
+    """The evidence board of one run, stored as the `result` of `board.json` (`irr.board/1`).
+
+    `revision` counts saves (`board_store.save_board`); 0 means never saved. IDs are unique
+    within the board. A valid board says nothing about the verdict: statuses and the verdict
+    are derived from it by the rules (M1-05), never stored in it.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: Mode
+    run_id: str = Field(pattern=RUN_ID_RE)
+    revision: int = Field(ge=0)
+    subject: Subject
+    claims: list[Claim] = Field(default_factory=list)
+    evidence: list[Evidence] = Field(default_factory=list)
+    merges: list[OriginMerge] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> "Board":
+        for label, ids in (
+            ("claim", [c.id for c in self.claims]),
+            ("evidence", [e.id for e in self.evidence]),
+        ):
+            duplicates = sorted(i for i, n in Counter(ids).items() if n > 1)
+            if duplicates:
+                raise ValueError(f"duplicate {label} ID: {', '.join(duplicates)}")
+        return self
+
+
+def next_id(prefix: Literal["C", "E"], existing: Iterable[str]) -> str:
+    """Return the next ID `<prefix><n>`: one more than the highest existing number, from 1.
+
+    IDs that do not have the form `<prefix><n>` are ignored. Because the board never deletes
+    claims or evidence, an ID is never reused, also after a reload.
+    """
+    pattern = re.compile(rf"^{prefix}([1-9][0-9]*)$")
+    numbers = [int(m.group(1)) for i in existing if (m := pattern.fullmatch(i))]
+    return f"{prefix}{max(numbers, default=0) + 1}"
+
+
+def format_validation_error(err: ValidationError) -> str:
+    """Render a pydantic error as `field: message; ...` for a one-line CLI error message."""
+    parts: list[str] = []
+    for item in err.errors():
+        loc = ".".join(str(p) for p in item["loc"])
+        msg = str(item["msg"]).removeprefix("Value error, ")
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    return "; ".join(parts)
+
+
+def parse_claim_value(kind: ClaimKind, raw: object) -> ClaimValue | None:
+    """Validate a claim value (parsed JSON) for `kind`; None means "no structured value".
+
+    `time` takes `{"start", "end"}` (ISO-8601 with timezone), `place` takes
+    `{"lat", "lon", "radius_m"}` and/or `{"name"}`; other kinds take no value. Raises
+    BadInputError (exit 2) with the offending field named.
+    """
+    if raw is None:
+        return None
+    model: type[TimeValue] | type[PlaceValue]
+    if kind == "time":
+        model = TimeValue
+    elif kind == "place":
+        model = PlaceValue
+    else:
+        raise BadInputError(f"invalid claim value: kind {kind} takes no value")
+    if not isinstance(raw, dict):
+        raise BadInputError(f"invalid {kind} value: must be a JSON object")
+    try:
+        return model.model_validate(raw)
+    except ValidationError as err:
+        raise BadInputError(f"invalid {kind} value: {format_validation_error(err)}") from err
+
+
+def add_claim(
+    board: Board, kind: ClaimKind, text: str, value: ClaimValue | None
+) -> tuple[Board, Claim]:
+    """Return a copy of `board` with a new claim `C<n>` appended, and that claim.
+
+    The input board is not changed and the revision is not touched (`save_board` does that).
+    Raises BadInputError (exit 2) for blank text, text over 300 characters (never truncated),
+    or a value that does not fit the kind.
+    """
+    claim_id = next_id("C", (c.id for c in board.claims))
+    try:
+        claim = Claim(id=claim_id, kind=kind, text=text, value=value)
+    except ValidationError as err:
+        raise BadInputError(f"invalid claim: {format_validation_error(err)}") from err
+    return board.model_copy(update={"claims": [*board.claims, claim]}), claim

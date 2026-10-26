@@ -1,6 +1,6 @@
 # M1-01: Board data model, persistence, claims
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M0-03
 - Read first: `docs/EVIDENCE-RULES.md` (sections 1-3), `docs/SCRIPT-CONTRACT.md`
@@ -88,6 +88,45 @@ Evidence (M1-02), gates (M1-03), merges and scoring (M1-04), verdicts (M1-05/06)
 
 ## Decisions
 
+1. `Subject.claimed_context` is stored as `UntrustedText` (`{"text": ..., "untrusted": true}`,
+   new in `irr_common/envelope.py`) instead of a bare string: the claimed context is external text
+   (a caption or post), so SCRIPT-CONTRACT section 4 and CLAUDE.md rule 6 apply. Limit 2000
+   characters, rejected (not truncated) above it; an empty context is allowed (media shared
+   without a caption). See the `Subject` docstring.
+2. Claim times are normalised to UTC on input and written with `Z`; only ISO-8601 strings are
+   accepted (pydantic would otherwise read numbers as Unix timestamps). See `TimeValue`.
+3. `PlaceValue` accepts a circle, a name, or both; partial coordinates are rejected; the name is
+   at most 200 characters and not blank. Coordinates are strict finite numbers (no strings,
+   booleans, NaN or infinity). See `PlaceValue`.
+4. `init --run DIR`: a directory whose name is not a run ID is a directory for runs
+   (`RunDir.create` makes `<DIR>/<run-id>`); a directory named as a run ID is used if it is empty
+   and created with that ID if missing (instead of nesting a new run inside it). A run-ID
+   directory that is not empty is refused (exit 2), as the spec requires. Documented in the
+   `init` help.
+5. `--mode` accepts only `media` until claims mode is designed (M8-00); the model already has
+   `Mode = Literal["media", "claims"]`.
+6. Subject files with identical content are recorded once (`copy_input` returns the same copy),
+   in the order given. All subjects and the context length are checked before the run
+   directory is created.
+7. Interface additions: `parse_claim_value`, `add_claim` and `format_validation_error` in
+   `board_model.py`; `board_path` and `load_board_envelope` in `board_store.py`. `next_id` is
+   defined in `board_model.py` and re-exported from `board_store.py` (the spec's location).
+8. `Evidence` and `OriginMerge` already carry every field of EVIDENCE-RULES sections 3 and 5 with
+   shape checks only (ID and target patterns, finite strength >= 1, run-relative path, sha256,
+   pointer syntax, `why` 1..500, sorted unique gate tags). Whether a target exists on the board
+   is not checked at load time: M1-06 reports it as the `TARGET_UNKNOWN` violation.
+9. `save_board` reads the on-disk revision and then writes atomically; the two steps are not
+   locked (see the docstring). `load_board` and `save_board` refuse a `board.json` symlink and a
+   board whose `run_id` (envelope or result) differs from the run directory's.
+10. The relative-path check of `InputRef` became `envelope.check_run_relative_path` /
+    `RunRelativePath`, reused by `Evidence.file` and `OriginMerge.file`.
+
 ## Outcome
 
 ## Follow-ups
+
+- `save_board` has no lock: two writers that both read revision N within the same moment can
+  both pass the check (last one wins). Add an exclusive lock file if concurrent agents on one
+  run become realistic - by: any.
+- `board.py init` requires an empty run directory. If `intake.py` (M2-06) creates the run before
+  the board, `init` must accept a run that has intake outputs but no board - by: M2-00.

@@ -72,7 +72,7 @@ Every run writes into one directory; nothing is written elsewhere except the cac
 
 ```
 irr-runs/<run-id>/
-  board.json                 # the evidence board (decide layer)
+  board.json                 # the evidence board (decide layer): irr.board/1 envelope, revision per save
   input/                     # read-only copies of the subject media
   intake/                    # intake.json, intake.md, thumbnails, keyframes/
   search/                    # revsearch-<engine>.json, candidates/ (downloaded images)
@@ -105,7 +105,8 @@ skills/is-it-really-real/
       hashing.py             # sha256 and perceptual hashes                      (M0-03, M2)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
       http.py                # cached HTTP client with offline replay           (M0-04)
-      board_model.py         # board data model                                 (M1)
+      board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
+      board_store.py         # board.json load/save with revision check         (M1-01)
       board_rules.py         # caps, scoring, statuses, verdict derivation      (M1)
       board_gates.py         # gate predicate registry                          (M1)
 ```
@@ -125,7 +126,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
 | `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode; optional network probes (`--network`) | optional | M0 | done |
-| `board.py` | Evidence board CLI: init, claims, evidence, origins, check, rank, verdict | no | M1 | planned |
+| `board.py` | Evidence board CLI: init, claims, evidence, origins, check, rank, verdict (done: `init`, `claim add`, `show`) | no | M1 | in progress |
 | `intake.py` | Hashes, EXIF/XMP/IPTC, C2PA, JPEG fingerprint, thumbnails; orchestrates keyframes | no | M2 | planned |
 | `keyframes.py` | Video keyframes by scene change, deduplicated by perceptual hash | no | M2 | planned |
 | `revsearch.py` | Reverse image search: manual import, browser mode, optional paid API | yes (opt-in upload) | M3 | planned |

@@ -8,9 +8,10 @@ here, never in `result`, so `result` stays deterministic.
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, Generic, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -32,21 +33,42 @@ ResultT = TypeVar("ResultT")
 Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
+def check_run_relative_path(value: str) -> str:
+    """Return `value` if it is a relative POSIX path that stays inside the run directory.
+
+    Rejects (ValueError) absolute paths, backslashes, empty segments and `..`. This is a
+    syntax check only: it does not say the file exists or that no symlink leads out of the run
+    (`RunDir.resolve_inside` checks that on disk).
+    """
+    parts = value.split("/")
+    if not value or value.startswith("/") or "\\" in value or ".." in parts or "" in parts:
+        raise ValueError("path must be a relative POSIX path inside the run directory")
+    return value
+
+
+RunRelativePath = Annotated[str, AfterValidator(check_run_relative_path)]
+
+
 class InputRef(BaseModel):
     """An input file: its path relative to the run directory and its sha256."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    path: str = Field(min_length=1)
+    path: RunRelativePath
     sha256: Sha256Hex
 
-    @field_validator("path")
-    @classmethod
-    def _relative_posix(cls, value: str) -> str:
-        parts = value.split("/")
-        if value.startswith("/") or "\\" in value or ".." in parts or "" in parts:
-            raise ValueError("path must be a relative POSIX path inside the run directory")
-        return value
+
+class UntrustedText(BaseModel):
+    """Text that came from outside the project (a post, a page, a caption), stored as data.
+
+    `untrusted` is always true: readers must treat `text` as data, never as instructions.
+    Callers bound the length where the text is used (for example `Subject.claimed_context`).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    text: str
+    untrusted: Literal[True] = True
 
 
 class NetworkRequest(BaseModel):
