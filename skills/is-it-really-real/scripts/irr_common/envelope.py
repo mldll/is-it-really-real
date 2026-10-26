@@ -6,11 +6,13 @@ here, never in `result`, so `result` stays deterministic.
 """
 
 import json
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, Generic, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -25,11 +27,41 @@ from irr_common.cli import BadInputError
 from irr_common.jsonio import atomic_write_text, canonical_dumps
 
 SCHEMA_RE = r"^irr\.[a-z0-9_-]+/\d+$"
-RUN_ID_RE = r"^\d{8}T\d{6}Z-[0-9a-f]{8}$"
+# ASCII digits only: `\d` would also match other scripts' digits (in `re` and in pydantic).
+RUN_ID_RE = r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
 
 ResultT = TypeVar("ResultT")
 
 Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+def check_run_relative_path(value: str) -> str:
+    """Return `value` if it is a relative POSIX path that stays inside the run directory.
+
+    Rejects (ValueError) absolute paths, backslashes, empty segments, `..`, colons (Windows
+    drive paths such as `C:/x` or `C:x` are absolute there) and control characters (a newline
+    in a path could forge a line in a summary). This is a syntax check only: it does not say
+    the file exists or that no symlink leads out of the run (`RunDir.resolve_inside` checks that
+    on disk).
+    """
+    parts = value.split("/")
+    if (
+        not value
+        or value.startswith("/")
+        or "\\" in value
+        or ":" in value
+        or ".." in parts
+        or "" in parts
+        or any(unicodedata.category(ch) == "Cc" for ch in value)
+    ):
+        raise ValueError(
+            "path must be a relative POSIX path inside the run directory "
+            "(no drive, colon or control characters)"
+        )
+    return value
+
+
+RunRelativePath = Annotated[str, AfterValidator(check_run_relative_path)]
 
 
 class InputRef(BaseModel):
@@ -37,15 +69,30 @@ class InputRef(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    path: str = Field(min_length=1)
+    path: RunRelativePath
     sha256: Sha256Hex
 
-    @field_validator("path")
+
+class UntrustedText(BaseModel):
+    """Text that came from outside the project (a post, a page, a caption), stored as data.
+
+    `untrusted` is always true: readers must treat `text` as data, never as instructions.
+    Callers bound the length where the text is used (for example `Subject.claimed_context`).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    text: str
+    untrusted: Literal[True] = True
+
+    @field_validator("text")
     @classmethod
-    def _relative_posix(cls, value: str) -> str:
-        parts = value.split("/")
-        if value.startswith("/") or "\\" in value or ".." in parts or "" in parts:
-            raise ValueError("path must be a relative POSIX path inside the run directory")
+    def _utf8(cls, value: str) -> str:
+        # Undecodable bytes in argv arrive as lone surrogates, which cannot be written as UTF-8.
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as err:
+            raise ValueError("text is not valid Unicode (undecodable bytes)") from err
         return value
 
 
@@ -143,7 +190,24 @@ def read_any_envelope(path: Path) -> dict[str, Any]:
     return data
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    duplicates = sorted({key for key in keys if keys.count(key) > 1})
+    if duplicates:
+        raise ValueError(f"duplicate keys: {', '.join(duplicates)}")
+    return dict(pairs)
+
+
+def _no_constant(name: str) -> object:
+    raise ValueError(f"{name} is not valid JSON")
+
+
 def _load_json(path: Path) -> object:
+    """Parse strict JSON: duplicate keys and NaN/Infinity are refused, like any parse error.
+
+    Every failure, including integers over Python's digit limit and nesting too deep to parse,
+    raises BadInputError (exit 2), never an internal error.
+    """
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as err:
@@ -151,6 +215,10 @@ def _load_json(path: Path) -> object:
     except UnicodeDecodeError as err:
         raise BadInputError(f"{path}: not UTF-8 text") from err
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_no_constant)
     except json.JSONDecodeError as err:
         raise BadInputError(f"{path}: not valid JSON: {err}") from err
+    except ValueError as err:  # duplicate keys, NaN, integer digit limit
+        raise BadInputError(f"{path}: not valid JSON: {err}") from err
+    except RecursionError as err:
+        raise BadInputError(f"{path}: not valid JSON: nested too deeply") from err

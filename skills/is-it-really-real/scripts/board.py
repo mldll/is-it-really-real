@@ -1,0 +1,279 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pydantic>=2.7"]
+# ///
+"""The evidence board of a run: subject, claimed context, claims (and, from M1-02, evidence).
+
+Commands:
+    init       create a run (or use an empty one), copy the subject files into `input/` and
+               write `board.json` (`irr.board/1`, revision 1)
+    claim add  add a neutral, atomic claim `C<n>` (kind time, place, event, source or other)
+    show       print the board; `--json` prints the stored envelope
+
+Output: `<run>/board.json`, an envelope whose `result` is the board. Every change increments
+its `revision`; a change is refused if the file changed since it was read.
+
+Meaning: the board records what is claimed and, later, what evidence cites which file. A claim
+on the board is a statement to test, not a finding. The board does not judge anything by
+itself: statuses and the verdict are derived from it by fixed rules (docs/EVIDENCE-RULES.md).
+`show` does not check that cited files are unchanged.
+
+Example:
+    uv run scripts/board.py init --run irr-runs --subject photo.jpg --context "Flood in X, 1 March"
+    uv run scripts/board.py claim add --run irr-runs/<run-id> --kind time \\
+        --text "The photo was taken on 2026-03-01." \\
+        --value '{"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"}'
+"""
+
+import argparse
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+from typing import get_args
+
+from irr_common.board_model import (
+    CONTEXT_MAX,
+    Board,
+    Claim,
+    ClaimKind,
+    Subject,
+    add_claim,
+    format_validation_error,
+    parse_claim_value,
+)
+from irr_common.board_store import (
+    BOARD_FILE,
+    board_path,
+    load_board,
+    load_board_envelope,
+    save_board,
+)
+from irr_common.cli import BadInputError, ExitCode, print_summary, run_main
+from irr_common.envelope import RUN_ID_RE, InputRef, UntrustedText, check_run_relative_path
+from irr_common.hashing import sha256_file
+from irr_common.jsonio import canonical_dumps
+from irr_common.rundir import RunDir
+from pydantic import ValidationError
+
+CONTEXT_PREVIEW_CHARS = 200
+DESCRIPTION = (
+    "Evidence board of a run: create it from the subject media and its claimed context, add "
+    "neutral atomic claims, and show it. The board records claims and evidence; it does not "
+    "judge them. A claim is a statement to test, not a finding."
+)
+EPILOG = (
+    "Commands: init, claim add, show. Every change writes <run>/board.json (irr.board/1) with "
+    "the revision increased by one, and is refused (exit 2) if the file changed since it was "
+    "read. A valid board does not mean any claim is true or that cited files are unchanged; "
+    "statuses and the verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="board.py", description=DESCRIPTION, epilog=EPILOG)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    init = commands.add_parser(
+        "init",
+        help="create the board for a new run",
+        description=(
+            "Copy the subject files into <run>/input/ (read-only) and write board.json. --run is "
+            "either a directory for runs (a new <run-id> directory is created in it, named after "
+            "the first subject) or a run directory named <YYYYMMDDTHHMMSSZ-hex8> that is empty "
+            "or does not exist yet. Exit 2 if the run already has a board."
+        ),
+    )
+    init.add_argument("--run", type=Path, required=True, metavar="DIR", help="runs or run dir")
+    init.add_argument(
+        "--subject",
+        type=Path,
+        action="append",
+        required=True,
+        metavar="PATH",
+        help="subject media file (repeatable; the first one names the run)",
+    )
+    init.add_argument(
+        "--context",
+        required=True,
+        metavar="TEXT",
+        help=f"the context the media was shared with, verbatim (at most {CONTEXT_MAX} "
+        "characters; stored as untrusted text)",
+    )
+    init.add_argument(
+        "--mode",
+        choices=["media"],
+        default="media",
+        help="board mode (only media for now; claims mode follows in M8)",
+    )
+
+    claim = commands.add_parser("claim", help="manage claims")
+    claim_commands = claim.add_subparsers(dest="claim_command", required=True, metavar="COMMAND")
+    claim_add = claim_commands.add_parser(
+        "add",
+        help="add a claim C<n>",
+        description=(
+            "Add a neutral, atomic claim (at most 300 characters; longer text is rejected, never "
+            'truncated). --value is JSON: time -> {"start": ISO-8601, "end": ISO-8601} with a '
+            'timezone; place -> {"lat": .., "lon": .., "radius_m": > 0} and/or {"name": ..}; '
+            "other kinds take no value. Prints the new claim ID."
+        ),
+    )
+    claim_add.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
+    claim_add.add_argument("--kind", required=True, choices=get_args(ClaimKind))
+    claim_add.add_argument("--text", required=True, help="the claim as a neutral statement")
+    claim_add.add_argument("--value", metavar="JSON", help="structured value (time, place)")
+
+    show = commands.add_parser(
+        "show",
+        help="print the board",
+        description=(
+            "Print the board (at most 25 lines; --json prints all of it). It does not check "
+            "cited files (see board.py check)."
+        ),
+    )
+    show.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
+    show.add_argument("--json", action="store_true", help="print the board.json envelope")
+    return parser
+
+
+def open_run_for_init(target: Path, first_subject: Path) -> RunDir:
+    """Return the run directory `init` writes to (see the `init` help for the rules)."""
+    if target.exists() and not target.is_dir():
+        raise BadInputError(f"--run is not a directory: {target}")
+    name = target.resolve().name
+    if not re.fullmatch(RUN_ID_RE, name):
+        return RunDir.create(target, first_subject)
+    if not target.exists():
+        return RunDir.create(target.resolve().parent, first_subject, run_id=name)
+    if (target / BOARD_FILE).exists() or (target / BOARD_FILE).is_symlink():
+        raise BadInputError(
+            f"a board already exists in {target}",
+            hint="add claims with `board.py claim add`, or start a new run",
+        )
+    if any(target.iterdir()):
+        raise BadInputError(
+            f"run directory is not empty: {target}",
+            hint="init needs a new or empty run directory",
+        )
+    return RunDir.open(target)
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    subjects: list[Path] = args.subject
+    unique: dict[str, Path] = {}  # sha256 -> first path with that content
+    for path in subjects:
+        if not path.is_file():
+            raise BadInputError(f"subject is not a readable file: {path}")
+        try:
+            check_run_relative_path(f"input/{path.name}")
+        except ValueError as err:
+            raise BadInputError(
+                f"unsupported subject file name {path.name!r}: {err}",
+                hint="rename the file (no colons or control characters)",
+            ) from err
+        unique.setdefault(sha256_file(path), path)
+    context: str = args.context
+    if len(context) > CONTEXT_MAX:
+        raise BadInputError(
+            f"--context is {len(context)} characters; the limit is {CONTEXT_MAX}",
+            hint="pass the claimed context verbatim, shortened to its claims if needed",
+        )
+    try:
+        claimed_context = UntrustedText(text=context)
+    except ValidationError as err:
+        raise BadInputError(f"invalid --context: {format_validation_error(err)}") from err
+    run = open_run_for_init(args.run, subjects[0])
+    # The same content under two names is one subject file (the first name given).
+    refs: list[InputRef] = [run.copy_input(path) for path in unique.values()]
+    board = Board(
+        mode=args.mode,
+        run_id=run.run_id,
+        revision=0,
+        subject=Subject(files=refs, claimed_context=claimed_context),
+    )
+    save_board(run, board, expected_revision=0)
+    print_summary(
+        [
+            f"run: {run.path.as_posix()}",
+            f"board initialised: mode {board.mode}, {len(refs)} subject file(s)",
+            *(f"subject: {ref.path} sha256 {ref.sha256[:12]}" for ref in refs),
+            "next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]",
+        ],
+        board_path(run),
+    )
+    return int(ExitCode.OK)
+
+
+def cmd_claim_add(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    board = load_board(run)
+    raw: object = None
+    if args.value is not None:
+        try:
+            raw = json.loads(args.value)
+        except json.JSONDecodeError as err:
+            raise BadInputError(f"--value is not valid JSON: {err}") from err
+    value = parse_claim_value(args.kind, raw)
+    updated, claim = add_claim(board, args.kind, args.text, value)
+    saved = save_board(run, updated, expected_revision=board.revision)
+    print_summary(
+        [f"{claim.id} added ({claim.kind})", f"board revision {saved.revision}"], board_path(run)
+    )
+    return int(ExitCode.OK)
+
+
+def one_line(text: str, limit: int) -> str:
+    """Collapse whitespace, drop control and format characters, shorten to `limit` characters.
+
+    Board text can come from outside (the claimed context); terminal escapes and invisible
+    characters (bidi overrides, zero-width) must not reach the reader's terminal.
+    """
+    visible = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch)[0] != "C")
+    flat = " ".join(visible.split())
+    return flat if len(flat) <= limit else flat[: limit - 3] + "..."
+
+
+def describe_claim(claim: Claim) -> str:
+    line = f"{claim.id} [{claim.kind}] {one_line(claim.text, 300)}"
+    if claim.value is not None:
+        value = claim.value.model_dump(mode="json", exclude_none=True)
+        line += f" {json.dumps(value, sort_keys=True, ensure_ascii=False)}"
+    return line
+
+
+def show_lines(board: Board, run: RunDir) -> list[str]:
+    context = one_line(board.subject.claimed_context.text, CONTEXT_PREVIEW_CHARS) or "(empty)"
+    return [
+        f"board: {board_path(run).as_posix()} (revision {board.revision}, mode {board.mode})",
+        *(f"subject: {ref.path} sha256 {ref.sha256[:12]}" for ref in board.subject.files),
+        f"context (untrusted): {context}",
+        f"claims: {len(board.claims)}",
+        *(f"  {describe_claim(claim)}" for claim in board.claims),
+        f"evidence: {len(board.evidence)} items",
+        f"origin merges: {len(board.merges)}",
+    ]
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    if args.json:
+        doc = load_board_envelope(run)
+        sys.stdout.write(canonical_dumps(doc.model_dump(mode="json", by_alias=True)))
+    else:
+        print_summary(show_lines(load_board(run), run), None)
+    return int(ExitCode.OK)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "init":
+        return cmd_init(args)
+    if args.command == "claim":
+        return cmd_claim_add(args)
+    return cmd_show(args)
+
+
+if __name__ == "__main__":
+    run_main(main)
