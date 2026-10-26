@@ -343,8 +343,9 @@ def add_merge(
     (also after normalisation), when the merge already holds (the same merge in either
     direction, or implied by earlier merges, section 5), or when the cited file fails the
     evidence file rules (`resolve_cited_file`, `read_cited_file`; its sha256 is recorded for
-    `check`). An origin need not have evidence yet. A merge only lowers independence: it
-    joins groups (`board_rules.score_targets`) and never adds weight to any target.
+    `check`). An origin need not have evidence yet. A merge only lowers independence: merged
+    origins count once per target and direction (`board_rules.score_targets`), which never
+    adds a group but can move a score either way (joined contradicting copies weigh less).
     """
     if len(why) > WHY_MAX or is_blank(why):
         raise BadInputError(f"--why must be 1-{WHY_MAX} characters with visible text")

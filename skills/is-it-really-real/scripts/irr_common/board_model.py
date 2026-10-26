@@ -327,8 +327,8 @@ class Evidence(BaseModel):
 class OriginMerge(BaseModel):
     """A declaration that origin `from` copies origin `into`, citing the file that shows it.
 
-    Merges are transitive (EVIDENCE-RULES section 5). A merge only lowers independence; it
-    never adds support to any target.
+    Merges are transitive (EVIDENCE-RULES section 5). A merge only lowers independence: it
+    never adds a group, but joining contradicting copies can raise a target's score.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)

@@ -2,7 +2,7 @@
 
 Implements EVIDENCE-RULES sections 4-6 on a validated `Board`: origin merges are resolved to
 canonical origins (union-find), items are grouped by `(target, direction, canonical origin,
-family-or-kind)`, each group counts once with its maximum strength, and detector groups share
+kind, family-or-kind)`, each group counts once with its maximum strength, and detector groups share
 the aggregate cap. Statuses and the verdict (section 8) build on these scores (M1-05).
 
 Every function here is pure and depends only on the board's content, never on the order of
@@ -33,26 +33,17 @@ T = math.log(10)
 DETECTOR_AGGREGATE_CAP = math.log(5)
 # Kinds whose items carry a method family that separates groups (section 3 requires it).
 FAMILY_KINDS: frozenset[str] = frozenset({"computed", "detector"})
-# Tie-break when items of different kinds share a group's maximum: the weaker kind (by cap)
-# labels the group, so a tie never lifts detector output out of the detector cap.
-_KIND_ORDER: dict[str, int] = {
-    "detector": 0,
-    "inferred": 1,
-    "observed": 2,
-    "read": 3,
-    "computed": 4,
-}
 
 
 class GroupContribution(BaseModel):
     """One group of items that are not independent of each other, and what it adds.
 
-    `origin` is the canonical origin, `family_or_kind` the grouping label (`group_label`),
-    `kind` the kind of the group's strongest item (it decides whether the detector cap
-    applies), `strength` the group's maximum strength after kind caps, and `contribution`
-    the signed natural log of that strength (negative for `contradicts`), scaled down when
-    the detector cap applies. A group is one piece of evidence, however many items it holds;
-    it says nothing about whether the evidence is right.
+    `origin` is the canonical origin, `kind` the kind of all its items (a group never mixes
+    kinds, so the detector cap applies to detector items only), `family_or_kind` the grouping
+    label (`group_label`), `strength` the group's maximum strength after kind caps, and
+    `contribution` the signed natural log of that strength (negative for `contradicts`),
+    scaled down when the detector cap applies. A group is one piece of evidence, however many
+    items it holds; it says nothing about whether the evidence is right.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -116,7 +107,11 @@ def group_label(item: Evidence) -> str:
 
     `computed` and `detector` items group by their method family; `read`, `observed` and
     `inferred` items by their kind, even when intake stored a family on them, so a free-form
-    family cannot split one origin into several groups.
+    family cannot split one origin into several groups. The kind is always part of the key as
+    well (`score_targets`): a `computed` and a `detector` item with one family are two groups,
+    so the detector cap of section 4 covers exactly the detector items, and adding an item
+    never shrinks the magnitude of its direction (adding detector output to a computed
+    group would otherwise pull that group under the detector cap).
     """
     if item.kind in FAMILY_KINDS and item.family is not None:
         return item.family
@@ -142,16 +137,16 @@ def _targets(board: Board) -> list[str]:
 def _make_group(
     target: str, direction: Direction, origin: str, label: str, items: list[Evidence]
 ) -> GroupContribution:
-    strongest = min(items, key=lambda e: (-e.strength, _KIND_ORDER[e.kind]))
-    magnitude = math.log(strongest.strength)
+    strength = max(e.strength for e in items)
+    magnitude = math.log(strength)
     return GroupContribution(
         target=target,
         direction=direction,
         origin=origin,
         family_or_kind=label,
-        kind=strongest.kind,
+        kind=items[0].kind,
         evidence_ids=sorted((e.id for e in items), key=_id_number),
-        strength=strongest.strength,
+        strength=strength,
         contribution=magnitude if direction == "supports" else -magnitude,
     )
 
@@ -175,28 +170,28 @@ def _apply_detector_cap(groups: list[GroupContribution]) -> list[GroupContributi
 def score_targets(board: Board) -> dict[str, TargetScore]:
     """Score every target of the board (section 6), in `_targets` order.
 
-    Items are grouped by `(target, direction, canonical origin, group_label)`; a group counts
-    once with its maximum strength (already capped by kind at intake), as `ln(strength)` for
-    `supports` and `-ln(strength)` for `contradicts`; detector groups share the aggregate cap
-    per target and direction. Groups are sorted by direction, origin and label, and the score
-    is their exact (`math.fsum`) sum, so the result is the same for every order of the board's
-    evidence and merges. A target without evidence scores 0.
+    Items are grouped by `(target, direction, canonical origin, kind, group_label)`; a group
+    counts once with its maximum strength (already capped by kind at intake), as
+    `ln(strength)` for `supports` and `-ln(strength)` for `contradicts`; detector groups share
+    the aggregate cap per target and direction. Groups are sorted by direction, origin, label
+    and kind, and the score is their exact (`math.fsum`) sum, so the result is the same for
+    every order of the board's evidence and merges. A target without evidence scores 0.
 
     The score weighs only what the agent cited and how the rules count it: it is not a
     probability, and a score at or above `T` is not a verdict on its own (section 8).
     """
     canon = canonical_origins(board)
-    buckets: dict[tuple[str, Direction, str, str], list[Evidence]] = {}
+    buckets: dict[tuple[str, Direction, str, EvidenceKind, str], list[Evidence]] = {}
     for item in board.evidence:
-        key = (item.target, item.direction, canon[item.origin], group_label(item))
+        key = (item.target, item.direction, canon[item.origin], item.kind, group_label(item))
         buckets.setdefault(key, []).append(item)
     grouped: dict[str, list[GroupContribution]] = {}
-    for (target, direction, origin, label), items in buckets.items():
+    for (target, direction, origin, _kind, label), items in buckets.items():
         grouped.setdefault(target, []).append(_make_group(target, direction, origin, label, items))
     scores: dict[str, TargetScore] = {}
     for target in _targets(board):
         groups = _apply_detector_cap(grouped.get(target, []))
-        groups.sort(key=lambda g: (g.direction, g.origin, g.family_or_kind))
+        groups.sort(key=lambda g: (g.direction, g.origin, g.family_or_kind, g.kind))
         score = math.fsum(g.contribution for g in groups)
         scores[target] = TargetScore(target=target, score=score, groups=groups)
     return scores

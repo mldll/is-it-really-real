@@ -217,7 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
             "count as one origin, named by the alphabetically smallest member. Refused (exit 2, "
             "nothing written) for a self-merge, a merge that already holds (also in the other "
             "direction or implied by earlier merges), an invalid origin or file. A merge only "
-            "lowers independence: it never adds weight to any target."
+            "lowers independence: copies count once per target and direction, so support or "
+            "contradiction from them weighs less."
         ),
     )
     origins_merge.add_argument(

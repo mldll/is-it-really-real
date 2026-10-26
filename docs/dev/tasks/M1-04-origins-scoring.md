@@ -25,7 +25,8 @@ DETECTOR_AGGREGATE_CAP = math.log(5)
 
 class GroupContribution(BaseModel):
     target: str; direction: str; origin: str          # canonical origin
-    family_or_kind: str; evidence_ids: list[str]       # sorted
+    family_or_kind: str; kind: str                     # kind added in M1-04 (Decision 2)
+    evidence_ids: list[str]                            # sorted
     strength: float                                    # max of the group, after caps
     contribution: float                                # signed ln(strength), after detector cap share
 
@@ -83,11 +84,18 @@ Statuses, gates in verdicts, confidence (M1-05).
    family, `read`/`observed`/`inferred` items by kind, even when intake stored a family on them.
    Intake keeps accepting such a family (it is harmless now). The M1-02 strict `xfail` is a
    passing test.
-2. **Mixed groups.** A `computed` and a `detector` item of one origin and family form one group
-   (the key has no kind, as section 5 says; merging only lowers the score). The group's `kind`
-   (a field added to `GroupContribution`) is the kind of its strongest item, ties going to the
-   weaker kind, so a tie never takes detector output out of the detector cap. A detector item
-   below a stronger computed item of its group adds nothing, so nothing escapes the cap.
+2. **One kind per group.** The group key is `(target, direction, canonical origin, kind,
+   family-or-kind)`: a `computed` and a `detector` item with one family are two groups. A first
+   version followed section 5 literally (no kind in the key) and labelled a mixed group by its
+   strongest item; the reviewer showed that this breaks I3: a detector item added next to a
+   computed or read contradiction pulled that group under the detector cap and *raised* the
+   score (four capped detector contradictions plus `computed ela 3`: -2.71; add `detector
+   ela 3`: -1.61). With the kind in the key, the detector cap covers exactly the detector items
+   (section 4, "all `detector` items") and adding an item never shrinks its direction's
+   magnitude (property test). Cost: the same family cited as `computed` and as `detector` from
+   one origin counts in both, the detector part still under the aggregate cap. Reading
+   sections 4 and 5 together this way is put to the maintainer in M1-08 (follow-up below);
+   `docs/EVIDENCE-RULES.md` is not changed here. `GroupContribution` gains a `kind` field.
 3. **Closed family table: not now.** For `read`/`observed`/`inferred` the kind groups (1); for
    `detector` the aggregate cap bounds any split. For `computed` an agent can still split one
    output into invented families (`match`, `match-a`, ...) and count it several times. The fix
@@ -113,3 +121,7 @@ Statuses, gates in verdicts, confidence (M1-05).
 - (M2-00) Check the family of `computed` items against the cited output (per-schema declared
   families, or derived from the envelope), so one output cannot count once per invented
   family; turn `test_invented_families_do_not_multiply_one_computed_output` into a passing test.
+- (M1-08) Ask the maintainer to confirm Decision 2 (kind is part of the group key) and, if
+  confirmed, add "and kind" to the grouping sentence of `docs/EVIDENCE-RULES.md` section 5.
+- (M1-06) `check` could report self-merges and duplicate merges in a hand-edited `board.json`
+  (scoring handles them harmlessly).

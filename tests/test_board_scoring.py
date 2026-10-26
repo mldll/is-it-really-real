@@ -339,32 +339,61 @@ def test_detector_cap_is_per_target() -> None:
     assert math.isclose(scores["C2"].score, math.log(5))
 
 
-def test_a_group_takes_the_kind_of_its_strongest_item() -> None:
-    """A computed and a detector item of one origin and family form one group (section 5); the
-    strongest item decides whether the detector cap applies, ties count as detector."""
-    stronger_computed = make_board(
+def test_computed_and_detector_items_of_one_family_are_separate_groups() -> None:
+    """Every group holds one kind, so the detector cap covers exactly the detector items
+    (section 4) and computed evidence is never pulled under it."""
+    board_ = make_board(
         [
             item(1, kind="computed", family="ela", strength=20.0, origin="subject"),
             item(2, kind="detector", family="ela", strength=3.0, origin="subject"),
         ]
     )
-    (group,) = score_targets(stronger_computed)["C1"].groups
-    assert (group.kind, group.strength) == ("computed", 20.0)
-    assert math.isclose(group.contribution, math.log(20.0))
+    groups = score_targets(board_)["C1"].groups
+    assert [(g.kind, g.family_or_kind, g.strength) for g in groups] == [
+        ("computed", "ela", 20.0),
+        ("detector", "ela", 3.0),
+    ]
+    assert math.isclose(score_targets(board_)["C1"].score, math.log(20.0) + math.log(3.0))
 
-    tie = make_board(
-        [
-            item(n, kind="detector", family=f"ai-detector:d{n}", strength=3.0, origin="subject")
-            for n in range(1, 4)
-        ]
-        + [
-            item(4, kind="computed", family="ela", strength=3.0, origin="subject"),
-            item(5, kind="detector", family="ela", strength=3.0, origin="subject"),
-        ]
-    )
-    score = score_targets(tie)["C1"]
-    assert [g.kind for g in score.groups] == ["detector"] * 4
-    assert math.isclose(score.score, math.log(5))
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"kind": "detector", "family": "ela"},  # joins nothing: same family as the computed item
+        {"kind": "detector", "family": "ai-detector:d1"},  # joins an existing detector group
+        {"kind": "computed", "family": "read"},  # a family spelled like a kind
+    ],
+)
+def test_adding_detector_output_never_weakens_a_contradiction(extra: dict[str, Any]) -> None:
+    """Reviewer finding (I3): a detector item added next to a computed or read contradiction
+    must not pull that contradiction under the detector cap and so raise the score."""
+    detectors = [
+        item(
+            n,
+            kind="detector",
+            family=f"ai-detector:d{n}",
+            strength=3.0,
+            origin="subject",
+            direction="contradicts",
+        )
+        for n in range(1, 5)
+    ]
+    others = [
+        item(
+            5,
+            kind="computed",
+            family="ela",
+            strength=3.0,
+            origin="subject",
+            direction="contradicts",
+        ),
+        item(6, kind="read", strength=3.0, origin="subject", direction="contradicts"),
+    ]
+    before = score_targets(make_board([*detectors, *others]))["C1"].score
+    added = item(7, strength=3.0, origin="subject", direction="contradicts", **extra)
+    after = score_targets(make_board([*detectors, *others, added]))["C1"].score
+    assert after <= before + 1e-12
+    assert math.isclose(before, -(math.log(5) + 2 * math.log(3.0)))
 
 
 # --- AC6: independent of insertion order (I4) ---------------------------------------------------
@@ -664,3 +693,28 @@ def test_origins_merge_refuses_a_symlinked_file(
     code, _, err = merge_cli(run, "domain:a.com", "domain:b.com", capsys, file="pages/link.txt")
     assert code == ExitCode.BAD_INPUT
     assert "symlink" in err
+
+
+@settings(max_examples=200, deadline=None)
+@given(rows=evidence_rows, merge_pairs=merge_rows, extra=evidence_rows.filter(len))
+def test_adding_an_item_moves_the_score_only_in_its_direction(
+    rows: list[tuple[str, str, str, float, str, str]],
+    merge_pairs: list[tuple[str, str]],
+    extra: list[tuple[str, str, str, float, str, str]],
+) -> None:
+    """I3 and section 6 as a property: with the merges fixed, adding a supporting item never
+    lowers any score and adding a contradicting item never raises one."""
+    items = build_items(rows)
+    merges = [merge(a, b) for a, b in merge_pairs]
+    (new,) = build_items(extra[:1])
+    new = new.model_copy(update={"id": f"E{len(items) + 1}"})
+    before = score_targets(make_board(items, merges))
+    after = score_targets(make_board([*items, new], merges))
+    for target, score in after.items():
+        delta = score.score - before[target].score
+        if target != new.target:
+            assert delta == 0.0
+        elif new.direction == "supports":
+            assert delta >= -1e-12
+        else:
+            assert delta <= 1e-12
