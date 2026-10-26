@@ -470,11 +470,22 @@ class _View:
         return [self.use(target, tag, c) for tag in tags if (c := self.carrying(items, tag))]
 
 
+_RATIO_MARKS = ((_TEN, "10"), (1 / _TEN, "1/10"), (_HUNDRED, "100"), (1 / _HUNDRED, "1/100"))
+
+
 def _ratio_text(ratio: Fraction) -> str:
+    """The ratio to 10 digits; never rounded onto a threshold it does not meet, never 0."""
     try:
-        return f"{float(ratio):.10g}"
+        value = float(ratio)
     except OverflowError:  # a ratio beyond the float range
         return "above 1e308"
+    if value == 0.0:
+        return "below 1e-308"
+    text = f"{value:.10g}"
+    for mark, name in _RATIO_MARKS:
+        if Fraction(text) == mark and ratio != mark:
+            return f"just {'below' if ratio < mark else 'above'} {name}"
+    return text
 
 
 def _is_text(view: _View, target: str) -> str:

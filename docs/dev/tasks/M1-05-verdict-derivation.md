@@ -1,6 +1,6 @@
 # M1-05: Status and verdict derivation
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M1-04
 - Read first: `docs/EVIDENCE-RULES.md` (section 8, invariants I1, I2, I7, I10, I11),
@@ -120,9 +120,18 @@ CLI output and violation checks (M1-06).
    showed that the float score (a sum of rounded logarithms) misses a ratio of exactly 10
    (strengths 2 and 5) and reaches T with a ratio just below 10 (7.3 × 1.36986301369863).
    `TargetScore.score` stays the displayed value; `missing:` notes show the score and the ratio.
-   This supersedes the M1-04 follow-up "use `TargetScore.score` for thresholds".
+   This supersedes the M1-04 follow-up "use `TargetScore.score` for thresholds". A ratio
+   that 10 digits would round onto a threshold it misses prints as "just below 10" (second
+   auditor pass).
 
 ## Outcome
+
+`irr_common/board_rules.py` gains `derive_verdict` (sections 8.0-8.4 with ADR-0007),
+`VerdictReport`, `GateUse` and `likelihood_ratios` (exact ratios for every threshold
+comparison; `score_targets` shares its grouping). Tests: `tests/test_board_verdict.py` (by AC,
+tags computed by an `irr.test/1` predicate) and `tests/adversarial/test_board_verdict_attacks.py`
+(evidence-auditor). Deviations: `GateUse` gains `target` and `corroborated_by` (Decision 2);
+thresholds compare exact ratios instead of `TargetScore.score` (Decision 9).
 
 ## Follow-ups
 

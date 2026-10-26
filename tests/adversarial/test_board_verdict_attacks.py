@@ -149,6 +149,36 @@ def test_likelihood_ratio_below_ten_does_not_meet_t() -> None:
     assert report.verdict == "UNVERIFIED"
 
 
+@pytest.mark.parametrize(
+    ("target", "direction", "tag", "shown"),
+    [
+        ("H:manipulated", "supports", GateTag.LOCAL_EDIT, "(ratio 10)"),
+        ("C1", "contradicts", GateTag.EARLIER_COPY, "(ratio 0.1)"),
+    ],
+)
+def test_missing_note_does_not_show_a_ratio_that_meets_the_threshold(
+    target: str, direction: str, tag: GateTag, shown: str
+) -> None:
+    """M1-05 AC5 ("missing" notes say which threshold was not met): the ratio fix decides on
+    exact likelihood ratios and prints the ratio to explain a score shown as 2.303. With a
+    ratio just past the threshold on the wrong side (10 - 8e-16), `_ratio_text` (`.10g`)
+    rounds it back to the threshold, so the note reads "needs ... (likelihood ratio >= 10);
+    it is 2.303 (ratio 10)": the same self-contradicting note as before the fix.
+    """
+    a, b = 7.3, 1.36986301369863
+    report = verdict(
+        [
+            ev(1, target, direction, strength=a),
+            ev(2, target, direction, strength=b, origin="domain:a.com"),
+        ],
+        {"E1": [tag]},
+    )
+    assert report.verdict == "UNVERIFIED"
+    below = [n for n in report.notes if "likelihood ratio" in n and target in n]
+    assert below, report.notes
+    assert not any(shown in n for n in below), below
+
+
 # --- Rule gaps (strict xfail, owner named) ----------------------------------------------------
 
 
