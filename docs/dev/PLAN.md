@@ -111,7 +111,8 @@ Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
 
 ## Backlog
 
-Open follow-ups moved here at milestone close. One line each, with the task or milestone they
+Open follow-ups moved here at milestone close (and decisions taken between tasks). One line
+each, with the task or milestone they
 must be done by; milestone kickoff tasks (`-00`) read the items targeted at their milestone.
 
 Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
@@ -128,3 +129,6 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-010 (M0-07) `check_inline_deps.py`: recognise namespace packages in the scripts directory if one is ever added - by: any
 - [ ] B-011 (M0-09) Bump `actions/checkout` and `astral-sh/setup-uv` in both workflows off Node.js 20 when new major versions are adopted - by: M2-00
 - [ ] B-012 (M0-09) Confirm the `doctor.py` winget install hints on a real Windows machine in the first Windows runbook - by: M2-08
+- [ ] B-013 (M1-02) [ARCH] Derive the origin of evidence citing a fetched file from the URL its envelope records (final URL after redirects, `domain:<registrable domain>` only, no alias list); an agent-typed origin must match it, so one source cannot be spelled as two. Per-account splits only by a rule checked against the file. Turn `test_platform_and_service_aliases_have_one_key` into a passing test; reconsider docs/dev/IDEAS.md I-001 - by: M3-00
+
+Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

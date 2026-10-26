@@ -62,6 +62,9 @@ under that task's spec if the spec exists, or note it for the milestone's `-00` 
 backlog items that this milestone finished (`- [x]`, and remove ticked items older than one
 milestone).
 
+A follow-up that is an optional idea rather than required work (no milestone it must be done
+by) goes to `docs/dev/IDEAS.md` instead, with its use case and trigger (format in that file).
+
 ## 5. Validation results
 
 If the milestone has validation runbooks with results, add or update a section in

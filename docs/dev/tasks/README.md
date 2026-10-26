@@ -53,7 +53,9 @@ A kickoff task may have no spec file of its own. Its deliverable is always the s
    (gate tags for the milestone), `DATA-SOURCES.md` (re-verify terms, limits and API details of
    every service the milestone uses, with links), and earlier validation results in
    `docs/VALIDATION.md`. Each targeted backlog item becomes part of a task spec (or a new task)
-   and is ticked in the backlog with a pointer to that task.
+   and is ticked in the backlog with a pointer to that task. Also read the ideas in
+   `docs/dev/IDEAS.md` whose trigger names this milestone or its subject, and record for each
+   whether it is taken up (task or backlog item) or stays parked.
 2. Write a `ready` spec for every task of the milestone using the template above: exact
    interfaces, JSON result models, thresholds with their rationale, acceptance criteria, fixtures
    and recorded responses needed.

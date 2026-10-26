@@ -150,7 +150,7 @@ Gate tag computation (M1-03, stored as an empty set here), origin merges and sco
     - `computed` evidence must cite an `irr` output envelope (`.json`, valid `Envelope`) of the
       same run, from the definition of `computed` in EVIDENCE-RULES section 4. This shows the
       file has the form of a script output, not that a script wrote it.
-13. Not fixed, needs the maintainer: platform and service aliases (`account:x/h` vs
+13. Not fixed in this task (decided afterwards, see Follow-ups): platform and service aliases (`account:x/h` vs
     `account:twitter/h`, `service:open-meteo` vs `service:open_meteo`) give two origins. A
     closed alias table in `data/` is world knowledge and a scope choice; until then origin
     merges declare such copies. Strict xfail in the attack tests; see Follow-ups.
@@ -168,9 +168,11 @@ stricter than the spec where the auditor found holes (Decision 12). Tests:
 
 ## Follow-ups
 
-- Platform and service names are free-form, so one account or API can have several origin
-  keys; decide whether a closed alias table in `data/` is wanted (strict xfail
-  `test_platform_and_service_names_have_one_spelling`) - by: M1-08 (maintainer).
+- Done (decided by the maintainer on 2026-10-26, `fix/origin-name-spelling`): platform and
+  service names are words joined by hyphens, so domain and underscore spellings are refused.
+  Aliases (`twitter` vs `x`) remain: origins derived from cited files are backlog B-013
+  (M3-00); an alias table is parked as docs/dev/IDEAS.md I-001 (strict xfail
+  `test_platform_and_service_aliases_have_one_key`).
 - `family` is stored on `read`/`observed`/`inferred` items too; grouping must use the kind for
   them, or intake must refuse the family (strict xfail
   `test_family_on_read_items_does_not_split_one_origin`) - by: M1-04.

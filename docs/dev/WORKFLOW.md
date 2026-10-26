@@ -40,7 +40,7 @@ milestone ends with an `-99` task that closes it (see "Milestone close").
 | Kind | Files | Rule |
 |---|---|---|
 | **Durable** | `README.md`, `CONTRIBUTING.md`, `docs/*.md`, `docs/decisions/`, `docs/research/`, `cases/`, the skill's `SKILL.md`, `references/`, `data/` | Kept and kept current: every task that changes behaviour updates them |
-| **Process** | `CLAUDE.md`, `.claude/`, `docs/dev/PLAN.md`, `docs/dev/WORKFLOW.md`, `docs/dev/DEV-SETUP.md` | Kept, small and current |
+| **Process** | `CLAUDE.md`, `.claude/`, `docs/dev/PLAN.md`, `docs/dev/WORKFLOW.md`, `docs/dev/DEV-SETUP.md`, `docs/dev/IDEAS.md` | Kept, small and current |
 | **Working** | `docs/dev/tasks/*.md`, `docs/dev/validation/*.md` (runbooks) | Temporary: harvested and deleted by the milestone's `-99` task; git history keeps them |
 
 Consequences for every task:
@@ -51,6 +51,9 @@ Consequences for every task:
   "Decisions" section may point there.
 - Open follow-ups are recorded in the spec during the milestone and moved to the backlog in
   `docs/dev/PLAN.md` at milestone close, each with the milestone or task it must be done by.
+- An option that was considered and deliberately not planned (no deadline, possibly never
+  built) goes to `docs/dev/IDEAS.md` with its use case and the trigger that should bring it
+  back, not to the backlog.
 - Done specs of the current milestone stay in place until the close, because later tasks of the
   same milestone may build on them.
 
