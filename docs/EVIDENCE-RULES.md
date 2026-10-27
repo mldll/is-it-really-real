@@ -198,9 +198,11 @@ AI-generated **and** a contradicted time claim) are reported too.
 
 `board.py check` exits 1 if any **violation** exists, 0 otherwise.
 
-Violations: cited file missing, changed (sha256), or outside the run directory; pointer no longer
-resolves; `read` quote no longer found; evidence target not on the board; origin merge citing a
-missing file.
+Violations: cited file missing, changed (sha256), or outside the run directory (a path through
+a symlink or junction, or a file with a second hard link, counts as outside); pointer no longer
+resolves; `read` quote no longer found; a `computed` item citing a file that is not an output
+envelope of this run; evidence target not on the board; origin merge citing a missing or changed
+file; stored gate tags that differ from the tags recomputed from the cited file (ADR-0009).
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
 board; targets supported only by `observed`, `inferred` or `detector` items; integrity
