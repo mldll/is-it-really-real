@@ -3,7 +3,7 @@
 Each scenario creates a run in a temporary directory, writes the files its evidence cites, runs
 `board.py` commands in this process (through `run_main`, exactly as the script entry point
 does) and prints every command with its output, exit code and the files it cites. The
-walkthrough `docs/dev/validation/M1-08-board-walkthrough.md` embeds this output, and
+walkthrough `docs/BOARD-WALKTHROUGH.md` embeds this output, and
 `tests/test_board_demo.py` checks that the two still agree.
 
 Gate tags need predicates, and the production predicates arrive with their output schemas in

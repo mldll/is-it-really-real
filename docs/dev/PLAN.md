@@ -24,17 +24,17 @@ Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
 
 - [x] M0-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
-## M1 Evidence board
+## M1 Evidence board - done 2026-10-27
 
-- [x] M1-01 Board data model, persistence, claims
-- [x] M1-02 Evidence intake: kinds, caps, file hashing, pointers, quote verification
-- [x] M1-03 Gate predicate registry
-- [x] M1-04 Origins, independence and scoring
-- [x] M1-05 Status and verdict derivation
-- [x] M1-06 `board.py` check, rank and verdict commands
-- [x] M1-07 Invariant and adversarial test suite
-- [x] M1-08 [ARCH] Board walkthrough for maintainer sign-off
-- [ ] M1-99 Close milestone (harvest decisions and follow-ups, archive specs)
+`board.py` and `irr_common/board*`: claims, evidence intake with file hashing, pointers and
+quote checks, gate predicate registry, canonical origins and scoring, verdict derivation, and
+`check`/`rank`/`verdict` (`report/verdict.json`), held by property tests for every invariant
+and adversarial audits. Rules: `docs/EVIDENCE-RULES.md` (ADR-0007 to ADR-0009); worked cases
+and the maintainer's rule decisions: `docs/BOARD-WALKTHROUGH.md`; layout: `docs/ARCHITECTURE.md`.
+Task specs and runbooks: `git show f848765:docs/dev/tasks/` and
+`git show f848765:docs/dev/validation/` (archived at milestone close).
+
+- [x] M1-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M2 Intake
 
@@ -119,7 +119,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 
 - [x] B-001 (M0-03) Refuse `--out` paths under the run's `input/` (new files can still be written there) - by: M1-06 (done in M1-06: `RunDir.output_path`)
 - [x] B-002 (M0-03) Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with `RunDir.open` (requires an existing run) - by: M1-06 (done in M1-06: only `board.py init` creates a run)
-- [ ] B-003 (M0-03) `envelope.load_json` (was `_load_json`): add a size limit and map `RecursionError` (deeply nested JSON) to exit 2 - by: any
+- [ ] B-003 (M0-03) `envelope.load_json` (was `_load_json`): add a size limit (recursion and digit-limit errors exit 2 since M1-01) - by: any
 - [ ] B-004 (M0-04) `irr_common.http`: pin the checked address for the connection (DNS rebinding) before fetching URLs from untrusted pages at scale - by: M3-02
 - [ ] B-005 (M0-04) `irr_common.http`: add an overall per-call deadline (`timeout_s` is per operation; `getaddrinfo` has none) if M3 fetching needs it - by: M3-00
 - [ ] B-006 (M0-04) `irr_common.http`: refuse non-identity `content-encoding` or decode `iter_raw()` with a bound, so a compressed body cannot overshoot `max_bytes` - by: M3-02
@@ -137,5 +137,30 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-018 (ADR-0008) [ARCH] The conflict check (8.1 step 1) sees only `computed`/`read` items, so the agent-chosen kind decides whether a signed capture and AI metadata conflict (capture cited as `observed` → `AI_GENERATED`; `META_AI` cited as `detector` → `AUTHENTIC`). Decide whether conflict tags count on items of every kind (a conflict only stops a verdict). Strict xfail `test_signed_capture_and_ai_metadata_stop_the_verdict_whatever_kind_cites_them` - by: M2-00
 - [ ] B-019 (ADR-0008) [ARCH] "Strength above 1" has no margin: `nextafter(1, 2)` adds 2e-16 yet makes an item a gate, an origin and a corroboration. Decide on a floor or the Q3 alternative "gate items alone reach T" with real data. Strict xfail `test_strength_just_above_one_adds_no_weight_and_decides_nothing` - by: M6-05
 - [ ] B-020 (M1-06) [ARCH, direction approved 2026-10-27: option 2C] A gate predicate that fails on a cited document drops all its tags (`PREDICATE_ERROR`, a warning), so a lost `ORIGIN_AI`/`META_AI`/`LOCAL_EDIT`/`EARLIER_COPY` can let a stronger verdict through (e.g. `AUTHENTIC` instead of a `CONFLICT`). Rule: while any cited document has a predicate error, the verdict is `UNVERIFIED` with a note naming the items whose tags are unknown; `check` still exits 0. Write the ADR, change EVIDENCE-RULES 8.3, carry the errors from `check_board` into `derive_verdict`, add a test - by: M2-00
+- [ ] B-021 (M1-01) `save_board` checks the revision and writes without a lock, so two writers that read the same revision can both pass (last one wins); add an exclusive lock file if concurrent agents on one run become realistic - by: any
+- [ ] B-022 (M1-01) `board.py init` requires an empty run directory; if `intake.py` creates the run before the board, `init` must accept a run that has intake outputs but no board - by: M2-00
+- [ ] B-023 (M1-01) Claim text and `PlaceValue.name` accept control and format characters (`show` strips them on output); `report.py` must strip them too, or intake rejects Unicode Cc - by: M6-02
+- [ ] B-024 (M1-02, M1-04) Check the family of `computed` items against the cited output (families declared per schema, or derived from the envelope), so one output cannot count once per invented family; turn strict xfail `test_invented_families_do_not_multiply_one_computed_output` into a passing test - by: M2-00
+- [ ] B-025 (M1-02) `Evidence.quote` is external text stored as a plain string; mark it untrusted in report outputs - by: M6-02
+- [ ] B-026 (M1-02) `observed` evidence may cite any file; require an image (crop or zoom) - by: M6-00
+- [ ] B-027 (M1-02) `read` evidence may cite a `.txt` the agent wrote itself; record fetch provenance so read files trace to a fetch (with B-013, B-014) - by: M3-02
+- [ ] B-028 (M1-02) Junctions inside the run are not detected on Python 3.11 on Windows (`os.path.isjunction` is 3.12+); junctions leading out are still refused - by: any
+- [ ] B-029 (M1-04) [ARCH] A merge's cited file is checked for existence, place and hash only, never content: an agent can merge two independent contradicting origins citing any file and so weaken a contradiction. Decide whether merges need a content rule (e.g. the file was fetched from one of the two origins, once B-013 records URLs) - by: M3-00
+- [ ] B-030 (M1-04) Origins of `observed`/`inferred` items are agent-typed: the same weak evidence under invented origins forms several groups (bounded by the kind caps); cover with B-013 - by: M3-00
+- [ ] B-031 (M1-04) `FAMILY_RE` could refuse kind names (`read`, `observed`, `inferred`) as families; today such a family joins that kind's group, which can only undercount - by: any
+- [ ] B-032 (M1-04) `check` could report self-merges and duplicate merges in a hand-edited `board.json` (intake refuses them; scoring handles them harmlessly) - by: any
+- [ ] B-033 (M1-05) The `C2PA_CAPTURE` predicate must check the manifest's capture time or place against the claim's value, since 8.2 lets that tag alone make a time or place claim `SUPPORTED` - by: M2-00
+- [ ] B-034 (M1-06) `report.py` must not render a `report/verdict.json` whose `inputs` hashes no longer match the run (a refused `verdict` leaves an older one in place), or must run `verdict` itself - by: M6-02
+- [ ] B-035 (M1-06) `GATES_CHANGED` fires on every existing board when predicates change between skill versions (remedy: a new run); document it or add a re-tag command with the first production predicates - by: M2-00
+- [ ] B-036 (M1-06) B-014 must exclude the board's own outputs (`irr.board/1`, `irr.verdict/1`, `irr.check/1`, `irr.rank/1`) as `computed` sources; today a `computed` item may cite an earlier `report/verdict.json` - by: M2-00
+- [ ] B-037 (M1-07) [ARCH] A `C2PA_AI` or `META_AI` gate item below T together with `ORIGIN_TRACED` gives `AUTHENTIC` with no conflict note or secondary finding (8.1 step 1 sets only `C2PA_CAPTURE` against the AI tags); decide whether AI tags conflict with `ORIGIN_TRACED` or at least yield a note - by: M3-00
+- [ ] B-038 (M1-07) [ARCH] `META_AI` is corroborated by its own file: a `read` item quoting the same intake output from the same origin is another group (label `read`); decide whether corroboration needs another cited file or origin - by: M2-00
+- [ ] B-039 (M1-07) [ARCH] Forensic families (`ela`, `noise`, `jpeg-dq`, `copy-move`) can be filed as `computed` (cap 20, outside the detector cap); only `ai-detector:*` is forced to `detector`. Decide with the M4 family list - by: M4-00
+- [ ] B-040 (M1-07) [ARCH] NFKC changes numbers in quotes ("10²" matches "102"), and an 8-character quote may consist only of punctuation or invisible characters; decide whether the quote minimum counts letters and digits and whether NFKC applies to digits - by: M3-00
+- [ ] B-041 (M1-07) [ARCH] A time, place or event statement filed as a claim of kind `other` escapes the `AUTHENTIC` requirement (I10); only `SKILL.md` can steer this (with B-017) - by: M6-01
+- [ ] B-042 (M1-07, M1-08) [ARCH] Align `docs/EVIDENCE-RULES.md` with the code: section 4 quotes come from `.txt` or `.json` only (`.html` and `.md` are refused; `fetch.py` stores visible text as `.txt`; refusal kept by the maintainer 2026-10-27, walkthrough Q9); section 7 and ADR-0007 say predicates see the target claim's value (`GateContext.claim_value`), not the board's claims; optionally, the section 9 rationale states that evidence or merges deleted from `board.json` by hand are not detected (every such state is reachable through the CLI) - by: M2-00
+- [ ] B-043 (M1-07) `EARLIER_COPY` can be computed only for items whose target is a time claim with a value (the predicate sees the value, not the claim's kind or text): the M3-00 predicate spec states this and `SKILL.md` tells the agent to give time claims a value - by: M3-00
+- [ ] B-044 (M1-07) `GateContext.target` still gives predicates the target's ID (section 7 allows it); review with the first production predicate whether any needs more than telling claims from hypotheses - by: M2-00
+- [ ] B-045 (M1-08) `board.py rank` lists each detector group at its own strength but does not show that the detector cap reduced their total (two groups of 3 count as `ln 5`, not `ln 9`); show it in the summary (`detector_contribution` is already in `rank --json`) - by: any
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

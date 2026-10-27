@@ -1,18 +1,15 @@
-# M1-08: Board walkthrough
-
-- Status: approved
-- Prepared by: Claude, 2026-10-27
-- Reviewed by: Maintainer, 2026-10-27
-- Decision: all current rules kept (Q1-Q11). Q9: the refusal of `.html` and `.md` for quotes
-  stays; the wording of EVIDENCE-RULES section 4 is aligned with it at M1-99.
-
-## Purpose
+# Board walkthrough
 
 Six concrete cases show how `board.py` turns evidence into a verdict under
 `docs/EVIDENCE-RULES.md`. Each case has a two-sentence story, the exact commands, their real
-output, and one line on why the verdict follows. The maintainer can judge from them whether the
-rules behave sensibly without reading the code; the questions at the end ask for a decision on
-each threshold, cap and gate the cases exercise.
+output, and one line on why the verdict follows, so the rules can be judged without reading the
+code. The section "Rule questions and decisions" at the end lists each threshold, cap and gate
+the cases exercise, with its trade-off and the maintainer's decision.
+
+The walkthrough was prepared for the sign-off of the evidence board (task M1-08) and approved
+by the maintainer on 2026-10-27: all current rules kept (Q1-Q11). A rule change updates this
+document together with `docs/EVIDENCE-RULES.md` and its ADR; `tests/test_board_demo.py` keeps
+the outputs below in sync with the code.
 
 ## How to reproduce
 
@@ -41,7 +38,8 @@ blocks below no longer match the demo output.
   The integrity statuses `AI_GENERATED`, `MANIPULATED` and `AUTHENTIC_CAPTURE` and the claim
   status `CONTRADICTED` need a tag on a gate item: a `computed` or `read` item of strength
   above 1 for that target and direction. `SUPPORTED` needs gate items from two origins but no
-  tag (Q5), and the conflict check reads tags on every `computed` or `read` item.
+  tag (a `C2PA_CAPTURE` tag can replace the second origin for time and place claims, Q5),
+  and the conflict check reads tags on every `computed` or `read` item.
 - **Confidence** `high` needs the deciding score at least `2T` and the items that carry the
   deciding tag from two origins (or a C2PA tag); otherwise a reached verdict is `medium`.
 - **Demo predicates.** The production predicates arrive with their output schemas in M2
@@ -496,10 +494,10 @@ violation is fixed.
 | 5 | Signed capture and AI metadata | `UNVERIFIED` (conflict) | none | Conflict (8.1 step 1) |
 | 6 | Cited file edited after citing | refused | - | `check` violation `FILE_CHANGED` (section 9) |
 
-## Questions for the maintainer
+## Rule questions and decisions
 
-Each question names the current rule, what the scenarios show, and the trade-off. Answering
-"keep" is a valid answer; a change becomes an `[ARCH]` ADR and an `EVIDENCE-RULES.md` PR.
+Each question names the current rule, what the scenarios show, the trade-off and the
+maintainer's decision. Changing a rule is an `[ARCH]` ADR and an `EVIDENCE-RULES.md` PR.
 
 ### Q1. Threshold `T` for a status
 
@@ -513,6 +511,8 @@ results, and a single `read` item (cap 10) could no longer meet it alone; a lowe
 two weak sources decide. `T` only matters together with a gate, so it mostly decides how much
 corroboration a gate item needs, not whether weak evidence can decide (it cannot).
 
+**Decision (2026-10-27):** keep `T = ln 10` and `2T` for `high`.
+
 ### Q2. Strength caps per kind
 
 **Current:** `computed` 20, `read` 10, `observed` 3, `inferred` 2, `detector` 3.
@@ -524,6 +524,8 @@ the second origin). For other tags `high` still needs a second tagged item from 
 origin, but that item could then be as weak as strength 1.01, and any one computed item could
 outweigh much more contradicting evidence. Lowering `read` would make quotes from one page
 count less against a measured result.
+
+**Decision (2026-10-27):** keep the caps.
 
 ### Q3. Confidence of a lone C2PA result
 
@@ -537,6 +539,8 @@ gate holds, whatever the score; (c) raise the `computed` cap for the `c2pa` fami
 (b) and (c) trust signing certificates more; (a) under-reports the strongest evidence the skill
 can find.
 
+**Decision (2026-10-27):** keep (a): a lone signed manifest stays `medium`.
+
 ### Q4. One origin, several methods
 
 **Current:** the group key includes the family (or kind), so one origin counts once per method.
@@ -548,6 +552,8 @@ in the page text and the archive date are separate facts); counting each origin 
 and direction (largest item only) is stricter about "one source, one vote" but discards real
 corroboration within a source. Confidence `high` already requires two origins among the
 items carrying the deciding tag, which limits the effect on confidence but not on the status.
+
+**Decision (2026-10-27):** keep counting one origin once per method (family or kind).
 
 ### Q5. Gates for `SUPPORTED` claims
 
@@ -562,6 +568,9 @@ pages say; not requiring one means independence rests on origins, and copies acr
 are only caught when the agent declares a merge (scenario 4; backlog B-013 derives origins
 from fetched URLs but cannot detect a cross-domain repost).
 
+**Decision (2026-10-27):** keep: `SUPPORTED` needs gate items from two origins, no tag
+(`C2PA_CAPTURE` can replace the second origin for time and place claims).
+
 ### Q6. `META_AI` and the conflict rule
 
 **Current:** unsigned AI metadata (`META_AI`) yields `AI_GENERATED` only with a second
@@ -572,6 +581,9 @@ conflict that stops every verdict (ADR-0008). Scenario 5 shows the conflict.
 let a forger block an authentic verdict, while ignoring it would hide a real contradiction.
 The current rule reports both and decides nothing; the alternative "signed beats unsigned"
 gives `AUTHENTIC_CAPTURE` with a secondary finding.
+
+**Decision (2026-10-27):** keep: unsigned AI metadata against a signed capture is a conflict
+(ADR-0008).
 
 ### Q7. Detector influence
 
@@ -586,6 +598,8 @@ can only add weight to a gated case. They can already lift a weak gate item over
 `MANIPULATED`. A lower aggregate cap (e.g. `ln 3`) would prevent that and make detectors
 almost decorative; a higher one would let them carry even weaker gate items.
 
+**Decision (2026-10-27):** keep the detector cap of 3 per item and `ln 5` per direction.
+
 ### Q8. Earlier-copy tolerance
 
 **Current:** `EARLIER_COPY` needs a near-duplicate first seen more than 24 hours before the
@@ -595,6 +609,9 @@ demo predicate uses the same value).
 **Trade-off:** a short tolerance catches recycled photos quickly but risks time zone and
 crawl-date errors on genuine same-day posts; a longer one (e.g. 72 hours) avoids those but
 misses media recycled from a few days before.
+
+**Decision (2026-10-27):** keep 24 hours; the value is finalised with the `EARLIER_COPY` predicate
+in M3-00.
 
 ### Q9. Markdown pages as quote sources
 
@@ -611,6 +628,9 @@ against the visible text extracted by `irr_common`, while the code refuses `.htm
 and `.md` (since M1-07) for quotes. Either the spec is updated to "`.txt` or `.json` only; `fetch.py` stores the
 visible text as `.txt`", or the code gains HTML text extraction.
 
+**Decision (2026-10-27):** keep the refusal of `.html` and `.md` for quotes. Aligning the section 4
+wording with it is backlog B-042 (`docs/dev/PLAN.md`).
+
 ### Q10. Which items the conflict check reads
 
 **Current:** the conflict check (8.1 step 1) reads `C2PA_CAPTURE` and the AI tags only on
@@ -624,6 +644,8 @@ conflict only stops a verdict. The conflict check already ignores target, direct
 strength (the 8.0 exception); the change would widen that exception to every kind, so an
 `observed` or `detector` item citing a manifest could also stop a verdict.
 
+**Decision (2026-10-27):** keep for now; decided with the C2PA handling in M2-00 (backlog B-018).
+
 ### Q11. The margin of "strength above 1"
 
 **Current:** any strength above 1 makes an item a gate item, an independent origin and a
@@ -634,3 +656,5 @@ revisited with the M6-05 real-data validation (ADR-0008).
 **Trade-off:** a minimum such as 1.5 per gate item stops near-worthless items from counting
 as gates or as a second origin; any fixed minimum is arbitrary, and items just below it lose
 their role entirely.
+
+**Decision (2026-10-27):** keep for now; revisited with real data in M6-05 (backlog B-019).

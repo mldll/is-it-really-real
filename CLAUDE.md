@@ -42,6 +42,7 @@ building it.
 | `docs/ARCHITECTURE.md` | Layers, data flow, run directory, script inventory |
 | `docs/SCRIPT-CONTRACT.md` | Rules every script must follow |
 | `docs/EVIDENCE-RULES.md` | Verdict model, evidence kinds, caps, gates (spec for `board.py`) |
+| `docs/BOARD-WALKTHROUGH.md` | Six worked board cases with real output; the maintainer's decisions on each rule question |
 | `docs/DATA-SOURCES.md` | External services: auth, cost, terms, domains, offline fixtures |
 | `docs/TESTING.md` | Test strategy, fixtures, markers, coverage |
 | `docs/VALIDATION.md` | Summary of real-data validation results (updated at milestone close) |

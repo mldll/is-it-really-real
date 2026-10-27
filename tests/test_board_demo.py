@@ -1,9 +1,9 @@
 """Tests for the board walkthrough demo (task M1-08), by acceptance criterion.
 
 AC1: `scripts/dev/board_demo.py` runs offline in under 10 seconds and reproduces the outputs in
-`docs/dev/validation/M1-08-board-walkthrough.md` exactly, ignoring timestamps and run IDs.
-AC2: the document ends with the questions for the maintainer, each with the current value and
-the trade-off.
+`docs/BOARD-WALKTHROUGH.md` exactly, ignoring timestamps and run IDs.
+AC2: the document ends with the rule questions, each with the current value, the trade-off and
+the maintainer's decision (recorded at the M1 close, when the walkthrough became a durable doc).
 """
 
 import re
@@ -20,7 +20,7 @@ from irr_common.board_gates import clear_gates_for_tests
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEMO = REPO_ROOT / "scripts" / "dev" / "board_demo.py"
-WALKTHROUGH = REPO_ROOT / "docs" / "dev" / "validation" / "M1-08-board-walkthrough.md"
+WALKTHROUGH = REPO_ROOT / "docs" / "BOARD-WALKTHROUGH.md"
 BLOCK_RE = re.compile(r"<!-- demo-output: scenario (\d+) -->\n```text\n(.*?)\n```", re.DOTALL)
 RUN_ID_RE = re.compile(r"\b[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\b")
 CREATED_AT_RE = re.compile(r'"created_at": "[^"]*"')
@@ -127,16 +127,17 @@ def test_ac1_each_scenario_reaches_its_specified_outcome(
     assert out4.rsplit("$ board.py verdict", 1)[1].count("claim C1 (event): UNVERIFIED") == 1
 
 
-def test_ac2_document_ends_with_questions_with_value_and_trade_off() -> None:
+def test_ac2_document_ends_with_questions_with_value_trade_off_and_decision() -> None:
     text = WALKTHROUGH.read_text(encoding="utf-8")
     headings = re.findall(r"^## (.+)$", text, re.MULTILINE)
-    assert headings[-1] == "Questions for the maintainer"
-    questions = text.split("## Questions for the maintainer", 1)[1]
+    assert headings[-1] == "Rule questions and decisions"
+    questions = text.split("## Rule questions and decisions", 1)[1]
     items = re.findall(r"^### Q\d+\. .+?(?=^### Q\d+\. |\Z)", questions, re.MULTILINE | re.DOTALL)
     assert len(items) >= 3
     for item in items:
         assert "**Current:**" in item, item.splitlines()[0]
         assert "**Trade-off:**" in item, item.splitlines()[0]
+        assert "**Decision (" in item, item.splitlines()[0]
     covered = questions.casefold()
     for topic in ("threshold", "cap", "gate"):
         assert topic in covered

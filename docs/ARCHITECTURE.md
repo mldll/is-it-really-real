@@ -22,7 +22,8 @@ to be?" with a verdict that is backed by files produced during the run, and that
 | **Judge** | Breaks the claim into parts, reads top-ranked results, records observations and evidence, writes the report | the agent, following `SKILL.md` and `references/` |
 
 The agent may never bypass the board: the report is generated from the board, and the board
-accepts only evidence that cites existing files in the run directory.
+accepts only evidence that cites existing files in the run directory. `docs/BOARD-WALKTHROUGH.md`
+shows the decide layer on six worked cases.
 
 ## Modes
 
@@ -86,6 +87,13 @@ irr-runs/<run-id>/
 ```
 
 - `<run-id>` = UTC timestamp + first 8 hex chars of the subject's sha256.
+- Only `board.py init` creates a run; every other script opens an existing one
+  (`docs/SCRIPT-CONTRACT.md` section 3).
+- The board writes two files: `board.json` (`irr.board/1`) and `report/verdict.json`
+  (`irr.verdict/1`; `--out` may name another new path in the run; written only when `check` finds no violation; a refused `verdict` leaves an
+  earlier file in place, whose `inputs` hashes name the board and files it came from).
+  `board.py check --json` and `rank --json` print `irr.check/1` and `irr.rank/1` envelopes and
+  write nothing.
 - Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
 - The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete).
 

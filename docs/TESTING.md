@@ -72,7 +72,7 @@ A test that registers a predicate for a production schema must remove it itself.
 Production code never registers `irr.test/*` predicates (`tests/test_board_gates.py`).
 The board walkthrough demo `scripts/dev/board_demo.py` is developer tooling, not production
 code: it registers stand-in predicates for `irr.test/1` in its own process, and
-`tests/test_board_demo.py` checks that the walkthrough document still matches its output.
+`tests/test_board_demo.py` checks that `docs/BOARD-WALKTHROUGH.md` still matches its output.
 `tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
 other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a
 warning, so tests of real predicates (M2-07, M3-06, M5-04) fail fast.
