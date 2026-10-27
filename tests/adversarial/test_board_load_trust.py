@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from irr_common.board_check import check_board
 from irr_common.board_model import Board, Subject
 from irr_common.board_store import BOARD_FILE, load_board, save_board
 from irr_common.cli import BadInputError
@@ -77,20 +78,24 @@ def loads_or_refuses(run: RunDir) -> Any:
         return None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="owned by M1-03/M1-06: gate tags are computed by predicates (M1-03) and check "
-    "recomputes them (GATES_CHANGED violation, M1-06); rewrite against check then",
-)
-def test_agent_set_gate_tags_are_not_trusted_on_load(run: RunDir) -> None:
+def test_agent_set_gate_tags_are_not_trusted_by_check(run: RunDir) -> None:
     """Section 1/7 and I9: gate tags are computed by the board, never set by the agent.
 
-    The cited file is plain text (no schema), so no predicate can produce any tag; still the
-    hand-written `C2PA_CAPTURE` loads as a gate tag, ready to satisfy the AUTHENTIC_CAPTURE gate.
+    The cited file is plain text (no schema), so no predicate can produce any tag. A
+    hand-written `C2PA_CAPTURE` still loads (stored tags are a record of the add), but `check`
+    recomputes the tags from the file, reports `GATES_CHANGED` (so `verdict` refuses) and hands
+    the verdict no tag for the item.
     """
     inject_evidence(run, gate_tags=["C2PA_CAPTURE", "ORIGIN_TRACED"])
     board = loads_or_refuses(run)
-    assert board is None or board.evidence[0].gate_tags == []
+    if board is None:
+        return
+    result, tags = check_board(board, run)
+    assert any(
+        i.level == "violation" and i.code == "GATES_CHANGED" and i.evidence_id == "E1"
+        for i in result.issues
+    )
+    assert tags["E1"] == frozenset()
 
 
 @pytest.mark.parametrize(

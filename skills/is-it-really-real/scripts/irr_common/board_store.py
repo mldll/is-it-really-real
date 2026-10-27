@@ -5,13 +5,16 @@ carries the same provenance fields as every other output. Every save increments 
 `revision`; a save is refused when the file changed since the caller loaded it.
 """
 
+import hashlib
 from pathlib import Path
+
+from pydantic import ValidationError
 
 import irr_common
 from irr_common import envelope
 from irr_common.board_model import BOARD_FILE, Board, next_id
 from irr_common.cli import BadInputError
-from irr_common.envelope import Envelope, read_envelope, write_envelope
+from irr_common.envelope import Envelope, parse_json_bytes, write_envelope
 from irr_common.rundir import RunDir
 
 BOARD_SCHEMA = "irr.board/1"
@@ -24,6 +27,7 @@ __all__ = [
     "board_path",
     "load_board",
     "load_board_envelope",
+    "load_board_snapshot",
     "next_id",
     "save_board",
 ]
@@ -38,15 +42,24 @@ def board_path(run: RunDir) -> Path:
     return run.resolve_inside(BOARD_FILE)
 
 
-def load_board_envelope(run: RunDir) -> Envelope[Board]:
-    """Read and validate `board.json` of `run` as a whole envelope; see `load_board`."""
+def load_board_snapshot(run: RunDir) -> tuple[Envelope[Board], str]:
+    """Read and validate `board.json` of `run`; return the envelope and the sha256 of the exact
+    bytes that were parsed (for outputs that record the board as an input). See `load_board`.
+    """
     path = board_path(run)
     if not path.exists():
         raise BadInputError(
             f"no board in run {run.path}",
             hint="create one with `board.py init --run DIR --subject PATH --context TEXT`",
         )
-    doc = read_envelope(path, Board)
+    try:
+        data = path.read_bytes()
+    except OSError as err:
+        raise BadInputError(f"{path}: cannot read file: {err.strerror or err}") from err
+    try:
+        doc = Envelope[Board].model_validate(parse_json_bytes(data, str(path)))
+    except ValidationError as err:
+        raise BadInputError(f"{path}: invalid envelope: {err}") from err
     if doc.schema_ != BOARD_SCHEMA:
         raise BadInputError(f"{path}: schema is {doc.schema_!r}, expected {BOARD_SCHEMA!r}")
     board = doc.result
@@ -56,7 +69,12 @@ def load_board_envelope(run: RunDir) -> Envelope[Board]:
         raise BadInputError(f"{path}: board belongs to another run, not {run.run_id}")
     if board.revision < 1:
         raise BadInputError(f"{path}: invalid revision {board.revision}; saved boards start at 1")
-    return doc
+    return doc, hashlib.sha256(data).hexdigest()
+
+
+def load_board_envelope(run: RunDir) -> Envelope[Board]:
+    """Read and validate `board.json` of `run` as a whole envelope; see `load_board`."""
+    return load_board_snapshot(run)[0]
 
 
 def load_board(run: RunDir) -> Board:

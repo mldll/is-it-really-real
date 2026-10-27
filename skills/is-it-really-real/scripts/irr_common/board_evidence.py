@@ -52,14 +52,34 @@ __all__ = [
     "KIND_CAPS",
     "QUOTE_MIN_CHARS",
     "AddResult",
+    "CitedFileError",
     "EvidenceSpec",
     "add_evidence",
     "add_merge",
+    "check_computed_source",
+    "check_pointer",
+    "check_quote",
+    "needs_content",
     "normalize_family",
     "normalize_origin",
     "read_cited_file",
     "resolve_cited_file",
 ]
+
+
+class CitedFileError(BadInputError):
+    """A cited file fails the file rules of section 3 (exit 2, like any invalid evidence).
+
+    `outside` is True when the path leaves the run or reaches the file through a link (a
+    symlink or junction in the path, or a second hard link): the file is not, or not only,
+    inside the run. Otherwise there is no regular file at the path (missing, a directory,
+    unreadable). `board.py check` reports the two cases as `FILE_OUTSIDE_RUN` and
+    `FILE_MISSING`.
+    """
+
+    def __init__(self, message: str, hint: str | None = None, *, outside: bool = False):
+        super().__init__(message, hint)
+        self.outside = outside
 
 
 class EvidenceSpec(BaseModel):
@@ -122,6 +142,7 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
     and must not be `board.json`. `.` segments are dropped. Every refusal, including an
     escape from the run, is BadInputError (exit 2): EVIDENCE-RULES section 3 rejects such
     evidence as invalid input. Hard links are refused when the file is read (`read_cited_file`).
+    File refusals are CitedFileError (see there).
     """
     try:
         check_run_relative_path(rel)
@@ -134,23 +155,28 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
     try:
         resolved = run.resolve_inside(canonical)
     except PathOutsideRunError as err:
-        raise BadInputError(err.message, hint="cite a file inside the run directory") from err
+        raise CitedFileError(
+            err.message, hint="cite a file inside the run directory", outside=True
+        ) from err
+    except BadInputError as err:  # a symlink loop
+        raise CitedFileError(err.message, outside=True) from err
     try:
         current = run.path
         for part in parts:
             current = current / part
             if _is_link(current):
-                raise BadInputError(
+                raise CitedFileError(
                     f"cited path contains a symlink: {current.relative_to(run.path).as_posix()}",
                     hint="cite the file itself, inside the run directory",
+                    outside=True,
                 )
         if not resolved.is_file():
             what = (
                 "a directory" if resolved.is_dir() else "missing" if not resolved.exists() else ""
             )
-            raise BadInputError(f"cited file is {what or 'not a regular file'}: {canonical}")
+            raise CitedFileError(f"cited file is {what or 'not a regular file'}: {canonical}")
     except OSError as err:  # e.g. a name over the file system's length limit
-        raise BadInputError(f"cannot use cited path {canonical}: {err.strerror or err}") from err
+        raise CitedFileError(f"cannot use cited path {canonical}: {err.strerror or err}") from err
     if canonical.casefold() == BOARD_FILE:  # BOARD.json names it on case-insensitive systems
         raise BadInputError(f"{BOARD_FILE} cannot be cited: it changes with every save")
     return resolved, canonical
@@ -163,21 +189,22 @@ def read_cited_file(path: Path, canonical: str, *, keep: bool) -> tuple[str, byt
     verified, even if the file changes meanwhile. The file is opened without following a final
     symlink (where the platform allows) and must be a regular file with a single link: a hard
     link shares its data with a path that may lie outside the run. With `keep`, files over
-    `MAX_TEXT_BYTES` are refused (RefusedError, exit 4).
+    `MAX_TEXT_BYTES` are refused (RefusedError, exit 4); other refusals are CitedFileError.
     """
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
         fd = os.open(path, flags)
     except OSError as err:
-        raise BadInputError(f"cannot open cited file {canonical}: {err.strerror or err}") from err
+        raise CitedFileError(f"cannot open cited file {canonical}: {err.strerror or err}") from err
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode):
-            raise BadInputError(f"cited file is not a regular file: {canonical}")
+            raise CitedFileError(f"cited file is not a regular file: {canonical}")
         if info.st_nlink != 1:
-            raise BadInputError(
+            raise CitedFileError(
                 f"cited file has {info.st_nlink} hard links: {canonical}",
                 hint="cite a plain copy; a hard link shares its data with another path",
+                outside=True,
             )
         digest = hashlib.sha256()
         chunks: list[bytes] = []
@@ -195,10 +222,10 @@ def read_cited_file(path: Path, canonical: str, *, keep: bool) -> tuple[str, byt
     return digest.hexdigest(), b"".join(chunks) if keep else None
 
 
-def _check_computed_source(data: bytes, canonical: str, run: RunDir) -> None:
+def check_computed_source(data: bytes, canonical: str, run: RunDir) -> None:
     """Section 4: `computed` is a value measured by a project script, so the cited file must
     be an `irr` output envelope of this run. This shows the file has the form of a script
-    output, not that a script wrote it."""
+    output, not that a script wrote it. Raises BadInputError otherwise."""
     if Path(canonical).suffix.lower() != ".json":
         raise BadInputError(
             f"computed evidence must cite a script output (.json envelope), not {canonical}",
@@ -212,6 +239,18 @@ def _check_computed_source(data: bytes, canonical: str, run: RunDir) -> None:
         ) from err
     if doc["run_id"] != run.run_id:
         raise BadInputError(f"{canonical} is the output of another run, not {run.run_id}")
+
+
+def needs_content(kind: str, canonical: str, *, pointer: str | None, quote: str | None) -> bool:
+    """Whether the rules read a cited file's content, not just its hash: for a pointer, a quote,
+    a `computed` item, or any `.json` file (an envelope may yield gate tags, computed from the
+    same bytes that were hashed)."""
+    return (
+        pointer is not None
+        or quote is not None
+        or kind == "computed"
+        or Path(canonical).suffix.lower() == ".json"
+    )
 
 
 def _check_target(board: Board, target: str) -> None:
@@ -233,7 +272,8 @@ def _check_strength(strength: float, kind: str) -> tuple[float, float | None, li
     return cap, strength, [f"strength {strength:g} clamped to {cap:g} for kind {kind}"]
 
 
-def _check_pointer(data: bytes, canonical: str, pointer: str) -> None:
+def check_pointer(data: bytes, canonical: str, pointer: str) -> None:
+    """Raise BadInputError unless `pointer` resolves in the `.json` content `data`."""
     if Path(canonical).suffix.lower() != ".json":
         raise BadInputError(f"a pointer applies only to .json files, not {canonical}")
     try:
@@ -242,7 +282,10 @@ def _check_pointer(data: bytes, canonical: str, pointer: str) -> None:
         raise BadInputError(f"{canonical}: {err}") from err
 
 
-def _check_quote(data: bytes, canonical: str, quote: str, pointer: str | None) -> None:
+def check_quote(data: bytes, canonical: str, quote: str, pointer: str | None) -> None:
+    """Raise BadInputError unless `quote` (at most 1000 characters, at least 8 after
+    normalisation) occurs in `data` as whole words, below `pointer` when one is given
+    (`textnorm.quote_in_bytes`). Occurring means the words are in the file, nothing more."""
     if len(quote) > QUOTE_MAX:
         raise BadInputError(f"quote is {len(quote)} characters; the limit is {QUOTE_MAX}")
     normalised = normalize_text(quote)
@@ -297,21 +340,15 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     if spec.quote is not None:
         check_quote_suffix(spec.file)
     path, canonical = resolve_cited_file(run, spec.file)
-    # A .json file may be an envelope that yields gate tags, computed from these same bytes.
-    keep = (
-        spec.pointer is not None
-        or spec.quote is not None
-        or spec.kind == "computed"
-        or Path(canonical).suffix.lower() == ".json"
-    )
+    keep = needs_content(spec.kind, canonical, pointer=spec.pointer, quote=spec.quote)
     sha256, data = read_cited_file(path, canonical, keep=keep)
     if data is not None:
         if spec.kind == "computed":
-            _check_computed_source(data, canonical, run)
+            check_computed_source(data, canonical, run)
         if spec.pointer is not None:
-            _check_pointer(data, canonical, spec.pointer)
+            check_pointer(data, canonical, spec.pointer)
         if spec.quote is not None:
-            _check_quote(data, canonical, spec.quote, spec.pointer)
+            check_quote(data, canonical, spec.quote, spec.pointer)
     try:
         evidence = Evidence(
             id=next_id("E", (e.id for e in board.evidence)),

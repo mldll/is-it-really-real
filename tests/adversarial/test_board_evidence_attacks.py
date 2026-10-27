@@ -3,13 +3,13 @@
 Each test is an attack on `board_evidence.add_evidence`, `origin.normalize_origin` /
 `check_origin`, `textnorm.quote_in_file` or the `Evidence` model that currently succeeds. The
 docstring names the rule of docs/EVIDENCE-RULES.md it breaks. Attacks whose fix belongs to a
-later task (M1-04 scoring, M1-06 check) are strict `xfail` naming that owner; all others fail
-until intake is fixed.
+later task are strict `xfail` naming that owner; all others fail until intake is fixed.
 """
 
 import json
 import math
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -367,26 +367,40 @@ def test_family_on_read_items_does_not_split_one_origin(run: RunDir) -> None:
     assert math.isclose(score_targets(board)["C1"].score, math.log(10.0))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="owned by M1-06 (check): check must re-apply resolve_cited_file (no symlink in the "
-    "path) and pointer-only-on-JSON to hand-edited items",
+@pytest.mark.parametrize(
+    "attack",
+    [
+        pytest.param(
+            "symlink_in_path",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32", reason="symlinks need privileges on Windows"
+            ),
+        ),
+        "pointer_on_txt",
+        "hard_link",
+        "computed_on_txt",
+    ],
 )
-@pytest.mark.parametrize("attack", ["symlink_in_path", "pointer_on_txt"])
 def test_check_reapplies_intake_file_rules(run: RunDir, attack: str) -> None:
     """Section 9: `check` reports cited files outside the run / pointers that do not resolve.
 
     Decision 2 refuses any symlink in a cited path at add time because the path must keep
     naming the same file. A hand-edited item citing `alias/abc.txt` (a symlink to `pages/`,
-    re-pointable later) or carrying a pointer on a `.txt` file loads; only `check` can catch it.
+    re-pointable later), carrying a pointer on a `.txt` file, citing a file with a second hard
+    link, or relabelled `computed` on a page (escaping the `read` cap) loads; `check` catches it.
     """
-    from irr_common.board_check import check_board  # type: ignore[import-not-found]
+    from irr_common.board_check import check_board
 
     if attack == "symlink_in_path":
         (run.path / "alias").symlink_to(run.path / "pages", target_is_directory=True)
         inject_evidence(run, file="alias/abc.txt")
-    else:
+    elif attack == "pointer_on_txt":
         inject_evidence(run, pointer="")
+    elif attack == "hard_link":
+        os.link(run.path / "pages" / "abc.txt", run.path / "abc-link.txt")
+        inject_evidence(run)
+    else:
+        inject_evidence(run, kind="computed", family="match", strength=20.0)
     board = load_board(run)
     result, _ = check_board(board, run)
     assert any(i.level == "violation" and i.evidence_id == "E1" for i in result.issues)

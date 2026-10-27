@@ -11,14 +11,21 @@ Commands:
     evidence add  add an evidence item `E<n>` citing a file in the run (EVIDENCE-RULES 3-5)
     origins merge declare that one origin copies another, citing a file that shows it
     show          print the board; `--json` prints the stored envelope
+    check         re-check every cited file and recompute gate tags; exit 1 on any violation
+    rank          print every target's score and its groups, largest |score| first
+    verdict       run `check`; without violations write `report/verdict.json` (irr.verdict/1)
 
 Output: `<run>/board.json`, an envelope whose `result` is the board. Every change increments
-its `revision`; a change is refused if the file changed since it was read.
+its `revision`; a change is refused if the file changed since it was read. `verdict` writes
+`<run>/report/verdict.json`; `check --json` and `rank --json` print an envelope
+(`irr.check/1`, `irr.rank/1`) and write nothing.
 
 Meaning: the board records what is claimed and, later, what evidence cites which file. A claim
 on the board is a statement to test, not a finding. The board does not judge anything by
 itself: statuses and the verdict are derived from it by fixed rules (docs/EVIDENCE-RULES.md).
-`show` does not check that cited files are unchanged.
+`show` and `rank` do not check that cited files are unchanged; `check` and `verdict` do. A
+verdict means the cited evidence meets the rules, not that it proves the media genuine or
+false; `UNVERIFIED` means the evidence does not decide.
 
 Example:
     uv run scripts/board.py init --run irr-runs --subject photo.jpg --context "Flood in X, 1 March"
@@ -30,6 +37,8 @@ Example:
         --quote "taken on 1 March 2026" --origin domain:example.com --why "The page dates it."
     uv run scripts/board.py origins merge --run irr-runs/<run-id> --into domain:example.com \\
         --from domain:mirror.example --file pages/def.txt --why "Reposts the article verbatim."
+    uv run scripts/board.py check --run irr-runs/<run-id>
+    uv run scripts/board.py verdict --run irr-runs/<run-id>
 """
 
 import argparse
@@ -40,6 +49,9 @@ import unicodedata
 from pathlib import Path
 from typing import get_args
 
+import irr_common
+from irr_common import envelope
+from irr_common.board_check import CheckIssue, CheckResult, check_board
 from irr_common.board_evidence import EvidenceSpec, add_evidence, add_merge
 from irr_common.board_model import (
     CONTEXT_MAX,
@@ -56,22 +68,50 @@ from irr_common.board_model import (
     format_validation_error,
     parse_claim_value,
 )
-from irr_common.board_rules import canonical_origins
+from irr_common.board_rules import (
+    RankResult,
+    T,
+    TargetScore,
+    VerdictReport,
+    canonical_origins,
+    derive_verdict,
+    rank_targets,
+)
 from irr_common.board_store import (
     BOARD_FILE,
+    BOARD_TOOL,
     board_path,
     load_board,
     load_board_envelope,
+    load_board_snapshot,
     save_board,
 )
-from irr_common.cli import BadInputError, ExitCode, print_summary, run_main
-from irr_common.envelope import RUN_ID_RE, InputRef, UntrustedText, check_run_relative_path
+from irr_common.cli import (
+    BadInputError,
+    ExitCode,
+    RefusedError,
+    add_run_arguments,
+    print_summary,
+    run_main,
+)
+from irr_common.envelope import (
+    RUN_ID_RE,
+    Envelope,
+    InputRef,
+    UntrustedText,
+    check_run_relative_path,
+    write_envelope,
+)
 from irr_common.hashing import sha256_file
 from irr_common.jsonio import canonical_dumps
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
 CONTEXT_PREVIEW_CHARS = 200
+CHECK_SCHEMA = "irr.check/1"
+RANK_SCHEMA = "irr.rank/1"
+VERDICT_SCHEMA = "irr.verdict/1"
+VERDICT_FILE = "report/verdict.json"
 DESCRIPTION = (
     "Evidence board of a run: create it from the subject media and its claimed context, add "
     "neutral atomic claims and evidence that cites files in the run, and show it. The board "
@@ -79,11 +119,11 @@ DESCRIPTION = (
     "a finding."
 )
 EPILOG = (
-    "Commands: init, claim add, evidence add, origins merge, show. Every change writes "
-    "<run>/board.json (irr.board/1) with the revision increased by one, and is refused (exit 2)"
-    " if the file changed since it was read. A valid board does not mean any claim is true or "
-    "that cited files are unchanged; statuses and the verdict follow fixed rules "
-    "(docs/EVIDENCE-RULES.md)."
+    "Commands: init, claim add, evidence add, origins merge, show, check, rank, verdict. Every "
+    "change writes <run>/board.json (irr.board/1) with the revision increased by one, and is "
+    "refused (exit 2) if the file changed since it was read. A valid board does not mean any "
+    "claim is true or that cited files are unchanged (board.py check); statuses and the "
+    "verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
 )
 
 
@@ -251,6 +291,61 @@ def build_parser() -> argparse.ArgumentParser:
     )
     show.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
     show.add_argument("--json", action="store_true", help="print the board.json envelope")
+
+    check = commands.add_parser(
+        "check",
+        help="check cited files and gate tags",
+        description=(
+            "Re-check every evidence item and origin merge against its cited file: the file is "
+            "a regular file inside the run reached without links, its sha256 is unchanged, a "
+            "pointer resolves, a quote occurs, a computed item cites an output envelope of this "
+            "run, the target is on the board, and the stored gate tags equal the tags the file "
+            "shows now. Violations exit 1 and make verdict refuse; warnings (untested claims, "
+            "no time, place or event claim, weak-only support, an integrity conflict, clamped "
+            "strengths, predicate errors) exit 0. Passing the check does not mean the evidence "
+            "is right or that a verdict is reached; it means the cited files still say what "
+            "they said when cited."
+        ),
+    )
+    check.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
+    check.add_argument(
+        "--json", action="store_true", help="print the irr.check/1 envelope (all issues)"
+    )
+
+    rank = commands.add_parser(
+        "rank",
+        help="print target scores, largest |score| first",
+        description=(
+            "Print every target (claims, then H:authentic, H:manipulated, H:ai_generated) with "
+            "its score and the groups it is made of, sorted by |score| descending, ties in "
+            f"target order. A score is the sum of ln(strength) per group; T = ln(10) = {T:.3f}. "
+            "A score is not a verdict and not a probability: statuses also need gate tags and "
+            "independent origins (board.py verdict). rank does not check cited files."
+        ),
+    )
+    rank.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
+    rank.add_argument("--json", action="store_true", help="print the irr.rank/1 envelope")
+
+    verdict = commands.add_parser(
+        "verdict",
+        help="derive and write the verdict",
+        description=(
+            "Run check first; on any violation print the violations and exit 1 without "
+            "writing. Otherwise derive the integrity status, claim statuses, verdict and "
+            "confidence from the board and the gate tags recomputed by check "
+            f"(docs/EVIDENCE-RULES.md section 8) and write {VERDICT_FILE} (irr.verdict/1; "
+            "inputs: board.json and every cited file with its sha256; warnings: check "
+            "warnings). --out may name another new path inside the run, never under input/ "
+            "or a file the verdict is derived from. A "
+            "verdict other than UNVERIFIED means the cited evidence meets the rules; it does "
+            "not mean the evidence proves the media or its context genuine or false. "
+            "UNVERIFIED means the evidence does not decide, not that the media is fake."
+        ),
+    )
+    add_run_arguments(verdict, out_default=VERDICT_FILE)
+    verdict.add_argument(
+        "--json", action="store_true", help="print the written envelope instead of a summary"
+    )
     return parser
 
 
@@ -446,6 +541,176 @@ def show_lines(board: Board, run: RunDir) -> list[str]:
     ]
 
 
+def issue_line(issue: CheckIssue) -> str:
+    where = f" {issue.evidence_id}" if issue.evidence_id else ""
+    return f"{issue.level} {issue.code}{where}: {one_line(issue.message, 400)}"
+
+
+def issue_text(issue: CheckIssue) -> str:
+    """An issue as an envelope warning: `CODE[ E<n>]: message`."""
+    where = f" {issue.evidence_id}" if issue.evidence_id else ""
+    return f"{issue.code}{where}: {issue.message}"
+
+
+def check_counts(result: CheckResult) -> str:
+    return f"{len(result.violations)} violation(s), {len(result.warnings)} warning(s)"
+
+
+def print_envelope(schema: str, run: RunDir, inputs: list[InputRef], result: object) -> None:
+    doc = Envelope[object](
+        schema_=schema,
+        tool=BOARD_TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=inputs,
+        params={},
+        warnings=[],
+        result=result,
+    )
+    sys.stdout.write(canonical_dumps(doc.model_dump(mode="json", by_alias=True)))
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    doc, board_sha = load_board_snapshot(run)
+    result, _ = check_board(doc.result, run)
+    code = ExitCode.CHECK_FAILED if result.violations else ExitCode.OK
+    if args.json:
+        board_ref = InputRef(path=BOARD_FILE, sha256=board_sha)
+        print_envelope(CHECK_SCHEMA, run, [board_ref], result)
+        return int(code)
+    verdict_line = (
+        "check failed: board.py verdict refuses until every violation is fixed"
+        if result.violations
+        else "check passed: cited files are unchanged and meet the intake rules"
+    )
+    print_summary(
+        [
+            f"board: {board_path(run).as_posix()} (revision {doc.result.revision})",
+            f"{check_counts(result)}; {verdict_line}",
+            *(issue_line(i) for i in result.issues),
+        ],
+        None,
+    )
+    return int(code)
+
+
+def describe_score(score: TargetScore) -> str:
+    if not score.groups:
+        return f"{score.target} {score.score:.3f}: no evidence"
+    groups = "; ".join(
+        f"{g.direction} {one_line(g.origin, 100)}/{g.family_or_kind} {g.strength:g} "
+        f"[{','.join(g.evidence_ids)}]"
+        for g in score.groups
+    )
+    return f"{score.target} {score.score:.3f}: {groups}"
+
+
+def cmd_rank(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    doc, board_sha = load_board_snapshot(run)
+    ranked: RankResult = rank_targets(doc.result)
+    if args.json:
+        print_envelope(RANK_SCHEMA, run, [InputRef(path=BOARD_FILE, sha256=board_sha)], ranked)
+        return int(ExitCode.OK)
+    print_summary(
+        [
+            f"rank: {len(ranked.targets)} targets by |score| (T = {T:.3f}; scores are not "
+            "verdicts; cited files not checked, see board.py check)",
+            *(describe_score(score) for score in ranked.targets),
+        ],
+        None,
+    )
+    return int(ExitCode.OK)
+
+
+def verdict_inputs(board: Board, board_sha: str) -> list[InputRef]:
+    """board.json and every cited file (evidence and merges) with its sha256, sorted by path.
+
+    The recorded hashes are the ones `check` has just verified against the files.
+    """
+    refs = {BOARD_FILE: board_sha}
+    for file, sha256 in [
+        *((e.file, e.file_sha256) for e in board.evidence),
+        *((m.file, m.file_sha256) for m in board.merges),
+    ]:
+        refs.setdefault(file, sha256)
+    return [InputRef(path=path, sha256=sha) for path, sha in sorted(refs.items())]
+
+
+def verdict_lines(report: VerdictReport, board: Board, warnings: list[CheckIssue]) -> list[str]:
+    kinds = {c.id: c.kind for c in board.claims}
+    lines = [
+        f"verdict: {report.verdict}",
+        f"confidence: {report.confidence}",
+        f"integrity: {report.integrity}",
+        *(
+            f"claim {cid} ({kinds.get(cid, '?')}): {status}"
+            for cid, status in report.claims.items()
+        ),
+    ]
+    for use in report.deciding_gates:
+        extra = f"; corroborated by {', '.join(use.corroborated_by)}" if use.corroborated_by else ""
+        lines.append(f"deciding: {use.tag} for {use.target} ({', '.join(use.evidence_ids)}{extra})")
+    lines += [f"secondary: {one_line(f, 400)}" for f in report.secondary_findings]
+    lines += [f"note: {one_line(n, 400)}" for n in report.notes]
+    lines += [issue_line(w) for w in warnings]
+    return lines
+
+
+def cmd_verdict(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    out = run.output_path(args.out)
+    if out.name.casefold() == BOARD_FILE and out.parent == run.path:
+        raise RefusedError(f"refusing to write the verdict over {BOARD_FILE}")
+    doc, board_sha = load_board_snapshot(run)
+    board = doc.result
+    result, tags = check_board(board, run)
+    if result.violations:
+        print_summary(
+            [
+                f"verdict refused: {check_counts(result)}; nothing written",
+                *(issue_line(i) for i in result.violations),
+            ],
+            None,
+        )
+        return int(ExitCode.CHECK_FAILED)
+    inputs = verdict_inputs(board, board_sha)
+    target = run.relative(out).casefold()
+    if any(ref.path.casefold() == target for ref in inputs):
+        # Overwriting a cited file would destroy the evidence this verdict rests on.
+        raise RefusedError(
+            f"refusing to write the verdict over a file it is derived from: {run.relative(out)}",
+            hint=f"write it to {VERDICT_FILE} or another new path in the run",
+        )
+    report = derive_verdict(board, tags)
+    written = Envelope[VerdictReport](
+        schema_=VERDICT_SCHEMA,
+        tool=BOARD_TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=inputs,
+        params={"board_revision": board.revision},
+        warnings=[issue_text(w) for w in result.warnings],
+        result=report,
+    )
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_envelope(out, written)
+    except OSError as err:  # a parent that is a file, a name too long for the file system
+        raise BadInputError(
+            f"cannot write {run.relative(out)}: {err.strerror or err}",
+            hint=f"choose another --out path inside the run (default {VERDICT_FILE})",
+        ) from err
+    if args.json:
+        sys.stdout.write(canonical_dumps(written.model_dump(mode="json", by_alias=True)))
+    else:
+        print_summary(verdict_lines(report, board, result.warnings), out)
+    return int(ExitCode.OK)
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     run = RunDir.open(args.run)
     if args.json:
@@ -466,6 +731,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_evidence_add(args)
     if args.command == "origins":
         return cmd_origins_merge(args)
+    if args.command == "check":
+        return cmd_check(args)
+    if args.command == "rank":
+        return cmd_rank(args)
+    if args.command == "verdict":
+        return cmd_verdict(args)
     return cmd_show(args)
 
 

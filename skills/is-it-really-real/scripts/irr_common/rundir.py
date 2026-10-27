@@ -110,6 +110,35 @@ class RunDir:
             )
         return resolved
 
+    def output_path(self, p: str | Path) -> Path:
+        """Resolve an output path (`--out`) inside the run; nothing is created.
+
+        Refused with RefusedError (exit 4): a path outside the run (`resolve_inside`) and any
+        path under `input/` (compared case-insensitively), which holds only the read-only copies
+        of the subject. BadInputError (exit 2) for the run directory itself, a directory, or a
+        path that is not a valid run-relative path (`check_run_relative_path`: no control
+        characters, which could forge lines in a summary, and no colons). The
+        caller creates the parent directories right before writing, so a refused command
+        leaves nothing behind. The check says where the output goes, not that writing it there
+        is safe from later changes (a script must also refuse paths it reads as inputs).
+        """
+        resolved = self.resolve_inside(p)
+        parts = resolved.relative_to(self.path).parts
+        if not parts:
+            raise BadInputError(f"output path names the run directory itself: {p}")
+        try:
+            envelope.check_run_relative_path("/".join(parts))
+        except ValueError as err:
+            raise BadInputError(f"invalid output path {str(p)!r}: {err}") from err
+        if parts[0].casefold() == "input":
+            raise RefusedError(
+                f"refusing to write an output into input/: {p}",
+                hint="input/ holds only the subject copies; write outputs elsewhere in the run",
+            )
+        if resolved.is_dir():
+            raise BadInputError(f"output path is a directory: {p}")
+        return resolved
+
     def relative(self, p: Path) -> str:
         """Return `p` as a POSIX-style path relative to the run directory (guarded)."""
         return self.resolve_inside(p).relative_to(self.path).as_posix()

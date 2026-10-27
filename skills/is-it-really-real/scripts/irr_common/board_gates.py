@@ -227,7 +227,8 @@ def evaluate_gate_bytes(data: bytes, evidence: Evidence, board: Board) -> GateEv
 def evaluate_gates(evidence: Evidence, run: RunDir, board: Board) -> GateEvaluation:
     """Recompute the gate tags of `evidence` from the current content of its cited file.
 
-    Used by `check` and `verdict` (M1-06), which compare the result with the stored tags. A
+    `board_check.check_board` does not use it: it evaluates the bytes it has just hashed
+    (`evaluate_gate_bytes`), so tags and hash belong to the same content. A
     cited file that can no longer be read under the intake rules yields no tags and a warning;
     `check` reports the file itself as a violation.
     """

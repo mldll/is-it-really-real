@@ -1,0 +1,287 @@
+"""Board integrity check: EVIDENCE-RULES section 9 (`board.py check`, run first by `verdict`).
+
+`check_board` re-applies to every evidence item the add-time rules that need its file (section
+3, through the same functions as `board_evidence.add_evidence`): the file is a regular file
+inside the run, reached without links, whose sha256 still matches; a pointer resolves (`.json`
+only); a quote occurs; a `computed` item cites an output envelope of this run. Each file is
+read once and every check, including the recomputed gate tags (`board_gates`), uses those
+bytes. Stored tags that differ from the recomputed ones (a hand edit, or predicates that
+changed since the item was added) are the violation `GATES_CHANGED`. Origin merges get the
+file checks too. Warnings (exit 0) point at boards that cannot reach a verdict.
+
+A board without violations cites files that are unchanged and still meet the intake rules. It
+says nothing about whether the evidence is right; the verdict follows from the rules
+(`board_rules.derive_verdict`), and with any violation a verdict means nothing and is refused.
+"""
+
+from collections.abc import Mapping
+from typing import Literal, get_args
+
+from pydantic import BaseModel, ConfigDict, model_validator
+
+from irr_common.board_evidence import (
+    CitedFileError,
+    check_computed_source,
+    check_pointer,
+    check_quote,
+    needs_content,
+    read_cited_file,
+    resolve_cited_file,
+)
+from irr_common.board_gates import evaluate_gate_bytes
+from irr_common.board_model import HYPOTHESIS_IDS, Board, Evidence, GateTag, OriginMerge
+from irr_common.board_rules import GATE_KINDS, derive_verdict
+from irr_common.cli import BadInputError, RefusedError
+from irr_common.rundir import RunDir
+
+__all__ = [
+    "VIOLATION_CODES",
+    "WARNING_CODES",
+    "CheckIssue",
+    "CheckResult",
+    "check_board",
+]
+
+ViolationCode = Literal[
+    "FILE_MISSING",
+    "FILE_CHANGED",
+    "FILE_OUTSIDE_RUN",
+    "POINTER_UNRESOLVED",
+    "QUOTE_MISSING",
+    "COMPUTED_NOT_OUTPUT",
+    "TARGET_UNKNOWN",
+    "MERGE_FILE_MISSING",
+    "MERGE_FILE_CHANGED",
+    "GATES_CHANGED",
+]
+WarningCode = Literal[
+    "CLAIM_UNTESTED",
+    "NO_CONTEXT_CLAIM",
+    "WEAK_ONLY",
+    "INTEGRITY_CONFLICT",
+    "STRENGTH_CLAMPED",
+    "PREDICATE_ERROR",
+]
+VIOLATION_CODES: frozenset[str] = frozenset(get_args(ViolationCode))
+WARNING_CODES: frozenset[str] = frozenset(get_args(WarningCode))
+# Claims that make the claimed context testable: AUTHENTIC needs one (EVIDENCE-RULES 8.3, ADR-0008).
+_CONTEXT_KINDS = frozenset({"time", "place", "event"})
+
+
+class CheckIssue(BaseModel):
+    """One finding of `check`: a `violation` (exit 1, `verdict` refuses) or a `warning`.
+
+    `evidence_id` names the evidence item the issue is about, or is None for the board, a claim
+    or an origin merge (named in `message`). Violation codes: `FILE_MISSING`, `FILE_CHANGED`,
+    `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`, `QUOTE_MISSING`, `COMPUTED_NOT_OUTPUT`,
+    `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge file
+    reached through a link is `FILE_OUTSIDE_RUN` without an evidence ID). Warning
+    codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
+    `STRENGTH_CLAMPED`, `PREDICATE_ERROR`. Messages may quote board fields (paths, origins).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    level: Literal["violation", "warning"]
+    code: ViolationCode | WarningCode
+    evidence_id: str | None
+    message: str
+
+    @model_validator(mode="after")
+    def _code_matches_level(self) -> "CheckIssue":
+        codes = VIOLATION_CODES if self.level == "violation" else WARNING_CODES
+        if self.code not in codes:
+            raise ValueError(f"{self.code} is not a {self.level} code")
+        return self
+
+
+class CheckResult(BaseModel):
+    """All issues of a board, sorted by level (violations first), code, evidence ID (by number,
+    board-level issues first) and message. No violation means the cited files are unchanged
+    and still meet the intake rules, not that the evidence is right."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    issues: list[CheckIssue]
+
+    @property
+    def violations(self) -> list[CheckIssue]:
+        return [i for i in self.issues if i.level == "violation"]
+
+    @property
+    def warnings(self) -> list[CheckIssue]:
+        return [i for i in self.issues if i.level == "warning"]
+
+
+def _violation(code: ViolationCode, evidence_id: str | None, message: str) -> CheckIssue:
+    return CheckIssue(level="violation", code=code, evidence_id=evidence_id, message=message)
+
+
+def _warning(code: WarningCode, evidence_id: str | None, message: str) -> CheckIssue:
+    return CheckIssue(level="warning", code=code, evidence_id=evidence_id, message=message)
+
+
+def _sort_key(issue: CheckIssue) -> tuple[str, str, int, str]:
+    number = int(issue.evidence_id[1:]) if issue.evidence_id else 0
+    return (issue.level, issue.code, number, issue.message)
+
+
+def _tags_text(tags: frozenset[GateTag]) -> str:
+    return ", ".join(sorted(tags)) or "none"
+
+
+def _check_evidence(
+    item: Evidence, board: Board, run: RunDir
+) -> tuple[list[CheckIssue], frozenset[GateTag]]:
+    """The file rules for one item, and its tags recomputed from the verified bytes.
+
+    The tags are empty when the file is missing, outside the run or changed: then nothing
+    about its content can be trusted.
+    """
+    eid = item.id
+    try:
+        path, canonical = resolve_cited_file(run, item.file)
+        keep = needs_content(item.kind, canonical, pointer=item.pointer, quote=item.quote)
+        sha256, data = read_cited_file(path, canonical, keep=keep)
+    except CitedFileError as err:
+        code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "FILE_MISSING"
+        return [_violation(code, eid, err.message)], frozenset()
+    except RefusedError as err:  # over the size limit: intake checked it, so it grew since
+        return [_violation("FILE_CHANGED", eid, f"{item.file} changed: {err.message}")], frozenset()
+    except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
+        return [_violation("FILE_MISSING", eid, err.message)], frozenset()
+    if sha256 != item.file_sha256:
+        return [
+            _violation(
+                "FILE_CHANGED",
+                eid,
+                f"{item.file} changed since it was cited (sha256 {sha256[:12]}, recorded "
+                f"{item.file_sha256[:12]})",
+            )
+        ], frozenset()
+    issues: list[CheckIssue] = []
+    gate_tags: frozenset[GateTag] = frozenset()
+    if data is not None:
+        if item.kind == "computed":
+            try:
+                check_computed_source(data, canonical, run)
+            except BadInputError as err:
+                issues.append(_violation("COMPUTED_NOT_OUTPUT", eid, err.message))
+        if item.pointer is not None:
+            try:
+                check_pointer(data, canonical, item.pointer)
+            except BadInputError as err:
+                issues.append(_violation("POINTER_UNRESOLVED", eid, err.message))
+        if item.quote is not None:
+            try:
+                check_quote(data, canonical, item.quote, item.pointer)
+            except BadInputError as err:
+                issues.append(_violation("QUOTE_MISSING", eid, err.message))
+        gates = evaluate_gate_bytes(data, item, board)
+        gate_tags = gates.tags
+        issues.extend(_warning("PREDICATE_ERROR", eid, w) for w in gates.warnings)
+    stored = frozenset(item.gate_tags)
+    if stored != gate_tags:
+        issues.append(
+            _violation(
+                "GATES_CHANGED",
+                eid,
+                f"stored gate tags ({_tags_text(stored)}) differ from the tags {item.file} "
+                f"shows now ({_tags_text(gate_tags)}); gate tags are computed, never set",
+            )
+        )
+    return issues, gate_tags
+
+
+def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssue]:
+    what = f"merge {number} ({merge.from_} copies {merge.into})"
+    try:
+        path, canonical = resolve_cited_file(run, merge.file)
+        sha256, _ = read_cited_file(path, canonical, keep=False)
+    except CitedFileError as err:
+        code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "MERGE_FILE_MISSING"
+        return [_violation(code, None, f"{what}: {err.message}")]
+    except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
+        return [_violation("MERGE_FILE_MISSING", None, f"{what}: {err.message}")]
+    if sha256 != merge.file_sha256:
+        return [
+            _violation(
+                "MERGE_FILE_CHANGED", None, f"{what}: {merge.file} changed since it was cited"
+            )
+        ]
+    return []
+
+
+def _board_warnings(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> list[CheckIssue]:
+    issues: list[CheckIssue] = []
+    if not any(c.kind in _CONTEXT_KINDS for c in board.claims):
+        issues.append(
+            _warning(
+                "NO_CONTEXT_CLAIM",
+                None,
+                "no time, place or event claim on the board: the claimed context is not tested "
+                "and the verdict cannot be AUTHENTIC; turn the claimed context into claims",
+            )
+        )
+    cited = {e.target for e in board.evidence}
+    for claim in board.claims:
+        if claim.id not in cited:
+            issues.append(
+                _warning("CLAIM_UNTESTED", None, f"{claim.id} ({claim.kind}) has no evidence")
+            )
+    claim_ids = [c.id for c in board.claims]
+    for target in [*claim_ids, *HYPOTHESIS_IDS]:
+        support = [e for e in board.evidence if e.target == target and e.direction == "supports"]
+        if support and all(e.kind not in GATE_KINDS or e.strength <= 1.0 for e in support):
+            ids = ", ".join(e.id for e in sorted(support, key=lambda e: int(e.id[1:])))
+            issues.append(
+                _warning(
+                    "WEAK_ONLY",
+                    None,
+                    f"{target} is supported only by weak evidence ({ids}): observed, inferred "
+                    "or detector items, or items of strength 1, satisfy no gate (EVIDENCE-RULES "
+                    "8.0)",
+                )
+            )
+    for item in board.evidence:
+        if item.strength_requested is not None:
+            issues.append(
+                _warning(
+                    "STRENGTH_CLAMPED",
+                    item.id,
+                    f"strength {item.strength_requested:g} was clamped to {item.strength:g}, "
+                    f"the cap of {item.kind} evidence",
+                )
+            )
+    report = derive_verdict(board, tags)
+    if report.integrity == "CONFLICT":
+        note = next(n for n in report.notes if n.startswith("conflict: "))
+        issues.append(_warning("INTEGRITY_CONFLICT", None, note))
+    return issues
+
+
+def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, frozenset[GateTag]]]:
+    """Check `board` against the files of `run` (EVIDENCE-RULES section 9).
+
+    Returns the issues and every item's gate tags recomputed from the bytes that were checked
+    (empty for an item whose file is missing, outside the run or changed). These tags, never
+    the stored ones, are what `derive_verdict` may use, and only when there is no violation.
+    Cited files are read, never written; the result depends only on the board, the files and
+    the registered predicates.
+    """
+    issues: list[CheckIssue] = []
+    tags: dict[str, frozenset[GateTag]] = {}
+    known = {c.id for c in board.claims}
+    for item in board.evidence:
+        if item.target.startswith("C") and item.target not in known:
+            issues.append(
+                _violation(
+                    "TARGET_UNKNOWN", item.id, f"target {item.target} is not a claim on the board"
+                )
+            )
+        item_issues, tags[item.id] = _check_evidence(item, board, run)
+        issues.extend(item_issues)
+    for number, merge in enumerate(board.merges, start=1):
+        issues.extend(_check_merge(number, merge, run))
+    issues.extend(_board_warnings(board, tags))
+    return CheckResult(issues=sorted(issues, key=_sort_key)), tags

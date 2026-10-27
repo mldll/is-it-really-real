@@ -272,7 +272,8 @@ class Evidence(BaseModel):
     `pointer` resolves and `quote` occurs are checked when an item is added
     (`board_evidence.add_evidence`) and re-checked by `board.py check`. `gate_tags` are always
     computed by the board (`board_gates`), never taken from the agent; stored tags are a record
-    of the add, and `check` and `verdict` recompute them from the current files (M1-06).
+    of the add; `check` and `verdict` recompute them from the current files and report stored
+    tags that differ (`board_check`, `GATES_CHANGED`).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

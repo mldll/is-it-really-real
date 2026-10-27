@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from irr_common import envelope
-from irr_common.cli import BadInputError, ExitCode
+from irr_common.cli import BadInputError, ExitCode, RefusedError
 from irr_common.rundir import RUN_ID_RE, PathOutsideRunError, RunDir
 
 FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
@@ -311,3 +311,21 @@ def test_copy_input_refuses_input_dir_junctioned_elsewhere_in_run(
     with pytest.raises(PathOutsideRunError, match="input"):
         run.copy_input(subject)
     assert list((run.path / "report").iterdir()) == []
+
+
+def test_output_path_refuses_input_and_creates_nothing(run: RunDir, tmp_path: Path) -> None:
+    """Backlog B-001: outputs never go under input/ (any case) or outside the run."""
+    out = run.output_path("report/sub/verdict.json")
+    assert out == run.path / "report" / "sub" / "verdict.json"
+    assert not out.parent.exists()
+    assert not out.exists()
+    for refused in ("input/new.json", "INPUT/x/new.json", "./input/new.json"):
+        with pytest.raises(RefusedError):
+            run.output_path(refused)
+    assert not (run.path / "input" / "new.json").exists()
+    with pytest.raises(PathOutsideRunError):
+        run.output_path(tmp_path / "elsewhere.json")
+    run.subdir("report")
+    for bad in (".", "report"):
+        with pytest.raises(BadInputError):
+            run.output_path(bad)
