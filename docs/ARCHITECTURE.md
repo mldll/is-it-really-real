@@ -90,7 +90,7 @@ irr-runs/<run-id>/
 - Only `board.py init` creates a run; every other script opens an existing one
   (`docs/SCRIPT-CONTRACT.md` section 3).
 - The board writes two files: `board.json` (`irr.board/1`) and `report/verdict.json`
-  (`irr.verdict/1`, written only when `check` finds no violation; a refused `verdict` leaves an
+  (`irr.verdict/1`; `--out` may name another new path in the run; written only when `check` finds no violation; a refused `verdict` leaves an
   earlier file in place, whose `inputs` hashes name the board and files it came from).
   `board.py check --json` and `rank --json` print `irr.check/1` and `irr.rank/1` envelopes and
   write nothing.

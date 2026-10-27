@@ -38,7 +38,8 @@ blocks below no longer match the demo output.
   The integrity statuses `AI_GENERATED`, `MANIPULATED` and `AUTHENTIC_CAPTURE` and the claim
   status `CONTRADICTED` need a tag on a gate item: a `computed` or `read` item of strength
   above 1 for that target and direction. `SUPPORTED` needs gate items from two origins but no
-  tag (Q5), and the conflict check reads tags on every `computed` or `read` item.
+  tag (a `C2PA_CAPTURE` tag can replace the second origin for time and place claims, Q5),
+  and the conflict check reads tags on every `computed` or `read` item.
 - **Confidence** `high` needs the deciding score at least `2T` and the items that carry the
   deciding tag from two origins (or a C2PA tag); otherwise a reached verdict is `medium`.
 - **Demo predicates.** The production predicates arrive with their output schemas in M2
@@ -567,7 +568,8 @@ pages say; not requiring one means independence rests on origins, and copies acr
 are only caught when the agent declares a merge (scenario 4; backlog B-013 derives origins
 from fetched URLs but cannot detect a cross-domain repost).
 
-**Decision (2026-10-27):** keep: `SUPPORTED` needs gate items from two origins, no tag.
+**Decision (2026-10-27):** keep: `SUPPORTED` needs gate items from two origins, no tag
+(`C2PA_CAPTURE` can replace the second origin for time and place claims).
 
 ### Q6. `META_AI` and the conflict rule
 

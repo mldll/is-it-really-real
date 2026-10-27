@@ -2,9 +2,9 @@
 
 Each test is an attack on `board_gates` (as wired into `board_evidence.add_evidence`) that
 succeeded against the first M1-03 implementation and is now a regression test. The docstring
-names the rule of docs/EVIDENCE-RULES.md (section 7, invariant I9) or of the M1-03 task spec it
-breaks. Predicates are registered for the test-only schema `irr.test/1` and removed after each
-test.
+names the rule of docs/EVIDENCE-RULES.md (section 7, invariant I9) or of the registry (module
+docstring of `irr_common.board_gates`) it breaks. Predicates are registered for the test-only
+schema `irr.test/1` and removed after each test.
 """
 
 import hashlib
@@ -127,7 +127,7 @@ def test_direction_and_kind_never_change_tags(run: RunDir) -> None:
 
 
 def test_envelope_spelled_with_schema_field_name_is_not_a_crash(run: RunDir) -> None:
-    """M1-03 rule: only files that parse as an irr envelope can yield tags; anything else
+    """Registry rule: only files that parse as an irr envelope can yield tags; anything else
     yields an empty set (and add_evidence refuses with exit 2 or accepts, never exit 70).
 
     `Envelope` has `populate_by_name=True`, so a file with the key `schema_` instead of
@@ -169,7 +169,7 @@ def test_alias_envelope_via_cli_exits_2_or_0_not_70(run: RunDir) -> None:
 def test_predicate_calling_sys_exit_is_not_a_silent_success(
     run: RunDir, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """M1-03 rule: a predicate raising an exception yields an empty set and a board warning
+    """Registry rule: a predicate raising an exception yields an empty set and a board warning
     (never a crash, never a tag).
 
     `evaluate_gate_bytes` catches `Exception` only. A predicate that raises SystemExit (a stray

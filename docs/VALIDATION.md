@@ -28,7 +28,7 @@ images and a video).
 
 - No real-data validation: the board works on files produced by later milestones' scripts.
 - Rule sign-off (M1-08): the maintainer reviewed six worked cases on synthetic files and kept
-  every current threshold, cap and gate (`docs/BOARD-WALKTHROUGH.md`, 2026-10-27). Two rule
-  gaps stay open as strict xfails (B-018, B-019).
+  every current threshold, cap and gate (`docs/BOARD-WALKTHROUGH.md`, 2026-10-27). Open gaps are
+  strict xfails: rule gaps B-018 and B-019, code gaps B-013 and B-024.
 - Native Windows: offline test suite green on the `windows` workflow at milestone close:
   <https://github.com/mldll/is-it-really-real/actions/runs/40559923124>.
