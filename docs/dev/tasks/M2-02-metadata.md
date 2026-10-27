@@ -61,7 +61,7 @@ class MetadataResult(BaseModel):
     capture: CaptureFields
     xmp_digital_source_types: list[UntrustedText] # raw values, sorted, deduplicated, max 16
     ai_declarations: list[AiDeclaration]          # sorted by (rule, field)
-    tags: dict[str, JsonScalar | UntrustedText]   # "Group:Tag" -> value, sorted, bounded
+    tags: dict[str, int | float | bool | None | UntrustedText]  # strings only as UntrustedText
     truncated: bool                               # tags or values were cut
     dropped: int                                  # values or keys refused by a pattern
 ```

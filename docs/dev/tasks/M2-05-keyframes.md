@@ -60,7 +60,9 @@ def extract_keyframes(run: RunDir, file: InputRef, *, scene: float = 0.30,
   `-nostdin`); no frame is written. At most `MAX_CANDIDATES = 400` timestamps are read (more:
   `capped=True`, the first 400 by time kept, a warning).
 - **Pass 2, frames:** candidates are thinned to at most `3 * max_frames`, evenly by time (frame
-  0 kept); each is extracted with its own call (`-ss <t>` after `-i` for an accurate seek,
+  0 kept); each is extracted with its own call (input-side `-ss <t>`, accurate by default, so
+  each call decodes from the nearest keyframe; a total time budget of `FFMPEG_TIMEOUT_S` for
+  all calls,
   `-frames:v 1`, rotation applied, PNG) into a temporary directory inside the run, so at most
   `3 * max_frames` files of at most `MAX_FRAME_PIXELS` each are ever written. Kept frames are
   moved into place after deduplication; the temporary directory is removed on every exit

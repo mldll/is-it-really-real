@@ -17,8 +17,12 @@ gate tags come only from traced outputs; `check` reports the violations. Closes 
 
 ## Deliverables
 
-- `irr_common/board_rules.py`: group key of `computed` items is `(target, direction, canonical
-  origin, cited file)` (ADR-0011 decision 5); `group_label` shows the file.
+- `irr_common/board_rules.py`: group keys of ADR-0011 decision 5: items of any kind citing a
+  schema with a declared origin are keyed `(target, direction, canonical origin, cited schema)`;
+  other `computed` items `(target, direction, canonical origin, cited file)`; `group_label`
+  shows the schema or file. Grouping needs the cited file's schema: it is read once by `check`
+  and stored on the item at add time (`Evidence.cited_schema`, checked by `check` like the
+  hash).
 - `irr_common/board_gates.py`: `register_families(schema, families)`, `declared_families(schema)`,
   `register_origin(schema, origin)`, `declared_origin(schema)`;
   `evaluate_gate_bytes` yields tags only for a traced output (`outputs.recorded_output` and
@@ -77,9 +81,12 @@ next to the schema's predicates in `irr_common/gates/<module>.py` (M2-07 registe
    `check` and `verdict` refuses.
 6. A family removed from a schema's declaration after citing gives `FAMILY_UNDECLARED`.
 7. Invariants I1-I11 still hold (property tests green with recorded outputs).
-8. Two `computed` items for one target and direction citing the same `intake.json` (families
-   `c2pa` and `metadata`, strength 20 each) score `ln 20`, not `2 ln 20`; with a `C2PA_AI` test
-   tag the confidence stays `medium` (Q3 of the walkthrough).
+8. With a test schema declaring origin `subject` and a `C2PA_AI` test tag, each of these
+   scores `ln 20` (not more) and stays at confidence `medium` (Q3 of the walkthrough): two
+   `computed` items (families `c2pa`, `metadata`) on one output; a `computed` item (20) plus a
+   `read` item (10) quoting the same output; two `computed` items citing two recorded outputs
+   of the same schema at two paths. Two `computed` items on one output of a schema without a
+   declared origin also score once.
 9. A `read` item quoting `intake.json` with origin `domain:example.com`, and a `computed` item
    citing it with origin `service:x`, are refused (exit 2) once `irr.intake/1` declares origin
    `subject` (test registration for a test schema with a declared origin); a hand-edited origin

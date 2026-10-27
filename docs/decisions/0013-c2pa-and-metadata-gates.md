@@ -89,7 +89,11 @@ kept in `data/ai-metadata.json`:
 - PNG text chunks `prompt` and `workflow` that both parse as JSON objects (node-based
   front-ends);
 - a C2PA manifest store that is not `Trusted` (section 1) with an AI-generated source type in
-  any action.
+  any action;
+- a manifest in a `Trusted` store (an ingredient) that has its own validation failures and an
+  action with an AI-generated source type: for example a picture made by a generator whose
+  certificate is not on the bundled lists, then edited by a trusted editor. The failed link
+  keeps `C2PA_AI` away; its declaration still counts like unsigned metadata.
 
 Not rules: software names (`Software`, `CreatorTool`), file names, missing camera metadata, or
 any list of generator products. They are reported as data, not tagged: a product list would

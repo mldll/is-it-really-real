@@ -48,12 +48,17 @@ one written by `intake.py`. Four backlog items describe the gaps:
      note, as an envelope of another run does today.
    - Test schemas (`irr.test/*`) follow the same rules; tests write their envelopes through
      `RunDir.write_output`, or record them with a test helper.
-5. **One output, one group (B-024).** `computed` items that cite the same output file count as
-   one group per target and direction, whatever their family or pointer: the group key of
-   section 5 becomes `(target, direction, canonical origin, cited file)` for `computed` items
-   (unchanged for other kinds). Only the group's maximum strength counts. So one `intake.json`
-   cannot be counted twice by citing it under two families (which would also lift a lone
-   signed manifest to `high` confidence, against Q3 of `docs/BOARD-WALKTHROUGH.md`).
+5. **One output, one group (B-024).** The group key of section 5 changes in two cases, so one
+   measurement cannot be counted twice by citing it in several ways (which would also lift a
+   lone signed manifest to `high` confidence, against Q3 of `docs/BOARD-WALKTHROUGH.md`):
+   - an item of **any kind** citing an envelope whose schema declares an origin (decision 6:
+     schemas that measure the subject itself) is grouped by `(target, direction, canonical
+     origin, cited schema)`, whatever its kind, family, pointer or file: a `computed` and a
+     `read` item on one `intake.json`, or two intake runs written to two paths, form one group;
+   - any other `computed` item is grouped by `(target, direction, canonical origin, cited
+     file)`, whatever its family or pointer.
+   Other items keep the key `(target, direction, canonical origin, family-or-kind)`. Only the
+   group's maximum strength counts.
 6. **Declared families and origins per schema.** Each output schema declares, next to its gate
    predicates in `irr_common.gates`, the method families it measures
    (`register_families(schema, families)`) and, for schemas that measure only the subject, the
@@ -84,11 +89,11 @@ one written by `intake.py`. Four backlog items describe the gaps:
 - Every script must write through `RunDir.write_output`; a script that calls `write_envelope`
   directly produces outputs the board ignores (a test in `tests/test_repo_contracts.py` checks
   that skill scripts do not call `write_envelope`).
-- Q4 of `docs/BOARD-WALKTHROUGH.md` (one origin counts once per method) still holds across
-  outputs and kinds: a `firstseen.json` and a quoted page from the same site are two groups.
-  Within one output the methods collapse: a signed manifest and unsigned fields in one
-  `intake.json` count once for a target. The tags of both still count (gates and conflicts
-  read tags, not groups).
+- Q4 of `docs/BOARD-WALKTHROUGH.md` (one origin counts once per method) still holds for
+  sources outside the subject: a `firstseen.json` and a quoted page from the same site are two
+  groups. Measurements of the subject collapse per schema: everything intake measured
+  (signed manifest, unsigned fields, JPEG tables), however it is cited, counts once for a
+  target and direction. The tags still count (gates and conflicts read tags, not groups).
 - Evidence citing `intake.json` always has origin `subject`, so the `META_AI` corroboration
   rule of ADR-0013 (another origin) cannot be met by relabelling a reading of the same file.
 - Thumbnails and keyframe PNGs are not envelopes and not in the ledger; an M3 output that
@@ -99,8 +104,9 @@ one written by `intake.py`. Four backlog items describe the gaps:
 - `docs/EVIDENCE-RULES.md` changes: section 4 (`computed` cites a traced output of a declared
   family), section 5 (grouping of `computed` items by cited file; declared origins), section 7
   (only traced outputs yield tags), section 9 (`OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`,
-  `ORIGIN_MISMATCH`). The walkthrough output is regenerated if a scenario changes. Task M2-10 builds the recording side (no rule change); task M2-11
-  enforces the rules on the board, and its PR stays open until the maintainer approves.
+  `ORIGIN_MISMATCH`). The walkthrough output is regenerated if a scenario changes. Task M2-10
+  builds the recording side (no rule change); task M2-11 enforces the rules on the board, and
+  its PR stays open until the maintainer approves.
 
 ## Alternatives considered
 

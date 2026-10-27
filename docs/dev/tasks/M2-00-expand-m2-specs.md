@@ -70,7 +70,9 @@ a very wide time interval or place radius makes `C2PA_CAPTURE` support a claim t
 The `reviewer` subagent found six blocking issues in the first draft; all were fixed:
 one intake record cited under two families doubled its weight and reached `high` confidence
 alone (now one group per cited output, ADR-0011 decision 5); `META_AI` corroboration relied on
-agent-typed origins (now a declared origin per schema, decision 6); `C2PA_AI` from any
+agent-typed origins (now a declared origin per schema, decision 6; the second review also closed a `read` item
+next to a `computed` one and a second intake run: items citing a subject-only schema form one
+group per schema); `C2PA_AI` from any
 ingredient would tag a real photo with an AI component (now the `parentOf` provenance chain,
 ADR-0013 section 2); ffmpeg could follow playlists to the network and write unbounded frames
 (now forced demuxer, `-protocol_whitelist file`, two passes with bounded output, M2-05); a
@@ -114,9 +116,10 @@ pixel check, per-Reader c2pa settings).
 3. ADR-0013 section 4: no tolerance around the claimed interval for signed capture times.
 4. ADR-0013 section 7: `META_AI` corroboration must come from outside the file (a page,
    account or service); today another group from the same origin is enough.
-5. ADR-0011 decision 5: `computed` items citing the same output count once per target and
-   direction, whatever their family. This narrows Q4 of the walkthrough (one origin counts once
-   per method) inside a single output; across outputs and kinds Q4 is unchanged.
+5. ADR-0011 decision 5: everything measured on the subject by one schema (all of `intake.json`,
+   however it is cited) counts once per target and direction, and other `computed` items count
+   once per cited output. This narrows Q4 of the walkthrough (one origin counts once per method)
+   for measurements of the subject; for outside sources Q4 is unchanged.
 
 ## Outcome
 

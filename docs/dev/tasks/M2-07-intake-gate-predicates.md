@@ -45,7 +45,7 @@ Inputs the predicate uses (`ctx.target_object` must be the record at `/result/fi
 |---|---|
 | `C2PA_AI` | `c2pa.validation_state == "Trusted"`; the `parentOf` chain from the active manifest (`relationship`, `parent_label`; at most 16 links) is complete, every manifest on it has empty `failure_codes`, and its root has a `c2pa.created` action with an AI-generated source type |
 | `C2PA_CAPTURE` | `Trusted`; active manifest has a `c2pa.created` action with a capture source type; no AI-involved source type in any action of the active manifest or of any ingredient (any relationship); for a claim target, the claim-value match below |
-| `META_AI` | `metadata.ai_declarations` non-empty, or a manifest store that is present and not `Trusted` with an AI-generated source type in any action |
+| `META_AI` | `metadata.ai_declarations` non-empty; or a manifest store that is present and not `Trusted` with an AI-generated source type in any action; or, in a `Trusted` store, a manifest with its own `failure_codes` and an action with an AI-generated source type |
 
 Claim-value match for `C2PA_CAPTURE` on a claim target (`ctx.target` starts with `C`):
 
@@ -94,6 +94,11 @@ tags, no warning.
     `H:authentic` and for a matching time claim (one item each, strength 20) → `AUTHENTIC`
     (the tag replaces the claim's second origin, 8.2);
     the same with the fixture read against the bundled lists (untrusted) → `UNVERIFIED`.
+    The whole chain (`board.py init`, `intake.py`, `evidence add`, `verdict`) runs in-process
+    with one monkeypatch of the anchor loader `irr_common.c2pa_trust.load_trust_anchors()`
+    (M2-03; no c2pa import), which both `read_c2pa` and the predicate's expected
+    `trust_list_sha256` use; there is no second loader,
+    environment variable or CLI flag for anchors (M2-03 criterion 9).
 11. `board.py` imports no c2pa, Pillow or numpy when loading predicates (subprocess check of
     `sys.modules` after `board.py check`).
 12. `evidence-auditor` run; successful attacks become tests.
