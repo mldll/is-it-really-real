@@ -5,6 +5,7 @@ and individual script modules exactly as `uv run scripts/<name>.py` would, and m
 `scripts/dev` importable for tests of the developer tools.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -21,9 +22,19 @@ for path in (DEV_SCRIPTS_DIR, SCRIPTS_DIR):
 from collections.abc import Iterator  # noqa: E402
 
 import pytest  # noqa: E402
+from hypothesis import settings  # noqa: E402
 from irr_common.board_gates import strict_gates_for_tests  # noqa: E402
 
 from tests.fixtures.make_fixtures import MediaFixtures, make_all  # noqa: E402
+
+# Property tests are deterministic in CI (GitHub Actions sets CI): a fixed seed per test and no
+# example database, so a run is reproducible from the commit alone. Locally Hypothesis explores
+# new examples on every run and replays saved failures from `.hypothesis/`. Loaded here, before
+# test modules are imported, so their `@settings(...)` inherit it. HYPOTHESIS_PROFILE overrides.
+settings.register_profile("ci", derandomize=True, database=None, print_blob=True)
+settings.load_profile(
+    os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "default")
+)
 
 
 @pytest.fixture(autouse=True, scope="session")

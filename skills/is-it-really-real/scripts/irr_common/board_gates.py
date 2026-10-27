@@ -3,9 +3,10 @@
 A gate tag says that a cited file shows a specific kind of evidence (a valid C2PA capture, an
 earlier near-duplicate, ...). Tags are never taken from the agent: predicates registered per
 output schema compute them from the cited envelope, the object at the evidence's pointer, the
-evidence's target and the claims (for the target claim's value). A predicate never sees `why`,
-`family`, `origin`, `strength`, `direction` or `kind`, so the agent's choices cannot influence a
-tag (I9); the rules of section 8 check direction and kind where they matter.
+evidence's target and the target claim's value. A predicate never sees `why`, `family`,
+`origin`, `strength`, `direction` or `kind`, nor the target claim's wording or kind, nor the
+board's other claims and items, so the agent's choices cannot influence a tag (I9); the rules
+of section 8 check direction and kind where they matter.
 
 Only a `.json` file that is a valid `irr` envelope of this run can yield tags; anything else
 yields none. When any predicate for the document fails (raises, or returns something other than
@@ -30,7 +31,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from irr_common.board_model import Board, Claim, Evidence, GateTag
+from irr_common.board_model import Board, ClaimValue, Evidence, GateTag
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import SCHEMA_RE, parse_any_envelope
 from irr_common.jsonpointer import PointerError, resolve_pointer
@@ -61,16 +62,20 @@ class GateContext:
 
     `document` is the cited envelope (dicts as read-only mappings, lists as tuples) and
     `target_object` the object at the evidence's pointer, or the envelope's `result` when the
-    evidence has no pointer. `target` names the claim (or hypothesis) whose value applies, and
-    `claims` maps claim IDs to (frozen) claims. Deliberately absent: `why`, `family`, `origin`,
-    `strength`, `direction` and `kind`, which the agent chooses freely (invariant I9).
+    evidence has no pointer. `target` names the claim (or hypothesis) the evidence is about,
+    and `claim_value` is that claim's (frozen) value: a `TimeValue` for a time claim, a
+    `PlaceValue` for a place claim, None for other claims, claims without a value and
+    hypotheses. Deliberately absent (invariant I9: tags depend on the file, the pointer and the
+    target claim's value only): `why`, `family`, `origin`, `strength`, `direction` and `kind`,
+    which the agent chooses freely; the target claim's text and kind, which the agent writes
+    (the value's type gives the kind where a value exists); and the board's other claims.
     """
 
     schema: str
     document: Mapping[str, Any]
     target_object: Any
     target: str
-    claims: Mapping[str, Claim]
+    claim_value: ClaimValue | None
 
 
 GatePredicate = Callable[[GateContext], frozenset[GateTag]]
@@ -193,7 +198,9 @@ def evaluate_gate_bytes(data: bytes, evidence: Evidence, board: Board) -> GateEv
             document=_freeze(document),
             target_object=_freeze(target_object),
             target=evidence.target,
-            claims=MappingProxyType({claim.id: claim for claim in board.claims}),
+            # Only the target claim's value: neither its wording nor another claim may change
+            # this item's tags (I9).
+            claim_value=next((c.value for c in board.claims if c.id == evidence.target), None),
         )
     except (PointerError, RecursionError) as err:
         reason = "nested too deeply" if isinstance(err, RecursionError) else str(err)

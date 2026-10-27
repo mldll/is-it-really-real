@@ -304,7 +304,7 @@ def everything_visible(ctx: GateContext) -> frozenset[GateTag]:
 
 def test_context_has_no_agent_chosen_fields() -> None:
     fields = set(GateContext.__dataclass_fields__)
-    assert fields == {"schema", "document", "target_object", "target", "claims"}
+    assert fields == {"schema", "document", "target_object", "target", "claim_value"}
 
 
 @settings(
@@ -336,7 +336,7 @@ def test_agent_fields_never_change_tags(
     assert compute_gate_tags(varied, run, load_board(run)) == set(baseline.gate_tags)
 
 
-def test_content_sensitive_predicate_sees_the_file_and_claims(run: RunDir) -> None:
+def test_content_sensitive_predicate_sees_the_file_and_claim_value(run: RunDir) -> None:
     """Control for AC3: the same predicate does react to what it is allowed to see."""
     register_gate(TEST_SCHEMA, everything_visible)
     tags = {
@@ -370,7 +370,7 @@ def test_predicate_receives_the_object_at_the_pointer(run: RunDir) -> None:
     assert set(seen[3]) == {"candidates"}  # no pointer: the envelope's result
 
 
-def test_context_carries_target_and_claims(run: RunDir) -> None:
+def test_context_carries_target_and_claim_value(run: RunDir) -> None:
     seen: list[GateContext] = []
 
     def record(ctx: GateContext) -> frozenset[GateTag]:
@@ -379,13 +379,18 @@ def test_context_carries_target_and_claims(run: RunDir) -> None:
 
     register_gate(TEST_SCHEMA, record)
     add(run, target="C2", direction="supports", kind="detector", family="ela")
-    (ctx,) = seen
-    assert (ctx.schema, ctx.target) == (TEST_SCHEMA, "C2")
-    assert ctx.document["schema"] == TEST_SCHEMA
-    assert sorted(ctx.claims) == ["C1", "C2"]
-    value = ctx.claims["C1"].value
+    add(run, target="C1")
+    add(run, target="H:authentic", direction="supports")
+    on_c2, on_c1, on_hypothesis = seen
+    assert (on_c2.schema, on_c2.target) == (TEST_SCHEMA, "C2")
+    assert on_c2.document["schema"] == TEST_SCHEMA
+    # Only the target claim's value (I9): C1's time value cannot change the tags of an item for
+    # the event claim C2, which has no value.
+    assert on_c2.claim_value is None
+    value = on_c1.claim_value
     assert isinstance(value, TimeValue)
     assert value.start.isoformat() == "2026-03-01T00:00:00+00:00"
+    assert (on_hypothesis.target, on_hypothesis.claim_value) == ("H:authentic", None)
 
 
 # --- AC5: a failing predicate yields no tags and a warning naming the schema ------------------
@@ -462,7 +467,7 @@ def test_failing_predicate_warning_is_printed_by_the_cli(
 # --- AC6: document and claims are read-only for predicates -----------------------------------
 
 
-def test_predicates_cannot_mutate_document_or_claims(run: RunDir) -> None:
+def test_predicates_cannot_mutate_document_or_claim_value(run: RunDir) -> None:
     seen: list[GateContext] = []
 
     def record(ctx: GateContext) -> frozenset[GateTag]:
@@ -473,7 +478,7 @@ def test_predicates_cannot_mutate_document_or_claims(run: RunDir) -> None:
     add(run, pointer="/result/candidates/0")
     (ctx,) = seen
     doc: Any = ctx.document
-    claims: Any = ctx.claims
+    value: Any = ctx.claim_value
     target: Any = ctx.target_object
     with pytest.raises(TypeError):
         doc["schema"] = "irr.intake/1"
@@ -485,10 +490,8 @@ def test_predicates_cannot_mutate_document_or_claims(run: RunDir) -> None:
         doc["result"]["candidates"].append({"class": "identical"})
     with pytest.raises(TypeError):
         target["class"] = "identical"
-    with pytest.raises(TypeError):
-        claims["C9"] = claims["C1"]
     with pytest.raises(ValidationError):
-        claims["C1"].text = "The photo was taken in 2020."
+        value.start = value.end
     with pytest.raises((AttributeError, TypeError)):
         ctx.target = "H:authentic"  # type: ignore[misc]
     assert load_board(run).claims[0].text == "The photo was taken on 1 March 2026."
