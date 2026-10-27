@@ -3,9 +3,10 @@
 A gate tag says that a cited file shows a specific kind of evidence (a valid C2PA capture, an
 earlier near-duplicate, ...). Tags are never taken from the agent: predicates registered per
 output schema compute them from the cited envelope, the object at the evidence's pointer, the
-evidence's target and the claims (for the target claim's value). A predicate never sees `why`,
-`family`, `origin`, `strength`, `direction` or `kind`, so the agent's choices cannot influence a
-tag (I9); the rules of section 8 check direction and kind where they matter.
+evidence's target and the target claim (for its value). A predicate never sees `why`, `family`,
+`origin`, `strength`, `direction` or `kind`, nor the board's other claims and items, so the
+agent's choices cannot influence a tag (I9); the rules of section 8 check direction and kind
+where they matter.
 
 Only a `.json` file that is a valid `irr` envelope of this run can yield tags; anything else
 yields none. When any predicate for the document fails (raises, or returns something other than
@@ -62,8 +63,11 @@ class GateContext:
     `document` is the cited envelope (dicts as read-only mappings, lists as tuples) and
     `target_object` the object at the evidence's pointer, or the envelope's `result` when the
     evidence has no pointer. `target` names the claim (or hypothesis) whose value applies, and
-    `claims` maps claim IDs to (frozen) claims. Deliberately absent: `why`, `family`, `origin`,
-    `strength`, `direction` and `kind`, which the agent chooses freely (invariant I9).
+    `claims` maps the target claim's ID to that (frozen) claim; it is empty when the target is
+    a hypothesis. Deliberately absent: `why`, `family`, `origin`, `strength`, `direction` and
+    `kind`, which the agent chooses freely, and the board's other claims, whose values must not
+    change this item's tags (invariant I9: tags depend on the file, the pointer and the target
+    claim's value only).
     """
 
     schema: str
@@ -193,7 +197,8 @@ def evaluate_gate_bytes(data: bytes, evidence: Evidence, board: Board) -> GateEv
             document=_freeze(document),
             target_object=_freeze(target_object),
             target=evidence.target,
-            claims=MappingProxyType({claim.id: claim for claim in board.claims}),
+            # Only the target claim: another claim's value must not change this item's tags (I9).
+            claims=MappingProxyType({c.id: c for c in board.claims if c.id == evidence.target}),
         )
     except (PointerError, RecursionError) as err:
         reason = "nested too deeply" if isinstance(err, RecursionError) else str(err)

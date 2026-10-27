@@ -20,6 +20,7 @@ from irr_common import origin as origin_module
 from irr_common.board_evidence import (
     KIND_CAPS,
     AddResult,
+    CitedFileError,
     EvidenceSpec,
     add_evidence,
     normalize_family,
@@ -452,6 +453,26 @@ def test_symlink_inside_the_run_is_rejected(
         code, _, _ = cli(add_args(run, **{"--file": rel}), capsys)
         assert code == 2, rel
     assert load_board(run).evidence == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_symlink_loop_is_rejected_as_outside(run: RunDir) -> None:
+    (run.path / "pages" / "loop.txt").symlink_to(run.path / "pages" / "loop.txt")
+    with pytest.raises(CitedFileError) as err:
+        add_evidence(load_board(run), run, spec(file="pages/loop.txt"))
+    assert err.value.outside
+
+
+def test_unreadable_cited_file_is_rejected(run: RunDir, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file that cannot be opened (e.g. no read permission, which root ignores) is refused."""
+
+    def denied(*args: object, **kwargs: object) -> int:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "open", denied)  # board_evidence opens cited files with os.open
+    with pytest.raises(CitedFileError, match=r"cannot open cited file pages/abc\.txt") as err:
+        add_evidence(load_board(run), run, spec())
+    assert not err.value.outside
 
 
 def test_html_rejection_hints_at_extracted_text(

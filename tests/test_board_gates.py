@@ -379,13 +379,18 @@ def test_context_carries_target_and_claims(run: RunDir) -> None:
 
     register_gate(TEST_SCHEMA, record)
     add(run, target="C2", direction="supports", kind="detector", family="ela")
-    (ctx,) = seen
-    assert (ctx.schema, ctx.target) == (TEST_SCHEMA, "C2")
-    assert ctx.document["schema"] == TEST_SCHEMA
-    assert sorted(ctx.claims) == ["C1", "C2"]
-    value = ctx.claims["C1"].value
+    add(run, target="C1")
+    add(run, target="H:authentic", direction="supports")
+    on_c2, on_c1, on_hypothesis = seen
+    assert (on_c2.schema, on_c2.target) == (TEST_SCHEMA, "C2")
+    assert on_c2.document["schema"] == TEST_SCHEMA
+    # Only the target claim (I9): C1's time value cannot change the tags of an item for C2.
+    assert list(on_c2.claims) == ["C2"]
+    assert list(on_c1.claims) == ["C1"]
+    value = on_c1.claims["C1"].value
     assert isinstance(value, TimeValue)
     assert value.start.isoformat() == "2026-03-01T00:00:00+00:00"
+    assert (on_hypothesis.target, dict(on_hypothesis.claims)) == ("H:authentic", {})
 
 
 # --- AC5: a failing predicate yields no tags and a warning naming the schema ------------------
