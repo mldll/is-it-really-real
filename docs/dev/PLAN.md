@@ -41,7 +41,7 @@ Task specs and runbooks: `git show f848765:docs/dev/tasks/` and
 Specs and decisions: `docs/dev/tasks/M2-00-expand-m2-specs.md`; ADR-0010 to ADR-0013. Tasks are
 listed in the order they run (IDs stay stable).
 
-- [ ] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates; bring exiftool/ffmpeg back into CI for the Linux and Windows jobs, see ADR-0005 and ADR-0006)
+- [x] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates; bring exiftool/ffmpeg back into CI for the Linux and Windows jobs, see ADR-0005 and ADR-0006)
 - [ ] M2-09 exiftool and ffmpeg in the Linux and Windows CI jobs (ADR-0010)
 - [ ] M2-10 Output ledger, recording side (`RunDir.write_output`, ADR-0011)
 - [ ] M2-01 Hashes and thumbnails (sha256, pHash, dHash)
@@ -172,5 +172,6 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-046 (M2-00, ADR-0011) Decide whether `report.py` re-runs `intake.py` and compares the gate-relevant fields (C2PA state and source types, AI declarations) with the cited `intake.json`; `verdict` does not re-run intake - by: M6-00
 - [ ] B-047 (M2-00, ADR-0011) Thumbnails and keyframe PNGs are not envelopes and not in the output ledger; an M3 output that measures them (match, revsearch uploads) traces to the subject only if it lists the keyframes or intake envelope among its `inputs` - by: M3-00
 - [ ] B-048 (M2-00 review) A time claim with a very long interval or a place claim with a very large radius is trivially `SUPPORTED` by one `C2PA_CAPTURE` item; consider a `check` warning or a `SKILL.md` rule on claim precision - by: M6-00
+- [ ] B-049 (M2-00, ADR-0013 section 2) [ARCH, direction approved 2026-10-27] Gate tag `C2PA_AI_EDIT` from `irr.intake/1` for a trusted generative edit (`compositeWithTrainedAlgorithmicMedia`, or an edit action with `trainedAlgorithmicMedia`) on a valid provenance chain, accepted by EVIDENCE-RULES 8.1 step 3 as a `MANIPULATED` gate; decide region-of-interest or edit-size conditions and the conflict with `C2PA_CAPTURE` together with `LOCAL_EDIT` - by: M3-00
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

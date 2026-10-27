@@ -1,6 +1,8 @@
 # 0011. Script outputs are tied to script runs and to the subject; families are declared per schema
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-10-27 (including decision 5, which narrows walkthrough Q4 for
+  measurements of the subject)
 - Date: 2026-10-27
 
 ## Context

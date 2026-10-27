@@ -1,6 +1,7 @@
 # 0012. A failing gate predicate makes the verdict UNVERIFIED
 
-- Status: proposed (direction approved by the maintainer on 2026-10-27, backlog B-020 option 2C)
+- Status: accepted
+- Approved: maintainer, 2026-10-27 (direction: backlog B-020 option 2C)
 - Date: 2026-10-27
 
 ## Context
