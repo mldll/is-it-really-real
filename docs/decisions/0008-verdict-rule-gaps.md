@@ -50,8 +50,8 @@ confidence is worse than no verdict") does not intend. Each was reproduced on th
 
 - A board whose subject carries both a signed capture and unsigned AI metadata, cited as
   `computed` or `read` evidence, answers `UNVERIFIED` (conflict). Whether the conflict check
-  should see items of every kind is open (backlog B-018). The agent and the maintainer see both items and decide which file is
-  wrong; the board does not pick the weaker signal.
+  should see items of every kind is open (backlog B-018). The agent and the maintainer see
+  both items and decide which file is wrong; the board does not pick the weaker signal.
 - A user who asks only "is this AI-generated?" gets `UNVERIFIED` when the agent records no
   context claim. The integrity answer (`AUTHENTIC_CAPTURE`) is still in the report, and the
   `missing:` note says what to add. `SKILL.md` (M6-01) must tell the agent to turn the claimed
