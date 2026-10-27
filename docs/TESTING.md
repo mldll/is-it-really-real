@@ -21,6 +21,7 @@ tests/
   test_repo_contracts.py     # structure contracts (frontmatter, plan/spec consistency)
   test_<script>.py           # one file per script
   test_irr_common_<mod>.py   # one file per shared module
+  test_board_invariants.py   # one property test per invariant I1-I11 (EVIDENCE-RULES section 10)
   adversarial/               # tests written by the evidence-auditor subagent
   fixtures/
     make_fixtures.py         # generates synthetic media deterministically (task M0-05)
@@ -44,6 +45,23 @@ library versions.
 file, keyed by request method + redacted URL + request-body hash. Secrets are never recorded.
 Format and how to record: `tests/fixtures/http/README.md`. Tests that only need a scripted
 response use `httpx.MockTransport` instead.
+
+## Property tests
+
+Property tests use Hypothesis. `tests/test_board_invariants.py` holds one test per invariant of
+`docs/EVIDENCE-RULES.md` section 10 (`test_I1_...` to `test_I11_...`, 200 examples each) on
+generated boards: claims of every kind (boards without a context claim included), evidence of
+every kind and strength, merged origins, and cited files of several forms (test-schema
+envelopes with and without tags, under a pointer, of another schema or run, plain text). Each
+board starts from a template that meets one verdict, so every verdict occurs
+(`test_generated_boards_reach_every_verdict`); expected outcomes are written from the rules in
+the test, not taken from the board's helpers. A new invariant gets a test there.
+
+`tests/conftest.py` loads the Hypothesis profile `ci` when the `CI` environment variable is set
+(GitHub Actions sets it): derandomised (a fixed seed per test) and without an example database,
+so a CI run is reproducible from the commit. Locally the `default` profile explores new
+examples on every run and replays saved failures from `.hypothesis/`; `HYPOTHESIS_PROFILE=ci`
+reproduces a CI run. A test sets `max_examples` and `deadline=None` itself.
 
 ## Gate predicates in tests
 
