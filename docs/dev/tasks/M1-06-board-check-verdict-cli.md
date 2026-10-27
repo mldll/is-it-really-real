@@ -156,3 +156,5 @@ and B-002 (SCRIPT-CONTRACT section 3) done; both former strict xfails pass again
 - (evidence-auditor) [ARCH] A `PREDICATE_ERROR` drops every tag of that document, so a failing
   predicate can hide a `META_AI`/`C2PA_AI` tag from the conflict check while `check` only warns;
   decide whether a predicate error on a cited document should be a violation - by: M2-00.
+  Decided 2026-10-27 (option 2C): the verdict becomes `UNVERIFIED` while any predicate error
+  exists; backlog B-020.
