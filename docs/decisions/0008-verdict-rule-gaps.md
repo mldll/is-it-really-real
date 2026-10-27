@@ -48,8 +48,9 @@ confidence is worse than no verdict") does not intend. Each was reproduced on th
 
 ## Consequences
 
-- A board whose subject carries both a signed capture and unsigned AI metadata answers
-  `UNVERIFIED` (conflict). The agent and the maintainer see both items and decide which file is
+- A board whose subject carries both a signed capture and unsigned AI metadata, cited as
+  `computed` or `read` evidence, answers `UNVERIFIED` (conflict). Whether the conflict check
+  should see items of every kind is open (backlog B-018). The agent and the maintainer see both items and decide which file is
   wrong; the board does not pick the weaker signal.
 - A user who asks only "is this AI-generated?" gets `UNVERIFIED` when the agent records no
   context claim. The integrity answer (`AUTHENTIC_CAPTURE`) is still in the report, and the
@@ -61,6 +62,8 @@ confidence is worse than no verdict") does not intend. Each was reproduced on th
   corroboration or as the carrier of a gate at the same time, and a raised strength is visible
   in the report.
 - No new tunable number: "above 1" is the point at which an item adds weight at all.
+  A strength just above 1 still counts; whether a floor or the Q3 alternative below is
+  needed is left to real-data validation (backlog B-019).
 - `C2PA_CAPTURE` alone can still make a `time` or `place` claim `SUPPORTED`; its predicate
   (M2-00) must compare the manifest's capture time or place with the claim's value.
 
