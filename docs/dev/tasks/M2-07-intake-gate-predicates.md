@@ -97,7 +97,8 @@ tags, no warning.
     The whole chain (`board.py init`, `intake.py`, `evidence add`, `verdict`) runs in-process
     with one monkeypatch of the anchor loader `irr_common.c2pa_trust.load_trust_anchors()`
     (M2-03; no c2pa import), which both `read_c2pa` and the predicate's expected
-    `trust_list_sha256` use; there is no second loader,
+    `trust_list_sha256` use (both call it through the module attribute, never a `from` import,
+    and the predicate's per-process hash cache is filled on first use, not at import); there is no second loader,
     environment variable or CLI flag for anchors (M2-03 criterion 9).
 11. `board.py` imports no c2pa, Pillow or numpy when loading predicates (subprocess check of
     `sys.modules` after `board.py check`).

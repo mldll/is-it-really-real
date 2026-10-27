@@ -100,6 +100,14 @@ Predicate errors, conflict scope, `META_AI` corroboration (M2-12). The intake pr
 
 ## Decisions
 
+- (M2-00 review) `register_origin(schema, origin, group=...)` also names a group shared by
+  schemas measuring the same thing: `irr.keyframes/1` joins the `intake` group, so a `read`
+  item quoting `keyframes.json` cannot add a second group to an intake measurement of the same
+  video (the group key uses the group name instead of the schema).
+- (M2-00 review) `Evidence.cited_schema` is a new required board field: a `board.json` written
+  before it is refused at load with "board from an older skill version; start a new run" (a run
+  uses one skill version, ADR-0013 section 8); no migration.
+
 ## Outcome
 
 ## Follow-ups
