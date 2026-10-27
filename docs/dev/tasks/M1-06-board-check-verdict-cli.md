@@ -147,6 +147,7 @@ and B-002 (SCRIPT-CONTRACT section 3) done; both former strict xfails pass again
 - `docs/EVIDENCE-RULES.md` section 9 lists the violations in prose; add the stricter checks the
   code enforces (changed merge file, `computed` not citing an output envelope of the run, stored
   gate tags differing from recomputed ones) - [ARCH], maintainer approval - by: M1-08.
+  Done: approved 2026-10-27 (option 1A), ADR-0009.
 - `GATES_CHANGED` fires on every existing board when predicates change between skill versions;
   the only remedy is a new run (or a hand edit of `gate_tags`). Document it, or add a re-tag
   command, when the first production predicates land - by: M2-00.

@@ -35,3 +35,4 @@ Each with the reason it was not chosen.
 | [0006](0006-windows-runtime-support.md) | Skill scripts run on Windows; development stays on Linux | accepted |
 | [0007](0007-gate-items-and-tag-inputs.md) | Gate tags count only on gate items; predicates see no agent-chosen fields | accepted |
 | [0008](0008-verdict-rule-gaps.md) | Unsigned AI metadata conflicts with a capture; AUTHENTIC needs a context claim; weightless items decide nothing | accepted |
+| [0009](0009-check-violations.md) | `check` re-applies every add-time file rule; changed merge files and stored tags are violations | accepted |
