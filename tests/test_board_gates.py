@@ -304,7 +304,7 @@ def everything_visible(ctx: GateContext) -> frozenset[GateTag]:
 
 def test_context_has_no_agent_chosen_fields() -> None:
     fields = set(GateContext.__dataclass_fields__)
-    assert fields == {"schema", "document", "target_object", "target", "claims"}
+    assert fields == {"schema", "document", "target_object", "target", "claim_value"}
 
 
 @settings(
@@ -384,13 +384,13 @@ def test_context_carries_target_and_claims(run: RunDir) -> None:
     on_c2, on_c1, on_hypothesis = seen
     assert (on_c2.schema, on_c2.target) == (TEST_SCHEMA, "C2")
     assert on_c2.document["schema"] == TEST_SCHEMA
-    # Only the target claim (I9): C1's time value cannot change the tags of an item for C2.
-    assert list(on_c2.claims) == ["C2"]
-    assert list(on_c1.claims) == ["C1"]
-    value = on_c1.claims["C1"].value
+    # Only the target claim's value (I9): C1's time value cannot change the tags of an item for
+    # the event claim C2, which has no value.
+    assert on_c2.claim_value is None
+    value = on_c1.claim_value
     assert isinstance(value, TimeValue)
     assert value.start.isoformat() == "2026-03-01T00:00:00+00:00"
-    assert (on_hypothesis.target, dict(on_hypothesis.claims)) == ("H:authentic", {})
+    assert (on_hypothesis.target, on_hypothesis.claim_value) == ("H:authentic", None)
 
 
 # --- AC5: a failing predicate yields no tags and a warning naming the schema ------------------
@@ -478,7 +478,7 @@ def test_predicates_cannot_mutate_document_or_claims(run: RunDir) -> None:
     add(run, pointer="/result/candidates/0")
     (ctx,) = seen
     doc: Any = ctx.document
-    claims: Any = ctx.claims
+    value: Any = ctx.claim_value
     target: Any = ctx.target_object
     with pytest.raises(TypeError):
         doc["schema"] = "irr.intake/1"
@@ -490,10 +490,8 @@ def test_predicates_cannot_mutate_document_or_claims(run: RunDir) -> None:
         doc["result"]["candidates"].append({"class": "identical"})
     with pytest.raises(TypeError):
         target["class"] = "identical"
-    with pytest.raises(TypeError):
-        claims["C9"] = claims["C1"]
     with pytest.raises(ValidationError):
-        claims["C1"].text = "The photo was taken in 2020."
+        value.start = value.end
     with pytest.raises((AttributeError, TypeError)):
         ctx.target = "H:authentic"  # type: ignore[misc]
     assert load_board(run).claims[0].text == "The photo was taken on 1 March 2026."

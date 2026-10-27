@@ -6,6 +6,7 @@ here, never in `result`, so `result` stays deterministic.
 """
 
 import json
+import math
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
@@ -216,8 +217,18 @@ def _no_constant(name: str) -> object:
     raise ValueError(f"{name} is not valid JSON")
 
 
+def _finite_float(literal: str) -> float:
+    # `json.loads` turns a number beyond the float range (1e400) into infinity without calling
+    # `parse_constant`; refuse it like the Infinity literal.
+    value = float(literal)
+    if not math.isfinite(value):
+        raise ValueError(f"number {literal[:40]} is out of the float range")
+    return value
+
+
 def load_json(path: Path) -> object:
-    """Parse strict JSON: duplicate keys and NaN/Infinity are refused, like any parse error.
+    """Parse strict JSON: duplicate keys, NaN/Infinity and numbers beyond the float range (1e400)
+    are refused, like any parse error.
 
     Every failure, including integers over Python's digit limit and nesting too deep to parse,
     raises BadInputError (exit 2), never an internal error.
@@ -240,7 +251,12 @@ def parse_json_bytes(data: bytes, source: str) -> object:
     except UnicodeDecodeError as err:
         raise BadInputError(f"{source}: not UTF-8 text") from err
     try:
-        return json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_no_constant)
+        return json.loads(
+            text,
+            object_pairs_hook=_unique_keys,
+            parse_constant=_no_constant,
+            parse_float=_finite_float,
+        )
     except json.JSONDecodeError as err:
         raise BadInputError(f"{source}: not valid JSON: {err}") from err
     except ValueError as err:  # duplicate keys, NaN, integer digit limit

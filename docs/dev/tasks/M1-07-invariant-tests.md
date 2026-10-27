@@ -36,12 +36,25 @@ as an `[ARCH]` question.
 ## Decisions
 
 - **I9 was broken in code; fixed.** Predicates received every claim on the board
-  (`GateContext.claims`), so another claim's value could change an item's tags, contrary to I9
-  ("only the cited file, the pointer and the target claim's value"). `evaluate_gate_bytes` now
-  passes only the target claim (an empty mapping for a hypothesis); the field name stays, so
-  predicates keep their interface. This matches section 7 ("the board's claims (for the target
-  claim's value)"); the rules are unchanged. Found by `test_I9_...`; docstrings in
-  `irr_common/board_gates.py` say so.
+  (`GateContext.claims`), so another claim's value, and the target claim's own text and kind
+  (both written by the agent), could change an item's tags, contrary to I9 ("only the cited
+  file, the pointer and the target claim's value"). Found by `test_I9_...` (other claims) and
+  the auditor (target claim wording). `GateContext.claims` is replaced by `claim_value`: the
+  target claim's frozen value, None for hypotheses and claims without one (a `TimeValue` or
+  `PlaceValue` gives the kind where a value exists). This narrows ADR-0007's "the board's
+  claims" to what section 7 says they are for ("for the target claim's value"); the rules are
+  unchanged. No production predicate exists yet, so nothing else depends on the old field.
+- **I6 edges fixed in `textnorm` (auditor):** word boundaries skip invisible format characters
+  (soft hyphen, zero-width space, word joiner), and in `.md` the emphasis markers `*`, `_`,
+  `~`, so "authentic" no longer matches inside "in\u00adauthentic" or `in*authentic*`; `.md`
+  files with processing instructions, declarations, CDATA, character references (`&shy;`) or
+  link reference definitions (`[//]: # (...)`) are refused like raw HTML; whitespace collapse
+  uses Unicode White_Space, so U+001C-U+001F no longer count as spaces (section 4 says only
+  whitespace is collapsed). Conservative: a legitimate quote next to a zero-width character is
+  now refused; the agent cites the extracted text instead.
+- **Strict JSON (auditor):** `envelope.parse_json_bytes` refuses numbers beyond the float range
+  (`1e400`), which `json.loads` turned into infinity without the NaN guard; a board with one
+  made `board.py show --json` exit 70.
 - **Determinism:** a Hypothesis profile `ci` (derandomised, no example database) is loaded in
   `tests/conftest.py` when `CI` is set, for every property test in the suite. Locally the
   default profile keeps exploring new examples. Documented in `docs/TESTING.md`.
@@ -73,6 +86,8 @@ as an `[ARCH]` question.
     confidence, integrity, statuses, scores, deciding gates and secondary findings unchanged.
 - **Coverage tests** for intake refusals not reached before: an unreadable cited file
   (`os.open` failing) and a symlink loop (`tests/test_board_evidence.py`).
+- The auditor's attacks are kept in `tests/adversarial/test_board_invariant_attacks.py`: the
+  19 that succeeded (now passing, guarding the fixes) and 9 "holds" regression tests.
 
 ## Outcome
 

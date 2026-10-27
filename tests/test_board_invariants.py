@@ -1013,6 +1013,7 @@ def test_I8_strength_is_clamped_to_the_cap_and_invalid_strengths_are_rejected(
 # --- I9: tags come from the file -----------------------------------------------------------------
 
 ALL_TAGS = list(GateTag)
+VALUE_FREE_KINDS: st.SearchStrategy[ClaimKind] = st.sampled_from(CLAIM_KINDS)
 
 
 def everything_visible(ctx: GateContext) -> frozenset[GateTag]:
@@ -1027,8 +1028,9 @@ def test_I9_tags_depend_only_on_file_pointer_and_target_claim(
     scenario: Scenario, data: st.DataObject
 ) -> None:
     """I9: an item's tags do not change when its why, family, origin, strength, direction or
-    kind change, nor with the rest of the board (other items, merges, other claims' values),
-    even for a predicate that reacts to everything it is shown."""
+    kind change, nor with the target claim's wording (or its kind, where it has no value) or
+    the rest of the board (other items, merges, other claims), even for a predicate that
+    reacts to everything it is shown."""
     assume(scenario.items)
     register_gate(TEST_SCHEMA, everything_visible)
     cited = data.draw(st.sampled_from(scenario.items))
@@ -1044,7 +1046,12 @@ def test_I9_tags_depend_only_on_file_pointer_and_target_claim(
     )
     target = cited.evidence.target
     claims = tuple(
-        c
+        Claim(
+            id=c.id,
+            kind=c.kind if c.value is not None else data.draw(VALUE_FREE_KINDS),
+            text="The target, reworded: an earlier copy exists.",
+            value=c.value,
+        )
         if c.id == target
         else Claim(
             id=c.id, kind=c.kind, text="Another text.", value=data.draw(CLAIM_VALUES[c.kind])
