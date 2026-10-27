@@ -123,4 +123,9 @@ pixel check, per-Reader c2pa settings).
 
 ## Outcome
 
+Four proposed ADRs (0010-0013), `ready` specs for M2-01 to M2-12 (four new tasks: M2-09 CI
+tools, M2-10 ledger recording, M2-11 traced outputs, M2-12 board rules), PLAN order and
+backlog placement (14 items ticked, B-046 to B-048 added), ideas I-002 and I-003, re-verified
+DATA-SOURCES rows. Three reviewer rounds; all blocking findings fixed (see above). No code.
+
 ## Follow-ups
