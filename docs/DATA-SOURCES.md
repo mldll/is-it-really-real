@@ -8,14 +8,18 @@ change often.
 
 | Tool | Used by | Purpose | Notes |
 |---|---|---|---|
-| exiftool | `intake.py` | EXIF/XMP/IPTC metadata, maker notes | apt `libimage-exiftool-perl`; Pillow fallback for basic EXIF |
-| ffmpeg / ffprobe | `keyframes.py`, `intake.py` | video probing, keyframe extraction | apt `ffmpeg` |
-| c2pa-python | `intake.py`, `aigen.py` | read and validate C2PA manifests | PyPI `c2pa-python`; verify trust-list handling |
+| exiftool | `intake.py` | EXIF/XMP/IPTC/QuickTime metadata, maker notes | apt `libimage-exiftool-perl`, Homebrew, winget `OliverBetz.ExifTool`; minimum version 12.38 (fixes for CVE-2021-22204 and CVE-2022-23935; versions to re-check in M2-02); run with an argument list, `-charset filename=utf8`; Pillow fallback for basic EXIF, XMP and PNG text |
+| ffmpeg / ffprobe | `keyframes.py` | video probing, keyframe extraction | apt `ffmpeg`, Homebrew, winget `Gyan.FFmpeg`; untrusted video is decoded only with time and size limits |
+| c2pa-python | `intake.py` (`irr_common/c2pa_read.py`), `aigen.py` | read and validate C2PA manifests | PyPI `c2pa-python`, MIT or Apache-2.0, bundles the c2pa-rs library (0.38.0 = SDK 0.91.0). Pinned exactly to the newest release with Windows, Linux and macOS wheels: 0.38.0 on 2026-10-27 (0.38.1 and 0.38.2 have no Windows wheel and no sdist; the Windows wheel is about 87 MB). Fetches remote manifests unless `verify.remote_manifest_fetch` is false; OCSP fetching is off by default; both stay off (ADR-0013). Without trust anchors a valid manifest reads `Valid` + `signingCredential.untrusted`; with anchors `Trusted` (checked offline 2026-10-27) |
 | Pillow, numpy | most scripts | image I/O, arrays | set `MAX_IMAGE_PIXELS` guard |
 | OpenCV (headless) | `match.py`, `forensics.py` | ORB/SIFT features, homography, filters | PyPI `opencv-python-headless` |
-| imagehash | `intake.py`, `match.py`, `keyframes.py` | pHash/dHash | PyPI `ImageHash` |
+| C2PA Trust List, C2PA TSA Trust List | `intake.py` | trust anchors for `Trusted` manifests | `github.com/c2pa-org/conformance-public`, `trust-list/` (PEM and JSON), CC BY 4.0; bundled snapshot in `skills/is-it-really-real/data/c2pa/` with date and sha256, never fetched at run time (ADR-0013); refreshing it is a skill release. Status and licence of the older interim trust list: verify in M2-03 |
+| perceptual hashes (pHash, dHash) | `intake.py`, `match.py`, `keyframes.py` | near-duplicate fingerprints | own numpy implementation in `irr_common/hashing.py`, bit-compatible with PyPI `ImageHash` 4.3 (dev dependency for a parity test only: ImageHash needs scipy and PyWavelets, whose current releases require Python >= 3.12) |
 | astral or equivalent | `context.py` | sun position (azimuth/elevation) | pure computation |
 | tldextract | `board.py` (`irr_common/origin.py`) | registrable domain of `domain:` origins | PyPI `tldextract`, pinned exactly (`==`, the snapshot decides stored origin keys); bundled Public Suffix List snapshot only (`suffix_list_urls=()`, no cache directory, ICANN section only), never fetched |
+
+From task M2-09, CI installs exiftool and ffmpeg from Ubuntu packages (Linux) and Chocolatey
+packages pinned by version (Windows), [ADR 0010](decisions/0010-ci-system-tools-restored.md) (proposed).
 
 ## Web services (media mode)
 

@@ -68,3 +68,48 @@ name; unknown names are either accepted with a `check` warning or refused (to de
 validation runs (M3-08, M6-05) show the same account or service counted twice under alias
 names, or if per-account origins on one platform (`account:` instead of `domain:x.com`) are
 needed and cannot be derived from the cited file alone.
+
+## I-002 A trusted capture time or place that differs from the claim contradicts it
+
+- Status: parked
+- Origin: M2-00 (ADR-0013, section 4)
+- Related: EVIDENCE-RULES 8.2 (`CONTRADICTED` gates)
+
+**Problem.** A trusted C2PA capture manifest whose signed capture time is 2019 says the photo
+was not taken in 2026, but under ADR-0013 it only withholds `C2PA_CAPTURE` from the 2026 time
+claim. `CONTRADICTED` needs `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`, so the claim
+stays `UNVERIFIED` unless an earlier copy is found online.
+
+**Use case.** A recycled photo from a newsroom camera with signed capture, reposted as "taken
+today"; no earlier copy is indexed. The signed time alone settles the claim.
+
+**Proposal.** A tag `C2PA_TIME_CONTRA` (and a place counterpart) from `irr.intake/1`: a trusted
+capture with a signed, zoned capture time outside the claim's interval by more than a tolerance;
+accepted by 8.2 as a `CONTRADICTED` gate.
+
+**Why parked.** A new gate tag is a rules change; M2 first needs real data on how many real
+files reach `Trusted` at all (M2-08), and camera clocks are often wrong (the tolerance needs
+data).
+
+**Trigger.** M2-08 or M3-08 validation finds trusted capture manifests on recycled media, or
+M3-00 designs `EARLIER_COPY` and its tolerance.
+
+## I-003 A composite with AI elements as a manipulation signal
+
+- Status: parked
+- Origin: M2-00 (ADR-0013, section 2)
+
+**Problem.** A trusted C2PA manifest declaring `compositeWithTrainedAlgorithmicMedia` (for
+example a photo with a generative fill) gets no gate tag: it is neither a capture nor wholly
+AI-generated. The signed declaration is strong evidence that the picture was altered.
+
+**Use case.** A press photo edited with a generative fill tool that signs its edits; the report
+should say it was altered, while `MANIPULATED` today needs `LOCAL_EDIT` from `match.py`.
+
+**Proposal.** A tag (for example `C2PA_EDIT_AI`) accepted by 8.1 step 3 as a `MANIPULATED`
+gate, or a `LOCAL_EDIT`-like reading of the manifest's region-of-interest assertions.
+
+**Why parked.** Needs a rules change and the M3 definition of `LOCAL_EDIT`, and real signed
+composites to look at.
+
+**Trigger.** M3-00 (`LOCAL_EDIT`) or M4-00 (manipulation signals), or M2-08 finds such files.

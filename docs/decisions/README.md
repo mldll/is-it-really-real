@@ -36,3 +36,7 @@ Each with the reason it was not chosen.
 | [0007](0007-gate-items-and-tag-inputs.md) | Gate tags count only on gate items; predicates see no agent-chosen fields | accepted |
 | [0008](0008-verdict-rule-gaps.md) | Unsigned AI metadata conflicts with a capture; AUTHENTIC needs a context claim; weightless items decide nothing | accepted |
 | [0009](0009-check-violations.md) | `check` re-applies every add-time file rule; changed merge files and stored tags are violations | accepted |
+| [0010](0010-ci-system-tools-restored.md) | CI installs exiftool and ffmpeg again: Ubuntu packages on Linux, Chocolatey on Windows | proposed |
+| [0011](0011-output-ledger.md) | Script outputs are tied to script runs and to the subject; families are declared per schema | proposed |
+| [0012](0012-predicate-errors-unverified.md) | A failing gate predicate makes the verdict UNVERIFIED | proposed |
+| [0013](0013-c2pa-and-metadata-gates.md) | C2PA tags need a trusted signer; intake tags are computed per subject file; the conflict check reads every kind | proposed |
