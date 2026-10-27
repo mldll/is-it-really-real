@@ -22,8 +22,11 @@ Every entry must also be present in `pyproject.toml` (checked by `scripts/dev/ch
 
 ## 3. Arguments
 
-- `--run DIR`: run directory (required for scripts that write outputs). Created if missing.
-- `--out PATH`: optional override of the output path; must resolve inside the run directory.
+- `--run DIR`: run directory (required for scripts that write outputs). Only the command that
+  starts a run (`board.py init`) creates it; every other script requires an existing run
+  directory (`RunDir.open`, exit 2 otherwise), because the run's board and inputs must exist.
+- `--out PATH`: optional override of the output path, relative to the run directory; it must
+  resolve inside the run and never under `input/` (`RunDir.output_path`, exit 4 otherwise).
 - Inputs are explicit paths or IDs; no hidden discovery of "the latest file".
 - Network-using scripts accept `--offline` (equivalent to `IRR_OFFLINE=1`).
 - Scripts that upload subject media to third parties require `--allow-upload`; without it they

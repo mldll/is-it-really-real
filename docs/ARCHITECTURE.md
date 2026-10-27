@@ -82,7 +82,7 @@ irr-runs/<run-id>/
   forensics/                 # forensics.json, heatmaps/
   context/                   # weather.json, sun.json
   factcheck/                 # factcheck.json
-  report/                    # report.md, report.json, evidence.jpg
+  report/                    # verdict.json (board.py verdict), report.md, report.json, evidence.jpg
 ```
 
 - `<run-id>` = UTC timestamp + first 8 hex chars of the subject's sha256.
@@ -114,6 +114,7 @@ skills/is-it-really-real/
       board_gates.py         # gate predicate registry, tags from cited files   (M1-03)
       gates/                 # production gate predicates, one module per schema (M2, M3, M5)
       board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05)
+      board_check.py         # check: cited files, pointers, quotes, recomputed gate tags (M1-06)
 ```
 
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without
@@ -132,7 +133,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
 | `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode; optional network probes (`--network`) | optional | M0 | done |
-| `board.py` | Evidence board CLI: init, claims, evidence, origins, check, rank, verdict (done: `init`, `claim add`, `evidence add`, `origins merge`, `show`) | no | M1 | in progress |
+| `board.py` | Evidence board CLI: init, claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
 | `intake.py` | Hashes, EXIF/XMP/IPTC, C2PA, JPEG fingerprint, thumbnails; orchestrates keyframes | no | M2 | planned |
 | `keyframes.py` | Video keyframes by scene change, deduplicated by perceptual hash | no | M2 | planned |
 | `revsearch.py` | Reverse image search: manual import, browser mode, optional paid API | yes (opt-in upload) | M3 | planned |

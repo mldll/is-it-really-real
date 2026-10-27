@@ -117,8 +117,8 @@ the items targeted at their milestone.
 
 Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
 
-- [ ] B-001 (M0-03) Refuse `--out` paths under the run's `input/` (new files can still be written there) - by: M1-06
-- [ ] B-002 (M0-03) Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with `RunDir.open` (requires an existing run) - by: M1-06
+- [x] B-001 (M0-03) Refuse `--out` paths under the run's `input/` (new files can still be written there) - by: M1-06 (done in M1-06: `RunDir.output_path`)
+- [x] B-002 (M0-03) Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with `RunDir.open` (requires an existing run) - by: M1-06 (done in M1-06: only `board.py init` creates a run)
 - [ ] B-003 (M0-03) `envelope.load_json` (was `_load_json`): add a size limit and map `RecursionError` (deeply nested JSON) to exit 2 - by: any
 - [ ] B-004 (M0-04) `irr_common.http`: pin the checked address for the connection (DNS rebinding) before fetching URLs from untrusted pages at scale - by: M3-02
 - [ ] B-005 (M0-04) `irr_common.http`: add an overall per-call deadline (`timeout_s` is per operation; `getaddrinfo` has none) if M3 fetching needs it - by: M3-00

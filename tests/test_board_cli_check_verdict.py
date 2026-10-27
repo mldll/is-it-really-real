@@ -1,0 +1,671 @@
+"""Tests for board.py check, rank and verdict (task M1-06), by acceptance criterion.
+
+Boards are built through the CLI. Gate tags come from a test-only predicate for `irr.test/1`
+that returns the tags listed in the cited object's `tags` field, so a file "shows" exactly the
+tags written into it.
+"""
+
+import hashlib
+import json
+import os
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import board
+import pytest
+from irr_common import envelope
+from irr_common.board_check import CheckIssue, CheckResult, check_board
+from irr_common.board_gates import GateContext, GateTag, clear_gates_for_tests, register_gate
+from irr_common.board_rules import RankResult, VerdictReport
+from irr_common.board_store import BOARD_FILE, load_board
+from irr_common.cli import ExitCode, run_main
+from irr_common.envelope import Envelope
+from irr_common.rundir import RunDir
+from pydantic import ValidationError
+
+FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
+TEST_SCHEMA = "irr.test/1"
+QUOTE = "the photo was taken on 1 March 2026"
+PAGE_TEXT = f"Local news. Residents said {QUOTE} near the bridge.\n"
+VERDICT_FILE = "report/verdict.json"
+
+
+def tags_from_file(ctx: GateContext) -> frozenset[GateTag]:
+    """Test predicate: the tags listed in the cited object's `tags` field."""
+    return frozenset(GateTag(t) for t in ctx.target_object.get("tags", ()))
+
+
+@pytest.fixture(autouse=True)
+def registry() -> Iterator[None]:
+    clear_gates_for_tests()
+    register_gate(TEST_SCHEMA, tags_from_file)
+    yield
+    clear_gates_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(envelope, "utc_now", lambda: FIXED_NOW)
+
+
+def cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
+    """Run board.py through run_main, as the script entry point does; return code, out, err."""
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(board.main, argv)
+    out, err = capsys.readouterr()
+    code = exc.value.code
+    assert isinstance(code, int)
+    return code, out, err
+
+
+def ok(argv: list[str], capsys: pytest.CaptureFixture[str]) -> str:
+    code, out, err = cli(argv, capsys)
+    assert code == 0, err
+    return out
+
+
+def write_envelope_file(run: RunDir, rel: str, result: dict[str, Any]) -> None:
+    path = run.path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "schema": TEST_SCHEMA,
+                "tool": "test",
+                "tool_version": "0.0.0",
+                "created_at": "2026-03-04T05:06:07Z",
+                "run_id": run.run_id,
+                "inputs": [],
+                "params": {},
+                "result": result,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *claims: str) -> RunDir:
+    """A run with the given claim kinds (C1, C2, ...) and a few citable files."""
+    subject = tmp_path / "src" / "subject.jpg"
+    subject.parent.mkdir(parents=True, exist_ok=True)
+    subject.write_bytes(b"fake jpeg bytes")
+    out = ok(
+        [
+            "init",
+            "--run",
+            str(tmp_path / "irr-runs"),
+            "--subject",
+            str(subject),
+            "--context",
+            "Flood in X on 1 March 2026",
+        ],
+        capsys,
+    )
+    run_line = next(line for line in out.splitlines() if line.startswith("run: "))
+    run = RunDir.open(Path(run_line.removeprefix("run: ")))
+    for kind in claims:
+        ok(
+            ["claim", "add", "--run", str(run.path), "--kind", kind, "--text", f"A {kind} claim."],
+            capsys,
+        )
+    (run.path / "pages").mkdir()
+    (run.path / "pages" / "abc.txt").write_text(PAGE_TEXT, encoding="utf-8")
+    (run.path / "pages" / "mirror.txt").write_text(PAGE_TEXT, encoding="utf-8")
+    (run.path / "crops").mkdir()
+    (run.path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
+    return run
+
+
+def add(run: RunDir, capsys: pytest.CaptureFixture[str], **fields: Any) -> None:
+    argv = ["evidence", "add", "--run", str(run.path)]
+    defaults: dict[str, Any] = {"why": "Test evidence.", "origin": "subject"}
+    for key, value in {**defaults, **fields}.items():
+        argv += [f"--{key}", str(value)]
+    ok(argv, capsys)
+
+
+def add_read(run: RunDir, capsys: pytest.CaptureFixture[str], **fields: Any) -> None:
+    values: dict[str, Any] = {
+        "target": "C1",
+        "direction": "supports",
+        "kind": "read",
+        "strength": 4,
+        "file": "pages/abc.txt",
+        "quote": QUOTE,
+        "origin": "domain:example.com",
+    }
+    add(run, capsys, **{**values, **fields})
+
+
+def add_computed(
+    run: RunDir, capsys: pytest.CaptureFixture[str], rel: str, tags: list[str], **fields: Any
+) -> None:
+    write_envelope_file(run, rel, {"tags": tags})
+    values: dict[str, Any] = {
+        "target": "C1",
+        "direction": "contradicts",
+        "kind": "computed",
+        "strength": 20,
+        "file": rel,
+        "family": "firstseen",
+    }
+    add(run, capsys, **{**values, **fields})
+
+
+def edit_board(run: RunDir, change: Any) -> None:
+    """Edit board.json by hand, as an agent could."""
+    path = run.path / BOARD_FILE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data["result"])
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def issues(out: str) -> dict[str, list[dict[str, Any]]]:
+    doc = json.loads(out)
+    by_code: dict[str, list[dict[str, Any]]] = {}
+    for issue in doc["result"]["issues"]:
+        by_code.setdefault(issue["code"], []).append(issue)
+    return by_code
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# --- AC1: a deleted or edited cited file fails check and refuses verdict (I5) ------------------
+
+
+@pytest.mark.parametrize("change", ["delete", "edit"])
+def test_changed_cited_file_fails_check_and_refuses_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], change: str
+) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys)
+    cited = run.path / "pages" / "abc.txt"
+    if change == "delete":
+        cited.unlink()
+    else:
+        cited.write_text(PAGE_TEXT + "Edited later.\n", encoding="utf-8")
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    expected = "FILE_MISSING" if change == "delete" else "FILE_CHANGED"
+    assert [i["evidence_id"] for i in issues(out)[expected]] == ["E1"]
+
+    code, out, _ = cli(["verdict", "--run", str(run.path)], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert expected in out
+    assert not (run.path / VERDICT_FILE).exists()
+
+
+def test_changed_merge_file_fails_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    ok(
+        [
+            "origins",
+            "merge",
+            "--run",
+            str(run.path),
+            "--into",
+            "domain:example.com",
+            "--from",
+            "domain:mirror.org",
+            "--file",
+            "pages/mirror.txt",
+            "--why",
+            "Reposts the article.",
+        ],
+        capsys,
+    )
+    (run.path / "pages" / "mirror.txt").write_text("changed", encoding="utf-8")
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert "MERGE_FILE_CHANGED" in issues(out)
+    (run.path / "pages" / "mirror.txt").unlink()
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert issues(out)["MERGE_FILE_MISSING"][0]["evidence_id"] is None
+
+
+def test_hard_linked_cited_file_is_outside_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys)
+    cited = run.path / "pages" / "abc.txt"
+    outside = tmp_path / "outside.txt"
+    os.link(cited, outside)
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert "FILE_OUTSIDE_RUN" in issues(out)
+
+
+def test_unknown_target_is_a_violation(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys)
+    edit_board(run, lambda b: b["evidence"][0].update(target="C9"))
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert [i["evidence_id"] for i in issues(out)["TARGET_UNKNOWN"]] == ["E1"]
+
+
+def test_pointer_that_no_longer_resolves_is_a_violation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "time")
+    add_computed(run, capsys, "timeline/firstseen.json", ["EARLIER_COPY"], pointer="/result")
+    edit_board(run, lambda b: b["evidence"][0].update(pointer="/result/missing"))
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert "POINTER_UNRESOLVED" in issues(out)
+
+
+def test_computed_item_must_cite_an_output_of_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A read item relabelled `computed` by hand would escape the read cap (10 -> 20)."""
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys)
+    edit_board(
+        run, lambda b: b["evidence"][0].update(kind="computed", family="match", strength=20.0)
+    )
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert [i["evidence_id"] for i in issues(out)["COMPUTED_NOT_OUTPUT"]] == ["E1"]
+
+
+def test_hand_written_gate_tags_are_a_violation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys, target="H:authentic")
+    edit_board(run, lambda b: b["evidence"][0].update(gate_tags=["C2PA_CAPTURE"]))
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert [i["evidence_id"] for i in issues(out)["GATES_CHANGED"]] == ["E1"]
+    _, tags = check_board(load_board(run), run)
+    assert tags["E1"] == frozenset()
+
+
+# --- AC2: a hand-edited quote absent from its file is QUOTE_MISSING ----------------------------
+
+
+def test_hand_edited_quote_absent_from_file_is_quote_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys)
+    edit_board(run, lambda b: b["evidence"][0].update(quote="the photo was taken in 2019"))
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert [i["evidence_id"] for i in issues(out)["QUOTE_MISSING"]] == ["E1"]
+    code, _, _ = cli(["verdict", "--run", str(run.path)], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert not (run.path / VERDICT_FILE).exists()
+
+
+# --- AC3: a clean board: check exit 0, verdict writes a valid envelope with all inputs ----------
+
+
+def test_clean_board_check_passes_and_verdict_records_inputs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "time")
+    add_read(run, capsys, direction="contradicts")
+    add_computed(run, capsys, "timeline/firstseen.json", ["EARLIER_COPY"])
+    add(
+        run,
+        capsys,
+        target="H:authentic",
+        direction="supports",
+        kind="observed",
+        strength=2,
+        file="crops/c1.png",
+        origin="agent",
+    )
+    ok(
+        [
+            "origins",
+            "merge",
+            "--run",
+            str(run.path),
+            "--into",
+            "domain:example.com",
+            "--from",
+            "domain:mirror.org",
+            "--file",
+            "pages/mirror.txt",
+            "--why",
+            "Reposts the article.",
+        ],
+        capsys,
+    )
+    code, out, err = cli(["check", "--run", str(run.path)], capsys)
+    assert code == 0, out + err
+
+    out = ok(["verdict", "--run", str(run.path)], capsys)
+    assert out.rstrip().endswith(f"-> {(run.path / VERDICT_FILE).as_posix()}")
+    doc = Envelope[VerdictReport].model_validate_json(
+        (run.path / VERDICT_FILE).read_text(encoding="utf-8")
+    )
+    assert doc.schema_ == "irr.verdict/1"
+    assert doc.tool == "board"
+    assert doc.run_id == run.run_id
+    assert doc.result.verdict == "OUT_OF_CONTEXT"
+    expected = {
+        rel: sha(run.path / rel)
+        for rel in (
+            BOARD_FILE,
+            "pages/abc.txt",
+            "timeline/firstseen.json",
+            "crops/c1.png",
+            "pages/mirror.txt",
+        )
+    }
+    assert {ref.path: ref.sha256 for ref in doc.inputs} == expected
+    assert [ref.path for ref in doc.inputs] == sorted(expected)
+
+
+def test_verdict_summary_lists_statuses_gates_and_notes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "time", "place")
+    add_computed(run, capsys, "timeline/firstseen.json", ["EARLIER_COPY"])
+    out = ok(["verdict", "--run", str(run.path)], capsys)
+    assert "verdict: OUT_OF_CONTEXT" in out
+    assert "confidence: medium" in out
+    assert "integrity: UNKNOWN" in out
+    assert "C1 (time): CONTRADICTED" in out
+    assert "C2 (place): UNVERIFIED" in out
+    assert "EARLIER_COPY" in out
+    assert "E1" in out
+    assert len(out.splitlines()) <= 25
+
+
+def test_verdict_out_is_refused_under_input_and_outside_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """B-001: outputs never go into input/ (read-only subject copies) or outside the run."""
+    run = new_run(tmp_path, capsys, "event")
+    for out_path in ("input/verdict.json", "Input/x/verdict.json", str(tmp_path / "v.json")):
+        code, _, err = cli(["verdict", "--run", str(run.path), "--out", out_path], capsys)
+        assert code == ExitCode.REFUSED, err
+    assert not (run.path / "input" / "verdict.json").exists()
+    assert not (tmp_path / "v.json").exists()
+    code, _, _ = cli(["verdict", "--run", str(run.path), "--out", BOARD_FILE], capsys)
+    assert code == ExitCode.REFUSED
+    assert load_board(run).revision == 2
+    ok(["verdict", "--run", str(run.path), "--out", "report/other.json"], capsys)
+    assert (run.path / "report" / "other.json").is_file()
+
+
+# --- AC4: rank --json and verdict --json are deterministic and validate ------------------------
+
+
+def scored_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
+    run = new_run(tmp_path, capsys, "time", "event")
+    add_computed(run, capsys, "timeline/firstseen.json", ["EARLIER_COPY"])
+    add_read(run, capsys, target="C2", strength=3)
+    add_read(run, capsys, target="C2", strength=5, file="pages/mirror.txt", origin="domain:b.org")
+    add(
+        run,
+        capsys,
+        target="H:ai_generated",
+        direction="supports",
+        kind="detector",
+        family="ai-detector:x",
+        strength=3,
+        file="crops/c1.png",
+    )
+    return run
+
+
+def test_rank_json_is_sorted_deterministic_and_valid(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = scored_run(tmp_path, capsys)
+    first = ok(["rank", "--run", str(run.path), "--json"], capsys)
+    assert ok(["rank", "--run", str(run.path), "--json"], capsys) == first
+    doc = Envelope[RankResult].model_validate_json(first)
+    assert doc.schema_ == "irr.rank/1"
+    targets = [t.target for t in doc.result.targets]
+    # |ln 20| > ln 15 > ln 3 > 0 (ties in claim, hypothesis order)
+    assert targets == ["C1", "C2", "H:ai_generated", "H:authentic", "H:manipulated"]
+    scores = [abs(t.score) for t in doc.result.targets]
+    assert scores == sorted(scores, reverse=True)
+    assert doc.result.targets[1].groups[0].evidence_ids == ["E3"]  # domain:b.org first
+
+
+def test_rank_summary_lists_targets(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = scored_run(tmp_path, capsys)
+    out = ok(["rank", "--run", str(run.path)], capsys)
+    lines = out.splitlines()
+    assert lines[1].startswith("C1 -2.996")
+    assert "E1" in lines[1]
+    assert not out.rstrip().splitlines()[-1].startswith("->")
+
+
+def test_verdict_json_is_deterministic_and_valid(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = scored_run(tmp_path, capsys)
+    first = ok(["verdict", "--run", str(run.path), "--json"], capsys)
+    stored = (run.path / VERDICT_FILE).read_text(encoding="utf-8")
+    assert first == stored
+    assert ok(["verdict", "--run", str(run.path), "--json"], capsys) == first
+    doc = Envelope[VerdictReport].model_validate_json(first)
+    assert doc.result.verdict == "OUT_OF_CONTEXT"
+    assert doc.result.claims == {"C1": "CONTRADICTED", "C2": "SUPPORTED"}
+
+
+def test_check_json_is_sorted_and_valid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = new_run(tmp_path, capsys, "source", "other")
+    add_read(run, capsys, strength=40)
+    add_read(run, capsys, target="C2", strength=12, file="pages/mirror.txt")
+    (run.path / "pages" / "abc.txt").unlink()
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    result = Envelope[CheckResult].model_validate_json(out).result
+    keys = [(i.level, i.code, i.evidence_id or "") for i in result.issues]
+    assert keys == sorted(keys)
+    assert keys[0][0] == "violation"
+    assert keys[-1][0] == "warning"
+    code2, out2, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert (code2, out2) == (code, out)
+
+
+def test_check_issue_codes_match_their_level() -> None:
+    with pytest.raises(ValidationError, match="not a warning code"):
+        CheckIssue(level="warning", code="FILE_CHANGED", evidence_id=None, message="x")
+    with pytest.raises(ValidationError, match="code"):
+        CheckIssue.model_validate(
+            {"level": "violation", "code": "NOT_A_CODE", "evidence_id": None, "message": "x"}
+        )
+
+
+# --- AC5: warnings never change the exit code ---------------------------------------------------
+
+
+def test_board_without_context_claim_warns_and_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "source", "other")
+    add_read(run, capsys, strength=40)  # clamped to 10
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0
+    found = issues(out)
+    assert set(found) == {"NO_CONTEXT_CLAIM", "CLAIM_UNTESTED", "STRENGTH_CLAMPED"}
+    assert all(i["level"] == "warning" for group in found.values() for i in group)
+    assert "C2" in found["CLAIM_UNTESTED"][0]["message"]
+    assert found["STRENGTH_CLAMPED"][0]["evidence_id"] == "E1"
+
+
+def test_context_claim_silences_no_context_claim(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for kind in ("time", "place", "event"):
+        run = new_run(tmp_path / kind, capsys, kind)
+        _, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+        assert "NO_CONTEXT_CLAIM" not in issues(out)
+
+
+def test_weak_only_counts_strength_one_as_weak(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "event", "time")
+    add(run, capsys, target="C1", direction="supports", kind="observed", strength=3,
+        file="crops/c1.png", origin="agent")  # fmt: skip
+    add_read(run, capsys, target="C1", strength=1)
+    add_read(run, capsys, target="C2", strength=2)  # a gate item: not weak
+    add(run, capsys, target="H:ai_generated", direction="supports", kind="detector",
+        family="ela", strength=3, file="crops/c1.png")  # fmt: skip
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0
+    weak = [i["message"] for i in issues(out)["WEAK_ONLY"]]
+    assert len(weak) == 2
+    assert weak[0].startswith("C1 ")
+    assert "E1, E2" in weak[0]
+    assert weak[1].startswith("H:ai_generated ")
+
+
+def test_integrity_conflict_is_a_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    add_computed(run, capsys, "intake/a.json", ["C2PA_CAPTURE"], target="H:authentic",
+                 direction="supports", family="c2pa")  # fmt: skip
+    add_computed(run, capsys, "intake/b.json", ["META_AI"], target="H:ai_generated",
+                 direction="supports", family="exif")  # fmt: skip
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0
+    assert issues(out)["INTEGRITY_CONFLICT"][0]["message"].startswith("conflict: ")
+    out = ok(["verdict", "--run", str(run.path)], capsys)
+    assert "verdict: UNVERIFIED" in out
+
+
+def test_predicate_error_is_a_warning(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    write_envelope_file(run, "match/m.json", {"tags": []})
+    add(run, capsys, target="C1", direction="supports", kind="computed", strength=5,
+        family="match", file="match/m.json")  # fmt: skip
+    clear_gates_for_tests()
+
+    def always_fails(ctx: GateContext) -> frozenset[GateTag]:
+        raise RuntimeError("bug")
+
+    register_gate(TEST_SCHEMA, always_fails)
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0
+    assert issues(out)["PREDICATE_ERROR"][0]["evidence_id"] == "E1"
+
+
+# --- AC6: end-to-end scenarios from irr.test/1 files -------------------------------------------
+
+
+def test_scenario_out_of_context(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = new_run(tmp_path, capsys, "time", "place")
+    add_computed(run, capsys, "timeline/firstseen.json", ["EARLIER_COPY"], strength=20)
+    add_computed(run, capsys, "timeline/wayback.json", ["EARLIER_COPY"], strength=10,
+                 family="wayback", origin="service:wayback")  # fmt: skip
+    add_read(run, capsys, target="C2", direction="supports", strength=3)
+    assert cli(["check", "--run", str(run.path)], capsys)[0] == 0
+    ok(["verdict", "--run", str(run.path)], capsys)
+    report = (
+        Envelope[VerdictReport]
+        .model_validate_json((run.path / VERDICT_FILE).read_text(encoding="utf-8"))
+        .result
+    )
+    assert report.verdict == "OUT_OF_CONTEXT"
+    assert report.confidence == "high"  # two origins, ratio 1/200
+    assert [(g.target, g.tag, g.evidence_ids) for g in report.deciding_gates] == [
+        ("C1", GateTag.EARLIER_COPY, ["E1", "E2"])
+    ]
+    assert report.claims == {"C1": "CONTRADICTED", "C2": "UNVERIFIED"}
+
+
+def test_scenario_weak_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    write_envelope_file(run, "intake/i.json", {"tags": ["C2PA_CAPTURE"]})
+    add(run, capsys, target="H:authentic", direction="supports", kind="observed", strength=3,
+        file="crops/c1.png", origin="agent")  # fmt: skip
+    add(run, capsys, target="H:authentic", direction="supports", kind="detector", strength=3,
+        family="ela", file="intake/i.json")  # fmt: skip
+    add(run, capsys, target="C1", direction="supports", kind="inferred", strength=2,
+        file="crops/c1.png", origin="agent")  # fmt: skip
+    code, out, _ = cli(["check", "--run", str(run.path)], capsys)
+    assert code == 0
+    assert "WEAK_ONLY" in out
+    out = ok(["verdict", "--run", str(run.path)], capsys)
+    assert "verdict: UNVERIFIED" in out
+    report = (
+        Envelope[VerdictReport]
+        .model_validate_json((run.path / VERDICT_FILE).read_text(encoding="utf-8"))
+        .result
+    )
+    assert report.verdict == "UNVERIFIED"
+    assert report.confidence == "none"
+    assert any(n.startswith("not counted: E2 carries C2PA_CAPTURE") for n in report.notes)
+    assert any(n.startswith("missing: ") for n in report.notes)
+    doc = json.loads((run.path / VERDICT_FILE).read_text(encoding="utf-8"))
+    assert any(w.startswith("WEAK_ONLY: ") for w in doc["warnings"])
+
+
+def test_scenario_tampered_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run = new_run(tmp_path, capsys, "time")
+    add_computed(run, capsys, "timeline/firstseen.json", ["EARLIER_COPY"])
+    ok(["verdict", "--run", str(run.path)], capsys)
+    (run.path / VERDICT_FILE).unlink()
+    write_envelope_file(run, "timeline/firstseen.json", {"tags": ["EARLIER_COPY"], "x": 1})
+    code, out, _ = cli(["check", "--run", str(run.path)], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert "FILE_CHANGED" in out
+    code, out, _ = cli(["verdict", "--run", str(run.path)], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert "refused" in out
+    assert not (run.path / VERDICT_FILE).exists()
+
+
+# --- Script contract: usage errors, help ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", ["check", "rank", "verdict"])
+def test_missing_run_or_board_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    code, _, _ = cli([command, "--run", str(tmp_path / "missing")], capsys)
+    assert code == ExitCode.BAD_INPUT
+    empty = tmp_path / "20260101T000000Z-deadbeef"
+    empty.mkdir()
+    code, _, err = cli([command, "--run", str(empty)], capsys)
+    assert code == ExitCode.BAD_INPUT
+    assert "no board" in err
+
+
+def test_non_canonical_origin_in_board_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An origin whose canonical form differs (hand edit or another suffix list) is refused."""
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys)
+    edit_board(run, lambda b: b["evidence"][0].update(origin="domain:www.example.com"))
+    code, _, err = cli(["check", "--run", str(run.path)], capsys)
+    assert code == ExitCode.BAD_INPUT
+    assert "not normalised" in err
+
+
+@pytest.mark.parametrize(
+    ("command", "phrase"),
+    [
+        ("check", "does not mean"),
+        ("rank", "not a verdict"),
+        ("verdict", "does not mean"),
+    ],
+)
+def test_help_states_what_results_do_not_mean(
+    capsys: pytest.CaptureFixture[str], command: str, phrase: str
+) -> None:
+    code, out, _ = cli([command, "--help"], capsys)
+    assert code == 0
+    assert phrase in " ".join(out.split())

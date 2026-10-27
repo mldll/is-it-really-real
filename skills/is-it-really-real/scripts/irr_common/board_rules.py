@@ -38,6 +38,7 @@ __all__ = [
     "GateUse",
     "GroupContribution",
     "IntegrityStatus",
+    "RankResult",
     "T",
     "TargetScore",
     "Verdict",
@@ -46,6 +47,7 @@ __all__ = [
     "derive_verdict",
     "group_label",
     "likelihood_ratios",
+    "rank_targets",
     "score_targets",
 ]
 
@@ -301,6 +303,26 @@ def score_targets(board: Board) -> dict[str, TargetScore]:
                 )
         scores[target] = TargetScore(target=target, score=float(total), groups=groups)
     return scores
+
+
+class RankResult(BaseModel):
+    """Every target's score with its groups, ordered by |score|, largest first (`board.py rank`).
+
+    Ties keep the order of `score_targets` (claims by number, then the integrity hypotheses).
+    A rank shows where the cited evidence weighs most, not a status or a verdict: section 8
+    also needs gate tags and independent origins, and the scores do not check cited files.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    targets: list[TargetScore]
+
+
+def rank_targets(board: Board) -> RankResult:
+    """Return `score_targets(board)` ordered by |score| descending (stable: ties keep target
+    order). Pure; see `RankResult` for what the order does and does not mean."""
+    scores = list(score_targets(board).values())
+    return RankResult(targets=sorted(scores, key=lambda s: -abs(s.score)))
 
 
 # --- Statuses and verdict (section 8) ----------------------------------------------------------
