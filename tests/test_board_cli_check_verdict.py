@@ -401,6 +401,46 @@ def test_verdict_out_is_refused_under_input_and_outside_the_run(
     assert (run.path / "report" / "other.json").is_file()
 
 
+def test_verdict_out_never_overwrites_a_cited_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "time")
+    add_read(run, capsys)
+    add_computed(run, capsys, "timeline/firstseen.json", ["EARLIER_COPY"])
+    for cited in ("pages/abc.txt", "timeline/firstseen.json", "Pages/ABC.txt"):
+        before = {p: sha(run.path / p) for p in ("pages/abc.txt", "timeline/firstseen.json")}
+        code, _, err = cli(["verdict", "--run", str(run.path), "--out", cited], capsys)
+        assert code == ExitCode.REFUSED, err
+        assert {p: sha(run.path / p) for p in before} == before
+    assert cli(["check", "--run", str(run.path)], capsys)[0] == 0
+
+
+def test_refused_verdict_creates_no_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    add_read(run, capsys)
+    (run.path / "pages" / "abc.txt").unlink()
+    code, _, _ = cli(["verdict", "--run", str(run.path), "--out", "newdir/v.json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert not (run.path / "newdir").exists()
+
+
+def test_hard_linked_merge_file_is_outside_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = new_run(tmp_path, capsys, "event")
+    ok(
+        ["origins", "merge", "--run", str(run.path), "--into", "domain:example.com", "--from",
+         "domain:mirror.org", "--file", "pages/mirror.txt", "--why", "Reposts the article."],
+        capsys,
+    )  # fmt: skip
+    os.link(run.path / "pages" / "mirror.txt", tmp_path / "elsewhere.txt")
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    assert [i["evidence_id"] for i in issues(out)["FILE_OUTSIDE_RUN"]] == [None]
+
+
 # --- AC4: rank --json and verdict --json are deterministic and validate ------------------------
 
 
@@ -433,6 +473,13 @@ def test_rank_json_is_sorted_deterministic_and_valid(
     targets = [t.target for t in doc.result.targets]
     # |ln 20| > ln 15 > ln 3 > 0 (ties in claim, hypothesis order)
     assert targets == ["C1", "C2", "H:ai_generated", "H:authentic", "H:manipulated"]
+    # Ties keep target order: hypotheses in EVIDENCE-RULES order, not alphabetical.
+    tied = ok(["rank", "--run", str(new_run(tmp_path / "t", capsys).path), "--json"], capsys)
+    assert [t.target for t in Envelope[RankResult].model_validate_json(tied).result.targets] == [
+        "H:authentic",
+        "H:manipulated",
+        "H:ai_generated",
+    ]
     scores = [abs(t.score) for t in doc.result.targets]
     assert scores == sorted(scores, reverse=True)
     assert doc.result.targets[1].groups[0].evidence_ids == ["E3"]  # domain:b.org first

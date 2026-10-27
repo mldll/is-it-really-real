@@ -63,7 +63,7 @@ def add_run_arguments(parser: argparse.ArgumentParser, *, out_default: str | Non
     """Add the standard `--run DIR` (required) and `--out PATH` arguments to `parser`.
 
     `--out` is returned as given (a string); the script must resolve it with
-    `RunDir.resolve_inside`, which refuses paths outside the run directory.
+    `RunDir.output_path`, which refuses paths outside the run directory and under `input/`.
     """
     parser.add_argument(
         "--run", type=Path, required=True, metavar="DIR", help="run directory for outputs"

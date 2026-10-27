@@ -122,7 +122,20 @@ Report rendering (M6-02).
    every other script opens an existing one.
 9. A refused `verdict` leaves any earlier `report/verdict.json` in place (it never deletes);
    its `inputs` hashes show which board and files it was derived from (follow-up for M6-02).
+10. (reviewer) `verdict --out` refuses any path it is derived from (board.json or a cited file,
+    compared case-insensitively, exit 4), and creates the output directory only right before
+    writing, so a refused verdict leaves nothing behind. A merge file reached through a link is
+    `FILE_OUTSIDE_RUN` (no evidence ID), like an evidence file.
 
 ## Outcome
 
 ## Follow-ups
+
+- `report.py` must not render a `report/verdict.json` whose `inputs` hashes no longer match the
+  run (a refused `verdict` leaves an older one in place), or must run `verdict` itself - by: M6-02.
+- `docs/EVIDENCE-RULES.md` section 9 lists the violations in prose; add the stricter checks the
+  code enforces (changed merge file, `computed` not citing an output envelope of the run, stored
+  gate tags differing from recomputed ones) - [ARCH], maintainer approval - by: M1-08.
+- `GATES_CHANGED` fires on every existing board when predicates change between skill versions;
+  the only remedy is a new run (or a hand edit of `gate_tags`). Document it, or add a re-tag
+  command, when the first production predicates land - by: M2-00.

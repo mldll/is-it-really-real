@@ -74,7 +74,8 @@ class CheckIssue(BaseModel):
     `evidence_id` names the evidence item the issue is about, or is None for the board, a claim
     or an origin merge (named in `message`). Violation codes: `FILE_MISSING`, `FILE_CHANGED`,
     `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`, `QUOTE_MISSING`, `COMPUTED_NOT_OUTPUT`,
-    `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `MERGE_FILE_CHANGED`, `GATES_CHANGED`. Warning
+    `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge file
+    reached through a link is `FILE_OUTSIDE_RUN` without an evidence ID). Warning
     codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
     `STRENGTH_CLAMPED`, `PREDICATE_ERROR`. Messages may quote board fields (paths, origins).
     """
@@ -197,7 +198,10 @@ def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssu
     try:
         path, canonical = resolve_cited_file(run, merge.file)
         sha256, _ = read_cited_file(path, canonical, keep=False)
-    except BadInputError as err:
+    except CitedFileError as err:
+        code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "MERGE_FILE_MISSING"
+        return [_violation(code, None, f"{what}: {err.message}")]
+    except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
         return [_violation("MERGE_FILE_MISSING", None, f"{what}: {err.message}")]
     if sha256 != merge.file_sha256:
         return [

@@ -111,12 +111,14 @@ class RunDir:
         return resolved
 
     def output_path(self, p: str | Path) -> Path:
-        """Resolve an output path (`--out`) inside the run and create its parent directories.
+        """Resolve an output path (`--out`) inside the run; nothing is created.
 
         Refused with RefusedError (exit 4): a path outside the run (`resolve_inside`) and any
         path under `input/` (compared case-insensitively), which holds only the read-only copies
         of the subject. BadInputError (exit 2) for the run directory itself or a directory. The
-        check says where the output goes, not that writing it there is safe from later changes.
+        caller creates the parent directories right before writing, so a refused command
+        leaves nothing behind. The check says where the output goes, not that writing it there
+        is safe from later changes (a script must also refuse paths it reads as inputs).
         """
         resolved = self.resolve_inside(p)
         parts = resolved.relative_to(self.path).parts
@@ -129,7 +131,6 @@ class RunDir:
             )
         if resolved.is_dir():
             raise BadInputError(f"output path is a directory: {p}")
-        resolved.parent.mkdir(parents=True, exist_ok=True)
         return resolved
 
     def relative(self, p: Path) -> str:

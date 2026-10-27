@@ -335,7 +335,8 @@ def build_parser() -> argparse.ArgumentParser:
             "confidence from the board and the gate tags recomputed by check "
             f"(docs/EVIDENCE-RULES.md section 8) and write {VERDICT_FILE} (irr.verdict/1; "
             "inputs: board.json and every cited file with its sha256; warnings: check "
-            "warnings). --out may name another path inside the run, never under input/. A "
+            "warnings). --out may name another new path inside the run, never under input/ "
+            "or a file the verdict is derived from. A "
             "verdict other than UNVERIFIED means the cited evidence meets the rules; it does "
             "not mean the evidence proves the media or its context genuine or false. "
             "UNVERIFIED means the evidence does not decide, not that the media is fake."
@@ -675,6 +676,14 @@ def cmd_verdict(args: argparse.Namespace) -> int:
             None,
         )
         return int(ExitCode.CHECK_FAILED)
+    inputs = verdict_inputs(board, board_sha)
+    target = run.relative(out).casefold()
+    if any(ref.path.casefold() == target for ref in inputs):
+        # Overwriting a cited file would destroy the evidence this verdict rests on.
+        raise RefusedError(
+            f"refusing to write the verdict over a file it is derived from: {run.relative(out)}",
+            hint=f"write it to {VERDICT_FILE} or another new path in the run",
+        )
     report = derive_verdict(board, tags)
     written = Envelope[VerdictReport](
         schema_=VERDICT_SCHEMA,
@@ -682,11 +691,12 @@ def cmd_verdict(args: argparse.Namespace) -> int:
         tool_version=irr_common.__version__,
         created_at=envelope.utc_now(),
         run_id=run.run_id,
-        inputs=verdict_inputs(board, board_sha),
+        inputs=inputs,
         params={"board_revision": board.revision},
         warnings=[issue_text(w) for w in result.warnings],
         result=report,
     )
+    out.parent.mkdir(parents=True, exist_ok=True)
     write_envelope(out, written)
     if args.json:
         sys.stdout.write(canonical_dumps(written.model_dump(mode="json", by_alias=True)))
