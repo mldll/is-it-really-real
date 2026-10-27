@@ -1,6 +1,6 @@
 # M1-07: Invariant and adversarial test suite
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M1-06
 - Read first: `docs/EVIDENCE-RULES.md` (section 10), `.claude/agents/evidence-auditor.md`
@@ -100,6 +100,28 @@ as an `[ARCH]` question.
   the "holds" regression tests of both rounds.
 
 ## Outcome
+
+- `tests/test_board_invariants.py`: `test_I1_...` to `test_I11_...`, 200 examples each, on one
+  generator (verdict templates plus random items, every verdict reached); deterministic in CI
+  through the Hypothesis profile `ci` (`tests/conftest.py`). Full suite about 42 s; coverage of
+  `irr_common/board*` and `scripts/board.py` 96-100 % per file.
+- Broken invariants fixed in code (rules unchanged): I9 (predicates saw every claim and the
+  target claim's wording; now only `GateContext.claim_value`), I6 (quote boundaries next to
+  invisible joiners and at the quote's own edges; Markdown refused as markup; Unicode-only
+  whitespace), strict JSON (`1e400` refused).
+- `evidence-auditor`, two rounds, all its tests pass (`tests/adversarial/test_board_invariant_attacks.py`).
+  Broken and fixed: invisible format characters and combining marks inside a word (soft hyphen,
+  ZWSP, word joiner, CGJ, variation selectors, Khmer vowels), quotes with their own invisible
+  edge, Markdown hidden constructs (`<?`, `<!X`, CDATA, `&shy;`, link reference definitions
+  anywhere, intraword emphasis, code spans and links, link titles and alt text), U+001C-U+001F
+  as whitespace, target claim text or kind reaching predicates, overflowing numbers in
+  `board.json`. Held: quotes via pointer `""`/`/params`/`/warnings`, hand-edited pointers and
+  claim values (`GATES_CHANGED`), a symlinked directory of cited files, `verdict --out` through
+  a symlink, huge integer strengths, `META_AI` corroboration from a merged origin, invisible
+  letters and tag characters, JSON number edges, and the attacks the existing suite covers
+  (claim order and gaps, unknown targets, hard links, detector cap across kinds, confidence
+  with merged origins, strengths at float edges, evidence order).
+- Deviation: Markdown files no longer back quotes (Decisions); the maintainer may reverse it.
 
 ## Follow-ups
 
