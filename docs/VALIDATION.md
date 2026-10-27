@@ -23,3 +23,12 @@ images and a video).
   the maintainer found one NUL-byte path issue, fixed in M0-09.
 - `doctor.py --network` from the cloud environment: three of four probes reachable;
   `web.archive.org` resets the connection (B-009).
+
+### M1 Evidence board (closed 2026-10-27)
+
+- No real-data validation: the board works on files produced by later milestones' scripts.
+- Rule sign-off (M1-08): the maintainer reviewed six worked cases on synthetic files and kept
+  every current threshold, cap and gate (`docs/BOARD-WALKTHROUGH.md`, 2026-10-27). Two rule
+  gaps stay open as strict xfails (B-018, B-019).
+- Native Windows: offline test suite green on the `windows` workflow at milestone close:
+  <https://github.com/mldll/is-it-really-real/actions/runs/40559923124>.

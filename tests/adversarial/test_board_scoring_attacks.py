@@ -61,7 +61,7 @@ def run(tmp_path: Path) -> RunDir:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="owned by M2-00 (follow-up of M1-04): families are spelled canonically but not "
+    reason="owned by M2-00 (backlog B-024): families are spelled canonically but not "
     "checked against the cited output; the first producing script must declare the families "
     "its schema measures (or derive the family from the envelope), so one output cannot be "
     "split into invented families",

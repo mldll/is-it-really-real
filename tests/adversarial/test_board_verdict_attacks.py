@@ -256,7 +256,7 @@ def test_context_claim_note_even_when_authentic_is_not_the_closest_verdict() -> 
 
 @pytest.mark.xfail(
     strict=True,
-    reason="rule gap, [ARCH] for the maintainer (ADR-0008 follow-up, with M2-00 C2PA handling): "
+    reason="rule gap, [ARCH] for the maintainer (backlog B-018, with M2-00 C2PA handling): "
     "8.1 step 1 looks for C2PA_CAPTURE and META_AI only on computed or read items, so the "
     "agent-chosen kind of the item citing the signed manifest (or the AI metadata) decides "
     "whether the conflict is seen; a conflict only stops a verdict, so it could consider tags "
@@ -308,7 +308,7 @@ def test_signed_capture_and_ai_metadata_stop_the_verdict_whatever_kind_cites_the
 
 @pytest.mark.xfail(
     strict=True,
-    reason="rule gap, [ARCH] for the maintainer (ADR-0008 alternatives for Q3, revisit with "
+    reason="rule gap, [ARCH] for the maintainer (backlog B-019, ADR-0008 Q3, revisit with "
     "M6-05 real-data validation): 'strength above 1' has no margin, so an item whose strength "
     "adds 2.2e-16 to the score (rated as worthless as 1.0) is a gate item, an independent "
     "origin and a META_AI corroboration; every ADR-0008 example is reproduced with "
