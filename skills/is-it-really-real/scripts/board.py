@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pydantic>=2.7", "tldextract>=5.3"]
+# dependencies = ["pydantic>=2.7", "tldextract==5.4.0"]
 # ///
 """The evidence board of a run: subject, claimed context, claims and evidence.
 
