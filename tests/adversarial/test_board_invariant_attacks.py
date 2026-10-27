@@ -147,10 +147,13 @@ def read_spec(**overrides: Any) -> EvidenceSpec:
 
 
 def accepted(run: RunDir, **overrides: Any) -> bool:
-    """True if add_evidence accepts the item (the attack got evidence onto the board)."""
+    """True if add_evidence accepts the item (the attack got evidence onto the board), False if
+    it refuses the quote. Any other refusal is an error of the test's setup and propagates."""
     try:
         add_evidence(load_board(run), run, read_spec(**overrides))
-    except BadInputError:
+    except BadInputError as err:
+        if "quote" not in err.message:
+            raise
         return False
     return True
 
@@ -410,7 +413,7 @@ def test_overflowing_number_in_board_json_is_rejected_at_load(
 
 # ==== Broken (re-audit of the M1-07 fixes; fixed) ==============================================
 
-# --- Section 3 `quote`, section 4, I6: whole words, after the `_inside_word` fix ----------------
+# --- Section 3 `quote`, section 4, I6: whole words, after the first boundary fix --------------
 
 
 @pytest.mark.parametrize(
@@ -420,9 +423,10 @@ def test_overflowing_number_in_board_json_is_rejected_at_load(
 )
 def test_quote_boundary_is_not_made_by_an_invisible_combining_mark(run: RunDir, mark: str) -> None:
     """Section 3/4 and I6, as fixed in M1-07 ("characters a reader does not see ... do not
-    make a word boundary"). `_inside_word` skips only category Cf. Some invisible characters
-    are nonspacing marks (category Mn): the combining grapheme joiner U+034F, the variation
-    selectors U+FE00-FE0F and U+E0100-E01EF, and the Khmer inherent vowels U+17B4/U+17B5.
+    make a word boundary"). The first fix (`_inside_word`, since replaced by `_word_char`)
+    skipped only category Cf. Some invisible characters are nonspacing marks (category Mn):
+    the combining grapheme joiner U+034F, the variation selectors U+FE00-FE0F and
+    U+E0100-E01EF, and the Khmer inherent vowels U+17B4/U+17B5.
     NFKC keeps them, they are not alphanumeric, and they are invisible (Unicode
     Default_Ignorable_Code_Point), so "authentic image of the flood" is again accepted from a
     page whose reader sees "an inauthentic image of the flood".
@@ -759,8 +763,8 @@ def test_ordinary_text_still_backs_a_quote(run: RunDir, text: str, quote: str) -
 )
 def test_invisible_letters_and_tag_characters_keep_a_word_whole(run: RunDir, filler: str) -> None:
     """Holds. I6: the invisible Hangul fillers are letters (category Lo), so they never make a
-    boundary, and tag characters (category Cf) are skipped by `_inside_word`; a quote of
-    "authentic ..." inside "in<filler>authentic" is refused."""
+    boundary, and tag characters (category Cf) count as word characters (`_word_char`); a
+    quote of "authentic ..." inside "in<filler>authentic" is refused."""
     (run.path / "pages" / "w.txt").write_text(
         f"Experts call this an in{filler}authentic image of the flood.\n", encoding="utf-8"
     )

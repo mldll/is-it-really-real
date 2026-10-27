@@ -336,7 +336,7 @@ def test_agent_fields_never_change_tags(
     assert compute_gate_tags(varied, run, load_board(run)) == set(baseline.gate_tags)
 
 
-def test_content_sensitive_predicate_sees_the_file_and_claims(run: RunDir) -> None:
+def test_content_sensitive_predicate_sees_the_file_and_claim_value(run: RunDir) -> None:
     """Control for AC3: the same predicate does react to what it is allowed to see."""
     register_gate(TEST_SCHEMA, everything_visible)
     tags = {
@@ -370,7 +370,7 @@ def test_predicate_receives_the_object_at_the_pointer(run: RunDir) -> None:
     assert set(seen[3]) == {"candidates"}  # no pointer: the envelope's result
 
 
-def test_context_carries_target_and_claims(run: RunDir) -> None:
+def test_context_carries_target_and_claim_value(run: RunDir) -> None:
     seen: list[GateContext] = []
 
     def record(ctx: GateContext) -> frozenset[GateTag]:
@@ -467,7 +467,7 @@ def test_failing_predicate_warning_is_printed_by_the_cli(
 # --- AC6: document and claims are read-only for predicates -----------------------------------
 
 
-def test_predicates_cannot_mutate_document_or_claims(run: RunDir) -> None:
+def test_predicates_cannot_mutate_document_or_claim_value(run: RunDir) -> None:
     seen: list[GateContext] = []
 
     def record(ctx: GateContext) -> frozenset[GateTag]:

@@ -58,8 +58,9 @@ as an `[ARCH]` question.
   spans and links inside a word, link titles and alt text). Markdown source is not the text a
   reader sees, as with HTML, so `.md`/`.markdown` are refused like `.html`, with the hint to
   cite the extracted visible text (`.txt`, M3-02). Section 4 names only `.html` and `.json`;
-  quoting `.md` was an M1-02 implementation choice, and refusing it weakens no rule. No
-  planned script writes Markdown for citation.
+  quoting `.md` was an M1-02 implementation choice, and refusing it weakens no rule. This
+  reverses M1-02 AC7 ("accepts `.txt`, `.md`, `.json`"); if a producer ever emits Markdown
+  for citation, M3-02's visible-text extraction must cover it. No planned script does.
 - **Strict JSON (auditor):** `envelope.parse_json_bytes` refuses numbers beyond the float range
   (`1e400`), which `json.loads` turned into infinity without the NaN guard; a board with one
   made `board.py show --json` exit 70.
@@ -123,6 +124,13 @@ Rule gaps the auditor found that the rules as written allow (no code fix possibl
 - Evidence or merges deleted from `board.json` by hand are not detected (every such state is
   also reachable through the CLI, so this is not a violation of section 9) - by: any (note in
   `docs/EVIDENCE-RULES.md` section 9 rationale if the maintainer wants it stated).
+- [ARCH] Align wording with `GateContext.claim_value`: ADR-0007 ("the target and the board's
+  claims") and EVIDENCE-RULES section 7 ("the board's claims (for the target claim's value)")
+  describe the old input; section 7 could say "the target claim's value" - by: M1-08.
+- `EARLIER_COPY` ("first seen before the claim's `time.start`") can be computed only for items
+  whose target is a time claim with a value: the predicate sees the value, not the claim's
+  kind or text. M3-00 states this in the predicate spec and `SKILL.md` tells the agent to give
+  time claims a value - by: M3-00.
 - `GateContext.target` still gives predicates the target's ID, which section 7 allows; no
   planned predicate needs it beyond telling claims from hypotheses - by: M2-00 (first
   production predicate).

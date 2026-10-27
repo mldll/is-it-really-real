@@ -24,6 +24,7 @@ import json
 import math
 import re
 import tempfile
+import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -536,7 +537,10 @@ def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
             for i in range(1, count + 1)
         ]
 
-    weaker = with_evidence(scenario, [*scenario.items, *copies(st.floats(1.0, top))]).board()
+    # A computed and a detector item of one family share a group, so its maximum may lie above
+    # the base item's own cap: copies stay within both.
+    below = st.floats(1.0, min(top, KIND_CAPS[base.evidence.kind]))
+    weaker = with_evidence(scenario, [*scenario.items, *copies(below)]).board()
     assert plain_scores(weaker) == plain_scores(board)
     assert likelihood_ratios(weaker) == likelihood_ratios(board)
 
@@ -768,6 +772,7 @@ WORDS = (
     "on",
     "authentic",
     "inauthentic",
+    "in\u00adauthentic",  # a soft hyphen keeps the word whole
     "x-ray",
     "o\u2019clock",
     "o'clock",
@@ -818,6 +823,27 @@ def documents(draw: st.DrawFn) -> Document:
     return Document("out/doc.json", data, (first, second), (first_spans, second_spans), hidden)
 
 
+def occurs_as_words(text: str, needle: str) -> bool:
+    """Oracle for section 3 (`quote`) written out: `needle` occurs in `text` (both normalised)
+    and neither end of the occurrence touches a word character beyond it, where the needle's
+    own end is a word character. Word characters are letters, digits and the characters that
+    join them without a visible gap (format characters, combining marks)."""
+
+    def word(ch: str) -> bool:
+        return (
+            ch.isalnum() or unicodedata.category(ch)[0] == "M" or unicodedata.category(ch) == "Cf"
+        )
+
+    for match in re.finditer(f"(?={re.escape(needle)})", text):
+        start, end = match.start(), match.start() + len(needle)
+        if word(needle[0]) and start > 0 and word(text[start - 1]):
+            continue
+        if word(needle[-1]) and end < len(text) and word(text[end]):
+            continue
+        return True
+    return False
+
+
 @pytest.fixture(scope="module")
 def intake_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[RunDir, Board]:
     """A run whose (unsaved) board has claim C1, with a page and an envelope to cite."""
@@ -862,9 +888,9 @@ def test_I6_read_item_whose_quote_is_absent_is_rejected_at_add_time(
 ) -> None:
     """I6: a `read` item is accepted only if its quote occurs in the cited file (normalised,
     whole words, within one string value of an envelope's `result`); a quote that does not
-    occur there, also one found only in `params` or across two values, is rejected at add
-    time and the board is not changed; a Markdown file never backs a quote (markup). Control:
-    whole words cut from a text or envelope are accepted."""
+    occur there as whole words, also one found only in `params`, across two values or inside a
+    longer word, is rejected at add time and the board is not changed; a quote that does occur
+    is accepted; a Markdown file never backs a quote (markup)."""
     run, board = intake_run
     (run.path / doc.name).parent.mkdir(parents=True, exist_ok=True)
     (run.path / doc.name).write_bytes(doc.data)
@@ -883,14 +909,16 @@ def test_I6_read_item_whose_quote_is_absent_is_rejected_at_add_time(
         across = f"{doc.texts[0][last[0] : last[1]]} {doc.texts[1][first[0] : first[1]]}"
         quote = data.draw(st.sampled_from([across, doc.hidden]))
     needle = normalize_text(quote)
-    found = any(needle in normalize_text(t) for t in doc.texts)
+    found = any(occurs_as_words(normalize_text(t), needle) for t in doc.texts)
+    if mode == "slice":
+        assert found  # the generator cut whole words
     if doc.name.endswith(".md"):  # markup: cited through its extracted text, never quoted
         with pytest.raises(BadInputError, match="Markdown"):
             add_evidence(board, run, read_spec(doc.name, quote))
     elif len(needle) < 8 or not found:
         with pytest.raises(BadInputError, match="quote"):
             add_evidence(board, run, read_spec(doc.name, quote))
-    elif mode == "slice":
+    else:
         updated, result = add_evidence(board, run, read_spec(doc.name, quote))
         assert result.evidence.quote == quote
         assert updated.evidence == [*board.evidence, result.evidence]
