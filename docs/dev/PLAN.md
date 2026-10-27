@@ -31,7 +31,7 @@ Task specs and runbooks: `git show 9d5783a:docs/dev/tasks/` and
 - [x] M1-03 Gate predicate registry
 - [x] M1-04 Origins, independence and scoring
 - [x] M1-05 Status and verdict derivation
-- [ ] M1-06 `board.py` check, rank and verdict commands
+- [x] M1-06 `board.py` check, rank and verdict commands
 - [ ] M1-07 Invariant and adversarial test suite
 - [ ] M1-08 [ARCH] Board walkthrough for maintainer sign-off
 - [ ] M1-99 Close milestone (harvest decisions and follow-ups, archive specs)

@@ -696,8 +696,14 @@ def cmd_verdict(args: argparse.Namespace) -> int:
         warnings=[issue_text(w) for w in result.warnings],
         result=report,
     )
-    out.parent.mkdir(parents=True, exist_ok=True)
-    write_envelope(out, written)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_envelope(out, written)
+    except OSError as err:  # a parent that is a file, a name too long for the file system
+        raise BadInputError(
+            f"cannot write {run.relative(out)}: {err.strerror or err}",
+            hint=f"choose another --out path inside the run (default {VERDICT_FILE})",
+        ) from err
     if args.json:
         sys.stdout.write(canonical_dumps(written.model_dump(mode="json", by_alias=True)))
     else:

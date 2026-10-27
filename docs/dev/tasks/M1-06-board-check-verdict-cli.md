@@ -1,6 +1,6 @@
 # M1-06: `board.py` check, rank and verdict commands
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M1-05
 - Read first: `docs/EVIDENCE-RULES.md` (section 9), `docs/SCRIPT-CONTRACT.md`
@@ -126,8 +126,19 @@ Report rendering (M6-02).
     compared case-insensitively, exit 4), and creates the output directory only right before
     writing, so a refused verdict leaves nothing behind. A merge file reached through a link is
     `FILE_OUTSIDE_RUN` (no evidence ID), like an evidence file.
+11. (evidence-auditor) `RunDir.output_path` applies `check_run_relative_path` to the output
+    path (exit 2): a control character in `--out` could otherwise forge summary lines after the
+    real verdict. A write that fails (a parent that is a file, a name too long) is exit 2, not
+    an internal error. Attacks tried and held: `tests/adversarial/test_board_check_attacks.py`.
 
 ## Outcome
+
+`board.py check`, `rank` and `verdict` (`report/verdict.json`, `irr.verdict/1`) on
+`irr_common/board_check.py` (`check_board`: file rules re-applied to the hashed bytes, gate
+tags recomputed, merge files checked, section 9 warnings). Deviations: two extra violation codes
+(`MERGE_FILE_CHANGED`, `COMPUTED_NOT_OUTPUT`, Decision 1); rank ties keep target order (claims,
+then hypotheses in rules order) rather than a string sort of IDs. B-001 (`RunDir.output_path`)
+and B-002 (SCRIPT-CONTRACT section 3) done; both former strict xfails pass against `check`.
 
 ## Follow-ups
 
@@ -139,3 +150,9 @@ Report rendering (M6-02).
 - `GATES_CHANGED` fires on every existing board when predicates change between skill versions;
   the only remedy is a new run (or a hand edit of `gate_tags`). Document it, or add a re-tag
   command, when the first production predicates land - by: M2-00.
+- (evidence-auditor) B-014 must exclude the board's own outputs (`irr.board/1`,
+  `irr.verdict/1`) as `computed` sources: today a `computed` item may cite an earlier
+  `report/verdict.json` - by: M2-00.
+- (evidence-auditor) [ARCH] A `PREDICATE_ERROR` drops every tag of that document, so a failing
+  predicate can hide a `META_AI`/`C2PA_AI` tag from the conflict check while `check` only warns;
+  decide whether a predicate error on a cited document should be a violation - by: M2-00.
