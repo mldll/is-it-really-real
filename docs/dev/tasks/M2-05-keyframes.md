@@ -1,0 +1,112 @@
+# M2-05: `keyframes.py` for video
+
+- Status: ready
+- Tags: none
+- Depends on: M2-09, M2-10, M2-01, M2-02 (`irr_common/tools.py`)
+- Read first: `docs/SCRIPT-CONTRACT.md` (all), `docs/ARCHITECTURE.md` ("Run directory"),
+  `.claude/skills/new-script/SKILL.md`, `tests/fixtures/make_fixtures.py` (`_write_video`)
+
+## Goal
+
+A video subject is reduced to a small, deduplicated set of still frames at scene changes, so
+the image methods (hashes now, reverse search and matching in M3, forensics in M4) can work on
+it. `keyframes.py` is a script on its own and a function `intake.py` calls.
+
+## Deliverables
+
+- `scripts/keyframes.py` (PEP 723 header: pydantic, numpy, pillow), envelope `irr.keyframes/1`.
+- `irr_common/intake_model.py`: `KeyframesResult`, `VideoInfo`, `Keyframe`.
+- `tests/test_keyframes.py`.
+- `docs/ARCHITECTURE.md`: inventory row and the run tree entry `intake/keyframes/<sha8>/`.
+
+## Interface
+
+```
+keyframes.py --run DIR --file input/NAME [--scene 0.30] [--max-frames 40] [--dedupe 6]
+             [--out intake/keyframes/<sha8>/keyframes.json]
+```
+
+```python
+MAX_DURATION_S = 3 * 3600; MAX_FRAME_PIXELS = 50_000_000
+FFPROBE_TIMEOUT_S = 60; FFMPEG_TIMEOUT_S = 600
+
+class VideoInfo(BaseModel):
+    duration_s: float; width: int; height: int; codec: str; fps: float | None
+    rotation: int                    # degrees from the display matrix / rotate tag
+    creation_time: UntrustedText | None   # container tag as written; not evidence of a date
+    ffmpeg_version: str
+class Keyframe(BaseModel):
+    index: int; path: str            # run-relative PNG, e.g. intake/keyframes/<sha8>/kf-0003.png
+    pts_s: float                     # rounded to 3 decimals
+    sha256: str; phash: str; dhash: str
+    reason: Literal["first", "scene", "fill"]
+class KeyframesResult(BaseModel):
+    video: VideoInfo; frames: list[Keyframe]; dropped_duplicates: int; capped: bool
+
+def extract_keyframes(run: RunDir, file: InputRef, *, scene: float = 0.30,
+                      max_frames: int = 40, dedupe: int = 6) -> tuple[KeyframesResult, Path]
+    """Writes the PNG frames and the envelope (RunDir.write_output); returns result and path."""
+```
+
+- **Container first.** The file is sniffed (`irr_common.media.sniff_media_type`, M2-01); only
+  `video/mp4`, `video/quicktime` and `video/webm` are accepted (exit 2 otherwise). ffprobe and
+  ffmpeg are always called with `-protocol_whitelist file` and the demuxer forced from the
+  sniffed type (`-f mov` for MP4/QuickTime, `-f matroska` for WebM), so a playlist or concat
+  file (HLS, ffconcat) can never make them open URLs or other local files.
+- ffprobe: `-v error -print_format json -show_format -show_streams`; the first video stream is
+  used; duration and frame size are checked against the limits before decoding.
+- **Pass 1, timestamps only:** ffmpeg selects frame 0 and frames whose scene score is above
+  `scene` (`select='eq(n,0)+gt(scene,S)'`, `metadata=print:file=-`, output `-f null -`,
+  `-nostdin`); no frame is written. At most `MAX_CANDIDATES = 400` timestamps are read (more:
+  `capped=True`, the first 400 by time kept, a warning).
+- **Pass 2, frames:** candidates are thinned to at most `3 * max_frames`, evenly by time (frame
+  0 kept); each is extracted with its own call (input-side `-ss <t>`, accurate by default, so
+  each call decodes from the nearest keyframe; a total time budget of `FFMPEG_TIMEOUT_S` for
+  all calls,
+  `-frames:v 1`, rotation applied, PNG) into a temporary directory inside the run, so at most
+  `3 * max_frames` files of at most `MAX_FRAME_PIXELS` each are ever written. Kept frames are
+  moved into place after deduplication; the temporary directory is removed on every exit
+  path.
+- Fill: if fewer than 3 frames were selected and the video is longer than 3 s, frames at 25, 50
+  and 75 % of the duration are added (`reason: "fill"`).
+- Dedupe: a frame within pHash distance `dedupe` of an already kept frame is dropped (counted).
+  Cap: if more than `max_frames` remain, keep `max_frames` spread evenly by time (first frame
+  always kept); `capped=True`.
+- Envelope `inputs`: the video file; `params`: scene, max_frames, dedupe.
+- Exit codes: 2 for a file that is not under `input/`, not a subject file, or not a video
+  ffprobe can read; 3 for ffmpeg/ffprobe missing or failing; 4 for duration or frame size over
+  the limits or an `--out` outside the rules.
+- Summary: duration, frames kept, duplicates dropped, `-> <path>`. `--help` says keyframes are
+  samples: a scene missing from them was not checked, and `creation_time` is a container field
+  anyone can set.
+
+## Acceptance criteria
+
+1. The synthetic video (3 scenes) yields 3 frames (`first` + 2 `scene`) with `pts_s` within one
+   frame of the scene boundaries; PNGs exist inside the run and hash as recorded.
+2. A static video of 6 s yields frame 0 plus `fill` frames, duplicates dropped and counted.
+3. `--max-frames 2` keeps 2 frames, the first among them, `capped=True`.
+4. Missing ffprobe or ffmpeg → exit 3 with the install hint; a JPEG as `--file` → exit 2; a
+   file outside `input/` → exit 2; a stubbed duration over the limit → exit 4.
+5. The output envelope is `irr.keyframes/1`, recorded in the ledger, `inputs` = the video.
+6. Determinism on one machine: two runs give identical results (frame hashes included).
+7. No shell, argument lists only; a file name with spaces and non-ASCII characters works.
+8. `--help` contains the "does not mean" sentences above.
+9. An HLS playlist (`#EXTM3U` with an `http://127.0.0.1:<port>/` segment served by the test)
+   and an ffconcat file naming another local file, both stored as subject files with a `.mp4`
+   name: exit 2, and the test server receives no request.
+10. A video whose pass 1 yields more than 400 scene changes (synthetic flicker) writes at most
+    `3 * max_frames` PNGs in total and reports `capped=True`.
+
+Tests that need ffmpeg use `requires_tool("ffmpeg", "ffprobe")` (M2-09).
+
+## Out of scope
+
+Audio. Video metadata beyond `VideoInfo` (exiftool reads it in intake). Frame-level forensics
+(M4).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups
