@@ -14,7 +14,8 @@ review has tried to break the board.
 
 - `tests/test_board_invariants.py`: one Hypothesis property test per invariant I1-I11, using
   generated boards (claims, evidence of all kinds, origins, merges, test-schema files with and
-  without gate tags; weak-kind items carrying tags included, ADR-0007)
+  without gate tags; weak-kind items carrying tags included, ADR-0007; items of strength 1
+  carrying tags and boards without time, place or event claims included, ADR-0008)
 - `tests/adversarial/` populated by the `evidence-auditor` subagent
 - Fixes to board code for any broken invariant (rules themselves unchanged)
 

@@ -94,6 +94,11 @@ after kind caps, grouping, and the detector aggregate cap.
 
 Threshold `T = ln(10) ≈ 2.303`.
 
+Thresholds are compared exactly: `score >= T` means that the likelihood ratio (the product of
+the counted strengths, supporting over contradicting, with the detector cap) is at least 10,
+`|score| >= 2T` that it is at least 100 or at most 1/100. A sum of rounded logarithms is used
+for display only.
+
 ## 7. Gate tags
 
 Gate tags are produced by **predicates** registered per output schema
@@ -126,26 +131,29 @@ Test-only schemas (`irr.test/1`) may register arbitrary tags for unit tests of t
 ### 8.0 Gate items
 
 A **gate item** for a target and a direction is an evidence item of kind `computed` or `read`
-with that target and that direction. A gate below is satisfied only by a tag carried by a gate
-item for the status's target in the stated direction ("supporting" or "contradicting"). Tags on
-`observed`, `inferred` or `detector` items, or on items for another target or direction, never
-satisfy a gate; the verdict output lists them with a note. This keeps the kind caps of section 4
-binding: weak evidence cannot borrow the authority of a measured file (ADR-0007).
+with that target and that direction and a strength above 1. A gate below is satisfied only by a
+tag carried by a gate item for the status's target in the stated direction ("supporting" or
+"contradicting"). Tags on `observed`, `inferred` or `detector` items, on items of strength 1, or
+on items for another target or direction, never satisfy a gate; the verdict output lists them
+with a note. This keeps the kind caps of section 4 binding: weak evidence cannot borrow the
+authority of a measured file (ADR-0007). An item of strength 1 adds no weight (ln 1 = 0), so it
+is neither a gate, nor an independent origin, nor corroboration (ADR-0008).
 
 Exception: the conflict check (8.1 step 1) considers the tags of every `computed` or `read`
-item, whatever its target and direction. A conflict only stops a verdict, so it is detected
-wherever the tags appear.
+item, whatever its target, direction and strength. A conflict only stops a verdict, so it is
+detected wherever the tags appear.
 
 ### 8.1 Integrity (evaluated in this order; first match wins)
 
-1. **Conflict:** `C2PA_CAPTURE` and any of `C2PA_AI`, `ORIGIN_AI` present on `computed` or
-   `read` items (8.0, exception) → `CONFLICT`.
+1. **Conflict:** `C2PA_CAPTURE` and any of `C2PA_AI`, `ORIGIN_AI`, `META_AI` present on
+   `computed` or `read` items (8.0, exception) → `CONFLICT`. Unsigned AI metadata does not
+   override a signed capture; both stop the verdict (ADR-0008).
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
    - `C2PA_AI`, or
    - `ORIGIN_AI`, or
-   - `META_AI`, plus at least one other supporting `computed` or `read` group for
-     `H:ai_generated` with a different origin or family.
+   - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` in another
+     group (a different canonical origin or family, section 5).
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT`.
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -157,8 +165,8 @@ wherever the tags appear.
 
 - **`CONTRADICTED`:** `score(C) <= −T` and at least one contradicting gate item for `C` carries
   `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`.
-- **`SUPPORTED`:** `score(C) >= T` and either supporting groups of kind `computed`/`read` come
-  from at least two distinct canonical origins, or a supporting gate item for `C` carries
+- **`SUPPORTED`:** `score(C) >= T` and either the supporting gate items for `C` come from at
+  least two distinct canonical origins, or a supporting gate item for `C` carries
   `C2PA_CAPTURE` (for `time` and `place` claims only).
 - Otherwise **`UNVERIFIED`**.
 
@@ -168,8 +176,10 @@ wherever the tags appear.
 2. Integrity `AI_GENERATED` → `AI_GENERATED`.
 3. Integrity `MANIPULATED` → `MANIPULATED`.
 4. Any claim `CONTRADICTED` → `OUT_OF_CONTEXT`.
-5. Integrity `AUTHENTIC_CAPTURE` and every `time`, `place` and `event` claim `SUPPORTED` →
-   `AUTHENTIC`.
+5. Integrity `AUTHENTIC_CAPTURE`, at least one `time`, `place` or `event` claim on the board,
+   and every `time`, `place` and `event` claim `SUPPORTED` → `AUTHENTIC`. Without a context
+   claim the context was never tested, so the verdict is `UNVERIFIED` and the integrity status
+   is reported as a secondary finding (ADR-0008).
 6. Otherwise `UNVERIFIED`.
 
 The verdict output always lists every claim status, the integrity status, all target scores,
@@ -192,8 +202,9 @@ Violations: cited file missing, changed (sha256), or outside the run directory; 
 resolves; `read` quote no longer found; evidence target not on the board; origin merge citing a
 missing file.
 
-Warnings (reported, exit 0): claims with no evidence; targets supported only by `observed`,
-`inferred` or `detector` items; integrity `CONFLICT`; strengths that were clamped.
+Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
+board; targets supported only by `observed`, `inferred` or `detector` items; integrity
+`CONFLICT`; strengths that were clamped.
 
 `board.py verdict` refuses (exit 1) while violations exist. Report generation uses `verdict`.
 
@@ -208,13 +219,14 @@ Warnings (reported, exit 0): claims with no evidence; targets supported only by 
   merges were added.
 - **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.
 - **I6** A `read` item whose quote is absent from the cited file is rejected at add time.
-- **I7** `OUT_OF_CONTEXT` is only produced when a contradicting `computed` or `read` item for the
+- **I7** `OUT_OF_CONTEXT` is only produced when a contradicting gate item (section 8.0) for the
   contradicted claim carries `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`.
 - **I8** Strengths above a kind's cap are clamped; non-finite or < 1.0 strengths are rejected.
 - **I9** Gate tags depend only on the cited file content, the pointer, and the target claim's
   value, never on `why`, `family`, `origin`, `strength`, `direction` or `kind`. Whether a tag
   counts for a status is decided by section 8.
 - **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
-  `SUPPORTED`.
-- **I11** Tags carried by `observed`, `inferred` or `detector` items, or by items for another
-  target or direction, never satisfy a gate other than the conflict check (section 8.0).
+  `SUPPORTED`, nor on a board without such a claim.
+- **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength 1, or
+  by items for another target or direction, never satisfy a gate other than the conflict check
+  (section 8.0).

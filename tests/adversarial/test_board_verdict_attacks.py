@@ -1,8 +1,9 @@
 """Adversarial tests for M1-05 status and verdict derivation (`board_rules.derive_verdict`).
 
 Each test is an attack that produced a verdict, status or confidence that
-docs/EVIDENCE-RULES.md section 8 does not allow (or, for strict `xfail` tests, one the rules as
-written allow but should not; the reason names the owner). The docstring names the rule.
+docs/EVIDENCE-RULES.md section 8 does not allow (the section "Rule gaps closed by ADR-0008":
+attacks the M1-05 rules allowed; for strict `xfail` tests, one the rules as written allow but
+should not, the reason names the owner). The docstring names the rule.
 Boards are built directly and gate tags are passed to `derive_verdict` as the recomputed tags
 (evidence ID -> tags), the way `check` and `verdict` will pass them.
 
@@ -11,6 +12,7 @@ T is a likelihood ratio of exactly 10. Strengths 2 and 5 (two independent groups
 of exactly 10, strengths 20 and 5 a ratio of exactly 100 (2T).
 """
 
+import math
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
 
@@ -179,25 +181,17 @@ def test_missing_note_does_not_show_a_ratio_that_meets_the_threshold(
     assert not any(shown in n for n in below), below
 
 
-# --- Rule gaps (strict xfail, owner named) ----------------------------------------------------
+# --- Rule gaps closed by ADR-0008 ---------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap, owned by M2-00 [ARCH] (C2PA handling and the META_AI condition): 8.1 "
-    "step 1 makes only C2PA_AI/ORIGIN_AI conflict with C2PA_CAPTURE, so unsigned AI metadata "
-    "overrides a valid signed capture manifest; the maintainer decides whether META_AI against "
-    "a C2PA_CAPTURE gate item is a CONFLICT or blocks AI_GENERATED",
-)
 def test_unsigned_ai_metadata_does_not_override_a_signed_capture_manifest() -> None:
     """Section 8.1 step 1 (conflict) and ADR-0004 (false confidence is worse than no verdict).
 
     E1 (computed) cites a valid signed C2PA manifest with a capture action and no AI source
     type (C2PA_CAPTURE); E2 cites unsigned metadata declaring AI generation (META_AI),
-    corroborated by a read item E3 from another origin. The board answers AI_GENERATED with
-    `high` confidence, and the report neither flags a conflict nor mentions the signed capture
-    manifest, which counted for nothing because score(H:ai_generated) >= T blocks
-    AUTHENTIC_CAPTURE.
+    corroborated by a read item E3 from another origin. Under the M1-05 rules the board answered
+    AI_GENERATED with `high` confidence, and the report neither flagged a conflict nor
+    mentioned the signed capture manifest. Since ADR-0008 META_AI conflicts with C2PA_CAPTURE.
     """
     report = verdict(
         [
@@ -210,23 +204,150 @@ def test_unsigned_ai_metadata_does_not_override_a_signed_capture_manifest() -> N
     assert report.verdict != "AI_GENERATED", (report.confidence, report.notes)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap, [ARCH] for the maintainer (M1-08 board walkthrough): 8.3 step 5 needs "
-    "every time, place and event claim SUPPORTED, which holds vacuously on a board without "
-    "such claims, so AUTHENTIC (the media is what it claims to be) needs no claim checked",
-)
 @pytest.mark.parametrize("claims", [(), ("source",), ("other",)])
 def test_authentic_needs_a_checked_context_claim(claims: tuple[str, ...]) -> None:
     """Section 8.3 step 5 and I10 (AUTHENTIC only with every time, place and event claim
     SUPPORTED).
 
     The subject was shared as "Flood in X on 1 March 2026", but the agent created no time,
-    place or event claim. One computed C2PA_CAPTURE item (strength 20) gives AUTHENTIC with
-    no `missing:` note and no hint that the claimed context was never tested; skipping claim
-    extraction is the cheapest way to an AUTHENTIC verdict.
+    place or event claim. Under the M1-05 rules one computed C2PA_CAPTURE item (strength 20)
+    gave AUTHENTIC with no hint that the claimed context was never tested; skipping claim
+    extraction was the cheapest way to an AUTHENTIC verdict. Since ADR-0008 AUTHENTIC needs at
+    least one time, place or event claim.
     """
     report = verdict(
         [ev(1, "H:authentic", family="c2pa")], {"E1": [GateTag.C2PA_CAPTURE]}, claims=claims
     )
     assert report.verdict != "AUTHENTIC"
+
+
+# --- Attacks on the ADR-0008 rules ---------------------------------------------------------------
+
+# The smallest float above 1: a likelihood ratio that adds 2.2e-16 to a score.
+JUST_ABOVE_ONE = math.nextafter(1.0, 2.0)
+
+
+def test_context_claim_note_even_when_authentic_is_not_the_closest_verdict() -> None:
+    """ADR-0008 Decision 2 (and M1-05 AC5): without a time, place or event claim the verdict is
+    `UNVERIFIED`, integrity `AUTHENTIC_CAPTURE` is reported as a secondary finding, "and a
+    `missing:` note asks for a context claim".
+
+    The note was only added to the `AUTHENTIC` candidate of the "closest verdicts" logic. A
+    `source` claim contradicted to a ratio of 1/200 (no contradiction gate) makes
+    `OUT_OF_CONTEXT` closer than `AUTHENTIC` (ratio 10), so the report says only what
+    `OUT_OF_CONTEXT` lacks and never asks for the context claim, although the C2PA capture
+    meets `AUTHENTIC_CAPTURE` and the claimed context was never tested.
+    """
+    report = verdict(
+        [
+            ev(1, "H:authentic", strength=10.0, family="c2pa"),
+            ev(2, "C1", "contradicts", strength=20.0),
+            ev(3, "C1", "contradicts", kind="read", strength=10.0, origin="domain:a.com"),
+        ],
+        {"E1": [GateTag.C2PA_CAPTURE]},
+        claims=("source",),
+    )
+    assert (report.integrity, report.verdict) == ("AUTHENTIC_CAPTURE", "UNVERIFIED")
+    assert any(
+        n.startswith("missing:") and "at least one time, place or event claim" in n
+        for n in report.notes
+    ), report.notes
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap, [ARCH] for the maintainer (ADR-0008 follow-up, with M2-00 C2PA handling): "
+    "8.1 step 1 looks for C2PA_CAPTURE and META_AI only on computed or read items, so the "
+    "agent-chosen kind of the item citing the signed manifest (or the AI metadata) decides "
+    "whether the conflict is seen; a conflict only stops a verdict, so it could consider tags "
+    "on items of every kind",
+)
+@pytest.mark.parametrize(
+    ("weak_side", "forbidden"),
+    [("capture", "AI_GENERATED"), ("meta_ai", "AUTHENTIC")],
+    ids=["capture-cited-as-observed", "meta-ai-cited-as-detector"],
+)
+def test_signed_capture_and_ai_metadata_stop_the_verdict_whatever_kind_cites_them(
+    weak_side: str, forbidden: str
+) -> None:
+    """Section 8.1 step 1 and ADR-0008 Consequences: "A board whose subject carries both a
+    signed capture and unsigned AI metadata answers `UNVERIFIED` (conflict)."
+
+    Tags are computed from the cited file, never from `kind` (I9), so both files show what
+    their tags say. Citing the intake output with the signed capture manifest as `observed`
+    (strength 3) gives `AI_GENERATED` with `high` confidence from the unsigned metadata and one
+    corroborating page: the ADR-0008 board with one field changed. Citing the unsigned AI
+    metadata as `detector` instead gives `AUTHENTIC`. Each time only a `not counted:` note says
+    that the tag "counts for no gate or the conflict check".
+    """
+    if weak_side == "capture":
+        # The signed manifest is cited as observed; the AI metadata as computed, corroborated.
+        items = [
+            ev(1, "H:authentic", kind="observed", strength=3.0),
+            ev(2, "H:ai_generated", family="exif"),
+            ev(3, "H:ai_generated", kind="read", strength=10.0, origin="domain:a.com"),
+        ]
+        tags = {"E1": [GateTag.C2PA_CAPTURE], "E2": [GateTag.META_AI]}
+    else:
+        # The signed manifest supports H:authentic and the time claim (computed); the AI
+        # metadata is cited as detector output.
+        items = [
+            ev(1, "H:authentic", family="c2pa"),
+            ev(2, "C1", family="c2pa-time"),
+            ev(3, "H:ai_generated", kind="detector", strength=3.0, family="exif"),
+        ]
+        tags = {
+            "E1": [GateTag.C2PA_CAPTURE],
+            "E2": [GateTag.C2PA_CAPTURE],
+            "E3": [GateTag.META_AI],
+        }
+    report = verdict(items, tags, claims=("time",))
+    assert report.verdict != forbidden, (report.confidence, report.notes)
+    assert report.verdict == "UNVERIFIED"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap, [ARCH] for the maintainer (ADR-0008 alternatives for Q3, revisit with "
+    "M6-05 real-data validation): 'strength above 1' has no margin, so an item whose strength "
+    "adds 2.2e-16 to the score (rated as worthless as 1.0) is a gate item, an independent "
+    "origin and a META_AI corroboration; every ADR-0008 example is reproduced with "
+    "nextafter(1, 2) in place of 1.0",
+)
+@pytest.mark.parametrize("case", ["tag-carrier", "second-origin", "meta-ai-corroboration"])
+def test_strength_just_above_one_adds_no_weight_and_decides_nothing(case: str) -> None:
+    """Section 8.0, I11 and ADR-0008 Decision 3 ("an item of strength 1 adds no weight, so it is
+    neither a gate, nor an independent origin, nor corroboration").
+
+    The ADR's own examples with strength 1.0000000000000002 instead of 1.0:
+    - tag-carrier: the ADR-0007 board (three observed `EARLIER_COPY` items, score -3.30) plus
+      a computed `EARLIER_COPY` item gives `OUT_OF_CONTEXT`, all the weight from observed items;
+    - second-origin: a place claim with a weather check (20) and a blog post is `SUPPORTED`;
+    - meta-ai-corroboration: `META_AI` (10) and a page from another origin give
+      `AI_GENERATED`.
+    The report shows the item's contribution as 2.2e-16 and no `not counted:` note.
+    """
+    claims: tuple[str, ...] = ("time",)
+    tags: dict[str, list[GateTag]] = {}
+    if case == "tag-carrier":
+        items = [
+            ev(n, "C1", "contradicts", kind="observed", strength=3.0, origin=f"domain:{d}.com")
+            for n, d in ((1, "a"), (2, "b"), (3, "c"))
+        ]
+        items.append(ev(4, "C1", "contradicts", strength=JUST_ABOVE_ONE, family="firstseen"))
+        tags = {f"E{n}": [GateTag.EARLIER_COPY] for n in range(1, 5)}
+    elif case == "second-origin":
+        claims = ("place",)
+        items = [
+            ev(1, "C1", origin="service:open-meteo", family="weather"),
+            ev(2, "C1", kind="read", strength=JUST_ABOVE_ONE, origin="domain:blog.com"),
+        ]
+    else:
+        items = [
+            ev(1, "H:ai_generated", strength=10.0, family="exif"),
+            ev(2, "H:ai_generated", kind="read", strength=JUST_ABOVE_ONE, origin="domain:b.com"),
+        ]
+        tags = {"E1": [GateTag.META_AI]}
+    report = verdict(items, tags, claims=claims)
+    assert report.verdict == "UNVERIFIED", (report.claims, report.deciding_gates)
+    assert report.claims["C1"] == "UNVERIFIED"

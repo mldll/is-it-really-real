@@ -41,8 +41,9 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
 
 Violation codes: `FILE_MISSING`, `FILE_CHANGED`, `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`,
 `QUOTE_MISSING`, `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `GATES_CHANGED`.
-Warning codes: `CLAIM_UNTESTED`, `WEAK_ONLY` (only observed/inferred/detector support),
-`INTEGRITY_CONFLICT`, `STRENGTH_CLAMPED`, `PREDICATE_ERROR`.
+Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM` (no time, place or event claim on the
+board, ADR-0008), `WEAK_ONLY` (only observed/inferred/detector support), `INTEGRITY_CONFLICT`,
+`STRENGTH_CLAMPED`, `PREDICATE_ERROR`.
 
 ## Acceptance criteria
 
@@ -52,7 +53,9 @@ Warning codes: `CLAIM_UNTESTED`, `WEAK_ONLY` (only observed/inferred/detector su
 3. A clean board: `check` exit 0; `verdict` writes a valid `irr.verdict/1` envelope whose
    `inputs` list board.json and all cited files with correct hashes.
 4. `rank --json` and `verdict --json` outputs are deterministic and validate against their models.
-5. Warnings never change the exit code.
+5. Warnings never change the exit code. `NO_CONTEXT_CLAIM` is reported for a board without a
+   time, place or event claim; `WEAK_ONLY` counts items of strength 1 as weak support, like
+   observed, inferred and detector items (EVIDENCE-RULES 8.0, ADR-0008).
 6. End-to-end CLI test on a temporary run reproduces three scenarios from `irr.test/1` files:
    out-of-context (verdict `OUT_OF_CONTEXT`), weak-only evidence (`UNVERIFIED` with notes), and
    tampered file (refused).

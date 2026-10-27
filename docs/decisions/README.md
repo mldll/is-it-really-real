@@ -34,3 +34,4 @@ Each with the reason it was not chosen.
 | [0005](0005-ci-system-tools.md) | CI installs no system tools until M2 (revisit at M2-00) | accepted |
 | [0006](0006-windows-runtime-support.md) | Skill scripts run on Windows; development stays on Linux | accepted |
 | [0007](0007-gate-items-and-tag-inputs.md) | Gate tags count only on gate items; predicates see no agent-chosen fields | accepted |
+| [0008](0008-verdict-rule-gaps.md) | Unsigned AI metadata conflicts with a capture; AUTHENTIC needs a context claim; weightless items decide nothing | accepted |
