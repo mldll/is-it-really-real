@@ -70,7 +70,9 @@ class IntakeResult(BaseModel):
 - Pointers to cite: `/result/files/<i>`. The summary and `intake.md` print them per file, with
   the families `irr.intake/1` declares (`c2pa`, `metadata`, `jpeg`; ADR-0011).
 - `intake.md` (written next to the envelope, not an envelope, not citable as `computed`): per
-  file a short table (type, size, dimensions, C2PA state and signer, source types, capture
+  file a short table (type, size, dimensions, C2PA state and signer, source types, a line
+  "edited using generative AI (signed)" when the store records a generative edit in either
+  form of ADR-0013 section 2, capture
   time and GPS from signed and from unsigned metadata, AI declarations, JPEG quality and hints,
   keyframe count) and the pointer to cite. Every external string is shown inside a code span,
   on one line, after removing backticks and every character of Unicode category Cc, Cf, Zl or

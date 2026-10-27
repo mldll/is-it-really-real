@@ -1,6 +1,7 @@
 # 0013. C2PA tags need a trusted signer; intake tags are computed per subject file; the conflict check reads every kind
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-10-27, with the amendments in sections 2 and 3 (generative edits)
 - Date: 2026-10-27
 
 ## Context
@@ -72,10 +73,28 @@ any ingredient manifest (whatever its relationship); for a claim target also the
 of section 4. An AI-involved type in a `componentOf` ingredient therefore blocks the capture
 tag without giving `C2PA_AI`.
 
-A composite with AI elements (`compositeWithTrainedAlgorithmicMedia`, for example a photo with a
-generative fill) gets neither tag: it is not a camera capture, and calling the whole picture
-AI-generated would overstate it. It is reported in `intake.json` and `intake.md`. Whether it
-should yield a manipulation signal is left to M3-00/M4-00 (`docs/dev/IDEAS.md` I-003).
+**Generative edits of an existing picture** get neither tag in M2: they are not a camera
+capture, and calling the whole picture AI-generated would overstate it. Signing tools record
+such an edit in two ways, and both count as a generative edit: (a) any action with the source
+type `compositeWithTrainedAlgorithmicMedia` (IPTC label "Edited using Generative AI"), and (b) an
+action other than `c2pa.created` (for example `c2pa.edited`) with the source type
+`trainedAlgorithmicMedia`. Intake reports them in `intake.json` and `intake.md` as "edited
+using generative AI (signed)".
+
+This follows current practice: IPTC, Google and Meta label "created with AI" and "edited with
+AI" separately, TikTok labels only significant AI edits, and the EU AI Act code of practice
+reserves its "fully AI-generated" mark for content without human-created elements. In this
+project's verdict model a real capture that was altered is `MANIPULATED`, not
+`AI_GENERATED`.
+
+**Direction for M3-00 (approved by the maintainer on 2026-10-27):** a trusted generative edit
+becomes a gate tag of its own, `C2PA_AI_EDIT`, produced from `irr.intake/1` and accepted by
+EVIDENCE-RULES 8.1 step 3 as a `MANIPULATED` gate next to `LOCAL_EDIT`. Its condition: a
+`Trusted` store in which an action on the provenance chain records a generative edit, (a) or
+(b) above, and no failure on the chain. M3-00 decides the remaining details together with
+`LOCAL_EDIT`: whether a recorded region of interest or the size of the edit matters, and how
+`C2PA_AI_EDIT` interacts with `C2PA_CAPTURE` in the conflict check. Until then the edit only
+blocks `C2PA_CAPTURE` (backlog B-049, `docs/dev/IDEAS.md` I-003).
 
 ### 3. `META_AI`
 
@@ -88,12 +107,17 @@ kept in `data/ai-metadata.json`:
   diffusion front-ends);
 - PNG text chunks `prompt` and `workflow` that both parse as JSON objects (node-based
   front-ends);
-- a C2PA manifest store that is not `Trusted` (section 1) with an AI-generated source type in
-  any action;
-- a manifest in a `Trusted` store (an ingredient) that has its own validation failures and an
-  action with an AI-generated source type: for example a picture made by a generator whose
+- a C2PA manifest store that is not `Trusted` (section 1) in which a `c2pa.created` action has
+  an AI-generated source type;
+- a manifest in a `Trusted` store (an ingredient) that has its own validation failures and a
+  `c2pa.created` action with an AI-generated source type: for example a picture made by a generator whose
   certificate is not on the bundled lists, then edited by a trusted editor. The failed link
   keeps `C2PA_AI` away; its declaration still counts like unsigned metadata.
+
+Only creation actions count for manifests (amendment approved by the maintainer on
+2026-10-27): a generative **edit** recorded in an untrusted or failed manifest is not `META_AI`.
+Otherwise an untrusted AI edit could lead towards `AI_GENERATED` while the same edit with a
+trusted signature (section 2) cannot.
 
 Not rules: software names (`Software`, `CreatorTool`), file names, missing camera metadata, or
 any list of generator products. They are reported as data, not tagged: a product list would
@@ -186,7 +210,10 @@ Sections 5 (generic pointer rule), 6, 7 and 8 change `docs/EVIDENCE-RULES.md` (s
 - **Fetch the trust lists or OCSP at run time.** Rejected: intake must run offline and
   deterministically; a list that changes under a run would change tags.
 - **Tag `compositeWithTrainedAlgorithmicMedia` as `C2PA_AI`.** Simple, but a news photo with a
-  small generative fill would be reported `AI_GENERATED`, the strongest verdict.
+  small generative fill would be reported `AI_GENERATED`, the strongest verdict, against the
+  "created" versus "edited" split that IPTC, Google, Meta and the EU code of practice make.
+- **Add `C2PA_AI_EDIT` as a `MANIPULATED` gate already in M2.** Chosen as the direction, but
+  deferred to M3-00, where `LOCAL_EDIT` and the meaning of a manipulation gate are defined.
 - **Leave the conflict check on `computed` and `read` items.** Keeps the gap of B-018.
 - **Corroborate `META_AI` from any other file.** Blocks the self-quote of B-038 but not a
   second script reading the same metadata (M4 `aigen.py`).

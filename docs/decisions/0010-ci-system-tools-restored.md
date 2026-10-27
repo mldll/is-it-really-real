@@ -1,6 +1,8 @@
 # 0010. CI installs exiftool and ffmpeg again: Ubuntu packages on Linux, Chocolatey on Windows
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-10-27 (Chocolatey packages as the Windows source; versions are
+  approved in M2-09's PR)
 - Date: 2026-10-27
 - Supersedes (once accepted): [0005](0005-ci-system-tools.md); decides option 8 of
   [0006](0006-windows-runtime-support.md)

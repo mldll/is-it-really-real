@@ -45,7 +45,7 @@ Inputs the predicate uses (`ctx.target_object` must be the record at `/result/fi
 |---|---|
 | `C2PA_AI` | `c2pa.validation_state == "Trusted"`; the `parentOf` chain from the active manifest (`relationship`, `parent_label`; at most 16 links) is complete, every manifest on it has empty `failure_codes`, and its root has a `c2pa.created` action with an AI-generated source type |
 | `C2PA_CAPTURE` | `Trusted`; active manifest has a `c2pa.created` action with a capture source type; no AI-involved source type in any action of the active manifest or of any ingredient (any relationship); for a claim target, the claim-value match below |
-| `META_AI` | `metadata.ai_declarations` non-empty; or a manifest store that is present and not `Trusted` with an AI-generated source type in any action; or, in a `Trusted` store, a manifest with its own `failure_codes` and an action with an AI-generated source type |
+| `META_AI` | `metadata.ai_declarations` non-empty; or a manifest store that is present and not `Trusted` in which a `c2pa.created` action has an AI-generated source type; or, in a `Trusted` store, a manifest with its own `failure_codes` and a `c2pa.created` action with an AI-generated source type (generative edits never count, ADR-0013 section 3) |
 
 Claim-value match for `C2PA_CAPTURE` on a claim target (`ctx.target` starts with `C`):
 
@@ -74,8 +74,12 @@ tags, no warning.
    `C2PA_AI` holds for an AI root edited by a trusted editor (`parentOf`), and not for a real
    photo with an AI `componentOf` ingredient, a chain with an untrusted or invalid link, or a
    chain longer than 16 links (that photo gets no `C2PA_CAPTURE` either).
-2. `META_AI` for each declaration rule, and for a `Valid` (untrusted) manifest declaring
-   `trainedAlgorithmicMedia`; not for a `Trusted` one (that is `C2PA_AI`).
+2. `META_AI` for each declaration rule, and for a `Valid` (untrusted) manifest whose
+   `c2pa.created` action declares `trainedAlgorithmicMedia`; not for a `Trusted` one (that is
+   `C2PA_AI`); not for an untrusted manifest that records only a generative edit
+   (`c2pa.edited` with `trainedAlgorithmicMedia`, or `compositeWithTrainedAlgorithmicMedia`).
+   A trusted generative edit, in either form, yields no tag at all in M2 and blocks
+   `C2PA_CAPTURE` (`C2PA_AI_EDIT` comes with M3-00, backlog B-049).
 3. A record with both a trusted capture and an AI declaration yields `C2PA_CAPTURE` and
    `META_AI` together; with M2-12 the board's integrity is `CONFLICT`.
 4. Time claim: `when` inside `[start, end]` → tag; one minute outside → none; EXIF time without

@@ -96,7 +96,8 @@ M3-00 designs `EARLIER_COPY` and its tolerance.
 
 ## I-003 A composite with AI elements as a manipulation signal
 
-- Status: parked
+- Status: taken up in M3-00 (backlog B-049; direction approved by the maintainer on
+  2026-10-27: tag `C2PA_AI_EDIT`, a `MANIPULATED` gate, ADR-0013 section 2)
 - Origin: M2-00 (ADR-0013, section 2)
 
 **Problem.** A trusted C2PA manifest declaring `compositeWithTrainedAlgorithmicMedia` (for

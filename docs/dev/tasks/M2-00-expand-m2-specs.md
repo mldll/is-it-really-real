@@ -1,6 +1,6 @@
 # M2-00: [ARCH] Expand M2 specs
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M1-99
 - Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/EVIDENCE-RULES.md`,
@@ -120,6 +120,23 @@ pixel check, per-Reader c2pa settings).
    however it is cited) counts once per target and direction, and other `computed` items count
    once per cited output. This narrows Q4 of the walkthrough (one origin counts once per method)
    for measurements of the subject; for outside sources Q4 is unchanged.
+
+### Maintainer decisions (2026-10-27)
+
+- ADRs 0010, 0011, 0012 and 0013 accepted.
+- Q1 approved: Chocolatey `exiftool` and `ffmpeg` for Windows CI (versions approved in M2-09).
+- Q2: a signed generative edit gets no tag in M2 (option 1). Direction for M3-00: a gate tag
+  `C2PA_AI_EDIT` that satisfies the `MANIPULATED` gate (option 2), recorded in ADR-0013
+  section 2, backlog B-049 and idea I-003 (taken up). Background: IPTC, Google and Meta
+  separate "created with AI" from "edited with AI"; TikTok labels only significant AI edits;
+  the EU AI Act code of practice reserves "fully AI-generated" for content without human
+  elements.
+- Amendment approved: `META_AI` from a manifest counts only an AI source type on a
+  `c2pa.created` action; a generative edit in an untrusted or failed manifest is not `META_AI`
+  (ADR-0013 section 3, M2-07 table and criterion 2).
+- Q3 approved: no tolerance around the claimed interval for signed capture times.
+- Q4 approved: `META_AI` corroboration from another canonical origin.
+- Q5 approved: subject measurements count once per schema (narrows walkthrough Q4 for them).
 
 ## Outcome
 
