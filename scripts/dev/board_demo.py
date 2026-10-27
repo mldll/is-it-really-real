@@ -1,0 +1,487 @@
+"""Board walkthrough (task M1-08): six scenarios built through the real `board.py` CLI.
+
+Each scenario creates a run in a temporary directory, writes the files its evidence cites, runs
+`board.py` commands in this process (through `run_main`, exactly as the script entry point
+does) and prints every command with its output, exit code and the files it cites. The
+walkthrough `docs/dev/validation/M1-08-board-walkthrough.md` embeds this output, and
+`tests/test_board_demo.py` checks that the two still agree.
+
+Gate tags need predicates, and the production predicates arrive with their output schemas in
+M2 and M3. This demo registers stand-ins for the test schema `irr.test/1` (`register_demo_gates`)
+that follow the conditions of docs/EVIDENCE-RULES.md section 7 in simplified form: they show
+how the board uses tags, not how the real predicates will read real files.
+
+Output is deterministic: fixed run IDs (`20260301T120000Z-0000000<n>`), fixed file contents,
+and the temporary directory printed as `<run>`. Nothing touches the network.
+
+Example:
+    uv run python scripts/dev/board_demo.py
+    uv run python scripts/dev/board_demo.py --scenario 2
+"""
+
+import argparse
+import contextlib
+import io
+import json
+import shlex
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "skills" / "is-it-really-real" / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import board  # noqa: E402
+from irr_common.board_gates import GateContext, GateTag, register_gate  # noqa: E402
+from irr_common.board_model import TimeValue  # noqa: E402
+from irr_common.cli import ExitCode, run_main  # noqa: E402
+from irr_common.envelope import Envelope, InputRef, write_envelope  # noqa: E402
+from irr_common.hashing import sha256_file  # noqa: E402
+from irr_common.rundir import RunDir  # noqa: E402
+
+DEMO_SCHEMA = "irr.test/1"
+DEMO_TOOL = "board_demo"
+CREATED_AT = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
+SUBJECT_NAME = "photo.jpg"
+SUBJECT_BYTES = b"demo subject: stands in for the shared JPEG"
+CONTEXT = "Flood in X: the old bridge under water on 1 March 2026"
+RUN_PLACEHOLDER = "<run>"
+SUBCOMMAND_GROUPS = frozenset({"claim", "evidence", "origins"})
+WRAP = 96
+
+# IPTC digital source types (https://cv.iptc.org/newscodes/digitalsourcetype/).
+IPTC = "http://cv.iptc.org/newscodes/digitalsourcetype/"
+CAPTURE_TYPE = IPTC + "digitalCapture"
+AI_TYPES = frozenset({IPTC + "trainedAlgorithmicMedia", IPTC + "compositeSynthetic"})
+NEAR_DUP_CLASSES = frozenset({"identical", "near_duplicate", "resized", "recompressed", "crop"})
+EARLIER_COPY_TOLERANCE = timedelta(hours=24)
+
+
+# --- Demo gate predicates (stand-ins for the M2/M3 predicates, schema irr.test/1) -----------
+
+
+def c2pa_tags(ctx: GateContext) -> frozenset[GateTag]:
+    """C2PA_CAPTURE or C2PA_AI from a manifest object whose signature is valid.
+
+    Shape: `{"manifest": "c2pa", "signature": "valid", "actions": [...],
+    "digital_source_type": <IPTC URI>}`. A capture needs the `c2pa.created` action and the
+    `digitalCapture` source type; an AI declaration needs an AI source type.
+    """
+    obj = ctx.target_object
+    if not hasattr(obj, "get") or obj.get("manifest") != "c2pa" or obj.get("signature") != "valid":
+        return frozenset()
+    source = obj.get("digital_source_type")
+    if source in AI_TYPES:
+        return frozenset({GateTag.C2PA_AI})
+    if source == CAPTURE_TYPE and "c2pa.created" in obj.get("actions", ()):
+        return frozenset({GateTag.C2PA_CAPTURE})
+    return frozenset()
+
+
+def metadata_tags(ctx: GateContext) -> frozenset[GateTag]:
+    """META_AI from unsigned metadata (`{"metadata": "xmp", "digital_source_type": ...}`)."""
+    obj = ctx.target_object
+    if (
+        hasattr(obj, "get")
+        and obj.get("metadata") in {"xmp", "iptc", "png-text"}
+        and obj.get("digital_source_type") in AI_TYPES
+    ):
+        return frozenset({GateTag.META_AI})
+    return frozenset()
+
+
+def copy_tags(ctx: GateContext) -> frozenset[GateTag]:
+    """NEAR_DUP, plus EARLIER_COPY when the copy predates the target time claim.
+
+    Shape: `{"match_class": ..., "first_seen": ISO-8601, "url": ...}`. EARLIER_COPY needs a
+    near-duplicate class and `first_seen` before the claim's start minus 24 hours.
+    """
+    obj = ctx.target_object
+    if not hasattr(obj, "get") or obj.get("match_class") not in NEAR_DUP_CLASSES:
+        return frozenset()
+    tags = {GateTag.NEAR_DUP}
+    first_seen = datetime.fromisoformat(str(obj.get("first_seen")))
+    claim = ctx.claim_value
+    if isinstance(claim, TimeValue) and first_seen < claim.start - EARLIER_COPY_TOLERANCE:
+        tags.add(GateTag.EARLIER_COPY)
+    return frozenset(tags)
+
+
+def register_demo_gates() -> None:
+    """Register the demo predicates for `irr.test/1` (idempotent)."""
+    for predicate in (c2pa_tags, metadata_tags, copy_tags):
+        register_gate(DEMO_SCHEMA, predicate)
+
+
+# --- Transcript ---------------------------------------------------------------------------
+
+
+@dataclass
+class Demo:
+    """One scenario's run directory and the lines printed so far."""
+
+    run: RunDir
+    lines: list[str]
+
+    def say(self, text: str) -> None:
+        self.lines.append(f"# {text}")
+
+    def board(self, *argv: str, expect: int = 0) -> None:
+        """Run `board.py <argv> --run <run>`, recording the command, its output and exit code."""
+        words = 2 if argv[0] in SUBCOMMAND_GROUPS else 1
+        full = [*argv[:words], "--run", str(self.run.path), *argv[words:]]
+        shown = [RUN_PLACEHOLDER if arg == str(self.run.path) else arg for arg in full]
+        self.lines.extend(command_lines(shown))
+        code, output = call_board(full)
+        self.lines.extend(
+            line.replace(self.run.path.as_posix(), RUN_PLACEHOLDER) for line in output.splitlines()
+        )
+        if code != 0:
+            self.lines.append(f"[exit {code}]")
+        if code != expect:
+            raise SystemExit(f"board_demo: expected exit {expect}, got {code}: {shlex.join(shown)}")
+
+    def text_file(self, rel: str, text: str) -> None:
+        path = self.run.path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + "\n", encoding="utf-8")
+        self.lines.append(f"# file {rel}: {text}")
+
+    def output_file(self, rel: str, result: dict[str, Any]) -> None:
+        """Write an `irr.test/1` envelope of this run whose input is the subject."""
+        subject = self.run.path / "input" / SUBJECT_NAME
+        doc = Envelope[dict[str, Any]](
+            schema_=DEMO_SCHEMA,
+            tool=DEMO_TOOL,
+            tool_version="0.0.0",
+            created_at=CREATED_AT,
+            run_id=self.run.run_id,
+            inputs=[InputRef(path=f"input/{SUBJECT_NAME}", sha256=sha256_file(subject))],
+            params={},
+            result=result,
+        )
+        path = self.run.path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_envelope(path, doc)
+        compact = json.dumps(result, sort_keys=True, ensure_ascii=False)
+        self.lines.append(f"# file {rel} ({DEMO_SCHEMA}), result: {compact}")
+
+
+def command_lines(argv: Sequence[str]) -> list[str]:
+    """`$ board.py ...` wrapped at WRAP characters with ` \\` continuations, flags kept whole."""
+    words: list[str] = []
+    for arg in argv:
+        quoted = arg if arg == RUN_PLACEHOLDER else shlex.quote(arg)
+        if words and words[-1].startswith("--") and not arg.startswith("--"):
+            words[-1] += f" {quoted}"
+        else:
+            words.append(quoted)
+    lines: list[str] = []
+    current = "$ board.py"
+    for word in words:
+        if len(current) + 1 + len(word) > WRAP - 2:
+            lines.append(current + " \\")
+            current = "    " + word
+        else:
+            current += " " + word
+    lines.append(current)
+    return lines
+
+
+def call_board(argv: list[str]) -> tuple[int, str]:
+    """Run board.py in this process; return its exit code and stdout followed by stderr."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            run_main(board.main, argv)
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else int(ExitCode.INTERNAL)
+    return code, out.getvalue() + err.getvalue()
+
+
+def start(root: Path, number: int) -> Demo:
+    """Create the subject and run `board.py init` with a fixed run ID."""
+    subject = root / "src" / SUBJECT_NAME
+    subject.parent.mkdir(parents=True, exist_ok=True)
+    subject.write_bytes(SUBJECT_BYTES)
+    run_path = root / "irr-runs" / f"20260301T120000Z-{number:08x}"
+    demo = Demo(RunDir(run_path.resolve(), run_path.name), [])
+    run_path.parent.mkdir(parents=True, exist_ok=True)
+    full = ["init", "--run", str(run_path.resolve()), "--subject", str(subject)]
+    shown = ["init", "--run", RUN_PLACEHOLDER, "--subject", SUBJECT_NAME, "--context", CONTEXT]
+    demo.lines.extend(command_lines(shown))
+    code, output = call_board([*full, "--context", CONTEXT])
+    if code != 0:
+        raise SystemExit(f"board_demo: init failed: {output}")
+    demo.lines.extend(
+        line.replace(run_path.resolve().as_posix(), RUN_PLACEHOLDER) for line in output.splitlines()
+    )
+    return demo
+
+
+TIME_VALUE = '{"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"}'
+
+
+# --- Scenarios ----------------------------------------------------------------------------
+
+
+def looks_ai(demo: Demo) -> None:
+    demo.board(
+        "claim", "add", "--kind", "event",
+        "--text", "The photo shows the old bridge in X under flood water.",
+    )  # fmt: skip
+    demo.output_file("outputs/detector-alpha.json", {"detector": "alpha", "p_ai": 0.97})
+    demo.output_file("outputs/detector-beta.json", {"detector": "beta", "p_ai": 0.91})
+    demo.text_file(
+        "crops/hands.png", "(stand-in for a crop of the hands: six fingers on the left hand)"
+    )
+    demo.board(
+        "evidence", "add", "--target", "H:ai_generated", "--direction", "supports",
+        "--kind", "detector", "--strength", "3", "--family", "ai-detector:alpha",
+        "--file", "outputs/detector-alpha.json", "--origin", "subject",
+        "--why", "Detector alpha scores the image 0.97 AI.",
+    )  # fmt: skip
+    demo.board(
+        "evidence", "add", "--target", "H:ai_generated", "--direction", "supports",
+        "--kind", "detector", "--strength", "3", "--family", "ai-detector:beta",
+        "--file", "outputs/detector-beta.json", "--origin", "subject",
+        "--why", "Detector beta scores the image 0.91 AI.",
+    )  # fmt: skip
+    demo.board(
+        "evidence", "add", "--target", "H:ai_generated", "--direction", "supports",
+        "--kind", "observed", "--strength", "3", "--file", "crops/hands.png",
+        "--origin", "agent", "--why", "Six fingers on the left hand.",
+    )  # fmt: skip
+    demo.board("rank")
+    demo.board("verdict")
+
+
+def old_photo(demo: Demo) -> None:
+    demo.board(
+        "claim", "add", "--kind", "time",
+        "--text", "The photo was taken on 1 March 2026.", "--value", TIME_VALUE,
+    )  # fmt: skip
+    demo.output_file(
+        "outputs/firstseen.json",
+        {
+            "earliest": {
+                "match_class": "near_duplicate",
+                "first_seen": "2024-02-14T09:30:00+00:00",
+                "url": "https://example.net/2024/02/storm-damage",
+            }
+        },
+    )
+    demo.text_file(
+        "pages/example-net-2024.txt",
+        "Storm damage in X. Photo taken on 14 February 2024 at the old bridge.",
+    )
+    demo.board(
+        "evidence", "add", "--target", "C1", "--direction", "contradicts",
+        "--kind", "computed", "--strength", "20", "--family", "firstseen",
+        "--file", "outputs/firstseen.json", "--pointer", "/result/earliest",
+        "--origin", "domain:example.net",
+        "--why", "A near-duplicate was online on 14 February 2024.",
+    )  # fmt: skip
+    demo.board(
+        "evidence", "add", "--target", "C1", "--direction", "contradicts",
+        "--kind", "read", "--strength", "5", "--file", "pages/example-net-2024.txt",
+        "--quote", "Photo taken on 14 February 2024", "--origin", "domain:example.net",
+        "--why", "The earlier page dates the photo to 2024.",
+    )  # fmt: skip
+    demo.board("rank")
+    demo.board("verdict")
+
+
+def signed_ai(demo: Demo) -> None:
+    demo.board(
+        "claim", "add", "--kind", "event",
+        "--text", "The photo shows the old bridge in X under flood water.",
+    )  # fmt: skip
+    demo.output_file(
+        "outputs/intake.json",
+        {
+            "c2pa": {
+                "manifest": "c2pa",
+                "signature": "valid",
+                "actions": ["c2pa.created"],
+                "digital_source_type": IPTC + "trainedAlgorithmicMedia",
+                "claim_generator": "ExampleImageGen/2.1",
+            }
+        },
+    )
+    demo.board(
+        "evidence", "add", "--target", "H:ai_generated", "--direction", "supports",
+        "--kind", "computed", "--strength", "20", "--family", "c2pa",
+        "--file", "outputs/intake.json", "--pointer", "/result/c2pa", "--origin", "subject",
+        "--why", "Signed C2PA manifest declares trainedAlgorithmicMedia.",
+    )  # fmt: skip
+    demo.board("verdict")
+
+
+COPY_QUOTE = "flood water covered the old bridge in X on 1 March 2026"
+COPY_SENTENCE = "Flood water covered the old bridge in X on 1 March 2026."
+COPY_ORIGINS = (
+    "domain:example.com",
+    "domain:www.example.com",
+    "domain:news.example.com",
+    "domain:m.example.com",
+    "domain:https://example.com/live/flood",
+    "domain:amp.example.com",
+    "domain:example.com",
+    "domain:www.example.com",
+    "domain:news.example.com",
+    "domain:m.example.com",
+)
+
+
+def ten_copies(demo: Demo) -> None:
+    demo.board(
+        "claim", "add", "--kind", "event",
+        "--text", "The photo shows the old bridge in X under flood water on 1 March 2026.",
+    )  # fmt: skip
+    for n, origin in enumerate(COPY_ORIGINS, start=1):
+        rel = f"pages/copy-{n:02d}.txt"
+        demo.text_file(rel, f"Update {n}: {COPY_SENTENCE}")
+        demo.board(
+            "evidence", "add", "--target", "C1", "--direction", "supports",
+            "--kind", "read", "--strength", "4", "--file", rel, "--quote", COPY_QUOTE,
+            "--origin", origin, "--why", f"Page {n} of the story states it.",
+        )  # fmt: skip
+    demo.text_file(
+        "pages/mirror.txt",
+        f"Reposted from example.com: {COPY_SENTENCE}",
+    )
+    demo.board(
+        "evidence", "add", "--target", "C1", "--direction", "supports",
+        "--kind", "read", "--strength", "4", "--file", "pages/mirror.txt",
+        "--quote", COPY_QUOTE, "--origin", "domain:example.org",
+        "--why", "A second site states it.",
+    )  # fmt: skip
+    demo.say("before the merge: example.org looks like a second, independent origin")
+    demo.board("rank")
+    demo.board("verdict", "--out", "report/verdict-before-merge.json")
+    demo.board(
+        "origins", "merge", "--into", "domain:example.com", "--from", "domain:example.org",
+        "--file", "pages/mirror.txt", "--why", "The page says it reposts example.com.",
+    )  # fmt: skip
+    demo.say("after the merge: one origin")
+    demo.board("rank")
+    demo.board("verdict")
+
+
+def conflict(demo: Demo) -> None:
+    demo.board(
+        "claim", "add", "--kind", "time",
+        "--text", "The photo was taken on 1 March 2026.", "--value", TIME_VALUE,
+    )  # fmt: skip
+    demo.output_file(
+        "outputs/intake.json",
+        {
+            "c2pa": {
+                "manifest": "c2pa",
+                "signature": "valid",
+                "actions": ["c2pa.created"],
+                "digital_source_type": CAPTURE_TYPE,
+                "claim_generator": "ExampleCam/1.0",
+            },
+            "xmp": {
+                "metadata": "xmp",
+                "digital_source_type": IPTC + "trainedAlgorithmicMedia",
+            },
+        },
+    )
+    demo.board(
+        "evidence", "add", "--target", "H:authentic", "--direction", "supports",
+        "--kind", "computed", "--strength", "20", "--family", "c2pa",
+        "--file", "outputs/intake.json", "--pointer", "/result/c2pa", "--origin", "subject",
+        "--why", "Signed C2PA manifest records a camera capture.",
+    )  # fmt: skip
+    demo.board(
+        "evidence", "add", "--target", "H:ai_generated", "--direction", "supports",
+        "--kind", "computed", "--strength", "5", "--family", "xmp",
+        "--file", "outputs/intake.json", "--pointer", "/result/xmp", "--origin", "subject",
+        "--why", "Unsigned XMP declares trainedAlgorithmicMedia.",
+    )  # fmt: skip
+    demo.board("verdict")
+
+
+def tampering(demo: Demo) -> None:
+    demo.board(
+        "claim", "add", "--kind", "time",
+        "--text", "The photo was taken on 1 March 2026.", "--value", TIME_VALUE,
+    )  # fmt: skip
+    earliest = {
+        "match_class": "near_duplicate",
+        "first_seen": "2024-02-14T09:30:00+00:00",
+        "url": "https://example.net/2024/02/storm-damage",
+    }
+    demo.output_file("outputs/firstseen.json", {"earliest": earliest})
+    demo.board(
+        "evidence", "add", "--target", "C1", "--direction", "contradicts",
+        "--kind", "computed", "--strength", "20", "--family", "firstseen",
+        "--file", "outputs/firstseen.json", "--pointer", "/result/earliest",
+        "--origin", "domain:example.net",
+        "--why", "A near-duplicate was online on 14 February 2024.",
+    )  # fmt: skip
+    demo.board("check")
+    demo.say("the cited file is rewritten after the evidence was added: copy now dated 2026")
+    demo.output_file(
+        "outputs/firstseen.json",
+        {"earliest": {**earliest, "first_seen": "2026-03-01T10:00:00+00:00"}},
+    )
+    demo.board("check", expect=1)
+    demo.board("verdict", expect=1)
+
+
+@dataclass(frozen=True)
+class Scenario:
+    number: int
+    title: str
+    build: Callable[[Demo], None]
+
+
+SCENARIOS = (
+    Scenario(1, "Looks AI, nothing else", looks_ai),
+    Scenario(2, "Old photo, new claim", old_photo),
+    Scenario(3, "Signed AI provenance", signed_ai),
+    Scenario(4, "Ten copies, one source", ten_copies),
+    Scenario(5, "Conflict", conflict),
+    Scenario(6, "Tampering", tampering),
+)
+
+
+def run_scenario(scenario: Scenario) -> list[str]:
+    """Build one scenario in a fresh temporary directory; return its transcript lines."""
+    register_demo_gates()
+    with tempfile.TemporaryDirectory(prefix="irr-board-demo-") as tmp:
+        demo = start(Path(tmp), scenario.number)
+        scenario.build(demo)
+    return [f"=== Scenario {scenario.number}: {scenario.title}", *demo.lines]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="board_demo.py",
+        description="Build the M1-08 walkthrough scenarios through board.py and print them.",
+    )
+    parser.add_argument(
+        "--scenario",
+        type=int,
+        choices=[s.number for s in SCENARIOS],
+        action="append",
+        help="run only this scenario (repeatable; default: all)",
+    )
+    args = parser.parse_args(argv)
+    chosen = [s for s in SCENARIOS if not args.scenario or s.number in args.scenario]
+    blocks = ["\n".join(run_scenario(s)) for s in chosen]
+    print("\n\n".join(blocks))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
