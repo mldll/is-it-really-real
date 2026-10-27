@@ -1157,3 +1157,55 @@ def test_conflict_check_still_sees_strength_one_items(tag: GateTag) -> None:
         ev(2, "H:ai_generated", kind="read", strength=1.0, origin="domain:a.com", tags=[tag]),
     )
     assert report.integrity == "CONFLICT"
+
+
+def test_context_claim_note_even_when_authentic_is_not_the_closest_verdict() -> None:
+    """The AUTHENTIC_CAPTURE condition holds, but the only claim is a `source` claim that is
+    strongly contradicted without a gate: OUT_OF_CONTEXT is closest, and the note still says
+    why AUTHENTIC was not given."""
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "C1", "contradicts", family="match"),
+        ev(3, "C1", "contradicts", kind="read", strength=10.0, origin="domain:a.com"),
+        claims=("source",),
+    )
+    assert (report.integrity, report.verdict) == ("AUTHENTIC_CAPTURE", "UNVERIFIED")
+    assert any("OUT_OF_CONTEXT needs a contradicting gate item" in n for n in missing(report))
+    assert (
+        "missing: AUTHENTIC needs at least one time, place or event claim; the claimed context "
+        "was not tested" in report.notes
+    )
+    assert (
+        report.notes.count(
+            "missing: AUTHENTIC needs at least one time, place or event claim; the claimed context "
+            "was not tested"
+        )
+        == 1
+    )
+
+
+def test_meta_ai_on_a_strength_one_item_is_not_a_gate() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", strength=1.0, family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", kind="read", strength=10.0, origin="domain:b.com"),
+    )
+    assert report.verdict == "UNVERIFIED"
+    assert (
+        "not counted: E1 carries META_AI for H:ai_generated (supports) at strength 1, which adds "
+        "no weight and counts for no gate (it still counts for the conflict check)" in report.notes
+    )
+
+
+def test_strength_one_capture_note_names_the_conflict_check() -> None:
+    report = verdict(ev(1, "H:authentic", strength=1.0, tags=[C.C2PA_CAPTURE]), claims=())
+    assert not_counted(report) == [
+        "not counted: E1 carries C2PA_CAPTURE for H:authentic (supports) at strength 1, which "
+        "adds no weight and counts for no gate (it still counts for the conflict check)"
+    ]
+
+
+def test_authentic_with_only_an_event_claim() -> None:
+    report = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]), *supported(2, "C1"), claims=("event",)
+    )
+    assert (report.claims, report.verdict) == ({"C1": "SUPPORTED"}, "AUTHENTIC")

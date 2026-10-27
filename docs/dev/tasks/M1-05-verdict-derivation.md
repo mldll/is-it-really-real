@@ -60,7 +60,7 @@ contradicting item with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for clai
 2. Precedence holds: AI gate + contradicted claim -> `AI_GENERATED` with the contradiction in
    `secondary_findings`; `CONFLICT` -> `UNVERIFIED` with a conflict note.
 3. `AUTHENTIC` requires every `time`, `place` and `event` claim `SUPPORTED`; `source`/`other`
-   claims do not block it (invariant I10).
+   claims do not block it (invariant I10). Since ADR-0008 at least one such claim is required.
 4. Confidence: `high` needs two distinct canonical origins (or a C2PA tag) among the deciding
    gate items and |score| >= 2T; `medium` otherwise when the gate holds; `none` for `UNVERIFIED`.
 5. `UNVERIFIED` reports always contain at least one "missing" note.

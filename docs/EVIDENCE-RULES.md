@@ -219,7 +219,7 @@ board; targets supported only by `observed`, `inferred` or `detector` items; int
   merges were added.
 - **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.
 - **I6** A `read` item whose quote is absent from the cited file is rejected at add time.
-- **I7** `OUT_OF_CONTEXT` is only produced when a contradicting `computed` or `read` item for the
+- **I7** `OUT_OF_CONTEXT` is only produced when a contradicting gate item (section 8.0) for the
   contradicted claim carries `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`.
 - **I8** Strengths above a kind's cap are clamped; non-finite or < 1.0 strengths are rejected.
 - **I9** Gate tags depend only on the cited file content, the pointer, and the target claim's

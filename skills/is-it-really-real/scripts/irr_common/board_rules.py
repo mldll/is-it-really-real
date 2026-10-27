@@ -610,11 +610,8 @@ def _contradicted(view: _View, claim: Claim) -> _Check:
 
 def _supported(view: _View, claim: Claim) -> _Check:
     """8.2: score(C) >= T and supporting gate items from two distinct canonical origins, or
-    C2PA_CAPTURE on a supporting gate item for a time or place claim.
-
-    Groups "of kind computed/read" are read as groups holding a gate item: groups split by
-    origin, so their origins are the canonical origins of the supporting gate items. Missing
-    texts are fragments for the `AUTHENTIC` note.
+    C2PA_CAPTURE on a supporting gate item for a time or place claim. Missing texts are
+    fragments for the `AUTHENTIC` note.
     """
     origins = view.origins(view.gate_items(claim.id, "supports"))
     uses = (
@@ -727,7 +724,8 @@ def _missing(
     score(H:manipulated), the most negative claim score negated (`OUT_OF_CONTEXT`), and the
     lowest of score(H:authentic) and the scores of the time, place and event claims
     (`AUTHENTIC`). The verdicts with the highest relevant score (all of them on a tie) report
-    every condition they miss, in precedence order. A conflict is always reported as missing.
+    every condition they miss, in precedence order. A conflict, and a board without a time,
+    place or event claim, are always reported as missing.
     The list is never empty.
     """
     notes: list[str] = []
@@ -759,11 +757,6 @@ def _missing(
         candidates.append((None, ["missing: OUT_OF_CONTEXT needs a claim to contradict"]))
     required = [c for c in claims if c.kind in _AUTHENTIC_CLAIM_KINDS]
     authentic_missing = list(authentic.missing)
-    if not required:
-        authentic_missing.append(
-            "missing: AUTHENTIC needs at least one time, place or event claim; the claimed "
-            "context was not tested"
-        )
     for claim in required:
         if supported[claim.id].missing:
             authentic_missing.append(
@@ -777,6 +770,11 @@ def _missing(
     for ratio, missing in candidates:
         if ratio == best:
             notes.extend(missing)
+    if not required:  # always, closest or not: no verdict tested the claimed context (ADR-0008)
+        notes.append(
+            "missing: AUTHENTIC needs at least one time, place or event claim; the claimed "
+            "context was not tested"
+        )
     if not notes:  # pragma: no cover - an UNVERIFIED verdict always misses a condition
         notes.append("missing: no verdict's conditions are met")
     return notes
