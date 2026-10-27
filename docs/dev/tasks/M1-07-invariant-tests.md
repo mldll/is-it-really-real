@@ -92,3 +92,28 @@ as an `[ARCH]` question.
 ## Outcome
 
 ## Follow-ups
+
+Rule gaps the auditor found that the rules as written allow (no code fix possible without an
+[ARCH] decision; no tests written):
+
+- [ARCH] `ORIGIN_TRACED` with AI tags: a `C2PA_AI` or `META_AI` gate item below T together with
+  `ORIGIN_TRACED` gives `AUTHENTIC` with no conflict note or secondary finding; 8.1 step 1 only
+  sets `C2PA_CAPTURE` against the AI tags. Decide whether AI tags conflict with `ORIGIN_TRACED`
+  too, or at least yield a note - by: M3-00 (with `ORIGIN_TRACED`).
+- [ARCH] `META_AI` corroborated by its own file: a `read` item quoting the same intake output
+  from the same origin is another group (label `read`), so it corroborates `META_AI` (8.1 step
+  2). Decide whether corroboration needs another cited file or origin - by: M2-00.
+- [ARCH] Forensic families cited as `computed`: `ela`, `noise`, `jpeg-dq`, `copy-move` can be
+  filed as `computed` (cap 20, outside the detector cap); only `ai-detector:*` is forced to
+  `detector`. Decide with the M4 family list - by: M4-00.
+- [ARCH] NFKC changes numbers in quotes ("10\u00b2" matches "102"); an 8-character quote may
+  consist only of punctuation or invisible characters. Decide whether the quote minimum counts
+  letters and digits, and whether NFKC is applied to digits - by: M3-00.
+- [ARCH] A time, place or event statement filed as a claim of kind `other` escapes the
+  `AUTHENTIC` requirement (I10); only `SKILL.md` can steer this - by: M6-01 (with B-017).
+- Evidence or merges deleted from `board.json` by hand are not detected (every such state is
+  also reachable through the CLI, so this is not a violation of section 9) - by: any (note in
+  `docs/EVIDENCE-RULES.md` section 9 rationale if the maintainer wants it stated).
+- `GateContext.target` still gives predicates the target's ID, which section 7 allows; no
+  planned predicate needs it beyond telling claims from hypotheses - by: M2-00 (first
+  production predicate).
