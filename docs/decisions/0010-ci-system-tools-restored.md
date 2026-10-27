@@ -53,7 +53,12 @@ Facts checked on 2026-10-27 (runner image readmes in `actions/runner-images`):
    enforced by the scripts (exiftool from M2-02), not by CI.
 5. **Node 24 actions (B-011):** both workflows move to `actions/checkout@v7` and
    `astral-sh/setup-uv@v10` in the same change.
-6. **If the Linux mirror stalls again** (two cache-miss runs in a week time out): switch the
+6. **If a pinned Chocolatey version stops installing** (upstreams such as exiftool.org keep
+   only current builds, so an old package's download can disappear): the Windows job fails at
+   the install step; the fix is a version bump reviewed like the first choice (the maintainer
+   checks the new package's source and checksum). Tool-dependent Windows coverage is missing
+   until then; the Linux job is unaffected.
+7. **If the Linux mirror stalls again** (two cache-miss runs in a week time out): switch the
    Linux job to option B of ADR-0005 (own release mirror with pinned checksums), which needs the
    maintainer to verify and upload the builds; no other fallback is automatic.
 

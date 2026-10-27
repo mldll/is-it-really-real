@@ -1,4 +1,4 @@
-# M2-11: Board accepts only traced outputs; families declared per schema
+# M2-11: Board accepts only traced outputs; one group per output; families and origins declared per schema
 
 - Status: ready
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer approves)
@@ -10,18 +10,26 @@
 ## Goal
 
 The board enforces ADR-0011: `computed` evidence cites a recorded output that traces to the
-subject and names a family its schema declares; gate tags come only from such outputs; `check`
-reports the violations. Closes backlog B-014 (board side), B-024 and B-036.
+subject and names a family its schema declares; `computed` items citing one output count as one
+group per target and direction; evidence citing a subject-only schema carries origin `subject`;
+gate tags come only from traced outputs; `check` reports the violations. Closes backlog B-014
+(board side), B-024 and B-036, and enforces the origin half of B-038 (ADR-0013 section 7).
 
 ## Deliverables
 
-- `irr_common/board_gates.py`: `register_families(schema, families)`, `declared_families(schema)`;
+- `irr_common/board_rules.py`: group key of `computed` items is `(target, direction, canonical
+  origin, cited file)` (ADR-0011 decision 5); `group_label` shows the file.
+- `irr_common/board_gates.py`: `register_families(schema, families)`, `declared_families(schema)`,
+  `register_origin(schema, origin)`, `declared_origin(schema)`;
   `evaluate_gate_bytes` yields tags only for a traced output (`outputs.recorded_output` and
   `traces_to_subject`), else no tags and a note `E<n>: <file> is not a recorded output of this
   run that traces to the subject; no gate tags`.
 - `irr_common/board_evidence.py`: `computed` intake requires a traced output (exit 2) and a
   declared family (exit 2); the board's own schemas are refused with their own message.
-- `irr_common/board_check.py`: violations `OUTPUT_UNTRACED` and `FAMILY_UNDECLARED`;
+- `irr_common/board_evidence.py`: an item of any kind citing an envelope whose schema declares
+  an origin must carry that origin (exit 2).
+- `irr_common/board_check.py`: violations `OUTPUT_UNTRACED`, `FAMILY_UNDECLARED` and
+  `ORIGIN_MISMATCH`;
   `COMPUTED_NOT_OUTPUT` stays for a file that is not an envelope.
 - `docs/EVIDENCE-RULES.md`: section 3 (`family` for `computed` is declared by the cited
   schema), section 4 (`computed` cites a recorded output of this run that traces to the
@@ -34,12 +42,19 @@ reports the violations. Closes backlog B-014 (board side), B-024 and B-036.
   xfail `test_invented_families_do_not_multiply_one_computed_output` turns into a passing test
   of the refusal; the property tests of `tests/test_board_invariants.py` cite recorded outputs.
 - `docs/TESTING.md` ("Gate predicates in tests"): test envelopes must be recorded.
+- `scripts/dev/board_demo.py` writes its envelopes through `RunDir.write_output` (today it calls
+  `write_envelope`, so its tags would vanish); `docs/BOARD-WALKTHROUGH.md` is regenerated if a
+  scenario's numbers change (`tests/test_board_demo.py`).
+- `docs/EVIDENCE-RULES.md` section 5: grouping of `computed` items by cited file; declared
+  origins. Invariant I3 is reworded to cover it.
 
 ## Interface
 
 ```python
 def register_families(schema: str, families: Iterable[str]) -> None   # FAMILY_RE each
 def declared_families(schema: str) -> frozenset[str] | None   # None: any (irr.test/* only)
+def register_origin(schema: str, origin: str) -> None   # a canonical origin key
+def declared_origin(schema: str) -> str | None
 ```
 
 `clear_gates_for_tests` also clears test-schema families. Production families are registered
@@ -62,7 +77,14 @@ next to the schema's predicates in `irr_common/gates/<module>.py` (M2-07 registe
    `check` and `verdict` refuses.
 6. A family removed from a schema's declaration after citing gives `FAMILY_UNDECLARED`.
 7. Invariants I1-I11 still hold (property tests green with recorded outputs).
-8. `evidence-auditor` run against the change; its successful attacks become tests.
+8. Two `computed` items for one target and direction citing the same `intake.json` (families
+   `c2pa` and `metadata`, strength 20 each) score `ln 20`, not `2 ln 20`; with a `C2PA_AI` test
+   tag the confidence stays `medium` (Q3 of the walkthrough).
+9. A `read` item quoting `intake.json` with origin `domain:example.com`, and a `computed` item
+   citing it with origin `service:x`, are refused (exit 2) once `irr.intake/1` declares origin
+   `subject` (test registration for a test schema with a declared origin); a hand-edited origin
+   gives `ORIGIN_MISMATCH`.
+10. `evidence-auditor` run against the change; its successful attacks become tests.
 
 ## Out of scope
 

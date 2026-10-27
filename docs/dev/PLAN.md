@@ -50,7 +50,7 @@ listed in the order they run (IDs stay stable).
 - [ ] M2-04 JPEG fingerprint (quantisation tables, estimated quality, recompression hints)
 - [ ] M2-05 `keyframes.py` for video
 - [ ] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
-- [ ] M2-11 Board accepts only traced outputs; families declared per schema (ADR-0011)
+- [ ] M2-11 Board accepts only traced outputs; one group per output; families and origins declared per schema (ADR-0011)
 - [ ] M2-12 Board rules for the first predicates: predicate errors, conflict scope, META_AI corroboration, pointers (ADR-0012, ADR-0013)
 - [ ] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
 - [ ] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video
@@ -170,5 +170,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [x] B-044 (M1-07) `GateContext.target` still gives predicates the target's ID (section 7 allows it); review with the first production predicate whether any needs more than telling claims from hypotheses - by: M2-00 (placed in M2-07: kept (ADR-0013))
 - [ ] B-045 (M1-08) `board.py rank` lists each detector group at its own strength but does not show that the detector cap reduced their total (two groups of 3 count as `ln 5`, not `ln 9`); show it in the summary (`detector_contribution` is already in `rank --json`) - by: any
 - [ ] B-046 (M2-00, ADR-0011) Decide whether `report.py` re-runs `intake.py` and compares the gate-relevant fields (C2PA state and source types, AI declarations) with the cited `intake.json`; `verdict` does not re-run intake - by: M6-00
+- [ ] B-047 (M2-00, ADR-0011) Thumbnails and keyframe PNGs are not envelopes and not in the output ledger; an M3 output that measures them (match, revsearch uploads) traces to the subject only if it lists the keyframes or intake envelope among its `inputs` - by: M3-00
+- [ ] B-048 (M2-00 review) A time claim with a very long interval or a place claim with a very large radius is trivially `SUPPORTED` by one `C2PA_CAPTURE` item; consider a `check` warning or a `SKILL.md` rule on claim precision - by: M6-00
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

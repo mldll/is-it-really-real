@@ -35,7 +35,7 @@ New tasks keep the existing IDs stable (durable docs and ADRs name M2-01 and M2-
 | 3-8 | M2-01 to M2-06 | hashes, metadata, C2PA, JPEG fingerprint, keyframes, intake |
 | 9 | M2-11 Board accepts only traced outputs | ADR-0011; EVIDENCE-RULES PR |
 | 10 | M2-12 Board rules for the first predicates | ADR-0012, ADR-0013 sections 5-8; EVIDENCE-RULES PR |
-| 11 | M2-07 Intake gate predicates | needs intake and both board changes |
+| 11 | M2-07 Intake gate predicates | needs intake and both board changes; finalises section 7 of the rules (PR waits for the maintainer) |
 | 12 | M2-08 [MAINTAINER] validation | needs the predicates |
 
 M2-11 and M2-12 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maintainer; with the
@@ -47,21 +47,39 @@ ADRs approved at this review, that approval is a check that the text matches the
 |---|---|---|
 | B-011 Node 24 actions | `checkout@v7`, `setup-uv@v10` | M2-09 |
 | B-012 winget hints on real Windows | first step of the runbook | M2-08 |
-| B-014 outputs tied to script runs | ledger + subject tracing; no re-run at verdict for intake/keyframes (ADR-0011 decision 6) | M2-10, M2-11 |
+| B-014 outputs tied to script runs | ledger + subject tracing; no re-run at verdict for intake/keyframes (ADR-0011 decision 7) | M2-10, M2-11 |
 | B-016 tag-bearing pointers | only inside `/result`; intake tags only at `/result/files/<i>` | M2-12, M2-07 |
 | B-018 conflict check and kinds | conflict tags count on items of every kind | M2-12 |
 | B-020 predicate errors | verdict `UNVERIFIED` with a note (ADR-0012) | M2-12 |
 | B-022 `init` vs intake order | `board.py init` first, `intake.py` second; `init` unchanged | M2-06 |
-| B-024 invented families | families declared per schema | M2-11 |
+| B-024 invented families | `computed` items citing one output form one group; families declared per schema | M2-11 |
 | B-033 capture time/place vs claim | signed values must match the claim value | M2-07 |
 | B-035 `GATES_CHANGED` across versions | no re-tag command; message names the cause | M2-12 |
 | B-036 board outputs as `computed` | board schemas are never recorded outputs for evidence | M2-10, M2-11 |
-| B-038 `META_AI` self-corroboration | corroboration from another canonical origin | M2-12 |
+| B-038 `META_AI` self-corroboration | corroboration from another canonical origin; evidence citing `intake.json` must carry origin `subject` | M2-11, M2-12 |
 | B-042 rules text vs code | section 4 quotes, section 7 `claim_value`, section 9 note | M2-12 |
 | B-044 `GateContext.target` | kept: claims and hypotheses are matched differently | M2-07 (ADR-0013 section 4) |
 
-New backlog item B-046 (M6-00): decide whether `report.py` re-runs intake and compares the
-gate-relevant fields (ADR-0011 decision 6).
+New backlog items: B-046 (M6-00) whether `report.py` re-runs intake and compares the
+gate-relevant fields (ADR-0011 decision 7); B-047 (M3-00) outputs that measure thumbnails or
+keyframe PNGs must list the keyframes or intake envelope as an input to trace; B-048 (M6-00)
+a very wide time interval or place radius makes `C2PA_CAPTURE` support a claim trivially.
+
+### Reviewer findings applied before the PR
+
+The `reviewer` subagent found six blocking issues in the first draft; all were fixed:
+one intake record cited under two families doubled its weight and reached `high` confidence
+alone (now one group per cited output, ADR-0011 decision 5); `META_AI` corroboration relied on
+agent-typed origins (now a declared origin per schema, decision 6); `C2PA_AI` from any
+ingredient would tag a real photo with an AI component (now the `parentOf` provenance chain,
+ADR-0013 section 2); ffmpeg could follow playlists to the network and write unbounded frames
+(now forced demuxer, `-protocol_whitelist file`, two passes with bounded output, M2-05); a
+no-network test patched Python sockets although c2pa-rs is native (now a local HTTP server
+that must see no request, M2-03); strings from files and manifests were stored as plain `str`
+(now strict patterns or `UntrustedText`, hidden characters stripped in `intake.md`). Most
+non-blocking findings were applied too (rules and trust-list hashes checked by the predicate,
+the `GATES_CHANGED` interaction in ADR-0012, Chocolatey fallback, ImageHash marker, explicit
+pixel check, per-Reader c2pa settings).
 
 ### Ideas
 
@@ -96,6 +114,9 @@ gate-relevant fields (ADR-0011 decision 6).
 3. ADR-0013 section 4: no tolerance around the claimed interval for signed capture times.
 4. ADR-0013 section 7: `META_AI` corroboration must come from outside the file (a page,
    account or service); today another group from the same origin is enough.
+5. ADR-0011 decision 5: `computed` items citing the same output count once per target and
+   direction, whatever their family. This narrows Q4 of the walkthrough (one origin counts once
+   per method) inside a single output; across outputs and kinds Q4 is unchanged.
 
 ## Outcome
 

@@ -51,8 +51,9 @@ def jpeg_fingerprint(data: bytes) -> JpegFingerprint
 ```
 
 - Quality estimate: for q in 1..100 scale the Annex K table the IJG way
-  (`s = 5000/q if q < 50 else 200 - 2q`, `max(1, min(255, (t*s + 50)//100))`); choose the q with
-  the smallest sum of absolute differences (ties: higher q). `ijg_exact` when the sum is 0.
+  (`s = 5000 // q if q < 50 else 200 - 2 * q`, integer division as in libjpeg;
+  `max(1, min(255, (t * s + 50) // 100))`); choose the q with the smallest sum of absolute
+  differences (ties: higher q). `ijg_exact` when the sum is 0.
 - Hints: `IJG_STANDARD_TABLES` when every table is an exact IJG table (typical of libjpeg-based
   software saves); `NON_STANDARD_TABLES` otherwise (camera firmware or another encoder); the
   others from the segments and trailer. The docstring states what each hint does **not** mean

@@ -54,12 +54,23 @@ Source-type sets, kept in `data/c2pa/source-types.json` with the IPTC URIs:
 - *AI-involved:* AI-generated plus `compositeWithTrainedAlgorithmicMedia`.
 - *Capture:* `digitalCapture`, `computationalCapture`.
 
-`C2PA_AI`: trusted manifest store in which the active manifest or any ingredient manifest has
-an action with an AI-generated source type.
+The *provenance chain* of a file is the active manifest, then its `parentOf` ingredient's
+manifest, then that manifest's `parentOf` ingredient, and so on (at most 16 links), as long as
+each manifest on it has no validation failure. Its *root* is the last manifest reached.
+`componentOf` and `inputTo` ingredients are not on the chain: they are parts placed into the
+picture or inputs to a process, not earlier versions of it.
+
+`C2PA_AI`: trusted manifest store whose chain is complete (every link valid, ending in a
+manifest without a `parentOf` ingredient) and whose root has a `c2pa.created` action with an
+AI-generated source type. A generated picture that was later edited by a trusted editor keeps
+the tag; a real photo into which an AI component was placed, or that lists an ingredient whose
+own manifest fails validation (for example a self-signed one), does not.
 
 `C2PA_CAPTURE`: trusted manifest store whose active manifest has a `c2pa.created` action with a
-capture source type, and no AI-involved source type in the active manifest or any ingredient;
-for a claim target also the value match of section 4.
+capture source type, and no AI-involved source type in any action of the active manifest or of
+any ingredient manifest (whatever its relationship); for a claim target also the value match
+of section 4. An AI-involved type in a `componentOf` ingredient therefore blocks the capture
+tag without giving `C2PA_AI`.
 
 A composite with AI elements (`compositeWithTrainedAlgorithmicMedia`, for example a photo with a
 generative fill) gets neither tag: it is not a camera capture, and calling the whole picture
@@ -77,7 +88,8 @@ kept in `data/ai-metadata.json`:
   diffusion front-ends);
 - PNG text chunks `prompt` and `workflow` that both parse as JSON objects (node-based
   front-ends);
-- a C2PA manifest that is not `Trusted` (section 1) with an AI-generated source type.
+- a C2PA manifest store that is not `Trusted` (section 1) with an AI-generated source type in
+  any action.
 
 Not rules: software names (`Software`, `CreatorTool`), file names, missing camera metadata, or
 any list of generator products. They are reported as data, not tagged: a product list would
@@ -126,25 +138,33 @@ The corroborating supporting gate item for `H:ai_generated` (8.1 step 2) must ha
 origin different from that of every `META_AI` item, not merely another group. All intake
 evidence has origin `subject`, so a second reading of the same file (a `read` item quoting
 `intake.json`, a `computed` item of family `c2pa`, or an M4 metadata signal) cannot corroborate
-it; a page, account or service can.
+it; a page, account or service can. Origins are typed by the agent, so the rule holds only
+together with ADR-0011 decision 6: evidence citing `irr.intake/1` must carry origin `subject`.
 
 ### 8. Tags change only with the skill version (B-035)
 
 No command re-tags existing evidence. Predicates, source-type tables, AI-metadata rules and
-trust lists are part of the installed skill version; a run uses one version. When they change
-under a run, `check` reports `GATES_CHANGED` with a message naming that cause and the remedy
-(start a new run). Refreshing a bundled trust list is a change like any predicate change.
+trust lists are part of the installed skill version; a run uses one version. Intake applies
+the trust lists and the AI-metadata rules when it runs and records their sha256 in
+`intake.json` (`tools.trust_list_sha256`, `tools.ai_rules_sha256`); the predicate yields no
+tags from a record made with other lists or rules than the installed ones. So a skill update
+under a run changes the recomputed tags, and `check` reports `GATES_CHANGED` with a message
+naming that cause and the remedy (start a new run). The same check refuses tags from an intake
+run against other trust anchors.
 
 ### Where the rules change
 
-Sections 1-5 are implemented by task M2-07 (predicates and data tables) and M2-03 (trust lists).
+Sections 1-5 and 8 are implemented by tasks M2-02 (`data/ai-metadata.json`), M2-03 (trust
+lists, `data/c2pa/source-types.json`, the chain data) and M2-07 (predicates, final conditions
+in section 7 of the rules).
 Sections 5 (generic pointer rule), 6, 7 and 8 change `docs/EVIDENCE-RULES.md` (sections 7, 8.0,
 8.1 and 9) and are implemented by task M2-12. Both PRs stay open until the maintainer approves.
 
 ## Consequences
 
 - A self-signed manifest gains nothing: it cannot give `AUTHENTIC_CAPTURE` to an AI picture or
-  `AI_GENERATED` to a real photo, and its AI declaration counts like unsigned metadata.
+  `AI_GENERATED` to a real photo (neither as the active manifest nor as an ingredient), and its
+  AI declaration counts like unsigned metadata.
 - Media signed under a certificate that is not on the bundled lists gets no C2PA tag even when
   genuine. This false negative is the price of section 1; M2-08 measures it on real files.
 - A trusted capture whose signed time or place differs from the claim gives no tag for that
@@ -166,4 +186,6 @@ Sections 5 (generic pointer rule), 6, 7 and 8 change `docs/EVIDENCE-RULES.md` (s
 - **Leave the conflict check on `computed` and `read` items.** Keeps the gap of B-018.
 - **Corroborate `META_AI` from any other file.** Blocks the self-quote of B-038 but not a
   second script reading the same metadata (M4 `aigen.py`).
+- **`C2PA_AI` from any AI source type in the store.** Simple, but an AI component placed into
+  a real photo, or an invalid ingredient manifest, would make the photo `AI_GENERATED`.
 - **A re-tag command.** It would let tags change under a board without a new run.

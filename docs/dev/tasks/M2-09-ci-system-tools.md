@@ -75,7 +75,7 @@ returns a mark that fails the test at setup with the message
 ## Out of scope
 
 Tests of intake or keyframes themselves (M2-02 onwards). macOS CI. An own release mirror
-(ADR-0010 decision 6, only if the mirror stalls again).
+(ADR-0010 decision 7, only if the mirror stalls again).
 
 ## Decisions
 

@@ -20,9 +20,12 @@ take part in `AUTHENTIC_CAPTURE`, support time and place claims, and raise a con
 
 - `irr_common/gates/intake.py` (new): `intake_tags(ctx: GateContext) -> frozenset[GateTag]`,
   registered for `irr.intake/1`; `register_families("irr.intake/1", {"c2pa", "metadata",
-  "jpeg"})`. Imported by `irr_common/gates/__init__.py`. Imports pydantic models from
-  `intake_model` and the data tables only (no c2pa, Pillow or numpy: `board.py`'s header
-  stays as it is).
+  "jpeg"})` and `register_origin("irr.intake/1", "subject")` (ADR-0011 decision 6). Imported by
+  `irr_common/gates/__init__.py`. Imports pydantic models from `intake_model` and the data
+  tables only (no c2pa, Pillow or numpy: `board.py`'s header stays as it is); hashes the
+  bundled trust list and AI rules once per process for the version check below.
+- `irr_common/gates/keyframes.py` (new): `register_origin("irr.keyframes/1", "subject")`, no
+  predicates and no families (keyframes are samples, not measurements to cite as `computed`).
 - `irr_common/intake_model.py`: helpers `signed_capture_times(summary) -> list[datetime]`,
   `haversine_m(lat1, lon1, lat2, lon2) -> float` (pure).
 - `docs/EVIDENCE-RULES.md` section 7: the three rows state the final conditions (ADR-0013
@@ -40,17 +43,17 @@ Inputs the predicate uses (`ctx.target_object` must be the record at `/result/fi
 
 | Tag | Condition (ADR-0013) |
 |---|---|
-| `C2PA_AI` | `c2pa.validation_state == "Trusted"` and a source type in the AI-generated set appears in the active manifest's or any ingredient's actions |
-| `C2PA_CAPTURE` | `Trusted`; active manifest has a `c2pa.created` action with a capture source type; no AI-involved source type in active or ingredients; for a claim target, the claim-value match below |
-| `META_AI` | `metadata.ai_declarations` non-empty, or a manifest that is present and not `Trusted` with an AI-generated source type |
+| `C2PA_AI` | `c2pa.validation_state == "Trusted"`; the `parentOf` chain from the active manifest (`relationship`, `parent_label`; at most 16 links) is complete, every manifest on it has empty `failure_codes`, and its root has a `c2pa.created` action with an AI-generated source type |
+| `C2PA_CAPTURE` | `Trusted`; active manifest has a `c2pa.created` action with a capture source type; no AI-involved source type in any action of the active manifest or of any ingredient (any relationship); for a claim target, the claim-value match below |
+| `META_AI` | `metadata.ai_declarations` non-empty, or a manifest store that is present and not `Trusted` with an AI-generated source type in any action |
 
 Claim-value match for `C2PA_CAPTURE` on a claim target (`ctx.target` starts with `C`):
 
 - `TimeValue`: signed capture times = the `when` of every `c2pa.created` action of the active
-  manifest plus `signed_capture.datetime_original` combined with `offset_time_original`; each
-  must parse with a time zone (ISO 8601 for `when`; EXIF `YYYY:MM:DD HH:MM:SS` + `±HH:MM`);
-  times without a zone are ignored; at least one must remain and all must lie in
-  `[value.start, value.end]`.
+  manifest plus `signed_capture.datetime_original` (with `offset_time_original` when it is in
+  EXIF form); each must parse with a time zone; times without a zone, and values that do not
+  parse, are ignored (never raised: a raise would be a predicate error); at least one must
+  remain and all must lie in `[value.start, value.end]`.
 - `PlaceValue` with `lat`/`lon`/`radius_m`: `signed_capture.gps_lat/gps_lon` present and
   `haversine_m(...) <= radius_m` (R = 6 371 008.8 m).
 - Any other value (`None`, name-only place): no `C2PA_CAPTURE`.
@@ -58,7 +61,9 @@ Claim-value match for `C2PA_CAPTURE` on a claim target (`ctx.target` starts with
 
 Record checks before any tag: the record validates as `IntakeFile` (else raise: a predicate
 error, ADR-0012); its `sha256` appears in the envelope's `inputs` with a path under `input/`
-(else no tags). A pointer other than `/result/files/<i>` (including none and `/result`): no
+(else no tags); the envelope's `result.tools.trust_list_sha256` and `ai_rules_sha256` equal
+those of the installed bundled files (else no tags: ADR-0013 section 8, so a skill update or an
+intake run against other anchors changes the recomputed tags). A pointer other than `/result/files/<i>` (including none and `/result`): no
 tags, no warning.
 
 ## Acceptance criteria
@@ -66,6 +71,9 @@ tags, no warning.
 1. Table tests: each row of the table yields its tag, and each single condition removed (state
    `Valid` or `Invalid`, no `c2pa.created`, source type `negativeFilm`, an AI ingredient, a
    composite type) removes it; `compositeWithTrainedAlgorithmicMedia` yields neither C2PA tag.
+   `C2PA_AI` holds for an AI root edited by a trusted editor (`parentOf`), and not for a real
+   photo with an AI `componentOf` ingredient, a chain with an untrusted or invalid link, or a
+   chain longer than 16 links (that photo gets no `C2PA_CAPTURE` either).
 2. `META_AI` for each declaration rule, and for a `Valid` (untrusted) manifest declaring
    `trainedAlgorithmicMedia`; not for a `Trusted` one (that is `C2PA_AI`).
 3. A record with both a trusted capture and an AI declaration yields `C2PA_CAPTURE` and
@@ -89,6 +97,9 @@ tags, no warning.
 11. `board.py` imports no c2pa, Pillow or numpy when loading predicates (subprocess check of
     `sys.modules` after `board.py check`).
 12. `evidence-auditor` run; successful attacks become tests.
+13. A record whose `tools.trust_list_sha256` or `tools.ai_rules_sha256` differs from the
+    installed files yields no tags; changing the bundled file after adding the item gives
+    `GATES_CHANGED` in `check`.
 
 ## Out of scope
 

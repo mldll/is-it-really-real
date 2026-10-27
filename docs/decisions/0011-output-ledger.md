@@ -48,14 +48,25 @@ one written by `intake.py`. Four backlog items describe the gaps:
      note, as an envelope of another run does today.
    - Test schemas (`irr.test/*`) follow the same rules; tests write their envelopes through
      `RunDir.write_output`, or record them with a test helper.
-5. **Declared families (B-024).** Each output schema declares the method families it measures,
-   next to its gate predicates (`register_families(schema, families)` in `irr_common.gates`). A
-   `computed` item's family must be one declared by the cited schema (refused at add time, exit
-   2; violation `FAMILY_UNDECLARED` in `check`). A schema without declared families cannot be
-   cited as `computed`. `irr.intake/1` declares `c2pa`, `metadata` and `jpeg`; later milestones
-   declare theirs in their `-00` specs. `irr.test/*` accepts any family (tests of the board
-   need arbitrary families).
-6. **No re-run at verdict time for M2 outputs.** `board.py verdict` does not re-run `intake.py`
+5. **One output, one group (B-024).** `computed` items that cite the same output file count as
+   one group per target and direction, whatever their family or pointer: the group key of
+   section 5 becomes `(target, direction, canonical origin, cited file)` for `computed` items
+   (unchanged for other kinds). Only the group's maximum strength counts. So one `intake.json`
+   cannot be counted twice by citing it under two families (which would also lift a lone
+   signed manifest to `high` confidence, against Q3 of `docs/BOARD-WALKTHROUGH.md`).
+6. **Declared families and origins per schema.** Each output schema declares, next to its gate
+   predicates in `irr_common.gates`, the method families it measures
+   (`register_families(schema, families)`) and, for schemas that measure only the subject, the
+   origin its evidence must carry (`register_origin(schema, "subject")`). A `computed` item's
+   family must be one declared by the cited schema; an item of any kind citing a schema with a
+   declared origin must carry that origin. Both are refused at add time (exit 2) and reported
+   by `check` (`FAMILY_UNDECLARED`, `ORIGIN_MISMATCH`). A schema without declared families
+   cannot be cited as `computed`. `irr.intake/1` and `irr.keyframes/1` declare origin
+   `subject`; `irr.intake/1` declares families `c2pa`, `metadata` and `jpeg`; later milestones
+   declare theirs in their `-00` specs. `irr.test/*` accepts any family and origin (tests of
+   the board need arbitrary ones). This is the first part of backlog B-013 (origins derived
+   from the cited file) for outputs that measure the subject itself.
+7. **No re-run at verdict time for M2 outputs.** `board.py verdict` does not re-run `intake.py`
    or `keyframes.py`. Re-running would make `board.py` depend on exiftool, c2pa-python and
    ffmpeg, and a newer exiftool changes the output without the subject changing, so a
    comparison would report false differences. M6-00 decides whether `report.py` re-runs intake
@@ -73,16 +84,22 @@ one written by `intake.py`. Four backlog items describe the gaps:
 - Every script must write through `RunDir.write_output`; a script that calls `write_envelope`
   directly produces outputs the board ignores (a test in `tests/test_repo_contracts.py` checks
   that skill scripts do not call `write_envelope`).
-- One output still counts once per declared family: `intake.json` can support `H:ai_generated`
-  through `c2pa` and `metadata` in two groups. These are two different measurements of the
-  file (a signed manifest and unsigned fields), which section 5 allows (Q4 of
-  `docs/BOARD-WALKTHROUGH.md`). The `META_AI` corroboration rule (ADR-0013) keeps them from
-  corroborating each other.
+- Q4 of `docs/BOARD-WALKTHROUGH.md` (one origin counts once per method) still holds across
+  outputs and kinds: a `firstseen.json` and a quoted page from the same site are two groups.
+  Within one output the methods collapse: a signed manifest and unsigned fields in one
+  `intake.json` count once for a target. The tags of both still count (gates and conflicts
+  read tags, not groups).
+- Evidence citing `intake.json` always has origin `subject`, so the `META_AI` corroboration
+  rule of ADR-0013 (another origin) cannot be met by relabelling a reading of the same file.
+- Thumbnails and keyframe PNGs are not envelopes and not in the ledger; an M3 output that
+  measures them traces to the subject only by listing the keyframes envelope (or intake
+  envelope) among its `inputs` (backlog B-047, M3-00).
 - Existing tests that cite hand-written `irr.test/1` envelopes must record them; the strict
   xfail of B-024 becomes a passing test (an undeclared family is refused).
 - `docs/EVIDENCE-RULES.md` changes: section 4 (`computed` cites a traced output of a declared
-  family), section 7 (only traced outputs yield tags), section 9 (`OUTPUT_UNTRACED`,
-  `FAMILY_UNDECLARED`). Task M2-10 builds the recording side (no rule change); task M2-11
+  family), section 5 (grouping of `computed` items by cited file; declared origins), section 7
+  (only traced outputs yield tags), section 9 (`OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`,
+  `ORIGIN_MISMATCH`). The walkthrough output is regenerated if a scenario changes. Task M2-10 builds the recording side (no rule change); task M2-11
   enforces the rules on the board, and its PR stays open until the maintainer approves.
 
 ## Alternatives considered
@@ -91,7 +108,8 @@ one written by `intake.py`. Four backlog items describe the gaps:
   the agent can read it; no stronger than the ledger, and more machinery.
 - **Families derived from the pointer** (each schema maps result paths to families). Exact, but
   every schema would need a path table; declared sets bound the count with one line per schema.
-- **One group per cited file for `computed` items** (ignore the family). Simple, but two
-  different measurements in one output (signed manifest and unsigned metadata) would count once,
-  against the maintainer's Q4 decision to count one origin once per method.
-- **Re-run intake in `verdict`.** See decision 6.
+- **Count one output once per declared family.** Keeps Q4 inside an output, but the same tagged
+  record cited under two families doubles its weight and reaches `high` confidence alone.
+- **Declared families only, without the origin rule.** Origins of `computed` and `read` items
+  are typed by the agent, so a reading of `intake.json` could pose as an independent source.
+- **Re-run intake in `verdict`.** See decision 7.

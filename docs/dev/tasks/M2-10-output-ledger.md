@@ -25,8 +25,10 @@ scripts so they write through it from the start.
 - `docs/SCRIPT-CONTRACT.md` section 4: outputs are written with `RunDir.write_output`;
   `docs/ARCHITECTURE.md`: run directory tree gains `.irr/outputs.jsonl`, module list gains
   `outputs.py`.
-- `tests/test_irr_common_outputs.py`; repo-contract test that no skill script except
-  `irr_common/outputs.py` and `irr_common/envelope.py` calls `write_envelope`.
+- `tests/test_irr_common_outputs.py`; repo-contract test that under `skills/` only
+  `irr_common/envelope.py` (definition), `irr_common/rundir.py` (`write_output`) and
+  `irr_common/board_store.py` (`board.json`, which is not an output to cite) call
+  `write_envelope`; `board.py` and every other script write through `RunDir.write_output`.
 
 ## Interface
 
@@ -81,7 +83,7 @@ class RunDir:
 5. A malformed ledger line is reported with its line number (exit 2); a missing ledger reads
    as empty.
 6. `board.py verdict` records `report/verdict.json` in the ledger.
-7. Repo contract: no skill script calls `write_envelope` outside `irr_common`.
+7. Repo contract: the allowlist above holds (`board.py`'s current direct call is replaced).
 8. Determinism: the same sequence of writes gives a byte-identical ledger.
 
 ## Out of scope

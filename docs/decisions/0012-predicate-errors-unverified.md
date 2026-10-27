@@ -26,9 +26,13 @@ predicate, an output written by an older version of a script.
 - The report carries one note per affected item:
   `predicate error: E<n> (<file>): gate tags unknown (<schema>); the verdict is UNVERIFIED until
   the error is fixed`.
-- `check` still exits 0: a predicate error is a defect of the skill or of an output, not a
-  violation by the board's content, and `verdict` still writes `report/verdict.json` so the
-  report can show it.
+- `check` still exits 0 for the error itself: a predicate error is a defect of the skill or of
+  an output, not a violation by the board's content, and `verdict` still writes
+  `report/verdict.json` so the report can show it. An item added while its predicate worked
+  stores its tags; if the predicate fails later (a skill update under the run), the recomputed
+  tags are empty and differ from the stored ones, which is the violation `GATES_CHANGED`
+  (ADR-0009), so `verdict` refuses and the remedy is a new run. Only an error present since the
+  item was added (stored tags empty too) reaches the `UNVERIFIED` rule above.
 - `derive_verdict` receives the set of evidence IDs with predicate errors from `check_board`
   (a new argument; `board.py verdict` passes it through).
 - `docs/EVIDENCE-RULES.md` section 8.3 gets a new step 0 before the precedence list, and a new

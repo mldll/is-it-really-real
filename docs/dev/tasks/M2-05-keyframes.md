@@ -48,11 +48,23 @@ def extract_keyframes(run: RunDir, file: InputRef, *, scene: float = 0.30,
     """Writes the PNG frames and the envelope (RunDir.write_output); returns result and path."""
 ```
 
+- **Container first.** The file is sniffed (`irr_common.media.sniff_media_type`, M2-01); only
+  `video/mp4`, `video/quicktime` and `video/webm` are accepted (exit 2 otherwise). ffprobe and
+  ffmpeg are always called with `-protocol_whitelist file` and the demuxer forced from the
+  sniffed type (`-f mov` for MP4/QuickTime, `-f matroska` for WebM), so a playlist or concat
+  file (HLS, ffconcat) can never make them open URLs or other local files.
 - ffprobe: `-v error -print_format json -show_format -show_streams`; the first video stream is
-  used. ffmpeg: one decoding pass selecting frame 0 and frames with scene score above `scene`
-  (`select='eq(n,0)+gt(scene,S)'`, `-vsync vfr`, `showinfo` or `metadata=print` for
-  timestamps), `-nostdin`, frames decoded with rotation applied, written to a temporary
-  directory inside the run and moved into place after deduplication.
+  used; duration and frame size are checked against the limits before decoding.
+- **Pass 1, timestamps only:** ffmpeg selects frame 0 and frames whose scene score is above
+  `scene` (`select='eq(n,0)+gt(scene,S)'`, `metadata=print:file=-`, output `-f null -`,
+  `-nostdin`); no frame is written. At most `MAX_CANDIDATES = 400` timestamps are read (more:
+  `capped=True`, the first 400 by time kept, a warning).
+- **Pass 2, frames:** candidates are thinned to at most `3 * max_frames`, evenly by time (frame
+  0 kept); each is extracted with its own call (`-ss <t>` after `-i` for an accurate seek,
+  `-frames:v 1`, rotation applied, PNG) into a temporary directory inside the run, so at most
+  `3 * max_frames` files of at most `MAX_FRAME_PIXELS` each are ever written. Kept frames are
+  moved into place after deduplication; the temporary directory is removed on every exit
+  path.
 - Fill: if fewer than 3 frames were selected and the video is longer than 3 s, frames at 25, 50
   and 75 % of the duration are added (`reason: "fill"`).
 - Dedupe: a frame within pHash distance `dedupe` of an already kept frame is dropped (counted).
@@ -78,6 +90,11 @@ def extract_keyframes(run: RunDir, file: InputRef, *, scene: float = 0.30,
 6. Determinism on one machine: two runs give identical results (frame hashes included).
 7. No shell, argument lists only; a file name with spaces and non-ASCII characters works.
 8. `--help` contains the "does not mean" sentences above.
+9. An HLS playlist (`#EXTM3U` with an `http://127.0.0.1:<port>/` segment served by the test)
+   and an ffconcat file naming another local file, both stored as subject files with a `.mp4`
+   name: exit 2, and the test server receives no request.
+10. A video whose pass 1 yields more than 400 scene changes (synthetic flicker) writes at most
+    `3 * max_frames` PNGs in total and reports `capped=True`.
 
 Tests that need ffmpeg use `requires_tool("ffmpeg", "ffprobe")` (M2-09).
 

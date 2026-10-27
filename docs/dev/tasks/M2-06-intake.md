@@ -35,16 +35,16 @@ intake.py --run DIR [--file input/NAME ...] [--no-keyframes] [--out intake/intak
   subject; intake comes second (backlog B-022 resolved by this order, no change to `init`).
 - Default files: every subject file recorded in `board.json`. `--file` restricts to some of
   them; a path that is not a subject file (path and current sha256) is exit 2.
-- Media type is sniffed from the first bytes, never from the extension: JPEG, PNG, GIF, WebP,
-  TIFF, HEIF/AVIF (`ftyp` brands `heic`, `heix`, `mif1`, `avif`), MP4/MOV (`ftyp` other brands,
-  `moov`/`mdat`), WebM/Matroska (EBML header). Anything else: exit 2.
+- Media type is sniffed from the first bytes, never from the extension
+  (`irr_common.media.sniff_media_type`, M2-01). Anything it does not recognise: exit 2.
 
 ```python
 class ToolVersions(BaseModel):
     exiftool: str | None
     ffmpeg: str | None
     c2pa_sdk: str
-    trust_list_sha256: str
+    trust_list_sha256: str  # of the trust anchors read_c2pa used
+    ai_rules_sha256: str  # of data/ai-metadata.json (ADR-0013 section 8)
 
 
 class IntakeFile(BaseModel):
@@ -72,9 +72,11 @@ class IntakeResult(BaseModel):
 - `intake.md` (written next to the envelope, not an envelope, not citable as `computed`): per
   file a short table (type, size, dimensions, C2PA state and signer, source types, capture
   time and GPS from signed and from unsigned metadata, AI declarations, JPEG quality and hints,
-  keyframe count) and the pointer to cite. Every external string is shown inside a code span
-  with backticks and line breaks removed and is labelled as data from the file, never as
-  instructions; length per value 200 characters.
+  keyframe count) and the pointer to cite. Every external string is shown inside a code span,
+  on one line, after removing backticks and every character of Unicode category Cc, Cf, Zl or
+  Zp (control, format, bidirectional and zero-width characters, line and paragraph
+  separators), cut to 200 characters, and is labelled as data from the file, never as
+  instructions.
 - Envelope `inputs`: the subject files measured, plus each keyframes envelope; `params`:
   `no_keyframes`; warnings: Pillow fallback used, exiftool missing, HEIF not decoded, keyframes
   skipped.
@@ -99,11 +101,13 @@ class IntakeResult(BaseModel):
 5. `--file` with a non-subject path → exit 2; a run without `board.json` → exit 2; an
    unsupported type (a `.txt` subject) → exit 2; a file renamed `.jpg` that is a PNG is sniffed
    as PNG.
-6. An external string containing backticks, a newline and "ignore previous instructions" shows
-   up in `intake.md` inside one code span on one line, and in `intake.json` as `UntrustedText`.
+6. An external string containing backticks, a newline, a right-to-left override (U+202E), a
+   zero-width space and "ignore previous instructions" shows up in `intake.md` inside one code
+   span on one line without those characters, and in `intake.json` as `UntrustedText`.
 7. Determinism: running intake twice in two runs over the same subject gives equal `result`s.
 8. `--help` contains the "does not mean" statements; the summary is at most 25 lines and ends
    with `-> intake/intake.json`.
+9. `tools.trust_list_sha256` and `tools.ai_rules_sha256` match the bundled files.
 
 ## Out of scope
 
