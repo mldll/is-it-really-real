@@ -1,8 +1,8 @@
 """Adversarial tests for M1-05 status and verdict derivation (`board_rules.derive_verdict`).
 
 Each test is an attack that produced a verdict, status or confidence that
-docs/EVIDENCE-RULES.md section 8 does not allow (or, for strict `xfail` tests, one the rules as
-written allow but should not; the reason names the owner). The docstring names the rule.
+docs/EVIDENCE-RULES.md section 8 does not allow (the last section: attacks the M1-05 rules allowed,
+closed by ADR-0008). The docstring names the rule.
 Boards are built directly and gate tags are passed to `derive_verdict` as the recomputed tags
 (evidence ID -> tags), the way `check` and `verdict` will pass them.
 
@@ -179,16 +179,9 @@ def test_missing_note_does_not_show_a_ratio_that_meets_the_threshold(
     assert not any(shown in n for n in below), below
 
 
-# --- Rule gaps (strict xfail, owner named) ----------------------------------------------------
+# --- Rule gaps closed by ADR-0008 ---------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap, owned by M2-00 [ARCH] (C2PA handling and the META_AI condition): 8.1 "
-    "step 1 makes only C2PA_AI/ORIGIN_AI conflict with C2PA_CAPTURE, so unsigned AI metadata "
-    "overrides a valid signed capture manifest; the maintainer decides whether META_AI against "
-    "a C2PA_CAPTURE gate item is a CONFLICT or blocks AI_GENERATED",
-)
 def test_unsigned_ai_metadata_does_not_override_a_signed_capture_manifest() -> None:
     """Section 8.1 step 1 (conflict) and ADR-0004 (false confidence is worse than no verdict).
 
@@ -210,12 +203,6 @@ def test_unsigned_ai_metadata_does_not_override_a_signed_capture_manifest() -> N
     assert report.verdict != "AI_GENERATED", (report.confidence, report.notes)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap, [ARCH] for the maintainer (M1-08 board walkthrough): 8.3 step 5 needs "
-    "every time, place and event claim SUPPORTED, which holds vacuously on a board without "
-    "such claims, so AUTHENTIC (the media is what it claims to be) needs no claim checked",
-)
 @pytest.mark.parametrize("claims", [(), ("source",), ("other",)])
 def test_authentic_needs_a_checked_context_claim(claims: tuple[str, ...]) -> None:
     """Section 8.3 step 5 and I10 (AUTHENTIC only with every time, place and event claim

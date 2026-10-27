@@ -140,9 +140,12 @@ thresholds compare exact ratios instead of `TargetScore.score` (Decision 9).
   `C2PA_AI`/`ORIGIN_AI` conflict with a capture. Decide whether that is a `CONFLICT` or blocks
   `AI_GENERATED`. Strict `xfail`
   `test_unsigned_ai_metadata_does_not_override_a_signed_capture_manifest`.
+  → Decided 2026-10-27: `CONFLICT` (ADR-0008); the test passes.
 - (M1-08 [ARCH]) 8.3 step 5 holds vacuously without time, place or event claims: one
   `C2PA_CAPTURE` item gives `AUTHENTIC` with the claimed context untested. Strict `xfail`
   `test_authentic_needs_a_checked_context_claim`.
+  → Decided 2026-10-27: `AUTHENTIC` needs at least one context claim (ADR-0008); the test
+  passes.
 - (M2-00) The `C2PA_CAPTURE` predicate must check the manifest's capture time or place
   against the claim's value, since 8.2 lets that tag alone make a time or place claim
   `SUPPORTED`.
@@ -154,3 +157,4 @@ thresholds compare exact ratios instead of `TargetScore.score` (Decision 9).
   than 0 (or some minimum) to count as an origin. The same applies to the tag carrier itself: a
   computed `EARLIER_COPY` item of strength 1.0 plus three observed items (−3.30) gives
   `OUT_OF_CONTEXT` with all the weight from observed items.
+  → Decided 2026-10-27: gate items need a strength above 1 (ADR-0008).

@@ -313,10 +313,12 @@ Confidence = Literal["high", "medium", "none"]
 # Section 8.0: only items of these kinds can satisfy a gate (or count for the conflict check).
 GATE_KINDS: frozenset[EvidenceKind] = frozenset({"computed", "read"})
 _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_MATCH)
-_AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI)  # also the conflict partners (8.1 step 1)
+_AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI)
+# 8.1 step 1: tags that conflict with C2PA_CAPTURE (unsigned META_AI too, ADR-0008).
+_CONFLICT_AI_TAGS = (*_AI_STRONG_TAGS, GateTag.META_AI)
 _AUTH_TAGS = (GateTag.C2PA_CAPTURE, GateTag.ORIGIN_TRACED)
 _C2PA_TAGS = frozenset({GateTag.C2PA_CAPTURE, GateTag.C2PA_AI})
-_CONFLICT_TAGS = frozenset({GateTag.C2PA_CAPTURE, *_AI_STRONG_TAGS})
+_CONFLICT_TAGS = frozenset({GateTag.C2PA_CAPTURE, *_CONFLICT_AI_TAGS})
 # Claims that `AUTHENTIC` needs SUPPORTED (8.3 step 5, I10); claims C2PA_CAPTURE can support.
 _AUTHENTIC_CLAIM_KINDS = frozenset({"time", "place", "event"})
 _C2PA_CLAIM_KINDS = frozenset({"time", "place"})
@@ -343,10 +345,10 @@ _HUNDRED = Fraction(100)
 class GateUse(BaseModel):
     """A gate tag that satisfied a gate of the verdict, and the gate items carrying it.
 
-    `target` is the status's target and `evidence_ids` the `computed` or `read` items for that
-    target, in the gate's direction, that carry `tag` (section 8.0); `origins` are their
-    canonical origins. `corroborated_by` is used by `META_AI` only: the other supporting
-    `computed` or `read` items for `H:ai_generated` in a group other than a `META_AI` item's
+    `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
+    strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
+    `origins` are their canonical origins. `corroborated_by` is used by `META_AI` only: the
+    other supporting gate items for `H:ai_generated` in a group other than a `META_AI` item's
     (8.1 step 2). A gate use says which files the rules relied on, not that they are right.
     """
 
@@ -433,11 +435,15 @@ class _View:
         return self.tags.get(item.id, frozenset())
 
     def gate_items(self, target: str, direction: Direction) -> list[Evidence]:
-        """Section 8.0: the `computed` or `read` items for `target` in `direction`."""
+        """Section 8.0: the `computed` or `read` items for `target` in `direction` with a
+        strength above 1 (an item of strength 1 adds no weight, ADR-0008)."""
         return [
             e
             for e in self.evidence
-            if e.kind in GATE_KINDS and e.target == target and e.direction == direction
+            if e.kind in GATE_KINDS
+            and e.strength > 1.0
+            and e.target == target
+            and e.direction == direction
         ]
 
     def carrying(self, items: Iterable[Evidence], tag: GateTag) -> list[Evidence]:
@@ -501,10 +507,11 @@ def _below(status: str, view: _View, target: str) -> str:
 
 
 def _conflict(view: _View) -> tuple[bool, str]:
-    """8.1 step 1: C2PA_CAPTURE and C2PA_AI/ORIGIN_AI on any `computed` or `read` items."""
+    """8.1 step 1: C2PA_CAPTURE and C2PA_AI/ORIGIN_AI/META_AI on any `computed` or `read`
+    items, whatever their target, direction and strength (8.0, exception)."""
     strong = [e for e in view.evidence if e.kind in GATE_KINDS]
     capture = view.carrying(strong, GateTag.C2PA_CAPTURE)
-    ai = [(tag, c) for tag in _AI_STRONG_TAGS if (c := view.carrying(strong, tag))]
+    ai = [(tag, c) for tag in _CONFLICT_AI_TAGS if (c := view.carrying(strong, tag))]
     if not capture or not ai:
         return False, ""
     shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in ai)
@@ -533,9 +540,9 @@ def _ai_generated(view: _View) -> _Check:
     missing: list[str] = []
     if not uses:
         text = (
-            "missing: AI_GENERATED needs a supporting computed or read item for H:ai_generated "
-            "carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting computed "
-            "or read group of a different origin or family"
+            "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
+            "1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another "
+            "supporting gate item in a group of a different origin or family"
         )
         if meta:
             text += f" (META_AI on {', '.join(_ids(meta))} has no such group)"
@@ -552,8 +559,8 @@ def _manipulated(view: _View) -> _Check:
     missing: list[str] = []
     if not uses:
         missing.append(
-            "missing: MANIPULATED needs a supporting computed or read item for H:manipulated "
-            "carrying LOCAL_EDIT"
+            "missing: MANIPULATED needs a supporting gate item (computed or read, strength above "
+            "1) for H:manipulated carrying LOCAL_EDIT"
         )
     if view.ratio(target) < _TEN:
         missing.append(_below("MANIPULATED", view, target))
@@ -569,8 +576,8 @@ def _authentic_capture(view: _View) -> _Check:
     missing: list[str] = []
     if not uses:
         missing.append(
-            "missing: AUTHENTIC needs a supporting computed or read item for H:authentic "
-            "carrying C2PA_CAPTURE or ORIGIN_TRACED"
+            "missing: AUTHENTIC needs a supporting gate item (computed or read, strength above 1) "
+            "for H:authentic carrying C2PA_CAPTURE or ORIGIN_TRACED"
         )
     if view.ratio(target) < _TEN:
         missing.append(_below("AUTHENTIC", view, target))
@@ -590,8 +597,8 @@ def _contradicted(view: _View, claim: Claim) -> _Check:
     missing: list[str] = []
     if not uses:
         missing.append(
-            "missing: OUT_OF_CONTEXT needs a contradicting computed or read item with "
-            f"EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim {claim.id}"
+            "missing: OUT_OF_CONTEXT needs a contradicting gate item (computed or read, strength "
+            f"above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim {claim.id}"
         )
     if view.ratio(claim.id) > 1 / _TEN:
         missing.append(
@@ -622,11 +629,11 @@ def _supported(view: _View, claim: Claim) -> _Check:
         )
     if len(origins) < 2 and not uses:
         text = (
-            "supporting computed or read evidence from two distinct canonical origins "
-            f"(it has {len(origins)})"
+            "supporting gate items (computed or read, strength above 1) from two distinct "
+            f"canonical origins (it has {len(origins)})"
         )
         if claim.kind in _C2PA_CLAIM_KINDS:
-            text += ", or a supporting computed or read item carrying C2PA_CAPTURE"
+            text += ", or a supporting gate item carrying C2PA_CAPTURE"
         missing.append(text)
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
@@ -646,7 +653,9 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
 
 
 def _not_counted(view: _View) -> list[str]:
-    """`not counted:` notes for tags that cannot satisfy a gate where they are (section 8.0).
+    """`not counted:` notes for tags that cannot satisfy a gate where they are (section 8.0):
+    on a weak kind, at strength 1, for a target not on the board, or at a target or direction
+    where the tag decides nothing.
 
     Items with the same tag, target, direction and reason share one note. NEAR_DUP gets none:
     no gate uses it anywhere (it feeds the predicates of other tags).
@@ -671,6 +680,11 @@ def _not_counted(view: _View) -> list[str]:
                 )
             elif item.target.startswith("C") and item.target not in view.claims:
                 reason = f"{where}, which is not a claim on the board"
+            elif counts and item.strength <= 1.0:
+                extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
+                reason = (
+                    f"{where} at strength 1, which adds no weight and counts for no gate{extra}"
+                )
             elif not counts:
                 extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
                 reason = f"{where}; {tag} counts only on items {place}{extra}"
@@ -720,7 +734,7 @@ def _missing(
     if conflict:
         notes.append(
             "missing: every verdict needs the conflict resolved: C2PA_CAPTURE cannot hold "
-            "together with C2PA_AI or ORIGIN_AI; check which cited file is wrong"
+            "together with C2PA_AI, ORIGIN_AI or META_AI; check which cited file is wrong"
         )
     claims = list(view.claims.values())
     # Relevant scores as exact likelihood ratios (the order of ratios is the order of scores).
@@ -745,6 +759,11 @@ def _missing(
         candidates.append((None, ["missing: OUT_OF_CONTEXT needs a claim to contradict"]))
     required = [c for c in claims if c.kind in _AUTHENTIC_CLAIM_KINDS]
     authentic_missing = list(authentic.missing)
+    if not required:
+        authentic_missing.append(
+            "missing: AUTHENTIC needs at least one time, place or event claim; the claimed "
+            "context was not tested"
+        )
     for claim in required:
         if supported[claim.id].missing:
             authentic_missing.append(
@@ -835,7 +854,11 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
             levels.append(_confidence(view, uses, view.ratio(cid)))
         # One contradicted claim decides; the verdict holds as well as its best justification.
         confidence = "high" if "high" in levels else "medium"
-    elif integrity == "AUTHENTIC_CAPTURE" and all(statuses[c.id] == "SUPPORTED" for c in required):
+    elif (
+        integrity == "AUTHENTIC_CAPTURE"
+        and required  # without a context claim the context was never tested (ADR-0008)
+        and all(statuses[c.id] == "SUPPORTED" for c in required)
+    ):
         verdict = "AUTHENTIC"
         deciding = list(authentic.uses)
         for claim in required:

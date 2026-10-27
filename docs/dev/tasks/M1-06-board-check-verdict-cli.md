@@ -41,8 +41,9 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
 
 Violation codes: `FILE_MISSING`, `FILE_CHANGED`, `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`,
 `QUOTE_MISSING`, `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `GATES_CHANGED`.
-Warning codes: `CLAIM_UNTESTED`, `WEAK_ONLY` (only observed/inferred/detector support),
-`INTEGRITY_CONFLICT`, `STRENGTH_CLAMPED`, `PREDICATE_ERROR`.
+Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM` (no time, place or event claim on the
+board, ADR-0008), `WEAK_ONLY` (only observed/inferred/detector support), `INTEGRITY_CONFLICT`,
+`STRENGTH_CLAMPED`, `PREDICATE_ERROR`.
 
 ## Acceptance criteria
 
