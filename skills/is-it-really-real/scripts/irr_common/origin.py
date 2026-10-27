@@ -11,8 +11,10 @@ only, with no network fetch and no cache on disk. Hosts under a private suffix (
 one origin, which can understate independence but never overstates it. Internationalised
 names (and `xn--` A-labels, decoded first) are converted with Python's IDNA 2003 codec
 (`fa\u00df.de` and `xn--fa-hia.de` both become `fass.de`, unlike browsers), which can merge
-distinct sources but gives one source one key. A newer tldextract
-may ship a newer list, which can change the canonical form of a rare domain.
+distinct sources but gives one source one key. tldextract is pinned exactly (`pyproject.toml`
+and every script header that needs it): a newer suffix list can change the canonical form of a
+rare domain, and a board whose stored origins are no longer canonical does not load. The list
+therefore changes only with a skill release that bumps the pin.
 """
 
 import functools

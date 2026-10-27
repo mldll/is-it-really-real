@@ -8,12 +8,14 @@ requires-python = ">=3.11"
 # Runtime dependencies of the skill scripts. Every script also declares its own
 # dependencies in a PEP 723 header; scripts/dev/check_inline_deps.py (task M0-07)
 # keeps the two in sync. Add dependencies with `uv add <pkg>`.
+# tldextract is pinned exactly: its bundled Public Suffix List decides the canonical origin
+# keys stored in board.json, which must not change under a run (tests/test_repo_contracts.py).
 dependencies = [
     "httpx>=0.27",
     "numpy>=1.26",
     "pillow>=10.3",
     "pydantic>=2.7",
-    "tldextract>=5.3",
+    "tldextract==5.4.0",
 ]
 
 [dependency-groups]

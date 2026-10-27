@@ -32,6 +32,22 @@ def read_frontmatter(path: Path) -> dict[str, str]:
     return fields
 
 
+def test_tldextract_is_pinned_exactly_everywhere() -> None:
+    """Its bundled suffix list decides the origin keys stored in board.json (origin.py): every
+    declaration pins the same exact version, and that version is the one installed."""
+    import tldextract
+
+    pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    pins = re.findall(r'"tldextract([^"]*)"', pyproject)
+    for script in sorted((SKILL_DIR / "scripts").glob("*.py")):
+        header = script.read_text(encoding="utf-8").split("# ///", 2)[1]
+        pins += re.findall(r'"tldextract([^"]*)"', header)
+    assert pins, "tldextract must be declared"
+    assert all(re.fullmatch(r"==\d+(\.\d+)*", pin) for pin in pins), pins
+    assert len(set(pins)) == 1, f"tldextract pins differ: {pins}"
+    assert tldextract.__version__ == pins[0].removeprefix("==")
+
+
 def test_irr_common_importable_with_version() -> None:
     import irr_common
 
