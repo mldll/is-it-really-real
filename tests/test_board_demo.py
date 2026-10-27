@@ -23,7 +23,7 @@ DEMO = REPO_ROOT / "scripts" / "dev" / "board_demo.py"
 WALKTHROUGH = REPO_ROOT / "docs" / "dev" / "validation" / "M1-08-board-walkthrough.md"
 BLOCK_RE = re.compile(r"<!-- demo-output: scenario (\d+) -->\n```text\n(.*?)\n```", re.DOTALL)
 RUN_ID_RE = re.compile(r"\b[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\b")
-TIMESTAMP_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?")
+CREATED_AT_RE = re.compile(r'"created_at": "[^"]*"')
 
 
 @pytest.fixture(autouse=True)
@@ -34,9 +34,13 @@ def demo_gates() -> Iterator[None]:
 
 
 def normalise(text: str) -> str:
-    """Replace run IDs and timestamps, which AC1 ignores; drop trailing whitespace."""
+    """Replace run IDs and envelope timestamps, which AC1 ignores; drop trailing whitespace.
+
+    Dates inside the data (a claim's value, a copy's `first_seen`) are compared as they are:
+    they are what the scenarios are about.
+    """
     text = RUN_ID_RE.sub("<run-id>", text)
-    text = TIMESTAMP_RE.sub("<timestamp>", text)
+    text = CREATED_AT_RE.sub('"created_at": "<timestamp>"', text)
     return "\n".join(line.rstrip() for line in text.strip().splitlines())
 
 

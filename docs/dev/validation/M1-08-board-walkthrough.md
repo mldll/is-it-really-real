@@ -36,8 +36,12 @@ blocks below no longer match the demo output.
 - **Strength caps per kind:** `computed` 20, `read` 10, `observed` 3, `inferred` 2,
   `detector` 3; all detector items together add at most `ln 5` to a target in each direction.
 - **Gate tags** (`gates ...` after an item) are computed by the board from the cited file.
-  Every status other than `UNVERIFIED`/`UNKNOWN` needs a tag on a `computed` or `read` item of
-  strength above 1 (a gate item).
+  The integrity statuses `AI_GENERATED`, `MANIPULATED` and `AUTHENTIC_CAPTURE` and the claim
+  status `CONTRADICTED` need a tag on a gate item: a `computed` or `read` item of strength
+  above 1 for that target and direction. `SUPPORTED` needs gate items from two origins but no
+  tag (Q5), and the conflict check reads tags on every `computed` or `read` item.
+- **Confidence** `high` needs the deciding score at least `2T` and the items that carry the
+  deciding tag from two origins (or a C2PA tag); otherwise a reached verdict is `medium`.
 - **Demo predicates.** The production predicates arrive with their output schemas in M2
   (`C2PA_*`, `META_AI`) and M3 (`NEAR_DUP`, `EARLIER_COPY`, ...). The demo registers stand-ins
   for the test schema `irr.test/1` that follow the conditions of EVIDENCE-RULES section 7 in
@@ -167,10 +171,11 @@ deciding: EARLIER_COPY for C1 (E1)
 -> <run>/report/verdict.json
 ```
 
-**Why:** the time claim scores -4.605 (`ln 20 + ln 5`, the computed item and the quote
-are different groups) and a contradicting gate item carries `EARLIER_COPY`, so `C1` is
-`CONTRADICTED` and the verdict is `OUT_OF_CONTEXT`; confidence is `medium`, not `high`,
-because both items come from one origin.
+**Why:** the time claim scores -4.605 (`ln 20 + ln 5`, exactly `-2T`: the computed item and
+the quote are different groups) and a contradicting gate item carries `EARLIER_COPY`, so `C1`
+is `CONTRADICTED` and the verdict is `OUT_OF_CONTEXT`; confidence is `medium`, not `high`,
+because only E1 carries the deciding tag, so the deciding items come from one origin (the
+quote would not count for `high` even from another site).
 
 ## Scenario 3: Signed AI provenance
 
@@ -497,8 +502,9 @@ Each question names the current rule, what the scenarios show, and the trade-off
 ### Q1. Threshold `T` for a status
 
 **Current:** `T = ln 10`: a status needs a likelihood ratio of at least 10 for (or against) the
-target; confidence `high` needs `2T` (ratio 100). Scenarios 1-4 sit just above or below it
-(2.708, -4.605, 2.996, 2.773 then 1.386).
+target; confidence `high` needs `2T` (ratio 100). The scenarios sit close to these lines:
+2.708, 2.996 and 2.773 just above `T`, 1.386 below it, and -4.605 exactly at `-2T`
+(scenario 2: the comparison is exact, so a ratio of exactly 1/100 counts).
 
 **Trade-off:** a higher `T` (e.g. `ln 20`) gives fewer wrong verdicts but more `UNVERIFIED`
 results, and a single `read` item (cap 10) could no longer meet it alone; a lower `T` lets
@@ -511,14 +517,16 @@ corroboration a gate item needs, not whether weak evidence can decide (it cannot
 
 **Trade-off:** caps bound how much one item can move a score. With a cap of 20, no single item
 reaches `2T` (100), so `high` confidence always needs a second group (scenario 3). Raising
-`computed` to 100 would let one cryptographically signed result be `high` on its own, but also
-any other single computed output (a weather check, a match score) once its tag exists. Lowering
-`read` would make quotes from one page count less against a measured result.
+`computed` to 100 would let one signed C2PA result be `high` on its own (the C2PA tag replaces
+the second origin). For other tags `high` still needs a second tagged item from another
+origin, but that item could then be as weak as strength 1.01, and any one computed item could
+outweigh much more contradicting evidence. Lowering `read` would make quotes from one page
+count less against a measured result.
 
 ### Q3. Confidence of a lone C2PA result
 
-**Current:** `high` needs the gate satisfied by two canonical origins **or a C2PA tag**, and the
-deciding score at least `2T`. A lone valid C2PA AI manifest (scenario 3) scores `ln 20` and is
+**Current:** `high` needs the items that satisfy the gate (those carrying the deciding tag)
+from two canonical origins **or a C2PA tag**, and the deciding score at least `2T`. A lone valid C2PA AI manifest (scenario 3) scores `ln 20` and is
 `medium`, so the C2PA exception for origins never applies without more evidence.
 
 **Trade-off:** options are (a) keep: a signed manifest proves who signed it, not that the
@@ -536,8 +544,8 @@ In scenario 2 the earlier copy on example.net counts as `computed/firstseen` (20
 **Trade-off:** counting per method rewards checking a source in more than one way (the date
 in the page text and the archive date are separate facts); counting each origin once per target
 and direction (largest item only) is stricter about "one source, one vote" but discards real
-corroboration within a source. Confidence already requires two origins for `high`, which limits
-the effect.
+corroboration within a source. Confidence `high` already requires two origins among the
+items carrying the deciding tag, which limits the effect on confidence but not on the status.
 
 ### Q5. Gates for `SUPPORTED` claims
 
@@ -565,7 +573,8 @@ gives `AUTHENTIC_CAPTURE` with a secondary finding.
 
 ### Q7. Detector influence
 
-**Current:** detector items never carry a gate, each is capped at 3, and all of them together
+**Current:** detector items never satisfy a gate (a tag on them is listed as not counted),
+each is capped at 3, and all of them together
 add at most `ln 5` per direction. Scenario 1 shows two detectors and an observation scoring
 above `T` without any verdict.
 
@@ -578,8 +587,8 @@ almost decorative; a higher one would let them carry even weaker gate items.
 ### Q8. Earlier-copy tolerance
 
 **Current:** `EARLIER_COPY` needs a near-duplicate first seen more than 24 hours before the
-time claim's start (EVIDENCE-RULES section 7, finalised in M3-00; the demo predicate uses the
-same value).
+time claim's start (EVIDENCE-RULES section 7 "default 24 h", to be finalised in M3-00; the
+demo predicate uses the same value).
 
 **Trade-off:** a short tolerance catches recycled photos quickly but risks time zone and
 crawl-date errors on genuine same-day posts; a longer one (e.g. 72 hours) avoids those but
@@ -592,8 +601,13 @@ Markdown source holds text a reader does not see (hidden links, comments, soft h
 quotes need `.txt` or `.json`.
 
 **Trade-off:** keeping the refusal closes a class of hidden-text attacks at the cost of making
-`fetch.py` (M3) convert pages to visible text first, which it does anyway for HTML; reversing
-it needs a Markdown renderer to extract visible text.
+`fetch.py` (M3) convert pages to visible text first; reversing it needs a Markdown renderer to
+extract visible text.
+
+Related mismatch: EVIDENCE-RULES section 4 still says a quote from an `.html` file is matched
+against the visible text extracted by `irr_common`, while the code refuses `.html` (and `.md`)
+for quotes. Either the spec is updated to "`.txt` or `.json` only; `fetch.py` stores the
+visible text as `.txt`", or the code gains HTML text extraction.
 
 ### Q10. Which items the conflict check reads
 
@@ -604,8 +618,9 @@ it needs a Markdown renderer to extract visible text.
 decided with the M2-00 C2PA handling.
 
 **Trade-off:** reading tags on items of every kind closes the gap and costs nothing, since a
-conflict only stops a verdict; the rule would then differ from every other gate, which counts
-only gate items (8.0).
+conflict only stops a verdict. The conflict check already ignores target, direction and
+strength (the 8.0 exception); the change would widen that exception to every kind, so an
+`observed` or `detector` item citing a manifest could also stop a verdict.
 
 ### Q11. The margin of "strength above 1"
 

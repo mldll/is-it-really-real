@@ -58,8 +58,12 @@ Changing rules. Proposed changes go into the PR description as options.
    a rule visible that the maintainer is asked about (Q4, Q5).
 5. **Scenario 5** pairs a signed capture with unsigned XMP AI metadata (`META_AI`) rather than
    `C2PA_AI`: the realistic case, and the one ADR-0008 decided.
-6. The questions also list the two open rule gaps the test suite records as strict xfails
-   (Q10, Q11), so every open `[ARCH]` rule question of M1 is in one place.
+6. The questions also list the two open verdict-rule gaps the test suite records as strict
+   xfails (Q10, Q11). Other open `[ARCH]` items (B-013 origin aliases, invented families,
+   B-020 predicate errors) stay with M2-00 and M3-00, where they are scheduled.
+7. After the `reviewer` pass: the primer, scenario 2, Q1-Q4 state the confidence rule as the
+   code applies it (two origins among the items carrying the deciding tag), and the test
+   normalises only envelope `created_at` values, not the dates the scenarios are about.
 
 ## Outcome
 
@@ -80,3 +84,6 @@ scenario reaches the outcome the spec names; no rule or board code changed.
   detector cap reduced their total (scenario 1: two groups of 3 count as `ln 5`, not `ln 9`);
   the score is right, the summary hides why. `GroupContribution.detector_contribution` is in
   `rank --json` already.
+- EVIDENCE-RULES section 4 says `.html` quotes are matched against extracted visible text, but
+  since M1-07 the code refuses `.html` and `.md` for quotes (walkthrough Q9): align the spec
+  with the code, or add HTML text extraction, at M1-99 or M3-00 (`fetch.py`).

@@ -19,7 +19,8 @@ instead, so tests of a predicate fail fast.
 
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
-`irr.test/1` and are registered inside tests only. A tag says that the file shows the evidence,
+`irr.test/1` and are registered inside tests only (and by the developer walkthrough
+`scripts/dev/board_demo.py`, in its own process). A tag says that the file shows the evidence,
 not that the claim or hypothesis holds: statuses also need the scores (section 8).
 """
 
