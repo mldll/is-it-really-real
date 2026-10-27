@@ -1,8 +1,10 @@
 # M1-08: Board walkthrough
 
-- Status: ready for the maintainer's review
+- Status: approved
 - Prepared by: Claude, 2026-10-27
-- Reviewed by: Maintainer, (date)
+- Reviewed by: Maintainer, 2026-10-27
+- Decision: all current rules kept (Q1-Q11). Q9: the refusal of `.html` and `.md` for quotes
+  stays; the wording of EVIDENCE-RULES section 4 is aligned with it at M1-99.
 
 ## Purpose
 
@@ -605,8 +607,8 @@ quotes need `.txt` or `.json`.
 extract visible text.
 
 Related mismatch: EVIDENCE-RULES section 4 still says a quote from an `.html` file is matched
-against the visible text extracted by `irr_common`, while the code refuses `.html` (and `.md`)
-for quotes. Either the spec is updated to "`.txt` or `.json` only; `fetch.py` stores the
+against the visible text extracted by `irr_common`, while the code refuses `.html` (since M1-02)
+and `.md` (since M1-07) for quotes. Either the spec is updated to "`.txt` or `.json` only; `fetch.py` stores the
 visible text as `.txt`", or the code gains HTML text extraction.
 
 ### Q10. Which items the conflict check reads

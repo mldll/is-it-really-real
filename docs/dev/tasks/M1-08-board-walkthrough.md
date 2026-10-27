@@ -1,6 +1,6 @@
 # M1-08: Board walkthrough for maintainer sign-off
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M1-07
 - Read first: `docs/EVIDENCE-RULES.md`, `docs/decisions/0004-gated-two-axis-verdicts.md`
@@ -67,6 +67,9 @@ Changing rules. Proposed changes go into the PR description as options.
 
 ## Outcome
 
+Approved by the maintainer on 2026-10-27: all current rules kept (Q1-Q11), including the
+refusal of markup files for quotes (Q9).
+
 `scripts/dev/board_demo.py` builds the six scenarios through `board.py` (about 2 s, offline);
 `docs/dev/validation/M1-08-board-walkthrough.md` holds each story, the real commands and
 output, a one-line why, a summary table and eleven questions (current value and trade-off).
@@ -85,5 +88,6 @@ scenario reaches the outcome the spec names; no rule or board code changed.
   the score is right, the summary hides why. `GroupContribution.detector_contribution` is in
   `rank --json` already.
 - EVIDENCE-RULES section 4 says `.html` quotes are matched against extracted visible text, but
-  since M1-07 the code refuses `.html` and `.md` for quotes (walkthrough Q9): align the spec
-  with the code, or add HTML text extraction, at M1-99 or M3-00 (`fetch.py`).
+  the code refuses `.html` (since M1-02) and `.md` (since M1-07) for quotes (walkthrough Q9).
+  The maintainer kept the refusal (2026-10-27): align the section 4 wording with the code at
+  M1-99 (an EVIDENCE-RULES PR, open until approved).
