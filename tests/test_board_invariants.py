@@ -863,7 +863,8 @@ def test_I6_read_item_whose_quote_is_absent_is_rejected_at_add_time(
     """I6: a `read` item is accepted only if its quote occurs in the cited file (normalised,
     whole words, within one string value of an envelope's `result`); a quote that does not
     occur there, also one found only in `params` or across two values, is rejected at add
-    time and the board is not changed. Control: whole words cut from the file are accepted."""
+    time and the board is not changed; a Markdown file never backs a quote (markup). Control:
+    whole words cut from a text or envelope are accepted."""
     run, board = intake_run
     (run.path / doc.name).parent.mkdir(parents=True, exist_ok=True)
     (run.path / doc.name).write_bytes(doc.data)
@@ -883,7 +884,10 @@ def test_I6_read_item_whose_quote_is_absent_is_rejected_at_add_time(
         quote = data.draw(st.sampled_from([across, doc.hidden]))
     needle = normalize_text(quote)
     found = any(needle in normalize_text(t) for t in doc.texts)
-    if len(needle) < 8 or not found:
+    if doc.name.endswith(".md"):  # markup: cited through its extracted text, never quoted
+        with pytest.raises(BadInputError, match="Markdown"):
+            add_evidence(board, run, read_spec(doc.name, quote))
+    elif len(needle) < 8 or not found:
         with pytest.raises(BadInputError, match="quote"):
             add_evidence(board, run, read_spec(doc.name, quote))
     elif mode == "slice":

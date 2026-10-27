@@ -84,11 +84,16 @@ def test_quote_does_not_match_when_text_differs(page: Path, quote: str) -> None:
     assert not quote_in_file(page, quote)
 
 
-def test_markdown_file_is_searched_as_whole_text(tmp_path: Path) -> None:
-    path = tmp_path / "notes.MD"
+@pytest.mark.parametrize("name", ["notes.md", "notes.MD", "notes.markdown"])
+def test_markdown_is_markup_and_is_refused(tmp_path: Path, name: str) -> None:
+    """Markdown source is not the text a reader sees (emphasis joins words, comments and link
+    definitions are hidden): like HTML, it is cited through its extracted visible text."""
+    path = tmp_path / name
     path.write_text("# Title\n\nThe **bridge** collapsed in 2019.\n", encoding="utf-8")
-    assert quote_in_file(path, "The **bridge** collapsed in 2019.")
-    assert not quote_in_file(path, "The bridge collapsed in 2019.")
+    with pytest.raises(BadInputError, match="Markdown") as exc:
+        quote_in_file(path, "The **bridge** collapsed in 2019.")
+    assert exc.value.hint is not None
+    assert ".txt" in exc.value.hint
 
 
 def test_utf8_bom_is_ignored(tmp_path: Path) -> None:
@@ -217,25 +222,6 @@ def test_quote_starts_and_ends_on_word_boundaries(
     path = tmp_path / "w.txt"
     path.write_text(text, encoding="utf-8")
     assert quote_in_file(path, quote) is found
-
-
-@pytest.mark.parametrize(
-    "markup",
-    ["<!-- hidden -->", '<div style="display:none">x</div>', "<span>x</span>", "<br/>"],
-)
-def test_markdown_with_raw_html_is_refused(tmp_path: Path, markup: str) -> None:
-    path = tmp_path / "post.md"
-    path.write_text(f"The bridge collapsed in 2019.\n\n{markup}\n", encoding="utf-8")
-    with pytest.raises(BadInputError) as exc:
-        quote_in_file(path, "The bridge collapsed in 2019.")
-    assert exc.value.hint is not None
-    assert ".txt" in exc.value.hint
-
-
-def test_markdown_autolinks_and_comparisons_are_not_html(tmp_path: Path) -> None:
-    path = tmp_path / "post.md"
-    path.write_text("See <https://example.com/a> where 2 < 3.\n", encoding="utf-8")
-    assert quote_in_file(path, "See <https://example.com/a>")
 
 
 def test_envelope_quotes_come_from_result_only(tmp_path: Path) -> None:

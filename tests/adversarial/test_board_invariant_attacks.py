@@ -7,7 +7,9 @@ docstring names the rule or invariant.
 - Tests under "Broken" are attacks that succeeded against the board as it was before the
   M1-07 fixes (quote word boundaries and hidden Markdown in `textnorm`, out-of-range numbers in
   `envelope.parse_json_bytes`, predicates seeing the target claim's wording in `board_gates`);
-  they pass since and guard the fixes.
+  they pass since and guard the fixes. The section "re-audit" holds attacks on those first
+  fixes; they were closed by treating combining marks and format characters as part of a word
+  (also at the quote's own edges) and by refusing Markdown as markup, like HTML.
 - Tests under "Holds" are attacks the board resisted. They are kept as regression tests and
   say "Holds." in their docstring.
 
@@ -46,7 +48,7 @@ from irr_common.board_model import (
 from irr_common.board_rules import derive_verdict
 from irr_common.board_store import BOARD_FILE, load_board, save_board
 from irr_common.cli import BadInputError, ExitCode, run_main
-from irr_common.envelope import InputRef, UntrustedText
+from irr_common.envelope import InputRef, UntrustedText, parse_json_bytes
 from irr_common.rundir import RunDir
 
 RUN_ID = "20260304T050607Z-0123abcd"
@@ -406,6 +408,135 @@ def test_overflowing_number_in_board_json_is_rejected_at_load(
     assert code == ExitCode.BAD_INPUT, err[-300:]
 
 
+# ==== Broken (re-audit of the M1-07 fixes; fixed) ==============================================
+
+# --- Section 3 `quote`, section 4, I6: whole words, after the `_inside_word` fix ----------------
+
+
+@pytest.mark.parametrize(
+    "mark",
+    ["͏", "️", "\U000e0100", "឴"],
+    ids=["combining-grapheme-joiner", "variation-selector-16", "variation-selector-17", "khmer"],
+)
+def test_quote_boundary_is_not_made_by_an_invisible_combining_mark(run: RunDir, mark: str) -> None:
+    """Section 3/4 and I6, as fixed in M1-07 ("characters a reader does not see ... do not
+    make a word boundary"). `_inside_word` skips only category Cf. Some invisible characters
+    are nonspacing marks (category Mn): the combining grapheme joiner U+034F, the variation
+    selectors U+FE00-FE0F and U+E0100-E01EF, and the Khmer inherent vowels U+17B4/U+17B5.
+    NFKC keeps them, they are not alphanumeric, and they are invisible (Unicode
+    Default_Ignorable_Code_Point), so "authentic image of the flood" is again accepted from a
+    page whose reader sees "an inauthentic image of the flood".
+    """
+    (run.path / "pages" / "w.txt").write_text(
+        f"Experts call this an in{mark}authentic image of the flood.\n", encoding="utf-8"
+    )
+    assert not accepted(run, file="pages/w.txt", quote="authentic image of the flood")
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "quote"),
+    [
+        (
+            "w.txt",
+            "Experts call this an in­authentic image of the flood.\n",
+            "­authentic image of the flood",
+        ),
+        (
+            "w.txt",
+            "Experts call this an in​authentic image of the flood.\n",
+            "​authentic image of the flood",
+        ),
+        (
+            "w.txt",
+            "Sources say the photo is real­ly from a 2019 storm.\n",
+            "sources say the photo is real­",
+        ),
+        (
+            "w.md",
+            "Experts call this an in*authentic image of the flood*.\n",
+            "*authentic image of the flood*",
+        ),
+    ],
+    ids=["leading-soft-hyphen", "leading-zero-width-space", "trailing-soft-hyphen", "md-marker"],
+)
+def test_quote_cannot_bring_its_own_invisible_edge(
+    run: RunDir, name: str, text: str, quote: str
+) -> None:
+    """Section 3/4 and I6, as fixed in M1-07. `_contains_words` checks a boundary only where
+    the needle itself starts or ends with a letter or digit. A quote that starts (or ends)
+    with the same invisible character as the file, a soft hyphen or zero-width space, or in
+    Markdown an emphasis marker, has a non-alphanumeric first character. No boundary check
+    runs, and the quote matches inside "inauthentic" (or "really") again. The invisible
+    characters of the needle's edge should be skipped as they are in the haystack.
+    """
+    (run.path / "pages" / name).write_text(text, encoding="utf-8")
+    assert not accepted(run, file=f"pages/{name}", quote=quote)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Experts call this an in`authentic image of the flood`.\n",
+        "Experts call this an in[authentic image of the flood](https://example.com/a).\n",
+    ],
+    ids=["code-span", "link-text"],
+)
+def test_markdown_intraword_code_span_or_link_is_one_word(run: RunDir, text: str) -> None:
+    """Section 3/4 and I6, as fixed in M1-07 for emphasis. In rendered Markdown a code span
+    or an inline link inside a word leaves no visible gap: `` in`authentic ...` `` and
+    `in[authentic ...](url)` both read "inauthentic image of the flood". The backtick and the
+    bracket are not in `_MD_MARKUP`, so they count as a word boundary and the quote
+    "authentic image of the flood" is accepted.
+    """
+    (run.path / "pages" / "w.md").write_text(text, encoding="utf-8")
+    assert not accepted(run, file="pages/w.md", quote="authentic image of the flood")
+
+
+# --- Section 4 visible text, CLAUDE.md rule 6: hidden Markdown after the `_HIDDEN_MD_RE` fix -----
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        f"> [//]: # ({QUOTE})",
+        f"- [//]: # ({QUOTE})",
+        f"[a\\]b]: # ({QUOTE})",
+        f"[a\nb]: # ({QUOTE})",
+    ],
+    ids=["in-block-quote", "in-list-item", "escaped-bracket-in-label", "label-over-two-lines"],
+)
+def test_link_reference_definition_anywhere_is_refused(run: RunDir, hidden: str) -> None:
+    """Section 4 and CLAUDE.md rule 6, as fixed in M1-07 (`.md` files with link reference
+    definitions are refused). `_HIDDEN_MD_RE` finds a definition only as `[label]:` at the
+    start of a line, with a label without `]` or a line break. CommonMark also accepts
+    definitions inside block quotes and list items, labels with an escaped bracket (`\\]`),
+    and labels over two lines. None of these is rendered, so `[//]: # (...)` still hides a
+    quote that is accepted as `read` evidence.
+    """
+    (run.path / "pages" / "post.md").write_text(
+        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n", encoding="utf-8"
+    )
+    assert not accepted(run, file="pages/post.md")
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [f'See the [source](https://example.com/a "{QUOTE}").', f"![{QUOTE}](photo.png)"],
+    ids=["link-title", "image-alt-text"],
+)
+def test_markdown_text_not_shown_in_the_page_is_refused(run: RunDir, hidden: str) -> None:
+    """Section 4 (the quote must occur in the visible text) and CLAUDE.md rule 6. A link
+    title shows only as a tooltip on hover, and an image's alt text only when the image fails
+    to load. A quote that occurs only there is accepted as `read` evidence (cap 10), although
+    a reader of the rendered page does not see it. This one is a judgement call: the maintainer
+    may decide that tooltip and alt text count as visible.
+    """
+    (run.path / "pages" / "post.md").write_text(
+        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n", encoding="utf-8"
+    )
+    assert not accepted(run, file="pages/post.md")
+
+
 # ==== Holds ====================================================================================
 
 
@@ -603,3 +734,63 @@ def test_hand_edited_target_claim_value_is_caught_as_changed_gate_tags(
     assert [(v.code, v.evidence_id) for v in checked.violations] == [("GATES_CHANGED", "E1")]
     assert tags["E1"] == frozenset()
     assert cli(["verdict", "--run", str(path)], capsys)[0] == ExitCode.CHECK_FAILED
+
+
+@pytest.mark.parametrize(
+    ("text", "quote"),
+    [
+        (f"Residents & officials said {QUOTE}.\n", QUOTE),
+        (QUOTE, QUOTE),
+        (f"Residents said\u00a0{QUOTE}\u2014officials agreed.\n", QUOTE),
+    ],
+    ids=["ampersand-in-prose", "whole-file", "nbsp-and-dash-edges"],
+)
+def test_ordinary_text_still_backs_a_quote(run: RunDir, text: str, quote: str) -> None:
+    """Holds. I6 control for the M1-07 boundary fixes: a bare `&` in prose, a quote that is
+    the whole file (boundaries at the start and end of the text), and visible separators (a
+    no-break space, an em dash) at the edges of the quote are accepted in plain text. Markdown
+    is refused as markup since the second audit (cite its extracted text)."""
+    (run.path / "pages" / "w.txt").write_text(text, encoding="utf-8")
+    assert accepted(run, file="pages/w.txt", quote=quote)
+
+
+@pytest.mark.parametrize(
+    "filler", ["ㅤ", "ᅟ", "\U000e0041"], ids=["hangul-filler", "u115f", "tag-character"]
+)
+def test_invisible_letters_and_tag_characters_keep_a_word_whole(run: RunDir, filler: str) -> None:
+    """Holds. I6: the invisible Hangul fillers are letters (category Lo), so they never make a
+    boundary, and tag characters (category Cf) are skipped by `_inside_word`; a quote of
+    "authentic ..." inside "in<filler>authentic" is refused."""
+    (run.path / "pages" / "w.txt").write_text(
+        f"Experts call this an in{filler}authentic image of the flood.\n", encoding="utf-8"
+    )
+    assert not accepted(run, file="pages/w.txt", quote="authentic image of the flood")
+
+
+@pytest.mark.parametrize(
+    ("literal", "finite"),
+    [
+        ("1E400", False),
+        ("-1.8e308", False),
+        ("123456789e999999999999", False),
+        ("1e-400", True),  # underflows to 0.0: finite
+        ("1" + "0" * 400, True),  # an integer, never a float
+    ],
+)
+def test_json_numbers_beyond_the_float_range_are_refused(literal: str, finite: bool) -> None:
+    """Holds. `envelope.parse_json_bytes` (M1-07 fix): every float literal that overflows to
+    infinity is refused (upper-case exponent, negative, a huge exponent), while an underflow
+    to 0 and a large integer stay valid JSON numbers."""
+    data = f'{{"x": {literal}}}'.encode()
+    if finite:
+        assert isinstance(parse_json_bytes(data, "x.json"), dict)
+    else:
+        with pytest.raises(BadInputError, match="float range"):
+            parse_json_bytes(data, "x.json")
+
+
+def test_gate_context_exposes_no_claim_wording() -> None:
+    """Holds. I9 (M1-07 fix): the context a predicate receives holds the target claim's value
+    only; no field of it is a `Claim`, so neither the claim's text nor its kind is reachable."""
+    fields = set(GateContext.__dataclass_fields__)
+    assert fields == {"schema", "document", "target_object", "target", "claim_value"}

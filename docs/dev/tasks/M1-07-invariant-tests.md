@@ -44,14 +44,22 @@ as an `[ARCH]` question.
   `PlaceValue` gives the kind where a value exists). This narrows ADR-0007's "the board's
   claims" to what section 7 says they are for ("for the target claim's value"); the rules are
   unchanged. No production predicate exists yet, so nothing else depends on the old field.
-- **I6 edges fixed in `textnorm` (auditor):** word boundaries skip invisible format characters
-  (soft hyphen, zero-width space, word joiner), and in `.md` the emphasis markers `*`, `_`,
-  `~`, so "authentic" no longer matches inside "in\u00adauthentic" or `in*authentic*`; `.md`
-  files with processing instructions, declarations, CDATA, character references (`&shy;`) or
-  link reference definitions (`[//]: # (...)`) are refused like raw HTML; whitespace collapse
-  uses Unicode White_Space, so U+001C-U+001F no longer count as spaces (section 4 says only
-  whitespace is collapsed). Conservative: a legitimate quote next to a zero-width character is
-  now refused; the agent cites the extracted text instead.
+- **I6 edges fixed in `textnorm` (auditor, two rounds):** a quote must not start or end next
+  to a character that joins a word without a visible gap: besides letters and digits, format
+  characters (soft hyphen, zero-width space, word joiner) and combining marks (variation
+  selectors, combining grapheme joiner); this also applies at the quote's own edges, so a quote
+  cannot bring its own invisible edge. "authentic" no longer matches in "in\u00adauthentic".
+  Conservative: a quote next to a zero-width character is refused. Whitespace collapse uses
+  Unicode White_Space, so U+001C-U+001F no longer count as spaces (section 4 collapses only
+  whitespace).
+- **Markdown is no longer quotable (decision, flagged for the maintainer):** the first audit
+  showed hidden Markdown backing quotes; patching constructs (raw HTML, `&shy;`, link reference
+  definitions) was bypassed again in the re-audit (definitions in block quotes and lists, code
+  spans and links inside a word, link titles and alt text). Markdown source is not the text a
+  reader sees, as with HTML, so `.md`/`.markdown` are refused like `.html`, with the hint to
+  cite the extracted visible text (`.txt`, M3-02). Section 4 names only `.html` and `.json`;
+  quoting `.md` was an M1-02 implementation choice, and refusing it weakens no rule. No
+  planned script writes Markdown for citation.
 - **Strict JSON (auditor):** `envelope.parse_json_bytes` refuses numbers beyond the float range
   (`1e400`), which `json.loads` turned into infinity without the NaN guard; a board with one
   made `board.py show --json` exit 70.
@@ -87,7 +95,8 @@ as an `[ARCH]` question.
 - **Coverage tests** for intake refusals not reached before: an unreadable cited file
   (`os.open` failing) and a symlink loop (`tests/test_board_evidence.py`).
 - The auditor's attacks are kept in `tests/adversarial/test_board_invariant_attacks.py`: the
-  19 that succeeded (now passing, guarding the fixes) and 9 "holds" regression tests.
+  first round's 19 and the re-audit's 16 successful attacks (all passing since the fixes) and
+  the "holds" regression tests of both rounds.
 
 ## Outcome
 

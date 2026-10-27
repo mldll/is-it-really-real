@@ -4,9 +4,11 @@ A `read` item must quote text that occurs in the file it cites. Quote and file t
 normalised (`normalize_text`) and compared as substrings that start and end on word
 boundaries: no stemming and no fuzzy matching, so a missing word, a typo or a quote cut out of
 a longer word ("authentic" in "inauthentic") does not match. Characters a reader does not see
-(format characters such as a soft hyphen or a zero-width space, and in Markdown the emphasis
-markers `*`, `_`, `~`) do not make a word boundary: "in\u00adauthentic" is one word. A match
-says that the words are in the file, not that they are true or that the file is trustworthy.
+as a gap (format characters such as a soft hyphen or a zero-width space, and combining marks
+such as variation selectors) are part of the word they touch: "in\u00adauthentic" is one word.
+Quotes are checked in plain text and JSON only: markup (HTML, Markdown) shows a reader other
+text than its source, so it is cited through its extracted visible text. A match says that the
+words are in the file, not that they are true or that the file is trustworthy.
 """
 
 import re
@@ -29,24 +31,19 @@ __all__ = [
 
 # Retrieved pages and outputs are far smaller; a larger file is refused (exit 4), not scanned.
 MAX_TEXT_BYTES = 16 * 1024 * 1024
-QUOTE_FILE_SUFFIXES = (".txt", ".md", ".json")
-_HTML_SUFFIXES = (".html", ".htm", ".xhtml")
-# Markdown whose text a reader may not see, or sees otherwise than written, so it cannot back
-# a quote until visible-text extraction (M3-02): raw HTML (comments, processing instructions,
-# declarations, CDATA, tags; not an autolink such as <https://...>), character references
-# (`&shy;` renders as an invisible soft hyphen) and link reference definitions (never rendered;
-# `[//]: # (...)` is the usual Markdown comment).
-_HIDDEN_MD_RE = re.compile(
-    r"<[!?]|</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])"
-    r"|&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);"
-    r"|^ {0,3}\[[^\]\n]+\]:",
-    re.MULTILINE,
-)
+QUOTE_FILE_SUFFIXES = (".txt", ".json")
+# Markup whose source is not the text a reader sees: HTML hides comments and attributes, and
+# Markdown hides comments, link definitions, titles, and joins words (`in*authentic*`).
+_MARKUP_SUFFIXES = {
+    ".html": "HTML",
+    ".htm": "HTML",
+    ".xhtml": "HTML",
+    ".md": "Markdown",
+    ".markdown": "Markdown",
+}
 # Whitespace runs as Unicode defines them (White_Space). `str.split()` also splits at the
 # ASCII separators U+001C-U+001F, which are not whitespace, so a regex is used instead.
 _WHITESPACE_RE = re.compile(r"[^\S\x1c-\x1f]+")
-# Emphasis delimiters, invisible in rendered Markdown (also inside a word, `in*authentic*`).
-_MD_MARKUP = frozenset("*_~")
 
 # Applied after NFKC and casefolding. Single and double quote marks stay distinct.
 _PUNCTUATION = str.maketrans(
@@ -69,32 +66,31 @@ def normalize_text(s: str) -> str:
     return " ".join(part for part in _WHITESPACE_RE.split(folded.translate(_PUNCTUATION)) if part)
 
 
-def _inside_word(haystack: str, index: int, step: int, markdown: bool) -> bool:
-    """Whether the first visible character from `index` in direction `step` (+1 or -1) is a
-    letter or digit. Format characters (soft hyphen, zero-width space, word joiner, ...) and,
-    in Markdown, emphasis markers are skipped: they do not separate words for a reader."""
-    while 0 <= index < len(haystack):
-        ch = haystack[index]
-        if unicodedata.category(ch) != "Cf" and not (markdown and ch in _MD_MARKUP):
-            return ch.isalnum()
-        index += step
-    return False
+def _word_char(ch: str) -> bool:
+    """A letter or digit, or a character that joins the one next to it without a visible gap:
+    a format character (soft hyphen, zero-width space, word joiner, ...) or a combining mark
+    (combining grapheme joiner, variation selectors, ...)."""
+    return ch.isalnum() or unicodedata.category(ch)[0] == "M" or unicodedata.category(ch) == "Cf"
 
 
-def _contains_words(haystack: str, needle: str, *, markdown: bool = False) -> bool:
+def _contains_words(haystack: str, needle: str) -> bool:
     """True if `needle` occurs in `haystack` without starting or ending inside a word.
 
-    Both are normalised. A boundary is required only where the needle itself starts or ends
-    with a letter or digit: a quote ending in "." may be followed by anything. Invisible
-    characters next to the match do not count as a boundary (`_inside_word`).
+    Both are normalised. A boundary is required where the needle starts or ends with a word
+    character (`_word_char`, which includes invisible joiners, so a quote cannot bring its own
+    invisible edge): the character beyond that end must not be one. A quote ending in "." may
+    be followed by anything. An invisible character next to a word keeps it whole, so a quote
+    next to a zero-width space is refused; cite text without it.
     """
     if not needle:
         return False
     start = haystack.find(needle)
     while start != -1:
         end = start + len(needle)
-        before_ok = not needle[0].isalnum() or not _inside_word(haystack, start - 1, -1, markdown)
-        after_ok = not needle[-1].isalnum() or not _inside_word(haystack, end, 1, markdown)
+        before_ok = not _word_char(needle[0]) or start == 0 or not _word_char(haystack[start - 1])
+        after_ok = (
+            not _word_char(needle[-1]) or end == len(haystack) or not _word_char(haystack[end])
+        )
         if before_ok and after_ok:
             return True
         start = haystack.find(needle, start + 1)
@@ -138,14 +134,14 @@ def _quote_scope(document: object, pointer: str | None, name: str) -> object:
 def check_quote_suffix(name: str) -> str:
     """Return the lower-cased suffix of `name` if quotes can be checked in it; else raise.
 
-    BadInputError (exit 2) for HTML (cite the extracted visible text, M3-02) and for any type
-    other than `.txt`, `.md` and `.json`.
+    BadInputError (exit 2) for markup (HTML and Markdown: cite the extracted visible text,
+    M3-02) and for any type other than `.txt` and `.json`.
     """
     suffix = Path(name).suffix.lower()
-    if suffix in _HTML_SUFFIXES:
+    if suffix in _MARKUP_SUFFIXES:
         raise BadInputError(
-            f"cannot verify a quote in HTML markup: {name}",
-            hint="cite the page's extracted visible text (.txt) instead of the .html file",
+            f"cannot verify a quote in {_MARKUP_SUFFIXES[suffix]} markup: {name}",
+            hint=f"cite the page's extracted visible text (.txt) instead of the {suffix} file",
         )
     if suffix not in QUOTE_FILE_SUFFIXES:
         raise BadInputError(
@@ -170,26 +166,19 @@ def quote_in_bytes(data: bytes, name: str, quote: str, *, pointer: str | None = 
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as err:
         raise BadInputError(f"{name}: not UTF-8 text") from err
-    if suffix == ".md" and _HIDDEN_MD_RE.search(text):
-        raise BadInputError(
-            f"{name} contains raw HTML, character references or link reference definitions, "
-            "whose text may be hidden from readers",
-            hint="cite the page's extracted visible text (.txt) instead",
-        )
-    return _contains_words(normalize_text(text), needle, markdown=suffix == ".md")
+    return _contains_words(normalize_text(text), needle)
 
 
 def quote_in_file(path: Path, quote: str, *, pointer: str | None = None) -> bool:
     """True if the normalised `quote` occurs in the file at `path` after normalisation, without
     starting or ending inside a word.
 
-    `.txt` and `.md` files are searched as one text (UTF-8, BOM ignored); a `.md` file with raw
-    HTML, character references or link reference definitions is refused (`_HIDDEN_MD_RE`).
+    `.txt` files are searched as one text (UTF-8, BOM ignored); HTML and Markdown are refused.
     `.json` files are searched one string value at a time, so a quote never matches across two
     values, keys or JSON syntax; in an output envelope only
     `result` is searched, and with `pointer` only the values below the object it names (which
     must then lie in `/result`). Suffixes are compared case-insensitively. Raises BadInputError
-    (exit 2) for other file types (HTML until visible-text extraction exists, M3-02),
+    (exit 2) for other file types (HTML and Markdown: cite their extracted visible text, M3-02),
     undecodable text, invalid JSON or an unresolvable pointer, and RefusedError (exit 4) for
     files over MAX_TEXT_BYTES. True means the words are in the file, not that the file is
     right or relevant.
