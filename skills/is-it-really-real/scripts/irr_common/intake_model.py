@@ -293,7 +293,8 @@ JpegIdent = Literal[
     "Adobe",
     "JUMBF",
 ]
-# Fixed messages `irr_common.jpegfp` may report; never text from the file.
+# Fixed messages `irr_common.jpegfp` may report; never text from the file (a closed set, not a
+# free string, so no file bytes can reach `intake.md`; M2-04, approved by the maintainer).
 JpegParseError = Literal[
     "file ends inside the marker segments",
     "expected a marker",
