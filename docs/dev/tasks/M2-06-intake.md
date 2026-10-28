@@ -120,8 +120,18 @@ agent-facing procedure in `SKILL.md` (M6-01).
 
 - **Order of the checks.** Everything that needs no measurement is refused before anything is
   written: the `--out` rules, no board, a file that is not a subject file, an unsupported
-  sniffed type (exit 2), ffmpeg or ffprobe missing for a video (exit 3) and a broken or too old
-  exiftool (exit 3). A refused intake leaves no `intake/` directory.
+  sniffed type (exit 2), a JPEG over the size limit (exit 4), ffmpeg or ffprobe missing for a
+  video (exit 3) and a broken or too old exiftool (exit 3, `metadata.usable_exiftool_version`,
+  the minimum-version check `read_metadata` now shares). A refused intake leaves no `intake/`
+  directory.
+- **Reserved output paths** (reviewer): besides the `RunDir.output_path` rules, `--out` and its
+  `.md` sibling may not be `board.json` or lie under `intake/thumbs/` or `intake/keyframes/`
+  (case-insensitive, exit 4), so intake cannot overwrite the board it reads or the keyframes
+  envelopes it lists as inputs. An `--out` whose suffix is `.md` in any case is exit 2.
+- **Records are consistent by model** (reviewer): `IntakeFile` requires `jpeg` exactly for
+  JPEG files, `keyframes` and `keyframe_count` together and only for video, no `image` for
+  video; `IntakeResult` requires every file's `c2pa.trust_list_sha256` to equal
+  `tools.trust_list_sha256`. The M2-07 predicate validates records with this model.
 - **`--file`** keeps the board's subject order whatever order the flags are given in; each
   path goes through `board_store.subject_file` (path and current sha256).
 - **An image that the sniffed type says Pillow decodes, but that fails to decode, is exit 2**
@@ -138,7 +148,9 @@ agent-facing procedure in `SKILL.md` (M6-01).
   warnings with the file's path.
 - **Generative edit** ("edited using generative AI (signed)") is shown for any manifest of the
   store (active or ingredient) whatever its validation state; the C2PA state row next to it
-  says whether the signer is trusted. The source-type sets come from
+  says whether the signer is trusted. `intake.json` carries the signed actions, not a separate
+  flag: the edit is derived from them (`intake.generative_edit`), as M3-00's `C2PA_AI_EDIT`
+  will derive it on the provenance chain. The source-type sets come from
   `data/c2pa/source-types.json` through the new `c2pa_trust.load_source_types()` (M2-07 can
   reuse it). Composite form: a type in `ai_involved - ai_generated`; edit form: a type in
   `ai_generated` on an action other than `c2pa.created`.
@@ -153,8 +165,12 @@ agent-facing procedure in `SKILL.md` (M6-01).
   one line without those characters. Inside table cells `|` is escaped as `\|` (GFM ends a
   cell at a bare pipe even inside a code span). An empty result shows as "(empty)".
 - **Subject file names are external text too** (`check_run_relative_path` allows backticks,
-  pipes and format characters such as U+202E): `intake.md` and the summary show them cleaned
-  the same way; `intake.json` keeps the exact path.
+  pipes and format characters such as U+202E): `intake.md` shows them cleaned the same way,
+  the summary and intake's own error messages cleaned and quoted; `intake.json` keeps the exact
+  path.
+- **Summary:** the fixed lines (where to read, how to cite, warnings) come first and each file
+  takes two lines, so 8 files fit in 25 lines; beyond that `print_summary` cuts the last files,
+  never the instructions.
 - **`intake.md` path:** the envelope path with suffix `.md`; an `--out` ending in `.md` is exit 2.
 - **Size of what intake reads** (M2-04 follow-up): the JPEG fingerprint reads the whole file,
   so a JPEG over 512 MiB is exit 4; images are bounded by the pixel limit of `media`, videos by
@@ -169,9 +185,10 @@ agent-facing procedure in `SKILL.md` (M6-01).
 ## Outcome
 
 `scripts/intake.py` (`irr.intake/1`, `run_intake()`), models `ToolVersions`, `IntakeFile`,
-`IntakeResult` (with `MediaType`, `IntakeNote`) in `irr_common/intake_model.py`, helpers
-`media.inspect_image` and `media.decodes`, `c2pa_read.sdk_version`,
-`c2pa_trust.load_source_types`. Tests: `tests/test_intake.py` (every acceptance criterion,
+`IntakeResult` (with `MediaType`, `IntakeNote`, consistency validators) in
+`irr_common/intake_model.py`, helpers `media.inspect_image` and `media.decodes`,
+`c2pa_read.sdk_version`, `c2pa_trust.load_source_types`, `metadata.usable_exiftool_version`.
+Beyond the spec: reserved `--out` paths and the sha8 collision refusal. Tests: `tests/test_intake.py` (every acceptance criterion,
 both metadata extractors for hostile text, refusals before writing, HEIF, generative edits in
 both forms and in an ingredient) and two tests in `tests/test_irr_common_media.py`.
 `docs/ARCHITECTURE.md`: inventory, data flow (`board.py init` before `intake.py`), run layout.
@@ -181,6 +198,13 @@ both forms and in an ingredient) and two tests in `tests/test_irr_common_media.p
 - A failure while measuring a later file (an undecodable image, exit 2) leaves the thumbnails
   and keyframes of the earlier files in `intake/` without an envelope that names them; they
   are not outputs and a rerun replaces them - by: any.
+- (reviewer) `ToolVersions` records no Pillow or numpy version, though `ImageInfo` hashes are
+  reproducible with the same Pillow build only; M3 matching may need it - by: M3-00.
+- (reviewer) `clean_text` removes the categories the spec names (Cc, Cf, Zl, Zp); invisible
+  characters of other categories (U+3164 Hangul filler, variation selectors, unassigned code
+  points) pass. Consider widening it with the M3 page-text rules - by: M3-00.
+- Error messages of `board_store.subject_file` echo the `--file` argument uncleaned; it is the
+  caller's own argument, not file text - by: any.
 - M2-05 follow-up on `--out` into another video's keyframes directory: intake always uses the
   default `intake/keyframes/<sha8>/` and refuses sha8 collisions, so intake cannot cause it;
   `keyframes.py --out` still can - by: any.

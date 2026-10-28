@@ -8,7 +8,7 @@ they say nothing about whether the content is genuine.
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from irr_common.envelope import RunRelativePath, Sha256Hex, UntrustedText
 from irr_common.untrusted import (
@@ -533,6 +533,21 @@ class IntakeFile(BaseModel):
     keyframe_count: Annotated[int, Field(strict=True, ge=0, le=MAX_KEYFRAMES)] | None
     notes: list[IntakeNote]
 
+    @model_validator(mode="after")
+    def _consistent(self) -> "IntakeFile":
+        # A record the predicates read (ADR-0013 section 5) must not mix the parts of
+        # different media types.
+        if (self.jpeg is not None) != (self.media_type == "image/jpeg"):
+            raise ValueError("jpeg is set for JPEG files and only for them")
+        if (self.keyframes is None) != (self.keyframe_count is None):
+            raise ValueError("keyframes and keyframe_count are set together")
+        is_video = self.media_type.startswith("video/")
+        if is_video and self.image is not None:
+            raise ValueError("a video has no image info")
+        if not is_video and self.keyframes is not None:
+            raise ValueError("only a video has keyframes")
+        return self
+
 
 class IntakeResult(BaseModel):
     """The intake of a run (`irr.intake/1`): one record per measured subject file, in the
@@ -546,3 +561,9 @@ class IntakeResult(BaseModel):
 
     files: Annotated[list[IntakeFile], Field(min_length=1)]
     tools: ToolVersions
+
+    @model_validator(mode="after")
+    def _one_trust_list(self) -> "IntakeResult":
+        if any(f.c2pa.trust_list_sha256 != self.tools.trust_list_sha256 for f in self.files):
+            raise ValueError("every file must be read against tools.trust_list_sha256")
+        return self
