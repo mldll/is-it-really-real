@@ -1,6 +1,6 @@
 # M2-02: Metadata extraction (exiftool, Pillow fallback) and AI declarations
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M2-09, M2-01
 - Read first: `docs/decisions/0013-c2pa-and-metadata-gates.md` (section 3),
@@ -127,6 +127,51 @@ C2PA (M2-03). Interpreting `Software` or `CreatorTool` (reported, never a declar
 the metadata into an output envelope (M2-06).
 
 ## Decisions
+
+- **exiftool reads its arguments from stdin (`-charset filename=utf8 -@ -`)** instead of the
+  command line given under "Interface". Windows recodes command-line arguments to the ANSI code
+  page, so `café.jpg` (criterion 7) or any name outside it would arrive mangled; exiftool's
+  documentation ("Windows Unicode file names") recommends a UTF-8 argument file. stdin needs no
+  temporary file (whose path could itself be non-ASCII). The argument lines are the spec's
+  (`-j -G1 -a -n -- <absolute path>`); a file name with a line break cannot be passed this
+  way and is refused (exit 2; Windows does not allow one). One code path on every platform.
+- **exiftool JSON is not all scalars:** list-type tags arrive as JSON arrays even without
+  `-struct` (e.g. `QuickTime:CompatibleBrands`). Lists of scalars are kept; in `tags` they are
+  joined with `", "` into one untrusted text, and each `DigitalSourceType` item is checked on
+  its own. Nested objects are dropped and counted.
+- **Numbers from exiftool:** exiftool prints any value that looks like a number unquoted, so a
+  text field can carry a 5000-digit "number" (beyond Python's digit limit) or `1e999`. Integers
+  over 15 digits, non-finite floats and `NaN`/`Infinity` are kept as text; duplicate keys keep
+  the first value. A file therefore cannot turn its metadata into an exit 3.
+- **Output above 32 MiB is exit 4** (refused by size limit, contract section 6), not 3: the
+  file, not the tool, is the cause. Non-zero exit, timeout and unparsable output stay exit 3.
+- **`bounded_text` returns `Bounded(text, cut)`** (a named tuple) rather than a bare
+  `UntrustedText` plus a side flag; lone surrogates become `?` so the text is always UTF-8.
+- **`MetadataResult.notes`** (fixed strings from the code) was added: the spec asks for a note
+  when an XMP packet is skipped and the interface had no field for it. M2-06 can surface notes
+  as warnings.
+- **Models validate the limits** (`MetaText` at most 1000 characters, tag keys by
+  `TAG_KEY_RE`, at most 2000 tags and 16 source types, GPS ranges, finite floats), so the
+  M2-07 predicate refuses a malformed or hand-edited record (a predicate error, ADR-0012).
+  `intake_model.py` therefore imports `irr_common.envelope` and `irr_common.untrusted`, both
+  pydantic-only; a test checks the models still load without Pillow or numpy.
+- **Capture fields:** `datetime_original` must also be a real calendar date
+  (`0000:00:00 00:00:00` is refused and counted); GPS needs its N/S or E/W reference (refused
+  without), altitude reference 1 means below sea level (missing means above); coordinates are
+  rounded to 7 decimals (about 1 cm) and altitude to 3, so both extractors give equal values.
+- **Pillow keys follow exiftool's** (`IFD0:`, `ExifIFD:`, `GPS:`, `XMP-<group>:`, `PNG:` with
+  exiftool's capitalisation of text keywords and XMP property names), so the rules and capture
+  fields read one key with either extractor. XMP structures, unknown EXIF tags and binary
+  fields are not read by Pillow. PNG text after the pixel data is read only within the pixel
+  limit (Pillow decodes the image to reach it).
+- **`png-prompt-workflow` yields one declaration per field** (`PNG:Prompt` and
+  `PNG:Workflow`); declarations are sorted by (rule, field, value) and deduplicated.
+- **AI-generated terms:** only `trainedAlgorithmicMedia`, as the bare term or under
+  `http://cv.iptc.org/newscodes/digitalsourcetype/` (ADR-0013 sections 2 and 3);
+  `compositeWithTrainedAlgorithmicMedia` is an edit and not a declaration. The IPTC site could
+  not be reached from the cloud session on 2026-10-28 (DNS refused by the network policy), so
+  `data/README.md` records the 2026-10-27 check of ADR-0013 against the C2PA SDK's list.
+- **exiftool versions compare as decimals** (exiftool numbers them so: `12.4` = `12.40`).
 
 ## Outcome
 

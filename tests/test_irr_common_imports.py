@@ -2,12 +2,14 @@
 
 M0-03 acceptance criterion 10 (stdlib + pydantic); httpx added by M0-04 for `irr_common.http`;
 tldextract added by M1-02 for registrable domains, in `irr_common.origin` only; numpy and Pillow
-added by M2-01 for pixel work, in `irr_common.perceptual` and `irr_common.media` only. The
-result models in `irr_common.intake_model` import pydantic alone (M2-01 criterion 9), so the
-board can load them through gate predicates without Pillow.
+added by M2-01 for pixel work, in `irr_common.perceptual` and `irr_common.media` only, and
+Pillow in `irr_common.metadata` (M2-02). The result models in `irr_common.intake_model` import
+pydantic and the pydantic-only modules `envelope` and `untrusted` (M2-01 criterion 9, M2-02),
+so the board can load them through gate predicates without Pillow.
 """
 
 import ast
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,8 +21,9 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "origin.py": {"tldextract"},
     "perceptual.py": {"numpy", "PIL"},
     "media.py": {"PIL"},
+    "metadata.py": {"PIL"},
 }
-PYDANTIC_ONLY = ("intake_model.py",)
+PYDANTIC_ONLY = ("intake_model.py", "untrusted.py")
 
 
 def top_level_imports(path: Path) -> set[str]:
@@ -44,5 +47,20 @@ def test_irr_common_imports_only_allowed_packages(module: Path) -> None:
 
 @pytest.mark.parametrize("name", PYDANTIC_ONLY)
 def test_result_models_import_only_pydantic(name: str) -> None:
-    allowed = set(sys.stdlib_module_names) | {"pydantic"}
+    allowed = set(sys.stdlib_module_names) | {"pydantic", "irr_common"}
     assert top_level_imports(IRR_COMMON / name) - allowed == set()
+
+
+def test_result_models_load_without_pillow_or_numpy() -> None:
+    code = (
+        "import sys; import irr_common.intake_model, irr_common.untrusted; "
+        "print(sorted(m for m in ('PIL', 'numpy') if m in sys.modules))"
+    )
+    done = subprocess.run(  # noqa: S603 - fixed argument list
+        [sys.executable, "-c", code],
+        cwd=IRR_COMMON.parent,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == "[]"

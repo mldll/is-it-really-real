@@ -21,10 +21,8 @@ Example:
 """
 
 import argparse
-import contextlib
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -36,17 +34,19 @@ from urllib.parse import urlsplit
 
 import httpx
 import irr_common
-from irr_common import envelope
+from irr_common import envelope, tools
 from irr_common.cli import ExitCode, IrrError, print_summary, run_main
 from irr_common.envelope import Envelope, NetworkLog
 from irr_common.http import HttpClient
 from irr_common.jsonio import canonical_dumps
+from irr_common.tools import OutputLimitError, run_tool
 from pydantic import BaseModel, ConfigDict
 
 SCHEMA = "irr.doctor/1"
 TOOL = "doctor"
 MIN_PYTHON = (3, 11)
 TOOL_TIMEOUT_S = 10.0
+TOOL_MAX_OUTPUT_BYTES = 1024 * 1024
 PROBE_TIMEOUT_S = 10.0
 PROBE_MAX_BYTES = 1024 * 1024
 MAX_DETAIL_CHARS = 200
@@ -65,25 +65,6 @@ HINTS = {
     "python": "install Python 3.11 or newer (for example `uv python install 3.12`)",
     "workdir": "run from a directory you can write to; irr-runs/ and .irr-cache/ are created there",
     "net": "check network access or the cloud allowlist (docs/dev/DEV-SETUP.md); optional service",
-}
-# Install commands by platform: "win32", "darwin", anything else is treated as Linux (ADR-0006).
-INSTALL_HINTS = {
-    "win32": {
-        "uv": "install uv: `winget install --id astral-sh.uv -e`",
-        "exiftool": "install exiftool: `winget install --id OliverBetz.ExifTool -e`",
-        "ffmpeg": "install ffmpeg (includes ffprobe): `winget install --id Gyan.FFmpeg -e`,"
-        " then open a new terminal so PATH updates",
-    },
-    "darwin": {
-        "uv": "install uv: `brew install uv`",
-        "exiftool": "install exiftool: `brew install exiftool`",
-        "ffmpeg": "install ffmpeg (includes ffprobe): `brew install ffmpeg`",
-    },
-    "linux": {
-        "uv": "install uv: `curl -LsSf https://astral.sh/uv/install.sh | sh`",
-        "exiftool": "install exiftool: Debian/Ubuntu `sudo apt-get install libimage-exiftool-perl`",
-        "ffmpeg": "install ffmpeg (includes ffprobe): Debian/Ubuntu `sudo apt-get install ffmpeg`",
-    },
 }
 
 
@@ -113,36 +94,17 @@ class DoctorResult(BaseModel):
 
 
 def default_run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
-    """Run `args` (no shell) and return (exit code, stdout).
+    """Run `args` (no shell) and return (exit code, stdout as text).
 
-    On POSIX the process gets its own session so that, on timeout, the whole process group is
-    killed (a wrapper script's children would otherwise keep the pipe open). Windows has no
-    process groups to kill: only the process itself is terminated, and the wait after it is
-    bounded. Raises subprocess.TimeoutExpired after `timeout_s` and OSError if the program
-    cannot start.
+    Uses `irr_common.tools.run_tool`: on timeout the process tree is killed (POSIX) or the
+    process itself (Windows) and subprocess.TimeoutExpired is raised; OSError if the program
+    cannot start. Output beyond 1 MiB counts as a failed query (exit code -1, no output).
     """
-    proc = subprocess.Popen(  # noqa: S603 - argument list from shutil.which, never a shell
-        list(args),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        errors="replace",
-        start_new_session=True,
-    )
     try:
-        stdout, _ = proc.communicate(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        if sys.platform == "win32":
-            proc.kill()
-        else:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
-        # Bounded: a grandchild that left the group could otherwise keep the pipe open.
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.communicate(timeout=1.0)
-        raise
-    return proc.returncode, stdout
+        done = run_tool(args, timeout_s=timeout_s, max_output_bytes=TOOL_MAX_OUTPUT_BYTES)
+    except OutputLimitError:
+        return -1, ""
+    return done.returncode, done.stdout.decode("utf-8", "replace")
 
 
 @dataclass
@@ -168,7 +130,7 @@ class Environment:
 
 def install_hint(env: Environment, tool: str) -> str:
     """The install command for `tool` on `env.platform`; unknown platforms get the Linux one."""
-    return INSTALL_HINTS.get(env.platform, INSTALL_HINTS["linux"])[tool]
+    return tools.install_hint(tool, env.platform)
 
 
 def _query_tool(env: Environment, name: str, flag: str) -> tuple[Status, str]:

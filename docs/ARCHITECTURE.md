@@ -123,6 +123,9 @@ skills/is-it-really-real/
       perceptual.py          # pHash, dHash, Hamming distance (numpy, Pillow)   (M2-01)
       media.py               # media type sniffing, guarded image decoding, thumbnails (M2-01)
       intake_model.py        # intake result models, pydantic only (board loads them via gates) (M2)
+      untrusted.py           # strict patterns and bounded untrusted text for file strings (M2-02)
+      tools.py               # bounded subprocesses (timeout, output limit, tree kill), install hints (M2-02)
+      metadata.py            # EXIF/XMP/IPTC/PNG/QuickTime via exiftool or Pillow; AI declarations (M2-02)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
       http.py                # cached HTTP client with offline replay           (M0-04)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
@@ -141,10 +144,11 @@ skills/is-it-really-real/
 installation. Tests do the same through `tests/conftest.py`.
 
 `irr_common` currently imports only the standard library, pydantic and httpx, plus tldextract in
-`origin.py`, and numpy and Pillow in `perceptual.py` and `media.py`
+`origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, and Pillow in `metadata.py`
 (`tests/test_irr_common_imports.py`), so every script can import it with a small PEP 723 header.
 Modules that `board.py` loads, directly or through gate predicates, stay free of numpy and
-Pillow: `hashing.py` hashes files only, and `intake_model.py` imports pydantic alone.
+Pillow: `hashing.py` hashes files only, and `intake_model.py` imports pydantic and the
+pydantic-only `envelope.py` and `untrusted.py`.
 A task that adds a third-party import to `irr_common` extends that allowlist and the headers of
 every script that imports the module (`scripts/dev/check_inline_deps.py` follows imports).
 
