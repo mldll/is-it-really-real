@@ -503,3 +503,19 @@ def test_frame_count_stops_at_the_cap(tmp_path: Path, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(TiffImagePlugin.TiffImageFile, "n_frames", property(uncapped))
     assert image_info(path).n_frames == MAX_FRAMES_COUNTED
+
+
+def test_decodes_names_the_types_this_pillow_build_decodes() -> None:
+    for media_type in ("image/jpeg", "image/png", "image/gif", "image/webp", "image/tiff"):
+        assert media.decodes(media_type)
+    assert not media.decodes("image/heif")
+    assert not media.decodes("video/mp4")
+    assert media.decodes("image/avif") == features.check("avif")
+
+
+def test_inspect_image_gives_the_info_and_the_oriented_pixels(media: MediaFixtures) -> None:
+    from irr_common.media import inspect_image
+
+    info, pixels = inspect_image(media.camera)
+    assert info == image_info(media.camera)
+    assert pixels.size == (info.width, info.height)

@@ -201,6 +201,19 @@ def exiftool_version(exe: str) -> str:
     return version
 
 
+def usable_exiftool_version(exe: str) -> str:
+    """`exiftool_version`, refusing (UnavailableError, exit 3) a version older than
+    EXIFTOOL_MIN_VERSION, which has known flaws reading untrusted files."""
+    version = exiftool_version(exe)
+    if Decimal(version) < Decimal(EXIFTOOL_MIN_VERSION):
+        raise UnavailableError(
+            f"exiftool {version} is older than {EXIFTOOL_MIN_VERSION} and has known flaws "
+            "reading untrusted files (CVE-2021-22204, CVE-2022-23935)",
+            hint=install_hint("exiftool"),
+        )
+    return version
+
+
 def _exiftool_tags(exe: str, path: Path) -> tuple[dict[str, RawValue], int, list[MetadataNote]]:
     """Run exiftool on `path`; return its tags (system groups removed), dropped count, notes."""
     name = str(path.absolute())
@@ -498,13 +511,7 @@ def read_metadata(path: Path, *, exiftool: str | None) -> MetadataResult:
             return _build("none", None, {}, 0, [])
         tags, dropped, notes = read
         return _build("pillow", None, tags, dropped, notes)
-    version = exiftool_version(exiftool)
-    if Decimal(version) < Decimal(EXIFTOOL_MIN_VERSION):
-        raise UnavailableError(
-            f"exiftool {version} is older than {EXIFTOOL_MIN_VERSION} and has known flaws "
-            "reading untrusted files (CVE-2021-22204, CVE-2022-23935)",
-            hint=install_hint("exiftool"),
-        )
+    version = usable_exiftool_version(exiftool)
     tags, dropped, notes = _exiftool_tags(exiftool, path)
     return _build("exiftool", version, tags, dropped, notes)
 

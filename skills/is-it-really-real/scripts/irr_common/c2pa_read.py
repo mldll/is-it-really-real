@@ -114,6 +114,11 @@ def c2pa_settings(trust_anchors_pem: str, tsa_anchors_pem: str | None) -> dict[s
     }
 
 
+def sdk_version() -> str:
+    """The version of the C2PA SDK (c2pa-rs) bundled with c2pa-python, e.g. "0.91.0"."""
+    return str(c2pa.sdk_version())
+
+
 @cache
 def _supported_media_types() -> frozenset[str]:
     return frozenset(str(name).lower() for name in c2pa.Reader.get_supported_mime_types())
@@ -139,7 +144,7 @@ def read_c2pa(path: Path, media_type: str, *, trust_anchors_pem: str | None = No
     tsa_pem = c2pa_trust.load_tsa_anchors()
     cuts = _Cuts()
     common: dict[str, Any] = {
-        "sdk_version": str(c2pa.sdk_version()),
+        "sdk_version": sdk_version(),
         "trust_list_sha256": c2pa_trust.anchors_sha256(trust_pem, tsa_pem),
     }
     if media_type.lower() not in _supported_media_types():
