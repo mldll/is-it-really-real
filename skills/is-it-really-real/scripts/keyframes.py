@@ -102,6 +102,9 @@ DEMUXERS: dict[str, tuple[str, ...]] = {
 INPUT_GUARD = ("-protocol_whitelist", "file")
 
 FFMPEG_MIN_VERSION = (5, 1)
+# libavutil's log text for a frame refused by `-max_pixels` (pinned by the mixed-resolution test).
+# If a build words it differently, pass 1 skips such frames silently; `check_frame_size` still
+# refuses any oversized PNG in pass 2.
 MAX_PIXELS_MESSAGE = b"exceeds specified max pixel count"
 _RELEASE_RE = re.compile(r"^n?([0-9]{1,3})\.([0-9]{1,3})")
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -399,8 +402,12 @@ def _ffmpeg_base(ffmpeg: str) -> list[str]:
     return [ffmpeg, "-nostdin", "-hide_banner", "-v", "error"]
 
 
-def parse_scene_output(out: bytes, time_base: Fraction, duration_s: float) -> list[float]:
-    """Times (s) of the frames `metadata=print` listed, sorted, unique, within the duration.
+def parse_scene_output(out: bytes, time_base: Fraction) -> list[float]:
+    """Times (s) of the frames `metadata=print` listed, sorted and unique.
+
+    Times past the stated duration are kept: the duration comes from the file's header, and a
+    stream that runs longer must not hide its later scenes (only `lavfi.scene_score` is
+    printed, so the file's own frame metadata cannot add lines).
 
     The time is `pts * time_base`, exact, unless it disagrees with the printed `pts_time`
     (which ffmpeg rounds to 6 significant digits); then the printed value is used.
@@ -421,7 +428,7 @@ def parse_scene_output(out: bytes, time_base: Fraction, duration_s: float) -> li
             times.add(max(0.0, exact))
         elif printed is not None:
             times.add(max(0.0, printed))
-    return sorted(t for t in times if t <= duration_s)
+    return sorted(times)
 
 
 def scene_times(
@@ -457,7 +464,7 @@ def scene_times(
         max_output_bytes=FFMPEG_MAX_OUTPUT_BYTES,
         what="ffmpeg scene detection",
     )
-    times = parse_scene_output(out, probe.time_base, probe.info.duration_s)
+    times = parse_scene_output(out, probe.time_base)
     return times[:MAX_CANDIDATES], len(times) > MAX_CANDIDATES
 
 
@@ -584,10 +591,15 @@ def check_frame_size(png: Path) -> None:
         )
 
 
-def _remove_stale_frames(out_dir: Path) -> None:
-    """Remove `kf-NNNN.png` left by an earlier run into the same directory."""
+def _remove_stale_frames(out_dir: Path, count: int) -> None:
+    """Remove `kf-NNNN.png` with an index of `count` or more, left by an earlier run into the
+    same directory (lower indices were just replaced)."""
     for path in out_dir.iterdir():
-        if _FRAME_FILE_RE.fullmatch(path.name) and (path.is_file() or path.is_symlink()):
+        if (
+            _FRAME_FILE_RE.fullmatch(path.name)
+            and int(path.name[3:7]) >= count
+            and (path.is_file() or path.is_symlink())
+        ):
             path.unlink()
 
 
@@ -694,7 +706,6 @@ def extract_keyframes(
         if len(kept) > max_frames:
             kept = [kept[i] for i in spread_by_time([f.candidate.time_s for f in kept], max_frames)]
             capped = True
-        _remove_stale_frames(out_dir)
         frames: list[Keyframe] = []
         for index, frame in enumerate(kept):
             final = run.output_path(out_dir / FRAME_NAME.format(index=index))
@@ -739,6 +750,9 @@ def extract_keyframes(
         result=result,
     )
     run.write_output(out_path, doc)
+    # Only after the new envelope is written, so a failure never leaves the old one pointing
+    # at removed files.
+    _remove_stale_frames(out_dir, len(frames))
     return result, out_path
 
 

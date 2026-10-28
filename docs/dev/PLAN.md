@@ -48,7 +48,7 @@ listed in the order they run (IDs stay stable).
 - [x] M2-02 Metadata extraction (EXIF/XMP/IPTC via exiftool, Pillow fallback)
 - [x] M2-03 C2PA manifest reading and validation
 - [x] M2-04 JPEG fingerprint (quantisation tables, estimated quality, recompression hints)
-- [ ] M2-05 `keyframes.py` for video
+- [x] M2-05 `keyframes.py` for video
 - [ ] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
 - [ ] M2-11 Board accepts only traced outputs; one group per output; families and origins declared per schema (ADR-0011)
 - [ ] M2-12 Board rules for the first predicates: predicate errors, conflict scope, META_AI corroboration, pointers (ADR-0012, ADR-0013)

@@ -708,11 +708,10 @@ def test_parse_scene_output_uses_exact_pts_and_falls_back_to_pts_time() -> None:
         b"frame:2    pts:NOPTS   pts_time:NOPTS\n"
         b"frame:3    pts:25600   pts_time:7\n"
     )
-    times = keyframes.parse_scene_output(out, Fraction(1, 12800), 10800.001)
+    times = keyframes.parse_scene_output(out, Fraction(1, 12800))
     # 138240001 / 12800 = 10800.000078: printed as 10800, the exact value is kept. pts 25600
     # (2 s) disagrees with the printed 7 s: the printed value is used.
     assert times == [0.0, 7.0, 138240001 / 12800]
-    assert keyframes.parse_scene_output(out, Fraction(1, 12800), 10.0) == [0.0, 7.0]
 
 
 def _probe_doc(**stream: Any) -> dict[str, Any]:
@@ -786,12 +785,15 @@ def test_protocol_whitelist_alone_blocks_a_playlist_url(
     port, seen = http_requests
     source = tmp_path / "playlist.m3u8"
     source.write_text(_playlists(tmp_path, port, media)["playlist.mp4"], encoding="utf-8")
-    subprocess.run(  # noqa: S603 - fixed argument list
+    done = subprocess.run(  # noqa: S603 - fixed argument list
         [need_tool("ffprobe"), "-v", "error", *keyframes.INPUT_GUARD, "-i", "file:" + str(source)],
         capture_output=True,
         timeout=60,
         check=False,
     )
+    # This message appears only when the guard was applied (ffmpeg's file protocol would also
+    # refuse http by its default child whitelist, silently).
+    assert b"not on whitelist 'file'" in done.stderr
     assert seen == []
 
 
@@ -906,3 +908,25 @@ def test_rerun_into_the_same_directory_removes_stale_frames(video_run: RunDir, c
     assert run_keyframes(video_run, capsys, "--max-frames", "2")[0] == 0
     (out,) = video_run.path.glob("intake/keyframes/*/keyframes.json")
     assert sorted(p.name for p in out.parent.glob("*.png")) == ["kf-0000.png", "kf-0001.png"]
+
+
+@needs_ffmpeg
+def test_scene_changes_past_a_short_stated_duration_are_kept(
+    video_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The header's duration is the file's own claim; ffmpeg decodes the whole stream.
+    real = keyframes.ffprobe_json
+
+    def short(*args: Any) -> dict[str, Any]:
+        doc = real(*args)
+        doc["format"]["duration"] = "0.5"
+        for stream in doc["streams"]:
+            stream["duration"] = "0.5"
+        return doc
+
+    monkeypatch.setattr(keyframes, "ffprobe_json", short)
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == 0, err
+    result = _result(video_run)
+    assert result.video.duration_s == 0.5
+    assert [f.reason for f in result.frames] == ["first", "scene", "scene"]
