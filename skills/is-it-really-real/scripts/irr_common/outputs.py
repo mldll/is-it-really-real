@@ -73,14 +73,32 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def _ledger_file(run: "RunDir") -> Path:
-    """Return the ledger path, refusing (exit 4) a `.irr/` or ledger that is a symlink."""
+    """Return the ledger path, refusing (exit 4) a ledger reached through a link.
+
+    A symlink or junction for `.irr/` or the ledger, or a ledger with hard links, could send
+    appends into another file of the run (an output, `board.json`).
+    """
     for rel in (LEDGER_DIR, LEDGER_PATH):
         if (run.path / rel).is_symlink():
             raise RefusedError(
                 f"{rel} must not be a symlink: {run.path / rel}",
                 hint="the output ledger is a plain file in the run; remove the link",
             )
-    return run.resolve_inside(LEDGER_PATH)
+    path = run.resolve_inside(LEDGER_PATH)
+    if path != run.path / LEDGER_DIR / "outputs.jsonl":  # a junction on Windows
+        raise RefusedError(f"{LEDGER_PATH} resolves to another file: {path}")
+    try:
+        links = path.stat().st_nlink
+    except FileNotFoundError:
+        return path
+    except OSError as err:
+        raise BadInputError(f"cannot read {LEDGER_PATH}: {err.strerror or err}") from err
+    if links != 1:
+        raise RefusedError(
+            f"{LEDGER_PATH} has {links} hard links: {path}",
+            hint="the output ledger is a plain file in the run; remove the other links",
+        )
+    return path
 
 
 def append_record(run: "RunDir", record: OutputRecord) -> None:
@@ -106,10 +124,10 @@ def append_record(run: "RunDir", record: OutputRecord) -> None:
 def read_ledger(run: "RunDir") -> list[OutputRecord]:
     """Return every ledger record in file order; a missing ledger is an empty list.
 
-    Raises BadInputError (exit 2) naming the first line that is not a valid record (including a
-    last line without its newline, the trace of an interrupted write) and RefusedError (exit 4)
-    for a ledger over `MAX_LEDGER_BYTES` or a symlinked one. A valid ledger says which outputs
-    were recorded, not that the files still match (`recorded_output`).
+    Raises BadInputError (exit 2) naming a line that is not a valid record (a last line without
+    its newline, the trace of an interrupted write, is reported first) and RefusedError (exit 4)
+    for a ledger over `MAX_LEDGER_BYTES` or one reached through a link (`_ledger_file`). A valid
+    ledger says which outputs were recorded, not that the files still match (`recorded_output`).
     """
     path = _ledger_file(run)
     try:
@@ -192,7 +210,8 @@ def traces_to_subject(
     The file at `path` must still hash to `sha256` and be an envelope; it counts as level 1.
     Every intermediate output must be a recorded output (`recorded_output`) whose bytes are
     unchanged. A subject input matches on path and sha256. Cycles, missing or changed files, and
-    chains longer than `max_depth` give False. This does not check that `path` itself is a
+    chains longer than `max_depth` give False; a malformed ledger raises as `read_ledger` does.
+    This does not check that `path` itself is a
     recorded output (callers use `recorded_output` for that) or that any result is correct.
     """
     latest = latest_records(run)

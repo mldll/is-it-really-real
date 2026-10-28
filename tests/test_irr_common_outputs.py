@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -267,7 +268,27 @@ def test_a_cycle_of_two_outputs_does_not_trace(
                 }
             ),
         )
-    assert not traces_to_subject(run, "loop/a.json", digest, subject_refs(run))
+    # A depth limit far beyond Python's recursion limit: only the cycle guard stops the walk.
+    assert not traces_to_subject(run, "loop/a.json", digest, subject_refs(run), max_depth=10**6)
+
+
+def test_diamonds_are_expanded_once_per_level(run: RunDir, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten stacked diamonds have 2**10 routes; memoising files keeps the reads linear."""
+    ref = run.write_output("d/0.json", make_env(run, [InputRef(path="x.json", sha256="0" * 64)]))
+    for n in range(1, 11):
+        left = run.write_output(f"d/{n}l.json", make_env(run, [ref]))
+        right = run.write_output(f"d/{n}r.json", make_env(run, [ref]))
+        ref = run.write_output(f"d/{n}.json", make_env(run, [left, right]))
+    reads: list[str] = []
+    real = outputs._read_envelope_bytes
+
+    def counting(run_: RunDir, path: str) -> bytes | None:
+        reads.append(path)
+        return real(run_, path)
+
+    monkeypatch.setattr(outputs, "_read_envelope_bytes", counting)
+    assert not traces_to_subject(run, ref.path, ref.sha256, subject_refs(run), max_depth=64)
+    assert len(reads) == len(set(reads)) <= 3 * 10 + 2
 
 
 def chain(run: RunDir, length: int) -> InputRef:
@@ -362,6 +383,27 @@ def test_a_ledger_that_is_a_symlink_is_refused(run: RunDir, tmp_path: Path) -> N
     with pytest.raises(RefusedError):
         run.write_output("match/m.json", make_env(run))
     assert outside.read_text(encoding="utf-8") == ""
+
+
+def test_a_ledger_directory_that_is_a_symlink_is_refused(run: RunDir, tmp_path: Path) -> None:
+    elsewhere = run.path / "match"
+    elsewhere.mkdir()
+    try:
+        (run.path / ".irr").symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("cannot create symlinks here")
+    with pytest.raises(RefusedError):
+        run.write_output("report/x.json", make_env(run))
+    assert not (elsewhere / "outputs.jsonl").exists()
+
+
+def test_a_hard_linked_ledger_is_refused(run: RunDir) -> None:
+    run.write_output("match/m.json", make_env(run))
+    os.link(run.path / LEDGER_PATH, run.path / "match" / "linked.jsonl")
+    with pytest.raises(RefusedError, match="hard links"):
+        run.write_output("match/n.json", make_env(run))
+    with pytest.raises(RefusedError, match="hard links"):
+        read_ledger(run)
 
 
 # 8. Determinism.

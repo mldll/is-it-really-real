@@ -93,9 +93,10 @@ Locking against concurrent writers (backlog B-021 applies to the ledger too).
 
 ## Decisions
 
-- **Symlinks.** `.irr/` or `.irr/outputs.jsonl` as a symlink is refused (RefusedError, exit 4)
-  on read and append, so a link cannot redirect ledger lines into another file of the run (an
-  output, `board.json`), nor a forged ledger be read through one.
+- **Links.** `.irr/` or `.irr/outputs.jsonl` reached through a symlink or a Windows junction,
+  or a ledger with hard links, is refused (RefusedError, exit 4) on read and append, so a link
+  cannot redirect ledger lines into another file of the run (an output, `board.json`), nor a
+  forged ledger be read through one (reviewer finding).
 - **Truncated last line.** A ledger whose last line has no newline is malformed (exit 2, naming
   that line): appends write whole lines, so a missing newline is an interrupted write or an
   edit, and appending after it would merge two records into one bad line.
@@ -125,3 +126,11 @@ Locking against concurrent writers (backlog B-021 applies to the ledger too).
 ## Outcome
 
 ## Follow-ups
+
+- (M2-11) The ledger records `RunDir.relative` of the resolved output path (symlinked
+  directories inside the run followed; on Windows the on-disk case). The board must canonicalise
+  a cited path the same way before calling `recorded_output`, or lookups miss (fails closed).
+- (optional) `write_output` does not check that `envelope.run_id` is this run's; the board
+  already refuses envelopes of another run.
+- (optional) A malformed ledger line's pydantic error text is echoed on stderr, as for invalid
+  envelopes; consider shortening it since the ledger is untrusted.

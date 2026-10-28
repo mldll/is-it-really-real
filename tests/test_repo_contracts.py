@@ -223,17 +223,16 @@ WRITE_ENVELOPE_ALLOWED = {
 
 
 def _calls_named(path: Path, name: str) -> list[int]:
-    """Lines of calls to `name` (as `name(...)` or `x.name(...)`) and of imports of `name`."""
-    lines: list[int] = []
+    """Lines that refer to `name`: calls, bare or attribute references (`f = m.name`), imports."""
+    lines: set[int] = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Call):
-            func = node.func
-            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-            if called == name:
-                lines.append(node.lineno)
-        elif isinstance(node, ast.ImportFrom) and any(a.name == name for a in node.names):
-            lines.append(node.lineno)
-    return lines
+        if (
+            (isinstance(node, ast.Name) and node.id == name)
+            or (isinstance(node, ast.Attribute) and node.attr == name)
+            or (isinstance(node, ast.ImportFrom) and any(a.name == name for a in node.names))
+        ):
+            lines.add(node.lineno)
+    return sorted(lines)
 
 
 def test_skill_outputs_are_written_through_the_output_ledger() -> None:
@@ -252,10 +251,11 @@ def test_write_envelope_call_detection_finds_calls_and_imports(tmp_path: Path) -
     sample = tmp_path / "sample.py"
     sample.write_text(
         "from irr_common.envelope import write_envelope\nfrom irr_common import envelope\n"
-        "write_envelope(p, e)\nenvelope.write_envelope(p, e)\nwrite_output(p, e)\n",
+        "write_envelope(p, e)\nenvelope.write_envelope(p, e)\nwrite_output(p, e)\n"
+        "w = envelope.write_envelope\n",
         encoding="utf-8",
     )
-    assert _calls_named(sample, "write_envelope") == [1, 3, 4]
+    assert _calls_named(sample, "write_envelope") == [1, 3, 4, 6]
 
 
 @pytest.mark.parametrize(
