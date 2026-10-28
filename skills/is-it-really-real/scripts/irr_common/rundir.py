@@ -10,10 +10,11 @@ import re
 import shutil
 import stat
 from pathlib import Path
+from typing import Any
 
-from irr_common import envelope
+from irr_common import envelope, outputs
 from irr_common.cli import BadInputError, RefusedError
-from irr_common.envelope import RUN_ID_RE, InputRef
+from irr_common.envelope import RUN_ID_RE, Envelope, InputRef, write_envelope
 from irr_common.hashing import sha256_file
 
 __all__ = ["RUN_ID_RE", "PathOutsideRunError", "RunDir"]
@@ -113,14 +114,15 @@ class RunDir:
     def output_path(self, p: str | Path) -> Path:
         """Resolve an output path (`--out`) inside the run; nothing is created.
 
-        Refused with RefusedError (exit 4): a path outside the run (`resolve_inside`) and any
-        path under `input/` (compared case-insensitively), which holds only the read-only copies
-        of the subject. BadInputError (exit 2) for the run directory itself, a directory, or a
-        path that is not a valid run-relative path (`check_run_relative_path`: no control
-        characters, which could forge lines in a summary, and no colons). The
-        caller creates the parent directories right before writing, so a refused command
-        leaves nothing behind. The check says where the output goes, not that writing it there
-        is safe from later changes (a script must also refuse paths it reads as inputs).
+        Refused with RefusedError (exit 4): a path outside the run (`resolve_inside`), any
+        path under `input/`, which holds only the read-only copies of the subject, and any path
+        under `.irr/`, which holds the output ledger (both compared case-insensitively).
+        BadInputError (exit 2) for the run directory itself, a directory, or a path that is not
+        a valid run-relative path (`check_run_relative_path`: no control characters, which could
+        forge lines in a summary, and no colons). The caller (`write_output`) creates the
+        parent directories right before writing, so a refused command leaves nothing behind.
+        The check says where the output goes, not that writing it there is safe from later
+        changes (a script must also refuse paths it reads as inputs).
         """
         resolved = self.resolve_inside(p)
         parts = resolved.relative_to(self.path).parts
@@ -135,9 +137,52 @@ class RunDir:
                 f"refusing to write an output into input/: {p}",
                 hint="input/ holds only the subject copies; write outputs elsewhere in the run",
             )
+        if parts[0].casefold() == outputs.LEDGER_DIR:
+            raise RefusedError(
+                f"refusing to write an output into {outputs.LEDGER_DIR}/: {p}",
+                hint=f"{outputs.LEDGER_DIR}/ holds the output ledger; write outputs elsewhere",
+            )
         if resolved.is_dir():
             raise BadInputError(f"output path is a directory: {p}")
         return resolved
+
+    def write_output(self, p: str | Path, envelope: Envelope[Any]) -> InputRef:
+        """Write `envelope` to `p` (`output_path` rules), then record it in the output ledger.
+
+        Creates missing parent directories, writes atomically, and appends one ledger line
+        (`irr_common.outputs`) with the written file's sha256, schema, tool and tool version.
+        Returns the output's reference for the `inputs` of later outputs. Refusals are those of
+        `output_path` and `outputs.ledger_file` (both checked before anything is written); a path
+        that cannot be written (a parent that is a file, a name too long) raises BadInputError (exit
+        2). If recording fails after the write, the file stays but is not a recorded output, so the
+        board ignores it. Recording says which script wrote the file, not that its result is
+        correct.
+        """
+        out = self.output_path(p)
+        rel = self.relative(out)
+        outputs.ledger_file(self)  # refuse a linked ledger before anything is written
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            write_envelope(out, envelope)
+        except OSError as err:
+            raise BadInputError(
+                f"cannot write {rel}: {err.strerror or err}",
+                hint="choose another --out path inside the run",
+            ) from err
+        ref = InputRef(path=rel, sha256=sha256_file(out))
+        outputs.append_record(
+            self,
+            outputs.OutputRecord.model_validate(
+                {
+                    "path": ref.path,
+                    "sha256": ref.sha256,
+                    "schema": envelope.schema_,
+                    "tool": envelope.tool,
+                    "tool_version": envelope.tool_version,
+                }
+            ),
+        )
+        return ref
 
     def relative(self, p: Path) -> str:
         """Return `p` as a POSIX-style path relative to the run directory (guarded)."""

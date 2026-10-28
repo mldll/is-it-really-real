@@ -36,7 +36,14 @@ Every entry must also be present in `pyproject.toml` (checked by `scripts/dev/ch
 
 ## 4. Output: JSON envelope
 
-Written atomically (temporary file + rename), UTF-8, sorted keys, 2-space indent.
+Written atomically (temporary file + rename), UTF-8, sorted keys, 2-space indent, always with
+`RunDir.write_output(path, envelope)`. It applies the `--out` rules (`RunDir.output_path`:
+inside the run, not under `input/` or `.irr/`), writes the file, appends one line to the output
+ledger `<run>/.irr/outputs.jsonl` (`irr_common/outputs.py`, ADR-0011), and returns the output's
+`InputRef` for the `inputs` of later outputs. The board accepts only recorded outputs as
+`computed` evidence and gate sources (from M2-11), so a script that calls `write_envelope`
+directly writes files the board ignores (`tests/test_repo_contracts.py` allows only its
+definition, `write_output` and the board store for `board.json` to call it).
 
 ```json
 {

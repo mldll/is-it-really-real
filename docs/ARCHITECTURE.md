@@ -74,6 +74,7 @@ Every run writes into one directory; nothing is written elsewhere except the cac
 ```
 irr-runs/<run-id>/
   board.json                 # the evidence board (decide layer): irr.board/1 envelope, revision per save
+  .irr/outputs.jsonl         # output ledger: one line per output written (path, sha256, schema, tool)
   input/                     # read-only copies of the subject media
   intake/                    # intake.json, intake.md, thumbnails, keyframes/
   search/                    # revsearch-<engine>.json, candidates/ (downloaded images)
@@ -91,9 +92,16 @@ irr-runs/<run-id>/
   (`docs/SCRIPT-CONTRACT.md` section 3).
 - The board writes two files: `board.json` (`irr.board/1`) and `report/verdict.json`
   (`irr.verdict/1`; `--out` may name another new path in the run; written only when `check` finds no violation; a refused `verdict` leaves an
-  earlier file in place, whose `inputs` hashes name the board and files it came from).
+  earlier file in place, whose `inputs` hashes name the board and files it came from). The
+  verdict is recorded in the output ledger like any output; its schema keeps it out of evidence.
   `board.py check --json` and `rank --json` print `irr.check/1` and `irr.rank/1` envelopes and
   write nothing.
+- Every script output is written with `RunDir.write_output`, which records it in
+  `.irr/outputs.jsonl` (ADR-0011): path, sha256, schema, tool and tool version, one canonical
+  JSON line per write; the latest line for a path counts. A file whose bytes or schema differ
+  from that line is not a recorded output; the board's own schemas never are. A recorded output
+  *traces to the subject* when its `inputs` list a subject file, directly or through other
+  recorded outputs (at most 16 levels). `--out` may not name anything under `.irr/`.
 - Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
 - The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete).
 
@@ -109,7 +117,8 @@ skills/is-it-really-real/
     irr_common/              # shared library (inside the skill: self-contained install)
       jsonio.py              # canonical JSON and atomic file writes            (M0-03)
       envelope.py            # output envelope model, read/write, utc_now()     (M0-03)
-      rundir.py              # run directory creation and path guards           (M0-03)
+      rundir.py              # run directory creation, path guards, write_output (M0-03, M2-10)
+      outputs.py             # output ledger: records, lookup, tracing to the subject (M2-10)
       hashing.py             # sha256 and perceptual hashes                      (M0-03, M2)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
       http.py                # cached HTTP client with offline replay           (M0-04)
