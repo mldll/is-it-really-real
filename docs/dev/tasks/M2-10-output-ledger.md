@@ -1,6 +1,6 @@
 # M2-10: Output ledger, recording side (`RunDir.write_output`)
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M2-00 (ADR-0011 accepted)
 - Read first: `docs/decisions/0011-output-ledger.md`, `docs/SCRIPT-CONTRACT.md` sections 3-4,
@@ -92,6 +92,35 @@ Enforcement on the board (`computed` intake, gate evaluation, `check` codes, fam
 Locking against concurrent writers (backlog B-021 applies to the ledger too).
 
 ## Decisions
+
+- **Symlinks.** `.irr/` or `.irr/outputs.jsonl` as a symlink is refused (RefusedError, exit 4)
+  on read and append, so a link cannot redirect ledger lines into another file of the run (an
+  output, `board.json`), nor a forged ledger be read through one.
+- **Truncated last line.** A ledger whose last line has no newline is malformed (exit 2, naming
+  that line): appends write whole lines, so a missing newline is an interrupted write or an
+  edit, and appending after it would merge two records into one bad line.
+- **Record keys.** Ledger lines must use the key `schema` (the model has no `populate_by_name`,
+  so `schema_` is refused), matching envelope files.
+- **`write_output` creates parents and maps OSError.** It creates missing parent directories
+  and turns a write failure (a parent that is a file, a name too long) into BadInputError (exit
+  2), the handling `board.py verdict` had; the board-specific hint became the generic "choose
+  another --out path inside the run". If appending the record fails after the write, the file
+  stays unrecorded (the board ignores it from M2-11), which fails closed.
+- **sha256 of the file on disk.** `write_output` hashes the written file, not the serialised
+  bytes, so the record names exactly what the board will hash later.
+- **Tracing.** Level 1 is the file at `path`; a chain of 16 outputs where only the last one
+  lists the subject traces with the default `max_depth=16`, 17 does not. Files are memoised by
+  `(path, sha256)` with the shallowest level they were expanded at, so a diamond does not blow
+  up and a long route seen first cannot hide a shorter one (test). Intermediate files must be
+  recorded outputs (board schemas excluded); the file at `path` itself is not checked against
+  the ledger (callers use `recorded_output`). Any file that cannot be read, is a symlink, is
+  over `MAX_TEXT_BYTES` (16 MiB, the board's limit for checked files) or is not an envelope
+  gives False rather than an error: tracing is a yes/no question about the run.
+- **Repo contract.** The test parses every Python file under `skills/` with `ast` and flags
+  calls to `write_envelope` (bare or as an attribute) and `from ... import write_envelope`;
+  each allowlisted file must still call it, so the list cannot go stale.
+- `scripts/dev/board_demo.py` (outside `skills/`) still calls `write_envelope`; M2-11 moves it to
+  `write_output` with the other test envelopes, as its spec says.
 
 ## Outcome
 

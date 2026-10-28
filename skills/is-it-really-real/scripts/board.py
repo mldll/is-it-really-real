@@ -100,7 +100,6 @@ from irr_common.envelope import (
     InputRef,
     UntrustedText,
     check_run_relative_path,
-    write_envelope,
 )
 from irr_common.hashing import sha256_file
 from irr_common.jsonio import canonical_dumps
@@ -697,14 +696,8 @@ def cmd_verdict(args: argparse.Namespace) -> int:
         warnings=[issue_text(w) for w in result.warnings],
         result=report,
     )
-    try:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        write_envelope(out, written)
-    except OSError as err:  # a parent that is a file, a name too long for the file system
-        raise BadInputError(
-            f"cannot write {run.relative(out)}: {err.strerror or err}",
-            hint=f"choose another --out path inside the run (default {VERDICT_FILE})",
-        ) from err
+    # Recorded in the output ledger like any output; its schema keeps it out of evidence.
+    run.write_output(out, written)
     if args.json:
         sys.stdout.write(canonical_dumps(written.model_dump(mode="json", by_alias=True)))
     else:

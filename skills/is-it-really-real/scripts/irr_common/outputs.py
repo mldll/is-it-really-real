@@ -1,0 +1,227 @@
+"""The output ledger: which files in a run were written by a script (ADR-0011).
+
+`RunDir.write_output` writes an envelope and then appends one line to `<run>/.irr/outputs.jsonl`
+with the file's path, sha256, schema, tool and tool version. The board uses the ledger to tell
+outputs a script wrote from files that merely look like envelopes (a hand-written file, a copy
+from another run, an edited output), and to follow an output's `inputs` back to the subject.
+
+The ledger is a plain file in the run: it catches accidental edits and files injected into the
+run, not an agent that appends forged lines on purpose.
+"""
+
+import hashlib
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from irr_common.cli import BadInputError, RefusedError
+from irr_common.envelope import (
+    SCHEMA_RE,
+    InputRef,
+    RunRelativePath,
+    Sha256Hex,
+    parse_any_envelope,
+    parse_json_bytes,
+)
+from irr_common.textnorm import MAX_TEXT_BYTES
+
+if TYPE_CHECKING:  # rundir imports this module for write_output
+    from irr_common.rundir import RunDir
+
+__all__ = [
+    "BOARD_SCHEMA_PREFIXES",
+    "LEDGER_DIR",
+    "LEDGER_PATH",
+    "MAX_LEDGER_BYTES",
+    "OutputRecord",
+    "append_record",
+    "latest_records",
+    "read_ledger",
+    "recorded_output",
+    "traces_to_subject",
+]
+
+LEDGER_DIR = ".irr"
+LEDGER_PATH = f"{LEDGER_DIR}/outputs.jsonl"
+MAX_LEDGER_BYTES = 16 * 1024 * 1024
+# The board's own outputs are never evidence (ADR-0011 decision 2, backlog B-036).
+BOARD_SCHEMA_PREFIXES = ("irr.board/", "irr.verdict/", "irr.check/", "irr.rank/")
+
+
+class OutputRecord(BaseModel):
+    """One ledger line: a script wrote these bytes (`sha256`) to `path` with this schema.
+
+    A record says which script wrote a file, not that the file still has those bytes (see
+    `recorded_output`) or that its result is correct.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: RunRelativePath
+    sha256: Sha256Hex
+    schema_: str = Field(alias="schema", pattern=SCHEMA_RE)
+    tool: str = Field(min_length=1)
+    tool_version: str = Field(min_length=1)
+
+
+def sha256_bytes(data: bytes) -> str:
+    # Module-level so tests can make a hash cycle, which real sha256 values cannot form.
+    return hashlib.sha256(data).hexdigest()
+
+
+def _ledger_file(run: "RunDir") -> Path:
+    """Return the ledger path, refusing (exit 4) a `.irr/` or ledger that is a symlink."""
+    for rel in (LEDGER_DIR, LEDGER_PATH):
+        if (run.path / rel).is_symlink():
+            raise RefusedError(
+                f"{rel} must not be a symlink: {run.path / rel}",
+                hint="the output ledger is a plain file in the run; remove the link",
+            )
+    return run.resolve_inside(LEDGER_PATH)
+
+
+def append_record(run: "RunDir", record: OutputRecord) -> None:
+    """Append `record` to the ledger as one canonical JSON line, creating `.irr/` if needed.
+
+    The line is written with a single `write` call in append mode. Raises BadInputError (exit 2)
+    if the ledger cannot be written. This does not lock: concurrent writers are not supported
+    (backlog B-021).
+    """
+    path = _ledger_file(run)
+    data = record.model_dump(mode="json", by_alias=True)
+    line = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+    try:
+        path.parent.mkdir(exist_ok=True)
+        with path.open("ab") as handle:
+            handle.write(line.encode("utf-8"))
+    except OSError as err:
+        raise BadInputError(
+            f"cannot record output in {LEDGER_PATH}: {err.strerror or err}"
+        ) from err
+
+
+def read_ledger(run: "RunDir") -> list[OutputRecord]:
+    """Return every ledger record in file order; a missing ledger is an empty list.
+
+    Raises BadInputError (exit 2) naming the first line that is not a valid record (including a
+    last line without its newline, the trace of an interrupted write) and RefusedError (exit 4)
+    for a ledger over `MAX_LEDGER_BYTES` or a symlinked one. A valid ledger says which outputs
+    were recorded, not that the files still match (`recorded_output`).
+    """
+    path = _ledger_file(run)
+    try:
+        size = path.stat().st_size
+    except FileNotFoundError:
+        return []
+    except OSError as err:
+        raise BadInputError(f"cannot read {LEDGER_PATH}: {err.strerror or err}") from err
+    if size > MAX_LEDGER_BYTES:
+        raise RefusedError(f"{LEDGER_PATH} is over the {MAX_LEDGER_BYTES}-byte limit")
+    try:
+        data = path.read_bytes()
+    except OSError as err:
+        raise BadInputError(f"cannot read {LEDGER_PATH}: {err.strerror or err}") from err
+    if len(data) > MAX_LEDGER_BYTES:  # grew between stat and read
+        raise RefusedError(f"{LEDGER_PATH} is over the {MAX_LEDGER_BYTES}-byte limit")
+    lines = data.split(b"\n")
+    if lines[-1]:
+        raise BadInputError(f"{LEDGER_PATH} line {len(lines)}: not terminated by a newline")
+    records: list[OutputRecord] = []
+    for number, line in enumerate(lines[:-1], start=1):
+        source = f"{LEDGER_PATH} line {number}"
+        try:
+            records.append(OutputRecord.model_validate(parse_json_bytes(line, source)))
+        except ValidationError as err:
+            raise BadInputError(f"{source}: invalid output record: {err}") from err
+    return records
+
+
+def latest_records(run: "RunDir") -> dict[str, OutputRecord]:
+    """Return the last ledger record for each recorded path (the one that counts)."""
+    return {record.path: record for record in read_ledger(run)}
+
+
+def _recorded(
+    latest: dict[str, OutputRecord], path: str, sha256: str, schema: str
+) -> OutputRecord | None:
+    record = latest.get(path)
+    if record is None or record.sha256 != sha256 or record.schema_ != schema:
+        return None
+    if schema.startswith(BOARD_SCHEMA_PREFIXES):
+        return None
+    return record
+
+
+def recorded_output(run: "RunDir", path: str, sha256: str, schema: str) -> OutputRecord | None:
+    """Return the latest record for `path` if it names these bytes and this schema, else None.
+
+    `sha256` and `schema` are those of the file as it is now; the caller hashes and parses it.
+    The board's own schemas (`BOARD_SCHEMA_PREFIXES`) are never recorded outputs. A record means
+    a script wrote the file, not that the file traces to the subject (`traces_to_subject`).
+    """
+    return _recorded(latest_records(run), path, sha256, schema)
+
+
+def _read_envelope_bytes(run: "RunDir", path: str) -> bytes | None:
+    """The bytes at `path` in the run, or None if they cannot be a traced envelope."""
+    try:
+        resolved = run.resolve_inside(path)
+        if resolved.is_symlink() or not resolved.is_file():
+            return None
+        if resolved.stat().st_size > MAX_TEXT_BYTES:
+            return None
+        return resolved.read_bytes()
+    except (OSError, BadInputError, RefusedError):
+        return None
+
+
+def traces_to_subject(
+    run: "RunDir",
+    path: str,
+    sha256: str,
+    subject: Sequence[InputRef],
+    *,
+    max_depth: int = 16,
+) -> bool:
+    """Return True if the envelope at `path` lists a subject file among its `inputs`, directly
+    or through recorded outputs (ADR-0011 decision 3), within `max_depth` levels.
+
+    The file at `path` must still hash to `sha256` and be an envelope; it counts as level 1.
+    Every intermediate output must be a recorded output (`recorded_output`) whose bytes are
+    unchanged. A subject input matches on path and sha256. Cycles, missing or changed files, and
+    chains longer than `max_depth` give False. This does not check that `path` itself is a
+    recorded output (callers use `recorded_output` for that) or that any result is correct.
+    """
+    latest = latest_records(run)
+    wanted = {(ref.path, ref.sha256) for ref in subject}
+    # Shallowest level each file was expanded at: a file seen again at the same or a deeper
+    # level cannot reach the subject within fewer levels, so it is skipped (cycles included).
+    expanded: dict[tuple[str, str], int] = {}
+
+    def visit(ref: InputRef, level: int) -> bool:
+        key = (ref.path, ref.sha256)
+        if level > max_depth or expanded.get(key, max_depth + 1) <= level:
+            return False
+        expanded[key] = level
+        data = _read_envelope_bytes(run, ref.path)
+        if data is None or sha256_bytes(data) != ref.sha256:
+            return False
+        try:
+            doc = parse_any_envelope(data, ref.path)
+        except BadInputError:
+            return False
+        if level > 1 and _recorded(latest, ref.path, ref.sha256, doc["schema"]) is None:
+            return False
+        inputs = [InputRef.model_validate(item) for item in doc["inputs"]]
+        if any((item.path, item.sha256) in wanted for item in inputs):
+            return True
+        return any(visit(item, level + 1) for item in inputs)
+
+    try:
+        start = InputRef(path=path, sha256=sha256)
+    except ValidationError:
+        return False
+    return visit(start, 1)

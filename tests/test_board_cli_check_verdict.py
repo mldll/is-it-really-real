@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import board
+import irr_common
 import pytest
 from irr_common import envelope
 from irr_common.board_check import CheckIssue, CheckResult, check_board
@@ -22,6 +23,7 @@ from irr_common.board_rules import RankResult, VerdictReport
 from irr_common.board_store import BOARD_FILE, load_board
 from irr_common.cli import ExitCode, run_main
 from irr_common.envelope import Envelope
+from irr_common.outputs import read_ledger, recorded_output
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
@@ -424,6 +426,27 @@ def test_refused_verdict_creates_no_directory(
     code, _, _ = cli(["verdict", "--run", str(run.path), "--out", "newdir/v.json"], capsys)
     assert code == ExitCode.CHECK_FAILED
     assert not (run.path / "newdir").exists()
+
+
+def test_verdict_is_recorded_in_the_output_ledger(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """M2-10 criterion 6: the verdict is recorded like any output; ADR-0011 decision 2 keeps it
+    out of evidence by schema, and a refused --out under .irr/ writes nothing."""
+    run = new_run(tmp_path, capsys, "event")
+    code, _, _ = cli(["verdict", "--run", str(run.path), "--out", ".IRR/v.json"], capsys)
+    assert code == ExitCode.REFUSED
+    assert read_ledger(run) == []
+    ok(["verdict", "--run", str(run.path)], capsys)
+    path = run.path / VERDICT_FILE
+    [record] = read_ledger(run)
+    assert (record.path, record.sha256, record.schema_) == (
+        VERDICT_FILE,
+        sha(path),
+        "irr.verdict/1",
+    )
+    assert (record.tool, record.tool_version) == ("board", irr_common.__version__)
+    assert recorded_output(run, VERDICT_FILE, sha(path), "irr.verdict/1") is None
 
 
 def test_hard_linked_merge_file_is_outside_the_run(

@@ -212,6 +212,52 @@ def test_which_tool_call_detection_finds_direct_and_imported_calls(tmp_path: Pat
     assert _which_tool_calls(sample) == ["3: ffprobe", "4: exiftool"]
 
 
+# ADR-0011 decision 1: outputs are written through RunDir.write_output, which records them in
+# the output ledger. Only these files may call write_envelope: its definition, write_output, and
+# the board store (board.json is not an output to cite).
+WRITE_ENVELOPE_ALLOWED = {
+    "scripts/irr_common/envelope.py",
+    "scripts/irr_common/rundir.py",
+    "scripts/irr_common/board_store.py",
+}
+
+
+def _calls_named(path: Path, name: str) -> list[int]:
+    """Lines of calls to `name` (as `name(...)` or `x.name(...)`) and of imports of `name`."""
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call):
+            func = node.func
+            called = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            if called == name:
+                lines.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom) and any(a.name == name for a in node.names):
+            lines.append(node.lineno)
+    return lines
+
+
+def test_skill_outputs_are_written_through_the_output_ledger() -> None:
+    offenders = {
+        rel: lines
+        for path in sorted(SKILL_DIR.rglob("*.py"))
+        if (rel := path.relative_to(SKILL_DIR).as_posix()) not in WRITE_ENVELOPE_ALLOWED
+        and (lines := _calls_named(path, "write_envelope"))
+    }
+    assert not offenders, f"write outputs with RunDir.write_output: {offenders}"
+    for rel in sorted(WRITE_ENVELOPE_ALLOWED - {"scripts/irr_common/envelope.py"}):
+        assert _calls_named(SKILL_DIR / rel, "write_envelope"), f"stale allowlist entry: {rel}"
+
+
+def test_write_envelope_call_detection_finds_calls_and_imports(tmp_path: Path) -> None:
+    sample = tmp_path / "sample.py"
+    sample.write_text(
+        "from irr_common.envelope import write_envelope\nfrom irr_common import envelope\n"
+        "write_envelope(p, e)\nenvelope.write_envelope(p, e)\nwrite_output(p, e)\n",
+        encoding="utf-8",
+    )
+    assert _calls_named(sample, "write_envelope") == [1, 3, 4]
+
+
 @pytest.mark.parametrize(
     ("workflow", "image"), [("ci.yml", "ubuntu-24.04"), ("windows.yml", "windows-2025")]
 )
