@@ -1,4 +1,4 @@
-"""Cryptographic file hashing (sha256). Perceptual hashes are added in M2-01."""
+"""Cryptographic hashing of files and bytes (sha256). Perceptual hashes: `irr_common.perceptual`."""
 
 import hashlib
 from pathlib import Path

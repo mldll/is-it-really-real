@@ -1,7 +1,10 @@
-"""irr_common imports only the standard library, pydantic, httpx and tldextract.
+"""irr_common imports only the standard library, pydantic, httpx, tldextract, numpy and Pillow.
 
 M0-03 acceptance criterion 10 (stdlib + pydantic); httpx added by M0-04 for `irr_common.http`;
-tldextract added by M1-02 for registrable domains, in `irr_common.origin` only.
+tldextract added by M1-02 for registrable domains, in `irr_common.origin` only; numpy and Pillow
+added by M2-01 for pixel work, in `irr_common.perceptual` and `irr_common.media` only. The
+result models in `irr_common.intake_model` import pydantic alone (M2-01 criterion 9), so the
+board can load them through gate predicates without Pillow.
 """
 
 import ast
@@ -12,7 +15,12 @@ import pytest
 
 IRR_COMMON = Path(__file__).resolve().parent.parent / "skills/is-it-really-real/scripts/irr_common"
 ALLOWED_THIRD_PARTY = {"pydantic", "pydantic_core", "httpx"}
-ALLOWED_IN_MODULE = {"origin.py": {"tldextract"}}  # keyed by path below irr_common
+ALLOWED_IN_MODULE = {  # keyed by path below irr_common
+    "origin.py": {"tldextract"},
+    "perceptual.py": {"numpy", "PIL"},
+    "media.py": {"PIL"},
+}
+PYDANTIC_ONLY = ("intake_model.py",)
 
 
 def top_level_imports(path: Path) -> set[str]:
@@ -32,3 +40,9 @@ def test_irr_common_imports_only_allowed_packages(module: Path) -> None:
     allowed = set(sys.stdlib_module_names) | ALLOWED_THIRD_PARTY | {"irr_common"}
     allowed |= ALLOWED_IN_MODULE.get(module.relative_to(IRR_COMMON).as_posix(), set())
     assert top_level_imports(module) - allowed == set()
+
+
+@pytest.mark.parametrize("name", PYDANTIC_ONLY)
+def test_result_models_import_only_pydantic(name: str) -> None:
+    allowed = set(sys.stdlib_module_names) | {"pydantic"}
+    assert top_level_imports(IRR_COMMON / name) - allowed == set()
