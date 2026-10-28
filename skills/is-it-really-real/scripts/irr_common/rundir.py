@@ -152,13 +152,15 @@ class RunDir:
         Creates missing parent directories, writes atomically, and appends one ledger line
         (`irr_common.outputs`) with the written file's sha256, schema, tool and tool version.
         Returns the output's reference for the `inputs` of later outputs. Refusals are those of
-        `output_path`; a path that cannot be written (a parent that is a file, a name too long)
-        raises BadInputError (exit 2). If recording fails after the write, the file stays but is
-        not a recorded output, so the board ignores it. Recording says which script wrote the
-        file, not that its result is correct.
+        `output_path` and `outputs.ledger_file` (both checked before anything is written); a path
+        that cannot be written (a parent that is a file, a name too long) raises BadInputError (exit
+        2). If recording fails after the write, the file stays but is not a recorded output, so the
+        board ignores it. Recording says which script wrote the file, not that its result is
+        correct.
         """
         out = self.output_path(p)
         rel = self.relative(out)
+        outputs.ledger_file(self)  # refuse a linked ledger before anything is written
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
             write_envelope(out, envelope)

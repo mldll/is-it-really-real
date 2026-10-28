@@ -11,6 +11,7 @@ run, not an agent that appends forged lines on purpose.
 
 import hashlib
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -39,6 +40,7 @@ __all__ = [
     "OutputRecord",
     "append_record",
     "latest_records",
+    "ledger_file",
     "read_ledger",
     "recorded_output",
     "traces_to_subject",
@@ -72,8 +74,10 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _ledger_file(run: "RunDir") -> Path:
+def ledger_file(run: "RunDir") -> Path:
     """Return the ledger path, refusing (exit 4) a ledger reached through a link.
+
+    `RunDir.write_output` calls it before writing, so a refused ledger leaves no output behind.
 
     A symlink or junction for `.irr/` or the ledger, or a ledger with hard links, could send
     appends into another file of the run (an output, `board.json`).
@@ -108,7 +112,7 @@ def append_record(run: "RunDir", record: OutputRecord) -> None:
     if the ledger cannot be written. This does not lock: concurrent writers are not supported
     (backlog B-021).
     """
-    path = _ledger_file(run)
+    path = ledger_file(run)
     data = record.model_dump(mode="json", by_alias=True)
     line = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
     try:
@@ -129,7 +133,7 @@ def read_ledger(run: "RunDir") -> list[OutputRecord]:
     for a ledger over `MAX_LEDGER_BYTES` or one reached through a link (`_ledger_file`). A valid
     ledger says which outputs were recorded, not that the files still match (`recorded_output`).
     """
-    path = _ledger_file(run)
+    path = ledger_file(run)
     try:
         size = path.stat().st_size
     except FileNotFoundError:
@@ -183,13 +187,29 @@ def recorded_output(run: "RunDir", path: str, sha256: str, schema: str) -> Outpu
     return _recorded(latest_records(run), path, sha256, schema)
 
 
+def _is_link(path: Path) -> bool:
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
+    return path.is_symlink() or bool(isjunction is not None and isjunction(path))
+
+
 def _read_envelope_bytes(run: "RunDir", path: str) -> bytes | None:
-    """The bytes at `path` in the run, or None if they cannot be a traced envelope."""
+    """The bytes at `path` in the run, or None if they cannot be a traced envelope.
+
+    Like a cited file on the board, the file must be reached without any symlink or junction
+    (checked per path component, before anything is resolved), have one hard link, and be at
+    most `MAX_TEXT_BYTES`.
+    """
     try:
+        current = run.path
+        for part in path.split("/"):
+            current = current / part
+            if _is_link(current):
+                return None
         resolved = run.resolve_inside(path)
-        if resolved.is_symlink() or not resolved.is_file():
+        if resolved != current or not resolved.is_file():
             return None
-        if resolved.stat().st_size > MAX_TEXT_BYTES:
+        info = resolved.stat()
+        if info.st_nlink != 1 or info.st_size > MAX_TEXT_BYTES:
             return None
         return resolved.read_bytes()
     except (OSError, BadInputError, RefusedError):
@@ -207,12 +227,11 @@ def traces_to_subject(
     """Return True if the envelope at `path` lists a subject file among its `inputs`, directly
     or through recorded outputs (ADR-0011 decision 3), within `max_depth` levels.
 
-    The file at `path` must still hash to `sha256` and be an envelope; it counts as level 1.
-    Every intermediate output must be a recorded output (`recorded_output`) whose bytes are
-    unchanged. A subject input matches on path and sha256. Cycles, missing or changed files, and
-    chains longer than `max_depth` give False; a malformed ledger raises as `read_ledger` does.
-    This does not check that `path` itself is a
-    recorded output (callers use `recorded_output` for that) or that any result is correct.
+    The file at `path` counts as level 1. It and every intermediate output must be a recorded output
+    (`recorded_output`: latest ledger line, same bytes and schema, not a board schema), reached
+    without links like a cited file. A subject input matches on path and sha256. Cycles, missing or
+    changed files, and chains longer than `max_depth` give False; a malformed ledger raises as
+    `read_ledger` does. It says where an output's inputs came from, not that any result is correct.
     """
     latest = latest_records(run)
     wanted = {(ref.path, ref.sha256) for ref in subject}
@@ -232,7 +251,7 @@ def traces_to_subject(
             doc = parse_any_envelope(data, ref.path)
         except BadInputError:
             return False
-        if level > 1 and _recorded(latest, ref.path, ref.sha256, doc["schema"]) is None:
+        if _recorded(latest, ref.path, ref.sha256, doc["schema"]) is None:
             return False
         inputs = [InputRef.model_validate(item) for item in doc["inputs"]]
         if any((item.path, item.sha256) in wanted for item in inputs):

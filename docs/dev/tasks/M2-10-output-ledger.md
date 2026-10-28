@@ -110,13 +110,20 @@ Locking against concurrent writers (backlog B-021 applies to the ledger too).
 - **sha256 of the file on disk.** `write_output` hashes the written file, not the serialised
   bytes, so the record names exactly what the board will hash later.
 - **Tracing.** Level 1 is the file at `path`; a chain of 16 outputs where only the last one
-  lists the subject traces with the default `max_depth=16`, 17 does not. Files are memoised by
-  `(path, sha256)` with the shallowest level they were expanded at, so a diamond does not blow
-  up and a long route seen first cannot hide a shorter one (test). Intermediate files must be
-  recorded outputs (board schemas excluded); the file at `path` itself is not checked against
-  the ledger (callers use `recorded_output`). Any file that cannot be read, is a symlink, is
-  over `MAX_TEXT_BYTES` (16 MiB, the board's limit for checked files) or is not an envelope
-  gives False rather than an error: tracing is a yes/no question about the run.
+  lists the subject traces with the default `max_depth=16`, 17 does not. Every file on the
+  chain, the one at `path` included, must be a recorded output (board schemas excluded): ADR-0011
+  decision 3 defines tracing for recorded outputs only, so a hand-written envelope listing the
+  subject or a verdict citing `intake.json` never traces, whatever the caller checks first
+  (evidence-auditor finding; the spec's interface left level 1 to the caller). Files are read
+  like cited files on the board: no symlink or junction in any path component (checked before
+  resolving), one hard link, at most `MAX_TEXT_BYTES` (16 MiB); anything else gives False rather
+  than an error, since tracing is a yes/no question about the run (a malformed ledger still
+  raises, as in `read_ledger`). Files are memoised by `(path, sha256)` with the shallowest level
+  they were expanded at, so a diamond does not blow up and a long route seen first cannot hide a
+  shorter one (tests).
+- **Ledger checked before writing.** `write_output` checks the ledger (`outputs.ledger_file`)
+  before writing the envelope, so a refused ledger leaves no unrecorded output and `board.py
+  verdict` keeps the earlier `report/verdict.json` (evidence-auditor finding).
 - **Repo contract.** The test parses every Python file under `skills/` with `ast` and flags
   calls to `write_envelope` (bare or as an attribute) and `from ... import write_envelope`;
   each allowlisted file must still call it, so the list cannot go stale.
@@ -130,6 +137,12 @@ Locking against concurrent writers (backlog B-021 applies to the ledger too).
 - (M2-11) The ledger records `RunDir.relative` of the resolved output path (symlinked
   directories inside the run followed; on Windows the on-disk case). The board must canonicalise
   a cited path the same way before calling `recorded_output`, or lookups miss (fails closed).
+- (M2-11 or later) `output_path` does not refuse `board.json`; only `board.py verdict` guards
+  it. A script given `--out board.json` would replace the board through `write_output`.
+- (M2-11) On case-insensitive or normalising file systems (macOS, Windows) one file can have two
+  ledger keys (`resolve()` keeps the given case on macOS), and Windows names such as `.irr.` or
+  an 8.3 short name may reach `.irr/` past the case-folded check. A stale line then only
+  re-accepts bytes a script really wrote; not reproducible on Linux.
 - (optional) `write_output` does not check that `envelope.run_id` is this run's; the board
   already refuses envelopes of another run.
 - (optional) A malformed ledger line's pydantic error text is echoed on stderr, as for invalid
