@@ -1,0 +1,774 @@
+"""Tests for keyframes.py (task M2-05), by acceptance criterion."""
+
+import hashlib
+import http.server
+import json
+import subprocess
+import threading
+from collections.abc import Callable, Iterator
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import board
+import keyframes
+import numpy as np
+import pytest
+from irr_common import tools
+from irr_common.cli import BadInputError, ExitCode, UnavailableError, run_main
+from irr_common.envelope import InputRef
+from irr_common.intake_model import KeyframesResult
+from irr_common.media import open_image
+from irr_common.outputs import latest_records
+from irr_common.perceptual import image_hashes
+from irr_common.rundir import RunDir
+from numpy.typing import NDArray
+
+from tests.conftest import need_tool, requires_tool
+from tests.fixtures.make_fixtures import VIDEO_FPS, MediaFixtures, make_scene
+
+needs_ffmpeg = requires_tool("ffmpeg", "ffprobe")
+FRAME_S = 1 / VIDEO_FPS
+
+Frame = NDArray[np.uint8]
+
+
+def cli(
+    main: Callable[[list[str] | None], int], argv: list[str], capsys: Any
+) -> tuple[int, str, str]:
+    """Run a script's main through run_main, as its entry point does; return code, out, err."""
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(main, argv)
+    out, err = capsys.readouterr()
+    code = exc.value.code
+    assert isinstance(code, int)
+    return code, out, err
+
+
+def make_run(
+    tmp_path: Path, subject: Path, capsys: Any, name: str = "20260101T000000Z-0000000a"
+) -> RunDir:
+    """A run started by `board.py init` with `subject` as its only subject file."""
+    target = tmp_path / name
+    code, _, err = cli(
+        board.main,
+        ["init", "--run", str(target), "--subject", str(subject), "--context", "a clip"],
+        capsys,
+    )
+    assert code == 0, err
+    return RunDir.open(target)
+
+
+def _ref(run: RunDir) -> InputRef:
+    from irr_common.board_store import load_board
+
+    return load_board(run).subject.files[0]
+
+
+def encode(path: Path, frames: list[Frame], fps: int = VIDEO_FPS) -> Path:
+    """Encode RGB frames as H.264 MP4 (as the fixture video is made)."""
+    ffmpeg = need_tool("ffmpeg")
+    height, width = frames[0].shape[:2]
+    subprocess.run(  # noqa: S603 - fixed argument list
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{width}x{height}",
+            "-r",
+            str(fps),
+            "-i",
+            "-",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-threads",
+            "1",
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            str(fps),
+            "-bitexact",
+            "-map_metadata",
+            "-1",
+            str(path),
+        ],
+        input=b"".join(frame.tobytes() for frame in frames),
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    return path
+
+
+def remux(source: Path, target: Path, *options: str) -> Path:
+    """Copy the streams of `source` into `target` (container from its extension)."""
+    ffmpeg = need_tool("ffmpeg")
+    subprocess.run(  # noqa: S603 - fixed argument list
+        [ffmpeg, "-v", "error", "-y", *options, "-i", str(source), "-c", "copy", str(target)],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    return target
+
+
+def fixture_video(media: MediaFixtures) -> Path:
+    assert media.video is not None, "ffmpeg is on PATH, so the fixture video must exist"
+    return media.video
+
+
+def read_envelope(path: Path) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return data
+
+
+def run_keyframes(
+    run: RunDir, capsys: Any, *extra: str, file: str = "input/video.mp4"
+) -> tuple[int, str, str]:
+    return cli(keyframes.main, ["--run", str(run.path), "--file", file, *extra], capsys)
+
+
+@pytest.fixture
+def video_run(tmp_path: Path, media: MediaFixtures, capsys: Any) -> RunDir:
+    return make_run(tmp_path, fixture_video(media), capsys)
+
+
+# --- AC1: the 3-scene fixture gives frame 0 and two scene frames at the boundaries -----------
+
+
+@needs_ffmpeg
+def test_three_scene_fixture_yields_first_and_two_scene_frames(
+    video_run: RunDir, capsys: Any
+) -> None:
+    code, out, err = run_keyframes(video_run, capsys)
+    assert code == 0, err
+    ref = _ref(video_run)
+    out_path = video_run.path / f"intake/keyframes/{ref.sha256[:8]}/keyframes.json"
+    assert out.splitlines()[-1] == f"-> {out_path.as_posix()}"
+    result = KeyframesResult.model_validate(read_envelope(out_path)["result"])
+    assert [f.reason for f in result.frames] == ["first", "scene", "scene"]
+    for frame, boundary in zip(result.frames, (0.0, 1.0, 2.0), strict=True):
+        assert abs(frame.pts_s - boundary) <= FRAME_S
+    assert [f.index for f in result.frames] == [0, 1, 2]
+    assert result.dropped_duplicates == 0
+    assert result.capped is False
+    for frame in result.frames:
+        png = video_run.path / frame.path
+        assert png.parent == out_path.parent
+        assert png.name == f"kf-{frame.index:04d}.png"
+        assert hashlib.sha256(png.read_bytes()).hexdigest() == frame.sha256
+        hashes = image_hashes(open_image(png))
+        assert (hashes.phash, hashes.dhash) == (frame.phash, frame.dhash)
+    assert result.video.width == 320
+    assert result.video.height == 240
+    assert result.video.codec == "h264"
+    assert result.video.fps == 25.0
+    assert result.video.rotation == 0
+    assert abs(result.video.duration_s - 3.0) < 0.1
+    # Only the PNGs and the envelope remain: the temporary directory is gone.
+    assert sorted(p.name for p in out_path.parent.iterdir()) == [
+        "keyframes.json",
+        "kf-0000.png",
+        "kf-0001.png",
+        "kf-0002.png",
+    ]
+
+
+@needs_ffmpeg
+def test_frames_differ_from_each_other(video_run: RunDir, capsys: Any) -> None:
+    result, _ = keyframes.extract_keyframes(video_run, _ref(video_run))
+    assert len({f.phash for f in result.frames}) == 3
+    assert len({f.sha256 for f in result.frames}) == 3
+
+
+# --- AC2: a static video gets fill frames; duplicates are dropped and counted ----------------
+
+
+@needs_ffmpeg
+def test_static_video_gets_fill_frames_that_are_dropped_as_duplicates(
+    tmp_path: Path, capsys: Any
+) -> None:
+    still = make_scene(42, (160, 120))
+    video = encode(tmp_path / "static.mp4", [still] * (6 * VIDEO_FPS))
+    run = make_run(tmp_path, video, capsys)
+    calls = _count_extractions(run, "input/static.mp4", capsys)
+    result = _result(run)
+    assert calls == 4  # frame 0 and fill frames at 25, 50 and 75 %
+    assert [f.reason for f in result.frames] == ["first"]
+    assert result.dropped_duplicates == 3
+    assert result.capped is False
+
+
+@needs_ffmpeg
+def test_slow_fade_keeps_fill_frames(tmp_path: Path, capsys: Any) -> None:
+    first = make_scene(1, (160, 120)).astype(np.float64)
+    last = make_scene(2, (160, 120)).astype(np.float64)
+    count = 6 * VIDEO_FPS
+    frames = [
+        np.clip((1 - i / (count - 1)) * first + i / (count - 1) * last, 0, 255).astype(np.uint8)
+        for i in range(count)
+    ]
+    run = make_run(tmp_path, encode(tmp_path / "fade.mp4", frames), capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/fade.mp4")
+    assert code == 0, err
+    result = _result(run)
+    reasons = [f.reason for f in result.frames]
+    assert reasons[0] == "first"
+    assert "fill" in reasons
+    assert "scene" not in reasons
+    assert len(result.frames) + result.dropped_duplicates == 4
+    fill_times = [f.pts_s for f in result.frames if f.reason == "fill"]
+    assert set(fill_times) <= {1.5, 3.0, 4.5}
+
+
+@needs_ffmpeg
+def test_short_static_video_gets_no_fill_frames(tmp_path: Path, capsys: Any) -> None:
+    video = encode(tmp_path / "short.mp4", [make_scene(3, (64, 48))] * (2 * VIDEO_FPS))
+    run = make_run(tmp_path, video, capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/short.mp4")
+    assert code == 0, err
+    result = _result(run)
+    assert [f.reason for f in result.frames] == ["first"]
+    assert result.dropped_duplicates == 0
+
+
+def _result(run: RunDir) -> KeyframesResult:
+    (path,) = run.path.glob("intake/keyframes/*/keyframes.json")
+    return KeyframesResult.model_validate(read_envelope(path)["result"])
+
+
+def _count_extractions(run: RunDir, file: str, capsys: Any, *extra: str) -> int:
+    calls: list[float] = []
+    real = keyframes.extract_frame
+
+    def spy(*args: Any, **kwargs: Any) -> bool:
+        calls.append(args[4])
+        return real(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(keyframes, "extract_frame", spy)
+        code, _, err = run_keyframes(run, capsys, *extra, file=file)
+    assert code == 0, err
+    return len(calls)
+
+
+# --- AC3: --max-frames 2 keeps 2 frames, the first among them --------------------------------
+
+
+@needs_ffmpeg
+def test_max_frames_keeps_the_first_and_spreads_by_time(video_run: RunDir, capsys: Any) -> None:
+    code, out, err = run_keyframes(video_run, capsys, "--max-frames", "2")
+    assert code == 0, err
+    result = _result(video_run)
+    assert [f.reason for f in result.frames] == ["first", "scene"]
+    assert abs(result.frames[1].pts_s - 2.0) <= FRAME_S
+    assert [f.index for f in result.frames] == [0, 1]
+    assert result.capped is True
+    assert "capped" in out
+    doc = read_envelope(next(video_run.path.glob("intake/keyframes/*/keyframes.json")))
+    assert any("capped" in warning for warning in doc["warnings"])
+    assert sorted(
+        p.name for p in (video_run.path / doc["result"]["frames"][0]["path"]).parent.glob("*.png")
+    ) == [
+        "kf-0000.png",
+        "kf-0001.png",
+    ]
+
+
+# --- AC4: exit codes for missing tools, wrong files and limits -------------------------------
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("missing", ["ffprobe", "ffmpeg"])
+def test_missing_tool_is_exit_3_with_install_hint(
+    video_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    import shutil
+
+    real = shutil.which
+    monkeypatch.setattr(
+        shutil, "which", lambda name, *a, **k: None if name == missing else real(name)
+    )
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert f"{missing} not found" in err
+    assert "install ffmpeg" in err
+    assert not (video_run.path / "intake").exists()
+
+
+def test_jpeg_file_is_exit_2(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
+    run = make_run(tmp_path, media.camera, capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/camera.jpg")
+    assert code == ExitCode.BAD_INPUT
+    assert "image/jpeg" in err
+    assert not (run.path / "intake").exists()
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("file", ["board.json", "intake/video.mp4", "../video.mp4", "/etc/hosts"])
+def test_file_outside_input_is_exit_2(video_run: RunDir, capsys: Any, file: str) -> None:
+    code, _, err = run_keyframes(video_run, capsys, file=file)
+    assert code == ExitCode.BAD_INPUT, err
+
+
+@needs_ffmpeg
+def test_file_in_input_that_is_not_a_subject_file_is_exit_2(
+    video_run: RunDir, media: MediaFixtures, capsys: Any
+) -> None:
+    (video_run.path / "input" / "other.mp4").write_bytes(fixture_video(media).read_bytes())
+    code, _, err = run_keyframes(video_run, capsys, file="input/other.mp4")
+    assert code == ExitCode.BAD_INPUT
+    assert "not a subject file" in err
+
+
+@needs_ffmpeg
+def test_changed_subject_file_is_exit_2(video_run: RunDir, capsys: Any) -> None:
+    copy = video_run.path / "input" / "video.mp4"
+    copy.chmod(0o644)
+    copy.write_bytes(copy.read_bytes() + b"\0")
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == ExitCode.BAD_INPUT
+    assert "changed" in err
+
+
+@needs_ffmpeg
+def test_file_ffprobe_cannot_read_is_exit_2(tmp_path: Path, capsys: Any) -> None:
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"\x00" * 200)
+    run = make_run(tmp_path, broken, capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/broken.mp4")
+    assert code == ExitCode.BAD_INPUT
+    assert "ffprobe cannot read" in err
+
+
+@needs_ffmpeg
+def test_duration_over_the_limit_is_exit_4_and_writes_nothing(
+    video_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = keyframes.ffprobe_json
+
+    def long_video(*args: Any) -> dict[str, Any]:
+        doc = real(*args)
+        doc["format"]["duration"] = str(keyframes.MAX_DURATION_S + 1)
+        for stream in doc["streams"]:
+            stream["duration"] = str(keyframes.MAX_DURATION_S + 1)
+        return doc
+
+    monkeypatch.setattr(keyframes, "ffprobe_json", long_video)
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == ExitCode.REFUSED
+    assert "too long" in err
+    assert not (video_run.path / "intake").exists()
+
+
+@needs_ffmpeg
+def test_frame_size_over_the_limit_is_exit_4(
+    video_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(keyframes, "MAX_FRAME_PIXELS", 320 * 240 - 1)
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == ExitCode.REFUSED
+    assert "too large" in err
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("out", ["input/kf.json", ".irr/kf.json", "../kf.json"])
+def test_out_outside_the_rules_is_exit_4(video_run: RunDir, capsys: Any, out: str) -> None:
+    code, _, err = run_keyframes(video_run, capsys, "--out", out)
+    assert code == ExitCode.REFUSED, err
+    assert not list(video_run.path.rglob("*.png"))
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--scene", "0"],
+        ["--scene", "1"],
+        ["--scene", "nan"],
+        ["--max-frames", "0"],
+        ["--dedupe", "65"],
+    ],
+)
+def test_invalid_parameters_are_exit_2(video_run: RunDir, capsys: Any, args: list[str]) -> None:
+    code, _, _ = run_keyframes(video_run, capsys, *args)
+    assert code == ExitCode.BAD_INPUT
+
+
+@needs_ffmpeg
+def test_failing_ffmpeg_is_exit_3_and_removes_the_temporary_directory(
+    video_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = keyframes.extract_frame
+    calls: list[int] = []
+
+    def fail_second(*args: Any, **kwargs: Any) -> bool:
+        calls.append(1)
+        if len(calls) == 2:
+            raise UnavailableError("ffmpeg frame extraction failed (exit 1): test")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(keyframes, "extract_frame", fail_second)
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == ExitCode.UNAVAILABLE, err
+    assert not list(video_run.path.rglob(".kf-tmp-*"))
+    assert not list(video_run.path.rglob("*.png"))
+
+
+@needs_ffmpeg
+def test_pass_2_time_budget_is_exit_3(
+    video_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ticks = iter([0.0, keyframes.FFMPEG_TIMEOUT_S + 1.0])
+    monkeypatch.setattr(keyframes, "_clock", lambda: next(ticks))
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert "in total" in err
+    assert not list(video_run.path.rglob(".kf-tmp-*"))
+
+
+# --- AC5: envelope irr.keyframes/1, recorded in the ledger, inputs = the video ---------------
+
+
+@needs_ffmpeg
+def test_envelope_is_recorded_with_the_video_as_input(video_run: RunDir, capsys: Any) -> None:
+    ref = _ref(video_run)
+    result, path = keyframes.extract_keyframes(video_run, ref, scene=0.25, max_frames=10, dedupe=4)
+    doc = read_envelope(path)
+    assert doc["schema"] == "irr.keyframes/1"
+    assert doc["tool"] == "keyframes"
+    assert doc["run_id"] == video_run.run_id
+    assert doc["inputs"] == [ref.model_dump()]
+    assert doc["params"] == {"dedupe": 4, "max_frames": 10, "scene": 0.25}
+    assert doc["network"] == {"requests": [], "used": False}
+    assert KeyframesResult.model_validate(doc["result"]) == result
+    record = latest_records(video_run)[video_run.relative(path)]
+    assert record.schema_ == "irr.keyframes/1"
+    assert record.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@needs_ffmpeg
+def test_custom_out_puts_frames_next_to_the_envelope(video_run: RunDir, capsys: Any) -> None:
+    code, _, err = run_keyframes(video_run, capsys, "--out", "frames/clip/kf.json")
+    assert code == 0, err
+    doc = read_envelope(video_run.path / "frames/clip/kf.json")
+    assert [f["path"] for f in doc["result"]["frames"]] == [
+        f"frames/clip/kf-000{i}.png" for i in range(3)
+    ]
+
+
+# --- AC6: determinism -------------------------------------------------------------------------
+
+
+@needs_ffmpeg
+def test_two_runs_give_identical_results(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
+    results = []
+    for name in ("20260101T000000Z-0000000a", "20260101T000000Z-0000000b"):
+        run = make_run(tmp_path, fixture_video(media), capsys, name)
+        result, path = keyframes.extract_keyframes(run, _ref(run))
+        results.append(read_envelope(path)["result"])
+        assert result.frames
+    assert results[0] == results[1]
+
+
+# --- AC7: argument lists only; names with spaces and non-ASCII characters ---------------------
+
+
+@needs_ffmpeg
+def test_name_with_spaces_and_non_ascii_characters_works(
+    tmp_path: Path, media: MediaFixtures, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "clip vidéo 東京 -x.mp4"
+    source = tmp_path / "src" / name
+    source.parent.mkdir()
+    source.write_bytes(fixture_video(media).read_bytes())
+    run = make_run(tmp_path, source, capsys)
+    seen: list[list[str]] = []
+    real = tools.run_tool
+
+    def spy(args: Any, **kwargs: Any) -> Any:
+        assert isinstance(args, list)
+        assert all(isinstance(a, str) for a in args)
+        seen.append(args)
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(keyframes, "run_tool", spy)
+    code, _, err = run_keyframes(run, capsys, file=f"input/{name}")
+    assert code == 0, err
+    assert len(_result(run).frames) == 3
+    reading = [args for args in seen if any(a.endswith(name) for a in args)]
+    assert len(reading) >= 3  # ffprobe, pass 1, pass 2
+    for args in reading:
+        at = args.index("-protocol_whitelist")
+        assert args[at + 1] == "file"
+        assert args[args.index("-f") + 1] == "mov"
+        assert args[args.index("-i") + 1] == "file:" + str((run.path / "input" / name).absolute())
+
+
+# --- AC8: --help says what keyframes do not mean ----------------------------------------------
+
+
+def test_help_says_what_the_result_does_not_mean(capsys: Any) -> None:
+    code, out, _ = cli(keyframes.main, ["--help"], capsys)
+    assert code == 0
+    text = " ".join(out.split())
+    assert "Keyframes are samples: a scene missing from them was not checked" in text
+    assert "creation_time is a container field anyone can set" in text
+
+
+# --- AC9: playlists and concat files never make the tools open URLs or other files ------------
+
+
+@pytest.fixture
+def http_requests() -> Iterator[tuple[int, list[str]]]:
+    """A local HTTP server; yields its port and the paths it was asked for."""
+    seen: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_address[1], seen
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _playlists(tmp_path: Path, port: int, media: MediaFixtures) -> dict[str, str]:
+    other = fixture_video(media).absolute().as_posix()
+    return {
+        "playlist.mp4": (
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\n"
+            f"http://127.0.0.1:{port}/segment.ts\n#EXT-X-ENDLIST\n"
+        ),
+        "concat.mp4": f"ffconcat version 1.0\nfile '{other}'\n",
+    }
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("name", ["playlist.mp4", "concat.mp4"])
+def test_playlist_and_concat_files_are_exit_2_without_any_request(
+    tmp_path: Path,
+    media: MediaFixtures,
+    capsys: Any,
+    http_requests: tuple[int, list[str]],
+    name: str,
+) -> None:
+    port, seen = http_requests
+    source = tmp_path / name
+    source.write_text(_playlists(tmp_path, port, media)[name], encoding="utf-8")
+    run = make_run(tmp_path, source, capsys)
+    code, _, err = run_keyframes(run, capsys, file=f"input/{name}")
+    assert code == ExitCode.BAD_INPUT
+    assert "unrecognised content" in err
+    assert seen == []
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("media_type", sorted(keyframes.DEMUXERS))
+@pytest.mark.parametrize("name", ["playlist.mp4", "concat.mp4"])
+def test_forced_demuxer_refuses_playlists_even_past_the_sniffer(
+    tmp_path: Path,
+    media: MediaFixtures,
+    http_requests: tuple[int, list[str]],
+    media_type: str,
+    name: str,
+) -> None:
+    port, seen = http_requests
+    source = tmp_path / name
+    source.write_text(_playlists(tmp_path, port, media)[name], encoding="utf-8")
+    with pytest.raises(BadInputError):
+        keyframes.ffprobe_json(need_tool("ffprobe"), source, media_type)
+    assert seen == []
+
+
+# --- AC10: more than 400 scene changes write at most 3 * max_frames PNGs -----------------------
+
+
+@needs_ffmpeg
+def test_flicker_with_more_than_400_scene_changes_is_capped(tmp_path: Path, capsys: Any) -> None:
+    dark = np.zeros((48, 64, 3), dtype=np.uint8)
+    light = np.full((48, 64, 3), 255, dtype=np.uint8)
+    # Each picture held for two frames: the scene score is high on every change, so every
+    # second frame is a scene change (alternating every frame would score 0).
+    frames = [dark if (i // 2) % 2 == 0 else light for i in range(2 * 430)]
+    run = make_run(tmp_path, encode(tmp_path / "flicker.mp4", frames), capsys)
+    written: list[float] = []
+    real = keyframes.extract_frame
+
+    def spy(*args: Any, **kwargs: Any) -> bool:
+        written.append(args[4])
+        return real(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(keyframes, "extract_frame", spy)
+        code, _, err = run_keyframes(run, capsys, "--max-frames", "4", file="input/flicker.mp4")
+    assert code == 0, err
+    assert 0 < len(written) <= 3 * 4
+    result = _result(run)
+    assert result.capped is True
+    assert len(result.frames) == 2  # dark and light; the rest are duplicates
+    assert result.dropped_duplicates == len(written) - 2
+    doc = read_envelope(next(run.path.glob("intake/keyframes/*/keyframes.json")))
+    assert any("more than 400 scene changes" in w for w in doc["warnings"])
+    assert len(list(run.path.rglob("*.png"))) == 2
+
+
+# --- Containers and rotation ------------------------------------------------------------------
+
+
+@needs_ffmpeg
+def test_matroska_file_is_read_with_the_matroska_demuxer(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    mkv = remux(fixture_video(media), tmp_path / "clip.mkv")
+    run = make_run(tmp_path, mkv, capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/clip.mkv")
+    assert code == 0, err
+    assert [f.reason for f in _result(run).frames] == ["first", "scene", "scene"]
+
+
+@needs_ffmpeg
+def test_rotated_video_reports_display_size_and_turns_frames(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    # -display_rotation is counter-clockwise: 90 there is 270 degrees clockwise.
+    rotated = remux(fixture_video(media), tmp_path / "rotated.mp4", "-display_rotation", "90")
+    run = make_run(tmp_path, rotated, capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/rotated.mp4")
+    assert code == 0, err
+    result = _result(run)
+    assert result.video.rotation == 270
+    assert (result.video.width, result.video.height) == (240, 320)
+    assert open_image(run.path / result.frames[0].path).size == (240, 320)
+
+
+# --- Pure functions ---------------------------------------------------------------------------
+
+
+def test_spread_by_time_keeps_first_and_last_and_is_even() -> None:
+    times = [0.0, 0.1, 0.2, 1.0, 5.0, 9.8, 10.0]
+    assert keyframes.spread_by_time(times, 3) == [0, 4, 6]
+    assert keyframes.spread_by_time(times, 1) == [0]
+    assert keyframes.spread_by_time(times, 7) == list(range(7))
+    assert keyframes.spread_by_time(times, 10) == list(range(7))
+    clustered = [0.0, 0.01, 0.02, 0.03]
+    assert keyframes.spread_by_time(clustered, 3) == [0, 1, 3]
+
+
+def test_plan_candidates_thins_to_three_times_max_frames_and_adds_fill() -> None:
+    times = [i * 0.5 for i in range(50)]
+    planned, thinned = keyframes.plan_candidates(times, 25.0, 4)
+    assert len(planned) == 12
+    assert thinned
+    assert planned[0] == keyframes.Candidate(0.0, "first")
+    planned, thinned = keyframes.plan_candidates([0.0], 8.0, 40)
+    assert [(c.time_s, c.reason) for c in planned] == [
+        (0.0, "first"),
+        (2.0, "fill"),
+        (4.0, "fill"),
+        (6.0, "fill"),
+    ]
+    assert not thinned
+    planned, thinned = keyframes.plan_candidates([0.0], 8.0, 1)
+    assert len(planned) == 3
+    assert planned[0].reason == "first"
+    assert thinned
+    assert keyframes.plan_candidates([0.0, 1.0, 2.0], 8.0, 40)[0] == [
+        keyframes.Candidate(0.0, "first"),
+        keyframes.Candidate(1.0, "scene"),
+        keyframes.Candidate(2.0, "scene"),
+    ]
+
+
+def test_parse_scene_output_uses_exact_pts_and_falls_back_to_pts_time() -> None:
+    out = (
+        b"frame:0    pts:0       pts_time:0\nlavfi.scene_score=0.000000\n"
+        b"frame:1    pts:138240001 pts_time:10800\nlavfi.scene_score=0.5\n"
+        b"frame:2    pts:NOPTS   pts_time:NOPTS\n"
+        b"frame:3    pts:25600   pts_time:7\n"
+    )
+    times = keyframes.parse_scene_output(out, Fraction(1, 12800))
+    # 138240001 / 12800 = 10800.000078: printed as 10800, the exact value is kept. pts 25600
+    # (2 s) disagrees with the printed 7 s: the printed value is used.
+    assert times == [0.0, 7.0, 138240001 / 12800]
+
+
+def _probe_doc(**stream: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "index": 0,
+        "codec_type": "video",
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "time_base": "1/90000",
+        "avg_frame_rate": "30000/1001",
+        "duration": "12.345678",
+    }
+    base.update(stream)
+    return {"streams": [base], "format": {"duration": "12.4", "tags": {}}}
+
+
+def test_parse_probe_reads_rotation_frame_rate_and_creation_time() -> None:
+    doc = _probe_doc(side_data_list=[{"side_data_type": "Display Matrix", "rotation": -90}])
+    doc["format"]["tags"]["creation_time"] = "2020-01-01T00:00:00.000000Z" + "x" * 500
+    probe = keyframes.parse_probe(doc, "6.1")
+    info = probe.info
+    assert (info.width, info.height, info.rotation) == (1080, 1920, 90)
+    assert info.fps == 29.97
+    assert info.duration_s == 12.346
+    assert info.creation_time is not None
+    assert info.creation_time.untrusted is True
+    assert len(info.creation_time.text) == 100
+    assert probe.time_base == Fraction(1, 90000)
+    tagged = keyframes.parse_probe(_probe_doc(tags={"rotate": "180"}), "6.1").info
+    assert tagged.rotation == 180
+    assert (tagged.width, tagged.height) == (1920, 1080)
+
+
+def test_parse_probe_skips_cover_pictures_and_handles_missing_fields() -> None:
+    doc = _probe_doc(index=1, avg_frame_rate="0/0", codec_name="Not A Codec!")
+    cover = {"index": 0, "codec_type": "video", "disposition": {"attached_pic": 1}}
+    doc["streams"].insert(0, cover)
+    del doc["streams"][1]["duration"]
+    probe = keyframes.parse_probe(doc, "6.1")
+    assert probe.stream_index == 1
+    assert probe.info.fps is None
+    assert probe.info.codec == "unknown"
+    assert probe.info.duration_s == 12.4
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"codec_type": "audio"},
+        {"width": 0},
+        {"width": "1920"},
+        {"time_base": "0/1"},
+        {"duration": "nan"},
+    ],
+)
+def test_parse_probe_refuses_streams_it_cannot_use(change: dict[str, Any]) -> None:
+    doc = _probe_doc(**change)
+    if "duration" in change:
+        doc["format"]["duration"] = "-1"
+    with pytest.raises(BadInputError):
+        keyframes.parse_probe(doc, "6.1")
