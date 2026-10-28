@@ -34,10 +34,15 @@ Attribution 4.0 International licence (CC BY 4.0,
   can therefore sign a manifest that reads `Trusted`. 16 of the 23 TSA-list entries are roots
   that are on the C2PA Trust List as well; the others are time-stamping intermediates of the
   same CAs and NETLOCK's TSA CA. `tests/test_irr_common_c2pa.py` records this SDK behaviour.
+  Accepted by the maintainer on 2026-10-28; an own check of the signer certificate is the
+  option if a strict separation is needed later.
 - OCSP is off: a listed signer whose certificate was revoked after this snapshot stays trusted
   until the lists are refreshed.
 
 ## Interim trust list: not bundled
+
+Decided in task M2-03 and approved by the maintainer on 2026-10-28; to be revisited with
+the real-file results of task M2-08.
 
 The C2PA interim trust list (ITL, the "known certificate" lists used by the Content
 Credentials Verify site) was frozen on 1 January 2026 and superseded by the lists above
