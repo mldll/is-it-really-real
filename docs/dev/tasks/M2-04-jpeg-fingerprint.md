@@ -1,6 +1,6 @@
 # M2-04: JPEG fingerprint (segments, quantisation tables, estimated quality, hints)
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M2-01
 - Read first: `docs/SCRIPT-CONTRACT.md` (sections 7, 9), `tests/fixtures/make_fixtures.py`
@@ -88,8 +88,10 @@ Double-compression analysis (M4-02). Camera-model table databases (no world-know
    wins, sorted by `id`. `segments` still lists every DQT, so a redefinition stays visible.
 3. Each table is compared with its own reference: luminance (K.1) for the table of the SOF's first
    component (table 0 without SOF), chrominance (K.2) for the others. `estimated_quality` is the
-   luminance table's. `ijg_quality` is always set for a parsed table (the nearest quality);
-   16-bit tables are compared with the same 255-clamped scaling.
+   luminance table's. `ijg_quality` is always set for a parsed table (the nearest quality).
+   8-bit tables are compared with libjpeg's force_baseline clamp (255), 16-bit tables with its
+   extended clamp (32767): libjpeg without `-baseline` writes a 16-bit table at quality <= 23,
+   which is still a standard table (reviewer finding).
 4. `C2PA_JUMBF` needs an APP11 JUMBF superbox whose `jumd` type starts with `c2pa` (the C2PA
    manifest-store UUID); another JUMBF box keeps `ident` `JUMBF` without the hint. The spec
    tied the hint to any JUMBF segment; the narrower test matches the hint's name.
@@ -107,7 +109,28 @@ Double-compression analysis (M4-02). Camera-model table databases (no world-know
    hint) so `intake.md` (M2-06) can quote it; the model docstrings point there.
 10. Entropy-coded data is skipped with one regular expression (a marker is `0xFF` followed by
     anything but `0x00`, RST0-7 or `0xFF`), so the scan for EOI runs in C, not byte by byte.
+11. Work on crafted input is bounded (reviewer finding): runs of fill bytes are skipped with one
+    regular expression, and at most `MAX_MARKERS` (10 000) standalone markers before SOS and
+    markers after it are handled one by one, each limit with its own parse error. A real
+    progressive file has a few dozen.
 
 ## Outcome
 
+`irr_common/jpegfp.py` (standard library and the intake models only) parses a JPEG's segments up
+to the first SOS, its quantisation tables with the nearest IJG quality, subsampling, restart
+interval and trailing bytes, and sets the closed hint set; `HINT_MEANINGS` says what each hint
+does not mean. Models `JpegSegment`, `QuantTable`, `JpegFingerprint` in `intake_model.py`.
+Deviations: `parse_error` is a closed literal; `C2PA_JUMBF` needs the C2PA manifest-store type;
+16-bit tables use libjpeg's extended clamp; marker work is bounded by `MAX_MARKERS`
+(Decisions 1, 4, 3, 11). 99 tests in `tests/test_irr_common_jpegfp.py`.
+
 ## Follow-ups
+
+- (reviewer) Bytes between header segments that are not a marker give "expected a marker";
+  libjpeg skips them with a warning, and some camera files pad after APP1. Safe (a parse
+  error, no wrong field) but may cost fields on real files: check in M2-08 real-data validation.
+- (reviewer) `C2PA_JUMBF` reads the `jumd` box at the offsets of a 4-byte LBox; a superbox with
+  `LBox == 1` (8-byte XLBox) would miss the hint. c2pa-rs does not write it; revisit if a real
+  file shows it.
+- (reviewer) Intake has no subject size cap; parsing is linear but a very large crafted file still
+  takes time. M2-06 decides the size of what it reads.

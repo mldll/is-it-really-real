@@ -14,6 +14,8 @@ from irr_common.jpegfp import (
     HINT_MEANINGS,
     IJG_CHROMA,
     IJG_LUMA,
+    MAX_EXTENDED,
+    MAX_MARKERS,
     ZIGZAG,
     ijg_quality,
     ijg_table,
@@ -205,6 +207,29 @@ def test_sixteen_bit_tables_are_read_and_the_last_definition_wins() -> None:
     assert fp.quant_tables[1].ijg_quality == 90
 
 
+def test_low_quality_sixteen_bit_libjpeg_tables_are_standard() -> None:
+    # libjpeg without force_baseline (cjpeg without -baseline) writes 16-bit tables, unclamped
+    # at 255, from quality 23 down.
+    base = pillow_jpeg(quality=50)
+    offsets = dqt_offsets(base)
+    start, end = offsets[0] - 4, offsets[-1] + 65
+    for quality in (10, 23):
+        luma = ijg_table(IJG_LUMA, quality, MAX_EXTENDED)
+        chroma = ijg_table(IJG_CHROMA, quality, MAX_EXTENDED)
+        assert max(luma) > 255
+        dqts = b"".join(
+            segment(0xDB, bytes([0x10 | i]) + b"".join(struct.pack(">H", v) for v in table))
+            for i, table in enumerate((luma, chroma))
+        )
+        fp = jpeg_fingerprint(base[:start] + dqts + base[end:])
+        assert fp.parse_error is None
+        assert [(t.precision, t.ijg_quality, t.ijg_exact) for t in fp.quant_tables] == [
+            (1, quality, True),
+            (1, quality, True),
+        ]
+        assert "IJG_STANDARD_TABLES" in fp.hints
+
+
 # --- criterion 4: subsampling -----------------------------------------------------------------
 
 
@@ -360,7 +385,34 @@ def test_fill_bytes_and_restart_markers_are_skipped() -> None:
         data[:scan] + b"\xff\xd0\x12\xff\x00\x34\xff\x01\xff\xff\xd9" + data[scan:]
     )
     assert fp.parse_error is None
-    assert fp.trailing_bytes == 2  # the fill byte, then the first EOI ends the image
+    assert fp.trailing_bytes == 2  # the inserted EOI ends the image; the original EOI trails
+
+
+def test_runs_of_fill_bytes_are_skipped_at_once() -> None:
+    data = pillow_jpeg(quality=80)
+    fp = jpeg_fingerprint(data[:2] + b"\xff" * 100_000 + data[2:])
+    assert fp.parse_error is None
+    assert fp.estimated_quality == 80
+    fp = jpeg_fingerprint(b"\xff\xd8" + b"\xff" * 1000)
+    assert fp.parse_error == "file ends inside the marker segments"
+
+
+def test_standalone_markers_before_sos_are_bounded() -> None:
+    data = pillow_jpeg()
+    assert jpeg_fingerprint(insert_after_soi(data, b"\xff\x01" * MAX_MARKERS)).parse_error is None
+    fp = error_of(insert_after_soi(data, b"\xff\x01" * (MAX_MARKERS + 1)))
+    assert fp.parse_error == "more than 10000 standalone markers before the first SOS"
+    assert MAX_MARKERS == 10_000
+
+
+def test_markers_after_sos_are_bounded() -> None:
+    data = pillow_jpeg()
+    eoi = data.rindex(b"\xff\xd9")
+    ok = data[:eoi] + segment(0xFE, b"") * (MAX_MARKERS - 1) + data[eoi:]
+    assert jpeg_fingerprint(ok).parse_error is None
+    fp = error_of(data[:eoi] + segment(0xFE, b"") * MAX_MARKERS + data[eoi:])
+    assert fp.parse_error == "more than 10000 markers after the first SOS"
+    assert fp.estimated_quality is not None
 
 
 def test_png_and_other_data_are_not_jpeg(media: MediaFixtures) -> None:

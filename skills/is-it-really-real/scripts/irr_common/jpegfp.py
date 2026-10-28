@@ -24,6 +24,9 @@ __all__ = [
     "HINT_MEANINGS",
     "IJG_CHROMA",
     "IJG_LUMA",
+    "MAX_BASELINE",
+    "MAX_EXTENDED",
+    "MAX_MARKERS",
     "MAX_SEGMENTS",
     "ZIGZAG",
     "ijg_quality",
@@ -103,9 +106,14 @@ HINT_MEANINGS: dict[JpegHint, str] = {
     ),
 }
 
-# libjpeg's quality range and its quantisation clamp with force_baseline (8-bit entries).
+# libjpeg's quality range and its quantisation clamps: 255 with force_baseline (8-bit tables),
+# 32767 without it, where libjpeg writes a 16-bit table once an entry exceeds 255 (quality <= 23).
 _QUALITIES = range(1, 101)
-_MAX_BASELINE = 255
+MAX_BASELINE = 255
+MAX_EXTENDED = 32767
+# Standalone markers (TEM, RST) and markers between scans are handled one at a time; this bounds
+# the work a crafted file can cause (a real progressive file has a few dozen).
+MAX_MARKERS = 10_000
 
 _SOI = 0xD8
 _EOI = 0xD9
@@ -120,6 +128,7 @@ _NAMES |= {_DRI: "DRI", 0xDE: "DHP", 0xDF: "EXP", 0xFE: "COM"}
 # A marker inside entropy-coded data: 0xFF followed by anything but stuffing (0x00), a restart
 # marker (RST0-7) or a fill byte (another 0xFF, which this pattern then matches itself).
 _MARKER_IN_SCAN = re.compile(rb"\xff[\x01-\xcf\xd8-\xfe]")
+_FILL = re.compile(rb"\xff{2,}")
 
 # APPn signatures: (marker, payload prefix) -> ident. APP11 JUMBF is checked separately.
 _APP_SIGNATURES: tuple[tuple[int, bytes, JpegIdent], ...] = (
@@ -141,20 +150,23 @@ _JUMD_TBOX = slice(20, 24)
 _JUMD_TYPE = slice(24, 28)
 
 
-def ijg_table(base: Iterable[int], quality: int) -> tuple[int, ...]:
+def ijg_table(base: Iterable[int], quality: int, clamp: int = MAX_BASELINE) -> tuple[int, ...]:
     """Scale an Annex K table to an IJG quality (1-100) as libjpeg's `jpeg_set_quality` does.
 
-    Integer arithmetic as in libjpeg, clamped to 1-255 (force_baseline). The result is the
+    Integer arithmetic as in libjpeg, clamped to 1-`clamp` (255 with force_baseline, 32767
+    for a 16-bit table). The result is the
     table a libjpeg-based encoder writes at that quality; another encoder may write the same
     table, so a match does not name the software.
     """
     if quality not in _QUALITIES:
         raise ValueError(f"quality must be 1-100, got {quality}")
     scale = 5000 // quality if quality < 50 else 200 - 2 * quality
-    return tuple(max(1, min(_MAX_BASELINE, (t * scale + 50) // 100)) for t in base)
+    return tuple(max(1, min(clamp, (t * scale + 50) // 100)) for t in base)
 
 
-def ijg_quality(values: Iterable[int], base: Iterable[int]) -> tuple[int, bool]:
+def ijg_quality(
+    values: Iterable[int], base: Iterable[int], clamp: int = MAX_BASELINE
+) -> tuple[int, bool]:
     """The IJG quality whose scaled `base` table is nearest to `values`, and whether it is exact.
 
     Nearest by sum of absolute differences; ties go to the higher quality. Both tables in the
@@ -163,7 +175,7 @@ def ijg_quality(values: Iterable[int], base: Iterable[int]) -> tuple[int, bool]:
     table, reference = tuple(values), tuple(base)
     best_q, best_sad = 0, -1
     for q in _QUALITIES:
-        sad = sum(abs(a - b) for a, b in zip(table, ijg_table(reference, q), strict=True))
+        sad = sum(abs(a - b) for a, b in zip(table, ijg_table(reference, q, clamp), strict=True))
         if best_sad < 0 or sad <= best_sad:
             best_q, best_sad = q, sad
     return best_q, best_sad == 0
@@ -248,13 +260,18 @@ def _subsampling(components: list[tuple[int, int, int]]) -> JpegSubsampling | No
     return _RATIOS.get((h // ch, v // cv), "other")
 
 
-def _find_eoi(data: bytes, pos: int) -> int | None:
+def _find_eoi(data: bytes, pos: int) -> int | JpegParseError:
     """Offset just past the EOI that ends the image whose first scan starts at `pos`.
 
-    Skips entropy-coded data and the marker segments between scans (progressive files). None
-    when the data ends first or a segment length runs past the end.
+    Skips entropy-coded data and the marker segments between scans (progressive files). A parse
+    error when the data ends first (or a segment length runs past the end) or more than
+    `MAX_MARKERS` markers come before the EOI.
     """
-    while (match := _MARKER_IN_SCAN.search(data, pos)) is not None:
+    missing: JpegParseError = "no EOI marker after the first SOS"
+    for _ in range(MAX_MARKERS):
+        match = _MARKER_IN_SCAN.search(data, pos)
+        if match is None:
+            return missing
         marker = data[match.start() + 1]
         if marker == _EOI:
             return match.end()
@@ -262,12 +279,12 @@ def _find_eoi(data: bytes, pos: int) -> int | None:
             pos = match.end()
             continue
         if match.end() + 2 > len(data):
-            return None
+            return missing
         length = int.from_bytes(data[match.end() : match.end() + 2], "big")
         if length < 2 or match.end() + length > len(data):
-            return None
+            return missing
         pos = match.end() + length
-    return None
+    return "more than 10000 markers after the first SOS"  # MAX_MARKERS
 
 
 class _Parse:
@@ -292,7 +309,8 @@ class _Parse:
         for table_id in sorted(self.tables):
             precision, values = self.tables[table_id]
             base = IJG_LUMA if table_id == luma_id else IJG_CHROMA
-            quality, exact = ijg_quality(values, base)
+            clamp = MAX_EXTENDED if precision == 1 else MAX_BASELINE
+            quality, exact = ijg_quality(values, base, clamp)
             quant_tables.append(
                 QuantTable(
                     id=table_id,
@@ -367,10 +385,10 @@ class _Parse:
 
 def _parse(data: bytes, state: _Parse) -> JpegParseError | None:
     """Walk the marker segments from after SOI to the first SOS, then find the EOI."""
-    pos = 2
+    pos, standalone = 2, 0
     while True:
-        while pos + 1 < len(data) and data[pos] == data[pos + 1] == 0xFF:
-            pos += 1  # fill bytes before a marker
+        if (fill := _FILL.match(data, pos)) is not None:
+            pos = fill.end() - 1  # fill bytes before a marker: keep the last 0xFF
         if pos + 2 > len(data):
             return "file ends inside the marker segments"
         if data[pos] != 0xFF:
@@ -378,6 +396,9 @@ def _parse(data: bytes, state: _Parse) -> JpegParseError | None:
         marker = data[pos + 1]
         pos += 2
         if marker in _STANDALONE:
+            standalone += 1
+            if standalone > MAX_MARKERS:
+                return "more than 10000 standalone markers before the first SOS"  # MAX_MARKERS
             continue
         if marker == _SOI:
             return "SOI marker inside the file"
@@ -399,8 +420,8 @@ def _parse(data: bytes, state: _Parse) -> JpegParseError | None:
         if marker == _SOS:
             state.reached_sos = True
             end = _find_eoi(data, pos)
-            if end is None:
-                return "no EOI marker after the first SOS"
+            if isinstance(end, str):
+                return end
             state.trailing_bytes = len(data) - end
             return None
 

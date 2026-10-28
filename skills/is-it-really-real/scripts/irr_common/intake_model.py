@@ -306,6 +306,8 @@ JpegParseError = Literal[
     "malformed SOF segment",
     "malformed DRI segment",
     "no EOI marker after the first SOS",
+    "more than 10000 standalone markers before the first SOS",  # jpegfp.MAX_MARKERS
+    "more than 10000 markers after the first SOS",  # jpegfp.MAX_MARKERS
 ]
 JpegSubsampling = Literal["4:4:4", "4:2:2", "4:2:0", "4:1:1", "other"]
 MARKER_RE = (
