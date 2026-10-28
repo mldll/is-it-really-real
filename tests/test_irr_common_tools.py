@@ -9,7 +9,13 @@ from pathlib import Path
 
 import pytest
 from irr_common import tools
-from irr_common.tools import INSTALL_HINTS, OutputLimitError, install_hint, run_tool
+from irr_common.tools import (
+    INSTALL_HINTS,
+    IncompleteOutputError,
+    OutputLimitError,
+    install_hint,
+    run_tool,
+)
 
 
 def test_run_tool_returns_code_stdout_and_stderr() -> None:
@@ -85,6 +91,29 @@ def test_run_tool_on_windows_kills_without_process_groups(monkeypatch: pytest.Mo
             max_output_bytes=1024,
         )
     assert time.monotonic() - start < 5
+
+
+def test_run_tool_times_out_a_tool_that_never_reads_its_input() -> None:
+    start = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_tool(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            timeout_s=0.5,
+            max_output_bytes=1024,
+            input_bytes=b"x" * (8 * 1024 * 1024),  # far beyond a pipe buffer
+        )
+    assert time.monotonic() - start < 5
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX sessions")
+def test_run_tool_reports_pipes_held_open_by_a_leftover_process() -> None:
+    code = (
+        "import subprocess, sys\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'],"
+        " start_new_session=True)\n"
+    )
+    with pytest.raises(IncompleteOutputError):
+        run_tool([sys.executable, "-c", code], timeout_s=10, max_output_bytes=1024)
 
 
 def test_run_tool_raises_oserror_for_a_missing_program(tmp_path: Path) -> None:

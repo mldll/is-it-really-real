@@ -38,10 +38,13 @@ from irr_common.intake_model import (
     AiDeclaration,
     AiRule,
     CaptureFields,
+    MetadataNote,
     MetadataResult,
 )
+
+# Importing `media` also sets Pillow's own pixel guard (`Image.MAX_IMAGE_PIXELS`) to its limit.
 from irr_common.media import DECODE_FORMATS, MAX_IMAGE_PIXELS
-from irr_common.tools import OutputLimitError, install_hint, run_tool
+from irr_common.tools import OutputLimitError, ToolOutputError, install_hint, run_tool
 from irr_common.untrusted import (
     EXIF_DATETIME_RE,
     OFFSET_RE,
@@ -63,6 +66,15 @@ MAX_XMP_BYTES = 1024 * 1024
 # recommends a UTF-8 argument file instead (`-charset filename=utf8` must come before `-@`).
 EXIFTOOL_COMMAND = ("-charset", "filename=utf8", "-@", "-")
 EXIFTOOL_ARGS = ("-j", "-G1", "-a", "-n", "--")
+
+NOTE_XMP_TOO_LARGE: MetadataNote = "XMP packet larger than 1 MiB not parsed"
+NOTE_XMP_NOT_TEXT: MetadataNote = "XMP packet is not UTF-8 or UTF-16 text; not parsed"
+NOTE_XMP_DTD: MetadataNote = "XMP packet with a DTD or entity declaration not parsed"
+NOTE_XMP_MALFORMED: MetadataNote = "XMP packet is not well-formed XML; not parsed"
+NOTE_EXIFTOOL_ERROR: MetadataNote = (
+    "exiftool reported an error reading the file; tags may be incomplete"
+)
+NOTE_EXIFTOOL_WARNING: MetadataNote = "exiftool reported a warning reading the file"
 
 RULES_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "ai-metadata.json"
 
@@ -181,7 +193,7 @@ def exiftool_version(exe: str) -> str:
         raise UnavailableError(
             f"exiftool -ver timed out after {EXIFTOOL_VERSION_TIMEOUT_S:g}s", hint=hint
         ) from err
-    except (OSError, OutputLimitError) as err:
+    except (OSError, ToolOutputError) as err:
         raise UnavailableError(f"exiftool cannot run: {err}", hint=hint) from err
     version = done.stdout.decode("ascii", "replace").strip()
     if done.returncode != 0 or not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}", version):
@@ -189,8 +201,8 @@ def exiftool_version(exe: str) -> str:
     return version
 
 
-def _exiftool_tags(exe: str, path: Path) -> tuple[dict[str, RawValue], int]:
-    """Run exiftool on `path`; return its tags (system groups removed) and the dropped count."""
+def _exiftool_tags(exe: str, path: Path) -> tuple[dict[str, RawValue], int, list[MetadataNote]]:
+    """Run exiftool on `path`; return its tags (system groups removed), dropped count, notes."""
     name = str(path.absolute())
     if "\n" in name or "\r" in name:
         raise BadInputError(f"file name contains a line break: {path.name!r}")
@@ -212,12 +224,13 @@ def _exiftool_tags(exe: str, path: Path) -> tuple[dict[str, RawValue], int]:
             f"exiftool output for {path.name} exceeds {EXIFTOOL_MAX_OUTPUT_BYTES} bytes",
             hint="the limit guards against files stuffed with metadata",
         ) from err
-    except OSError as err:
+    except (OSError, ToolOutputError) as err:
         raise UnavailableError(f"exiftool cannot run: {err}", hint=hint) from err
-    if done.returncode != 0:
-        first = done.stderr.decode("utf-8", "replace").strip().splitlines()[:1]
-        detail = first[0][:200] if first else "no message"
-        raise UnavailableError(f"exiftool failed (exit {done.returncode}): {detail}", hint=hint)
+    first = done.stderr.decode("utf-8", "replace").strip().splitlines()[:1]
+    failed = UnavailableError(
+        f"exiftool failed (exit {done.returncode}): {first[0][:200] if first else 'no message'}",
+        hint=hint,
+    )
     try:
         parsed = json.loads(
             done.stdout.decode("utf-8", "replace"),
@@ -227,12 +240,27 @@ def _exiftool_tags(exe: str, path: Path) -> tuple[dict[str, RawValue], int]:
             parse_constant=str,
         )
     except (ValueError, RecursionError) as err:
+        if done.returncode != 0:
+            raise failed from err
         raise UnavailableError(f"exiftool output is not JSON: {err}", hint=hint) from err
     if not (isinstance(parsed, list) and len(parsed) == 1 and isinstance(parsed[0], dict)):
+        if done.returncode != 0:
+            raise failed
         raise UnavailableError("exiftool output is not one JSON object per file", hint=hint)
+    record: dict[str, object] = parsed[0]
+    # exiftool exits 1 for a file it cannot fully read (empty, format error) but still prints
+    # its object with `ExifTool:Error`: the file, not the tool, is at fault, so the tags it
+    # found are kept with a note. A non-zero exit without that is a failing tool (exit 3).
+    if done.returncode != 0 and "ExifTool:Error" not in record:
+        raise failed
+    notes: list[MetadataNote] = []
+    if "ExifTool:Error" in record:
+        notes.append(NOTE_EXIFTOOL_ERROR)
+    if "ExifTool:Warning" in record:
+        notes.append(NOTE_EXIFTOOL_WARNING)
     tags: dict[str, RawValue] = {}
     dropped = 0
-    for key, value in parsed[0].items():
+    for key, value in record.items():
         if key == "SourceFile" or key.split(":", 1)[0] in _SKIPPED_GROUPS:
             continue
         if isinstance(value, str) and value.startswith(_BINARY_PREFIX):
@@ -241,7 +269,7 @@ def _exiftool_tags(exe: str, path: Path) -> tuple[dict[str, RawValue], int]:
             dropped += 1
             continue
         tags[key] = value
-    return tags, dropped
+    return tags, dropped, notes
 
 
 def _first_key_wins(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -273,15 +301,16 @@ def _is_raw_value(value: object) -> TypeGuard[RawValue]:
 # --- Pillow ---------------------------------------------------------------------------------
 
 
-def _pillow_tags(path: Path) -> tuple[dict[str, RawValue], int, list[str]] | None:
+def _pillow_tags(path: Path) -> tuple[dict[str, RawValue], int, list[MetadataNote]] | None:
     """EXIF, XMP and PNG text read with Pillow, or None when Pillow cannot open the file."""
     Image.init()
     formats = [name for name in DECODE_FORMATS if name in Image.OPEN]
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            # Bomb warnings (the pixels are never decoded here) and "corrupt EXIF" warnings.
+            warnings.simplefilter("ignore")
             with Image.open(path, formats=formats) as img:
-                exif = img.getexif()
+                exif = _exif_without_decoding(img)
                 ifds = {
                     "IFD0": (dict(exif), ExifTags.TAGS),
                     "ExifIFD": (dict(exif.get_ifd(ExifTags.IFD.Exif)), ExifTags.TAGS),
@@ -293,7 +322,7 @@ def _pillow_tags(path: Path) -> tuple[dict[str, RawValue], int, list[str]] | Non
         return None
     tags: dict[str, RawValue] = {}
     dropped = 0
-    notes: list[str] = []
+    notes: list[MetadataNote] = []
     for group, (entries, names) in ifds.items():
         for tag_id, value in sorted(entries.items()):
             name = names.get(tag_id)
@@ -313,6 +342,21 @@ def _pillow_tags(path: Path) -> tuple[dict[str, RawValue], int, list[str]] | Non
         name = "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9_-]+", keyword))
         dropped += _put(tags, f"PNG:{name}", str(text))
     return tags, dropped, notes
+
+
+def _exif_without_decoding(img: Image.Image) -> Image.Exif:
+    """The EXIF block. For PNG only an eXIf chunk before the pixel data is read: Pillow's
+    `getexif` decodes the whole image to look for one after it."""
+    if img.format != "PNG":
+        return img.getexif()
+    exif = Image.Exif()
+    raw = img.info.get("exif")
+    if isinstance(raw, bytes):
+        try:
+            exif.load(raw)
+        except _PILLOW_ERRORS:
+            return Image.Exif()  # a malformed block costs the EXIF fields, not the rest
+    return exif
 
 
 def _png_text(img: Image.Image) -> dict[str, str]:
@@ -378,21 +422,31 @@ def _exif_value(group: str, name: str, value: object) -> object:
     return _DROP if number is None else number
 
 
-def _parse_xmp(packet: bytes, tags: dict[str, RawValue]) -> tuple[int, str | None]:
+def _parse_xmp(packet: bytes, tags: dict[str, RawValue]) -> tuple[int, MetadataNote | None]:
     """Simple XMP properties into `tags` (exiftool keys); returns (dropped, note or None).
 
-    Packets above 1 MiB, or with a DTD or entity declaration, are not parsed. Structures are
-    skipped (Pillow-path results have fewer fields than exiftool's).
+    Packets above 1 MiB, not UTF-8 or UTF-16 (with a byte-order mark), or with a DTD or entity
+    declaration, are not parsed. The check and the parser see the same decoded text (expat
+    ignores the encoding a declaration names for text input), so no encoding can hide a
+    declaration from the check. Structures are skipped (Pillow-path results have fewer fields
+    than exiftool's).
     """
     if len(packet) > MAX_XMP_BYTES:
-        return 0, "XMP packet larger than 1 MiB not parsed"
-    lowered = packet.lower()
-    if b"<!doctype" in lowered or b"<!entity" in lowered:
-        return 0, "XMP packet with a DTD or entity declaration not parsed"
+        return 0, NOTE_XMP_TOO_LARGE
     try:
-        root = ET.fromstring(packet.strip(b"\x00 \t\r\n"))  # noqa: S314 - checked above
-    except ET.ParseError:
-        return 0, "XMP packet is not well-formed XML; not parsed"
+        if packet.startswith((b"\xfe\xff", b"\xff\xfe")):
+            text = packet.decode("utf-16")
+        else:
+            text = packet.decode("utf-8")
+    except UnicodeDecodeError:
+        return 0, NOTE_XMP_NOT_TEXT
+    lowered = text.lower()
+    if "<!doctype" in lowered or "<!entity" in lowered:
+        return 0, NOTE_XMP_DTD
+    try:
+        root = ET.fromstring(text.strip("\ufeff\x00 \t\r\n"))  # noqa: S314 - checked above
+    except (ET.ParseError, ValueError, LookupError):
+        return 0, NOTE_XMP_MALFORMED
     dropped = 0
     for rdf in root.iter(f"{_RDF}RDF"):
         for desc in rdf.findall(f"{_RDF}Description"):
@@ -451,8 +505,8 @@ def read_metadata(path: Path, *, exiftool: str | None) -> MetadataResult:
             "reading untrusted files (CVE-2021-22204, CVE-2022-23935)",
             hint=install_hint("exiftool"),
         )
-    tags, dropped = _exiftool_tags(exiftool, path)
-    return _build("exiftool", version, tags, dropped, [])
+    tags, dropped, notes = _exiftool_tags(exiftool, path)
+    return _build("exiftool", version, tags, dropped, notes)
 
 
 class _Cuts:
@@ -469,8 +523,9 @@ class _Cuts:
 
 
 def _as_text(value: RawValue) -> str:
+    """A tag value as text; list items are joined with ", " (JSON spelling for null and bools)."""
     if isinstance(value, list):
-        return ", ".join("" if item is None else str(item) for item in value)
+        return ", ".join(item if isinstance(item, str) else json.dumps(item) for item in value)
     return str(value)
 
 
@@ -483,7 +538,11 @@ def _strings(value: RawValue | None) -> list[str]:
 
 
 def _build(
-    extractor: str, version: str | None, raw: Mapping[str, RawValue], dropped: int, notes: list[str]
+    extractor: str,
+    version: str | None,
+    raw: Mapping[str, RawValue],
+    dropped: int,
+    notes: list[MetadataNote],
 ) -> MetadataResult:
     cuts = _Cuts(dropped)
     rules = load_ai_rules().rules

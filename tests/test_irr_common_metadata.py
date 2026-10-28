@@ -3,15 +3,19 @@
 import json
 import shutil
 import stat
+import struct
 import sys
+import time
+import zlib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from irr_common import metadata
 from irr_common.cli import BadInputError, ExitCode, IrrError, RefusedError, UnavailableError
 from irr_common.hashing import sha256_file
-from irr_common.intake_model import MAX_TAGS, MAX_VALUE_CHARS, MetadataResult
+from irr_common.intake_model import MAX_TAGS, MAX_VALUE_CHARS, MetadataNote, MetadataResult
 from irr_common.metadata import ai_rules_sha256, load_ai_rules, read_metadata
 from irr_common.untrusted import EXIF_DATETIME_RE, OFFSET_RE, TAG_KEY_RE, bounded_text, matches
 from PIL import Image, PngImagePlugin
@@ -262,11 +266,7 @@ def test_software_and_creator_tool_are_reported_not_declared(tmp_path: Path) -> 
 
 # --- AC4: every string is pattern-checked or untrusted; limits ---------------------------------
 
-NOTES = {
-    "XMP packet larger than 1 MiB not parsed",
-    "XMP packet with a DTD or entity declaration not parsed",
-    "XMP packet is not well-formed XML; not parsed",
-}
+NOTES = set(get_args(MetadataNote))
 RULES = {"xmp-digital-source-type", "png-parameters", "png-prompt-workflow"}
 
 
@@ -305,7 +305,9 @@ def test_patterns_match_whole_strings_only() -> None:
 
 
 def test_bounded_text_cuts_and_replaces_undecodable_characters() -> None:
-    assert bounded_text("abc", 3) == (bounded_text("abc", 3).text, False)
+    whole = bounded_text("abc", 3)
+    assert whole.text.text == "abc"
+    assert not whole.cut
     cut = bounded_text("abcd", 3)
     assert cut.text.text == "abc"
     assert cut.cut
@@ -440,6 +442,7 @@ def test_model_refuses_values_beyond_the_limits() -> None:
         {"tags": {"PNG:A": "plain string"}},
         {"tags": {"PNG:A": float("nan")}},
         {"capture": {"offset_time_original": "+01:00\nX"}},
+        {"notes": ["text the file chose"]},
         {"capture": {"gps_lat": 91.0}},
         {"xmp_digital_source_types": [{"text": "x", "untrusted": True}] * 17},
         {
@@ -513,6 +516,29 @@ def test_non_json_or_failing_exiftool_is_exit_3(
         read_metadata(tmp_path / "stub_exiftool.py", exiftool=exe)
 
 
+def test_exiftool_error_on_a_broken_file_is_a_note_not_exit_3(tmp_path: Path) -> None:
+    output = exiftool_json({"ExifTool:Error": "File format error", "File:FileType": "GIF"})
+    exe = stub_printing(tmp_path, "13.00", output, exit_code=1)
+    result = read_metadata(tmp_path / "stub_exiftool.py", exiftool=exe)
+    assert result.notes == ["exiftool reported an error reading the file; tags may be incomplete"]
+    assert set(result.tags) == {"File:FileType"}
+
+
+def test_exiftool_warning_is_a_note(tmp_path: Path) -> None:
+    exe = stub_printing(tmp_path, "13.00", exiftool_json({"ExifTool:Warning": "odd"}))
+    result = read_metadata(tmp_path / "stub_exiftool.py", exiftool=exe)
+    assert result.notes == ["exiftool reported a warning reading the file"]
+
+
+@needs_exiftool
+@pytest.mark.parametrize("content", [b"", b"GIF89a\x00\x00\x00", b"II*\x00\xff\xff\xff\x7f"])
+def test_real_exiftool_on_a_broken_file_gives_a_result(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "broken.bin"
+    path.write_bytes(content)
+    result = read(path, "exiftool")
+    assert "exiftool reported an error reading the file; tags may be incomplete" in result.notes
+
+
 def test_oversized_exiftool_output_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -543,7 +569,7 @@ def test_exiftool_gets_its_arguments_and_file_name_on_stdin(tmp_path: Path) -> N
         "print(json.dumps([{'SourceFile': 'x', 'XMP-x:Argv': ' '.join(sys.argv[1:]),"
         " 'XMP-x:Stdin': '|'.join(lines)}]))\n",
     )
-    path = write_png(tmp_path / "-é |.png", {})
+    path = write_png(tmp_path / "-é #1.png", {})  # leading dash; `|` is not allowed on Windows
     tags = read_metadata(path, exiftool=exe).tags
     argv, stdin = tags["XMP-x:Argv"], tags["XMP-x:Stdin"]
     assert argv is not None
@@ -589,6 +615,40 @@ def test_unsafe_or_broken_xmp_is_skipped_with_a_note(
     assert result.xmp_digital_source_types == []
 
 
+def jpeg_with_xmp(path: Path, packet: bytes) -> Path:
+    Image.new("RGB", (16, 12), (10, 20, 30)).save(path, "JPEG", xmp=packet)
+    return path
+
+
+def test_utf16_xmp_cannot_hide_an_entity_declaration(tmp_path: Path) -> None:
+    packet = b"\xfe\xff" + ENTITY_XMP.encode("utf-16-be")
+    result = read_metadata(jpeg_with_xmp(tmp_path / "x.jpg", packet), exiftool=None)
+    assert result.notes == ["XMP packet with a DTD or entity declaration not parsed"]
+    assert result.ai_declarations == []
+
+
+def test_utf16_xmp_without_declarations_is_read(tmp_path: Path) -> None:
+    packet = b"\xff\xfe" + AI_XMP.encode("utf-16-le")
+    result = read_metadata(jpeg_with_xmp(tmp_path / "x.jpg", packet), exiftool=None)
+    assert rules_of(result) == {"xmp-digital-source-type"}
+
+
+@pytest.mark.parametrize(
+    "encoding", ["x-nonexistent", "rot13", "base64", "shift_jis", "utf-32", "utf-7", "idna"]
+)
+def test_xmp_declaring_an_odd_encoding_does_not_crash(tmp_path: Path, encoding: str) -> None:
+    packet = f'<?xml version="1.0" encoding="{encoding}"?>\n{AI_XMP}'.encode()
+    result = read_metadata(jpeg_with_xmp(tmp_path / "x.jpg", packet), exiftool=None)
+    assert result.notes in ([], ["XMP packet is not well-formed XML; not parsed"])
+
+
+def test_xmp_that_is_not_utf8_is_skipped_with_a_note(tmp_path: Path) -> None:
+    packet = AI_XMP.replace("\ufeff", "").replace('rdf:about=""', 'rdf:about="caf\xe9"')
+    packet_bytes = packet.encode("latin-1")
+    result = read_metadata(jpeg_with_xmp(tmp_path / "x.jpg", packet_bytes), exiftool=None)
+    assert result.notes == ["XMP packet is not UTF-8 or UTF-16 text; not parsed"]
+
+
 def test_xmp_rdf_resource_and_bag_values_are_read(tmp_path: Path) -> None:
     xmp = AI_XMP.replace(
         "<Iptc4xmpExt:DigitalSourceType>http://cv.iptc.org/newscodes/digitalsourcetype/"
@@ -630,6 +690,47 @@ def test_video_has_quicktime_tags_with_exiftool_and_none_without(media: MediaFix
     assert without.extractor == "none"
     assert without.tags == {}
     assert without.ai_declarations == []
+
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def test_truncated_png_keeps_the_text_before_the_pixels(tmp_path: Path) -> None:
+    path = write_png(tmp_path / "p.png", {"parameters": "lake\nSteps: 20, Sampler: Euler"})
+    data = path.read_bytes()
+    path.write_bytes(data[: data.index(b"IDAT") + 20])  # pixel data cut short
+    result = read_metadata(path, exiftool=None)
+    assert result.extractor == "pillow"
+    assert rules_of(result) == {"png-parameters"}
+
+
+def test_large_png_text_is_read_without_decoding_the_pixels(tmp_path: Path) -> None:
+    # 15000 x 15000 = 225 Mpx: above the decode limit, below Pillow's refusal at twice it.
+    ihdr = struct.pack(">IIBBBBB", 15000, 15000, 8, 2, 0, 0, 0)
+    text = b"parameters\x00lake\nSteps: 20, Sampler: Euler"
+    path = tmp_path / "big.png"
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", ihdr)
+        + png_chunk(b"tEXt", text)
+        + png_chunk(b"IDAT", zlib.compress(b""))
+        + png_chunk(b"IEND", b"")
+    )
+    start = time.monotonic()
+    result = read_metadata(path, exiftool=None)
+    assert time.monotonic() - start < 5
+    assert rules_of(result) == {"png-parameters"}
+
+
+def test_png_exif_chunk_is_read_by_pillow(media: MediaFixtures, tmp_path: Path) -> None:
+    with Image.open(media.camera) as img:
+        exif = img.getexif()
+        path = tmp_path / "exif.png"
+        img.convert("RGB").resize((32, 24)).save(path, "PNG", exif=exif)
+    capture = read_metadata(path, exiftool=None).capture
+    assert capture.make is not None
+    assert capture.make.text == EXIF_VALUES["Make"]
 
 
 def test_file_pillow_cannot_open_gives_extractor_none(tmp_path: Path) -> None:

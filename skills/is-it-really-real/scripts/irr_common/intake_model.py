@@ -65,6 +65,15 @@ TagValue = (
     | MetaText
 )
 AiRule = Literal["xmp-digital-source-type", "png-parameters", "png-prompt-workflow"]
+# Fixed messages `irr_common.metadata` may add to a result; never text from the file.
+MetadataNote = Literal[
+    "XMP packet larger than 1 MiB not parsed",
+    "XMP packet is not UTF-8 or UTF-16 text; not parsed",
+    "XMP packet with a DTD or entity declaration not parsed",
+    "XMP packet is not well-formed XML; not parsed",
+    "exiftool reported an error reading the file; tags may be incomplete",
+    "exiftool reported a warning reading the file",
+]
 
 
 class AiDeclaration(BaseModel):
@@ -112,7 +121,7 @@ class MetadataResult(BaseModel):
     pattern, strings as untrusted text, at most MAX_TAGS (the first in key order). `truncated`
     is true when tags, values or source types were cut; `dropped` counts keys and values
     refused by a pattern or range check. `notes` are fixed messages from the code (never file
-    text), for example an XMP packet that was not parsed.
+    text), for example an XMP packet that was not parsed or an error exiftool reported.
 
     An empty result does not mean the file was never edited: metadata is easy to remove.
     """
@@ -127,4 +136,4 @@ class MetadataResult(BaseModel):
     tags: Annotated[dict[TagKey, TagValue], Field(max_length=MAX_TAGS)]
     truncated: bool
     dropped: Annotated[int, Field(strict=True, ge=0)]
-    notes: list[str]
+    notes: list[MetadataNote]

@@ -39,7 +39,7 @@ from irr_common.cli import ExitCode, IrrError, print_summary, run_main
 from irr_common.envelope import Envelope, NetworkLog
 from irr_common.http import HttpClient
 from irr_common.jsonio import canonical_dumps
-from irr_common.tools import OutputLimitError, run_tool
+from irr_common.tools import ToolOutputError, run_tool
 from pydantic import BaseModel, ConfigDict
 
 SCHEMA = "irr.doctor/1"
@@ -98,11 +98,12 @@ def default_run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
 
     Uses `irr_common.tools.run_tool`: on timeout the process tree is killed (POSIX) or the
     process itself (Windows) and subprocess.TimeoutExpired is raised; OSError if the program
-    cannot start. Output beyond 1 MiB counts as a failed query (exit code -1, no output).
+    cannot start. Output beyond 1 MiB, or pipes a leftover process keeps open, count as a
+    failed query (exit code -1, no output).
     """
     try:
         done = run_tool(args, timeout_s=timeout_s, max_output_bytes=TOOL_MAX_OUTPUT_BYTES)
-    except OutputLimitError:
+    except ToolOutputError:
         return -1, ""
     return done.returncode, done.stdout.decode("utf-8", "replace")
 

@@ -49,8 +49,16 @@ def install_hint(tool: str, platform: str | None = None) -> str:
     return INSTALL_HINTS.get(platform or sys.platform, INSTALL_HINTS["linux"])[tool]
 
 
-class OutputLimitError(Exception):
+class ToolOutputError(Exception):
+    """The tool's output cannot be used (base class)."""
+
+
+class OutputLimitError(ToolOutputError):
     """The tool wrote more than the allowed number of bytes to stdout; it was killed."""
+
+
+class IncompleteOutputError(ToolOutputError):
+    """The tool exited but its pipes stayed open (a leftover child process); output is cut."""
 
 
 @dataclass(frozen=True)
@@ -98,6 +106,13 @@ def _read_limited(
         sink.extend(chunk)
 
 
+def _write_and_close(stream: IO[bytes], data: bytes) -> None:
+    with contextlib.suppress(OSError):  # BrokenPipeError: the tool exited without reading
+        if data:
+            stream.write(data)
+        stream.close()
+
+
 def run_tool(
     args: Sequence[str],
     *,
@@ -109,7 +124,8 @@ def run_tool(
 
     Raises subprocess.TimeoutExpired when the tool runs longer than `timeout_s`, OutputLimitError
     when it writes more than `max_output_bytes` to stdout (in both cases the process tree is
-    killed first), and OSError when the program cannot start. stderr beyond 64 KiB is discarded.
+    killed first), IncompleteOutputError when the tool exited but a leftover process kept its
+    pipes open, and OSError when the program cannot start. stderr beyond 64 KiB is discarded.
     """
     proc = subprocess.Popen(  # noqa: S603 - argument list from shutil.which, never a shell
         list(args),
@@ -134,13 +150,13 @@ def run_tool(
             daemon=True,
         ),
     ]
-    for reader in readers:
-        reader.start()
+    # stdin is written by a thread too, so a tool that never reads it cannot block the caller
+    # past the timeout.
+    writer = threading.Thread(target=_write_and_close, args=(proc.stdin, input_bytes), daemon=True)
+    threads = [*readers, writer]
+    for thread in threads:
+        thread.start()
     try:
-        with contextlib.suppress(BrokenPipeError, OSError):
-            if input_bytes:
-                proc.stdin.write(input_bytes)
-            proc.stdin.close()
         try:
             returncode = proc.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
@@ -150,10 +166,18 @@ def run_tool(
             raise
     finally:
         # Bounded: a grandchild that left the group could otherwise keep a pipe open.
-        for reader in readers:
-            reader.join(timeout=_KILL_WAIT_S)
+        for thread in threads:
+            thread.join(timeout=_KILL_WAIT_S)
         if proc.poll() is None:
             _kill_tree(proc)
+        unfinished = any(reader.is_alive() for reader in readers)
+        # Close only pipes whose thread is done: closing one a thread still reads would block.
+        for thread, stream in zip(threads, (proc.stdout, proc.stderr, proc.stdin), strict=True):
+            if not thread.is_alive():
+                with contextlib.suppress(OSError):
+                    stream.close()
     if out_over.is_set():
         raise OutputLimitError(f"{args[0]} wrote more than {max_output_bytes} bytes to stdout")
+    if unfinished:
+        raise IncompleteOutputError(f"{args[0]} exited but its output pipes stayed open")
     return ToolResult(returncode=returncode, stdout=bytes(out), stderr=bytes(err))
