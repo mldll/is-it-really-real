@@ -1,8 +1,8 @@
 # 0010. CI installs exiftool and ffmpeg again: Ubuntu packages on Linux, Chocolatey on Windows
 
 - Status: accepted
-- Approved: maintainer, 2026-10-27 (Chocolatey packages as the Windows source; versions are
-  approved in M2-09's PR)
+- Approved: maintainer, 2026-10-27 (Chocolatey packages as the Windows source); 2026-10-28
+  (versions `exiftool 13.59.0` and `ffmpeg 9.0.2`, the gyan.dev essentials build, in M2-09's PR)
 - Date: 2026-10-27
 - Supersedes: [0005](0005-ci-system-tools.md); decides option 8 of
   [0006](0006-windows-runtime-support.md)

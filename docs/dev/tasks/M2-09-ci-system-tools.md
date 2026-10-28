@@ -88,7 +88,8 @@ Tests of intake or keyframes themselves (M2-02 onwards). macOS CI. An own releas
 - **Chocolatey versions `exiftool 13.59.0` and `ffmpeg 9.0.2`**: the newest listed versions found
   through a web search on 2026-10-28; community.chocolatey.org is not reachable from the cloud
   session, so the upstream URLs and checksums were not read here. The maintainer approves them in
-  the PR (ADR-0010 decision 2) after checking the package pages; the PR stays open until then.
+  the PR (ADR-0010 decision 2) after checking the package pages. Approved by the maintainer on
+  2026-10-28, with the essentials build kept (not `ffmpeg-full`).
 - **A `requires_tool` failure is a setup error, `need_tool` a test failure.** The mark is evaluated
   at collection and carries the message as `missing=`; a `pytest_runtest_setup` hook in
   `tests/conftest.py` fails the test before its body runs, as the spec's interface says.
