@@ -15,7 +15,7 @@ import keyframes
 import numpy as np
 import pytest
 from irr_common import tools
-from irr_common.cli import BadInputError, ExitCode, UnavailableError, run_main
+from irr_common.cli import BadInputError, ExitCode, RefusedError, UnavailableError, run_main
 from irr_common.envelope import InputRef
 from irr_common.intake_model import KeyframesResult
 from irr_common.media import open_image
@@ -173,6 +173,7 @@ def test_three_scene_fixture_yields_first_and_two_scene_frames(
     assert result.video.codec == "h264"
     assert result.video.fps == 25.0
     assert result.video.rotation == 0
+    assert result.video.ffmpeg_version != "unknown"
     assert abs(result.video.duration_s - 3.0) < 0.1
     # Only the PNGs and the envelope remain: the temporary directory is gone.
     assert sorted(p.name for p in out_path.parent.iterdir()) == [
@@ -511,6 +512,7 @@ def test_name_with_spaces_and_non_ascii_characters_works(
         at = args.index("-protocol_whitelist")
         assert args[at + 1] == "file"
         assert args[args.index("-f") + 1] == "mov"
+        assert args[args.index("-enable_drefs") + 1] == "0"
         assert args[args.index("-i") + 1] == "file:" + str((run.path / "input" / name).absolute())
 
 
@@ -706,10 +708,11 @@ def test_parse_scene_output_uses_exact_pts_and_falls_back_to_pts_time() -> None:
         b"frame:2    pts:NOPTS   pts_time:NOPTS\n"
         b"frame:3    pts:25600   pts_time:7\n"
     )
-    times = keyframes.parse_scene_output(out, Fraction(1, 12800))
+    times = keyframes.parse_scene_output(out, Fraction(1, 12800), 10800.001)
     # 138240001 / 12800 = 10800.000078: printed as 10800, the exact value is kept. pts 25600
     # (2 s) disagrees with the printed 7 s: the printed value is used.
     assert times == [0.0, 7.0, 138240001 / 12800]
+    assert keyframes.parse_scene_output(out, Fraction(1, 12800), 10.0) == [0.0, 7.0]
 
 
 def _probe_doc(**stream: Any) -> dict[str, Any]:
@@ -772,3 +775,134 @@ def test_parse_probe_refuses_streams_it_cannot_use(change: dict[str, Any]) -> No
         doc["format"]["duration"] = "-1"
     with pytest.raises(BadInputError):
         keyframes.parse_probe(doc, "6.1")
+
+
+@needs_ffmpeg
+def test_protocol_whitelist_alone_blocks_a_playlist_url(
+    tmp_path: Path, media: MediaFixtures, http_requests: tuple[int, list[str]]
+) -> None:
+    # Without a forced demuxer ffprobe detects the HLS playlist; the whitelist still refuses
+    # its http segment, so no request reaches the server.
+    port, seen = http_requests
+    source = tmp_path / "playlist.m3u8"
+    source.write_text(_playlists(tmp_path, port, media)["playlist.mp4"], encoding="utf-8")
+    subprocess.run(  # noqa: S603 - fixed argument list
+        [need_tool("ffprobe"), "-v", "error", *keyframes.INPUT_GUARD, "-i", "file:" + str(source)],
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert seen == []
+
+
+@needs_ffmpeg
+def test_frames_larger_than_the_header_says_are_exit_4(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ffmpeg = need_tool("ffmpeg")
+    parts = []
+    for name, size in (("small", (64, 48)), ("large", (128, 96))):
+        mp4 = encode(tmp_path / f"{name}.mp4", [make_scene(5, size)] * VIDEO_FPS)
+        raw = tmp_path / f"{name}.h264"
+        subprocess.run(  # noqa: S603 - fixed argument list
+            [ffmpeg, "-v", "error", "-y", "-i", str(mp4), "-c", "copy", "-f", "h264", str(raw)],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+        parts.append(raw.read_bytes())
+    joined = tmp_path / "joined.h264"
+    joined.write_bytes(b"".join(parts))
+    mixed = remux(joined, tmp_path / "mixed.mp4", "-f", "h264", "-r", str(VIDEO_FPS))
+    run = make_run(tmp_path, mixed, capsys)
+    monkeypatch.setattr(keyframes, "MAX_FRAME_PIXELS", 64 * 48)  # the header's size passes
+    code, _, err = run_keyframes(run, capsys, file="input/mixed.mp4")
+    assert code == ExitCode.REFUSED, err
+    assert "over the limit" in err
+    assert not (run.path / "intake").exists()
+
+
+def test_png_header_over_the_limit_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    png = tmp_path / "frame.png"
+    from PIL import Image
+
+    Image.new("RGB", (40, 30)).save(png)
+    keyframes.check_frame_size(png)
+    monkeypatch.setattr(keyframes, "MAX_FRAME_PIXELS", 40 * 30 - 1)
+    with pytest.raises(RefusedError):
+        keyframes.check_frame_size(png)
+    png.write_bytes(b"not a png at all, just text bytes")
+    with pytest.raises(UnavailableError):
+        keyframes.check_frame_size(png)
+
+
+@needs_ffmpeg
+def test_fill_time_past_the_last_frame_is_skipped_with_a_warning(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = encode(tmp_path / "static.mp4", [make_scene(42, (64, 48))] * (6 * VIDEO_FPS))
+    run = make_run(tmp_path, video, capsys)
+    real = keyframes.ffprobe_json
+
+    def longer(*args: Any) -> dict[str, Any]:
+        doc = real(*args)
+        for stream in doc["streams"]:
+            stream["duration"] = "20.0"  # fill times 5, 10 and 15 s; the video ends at 6 s
+        return doc
+
+    monkeypatch.setattr(keyframes, "ffprobe_json", longer)
+    code, _, err = run_keyframes(run, capsys, file="input/static.mp4")
+    assert code == 0, err
+    result = _result(run)
+    assert [f.reason for f in result.frames] == ["first"]
+    assert result.dropped_duplicates == 1  # the fill frame at 5 s repeats frame 0
+    doc = read_envelope(next(run.path.glob("intake/keyframes/*/keyframes.json")))
+    assert [w for w in doc["warnings"] if w.startswith("no frame decoded")] == [
+        "no frame decoded at 10.000s (fill)",
+        "no frame decoded at 15.000s (fill)",
+    ]
+
+
+@needs_ffmpeg
+def test_ffmpeg_exiting_non_zero_is_exit_3_and_leaves_nothing(
+    video_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tools.run_tool
+
+    def failing_png(args: list[str], **kwargs: Any) -> tools.ToolResult:
+        if "png" in args:
+            return tools.ToolResult(returncode=1, stdout=b"", stderr=b"Conversion failed!\n")
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(keyframes, "run_tool", failing_png)
+    code, _, err = run_keyframes(video_run, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert "ffmpeg frame extraction failed (exit 1): Conversion failed!" in err
+    assert not (video_run.path / "intake").exists()
+
+
+@needs_ffmpeg
+def test_old_ffmpeg_release_is_exit_3(monkeypatch: pytest.MonkeyPatch) -> None:
+    for banner, expected in (
+        (b"ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright", None),
+        (b"ffmpeg version n5.1 Copyright", "n5.1"),
+        (b"ffmpeg version N-112345-gabcdef Copyright", "N-112345-gabcdef"),
+    ):
+        monkeypatch.setattr(
+            keyframes, "run_tool", lambda *a, banner=banner, **k: tools.ToolResult(0, banner, b"")
+        )
+        if expected is None:
+            with pytest.raises(UnavailableError, match=r"older than 5\.1"):
+                keyframes.ffmpeg_version("ffmpeg")
+        else:
+            assert keyframes.ffmpeg_version("ffmpeg") == expected
+
+
+@needs_ffmpeg
+def test_rerun_into_the_same_directory_removes_stale_frames(video_run: RunDir, capsys: Any) -> None:
+    assert run_keyframes(video_run, capsys)[0] == 0
+    assert run_keyframes(video_run, capsys, "--max-frames", "2")[0] == 0
+    (out,) = video_run.path.glob("intake/keyframes/*/keyframes.json")
+    assert sorted(p.name for p in out.parent.glob("*.png")) == ["kf-0000.png", "kf-0001.png"]

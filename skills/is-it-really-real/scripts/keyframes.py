@@ -101,6 +101,11 @@ DEMUXERS: dict[str, tuple[str, ...]] = {
 }
 INPUT_GUARD = ("-protocol_whitelist", "file")
 
+FFMPEG_MIN_VERSION = (5, 1)
+MAX_PIXELS_MESSAGE = b"exceeds specified max pixel count"
+_RELEASE_RE = re.compile(r"^n?([0-9]{1,3})\.([0-9]{1,3})")
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_FRAME_FILE_RE = re.compile(r"^kf-[0-9]{4}\.png$")
 _FRAME_LINE_RE = re.compile(r"^frame:\s*\d+\s+pts:\s*(\S+)\s+pts_time:\s*(\S+)")
 _RATE_RE = re.compile(r"^([0-9]{1,12})/([0-9]{1,12})$")
 
@@ -157,6 +162,13 @@ def _run(args: list[str], *, timeout_s: float, max_output_bytes: int, what: str)
         raise UnavailableError(f"{what} timed out after {timeout_s:.0f}s", hint=hint) from err
     except (OSError, ToolOutputError) as err:
         raise UnavailableError(f"{what} cannot run: {err}", hint=hint) from err
+    if MAX_PIXELS_MESSAGE in done.stderr:
+        # The decoder met a frame larger than the header said (the size changes mid-stream)
+        # and refused it (`-max_pixels`); ffmpeg may still exit 0 having skipped it.
+        raise RefusedError(
+            f"video frames over the limit of {MAX_FRAME_PIXELS} pixels appear in the stream",
+            hint="the size limit bounds the PNG files written into the run",
+        )
     if done.returncode != 0:
         raise UnavailableError(
             f"{what} failed (exit {done.returncode}): {_first_line(done.stderr)}", hint=hint
@@ -165,7 +177,11 @@ def _run(args: list[str], *, timeout_s: float, max_output_bytes: int, what: str)
 
 
 def ffmpeg_version(ffmpeg: str) -> str:
-    """The version token of `ffmpeg -version` ("6.1.1-3ubuntu5"), or "unknown"."""
+    """The version token of `ffmpeg -version` ("6.1.1-3ubuntu5"), or "unknown".
+
+    A release older than FFMPEG_MIN_VERSION is UnavailableError (exit 3); a build whose token
+    names no release (a git snapshot such as "N-112345-g...") is accepted.
+    """
     out = _run(
         [ffmpeg, "-hide_banner", "-version"],
         timeout_s=VERSION_TIMEOUT_S,
@@ -178,6 +194,13 @@ def ffmpeg_version(ffmpeg: str) -> str:
         and words[:2] == ["ffmpeg", "version"]
         and matches(FFMPEG_VERSION_RE, words[2])
     ):
+        release = _RELEASE_RE.match(words[2])
+        if release and (int(release.group(1)), int(release.group(2))) < FFMPEG_MIN_VERSION:
+            raise UnavailableError(
+                f"ffmpeg {words[2]} is older than "
+                f"{'.'.join(map(str, FFMPEG_MIN_VERSION))} (needed for -fps_mode)",
+                hint=install_hint("ffmpeg"),
+            )
         return words[2]
     return "unknown"
 
@@ -358,15 +381,26 @@ def check_limits(info: VideoInfo) -> None:
 
 
 def _input_args(media_type: str, path: Path) -> list[str]:
-    return [*INPUT_GUARD, *DEMUXERS[media_type], "-autorotate", "1", "-i", _url(path)]
+    # `-max_pixels` makes the decoder refuse frames larger than the limit, also when the frame
+    # size changes after the header ffprobe read (`_run` turns that into exit 4).
+    return [
+        *INPUT_GUARD,
+        *DEMUXERS[media_type],
+        "-max_pixels",
+        str(MAX_FRAME_PIXELS),
+        "-autorotate",
+        "1",
+        "-i",
+        _url(path),
+    ]
 
 
 def _ffmpeg_base(ffmpeg: str) -> list[str]:
     return [ffmpeg, "-nostdin", "-hide_banner", "-v", "error"]
 
 
-def parse_scene_output(out: bytes, time_base: Fraction) -> list[float]:
-    """Times (s) of the frames `metadata=print` listed, sorted and unique.
+def parse_scene_output(out: bytes, time_base: Fraction, duration_s: float) -> list[float]:
+    """Times (s) of the frames `metadata=print` listed, sorted, unique, within the duration.
 
     The time is `pts * time_base`, exact, unless it disagrees with the printed `pts_time`
     (which ffmpeg rounds to 6 significant digits); then the printed value is used.
@@ -387,7 +421,7 @@ def parse_scene_output(out: bytes, time_base: Fraction) -> list[float]:
             times.add(max(0.0, exact))
         elif printed is not None:
             times.add(max(0.0, printed))
-    return sorted(times)
+    return sorted(t for t in times if t <= duration_s)
 
 
 def scene_times(
@@ -407,7 +441,7 @@ def scene_times(
         "-sn",
         "-dn",
         "-vf",
-        f"select='eq(n,0)+gt(scene,{scene:.6f})',metadata=print:file=-",
+        f"select='eq(n,0)+gt(scene,{scene:.6f})',metadata=print:key=lavfi.scene_score:file=-",
         "-fps_mode",
         "passthrough",
         # One more than is kept tells whether there were more; ffmpeg stops decoding there.
@@ -423,7 +457,7 @@ def scene_times(
         max_output_bytes=FFMPEG_MAX_OUTPUT_BYTES,
         what="ffmpeg scene detection",
     )
-    times = parse_scene_output(out, probe.time_base)
+    times = parse_scene_output(out, probe.time_base, probe.info.duration_s)
     return times[:MAX_CANDIDATES], len(times) > MAX_CANDIDATES
 
 
@@ -532,6 +566,31 @@ def extract_frame(
     return target.is_file() and target.stat().st_size > 0
 
 
+def check_frame_size(png: Path) -> None:
+    """RefusedError (exit 4) if the PNG ffmpeg wrote is over MAX_FRAME_PIXELS (from its header).
+
+    A second guard after `-max_pixels`, read before the frame is decoded.
+    """
+    with png.open("rb") as handle:
+        head = handle.read(24)
+    if len(head) < 24 or not head.startswith(_PNG_SIGNATURE) or head[12:16] != b"IHDR":
+        raise UnavailableError(f"ffmpeg wrote a file that is not a PNG: {png.name}")
+    width, height = int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    if width * height > MAX_FRAME_PIXELS:
+        raise RefusedError(
+            f"a video frame is {width}x{height} = {width * height} pixels "
+            f"(limit {MAX_FRAME_PIXELS})",
+            hint="the size limit bounds the PNG files written into the run",
+        )
+
+
+def _remove_stale_frames(out_dir: Path) -> None:
+    """Remove `kf-NNNN.png` left by an earlier run into the same directory."""
+    for path in out_dir.iterdir():
+        if _FRAME_FILE_RE.fullmatch(path.name) and (path.is_file() or path.is_symlink()):
+            path.unlink()
+
+
 def _extract_all(
     ffmpeg: str,
     path: Path,
@@ -554,6 +613,7 @@ def _extract_all(
         if not extract_frame(ffmpeg, path, media_type, probe, candidate.time_s, target, remaining):
             warnings.append(f"no frame decoded at {candidate.time_s:.3f}s ({candidate.reason})")
             continue
+        check_frame_size(target)
         hashes = image_hashes(open_image(target))
         extracted.append(Extracted(candidate, target, hashes.phash, hashes.dhash))
     return extracted
@@ -601,8 +661,11 @@ def extract_keyframes(
     `file` is a subject file of the run (`board_store.subject_file`); its bytes must still hash
     to `file.sha256` (exit 2 otherwise). `out` is the envelope path inside the run (default
     `intake/keyframes/<sha8>/keyframes.json`); the PNGs go next to it as `kf-NNNN.png`.
-    Refusals (limits, `out` rules) happen before anything is written; the temporary directory
-    is removed on every exit path. Exit codes as in the module docstring of the CLI.
+    Refusals from the header (limits, `out` rules) happen before anything is written; a frame
+    over the size limit met while decoding is refused (exit 4) too. On every failure the
+    temporary directory, and an output directory this call created, are removed; on success
+    `kf-NNNN.png` files of an earlier run into the same directory are replaced or removed.
+    Exit codes as described in the CLI's `--help`.
     """
     _check_params(scene, max_frames, dedupe)
     out_path = run.output_path(out or DEFAULT_OUT.format(sha8=file.sha256[:8]))
@@ -621,6 +684,8 @@ def extract_keyframes(
     capped |= thinned
 
     out_dir = out_path.parent
+    # Directories this call creates, deepest first, removed again if it fails.
+    created = [d for d in (out_dir, *out_dir.parents) if d != run.path and not d.exists()]
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=".kf-tmp-", dir=out_dir))
     try:
@@ -629,6 +694,7 @@ def extract_keyframes(
         if len(kept) > max_frames:
             kept = [kept[i] for i in spread_by_time([f.candidate.time_s for f in kept], max_frames)]
             capped = True
+        _remove_stale_frames(out_dir)
         frames: list[Keyframe] = []
         for index, frame in enumerate(kept):
             final = run.output_path(out_dir / FRAME_NAME.format(index=index))
@@ -644,6 +710,12 @@ def extract_keyframes(
                     reason=frame.candidate.reason,
                 )
             )
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        for directory in created:  # leave no empty output directory behind a failure
+            with contextlib.suppress(OSError):
+                directory.rmdir()
+        raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         with contextlib.suppress(OSError):

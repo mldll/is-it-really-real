@@ -129,6 +129,16 @@ Audio. Video metadata beyond `VideoInfo` (exiftool reads it in intake). Frame-le
    read as an option or protocol), and MP4/QuickTime is read with `-enable_drefs 0` (QuickTime
    data references to other files stay off; that is ffmpeg's default, now explicit). Frames are
    written as `rgb24` PNG with `+bitexact` and no metadata; `-autorotate 1` applies the rotation.
+   Pass 1 prints only `lavfi.scene_score` (`metadata=print:key=...`), so frame metadata from
+   the file cannot forge `frame:` lines; parsed times beyond the duration are dropped.
+10. **Frame size checked while decoding (reviewer finding).** ffprobe reads the size from the
+    stream header, but a stream can change size later. Both passes pass
+    `-max_pixels MAX_FRAME_PIXELS` to the decoder, which then refuses larger frames; ffmpeg's
+    "exceeds specified max pixel count" message is mapped to exit 4. Each PNG's IHDR size is
+    checked again before it is decoded. So no PNG over the limit is kept, and a failure leaves
+    no new directories behind.
+11. **Re-runs into the same directory** replace the frames: `kf-NNNN.png` files the new result
+    does not list are removed on success.
 6. **`capped`** is also true when candidates were thinned to `3 * max_frames` before
    extraction, since frames were left out. Fill frames share that budget, so the bound "at most
    `3 * max_frames` PNGs" holds for `--max-frames 1` too.
@@ -136,8 +146,10 @@ Audio. Video metadata beyond `VideoInfo` (exiftool reads it in intake). Frame-le
    read"); a hanging, flooding or non-JSON ffprobe and any failing ffmpeg call are exit 3. A
    video without a known duration or time base, or without a video stream (cover pictures do
    not count), is exit 2. `--scene` outside (0, 1), `--max-frames` outside 1-400 and `--dedupe`
-   outside 0-64 are exit 2. A frame ffmpeg cannot decode at a fill time is skipped with a
-   warning.
+   outside 0-64 are exit 2. A pass-2 call that exits 0 without writing a frame (a fill time
+   past the last frame, when the stream is shorter than its stated duration) is skipped with a
+   warning; a call that exits non-zero is exit 3. ffmpeg releases older than 5.1 are exit 3
+   with a clear message; git builds without a release number are accepted.
 8. **`VideoInfo`.** `width`/`height` are as displayed (swapped for 90/270), like `ImageInfo`;
    `rotation` is degrees clockwise (ffprobe's display-matrix value negated, or the old `rotate`
    tag); `fps` is `avg_frame_rate` rounded to 3 decimals, None for `0/0`; `codec` and
@@ -151,3 +163,8 @@ Audio. Video metadata beyond `VideoInfo` (exiftool reads it in intake). Frame-le
 ## Outcome
 
 ## Follow-ups
+
+- `register_origin("irr.keyframes/1", "subject")` (ADR-0011 decision 6) is M2-07's
+  deliverable (`irr_common/gates/keyframes.py`), not this task's.
+- `doctor.py` checks only that ffmpeg answers; it could also report a release older than 5.1
+  (`keyframes.ffmpeg_version` refuses those with exit 3) - by: any.
