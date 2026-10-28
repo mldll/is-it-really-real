@@ -128,6 +128,7 @@ skills/is-it-really-real/
       metadata.py            # EXIF/XMP/IPTC/PNG/QuickTime via exiftool or Pillow; AI declarations (M2-02)
       c2pa_trust.py          # bundled C2PA trust anchors and their sha256, stdlib only (M2-03)
       c2pa_read.py           # C2PA manifest store read and validated offline (c2pa-python) (M2-03)
+      jpegfp.py              # JPEG segments, quantisation tables, IJG quality, hints; stdlib only (M2-04)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
       http.py                # cached HTTP client with offline replay           (M0-04)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
@@ -153,7 +154,8 @@ Modules that `board.py` loads, directly or through gate predicates, stay free of
 and the C2PA SDK: `hashing.py` hashes files only, `intake_model.py` imports pydantic and the
 pydantic-only `envelope.py` and `untrusted.py`, and `c2pa_trust.py` (the only reader of the
 bundled trust lists, also used by the predicates to compare trust-list hashes) uses the standard
-library only.
+library only. `jpegfp.py` parses JPEG bytes with the standard library and the intake models
+only (no Pillow).
 A task that adds a third-party import to `irr_common` extends that allowlist and the headers of
 every script that imports the module (`scripts/dev/check_inline_deps.py` follows imports).
 

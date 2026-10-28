@@ -6,7 +6,8 @@ added by M2-01 for pixel work, in `irr_common.perceptual` and `irr_common.media`
 Pillow in `irr_common.metadata` (M2-02); c2pa-python added by M2-03, in `irr_common.c2pa_read`
 only. The result models in `irr_common.intake_model` import pydantic and the pydantic-only
 modules `envelope` and `untrusted` (M2-01 criterion 9, M2-02), so the board can load them
-through gate predicates without Pillow.
+through gate predicates without Pillow. The JPEG fingerprint parser `irr_common.jpegfp` (M2-04)
+imports the standard library and the intake models only.
 """
 
 import ast
@@ -26,6 +27,7 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "c2pa_read.py": {"c2pa"},
 }
 PYDANTIC_ONLY = ("intake_model.py", "untrusted.py")
+STDLIB_ONLY = ("jpegfp.py",)  # besides irr_common itself (its models)
 
 
 def top_level_imports(path: Path) -> set[str]:
@@ -50,6 +52,12 @@ def test_irr_common_imports_only_allowed_packages(module: Path) -> None:
 @pytest.mark.parametrize("name", PYDANTIC_ONLY)
 def test_result_models_import_only_pydantic(name: str) -> None:
     allowed = set(sys.stdlib_module_names) | {"pydantic", "irr_common"}
+    assert top_level_imports(IRR_COMMON / name) - allowed == set()
+
+
+@pytest.mark.parametrize("name", STDLIB_ONLY)
+def test_byte_parsers_import_only_the_standard_library(name: str) -> None:
+    allowed = set(sys.stdlib_module_names) | {"irr_common"}
     assert top_level_imports(IRR_COMMON / name) - allowed == set()
 
 
