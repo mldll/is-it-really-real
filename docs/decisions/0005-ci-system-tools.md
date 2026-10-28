@@ -1,6 +1,6 @@
 # 0005. CI installs no system tools until M2
 
-- Status: accepted
+- Status: superseded by [0010](0010-ci-system-tools-restored.md)
 - Date: 2026-10-23
 - Revisit: at M2-00 (milestone M2 adds tests that need exiftool and ffmpeg), or earlier if a
   test that needs a system tool must run in CI.

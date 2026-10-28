@@ -31,7 +31,7 @@ Each with the reason it was not chosen.
 | [0002](0002-single-skill-two-modes.md) | One skill with media and claims modes | accepted |
 | [0003](0003-offline-first-testing.md) | Offline-first testing; real data validated by the maintainer | accepted |
 | [0004](0004-gated-two-axis-verdicts.md) | Gated, two-axis verdict model with `UNVERIFIED` default | accepted |
-| [0005](0005-ci-system-tools.md) | CI installs no system tools until M2 (revisit at M2-00) | accepted |
+| [0005](0005-ci-system-tools.md) | CI installs no system tools until M2 (revisit at M2-00) | superseded by 0010 |
 | [0006](0006-windows-runtime-support.md) | Skill scripts run on Windows; development stays on Linux | accepted |
 | [0007](0007-gate-items-and-tag-inputs.md) | Gate tags count only on gate items; predicates see no agent-chosen fields | accepted |
 | [0008](0008-verdict-rule-gaps.md) | Unsigned AI metadata conflicts with a capture; AUTHENTIC needs a context claim; weightless items decide nothing | accepted |

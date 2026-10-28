@@ -42,7 +42,7 @@ Specs and decisions: `docs/dev/tasks/M2-00-expand-m2-specs.md`; ADR-0010 to ADR-
 listed in the order they run (IDs stay stable).
 
 - [x] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates; bring exiftool/ffmpeg back into CI for the Linux and Windows jobs, see ADR-0005 and ADR-0006)
-- [ ] M2-09 exiftool and ffmpeg in the Linux and Windows CI jobs (ADR-0010)
+- [x] M2-09 exiftool and ffmpeg in the Linux and Windows CI jobs (ADR-0010)
 - [ ] M2-10 Output ledger, recording side (`RunDir.write_output`, ADR-0011)
 - [ ] M2-01 Hashes and thumbnails (sha256, pHash, dHash)
 - [ ] M2-02 Metadata extraction (EXIF/XMP/IPTC via exiftool, Pillow fallback)

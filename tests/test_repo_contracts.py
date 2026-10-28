@@ -4,9 +4,11 @@ These tests protect structure that agents and installers rely on:
 - the product skill's SKILL.md frontmatter (Agent Skills spec limits),
 - the development skills and subagents under .claude/,
 - the shared package version,
-- the plan, the document lifecycle (docs/dev/WORKFLOW.md) and internal references in docs.
+- the plan, the document lifecycle (docs/dev/WORKFLOW.md) and internal references in docs,
+- the CI workflows' pinned images and actions, and the system tool rule (ADR-0010).
 """
 
+import ast
 import re
 from pathlib import Path
 
@@ -156,3 +158,74 @@ def test_documentation_references_existing_files(doc: Path) -> None:
         if not (doc.parent / target).exists():
             missing.append(target)
     assert not missing, f"{doc.relative_to(REPO_ROOT)} references missing files: {missing}"
+
+
+# --- CI system tools (ADR-0010, task M2-09) ---------------------------------------------------
+
+SYSTEM_TOOLS = {"exiftool", "ffmpeg", "ffprobe"}
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+# A moving major tag where the action publishes one; setup-uv publishes only full versions.
+EXPECTED_ACTIONS = {
+    "actions/checkout": "v7",
+    "astral-sh/setup-uv": "v10.3.2",
+    "actions/cache/restore": "v6",
+    "actions/cache/save": "v6",
+}
+_USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*([\w./-]+)@(\S+)", re.MULTILINE)
+
+
+def _which_tool_calls(path: Path) -> list[str]:
+    """`shutil.which("<system tool>")` calls in a Python file, as `line: tool`."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        arg = node.args[0]
+        if name == "which" and isinstance(arg, ast.Constant) and arg.value in SYSTEM_TOOLS:
+            found.append(f"{node.lineno}: {arg.value}")
+    return found
+
+
+def test_tests_check_system_tools_only_through_the_conftest_helper() -> None:
+    """A test that looks a tool up itself would skip in CI instead of failing (ADR-0010), so only
+    the helper in conftest.py and the fixture generator (which degrades without ffmpeg and is
+    tested both ways) may call `shutil.which` for exiftool, ffmpeg or ffprobe."""
+    tests_dir = REPO_ROOT / "tests"
+    allowed = {tests_dir / "conftest.py", tests_dir / "fixtures" / "make_fixtures.py"}
+    offenders = {
+        str(path.relative_to(REPO_ROOT)): calls
+        for path in sorted(tests_dir.rglob("*.py"))
+        if path not in allowed and (calls := _which_tool_calls(path))
+    }
+    assert not offenders, f"use requires_tool/need_tool from tests/conftest.py: {offenders}"
+
+
+def test_which_tool_call_detection_finds_direct_and_imported_calls(tmp_path: Path) -> None:
+    sample = tmp_path / "sample.py"
+    sample.write_text(
+        "import shutil\nfrom shutil import which\n"
+        'a = shutil.which("ffprobe")\nb = which("exiftool")\nc = shutil.which("git")\n',
+        encoding="utf-8",
+    )
+    assert _which_tool_calls(sample) == ["3: ffprobe", "4: exiftool"]
+
+
+@pytest.mark.parametrize(
+    ("workflow", "image"), [("ci.yml", "ubuntu-24.04"), ("windows.yml", "windows-2025")]
+)
+def test_workflows_pin_images_and_node24_actions_and_require_tools(
+    workflow: str, image: str
+) -> None:
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    runs_on = re.findall(r"^\s*runs-on:\s*(\S+)", text, re.MULTILINE)
+    assert runs_on == [image]
+    uses = _USES_RE.findall(text)
+    assert uses, workflow
+    for action, ref in uses:
+        assert EXPECTED_ACTIONS.get(action) == ref, f"{workflow}: {action}@{ref}"
+    assert re.search(r'^\s*IRR_REQUIRE_TOOLS:\s*"1"\s*$', text, re.MULTILINE), workflow
+    assert "0010-ci-system-tools-restored.md" in text
+    for tool in ("exiftool -ver", "ffmpeg -version", "ffprobe -version"):
+        assert tool in text, f"{workflow} must print the version: {tool}"

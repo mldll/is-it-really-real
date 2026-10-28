@@ -79,13 +79,21 @@ and `uv`; [ADR 0006](../decisions/0006-windows-runtime-support.md)), while devel
 `.github/workflows/ci.yml` runs `scripts/dev/verify.sh` on pushes to `main` and on pull requests.
 CI is offline like the local verify run.
 
-CI installs **no system tools** (exiftool, ffmpeg): Ubuntu's package mirror stalled CI repeatedly,
-and until M2 no test needs them. Tests that need a tool must skip when it is missing
-(`shutil.which`), so they run in the cloud environment and locally but not in CI. The
-measurements, what was tried, and the options for bringing the tools back (apt package cache, own
-GitHub release mirror with pinned checksums) are in
-[ADR 0005](../decisions/0005-ci-system-tools.md); M2-00 decides.
+CI installs exiftool, ffmpeg and ffprobe
+([ADR 0010](../decisions/0010-ci-system-tools-restored.md)). The job runs on the pinned
+`ubuntu-24.04` image and installs Ubuntu's signed packages from `.deb` files kept in the Actions
+cache (key: runner image and package list), so the package mirror, which stalled CI before
+([ADR 0005](../decisions/0005-ci-system-tools.md)), is contacted only on a cache miss; the
+download step stops after 10 minutes. The verify step sets `IRR_REQUIRE_TOOLS=1`: a test that
+needs a missing tool fails there instead of skipping (`requires_tool` / `need_tool` in
+`tests/conftest.py`, `docs/TESTING.md`). Local runs and cloud sessions without a tool still skip.
+
+Images and actions are pinned (`ubuntu-24.04`, `windows-2025`, `actions/checkout@v7`,
+`astral-sh/setup-uv@v10.3.2`, `actions/cache/restore@v6` and `actions/cache/save@v6`, all on
+Node.js 24); bumping one is a deliberate change that a repository contract test checks.
 
 `verify.sh` (and so CI) also runs `mypy --platform win32`. A second workflow,
-`.github/workflows/windows.yml`, runs the offline tests on a Windows runner; it runs on demand at
-milestone ends, not on every PR (`docs/dev/WORKFLOW.md`, "Windows check").
+`.github/workflows/windows.yml`, runs the offline tests on a Windows runner with exiftool and
+ffmpeg from pinned Chocolatey packages (versions approved by the maintainer; a bump is reviewed
+the same way); it runs on demand at milestone ends, not on every PR (`docs/dev/WORKFLOW.md`,
+"Windows check").

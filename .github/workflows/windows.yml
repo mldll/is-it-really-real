@@ -4,7 +4,8 @@ name: windows
 # On demand (workflow_dispatch), not on every PR: triggered on main in each milestone's close task
 # (Mx-99), before a [MAINTAINER] runbook is prepared, and on demand (docs/dev/WORKFLOW.md, "Windows check").
 # Format, lint and mypy (including `mypy --platform win32`) run in the Linux `ci` workflow.
-# No system tools (exiftool, ffmpeg): tests that need them skip, as on Linux CI (ADR-0005).
+# exiftool and ffmpeg come from pinned Chocolatey packages; a test that needs a missing tool
+# fails instead of skipping (docs/decisions/0010-ci-system-tools-restored.md).
 # Decision and scope: docs/decisions/0006-windows-runtime-support.md.
 
 on:
@@ -20,23 +21,48 @@ permissions:
 
 jobs:
   test-windows:
-    runs-on: windows-latest
+    # A pinned image, not windows-latest (ADR-0010).
+    runs-on: windows-2025
     # Oldest and newest supported Python: path handling on Windows differs between versions
     # (a NUL byte in a path raised in 3.12 but not on a newer local install).
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.14"]
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.2
         with:
           python-version: ${{ matrix.python }}
+      - name: Install system tools
+        timeout-minutes: 10
+        shell: pwsh
+        # Versions reviewed by the maintainer on each package page on community.chocolatey.org
+        # (upstream URL and pinned SHA-256, which Chocolatey verifies before installing):
+        # - exiftool: exiftool.org's Windows executable (the build winget OliverBetz.ExifTool installs)
+        # - ffmpeg: gyan.dev's essentials build (winget Gyan.FFmpeg installs gyan.dev's full build;
+        #   both include ffprobe)
+        # A version that stops installing is bumped and reviewed the same way (ADR-0010, decision 6).
+        run: |
+          choco install exiftool --version 13.59.0 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          choco install ffmpeg --version 9.0.2 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: System tool versions
+        run: |
+          # An assignment fails the step when the tool is missing; echo "$(...)" would not.
+          version=$(exiftool -ver)
+          echo "exiftool $version"
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Test (offline)
+        # A test that needs a missing system tool fails here instead of skipping (tests/conftest.py).
+        env:
+          IRR_REQUIRE_TOOLS: "1"
         run: uv run --frozen pytest -q

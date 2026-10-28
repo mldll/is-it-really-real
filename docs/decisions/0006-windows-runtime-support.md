@@ -77,7 +77,7 @@ Bash only on a best-effort basis.
 | 5 | Windows install hints in `doctor.py` | **adopted**: hints chosen by platform (`winget install --id OliverBetz.ExifTool -e`, `winget install --id Gyan.FFmpeg -e`, `winget install --id astral-sh.uv -e`) | Doctor is the first script a Windows user runs; apt/brew hints are useless there | M0-09 |
 | 6 | `.gitattributes` | **adopted**, broader than proposed: `* text=auto eol=lf`, plus `binary` for recorded HTTP bodies and media | `*.sh` alone does not protect hashed fixtures or byte-compared files on a Windows checkout | M0-09 |
 | 7 | Validation runbooks on Windows | **adopted** as a rule: every `[MAINTAINER]` runbook from M2-08 on lists a run in Claude Code on native Windows and one in a Linux product (Cowork or cloud). No separate runbook now | Before M2 there is nothing user-facing to validate beyond doctor, which M0-09 covers by tests; the Windows workflow covers the rest | M0-09 (rule in `docs/dev/validation/README.md`) |
-| 8 | System tools (exiftool, ffmpeg) in the Windows CI job | **deferred to M2-00** | Same verified-binary concerns as ADR-0005; until then tool-dependent tests skip on both CI jobs, so the Windows gap equals the Linux gap | M2-00 |
+| 8 | System tools (exiftool, ffmpeg) in the Windows CI job | **adopted** ([ADR 0010](0010-ci-system-tools-restored.md)): pinned Chocolatey packages `exiftool` and `ffmpeg`, versions approved by the maintainer | Same verified-binary concerns as ADR-0005; Chocolatey checks each package's pinned upstream SHA-256 | M2-09 |
 
 ### Placement in the plan
 
