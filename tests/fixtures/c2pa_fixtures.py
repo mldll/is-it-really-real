@@ -138,20 +138,24 @@ def sign(
     ingredients: Sequence[tuple[Mapping[str, Any], Path]] = (),
     remote_url: str | None = None,
     media_type: str = "image/jpeg",
+    settings: Mapping[str, Any] | None = None,
+    generator: str = "irr-test",
 ) -> Path:
     """Sign a copy of `source` into `target` with `ca`'s signer; returns `target`.
 
     `ingredients` are (ingredient JSON, file) pairs; give each a `label` and refer to it from an
     action's `parameters.ingredientIds`, as the SDK requires for opened and placed actions.
     With `remote_url` the manifest is not embedded and the file only points at that URL.
+    `settings` are the signing SDK's settings; its trust decides what the ingredients' recorded
+    validation results say (by default no anchors: every ingredient is recorded untrusted).
     """
-    builder = c2pa.Builder(
-        {
-            "claim_generator_info": [{"name": "irr-test", "version": "1.0"}],
-            "title": target.name,
-            "assertions": [dict(item) for item in assertions],
-        }
-    )
+    manifest = {
+        "claim_generator_info": [{"name": generator, "version": "1.0"}],
+        "title": target.name,
+        "assertions": [dict(item) for item in assertions],
+    }
+    context = c2pa.Context.from_dict(dict(settings)) if settings is not None else None
+    builder = c2pa.Builder(manifest) if context is None else c2pa.Builder(manifest, context)
     with builder:
         for ingredient, path in ingredients:
             with path.open("rb") as stream:

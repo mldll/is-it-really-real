@@ -60,6 +60,7 @@ class Signed:
     ai_other: Path  # other CA: created + trainedAlgorithmicMedia
     edited_ai: Path  # trusted editor, parentOf ai (trusted)
     edited_ai_other: Path  # trusted editor, parentOf ai_other (untrusted ingredient)
+    recorded_trusted: Path  # as edited_ai_other, but the editor trusted the other CA too
     composite: Path  # trusted: parentOf capture, componentOf ai_other
     garbage: Path  # capture with its JUMBF payload overwritten after the box headers
     odd: Path  # trusted: an action with a space, a source type with a newline, a bad time
@@ -109,6 +110,14 @@ def signed(media: MediaFixtures, tmp_path_factory: pytest.TempPathFactory) -> Si
         edited_ai=sign(ai, out / "edited_ai.jpg", trusted, [edit], ingredients=[(parent, ai)]),
         edited_ai_other=sign(
             ai_other, out / "edited_ai_other.jpg", trusted, [edit], ingredients=[(parent, ai_other)]
+        ),
+        recorded_trusted=sign(
+            ai_other,
+            out / "recorded_trusted.jpg",
+            trusted,
+            [edit],
+            ingredients=[(parent, ai_other)],
+            settings=c2pa_settings(trusted.ca_pem + other.ca_pem, None),
         ),
         composite=sign(
             capture,
@@ -641,4 +650,158 @@ def test_failure_codes_are_sorted_deduplicated_and_capped() -> None:
     codes = cuts.codes([*entries, {"code": "code.n000"}, {"code": "bad code"}, "not a dict"])
     assert codes == sorted(codes)
     assert len(codes) == len(set(codes)) == MAX_ACTIONS
-    assert (cuts.truncated, cuts.dropped) == (True, 1)
+    assert (cuts.truncated, cuts.dropped) == (True, 2)  # the bad code and the non-mapping
+
+
+# --- review follow-ups: chain health, settings behaviour, text limits, crafted stores ---------
+
+
+def test_a_failure_the_reader_finds_in_a_recorded_clean_ingredient_is_reported(
+    signed: Signed,
+) -> None:
+    """The editor trusted the AI parent's CA and recorded it clean; with the bundled (here: test)
+    anchors the reader's delta brings `signingCredential.untrusted` back."""
+    result = trusted_read(signed.recorded_trusted, signed)
+    (parent,) = result.ingredients
+    assert "signingCredential.untrusted" in parent.failure_codes
+    assert "signingCredential.untrusted" in result.failure_codes
+
+
+def test_a_trusted_store_can_hold_a_failing_ingredient(signed: Signed) -> None:
+    """Pins the meaning of `validation_state`: the SDK reports `Trusted` although the parent
+    recorded the ingredient as untrusted; chain health comes from each summary's codes, and the
+    store-level codes include them."""
+    result = trusted_read(signed.edited_ai_other, signed)
+    assert result.validation_state == "Trusted"
+    (parent,) = result.ingredients
+    assert "signingCredential.untrusted" in parent.failure_codes
+    assert "signingCredential.untrusted" in result.failure_codes
+
+
+@pytest.mark.parametrize(
+    ("change", "section"),
+    [
+        ({"remote_manifest_fetch": True}, "verify"),  # the host allow-list alone blocks it
+        ({"allowed_network_hosts": None, "allow_redirects": True}, "core"),  # fetch flag alone
+    ],
+)
+def test_each_network_setting_alone_keeps_the_sdk_offline(
+    signed: Signed,
+    media: MediaFixtures,
+    tmp_path: Path,
+    local_server: tuple[str, list[str]],
+    change: dict[str, object],
+    section: str,
+) -> None:
+    base, requests = local_server
+    remote = sign(
+        media.camera,
+        tmp_path / "remote.jpg",
+        signed.trusted,
+        [actions({"action": "c2pa.created", "digitalSourceType": CAPTURE})],
+        remote_url=f"{base}/manifest.c2pa",
+    )
+    settings = c2pa_settings(signed.trusted.ca_pem, None)
+    settings[section] = {
+        key: value for key, value in {**settings[section], **change}.items() if value is not None
+    }
+    context = c2pa.Context.from_dict(settings)
+    with context, remote.open("rb") as stream, pytest.raises(c2pa.C2paError):
+        c2pa.Reader(JPEG, stream, None, context)
+    assert requests == []
+
+
+def test_long_manifest_text_is_cut_to_300_characters(
+    signed: Signed, media: MediaFixtures, tmp_path: Path
+) -> None:
+    long_text = "x" * 400
+    path = sign(
+        media.camera,
+        tmp_path / "long.jpg",
+        signed.trusted,
+        [
+            actions(
+                {"action": "c2pa.created", "digitalSourceType": CAPTURE, "softwareAgent": long_text}
+            )
+        ],
+        generator=long_text,
+    )
+    result = trusted_read(path, signed)
+    assert result.active is not None
+    agent = result.active.actions[0].software_agent
+    assert agent is not None
+    assert agent.text == "x" * 300
+    assert result.active.claim_generator is not None
+    assert len(result.active.claim_generator.text) == 300
+    assert result.truncated is True
+
+
+def _crafted(manifests: dict[str, object], deltas: list[object]) -> C2paResult:
+    store = {
+        "active_manifest": "urn:c2pa:active",
+        "manifests": manifests,
+        "validation_results": {"activeManifest": {"failure": []}, "ingredientDeltas": deltas},
+    }
+    common = {"sdk_version": "0.91.0", "trust_list_sha256": "0" * 64}
+    return c2pa_read._summarise(store, "Trusted", True, None, c2pa_read._Cuts(), common)
+
+
+def test_crafted_store_hides_no_ingredient_and_no_delta_failure() -> None:
+    created = {"label": "c2pa.actions", "data": {"actions": [{"action": "c2pa.created"}]}}
+    result = _crafted(
+        {
+            "urn:c2pa:active": {
+                "assertions": [created],
+                "ingredients": [
+                    {"relationship": "parentOf", "active_manifest": "bad label!"},
+                    {"relationship": "madeUp", "active_manifest": "urn:c2pa:child", "label": "i"},
+                ],
+            },
+            "bad label!": {"assertions": [created]},
+            "urn:c2pa:child": {"assertions": [created]},
+        },
+        [
+            {
+                "ingredientAssertionURI": "somewhere else",
+                "validationDeltas": {"failure": [{"code": "claimSignature.mismatch"}]},
+            }
+        ],
+    )
+    assert result.active is not None
+    assert result.active.ingredients_without_manifest == ["parentOf"]
+    assert [(i.label, i.relationship) for i in result.ingredients] == [("urn:c2pa:child", "other")]
+    assert "claimSignature.mismatch" in result.failure_codes
+    assert result.dropped == 3  # the bad label, the unknown relationship, the unattributed delta
+
+
+def test_source_types_of_refused_and_surplus_actions_still_count() -> None:
+    many = [{"action": "c2pa.edited"}] * MAX_ACTIONS
+    surplus = {"action": "c2pa.edited", "digitalSourceType": AI}
+    refused = {"action": "Not An Action", "digitalSourceType": AI_COMPOSITE}
+    actions_data = {"actions": [{"action": "c2pa.created"}, refused, *many, surplus]}
+    result = _crafted(
+        {"urn:c2pa:active": {"assertions": [{"label": "c2pa.actions.v2", "data": actions_data}]}},
+        [],
+    )
+    assert result.source_types == sorted([AI, AI_COMPOSITE])
+    assert result.truncated is True
+
+
+def test_a_recorded_failure_stays_unless_the_reader_reports_its_opposite() -> None:
+    url = "self#jumbf=/c2pa/urn:c2pa:child/c2pa.signature"
+    ingredient = {
+        "validation_results": {
+            "activeManifest": {
+                "failure": [
+                    {"code": "signingCredential.untrusted", "url": url},
+                    {"code": "signingCredential.revoked", "url": url},
+                ]
+            }
+        }
+    }
+    delta: tuple[list[object], list[object]] = (
+        [{"code": "signingCredential.trusted", "url": url}],
+        [],
+    )
+    failures = c2pa_read._ingredient_failures(ingredient, delta)
+    assert [f["code"] for f in failures] == ["signingCredential.revoked"]

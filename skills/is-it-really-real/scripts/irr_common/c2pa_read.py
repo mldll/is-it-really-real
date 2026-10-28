@@ -144,9 +144,11 @@ def read_c2pa(path: Path, media_type: str, *, trust_anchors_pem: str | None = No
     }
     if media_type.lower() not in _supported_media_types():
         return _absent(common)
+    # Built outside the `try`: a settings error is a broken install, not a broken file.
+    context = c2pa.Context.from_dict(c2pa_settings(trust_pem, tsa_pem))
     try:
         with (
-            c2pa.Context.from_dict(c2pa_settings(trust_pem, tsa_pem)) as context,
+            context,
             path.open("rb") as stream,
             c2pa.Reader(media_type, stream, None, context) as reader,
         ):
@@ -160,13 +162,9 @@ def read_c2pa(path: Path, media_type: str, *, trust_anchors_pem: str | None = No
         message = str(err)
         remote_match = _REMOTE_RE.fullmatch(message)
         if remote_match:
-            return _absent(common).model_copy(
-                update={
-                    "present": True,
-                    "embedded": False,
-                    "remote_url": cuts.text(remote_match.group(1)),
-                    "truncated": cuts.truncated,
-                }
+            url = cuts.text(remote_match.group(1))
+            return _absent(
+                common, present=True, embedded=False, remote_url=url, truncated=cuts.truncated
             )
         return _unreadable(common, message)
     try:
@@ -178,7 +176,8 @@ def read_c2pa(path: Path, media_type: str, *, trust_anchors_pem: str | None = No
     return _summarise(store, state, embedded, remote, cuts, common)
 
 
-def _absent(common: Mapping[str, Any]) -> C2paResult:
+def _absent(common: Mapping[str, Any], **changes: object) -> C2paResult:
+    """The result without a store, with `changes` applied (validated like any result)."""
     return C2paResult.model_validate(
         {
             "present": False,
@@ -193,19 +192,15 @@ def _absent(common: Mapping[str, Any]) -> C2paResult:
             "dropped": 0,
             "truncated": False,
             **common,
+            **changes,
         }
     )
 
 
 def _unreadable(common: Mapping[str, Any], message: str) -> C2paResult:
     error = bounded_text(message, MAX_C2PA_TEXT)
-    return _absent(common).model_copy(
-        update={
-            "present": True,
-            "validation_state": "Invalid",
-            "read_error": error.text,
-            "truncated": error.cut,
-        }
+    return _absent(
+        common, present=True, validation_state="Invalid", read_error=error.text, truncated=error.cut
     )
 
 
@@ -245,12 +240,15 @@ class _Cuts:
         return None
 
     def codes(self, entries: Iterable[object]) -> list[str]:
-        found = {
-            code
-            for entry in entries
-            if isinstance(entry, Mapping)
-            and (code := self.pattern(CODE_RE, entry.get("code"))) is not None
-        }
+        """Sorted unique status codes; an entry without a valid code is counted in `dropped`."""
+        found: set[str] = set()
+        for entry in entries:
+            code = self.pattern(CODE_RE, _mapping(entry).get("code", ""))
+            if code is not None:
+                found.add(code)
+        return self.capped(found)
+
+    def capped(self, found: set[str]) -> list[str]:
         if len(found) > MAX_ACTIONS:
             self.truncated = True
         return sorted(found)[:MAX_ACTIONS]
@@ -279,22 +277,30 @@ def _status_lists(results: object) -> tuple[list[Any], list[Any]]:
     return _list(entries.get("success")), _list(entries.get("failure"))
 
 
-def _family(code: object) -> str:
-    """`signingCredential` for `signingCredential.untrusted`: codes of one family exclude
-    each other for the same URL (a reader's `trusted` replaces a recorded `untrusted`)."""
-    return str(code).rpartition(".")[0]
+# A success the reader reports in an ingredient delta replaces these recorded failures for the
+# same URL (C2PA status codes that state the opposite of each other). Any other recorded failure
+# stays, whatever the reader reports.
+_REPLACES: Mapping[str, frozenset[str]] = {
+    "signingCredential.trusted": frozenset({"signingCredential.untrusted"}),
+    "claimSignature.validated": frozenset({"claimSignature.mismatch"}),
+    "claimSignature.insideValidity": frozenset({"claimSignature.outsideValidity"}),
+    "timeStamp.trusted": frozenset({"timeStamp.untrusted"}),
+    "assertion.hashedURI.match": frozenset({"assertion.hashedURI.mismatch"}),
+    "assertion.dataHash.match": frozenset({"assertion.dataHash.mismatch"}),
+    "ingredient.manifest.validated": frozenset({"ingredient.manifest.mismatch"}),
+}
 
 
 def _deltas(results: Json) -> dict[tuple[str, str], tuple[list[Any], list[Any]]]:
-    """The reader's own validation deltas per ingredient, keyed by (parent label, assertion)."""
+    """The reader's own validation deltas per ingredient, keyed by (parent label, assertion);
+    a delta whose URI has another form is keyed ("", uri) and attributed to no ingredient."""
     found: dict[tuple[str, str], tuple[list[Any], list[Any]]] = {}
     for delta in _list(results.get("ingredientDeltas")):
         uri = _mapping(delta).get("ingredientAssertionURI")
         match = _DELTA_URI_RE.fullmatch(uri) if isinstance(uri, str) else None
-        if match is None:
-            continue
+        key = (match.group(1), match.group(2)) if match else ("", str(uri))
         success, failure = _status_lists(_mapping(delta).get("validationDeltas"))
-        known = found.setdefault((match.group(1), match.group(2)), ([], []))
+        known = found.setdefault(key, ([], []))
         known[0].extend(success)
         known[1].extend(failure)
     return found
@@ -302,9 +308,8 @@ def _deltas(results: Json) -> dict[tuple[str, str], tuple[list[Any], list[Any]]]
 
 def _ingredient_failures(ingredient: Json, delta: tuple[list[Any], list[Any]] | None) -> list[Any]:
     """An ingredient manifest's failures now: those its parent recorded at signing time, minus
-    those the reader's deltas replace with a success of the same family and URL, plus the
-    deltas' failures. A recorded `validation_status` list (older ingredients) counts as
-    failures in full."""
+    those a delta success replaces for the same URL (`_REPLACES`), plus the deltas' failures.
+    A recorded `validation_status` list (older ingredients) counts as failures in full."""
     recorded = _mapping(ingredient.get("validation_results"))
     if recorded:
         _, failures = _status_lists(recorded.get("activeManifest"))
@@ -312,17 +317,14 @@ def _ingredient_failures(ingredient: Json, delta: tuple[list[Any], list[Any]] | 
         failures = _list(ingredient.get("validation_status"))
     successes, new_failures = delta if delta is not None else ([], [])
     replaced = {
-        (_family(entry.get("code")), entry.get("url"))
+        (code, _mapping(entry).get("url"))
         for entry in successes
-        if isinstance(entry, Mapping)
+        for code in _REPLACES.get(str(_mapping(entry).get("code")), ())
     }
     kept = [
         entry
         for entry in failures
-        if not (
-            isinstance(entry, Mapping)
-            and (_family(entry.get("code")), entry.get("url")) in replaced
-        )
+        if (_mapping(entry).get("code"), _mapping(entry).get("url")) not in replaced
     ]
     return kept + list(new_failures)
 
@@ -339,7 +341,8 @@ def _summarise(
     results = _mapping(store.get("validation_results"))
     deltas = _deltas(results)
     _, active_failures = _status_lists(results.get("activeManifest"))
-    store_failures = active_failures + [entry for _, fails in deltas.values() for entry in fails]
+    delta_failures = [entry for _, fails in deltas.values() for entry in fails]
+    used_deltas: set[tuple[str, str]] = set()
     source_types: set[str] = set()
     summaries: list[C2paManifestSummary] = []
     active_label = store.get("active_manifest")
@@ -362,22 +365,35 @@ def _summarise(
         for ingredient in ingredients[:MAX_INGREDIENTS]:
             entry = _mapping(ingredient)
             kind = entry.get("relationship")
-            ingredient_relationship: Relationship = (
-                kind if isinstance(kind, str) and kind in _RELATIONSHIPS else "other"  # type: ignore[assignment]
-            )
+            ingredient_relationship: Relationship = "other"
+            if isinstance(kind, str) and kind in _RELATIONSHIPS:
+                ingredient_relationship = kind  # type: ignore[assignment]
+            else:
+                cuts.dropped += 1
             child = entry.get("active_manifest")
+            if child is not None and not matches(LABEL_RE, child):
+                cuts.dropped += 1  # an unreadable label: kept visible as a manifest-less part
+                child = None
             if not isinstance(child, str) or not isinstance(manifests.get(child), Mapping):
                 without_manifest.append(ingredient_relationship)
             elif label not in expanded:
-                delta = deltas.get((label, str(entry.get("label"))))
-                queue.append(
-                    (child, ingredient_relationship, label, _ingredient_failures(entry, delta))
-                )
+                key = (label, str(entry.get("label")))
+                used_deltas.add(key)
+                failures_now = _ingredient_failures(entry, deltas.get(key))
+                queue.append((child, ingredient_relationship, label, failures_now))
         expanded.add(label)
         summary = _summary(
             cuts, manifest, label, relationship, parent, failures, without_manifest, source_types
         )
         summaries.append(summary)
+    # Deltas no summarised ingredient took (an unexpected URI, an ingredient without a label, or
+    # one past a limit) still count in the store codes; they are counted as dropped.
+    cuts.dropped += len(set(deltas) - used_deltas)
+    store_codes = set(cuts.codes(active_failures + delta_failures))
+    for summary in summaries:
+        store_codes.update(summary.failure_codes)
+    if len(source_types) > MAX_ACTIONS:
+        cuts.truncated = True
     validation_state: ValidationState = (
         state if isinstance(state, str) and state in _STATES else "Invalid"  # type: ignore[assignment]
     )
@@ -388,14 +404,14 @@ def _summarise(
             "embedded": embedded,
             "remote_url": cuts.text(remote) if isinstance(remote, str) else None,
             "validation_state": validation_state,
-            "failure_codes": cuts.codes(store_failures),
+            "failure_codes": cuts.capped(store_codes),
             "read_error": None,
             "active": summaries[0] if summaries else None,
             "ingredients": sorted(
                 summaries[1:],
                 key=lambda s: (s.label, s.parent_label or "", s.relationship, s.failure_codes),
             ),
-            "source_types": sorted(source_types),
+            "source_types": sorted(source_types)[:MAX_ACTIONS],
             "dropped": cuts.dropped,
             "truncated": cuts.truncated,
         }
@@ -476,16 +492,17 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
             if kind is not None:
                 source_types.add(kind)
         for entry in _list(data.get("actions")):
-            if len(actions) == MAX_ACTIONS:
-                cuts.truncated = True
-                break
             item = _mapping(entry)
-            name = cuts.pattern(ACTION_RE, item.get("action", ""))
-            if name is None:
-                continue
+            # Every action's source type counts, also of actions refused or past the limit.
             kind = cuts.pattern(SOURCE_TYPE_RE, item.get("digitalSourceType"))
             if kind is not None:
                 source_types.add(kind)
+            if len(actions) == MAX_ACTIONS:
+                cuts.truncated = True
+                continue
+            name = cuts.pattern(ACTION_RE, item.get("action", ""))
+            if name is None:
+                continue
             actions.append(
                 C2paAction(
                     action=name,

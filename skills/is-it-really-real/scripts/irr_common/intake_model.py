@@ -239,10 +239,15 @@ class C2paResult(BaseModel):
     chains to the bundled C2PA Trust List), `Valid` (intact, signer not trusted: anyone can make
     such a manifest), `Invalid` (broken signature or binding, or a store the SDK could not
     parse, then `read_error` is set), None (no store, or a remote manifest that was not
-    fetched). The result depends on the file, the trust lists (`trust_list_sha256`) **and the
-    date**: a certificate that expires later, without a trusted timestamp, turns `Trusted` into
-    something less. `dropped` counts manifest strings refused by a pattern; `truncated` marks a
-    result cut at a limit. Either means the summary may be incomplete.
+    fetched). The SDK derives it from the active manifest and its own ingredient deltas only: a
+    `Trusted` store can hold an ingredient whose signer is untrusted (the parent recorded the
+    failure when signing), so the health of a provenance chain comes from each summary's own
+    `failure_codes`. `failure_codes` here is the union of every summarised manifest's failures
+    and the reader's deltas. The result depends on the file, the trust lists
+    (`trust_list_sha256`) **and the date**: a certificate that expires later, without a trusted
+    timestamp, turns `Trusted` into something less. `dropped` counts manifest strings refused
+    by a pattern; `truncated` marks a result cut at a limit. Either means the summary may be
+    incomplete.
 
     A missing manifest proves nothing: most files have none, and stripping one is easy.
     """
@@ -257,7 +262,7 @@ class C2paResult(BaseModel):
     read_error: C2paText | None
     active: C2paManifestSummary | None
     ingredients: Annotated[list[C2paManifestSummary], Field(max_length=MAX_MANIFESTS - 1)]
-    source_types: list[SourceType]
+    source_types: Annotated[list[SourceType], Field(max_length=MAX_ACTIONS)]
     dropped: Annotated[int, Field(strict=True, ge=0)]
     sdk_version: Annotated[str, Field(pattern=r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$")]
     trust_list_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
