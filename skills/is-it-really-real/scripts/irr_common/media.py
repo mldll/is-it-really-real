@@ -32,8 +32,31 @@ THUMBNAIL_QUALITY = 85
 # HEIF needs a plugin and is not decoded; AVIF is decoded when this Pillow build supports it.
 DECODE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP", "TIFF", "AVIF")
 
-# Exceptions Pillow's plugins raise on malformed data (UnidentifiedImageError is an OSError).
-_DECODE_ERRORS = (OSError, ValueError, SyntaxError, EOFError, IndexError, KeyError, TypeError)
+# Frames are counted up to this number; Pillow's TIFF frame count walks the page chain in
+# quadratic time, so an uncapped count of a small file with many pages could take minutes.
+MAX_FRAMES_COUNTED = 1000
+
+# Exceptions Pillow's plugins raise on malformed data (UnidentifiedImageError is an OSError;
+# the AVIF plugin raises RuntimeError from its decoder).
+_DECODE_ERRORS = (
+    OSError,
+    ValueError,
+    SyntaxError,
+    EOFError,
+    IndexError,
+    KeyError,
+    TypeError,
+    RuntimeError,
+)
+
+# Modes that the hashes (`convert("L")`) and thumbnails (`convert("RGB")`/`"RGBA"`) accept.
+# CIELab (`LAB`, from TIFF) converts to RGB only and is passed on as RGB; any other mode is
+# refused as unsupported.
+PIXEL_MODES = frozenset(
+    {"1", "L", "LA", "P", "PA", "RGB", "RGBA", "RGBa", "RGBX", "CMYK", "YCbCr", "HSV", "I", "F"}
+    | {"I;16", "I;16B", "I;16L", "I;16N"}
+)
+_MODES_VIA_RGB = frozenset({"LAB"})
 
 _HEIF_BRANDS = frozenset({b"heic", b"heix", b"mif1"})
 _AVIF_BRANDS = frozenset({b"avif"})
@@ -74,10 +97,14 @@ def sniff_media_type(head: bytes) -> str | None:
 
 def _sniff_ftyp(head: bytes) -> str:
     """Type of an ISO base media file from its `ftyp` box (major and compatible brands)."""
-    major = head[8:12]
     (box_size,) = struct.unpack(">I", head[0:4])
-    end = min(max(box_size, 16), len(head))
-    compatible = {head[i : i + 4] for i in range(16, end - 3, 4)}
+    start = 8
+    if box_size == 1:  # 64-bit size follows the box type
+        box_size = int.from_bytes(head[8:16], "big")
+        start = 16
+    major = head[start : start + 4]
+    end = min(max(box_size, start + 8), len(head))
+    compatible = {head[i : i + 4] for i in range(start + 8, end - 3, 4)}
     if major in _AVIF_BRANDS or (major == b"mif1" and compatible & _AVIF_BRANDS):
         return "image/avif"
     if major in _HEIF_BRANDS:
@@ -110,12 +137,16 @@ def _decode(path: Path) -> _Decoded:
                         hint="the size limit guards against decompression bombs",
                     )
                 file_format = img.format or ""
-                n_frames = int(getattr(img, "n_frames", 1))
+                n_frames = _count_frames(img)
                 img.seek(0)
                 img.load()
                 mode = img.mode
+                if mode not in PIXEL_MODES | _MODES_VIA_RGB:
+                    raise BadInputError(f"unsupported pixel mode {mode!r}: {path.name}")
                 orientation = img.getexif().get(ExifTags.Base.Orientation, 1)
                 image = ImageOps.exif_transpose(img)
+                if mode in _MODES_VIA_RGB:
+                    image = image.convert("RGB")
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as err:
         raise RefusedError(f"image too large: {path.name}: {err}") from err
     except _DECODE_ERRORS as err:
@@ -125,7 +156,21 @@ def _decode(path: Path) -> _Decoded:
         ) from err
     if not isinstance(orientation, int) or not 1 <= orientation <= 8:
         orientation = 1  # Pillow applies only the values 1-8
-    return _Decoded(image, file_format, mode, max(n_frames, 1), orientation)
+    return _Decoded(image, file_format, mode, n_frames, orientation)
+
+
+def _count_frames(img: Image.Image) -> int:
+    """Number of frames, at most MAX_FRAMES_COUNTED. Leaves the image at some frame."""
+    if img.format != "TIFF":
+        return max(1, min(int(getattr(img, "n_frames", 1)), MAX_FRAMES_COUNTED))
+    count = 1  # TIFF: seek page by page (reads only the page headers) up to the cap
+    while count < MAX_FRAMES_COUNTED:
+        try:
+            img.seek(count)
+        except EOFError:
+            break
+        count += 1
+    return count
 
 
 def _registered_formats() -> set[str]:

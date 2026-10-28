@@ -1,6 +1,6 @@
 # M2-01: Perceptual hashes, safe image opening and thumbnails
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M2-00
 - Read first: `docs/SCRIPT-CONTRACT.md` (sections 7, 9, 11), `docs/ARCHITECTURE.md` ("Code
@@ -128,8 +128,18 @@ decodes AVIF (recent releases can); if it does, AVIF gets pixel features like ot
 - An EXIF orientation outside 1-8 is reported as 1: Pillow does not apply it, and the field
   states the orientation that was applied (the raw value belongs to metadata, M2-02).
 - Undecodable data maps to exit 2 for `OSError`, `ValueError`, `SyntaxError`, `EOFError`,
-  `IndexError`, `KeyError` and `TypeError` (what Pillow plugins raise on malformed input);
-  other exceptions stay exit 70 (bugs).
+  `IndexError`, `KeyError`, `TypeError` and `RuntimeError` (what Pillow plugins raise on
+  malformed input; the AVIF decoder raises `RuntimeError`, found by the reviewer's fuzzing);
+  other exceptions stay exit 70 (bugs). `test_corrupted_files_are_bad_input_never_a_crash`
+  flips every byte of a small file of each decoded type.
+- **Pixel modes** (review): only modes that convert to `L` and `RGB` are accepted
+  (`PIXEL_MODES`); CIELab (`LAB`, from TIFF) converts to RGB only and is passed on as RGB
+  (`ImageInfo.mode` still says `LAB`); any other mode is exit 2.
+- **Frame count capped at `MAX_FRAMES_COUNTED` = 1000** (review): Pillow's TIFF `n_frames`
+  walks the page chain in quadratic time (40k pages in 4.6 MB took 9 s). TIFF pages are counted
+  by seeking up to the cap (0.1 s for 5,000 pages); other formats use `n_frames` (linear or read
+  from a header) and are capped too, so `n_frames == 1000` means "at least 1000".
+- `sniff_media_type` reads the 64-bit form of the `ftyp` box size (size field 1).
 - AVIF: the locked Pillow (13.0.0) decodes and encodes AVIF, so AVIF gets pixel features
   (`test_avif_gets_pixel_features_when_pillow_decodes_it`). The floor `pillow>=10.3` does not
   guarantee it: with an older Pillow the format is not registered and `open_image` raises exit
@@ -142,4 +152,19 @@ decodes AVIF (recent releases can); if it does, AVIF gets pixel features like ot
 
 ## Outcome
 
+`irr_common/perceptual.py` (pHash, dHash, `hamming`, `ImageHashes`), bit-identical to ImageHash
+4.3.2 on every fixture; `irr_common/media.py` (`sniff_media_type`, guarded `open_image` and
+`image_info`, `make_thumbnail`, limits on pixels and frames counted); `irr_common/intake_model.py`
+(`ImageInfo`, pydantic only). Deviations from the spec: perceptual hashes in `perceptual.py`
+instead of `hashing.py`, decoders limited to the sniffed types, pixel-mode allowlist and frame
+cap (see Decisions). Tests: `tests/test_irr_common_perceptual.py`, `tests/test_irr_common_media.py`.
+
 ## Follow-ups
+
+- `exif_transpose` copies the decoded frame, so a 200 Mpx RGB image peaks at about 1.2 GB;
+  consider transposing in place if memory matters for keyframes or intake (any).
+- libtiff prints C-level warnings ("Using code not yet in table") straight to stderr on
+  malformed TIFFs, and Pillow emits `UserWarning`s for skipped corrupt tags; M2-06 should keep
+  its summary on stdout and may filter these from stderr (M2-06).
+- Determinism across machines rests on BLAS rounding in the 32x32 DCT; it matters only for
+  near-ties (flat images). M2-08 can compare hashes of the same file on Linux and Windows.

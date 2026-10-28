@@ -12,14 +12,17 @@ from irr_common import media
 from irr_common.cli import BadInputError, ExitCode, RefusedError
 from irr_common.intake_model import ImageInfo
 from irr_common.media import (
+    DECODE_FORMATS,
+    MAX_FRAMES_COUNTED,
     MAX_IMAGE_PIXELS,
+    PIXEL_MODES,
     image_info,
     make_thumbnail,
     open_image,
     sniff_media_type,
 )
 from irr_common.perceptual import dhash, phash
-from PIL import ExifTags, Image, ImageFile, features
+from PIL import ExifTags, Image, ImageFile, TiffImagePlugin, features
 from pydantic import ValidationError
 
 from tests.fixtures.make_fixtures import MediaFixtures, make_scene
@@ -88,6 +91,12 @@ EBML_WEBM = bytes.fromhex("1a45dfa3") + b"\x9f\x42\x86\x81\x01\x42\x82\x84webm"
         (struct.pack(">I", 8) + b"mdat" + b"\x00" * 8, "video/quicktime"),
         (struct.pack(">I", 8) + b"wide" + struct.pack(">I", 8) + b"mdat", "video/quicktime"),
         (EBML_WEBM, "video/webm"),
+        # 64-bit box size: size field 1, then 8 bytes of size before the major brand.
+        (
+            struct.pack(">I", 1) + b"ftyp" + (32).to_bytes(8, "big") + b"avif\0\0\0\0mif1avif",
+            "image/avif",
+        ),
+        (struct.pack(">I", 1) + b"ftyp" + (24).to_bytes(8, "big") + b"heic\0\0\0\0", "image/heif"),
     ],
 )
 def test_sniff_recognises_each_type(head: bytes, expected: str) -> None:
@@ -314,13 +323,30 @@ def test_missing_file_is_bad_input(tmp_path: Path) -> None:
         open_image(tmp_path / "missing.jpg")
 
 
-def test_open_image_leaves_no_file_open(media: MediaFixtures, tmp_path: Path) -> None:
-    # On Windows an open handle would block deleting the file.
-    path = tmp_path / "copy.jpg"
-    shutil.copyfile(media.camera, path)
-    image = open_image(path)
+def open_fds() -> int | None:
+    fd_dir = Path("/proc/self/fd")
+    return len(list(fd_dir.iterdir())) if fd_dir.is_dir() else None
+
+
+@pytest.mark.parametrize("kind", ["jpeg", "gif", "tiff", "corrupt"])
+def test_open_image_leaves_no_file_open(media: MediaFixtures, tmp_path: Path, kind: str) -> None:
+    # Counted through /proc on Linux; on Windows an open handle would block deleting the file.
+    path = tmp_path / f"copy.{kind}"
+    frames = [scene(seed) for seed in (21, 22, 23)]
+    if kind == "jpeg":
+        shutil.copyfile(media.camera, path)
+    elif kind == "corrupt":
+        path.write_bytes(b"GIF89a" + b"\xff" * 40)
+    else:
+        frames[0].save(path, kind.upper(), save_all=True, append_images=frames[1:])
+    before = open_fds()
+    for call in (open_image, image_info):
+        try:
+            call(path)
+        except BadInputError:
+            assert kind == "corrupt"
+    assert open_fds() == before
     path.unlink()
-    assert image.size == (1024, 768)
 
 
 # --- thumbnails (criterion 7) ----------------------------------------------------------------
@@ -340,6 +366,15 @@ def test_thumbnail_of_camera_is_small_rgb_jpeg(media: MediaFixtures) -> None:
     assert thumb.mode == "RGB"
     assert thumb.size == (512, 384)
     assert make_thumbnail(open_image(media.camera)) == data  # deterministic
+
+
+def test_thumbnail_is_encoded_at_quality_85() -> None:
+    reference = io.BytesIO()
+    scene(3).save(reference, "JPEG", quality=85)
+    expected = decode(reference.getvalue())
+    thumb = decode(make_thumbnail(scene(3)))
+    assert isinstance(thumb, ImageFile.ImageFile)
+    assert getattr(thumb, "quantization", None) == getattr(expected, "quantization", None)
 
 
 def test_thumbnail_respects_max_side_and_does_not_enlarge() -> None:
@@ -379,3 +414,92 @@ def test_thumbnail_of_other_modes_is_rgb(mode: str) -> None:
 def test_media_sets_pillow_guard_to_the_skill_limit() -> None:
     assert media.MAX_IMAGE_PIXELS == 200_000_000
     assert Image.MAX_IMAGE_PIXELS == MAX_IMAGE_PIXELS
+
+
+# --- robustness of decoding (review of M2-01) ------------------------------------------------
+
+
+def small_files(tmp_path: Path) -> list[Path]:
+    """A small file of every decoded type, for byte-flip sweeps."""
+    image = scene(30).resize((16, 12))
+    paths = []
+    for name in DECODE_FORMATS:
+        if name not in Image.SAVE or (name == "AVIF" and not features.check("avif")):
+            continue
+        path = tmp_path / f"small.{name.lower()}"
+        image.save(path, name)
+        paths.append(path)
+    return paths
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")  # Pillow's notes on skipped corrupt tags
+def test_corrupted_files_are_bad_input_never_a_crash(tmp_path: Path) -> None:
+    # Every byte of every small file flipped in turn: the result is decoded pixels, exit 2 or
+    # exit 4, never another exception (exit 70). A corrupt AVIF once raised RuntimeError.
+    outcomes: set[str] = set()
+    for original in small_files(tmp_path):
+        data = original.read_bytes()
+        mutated = tmp_path / f"mutated{original.suffix}"
+        for offset in range(len(data)):
+            flipped = bytearray(data)
+            flipped[offset] ^= 0xFF
+            mutated.write_bytes(bytes(flipped))
+            try:
+                image_info(mutated)
+                outcomes.add("ok")
+            except (BadInputError, RefusedError) as err:
+                outcomes.add(type(err).__name__)
+    assert {"ok", "BadInputError"} <= outcomes
+
+
+@pytest.mark.skipif(not features.check("avif"), reason="this Pillow build cannot encode AVIF")
+def test_corrupt_avif_is_bad_input(tmp_path: Path) -> None:
+    path = tmp_path / "broken.avif"
+    scene(8).save(path, "AVIF")
+    data = bytearray(path.read_bytes())
+    data[81] ^= 0xFF  # an item property: the decoder raises RuntimeError
+    path.write_bytes(bytes(data))
+    with pytest.raises(BadInputError):
+        image_info(path)
+
+
+def test_lab_tiff_is_hashed_as_rgb(tmp_path: Path) -> None:
+    path = tmp_path / "lab.tif"
+    rgb = scene(31)
+    rgb.convert("LAB").save(path, "TIFF")
+    info = image_info(path)
+    assert info.mode == "LAB"
+    as_rgb = open_image(path)
+    assert as_rgb.mode == "RGB"
+    assert (info.phash, info.dhash) == (phash(as_rgb), dhash(as_rgb))
+    assert decode(make_thumbnail(as_rgb)).mode == "RGB"
+
+
+@pytest.mark.parametrize("mode", sorted(PIXEL_MODES))
+def test_every_accepted_mode_can_be_hashed_and_thumbnailed(mode: str) -> None:
+    image = Image.new(mode, (16, 12))
+    assert len(phash(image)) == len(dhash(image)) == 16
+    assert decode(make_thumbnail(image)).mode == "RGB"
+
+
+def test_multi_page_tiff_counts_pages(tmp_path: Path) -> None:
+    path = tmp_path / "pages.tif"
+    frames = [scene(seed) for seed in (41, 42, 43)]
+    frames[0].save(path, save_all=True, append_images=frames[1:])
+    info = image_info(path)
+    assert info.n_frames == 3
+    assert info.phash == phash(frames[0])
+
+
+def test_frame_count_stops_at_the_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pillow's TIFF `n_frames` walks the whole page chain in quadratic time: a few MB of pages
+    # take minutes. The count seeks page by page and stops at the cap instead.
+    path = tmp_path / "many.tif"
+    page = Image.new("L", (1, 1))
+    page.save(path, save_all=True, append_images=[page] * (MAX_FRAMES_COUNTED + 200))
+
+    def uncapped(self: TiffImagePlugin.TiffImageFile) -> int:
+        raise AssertionError("counted every page")
+
+    monkeypatch.setattr(TiffImagePlugin.TiffImageFile, "n_frames", property(uncapped))
+    assert image_info(path).n_frames == MAX_FRAMES_COUNTED

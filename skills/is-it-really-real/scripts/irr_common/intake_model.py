@@ -17,15 +17,17 @@ class ImageInfo(BaseModel):
 
     `width` and `height` are after the EXIF orientation is applied, so they describe the image
     as displayed. `orientation` is the EXIF value that was applied (1 when absent or invalid).
-    `n_frames` above 1 marks an animation; only frame 0 is measured. The hashes identify how
-    the picture looks at thumbnail scale (`irr_common.perceptual`), not who made it.
+    `n_frames` above 1 marks an animation or a multi-page file; only frame 0 is measured.
+    Counting stops at 1000 (`irr_common.media.MAX_FRAMES_COUNTED`), so 1000 means "at least".
+    The hashes identify how the picture looks at thumbnail scale (`irr_common.perceptual`), not
+    who made it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     width: Annotated[int, Field(strict=True, ge=1)]
     height: Annotated[int, Field(strict=True, ge=1)]
-    mode: Annotated[str, Field(min_length=1, max_length=16)]
+    mode: Annotated[str, Field(min_length=1, max_length=16)]  # as decoded (LAB is hashed as RGB)
     format: Annotated[str, Field(min_length=1, max_length=16)]
     orientation: Annotated[int, Field(strict=True, ge=1, le=8)]
     n_frames: Annotated[int, Field(strict=True, ge=1)]
