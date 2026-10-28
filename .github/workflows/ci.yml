@@ -10,17 +10,68 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    # A normal run takes about a minute.
+    # A pinned image, not ubuntu-latest: the tool versions and the package cache key change only
+    # when this file is bumped (docs/decisions/0010-ci-system-tools-restored.md).
+    runs-on: ubuntu-24.04
+    # A normal run takes about a minute; fail fast if a package mirror stalls.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      # No system tools (exiftool, ffmpeg) are installed: until M2 no test needs them, and the
-      # Ubuntu package mirror stalled CI repeatedly. Tests that need a tool skip without it.
-      # Background, measurements and the options for bringing them back (apt package cache, own
-      # GitHub release mirror): docs/decisions/0005-ci-system-tools.md.
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.2
+      # System tools (exiftool, ffmpeg, ffprobe) come from Ubuntu's signed packages (ADR-0010,
+      # option A of ADR-0005). The downloaded .deb files are kept in the GitHub Actions cache, so
+      # most runs install offline and the (sometimes stalling) mirror is contacted only when the
+      # cache key changes: a new runner image or a new package list.
+      - name: System tools cache key
+        id: apt-key
+        run: echo "key=apt-debs-v2-$ImageOS-$ImageVersion-exiftool-ffmpeg" >> "$GITHUB_OUTPUT"
+      - name: Restore system tools cache
+        id: apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
+      - name: Download system tools
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        # Retries and a network timeout turn a stalled mirror into a retry instead of a hang. ffmpeg
+        # skips recommended packages (GPU drivers, speech models); exiftool keeps its compression
+        # readers. If two cache-miss runs in a week time out, ADR-0010 decision 7 applies.
+        run: |
+          APT_OPTS="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          DEBS="$HOME/apt-debs"
+          mkdir -p "$DEBS"
+          # Downloads are not -qq: each "Get:" line names the mirror, so a stall shows its host.
+          echo "apt mirror list:"; cat /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          sudo apt-get update $APT_OPTS
+          sudo apt-get install -y --download-only -o Dir::Cache::archives="$DEBS" $APT_OPTS \
+            libimage-exiftool-perl
+          sudo apt-get install -y --download-only --no-install-recommends \
+            -o Dir::Cache::archives="$DEBS" $APT_OPTS ffmpeg
+          sudo rm -rf "$DEBS/partial" "$DEBS/lock"
+          sudo chown -R "$USER" "$DEBS"
+          ls "$DEBS"/*.deb | wc -l
+      - name: Save system tools cache
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
+      - name: Install system tools
+        timeout-minutes: 5
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        # dpkg installs exactly the cached files (apt would look for repository versions instead).
+        # The set is complete for this runner image, which is part of the cache key.
+        run: |
+          sudo dpkg -i "$HOME"/apt-debs/*.deb > /dev/null
+          echo "exiftool $(exiftool -ver)"
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Verify (offline)
+        # A test that needs a missing system tool fails here instead of skipping (tests/conftest.py).
+        env:
+          IRR_REQUIRE_TOOLS: "1"
         run: bash scripts/dev/verify.sh

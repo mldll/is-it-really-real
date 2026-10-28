@@ -79,6 +79,28 @@ Tests of intake or keyframes themselves (M2-02 onwards). macOS CI. An own releas
 
 ## Decisions
 
+- **setup-uv pinned to `v10.3.2`, not `@v10`.** `astral-sh/setup-uv` publishes only full-version
+  tags from v8 on (checked with `git ls-remote` on 2026-10-28: `v10.3.2` is the newest, no `v10`),
+  so `@v10` would not resolve. Recorded in ADR-0010 decision 5 and checked by
+  `test_workflows_pin_images_and_node24_actions_and_require_tools`.
+- **Cache actions moved to `actions/cache/restore@v6` / `save@v6`** (Node.js 24) in the same
+  change, since the restored apt cache steps would otherwise bring back Node.js 20 actions (B-011).
+- **Chocolatey versions `exiftool 13.59.0` and `ffmpeg 9.0.2`**: the newest listed versions found
+  through a web search on 2026-10-28; community.chocolatey.org is not reachable from the cloud
+  session, so the upstream URLs and checksums were not read here. The maintainer approves them in
+  the PR (ADR-0010 decision 2) after checking the package pages; the PR stays open until then.
+- **A `requires_tool` failure is a setup error, `need_tool` a test failure.** The mark is evaluated
+  at collection and carries the message as `missing=`; a `pytest_runtest_setup` hook in
+  `tests/conftest.py` fails the test before its body runs, as the spec's interface says.
+- **AC3 is broader than `skipif`:** the contract test refuses any `which("exiftool"|"ffmpeg"|"ffprobe")`
+  call in `tests/` outside `conftest.py` and the fixture generator (an `if ...: pytest.skip()` in a
+  test body would hide a tool the same way). Detection uses the AST, so it also finds
+  `from shutil import which`.
+- **Windows job limit raised from 15 to 25 minutes** to fit the 10-minute install step; the Linux
+  job keeps 15 minutes as in commit `3cf0d87`.
+- The install step on Windows runs in PowerShell (Chocolatey's own shell) and checks
+  `$LASTEXITCODE` after each package; the other steps stay in bash.
+
 ## Outcome
 
 ## Follow-ups

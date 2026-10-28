@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -13,6 +12,7 @@ import pytest
 from numpy.typing import NDArray
 from PIL import ExifTags, Image
 
+from tests.conftest import requires_tool
 from tests.fixtures.make_fixtures import (
     CROP_FRACTION,
     EXIF_VALUES,
@@ -32,10 +32,7 @@ IMAGE_FIELDS = (
     "no_meta",
 )
 
-needs_ffmpeg = pytest.mark.skipif(
-    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
-    reason="ffmpeg/ffprobe not installed",
-)
+needs_ffmpeg = requires_tool("ffmpeg", "ffprobe")
 
 
 def _pixels(path: Path) -> NDArray[np.int16]:

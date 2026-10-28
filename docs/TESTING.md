@@ -85,10 +85,21 @@ warning, so tests of real predicates (M2-07, M3-06, M5-04) fail fast.
 | `live` | talks to real external services | the maintainer's machine: `uv run pytest -m live` |
 | `slow` | longer than a few seconds | everywhere; keep rare |
 
-Tests that need a system tool (exiftool, ffmpeg) skip when it is missing, with
-`pytest.mark.skipif(shutil.which("<tool>") is None, ...)`. CI installs no system tools until M2
-([ADR 0005](decisions/0005-ci-system-tools.md)), so these tests run in the cloud environment and
-locally only.
+Tests that need a system tool (exiftool, ffmpeg, ffprobe) use the helpers in `tests/conftest.py`
+([ADR 0010](decisions/0010-ci-system-tools-restored.md)):
+
+- `@requires_tool("ffmpeg", "ffprobe")` on a test, evaluated when the module is collected;
+- `path = need_tool("exiftool")` inside a test that finds out at runtime which tool it needs; it
+  returns the path from `shutil.which`.
+
+Without the tool the test skips (local runs, cloud sessions without it). With
+`IRR_REQUIRE_TOOLS=1` it fails instead, with the message
+`<name> is required in CI (IRR_REQUIRE_TOOLS=1) but not on PATH`; both CI workflows install the
+tools and set the variable, so a missing tool cannot hide a code path there. A repository
+contract test (`tests/test_repo_contracts.py`) refuses `shutil.which("exiftool"|"ffmpeg"|"ffprobe")`
+anywhere in `tests/` except `conftest.py` and the fixture generator, which produces no video
+without ffmpeg and is tested both ways. Run `IRR_REQUIRE_TOOLS=1 uv run pytest` locally to
+check that every tool test ran.
 
 ## Windows
 
@@ -97,8 +108,10 @@ The skill's scripts must run on native Windows
 
 - `verify.sh` runs `mypy --platform win32` over all configured files (tests included) and ruff
   `PLW1514` (text I/O without `encoding`).
-- The `windows` workflow runs `pytest` (offline) on `windows-latest` with Python 3.11 and 3.14 at milestone ends and before
-  `[MAINTAINER]` validation (`docs/dev/WORKFLOW.md`, "Windows check"); about 35 s per run (first green run, 2026-10-23).
+- The `windows` workflow runs `pytest` (offline) on `windows-2025` with Python 3.11 and 3.14 at
+  milestone ends and before `[MAINTAINER]` validation (`docs/dev/WORKFLOW.md`, "Windows check"),
+  with exiftool and ffmpeg installed from pinned Chocolatey packages and `IRR_REQUIRE_TOOLS=1`.
+  Run time: about 35 s without tools (2026-10-23); WINDOWS_TIME_PLACEHOLDER
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on

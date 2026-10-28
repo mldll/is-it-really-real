@@ -4,7 +4,7 @@
 - Approved: maintainer, 2026-10-27 (Chocolatey packages as the Windows source; versions are
   approved in M2-09's PR)
 - Date: 2026-10-27
-- Supersedes (once accepted): [0005](0005-ci-system-tools.md); decides option 8 of
+- Supersedes: [0005](0005-ci-system-tools.md); decides option 8 of
   [0006](0006-windows-runtime-support.md)
 
 ## Context
@@ -54,7 +54,9 @@ Facts checked on 2026-10-27 (runner image readmes in `actions/runner-images`):
 4. **Version floor:** the jobs print each tool's version; the skill's own minimum versions are
    enforced by the scripts (exiftool from M2-02), not by CI.
 5. **Node 24 actions (B-011):** both workflows move to `actions/checkout@v7` and
-   `astral-sh/setup-uv@v10` in the same change.
+   `astral-sh/setup-uv@v10` in the same change. (M2-09: setup-uv publishes no moving `v10` tag,
+   only full versions, so the workflows pin `v10.3.2`; the cache actions move to
+   `actions/cache/restore@v6` and `actions/cache/save@v6`, also Node.js 24.)
 6. **If a pinned Chocolatey version stops installing** (upstreams such as exiftool.org keep
    only current builds, so an old package's download can disappear): the Windows job fails at
    the install step; the fix is a version bump reviewed like the first choice (the maintainer
