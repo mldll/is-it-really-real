@@ -455,3 +455,94 @@ class KeyframesResult(BaseModel):
     frames: Annotated[list[Keyframe], Field(max_length=MAX_KEYFRAMES)]
     dropped_duplicates: Annotated[int, Field(strict=True, ge=0)]
     capped: bool
+
+
+# Intake of a run's subject files (M2-06, `intake.py`).
+MediaType = Literal[
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "image/tiff",
+    "image/heif",
+    "image/avif",
+    "video/mp4",
+    "video/quicktime",
+    "video/webm",
+]
+# Fixed messages `intake.py` may add to a record; never text from the file.
+IntakeNote = Literal[
+    "pixels not decoded: HEIF needs a plugin",
+    "pixels not decoded: this Pillow build does not decode AVIF",
+    "keyframes skipped (--no-keyframes)",
+    "keyframes capped: some candidate frames were not kept",
+    "thumbnail made from the first keyframe",
+]
+EXIFTOOL_VERSION_RE = r"^[0-9]{1,4}\.[0-9]{1,4}$"
+C2PA_SDK_VERSION_RE = r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$"
+
+
+class ToolVersions(BaseModel):
+    """What measured the files: tool versions and the hashes of the rule data used (ADR-0013
+    section 8).
+
+    `exiftool` is None when exiftool was not on PATH (metadata then came from Pillow);
+    `ffmpeg` is None when no keyframes were extracted. `trust_list_sha256` is the hash of the
+    C2PA trust anchors `read_c2pa` used, `ai_rules_sha256` that of `data/ai-metadata.json`. The
+    gate predicates (M2-07) yield no tags from a record made with other lists or rules than the
+    installed ones. Versions say which build produced the record, nothing about the file.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    exiftool: Annotated[str, Field(pattern=EXIFTOOL_VERSION_RE)] | None
+    ffmpeg: Annotated[str, Field(pattern=FFMPEG_VERSION_RE)] | None
+    c2pa_sdk: Annotated[str, Field(pattern=C2PA_SDK_VERSION_RE)]
+    trust_list_sha256: Sha256Hex
+    ai_rules_sha256: Sha256Hex
+
+
+class IntakeFile(BaseModel):
+    """Everything intake measured in one subject file (cite it as `/result/files/<i>`).
+
+    `path` and `sha256` name the copy in `input/` that `board.py init` recorded. `media_type`
+    is sniffed from the first bytes, never taken from the file name. `image` is None for video
+    and for images whose pixels were not decoded (HEIF, AVIF without decoder support; `notes`
+    says which). `thumbnail` is a JPEG for people to look at (for a video: of its first
+    keyframe), not for measurements. `jpeg` is set for JPEG files only. `keyframes` is the
+    run-relative path of the video's `irr.keyframes/1` envelope, None for images and when
+    keyframes were skipped. `notes` are fixed messages from the code.
+
+    A record says what the file contains and declares. Metadata can be written by anyone, a
+    missing manifest says nothing about authenticity, and an untrusted manifest is not
+    evidence of its claims.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: RunRelativePath
+    sha256: Sha256Hex
+    bytes: Annotated[int, Field(strict=True, ge=0)]
+    media_type: MediaType
+    image: ImageInfo | None
+    thumbnail: RunRelativePath | None
+    metadata: MetadataResult
+    c2pa: C2paResult
+    jpeg: JpegFingerprint | None
+    keyframes: RunRelativePath | None
+    keyframe_count: Annotated[int, Field(strict=True, ge=0, le=MAX_KEYFRAMES)] | None
+    notes: list[IntakeNote]
+
+
+class IntakeResult(BaseModel):
+    """The intake of a run (`irr.intake/1`): one record per measured subject file, in the
+    board's subject order, and what measured them.
+
+    Intake measures; it ranks and decides nothing. A file missing from `files` was not
+    measured (`--file` restricts the files), not found to be clean.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    files: Annotated[list[IntakeFile], Field(min_length=1)]
+    tools: ToolVersions

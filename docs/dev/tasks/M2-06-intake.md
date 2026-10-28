@@ -1,6 +1,6 @@
 # M2-06: `intake.py` orchestrator (`intake.json` + `intake.md`)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M2-01, M2-02, M2-03, M2-04, M2-05, M2-10
 - Read first: `docs/SCRIPT-CONTRACT.md` (all), `docs/ARCHITECTURE.md` ("Data flow", "Run
@@ -118,6 +118,69 @@ agent-facing procedure in `SKILL.md` (M6-01).
 
 ## Decisions
 
+- **Order of the checks.** Everything that needs no measurement is refused before anything is
+  written: the `--out` rules, no board, a file that is not a subject file, an unsupported
+  sniffed type (exit 2), ffmpeg or ffprobe missing for a video (exit 3) and a broken or too old
+  exiftool (exit 3). A refused intake leaves no `intake/` directory.
+- **`--file`** keeps the board's subject order whatever order the flags are given in; each
+  path goes through `board_store.subject_file` (path and current sha256).
+- **An image that the sniffed type says Pillow decodes, but that fails to decode, is exit 2**
+  (the contract's "unreadable or unsupported file"), not a record without pixels. HEIF, and
+  AVIF on a Pillow without AVIF support, get a record with `image=None`, a fixed note and a
+  warning (`media.decodes`).
+- **One decode per image:** `media.inspect_image` returns `ImageInfo` and the oriented pixels
+  together; `image_info` now calls it.
+- **Video thumbnail** is made from the first keyframe (note "thumbnail made from the first
+  keyframe"); none with `--no-keyframes`. Thumbnails stay out of the ledger (B-047).
+- **`notes` is a closed `Literal` (`IntakeNote`),** like `MetadataNote`, so no file text can
+  reach a note; `media_type` is a `Literal` of the sniffed types. Notes for HEIF/AVIF, skipped
+  and capped keyframes, and every `MetadataResult.notes` entry, are repeated as envelope
+  warnings with the file's path.
+- **Generative edit** ("edited using generative AI (signed)") is shown for any manifest of the
+  store (active or ingredient) whatever its validation state; the C2PA state row next to it
+  says whether the signer is trusted. The source-type sets come from
+  `data/c2pa/source-types.json` through the new `c2pa_trust.load_source_types()` (M2-07 can
+  reuse it). Composite form: a type in `ai_involved - ai_generated`; edit form: a type in
+  `ai_generated` on an action other than `c2pa.created`.
+- **`tools.c2pa_sdk`** comes from the new `c2pa_read.sdk_version()` (only `c2pa_read` may
+  import the SDK); `tools.trust_list_sha256` from `c2pa_trust.trust_anchors_sha256()`, so a
+  test that monkeypatches the anchors records their hash; `tools.exiftool` from one
+  `exiftool -ver` call before measuring; `tools.ffmpeg` from the keyframes result (None when
+  no keyframes were extracted).
+- **Cleaning of external strings** (`clean_text`): line breaks and tabs (`\t \n \v \f \r`,
+  `\x1c-\x1e`, U+0085, U+2028, U+2029) become a space before backticks and every character of
+  Cc, Cf, Zl and Zp are removed, so words on two lines stay two words; the result is still on
+  one line without those characters. Inside table cells `|` is escaped as `\|` (GFM ends a
+  cell at a bare pipe even inside a code span). An empty result shows as "(empty)".
+- **Subject file names are external text too** (`check_run_relative_path` allows backticks,
+  pipes and format characters such as U+202E): `intake.md` and the summary show them cleaned
+  the same way; `intake.json` keeps the exact path.
+- **`intake.md` path:** the envelope path with suffix `.md`; an `--out` ending in `.md` is exit 2.
+- **Size of what intake reads** (M2-04 follow-up): the JPEG fingerprint reads the whole file,
+  so a JPEG over 512 MiB is exit 4; images are bounded by the pixel limit of `media`, videos by
+  the limits of `keyframes.py`, metadata by exiftool's output limit.
+- **Thumbnails and keyframes are stored by sha8:** two measured subjects whose sha256 share the
+  first 8 hex digits are refused (exit 2) instead of overwriting each other's files.
+- Pillow `UserWarning`s (skipped corrupt tags) are silenced while a file is measured (M2-01
+  follow-up); the decompression-bomb guard is unaffected.
+- Tests were written together with the implementation rather than strictly before it; a
+  mutation check (removing the Cf/Zl/Zp filter) fails 4 of them.
+
 ## Outcome
 
+`scripts/intake.py` (`irr.intake/1`, `run_intake()`), models `ToolVersions`, `IntakeFile`,
+`IntakeResult` (with `MediaType`, `IntakeNote`) in `irr_common/intake_model.py`, helpers
+`media.inspect_image` and `media.decodes`, `c2pa_read.sdk_version`,
+`c2pa_trust.load_source_types`. Tests: `tests/test_intake.py` (every acceptance criterion,
+both metadata extractors for hostile text, refusals before writing, HEIF, generative edits in
+both forms and in an ingredient) and two tests in `tests/test_irr_common_media.py`.
+`docs/ARCHITECTURE.md`: inventory, data flow (`board.py init` before `intake.py`), run layout.
+
 ## Follow-ups
+
+- A failure while measuring a later file (an undecodable image, exit 2) leaves the thumbnails
+  and keyframes of the earlier files in `intake/` without an envelope that names them; they
+  are not outputs and a rerun replaces them - by: any.
+- M2-05 follow-up on `--out` into another video's keyframes directory: intake always uses the
+  default `intake/keyframes/<sha8>/` and refuses sha8 collisions, so intake cannot cause it;
+  `keyframes.py --out` still can - by: any.

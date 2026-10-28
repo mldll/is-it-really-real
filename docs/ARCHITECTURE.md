@@ -52,8 +52,8 @@ Final verdict precedence: `AI_GENERATED` > `MANIPULATED` > `OUT_OF_CONTEXT` > `A
 
 ```mermaid
 flowchart LR
-  A[media + claimed context] --> B[intake.py<br/>hashes, metadata, C2PA, keyframes]
-  B --> C[board.py init<br/>claims C1..Cn]
+  A[media + claimed context] --> C[board.py init<br/>run, subject copies, claims C1..Cn]
+  C --> B[intake.py<br/>hashes, metadata, C2PA, keyframes]
   B --> D[revsearch.py<br/>candidates from search engines]
   D --> E[fetch.py<br/>pages, dates, archives]
   D --> F[match.py<br/>near-duplicates, crops, edits]
@@ -76,7 +76,8 @@ irr-runs/<run-id>/
   board.json                 # the evidence board (decide layer): irr.board/1 envelope, revision per save
   .irr/outputs.jsonl         # output ledger: one line per output written (path, sha256, schema, tool)
   input/                     # read-only copies of the subject media
-  intake/                    # intake.json, intake.md, thumbnails, keyframes/
+  intake/                    # intake.json, intake.md (written by intake.py after board.py init)
+    thumbs/<sha8>.jpg        # per subject: thumbnail for people to look at (not an output envelope)
     keyframes/<sha8>/        # per video subject (first 8 hex of its sha256): keyframes.json, kf-NNNN.png
   search/                    # revsearch-<engine>.json, candidates/ (downloaded images)
   pages/                     # <sha>.html (raw), <sha>.txt (visible text), <sha>.meta.json
@@ -127,7 +128,7 @@ skills/is-it-really-real/
       untrusted.py           # strict patterns and bounded untrusted text for file strings (M2-02)
       tools.py               # bounded subprocesses (timeout, output limit, tree kill), install hints (M2-02)
       metadata.py            # EXIF/XMP/IPTC/PNG/QuickTime via exiftool or Pillow; AI declarations (M2-02)
-      c2pa_trust.py          # bundled C2PA trust anchors and their sha256, stdlib only (M2-03)
+      c2pa_trust.py          # bundled C2PA trust anchors and their sha256, source-type sets; stdlib only (M2-03, M2-06)
       c2pa_read.py           # C2PA manifest store read and validated offline (c2pa-python) (M2-03)
       jpegfp.py              # JPEG segments, quantisation tables, IJG quality, hints; stdlib only (M2-04)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
@@ -168,7 +169,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 |---|---|---|---|---|
 | `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode; optional network probes (`--network`) | optional | M0 | done |
 | `board.py` | Evidence board CLI: init, claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
-| `intake.py` | Hashes, EXIF/XMP/IPTC, C2PA, JPEG fingerprint, thumbnails; orchestrates keyframes | no | M2 | planned |
+| `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
 | `revsearch.py` | Reverse image search: manual import, browser mode, optional paid API | yes (opt-in upload) | M3 | planned |
 | `fetch.py` | Fetch pages safely, strip hidden text, extract dates, archive snapshots | yes | M3 | planned |

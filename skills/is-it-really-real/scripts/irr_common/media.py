@@ -194,9 +194,34 @@ def image_info(path: Path) -> ImageInfo:
 
     Same errors as `open_image`. Deterministic for a given file and Pillow build.
     """
+    return inspect_image(path)[0]
+
+
+def decodes(media_type: str) -> bool:
+    """True when this Pillow build decodes images of the sniffed `media_type`.
+
+    False for HEIF (needs a plugin), for AVIF on a Pillow without AVIF support, and for every
+    type that is not an image. True does not mean that a given file is decodable.
+    """
+    plugin = {
+        "image/jpeg": "JPEG",
+        "image/png": "PNG",
+        "image/gif": "GIF",
+        "image/webp": "WEBP",
+        "image/tiff": "TIFF",
+        "image/avif": "AVIF",
+    }.get(media_type)
+    return plugin is not None and plugin in _registered_formats()
+
+
+def inspect_image(path: Path) -> tuple[ImageInfo, Image.Image]:
+    """`image_info` and the decoded, oriented frame 0 (`open_image`) from one decode.
+
+    Same errors as `open_image`.
+    """
     decoded = _decode(path)
     width, height = decoded.image.size
-    return ImageInfo(
+    info = ImageInfo(
         width=width,
         height=height,
         mode=decoded.mode,
@@ -206,6 +231,7 @@ def image_info(path: Path) -> ImageInfo:
         phash=phash(decoded.image),
         dhash=dhash(decoded.image),
     )
+    return info, decoded.image
 
 
 def make_thumbnail(image: Image.Image, max_side: int = 512) -> bytes:
