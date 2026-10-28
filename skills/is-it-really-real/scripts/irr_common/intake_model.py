@@ -267,3 +267,113 @@ class C2paResult(BaseModel):
     sdk_version: Annotated[str, Field(pattern=r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$")]
     trust_list_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     truncated: bool
+
+
+# JPEG fingerprint (M2-04): bounds of what a JPEG's segment layout can put into `intake.json`.
+MAX_SEGMENTS = 1000  # segments before the first SOS
+
+JpegHint = Literal[
+    "IJG_STANDARD_TABLES",
+    "NON_STANDARD_TABLES",
+    "NO_EXIF",
+    "PHOTOSHOP_IRB",
+    "ADOBE_APP14",
+    "C2PA_JUMBF",
+    "TRAILING_DATA",
+    "MPF_MULTI_IMAGE",
+]
+JpegIdent = Literal[
+    "JFIF",
+    "Exif",
+    "XMP",
+    "ExtendedXMP",
+    "ICC_PROFILE",
+    "MPF",
+    "Photoshop 3.0",
+    "Adobe",
+    "JUMBF",
+]
+# Fixed messages `irr_common.jpegfp` may report; never text from the file.
+JpegParseError = Literal[
+    "file ends inside the marker segments",
+    "expected a marker",
+    "SOI marker inside the file",
+    "segment length below 2",
+    "segment length runs past the end of the file",
+    "more than 1000 segments before the first SOS",  # MAX_SEGMENTS
+    "EOI before the first SOS",
+    "malformed DQT segment",
+    "malformed SOF segment",
+    "malformed DRI segment",
+    "no EOI marker after the first SOS",
+]
+JpegSubsampling = Literal["4:4:4", "4:2:2", "4:2:0", "4:1:1", "other"]
+MARKER_RE = (
+    r"^(SOF([0-9]|1[0-5])|APP([0-9]|1[0-5])|JPG([0-9]|1[0-3])?"
+    r"|DHT|DAC|DQT|DNL|DRI|DHP|EXP|COM|SOS|RES[0-9A-F]{2})$"
+)
+U16 = Annotated[int, Field(strict=True, ge=0, le=0xFFFF)]
+
+
+class JpegSegment(BaseModel):
+    """One marker segment before the first SOS, in file order (`irr_common.jpegfp`).
+
+    `length` is the segment's 2-byte length field (it counts itself, not the marker).
+    `ident` names a known APPn payload by its leading signature (`JUMBF`: an APP11 JPEG XT box
+    of type `jumb`). A signature says what the segment calls itself, not that its contents are
+    well-formed or genuine.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    marker: Annotated[str, Field(pattern=MARKER_RE)]
+    length: U16
+    ident: JpegIdent | None
+
+
+class QuantTable(BaseModel):
+    """One quantisation table in effect at the first SOS (the last definition of its `id`).
+
+    `values` are the 64 entries in zigzag order as stored. `ijg_quality` is the IJG quality
+    (1-100) whose scaled Annex K table (luminance for the luma component's table, chrominance
+    for the others) is nearest by sum of absolute differences; `ijg_exact` when it matches
+    exactly. The nearest quality of a non-standard table is a rough comparison, not the
+    setting the encoder used.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: Annotated[int, Field(strict=True, ge=0, le=3)]
+    precision: Annotated[int, Field(strict=True, ge=0, le=1)]  # 0: 8-bit, 1: 16-bit entries
+    values: Annotated[list[U16], Field(min_length=64, max_length=64)]
+    ijg_quality: Annotated[int, Field(strict=True, ge=1, le=100)] | None
+    ijg_exact: bool
+
+
+class JpegFingerprint(BaseModel):
+    """How a JPEG was encoded, read from its bytes (`irr_common.jpegfp`, M2-04).
+
+    `segments` and `quant_tables` describe the file up to its first SOS; `sof` names the frame
+    type ("SOF0" baseline, "SOF2" progressive, ...); `subsampling` is None for a one-component
+    (greyscale) image; `estimated_quality` is the luminance table's `ijg_quality`;
+    `trailing_bytes` counts the bytes after the first image's EOI (an MPF file stores its
+    further images there). `hints` are descriptive (see `irr_common.jpegfp.HINT_MEANINGS`): no
+    hint is evidence of editing or of authenticity on its own. With `parse_error` set the
+    fields hold what was read before the error. `is_jpeg` False (no SOI marker) leaves every
+    other field empty.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    is_jpeg: bool
+    segments: Annotated[list[JpegSegment], Field(max_length=MAX_SEGMENTS)]
+    sof: Annotated[str, Field(pattern=r"^SOF([0-9]|1[0-5])$")] | None
+    width: U16 | None
+    height: U16 | None
+    subsampling: JpegSubsampling | None
+    quant_tables: Annotated[list[QuantTable], Field(max_length=4)]
+    estimated_quality: Annotated[int, Field(strict=True, ge=1, le=100)] | None
+    restart_interval: U16 | None
+    trailing_bytes: Annotated[int, Field(strict=True, ge=0)]
+    hints: list[JpegHint]
+    parse_error: JpegParseError | None

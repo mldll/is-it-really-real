@@ -1,6 +1,6 @@
 # M2-04: JPEG fingerprint (segments, quantisation tables, estimated quality, hints)
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M2-01
 - Read first: `docs/SCRIPT-CONTRACT.md` (sections 7, 9), `tests/fixtures/make_fixtures.py`
@@ -81,6 +81,32 @@ def jpeg_fingerprint(data: bytes) -> JpegFingerprint
 Double-compression analysis (M4-02). Camera-model table databases (no world-knowledge tables).
 
 ## Decisions
+
+1. `parse_error` is a closed `JpegParseError` literal of fixed messages (spec: `str`), as for
+   `MetadataNote`: no file text reaches the result.
+2. `quant_tables` holds the tables in effect at the first SOS: one per `id`, the last definition
+   wins, sorted by `id`. `segments` still lists every DQT, so a redefinition stays visible.
+3. Each table is compared with its own reference: luminance (K.1) for the table of the SOF's first
+   component (table 0 without SOF), chrominance (K.2) for the others. `estimated_quality` is the
+   luminance table's. `ijg_quality` is always set for a parsed table (the nearest quality);
+   16-bit tables are compared with the same 255-clamped scaling.
+4. `C2PA_JUMBF` needs an APP11 JUMBF superbox whose `jumd` type starts with `c2pa` (the C2PA
+   manifest-store UUID); another JUMBF box keeps `ident` `JUMBF` without the hint. The spec
+   tied the hint to any JUMBF segment; the narrower test matches the hint's name.
+5. `NO_EXIF` (an absence) is set only when the headers were read up to the first SOS, so a file
+   truncated before its APP1 does not claim it has no EXIF.
+6. `trailing_bytes` counts everything after the first image's EOI, the further images of an MPF
+   file included (`TRAILING_DATA` then accompanies `MPF_MULTI_IMAGE`). A scan without EOI is the
+   parse error "no EOI marker after the first SOS" (the truncated-file case).
+7. `segments` excludes SOI and includes the first SOS; `length` is the 2-byte length field.
+   Standalone markers (TEM, RST0-7) and fill bytes before SOS are skipped, a second SOI is a
+   parse error. Over `MAX_SEGMENTS` the list holds the first 1000 and stops.
+8. Subsampling divides the luma factors by the (equal) chroma factors, so a file with every
+   component at 2x2 is 4:4:4; unequal chroma factors are `other`; one component gives None.
+9. The "does not mean" text of each hint lives in `jpegfp.HINT_MEANINGS` (tested to cover every
+   hint) so `intake.md` (M2-06) can quote it; the model docstrings point there.
+10. Entropy-coded data is skipped with one regular expression (a marker is `0xFF` followed by
+    anything but `0x00`, RST0-7 or `0xFF`), so the scan for EOI runs in C, not byte by byte.
 
 ## Outcome
 
