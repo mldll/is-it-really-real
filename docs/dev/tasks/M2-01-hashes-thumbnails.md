@@ -135,7 +135,8 @@ decodes AVIF (recent releases can); if it does, AVIF gets pixel features like ot
 - **Pixel modes** (review): only modes that convert to `L` and `RGB` are accepted
   (`PIXEL_MODES`); CIELab (`LAB`, from TIFF) converts to RGB only and is passed on as RGB
   (`ImageInfo.mode` still says `LAB`); any other mode is exit 2.
-- **Frame count capped at `MAX_FRAMES_COUNTED` = 1000** (review): Pillow's TIFF `n_frames`
+- **Frame count capped at `MAX_FRAMES_COUNTED` = 1000** (review; constant in `intake_model`,
+  enforced by `ImageInfo.n_frames`): Pillow's TIFF `n_frames`
   walks the page chain in quadratic time (40k pages in 4.6 MB took 9 s). TIFF pages are counted
   by seeking up to the cap (0.1 s for 5,000 pages); other formats use `n_frames` (linear or read
   from a header) and are capped too, so `n_frames == 1000` means "at least 1000".

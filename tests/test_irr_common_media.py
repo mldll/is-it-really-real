@@ -10,10 +10,9 @@ import numpy as np
 import pytest
 from irr_common import media
 from irr_common.cli import BadInputError, ExitCode, RefusedError
-from irr_common.intake_model import ImageInfo
+from irr_common.intake_model import MAX_FRAMES_COUNTED, ImageInfo
 from irr_common.media import (
     DECODE_FORMATS,
-    MAX_FRAMES_COUNTED,
     MAX_IMAGE_PIXELS,
     PIXEL_MODES,
     image_info,
@@ -224,6 +223,7 @@ def test_image_info_model_is_frozen_and_strict(media: MediaFixtures) -> None:
         ("orientation", 0),
         ("orientation", 9),
         ("n_frames", 0),
+        ("n_frames", MAX_FRAMES_COUNTED + 1),
         ("width", 0),
     ]:
         with pytest.raises(ValidationError):

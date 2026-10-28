@@ -19,7 +19,7 @@ from typing import NamedTuple
 from PIL import ExifTags, Image, ImageOps
 
 from irr_common.cli import BadInputError, RefusedError
-from irr_common.intake_model import ImageInfo
+from irr_common.intake_model import MAX_FRAMES_COUNTED, ImageInfo
 from irr_common.perceptual import dhash, phash
 
 MAX_IMAGE_PIXELS = 200_000_000  # larger images are refused (exit 4)
@@ -31,10 +31,6 @@ THUMBNAIL_QUALITY = 85
 # Pillow plugins allowed to decode (JPEG also yields MPO, the multi-picture JPEG of cameras).
 # HEIF needs a plugin and is not decoded; AVIF is decoded when this Pillow build supports it.
 DECODE_FORMATS = ("JPEG", "PNG", "GIF", "WEBP", "TIFF", "AVIF")
-
-# Frames are counted up to this number; Pillow's TIFF frame count walks the page chain in
-# quadratic time, so an uncapped count of a small file with many pages could take minutes.
-MAX_FRAMES_COUNTED = 1000
 
 # Exceptions Pillow's plugins raise on malformed data (UnidentifiedImageError is an OSError;
 # the AVIF plugin raises RuntimeError from its decoder).
@@ -160,7 +156,11 @@ def _decode(path: Path) -> _Decoded:
 
 
 def _count_frames(img: Image.Image) -> int:
-    """Number of frames, at most MAX_FRAMES_COUNTED. Leaves the image at some frame."""
+    """Number of frames, at most MAX_FRAMES_COUNTED. Leaves the image at some frame.
+
+    A malformed page header met while counting makes the whole file undecodable (exit 2), even
+    when frame 0 is intact, as Pillow's own `n_frames` would.
+    """
     if img.format != "TIFF":
         return max(1, min(int(getattr(img, "n_frames", 1)), MAX_FRAMES_COUNTED))
     count = 1  # TIFF: seek page by page (reads only the page headers) up to the cap
