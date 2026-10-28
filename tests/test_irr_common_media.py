@@ -1,0 +1,381 @@
+"""Tests for irr_common.media and intake_model.ImageInfo (M2-01 criteria 4-9)."""
+
+import io
+import shutil
+import struct
+import zlib
+from pathlib import Path
+
+import numpy as np
+import pytest
+from irr_common import media
+from irr_common.cli import BadInputError, ExitCode, RefusedError
+from irr_common.intake_model import ImageInfo
+from irr_common.media import (
+    MAX_IMAGE_PIXELS,
+    image_info,
+    make_thumbnail,
+    open_image,
+    sniff_media_type,
+)
+from irr_common.perceptual import dhash, phash
+from PIL import ExifTags, Image, ImageFile, features
+from pydantic import ValidationError
+
+from tests.fixtures.make_fixtures import MediaFixtures, make_scene
+
+# --- helpers ---------------------------------------------------------------------------------
+
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def png_header_only(width: int, height: int) -> bytes:
+    """A PNG whose IHDR claims `width`x`height` (RGB) and whose pixel data is one empty block.
+
+    Decoding it fails (exit 2), so a refusal (exit 4) proves the size was checked first.
+    """
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", ihdr)
+        + png_chunk(b"IDAT", zlib.compress(b""))
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def orientation_exif(value: int) -> Image.Exif:
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = value
+    return exif
+
+
+def scene(seed: int, size: tuple[int, int] = (64, 48)) -> Image.Image:
+    return Image.fromarray(make_scene(seed, size), "RGB")
+
+
+def ftyp(major: bytes, *compatible: bytes) -> bytes:
+    body = b"ftyp" + major + b"\x00\x00\x00\x00" + b"".join(compatible)
+    return struct.pack(">I", len(body) + 4) + body
+
+
+# --- sniff_media_type (criterion 8) ----------------------------------------------------------
+
+EBML_WEBM = bytes.fromhex("1a45dfa3") + b"\x9f\x42\x86\x81\x01\x42\x82\x84webm"
+
+
+@pytest.mark.parametrize(
+    ("head", "expected"),
+    [
+        (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00", "image/jpeg"),
+        (b"\xff\xd8\xff\xe1\x00\x10Exif\x00", "image/jpeg"),
+        (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "image/png"),
+        (b"GIF87a\x01\x00\x01\x00", "image/gif"),
+        (b"GIF89a\x01\x00\x01\x00", "image/gif"),
+        (b"RIFF\x24\x00\x00\x00WEBPVP8 ", "image/webp"),
+        (b"II*\x00\x08\x00\x00\x00", "image/tiff"),
+        (b"MM\x00*\x00\x00\x00\x08", "image/tiff"),
+        (ftyp(b"heic", b"mif1", b"heic"), "image/heif"),
+        (ftyp(b"heix", b"mif1", b"heix"), "image/heif"),
+        (ftyp(b"mif1", b"mif1", b"heic"), "image/heif"),
+        (ftyp(b"avif", b"mif1", b"avif"), "image/avif"),
+        (ftyp(b"mif1", b"mif1", b"avif", b"miaf"), "image/avif"),
+        (ftyp(b"isom", b"isom", b"iso2", b"avc1", b"mp41"), "video/mp4"),
+        (ftyp(b"mp42", b"mp42", b"isom"), "video/mp4"),
+        (ftyp(b"qt  ", b"qt  "), "video/quicktime"),
+        (struct.pack(">I", 8) + b"moov" + b"\x00" * 8, "video/quicktime"),
+        (struct.pack(">I", 8) + b"mdat" + b"\x00" * 8, "video/quicktime"),
+        (struct.pack(">I", 8) + b"wide" + struct.pack(">I", 8) + b"mdat", "video/quicktime"),
+        (EBML_WEBM, "video/webm"),
+    ],
+)
+def test_sniff_recognises_each_type(head: bytes, expected: str) -> None:
+    assert sniff_media_type(head) == expected
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        b"",
+        b"hello world, this is plain text\n",
+        b"#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:10.0,\nsegment0.ts\n",
+        b"ffconcat version 1.0\nfile 'a.mp4'\nfile 'b.mp4'\n",
+        b"RIFF\x24\x00\x00\x00WAVEfmt ",
+        b"\x00\x00\x00\x18ftyp",  # box header without a brand
+        b"\xff\xd8",  # too short for a JPEG marker
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"%PDF-1.7\n",
+        b"%!PS-Adobe-3.0 EPSF-3.0\n",
+        b"BM\x36\x00\x00\x00",  # BMP: decodable by Pillow, not an accepted type
+        b"x" * 64 + b"\x89PNG\r\n\x1a\n",  # signature beyond the first 64 bytes
+    ],
+)
+def test_sniff_returns_none_for_other_content(head: bytes) -> None:
+    assert sniff_media_type(head) is None
+
+
+def test_sniff_reads_bytes_not_names(media: MediaFixtures, tmp_path: Path) -> None:
+    disguised = tmp_path / "picture.jpg"
+    shutil.copyfile(media.ai_tagged, disguised)
+    assert sniff_media_type(disguised.read_bytes()[:64]) == "image/png"
+    assert sniff_media_type(media.camera.read_bytes()[:64]) == "image/jpeg"
+    # Only the first 64 bytes count: a longer head gives the same answer.
+    assert sniff_media_type(media.camera.read_bytes()) == "image/jpeg"
+    # A PNG named .jpg opens as the PNG it is.
+    assert image_info(disguised).format == "PNG"
+
+
+def test_sniff_recognises_generated_video(media: MediaFixtures) -> None:
+    if media.video is None:
+        pytest.skip("ffmpeg not available: no video fixture")
+    assert sniff_media_type(media.video.read_bytes()[:64]) == "video/mp4"
+
+
+# --- image_info: orientation, frames, determinism (criteria 4, 6, 9) -----------------------
+
+
+def test_image_info_of_camera_fixture(media: MediaFixtures) -> None:
+    info = image_info(media.camera)
+    assert (info.width, info.height) == (1024, 768)
+    assert info.format == "JPEG"
+    assert info.mode == "RGB"
+    assert info.orientation == 1
+    assert info.n_frames == 1
+    image = open_image(media.camera)
+    assert (info.phash, info.dhash) == (phash(image), dhash(image))
+
+
+def test_orientation_6_swaps_size_and_keeps_hashes(tmp_path: Path) -> None:
+    upright = scene(5)
+    upright_path = tmp_path / "upright.png"
+    upright.save(upright_path)
+    # Orientation 6 means "rotate 90 degrees clockwise to display": store the pixels rotated
+    # the other way, so the displayed image equals `upright`.
+    stored = upright.transpose(Image.Transpose.ROTATE_90)
+    rotated_path = tmp_path / "rotated.png"
+    stored.save(rotated_path, exif=orientation_exif(6))
+    assert Image.open(rotated_path).size == (48, 64)
+
+    info = image_info(rotated_path)
+    assert (info.width, info.height) == (64, 48)
+    assert info.orientation == 6
+    assert np.array_equal(np.asarray(open_image(rotated_path)), np.asarray(upright))
+    plain = image_info(upright_path)
+    assert (info.phash, info.dhash) == (plain.phash, plain.dhash)
+
+
+def test_orientation_6_in_a_jpeg(tmp_path: Path) -> None:
+    path = tmp_path / "rotated.jpg"
+    scene(6, (320, 240)).save(path, "JPEG", quality=90, exif=orientation_exif(6))
+    info = image_info(path)
+    assert (info.width, info.height, info.orientation) == (240, 320, 6)
+
+
+@pytest.mark.parametrize("value", [0, 9, 300])
+def test_invalid_orientation_is_not_applied(tmp_path: Path, value: int) -> None:
+    path = tmp_path / "odd.jpg"
+    scene(7).save(path, "JPEG", exif=orientation_exif(value))
+    info = image_info(path)
+    assert (info.width, info.height, info.orientation) == (64, 48, 1)
+
+
+def test_animated_gif_reports_frames_and_hashes_frame_0(tmp_path: Path) -> None:
+    frames = [scene(seed) for seed in (11, 12, 13)]
+    path = tmp_path / "anim.gif"
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=100, loop=0)
+    info = image_info(path)
+    assert info.n_frames == 3
+    assert info.format == "GIF"
+    with Image.open(path) as gif:
+        gif.load()
+        first = gif.copy()
+        gif.seek(1)
+        gif.load()
+        second = gif.copy()
+    assert (info.phash, info.dhash) == (phash(first), dhash(first))
+    assert info.phash != phash(second)
+
+
+def test_image_info_is_deterministic(media: MediaFixtures) -> None:
+    for path in (media.camera, media.ai_tagged, media.crop):
+        first, second = image_info(path), image_info(path)
+        assert first == second
+        assert first.model_dump_json() == second.model_dump_json()
+
+
+def test_image_info_model_is_frozen_and_strict(media: MediaFixtures) -> None:
+    info = image_info(media.camera)
+    with pytest.raises(ValidationError):
+        info.width = 1  # type: ignore[misc]
+    data = info.model_dump()
+    for field, bad in [
+        ("phash", "ABCDEF0123456789"),
+        ("dhash", "0123"),
+        ("orientation", 0),
+        ("orientation", 9),
+        ("n_frames", 0),
+        ("width", 0),
+    ]:
+        with pytest.raises(ValidationError):
+            ImageInfo.model_validate({**data, field: bad})
+    with pytest.raises(ValidationError):
+        ImageInfo.model_validate({**data, "extra": 1})
+
+
+@pytest.mark.skipif(not features.check("avif"), reason="this Pillow build cannot encode AVIF")
+def test_avif_gets_pixel_features_when_pillow_decodes_it(tmp_path: Path) -> None:
+    path = tmp_path / "picture.avif"
+    scene(8).save(path, "AVIF", quality=90)
+    assert sniff_media_type(path.read_bytes()[:64]) == "image/avif"
+    info = image_info(path)
+    assert (info.width, info.height, info.format) == (64, 48, "AVIF")
+
+
+# --- errors (criterion 5) --------------------------------------------------------------------
+
+
+def test_image_over_the_pixel_limit_is_refused_before_decoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert MAX_IMAGE_PIXELS < 14200 * 14200
+    path = tmp_path / "bomb.png"
+    path.write_bytes(png_header_only(14200, 14200))
+
+    def no_decoding(self: ImageFile.ImageFile) -> None:
+        raise AssertionError("decoded before the pixel check")
+
+    monkeypatch.setattr(ImageFile.ImageFile, "load", no_decoding)
+    for call in (open_image, image_info):
+        with pytest.raises(RefusedError) as caught:
+            call(path)
+        assert caught.value.code == ExitCode.REFUSED
+    # The explicit check does not rely on Pillow's own guard.
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", None)
+    with pytest.raises(RefusedError):
+        open_image(path)
+
+
+def test_image_at_the_pixel_limit_is_not_refused_by_size(tmp_path: Path) -> None:
+    # 10000 x 20000 = 2e8, exactly the limit: allowed by size, then the empty data fails.
+    path = tmp_path / "limit.png"
+    path.write_bytes(png_header_only(10_000, 20_000))
+    with pytest.raises(BadInputError):
+        open_image(path)
+
+
+@pytest.mark.parametrize("limit", [1000, 2000])
+def test_pillow_bomb_error_and_warning_map_to_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    # 64x48 = 3072 px: above 2 * 1000 (Pillow raises the error), between 2000 and 4000 (warning).
+    path = tmp_path / "small.png"
+    scene(9).save(path)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", limit)
+    with pytest.raises(RefusedError):
+        open_image(path)
+
+
+def test_truncated_jpeg_is_bad_input(media: MediaFixtures, tmp_path: Path) -> None:
+    data = media.camera.read_bytes()
+    path = tmp_path / "truncated.jpg"
+    path.write_bytes(data[: len(data) // 2])
+    with pytest.raises(BadInputError) as caught:
+        image_info(path)
+    assert caught.value.code == ExitCode.BAD_INPUT
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("text.jpg", b"not an image at all\n"),
+        ("empty.png", b""),
+        ("fake.heic", ftyp(b"heic", b"mif1", b"heic") + b"\x00" * 64),
+        ("garbage.gif", b"GIF89a" + b"\xff" * 40),
+    ],
+)
+def test_unreadable_or_unsupported_is_bad_input(tmp_path: Path, name: str, data: bytes) -> None:
+    path = tmp_path / name
+    path.write_bytes(data)
+    with pytest.raises(BadInputError):
+        image_info(path)
+
+
+def test_formats_outside_the_sniffed_types_are_not_decoded(tmp_path: Path) -> None:
+    # Pillow can read BMP (and EPS through Ghostscript); the skill decodes only sniffed types.
+    path = tmp_path / "picture.bmp"
+    scene(10).save(path, "BMP")
+    with pytest.raises(BadInputError):
+        open_image(path)
+
+
+def test_missing_file_is_bad_input(tmp_path: Path) -> None:
+    with pytest.raises(BadInputError):
+        open_image(tmp_path / "missing.jpg")
+
+
+def test_open_image_leaves_no_file_open(media: MediaFixtures, tmp_path: Path) -> None:
+    # On Windows an open handle would block deleting the file.
+    path = tmp_path / "copy.jpg"
+    shutil.copyfile(media.camera, path)
+    image = open_image(path)
+    path.unlink()
+    assert image.size == (1024, 768)
+
+
+# --- thumbnails (criterion 7) ----------------------------------------------------------------
+
+
+def decode(data: bytes) -> Image.Image:
+    image = Image.open(io.BytesIO(data))
+    image.load()
+    return image
+
+
+def test_thumbnail_of_camera_is_small_rgb_jpeg(media: MediaFixtures) -> None:
+    data = make_thumbnail(open_image(media.camera))
+    assert sniff_media_type(data[:64]) == "image/jpeg"
+    thumb = decode(data)
+    assert thumb.format == "JPEG"
+    assert thumb.mode == "RGB"
+    assert thumb.size == (512, 384)
+    assert make_thumbnail(open_image(media.camera)) == data  # deterministic
+
+
+def test_thumbnail_respects_max_side_and_does_not_enlarge() -> None:
+    assert decode(make_thumbnail(scene(1, (300, 900)), max_side=100)).size == (33, 100)
+    assert decode(make_thumbnail(scene(1, (100, 50)))).size == (100, 50)
+    with pytest.raises(ValueError, match="max_side"):
+        make_thumbnail(scene(1), max_side=0)
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+def test_transparent_pixels_are_composited_on_white(mode: str) -> None:
+    rgba = Image.new("RGBA", (64, 32), (255, 0, 0, 0))
+    rgba.paste((0, 0, 255, 255), (0, 0, 32, 32))  # opaque blue left half
+    if mode == "LA":
+        image = rgba.convert("LA")
+    elif mode == "P":
+        image = Image.new("P", (64, 32), 1)  # index 1 (red) is transparent
+        image.putpalette([0, 0, 255, 255, 0, 0])
+        image.paste(0, (0, 0, 32, 32))
+        image.info["transparency"] = 1
+    else:
+        image = rgba
+    thumb = np.asarray(decode(make_thumbnail(image)), dtype=np.int16)
+    assert thumb.shape == (32, 64, 3)
+    assert (thumb[:, 40:] >= 245).all()  # transparent half is white, not red or black
+    assert (thumb[:, :24].mean(axis=(0, 1)) != (255, 255, 255)).any()
+
+
+@pytest.mark.parametrize("mode", ["L", "CMYK", "I;16", "1"])
+def test_thumbnail_of_other_modes_is_rgb(mode: str) -> None:
+    image = scene(2).convert("L" if mode in ("I;16", "1") else "RGB").convert(mode)
+    thumb = decode(make_thumbnail(image))
+    assert thumb.mode == "RGB"
+    assert thumb.size == (64, 48)
+
+
+def test_media_sets_pillow_guard_to_the_skill_limit() -> None:
+    assert media.MAX_IMAGE_PIXELS == 200_000_000
+    assert Image.MAX_IMAGE_PIXELS == MAX_IMAGE_PIXELS
