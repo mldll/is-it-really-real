@@ -1,6 +1,6 @@
 # M2-10: Output ledger, recording side (`RunDir.write_output`)
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M2-00 (ADR-0011 accepted)
 - Read first: `docs/decisions/0011-output-ledger.md`, `docs/SCRIPT-CONTRACT.md` sections 3-4,
@@ -131,6 +131,14 @@ Locking against concurrent writers (backlog B-021 applies to the ledger too).
   `write_output` with the other test envelopes, as its spec says.
 
 ## Outcome
+
+- `irr_common/outputs.py` holds the ledger model, append, read, lookup (`recorded_output`) and
+  `traces_to_subject`; `RunDir.write_output` writes and records every output, and `output_path`
+  refuses `.irr/`. `board.py verdict` writes `report/verdict.json` through it.
+- Deviation from the spec: `traces_to_subject` also requires the file at `path` to be a recorded
+  output (ADR-0011 decision 3), and reads files like cited files on the board (no links).
+- Tests: `tests/test_irr_common_outputs.py`, `tests/adversarial/test_output_ledger_attacks.py`,
+  the verdict ledger test and the `write_envelope` allowlist in `tests/test_repo_contracts.py`.
 
 ## Follow-ups
 
