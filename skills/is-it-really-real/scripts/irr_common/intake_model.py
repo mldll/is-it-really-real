@@ -11,7 +11,16 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from irr_common.envelope import UntrustedText
-from irr_common.untrusted import EXIF_DATETIME_RE, OFFSET_RE, TAG_KEY_RE
+from irr_common.untrusted import (
+    ACTION_RE,
+    CODE_RE,
+    EXIF_DATETIME_RE,
+    ISO_TIME_RE,
+    LABEL_RE,
+    OFFSET_RE,
+    SOURCE_TYPE_RE,
+    TAG_KEY_RE,
+)
 
 HexHash64 = Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]
 
@@ -137,3 +146,119 @@ class MetadataResult(BaseModel):
     truncated: bool
     dropped: Annotated[int, Field(strict=True, ge=0)]
     notes: list[MetadataNote]
+
+
+# Limits of the C2PA result (M2-03): what a manifest store can put into `intake.json`.
+MAX_MANIFESTS = 32  # summaries in one result: the active manifest and ingredient manifests
+MAX_ACTIONS = 200  # actions per manifest; also failure codes per list
+MAX_INGREDIENTS = 64  # ingredients read per manifest
+MAX_C2PA_TEXT = 300
+
+
+def _max_c2pa_text(value: UntrustedText) -> UntrustedText:
+    if len(value.text) > MAX_C2PA_TEXT:
+        raise ValueError(f"text longer than {MAX_C2PA_TEXT} characters")
+    return value
+
+
+C2paText = Annotated[UntrustedText, AfterValidator(_max_c2pa_text)]
+C2paCode = Annotated[str, Field(pattern=CODE_RE)]
+C2paLabel = Annotated[str, Field(pattern=LABEL_RE)]
+SourceType = Annotated[str, Field(pattern=SOURCE_TYPE_RE)]
+IsoTime = Annotated[str, Field(pattern=ISO_TIME_RE)]
+Relationship = Literal["parentOf", "componentOf", "inputTo", "other"]
+ValidationState = Literal["Trusted", "Valid", "Invalid"]
+
+
+class C2paAction(BaseModel):
+    """One action of a `c2pa.actions` or `c2pa.actions.v2` assertion, as the manifest states it.
+
+    `digital_source_type` is the full URI as written (IPTC vocabulary). `when` is the signed
+    time as written; it is not compared with anything here (M2-07 does). A signed action says
+    what the signer declared, which is worth something only when the signer is trusted.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    action: Annotated[str, Field(pattern=ACTION_RE)]
+    digital_source_type: SourceType | None
+    when: IsoTime | None
+    software_agent: C2paText | None
+
+
+class C2paSignedCapture(BaseModel):
+    """Capture fields of the active manifest's EXIF assertion (`stds.exif` or `c2pa.metadata`).
+
+    `datetime_original` is ISO 8601 with offset when the assertion gives one (in the value or in
+    `OffsetTimeOriginal`), otherwise the EXIF form without zone (local camera clock). GPS is
+    decimal degrees parsed from the XMP form ("46,12.0N"); an unparsable value is None and
+    counted in `C2paResult.dropped`. The values are signed by the manifest's signer: they say
+    what the signing device recorded, which is not proof unless the signer is trusted.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    datetime_original: IsoTime | Annotated[str, Field(pattern=EXIF_DATETIME_RE)] | None
+    offset_time_original: Annotated[str, Field(pattern=OFFSET_RE)] | None
+    gps_lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None
+    gps_lon: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None
+
+
+class C2paManifestSummary(BaseModel):
+    """One manifest of a C2PA manifest store: the active one or an ingredient's.
+
+    `relationship` and `parent_label` place an ingredient manifest in the store: it is an
+    ingredient of the manifest `parent_label` with that relationship (`parentOf`: an earlier
+    version of the picture; `componentOf`: a part placed into it; `inputTo`: an input to a
+    process). `failure_codes` are this manifest's own validation failures as the reader sees
+    them now: for an ingredient, the results its parent recorded at signing time, corrected by
+    the reader's own deltas. `ingredients_without_manifest` lists the relationships of this
+    manifest's ingredients that carry no manifest (plain files). The signer fields are text
+    from the certificate, not a verified identity unless the store is `Trusted`.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    label: C2paLabel
+    relationship: Literal["active"] | Relationship
+    parent_label: C2paLabel | None
+    failure_codes: Annotated[list[C2paCode], Field(max_length=MAX_ACTIONS)]
+    claim_generator: C2paText | None
+    signer_issuer: C2paText | None
+    signer_common_name: C2paText | None
+    signature_time: IsoTime | None
+    actions: Annotated[list[C2paAction], Field(max_length=MAX_ACTIONS)]
+    signed_capture: C2paSignedCapture | None
+    ingredients_without_manifest: Annotated[list[Relationship], Field(max_length=MAX_INGREDIENTS)]
+
+
+class C2paResult(BaseModel):
+    """The C2PA manifest store of one subject file, read and validated offline (M2-03).
+
+    `validation_state` is the SDK's verdict on the store: `Trusted` (valid, and the signer
+    chains to the bundled C2PA Trust List), `Valid` (intact, signer not trusted: anyone can make
+    such a manifest), `Invalid` (broken signature or binding, or a store the SDK could not
+    parse, then `read_error` is set), None (no store, or a remote manifest that was not
+    fetched). The result depends on the file, the trust lists (`trust_list_sha256`) **and the
+    date**: a certificate that expires later, without a trusted timestamp, turns `Trusted` into
+    something less. `dropped` counts manifest strings refused by a pattern; `truncated` marks a
+    result cut at a limit. Either means the summary may be incomplete.
+
+    A missing manifest proves nothing: most files have none, and stripping one is easy.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    present: bool
+    embedded: bool | None
+    remote_url: C2paText | None
+    validation_state: ValidationState | None
+    failure_codes: Annotated[list[C2paCode], Field(max_length=MAX_ACTIONS)]
+    read_error: C2paText | None
+    active: C2paManifestSummary | None
+    ingredients: Annotated[list[C2paManifestSummary], Field(max_length=MAX_MANIFESTS - 1)]
+    source_types: list[SourceType]
+    dropped: Annotated[int, Field(strict=True, ge=0)]
+    sdk_version: Annotated[str, Field(pattern=r"^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$")]
+    trust_list_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    truncated: bool
