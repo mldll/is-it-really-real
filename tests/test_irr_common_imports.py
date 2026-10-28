@@ -1,11 +1,12 @@
-"""irr_common imports only the standard library, pydantic, httpx, tldextract, numpy and Pillow.
+"""irr_common imports only the stdlib, pydantic, httpx, tldextract, numpy, Pillow and c2pa.
 
 M0-03 acceptance criterion 10 (stdlib + pydantic); httpx added by M0-04 for `irr_common.http`;
 tldextract added by M1-02 for registrable domains, in `irr_common.origin` only; numpy and Pillow
 added by M2-01 for pixel work, in `irr_common.perceptual` and `irr_common.media` only, and
-Pillow in `irr_common.metadata` (M2-02). The result models in `irr_common.intake_model` import
-pydantic and the pydantic-only modules `envelope` and `untrusted` (M2-01 criterion 9, M2-02),
-so the board can load them through gate predicates without Pillow.
+Pillow in `irr_common.metadata` (M2-02); c2pa-python added by M2-03, in `irr_common.c2pa_read`
+only. The result models in `irr_common.intake_model` import pydantic and the pydantic-only
+modules `envelope` and `untrusted` (M2-01 criterion 9, M2-02), so the board can load them
+through gate predicates without Pillow.
 """
 
 import ast
@@ -22,6 +23,7 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "perceptual.py": {"numpy", "PIL"},
     "media.py": {"PIL"},
     "metadata.py": {"PIL"},
+    "c2pa_read.py": {"c2pa"},
 }
 PYDANTIC_ONLY = ("intake_model.py", "untrusted.py")
 

@@ -126,6 +126,8 @@ skills/is-it-really-real/
       untrusted.py           # strict patterns and bounded untrusted text for file strings (M2-02)
       tools.py               # bounded subprocesses (timeout, output limit, tree kill), install hints (M2-02)
       metadata.py            # EXIF/XMP/IPTC/PNG/QuickTime via exiftool or Pillow; AI declarations (M2-02)
+      c2pa_trust.py          # bundled C2PA trust anchors and their sha256, stdlib only (M2-03)
+      c2pa_read.py           # C2PA manifest store read and validated offline (c2pa-python) (M2-03)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
       http.py                # cached HTTP client with offline replay           (M0-04)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
@@ -144,11 +146,14 @@ skills/is-it-really-real/
 installation. Tests do the same through `tests/conftest.py`.
 
 `irr_common` currently imports only the standard library, pydantic and httpx, plus tldextract in
-`origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, and Pillow in `metadata.py`
-(`tests/test_irr_common_imports.py`), so every script can import it with a small PEP 723 header.
-Modules that `board.py` loads, directly or through gate predicates, stay free of numpy and
-Pillow: `hashing.py` hashes files only, and `intake_model.py` imports pydantic and the
-pydantic-only `envelope.py` and `untrusted.py`.
+`origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, Pillow in `metadata.py`, and
+c2pa-python in `c2pa_read.py` (`tests/test_irr_common_imports.py`), so every script can import it
+with a small PEP 723 header.
+Modules that `board.py` loads, directly or through gate predicates, stay free of numpy, Pillow
+and the C2PA SDK: `hashing.py` hashes files only, `intake_model.py` imports pydantic and the
+pydantic-only `envelope.py` and `untrusted.py`, and `c2pa_trust.py` (the only reader of the
+bundled trust lists, also used by the predicates to compare trust-list hashes) uses the standard
+library only.
 A task that adds a third-party import to `irr_common` extends that allowlist and the headers of
 every script that imports the module (`scripts/dev/check_inline_deps.py` follows imports).
 

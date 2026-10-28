@@ -1,0 +1,21 @@
+{
+  "schema": "irr.c2pa-source-types/1",
+  "version": 1,
+  "source": {
+    "decision": "docs/decisions/0013-c2pa-and-metadata-gates.md, section 2",
+    "vocabulary": "IPTC Digital Source Type, http://cv.iptc.org/newscodes/digitalsourcetype/"
+  },
+  "sets": {
+    "ai_generated": [
+      "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+    ],
+    "ai_involved": [
+      "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
+      "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+    ],
+    "capture": [
+      "http://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture",
+      "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"
+    ]
+  }
+}

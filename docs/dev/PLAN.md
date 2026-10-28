@@ -46,7 +46,7 @@ listed in the order they run (IDs stay stable).
 - [x] M2-10 Output ledger, recording side (`RunDir.write_output`, ADR-0011)
 - [x] M2-01 Hashes and thumbnails (sha256, pHash, dHash)
 - [x] M2-02 Metadata extraction (EXIF/XMP/IPTC via exiftool, Pillow fallback)
-- [ ] M2-03 C2PA manifest reading and validation
+- [x] M2-03 C2PA manifest reading and validation
 - [ ] M2-04 JPEG fingerprint (quantisation tables, estimated quality, recompression hints)
 - [ ] M2-05 `keyframes.py` for video
 - [ ] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
