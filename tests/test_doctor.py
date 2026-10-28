@@ -358,6 +358,11 @@ def test_default_runner_returns_code_and_stdout() -> None:
     assert doctor.default_run([sys.executable, "-c", "print('hi')"], 10) == (0, "hi\n")
 
 
+def test_default_runner_gives_universal_newlines() -> None:
+    code = "import sys; sys.stdout.buffer.write(b'a\\r\\nb\\rc\\n')"
+    assert doctor.default_run([sys.executable, "-c", code], 10) == (0, "a\nb\nc\n")
+
+
 def test_no_shell_true_in_doctor() -> None:
     source = Path(doctor.__file__).read_text(encoding="utf-8")
     assert "shell=True" not in source

@@ -1,0 +1,24 @@
+{
+  "schema": "irr.ai-metadata-rules/1",
+  "version": 1,
+  "source": {
+    "adr": "docs/decisions/0013-c2pa-and-metadata-gates.md, section 3",
+    "iptc_vocabulary": "http://cv.iptc.org/newscodes/digitalsourcetype/",
+    "verified": "2026-10-27"
+  },
+  "rules": {
+    "png-parameters": {
+      "field": "PNG:Parameters",
+      "contains_all": ["Steps:", "Sampler:"]
+    },
+    "png-prompt-workflow": {
+      "fields": ["PNG:Prompt", "PNG:Workflow"],
+      "max_bytes": 1048576
+    },
+    "xmp-digital-source-type": {
+      "field": "XMP-iptcExt:DigitalSourceType",
+      "uri_prefix": "http://cv.iptc.org/newscodes/digitalsourcetype/",
+      "ai_generated_terms": ["trainedAlgorithmicMedia"]
+    }
+  }
+}
