@@ -65,7 +65,9 @@ jobs:
         # The set is complete for this runner image, which is part of the cache key.
         run: |
           sudo dpkg -i "$HOME"/apt-debs/*.deb > /dev/null
-          echo "exiftool $(exiftool -ver)"
+          # An assignment fails the step when the tool is missing; echo "$(...)" would not.
+          version=$(exiftool -ver)
+          echo "exiftool $version"
           ffmpeg -version | head -n 1
           ffprobe -version | head -n 1
       - name: Sync dependencies

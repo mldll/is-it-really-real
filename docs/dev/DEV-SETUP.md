@@ -89,8 +89,8 @@ needs a missing tool fails there instead of skipping (`requires_tool` / `need_to
 `tests/conftest.py`, `docs/TESTING.md`). Local runs and cloud sessions without a tool still skip.
 
 Images and actions are pinned (`ubuntu-24.04`, `windows-2025`, `actions/checkout@v7`,
-`astral-sh/setup-uv@v10.3.2`, `actions/cache@v6`, all on Node.js 24); bumping one is a deliberate
-change that a repository contract test checks.
+`astral-sh/setup-uv@v10.3.2`, `actions/cache/restore@v6` and `actions/cache/save@v6`, all on
+Node.js 24); bumping one is a deliberate change that a repository contract test checks.
 
 `verify.sh` (and so CI) also runs `mypy --platform win32`. A second workflow,
 `.github/workflows/windows.yml`, runs the offline tests on a Windows runner with exiftool and

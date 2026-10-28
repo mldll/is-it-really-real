@@ -41,10 +41,11 @@ jobs:
       - name: Install system tools
         timeout-minutes: 10
         shell: pwsh
-        # Versions approved by the maintainer after checking each package page on
-        # community.chocolatey.org (upstream URL and pinned SHA-256, which Chocolatey verifies):
-        # - exiftool: exiftool.org's Windows executable (same build as winget OliverBetz.ExifTool)
-        # - ffmpeg: gyan.dev's essentials build (same build as winget Gyan.FFmpeg)
+        # Versions reviewed by the maintainer on each package page on community.chocolatey.org
+        # (upstream URL and pinned SHA-256, which Chocolatey verifies before installing):
+        # - exiftool: exiftool.org's Windows executable (the build winget OliverBetz.ExifTool installs)
+        # - ffmpeg: gyan.dev's essentials build (winget Gyan.FFmpeg installs gyan.dev's full build;
+        #   both include ffprobe)
         # A version that stops installing is bumped and reviewed the same way (ADR-0010, decision 6).
         run: |
           choco install exiftool --version 13.59.0 -y --no-progress
@@ -53,7 +54,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: System tool versions
         run: |
-          echo "exiftool $(exiftool -ver)"
+          # An assignment fails the step when the tool is missing; echo "$(...)" would not.
+          version=$(exiftool -ver)
+          echo "exiftool $version"
           ffmpeg -version | head -n 1
           ffprobe -version | head -n 1
       - name: Sync dependencies

@@ -111,7 +111,8 @@ The skill's scripts must run on native Windows
 - The `windows` workflow runs `pytest` (offline) on `windows-2025` with Python 3.11 and 3.14 at
   milestone ends and before `[MAINTAINER]` validation (`docs/dev/WORKFLOW.md`, "Windows check"),
   with exiftool and ffmpeg installed from pinned Chocolatey packages and `IRR_REQUIRE_TOOLS=1`.
-  Run time: about 35 s without tools (2026-10-23); WINDOWS_TIME_PLACEHOLDER
+  Run time: about 2 min 10 s per job with the tools, of which about 35 s is the
+  Chocolatey install (2026-10-28, M2-09); about 35 s before the tools were added.
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
   platform lacks (for example symlink creation without Developer Mode); capability skips probe
   the capability rather than `sys.platform`. Never skip a test because skill code fails on

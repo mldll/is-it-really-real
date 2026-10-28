@@ -1,6 +1,6 @@
 # M2-09: exiftool and ffmpeg in the Linux and Windows CI jobs
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M2-00 (ADR-0010 accepted; the maintainer has approved the Chocolatey package
   versions)
@@ -98,9 +98,27 @@ Tests of intake or keyframes themselves (M2-02 onwards). macOS CI. An own releas
   `from shutil import which`.
 - **Windows job limit raised from 15 to 25 minutes** to fit the 10-minute install step; the Linux
   job keeps 15 minutes as in commit `3cf0d87`.
+- **ffmpeg variant:** the Chocolatey `ffmpeg` package installs gyan.dev's *essentials* build;
+  winget `Gyan.FFmpeg` (the `doctor.py` hint) installs gyan.dev's *full* build. Same upstream and
+  both ship ffprobe, but not byte-identical to what users get. Kept `ffmpeg` (smaller download);
+  `ffmpeg-full` is the alternative if the maintainer prefers the user's exact build.
+- **Version steps fail on a missing tool** (`version=$(exiftool -ver)` under `bash -e`), since
+  no current test needs exiftool and `echo "$(...)"` would pass without it (reviewer finding).
 - The install step on Windows runs in PowerShell (Chocolatey's own shell) and checks
   `$LASTEXITCODE` after each package; the other steps stay in bash.
 
 ## Outcome
 
+Both workflows install the tools again and set `IRR_REQUIRE_TOOLS=1`; `requires_tool` /
+`need_tool` in `tests/conftest.py` skip locally and fail in CI. First PR runs (cache miss on
+Linux): `ci` about 1.5 min with exiftool 12.76 and ffmpeg/ffprobe 6.1.1; `windows` about 2 min
+10 s per Python with exiftool 13.59 and ffmpeg/ffprobe 9.0.2 (gyan.dev essentials), both
+Chocolatey packages `[Approved]`; the video fixture test ran in all three jobs. Deviation:
+setup-uv pinned to `v10.3.2` (no `v10` tag exists). The Chocolatey `exiftool` package also
+creates a `perl.exe` shim in `C:\ProgramData\chocolatey\bin`; no test uses Perl.
+
 ## Follow-ups
+
+- (reviewer, non-blocking) Without `IRR_REQUIRE_TOOLS` and with a tool missing, `requires_tool`
+  returns `pytest.mark.skip` instead of `pytest.mark.requires_tool`, so `-m requires_tool`
+  selects different tests by machine. Not needed today; revisit if a task selects by the mark.

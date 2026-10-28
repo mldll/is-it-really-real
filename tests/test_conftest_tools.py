@@ -18,7 +18,8 @@ pytest_plugins = ["pytester"]
 MISSING_MESSAGE = "exiftool is required in CI (IRR_REQUIRE_TOOLS=1) but not on PATH"
 
 # The inner session sees neither this repository's conftest nor its hooks: the inner conftest
-# re-exports the hooks that make `requires_tool` work, as the real one does.
+# re-exports the hooks that make `requires_tool` work, as the real one does. Importing
+# `tests.conftest` works because `runpytest` runs in this process (not `runpytest_subprocess`).
 INNER_CONFTEST = """
 from tests.conftest import pytest_configure, pytest_runtest_setup  # noqa: F401
 """
