@@ -201,6 +201,8 @@ def _app_ident(marker: int, payload: bytes) -> JpegIdent | None:
 
 
 def _is_c2pa_jumbf(payload: bytes) -> bool:
+    # Only the C2PA manifest-store type, not any JUMBF box: a non-C2PA box would otherwise read
+    # "C2PA_JUMBF" beside a C2PA result with no manifest (M2-04, approved by the maintainer).
     return payload[_JUMD_TBOX] == b"jumd" and payload[_JUMD_TYPE] == b"c2pa"
 
 

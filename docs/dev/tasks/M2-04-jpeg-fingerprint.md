@@ -82,6 +82,12 @@ Double-compression analysis (M4-02). Camera-model table databases (no world-know
 
 ## Decisions
 
+Decisions 1 and 4 approved by the maintainer on 2026-10-28, as implemented (alternatives
+considered: for 1, a free `str` as in the spec, or a `str` bounded by a pattern and length that
+could carry offsets; for 4, the hint on any JUMBF box as in the spec, or a hint renamed `JUMBF`
+with that broad meaning). The reasons are kept at the decision points in
+`irr_common/intake_model.py` (`JpegParseError`) and `irr_common/jpegfp.py` (`_is_c2pa_jumbf`).
+
 1. `parse_error` is a closed `JpegParseError` literal of fixed messages (spec: `str`), as for
    `MetadataNote`: no file text reaches the result.
 2. `quant_tables` holds the tables in effect at the first SOS: one per `id`, the last definition
