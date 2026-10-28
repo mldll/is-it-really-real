@@ -604,6 +604,9 @@ def test_real_exiftool_meets_the_minimum_version() -> None:
         ("<x:xmpmeta", "XMP packet is not well-formed XML; not parsed"),
         (AI_XMP + " " * (1024 * 1024), "XMP packet larger than 1 MiB not parsed"),
     ],
+    # Short IDs: Windows refuses an environment variable (PYTEST_CURRENT_TEST) above 32767
+    # characters, which a 1 MiB packet in the ID would exceed.
+    ids=["entity", "malformed", "oversized"],
 )
 def test_unsafe_or_broken_xmp_is_skipped_with_a_note(
     tmp_path: Path, packet: str, note: str

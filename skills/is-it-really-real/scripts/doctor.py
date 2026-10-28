@@ -105,7 +105,9 @@ def default_run(args: Sequence[str], timeout_s: float) -> tuple[int, str]:
         done = run_tool(args, timeout_s=timeout_s, max_output_bytes=TOOL_MAX_OUTPUT_BYTES)
     except ToolOutputError:
         return -1, ""
-    return done.returncode, done.stdout.decode("utf-8", "replace")
+    # Universal newlines, as text-mode pipes give: Windows tools end lines with "\r\n".
+    text = done.stdout.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    return done.returncode, text
 
 
 @dataclass
