@@ -1,6 +1,6 @@
 # M2-05: `keyframes.py` for video
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M2-09, M2-10, M2-01, M2-02 (`irr_common/tools.py`)
 - Read first: `docs/SCRIPT-CONTRACT.md` (all), `docs/ARCHITECTURE.md` ("Run directory"),
@@ -107,6 +107,78 @@ Audio. Video metadata beyond `VideoInfo` (exiftool reads it in intake). Frame-le
 
 ## Decisions
 
+1. **Subject check in `board_store.subject_file`.** The CLI resolves `--file` with a new
+   `board_store.subject_file(run, path)` (under `input/`, listed in `board.json`, current sha256
+   equal to the recorded one; exit 2 otherwise), so `intake.py` (M2-06) can reuse it. Reading
+   the board pulls in `board_model` and `origin`, so the PEP 723 header also lists
+   `tldextract==5.4.0` (the spec's list plus "anything the imported modules need", as M2-06 says).
+   `extract_keyframes` itself re-checks only that `file` still hashes to `file.sha256`.
+2. **`extract_keyframes(..., out=None)`.** The function takes the envelope path as an optional
+   keyword (the CLI's `--out`); PNGs go next to the envelope as `kf-NNNN.png` (`index` 0-based,
+   time order). The temporary directory is `.kf-tmp-*` in that same directory.
+3. **Exact candidate times.** `metadata=print` prints `pts_time` with 6 significant digits
+   (0.1 s steps near 3 h), too coarse to seek to a frame. Times are `pts * time_base` (the
+   stream time base from ffprobe), checked against the printed value; on disagreement the
+   printed value is used. Pass 2 seeks 0.5 ms before the time, so seek rounding never skips
+   the frame. `pts_s` of a `fill` frame is the requested time (within one frame).
+4. **Pass 1 bounded inside ffmpeg.** `-frames:v 401` with `-fps_mode passthrough` stops
+   decoding after 401 selected frames, so stdout stays under 1 MiB; 401 lines mean `capped`.
+   `-fps_mode` needs ffmpeg 5.1 or newer (`docs/DATA-SOURCES.md`).
+5. **Extra input hardening.** Besides `-protocol_whitelist file` and the forced demuxer, the
+   input URL is `file:<absolute path>` (a name starting with `-` or holding a colon cannot be
+   read as an option or protocol), and MP4/QuickTime is read with `-enable_drefs 0` (QuickTime
+   data references to other files stay off; that is ffmpeg's default, now explicit). Frames are
+   written as `rgb24` PNG with `+bitexact` and no metadata; `-autorotate 1` applies the rotation.
+   Pass 1 prints only `lavfi.scene_score` (`metadata=print:key=...`), so frame metadata from
+   the file cannot forge `frame:` lines. Times past the stated duration are kept: the
+   duration is the file's own header claim, and ffmpeg decodes the whole stream (reviewer
+   finding: clamping let a header-shortened file hide its later scenes).
+10. **Frame size checked while decoding (reviewer finding).** ffprobe reads the size from the
+    stream header, but a stream can change size later. Both passes pass
+    `-max_pixels MAX_FRAME_PIXELS` to the decoder, which then refuses larger frames; ffmpeg's
+    "exceeds specified max pixel count" message is mapped to exit 4. Each PNG's IHDR size is
+    checked again before it is decoded. So no PNG over the limit is kept, and a failure leaves
+    no new directories behind.
+11. **Re-runs into the same directory** replace the frames: after the new envelope is written,
+    `kf-NNNN.png` files with an index beyond the new count are removed.
+6. **`capped`** is also true when candidates were thinned to `3 * max_frames` before
+   extraction, since frames were left out. Fill frames share that budget, so the bound "at most
+   `3 * max_frames` PNGs" holds for `--max-frames 1` too.
+7. **Exit codes.** ffprobe exiting non-zero on the file is exit 2 ("not a video ffprobe can
+   read"); a hanging, flooding or non-JSON ffprobe and any failing ffmpeg call are exit 3. A
+   video without a known duration or time base, or without a video stream (cover pictures do
+   not count), is exit 2. `--scene` outside (0, 1), `--max-frames` outside 1-400 and `--dedupe`
+   outside 0-64 are exit 2. A pass-2 call that exits 0 without writing a frame (a fill time
+   past the last frame, when the stream is shorter than its stated duration) is skipped with a
+   warning; a call that exits non-zero is exit 3. ffmpeg releases older than 5.1 are exit 3
+   with a clear message; git builds without a release number are accepted.
+8. **`VideoInfo`.** `width`/`height` are as displayed (swapped for 90/270), like `ImageInfo`;
+   `rotation` is degrees clockwise (ffprobe's display-matrix value negated, or the old `rotate`
+   tag); `fps` is `avg_frame_rate` rounded to 3 decimals, None for `0/0`; `codec` and
+   `ffmpeg_version` must match strict patterns (else `"unknown"`); `creation_time` is cut to
+   100 characters.
+9. **Fixture margin.** The fixture's second cut scores 0.312 against the 0.30 default.
+   Re-encoding it with other x264 presets moved the score by at most 0.002, so AC1 uses the
+   default threshold. If a future ffmpeg build moves it below 0.30, regenerate the fixture
+   with more distinct scenes rather than lowering the default.
+
 ## Outcome
 
+`scripts/keyframes.py` (`irr.keyframes/1`) and `extract_keyframes()`: ffprobe with a forced
+demuxer and `-protocol_whitelist file`; pass 1 scene timestamps (bounded inside ffmpeg); pass 2
+one PNG per candidate into a temporary directory, deduplicated by pHash and capped; fill frames
+for videos with few scene changes. Models `VideoInfo`, `Keyframe`, `KeyframesResult` in
+`irr_common/intake_model.py`; `board_store.subject_file` for the subject check. Beyond the spec:
+`-max_pixels` and a PNG header check enforce the frame-size limit while decoding (exit 4),
+ffmpeg 5.1 or newer is required, and `extract_keyframes` takes an optional `out`.
+
 ## Follow-ups
+
+- `register_origin("irr.keyframes/1", "subject")` (ADR-0011 decision 6) is M2-07's
+  deliverable (`irr_common/gates/keyframes.py`), not this task's.
+- A failure after frames were moved into an output directory that already existed leaves those
+  new PNGs next to the earlier envelope; `--out` into another video's keyframes directory
+  overwrites its `kf-NNNN.png`. Consider refusing an `--out` directory that holds another
+  video's envelope - by: M2-06 (intake decides the paths).
+- `doctor.py` checks only that ffmpeg answers; it could also report a release older than 5.1
+  (`keyframes.ffmpeg_version` refuses those with exit 3) - by: any.

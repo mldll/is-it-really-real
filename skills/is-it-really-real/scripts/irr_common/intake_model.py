@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from irr_common.envelope import UntrustedText
+from irr_common.envelope import RunRelativePath, Sha256Hex, UntrustedText
 from irr_common.untrusted import (
     ACTION_RE,
     CODE_RE,
@@ -380,3 +380,78 @@ class JpegFingerprint(BaseModel):
     trailing_bytes: Annotated[int, Field(strict=True, ge=0)]
     hints: list[JpegHint]
     parse_error: JpegParseError | None
+
+
+# Keyframes of a video subject (M2-05, `keyframes.py`).
+MAX_KEYFRAMES = 400  # also the most scene-change candidates read from pass 1
+MAX_CREATION_TIME_CHARS = 100
+CODEC_RE = r"^[a-z0-9_]{1,32}$"  # an ffmpeg codec name, e.g. "h264"
+FFMPEG_VERSION_RE = r"^[A-Za-z0-9._+~-]{1,64}$"  # e.g. "6.1.1-3ubuntu5"
+
+
+def _max_creation_time_chars(value: UntrustedText) -> UntrustedText:
+    if len(value.text) > MAX_CREATION_TIME_CHARS:
+        raise ValueError(f"text longer than {MAX_CREATION_TIME_CHARS} characters")
+    return value
+
+
+class VideoInfo(BaseModel):
+    """The first video stream of a subject file as ffprobe reports it (M2-05).
+
+    `width` and `height` are as displayed, after `rotation` (degrees clockwise, from the display
+    matrix or the older `rotate` tag) is applied, like `ImageInfo`; keyframes are extracted
+    turned the same way. `fps` is the average frame rate, None when the container gives none.
+    `creation_time` is the container tag as written: anyone can set it, so it is not evidence
+    of when the video was made. `ffmpeg_version` names the build that decoded the frames; frame
+    bytes and hashes are reproducible with the same build only.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    duration_s: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    width: Annotated[int, Field(strict=True, ge=1)]
+    height: Annotated[int, Field(strict=True, ge=1)]
+    codec: Annotated[str, Field(pattern=CODEC_RE)]
+    fps: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None
+    rotation: Annotated[int, Field(strict=True, ge=0, lt=360)]
+    creation_time: Annotated[UntrustedText, AfterValidator(_max_creation_time_chars)] | None
+    ffmpeg_version: Annotated[str, Field(pattern=FFMPEG_VERSION_RE)]
+
+
+class Keyframe(BaseModel):
+    """One still frame kept from a video (PNG inside the run, M2-05).
+
+    `pts_s` is the frame's presentation time in seconds from the start of the stream, rounded
+    to 3 decimals: exact for `first` and `scene` frames, the requested time (within one frame)
+    for `fill` frames. `reason` says why the frame was taken: `first` is frame 0, `scene` a
+    scene score above the threshold, `fill` an evenly placed sample of a video with few scene
+    changes. A keyframe is a sample: it says what the video shows at that time, nothing about
+    the frames between keyframes.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    index: Annotated[int, Field(strict=True, ge=0)]
+    path: RunRelativePath  # e.g. intake/keyframes/<sha8>/kf-0003.png
+    pts_s: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    sha256: Sha256Hex
+    phash: HexHash64
+    dhash: HexHash64
+    reason: Literal["first", "scene", "fill"]
+
+
+class KeyframesResult(BaseModel):
+    """The keyframes of one video subject file, in time order (`keyframes.py`, M2-05).
+
+    `dropped_duplicates` counts extracted frames that were within the pHash distance of an
+    earlier kept frame. `capped` is true when frames were left out for a limit: more scene
+    changes than were read, candidates thinned before extraction, or more distinct frames than
+    `max_frames`. A scene missing from `frames` was not checked; it was not found to be absent.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    video: VideoInfo
+    frames: Annotated[list[Keyframe], Field(max_length=MAX_KEYFRAMES)]
+    dropped_duplicates: Annotated[int, Field(strict=True, ge=0)]
+    capped: bool

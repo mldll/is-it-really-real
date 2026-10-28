@@ -14,7 +14,14 @@ import irr_common
 from irr_common import envelope
 from irr_common.board_model import BOARD_FILE, Board, next_id
 from irr_common.cli import BadInputError
-from irr_common.envelope import Envelope, parse_json_bytes, write_envelope
+from irr_common.envelope import (
+    Envelope,
+    InputRef,
+    check_run_relative_path,
+    parse_json_bytes,
+    write_envelope,
+)
+from irr_common.hashing import sha256_file
 from irr_common.rundir import RunDir
 
 BOARD_SCHEMA = "irr.board/1"
@@ -30,6 +37,7 @@ __all__ = [
     "load_board_snapshot",
     "next_id",
     "save_board",
+    "subject_file",
 ]
 
 
@@ -130,3 +138,37 @@ def save_board(run: RunDir, board: Board, *, expected_revision: int) -> Board:
     except UnicodeEncodeError as err:
         raise BadInputError("board contains text that is not valid Unicode") from err
     return saved
+
+
+def subject_file(run: RunDir, path: str) -> InputRef:
+    """Return the board's reference for the subject file at run-relative `path` (`input/NAME`).
+
+    Raises BadInputError (exit 2) when `path` is not a run-relative path under `input/`, names no
+    subject file of the board, is not a regular file, or no longer has the sha256 recorded at
+    `board.py init`; PathOutsideRunError (exit 4) when it resolves outside the run (a symlink).
+    A match says the file is the copy the run was started with, not that its content is genuine.
+    """
+    try:
+        check_run_relative_path(path)
+    except ValueError as err:
+        raise BadInputError(f"invalid file path {path!r}: {err}") from err
+    if not path.startswith("input/"):
+        raise BadInputError(
+            f"not a file under input/: {path}",
+            hint="pass a subject copy as input/NAME (see `board.py show`)",
+        )
+    ref = next((item for item in load_board(run).subject.files if item.path == path), None)
+    if ref is None:
+        raise BadInputError(
+            f"not a subject file of the board: {path}",
+            hint="subject files are added by `board.py init`; see `board.py show`",
+        )
+    resolved = run.resolve_inside(path)
+    if not resolved.is_file():
+        raise BadInputError(f"subject file is missing or not a regular file: {path}")
+    if sha256_file(resolved) != ref.sha256:
+        raise BadInputError(
+            f"subject file changed since board.py init: {path}",
+            hint="start a new run with the file to check",
+        )
+    return ref

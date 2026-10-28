@@ -77,6 +77,7 @@ irr-runs/<run-id>/
   .irr/outputs.jsonl         # output ledger: one line per output written (path, sha256, schema, tool)
   input/                     # read-only copies of the subject media
   intake/                    # intake.json, intake.md, thumbnails, keyframes/
+    keyframes/<sha8>/        # per video subject (first 8 hex of its sha256): keyframes.json, kf-NNNN.png
   search/                    # revsearch-<engine>.json, candidates/ (downloaded images)
   pages/                     # <sha>.html (raw), <sha>.txt (visible text), <sha>.meta.json
   match/                     # match.json, diffs/
@@ -132,7 +133,7 @@ skills/is-it-really-real/
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
       http.py                # cached HTTP client with offline replay           (M0-04)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
-      board_store.py         # board.json load/save with revision check         (M1-01)
+      board_store.py         # board.json load/save with revision check; subject file lookup (M1-01, M2-05)
       board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes (M1-02, M1-04)
       origin.py              # canonical origin keys (offline tldextract)       (M1-02)
       textnorm.py            # quote normalisation and quote-in-file checks     (M1-02)
@@ -168,7 +169,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode; optional network probes (`--network`) | optional | M0 | done |
 | `board.py` | Evidence board CLI: init, claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
 | `intake.py` | Hashes, EXIF/XMP/IPTC, C2PA, JPEG fingerprint, thumbnails; orchestrates keyframes | no | M2 | planned |
-| `keyframes.py` | Video keyframes by scene change, deduplicated by perceptual hash | no | M2 | planned |
+| `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
 | `revsearch.py` | Reverse image search: manual import, browser mode, optional paid API | yes (opt-in upload) | M3 | planned |
 | `fetch.py` | Fetch pages safely, strip hidden text, extract dates, archive snapshots | yes | M3 | planned |
 | `match.py` | Rank candidates against the subject; classify identical/near-duplicate/crop/edited/different; diff masks | no | M3 | planned |
