@@ -1,5 +1,6 @@
-# ruff: noqa: N802 - test names carry the invariant IDs I1-I11 of EVIDENCE-RULES section 10
-"""Property tests for the invariants I1-I11 of docs/EVIDENCE-RULES.md section 10 (task M1-07).
+# ruff: noqa: N802 - test names carry the invariant IDs I1-I12 of EVIDENCE-RULES section 10
+"""Property tests for the invariants I1-I12 of docs/EVIDENCE-RULES.md section 10 (tasks M1-07,
+M2-12).
 
 One test per invariant (`test_I<n>_...`), each with 200 generated examples. Boards come from
 `scenarios()`: claims of every kind (boards without a time, place or event claim included),
@@ -111,7 +112,7 @@ EXAMPLES = settings(max_examples=200, deadline=None, suppress_health_check=[Heal
 
 C = GateTag
 CONTRA_TAGS = frozenset({C.EARLIER_COPY, C.CONTEXT_CONTRA, C.FACTCHECK_MATCH})
-# 8.1 step 1: the tags the conflict check reads on computed or read items, wherever they are.
+# 8.1 step 1: the tags the conflict check reads on items of every kind, wherever they are.
 CONFLICT_TAGS = frozenset({C.C2PA_CAPTURE, C.C2PA_AI, C.ORIGIN_AI, C.META_AI})
 # Section 8: the tags a supporting gate item for each hypothesis can satisfy a gate with.
 SUPPORT_GATES: Mapping[str, frozenset[GateTag]] = {
@@ -496,7 +497,11 @@ def test_I1_only_weak_kinds_never_give_a_verdict(scenario: Scenario, data: st.Da
     report = report_of(with_evidence(scenario, weak))
     assert report.verdict == "UNVERIFIED"
     assert report.confidence == "none"
-    assert report.integrity == "UNKNOWN"  # not even a conflict: weak items are not read for it
+    # Weak items satisfy no gate; the conflict check reads them (8.0 exception, ADR-0013).
+    tags = recomputed_tags(with_evidence(scenario, weak).board(), weak)
+    shown = frozenset().union(*tags.values())
+    conflict = C.C2PA_CAPTURE in shown and bool(shown & (CONFLICT_TAGS - {C.C2PA_CAPTURE}))
+    assert report.integrity == ("CONFLICT" if conflict else "UNKNOWN")
     assert set(report.claims.values()) <= {"UNVERIFIED"}
     assert report.deciding_gates == []
 
@@ -1202,11 +1207,9 @@ def counting_tags(
     item: Evidence, tags: frozenset[GateTag], claims: Mapping[str, Claim]
 ) -> frozenset[GateTag]:
     """Section 8.0 written out: the tags of `item` that can satisfy a gate where it is, plus
-    those the conflict check reads (on any computed or read item)."""
-    if item.kind not in GATE_KINDS:
-        return frozenset()
+    those the conflict check reads (on any item, ADR-0013 section 6)."""
     keep = tags & CONFLICT_TAGS
-    if item.strength <= 1.0:
+    if item.kind not in GATE_KINDS or item.strength <= 1.0:
         return keep
     claim = claims.get(item.target)
     if item.direction == "contradicts":
@@ -1223,10 +1226,41 @@ def counting_tags(
 def test_I11_tags_off_gate_items_satisfy_no_gate(scenario: Scenario) -> None:
     """I11: tags on observed, inferred or detector items, on items of strength 1, or on items
     for a target or direction where they decide nothing change no status, verdict, confidence
-    or deciding gate: removing them (keeping the conflict tags of computed and read items)
-    gives the same result."""
+    or deciding gate other than through the conflict check: removing them (keeping the conflict
+    tags of every item) gives the same result."""
     board = scenario.board()
     tags = recomputed_tags(board, scenario.items)
     claims = {c.id: c for c in scenario.claims}
     only_gates = {e.id: counting_tags(e, tags[e.id], claims) for e in board.evidence}
     assert outcome(derive_verdict(board, only_gates)) == outcome(derive_verdict(board, tags))
+
+
+# --- I12: a predicate error on any item gives UNVERIFIED -----------------------------------------
+
+
+@EXAMPLES
+@given(scenarios(), st.data())
+def test_I12_a_predicate_error_gives_unverified(scenario: Scenario, data: st.DataObject) -> None:
+    """I12: with a predicate error on at least one item (any item, also one that decides
+    nothing) the verdict is UNVERIFIED with confidence none and no deciding gate; integrity,
+    claim statuses and scores are those derived from the computed tags (ADR-0012)."""
+    assume(scenario.items)
+    board = scenario.board()
+    ids = [c.evidence.id for c in scenario.items]
+    errors = frozenset(data.draw(st.lists(st.sampled_from(ids), min_size=1, unique=True)))
+    tags = recomputed_tags(board, scenario.items)
+    # The failing items have no tags, as `check` passes them (all-or-nothing, ADR-0007).
+    lost = {eid: (frozenset() if eid in errors else t) for eid, t in tags.items()}
+    report = derive_verdict(board, lost, errors)
+    plain = derive_verdict(board, lost)
+    assert (report.verdict, report.confidence, report.deciding_gates) == ("UNVERIFIED", "none", [])
+    assert (report.integrity, report.claims, report.scores) == (
+        plain.integrity,
+        plain.claims,
+        plain.scores,
+    )
+    noted = {n.split(" ")[2] for n in report.notes if n.startswith("predicate error: ")}
+    assert noted == errors
+    assert any(
+        n.startswith("missing: every verdict needs the predicate errors") for n in report.notes
+    )

@@ -7,9 +7,10 @@ code. The section "Rule questions and decisions" at the end lists each threshold
 the cases exercise, with its trade-off and the maintainer's decision.
 
 The walkthrough was prepared for the sign-off of the evidence board (task M1-08) and approved
-by the maintainer on 2026-10-27: all current rules kept (Q1-Q11). A rule change updates this
-document together with `docs/EVIDENCE-RULES.md` and its ADR; `tests/test_board_demo.py` keeps
-the outputs below in sync with the code.
+by the maintainer on 2026-10-27: all current rules kept (Q1-Q11); Q10 was then decided in
+ADR-0013 (task M2-12). A rule change updates this document together with
+`docs/EVIDENCE-RULES.md` and its ADR; `tests/test_board_demo.py` keeps the outputs below in sync
+with the code.
 
 ## How to reproduce
 
@@ -39,7 +40,7 @@ blocks below no longer match the demo output.
   status `CONTRADICTED` need a tag on a gate item: a `computed` or `read` item of strength
   above 1 for that target and direction. `SUPPORTED` needs gate items from two origins but no
   tag (a `C2PA_CAPTURE` tag can replace the second origin for time and place claims, Q5),
-  and the conflict check reads tags on every `computed` or `read` item.
+  and the conflict check reads tags on every item, whatever its kind (Q10).
 - **Confidence** `high` needs the deciding score at least `2T` and the items that carry the
   deciding tag from two origins (or a C2PA tag); otherwise a reached verdict is `medium`.
 - **Demo predicates.** The production predicates arrive with their output schemas in M2
@@ -110,7 +111,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item in a group of a different origin or family
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has
 warning CLAIM_UNTESTED: C1 (event) has no evidence
 warning WEAK_ONLY: H:ai_generated is supported only by weak evidence (E1, E2, E3): observed, inferred or detector items, or items of strength 1, satisfy no gate (EVIDENCE-RULES 8.0)
 -> <run>/report/verdict.json
@@ -342,7 +343,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): SUPPORTED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item in a group of a different origin or family
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -367,7 +368,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item in a group of a different origin or family
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -423,12 +424,12 @@ confidence: none
 integrity: CONFLICT
 claim C1 (time): UNVERIFIED
 secondary: H:authentic meets AUTHENTIC_CAPTURE by C2PA_CAPTURE (E1)
-note: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by computed or read evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
+note: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
 note: missing: every verdict needs the conflict resolved: C2PA_CAPTURE cannot hold together with C2PA_AI, ORIGIN_AI or META_AI; check which cited file is wrong
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item in a group of a different origin or family (META_AI on E2 has no such group)
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has (META_AI on E2 has none from an origin other than subject)
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 1.609 (ratio 5)
 warning CLAIM_UNTESTED: C1 (time) has no evidence
-warning INTEGRITY_CONFLICT: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by computed or read evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
+warning INTEGRITY_CONFLICT: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
 -> <run>/report/verdict.json
 ```
 
@@ -581,8 +582,10 @@ from fetched URLs but cannot detect a cross-domain repost).
 ### Q6. `META_AI` and the conflict rule
 
 **Current:** unsigned AI metadata (`META_AI`) yields `AI_GENERATED` only with a second
-supporting gate item in another group, and together with a signed `C2PA_CAPTURE` it is a
-conflict that stops every verdict (ADR-0008). Scenario 5 shows the conflict.
+supporting gate item from another canonical origin (since M2-12, ADR-0013 section 7: another
+group of the same origin, such as a second reading of the same file, is not enough), and
+together with a signed `C2PA_CAPTURE` it is a conflict that stops every verdict (ADR-0008).
+Scenario 5 shows the conflict.
 
 **Trade-off:** metadata can be added by anyone, so letting it override a signed capture would
 let a forger block an authentic verdict, while ignoring it would hide a real contradiction.
@@ -630,28 +633,31 @@ quotes need `.txt` or `.json`.
 `fetch.py` (M3) convert pages to visible text first; reversing it needs a Markdown renderer to
 extract visible text.
 
-Related mismatch: EVIDENCE-RULES section 4 still says a quote from an `.html` file is matched
-against the visible text extracted by `irr_common`, while the code refuses `.html` (since M1-02)
-and `.md` (since M1-07) for quotes. Either the spec is updated to "`.txt` or `.json` only; `fetch.py` stores the
-visible text as `.txt`", or the code gains HTML text extraction.
+Related mismatch (resolved in M2-12, backlog B-042): EVIDENCE-RULES section 4 said a quote from
+an `.html` file is matched against the visible text extracted by `irr_common`, while the code
+refuses `.html` (since M1-02) and `.md` (since M1-07) for quotes. Section 4 now says quotes come
+from `.txt` or `.json` files only.
 
-**Decision (2026-10-27):** keep the refusal of `.html` and `.md` for quotes. Aligning the section 4
-wording with it is backlog B-042 (`docs/dev/PLAN.md`).
+**Decision (2026-10-27):** keep the refusal of `.html` and `.md` for quotes; section 4 was
+aligned with it in M2-12 (backlog B-042).
 
 ### Q10. Which items the conflict check reads
 
-**Current:** the conflict check (8.1 step 1) reads `C2PA_CAPTURE` and the AI tags only on
-`computed` or `read` items. If the agent cites the signed manifest, or the AI metadata, as an
-`observed` or `detector` item, scenario 5 gives no conflict. Recorded as a strict xfail
-(`test_signed_capture_and_ai_metadata_stop_the_verdict_whatever_kind_cites_them`), to be
-decided with the M2-00 C2PA handling.
+**Current:** since M2-12 the conflict check (8.1 step 1) reads `C2PA_CAPTURE` and the AI tags
+on items of every kind. Before, it read them only on `computed` or `read` items: if the agent
+cited the signed manifest, or the AI metadata, as an `observed` or `detector` item, scenario 5
+gave no conflict (strict xfail
+`test_signed_capture_and_ai_metadata_stop_the_verdict_whatever_kind_cites_them`, now a passing
+test).
 
 **Trade-off:** reading tags on items of every kind closes the gap and costs nothing, since a
 conflict only stops a verdict. The conflict check already ignores target, direction and
 strength (the 8.0 exception); the change would widen that exception to every kind, so an
 `observed` or `detector` item citing a manifest could also stop a verdict.
 
-**Decision (2026-10-27):** keep for now; decided with the C2PA handling in M2-00 (backlog B-018).
+**Decision (2026-10-27):** decided in ADR-0013 section 6 (backlog B-018): the conflict check
+reads the tags of every item, whatever its kind, target, direction and strength. Implemented by
+task M2-12.
 
 ### Q11. The margin of "strength above 1"
 

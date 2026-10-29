@@ -370,6 +370,32 @@ def test_predicate_receives_the_object_at_the_pointer(run: RunDir) -> None:
     assert set(seen[3]) == {"candidates"}  # no pointer: the envelope's result
 
 
+@pytest.mark.parametrize("pointer", ["/params", "", "/inputs/0", "/schema", "/run_id"])
+def test_pointer_outside_result_yields_no_tags_and_no_warning(run: RunDir, pointer: str) -> None:
+    """ADR-0013 section 5 (B-016): only the envelope's result can be a measurement; a pointer
+    at its parameters, inputs or the whole envelope yields no tags, for every schema."""
+    calls: list[GateContext] = []
+
+    def tagging(ctx: GateContext) -> frozenset[GateTag]:
+        calls.append(ctx)
+        return frozenset({GateTag.NEAR_DUP})
+
+    register_gate(TEST_SCHEMA, tagging)
+    item, notes = add(run, pointer=pointer)
+    assert (item.gate_tags, notes) == ([], [])
+    result = evaluate_gates(item, run, load_board(run))
+    assert (result.tags, result.warnings, result.notes) == (frozenset(), (), ())
+    assert calls == []  # the predicate never sees such an object
+
+
+@pytest.mark.parametrize("pointer", [None, "/result", "/result/x", "/result/x/y"])
+def test_pointer_at_or_under_result_yields_tags(run: RunDir, pointer: str | None) -> None:
+    register_gate(TEST_SCHEMA, near_dup)
+    record_test_file(run, "match/x.json", envelope(x={"y": {"class": "near_duplicate"}}).encode())
+    item, notes = add(run, file="match/x.json", pointer=pointer)
+    assert (item.gate_tags, notes) == ([GateTag.NEAR_DUP], [])
+
+
 def test_context_carries_target_and_claim_value(run: RunDir) -> None:
     seen: list[GateContext] = []
 

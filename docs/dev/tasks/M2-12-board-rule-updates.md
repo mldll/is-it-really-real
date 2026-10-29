@@ -1,6 +1,6 @@
 # M2-12: Board rules for the first predicates (predicate errors, conflict scope, META_AI corroboration, pointers)
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer approves)
 - Depends on: M2-11, M2-00 (ADR-0012 and ADR-0013 accepted)
 - Read first: `docs/decisions/0012-predicate-errors-unverified.md`,
@@ -69,6 +69,73 @@ Production predicates (M2-07). Ledger enforcement (M2-11). B-019 (strength margi
 
 ## Decisions
 
+- **Predicate errors reach `derive_verdict` through `CheckResult.predicate_errors`** (a
+  property: the IDs of the `PREDICATE_ERROR` warnings), not a third element of
+  `check_board`'s return tuple, so the ten callers that unpack `(result, tags)` stay as they are.
+- **Untraced notes are not predicate errors** (M2-11 follow-up). `GateEvaluation` now carries
+  predicate errors in `warnings` and the notes for an envelope of another run or one that is not
+  a traced output in a new `notes` field; `check` reports the notes as the new warning
+  `UNTRACED_ENVELOPE`. Otherwise a `read` item quoting an injected or untraced envelope would
+  force `UNVERIFIED` while its tags are known to be none. A pointer that no longer resolves stays
+  a predicate error (its tags are unknown; `POINTER_UNRESOLVED` stops the verdict anyway).
+  `test_read_item_quoting_an_unrecorded_envelope_is_accepted_without_tags` now expects
+  `UNTRACED_ENVELOPE`.
+- **What the board would say** under a predicate error: the usual secondary findings (statuses
+  that hold but did not decide) plus one finding naming the verdict the computed tags alone would
+  give, with its confidence and gates (`the computed tags alone give AUTHENTIC (medium
+  confidence) by ...; the gate tags of E3 are unknown`). The `missing:` notes start with
+  "every verdict needs the predicate errors fixed", like a conflict's. Predicate-error IDs not on
+  the board are ignored, as tags for unknown IDs are.
+- **`META_AI` corroboration, literal reading of ADR-0013 section 7:** the corroborating item's
+  canonical origin must differ from that of *every* `META_AI` item, so two `META_AI` items of two
+  origins no longer corroborate each other (`test_two_meta_ai_items_need_a_third_origin`). In
+  production only `irr.intake/1` yields `META_AI`, all with origin `subject`, so this changes
+  test-schema boards only and can only withhold a verdict.
+- **Pointer rule** before the run-ID and tracing checks: a pointer outside `/result` gives no
+  tags and no note at all, whatever the envelope (ADR-0013 section 5, "no tags and no warning").
+- **Conflict note wording:** "are shown by the cited evidence" (was "by computed or read
+  evidence"); `not counted:` notes on weak items with a conflict tag now say "(it still counts
+  for the conflict check)".
+- **EVIDENCE-RULES section 9** also states that hand-deleted evidence or merges are not detected
+  (the optional B-042 clause) and lists the two new warnings.
+
 ## Outcome
 
+- Status: implemented; the PR stays open until the maintainer approves the
+  `docs/EVIDENCE-RULES.md` changes (sections 4, 7, 8.0, 8.1, 8.3, 9, 10).
+- `derive_verdict(board, tags, predicate_errors)` with 8.3 step 0; conflict check over every
+  item; `META_AI` corroborated from another canonical origin; pointer rule for all schemas;
+  `CheckResult.predicate_errors`; warning `UNTRACED_ENVELOPE`; `GATES_CHANGED` names a skill
+  update and the remedy. `board.py verdict` passes the errors on.
+- Docs: EVIDENCE-RULES, ADR-0007 line, walkthrough Q6/Q9/Q10 and regenerated demo output,
+  TESTING (I1-I12), ARCHITECTURE inventory.
+- Tests: `tests/test_board_verdict.py`, `tests/test_board_invariants.py` (I1 and I11 follow the
+  wider conflict check; I12 new), `tests/test_board_gates.py` (pointer rule),
+  `tests/test_board_cli_check_verdict.py` (AC1 end to end, AC6, untraced note),
+  `tests/test_board_traced_outputs.py`; the B-018 strict xfail passes.
+- Reviewer: approve, no blocking findings; the doc and docstring nits were fixed.
+- Evidence auditor (`tests/adversarial/test_board_m2_12_attacks.py`): two successful attacks,
+  both fixed in `board_gates.py`. A `frozenset` subclass hiding a plain-string tag from iteration
+  passed `_is_tag_set` (now exact types only). A predicate raising a `BaseException` such as
+  `asyncio.CancelledError` crashed `check` (now every exception but `KeyboardInterrupt` is a
+  predicate error). Three findings allowed by the rules as written are strict xfails (see
+  Follow-ups). The pointer, conflict, subject-only corroboration and I12 attacks held.
+
 ## Follow-ups
+
+- [ARCH] (M3-00) An upstream re-run can turn a predicate error into `UNTRACED_ENVELOPE`: a `read`
+  item quoting an output traced through an intermediate output has a predicate error since it
+  was added; re-running the intermediate script breaks the trace, the tags become "known none"
+  (stored and recomputed both empty, so no `GATES_CHANGED`) and the verdict is released. Strict
+  xfail `test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note`. Option: a predicate
+  error, or an untraced note on an item whose output traced when it was added, stays blocking
+  until a new run.
+- [ARCH] (M3-00, with B-013 and B-027) `META_AI` corroboration accepts any other origin, also
+  `agent` (a `read` item quoting a note the agent wrote) and an origin typed on a copy of the
+  intake envelope wrapped in another `.json` (no `cited_schema`). ADR-0013 section 7 names "a
+  page, account or service". Strict xfails
+  `test_meta_ai_corroborated_by_the_agents_own_note` and
+  `test_meta_ai_corroborated_by_a_wrapped_copy_of_the_intake_envelope`. Option: corroboration
+  needs an attributable source (a traced fetch output, B-027), or excludes origin `agent`.
+- (any) An envelope with a UTF-8 BOM or under a non-`.json` name yields no tags and no
+  `UNTRACED_ENVELOPE` note; warnings only, the verdict is unaffected (auditor).

@@ -495,7 +495,8 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     below the pointer when one is given). Raises BadInputError (exit 2) or RefusedError
     (exit 4, oversized checked file, which includes every cited `.json` file) on the first
     failure. Gate tags are then computed from the bytes that were hashed
-    (`board_gates.evaluate_gate_bytes`); predicate warnings are added to the result's notes.
+    (`board_gates.evaluate_gate_bytes`); its notes (an untraced envelope) and predicate errors are
+    added to the result's notes.
     The input board is not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
@@ -555,7 +556,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     if data is not None:
         gates = evaluate_gate_bytes(data, evidence, board, run)
         evidence = evidence.model_copy(update={"gate_tags": sorted(gates.tags)})
-        notes = [*notes, *gates.warnings]
+        notes = [*notes, *gates.notes, *gates.warnings]
     updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
     return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)
 

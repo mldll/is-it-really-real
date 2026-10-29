@@ -270,8 +270,11 @@ def test_read_item_quoting_an_unrecorded_envelope_is_accepted_without_tags(run: 
     assert saved.evidence[0].gate_tags == []
     assert f"E1: out/a.json {UNTRACED}" in notes
     found = codes(run)
-    assert found.get("PREDICATE_ERROR") == ["E1"]
-    assert not any(code in found for code in ("OUTPUT_UNTRACED", "GATES_CHANGED"))
+    # Its tags are known to be none, not unknown: no predicate error (M2-12, ADR-0012).
+    assert found.get("UNTRACED_ENVELOPE") == ["E1"]
+    assert not any(
+        code in found for code in ("PREDICATE_ERROR", "OUTPUT_UNTRACED", "GATES_CHANGED")
+    )
 
 
 def test_read_item_quoting_a_recorded_untraced_envelope_gets_no_tags(run: RunDir) -> None:

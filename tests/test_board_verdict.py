@@ -13,6 +13,7 @@ import math
 import random
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
@@ -186,21 +187,65 @@ def test_conflict_missed_without_an_ai_tag() -> None:
     assert report.integrity == "AUTHENTIC_CAPTURE"
 
 
-def test_conflict_missed_when_the_ai_tag_is_on_a_detector_item() -> None:
+def test_conflict_seen_when_the_ai_tag_is_on_a_detector_item() -> None:
+    """ADR-0013 section 6: the conflict check reads items of every kind (8.0, exception)."""
     report = verdict(
         ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
         ev(2, "H:ai_generated", kind="detector", strength=1.0, tags=[C.C2PA_AI]),
     )
-    assert report.integrity == "AUTHENTIC_CAPTURE"
-    assert any("E2 carries C2PA_AI" in n and "detector" in n for n in not_counted(report))
+    assert (report.integrity, report.verdict, report.confidence) == (
+        "CONFLICT",
+        "UNVERIFIED",
+        "none",
+    )
+    assert any(
+        "E2 carries C2PA_AI" in n and "detector" in n and "still counts for the conflict" in n
+        for n in not_counted(report)
+    )
 
 
-def test_conflict_missed_when_the_capture_tag_is_on_an_observed_item() -> None:
+def test_conflict_seen_when_the_capture_tag_is_on_an_observed_item() -> None:
     report = verdict(
         ev(1, "H:authentic", kind="observed", strength=1.0, tags=[C.C2PA_CAPTURE]),
         ev(2, "H:ai_generated", tags=[C.C2PA_AI]),
     )
-    assert report.integrity == "AI_GENERATED"
+    assert (report.integrity, report.verdict) == ("CONFLICT", "UNVERIFIED")
+    [conflict] = [n for n in report.notes if n.startswith("conflict:")]
+    assert "C2PA_CAPTURE (E1) and C2PA_AI (E2) are shown by the cited evidence" in conflict
+
+
+# AC3 (B-018): C2PA_CAPTURE and META_AI conflict on items of any kind, target, direction and
+# strength.
+@pytest.mark.parametrize("weak_kind", ["observed", "detector"])
+@pytest.mark.parametrize("weak_side", ["capture", "meta_ai"])
+@pytest.mark.parametrize("target", ["C1", *HYPOTHESES])
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+@pytest.mark.parametrize("strength", [1.0, 3.0])
+def test_capture_and_meta_ai_conflict_whatever_kind_cites_them(
+    weak_kind: str, weak_side: str, target: str, direction: str, strength: float
+) -> None:
+    weak: dict[str, Any] = {"kind": weak_kind, "strength": strength}
+    if weak_kind == "detector":
+        weak["family"] = "exif"
+    capture_tag, meta_tag = [C.C2PA_CAPTURE], [C.META_AI]
+    if weak_side == "capture":
+        items = (
+            ev(1, target, direction, tags=capture_tag, **weak),
+            ev(2, "H:ai_generated", family="exif", tags=meta_tag),
+            ev(3, "H:ai_generated", kind="read", strength=10.0, origin="domain:a.com"),
+        )
+    else:
+        items = (
+            ev(1, "H:authentic", family="c2pa", tags=capture_tag),
+            ev(2, "C1", family="c2pa-time", tags=capture_tag),
+            ev(3, target, direction, tags=meta_tag, **weak),
+        )
+    report = verdict(*items, claims=("time",))
+    assert (report.integrity, report.verdict, report.confidence) == (
+        "CONFLICT",
+        "UNVERIFIED",
+        "none",
+    )
 
 
 # --- AC1, 8.1 step 2: AI_GENERATED ---------------------------------------------------------------
@@ -230,12 +275,11 @@ def test_ai_generated_missed_without_a_gate() -> None:
 @pytest.mark.parametrize(
     "other",
     [
-        {"origin": "domain:b.com", "kind": "read"},  # different origin
-        {"origin": "subject", "kind": "computed", "family": "c2pa"},  # same origin, other family
-        {"origin": "subject", "kind": "read"},  # same origin, read groups by kind
+        {"origin": "domain:example.com", "kind": "read"},  # AC4: a page
+        {"origin": "service:x", "kind": "computed", "family": "c2pa"},  # a service
     ],
 )
-def test_ai_generated_meta_ai_with_another_group(other: dict[str, str]) -> None:
+def test_ai_generated_meta_ai_with_another_origin(other: dict[str, str]) -> None:
     report = verdict(
         ev(1, "H:ai_generated", strength=10.0, family="exif", tags=[C.META_AI]),
         ev(2, "H:ai_generated", strength=2.0, **other),
@@ -245,10 +289,52 @@ def test_ai_generated_meta_ai_with_another_group(other: dict[str, str]) -> None:
     assert (use.tag, use.evidence_ids, use.corroborated_by) == (C.META_AI, ["E1"], ["E2"])
 
 
+@pytest.mark.parametrize("same_file", [True, False], ids=["same-file", "other-file"])
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"origin": "subject", "kind": "read"},  # AC4: another group (label read), same origin
+        {"origin": "subject", "kind": "computed", "family": "c2pa"},  # another family
+    ],
+)
+def test_ai_generated_meta_ai_from_the_same_origin_is_not_corroborated(
+    other: dict[str, str], same_file: bool
+) -> None:
+    """ADR-0013 section 7 (B-038): a second reading of the subject is not corroboration, even
+    in another group; the corroborating item needs another canonical origin."""
+    file, tags = ("out/e1.json", [C.META_AI]) if same_file else (None, [])  # same file, same tags
+    report = verdict(
+        ev(1, "H:ai_generated", strength=10.0, family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", strength=10.0, file=file, tags=tags, **other),
+    )
+    assert report.verdict == "UNVERIFIED"
+    assert report.integrity == "UNKNOWN"
+    assert any("has none from an origin other than subject" in n for n in missing(report))
+
+
+def test_ai_generated_meta_ai_corroboration_from_a_merged_origin_is_not_another_origin() -> None:
+    """The origins are compared canonical: a page merged into the META_AI origin is that one."""
+    items = (
+        ev(
+            1,
+            "H:ai_generated",
+            strength=10.0,
+            family="exif",
+            origin="domain:a.com",
+            tags=[C.META_AI],
+        ),
+        ev(2, "H:ai_generated", kind="read", strength=10.0, origin="domain:b.com"),
+    )
+    assert verdict(*items).verdict == "AI_GENERATED"
+    assert verdict(*items, merges=[("domain:a.com", "domain:b.com")]).verdict == "UNVERIFIED"
+
+
 def test_ai_generated_meta_ai_alone_is_not_enough() -> None:
     report = verdict(ev(1, "H:ai_generated", tags=[C.META_AI]))
     assert report.verdict == "UNVERIFIED"
-    assert any("META_AI on E1 has no such group" in n for n in missing(report))
+    assert any(
+        "META_AI on E1 has none from an origin other than subject" in n for n in missing(report)
+    )
 
 
 def test_ai_generated_meta_ai_with_an_item_of_the_same_group_is_not_enough() -> None:
@@ -279,17 +365,25 @@ def test_ai_generated_meta_ai_corroboration_must_be_a_supporting_gate_group(
     assert report.verdict == "UNVERIFIED"
 
 
-def test_two_meta_ai_items_from_two_origins_corroborate_each_other() -> None:
-    report = verdict(
+def test_two_meta_ai_items_need_a_third_origin() -> None:
+    """ADR-0013 section 7: the corroborating origin differs from that of every META_AI item, so
+    two META_AI items do not corroborate each other."""
+    meta = (
         ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
         ev(2, "H:ai_generated", kind="read", strength=2.0, origin="domain:b.com", tags=[C.META_AI]),
+    )
+    alone = verdict(*meta)
+    assert alone.verdict == "UNVERIFIED"
+    assert any("other than domain:b.com, subject" in n for n in missing(alone))
+    report = verdict(
+        *meta, ev(3, "H:ai_generated", kind="read", strength=2.0, origin="domain:c.org")
     )
     assert report.verdict == "AI_GENERATED"
     [use] = report.deciding_gates
     assert (use.evidence_ids, use.origins, use.corroborated_by) == (
         ["E1", "E2"],
         ["domain:b.com", "subject"],
-        [],
+        ["E3"],
     )
 
 
@@ -649,11 +743,11 @@ def test_confidence_meta_ai_counts_the_corroborating_origin() -> None:
         ev(2, "H:ai_generated", kind="read", strength=10.0, origin="domain:b.com"),
     )
     assert (other_origin.verdict, other_origin.confidence) == ("AI_GENERATED", "high")
-    same_origin = verdict(
+    below_2t = verdict(
         ev(1, "H:ai_generated", strength=10.0, family="exif", tags=[C.META_AI]),
-        ev(2, "H:ai_generated", strength=10.0, family="xmp"),
+        ev(2, "H:ai_generated", kind="read", strength=2.0, origin="domain:b.com"),
     )
-    assert (same_origin.verdict, same_origin.confidence) == ("AI_GENERATED", "medium")
+    assert (below_2t.verdict, below_2t.confidence) == ("AI_GENERATED", "medium")
 
 
 def test_confidence_authentic_uses_the_weakest_deciding_score() -> None:
@@ -976,7 +1070,9 @@ def test_weak_item_with_a_misplaced_tag_is_not_told_to_cite_as_computed() -> Non
 def test_weak_item_note_says_a_conflict_tag_does_not_count_for_the_conflict_check() -> None:
     report = verdict(ev(1, "H:ai_generated", kind="detector", strength=1.0, tags=[C.C2PA_AI]))
     [note] = not_counted(report)
-    assert "which counts for no gate or the conflict check; cite the file" in note
+    assert (
+        "which counts for no gate (it still counts for the conflict check); cite the file" in note
+    )
 
 
 @pytest.mark.parametrize("weak", ["observed", "inferred", "detector"])
@@ -1052,16 +1148,17 @@ def test_meta_ai_conflicts_with_a_signed_capture() -> None:
     assert "C2PA_CAPTURE (E1) and META_AI (E2)" in conflict
 
 
-def test_meta_ai_on_a_weak_item_does_not_conflict() -> None:
+def test_meta_ai_on_a_weak_item_conflicts() -> None:
+    """ADR-0013 section 6 (B-018): the conflict check reads items of every kind."""
     report = verdict(
         ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
         ev(2, "H:ai_generated", kind="detector", strength=1.0, tags=[C.META_AI]),
         claims=(),
     )
-    assert report.integrity == "AUTHENTIC_CAPTURE"
+    assert report.integrity == "CONFLICT"
     [note] = not_counted(report)
     assert "META_AI" in note
-    assert "or the conflict check" in note
+    assert "(it still counts for the conflict check)" in note
 
 
 @pytest.mark.parametrize("claims", [(), ("source",), ("other",), ("source", "other")])
@@ -1092,7 +1189,9 @@ def test_strength_one_does_not_corroborate_meta_ai() -> None:
     page = ev(2, "H:ai_generated", kind="read", strength=1.0, origin="domain:b.com")
     report = verdict(meta, page)
     assert report.verdict == "UNVERIFIED"
-    assert any("META_AI on E1 has no such group" in n for n in missing(report))
+    assert any(
+        "META_AI on E1 has none from an origin other than subject" in n for n in missing(report)
+    )
     page_2 = ev(2, "H:ai_generated", kind="read", strength=2.0, origin="domain:b.com")
     assert verdict(meta, page_2).verdict == "AI_GENERATED"
 
@@ -1211,3 +1310,105 @@ def test_authentic_with_only_an_event_claim() -> None:
         ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]), *supported(2, "C1"), claims=("event",)
     )
     assert (report.claims, report.verdict) == ({"C1": "SUPPORTED"}, "AUTHENTIC")
+
+
+# --- M2-12 AC1, 8.3 step 0: a predicate error makes the verdict UNVERIFIED (ADR-0012) ----------
+
+
+def authentic_board_items() -> tuple[Item, ...]:
+    """A board that is AUTHENTIC (medium) with its tags, plus a META_AI item whose tags are lost."""
+    return (
+        ev(1, "H:authentic", family="c2pa", tags=[C.C2PA_CAPTURE]),
+        ev(2, "C1", family="c2pa-time", tags=[C.C2PA_CAPTURE]),
+        ev(3, "H:ai_generated", strength=5.0, family="exif"),  # its META_AI is unknown
+    )
+
+
+def test_predicate_error_turns_an_authentic_board_unverified() -> None:
+    items = authentic_board_items()
+    board = make_board(items, claims=("time",))
+    tags = tags_of(board, items)
+    assert derive_verdict(board, tags).verdict == "AUTHENTIC"
+    report = derive_verdict(board, tags, frozenset({"E3"}))
+    assert (report.verdict, report.confidence, report.integrity) == (
+        "UNVERIFIED",
+        "none",
+        "AUTHENTIC_CAPTURE",
+    )
+    assert report.claims == {"C1": "SUPPORTED"}
+    assert report.deciding_gates == []
+    assert report.secondary_findings == [
+        "H:authentic meets AUTHENTIC_CAPTURE by C2PA_CAPTURE (E1)",
+        "the computed tags alone give AUTHENTIC (medium confidence) by C2PA_CAPTURE (E1), "
+        "C2PA_CAPTURE (E2); the gate tags of E3 are unknown",
+    ]
+    assert (
+        "predicate error: E3 (out/e3.json): gate tags unknown (irr.test/1); the verdict is "
+        "UNVERIFIED until the error is fixed" in report.notes
+    )
+    assert missing(report)[0].startswith(
+        "missing: every verdict needs the predicate errors fixed: the gate tags of E3 are unknown"
+    )
+
+
+@pytest.mark.parametrize(
+    ("items", "would_be"),
+    [
+        ((ev(1, "H:ai_generated", tags=[C.C2PA_AI]),), "AI_GENERATED"),
+        ((ev(1, "H:manipulated", tags=[C.LOCAL_EDIT]),), "MANIPULATED"),
+        ((ev(1, "C1", "contradicts", tags=[C.EARLIER_COPY]),), "OUT_OF_CONTEXT"),
+    ],
+)
+def test_predicate_error_on_any_item_holds_every_verdict(
+    items: tuple[Item, ...], would_be: str
+) -> None:
+    """The error may be on an item that decides nothing (here a weak observation)."""
+    weak = ev(9, "H:authentic", kind="observed", strength=1.0)
+    board = make_board((*items, weak))
+    tags = tags_of(board, (*items, weak))
+    assert derive_verdict(board, tags).verdict == would_be
+    report = derive_verdict(board, tags, frozenset({"E9"}))
+    assert (report.verdict, report.confidence, report.deciding_gates) == ("UNVERIFIED", "none", [])
+    assert any(
+        f.startswith(f"the computed tags alone give {would_be}") for f in report.secondary_findings
+    )
+    assert [n for n in report.notes if n.startswith("predicate error:")] == [
+        "predicate error: E9 (out/e9.json): gate tags unknown (irr.test/1); the verdict is "
+        "UNVERIFIED until the error is fixed"
+    ]
+
+
+def test_predicate_errors_give_one_note_per_item_and_ignore_unknown_ids() -> None:
+    items = (ev(1, "H:ai_generated", tags=[C.C2PA_AI]), ev(2, "H:authentic"), ev(3, "C1"))
+    board = make_board(items)
+    tags = tags_of(board, items)
+    report = derive_verdict(board, tags, frozenset({"E3", "E1", "E77"}))
+    assert [n.split(" (")[0] for n in report.notes if n.startswith("predicate error:")] == [
+        "predicate error: E1",
+        "predicate error: E3",
+    ]
+    assert derive_verdict(board, tags, frozenset({"E77"})) == derive_verdict(board, tags)
+
+
+def test_predicate_error_on_an_unverified_board_adds_no_would_be_finding() -> None:
+    items = (ev(1, "H:authentic"),)
+    board = make_board(items)
+    report = derive_verdict(board, tags_of(board, items), frozenset({"E1"}))
+    assert report.verdict == "UNVERIFIED"
+    assert not any("computed tags alone" in f for f in report.secondary_findings)
+    assert any(n.startswith("predicate error: E1") for n in report.notes)
+
+
+def test_predicate_error_and_conflict_are_both_reported() -> None:
+    items = (
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "H:ai_generated", tags=[C.C2PA_AI]),
+        ev(3, "C1"),
+    )
+    board = make_board(items)
+    report = derive_verdict(board, tags_of(board, items), frozenset({"E3"}))
+    assert (report.verdict, report.integrity) == ("UNVERIFIED", "CONFLICT")
+    prefixes = [n.split(":")[0] for n in report.notes]
+    assert prefixes[:2] == ["conflict", "predicate error"]
+    assert "missing: every verdict needs the predicate errors fixed" in missing(report)[0]
+    assert "missing: every verdict needs the conflict resolved" in missing(report)[1]
