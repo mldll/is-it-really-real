@@ -385,14 +385,14 @@ def check_limits(info: VideoInfo) -> None:
 
 def _input_args(media_type: str, path: Path) -> list[str]:
     # `-max_pixels` makes the decoder refuse frames larger than the limit, also when the frame
-    # size changes after the header ffprobe read (`_run` turns that into exit 4).
+    # size changes after the header ffprobe read (`_run` turns that into exit 4). Rotation is
+    # applied by ffmpeg's default autorotate: newer builds parse `-autorotate` as a flag without
+    # a value, so the old `-autorotate 1` made them read `1` as an output file.
     return [
         *INPUT_GUARD,
         *DEMUXERS[media_type],
         "-max_pixels",
         str(MAX_FRAME_PIXELS),
-        "-autorotate",
-        "1",
         "-i",
         _url(path),
     ]
@@ -538,7 +538,7 @@ def extract_frame(
     """Write the first frame at or after `time_s` as an RGB PNG to `target`; False if none.
 
     Input-side seeking is accurate: ffmpeg decodes from the keyframe before `time_s` and drops
-    the frames before it. Rotation is applied (`-autorotate`).
+    the frames before it. Rotation is applied (ffmpeg's default autorotate).
     """
     args = [
         *_ffmpeg_base(ffmpeg),
