@@ -8,9 +8,9 @@ the cases exercise, with its trade-off and the maintainer's decision.
 
 The walkthrough was prepared for the sign-off of the evidence board (task M1-08) and approved
 by the maintainer on 2026-10-27: all current rules kept (Q1-Q11); Q10 was then decided in
-ADR-0013 (task M2-12). A rule change updates this
-document together with `docs/EVIDENCE-RULES.md` and its ADR; `tests/test_board_demo.py` keeps
-the outputs below in sync with the code.
+ADR-0013 (task M2-12). A rule change updates this document together with
+`docs/EVIDENCE-RULES.md` and its ADR; `tests/test_board_demo.py` keeps the outputs below in sync
+with the code.
 
 ## How to reproduce
 
@@ -583,8 +583,9 @@ from fetched URLs but cannot detect a cross-domain repost).
 
 **Current:** unsigned AI metadata (`META_AI`) yields `AI_GENERATED` only with a second
 supporting gate item from another canonical origin (since M2-12, ADR-0013 section 7: another
-group of the same origin, such as a second reading of the same file, is not enough), and together with a signed `C2PA_CAPTURE` it is a
-conflict that stops every verdict (ADR-0008). Scenario 5 shows the conflict.
+group of the same origin, such as a second reading of the same file, is not enough), and
+together with a signed `C2PA_CAPTURE` it is a conflict that stops every verdict (ADR-0008).
+Scenario 5 shows the conflict.
 
 **Trade-off:** metadata can be added by anyone, so letting it override a signed capture would
 let a forger block an authentic verdict, while ignoring it would hide a real contradiction.
@@ -632,13 +633,13 @@ quotes need `.txt` or `.json`.
 `fetch.py` (M3) convert pages to visible text first; reversing it needs a Markdown renderer to
 extract visible text.
 
-Related mismatch: EVIDENCE-RULES section 4 still says a quote from an `.html` file is matched
-against the visible text extracted by `irr_common`, while the code refuses `.html` (since M1-02)
-and `.md` (since M1-07) for quotes. Either the spec is updated to "`.txt` or `.json` only; `fetch.py` stores the
-visible text as `.txt`", or the code gains HTML text extraction.
+Related mismatch (resolved in M2-12, backlog B-042): EVIDENCE-RULES section 4 said a quote from
+an `.html` file is matched against the visible text extracted by `irr_common`, while the code
+refuses `.html` (since M1-02) and `.md` (since M1-07) for quotes. Section 4 now says quotes come
+from `.txt` or `.json` files only.
 
-**Decision (2026-10-27):** keep the refusal of `.html` and `.md` for quotes. Aligning the section 4
-wording with it is backlog B-042 (`docs/dev/PLAN.md`).
+**Decision (2026-10-27):** keep the refusal of `.html` and `.md` for quotes; section 4 was
+aligned with it in M2-12 (backlog B-042).
 
 ### Q10. Which items the conflict check reads
 

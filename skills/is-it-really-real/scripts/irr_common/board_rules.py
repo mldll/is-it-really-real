@@ -688,7 +688,8 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     satisfy it (or a C2PA tag) and |score| >= 2T (`ratio`, the deciding likelihood ratio,
     at least 100 or at most 1/100), else `medium`.
 
-    The items that satisfy a `META_AI` gate include its corroborating group (8.1 step 2).
+    The items that satisfy a `META_AI` gate include its corroborating items, from canonical
+    origins no `META_AI` item has (8.1 step 2).
     """
     ids = {i for use in uses for i in (*use.evidence_ids, *use.corroborated_by)}
     origins = view.origins(e for e in view.evidence if e.id in ids)

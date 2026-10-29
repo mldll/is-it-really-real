@@ -85,8 +85,8 @@ Quote normalisation for `read`: Unicode NFKC, case-folding, all whitespace runs 
 space, straight/curly quotes and dashes unified. Nothing else (no stemming, no fuzzy matching).
 Quotes are checked in `.txt` and `.json` files only. `.html` and `.md` files are refused (exit
 2): their source holds text a reader does not see (hidden elements, comments, link targets), so
-a quote found there proves nothing about the page; `fetch.py` stores a page's visible text as
-`.txt`, which is cited instead (walkthrough Q9). For `.json` files the quote must occur inside
+a quote found there proves nothing about the page; `fetch.py` (M3) will store a page's visible
+text as `.txt`, which is cited instead (walkthrough Q9). For `.json` files the quote must occur inside
 one string value.
 
 ## 5. Origins and independence

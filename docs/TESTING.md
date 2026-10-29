@@ -21,7 +21,7 @@ tests/
   test_repo_contracts.py     # structure contracts (frontmatter, plan/spec consistency)
   test_<script>.py           # one file per script
   test_irr_common_<mod>.py   # one file per shared module
-  test_board_invariants.py   # one property test per invariant I1-I11 (EVIDENCE-RULES section 10)
+  test_board_invariants.py   # one property test per invariant I1-I12 (EVIDENCE-RULES section 10)
   adversarial/               # tests written by the evidence-auditor subagent
   fixtures/
     make_fixtures.py         # generates synthetic media deterministically (task M0-05)
