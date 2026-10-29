@@ -24,11 +24,13 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from irr_common.board_evidence import (
     CitedFileError,
     ComputedSourceError,
+    check_board_output,
     check_computed_source,
     check_declared_origin,
     check_pointer,
     check_quote,
     envelope_schema,
+    family_splits,
     needs_content,
     read_cited_file,
     resolve_cited_file,
@@ -58,6 +60,8 @@ ViolationCode = Literal[
     "FAMILY_UNDECLARED",
     "ORIGIN_MISMATCH",
     "SCHEMA_CHANGED",
+    "BOARD_OUTPUT_CITED",
+    "FAMILY_SPLIT",
     "TARGET_UNKNOWN",
     "MERGE_FILE_MISSING",
     "MERGE_FILE_CHANGED",
@@ -84,8 +88,9 @@ class CheckIssue(BaseModel):
     or an origin merge (named in `message`). Violation codes: `FILE_MISSING`, `FILE_CHANGED`,
     `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`, `QUOTE_MISSING`, `COMPUTED_NOT_OUTPUT`,
     `OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`, `ORIGIN_MISMATCH`, `SCHEMA_CHANGED`,
-    `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge
-    file reached through a link is `FILE_OUTSIDE_RUN` without an evidence ID). Warning
+    `BOARD_OUTPUT_CITED`, `FAMILY_SPLIT`, `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`,
+    `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge file reached through a link is
+    `FILE_OUTSIDE_RUN` without an evidence ID). Warning
     codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
     `STRENGTH_CLAMPED`, `PREDICATE_ERROR`. Messages may quote board fields (paths, origins).
     """
@@ -152,7 +157,7 @@ def _check_evidence(
     try:
         path, canonical = resolve_cited_file(run, item.file)
         keep = needs_content(item.kind, canonical, pointer=item.pointer, quote=item.quote)
-        sha256, data = read_cited_file(path, canonical, keep=keep)
+        sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     except CitedFileError as err:
         code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "FILE_MISSING"
         return [_violation(code, eid, err.message)], frozenset()
@@ -181,6 +186,10 @@ def _check_evidence(
                 f"{item.file} ({schema or 'none'}); it is recorded at add time, never set",
             )
         )
+    try:
+        check_board_output(schema, canonical)
+    except BadInputError as err:
+        issues.append(_violation("BOARD_OUTPUT_CITED", eid, err.message))
     try:
         check_declared_origin(schema, item.origin, canonical)
     except BadInputError as err:
@@ -305,6 +314,8 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
             )
         item_issues, tags[item.id] = _check_evidence(item, board, run)
         issues.extend(item_issues)
+    for eid, message in family_splits(board).items():
+        issues.append(_violation("FAMILY_SPLIT", eid, message))
     for number, merge in enumerate(board.merges, start=1):
         issues.extend(_check_merge(number, merge, run))
     issues.extend(_board_warnings(board, tags))

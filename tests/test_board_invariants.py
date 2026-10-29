@@ -514,14 +514,11 @@ def test_I2_detector_only_never_gives_ai_generated_or_manipulated(
 
 
 def group_label(item: Evidence) -> str:
-    """Section 5, one method key of an item: the cited schema of a declared origin, else the
-    cited file of a computed item, else family or kind. Items sharing it are in one group (a
-    group may be larger: items also join through their family or kind)."""
+    """Section 5: items of any kind citing a schema with a declared origin group by that
+    schema, computed and detector items by family, other kinds by kind."""
     if item.cited_schema == SUBJECT_SCHEMA:
         return f"schema:{SUBJECT_SCHEMA}"
-    if item.kind == "computed":
-        return f"file:{item.file}"
-    if item.kind == "detector" and item.family is not None:
+    if item.kind in ("computed", "detector") and item.family is not None:
         return item.family
     return item.kind
 
@@ -536,8 +533,8 @@ def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
     scenario: Scenario, data: st.DataObject
 ) -> None:
     """I3: items added to an existing group (same target, direction and group label: cited
-    schema of a declared origin, cited file of a computed item, else family or kind; from the
-    group's origin or one merged with it) count only through the group's maximum: up to
+    schema of a declared origin, else family or kind; from the group's origin or one merged
+    with it) count only through the group's maximum: up to
     it they change no score; above it they count as one item at their own maximum."""
     assume(scenario.items)
     board = scenario.board()

@@ -33,7 +33,7 @@ SHA = "a" * 64
 QUOTE = "the photo was taken on 1 March 2026"
 TEST_SCHEMA = "irr.test/1"
 SUBJECT_SCHEMA = "irr.test/2"  # stands in for irr.intake/1: declared origin subject
-LABEL = "ela, file:out/ela.json"  # a computed and a detector item of family ela
+LABEL = "ela"  # a computed and a detector item of family ela
 
 
 @pytest.fixture(autouse=True)
@@ -156,8 +156,7 @@ def test_items_from_distinct_origins_form_one_group_each() -> None:
     assert math.isclose(score.score, math.log(3 * 9 * 4 * 9 * 2))
 
 
-def test_grouping_key_uses_the_cited_file_for_computed_and_family_for_detector() -> None:
-    """ADR-0011 decision 5: computed items group by cited file, detector items by family."""
+def test_grouping_key_uses_family_for_computed_and_detector() -> None:
     board_ = make_board(
         [
             item(1, kind="computed", origin="subject", family="exif", strength=4.0),
@@ -169,9 +168,9 @@ def test_grouping_key_uses_the_cited_file_for_computed_and_family_for_detector()
     )
     groups = score_targets(board_)["C1"].groups
     assert [(g.family_or_kind, g.strength) for g in groups] == [
+        ("c2pa", 5.0),
         ("ela", 3.0),
-        ("file:out/c2pa.json", 5.0),
-        ("file:out/exif.json", 6.0),
+        ("exif", 6.0),
     ]
 
 

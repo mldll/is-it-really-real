@@ -416,48 +416,72 @@ def test_two_outputs_of_one_subject_schema_at_two_paths_count_once(run: RunDir) 
 def test_two_computed_items_on_one_output_without_declared_origin_count_once(
     run: RunDir,
 ) -> None:
+    """Section 5 (maintainer decision on M2-11 review): one output, one family. A second
+    family on the same output is refused; the same family under another pointer is the same
+    group."""
     write_test_output(run, "out/a.json", {"tags": ["C2PA_AI"]})
     add(run, target="H:ai_generated", family="c2pa")
-    add(run, target="H:ai_generated", family="metadata", pointer="/result")
-    current = load_board(run)
-    score = score_targets(current)["H:ai_generated"]
-    assert [g.family_or_kind for g in score.groups] == ["file:out/a.json"]
+    with pytest.raises(BadInputError, match="one output, one family"):
+        add(run, target="H:ai_generated", family="metadata", pointer="/result")
+    with pytest.raises(BadInputError, match="one output, one family"):
+        add(run, target="C1", family="metadata")  # for any target
+    add(run, target="H:ai_generated", family="c2pa", pointer="/result")
+    score = score_targets(load_board(run))["H:ai_generated"]
+    assert [g.family_or_kind for g in score.groups] == ["c2pa"]
     assert math.isclose(score.score, math.log(20.0))
+
+
+def test_a_family_split_written_by_hand_is_a_violation(run: RunDir) -> None:
+    write_test_output(run, "out/a.json", {"tags": []})
+    add(run, family="match")
+    add(run, family="match", target="H:manipulated")
+    edit_board(run, lambda b: b["evidence"][1].update(family="match-b"))
+    assert codes(run).get("FAMILY_SPLIT") == ["E2"]
+
+
+def test_a_byte_copy_of_an_output_is_the_same_output(run: RunDir) -> None:
+    """One family per output holds per content: a copy at another path is the same output."""
+    write_test_output(run, "out/a.json", {"tags": []})
+    (run.path / "out" / "copy.json").write_bytes((run.path / "out" / "a.json").read_bytes())
+    write_test_output(run, "out/copy.json", {"tags": []})  # recorded: the bytes are identical
+    add(run, family="match")
+    with pytest.raises(BadInputError, match="one output, one family"):
+        add(run, family="match-b", file="out/copy.json")
 
 
 def test_two_outputs_of_one_method_from_one_origin_count_once(run: RunDir) -> None:
     """Section 5 (walkthrough Q4): one origin counts once per method, also across two output
-    files; the file key only joins items, it never splits a family's group (reviewer finding)."""
+    files (reviewer finding against a per-file key)."""
     write_test_output(run, "out/a.json", {"tags": []})
     write_test_output(run, "out/b.json", {"tags": []})
     add(run, family="match")
     add(run, family="match", file="out/b.json")
     score = score_targets(load_board(run))["C1"]
-    assert [g.family_or_kind for g in score.groups] == ["file:out/a.json, file:out/b.json"]
+    assert [g.family_or_kind for g in score.groups] == ["match"]
     assert math.isclose(score.score, math.log(20.0))
 
 
 def test_two_outputs_of_two_methods_from_one_origin_are_two_groups(run: RunDir) -> None:
     write_test_output(run, "out/a.json", {"tags": []})
-    write_test_output(run, "out/b.json", {"tags": []})
+    write_test_output(run, "out/b.json", {"tags": [], "x": 1})
     add(run, family="match")
     add(run, family="wayback", file="out/b.json")
     score = score_targets(load_board(run))["C1"]
-    assert [g.family_or_kind for g in score.groups] == ["file:out/a.json", "file:out/b.json"]
+    assert [g.family_or_kind for g in score.groups] == ["match", "wayback"]
     assert math.isclose(score.score, 2 * math.log(20.0))
 
 
 def test_computed_and_detector_of_one_family_are_one_group_without_declared_origin(
     run: RunDir,
 ) -> None:
-    """Section 5: a detector item of the computed item's family and origin joins its group,
+    """Section 5: a detector item of the computed item's family and origin is in its group,
     whatever file either cites (reviewer finding: ln 20 + ln 3 under a per-file key)."""
     write_test_output(run, "out/a.json", {"tags": []})
     write_test_output(run, "out/d.json", {"tags": []})
     add(run, family="ela")
     add(run, kind="detector", strength=3.0, family="ela", file="out/d.json")
     score = score_targets(load_board(run))["C1"]
-    assert [g.family_or_kind for g in score.groups] == ["ela, file:out/a.json"]
+    assert [g.family_or_kind for g in score.groups] == ["ela"]
     assert math.isclose(score.score, math.log(20.0))
 
 

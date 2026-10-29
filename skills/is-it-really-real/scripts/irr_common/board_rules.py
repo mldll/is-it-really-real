@@ -1,10 +1,9 @@
 """Rules that derive results from the board: origins, independence, scoring, statuses, verdict.
 
 Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved
-to canonical origins (union-find), items of one target, direction and canonical origin form one
-group when they share a method key (`method_keys`: the family or kind, and the cited schema for
-schemas that measure the subject or the cited file for other `computed` items, joined
-transitively, `group_keys`), each group counts once with its maximum strength, and
+to canonical origins (union-find), items are grouped by `(target, direction, canonical origin,
+group_label)` (the cited schema for schemas that measure the subject, else family-or-kind,
+`group_keys`), each group counts once with its maximum strength, and
 detector output shares the aggregate cap (`score_targets`, and exactly as
 `likelihood_ratios`). `derive_verdict` turns the ratios and the gate tags of gate items
 (section 8.0) into the integrity status, claim statuses, verdict and confidence.
@@ -52,7 +51,6 @@ __all__ = [
     "group_keys",
     "group_label",
     "likelihood_ratios",
-    "method_keys",
     "rank_targets",
     "score_targets",
 ]
@@ -61,7 +59,7 @@ __all__ = [
 T = math.log(10)
 # Section 4: all detector output for one target and direction together contributes at most this.
 DETECTOR_AGGREGATE_CAP = math.log(5)
-# Kinds whose items carry a method family (section 3 requires it), one of their method keys.
+# Kinds whose items carry a method family that separates groups (section 3 requires it).
 FAMILY_KINDS: frozenset[str] = frozenset({"computed", "detector"})
 # Tie-break when items of different kinds share a group's maximum. In a tie the weight lies in
 # the non-detector part (`_split`), so a non-detector kind names the group; among those the
@@ -78,8 +76,7 @@ _KIND_ORDER: dict[str, int] = {
 class GroupContribution(BaseModel):
     """One group of items that are not independent of each other, and what it adds.
 
-    `origin` is the canonical origin, `family_or_kind` the group's label (`group_keys`: the
-    `group_label`s of its items, sorted and joined by `, `),
+    `origin` is the canonical origin, `family_or_kind` the grouping label (`group_label`),
     `kind` the kind of the group's strongest item (`_KIND_ORDER` breaks ties), `strength` the
     group's maximum strength after kind caps. `contribution` is the signed natural log of that
     strength (negative for `contradicts`), except that its detector part is scaled down when
@@ -150,89 +147,38 @@ def canonical_origins(board: Board) -> dict[str, str]:
 
 
 def group_label(item: Evidence) -> str:
-    """Return the label an item shows for its group, and its narrowest method key (section 5).
+    """Return the part of an item's group key after its target, direction and origin (section 5).
 
-    One measurement counts once, however it is cited (ADR-0011 decision 5):
-
-    - an item of any kind citing an envelope whose schema declares an origin (a schema that
+    - An item of any kind citing an envelope whose schema declares an origin (a schema that
       measures the subject, `board_gates.origin_group`) is labelled `schema:<group>`, whatever
       its kind, family, pointer or file: a `computed` and a `read` item on one `intake.json`,
-      or two intake outputs at two paths, are one group;
-    - any other `computed` item is labelled `file:<cited file>`, whatever its family or pointer;
-    - `detector` items are labelled by their method family, and `read`, `observed` and
-      `inferred` items by their kind, even when intake stored a family on them, so a
-      free-form family cannot split one origin into several groups.
+      or two intake outputs at two paths, are one group (ADR-0011 decision 5).
+    - Any other `computed` or `detector` item is labelled by its method family, so one origin
+      counts once per method (walkthrough Q4), and a `computed` and a `detector` item of one
+      family are one group. One output cannot count once per invented family: `computed` items
+      citing the same output must name one family (`board_evidence.check_one_family`).
+    - `read`, `observed` and `inferred` items are labelled by their kind, even when intake
+      stored a family on them, so a free-form family cannot split one origin into several
+      groups.
 
-    The prefixes keep the three forms apart (families and kinds never contain `:` outside
-    `ai-detector:`). A label says which items are not independent, not what they show.
+    The `schema:` prefix keeps the forms apart (families and kinds never contain `:` outside
+    `ai-detector:`). A label depends on the item alone, so adding an item never joins or splits
+    existing groups. It says which items are not independent, not what they show.
     """
     group = origin_group(item.cited_schema) if item.cited_schema is not None else None
     if group is not None:
         return f"schema:{group}"
-    if item.kind == "computed":
-        return f"file:{item.file}"
-    return _method(item)
-
-
-def _method(item: Evidence) -> str:
-    """The family of a `computed` or `detector` item, the kind of any other (section 5)."""
     if item.kind in FAMILY_KINDS and item.family is not None:
         return item.family
     return item.kind
 
 
-def method_keys(item: Evidence) -> frozenset[str]:
-    """The method keys of an item: its family or kind, and its `group_label`.
-
-    Items of one target, direction and canonical origin that share a key are one group
-    (`group_keys`). Both keys count, so grouping is never looser than either: one origin counts
-    once per method (family or kind, walkthrough Q4), and once per cited output of a subject
-    schema or per cited file of a `computed` item, whatever family the agent names (ADR-0011).
-    """
-    return frozenset({_method(item), group_label(item)})
-
-
 def group_keys(board: Board) -> dict[str, tuple[str, Direction, str, str]]:
-    """Map every evidence ID to its group key `(target, direction, canonical origin, label)`.
-
-    Items with the same target, direction and canonical origin are one group when they share a
-    method key (`method_keys`), directly or through other items of the group (union-find). The
-    label is the sorted, distinct `group_label`s of the group's items joined by `, `; two
-    groups never share a label (a shared label would be a shared key). The result does not
-    depend on the order of the board's lists.
-    """
+    """Map every evidence ID to its group key `(target, direction, canonical origin,
+    group_label)` (section 5); items with the same key are one group."""
     canon = canonical_origins(board)
-    parent: dict[str, str] = {}
-
-    def find(node: str) -> str:
-        root = parent.setdefault(node, node)
-        while root != parent[root]:
-            root = parent[root]
-        return root
-
-    def union(a: str, b: str) -> None:
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[max(ra, rb)] = min(ra, rb)
-
-    def side(item: Evidence) -> str:
-        # Nodes: one per item and one per (target, direction, origin, key); \x00 cannot occur
-        # in IDs, targets, origins or keys.
-        return "\x00".join((item.target, item.direction, canon[item.origin]))
-
-    for item in board.evidence:
-        for key in method_keys(item):
-            union(f"item\x00{item.id}", f"key\x00{side(item)}\x00{key}")
-    labels: dict[str, set[str]] = {}
-    for item in board.evidence:
-        labels.setdefault(find(f"item\x00{item.id}"), set()).add(group_label(item))
     return {
-        item.id: (
-            item.target,
-            item.direction,
-            canon[item.origin],
-            ", ".join(sorted(labels[find(f"item\x00{item.id}")])),
-        )
+        item.id: (item.target, item.direction, canon[item.origin], group_label(item))
         for item in board.evidence
     }
 
@@ -344,8 +290,7 @@ def likelihood_ratios(board: Board) -> dict[str, Fraction]:
 def score_targets(board: Board) -> dict[str, TargetScore]:
     """Score every target of the board (section 6), in `_targets` order.
 
-    Items are grouped by `group_keys` (shared method keys within one target, direction and
-    canonical origin); a group counts
+    Items are grouped by `(target, direction, canonical origin, group_label)`; a group counts
     once with its maximum strength (already capped by kind at intake), as `ln(strength)` for
     `supports` and `-ln(strength)` for `contradicts`. The detector parts of the groups
     (`_split`) share the aggregate cap per target and direction. Sums and the cap are computed

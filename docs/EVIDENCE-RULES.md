@@ -40,7 +40,7 @@ never "Why did X happen on 2026-03-01?" (false-premise framing).
 | `strength` | yes | likelihood ratio >= 1.0 in the stated direction; capped by kind (section 4) |
 | `file` | yes | path relative to the run directory; must exist, be a regular file inside the run directory (no symlinks out) |
 | `file_sha256` | auto | recorded when added; re-checked by `check` |
-| `cited_schema` | auto | schema of the cited file when it is an `irr` envelope (of any run), else none; recorded when added, re-checked by `check`; decides the item's group and declared origin (section 5) |
+| `cited_schema` | auto | schema of the cited file when it is an `irr` envelope (of any run, under any file name), else none; recorded when added, re-checked by `check`; decides the item's group and declared origin (section 5) |
 | `pointer` | if JSON | RFC 6901 JSON pointer into `file` when the evidence refers to one object in a JSON output; must resolve |
 | `quote` | if `read` | verbatim text, at least 8 characters after normalisation, that must occur in `file` |
 | `origin` | yes | normalised origin key (section 5); for an envelope whose schema declares an origin, that origin |
@@ -51,8 +51,9 @@ never "Why did X happen on 2026-03-01?" (false-premise framing).
 Rejected at add time (exit 2, nothing written): missing/out-of-run file, unresolvable pointer,
 `read` without a matching quote, `detector`/`computed` without `family`, unknown target, strength
 that is not a finite number >= 1.0, a `computed` item that does not cite a traced output
-(section 4) or names a family its schema does not declare, an item of any kind whose origin is
-not the one its cited schema declares (section 5).
+(section 4), names a family its schema does not declare or a second family for one output
+(section 5), an item of any kind whose origin is not the one its cited schema declares
+(section 5), an item of any kind citing one of the board's own outputs (section 4).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
 kept as `strength_requested`.
@@ -75,7 +76,8 @@ a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`,
 its path) with the file's current sha256 and schema, and that lists a subject file of the board
 (same path and sha256) among its `inputs`, directly or through other traced outputs (at most 16
 levels, cycles excluded). The board's own outputs (`irr.board/*`, `irr.verdict/*`,
-`irr.check/*`, `irr.rank/*`) are never traced outputs. An envelope written or edited by hand,
+`irr.check/*`, `irr.rank/*`) are never traced outputs and are never evidence of any kind: the
+board's conclusion cited back would count as a new fact. An envelope written or edited by hand,
 or copied from another run, is refused as `computed`. The ledger is a plain file in the run:
 this stops accidental edits and files injected into the run, not a determined forger.
 
@@ -102,20 +104,22 @@ markup. For `.json` files the quote must occur inside one string value.
   an origin, and `irr.intake/1` declares no families, so it cannot be cited as `computed`). An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
-- **Grouping:** items with the same target, direction and canonical origin form one group when
-  they share a **method key**, directly or through other items (transitively). Only the group's
-  **maximum** strength counts. Each item has two method keys:
-  - its family (`computed` and `detector` items) or its kind (`read`, `observed`, `inferred`):
-    one origin counts once per method;
-  - its label: `schema:<group>` for an item of any kind citing an envelope whose schema
-    declares an origin (the group is that schema, or the schema it declares to share a group
-    with), so everything measured on the subject by one schema counts once per target and
-    direction, however and wherever it is cited; `file:<cited file>` for any other `computed`
-    item, so one output counts once whatever family the agent names; otherwise the family or
-    kind again.
+- **Grouping:** items with the same `(target, direction, canonical origin, label)` form one
+  group. Only the group's **maximum** strength counts. The label is:
+  - `schema:<group>` for an item of any kind citing an envelope whose schema declares an origin
+    (the group is that schema, or the schema it declares to share a group with): everything
+    measured on the subject by one schema counts once per target and direction, however and
+    wherever it is cited (ADR-0011 decision 5);
+  - otherwise the family for `computed` and `detector` items and the kind for `read`,
+    `observed` and `inferred` items: one origin counts once per method.
 
-  Both keys join, neither splits: grouping is never looser than by method alone (ADR-0011
-  decision 5). A group is shown with the sorted labels of its items (`rank`).
+  The label depends on the item alone, so adding an item never joins or splits groups.
+- **One output, one family:** `computed` items citing the same output (the same bytes, at any
+  path) of a schema without a declared origin must all name one family, whatever their
+  targets, so one output cannot count once per invented family (B-024). A second family is
+  refused at add time (exit 2) and reported by `check` (`FAMILY_SPLIT`). This replaces the
+  per-file group key of ADR-0011 decision 5, which would have split one method's outputs of one
+  origin into several groups (maintainer decision in the M2-11 review).
 
 ## 6. Scoring
 
@@ -190,7 +194,7 @@ detected wherever the tags appear.
    - `C2PA_AI`, or
    - `ORIGIN_AI`, or
    - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` in another
-     group (section 5: a different canonical origin, or no method key in common).
+     group (a different canonical origin or group label, section 5).
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT`.
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -240,9 +244,11 @@ a symlink or junction, or a file with a second hard link, counts as outside); po
 resolves; `read` quote no longer found; a `computed` item citing a file that is not an output
 envelope (`COMPUTED_NOT_OUTPUT`), or not a traced output (`OUTPUT_UNTRACED`: an envelope of
 another run, its ledger line is gone or names other bytes, its inputs no longer reach the
-subject, the ledger cannot be read, or it is one of the board's own outputs), or naming a family its schema no
-longer declares (`FAMILY_UNDECLARED`); an item whose origin is not the one its cited schema
-declares (`ORIGIN_MISMATCH`); a stored cited schema that differs from the cited file's
+subject, the ledger cannot be read, or it is one of the board's own outputs), or naming a
+family its schema no longer declares (`FAMILY_UNDECLARED`); `computed` items naming two
+families for one output (`FAMILY_SPLIT`); an item whose origin is not the one its cited schema
+declares (`ORIGIN_MISMATCH`); an item citing one of the board's own outputs
+(`BOARD_OUTPUT_CITED`); a stored cited schema that differs from the cited file's
 (`SCHEMA_CHANGED`, a hand edit of `board.json`); evidence target not on the board; origin merge
 citing a missing or changed file; stored gate tags that differ from the tags recomputed from the
 cited file (ADR-0009).
@@ -258,11 +264,10 @@ board; targets supported only by `observed`, `inferred` or `detector` items; int
 - **I1** Only `observed`, `inferred` and `detector` evidence can never produce a verdict other
   than `UNVERIFIED`.
 - **I2** Detector-only evidence never produces `AI_GENERATED` or `MANIPULATED`.
-- **I3** Adding items to an existing group (same target, direction and canonical origin, and a
-  method key in common, section 5) never increases that target's score beyond the group's
-  maximum: items of one family or kind, items citing one output of a schema with a declared
-  origin, and `computed` items citing one file count once whatever their kinds, families or
-  pointers.
+- **I3** Adding items to an existing group (same target, direction, canonical origin and label,
+  section 5) never increases that target's score beyond the group's maximum: items of one
+  family or kind, and items citing outputs of one schema with a declared origin, count once
+  whatever their kinds, families, pointers or files.
 - **I4** The verdict, statuses and scores are independent of the order in which evidence and
   merges were added.
 - **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.

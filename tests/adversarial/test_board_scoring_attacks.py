@@ -101,14 +101,18 @@ def test_invented_families_do_not_multiply_one_computed_output(run: RunDir) -> N
     The family of a `computed` item is chosen by the agent. Citing one `match.json` three times
     from origin `subject` as families `match`, `match-a` and `match-b` made three groups:
     3 x ln 20 = 8.99 instead of ln 20 = 3.00, far beyond T from a single output. Now the
-    family must be one the cited schema declares (refused otherwise, exit 2), and computed
-    items citing one file are one group whatever their families (ADR-0011 decisions 5-6).
+    family must be one the cited schema declares, and `computed` items citing one output must
+    name one family (section 5): the second family is refused (exit 2) either way.
     """
-    register_families(TEST_SCHEMA, {"match"})
-    with pytest.raises(BadInputError, match=r"family match-a is not one irr\.test/1 declares"):
-        _add_families(run, ("match", "match-a", "match-b"))
+    register_families(TEST_SCHEMA, {"match", "match-a"})
+    with pytest.raises(BadInputError, match=r"family match-b is not one irr\.test/1 declares"):
+        _add_families(run, ("match-b",))
+    with pytest.raises(BadInputError, match="one output, one family"):
+        _add_families(run, ("match", "match-a"))
     clear_gates_for_tests()  # irr.test/1 without a declaration accepts any family
-    board = _add_families(run, ("match", "match-a", "match-b"))
+    with pytest.raises(BadInputError, match="one output, one family"):
+        _add_families(run, ("match", "match-b"))
+    board = _add_families(run, ("match", "match"))
     assert math.isclose(score_targets(board)["C1"].score, math.log(20.0))
 
 

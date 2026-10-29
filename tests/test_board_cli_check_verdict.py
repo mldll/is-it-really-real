@@ -132,7 +132,7 @@ def add_read(run: RunDir, capsys: pytest.CaptureFixture[str], **fields: Any) -> 
 def add_computed(
     run: RunDir, capsys: pytest.CaptureFixture[str], rel: str, tags: list[str], **fields: Any
 ) -> None:
-    write_envelope_file(run, rel, {"tags": tags})
+    write_envelope_file(run, rel, {"tags": tags, "output": rel})  # distinct bytes per output
     values: dict[str, Any] = {
         "target": "C1",
         "direction": "contradicts",

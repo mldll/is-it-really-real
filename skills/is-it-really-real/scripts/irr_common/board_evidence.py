@@ -27,6 +27,7 @@ from irr_common.board_gates import (
     declared_families,
     declared_origin,
     evaluate_gate_bytes,
+    origin_group,
     untraced_reason,
 )
 from irr_common.board_model import (
@@ -66,11 +67,14 @@ __all__ = [
     "EvidenceSpec",
     "add_evidence",
     "add_merge",
+    "check_board_output",
     "check_computed_source",
     "check_declared_origin",
+    "check_one_family",
     "check_pointer",
     "check_quote",
     "envelope_schema",
+    "family_splits",
     "needs_content",
     "normalize_family",
     "normalize_origin",
@@ -194,8 +198,14 @@ def resolve_cited_file(run: RunDir, rel: str) -> tuple[Path, str]:
     return resolved, canonical
 
 
-def read_cited_file(path: Path, canonical: str, *, keep: bool) -> tuple[str, bytes | None]:
+def read_cited_file(
+    path: Path, canonical: str, *, keep: bool, keep_small: bool = False
+) -> tuple[str, bytes | None]:
     """Read a cited file once; return its sha256 and, with `keep`, its bytes.
+
+    With `keep_small` (and not `keep`), the bytes are returned when the file is at most
+    `MAX_TEXT_BYTES` and None for a larger file, which is never refused: a small file of any
+    name may be an envelope whose schema matters (`envelope_schema`), a large video is not.
 
     Checks run on the kept bytes, so the recorded hash is of exactly the content that was
     verified, even if the file changes meanwhile. The file is opened without following a final
@@ -231,7 +241,11 @@ def read_cited_file(path: Path, canonical: str, *, keep: bool) -> tuple[str, byt
                         hint="cite a smaller extract of the document",
                     )
                 chunks.append(chunk)
-    return digest.hexdigest(), b"".join(chunks) if keep else None
+            elif keep_small and size <= MAX_TEXT_BYTES:
+                chunks.append(chunk)
+    if keep or (keep_small and size <= MAX_TEXT_BYTES):
+        return digest.hexdigest(), b"".join(chunks)
+    return digest.hexdigest(), None
 
 
 class ComputedSourceError(BadInputError):
@@ -255,11 +269,14 @@ class ComputedSourceError(BadInputError):
 
 
 def envelope_schema(data: bytes, canonical: str) -> str | None:
-    """The schema of the cited file if it is a `.json` `irr` envelope (of any run), else None.
+    """The schema of the cited file if it is an `irr` envelope (of any run, under any file
+    name), else None.
 
-    Stored on the item as `cited_schema`: it decides the item's group and declared origin.
+    Stored on the item as `cited_schema`: it decides the item's group and declared origin, so a
+    copy of `intake.json` saved as `.txt` is still the subject's measurement. Only `.json`
+    envelopes yield gate tags or can be cited as `computed`.
     """
-    if Path(canonical).suffix.lower() != ".json":
+    if data.lstrip()[:1] != b"{":
         return None
     try:
         return str(parse_any_envelope(data, canonical)["schema"])
@@ -316,6 +333,60 @@ def check_computed_source(
             if declared
             else "outputs of this schema cannot be cited as computed evidence",
             violation="FAMILY_UNDECLARED",
+        )
+
+
+def family_splits(board: Board) -> dict[str, str]:
+    """Section 5: `computed` items citing the same output (same sha256) name one family, unless
+    its schema declares an origin (then they form one group whatever their families).
+
+    Returns, for every `computed` item whose family differs from that of the lowest-numbered
+    `computed` item citing the same bytes, a message naming both. Without this rule one output
+    cited under several families would count once per family (backlog B-024). Grouping stays
+    by family, so adding an item never joins or splits existing groups.
+    """
+    first: dict[str, Evidence] = {}
+    splits: dict[str, str] = {}
+    computed = [
+        e
+        for e in board.evidence
+        if e.kind == "computed" and (e.cited_schema is None or origin_group(e.cited_schema) is None)
+    ]
+    for item in sorted(computed, key=lambda e: int(e.id[1:])):
+        earliest = first.setdefault(item.file_sha256, item)
+        if item.family != earliest.family:
+            splits[item.id] = (
+                f"{item.id} cites {item.file} as family {item.family}, but {earliest.id} cites "
+                f"the same output ({earliest.file}) as family {earliest.family}: one output, "
+                "one family"
+            )
+    return splits
+
+
+def check_one_family(board: Board, evidence: Evidence) -> None:
+    """Raise BadInputError (exit 2) if adding `evidence` to `board` splits one output into two
+    families (`family_splits`)."""
+    if evidence.kind != "computed":
+        return
+    others = [e for e in board.evidence if e.kind == "computed"]
+    probe = board.model_copy(update={"evidence": [*others, evidence]})
+    message = family_splits(probe).get(evidence.id)
+    if message is not None:
+        raise BadInputError(
+            message,
+            hint="cite the output once per target with the family of the measured value; "
+            "a second family does not make it a second measurement",
+        )
+
+
+def check_board_output(schema: str | None, canonical: str) -> None:
+    """ADR-0011 decision 2 (B-036): the board's own outputs (`irr.board/*`, `irr.verdict/*`,
+    `irr.check/*`, `irr.rank/*`) are never evidence, of any kind: a verdict cited back would
+    weigh the board's conclusion as a new fact. Raises BadInputError (exit 2) for one."""
+    if schema is not None and schema.startswith(BOARD_SCHEMA_PREFIXES):
+        raise BadInputError(
+            f"{canonical} is the board's own output ({schema}): it is never evidence",
+            hint="cite the files the board's conclusion rests on, not the conclusion",
         )
 
 
@@ -433,8 +504,9 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         check_quote_suffix(spec.file)
     path, canonical = resolve_cited_file(run, spec.file)
     keep = needs_content(spec.kind, canonical, pointer=spec.pointer, quote=spec.quote)
-    sha256, data = read_cited_file(path, canonical, keep=keep)
+    sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     cited_schema = envelope_schema(data, canonical) if data is not None else None
+    check_board_output(cited_schema, canonical)
     check_declared_origin(cited_schema, origin, canonical)
     if data is not None:
         if spec.kind == "computed":
@@ -462,6 +534,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         )
     except ValidationError as err:
         raise BadInputError(f"invalid evidence: {format_validation_error(err)}") from err
+    check_one_family(board, evidence)
     if data is not None:
         gates = evaluate_gate_bytes(data, evidence, board, run)
         evidence = evidence.model_copy(update={"gate_tags": sorted(gates.tags)})

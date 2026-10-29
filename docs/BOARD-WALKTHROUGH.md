@@ -44,7 +44,8 @@ blocks below no longer match the demo output.
   deciding tag from two origins (or a C2PA tag); otherwise a reached verdict is `medium`.
 - **Demo predicates.** The production predicates arrive with their output schemas in M2
   (`C2PA_*`, `META_AI`) and M3 (`NEAR_DUP`, `EARLIER_COPY`, ...). The demo registers stand-ins
-  for the test schema `irr.test/1` that follow the conditions of EVIDENCE-RULES section 7 in
+  for the test schemas `irr.test/1` and `irr.test/2` (which stands in for `irr.intake/1`:
+  declared origin `subject`, scenarios 3 and 5) that follow the conditions of EVIDENCE-RULES section 7 in
   simplified form: a valid C2PA manifest with an AI source type gives `C2PA_AI`, one with a
   capture gives `C2PA_CAPTURE`; unsigned XMP with an AI source type gives `META_AI`; a
   near-duplicate copy gives `NEAR_DUP`, plus `EARLIER_COPY` when first seen more than 24 hours
@@ -158,7 +159,7 @@ board revision 4
 -> <run>/board.json
 $ board.py rank --run <run>
 rank: 4 targets by |score| (T = 2.303; scores are not verdicts; cited files not checked, see board.py check)
-C1 -4.605: contradicts domain:example.net/file:outputs/firstseen.json 20 [E1]; contradicts domain:example.net/read 5 [E2]
+C1 -4.605: contradicts domain:example.net/firstseen 20 [E1]; contradicts domain:example.net/read 5 [E2]
 H:authentic 0.000: no evidence
 H:manipulated 0.000: no evidence
 H:ai_generated 0.000: no evidence
@@ -197,7 +198,7 @@ $ board.py claim add --run <run> --kind event \
 C1 added (event)
 board revision 2
 -> <run>/board.json
-# file outputs/intake.json (irr.test/1), result: {"c2pa": {"actions": ["c2pa.created"], "claim_generator": "ExampleImageGen/2.1", "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia", "manifest": "c2pa", "signature": "valid"}}
+# file outputs/intake.json (irr.test/2), result: {"c2pa": {"actions": ["c2pa.created"], "claim_generator": "ExampleImageGen/2.1", "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia", "manifest": "c2pa", "signature": "valid"}}
 $ board.py evidence add --run <run> --target H:ai_generated --direction supports \
     --kind computed --strength 20 --family c2pa --file outputs/intake.json \
     --pointer /result/c2pa --origin subject \
@@ -401,7 +402,7 @@ $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 Ma
 C1 added (time)
 board revision 2
 -> <run>/board.json
-# file outputs/intake.json (irr.test/1), result: {"c2pa": {"actions": ["c2pa.created"], "claim_generator": "ExampleCam/1.0", "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture", "manifest": "c2pa", "signature": "valid"}, "xmp": {"digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia", "metadata": "xmp"}}
+# file outputs/intake.json (irr.test/2), result: {"c2pa": {"actions": ["c2pa.created"], "claim_generator": "ExampleCam/1.0", "digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture", "manifest": "c2pa", "signature": "valid"}, "xmp": {"digital_source_type": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia", "metadata": "xmp"}}
 $ board.py evidence add --run <run> --target H:authentic --direction supports --kind computed \
     --strength 20 --family c2pa --file outputs/intake.json --pointer /result/c2pa \
     --origin subject --why 'Signed C2PA manifest records a camera capture.'
@@ -544,12 +545,11 @@ can find.
 ### Q4. One origin, several methods
 
 **Current:** the group key includes the method (family or kind), so one origin counts once per
-method. In scenario 2 the earlier copy on example.net counts as `computed` on
-`outputs/firstseen.json` (20) and again as `read` (5): one site gives a ratio of 100 against
-the time claim. Since ADR-0011, items of one origin also join when they cite one output: a
-`computed` item counts once per cited file whatever family it names, and everything cited from
-an output that measures the subject (`intake.json`, schemas with a declared origin `subject`)
-is one group per target and direction, however and wherever it is cited.
+method. In scenario 2 the earlier copy on example.net counts as `computed/firstseen` (20) and
+again as `read` (5): one site gives a ratio of 100 against the time claim. Since ADR-0011,
+everything cited from an output that measures the subject (`intake.json`, schemas with a
+declared origin `subject`) is one group per target and direction, however and wherever it is
+cited, and `computed` items citing one output must name one family (EVIDENCE-RULES section 5).
 
 **Trade-off:** counting per method rewards checking a source in more than one way (the date
 in the page text and the archive date are separate facts); counting each origin once per target
@@ -559,8 +559,8 @@ items carrying the deciding tag, which limits the effect on confidence but not o
 
 **Decision (2026-10-27):** keep counting one origin once per method (family or kind).
 Tightened by ADR-0011 decision 5 (approved 2026-10-27): measurements of the subject count once
-per schema, and `computed` items count once per cited output, whatever their families; items
-are never split further than by method.
+per schema; one output takes one family (maintainer decision in the M2-11 review, in place of
+ADR-0011's per-file key, which would have counted two outputs of one method twice).
 
 ### Q5. Gates for `SUPPORTED` claims
 
