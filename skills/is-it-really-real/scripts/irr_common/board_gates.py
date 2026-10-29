@@ -261,7 +261,9 @@ def _name(predicate: GatePredicate) -> str:
 
 
 def _is_tag_set(value: object) -> bool:
-    return isinstance(value, frozenset) and all(isinstance(tag, GateTag) for tag in value)
+    # Exact types: a frozenset subclass could hide elements from iteration, and a str subclass
+    # equal to a tag name is not a tag.
+    return type(value) is frozenset and all(type(tag) is GateTag for tag in value)
 
 
 def untraced_reason(run: RunDir, board: Board, path: str, sha256: str, schema: str) -> str | None:
@@ -356,7 +358,9 @@ def evaluate_gate_bytes(
     for predicate in predicates:
         try:
             result = predicate(context)
-        except (Exception, SystemExit) as err:  # a predicate bug never crashes or yields a tag
+        except KeyboardInterrupt:
+            raise
+        except BaseException as err:  # a predicate bug never crashes or yields a tag
             warnings.append(
                 f"{evidence.id}: gate predicate {_name(predicate)} for {schema} raised "
                 f"{type(err).__name__}; no gate tags from {file}"
