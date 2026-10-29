@@ -63,6 +63,11 @@ Verdicts on real cases (M3 and M6 validations).
   gives the ADR-0013 section 1 false-negative count and the M2-07 cost of incomplete
   summaries directly.
 
+- **The Windows check found two defects first** (the first Windows run since M2-05 and M2-06):
+  newer ffmpeg builds read `-autorotate 1` as a flag and an output named `1` (keyframes failed
+  on Windows), and a test file name used `|`, which Windows refuses. Fixed in PR #49
+  (`fix/windows-ffmpeg-autorotate`) before the runbook, as WORKFLOW "Windows check" requires.
+
 ## Outcome
 
 - Runbook `docs/dev/validation/M2-08-validate-intake.md` prepared; the `windows` workflow run on
