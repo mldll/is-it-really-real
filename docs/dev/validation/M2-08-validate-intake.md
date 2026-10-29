@@ -8,7 +8,9 @@
   first run on `main` at `3746d50`
   ([run 15](https://github.com/mldll/is-it-really-real/actions/runs/40917869391)) was red
   (ffmpeg `-autorotate 1`, a `|` in a test file name) and was fixed by PR #49 before this
-  runbook.
+  runbook. The squash merge of #51 reverted #49 and this runbook; PR #52 restored them, and the
+  `windows` workflow on its branch (the tree merged to `main`) is green:
+  [run 18](https://github.com/mldll/is-it-really-real/actions/runs/40959551819).
 
 ## Purpose
 
