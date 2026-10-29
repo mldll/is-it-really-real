@@ -83,6 +83,9 @@ __all__ = [
 ]
 
 
+_BOM = b"\xef\xbb\xbf"
+
+
 class CitedFileError(BadInputError):
     """A cited file fails the file rules of section 3 (exit 2, like any invalid evidence).
 
@@ -204,8 +207,11 @@ def read_cited_file(
     """Read a cited file once; return its sha256 and, with `keep`, its bytes.
 
     With `keep_small` (and not `keep`), the bytes are returned when the file is at most
-    `MAX_TEXT_BYTES` and None for a larger file, which is never refused: a small file of any
-    name may be an envelope whose schema matters (`envelope_schema`), a large video is not.
+    `MAX_TEXT_BYTES` and None for a larger file: a small file of any name may be an envelope
+    whose schema matters (`envelope_schema`), a large video is not. A larger file that starts
+    like a JSON document (`{` after an optional BOM and whitespace) is refused (RefusedError,
+    exit 4): its schema could not be read, so a padded copy of an output would escape the
+    rules that depend on it.
 
     Checks run on the kept bytes, so the recorded hash is of exactly the content that was
     verified, even if the file changes meanwhile. The file is opened without following a final
@@ -231,8 +237,12 @@ def read_cited_file(
         digest = hashlib.sha256()
         chunks: list[bytes] = []
         size = 0
+        first: bytes = b""  # the first byte that is not a BOM or whitespace
         while chunk := handle.read(1 << 20):
             digest.update(chunk)
+            if not first:
+                head = chunk[3:] if size == 0 and chunk.startswith(_BOM) else chunk
+                first = head.lstrip()[:1]
             size += len(chunk)
             if keep:
                 if size > MAX_TEXT_BYTES:
@@ -243,6 +253,11 @@ def read_cited_file(
                 chunks.append(chunk)
             elif keep_small and size <= MAX_TEXT_BYTES:
                 chunks.append(chunk)
+    if keep_small and not keep and size > MAX_TEXT_BYTES and first == b"{":
+        raise RefusedError(
+            f"{canonical} looks like a JSON document over the {MAX_TEXT_BYTES}-byte limit",
+            hint="cite the output itself; large cited files must be media, not JSON",
+        )
     if keep or (keep_small and size <= MAX_TEXT_BYTES):
         return digest.hexdigest(), b"".join(chunks)
     return digest.hexdigest(), None
@@ -276,6 +291,8 @@ def envelope_schema(data: bytes, canonical: str) -> str | None:
     copy of `intake.json` saved as `.txt` is still the subject's measurement. Only `.json`
     envelopes yield gate tags or can be cited as `computed`.
     """
+    if data.startswith(_BOM):  # a copy saved with a UTF-8 BOM is the same envelope
+        data = data[len(_BOM) :]
     if data.lstrip()[:1] != b"{":
         return None
     try:

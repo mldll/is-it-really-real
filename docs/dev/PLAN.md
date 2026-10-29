@@ -50,7 +50,7 @@ listed in the order they run (IDs stay stable).
 - [x] M2-04 JPEG fingerprint (quantisation tables, estimated quality, recompression hints)
 - [x] M2-05 `keyframes.py` for video
 - [x] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
-- [ ] M2-11 Board accepts only traced outputs; one group per output; families and origins declared per schema (ADR-0011)
+- [x] M2-11 Board accepts only traced outputs; one group per output; families and origins declared per schema (ADR-0011)
 - [ ] M2-12 Board rules for the first predicates: predicate errors, conflict scope, META_AI corroboration, pointers (ADR-0012, ADR-0013)
 - [ ] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
 - [ ] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video

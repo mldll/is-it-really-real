@@ -40,7 +40,7 @@ never "Why did X happen on 2026-03-01?" (false-premise framing).
 | `strength` | yes | likelihood ratio >= 1.0 in the stated direction; capped by kind (section 4) |
 | `file` | yes | path relative to the run directory; must exist, be a regular file inside the run directory (no symlinks out) |
 | `file_sha256` | auto | recorded when added; re-checked by `check` |
-| `cited_schema` | auto | schema of the cited file when it is an `irr` envelope (of any run, under any file name), else none; recorded when added, re-checked by `check`; decides the item's group and declared origin (section 5) |
+| `cited_schema` | auto | schema of the cited file when it is an `irr` envelope (of any run, under any file name, with or without a UTF-8 BOM), else none; a cited file over 16 MiB that starts like JSON is refused (exit 4); recorded when added, re-checked by `check`; decides the item's group and declared origin (section 5) |
 | `pointer` | if JSON | RFC 6901 JSON pointer into `file` when the evidence refers to one object in a JSON output; must resolve |
 | `quote` | if `read` | verbatim text, at least 8 characters after normalisation, that must occur in `file` |
 | `origin` | yes | normalised origin key (section 5); for an envelope whose schema declares an origin, that origin |

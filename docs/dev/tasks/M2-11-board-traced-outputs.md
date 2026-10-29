@@ -1,6 +1,6 @@
 # M2-11: Board accepts only traced outputs; one group per output; families and origins declared per schema
 
-- Status: ready
+- Status: done (PR open until the maintainer approves the EVIDENCE-RULES change)
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer approves)
 - Depends on: M2-10, M2-00 (ADR-0011 accepted)
 - Read first: `docs/decisions/0011-output-ledger.md`, `docs/EVIDENCE-RULES.md` (sections 3, 4,
@@ -153,6 +153,12 @@ Predicate errors, conflict scope, `META_AI` corroboration (M2-12). The intake pr
   `.txt` escaped its schema group and origin rule). Cited files up to `MAX_TEXT_BYTES` are kept
   (`read_cited_file(keep_small=True)`) and parsed when they start with `{`; only `.json`
   envelopes yield tags or can be `computed`.
+- **Second audit.** A UTF-8 BOM no longer hides an envelope's schema; a cited file over
+  `MAX_TEXT_BYTES` that starts like JSON is refused (exit 4), since its schema cannot be read
+  (media never starts with `{`); the invariant generator writes the item number into every
+  envelope, so no two generated items cite identical bytes (it had generated boards intake
+  refuses under "one output, one family"). Edited copies of an output (a header line, an extra
+  key) still escape: strict xfail, follow-up below.
 - **An envelope of another run cited as `computed`** is `OUTPUT_UNTRACED`, not
   `COMPUTED_NOT_OUTPUT` (ADR-0011 decision 4 keeps that code for a file that is not an envelope
   at all; reviewer).
@@ -166,6 +172,18 @@ Predicate errors, conflict scope, `META_AI` corroboration (M2-12). The intake pr
   declared families can no longer be cited as `computed`.
 
 ## Outcome
+
+- The board enforces ADR-0011: `computed` cites a recorded output that traces to the subject
+  with a declared family; only traced `.json` outputs yield tags; items citing a declared-origin
+  schema carry its origin and count as one `schema:<group>` group; board outputs are never
+  evidence. `check` adds `OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`, `FAMILY_SPLIT`,
+  `ORIGIN_MISMATCH`, `BOARD_OUTPUT_CITED`, `SCHEMA_CHANGED`.
+- Deviation (maintainer decision in review): "one output, one family" replaces ADR-0011's
+  per-file group key for schemas without a declared origin; the key stays family-or-kind.
+- Beyond the spec: `BOARD_OUTPUT_CITED`, `SCHEMA_CHANGED`, `FAMILY_SPLIT`, `cited_schema` from
+  content for any file name, refusal of large JSON-like cited files.
+- Tests: `tests/test_board_traced_outputs.py`, `tests/adversarial/test_board_traced_outputs_attacks.py`
+  (two audits), migrated board tests and property tests; walkthrough regenerated.
 
 ## Follow-ups
 
@@ -187,6 +205,17 @@ Predicate errors, conflict scope, `META_AI` corroboration (M2-12). The intake pr
 - (any) `declared_families` accepts any family for `irr.test/*` in production too; harmless
   without a forged ledger line, but a production guard could refuse test schemas outright
   (reviewer).
+- [ARCH] (M3-00) `cited_schema` comes from exact envelope parsing: a copy of a subject output
+  with any edit that keeps its text (a header line, an extra key, a wrapper, a trailing NUL)
+  is not recognised, so a `read` item quoting it escapes the declared origin and schema group
+  (`META_AI` alone reached `AI_GENERATED`, `high`). Strict xfail
+  `test_an_edited_copy_of_a_subject_output_cannot_corroborate_the_subject`. Closing it needs a
+  rule, e.g. a quote matching text of a recorded subject output inherits its origin.
+- (M3-00, M4-00) "One output, one family" covers `computed` items only and same bytes only: two
+  recorded runs of a multi-family schema without a declared origin (different `created_at`)
+  cited as two families, plus a `detector` item of a third family and a `read` item, reached a
+  ratio of 1200 from one measurement of one origin. Schemas measuring the subject should
+  declare origin `subject` (schema group covers every kind).
 - Spec-permitted, from the audit: for a schema without a declared origin the origin of
   `computed` and `read` items is still typed by the agent, so one output cited as `computed`
   from `subject` and as `read` from `domain:x` is two origins (backlog B-013/B-030).

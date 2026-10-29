@@ -10,6 +10,7 @@ field. `irr.test/2` stands in for a schema that measures the subject (declared o
 `subject`, like `irr.intake/1` from M2-07); `irr.test/1` declares nothing.
 """
 
+import json
 import math
 import shutil
 from collections.abc import Iterator
@@ -18,8 +19,10 @@ from typing import Any
 
 import board
 import pytest
+from hypothesis import find, settings
+from hypothesis.errors import NoSuchExample
 from irr_common.board_check import check_board
-from irr_common.board_evidence import EvidenceSpec, add_evidence
+from irr_common.board_evidence import EvidenceSpec, add_evidence, family_splits
 from irr_common.board_gates import (
     GateContext,
     GateTag,
@@ -30,8 +33,9 @@ from irr_common.board_gates import (
 from irr_common.board_model import Board
 from irr_common.board_rules import derive_verdict, score_targets
 from irr_common.board_store import load_board, save_board
-from irr_common.cli import BadInputError, run_main
+from irr_common.cli import BadInputError, RefusedError, run_main
 from irr_common.rundir import RunDir
+from irr_common.textnorm import MAX_TEXT_BYTES
 
 from tests.conftest import write_test_output
 
@@ -241,3 +245,211 @@ def test_adding_contradicting_evidence_never_removes_a_contradiction(run: RunDir
     groups = [(g.family_or_kind, g.evidence_ids) for g in score.groups]
     assert score.score <= before + 1e-12, groups
     assert derive_verdict(current, tags).verdict == "OUT_OF_CONTEXT", groups
+
+
+# --- Second audit (c175417): cited_schema detection, board outputs, property tests --------------
+
+
+def verdict_copy(run: RunDir, capsys: pytest.CaptureFixture[str]) -> bytes:
+    """Write the verdict of the lone-manifest board to `report/v1.json`; return its bytes."""
+    code, out, err = cli(["verdict", "--run", str(run.path), "--out", "report/v1.json"], capsys)
+    assert code == 0, err
+    assert "confidence: medium" in out
+    return (run.path / "report" / "v1.json").read_bytes()
+
+
+def write_copy(run: RunDir, rel: str, data: bytes) -> str:
+    path = run.path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return rel
+
+
+def meta_ai_board(run: RunDir) -> None:
+    """`intake/intake.json` (declared origin `subject`) shows only META_AI, cited once as
+    computed evidence: unsigned AI metadata without a second group, so UNVERIFIED (8.1 step 2)."""
+    write_test_output(
+        run, "intake/intake.json", {"tags": ["META_AI"], "note": NOTE}, schema=SUBJECT_SCHEMA
+    )
+    add(run)
+    current = load_board(run)
+    result, tags = check_board(current, run)
+    assert result.violations == []
+    assert derive_verdict(current, tags).verdict == "UNVERIFIED"  # control
+
+
+def assert_meta_ai_uncorroborated(run: RunDir) -> None:
+    """8.1 step 2: META_AI needs a supporting gate item for H:ai_generated in another group;
+    a reading of the subject's own measurement is in the measurement's group (section 5)."""
+    current = load_board(run)
+    result, tags = check_board(current, run)
+    assert result.violations == []
+    score = score_targets(current)["H:ai_generated"]
+    groups = [(g.origin, g.family_or_kind, g.evidence_ids) for g in score.groups]
+    report = derive_verdict(current, tags)
+    assert (report.verdict, report.confidence) == ("UNVERIFIED", "none"), groups
+
+
+@pytest.mark.parametrize("tag", ["C2PA_AI", "META_AI"])
+def test_a_subject_output_saved_with_a_utf8_bom_is_still_the_subjects_measurement(
+    run: RunDir, tag: str
+) -> None:
+    """Section 3 (`cited_schema` is the schema of the cited file when it is an `irr` envelope,
+    under any file name), section 5 (an item of any kind citing a schema with a declared origin
+    carries that origin and is in the `schema:<group>` group), 8.1 step 2 (META_AI needs a
+    second group) and M2-11 AC8.
+
+    Attack: a byte copy of `intake.json` saved with a UTF-8 BOM (what "save as UTF-8 with BOM"
+    in an editor does) at `notes/copy.txt`, quoted as `read` evidence (10) with origin
+    `domain:example.com`. `envelope_schema` looks for `{` after ASCII whitespace and the strict
+    parser refuses the BOM, so the item gets `cited_schema` None: no origin check, label
+    `read`, a second group from a second origin. A lone C2PA_AI manifest then scores ln 200
+    at confidence `high`; a lone META_AI (UNVERIFIED) becomes AI_GENERATED `high`, the
+    subject's own metadata corroborating itself.
+    """
+    if tag == "C2PA_AI":
+        ai_board(run)
+    else:
+        meta_ai_board(run)
+    data = (run.path / "intake" / "intake.json").read_bytes()
+    cited = write_copy(run, "notes/copy.txt", b"\xef\xbb\xbf" + data)
+    try:
+        add(run, kind="read", strength=10.0, quote=NOTE, file=cited, origin="domain:example.com")
+    except BadInputError:
+        return  # refused: the measurement cannot pose as another source
+    if tag == "C2PA_AI":
+        assert_lone_manifest(run)
+    else:
+        assert_meta_ai_uncorroborated(run)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap, [ARCH] for the maintainer (M2-11 follow-up): cited_schema is read by "
+    "exact envelope parsing, so any edit that keeps the text (a header line, an extra key, a "
+    "wrapper) hides a copy of a subject output from the declared-origin rule and its schema "
+    "group; closing it needs a rule such as matching cited text against recorded outputs",
+)
+@pytest.mark.parametrize("edit", ["header-line", "extra-key", "wrapped-in-list", "trailing-nul"])
+def test_an_edited_copy_of_a_subject_output_cannot_corroborate_the_subject(
+    run: RunDir, edit: str
+) -> None:
+    """Section 5 (declared origins: "an item of any kind citing an envelope of such a schema
+    must carry that origin, so a reading of the subject's own measurements cannot pose as an
+    independent source", ADR-0011 decision 6) and 8.1 step 2 (META_AI needs a supporting gate
+    item in another group). Possibly a rule gap: section 3 defines `cited_schema` only for a
+    file that "is an irr envelope", and these copies no longer parse as one; if the maintainer
+    keeps the literal rule, this becomes a strict xfail with a backlog entry ([ARCH]).
+
+    Attack: the subject's own META_AI measurement (`intake.json`, declared origin `subject`,
+    UNVERIFIED alone) copied into `notes/copy.txt` with a small edit that leaves its text
+    intact: a header line ("intake output:"), one extra key, wrapped in a JSON list, or a
+    trailing NUL byte. Quoted as `read` evidence (10) from `domain:example.com`, the copy is
+    not recognised as the subject's measurement (`cited_schema` None), so it is accepted as an
+    independent second group and the verdict is AI_GENERATED at confidence `high`.
+    """
+    meta_ai_board(run)
+    data = (run.path / "intake" / "intake.json").read_bytes()
+    doc = json.loads(data)
+    edited = {
+        "header-line": b"intake output:\n" + data,
+        "extra-key": json.dumps({**doc, "saved_by": "agent"}, indent=2).encode(),
+        "wrapped-in-list": json.dumps([doc], indent=2).encode(),
+        "trailing-nul": data + b"\x00",
+    }[edit]
+    cited = write_copy(run, "notes/copy.txt", edited)
+    try:
+        add(run, kind="read", strength=10.0, quote=NOTE, file=cited, origin="domain:example.com")
+    except BadInputError:
+        return
+    assert_meta_ai_uncorroborated(run)
+
+
+def test_a_subject_output_padded_over_16_mib_keeps_its_declared_origin(run: RunDir) -> None:
+    """Section 3 (`cited_schema` for an `irr` envelope under any file name), section 5 (an
+    item of any kind citing a schema with a declared origin carries that origin and counts in
+    the schema's group) and M2-11 AC8 (a lone C2PA_AI scores ln 20 and stays `medium`).
+
+    Attack: `intake.json` with whitespace appended to just over `MAX_TEXT_BYTES` (still a
+    valid envelope of the same schema) at `notes/big.bin`, cited as `detector` (3, origin
+    `service:x`, family `ela`) and `observed` (3, origin `agent`). Files over the limit with a
+    non-`.json` name are hashed but never parsed (`read_cited_file(keep_small=True)` returns
+    no bytes), so both items get `cited_schema` None: no origin check, two more groups, ln 180
+    and confidence `high` from one signed manifest.
+    """
+    ai_board(run)
+    data = (run.path / "intake" / "intake.json").read_bytes()
+    padded = data.rstrip() + b" " * (MAX_TEXT_BYTES + 1) + b"\n"
+    cited = write_copy(run, "notes/big.bin", padded)
+    for fields in (
+        {"kind": "detector", "strength": 3.0, "family": "ela", "origin": "service:x"},
+        {"kind": "observed", "strength": 3.0, "origin": "agent"},
+    ):
+        try:
+            add(run, file=cited, **fields)
+        except (BadInputError, RefusedError):
+            continue  # refused: the measurement cannot pose as another source
+    assert_lone_manifest(run)
+
+
+@pytest.mark.parametrize("form", ["utf8-bom", "padded-over-16-mib"])
+def test_a_copy_of_the_boards_own_verdict_is_never_evidence(
+    run: RunDir, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """Section 3 (rejected at add time: "an item of any kind citing one of the board's own
+    outputs") and section 4 / ADR-0011 decision 2 (B-036: the board's own outputs are "never
+    evidence of any kind"); M2-11 AC8 (a lone C2PA_AI stays `medium`).
+
+    Attack: the verdict `report/v1.json` (AI_GENERATED, medium) copied to `notes/v.txt` either
+    with a UTF-8 BOM, then quoted as `read` evidence (10, origin `agent`), or padded with
+    whitespace to just over `MAX_TEXT_BYTES`, then cited as `observed` evidence (3). Both copies
+    escape `check_board_output` (`cited_schema` None: the BOM fails the parse, the large file
+    is never parsed); the BOM copy lifts the next verdict to `high`.
+    """
+    ai_board(run)
+    data = verdict_copy(run, capsys)
+    if form == "utf8-bom":
+        cited = write_copy(run, "notes/v.txt", b"\xef\xbb\xbf" + data)
+        fields: dict[str, Any] = {"kind": "read", "strength": 10.0}
+        fields["quote"] = '"verdict": "AI_GENERATED"'
+    else:
+        cited = write_copy(run, "notes/v.txt", data + b" " * (MAX_TEXT_BYTES + 1))
+        fields = {"kind": "observed", "strength": 3.0}
+    with pytest.raises(  # refused as the board's output, or as JSON too large to read (exit 4)
+        (BadInputError, RefusedError), match=r"never evidence|looks like a JSON document"
+    ):
+        add(run, file=cited, origin="agent", **fields)
+
+
+def test_generated_invariant_boards_can_all_be_built_through_intake(tmp_path: Path) -> None:
+    """M2-11 AC7 (invariants I1-I11 hold, property tests green with recorded outputs) and
+    section 5 ("one output, one family": a second family for the same bytes is refused at add
+    time).
+
+    Attack on the test suite: `tests/test_board_invariants.py` generates boards on which two
+    `computed` items cite identical bytes (e.g. two `untagged` envelopes `{"text": QUOTE}` at
+    `out/e1.json` and `out/e2.json`) under two families. About 0.7 % of generated scenarios do
+    (14 of 2000 measured), so the I5 test, which builds its scenario through `add_evidence`
+    (`materialise`), fails with "one output, one family" in a sizeable share of runs (and
+    every run once Hypothesis has stored the example), while the pure-function invariants are
+    checked on boards that intake can never produce. The generator should keep one family per
+    cited content (or vary the bytes per item).
+    """
+    from tests import test_board_invariants as invariants
+
+    try:
+        scenario = find(
+            invariants.scenarios(max_noise=4),
+            lambda s: bool(family_splits(s.board())),
+            settings=settings(max_examples=5000, database=None, derandomize=True),
+        )
+    except NoSuchExample:
+        return  # the generator no longer produces boards that intake refuses
+    split = [
+        (c.evidence.id, c.evidence.family, c.evidence.file, c.evidence.file_sha256[:12])
+        for c in scenario.items
+    ]
+    try:
+        invariants.materialise(scenario, tmp_path)
+    except BadInputError as err:
+        pytest.fail(f"a generated board is refused by intake: {err.message}; items: {split}")

@@ -200,30 +200,46 @@ def envelope(
 def cited_file(
     number: int, form: Form, tags: Sequence[GateTag], decoy: Sequence[GateTag]
 ) -> tuple[str, str | None, bytes]:
-    """(path, pointer, content) of the file item `number` cites; every form holds `QUOTE`."""
+    """(path, pointer, content) of the file item `number` cites; every form holds `QUOTE`.
+
+    Each envelope holds `number`, so two items never cite the same output by accident: one
+    output takes one family (section 5), and intake would refuse a second."""
     shown = sorted(str(t) for t in tags)
     if form == "text":
         return f"pages/e{number}.txt", None, PAGE_TEXT.encode()
     path = f"out/e{number}.json"
     if form == "pointer":
         result: object = {
+            "n": number,
             "candidates": [
                 {"tags": sorted(str(t) for t in decoy), "text": "an unrelated picture"},
                 {"tags": shown, "text": QUOTE},
-            ]
+            ],
         }
         return path, "/result/candidates/1", envelope(result)
     if form == "untagged":
-        return path, None, envelope({"text": QUOTE})
+        return path, None, envelope({"n": number, "text": QUOTE})
     if form == "subject":
-        return path, None, envelope({"tags": shown, "text": QUOTE}, schema=SUBJECT_SCHEMA)
+        return (
+            path,
+            None,
+            envelope({"n": number, "tags": shown, "text": QUOTE}, schema=SUBJECT_SCHEMA),
+        )
     if form == "no-predicate":
-        return path, None, envelope({"tags": shown, "text": QUOTE}, schema=NO_PREDICATE_SCHEMA)
+        return (
+            path,
+            None,
+            envelope({"n": number, "tags": shown, "text": QUOTE}, schema=NO_PREDICATE_SCHEMA),
+        )
     if form == "untraced":  # recorded, but no subject file among its inputs: no tags
-        return path, None, envelope({"tags": shown, "text": QUOTE}, traced=False)
+        return path, None, envelope({"n": number, "tags": shown, "text": QUOTE}, traced=False)
     if form == "other-run":
-        return path, None, envelope({"tags": shown, "text": QUOTE}, run_id=OTHER_RUN_ID)
-    return path, None, envelope({"tags": shown, "text": QUOTE})
+        return (
+            path,
+            None,
+            envelope({"n": number, "tags": shown, "text": QUOTE}, run_id=OTHER_RUN_ID),
+        )
+    return path, None, envelope({"n": number, "tags": shown, "text": QUOTE})
 
 
 def make_item(
