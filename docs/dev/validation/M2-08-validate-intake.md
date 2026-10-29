@@ -4,7 +4,7 @@
 - Prepared by: Claude, 2026-10-29
 - Run by: Maintainer, <date>
 - Windows check: `windows` workflow on `main` at `239070e`:
-  [run 17](https://github.com/mldll/is-it-really-real/actions/runs/40921845282), RESULT. The
+  [run 17](https://github.com/mldll/is-it-really-real/actions/runs/40921845282), green. The
   first run on `main` at `3746d50`
   ([run 15](https://github.com/mldll/is-it-really-real/actions/runs/40917869391)) was red
   (ffmpeg `-autorotate 1`, a `|` in a test file name) and was fixed by PR #49 before this
