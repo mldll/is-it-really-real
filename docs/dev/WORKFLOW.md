@@ -5,6 +5,7 @@
 | Role | Responsibilities |
 |---|---|
 | **Maintainer** | Approves architecture, rules and scope (`[ARCH]` tasks); runs real-data validation (`[MAINTAINER]` tasks); merges PRs that the policy leaves open |
+| **Contributor** | A collaborator with write access who runs their own Claude Code sessions on the same plan; takes regular tasks only (see "Working in parallel") |
 | **Claude** (coding sessions) | Implements tasks test-first, keeps docs current, self-reviews with subagents, opens and (per policy) merges PRs |
 
 The maintainer reviews architecture and logic, not every line of every diff. Quality is enforced by:
@@ -15,7 +16,8 @@ the `evidence-auditor` subagent for board changes.
 
 1. **Start a session** on `main` in the `irr-dev` cloud environment. Mode: Auto or Accept edits
    for regular tasks; Plan for `[ARCH]` tasks if the maintainer wants to see the plan first.
-2. **`/next-task`** selects the task, loads the spec, and implements it test-first.
+2. **`/next-task`** selects an unclaimed task, claims it, loads the spec, and implements it
+   test-first.
 3. **Self-check:** `/verify`, `reviewer` subagent, and `evidence-auditor` when the board or gates
    changed.
 4. **`/finish-task`** updates the spec and `PLAN.md`, commits, pushes, opens a PR, merges per
@@ -81,14 +83,16 @@ Goal: `main` reads as one commit per task or fix, so the maintainer can review t
 
 - **One task = one branch = one PR = one squash commit.** The repository allows squash merging
   only. Commit title: `<type>(<scope>): <summary> (<task ID>) (#<PR>)`; message: 2-4 lines.
-- Branch names: `task/<ID>-<slug>` for a plan task, `fix/<slug>` for a fix found after a task
+- Branch names: `task/<ID>` for a plan task (the branch is also the task's claim, see "Working
+  in parallel"), `fix/<slug>` for a fix found after a task
   merged (the PR names the task it fixes), `docs/<slug>` or `chore/<slug>` for work outside the
   plan. Claude creates them in any session (authorised in `CLAUDE.md`), always from the latest
   `main`.
 - Several tasks in one session: finish and merge task A's PR, then branch task B from the updated
   `main`. Never stack branches or put two tasks in one PR.
 - Commits on a branch may be small and are authored by the session (cloud sessions sign them as
-  Claude); the squash merge replaces them with one commit by the maintainer's account.
+  Claude); the squash merge replaces them with one commit by the account that merges (the
+  maintainer's or a contributor's).
 - A follow-up found during review of the same PR goes into that PR; one found after the merge
   gets its own `fix/` PR.
 - Merged branches are deleted (GitHub setting "Automatically delete head branches").
@@ -105,6 +109,42 @@ Goal: `main` reads as one commit per task or fix, so the maintainer can review t
   are recorded.
 - Exception: a PR that changes `docs/EVIDENCE-RULES.md` stays open until the maintainer approves it.
 - If a session cannot merge, it leaves the PR open and says so.
+
+## Working in parallel
+
+The maintainer and contributors may run sessions at the same time on the same plan. Each person
+uses their own Claude account and their own `irr-dev` environment (`docs/dev/DEV-SETUP.md`).
+
+**Claims.** A task is claimed by the remote branch `task/<ID>`. `scripts/dev/claim.sh take <ID>`
+creates it from `origin/main` with a unique claim commit and pushes it; git refuses a second
+claim commit on an existing branch, so only one session can win. `claim.sh list` prints the
+claimed IDs; `/next-task` skips them. The claim ends when the branch is deleted, normally by the
+squash merge.
+
+| Command | Purpose |
+|---|---|
+| `bash scripts/dev/claim.sh list` | claimed task IDs |
+| `bash scripts/dev/claim.sh role` | `maintainer` if the session's GitHub login owns the repository, else `contributor` |
+| `bash scripts/dev/claim.sh take <ID>` | claim an unchecked task; exit 3 if already claimed |
+| `bash scripts/dev/claim.sh release <ID>` | give up a claim; works from a local machine only (cloud sessions cannot delete branches) |
+
+**Who takes what.** Automatic selection in a contributor session takes only regular (untagged)
+tasks. `[ARCH]` tasks and milestone close tasks (`Mx-99`) are taken in the maintainer's sessions,
+or by a contributor session only when the maintainer names the task. `[MAINTAINER]` tasks are the
+maintainer's alone.
+
+**Merging.** Contributor sessions follow the merge policy below for their tasks. A contributor PR
+that changes `CLAUDE.md`, `.claude/`, `.github/`, `docs/dev/WORKFLOW.md`, `docs/EVIDENCE-RULES.md`
+or an ADR's status stays open for the maintainer. Before merging, every session merges the
+latest `origin/main` into its branch; conflicts in `docs/dev/PLAN.md` keep both sides.
+
+**Stale claims.** A blocked task keeps its claim (the spec says what blocks it). A task given up
+without a PR is freed by the maintainer: delete `task/<ID>` on GitHub (Branches page), or run
+`claim.sh release <ID>` on a local machine.
+
+**Parallelism comes from the plan.** Only tasks whose dependencies are merged can run in
+parallel. While the next task is `[ARCH]` or `[MAINTAINER]`, contributor sessions find nothing
+to take and stop.
 
 ## When to ask the maintainer
 

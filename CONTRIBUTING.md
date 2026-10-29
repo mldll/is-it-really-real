@@ -31,3 +31,8 @@ the agent instructions are in [`CLAUDE.md`](CLAUDE.md) and [`.claude/`](.claude/
 
 Contributions by people, with or without AI tools, follow the same rules: a clear change, tests
 that would fail without it, and green checks.
+
+Collaborators who work on the plan with their own Claude Code sessions: set up `irr-dev` as in
+[`docs/dev/DEV-SETUP.md`](docs/dev/DEV-SETUP.md), start each session with `/next-task`, and read
+"Working in parallel" in [`docs/dev/WORKFLOW.md`](docs/dev/WORKFLOW.md): tasks are claimed
+before work starts, so two sessions never take the same one.

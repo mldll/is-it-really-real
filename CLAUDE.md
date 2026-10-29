@@ -74,6 +74,11 @@ uv add --group dev <package>              # dev-only dep
 
 - Start every session with `/next-task` (or `/next-task M1-03`). It reads `docs/dev/PLAN.md`
   and the task spec and follows `docs/dev/WORKFLOW.md`. End with `/finish-task`.
+- **Several people work on the plan in parallel.** A task is claimed by the remote branch
+  `task/<ID>`, created only by `bash scripts/dev/claim.sh take <ID>`. Never work on a task another
+  session has claimed, and never start work that no claimed task covers. Contributor sessions
+  (`claim.sh role`) take only regular tasks unless the maintainer names one
+  (`docs/dev/WORKFLOW.md`, "Working in parallel").
 - **One task per session.** If context grows long, finish and commit what is complete and leave
   a clear status in the task file.
 - **Tags:** `[ARCH]` = produce the spec/decision, then stop for maintainer approval (no
@@ -108,7 +113,7 @@ uv add --group dev <package>              # dev-only dep
   "Generated with" lines (also enforced by `attribution` in `.claude/settings.json`).
 - **One task = one branch = one PR = one squash commit on `main`** (`docs/dev/WORKFLOW.md`,
   "Branches and history"). The maintainer authorises Claude to create these branches in any
-  session, including cloud sessions that were assigned a different branch: `task/<ID>-<slug>` for plan tasks,
+  session, including cloud sessions that were assigned a different branch: `task/<ID>` for plan tasks (created by `claim.sh take`),
   `fix/<slug>` for fixes found after a task merged. Each starts from the latest `main`; never
   stack a branch on an unmerged one. PR body per `/finish-task`. Never force-push `main`.
 - Several tasks per session are fine; each gets its own branch and PR, merged before the next
