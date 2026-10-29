@@ -1,6 +1,6 @@
 # M2-08: [MAINTAINER] Validate intake on real photos, AI images and a video
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M2-07
 - Read first: `docs/dev/validation/README.md`, `docs/dev/WORKFLOW.md` ("Windows check",
@@ -53,6 +53,24 @@ Verdicts on real cases (M3 and M6 validations).
 
 ## Decisions
 
+- **Gate tags are part of the runbook.** Besides `intake.md`, each input gets one `evidence add`
+  whose `gates ...` line shows the tags M2-07 computes, so the validation also covers the
+  predicate on real files. This is not a verdict; verdicts are out of scope.
+- **Pillow fallback in the same run** (`--out intake/intake-pillow.json`), with exiftool hidden
+  by filtering PATH for one terminal, so nothing has to be uninstalled. The video is skipped
+  there when winget's shim folder also holds ffmpeg.
+- **A second table for signed files** (source, platform, state, signer, summary complete, gate)
+  gives the ADR-0013 section 1 false-negative count and the M2-07 cost of incomplete
+  summaries directly.
+
+- **The Windows check found two defects first** (the first Windows run since M2-05 and M2-06):
+  newer ffmpeg builds read `-autorotate 1` as a flag and an output named `1` (keyframes failed
+  on Windows), and a test file name used `|`, which Windows refuses. Fixed in PR #49
+  (`fix/windows-ffmpeg-autorotate`) before the runbook, as WORKFLOW "Windows check" requires.
+
 ## Outcome
+
+- Runbook `docs/dev/validation/M2-08-validate-intake.md` prepared; the `windows` workflow run on
+  `main` is linked in it. Waiting for the maintainer to run it and fill in the results.
 
 ## Follow-ups
