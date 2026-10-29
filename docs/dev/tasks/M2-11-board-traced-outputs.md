@@ -107,6 +107,42 @@ Predicate errors, conflict scope, `META_AI` corroboration (M2-12). The intake pr
 - (M2-00 review) `Evidence.cited_schema` is a new required board field: a `board.json` written
   before it is refused at load with "board from an older skill version; start a new run" (a run
   uses one skill version, ADR-0013 section 8); no migration.
+- **`SCHEMA_CHANGED`.** `cited_schema` is "checked by `check` like the hash"; a mismatch can only
+  come from a hand edit of `board.json` (the bytes are unchanged, or `FILE_CHANGED` fires
+  first), so it gets its own violation code rather than borrowing `FILE_CHANGED` or
+  `GATES_CHANGED`. Documented in EVIDENCE-RULES section 9. A `computed` item without
+  `cited_schema` fails the model (the board does not load); the "older skill version" message
+  is given only when `cited_schema` is the missing field.
+- **`cited_schema` for any envelope.** It is the schema of the cited `.json` file when that file
+  parses as an `irr` envelope of any run, else None, so the origin rule and the schema group
+  apply to an envelope of another run or a hand-written one too (stricter than tracing).
+- **Untraced note channel.** The note for an untraced envelope with predicates goes into
+  `GateEvaluation.warnings`, as the "output of another run" note does (ADR-0011 decision 4), so
+  `check` reports it as a `PREDICATE_ERROR` warning. See Follow-ups for M2-12.
+- **Board schemas cited as `computed`** are refused with "the board's own output" and reported
+  as `OUTPUT_UNTRACED` (ADR-0011 decision 2: never recorded outputs); the run-ID check is
+  skipped for them so that message wins.
+- **Ledger lookup path.** `board_gates.untraced_reason` looks up `run.relative(run.path / file)`,
+  the form `RunDir.write_output` records (M2-10 follow-up). A ledger that cannot be read
+  (malformed, a link, oversized) traces nothing: refused at add time, `OUTPUT_UNTRACED` naming
+  the ledger in `check`, never a crash.
+- **Group labels** carry a prefix: `schema:<group>`, `file:<path>`; families and kinds never
+  contain `:` except `ai-detector:<name>`, so the three forms cannot collide. `register_origin`
+  takes `group=<schema>` (default the schema itself); the field in `irr.rank/1` keeps its name
+  `family_or_kind`.
+- **`register_families` / `register_origin` replace** an earlier declaration (needed to test a
+  family removed after citing, AC6); both validate their arguments (ValueError).
+- **Literal ADR decision 5 for schemas without a declared origin.** `computed` items group by
+  cited file, `detector` items by family, so a `computed` and a `detector` item of one family
+  and origin are two groups there (before: one), and two `computed` outputs at two paths with
+  one family from one origin are two groups (before: one). Under a declared-origin schema they
+  stay one group (`schema:` label for every kind). Tests that encoded the old merge now use a
+  declared-origin test schema; raised with the maintainer in the PR.
+- **Test helpers.** `tests/conftest.py`: `write_test_output` (spec), `record_test_file` (exact
+  bytes, recorded), `gate_tags_in_temp_run` (tags of a board built without a run, as `check`
+  computes them). The invariant generator gained a form for a declared-origin schema
+  (`irr.test/2`); its "no predicate" form uses `irr.test/9`, since a production schema without
+  declared families can no longer be cited as `computed`.
 
 ## Outcome
 
