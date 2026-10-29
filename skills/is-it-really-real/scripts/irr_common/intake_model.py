@@ -6,6 +6,9 @@ Pillow or numpy (`tests/test_irr_common_imports.py`). The models describe what a
 they say nothing about whether the content is genuine.
 """
 
+import math
+import re
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -202,6 +205,82 @@ class C2paSignedCapture(BaseModel):
     offset_time_original: Annotated[str, Field(pattern=OFFSET_RE)] | None
     gps_lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None
     gps_lon: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None
+
+
+# Mean radius of the Earth (IUGG), in metres, for `haversine_m` (ADR-0013 section 4).
+EARTH_RADIUS_M = 6_371_008.8
+
+
+# RFC 3339 times as signed manifests write them: date, time, 1-9 fraction digits, and a zone
+# whose hours run 00-23 and minutes 00-59 (`ISO_TIME_RE` lets `+12:75` through).
+_RFC3339 = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?"
+    r"(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+
+
+def _span(text: str) -> tuple[datetime, datetime] | None:
+    """`text` as the microsecond interval `[floor, ceil]` that holds it exactly, or None when it
+    has no valid zone or does not parse.
+
+    Python datetimes stop at microseconds while a signed time may carry nanoseconds, so a time
+    is compared through both ends: it lies in a claimed `[start, end]` (whole microseconds) when
+    `start <= floor` and `ceil <= end`. For at most 6 fraction digits both ends are the time.
+    """
+    match = _RFC3339.fullmatch(text)
+    if match is None:
+        return None
+    whole, fraction, zone = match.groups()
+    digits = (fraction or "").ljust(9, "0")
+    try:
+        floor = datetime.fromisoformat(f"{whole}.{digits[:6]}{'+00:00' if zone == 'Z' else zone}")
+        ceil = floor + timedelta(microseconds=1) if int(digits[6:]) else floor
+    except (ValueError, OverflowError):  # a day or hour out of range, or past year 9999
+        return None
+    return floor, ceil
+
+
+def _capture_texts(summary: "C2paManifestSummary") -> list[str]:
+    texts = [a.when for a in summary.actions if a.action == "c2pa.created" and a.when is not None]
+    capture = summary.signed_capture
+    if capture is not None and capture.datetime_original is not None:
+        original = capture.datetime_original
+        if ":" in original[:10] and capture.offset_time_original is not None:  # EXIF form
+            day, clock = original.split(" ")
+            original = f"{day.replace(':', '-')}T{clock}{capture.offset_time_original}"
+        texts.append(original)
+    return texts
+
+
+def signed_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime, datetime]]:
+    """The signed capture times of a manifest that carry a valid zone, each as the microsecond
+    interval `[floor, ceil]` holding it exactly (ADR-0013 section 4; see `_span`).
+
+    These are the `when` of every `c2pa.created` action and the EXIF assertion's
+    `DateTimeOriginal`, the latter combined with `OffsetTimeOriginal` when it is in EXIF form
+    (`YYYY:MM:DD HH:MM:SS`). A time without a zone, with an offset outside RFC 3339 (minutes
+    above 59, hours above 23), or that does not parse is left out (never raised), in manifest
+    order. A time is what the signing device's clock said, not proof of when the picture was
+    taken unless the signer is trusted, and an empty list says nothing about the capture time.
+    """
+    return [span for span in map(_span, _capture_texts(summary)) if span is not None]
+
+
+def signed_capture_times(summary: "C2paManifestSummary") -> list[datetime]:
+    """The signed capture times of `signed_capture_spans`, each truncated to the microsecond
+    (its floor); compare with a claim through the spans, which are exact."""
+    return [floor for floor, _ in signed_capture_spans(summary)]
+
+
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in metres between two WGS84 points, on a sphere of radius
+    `EARTH_RADIUS_M` (ADR-0013 section 4). The sphere is off from the ellipsoid by up to about
+    0.5 %, which the claim's radius must absorb; a distance says nothing about whether either
+    point is where the picture was taken."""
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi, dlambda = phi2 - phi1, math.radians(lon2 - lon1)
+    h = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return 2 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
 
 
 class C2paManifestSummary(BaseModel):

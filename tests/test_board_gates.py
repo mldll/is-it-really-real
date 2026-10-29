@@ -304,7 +304,8 @@ def everything_visible(ctx: GateContext) -> frozenset[GateTag]:
 
 def test_context_has_no_agent_chosen_fields() -> None:
     fields = set(GateContext.__dataclass_fields__)
-    assert fields == {"schema", "document", "target_object", "target", "claim_value"}
+    # The pointer is not agent wording: I9 lets tags depend on it (ADR-0013 section 5, M2-07).
+    assert fields == {"schema", "document", "target_object", "pointer", "target", "claim_value"}
 
 
 @settings(

@@ -142,7 +142,7 @@ skills/is-it-really-real/
       textnorm.py            # quote normalisation and quote-in-file checks     (M1-02)
       jsonpointer.py         # RFC 6901 JSON pointer resolution                 (M1-02)
       board_gates.py         # gate predicates, families and origins per schema; tags from traced outputs (M1-03, M2-11)
-      gates/                 # production gate predicates, one module per schema (M2, M3, M5)
+      gates/                 # production gate predicates, one module per schema: intake.py, keyframes.py (M2-07); M3, M5
       board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05); predicate errors give UNVERIFIED (M2-12)
       board_check.py         # check: cited files, pointers, quotes, traced outputs, recomputed gate tags, predicate errors (M1-06, M2-11, M2-12)
 ```

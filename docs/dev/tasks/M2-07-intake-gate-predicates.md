@@ -1,6 +1,6 @@
 # M2-07: Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
 
-- Status: ready
+- Status: done
 - Tags: none (finalises the conditions in `docs/EVIDENCE-RULES.md` section 7: the PR stays
   open until the maintainer approves)
 - Depends on: M2-06, M2-11, M2-12
@@ -117,6 +117,89 @@ M3 and M5 tags. Contradicting tags from signed capture times (`docs/dev/IDEAS.md
 
 ## Decisions
 
+- **`GateContext.pointer`** (new field). The predicate must tag only `/result/files/<i>`, and the
+  context had no pointer; I9 already lets tags depend on it. The two tests that pin the
+  context's fields now include it.
+- **Subject check on path and sha256.** The record's `path` and `sha256` must both appear as one
+  entry of the envelope's `inputs`, under `input/` (the spec names the sha256; intake writes both).
+- **Incomplete summaries give no C2PA tag** (M2-03 follow-up): `truncated`, `dropped > 0`, or a
+  chain that cannot be walked (a fork, a cycle, more than 16 manifests). `META_AI` is not
+  affected: a cut summary can only hide declarations.
+- **Chain length:** at most 16 manifests, the active one included (a chain of 16 still gives
+  `C2PA_AI`, 17 gives nothing; AC1). A `parentOf` ingredient without a manifest (M2-03
+  `ingredients_without_manifest`) leaves the chain `open`: no `C2PA_AI` (the origin is
+  unknown), but it does not block `C2PA_CAPTURE`.
+- **`source-types.json` is not hashed into the record.** The predicate reads the installed sets
+  when it evaluates, so a change of the sets changes the recomputed tags (`GATES_CHANGED`)
+  without a third hash in `tools`.
+- **Hash caching:** the AI-rules hash is cached per path, modification time and size; the trust
+  hash per anchor text (`c2pa_trust.load_trust_anchors()` is called through the module on every
+  evaluation). Both are filled on first use, never at import, so the anchor monkeypatch of the
+  tests reaches `read_c2pa` and the predicate alike and AC13 can change the files under a run.
+- **`AI_RULES_PATH`** is defined in `gates/intake.py` (`metadata.py` imports Pillow);
+  `test_ai_rules_path_is_the_one_metadata_applies` pins it to `metadata.RULES_PATH`.
+- **`irr.keyframes/1`** counts in the `irr.intake/1` group (`register_origin(..., group=...)`),
+  as the M2-11 notes state, so quoting `keyframes.json` adds no second group.
+- **Signed times are compared exactly** (evidence-auditor). `signed_capture_spans` parses each
+  time against RFC 3339 itself (offset hours 00-23, minutes 00-59; `datetime.fromisoformat`
+  read `+12:75` as `+13:15`) and holds it as the microsecond interval `[floor, ceil]`, so a time
+  with nanoseconds (intake keeps 9 digits) is in `[start, end]` only when it truly is (a time
+  900 ns after the end matched before). It never raises: a time without a valid zone, or that
+  does not parse or overflows, is left out (an exception would be a predicate error, ADR-0012).
+  `signed_capture_times` (the spec's helper) returns the floors.
+
 ## Outcome
 
+- Status: done. The maintainer approved the final conditions in `docs/EVIDENCE-RULES.md`
+  section 7 and the section 5 wording, including the five additions beyond ADR-0013 listed
+  under Decisions, on 2026-10-29 (PR #48). The six [ARCH] questions stay open (Follow-ups).
+- `irr_common/gates/intake.py` (`intake_tags`, families `c2pa`/`metadata`/`jpeg`, origin
+  `subject`), `irr_common/gates/keyframes.py` (origin `subject`, intake group),
+  `GateContext.pointer`, and `intake_model.signed_capture_spans`/`signed_capture_times`/
+  `haversine_m`. Docs: EVIDENCE-RULES sections 5 and 7, ARCHITECTURE, TESTING, a walkthrough
+  note.
+- Beyond the spec (see Decisions): no C2PA tag from an incomplete summary or an unwalkable chain;
+  "16 links" read as 16 manifests; the subject check matches path and sha256; an open chain does
+  not block `C2PA_CAPTURE`; exact signed-time comparison.
+- Tests: `tests/test_gates_intake.py` (all criteria, end to end on signed fixtures, subprocess
+  import check); seven mutations of the predicate were each caught.
+- Reviewer: no functional defects; non-blocking test gaps and notes fixed (source types only at
+  store level, plain-parent fork, open chain, fixed Earth radius, broken-install message).
+- Evidence auditor (`tests/adversarial/test_gates_intake_attacks.py`): two successful attacks on
+  the time match (sub-microsecond end, offset `+12:75`), both fixed; nine strict xfails for
+  questions the rules as written allow (Follow-ups). Copies, other runs, pointer spellings,
+  label and chain tricks, poles and the antimeridian, and ordinary real output held.
+
 ## Follow-ups
+
+- [ARCH] (M3-00, with B-049) `C2PA_CAPTURE` checks source types only by exact URI: an `https`
+  or trailing-slash spelling of `compositeWithTrainedAlgorithmicMedia` on a trusted edit does
+  not block the capture tag (`AUTHENTIC`). Strict xfail
+  `test_capture_with_a_generative_edit_in_another_spelling_is_not_authentic`. Option: normalise
+  IPTC URIs (scheme, trailing slash) in the reader or the predicate.
+- [ARCH] (M3-00) Only AI-involved types block `C2PA_CAPTURE`: a declared `compositeSynthetic` or
+  `algorithmicMedia` edit of a trusted capture still reaches `AUTHENTIC`. Strict xfail
+  `test_capture_with_a_declared_synthetic_edit_is_not_authentic`. Decide with `LOCAL_EDIT` and
+  `C2PA_AI_EDIT` what a signed non-capture source type in a capture's store means.
+- [ARCH] (M3-00) `C2PA_CAPTURE` ignores the health of the store's other manifests: a trusted
+  capture that lists a self-signed `parentOf` parent or `componentOf` part
+  (`signingCredential.untrusted`) still reaches `AUTHENTIC`; a capture with any `parentOf`
+  ingredient is itself odd (reviewer). Strict xfail
+  `test_capture_listing_a_self_signed_parent_or_part_is_not_authentic`. Option: no capture tag
+  when the active manifest has a `parentOf` ingredient, or when any ingredient has failures.
+- [ARCH] (M3-00) A signed `DateTimeOriginal` with its own zone wins over a disagreeing
+  `OffsetTimeOriginal`. Strict xfail `test_signed_exif_time_whose_offset_field_disagrees_does_not_match`.
+  Option: drop both, or require them to agree.
+- [ARCH] (M6-00, with B-046) An agent can cite an intake record made without exiftool (Pillow
+  fallback, fewer fields, possibly no XMP declaration) and so avoid the `META_AI` that would
+  conflict with a signed capture. Strict xfail
+  `test_conflict_escaped_by_citing_the_measurement_without_exiftool`. Option: the predicate
+  gives no `C2PA_CAPTURE` from a record with `metadata.extractor != "exiftool"`, or `verdict`
+  re-runs intake (B-046).
+- [ARCH] (M6-00) A board with several subject files: citing the capture record of one file gives
+  `AUTHENTIC` while another file's record declares AI. Strict xfail
+  `test_conflict_escaped_in_a_two_file_subject`. EVIDENCE-RULES section 1 defines one image or
+  one video; decide whether `init` refuses several images, or the conflict check reads every
+  subject file's record.
+- (M2-08) Measure how often real files have `truncated` or `dropped > 0` summaries, which now
+  cost the C2PA tags (M2-03 follow-up, `ACTION_RE` lowercase).

@@ -82,8 +82,9 @@ class GateContext:
     """What a predicate may look at; every container in it is read-only.
 
     `document` is the cited envelope (dicts as read-only mappings, lists as tuples) and
-    `target_object` the object at the evidence's pointer, or the envelope's `result` when the
-    evidence has no pointer. `target` names the claim (or hypothesis) the evidence is about,
+    `target_object` the object at the evidence's `pointer`, or the envelope's `result` when the
+    evidence has no pointer (`pointer` None), so a predicate can tag only the objects its schema
+    defines (ADR-0013 section 5). `target` names the claim (or hypothesis) the evidence is about,
     and `claim_value` is that claim's (frozen) value: a `TimeValue` for a time claim, a
     `PlaceValue` for a place claim, None for other claims, claims without a value and
     hypotheses. Deliberately absent (invariant I9: tags depend on the file, the pointer and the
@@ -95,6 +96,7 @@ class GateContext:
     schema: str
     document: Mapping[str, Any]
     target_object: Any
+    pointer: str | None
     target: str
     claim_value: ClaimValue | None
 
@@ -345,6 +347,7 @@ def evaluate_gate_bytes(
             schema=schema,
             document=_freeze(document),
             target_object=_freeze(target_object),
+            pointer=evidence.pointer,
             target=evidence.target,
             # Only the target claim's value: neither its wording nor another claim may change
             # this item's tags (I9).

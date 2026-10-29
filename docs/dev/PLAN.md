@@ -52,7 +52,7 @@ listed in the order they run (IDs stay stable).
 - [x] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
 - [x] M2-11 Board accepts only traced outputs; one group per output; families and origins declared per schema (ADR-0011)
 - [x] M2-12 Board rules for the first predicates: predicate errors, conflict scope, META_AI corroboration, pointers (ADR-0012, ADR-0013)
-- [ ] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
+- [x] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
 - [ ] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video
 - [ ] M2-99 Close milestone (harvest decisions and follow-ups, archive specs)
 

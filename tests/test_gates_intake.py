@@ -1,0 +1,1101 @@
+"""Tests for the `irr.intake/1` gate predicate: irr_common.gates.intake (task M2-07).
+
+One section per acceptance criterion. Table tests write intake records through
+`RunDir.write_output` (traced to the subject) and evaluate them as `check` does
+(`evaluate_gate_bytes`); the end-to-end tests run `board.py init`, `intake.py`,
+`board.py evidence add` and `board.py verdict` in-process on C2PA-signed fixtures, with the test
+CA made trusted through the one anchor loader `c2pa_trust.load_trust_anchors` (M2-03).
+"""
+
+import hashlib
+import itertools
+import json
+import math
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import board
+import intake
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+from irr_common import c2pa_trust
+from irr_common.board_gates import (
+    GateEvaluation,
+    GateTag,
+    declared_families,
+    declared_origin,
+    evaluate_gate_bytes,
+    origin_group,
+    registered_schemas,
+)
+from irr_common.board_model import (
+    KIND_CAPS,
+    Board,
+    Evidence,
+    PlaceValue,
+    Subject,
+    TimeValue,
+    add_claim,
+)
+from irr_common.board_store import load_board, save_board
+from irr_common.cli import run_main
+from irr_common.envelope import InputRef, UntrustedText
+from irr_common.gates import intake as gate
+from irr_common.intake_model import EARTH_RADIUS_M, C2paManifestSummary, haversine_m
+from irr_common.intake_model import signed_capture_spans as capture_spans
+from irr_common.intake_model import signed_capture_times as capture_times
+from irr_common.rundir import RunDir
+
+from tests.conftest import SCRIPTS_DIR, write_test_output
+from tests.fixtures.c2pa_fixtures import (
+    CAPTURE_EXIF,
+    CAPTURE_WHEN,
+    SigningCa,
+    actions,
+    make_ca,
+    sign,
+)
+from tests.fixtures.make_fixtures import MediaFixtures
+
+SCHEMA = "irr.intake/1"
+RUN_ID = "20260304T050607Z-0123abcd"
+ST = "http://cv.iptc.org/newscodes/digitalsourcetype/"
+CAPTURE = ST + "digitalCapture"
+COMPUTATIONAL = ST + "computationalCapture"
+AI = ST + "trainedAlgorithmicMedia"
+COMPOSITE = ST + "compositeWithTrainedAlgorithmicMedia"
+FILM = ST + "negativeFilm"
+SUBJECT_BYTES = b"\x89PNG fake subject bytes"
+SUBJECT = InputRef(path="input/subject.png", sha256=hashlib.sha256(SUBJECT_BYTES).hexdigest())
+C = GateTag
+NONE: frozenset[GateTag] = frozenset()
+# Claims of the table board (`table_board`): C1 time, C2 place circle, C3 place name only,
+# C4 event, C5 source, C6 other, C7 time without value.
+TIME_CLAIM, PLACE_CLAIM = "C1", "C2"
+CENTRE = (46.2, 6.15)
+WHEN_INSIDE = "2024-05-17T12:59:00Z"  # C1 is [12:00Z, 13:00Z]
+WHEN_OUTSIDE = "2024-05-17T13:01:00Z"  # one minute after the end
+
+
+# --- Record builders ---------------------------------------------------------------------------
+
+
+def act(
+    name: str = "c2pa.created", dst: str | None = None, when: str | None = None
+) -> dict[str, Any]:
+    return {"action": name, "digital_source_type": dst, "when": when, "software_agent": None}
+
+
+def manifest(
+    label: str,
+    *acts: dict[str, Any],
+    relationship: str = "active",
+    parent: str | None = None,
+    failures: Sequence[str] = (),
+    capture: dict[str, Any] | None = None,
+    plain: Sequence[str] = (),
+) -> dict[str, Any]:
+    return {
+        "label": label,
+        "relationship": relationship,
+        "parent_label": parent,
+        "failure_codes": list(failures),
+        "claim_generator": None,
+        "signer_issuer": None,
+        "signer_common_name": None,
+        "signature_time": None,
+        "actions": list(acts),
+        "signed_capture": capture,
+        "ingredients_without_manifest": list(plain),
+    }
+
+
+def signed(
+    *,
+    exif: str | None = None,
+    offset: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+) -> dict[str, Any]:
+    return {
+        "datetime_original": exif,
+        "offset_time_original": offset,
+        "gps_lat": lat,
+        "gps_lon": lon,
+    }
+
+
+def store(
+    state: str | None = "Trusted",
+    active: dict[str, Any] | None = None,
+    ingredients: Sequence[dict[str, Any]] = (),
+    *,
+    truncated: bool = False,
+    dropped: int = 0,
+    present: bool = True,
+) -> dict[str, Any]:
+    manifests = [*([active] if active else []), *ingredients]
+    types = {a["digital_source_type"] for m in manifests for a in m["actions"]}
+    return {
+        "present": present,
+        "embedded": True if present else None,
+        "remote_url": None,
+        "validation_state": state if present else None,
+        "failure_codes": sorted({c for m in manifests for c in m["failure_codes"]}),
+        "read_error": None,
+        "active": active,
+        "ingredients": list(ingredients),
+        "source_types": sorted(t for t in types if t),
+        "dropped": dropped,
+        "sdk_version": "0.91.0",
+        "trust_list_sha256": gate.installed_trust_sha256(),
+        "truncated": truncated,
+    }
+
+
+NO_STORE: Callable[[], dict[str, Any]] = lambda: store(None, present=False)  # noqa: E731 - a factory, read once per row
+
+
+def declaration(rule: str = "xmp-digital-source-type") -> dict[str, Any]:
+    fields = {
+        "xmp-digital-source-type": "XMP-iptcExt:DigitalSourceType",
+        "png-parameters": "PNG:Parameters",
+        "png-prompt-workflow": "PNG:Prompt",
+    }
+    return {"rule": rule, "field": fields[rule], "value": {"text": "declared", "untrusted": True}}
+
+
+def record(
+    c2pa: dict[str, Any] | None = None,
+    declarations: Sequence[dict[str, Any]] = (),
+    *,
+    path: str = SUBJECT.path,
+    sha256: str = SUBJECT.sha256,
+) -> dict[str, Any]:
+    return {
+        "path": path,
+        "sha256": sha256,
+        "bytes": len(SUBJECT_BYTES),
+        "media_type": "image/png",
+        "image": None,
+        "thumbnail": None,
+        "metadata": {
+            "extractor": "exiftool",
+            "exiftool_version": "12.76",
+            "capture": {},
+            "xmp_digital_source_types": [],
+            "ai_declarations": list(declarations),
+            "tags": {},
+            "truncated": False,
+            "dropped": 0,
+            "notes": [],
+        },
+        "c2pa": NO_STORE() if c2pa is None else c2pa,
+        "jpeg": None,
+        "keyframes": None,
+        "keyframe_count": None,
+        "notes": [],
+    }
+
+
+def result(*files: dict[str, Any], tools: dict[str, Any] | None = None) -> dict[str, Any]:
+    default = {
+        "exiftool": "12.76",
+        "ffmpeg": None,
+        "c2pa_sdk": "0.91.0",
+        "trust_list_sha256": gate.installed_trust_sha256(),
+        "ai_rules_sha256": gate.installed_ai_rules_sha256(),
+    }
+    return {"files": list(files), "tools": {**default, **(tools or {})}}
+
+
+def capture_store(*extra: dict[str, Any], state: str = "Trusted", **fields: Any) -> dict[str, Any]:
+    """A store whose active manifest records a camera capture (signed `when` inside C1)."""
+    return store(
+        state,
+        manifest("urn:active", act(dst=CAPTURE, when=WHEN_INSIDE), *extra),
+        **fields,
+    )
+
+
+def ai_store(state: str = "Trusted", failures: Sequence[str] = ()) -> dict[str, Any]:
+    return store(state, manifest("urn:active", act(dst=AI), failures=failures))
+
+
+def edited_ai_chain(*, root_failures: Sequence[str] = (), plain: bool = False) -> dict[str, Any]:
+    """An AI-generated root edited by a trusted editor: active `c2pa.edited`, `parentOf` root."""
+    root = manifest(
+        "urn:root",
+        act(dst=AI),
+        relationship="parentOf",
+        parent="urn:active",
+        failures=root_failures,
+    )
+    active = manifest("urn:active", act("c2pa.edited"), plain=["parentOf"] if plain else [])
+    return store("Trusted", active, [] if plain else [root])
+
+
+def long_chain(links: int, *, root: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A chain of `links` manifests, the active one first, ending in an AI-created root."""
+    labels = [f"urn:m{i}" for i in range(links)]
+    active = manifest(labels[0], act(dst=CAPTURE), act("c2pa.edited"))
+    chain = [
+        manifest(labels[i], act("c2pa.edited"), relationship="parentOf", parent=labels[i - 1])
+        for i in range(1, links - 1)
+    ]
+    chain.append(
+        root or manifest(labels[-1], act(dst=AI), relationship="parentOf", parent=labels[-2])
+    )
+    return store("Trusted", active, chain)
+
+
+# --- The table run ----------------------------------------------------------------------------
+
+
+def table_board() -> Board:
+    board_ = Board(
+        mode="media",
+        run_id=RUN_ID,
+        revision=0,
+        subject=Subject(files=[SUBJECT], claimed_context=UntrustedText(text="A photo")),
+    )
+    time = TimeValue.model_validate({"start": "2024-05-17T12:00Z", "end": "2024-05-17T13:00Z"})
+    place = PlaceValue(lat=CENTRE[0], lon=CENTRE[1], radius_m=1000.0)
+    for kind, value in [
+        ("time", time),
+        ("place", place),
+        ("place", PlaceValue(name="Lausanne")),
+        ("event", None),
+        ("source", None),
+        ("other", None),
+        ("time", None),
+    ]:
+        board_, _ = add_claim(board_, kind, f"A {kind} claim.", value)  # type: ignore[arg-type]
+    return board_
+
+
+@pytest.fixture(scope="module")
+def table_run(tmp_path_factory: pytest.TempPathFactory) -> RunDir:
+    path = tmp_path_factory.mktemp("gates") / RUN_ID
+    path.mkdir()
+    run = RunDir.open(path)
+    (path / "input").mkdir()
+    (path / "input" / "subject.png").write_bytes(SUBJECT_BYTES)
+    save_board(run, table_board(), expected_revision=0)
+    return run
+
+
+_COUNTER = itertools.count()
+
+
+def evidence_for(
+    rel: str, data: bytes, *, pointer: str | None, target: str, **fields: Any
+) -> Evidence:
+    values: dict[str, Any] = {
+        "id": "E1",
+        "target": target,
+        "direction": "supports",
+        "kind": "computed",
+        "strength": 20.0,
+        "file": rel,
+        "file_sha256": hashlib.sha256(data).hexdigest(),
+        "cited_schema": SCHEMA,
+        "pointer": pointer,
+        "origin": "subject",
+        "family": "c2pa",
+        "why": "The intake record of the subject file.",
+    }
+    values.update(fields)
+    return Evidence.model_validate(values)
+
+
+def evaluate(
+    run: RunDir,
+    doc: dict[str, Any],
+    *,
+    pointer: str | None = "/result/files/0",
+    target: str = "H:authentic",
+    inputs: Sequence[InputRef] | None = None,
+) -> GateEvaluation:
+    rel = f"intake/t{next(_COUNTER)}.json"
+    write_test_output(run, rel, doc, schema=SCHEMA, inputs=inputs)
+    data = (run.path / rel).read_bytes()
+    item = evidence_for(rel, data, pointer=pointer, target=target)
+    return evaluate_gate_bytes(data, item, load_board(run), run)
+
+
+def tags(run: RunDir, rec: dict[str, Any], target: str = "H:authentic") -> frozenset[GateTag]:
+    found = evaluate(run, result(rec), target=target)
+    assert found.warnings == (), found.warnings
+    return found.tags
+
+
+# --- Registration (deliverables) ----------------------------------------------------------------
+
+
+def test_intake_schema_declares_predicate_families_and_origin() -> None:
+    assert SCHEMA in registered_schemas()
+    assert declared_families(SCHEMA) == frozenset({"c2pa", "metadata", "jpeg"})
+    assert declared_origin(SCHEMA) == "subject"
+    assert origin_group(SCHEMA) == SCHEMA
+
+
+def test_keyframes_schema_declares_only_its_origin_in_the_intake_group() -> None:
+    assert "irr.keyframes/1" not in registered_schemas()
+    assert declared_families("irr.keyframes/1") == frozenset()
+    assert declared_origin("irr.keyframes/1") == "subject"
+    assert origin_group("irr.keyframes/1") == SCHEMA
+
+
+def test_ai_rules_path_is_the_one_metadata_applies() -> None:
+    from irr_common import metadata
+
+    assert gate.AI_RULES_PATH == metadata.RULES_PATH
+    assert gate.installed_ai_rules_sha256() == metadata.ai_rules_sha256()
+    assert gate.installed_trust_sha256() == c2pa_trust.trust_anchors_sha256()
+
+
+# --- AC1: C2PA_AI and C2PA_CAPTURE, condition by condition ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("c2pa", "expected"),
+    [
+        pytest.param(lambda: capture_store(), {C.C2PA_CAPTURE}, id="trusted-capture"),
+        pytest.param(
+            lambda: store("Trusted", manifest("urn:a", act(dst=COMPUTATIONAL))),
+            {C.C2PA_CAPTURE},
+            id="computational-capture",
+        ),
+        pytest.param(lambda: capture_store(state="Valid"), NONE, id="capture-valid-untrusted"),
+        pytest.param(lambda: capture_store(state="Invalid"), NONE, id="capture-invalid"),
+        pytest.param(
+            lambda: store("Trusted", manifest("urn:a", act("c2pa.opened", dst=CAPTURE))),
+            NONE,
+            id="capture-without-created",
+        ),
+        pytest.param(
+            lambda: store("Trusted", manifest("urn:a", act(dst=FILM))), NONE, id="negative-film"
+        ),
+        pytest.param(
+            lambda: store(
+                "Trusted",
+                manifest("urn:a", act(dst=CAPTURE)),
+                [manifest("urn:i", act(dst=AI), relationship="componentOf", parent="urn:a")],
+            ),
+            NONE,
+            id="capture-with-ai-component",
+        ),
+        pytest.param(
+            lambda: store(
+                "Trusted",
+                manifest("urn:a", act(dst=CAPTURE)),
+                [manifest("urn:i", act(dst=COMPOSITE), relationship="inputTo", parent="urn:a")],
+            ),
+            NONE,
+            id="capture-with-composite-input",
+        ),
+        pytest.param(
+            lambda: capture_store(act("c2pa.edited", dst=COMPOSITE)), NONE, id="composite-edit"
+        ),
+        pytest.param(lambda: capture_store(act("c2pa.edited", dst=AI)), NONE, id="ai-type-edit"),
+        pytest.param(lambda: capture_store(truncated=True), NONE, id="capture-truncated"),
+        pytest.param(lambda: capture_store(dropped=1), NONE, id="capture-dropped"),
+        pytest.param(lambda: ai_store(), {C.C2PA_AI}, id="trusted-ai"),
+        pytest.param(lambda: ai_store("Valid"), {C.META_AI}, id="ai-valid-is-meta"),
+        pytest.param(lambda: ai_store("Invalid"), {C.META_AI}, id="ai-invalid-is-meta"),
+        pytest.param(
+            lambda: store("Trusted", manifest("urn:a", act("c2pa.opened", dst=AI))),
+            NONE,
+            id="ai-without-created",
+        ),
+        pytest.param(
+            lambda: store("Trusted", manifest("urn:a", act(dst=COMPOSITE))),
+            NONE,
+            id="composite-created",
+        ),
+        pytest.param(
+            lambda: store("Trusted", manifest("urn:a", act(dst=AI)), truncated=True),
+            NONE,
+            id="ai-truncated",
+        ),
+        pytest.param(lambda: edited_ai_chain(), {C.C2PA_AI}, id="ai-root-edited-by-trusted-editor"),
+        pytest.param(
+            lambda: edited_ai_chain(root_failures=["signingCredential.untrusted"]),
+            {C.META_AI},
+            id="ai-root-untrusted-link",
+        ),
+        pytest.param(
+            lambda: edited_ai_chain(root_failures=["assertion.dataHash.mismatch"]),
+            {C.META_AI},
+            id="ai-root-invalid-link",
+        ),
+        pytest.param(lambda: edited_ai_chain(plain=True), NONE, id="plain-file-parent"),
+        pytest.param(lambda: long_chain(gate.MAX_CHAIN), {C.C2PA_AI}, id="chain-of-16"),
+        pytest.param(lambda: long_chain(gate.MAX_CHAIN + 1), NONE, id="chain-of-17"),
+    ],
+)
+def test_c2pa_conditions(
+    table_run: RunDir, c2pa: Callable[[], dict[str, Any]], expected: set[GateTag]
+) -> None:
+    assert tags(table_run, record(c2pa())) == frozenset(expected)
+
+
+def test_real_photo_with_an_ai_component_is_neither_ai_nor_capture(table_run: RunDir) -> None:
+    component = manifest("urn:i", act(dst=AI), relationship="componentOf", parent="urn:a")
+    found = tags(
+        table_run, record(store("Trusted", manifest("urn:a", act(dst=CAPTURE)), [component]))
+    )
+    assert found == NONE  # the component is not on the chain; its trusted AI type blocks capture
+
+
+def test_source_type_listed_only_for_the_store_blocks_capture(table_run: RunDir) -> None:
+    """`source_types` is the reader's union over the store; an AI-involved type there blocks
+    the capture tag even when no summarised action carries it."""
+    c2pa = {**capture_store(), "source_types": [CAPTURE, COMPOSITE]}
+    assert tags(table_run, record(c2pa)) == NONE
+
+
+def test_fork_of_a_manifest_parent_and_a_plain_parent_gives_no_c2pa_tag(table_run: RunDir) -> None:
+    root = manifest("urn:p", act(dst=AI), relationship="parentOf", parent="urn:a")
+    fork = store("Trusted", manifest("urn:a", act("c2pa.edited"), plain=["parentOf"]), [root])
+    assert tags(table_run, record(fork)) == NONE
+
+
+def test_open_chain_does_not_block_a_capture(table_run: RunDir) -> None:
+    """A plain-file `parentOf` parent leaves the chain open: no C2PA_AI from it, but the active
+    manifest's signed capture still counts (Decisions)."""
+    c2pa = store("Trusted", manifest("urn:a", act(dst=CAPTURE), plain=["parentOf"]))
+    assert tags(table_run, record(c2pa)) == {C.C2PA_CAPTURE}
+
+
+def test_chain_with_a_fork_or_a_cycle_gives_no_c2pa_tag(table_run: RunDir) -> None:
+    fork = store(
+        "Trusted",
+        manifest("urn:a", act("c2pa.edited")),
+        [
+            manifest("urn:p", act(dst=AI), relationship="parentOf", parent="urn:a"),
+            manifest("urn:q", act(dst=AI), relationship="parentOf", parent="urn:a"),
+        ],
+    )
+    cycle = store(
+        "Trusted",
+        manifest("urn:a", act("c2pa.edited")),
+        [
+            manifest("urn:p", act(dst=AI), relationship="parentOf", parent="urn:a"),
+            manifest("urn:a", act(dst=AI), relationship="parentOf", parent="urn:p"),
+        ],
+    )
+    assert tags(table_run, record(fork)) == NONE
+    assert tags(table_run, record(cycle)) == NONE
+
+
+def test_long_chain_also_blocks_the_capture_of_its_active_manifest(table_run: RunDir) -> None:
+    """A capture on an active manifest whose chain cannot be walked: the summary may hold more
+    than intake read, so no C2PA tag at all (AC1, last clause)."""
+    film = manifest(f"urn:m{gate.MAX_CHAIN}", act(dst=FILM), relationship="parentOf",
+                    parent=f"urn:m{gate.MAX_CHAIN - 1}")  # fmt: skip
+    assert tags(table_run, record(long_chain(gate.MAX_CHAIN, root=None))) == {C.C2PA_AI}
+    assert tags(table_run, record(long_chain(gate.MAX_CHAIN + 1, root=film))) == NONE
+
+
+# --- AC2: META_AI ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "rule", ["xmp-digital-source-type", "png-parameters", "png-prompt-workflow"]
+)
+def test_meta_ai_for_each_declaration_rule(table_run: RunDir, rule: str) -> None:
+    """Any declaration intake recorded gives META_AI; whether a file's fields match a rule is
+    `irr_common.metadata`'s job, tested in `tests/test_irr_common_metadata.py` (M2-02)."""
+    assert tags(table_run, record(declarations=[declaration(rule)])) == {C.META_AI}
+
+
+@pytest.mark.parametrize(
+    ("c2pa", "expected"),
+    [
+        pytest.param(lambda: ai_store("Valid"), {C.META_AI}, id="untrusted-ai-created"),
+        pytest.param(lambda: ai_store(), {C.C2PA_AI}, id="trusted-ai-created"),
+        pytest.param(
+            lambda: store("Valid", manifest("urn:a", act(dst=CAPTURE), act("c2pa.edited", dst=AI))),
+            NONE,
+            id="untrusted-ai-edit",
+        ),
+        pytest.param(
+            lambda: store(
+                "Valid", manifest("urn:a", act(dst=CAPTURE), act("c2pa.edited", dst=COMPOSITE))
+            ),
+            NONE,
+            id="untrusted-composite-edit",
+        ),
+        pytest.param(
+            lambda: store("Valid", manifest("urn:a", act(dst=COMPOSITE))),
+            NONE,
+            id="untrusted-composite-created",
+        ),
+        pytest.param(
+            lambda: capture_store(act("c2pa.edited", dst=AI)), NONE, id="trusted-ai-edit-blocks"
+        ),
+        pytest.param(
+            lambda: capture_store(act("c2pa.edited", dst=COMPOSITE)),
+            NONE,
+            id="trusted-composite-edit-blocks",
+        ),
+        pytest.param(
+            lambda: store(
+                "Trusted",
+                manifest("urn:a", act(dst=CAPTURE)),
+                [
+                    manifest(
+                        "urn:i",
+                        act(dst=AI),
+                        relationship="componentOf",
+                        parent="urn:a",
+                        failures=["signingCredential.untrusted"],
+                    )
+                ],
+            ),
+            {C.META_AI},
+            id="failed-ai-ingredient-in-trusted-store",
+        ),
+        pytest.param(
+            lambda: {**ai_store("Valid"), "validation_state": None, "embedded": False},
+            {C.META_AI},
+            id="remote-store-not-fetched",
+        ),
+    ],
+)
+def test_meta_ai_from_manifests(
+    table_run: RunDir, c2pa: Callable[[], dict[str, Any]], expected: set[GateTag]
+) -> None:
+    assert tags(table_run, record(c2pa())) == frozenset(expected)
+
+
+def test_no_store_and_no_declaration_gives_no_tags(table_run: RunDir) -> None:
+    assert tags(table_run, record()) == NONE
+
+
+# --- AC3: a trusted capture and an AI declaration together ---------------------------------------
+
+
+def test_capture_and_declaration_give_both_tags_and_the_board_a_conflict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rec = record(capture_store(), [declaration()])
+    run = cli_run(tmp_path, capsys)
+    write_test_output(run, "intake/intake.json", result(rec), schema=SCHEMA)
+    add_item(run, capsys, "H:authentic")
+    board_ = load_board(run)
+    assert board_.evidence[0].gate_tags == [C.C2PA_CAPTURE, C.META_AI]
+    out = verdict(run, capsys)
+    assert out["integrity"] == "CONFLICT"
+    assert out["verdict"] == "UNVERIFIED"
+
+
+# --- AC4 and AC5: the claim-value match of C2PA_CAPTURE --------------------------------------
+
+
+def time_store(**capture: Any) -> dict[str, Any]:
+    when = capture.pop("when", None)
+    return store(
+        "Trusted",
+        manifest(
+            "urn:a", act(dst=CAPTURE, when=when), capture=signed(**capture) if capture else None
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("c2pa", "expected"),
+    [
+        pytest.param(lambda: time_store(when=WHEN_INSIDE), True, id="when-inside"),
+        pytest.param(lambda: time_store(when="2024-05-17T12:00:00Z"), True, id="when-at-start"),
+        pytest.param(lambda: time_store(when="2024-05-17T13:00:00Z"), True, id="when-at-end"),
+        pytest.param(lambda: time_store(when=WHEN_OUTSIDE), False, id="when-one-minute-out"),
+        pytest.param(
+            lambda: time_store(exif="2024:05:17 14:30:00", offset="+02:00"),
+            True,
+            id="exif-with-offset",
+        ),
+        pytest.param(
+            lambda: time_store(exif="2024:05:17 12:30:00"), False, id="exif-without-offset"
+        ),
+        pytest.param(
+            lambda: time_store(when=WHEN_INSIDE, exif="2024-05-17T15:30:00+02:00"),
+            False,
+            id="mixed-inside-and-outside",
+        ),
+        pytest.param(
+            lambda: time_store(when=WHEN_INSIDE, exif="2024:05:17 23:00:00"),
+            True,
+            id="zoneless-exif-ignored",
+        ),
+        pytest.param(lambda: time_store(), False, id="no-signed-time"),
+    ],
+)
+def test_time_claim_match(
+    table_run: RunDir, c2pa: Callable[[], dict[str, Any]], expected: bool
+) -> None:
+    found = tags(table_run, record(c2pa()), target=TIME_CLAIM)
+    assert found == (frozenset({C.C2PA_CAPTURE}) if expected else NONE)
+    assert tags(table_run, record(c2pa()), target="H:authentic") == {C.C2PA_CAPTURE}
+
+
+def north_of_centre(metres: float) -> float:
+    return CENTRE[0] + math.degrees(metres / EARTH_RADIUS_M)
+
+
+@pytest.mark.parametrize(
+    ("capture", "target", "expected"),
+    [
+        pytest.param({"lat": north_of_centre(999), "lon": CENTRE[1]}, PLACE_CLAIM, True, id="999m"),
+        pytest.param(
+            {"lat": north_of_centre(1001), "lon": CENTRE[1]}, PLACE_CLAIM, False, id="1001m"
+        ),
+        pytest.param({"lat": CENTRE[0], "lon": CENTRE[1]}, "C3", False, id="name-only-claim"),
+        pytest.param({}, PLACE_CLAIM, False, id="no-signed-gps"),
+        pytest.param({"lat": CENTRE[0]}, PLACE_CLAIM, False, id="latitude-only"),
+    ],
+)
+def test_place_claim_match(
+    table_run: RunDir, capture: dict[str, float], target: str, expected: bool
+) -> None:
+    rec = record(time_store(when=WHEN_INSIDE, **capture))
+    assert tags(table_run, rec, target=target) == (
+        frozenset({C.C2PA_CAPTURE}) if expected else NONE
+    )
+
+
+def test_haversine_is_metres_on_the_mean_sphere() -> None:
+    assert EARTH_RADIUS_M == 6_371_008.8  # ADR-0013 section 4
+    assert haversine_m(*CENTRE, *CENTRE) == 0.0
+    # One degree of longitude on the equator, from the radius written out.
+    assert haversine_m(0.0, 0.0, 0.0, 1.0) == pytest.approx(111_195.08, abs=0.01)
+    assert haversine_m(CENTRE[0], CENTRE[1], north_of_centre(1000), CENTRE[1]) == pytest.approx(
+        1000.0, abs=1e-6
+    )
+    # A quarter of the meridian.
+    assert haversine_m(0.0, 0.0, 90.0, 0.0) == pytest.approx(math.pi / 2 * EARTH_RADIUS_M)
+
+
+def test_signed_capture_times_keep_only_times_with_a_zone() -> None:
+    summary = C2paManifestSummary.model_validate(
+        manifest(
+            "urn:a",
+            act(dst=CAPTURE, when="2024-05-17T12:00:00Z"),
+            act("c2pa.edited", when="2024-05-18T00:00:00Z"),  # not a creation
+            capture=signed(exif="2024:05:17 14:00:00", offset="+02:00"),
+        )
+    )
+    assert [t.isoformat() for t in capture_times(summary)] == [
+        "2024-05-17T12:00:00+00:00",
+        "2024-05-17T14:00:00+02:00",
+    ]
+    zoneless = summary.model_copy(update={"signed_capture": None, "actions": []})
+    assert capture_times(zoneless) == []
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        ("2024-05-17T13:00:00Z", ("13:00:00+00:00", "13:00:00+00:00")),
+        ("2024-05-17T13:00:00.000000900Z", ("13:00:00+00:00", "13:00:00.000001+00:00")),
+        ("2024-05-17T12:59:59.999999000Z", ("12:59:59.999999+00:00", "12:59:59.999999+00:00")),
+        ("2024-05-17T12:30:00+12:75", None),  # offset minutes above 59 (evidence-auditor)
+        ("2024-05-17T12:30:00+24:00", None),
+        ("2024-02-30T12:00:00Z", None),
+        ("9999-12-31T23:59:59.999999500Z", None),  # its ceiling is past year 9999
+    ],
+)
+def test_signed_capture_spans_hold_the_time_exactly(
+    when: str, expected: tuple[str, str] | None
+) -> None:
+    summary = C2paManifestSummary.model_validate(manifest("urn:a", act(dst=CAPTURE, when=when)))
+    spans = capture_spans(summary)
+    if expected is None:
+        assert spans == []
+    else:
+        [(floor, ceil)] = spans
+        assert (floor.isoformat()[11:], ceil.isoformat()[11:]) == expected
+
+
+# --- AC6: other claims and hypotheses -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "target", ["C4", "C5", "C6", "C7"], ids=["event", "source", "other", "no-value"]
+)
+def test_no_capture_tag_for_claims_without_a_comparable_value(
+    table_run: RunDir, target: str
+) -> None:
+    assert tags(table_run, record(capture_store()), target=target) == NONE
+
+
+@pytest.mark.parametrize("target", ["H:authentic", "H:manipulated", "H:ai_generated"])
+def test_hypothesis_targets_get_the_tag_without_comparison(table_run: RunDir, target: str) -> None:
+    far = time_store(when="2001-01-01T00:00:00Z", lat=0.0, lon=0.0)
+    assert tags(table_run, record(far), target=target) == {C.C2PA_CAPTURE}
+
+
+def test_claim_targets_never_affect_the_ai_tags(table_run: RunDir) -> None:
+    for target in ["C1", "C2", "C4", "H:authentic"]:
+        assert tags(table_run, record(ai_store()), target=target) == {C.C2PA_AI}
+        assert tags(table_run, record(declarations=[declaration()]), target=target) == {C.META_AI}
+
+
+# --- AC7: pointers and malformed records -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "pointer", [None, "/result", "/result/files", "/result/files/0/c2pa", "/result/tools"]
+)
+def test_only_a_whole_file_record_is_tagged(table_run: RunDir, pointer: str | None) -> None:
+    found = evaluate(table_run, result(record(ai_store())), pointer=pointer)
+    assert (found.tags, found.warnings, found.notes) == (NONE, (), ())
+
+
+def test_second_file_record_is_tagged_at_its_own_index(table_run: RunDir) -> None:
+    other = InputRef(path="input/other.png", sha256="b" * 64)
+    doc = result(record(), record(ai_store(), path=other.path, sha256=other.sha256))
+    found = evaluate(table_run, doc, pointer="/result/files/1", inputs=[SUBJECT, other])
+    assert found.tags == {C.C2PA_AI}
+
+
+def test_malformed_record_is_a_predicate_error(table_run: RunDir) -> None:
+    rec = record(ai_store())
+    del rec["c2pa"]
+    found = evaluate(table_run, result(rec))
+    assert found.tags == NONE
+    [warning] = found.warnings
+    assert "raised ValidationError" in warning
+    assert SCHEMA in warning
+
+
+def test_malformed_tools_are_a_predicate_error(table_run: RunDir) -> None:
+    doc = result(record(ai_store()))
+    del doc["tools"]["ai_rules_sha256"]
+    assert evaluate(table_run, doc).warnings != ()
+
+
+def test_malformed_record_makes_the_verdict_unverified(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rec = record(ai_store())
+    del rec["c2pa"]
+    run = cli_run(tmp_path, capsys)
+    write_test_output(run, "intake/intake.json", result(rec), schema=SCHEMA)
+    add_item(run, capsys, "H:ai_generated")
+    code, out = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0
+    found = [i["code"] for i in json.loads(out)["result"]["issues"]]
+    assert "PREDICATE_ERROR" in found
+    report = verdict(run, capsys)
+    assert (report["verdict"], report["confidence"]) == ("UNVERIFIED", "none")
+    assert any(n.startswith("predicate error: E1 (intake/intake.json)") for n in report["notes"])
+
+
+# --- AC8: the record must name a subject file ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "sha256", "inputs"),
+    [
+        pytest.param(SUBJECT.path, "c" * 64, None, id="sha-not-an-input"),
+        pytest.param("input/other.png", SUBJECT.sha256, None, id="path-not-an-input"),
+        pytest.param("outputs/copy.png", "d" * 64, "copy", id="input-outside-input-dir"),
+    ],
+)
+def test_record_of_a_file_that_is_not_a_subject_input_gets_no_tags(
+    table_run: RunDir, path: str, sha256: str, inputs: str | None
+) -> None:
+    refs = [SUBJECT, InputRef(path=path, sha256=sha256)] if inputs else None
+    found = evaluate(table_run, result(record(ai_store(), path=path, sha256=sha256)), inputs=refs)
+    assert (found.tags, found.warnings) == (NONE, ())
+
+
+# --- AC9: I9, agent-chosen fields never change the tags -----------------------------------------
+
+
+@settings(
+    max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(
+    why=st.text(alphabet="abcXYZ .,!", min_size=1, max_size=200).filter(lambda s: s.strip()),
+    family=st.sampled_from(["c2pa", "metadata", "jpeg", "exif", "ela"]),
+    origin=st.sampled_from(["subject", "agent", "domain:example.com", "service:x"]),
+    strength=st.floats(min_value=1.0, max_value=20.0),
+    direction=st.sampled_from(["supports", "contradicts"]),
+    kind=st.sampled_from(["computed", "read", "observed", "inferred", "detector"]),
+    which=st.sampled_from(["capture-and-meta", "ai", "edited-ai", "none"]),
+)
+def test_i9_agent_fields_never_change_intake_tags(
+    table_run: RunDir,
+    why: str,
+    family: str,
+    origin: str,
+    strength: float,
+    direction: str,
+    kind: str,
+    which: str,
+) -> None:
+    rec = {
+        "capture-and-meta": lambda: record(capture_store(), [declaration()]),
+        "ai": lambda: record(ai_store()),
+        "edited-ai": lambda: record(edited_ai_chain()),
+        "none": lambda: record(),
+    }[which]()
+    rel = f"intake/i9-{which}.json"
+    if not (table_run.path / rel).exists():
+        write_test_output(table_run, rel, result(rec), schema=SCHEMA)
+    data = (table_run.path / rel).read_bytes()
+    board_ = load_board(table_run)
+    base = evaluate_gate_bytes(
+        data, evidence_for(rel, data, pointer="/result/files/0", target="C1"), board_, table_run
+    )
+    varied = evidence_for(
+        rel,
+        data,
+        pointer="/result/files/0",
+        target="C1",
+        why=why,
+        family=family if kind in ("computed", "detector") else None,
+        origin=origin,
+        strength=min(strength, KIND_CAPS[kind]),
+        direction=direction,
+        kind=kind,
+        quote="intake.json record" if kind == "read" else None,
+    )
+    assert evaluate_gate_bytes(data, varied, board_, table_run) == base
+
+
+# --- AC13: trust anchors and AI rules must be the installed ones ----------------------------------
+
+
+@pytest.mark.parametrize("field", ["trust_list_sha256", "ai_rules_sha256"])
+def test_record_made_with_other_lists_or_rules_gets_no_tags(table_run: RunDir, field: str) -> None:
+    found = evaluate(table_run, result(record(ai_store()), tools={field: "e" * 64}))
+    assert (found.tags, found.warnings) == (NONE, ())
+
+
+def test_file_record_read_against_other_anchors_gets_no_tags(table_run: RunDir) -> None:
+    c2pa = {**ai_store(), "trust_list_sha256": "e" * 64}
+    assert tags(table_run, record(c2pa)) == NONE
+
+
+def test_changing_the_bundled_rules_after_adding_gives_gates_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rules = tmp_path / "ai-metadata.json"
+    rules.write_bytes(gate.AI_RULES_PATH.read_bytes())
+    monkeypatch.setattr(gate, "AI_RULES_PATH", rules)
+    run = cli_run(tmp_path, capsys)
+    write_test_output(run, "intake/intake.json", result(record(ai_store())), schema=SCHEMA)
+    add_item(run, capsys, "H:ai_generated")
+    assert load_board(run).evidence[0].gate_tags == [C.C2PA_AI]
+    rules.write_bytes(rules.read_bytes() + b"\n")
+    code, out = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 1
+    [changed] = [i for i in json.loads(out)["result"]["issues"] if i["code"] == "GATES_CHANGED"]
+    assert "start a new run" in changed["message"]
+
+
+def test_changing_the_trust_anchors_after_adding_gives_gates_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = cli_run(tmp_path, capsys)
+    write_test_output(run, "intake/intake.json", result(record(ai_store())), schema=SCHEMA)
+    add_item(run, capsys, "H:ai_generated")
+    assert load_board(run).evidence[0].gate_tags == [C.C2PA_AI]
+    real = c2pa_trust.load_trust_anchors()
+    monkeypatch.setattr(c2pa_trust, "load_trust_anchors", lambda: real + "\n")
+    code, out = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 1
+    assert "GATES_CHANGED" in {i["code"] for i in json.loads(out)["result"]["issues"]}
+
+
+# --- CLI helpers ------------------------------------------------------------------------------
+
+
+def cli(
+    argv: list[str], capsys: pytest.CaptureFixture[str], main: Any = board.main
+) -> tuple[int, str]:
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(main, argv)
+    out, err = capsys.readouterr()
+    code = exc.value.code
+    assert isinstance(code, int), err
+    return code, out + err
+
+
+def ok(argv: list[str], capsys: pytest.CaptureFixture[str], main: Any = board.main) -> str:
+    code, out = cli(argv, capsys, main)
+    assert code == 0, out
+    return out
+
+
+def init_run(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    subject: Path,
+    claims: Sequence[tuple[str, str]] = (),
+) -> RunDir:
+    target = tmp_path / "20260101T000000Z-0000000a"
+    ok(["init", "--run", str(target), "--subject", str(subject), "--context", "A photo"], capsys)
+    run = RunDir.open(target)
+    for kind, value in claims:
+        ok(["claim", "add", "--run", str(run.path), "--kind", kind, "--text", f"A {kind} claim.",
+            "--value", value], capsys)  # fmt: skip
+    return run
+
+
+def cli_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
+    """A run whose subject is `SUBJECT_BYTES` at `input/subject.png` and one event claim."""
+    source = tmp_path / "subject.png"
+    source.write_bytes(SUBJECT_BYTES)
+    run = init_run(tmp_path, capsys, source)
+    assert load_board(run).subject.files == [SUBJECT]
+    ok(["claim", "add", "--run", str(run.path), "--kind", "event", "--text", "A flood."], capsys)
+    return run
+
+
+def add_item(
+    run: RunDir,
+    capsys: pytest.CaptureFixture[str],
+    target: str,
+    *,
+    file: str = "intake/intake.json",
+) -> str:
+    return ok(
+        [
+            *("evidence", "add", "--run", str(run.path), "--target", target),
+            *("--direction", "supports", "--kind", "computed", "--strength", "20"),
+            *("--file", file, "--pointer", "/result/files/0", "--family", "c2pa"),
+            *("--origin", "subject", "--why", "The intake record of the subject."),
+        ],
+        capsys,
+    )
+
+
+def verdict(run: RunDir, capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    out = ok(["verdict", "--run", str(run.path), "--json"], capsys)
+    report: dict[str, Any] = json.loads(out)["result"]
+    return report
+
+
+# --- AC10: end to end on signed fixtures ---------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def ca() -> SigningCa:
+    return make_ca("IRR Gate Test Root")
+
+
+def trust(monkeypatch: pytest.MonkeyPatch, ca: SigningCa) -> None:
+    """Make `ca` the anchors of `read_c2pa` and of the predicate's expected hash alike."""
+    monkeypatch.setattr(c2pa_trust, "load_trust_anchors", lambda: ca.ca_pem)
+
+
+def run_intake(run: RunDir, capsys: pytest.CaptureFixture[str]) -> None:
+    ok(["--run", str(run.path)], capsys, intake.main)
+
+
+def test_end_to_end_ai_signed_file_is_ai_generated_with_medium_confidence(
+    media: MediaFixtures,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    ca: SigningCa,
+) -> None:
+    signed_file = sign(
+        media.camera,
+        tmp_path / "ai.jpg",
+        ca,
+        [actions({"action": "c2pa.created", "digitalSourceType": AI})],
+    )
+    run = init_run(tmp_path, capsys, signed_file, [("event", "null")])
+    trust(monkeypatch, ca)
+    run_intake(run, capsys)
+    assert "gates C2PA_AI" in add_item(run, capsys, "H:ai_generated")
+    report = verdict(run, capsys)
+    assert (report["verdict"], report["confidence"]) == ("AI_GENERATED", "medium")  # Q3
+
+
+CAPTURE_TIME_CLAIM = json.dumps({"start": "2024-05-17T12:00Z", "end": "2024-05-17T13:00Z"})
+
+
+def capture_run(
+    media: MediaFixtures, tmp_path: Path, capsys: pytest.CaptureFixture[str], ca: SigningCa
+) -> RunDir:
+    created = {"action": "c2pa.created", "digitalSourceType": CAPTURE, "when": CAPTURE_WHEN}
+    signed_file = sign(
+        media.camera,
+        tmp_path / "capture.jpg",
+        ca,
+        [actions(created), {"label": "stds.exif", "data": CAPTURE_EXIF}],
+    )
+    return init_run(tmp_path, capsys, signed_file, [("time", CAPTURE_TIME_CLAIM)])
+
+
+def test_end_to_end_capture_signed_file_is_authentic(
+    media: MediaFixtures,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    ca: SigningCa,
+) -> None:
+    run = capture_run(media, tmp_path, capsys, ca)
+    trust(monkeypatch, ca)
+    run_intake(run, capsys)
+    assert "gates C2PA_CAPTURE" in add_item(run, capsys, "H:authentic")
+    assert "gates C2PA_CAPTURE" in add_item(run, capsys, "C1")
+    report = verdict(run, capsys)
+    assert report["verdict"] == "AUTHENTIC"
+    assert report["claims"] == {"C1": "SUPPORTED"}  # the tag replaces the second origin (8.2)
+
+
+def test_end_to_end_the_same_file_against_the_bundled_lists_is_unverified(
+    media: MediaFixtures,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    ca: SigningCa,
+) -> None:
+    run = capture_run(media, tmp_path, capsys, ca)
+    run_intake(run, capsys)  # the test CA is not on the bundled lists: Valid, untrusted
+    add_item(run, capsys, "H:authentic")
+    add_item(run, capsys, "C1")
+    assert load_board(run).evidence[0].gate_tags == []
+    assert verdict(run, capsys)["verdict"] == "UNVERIFIED"
+
+
+# --- AC11: board.py loads the predicates without c2pa, Pillow or numpy -------------------------
+
+
+def test_board_check_imports_no_c2pa_pillow_or_numpy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = cli_run(tmp_path, capsys)
+    write_test_output(run, "intake/intake.json", result(record(ai_store())), schema=SCHEMA)
+    add_item(run, capsys, "H:ai_generated")
+    code = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(SCRIPTS_DIR)!r})\n"
+        "import board\n"
+        "from irr_common.cli import run_main\n"
+        "try:\n"
+        f"    run_main(board.main, ['check', '--run', {str(run.path)!r}])\n"
+        "except SystemExit:\n"
+        "    pass\n"
+        "loaded = sorted(m for m in sys.modules if m.split('.')[0] in {'c2pa', 'PIL', 'numpy'})\n"
+        "assert 'irr_common.gates.intake' in sys.modules\n"
+        "print('LOADED', loaded)\n"
+    )
+    done = subprocess.run(  # noqa: S603 - fixed argument list
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False
+    )
+    assert "LOADED []" in done.stdout, done.stdout + done.stderr
+    assert "gates C2PA_AI" in done.stdout or "check passed" in done.stdout, done.stdout

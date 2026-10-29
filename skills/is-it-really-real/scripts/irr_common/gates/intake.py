@@ -1,0 +1,264 @@
+"""Gate predicate for `irr.intake/1`: `C2PA_CAPTURE`, `C2PA_AI`, `META_AI` (ADR-0013, M2-07).
+
+`intake_tags` reads one subject file's whole intake record, cited at `/result/files/<i>`, and
+computes the three tags from it together, so a citation cannot keep the signed capture of a
+file and leave out the AI declaration that conflicts with it (ADR-0013 section 5). Any other
+pointer, or none, yields no tags and no warning. A record that does not validate as
+`IntakeFile` raises, which the board reports as a predicate error (ADR-0012).
+
+Before any tag, the record must name a subject file of the envelope (its path and sha256 among
+the envelope's `inputs`, under `input/`), and the trust anchors and AI-metadata rules it was
+measured with (`tools.trust_list_sha256`, `tools.ai_rules_sha256`) must be the installed ones:
+a skill update under a run, or an intake run against other anchors, changes the recomputed
+tags (`GATES_CHANGED`, ADR-0013 section 8). The source-type sets are read from the installed
+`data/c2pa/source-types.json` at evaluation time, so a change to them changes the tags too.
+
+The conditions (EVIDENCE-RULES section 7):
+
+- `C2PA_AI`: a `Trusted` store whose `parentOf` provenance chain is complete (every manifest
+  on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose
+  root has a `c2pa.created` action with an AI-generated source type.
+- `C2PA_CAPTURE`: a `Trusted` store whose active manifest has a `c2pa.created` action with a
+  capture source type, and no AI-involved source type in any action of any manifest of the
+  store; for a claim target the signed time or place must also match the claim's value.
+- `META_AI`: an AI declaration in the file's own metadata, or an AI-generated `c2pa.created`
+  action in a store that is not `Trusted`, or in a manifest of a `Trusted` store that has its
+  own failure codes. Generative edits never count.
+
+No C2PA tag comes from a summary that intake cut or partly refused (`truncated`, `dropped`), or
+whose chain cannot be walked (more than `MAX_CHAIN` manifests, a fork or a cycle): a missing
+value could hide an AI source type or a failure. Imports the intake models and data tables
+only, never the C2PA SDK, Pillow or numpy, so `board.py` loads it without them.
+
+A tag says what the record shows, not that the picture is genuine or synthetic: a trusted
+signer can sign a false declaration, and metadata can be written by anyone.
+"""
+
+import hashlib
+import re
+from collections.abc import Mapping
+from functools import cache
+from pathlib import Path
+from typing import Any, Literal
+
+from irr_common import c2pa_trust
+from irr_common.board_gates import (
+    GateContext,
+    register_families,
+    register_gate,
+    register_origin,
+)
+from irr_common.board_model import GateTag, PlaceValue, TimeValue
+from irr_common.intake_model import (
+    C2paManifestSummary,
+    C2paResult,
+    IntakeFile,
+    ToolVersions,
+    haversine_m,
+    signed_capture_spans,
+)
+
+__all__ = [
+    "AI_RULES_PATH",
+    "FAMILIES",
+    "MAX_CHAIN",
+    "SCHEMA",
+    "installed_ai_rules_sha256",
+    "installed_trust_sha256",
+    "intake_tags",
+]
+
+SCHEMA = "irr.intake/1"
+FAMILIES = frozenset({"c2pa", "metadata", "jpeg"})
+# The rules `irr_common.metadata` applies (its `RULES_PATH`; that module imports Pillow).
+AI_RULES_PATH = Path(__file__).resolve().parents[3] / "data" / "ai-metadata.json"
+# The provenance chain holds at most this many manifests, the active one included.
+MAX_CHAIN = 16
+_FILE_POINTER = re.compile(r"/result/files/(0|[1-9][0-9]*)")
+_CREATED = "c2pa.created"
+
+ChainState = Literal["complete", "open", "broken"]
+
+
+@cache
+def _file_sha256(path: str, mtime_ns: int, size: int) -> str:
+    """sha256 of a file, cached per path, modification time and size (one read per change)."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def installed_ai_rules_sha256() -> str:
+    """sha256 of the installed `data/ai-metadata.json`, the hash intake records.
+
+    A missing or unreadable file is a broken install (RuntimeError, as `metadata` and
+    `c2pa_trust` report theirs); inside a predicate it is a predicate error like any other.
+    """
+    try:
+        stat = AI_RULES_PATH.stat()
+        return _file_sha256(str(AI_RULES_PATH), stat.st_mtime_ns, stat.st_size)
+    except OSError as err:
+        raise RuntimeError(f"broken skill install: {AI_RULES_PATH}: {err}") from err
+
+
+@cache
+def _anchors_sha256(trust_pem: str, tsa_pem: str) -> str:
+    return c2pa_trust.anchors_sha256(trust_pem, tsa_pem)
+
+
+def installed_trust_sha256() -> str:
+    """`c2pa_trust.trust_anchors_sha256()` of the anchors in use, hashed once per content.
+
+    Calls the loaders through the module, so a test that replaces `load_trust_anchors` (the
+    only way to change the anchors, M2-03) changes this value as it changes `read_c2pa`'s.
+    """
+    return _anchors_sha256(c2pa_trust.load_trust_anchors(), c2pa_trust.load_tsa_anchors())
+
+
+def _thaw(value: Any) -> Any:
+    """The plain JSON value of a frozen context value (mappings to dicts, tuples to lists)."""
+    if isinstance(value, Mapping):
+        return {key: _thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw(item) for item in value]
+    return value
+
+
+def _manifests(c2pa: C2paResult) -> list[C2paManifestSummary]:
+    return [*([c2pa.active] if c2pa.active is not None else []), *c2pa.ingredients]
+
+
+def _created_with(summary: C2paManifestSummary, types: frozenset[str]) -> bool:
+    return any(a.action == _CREATED and a.digital_source_type in types for a in summary.actions)
+
+
+def _chain(c2pa: C2paResult) -> tuple[ChainState, list[C2paManifestSummary]]:
+    """The `parentOf` provenance chain from the active manifest (ADR-0013 section 2).
+
+    `complete`: it ends in a manifest without a `parentOf` ingredient. `open`: it ends in a
+    manifest whose `parentOf` ingredient carries no manifest (a plain-file parent: the origin
+    is unknown). `broken`: no active manifest, a manifest with two `parentOf` manifests, a
+    cycle, or more than `MAX_CHAIN` manifests. Validation failures are not judged here.
+    """
+    if c2pa.active is None:
+        return "broken", []
+    parents: dict[str, list[C2paManifestSummary]] = {}
+    for item in c2pa.ingredients:
+        if item.relationship == "parentOf" and item.parent_label is not None:
+            parents.setdefault(item.parent_label, []).append(item)
+    chain = [c2pa.active]
+    while True:
+        current = chain[-1]
+        found = parents.get(current.label, [])
+        plain = "parentOf" in current.ingredients_without_manifest
+        if len(found) + plain > 1:
+            return "broken", chain
+        if plain:
+            return "open", chain
+        if not found:
+            return "complete", chain
+        # A repeated label ends a cycle early; the length cap would end it too.
+        if found[0].label in {m.label for m in chain} or len(chain) == MAX_CHAIN:
+            return "broken", chain
+        chain.append(found[0])
+
+
+def _capture_matches(record: IntakeFile, ctx: GateContext) -> bool:
+    """For a claim target, whether the signed capture of the active manifest matches the
+    claim's value (ADR-0013 section 4); always true for a hypothesis target."""
+    if not ctx.target.startswith("C"):
+        return True
+    active = record.c2pa.active
+    value = ctx.claim_value
+    if active is None:
+        return False
+    if isinstance(value, TimeValue):
+        spans = signed_capture_spans(active)
+        return bool(spans) and all(value.start <= lo and hi <= value.end for lo, hi in spans)
+    if isinstance(value, PlaceValue):
+        signed = active.signed_capture
+        if value.lat is None or value.lon is None or value.radius_m is None or signed is None:
+            return False
+        if signed.gps_lat is None or signed.gps_lon is None:
+            return False
+        distance = haversine_m(value.lat, value.lon, signed.gps_lat, signed.gps_lon)
+        return distance <= value.radius_m
+    return False
+
+
+def _tags(record: IntakeFile, ctx: GateContext) -> frozenset[GateTag]:
+    types = c2pa_trust.load_source_types()
+    ai_generated, ai_involved, capture = (
+        types["ai_generated"],
+        types["ai_involved"],
+        types["capture"],
+    )
+    c2pa = record.c2pa
+    manifests = _manifests(c2pa)
+    trusted = c2pa.validation_state == "Trusted"
+    whole = not c2pa.truncated and c2pa.dropped == 0
+    state, chain = _chain(c2pa)
+    tags: set[GateTag] = set()
+
+    if (
+        trusted
+        and whole
+        and state == "complete"
+        and all(not m.failure_codes for m in chain)
+        and _created_with(chain[-1], ai_generated)
+    ):
+        tags.add(GateTag.C2PA_AI)
+
+    no_ai = not any(
+        a.digital_source_type in ai_involved for m in manifests for a in m.actions
+    ) and not (set(c2pa.source_types) & ai_involved)
+    if (
+        trusted
+        and whole
+        and state != "broken"
+        and c2pa.active is not None
+        and _created_with(c2pa.active, capture)
+        and no_ai
+        and _capture_matches(record, ctx)
+    ):
+        tags.add(GateTag.C2PA_CAPTURE)
+
+    declared_ai = (
+        bool(record.metadata.ai_declarations)
+        or (c2pa.present and not trusted and any(_created_with(m, ai_generated) for m in manifests))
+        or (trusted and any(m.failure_codes and _created_with(m, ai_generated) for m in manifests))
+    )
+    if declared_ai:
+        tags.add(GateTag.META_AI)
+    return frozenset(tags)
+
+
+def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
+    """The gate tags of one subject file's intake record (see the module docstring).
+
+    Empty for a pointer other than `/result/files/<i>`, a record of a file that is not a
+    subject input of the envelope, or a record measured with other trust anchors or AI rules
+    than the installed ones. Raises (a predicate error, ADR-0012) when the record or the
+    envelope's `tools` do not validate. An empty set says the record shows none of the three,
+    not that the file is a genuine capture or free of AI.
+    """
+    if ctx.pointer is None or not _FILE_POINTER.fullmatch(ctx.pointer):
+        return frozenset()
+    record = IntakeFile.model_validate(_thaw(ctx.target_object))
+    tools = ToolVersions.model_validate(_thaw(ctx.document["result"]["tools"]))
+    inputs = ctx.document["inputs"]
+    if not any(
+        ref["path"] == record.path and ref["sha256"] == record.sha256 for ref in inputs
+    ) or not record.path.startswith("input/"):
+        return frozenset()
+    trust = installed_trust_sha256()
+    if (
+        tools.trust_list_sha256 != trust
+        or record.c2pa.trust_list_sha256 != trust
+        or tools.ai_rules_sha256 != installed_ai_rules_sha256()
+    ):
+        return frozenset()
+    return _tags(record, ctx)
+
+
+register_gate(SCHEMA, intake_tags)
+register_families(SCHEMA, FAMILIES)
+register_origin(SCHEMA, "subject")
