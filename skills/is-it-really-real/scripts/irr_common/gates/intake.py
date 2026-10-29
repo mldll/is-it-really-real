@@ -55,7 +55,7 @@ from irr_common.intake_model import (
     IntakeFile,
     ToolVersions,
     haversine_m,
-    signed_capture_times,
+    signed_capture_spans,
 )
 
 __all__ = [
@@ -171,8 +171,8 @@ def _capture_matches(record: IntakeFile, ctx: GateContext) -> bool:
     if active is None:
         return False
     if isinstance(value, TimeValue):
-        times = signed_capture_times(active)
-        return bool(times) and all(value.start <= t <= value.end for t in times)
+        spans = signed_capture_spans(active)
+        return bool(spans) and all(value.start <= lo and hi <= value.end for lo, hi in spans)
     if isinstance(value, PlaceValue):
         signed = active.signed_capture
         if value.lat is None or value.lon is None or value.radius_m is None or signed is None:

@@ -197,9 +197,10 @@ generative edit (`compositeWithTrainedAlgorithmicMedia` in any action, or an act
 - No C2PA tag from a summary intake cut or partly refused (`truncated`, `dropped`), or whose
   chain cannot be walked (more than 16 manifests, a fork or a cycle).
 - **Claim-value match** of `C2PA_CAPTURE` for a claim target: for a time claim, every signed
-  capture time of the active manifest that carries a zone (each `c2pa.created` action's
-  `when`, and the EXIF assertion's `DateTimeOriginal` with `OffsetTimeOriginal`) lies in
-  `[start, end]`, and there is at least one; for a place claim with coordinates, the signed GPS
+  capture time of the active manifest that carries a valid RFC 3339 zone (each `c2pa.created`
+  action's `when`, and the EXIF assertion's `DateTimeOriginal` with `OffsetTimeOriginal`) lies
+  in `[start, end]`, compared exactly (fractions to the nanosecond), and there is at least one;
+  a time without a zone, with an offset outside RFC 3339 or that does not parse is left out; for a place claim with coordinates, the signed GPS
   position lies within `radius_m` of the point (haversine on a sphere of radius 6 371 008.8 m).
   Other claims (no value, a name-only place, `event`, `source`, `other`) get no
   `C2PA_CAPTURE`; hypothesis targets get it without comparison.

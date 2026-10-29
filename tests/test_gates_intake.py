@@ -46,6 +46,7 @@ from irr_common.cli import run_main
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.gates import intake as gate
 from irr_common.intake_model import EARTH_RADIUS_M, C2paManifestSummary, haversine_m
+from irr_common.intake_model import signed_capture_spans as capture_spans
 from irr_common.intake_model import signed_capture_times as capture_times
 from irr_common.rundir import RunDir
 
@@ -696,6 +697,30 @@ def test_signed_capture_times_keep_only_times_with_a_zone() -> None:
     ]
     zoneless = summary.model_copy(update={"signed_capture": None, "actions": []})
     assert capture_times(zoneless) == []
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        ("2024-05-17T13:00:00Z", ("13:00:00+00:00", "13:00:00+00:00")),
+        ("2024-05-17T13:00:00.000000900Z", ("13:00:00+00:00", "13:00:00.000001+00:00")),
+        ("2024-05-17T12:59:59.999999000Z", ("12:59:59.999999+00:00", "12:59:59.999999+00:00")),
+        ("2024-05-17T12:30:00+12:75", None),  # offset minutes above 59 (evidence-auditor)
+        ("2024-05-17T12:30:00+24:00", None),
+        ("2024-02-30T12:00:00Z", None),
+        ("9999-12-31T23:59:59.999999500Z", None),  # its ceiling is past year 9999
+    ],
+)
+def test_signed_capture_spans_hold_the_time_exactly(
+    when: str, expected: tuple[str, str] | None
+) -> None:
+    summary = C2paManifestSummary.model_validate(manifest("urn:a", act(dst=CAPTURE, when=when)))
+    spans = capture_spans(summary)
+    if expected is None:
+        assert spans == []
+    else:
+        [(floor, ceil)] = spans
+        assert (floor.isoformat()[11:], ceil.isoformat()[11:]) == expected
 
 
 # --- AC6: other claims and hypotheses -----------------------------------------------------------
