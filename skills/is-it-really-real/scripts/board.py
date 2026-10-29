@@ -193,12 +193,15 @@ def build_parser() -> argparse.ArgumentParser:
             "(no symlinks), the pointer resolves (.json only), a read item quotes text found in "
             "the file (at least 8 characters after normalisation; .txt or .json, not markup "
             "such as .html or .md), detector/computed items name a family, the origin is valid "
-            "and the strength is a finite number >= 1. A strength above the kind's cap "
+            "and the strength is a finite number >= 1. A computed item cites an output a skill "
+            "script wrote for this run from the subject (recorded in .irr/outputs.jsonl) and "
+            "names a family its schema declares; an item citing an output that measures the "
+            "subject (e.g. intake.json) has origin subject. A strength above the kind's cap "
             "(computed 20, read 10, observed 3, inferred 2, detector 3) is clamped and reported. "
             "Gate tags "
-            "are computed from the cited file (an irr output envelope of this run), never set "
-            "by the agent. Accepted evidence is a checked citation, not a finding: weight and "
-            "verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
+            "are computed from the cited file (a recorded output of this run that traces to the "
+            "subject), never set by the agent. Accepted evidence is a checked citation, not a "
+            "finding: weight and verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
         ),
     )
     evidence_add.add_argument(
@@ -298,13 +301,14 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Re-check every evidence item and origin merge against its cited file: the file is "
             "a regular file inside the run reached without links, its sha256 is unchanged, a "
-            "pointer resolves, a quote occurs, a computed item cites an output envelope of this "
-            "run, the target is on the board, and the stored gate tags equal the tags the file "
-            "shows now. Violations exit 1 and make verdict refuse; warnings (untested claims, "
-            "no time, place or event claim, weak-only support, an integrity conflict, clamped "
-            "strengths, predicate errors) exit 0. Passing the check does not mean the evidence "
-            "is right or that a verdict is reached; it means the cited files still say what "
-            "they said when cited."
+            "pointer resolves, a quote occurs, a computed item cites a recorded output of this "
+            "run that traces to the subject with a declared family, the origin is the one the "
+            "cited schema declares, the target is on the board, and the stored gate tags equal "
+            "the tags the file shows now. Violations exit 1 and make verdict refuse; warnings "
+            "(untested claims, no time, place or event claim, weak-only support, an integrity "
+            "conflict, clamped strengths, predicate errors) exit 0. Passing the check does not "
+            "mean the evidence is right or that a verdict is reached; it means the cited files "
+            "still say what they said when cited."
         ),
     )
     check.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")

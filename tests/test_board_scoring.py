@@ -6,6 +6,7 @@ Scoring tests build boards directly (cited files are not read by the scorer); th
 
 import json
 import math
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ import board
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from irr_common.board_gates import clear_gates_for_tests, register_origin
 from irr_common.board_model import Board, Claim, Evidence, OriginMerge, Subject
 from irr_common.board_rules import (
     DETECTOR_AGGREGATE_CAP,
@@ -29,6 +31,18 @@ from irr_common.rundir import RunDir
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
 QUOTE = "the photo was taken on 1 March 2026"
+TEST_SCHEMA = "irr.test/1"
+SUBJECT_SCHEMA = "irr.test/2"  # stands in for irr.intake/1: declared origin subject
+SUBJ = SUBJECT_SCHEMA
+LABEL = f"schema:{SUBJECT_SCHEMA}"
+
+
+@pytest.fixture(autouse=True)
+def declared_origins() -> Iterator[None]:
+    clear_gates_for_tests()
+    register_origin(SUBJECT_SCHEMA, "subject")
+    yield
+    clear_gates_for_tests()
 
 
 def item(
@@ -40,10 +54,20 @@ def item(
     strength: float = 2.0,
     origin: str = "domain:a.com",
     family: str | None = None,
+    schema: str | None = None,
 ) -> Evidence:
-    """An evidence item as intake stores it; the cited file is never read by the scorer."""
+    """An evidence item as intake stores it; the cited file is never read by the scorer.
+
+    A `computed` item cites an `irr.test/1` output named after its family (computed items group
+    by cited file, ADR-0011); with `schema`, the item cites an output of that schema instead.
+    """
     if family is None and kind in ("computed", "detector"):
         family = "ela"
+    if schema is None and kind == "computed":
+        schema = TEST_SCHEMA
+    file = "pages/abc.txt"
+    if schema is not None:
+        file = f"out/{family}.json" if schema == TEST_SCHEMA else "intake/intake.json"
     return Evidence.model_validate(
         {
             "id": f"E{number}",
@@ -51,8 +75,9 @@ def item(
             "direction": direction,
             "kind": kind,
             "strength": strength,
-            "file": "pages/abc.txt",
+            "file": file,
             "file_sha256": SHA,
+            "cited_schema": schema,
             "quote": QUOTE if kind == "read" else None,
             "origin": origin,
             "family": family,
@@ -132,16 +157,37 @@ def test_items_from_distinct_origins_form_one_group_each() -> None:
     assert math.isclose(score.score, math.log(3 * 9 * 4 * 9 * 2))
 
 
-def test_grouping_key_uses_family_for_computed_and_detector() -> None:
+def test_grouping_key_uses_the_cited_file_for_computed_and_family_for_detector() -> None:
+    """ADR-0011 decision 5: computed items group by cited file, detector items by family."""
     board_ = make_board(
         [
             item(1, kind="computed", origin="subject", family="exif", strength=4.0),
             item(2, kind="computed", origin="subject", family="c2pa", strength=5.0),
             item(3, kind="computed", origin="subject", family="exif", strength=6.0),
+            item(4, kind="detector", origin="subject", family="ela", strength=2.0),
+            item(5, kind="detector", origin="subject", family="ela", strength=3.0),
         ]
     )
     groups = score_targets(board_)["C1"].groups
-    assert [(g.family_or_kind, g.strength) for g in groups] == [("c2pa", 5.0), ("exif", 6.0)]
+    assert [(g.family_or_kind, g.strength) for g in groups] == [
+        ("ela", 3.0),
+        ("file:out/c2pa.json", 5.0),
+        ("file:out/exif.json", 6.0),
+    ]
+
+
+def test_items_of_any_kind_citing_a_subject_schema_are_one_group() -> None:
+    """ADR-0011 decision 5: whatever kind, family or file, a schema with a declared origin is
+    one group per target and direction."""
+    board_ = make_board(
+        [
+            item(1, kind="computed", origin="subject", family="c2pa", schema=SUBJECT_SCHEMA),
+            item(2, kind="read", origin="subject", schema=SUBJECT_SCHEMA, strength=9.0),
+            item(3, kind="detector", origin="subject", family="ela", schema=SUBJECT_SCHEMA),
+        ]
+    )
+    (group,) = score_targets(board_)["C1"].groups
+    assert (group.family_or_kind, group.strength) == ("schema:irr.test/2", 9.0)
 
 
 @pytest.mark.parametrize("kind", ["read", "observed", "inferred"])
@@ -339,17 +385,17 @@ def test_detector_cap_is_per_target() -> None:
     assert math.isclose(scores["C2"].score, math.log(5))
 
 
-def test_computed_and_detector_items_of_one_family_are_one_group() -> None:
-    """Section 5: one origin and family is one group whatever the kinds; a detector item below
-    the group's other evidence adds nothing and is not detector output."""
+def test_computed_and_detector_items_on_one_subject_output_are_one_group() -> None:
+    """Section 5: one output of a subject schema is one group whatever the kinds; a detector
+    item below the group's other evidence adds nothing and is not detector output."""
     board_ = make_board(
         [
-            item(1, kind="computed", family="ela", strength=20.0, origin="subject"),
-            item(2, kind="detector", family="ela", strength=3.0, origin="subject"),
+            item(1, kind="computed", family="ela", strength=20.0, origin="subject", schema=SUBJ),
+            item(2, kind="detector", family="ela", strength=3.0, origin="subject", schema=SUBJ),
         ]
     )
     (group,) = score_targets(board_)["C1"].groups
-    assert (group.kind, group.family_or_kind, group.strength) == ("computed", "ela", 20.0)
+    assert (group.kind, group.family_or_kind, group.strength) == ("computed", LABEL, 20.0)
     assert group.evidence_ids == ["E1", "E2"]
     assert math.isclose(group.contribution, math.log(20.0))
     assert group.detector_contribution == 0.0
@@ -363,11 +409,11 @@ def test_only_the_detector_excess_of_a_group_shares_the_detector_cap() -> None:
         for n in range(1, 5)
     ]
     mixed = [
-        item(5, kind="computed", family="ela", strength=2.0, origin="subject"),
-        item(6, kind="detector", family="ela", strength=3.0, origin="subject"),
+        item(5, kind="computed", family="ela", strength=2.0, origin="subject", schema=SUBJ),
+        item(6, kind="detector", family="ela", strength=3.0, origin="subject", schema=SUBJ),
     ]
     score = score_targets(make_board([*detectors, *mixed]))["C1"]
-    (group,) = [g for g in score.groups if g.family_or_kind == "ela"]
+    (group,) = [g for g in score.groups if g.family_or_kind == LABEL]
     assert (group.kind, group.strength) == ("detector", 3.0)
     raw_detector = 4 * math.log(3.0) + (math.log(3.0) - math.log(2.0))
     share = (math.log(3.0) - math.log(2.0)) * math.log(5) / raw_detector
@@ -382,8 +428,8 @@ def test_a_tie_names_the_group_after_the_kind_that_carries_its_weight() -> None:
     group (M1-05 counts computed/read groups by kind)."""
     board_ = make_board(
         [
-            item(1, kind="computed", family="ela", strength=3.0, origin="subject"),
-            item(2, kind="detector", family="ela", strength=3.0, origin="subject"),
+            item(1, kind="computed", family="ela", strength=3.0, origin="subject", schema=SUBJ),
+            item(2, kind="detector", family="ela", strength=3.0, origin="subject", schema=SUBJ),
         ]
     )
     (group,) = score_targets(board_)["C1"].groups

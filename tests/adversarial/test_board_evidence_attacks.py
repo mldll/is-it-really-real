@@ -101,6 +101,7 @@ def inject_evidence(run: RunDir, **overrides: Any) -> None:
         "strength": 4.0,
         "file": "pages/abc.txt",
         "file_sha256": sha256_file(run.path / "pages" / "abc.txt"),
+        "cited_schema": None,
         "quote": QUOTE,
         "origin": "domain:example.com",
         "why": "The page says when the photo was taken.",
@@ -400,7 +401,9 @@ def test_check_reapplies_intake_file_rules(run: RunDir, attack: str) -> None:
         os.link(run.path / "pages" / "abc.txt", run.path / "abc-link.txt")
         inject_evidence(run)
     else:
-        inject_evidence(run, kind="computed", family="match", strength=20.0)
+        inject_evidence(
+            run, kind="computed", family="match", strength=20.0, cited_schema="irr.test/1"
+        )
     board = load_board(run)
     result, _ = check_board(board, run)
     assert any(i.level == "violation" and i.evidence_id == "E1" for i in result.issues)

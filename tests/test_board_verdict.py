@@ -21,7 +21,6 @@ from irr_common.board_gates import (
     GateContext,
     GateTag,
     clear_gates_for_tests,
-    evaluate_gate_bytes,
     register_gate,
 )
 from irr_common.board_model import Board, Claim, Evidence, OriginMerge, Subject
@@ -33,6 +32,8 @@ from irr_common.board_rules import (
     score_targets,
 )
 from irr_common.envelope import InputRef, UntrustedText
+
+from tests.conftest import gate_tags_in_temp_run
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
@@ -71,8 +72,9 @@ def ev(
     origin: str = "subject",
     family: str | None = None,
     tags: Sequence[str | GateTag] = (),
+    file: str | None = None,
 ) -> Item:
-    """An item citing its own `irr.test/1` envelope whose file shows `tags`."""
+    """An item citing its own `irr.test/1` envelope (or `file`) whose file shows `tags`."""
     if family is None and kind in ("computed", "detector"):
         family = f"fam{number}"
     evidence = Evidence.model_validate(
@@ -82,8 +84,9 @@ def ev(
             "direction": direction,
             "kind": kind,
             "strength": strength,
-            "file": f"out/e{number}.json",
+            "file": file or f"out/e{number}.json",
             "file_sha256": SHA,
+            "cited_schema": TEST_SCHEMA,
             "quote": QUOTE if kind == "read" else None,
             "origin": origin,
             "family": family,
@@ -101,7 +104,7 @@ def envelope_bytes(tags: Sequence[str]) -> bytes:
             "tool_version": "0.0.0",
             "created_at": "2026-03-04T05:06:07Z",
             "run_id": RUN_ID,
-            "inputs": [],
+            "inputs": [{"path": "input/subject.jpg", "sha256": SHA}],
             "params": {},
             "result": {"tags": list(tags)},
         }
@@ -136,10 +139,8 @@ def make_board(
 
 
 def tags_of(board: Board, items: Sequence[Item]) -> dict[str, frozenset[GateTag]]:
-    return {
-        i.evidence.id: evaluate_gate_bytes(envelope_bytes(i.file_tags), i.evidence, board).tags
-        for i in items
-    }
+    """Each item's envelope is recorded in a temporary run, so its tags count (ADR-0011)."""
+    return gate_tags_in_temp_run(board, [(i.evidence, envelope_bytes(i.file_tags)) for i in items])
 
 
 def verdict(
@@ -251,9 +252,10 @@ def test_ai_generated_meta_ai_alone_is_not_enough() -> None:
 
 
 def test_ai_generated_meta_ai_with_an_item_of_the_same_group_is_not_enough() -> None:
+    """Computed items group by cited file (ADR-0011): a second family on it is the same group."""
     report = verdict(
         ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
-        ev(2, "H:ai_generated", family="exif"),
+        ev(2, "H:ai_generated", family="xmp", tags=[C.META_AI], file="out/e1.json"),
     )
     assert report.verdict == "UNVERIFIED"
 

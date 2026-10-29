@@ -7,11 +7,13 @@ breaks. Attacks whose fix belongs to a later task are strict `xfail` naming that
 
 import json
 import math
+from collections.abc import Iterator
 from pathlib import Path
 
 import board
 import pytest
 from irr_common.board_evidence import EvidenceSpec, add_evidence
+from irr_common.board_gates import clear_gates_for_tests, register_families, register_origin
 from irr_common.board_model import Board, Claim, Evidence, Subject
 from irr_common.board_rules import DETECTOR_AGGREGATE_CAP, T, score_targets
 from irr_common.board_store import load_board, save_board
@@ -19,8 +21,22 @@ from irr_common.cli import BadInputError, ExitCode, run_main
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.rundir import RunDir
 
+from tests.conftest import record_test_file
+
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
+TEST_SCHEMA = "irr.test/1"
+# A schema with a declared origin: computed and detector items citing it share one group, the
+# setting in which a group holds items of several kinds (ADR-0011 decision 5).
+SUBJECT_SCHEMA = "irr.test/2"
+
+
+@pytest.fixture(autouse=True)
+def declared_origins() -> Iterator[None]:
+    clear_gates_for_tests()
+    register_origin(SUBJECT_SCHEMA, "subject")
+    yield
+    clear_gates_for_tests()
 
 
 @pytest.fixture
@@ -29,21 +45,21 @@ def run(tmp_path: Path) -> RunDir:
     path = tmp_path / RUN_ID
     path.mkdir()
     run = RunDir.open(path)
-    (path / "out").mkdir()
-    (path / "out" / "match.json").write_text(
+    record_test_file(
+        run,
+        "out/match.json",
         json.dumps(
             {
-                "schema": "irr.test/1",
+                "schema": TEST_SCHEMA,
                 "tool": "test",
                 "tool_version": "0.0.0",
                 "created_at": "2026-03-04T05:06:07Z",
                 "run_id": RUN_ID,
-                "inputs": [],
+                "inputs": [{"path": "input/subject.jpg", "sha256": SHA}],
                 "params": {},
                 "result": {"candidates": [{"class": "near_duplicate"}]},
             }
-        ),
-        encoding="utf-8",
+        ).encode(),
     )
     board = Board(
         mode="media",
@@ -59,41 +75,41 @@ def run(tmp_path: Path) -> RunDir:
     return run
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="owned by M2-00 (backlog B-024): families are spelled canonically but not "
-    "checked against the cited output; the first producing script must declare the families "
-    "its schema measures (or derive the family from the envelope), so one output cannot be "
-    "split into invented families",
-)
-def test_invented_families_do_not_multiply_one_computed_output(run: RunDir) -> None:
-    """Section 5 grouping and I3: one measurement from one origin counts once.
-
-    The grouping key of a `computed` item includes its family, and the family is chosen by the
-    agent. Citing one `match.json` three times from origin `subject` as families `match`,
-    `match-a` and `match-b` makes three groups: 3 x ln 20 = 8.99 instead of ln 20 = 3.00,
-    far beyond T from a single output.
-    """
+def _add_families(run: RunDir, families: tuple[str, ...]) -> Board:
     board = load_board(run)
-    try:
-        for family in ("match", "match-a", "match-b"):
-            board, _ = add_evidence(
-                board,
-                run,
-                EvidenceSpec(
-                    target="C1",
-                    direction="supports",
-                    kind="computed",
-                    strength=20.0,
-                    file="out/match.json",
-                    origin="subject",
-                    family=family,
-                    why="The match output shows a near duplicate.",
-                ),
-            )
-    except BadInputError:
-        return  # an undeclared family was refused
-    assert score_targets(board)["C1"].score <= math.log(20.0) + 1e-9
+    for family in families:
+        board, _ = add_evidence(
+            board,
+            run,
+            EvidenceSpec(
+                target="C1",
+                direction="supports",
+                kind="computed",
+                strength=20.0,
+                file="out/match.json",
+                origin="subject",
+                family=family,
+                why="The match output shows a near duplicate.",
+            ),
+        )
+    return board
+
+
+def test_invented_families_do_not_multiply_one_computed_output(run: RunDir) -> None:
+    """Section 5 grouping and I3: one measurement from one origin counts once (B-024).
+
+    The family of a `computed` item is chosen by the agent. Citing one `match.json` three times
+    from origin `subject` as families `match`, `match-a` and `match-b` made three groups:
+    3 x ln 20 = 8.99 instead of ln 20 = 3.00, far beyond T from a single output. Now the
+    family must be one the cited schema declares (refused otherwise, exit 2), and computed
+    items citing one file are one group whatever their families (ADR-0011 decisions 5-6).
+    """
+    register_families(TEST_SCHEMA, {"match"})
+    with pytest.raises(BadInputError, match=r"family match-a is not one irr\.test/1 declares"):
+        _add_families(run, ("match", "match-a", "match-b"))
+    clear_gates_for_tests()  # irr.test/1 without a declaration accepts any family
+    board = _add_families(run, ("match", "match-a", "match-b"))
+    assert math.isclose(score_targets(board)["C1"].score, math.log(20.0))
 
 
 # --- Regression tests: attacks on the first M1-04 versions ---------------------------------
@@ -107,6 +123,7 @@ def _item(number: int, **fields: object) -> Evidence:
         "direction": "supports",
         "file": "out/match.json",
         "file_sha256": SHA,
+        "cited_schema": SUBJECT_SCHEMA if fields.get("kind") == "computed" else None,
         "why": "attack item",
     }
     data.update(fields)
@@ -139,7 +156,14 @@ def test_one_origin_and_family_counts_once_across_computed_and_detector() -> Non
     """
     computed = _item(1, kind="computed", strength=20.0, origin="subject", family="ela")
     before = score_targets(_board([computed]))["C1"].score
-    detector = _item(2, kind="detector", strength=3.0, origin="subject", family="ela")
+    detector = _item(
+        2,
+        kind="detector",
+        strength=3.0,
+        origin="subject",
+        family="ela",
+        cited_schema=SUBJECT_SCHEMA,
+    )
     after = score_targets(_board([computed, detector]))["C1"].score
     assert math.isclose(before, math.log(20.0))
     assert after <= math.log(20.0) + 1e-12, f"score {after:.4f} > group maximum ln 20"
@@ -230,14 +254,18 @@ def test_origins_merge_with_overlong_file_name_exits_2_not_70(
 _HANG_CHILD = """
 import math, sys
 sys.path.insert(0, sys.argv[1])
+from irr_common.board_gates import register_origin
 from irr_common.board_model import Board, Claim, Evidence, Subject
 from irr_common.board_rules import score_targets
 from irr_common.envelope import InputRef, UntrustedText
+
+register_origin("irr.test/2", "subject")  # group zzz: a detector and a computed item
 
 def item(n, kind, strength, family):
     return Evidence.model_validate({
         "id": f"E{n}", "target": "C1", "direction": "supports", "kind": kind,
         "strength": strength, "file": "out/match.json", "file_sha256": "a" * 64,
+        "cited_schema": "irr.test/2" if family == "zzz" else None,
         "origin": "subject", "family": family, "why": "attack item"})
 
 board = Board(
@@ -303,7 +331,14 @@ def test_adding_a_supporting_item_never_lowers_the_score() -> None:
         file="pages/a.txt",
         quote="the photo was taken on 1 March 2026",
     )
-    detector = _item(2, kind="detector", strength=2.5, origin="subject", family="ela")
+    detector = _item(
+        2,
+        kind="detector",
+        strength=2.5,
+        origin="subject",
+        family="ela",
+        cited_schema=SUBJECT_SCHEMA,
+    )
     before = score_targets(_board([read, detector]))["C1"].score
     computed = _item(3, kind="computed", strength=1.1, origin="subject", family="ela")
     after = score_targets(_board([read, detector, computed]))["C1"].score
@@ -319,7 +354,14 @@ def test_weaker_item_in_a_group_never_raises_the_score() -> None:
     and family splits the group into ln 1.1 + fl(ln 2 - ln 1.1); the rounded parts sum to
     ln 2 + 1.1e-16, one ulp above the group maximum.
     """
-    detector = _item(1, kind="detector", strength=2.0, origin="subject", family="ela")
+    detector = _item(
+        1,
+        kind="detector",
+        strength=2.0,
+        origin="subject",
+        family="ela",
+        cited_schema=SUBJECT_SCHEMA,
+    )
     computed = _item(2, kind="computed", strength=1.1, origin="subject", family="ela")
     after = score_targets(_board([detector, computed]))["C1"].score
     assert after <= math.log(2.0), f"score {after!r} > ln 2 = {math.log(2.0)!r}"

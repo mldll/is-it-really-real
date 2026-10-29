@@ -6,14 +6,18 @@ One test per invariant (`test_I<n>_...`), each with 200 generated examples. Boar
 evidence of every kind at strength 1, at the cap and in between, several origins with merges
 between them, and cited files of several forms: `irr.test/1` envelopes with and without gate
 tags (the whole result, or one object under a pointer next to an object with other tags), an
-envelope of a schema without a predicate, an envelope of another run, and plain text. Tags are
+envelope of a schema with a declared origin (`irr.test/2`, which stands in for `irr.intake/1`),
+an envelope of a schema without a predicate, an envelope of another run, and plain text. Every
+envelope lists the subject among its inputs and is recorded in the output ledger, so it is a
+traced output (ADR-0011). Tags are
 drawn freely, so items of weak kinds, items of strength 1 and items for another target or
 direction carry tags too (ADR-0007, ADR-0008). Each scenario starts from a template that meets
 one verdict and then adds random items, so every verdict occurs
 (`test_generated_boards_reach_every_verdict`); the random items may keep or break it.
 
 Gate tags reach `derive_verdict` as `check` passes them: recomputed from the cited bytes by
-`evaluate_gate_bytes`, with a test predicate that returns the tags listed in the cited object.
+`evaluate_gate_bytes` in a temporary run (`tests.conftest.gate_tags_in_temp_run`), with a test
+predicate that returns the tags listed in the cited object.
 I5, I6 and I8 go through intake (`add_evidence`), `check_board` and `board.py verdict` on real
 run directories. The expected outcomes are written from the rules here, not taken from the
 implementation's helpers.
@@ -38,13 +42,13 @@ from hypothesis import HealthCheck, assume, find, given, settings
 from hypothesis import strategies as st
 from irr_common import board_evidence
 from irr_common.board_check import check_board
-from irr_common.board_evidence import EvidenceSpec, add_evidence, add_merge
+from irr_common.board_evidence import EvidenceSpec, add_evidence, add_merge, envelope_schema
 from irr_common.board_gates import (
     GateContext,
     GateTag,
     clear_gates_for_tests,
-    evaluate_gate_bytes,
     register_gate,
+    register_origin,
 )
 from irr_common.board_model import (
     KIND_CAPS,
@@ -74,9 +78,15 @@ from irr_common.rundir import RunDir
 from irr_common.textnorm import normalize_text
 from pydantic import ValidationError
 
+from tests.conftest import gate_tags_in_temp_run, record_test_file
+
 RUN_ID = "20260304T050607Z-0123abcd"
 OTHER_RUN_ID = "20260101T000000Z-ffffffff"
 TEST_SCHEMA = "irr.test/1"
+SUBJECT_SCHEMA = "irr.test/2"  # declared origin subject, like irr.intake/1
+NO_PREDICATE_SCHEMA = "irr.test/9"  # a test schema: any family, no predicate
+SUBJECT_BYTES = b"fake jpeg bytes"
+SUBJECT_REF = InputRef(path="input/subject.jpg", sha256=hashlib.sha256(SUBJECT_BYTES).hexdigest())
 QUOTE = "the photo was taken on 1 March 2026"
 PAGE_TEXT = f"Local news. Residents said {QUOTE} near the bridge.\n"
 HYPOTHESES = ("H:authentic", "H:manipulated", "H:ai_generated")
@@ -122,16 +132,18 @@ def tags_from_file(ctx: GateContext) -> frozenset[GateTag]:
 def registry() -> Iterator[None]:
     clear_gates_for_tests()
     register_gate(TEST_SCHEMA, tags_from_file)
+    register_gate(SUBJECT_SCHEMA, tags_from_file)
+    register_origin(SUBJECT_SCHEMA, "subject")
     yield
     clear_gates_for_tests()
 
 
 # --- Generated boards ---------------------------------------------------------------------------
 
-Form = Literal["result", "pointer", "untagged", "no-predicate", "other-run", "text"]
+Form = Literal["result", "pointer", "untagged", "subject", "no-predicate", "other-run", "text"]
 FORMS: tuple[Form, ...] = get_args(Form)
-# A computed item must cite an output envelope of this run (section 4).
-COMPUTED_FORMS: tuple[Form, ...] = ("result", "pointer", "untagged", "no-predicate")
+# A computed item must cite a traced output envelope of this run (section 4).
+COMPUTED_FORMS: tuple[Form, ...] = ("result", "pointer", "untagged", "subject", "no-predicate")
 
 
 @dataclass(frozen=True)
@@ -155,7 +167,7 @@ class Scenario:
             run_id=RUN_ID,
             revision=1,
             subject=Subject(
-                files=[InputRef(path="input/subject.jpg", sha256="a" * 64)],
+                files=[SUBJECT_REF],
                 claimed_context=UntrustedText(text="Flood in X on 1 March 2026"),
             ),
             claims=list(self.claims),
@@ -172,7 +184,7 @@ def envelope(result: object, *, schema: str = TEST_SCHEMA, run_id: str = RUN_ID)
             "tool_version": "0.0.0",
             "created_at": "2026-03-04T05:06:07Z",
             "run_id": run_id,
-            "inputs": [],
+            "inputs": [SUBJECT_REF.model_dump()],
             "params": {},
             "result": result,
         },
@@ -198,8 +210,10 @@ def cited_file(
         return path, "/result/candidates/1", envelope(result)
     if form == "untagged":
         return path, None, envelope({"text": QUOTE})
+    if form == "subject":
+        return path, None, envelope({"tags": shown, "text": QUOTE}, schema=SUBJECT_SCHEMA)
     if form == "no-predicate":
-        return path, None, envelope({"tags": shown, "text": QUOTE}, schema="irr.other/1")
+        return path, None, envelope({"tags": shown, "text": QUOTE}, schema=NO_PREDICATE_SCHEMA)
     if form == "other-run":
         return path, None, envelope({"tags": shown, "text": QUOTE}, run_id=OTHER_RUN_ID)
     return path, None, envelope({"tags": shown, "text": QUOTE})
@@ -220,6 +234,8 @@ def make_item(
 ) -> Cited:
     if family is None and kind in ("computed", "detector"):
         family = "match"
+    if form == "subject":
+        origin = "subject"  # the schema's declared origin (section 5)
     path, pointer, data = cited_file(number, form, tags, decoy)
     evidence = Evidence.model_validate(
         {
@@ -230,6 +246,7 @@ def make_item(
             "strength": strength,
             "file": path,
             "file_sha256": hashlib.sha256(data).hexdigest(),
+            "cited_schema": envelope_schema(data, path),
             "pointer": pointer,
             "quote": QUOTE if kind == "read" else None,
             "origin": origin,
@@ -386,8 +403,9 @@ def scenarios(draw: st.DrawFn, *, max_noise: int = 6) -> Scenario:
 
 
 def recomputed_tags(board: Board, items: Sequence[Cited]) -> dict[str, frozenset[GateTag]]:
-    """The tags `check` hands to `derive_verdict`: computed from each item's cited bytes."""
-    return {c.evidence.id: evaluate_gate_bytes(c.data, c.evidence, board).tags for c in items}
+    """The tags `check` hands to `derive_verdict`: computed from each item's cited bytes, recorded
+    in a temporary run."""
+    return gate_tags_in_temp_run(board, [(c.evidence, c.data) for c in items])
 
 
 def report_of(scenario: Scenario) -> VerdictReport:
@@ -489,8 +507,13 @@ def test_I2_detector_only_never_gives_ai_generated_or_manipulated(
 
 
 def group_label(item: Evidence) -> str:
-    """Section 5: computed and detector items group by family, other kinds by kind."""
-    if item.kind in ("computed", "detector") and item.family is not None:
+    """Section 5: items of any kind citing a schema with a declared origin group by that
+    schema, other computed items by cited file, detector items by family, others by kind."""
+    if item.cited_schema == SUBJECT_SCHEMA:
+        return f"schema:{SUBJECT_SCHEMA}"
+    if item.kind == "computed":
+        return f"file:{item.file}"
+    if item.kind == "detector" and item.family is not None:
         return item.family
     return item.kind
 
@@ -504,8 +527,9 @@ def plain_scores(board: Board) -> dict[str, float]:
 def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
     scenario: Scenario, data: st.DataObject
 ) -> None:
-    """I3: items added to an existing group (same target, direction and family or kind, from
-    the group's origin or one merged with it) count only through the group's maximum: up to
+    """I3: items added to an existing group (same target, direction and group label: cited
+    schema of a declared origin, cited file of a computed item, else family or kind; from the
+    group's origin or one merged with it) count only through the group's maximum: up to
     it they change no score; above it they count as one item at their own maximum."""
     assume(scenario.items)
     board = scenario.board()
@@ -537,7 +561,7 @@ def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
             for i in range(1, count + 1)
         ]
 
-    # A computed and a detector item of one family share a group, so its maximum may lie above
+    # Items of several kinds can share a group (a subject schema's), so its maximum may lie above
     # the base item's own cap: copies stay within both.
     below = st.floats(1.0, min(top, KIND_CAPS[base.evidence.kind]))
     weaker = with_evidence(scenario, [*scenario.items, *copies(below)]).board()
@@ -655,7 +679,7 @@ def materialise(scenario: Scenario, root: Path) -> tuple[RunDir, Board, list[str
     """Build the scenario's board through intake in a new run; return the run, the saved
     board and every cited path (evidence and merges, a merge that already holds left out)."""
     subject = root / "subject.jpg"
-    subject.write_bytes(b"fake jpeg bytes")
+    subject.write_bytes(SUBJECT_BYTES)
     run = RunDir.create(root / "runs", subject, run_id=RUN_ID)
     board = Board(
         mode="media",
@@ -671,9 +695,7 @@ def materialise(scenario: Scenario, root: Path) -> tuple[RunDir, Board, list[str
     cited: list[str] = []
     for item in scenario.items:
         e = item.evidence
-        path = run.path / e.file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(item.data)
+        record_test_file(run, e.file, item.data)
         spec = EvidenceSpec(
             target=e.target,
             direction=e.direction,
@@ -849,7 +871,7 @@ def intake_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[RunDir, Board]
     """A run whose (unsaved) board has claim C1, with a page and an envelope to cite."""
     root = tmp_path_factory.mktemp("intake")
     subject = root / "subject.jpg"
-    subject.write_bytes(b"fake jpeg bytes")
+    subject.write_bytes(SUBJECT_BYTES)
     run = RunDir.create(root / "runs", subject, run_id=RUN_ID)
     board = Board(
         mode="media",
@@ -859,8 +881,7 @@ def intake_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[RunDir, Board]
     )
     board, _ = add_claim(board, "event", "A flood in X.", None)
     for rel, content in (("pages/page.txt", PAGE_TEXT.encode()), ("out/e.json", envelope({}))):
-        (run.path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (run.path / rel).write_bytes(content)
+        record_test_file(run, rel, content)
     return run, board
 
 
@@ -1028,8 +1049,9 @@ def test_I8_strength_is_clamped_to_the_cap_and_invalid_strengths_are_rejected(
         "direction": "supports",
         "kind": kind,
         "strength": strength,
-        "file": "pages/page.txt",
+        "file": "out/e.json" if kind == "computed" else "pages/page.txt",
         "file_sha256": "a" * 64,
+        "cited_schema": TEST_SCHEMA if kind == "computed" else None,
         "quote": QUOTE if kind == "read" else None,
         "origin": "subject",
         "family": "match" if kind in ("computed", "detector") else None,
@@ -1066,7 +1088,9 @@ def test_I9_tags_depend_only_on_file_pointer_and_target_claim(
     assume(scenario.items)
     register_gate(TEST_SCHEMA, everything_visible)
     cited = data.draw(st.sampled_from(scenario.items))
-    kind = data.draw(st.sampled_from(KINDS))
+    # Only an envelope can be cited as computed (the model needs its schema).
+    kinds = [k for k in KINDS if k != "computed" or cited.evidence.cited_schema is not None]
+    kind = data.draw(st.sampled_from(kinds))
     varied = recast(
         cited,
         kind=kind,
@@ -1092,8 +1116,10 @@ def test_I9_tags_depend_only_on_file_pointer_and_target_claim(
     )
     others = [c for c in scenario.items if c is not cited and data.draw(st.booleans())]
     elsewhere = replace(scenario, claims=claims, items=(varied, *others), merges=())
-    expected = evaluate_gate_bytes(cited.data, cited.evidence, scenario.board()).tags
-    assert evaluate_gate_bytes(cited.data, varied.evidence, elsewhere.board()).tags == expected
+    eid = cited.evidence.id
+    expected = gate_tags_in_temp_run(scenario.board(), [(cited.evidence, cited.data)])[eid]
+    varied_tags = gate_tags_in_temp_run(elsewhere.board(), [(varied.evidence, varied.data)])
+    assert varied_tags[eid] == expected
 
 
 # --- I10: AUTHENTIC needs every context claim SUPPORTED ------------------------------------------

@@ -2,13 +2,15 @@
 
 Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved
 to canonical origins (union-find), items are grouped by `(target, direction, canonical origin,
-family-or-kind)`, each group counts once with its maximum strength, and detector output shares
-the aggregate cap (`score_targets`, and exactly as `likelihood_ratios`). `derive_verdict` turns
-the ratios and the gate tags of gate items (section 8.0) into the integrity status, claim
-statuses, verdict and confidence.
+group_label)` (the cited schema for schemas that measure the subject, the cited file for other
+`computed` items, else family-or-kind), each group counts once with its maximum strength, and
+detector output shares the aggregate cap (`score_targets`, and exactly as
+`likelihood_ratios`). `derive_verdict` turns the ratios and the gate tags of gate items
+(section 8.0) into the integrity status, claim statuses, verdict and confidence.
 
-Every function here is pure and depends only on the board's content, never on the order of
-its lists (invariant I4). The functions do not read cited files: whether those are unchanged
+Every function here is pure and depends only on the board's content and the origins declared
+per schema (`board_gates.origin_group`), never on the order of its lists (invariant I4). The
+functions do not read cited files: whether those are unchanged
 is `board.py check`'s job, and a score computed from a board with violations means nothing.
 """
 
@@ -20,6 +22,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from irr_common.board_gates import origin_group
 from irr_common.board_model import (
     HYPOTHESIS_IDS,
     Board,
@@ -55,7 +58,8 @@ __all__ = [
 T = math.log(10)
 # Section 4: all detector output for one target and direction together contributes at most this.
 DETECTOR_AGGREGATE_CAP = math.log(5)
-# Kinds whose items carry a method family that separates groups (section 3 requires it).
+# Kinds whose items carry a method family (section 3 requires it); only `detector` items are
+# grouped by it, `computed` items by their cited file or schema (`group_label`).
 FAMILY_KINDS: frozenset[str] = frozenset({"computed", "detector"})
 # Tie-break when items of different kinds share a group's maximum. In a tie the weight lies in
 # the non-detector part (`_split`), so a non-detector kind names the group; among those the
@@ -143,14 +147,27 @@ def canonical_origins(board: Board) -> dict[str, str]:
 
 
 def group_label(item: Evidence) -> str:
-    """Return the family-or-kind part of an item's group key (section 5).
+    """Return the part of an item's group key after its target, direction and origin (section 5).
 
-    `computed` and `detector` items group by their method family; `read`, `observed` and
-    `inferred` items by their kind, even when intake stored a family on them, so a free-form
-    family cannot split one origin into several groups. A `computed` and a `detector` item
-    with one family and origin are one group (section 5); `_split` decides which part of its
-    weight is detector output.
+    One measurement counts once, however it is cited (ADR-0011 decision 5):
+
+    - an item of any kind citing an envelope whose schema declares an origin (a schema that
+      measures the subject, `board_gates.origin_group`) is labelled `schema:<group>`, whatever
+      its kind, family, pointer or file: a `computed` and a `read` item on one `intake.json`,
+      or two intake outputs at two paths, are one group;
+    - any other `computed` item is labelled `file:<cited file>`, whatever its family or pointer;
+    - `detector` items are labelled by their method family, and `read`, `observed` and
+      `inferred` items by their kind, even when intake stored a family on them, so a
+      free-form family cannot split one origin into several groups.
+
+    The prefixes keep the three forms apart (families and kinds never contain `:` outside
+    `ai-detector:`). A label says which items are not independent, not what they show.
     """
+    group = origin_group(item.cited_schema) if item.cited_schema is not None else None
+    if group is not None:
+        return f"schema:{group}"
+    if item.kind == "computed":
+        return f"file:{item.file}"
     if item.kind in FAMILY_KINDS and item.family is not None:
         return item.family
     return item.kind

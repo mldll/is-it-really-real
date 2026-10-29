@@ -40,7 +40,7 @@ import board  # noqa: E402
 from irr_common.board_gates import GateContext, GateTag, register_gate  # noqa: E402
 from irr_common.board_model import TimeValue  # noqa: E402
 from irr_common.cli import ExitCode, run_main  # noqa: E402
-from irr_common.envelope import Envelope, InputRef, write_envelope  # noqa: E402
+from irr_common.envelope import Envelope, InputRef  # noqa: E402
 from irr_common.hashing import sha256_file  # noqa: E402
 from irr_common.rundir import RunDir  # noqa: E402
 
@@ -153,7 +153,8 @@ class Demo:
         self.lines.append(f"# file {rel}: {text}")
 
     def output_file(self, rel: str, result: dict[str, Any]) -> None:
-        """Write an `irr.test/1` envelope of this run whose input is the subject."""
+        """Write an `irr.test/1` envelope of this run whose input is the subject, recorded in
+        the output ledger like a script's output (`RunDir.write_output`, ADR-0011)."""
         subject = self.run.path / "input" / SUBJECT_NAME
         doc = Envelope[dict[str, Any]](
             schema_=DEMO_SCHEMA,
@@ -165,9 +166,7 @@ class Demo:
             params={},
             result=result,
         )
-        path = self.run.path / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_envelope(path, doc)
+        self.run.write_output(rel, doc)
         compact = json.dumps(result, sort_keys=True, ensure_ascii=False)
         self.lines.append(f"# file {rel} ({DEMO_SCHEMA}), result: {compact}")
 

@@ -65,6 +65,7 @@ def evidence_fields(**overrides: Any) -> dict[str, Any]:
         "strength": 4.0,
         "file": "pages/abc.txt",
         "file_sha256": SHA,
+        "cited_schema": None,
         "quote": "the photo was taken on 1 March",
         "origin": "domain:example.com",
         "why": "The page dates the photo to 1 March.",
@@ -257,6 +258,7 @@ def test_evidence_model_accepts_section_3_fields() -> None:
             strength=20.0,
             strength_requested=50.0,
             file="match/match.json",
+            cited_schema="irr.match/1",
             pointer="/candidates/0",
             quote=None,
             family="match",
@@ -283,6 +285,8 @@ def test_evidence_model_accepts_section_3_fields() -> None:
         {"why": "x" * 501},
         {"pointer": "no-leading-slash"},
         {"file_sha256": "abc"},
+        {"cited_schema": "match"},  # not an irr schema name
+        {"kind": "computed", "family": "match", "quote": None},  # computed without cited_schema
     ],
 )
 def test_evidence_model_rejects(overrides: dict[str, Any]) -> None:

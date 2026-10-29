@@ -32,6 +32,8 @@ from irr_common.cli import BadInputError, run_main
 from irr_common.hashing import sha256_file
 from irr_common.rundir import RunDir
 
+from tests.conftest import record_test_file, write_test_output
+
 QUOTE = "the photo was taken on 1 March 2026"
 PAGE_TEXT = f"Local news. Residents said {QUOTE} near the bridge.\n"
 
@@ -76,8 +78,9 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     (run.path / "pages").mkdir()
     (run.path / "pages" / "abc.txt").write_text(PAGE_TEXT, encoding="utf-8")
     (run.path / "pages" / "abc.html").write_text(f"<p>{PAGE_TEXT}</p>", encoding="utf-8")
-    (run.path / "match").mkdir()
-    (run.path / "match" / "match.json").write_text(
+    record_test_file(
+        run,
+        "match/match.json",
         json.dumps(
             {
                 "schema": "irr.test/1",
@@ -85,7 +88,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
                 "tool_version": "0.0.0",
                 "created_at": "2026-03-04T05:06:07Z",
                 "run_id": run.run_id,
-                "inputs": [],
+                "inputs": [ref.model_dump() for ref in load_board(run).subject.files],
                 "params": {"note": QUOTE},
                 "result": {
                     "candidates": [
@@ -94,8 +97,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
                     ]
                 },
             }
-        ),
-        encoding="utf-8",
+        ).encode(),
     )
     (run.path / "crops").mkdir()
     (run.path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
@@ -292,21 +294,8 @@ def test_dot_segments(run: RunDir, rel: str) -> None:
 
 
 def write_envelope_file(run: RunDir, rel: str, run_id: str | None = None) -> None:
-    (run.path / rel).write_text(
-        json.dumps(
-            {
-                "schema": "irr.test/1",
-                "tool": "test",
-                "tool_version": "0.0.0",
-                "created_at": "2026-03-04T05:06:07Z",
-                "run_id": run_id or run.run_id,
-                "inputs": [],
-                "params": {},
-                "result": {"value": 1},
-            }
-        ),
-        encoding="utf-8",
-    )
+    """A recorded `irr.test/1` output that traces to the subject (ADR-0011)."""
+    write_test_output(run, rel, {"value": 1}, run_id=run_id)
 
 
 def computed(**overrides: Any) -> EvidenceSpec:
@@ -623,6 +612,7 @@ def test_board_with_domain_or_underscore_name_is_not_loaded(run: RunDir, origin:
         "strength": 2.0,
         "file": "pages/abc.txt",
         "file_sha256": sha256_file(run.path / "pages" / "abc.txt"),
+        "cited_schema": None,
         "origin": origin,
         "why": "x",
         "gate_tags": [],
@@ -661,6 +651,7 @@ def test_board_with_non_normalised_family_is_not_loaded(run: RunDir) -> None:
         "strength": 4.0,
         "file": "pages/abc.txt",
         "file_sha256": sha256_file(run.path / "pages" / "abc.txt"),
+        "cited_schema": "irr.test/1",  # load checks fields only; check reads the file
         "origin": "subject",
         "family": "ELA",
         "why": "x",

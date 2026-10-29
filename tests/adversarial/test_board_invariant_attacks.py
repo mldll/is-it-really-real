@@ -33,7 +33,6 @@ from irr_common.board_gates import (
     GateContext,
     GateTag,
     clear_gates_for_tests,
-    evaluate_gate_bytes,
     register_gate,
 )
 from irr_common.board_model import (
@@ -50,6 +49,8 @@ from irr_common.board_store import BOARD_FILE, load_board, save_board
 from irr_common.cli import BadInputError, ExitCode, run_main
 from irr_common.envelope import InputRef, UntrustedText, parse_json_bytes
 from irr_common.rundir import RunDir
+
+from tests.conftest import gate_tags_in_temp_run, record_test_file
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
@@ -93,7 +94,7 @@ def envelope_bytes(result: object, **overrides: Any) -> bytes:
         "tool_version": "0.0.0",
         "created_at": "2026-03-04T05:06:07Z",
         "run_id": RUN_ID,
-        "inputs": [],
+        "inputs": [{"path": "input/subject.jpg", "sha256": SHA}],
         "params": {},
         "result": result,
     }
@@ -109,13 +110,14 @@ def run(tmp_path: Path) -> RunDir:
     run = RunDir.open(path)
     (path / "pages").mkdir()
     (path / "pages" / "abc.txt").write_text(PAGE_TEXT, encoding="utf-8")
-    (path / "out").mkdir()
-    (path / "out" / "e.json").write_bytes(
+    record_test_file(
+        run,
+        "out/e.json",
         envelope_bytes(
             {"text": QUOTE, "tags": ["EARLIER_COPY"]},
             params={"query": "planted words the agent passed in"},
             warnings=["another planted sentence in a warning"],
-        )
+        ),
     )
     board_ = Board(
         mode="media",
@@ -373,17 +375,18 @@ def test_I9_target_claim_wording_never_changes_tags(  # noqa: N802 - invariant I
             "strength": 20.0,
             "file": "out/e.json",
             "file_sha256": hashlib.sha256(data).hexdigest(),
+            "cited_schema": TEST_SCHEMA,
             "origin": "subject",
             "family": "wayback",
             "why": "An earlier copy exists.",
         }
     )
     first = Claim(id="C1", kind=kind, text=texts[0], value=value)
-    expected = evaluate_gate_bytes(data, item, _i9_board(first, item)).tags
+    expected = gate_tags_in_temp_run(_i9_board(first, item), [(item, data)])["E1"]
     for text in texts:
         for claim_kind in kinds:
             claim = Claim(id="C1", kind=claim_kind, text=text, value=value)
-            tags = evaluate_gate_bytes(data, item, _i9_board(claim, item)).tags
+            tags = gate_tags_in_temp_run(_i9_board(claim, item), [(item, data)])["E1"]
             assert tags == expected, (claim_kind, text)
 
 
@@ -621,6 +624,7 @@ def test_huge_integer_strength_in_board_json_is_rejected(
 
 
 def _ai_item(number: int, origin: str, family: str = "exif") -> Evidence:
+    """A computed item on `out/e.json` (computed items group by cited file, ADR-0011)."""
     return Evidence.model_validate(
         {
             "id": f"E{number}",
@@ -628,8 +632,9 @@ def _ai_item(number: int, origin: str, family: str = "exif") -> Evidence:
             "direction": "supports",
             "kind": "computed",
             "strength": 20.0,
-            "file": f"out/e{number}.json",
+            "file": "out/e.json",
             "file_sha256": SHA,
+            "cited_schema": TEST_SCHEMA,
             "origin": origin,
             "family": family,
             "why": "test item",
@@ -639,8 +644,8 @@ def _ai_item(number: int, origin: str, family: str = "exif") -> Evidence:
 
 def test_merged_origin_of_the_same_family_does_not_corroborate_meta_ai() -> None:
     """Holds. 8.1 step 2 (META_AI needs another supporting gate item "in another group (a
-    different canonical origin or family)") with section 5 merges: a second `exif` output
-    from `domain:a.com` corroborates `META_AI` from `subject` (control: AI_GENERATED). Once
+    different canonical origin or family)") with section 5 merges: the same output cited from
+    `domain:a.com` corroborates `META_AI` from `subject` (control: AI_GENERATED). Once
     `domain:a.com` is declared a copy of `subject`, both items are one group, so the same
     board is not AI_GENERATED."""
     items = [_ai_item(1, "subject"), _ai_item(2, "domain:a.com")]
@@ -698,9 +703,8 @@ def test_hand_edited_target_claim_value_is_caught_as_changed_gate_tags(
     path = tmp_path / RUN_ID
     path.mkdir()
     run = RunDir.open(path)
-    (path / "out").mkdir()
-    (path / "out" / "fs.json").write_bytes(
-        envelope_bytes({"first_seen": "2019-05-01T00:00:00+00:00"})
+    record_test_file(
+        run, "out/fs.json", envelope_bytes({"first_seen": "2019-05-01T00:00:00+00:00"})
     )
     board_ = Board(
         mode="media",

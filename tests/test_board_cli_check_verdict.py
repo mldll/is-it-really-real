@@ -27,6 +27,8 @@ from irr_common.outputs import read_ledger, recorded_output
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
+from tests.conftest import write_test_output
+
 FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
 TEST_SCHEMA = "irr.test/1"
 QUOTE = "the photo was taken on 1 March 2026"
@@ -70,23 +72,8 @@ def ok(argv: list[str], capsys: pytest.CaptureFixture[str]) -> str:
 
 
 def write_envelope_file(run: RunDir, rel: str, result: dict[str, Any]) -> None:
-    path = run.path / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(
-            {
-                "schema": TEST_SCHEMA,
-                "tool": "test",
-                "tool_version": "0.0.0",
-                "created_at": "2026-03-04T05:06:07Z",
-                "run_id": run.run_id,
-                "inputs": [],
-                "params": {},
-                "result": result,
-            }
-        ),
-        encoding="utf-8",
-    )
+    """A recorded `irr.test/1` output of the run that traces to the subject (ADR-0011)."""
+    write_test_output(run, rel, result)
 
 
 def new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *claims: str) -> RunDir:
@@ -273,9 +260,14 @@ def test_computed_item_must_cite_an_output_of_the_run(
     edit_board(
         run, lambda b: b["evidence"][0].update(kind="computed", family="match", strength=20.0)
     )
+    code, _, err = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.BAD_INPUT  # a computed item without cited_schema does not load
+    assert "cited_schema" in err
+    edit_board(run, lambda b: b["evidence"][0].update(cited_schema=TEST_SCHEMA))
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == ExitCode.CHECK_FAILED
     assert [i["evidence_id"] for i in issues(out)["COMPUTED_NOT_OUTPUT"]] == ["E1"]
+    assert [i["evidence_id"] for i in issues(out)["SCHEMA_CHANGED"]] == ["E1"]
 
 
 def test_hand_written_gate_tags_are_a_violation(

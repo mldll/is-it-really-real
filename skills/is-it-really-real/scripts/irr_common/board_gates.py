@@ -8,14 +8,22 @@ evidence's target and the target claim's value. A predicate never sees `why`, `f
 board's other claims and items, so the agent's choices cannot influence a tag (I9); the rules
 of section 8 check direction and kind where they matter.
 
-Only a `.json` file that is a valid `irr` envelope of this run can yield tags; anything else
-yields none. When any predicate for the document fails (raises, or returns something other than
-a `frozenset[GateTag]`), the evidence gets no tags from that document and a warning names the
-schema: a partial result could keep one tag while losing the tag that conflicts with it.
+Only a `.json` file that is a valid `irr` envelope of this run, recorded in the output ledger
+and tracing to the subject (`irr_common.outputs`, ADR-0011), can yield tags; anything else
+yields none (an untraced envelope with predicates gets a note saying so). When any predicate
+for the document fails (raises, or returns something other than a `frozenset[GateTag]`), the
+evidence gets no tags from that document and a warning names the schema: a partial result could
+keep one tag while losing the tag that conflicts with it.
 This holds per evidence item: another item citing the same document under a different pointer
 is evaluated on its own and may keep its tags (rules that combine tags across items are M1-05's).
 With strict mode on (`strict_gates_for_tests`), a wrong return type raises GatePredicateError
 instead, so tests of a predicate fail fast.
+
+Each output schema also declares, next to its predicates, the method families it measures
+(`register_families`: a `computed` item citing it must name one) and, for schemas that measure
+only the subject, the origin every item citing it must carry and the group it counts in
+(`register_origin`, EVIDENCE-RULES section 5). Test schemas without a declaration accept any
+family and origin; a production schema without declared families cannot be cited as `computed`.
 
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
@@ -24,18 +32,21 @@ imported), added by the milestones that create their schemas. Test-only predicat
 not that the claim or hypothesis holds: statuses also need the scores (section 8).
 """
 
+import hashlib
 import importlib
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from irr_common.board_model import Board, ClaimValue, Evidence, GateTag
+from irr_common import outputs
+from irr_common.board_model import FAMILY_MAX, FAMILY_RE, Board, ClaimValue, Evidence, GateTag
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import SCHEMA_RE, parse_any_envelope
 from irr_common.jsonpointer import PointerError, resolve_pointer
+from irr_common.origin import check_origin
 from irr_common.rundir import RunDir
 
 __all__ = [
@@ -47,11 +58,17 @@ __all__ = [
     "GateTag",
     "clear_gates_for_tests",
     "compute_gate_tags",
+    "declared_families",
+    "declared_origin",
     "evaluate_gate_bytes",
     "evaluate_gates",
+    "origin_group",
+    "register_families",
     "register_gate",
+    "register_origin",
     "registered_schemas",
     "strict_gates_for_tests",
+    "untraced_reason",
 ]
 
 TEST_SCHEMA_PREFIX = "irr.test/"
@@ -99,6 +116,9 @@ class GatePredicateError(TypeError):
 
 
 _REGISTRY: dict[str, list[GatePredicate]] = {}
+_FAMILIES: dict[str, frozenset[str]] = {}
+# schema -> (origin its evidence must carry, schema whose group it counts in)
+_ORIGINS: dict[str, tuple[str, str]] = {}
 _STRICT = False
 _NO_TAGS = GateEvaluation(frozenset())
 
@@ -110,20 +130,90 @@ def register_gate(schema: str, predicate: GatePredicate) -> None:
     Registering the same predicate twice for a schema has no further effect. Raises ValueError
     for a schema that is not an `irr` schema name.
     """
-    if not re.fullmatch(SCHEMA_RE, schema):
-        raise ValueError(f"invalid schema name {schema!r}: expected irr.<name>/<n>")
+    _check_schema(schema)
     predicates = _REGISTRY.setdefault(schema, [])
     if predicate not in predicates:
         predicates.append(predicate)
 
 
-def clear_gates_for_tests() -> None:
-    """Remove every predicate registered for a test schema (`irr.test/<n>`). Tests only.
+def _check_schema(schema: str) -> None:
+    if not re.fullmatch(SCHEMA_RE, schema):
+        raise ValueError(f"invalid schema name {schema!r}: expected irr.<name>/<n>")
 
-    Production predicates stay registered, so tests that clean up do not disturb others.
+
+def register_families(schema: str, families: Iterable[str]) -> None:
+    """Declare the method families output schema `schema` measures (ADR-0011 decision 6).
+
+    A `computed` item citing an output of `schema` must name one of them (EVIDENCE-RULES
+    section 3); `check` reports an item whose family is no longer declared. A new declaration
+    replaces the previous one. Raises ValueError for a schema that is not an `irr` schema name
+    or a family not in canonical spelling (`FAMILY_RE`). Declaring a family says what the
+    schema measures, not that a measurement of it is reliable.
     """
-    for schema in [s for s in _REGISTRY if s.startswith(TEST_SCHEMA_PREFIX)]:
-        del _REGISTRY[schema]
+    _check_schema(schema)
+    declared = frozenset(families)
+    for family in sorted(declared):
+        if len(family) > FAMILY_MAX or not re.fullmatch(FAMILY_RE, family):
+            raise ValueError(f"invalid family {family!r} for {schema}: canonical spelling only")
+    _FAMILIES[schema] = declared
+
+
+def declared_families(schema: str) -> frozenset[str] | None:
+    """The families declared for `schema`; None means any family (test schemas only).
+
+    A production schema without a declaration has none (an empty set), so it cannot be cited as
+    `computed`; a test schema (`irr.test/<n>`) without one accepts any family, because tests of
+    the board need arbitrary ones.
+    """
+    importlib.import_module("irr_common.gates")
+    if schema in _FAMILIES:
+        return _FAMILIES[schema]
+    return None if schema.startswith(TEST_SCHEMA_PREFIX) else frozenset()
+
+
+def register_origin(schema: str, origin: str, *, group: str | None = None) -> None:
+    """Declare that output schema `schema` measures only `origin` (in practice `subject`).
+
+    Every item of any kind citing an envelope of `schema` must carry `origin` (EVIDENCE-RULES
+    section 5), and all such items for one target and direction count as one group, keyed by
+    `group` (a schema name, default `schema` itself): schemas measuring the same thing share a
+    group, so citing one in several ways or files never counts twice (ADR-0011 decision 5). A
+    new declaration replaces the previous one. Raises ValueError for a schema or group that is
+    not an `irr` schema name, or an origin that is not a canonical origin key.
+    """
+    _check_schema(schema)
+    _check_schema(group or schema)
+    try:
+        check_origin(origin)
+    except (ValueError, BadInputError) as err:
+        raise ValueError(f"{origin!r} is not a canonical origin key: {err}") from err
+    _ORIGINS[schema] = (origin, group or schema)
+
+
+def declared_origin(schema: str) -> str | None:
+    """The origin evidence citing `schema` must carry, or None when the schema declares none."""
+    importlib.import_module("irr_common.gates")
+    declared = _ORIGINS.get(schema)
+    return declared[0] if declared else None
+
+
+def origin_group(schema: str) -> str | None:
+    """The group that items citing `schema` count in (a schema name), or None without a
+    declared origin (then `computed` items group by cited file, other items by kind)."""
+    importlib.import_module("irr_common.gates")
+    declared = _ORIGINS.get(schema)
+    return declared[1] if declared else None
+
+
+def clear_gates_for_tests() -> None:
+    """Remove every predicate, family and origin declared for a test schema (`irr.test/<n>`).
+
+    Tests only. Production declarations stay registered, so tests that clean up do not disturb
+    others.
+    """
+    for registry in (_REGISTRY, _FAMILIES, _ORIGINS):
+        for schema in [s for s in registry if s.startswith(TEST_SCHEMA_PREFIX)]:
+            del registry[schema]
 
 
 def strict_gates_for_tests(enabled: bool) -> None:
@@ -165,13 +255,42 @@ def _is_tag_set(value: object) -> bool:
     return isinstance(value, frozenset) and all(isinstance(tag, GateTag) for tag in value)
 
 
-def evaluate_gate_bytes(data: bytes, evidence: Evidence, board: Board) -> GateEvaluation:
+def untraced_reason(run: RunDir, board: Board, path: str, sha256: str, schema: str) -> str | None:
+    """Why the envelope at run-relative `path` (bytes `sha256`, schema `schema`) is not a traced
+    output (ADR-0011 decisions 2-3), or None when it is one.
+
+    A traced output is recorded in the ledger with these bytes and this schema, is not one of
+    the board's own outputs, and lists a subject file of `board` among its inputs, directly or
+    through other traced outputs. A ledger that cannot be read traces nothing. Tracing says
+    where an output's inputs came from, not that its result is correct; the ledger is a plain
+    file, so it stops accidental and injected files, not an agent forging lines on purpose.
+    """
+    if schema.startswith(outputs.BOARD_SCHEMA_PREFIXES):
+        return f"{path} is the board's own output ({schema}), never evidence of a measurement"
+    try:
+        key = run.relative(run.path / path)  # the ledger records resolved paths
+        if outputs.recorded_output(run, key, sha256, schema) is None:
+            return (
+                f"{path} is not a recorded output of this run (no line in {outputs.LEDGER_PATH} "
+                "for these bytes): only files written by a skill script count"
+            )
+        if not outputs.traces_to_subject(run, key, sha256, board.subject.files):
+            return f"{path} does not trace to the subject (no subject file among its inputs)"
+    except (BadInputError, RefusedError) as err:
+        return f"{path} cannot be traced: {err.message}"
+    return None
+
+
+def evaluate_gate_bytes(
+    data: bytes, evidence: Evidence, board: Board, run: RunDir
+) -> GateEvaluation:
     """Compute the gate tags of `evidence` from `data`, the content of its cited file.
 
     Callers pass the bytes they hashed, so the tags belong to the recorded content. Yields no
     tags (and no warning) for a file that is not a `.json` `irr` envelope or whose schema has no
-    predicate; no tags and a warning for an envelope of another run, a pointer that no longer
-    resolves, or any failing predicate (see the module docstring).
+    predicate; no tags and a warning for an envelope of another run, one that is not a traced
+    output of `run` (`untraced_reason`), a pointer that no longer resolves, or any failing
+    predicate (see the module docstring).
     """
     file = evidence.file
     if Path(file).suffix.lower() != ".json":
@@ -187,6 +306,14 @@ def evaluate_gate_bytes(data: bytes, evidence: Evidence, board: Board) -> GateEv
     if document["run_id"] != board.run_id:
         return GateEvaluation(
             frozenset(), (f"{evidence.id}: {file} is the output of another run; no gate tags",)
+        )
+    if untraced_reason(run, board, file, hashlib.sha256(data).hexdigest(), schema) is not None:
+        return GateEvaluation(
+            frozenset(),
+            (
+                f"{evidence.id}: {file} is not a recorded output of this run that traces to the "
+                "subject; no gate tags",
+            ),
         )
     try:
         target_object = (
@@ -252,7 +379,7 @@ def evaluate_gates(evidence: Evidence, run: RunDir, board: Board) -> GateEvaluat
         return GateEvaluation(frozenset(), (f"{evidence.id}: {err.message}; no gate tags",))
     if data is None:  # pragma: no cover - keep=True always returns the bytes
         return _NO_TAGS
-    return evaluate_gate_bytes(data, evidence, board)
+    return evaluate_gate_bytes(data, evidence, board, run)
 
 
 def compute_gate_tags(evidence: Evidence, run: RunDir, board: Board) -> frozenset[GateTag]:
