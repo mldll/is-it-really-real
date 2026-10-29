@@ -69,6 +69,36 @@ Production predicates (M2-07). Ledger enforcement (M2-11). B-019 (strength margi
 
 ## Decisions
 
+- **Predicate errors reach `derive_verdict` through `CheckResult.predicate_errors`** (a
+  property: the IDs of the `PREDICATE_ERROR` warnings), not a third element of
+  `check_board`'s return tuple, so the ten callers that unpack `(result, tags)` stay as they are.
+- **Untraced notes are not predicate errors** (M2-11 follow-up). `GateEvaluation` now carries
+  predicate errors in `warnings` and the notes for an envelope of another run or one that is not
+  a traced output in a new `notes` field; `check` reports the notes as the new warning
+  `UNTRACED_ENVELOPE`. Otherwise a `read` item quoting an injected or untraced envelope would
+  force `UNVERIFIED` while its tags are known to be none. A pointer that no longer resolves stays
+  a predicate error (its tags are unknown; `POINTER_UNRESOLVED` stops the verdict anyway).
+  `test_read_item_quoting_an_unrecorded_envelope_is_accepted_without_tags` now expects
+  `UNTRACED_ENVELOPE`.
+- **What the board would say** under a predicate error: the usual secondary findings (statuses
+  that hold but did not decide) plus one finding naming the verdict the computed tags alone would
+  give, with its confidence and gates (`the computed tags alone give AUTHENTIC (medium
+  confidence) by ...; the gate tags of E3 are unknown`). The `missing:` notes start with
+  "every verdict needs the predicate errors fixed", like a conflict's. Predicate-error IDs not on
+  the board are ignored, as tags for unknown IDs are.
+- **`META_AI` corroboration, literal reading of ADR-0013 section 7:** the corroborating item's
+  canonical origin must differ from that of *every* `META_AI` item, so two `META_AI` items of two
+  origins no longer corroborate each other (`test_two_meta_ai_items_need_a_third_origin`). In
+  production only `irr.intake/1` yields `META_AI`, all with origin `subject`, so this changes
+  test-schema boards only and can only withhold a verdict.
+- **Pointer rule** before the run-ID and tracing checks: a pointer outside `/result` gives no
+  tags and no note at all, whatever the envelope (ADR-0013 section 5, "no tags and no warning").
+- **Conflict note wording:** "are shown by the cited evidence" (was "by computed or read
+  evidence"); `not counted:` notes on weak items with a conflict tag now say "(it still counts
+  for the conflict check)".
+- **EVIDENCE-RULES section 9** also states that hand-deleted evidence or merges are not detected
+  (the optional B-042 clause) and lists the two new warnings.
+
 ## Outcome
 
 ## Follow-ups

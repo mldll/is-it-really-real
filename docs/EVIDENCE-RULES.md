@@ -83,8 +83,11 @@ this stops accidental edits and files injected into the run, not a determined fo
 
 Quote normalisation for `read`: Unicode NFKC, case-folding, all whitespace runs collapsed to one
 space, straight/curly quotes and dashes unified. Nothing else (no stemming, no fuzzy matching).
-For `.html` files the quote must occur in the visible text extracted by `irr_common`, not in raw
-markup. For `.json` files the quote must occur inside one string value.
+Quotes are checked in `.txt` and `.json` files only. `.html` and `.md` files are refused (exit
+2): their source holds text a reader does not see (hidden elements, comments, link targets), so
+a quote found there proves nothing about the page; `fetch.py` stores a page's visible text as
+`.txt`, which is cited instead (walkthrough Q9). For `.json` files the quote must occur inside
+one string value.
 
 ## 5. Origins and independence
 
@@ -137,12 +140,22 @@ for display only.
 
 Gate tags are produced by **predicates** registered per output schema
 (`register_gate(schema, predicate)`). A predicate receives the parsed cited envelope (read-only),
-the object at `pointer` (the envelope's `result` without a pointer), the evidence's target and the
-board's claims (for the target claim's value), and returns a set of tags. It never sees `why`,
-`family`, `origin`, `strength`, `direction` or `kind`. Only a traced output (section 4) yields
-tags, whatever the kind of the item citing it; another file yields none (an untraced envelope of
-a schema with predicates gets a note saying so), and unknown schemas produce none. The agent
-cannot set tags.
+the object at `pointer` (the envelope's `result` without a pointer), the evidence's target and
+the target claim's value (`GateContext.claim_value`: a time or place value, or none), and
+returns a set of tags. It never sees `why`, `family`, `origin`, `strength`, `direction` or
+`kind`, nor the target claim's text or kind, nor the board's other claims and items. Only a
+traced output (section 4) yields tags, whatever the kind of the item citing it; another file
+yields none (an untraced envelope of a schema with predicates gets the warning
+`UNTRACED_ENVELOPE`, section 9), and unknown schemas produce none. The agent cannot set tags.
+
+Only the envelope's result is a measurement: a pointer that is not absent, `/result` or under
+`/result/` (for example `""`, the whole envelope, `/params` or `/inputs/0`) yields no tags and no
+warning, for every schema (ADR-0013 section 5). A predicate may narrow this further for its
+schema (the `irr.intake/1` predicate tags only `/result/files/<i>`, one subject file's whole
+record). When a predicate fails on a cited document (it raises, or returns something other than
+a set of tags), the item gets no tags from that document at all, so a partial result cannot keep
+one tag and lose the tag that conflicts with it; the item has a **predicate error** (warning
+`PREDICATE_ERROR`), and the verdict is `UNVERIFIED` until it is fixed (8.3 step 0, ADR-0012).
 
 Next to its predicates, each output schema declares the method families it measures
 (`register_families`); a `computed` item must name one, and a schema without declared families
@@ -180,21 +193,24 @@ with a note. This keeps the kind caps of section 4 binding: weak evidence cannot
 authority of a measured file (ADR-0007). An item of strength 1 adds no weight (ln 1 = 0), so it
 is neither a gate, nor an independent origin, nor corroboration (ADR-0008).
 
-Exception: the conflict check (8.1 step 1) considers the tags of every `computed` or `read`
-item, whatever its target, direction and strength. A conflict only stops a verdict, so it is
-detected wherever the tags appear.
+Exception: the conflict check (8.1 step 1) considers the tags of every evidence item, whatever
+its kind, target, direction and strength. A conflict only stops a verdict, so it is detected
+wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 section 6).
 
 ### 8.1 Integrity (evaluated in this order; first match wins)
 
-1. **Conflict:** `C2PA_CAPTURE` and any of `C2PA_AI`, `ORIGIN_AI`, `META_AI` present on
-   `computed` or `read` items (8.0, exception) → `CONFLICT`. Unsigned AI metadata does not
+1. **Conflict:** `C2PA_CAPTURE` and any of `C2PA_AI`, `ORIGIN_AI`, `META_AI` present on any
+   evidence items, of any kind (8.0, exception) → `CONFLICT`. Unsigned AI metadata does not
    override a signed capture; both stop the verdict (ADR-0008).
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
    - `C2PA_AI`, or
    - `ORIGIN_AI`, or
-   - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` in another
-     group (a different canonical origin or group label, section 5).
+   - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` whose
+     canonical origin differs from that of every `META_AI` item (ADR-0013 section 7). Another
+     group of the same origin is not enough: all intake evidence has origin `subject`, so a
+     second reading of the file (a `read` item quoting `intake.json`, another family) cannot
+     corroborate it; a page, account or service can.
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT`.
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -213,6 +229,14 @@ detected wherever the tags appear.
 
 ### 8.3 Final verdict (precedence order)
 
+0. **Predicate error** on any evidence item (section 7, warning `PREDICATE_ERROR`) →
+   `UNVERIFIED` with confidence `none`, whatever the statuses (ADR-0012). The item's tags are
+   unknown, and a lost `META_AI`, `ORIGIN_AI`, `LOCAL_EDIT` or `EARLIER_COPY` could let a
+   stronger verdict through. Integrity and claim statuses are still derived from the tags that
+   were computed; the statuses that hold and the verdict they would give are secondary
+   findings, and the report carries one note per affected item:
+   `predicate error: E<n> (<file>): gate tags unknown (<schema>); the verdict is UNVERIFIED
+   until the error is fixed`.
 1. Integrity `CONFLICT` → `UNVERIFIED` with a conflict note.
 2. Integrity `AI_GENERATED` → `AI_GENERATED`.
 3. Integrity `MANIPULATED` → `MANIPULATED`.
@@ -251,11 +275,30 @@ declares (`ORIGIN_MISMATCH`); an item citing one of the board's own outputs
 (`BOARD_OUTPUT_CITED`); a stored cited schema that differs from the cited file's
 (`SCHEMA_CHANGED`, a hand edit of `board.json`); evidence target not on the board; origin merge
 citing a missing or changed file; stored gate tags that differ from the tags recomputed from the
-cited file (ADR-0009).
+cited file (`GATES_CHANGED`, ADR-0009).
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
 board; targets supported only by `observed`, `inferred` or `detector` items; integrity
-`CONFLICT`; strengths that were clamped.
+`CONFLICT`; strengths that were clamped; a predicate error on an item (`PREDICATE_ERROR`, section
+7: the verdict is `UNVERIFIED`, 8.3 step 0); an envelope of a schema with predicates that is not
+a traced output of this run (`UNTRACED_ENVELOPE`: no tags, known to be none, so the verdict is
+not held).
+
+A predicate error is a defect of the skill or of an output, not a violation by the board's
+content, so `check` exits 0 and `verdict` writes `report/verdict.json` with `UNVERIFIED` and the
+note of 8.3 step 0 (ADR-0012).
+
+**One skill version per run.** No command re-tags existing evidence: predicates and the data
+they use (source-type tables, AI-metadata rules, trust lists) belong to the installed skill
+version, and a run uses one version (ADR-0013 section 8). An item added while its predicate
+worked stores its tags; if the skill is updated under the run, the recomputed tags can differ
+(also when a predicate now fails: its tags are then empty), which is `GATES_CHANGED`, and its
+message names that cause and the remedy: start a new run. Only a predicate error present since
+the item was added (stored tags empty too) reaches 8.3 step 0.
+
+`check` compares the board with its cited files, not with earlier states of `board.json`:
+evidence or merges deleted from `board.json` by hand are not detected. That needs no defence,
+since every such board is reachable through the CLI by not adding the item or merge.
 
 `board.py verdict` refuses (exit 1) while violations exist. Report generation uses `verdict`.
 
@@ -281,5 +324,6 @@ board; targets supported only by `observed`, `inferred` or `detector` items; int
 - **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
   `SUPPORTED`, nor on a board without such a claim.
 - **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength 1, or
-  by items for another target or direction, never satisfy a gate other than the conflict check
-  (section 8.0).
+  by items for another target or direction, never satisfy a gate (section 8.0); they count only
+  for the conflict check, which reads every item (8.0, exception).
+- **I12** A board with a predicate error on any item yields `UNVERIFIED` (8.3 step 0).

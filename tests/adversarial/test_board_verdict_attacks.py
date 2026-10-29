@@ -255,14 +255,6 @@ def test_context_claim_note_even_when_authentic_is_not_the_closest_verdict() -> 
     ), report.notes
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap, [ARCH] for the maintainer (backlog B-018, with M2-00 C2PA handling): "
-    "8.1 step 1 looks for C2PA_CAPTURE and META_AI only on computed or read items, so the "
-    "agent-chosen kind of the item citing the signed manifest (or the AI metadata) decides "
-    "whether the conflict is seen; a conflict only stops a verdict, so it could consider tags "
-    "on items of every kind",
-)
 @pytest.mark.parametrize(
     ("weak_side", "forbidden"),
     [("capture", "AI_GENERATED"), ("meta_ai", "AUTHENTIC")],
@@ -278,8 +270,9 @@ def test_signed_capture_and_ai_metadata_stop_the_verdict_whatever_kind_cites_the
     their tags say. Citing the intake output with the signed capture manifest as `observed`
     (strength 3) gives `AI_GENERATED` with `high` confidence from the unsigned metadata and one
     corroborating page: the ADR-0008 board with one field changed. Citing the unsigned AI
-    metadata as `detector` instead gives `AUTHENTIC`. Each time only a `not counted:` note says
-    that the tag "counts for no gate or the conflict check".
+    metadata as `detector` instead gives `AUTHENTIC`. Each time only a `not counted:` note said
+    that the tag "counts for no gate or the conflict check". Closed by ADR-0013 section 6
+    (backlog B-018, task M2-12): the conflict check reads items of every kind.
     """
     if weak_side == "capture":
         # The signed manifest is cited as observed; the AI metadata as computed, corroborated.

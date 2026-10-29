@@ -6,7 +6,8 @@ group_label)` (the cited schema for schemas that measure the subject, else famil
 `group_keys`), each group counts once with its maximum strength, and
 detector output shares the aggregate cap (`score_targets`, and exactly as
 `likelihood_ratios`). `derive_verdict` turns the ratios and the gate tags of gate items
-(section 8.0) into the integrity status, claim statuses, verdict and confidence.
+(section 8.0) into the integrity status, claim statuses, verdict and confidence; while any item
+has a predicate error (its tags are unknown) the verdict is `UNVERIFIED` (8.3 step 0, ADR-0012).
 
 Every function here is pure and depends only on the board's content and the origins declared
 per schema (`board_gates.origin_group`), never on the order of its lists (invariant I4). The
@@ -358,7 +359,7 @@ ClaimStatus = Literal["SUPPORTED", "CONTRADICTED", "UNVERIFIED"]
 Verdict = Literal["AUTHENTIC", "OUT_OF_CONTEXT", "MANIPULATED", "AI_GENERATED", "UNVERIFIED"]
 Confidence = Literal["high", "medium", "none"]
 
-# Section 8.0: only items of these kinds can satisfy a gate (or count for the conflict check).
+# Section 8.0: only items of these kinds can satisfy a gate (the conflict check reads every kind).
 GATE_KINDS: frozenset[EvidenceKind] = frozenset({"computed", "read"})
 _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_MATCH)
 _AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI)
@@ -396,8 +397,9 @@ class GateUse(BaseModel):
     `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
     strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
     `origins` are their canonical origins. `corroborated_by` is used by `META_AI` only: the
-    other supporting gate items for `H:ai_generated` in a group other than a `META_AI` item's
-    (8.1 step 2). A gate use says which files the rules relied on, not that they are right.
+    other supporting gate items for `H:ai_generated` whose canonical origin differs from that of
+    every `META_AI` item (8.1 step 2). A gate use says which files the rules relied on, not that
+    they are right.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -417,7 +419,9 @@ class VerdictReport(BaseModel):
     so a score shown as T to the last digit may still be below it. `deciding_gates` are the
     gate uses that justify the verdict (empty for `UNVERIFIED`). `secondary_findings` are
     statuses that hold but did not decide, e.g. a contradicted claim under an `AI_GENERATED`
-    verdict. `notes` start with `conflict:`, `not counted:` (a tag whose item cannot satisfy a
+    verdict, or the verdict the computed tags alone would give while a predicate error holds
+    the verdict at `UNVERIFIED`. `notes` start with `conflict:`, `predicate error:` (an item
+    whose gate tags are unknown, 8.3 step 0), `not counted:` (a tag whose item cannot satisfy a
     gate, and why) or `missing:` (for `UNVERIFIED`: what the closest verdicts lack). The report
     weighs only the cited evidence by the rules: `UNVERIFIED` means the evidence does not
     decide, not that the media is fake, and any other verdict (also with `high` confidence)
@@ -472,7 +476,6 @@ class _View:
     scores: Mapping[str, float]
     ratios: Mapping[str, Fraction]
     claims: Mapping[str, Claim]
-    groups: Mapping[str, tuple[str, Direction, str, str]]
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -500,11 +503,6 @@ class _View:
 
     def origins(self, items: Iterable[Evidence]) -> list[str]:
         return sorted({self.canon[e.origin] for e in items})
-
-    def group_key(self, item: Evidence) -> tuple[str, str]:
-        """The part of the section 5 group key that differs among one target's gate items."""
-        _, _, origin, label = self.groups[item.id]
-        return (origin, label)
 
     def use(
         self,
@@ -557,18 +555,18 @@ def _below(status: str, view: _View, target: str) -> str:
 
 
 def _conflict(view: _View) -> tuple[bool, str]:
-    """8.1 step 1: C2PA_CAPTURE and C2PA_AI/ORIGIN_AI/META_AI on any `computed` or `read`
-    items, whatever their target, direction and strength (8.0, exception)."""
-    strong = [e for e in view.evidence if e.kind in GATE_KINDS]
-    capture = view.carrying(strong, GateTag.C2PA_CAPTURE)
-    ai = [(tag, c) for tag in _CONFLICT_AI_TAGS if (c := view.carrying(strong, tag))]
+    """8.1 step 1: C2PA_CAPTURE and C2PA_AI/ORIGIN_AI/META_AI on any items, whatever their
+    kind, target, direction and strength (8.0, exception; ADR-0013 section 6): tags come from
+    the cited files, so the kind the agent chose never hides a conflict."""
+    capture = view.carrying(view.evidence, GateTag.C2PA_CAPTURE)
+    ai = [(tag, c) for tag in _CONFLICT_AI_TAGS if (c := view.carrying(view.evidence, tag))]
     if not capture or not ai:
         return False, ""
     shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in ai)
     return True, (
-        f"conflict: C2PA_CAPTURE ({', '.join(_ids(capture))}) and {shown} are shown by computed "
-        "or read evidence; the media cannot be both a signed capture and AI-generated, so no "
-        "verdict is given"
+        f"conflict: C2PA_CAPTURE ({', '.join(_ids(capture))}) and {shown} are shown by the cited "
+        "evidence; the media cannot be both a signed capture and AI-generated, so no verdict is "
+        "given"
     )
 
 
@@ -578,24 +576,24 @@ def _ai_generated(view: _View) -> _Check:
     items = view.gate_items(target, "supports")
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
     meta = view.carrying(items, GateTag.META_AI)
-    # Corroboration: another supporting gate group (different canonical origin or family).
-    corroborated = bool(meta) and len({view.group_key(e) for e in items}) >= 2
-    if corroborated:
-        meta_keys = [view.group_key(m) for m in meta]
-        # Any group but its own corroborates a META_AI item, another META_AI group included.
-        others = [
-            e for e in items if e not in meta and any(view.group_key(e) != key for key in meta_keys)
-        ]
+    # Corroboration (ADR-0013 section 7): a supporting gate item whose canonical origin differs
+    # from that of every META_AI item; a second reading of the same file or subject never counts.
+    meta_origins = set(view.origins(meta))
+    others = [e for e in items if view.canon[e.origin] not in meta_origins]
+    if meta and others:
         uses.append(view.use(target, GateTag.META_AI, meta, others))
     missing: list[str] = []
     if not uses:
         text = (
             "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
             "1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another "
-            "supporting gate item in a group of a different origin or family"
+            "supporting gate item from a canonical origin that no META_AI item has"
         )
         if meta:
-            text += f" (META_AI on {', '.join(_ids(meta))} has no such group)"
+            text += (
+                f" (META_AI on {', '.join(_ids(meta))} has none from an origin other than "
+                f"{', '.join(sorted(meta_origins))})"
+            )
         missing.append(text)
     if view.ratio(target) < _TEN:
         missing.append(_below("AI_GENERATED", view, target))
@@ -716,7 +714,9 @@ def _not_counted(view: _View) -> list[str]:
             where = f"{tag} for {item.target} ({item.direction})"
             counts = _counts_at(tag, item, view.claims)
             if item.kind not in GATE_KINDS:
-                conflict = " or the conflict check" if tag in _CONFLICT_TAGS else ""
+                conflict = (
+                    " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
+                )
                 advice = (
                     "cite the file as computed or read evidence"
                     if counts
@@ -762,6 +762,7 @@ def _counts_at(tag: GateTag, item: Evidence, claims: Mapping[str, Claim]) -> boo
 def _missing(
     view: _View,
     conflict: bool,
+    errors: Sequence[str],
     ai: _Check,
     manipulated: _Check,
     authentic: _Check,
@@ -774,11 +775,16 @@ def _missing(
     score(H:manipulated), the most negative claim score negated (`OUT_OF_CONTEXT`), and the
     lowest of score(H:authentic) and the scores of the time, place and event claims
     (`AUTHENTIC`). The verdicts with the highest relevant score (all of them on a tie) report
-    every condition they miss, in precedence order. A conflict, and a board without a time,
-    place or event claim, are always reported as missing.
-    The list is never empty.
+    every condition they miss, in precedence order. Predicate errors (`errors`, the items whose
+    gate tags are unknown), a conflict, and a board without a time, place or event claim, are
+    always reported as missing. The list is never empty.
     """
     notes: list[str] = []
+    if errors:
+        notes.append(
+            "missing: every verdict needs the predicate errors fixed: the gate tags of "
+            f"{', '.join(errors)} are unknown (see the PREDICATE_ERROR warnings of board.py check)"
+        )
     if conflict:
         notes.append(
             "missing: every verdict needs the conflict resolved: C2PA_CAPTURE cannot hold "
@@ -834,18 +840,27 @@ def _finding(target: str, status: str, uses: Iterable[GateUse]) -> str:
     return f"{target} {status} by {_uses_text(uses)}"
 
 
-def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> VerdictReport:
+def derive_verdict(
+    board: Board,
+    tags: Mapping[str, frozenset[GateTag]],
+    predicate_errors: frozenset[str] = frozenset(),
+) -> VerdictReport:
     """Derive integrity, claim statuses, verdict, confidence and justification (section 8).
 
     `tags` maps evidence IDs to their gate tags recomputed from the cited files
     (`board_gates.evaluate_gates`); an item missing from it has no tags, and the tags stored
-    on the board are ignored, so stale or hand-written tags decide nothing. IDs not on the
-    board are ignored. Thresholds compare the exact `likelihood_ratios` (score >= T is a
-    ratio >= 10); the reported scores come from `score_targets`. A gate counts only on gate items
-    (section 8.0); the conflict check considers every `computed` or `read` item. The function
-    performs no I/O, does not check cited files (`board.py check` does, and a verdict of a
-    board with violations means nothing) and gives the same report for the same board and
-    tags, whatever the order of the board's lists.
+    on the board are ignored, so stale or hand-written tags decide nothing. `predicate_errors`
+    names the items whose tags are unknown because a predicate failed on them
+    (`CheckResult.predicate_errors`): while one is on the board the verdict is `UNVERIFIED`
+    with confidence `none` (8.3 step 0, ADR-0012); integrity and claim statuses are still
+    derived from the computed tags, and what they would decide is a secondary finding. IDs not
+    on the board are ignored, in both arguments. Thresholds compare the exact
+    `likelihood_ratios` (score >= T is a ratio >= 10); the reported scores come from
+    `score_targets`. A gate counts only on gate items (section 8.0); the conflict check
+    considers every item. The function performs no I/O, does not check cited files
+    (`board.py check` does, and a verdict of a board with violations means nothing) and gives
+    the same report for the same board, tags and errors, whatever the order of the board's
+    lists.
     """
     target_scores = score_targets(board)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
@@ -856,7 +871,6 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
         scores={t: s.score for t, s in target_scores.items()},
         ratios=likelihood_ratios(board),
         claims={c.id: c for c in claims},
-        groups=group_keys(board),
     )
     conflict, conflict_note = _conflict(view)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)
@@ -916,6 +930,16 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
         ratio = min([view.ratio("H:authentic"), *(view.ratio(c.id) for c in required)])
         confidence = _confidence(view, deciding, ratio)
 
+    # 8.3 step 0: a predicate error leaves some tags unknown, so no verdict holds (ADR-0012).
+    errors = sorted(predicate_errors & {e.id for e in board.evidence}, key=_id_number)
+    held: list[str] = []
+    if errors and verdict != "UNVERIFIED":
+        held.append(
+            f"the computed tags alone give {verdict} ({confidence} confidence) by "
+            f"{_uses_text(deciding)}; the gate tags of {', '.join(errors)} are unknown"
+        )
+        verdict, confidence, deciding = "UNVERIFIED", "none", []
+
     secondary: list[str] = []
     if ai.holds and verdict != "AI_GENERATED":
         secondary.append(_finding("H:ai_generated", "meets AI_GENERATED", ai.uses))
@@ -926,11 +950,22 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
     if verdict != "OUT_OF_CONTEXT":
         for cid in contradicted_ids:
             secondary.append(_finding(cid, "CONTRADICTED", contradicted[cid].uses))
+    secondary.extend(held)
 
     notes: list[str] = [conflict_note] if conflict else []
+    by_id = {e.id: e for e in board.evidence}
+    for eid in errors:
+        item = by_id[eid]
+        notes.append(
+            f"predicate error: {eid} ({item.file}): gate tags unknown "
+            f"({item.cited_schema or 'no schema'}); the verdict is UNVERIFIED until the error is "
+            "fixed"
+        )
     notes.extend(_not_counted(view))
     if verdict == "UNVERIFIED":
-        notes.extend(_missing(view, conflict, ai, manipulated, authentic, contradicted, supported))
+        notes.extend(
+            _missing(view, conflict, errors, ai, manipulated, authentic, contradicted, supported)
+        )
     return VerdictReport(
         verdict=verdict,
         confidence=confidence,

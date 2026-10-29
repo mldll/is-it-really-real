@@ -688,7 +688,7 @@ def cmd_verdict(args: argparse.Namespace) -> int:
             f"refusing to write the verdict over a file it is derived from: {run.relative(out)}",
             hint=f"write it to {VERDICT_FILE} or another new path in the run",
         )
-    report = derive_verdict(board, tags)
+    report = derive_verdict(board, tags, result.predicate_errors)
     written = Envelope[VerdictReport](
         schema_=VERDICT_SCHEMA,
         tool=BOARD_TOOL,

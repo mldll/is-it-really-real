@@ -32,6 +32,10 @@ gaps in the rules as written.
 - **Predicate inputs:** the cited envelope (read-only), the object at the pointer, the target
   and the board's claims. Never `why`, `family`, `origin`, `strength`, `direction` or `kind`.
   I9 is reworded to say so, and a new invariant I11 states the gate-item rule.
+- **Extended by ADR-0012 and ADR-0013 (task M2-12):** the conflict check reads items of every
+  kind; predicates see the target claim's value (`GateContext.claim_value`), not the board's
+  claims (that wording is superseded); a pointer outside `/result` yields no tags; a failing
+  predicate makes the verdict `UNVERIFIED`.
 
 ## Consequences
 

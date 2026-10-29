@@ -10,10 +10,13 @@ of section 8 check direction and kind where they matter.
 
 Only a `.json` file that is a valid `irr` envelope of this run, recorded in the output ledger
 and tracing to the subject (`irr_common.outputs`, ADR-0011), can yield tags; anything else
-yields none (an untraced envelope with predicates gets a note saying so). When any predicate
-for the document fails (raises, or returns something other than a `frozenset[GateTag]`), the
-evidence gets no tags from that document and a warning names the schema: a partial result could
-keep one tag while losing the tag that conflicts with it.
+yields none (an untraced envelope with predicates gets a note saying so). Only the envelope's
+result can: a pointer outside `/result` (`/params`, `""`, `/inputs/0`) yields no tags and no
+warning, whatever the schema (ADR-0013 section 5). When any predicate for the document fails
+(raises, or returns something other than a `frozenset[GateTag]`), the evidence gets no tags from
+that document and a predicate error names the schema: a partial result could keep one tag while
+losing the tag that conflicts with it. While any item has a predicate error, the verdict is
+`UNVERIFIED` (ADR-0012, EVIDENCE-RULES 8.3 step 0).
 This holds per evidence item: another item citing the same document under a different pointer
 is evaluated on its own and may keep its tags (rules that combine tags across items are M1-05's).
 With strict mode on (`strict_gates_for_tests`), a wrong return type raises GatePredicateError
@@ -101,14 +104,20 @@ GatePredicate = Callable[[GateContext], frozenset[GateTag]]
 
 @dataclass(frozen=True)
 class GateEvaluation:
-    """Tags computed for one evidence item and warnings for the board (`PREDICATE_ERROR`).
+    """Tags computed for one evidence item, with what kept tags from it.
 
-    An empty tag set says only that no gate is shown by the cited file, not that the evidence
-    is weak or wrong.
+    `warnings` are predicate errors (`check` reports them as `PREDICATE_ERROR`): a predicate
+    failed or its object could not be reached, so the item's tags are unknown and the verdict is
+    `UNVERIFIED` (ADR-0012). `notes` say why a file of a schema with predicates yields no tags
+    although nothing failed (an envelope of another run, or one that is not a traced output;
+    `check` reports them as `UNTRACED_ENVELOPE`): its tags are known to be none. An empty tag
+    set without warnings says only that no gate is shown by the cited file, not that the
+    evidence is weak or wrong.
     """
 
     tags: frozenset[GateTag]
     warnings: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
 
 
 class GatePredicateError(TypeError):
@@ -281,16 +290,24 @@ def untraced_reason(run: RunDir, board: Board, path: str, sha256: str, schema: s
     return None
 
 
+def _in_result(pointer: str | None) -> bool:
+    """Whether `pointer` selects the envelope's result or an object inside it (ADR-0013
+    section 5): None (the result), `/result` or `/result/...`. Anything else (`""`, the whole
+    envelope; `/params`; `/inputs/0`) is not a measurement and never yields tags."""
+    return pointer is None or pointer == "/result" or pointer.startswith("/result/")
+
+
 def evaluate_gate_bytes(
     data: bytes, evidence: Evidence, board: Board, run: RunDir
 ) -> GateEvaluation:
     """Compute the gate tags of `evidence` from `data`, the content of its cited file.
 
     Callers pass the bytes they hashed, so the tags belong to the recorded content. Yields no
-    tags (and no warning) for a file that is not a `.json` `irr` envelope or whose schema has no
-    predicate; no tags and a warning for an envelope of another run, one that is not a traced
-    output of `run` (`untraced_reason`), a pointer that no longer resolves, or any failing
-    predicate (see the module docstring).
+    tags (and no warning) for a file that is not a `.json` `irr` envelope, whose schema has no
+    predicate, or whose pointer is outside `/result` (`_in_result`); no tags and a note for an
+    envelope of another run or one that is not a traced output of `run` (`untraced_reason`);
+    no tags and a warning (a predicate error) for a pointer that no longer resolves or any
+    failing predicate (see the module docstring).
     """
     file = evidence.file
     if Path(file).suffix.lower() != ".json":
@@ -301,16 +318,17 @@ def evaluate_gate_bytes(
         return _NO_TAGS
     schema = str(document["schema"])
     predicates = _predicates(schema)
-    if not predicates:
+    if not predicates or not _in_result(evidence.pointer):
         return _NO_TAGS
     if document["run_id"] != board.run_id:
         return GateEvaluation(
-            frozenset(), (f"{evidence.id}: {file} is the output of another run; no gate tags",)
+            frozenset(),
+            notes=(f"{evidence.id}: {file} is the output of another run; no gate tags",),
         )
     if untraced_reason(run, board, file, hashlib.sha256(data).hexdigest(), schema) is not None:
         return GateEvaluation(
             frozenset(),
-            (
+            notes=(
                 f"{evidence.id}: {file} is not a recorded output of this run that traces to the "
                 "subject; no gate tags",
             ),

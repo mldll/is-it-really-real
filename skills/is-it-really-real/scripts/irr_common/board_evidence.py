@@ -555,7 +555,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     if data is not None:
         gates = evaluate_gate_bytes(data, evidence, board, run)
         evidence = evidence.model_copy(update={"gate_tags": sorted(gates.tags)})
-        notes = [*notes, *gates.warnings]
+        notes = [*notes, *gates.notes, *gates.warnings]
     updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
     return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)
 

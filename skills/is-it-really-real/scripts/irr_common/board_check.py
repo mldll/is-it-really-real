@@ -8,8 +8,11 @@ recorded output of this run that traces to the subject, with a family its schema
 item citing a schema with a declared origin carries it (ADR-0011). Each file is read once and
 every check, including the recomputed gate tags (`board_gates`), uses those bytes. Stored tags
 that differ from the recomputed ones (a hand edit, or predicates that changed since the item
-was added) are the violation `GATES_CHANGED`. Origin merges get the
-file checks too. Warnings (exit 0) point at boards that cannot reach a verdict.
+was added, e.g. by a skill update during the run) are the violation `GATES_CHANGED`. A
+predicate that fails on an item is the warning `PREDICATE_ERROR`; `CheckResult.predicate_errors`
+names those items, and `derive_verdict` answers `UNVERIFIED` while there is one (ADR-0012).
+Origin merges get the file checks too. Warnings (exit 0) point at boards that cannot reach a
+verdict.
 
 A board without violations cites files that are unchanged and still meet the intake rules. It
 says nothing about whether the evidence is right; the verdict follows from the rules
@@ -74,6 +77,7 @@ WarningCode = Literal[
     "INTEGRITY_CONFLICT",
     "STRENGTH_CLAMPED",
     "PREDICATE_ERROR",
+    "UNTRACED_ENVELOPE",
 ]
 VIOLATION_CODES: frozenset[str] = frozenset(get_args(ViolationCode))
 WARNING_CODES: frozenset[str] = frozenset(get_args(WarningCode))
@@ -92,7 +96,10 @@ class CheckIssue(BaseModel):
     `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge file reached through a link is
     `FILE_OUTSIDE_RUN` without an evidence ID). Warning
     codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
-    `STRENGTH_CLAMPED`, `PREDICATE_ERROR`. Messages may quote board fields (paths, origins).
+    `STRENGTH_CLAMPED`, `PREDICATE_ERROR` (the item's gate tags are unknown: the verdict is
+    `UNVERIFIED`, ADR-0012), `UNTRACED_ENVELOPE` (an envelope of a schema with predicates that
+    is not a traced output of this run: no gate tags, known to be none). Messages may quote
+    board fields (paths, origins).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -126,6 +133,16 @@ class CheckResult(BaseModel):
     @property
     def warnings(self) -> list[CheckIssue]:
         return [i for i in self.issues if i.level == "warning"]
+
+    @property
+    def predicate_errors(self) -> frozenset[str]:
+        """IDs of the items whose gate tags are unknown (`PREDICATE_ERROR`): pass them to
+        `derive_verdict`, which then answers `UNVERIFIED` (ADR-0012)."""
+        return frozenset(
+            i.evidence_id
+            for i in self.issues
+            if i.code == "PREDICATE_ERROR" and i.evidence_id is not None
+        )
 
 
 def _violation(code: ViolationCode, evidence_id: str | None, message: str) -> CheckIssue:
@@ -212,6 +229,7 @@ def _check_evidence(
                 issues.append(_violation("QUOTE_MISSING", eid, err.message))
         gates = evaluate_gate_bytes(data, item, board, run)
         gate_tags = gates.tags
+        issues.extend(_warning("UNTRACED_ENVELOPE", eid, n) for n in gates.notes)
         issues.extend(_warning("PREDICATE_ERROR", eid, w) for w in gates.warnings)
     stored = frozenset(item.gate_tags)
     if stored != gate_tags:
@@ -220,7 +238,9 @@ def _check_evidence(
                 "GATES_CHANGED",
                 eid,
                 f"stored gate tags ({_tags_text(stored)}) differ from the tags {item.file} "
-                f"shows now ({_tags_text(gate_tags)}); gate tags are computed, never set",
+                f"shows now ({_tags_text(gate_tags)}); gate tags are computed, never set; if "
+                "the skill was updated during this run, predicates or their data changed; "
+                "start a new run",
             )
         )
     return issues, gate_tags
@@ -298,7 +318,8 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
 
     Returns the issues and every item's gate tags recomputed from the bytes that were checked
     (empty for an item whose file is missing, outside the run or changed). These tags, never
-    the stored ones, are what `derive_verdict` may use, and only when there is no violation.
+    the stored ones, are what `derive_verdict` may use, and only when there is no violation,
+    together with `CheckResult.predicate_errors` (the items whose tags are unknown).
     Cited files are read, never written; the result depends only on the board, the files and
     the registered predicates.
     """

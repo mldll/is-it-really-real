@@ -623,6 +623,106 @@ def test_predicate_error_is_a_warning(tmp_path: Path, capsys: pytest.CaptureFixt
     assert issues(out)["PREDICATE_ERROR"][0]["evidence_id"] == "E1"
 
 
+def raises_on_meta_ai(ctx: GateContext) -> frozenset[GateTag]:
+    """Test predicate with a bug: it fails on every object listing META_AI."""
+    if "META_AI" in ctx.target_object.get("tags", ()):
+        raise KeyError("digital_source_type")
+    return frozenset()
+
+
+def authentic_board(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
+    """A board that is AUTHENTIC: a signed capture for H:authentic and the time claim C1."""
+    run = new_run(tmp_path, capsys, "time")
+    add_computed(run, capsys, "intake/a.json", ["C2PA_CAPTURE"], target="H:authentic",
+                 direction="supports", family="c2pa")  # fmt: skip
+    add_computed(run, capsys, "intake/b.json", ["C2PA_CAPTURE"], target="C1",
+                 direction="supports", family="c2pa-time")  # fmt: skip
+    assert "verdict: AUTHENTIC" in ok(["verdict", "--run", str(run.path)], capsys)
+    return run
+
+
+def test_predicate_error_since_add_gives_unverified_and_writes_the_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """M2-12 AC1 (ADR-0012): a META_AI item whose predicate raises on a board that would
+    otherwise be AUTHENTIC; check exits 0 and verdict writes UNVERIFIED."""
+    run = authentic_board(tmp_path, capsys)
+    register_gate(TEST_SCHEMA, raises_on_meta_ai)
+    add_computed(run, capsys, "intake/c.json", ["META_AI"], target="H:ai_generated",
+                 direction="supports", family="exif", strength=5)  # fmt: skip
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0
+    assert [i["evidence_id"] for i in issues(out)["PREDICATE_ERROR"]] == ["E3"]
+    result, _ = check_board(load_board(run), run)
+    assert result.predicate_errors == frozenset({"E3"})
+    out = ok(["verdict", "--run", str(run.path), "--json"], capsys)
+    report = VerdictReport.model_validate(json.loads(out)["result"])
+    assert (report.verdict, report.confidence, report.integrity) == (
+        "UNVERIFIED",
+        "none",
+        "AUTHENTIC_CAPTURE",
+    )
+    assert report.claims == {"C1": "SUPPORTED"}
+    assert (
+        "predicate error: E3 (intake/c.json): gate tags unknown (irr.test/1); the verdict is "
+        "UNVERIFIED until the error is fixed" in report.notes
+    )
+    assert any(
+        f.startswith("the computed tags alone give AUTHENTIC") for f in report.secondary_findings
+    )
+    written = json.loads((run.path / VERDICT_FILE).read_text(encoding="utf-8"))
+    assert written["result"]["verdict"] == "UNVERIFIED"
+    assert any(w.startswith("PREDICATE_ERROR E3: ") for w in written["warnings"])
+
+
+def test_predicate_error_after_add_is_gates_changed_naming_a_skill_update(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR-0012, ADR-0013 section 8 (B-035, M2-12 AC6): an item tagged while its predicate
+    worked; a later failure (a skill update under the run) changes the recomputed tags, so
+    verdict refuses and the message names the cause and the remedy."""
+    run = authentic_board(tmp_path, capsys)
+    add_computed(run, capsys, "intake/c.json", ["META_AI"], target="H:ai_generated",
+                 direction="supports", family="exif", strength=5)  # fmt: skip
+    register_gate(TEST_SCHEMA, raises_on_meta_ai)
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == ExitCode.CHECK_FAILED
+    [changed] = issues(out)["GATES_CHANGED"]
+    assert changed["evidence_id"] == "E3"
+    assert changed["message"].endswith(
+        "if the skill was updated during this run, predicates or their data changed; "
+        "start a new run"
+    )
+    code, _, _ = cli(["verdict", "--run", str(run.path)], capsys)
+    assert code == ExitCode.CHECK_FAILED
+
+
+def test_untraced_envelope_note_is_not_a_predicate_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """M2-11 follow-up: a read item quoting an envelope that no script of this run wrote has no
+    tags, known to be none: the warning UNTRACED_ENVELOPE, and the verdict still holds."""
+    run = authentic_board(tmp_path, capsys)
+    doc = {
+        "schema": TEST_SCHEMA,
+        "tool": "test",
+        "tool_version": "0.0.0",
+        "created_at": "2026-03-04T05:06:07Z",
+        "run_id": run.run_id,
+        "inputs": [ref.model_dump() for ref in load_board(run).subject.files],
+        "params": {},
+        "result": {"tags": ["META_AI"], "note": QUOTE},
+    }
+    (run.path / "pages" / "copy.json").write_text(json.dumps(doc), encoding="utf-8")
+    add_read(run, capsys, target="H:authentic", file="pages/copy.json")
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0
+    found = issues(out)
+    assert [i["evidence_id"] for i in found["UNTRACED_ENVELOPE"]] == ["E3"]
+    assert "PREDICATE_ERROR" not in found
+    assert "verdict: AUTHENTIC" in ok(["verdict", "--run", str(run.path)], capsys)
+
+
 # --- AC6: end-to-end scenarios from irr.test/1 files -------------------------------------------
 
 
