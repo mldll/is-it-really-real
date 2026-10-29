@@ -13,6 +13,7 @@
       "Bash(uv add:*)",
       "Bash(uv remove:*)",
       "Bash(bash scripts/dev/verify.sh)",
+      "Bash(bash scripts/dev/claim.sh:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",

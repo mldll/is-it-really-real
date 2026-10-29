@@ -22,4 +22,13 @@ next=$(grep -m1 -E '^- \[ \] M[0-9]+-[0-9]{2}' docs/dev/PLAN.md 2>/dev/null | se
 if [[ -n "$next" ]]; then
   echo "First unchecked task in docs/dev/PLAN.md: $next"
 fi
+
+# Parallel sessions (docs/dev/WORKFLOW.md, "Working in parallel"). Bounded so a slow network
+# never delays the session; /next-task re-checks claims anyway.
+if [[ -f scripts/dev/claim.sh ]]; then
+  role=$(timeout 15 bash scripts/dev/claim.sh role 2>/dev/null) || role=""
+  claimed=$(timeout 15 bash scripts/dev/claim.sh list 2>/dev/null | paste -sd' ' -) || claimed=""
+  [[ -n "$role" ]] && echo "Session role: $role"
+  echo "Claimed tasks (do not take): ${claimed:-none}"
+fi
 exit 0

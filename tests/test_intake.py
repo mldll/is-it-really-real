@@ -4,7 +4,6 @@ import hashlib
 import json
 import re
 import shutil
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -627,8 +626,7 @@ def test_hostile_text_shows_in_one_code_span_on_one_line(
 def test_hostile_file_name_is_cleaned_in_markdown_and_summary(
     media: MediaFixtures, tmp_path: Path, capsys: Any
 ) -> None:
-    bar = "#" if sys.platform == "win32" else "|"  # Windows refuses `|` in file names
-    named = tmp_path / f"a`b{bar}c\u202egpj.jpg"
+    named = tmp_path / "a`b|c\u202egpj.jpg"
     shutil.copyfile(media.no_meta, named)
     run = make_run(tmp_path, [named], capsys)
     code, out, err = run_intake(run, capsys)
@@ -636,9 +634,9 @@ def test_hostile_file_name_is_cleaned_in_markdown_and_summary(
     md = (run.path / "intake/intake.md").read_text(encoding="utf-8")
     assert "\u202e" not in md
     assert "\u202e" not in out
-    assert f"## `input/ab{bar}cgpj.jpg`" in md
-    assert f"[0] /result/files/0 'input/ab{bar}cgpj.jpg': image/jpeg" in out
-    assert intake_result(run).files[0].path == f"input/a`b{bar}c\u202egpj.jpg"
+    assert "## `input/ab|cgpj.jpg`" in md
+    assert "[0] /result/files/0 'input/ab|cgpj.jpg': image/jpeg" in out
+    assert intake_result(run).files[0].path == "input/a`b|c\u202egpj.jpg"
 
 
 def test_clean_text_removes_hidden_characters_and_cuts() -> None:

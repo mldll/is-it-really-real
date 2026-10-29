@@ -45,10 +45,16 @@ environment, never as plain variables and never in the repository.
 
 `irr-dev` was created and validated in M0-02 (`docs/VALIDATION.md`).
 
+**Contributors** (collaborators with write access, `docs/dev/WORKFLOW.md`, "Working in
+parallel") create the same `irr-dev` environment in their own Claude account with the settings
+above. Environments are per account and are not shared. Sessions are started on this repository
+and `main`, and begin with `/next-task`.
+
 ## 2. What happens at session start
 
 `.claude/hooks/session-start.sh` runs `uv sync --frozen` in cloud sessions, reports missing
-system tools, and prints the first unchecked task from `docs/dev/PLAN.md`.
+system tools, prints the first unchecked task from `docs/dev/PLAN.md`, and prints the session's
+role and the claimed tasks (`scripts/dev/claim.sh`).
 
 `uv` may warn that `UV_NATIVE_TLS` is deprecated in favour of `UV_SYSTEM_CERTS`. The variable is
 set by the cloud platform (for its HTTPS proxy), not by this repository; the warning is harmless.
