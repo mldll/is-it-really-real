@@ -6,6 +6,8 @@ Pillow or numpy (`tests/test_irr_common_imports.py`). The models describe what a
 they say nothing about whether the content is genuine.
 """
 
+import math
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -202,6 +204,51 @@ class C2paSignedCapture(BaseModel):
     offset_time_original: Annotated[str, Field(pattern=OFFSET_RE)] | None
     gps_lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None
     gps_lon: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None
+
+
+# Mean radius of the Earth (IUGG), in metres, for `haversine_m` (ADR-0013 section 4).
+EARTH_RADIUS_M = 6_371_008.8
+
+
+def _aware(text: str) -> datetime | None:
+    """`text` as a timezone-aware datetime, or None when it has no zone or does not parse."""
+    try:
+        value = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return value if value.utcoffset() is not None else None
+
+
+def signed_capture_times(summary: "C2paManifestSummary") -> list[datetime]:
+    """The signed capture times of a manifest that carry a time zone (ADR-0013 section 4).
+
+    These are the `when` of every `c2pa.created` action and the EXIF assertion's
+    `DateTimeOriginal`, the latter combined with `OffsetTimeOriginal` when it is in EXIF form
+    (`YYYY:MM:DD HH:MM:SS`). A time without a zone, or one that does not parse, is left out
+    (never raised), in manifest order. A time is what the signing device's clock said, not
+    proof of when the picture was taken unless the signer is trusted, and an empty list says
+    nothing about the capture time.
+    """
+    texts = [a.when for a in summary.actions if a.action == "c2pa.created" and a.when is not None]
+    capture = summary.signed_capture
+    if capture is not None and capture.datetime_original is not None:
+        original = capture.datetime_original
+        if ":" in original[:10] and capture.offset_time_original is not None:  # EXIF form
+            day, clock = original.split(" ")
+            original = f"{day.replace(':', '-')}T{clock}{capture.offset_time_original}"
+        texts.append(original)
+    return [t for t in map(_aware, texts) if t is not None]
+
+
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in metres between two WGS84 points, on a sphere of radius
+    `EARTH_RADIUS_M` (ADR-0013 section 4). The sphere is off from the ellipsoid by up to about
+    0.5 %, which the claim's radius must absorb; a distance says nothing about whether either
+    point is where the picture was taken."""
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi, dlambda = phi2 - phi1, math.radians(lon2 - lon1)
+    h = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return 2 * EARTH_RADIUS_M * math.asin(min(1.0, math.sqrt(h)))
 
 
 class C2paManifestSummary(BaseModel):

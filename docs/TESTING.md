@@ -85,7 +85,10 @@ code: it registers stand-in predicates for `irr.test/1` in its own process, and
 `tests/test_board_demo.py` checks that `docs/BOARD-WALKTHROUGH.md` still matches its output.
 `tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
 other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a
-warning, so tests of real predicates (M2-07, M3-06, M5-04) fail fast.
+warning, so tests of real predicates fail fast; this covers the production `irr.intake/1`
+predicate since M2-07 (`tests/test_gates_intake.py`, which writes intake records through
+`write_test_output(..., schema="irr.intake/1")` and makes a test CA trusted by monkeypatching
+`irr_common.c2pa_trust.load_trust_anchors`, the one anchor loader). M3-06 and M5-04 add theirs.
 
 ## Markers
 

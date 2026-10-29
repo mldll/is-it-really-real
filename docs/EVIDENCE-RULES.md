@@ -103,8 +103,9 @@ one string value.
   cited file like evidence does.
 - **Declared origins:** an output schema that measures only the subject declares the origin its
   evidence carries (`register_origin`; ADR-0011: `subject` for `irr.intake/1` and
-  `irr.keyframes/1`, registered with their gate modules from M2-07; until then neither declares
-  an origin, and `irr.intake/1` declares no families, so it cannot be cited as `computed`). An
+  `irr.keyframes/1`, registered in `irr_common/gates/`; `irr.keyframes/1` counts in the
+  `irr.intake/1` group and declares no families, so only intake records can be cited as
+  `computed`, with family `c2pa`, `metadata` or `jpeg`). An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
 - **Grouping:** items with the same `(target, direction, canonical origin, label)` form one
@@ -165,11 +166,11 @@ family and origin.
 A tag records what the cited file shows. Whether it counts for a status is decided by section 8:
 only tags on **gate items** satisfy a gate (section 8.0).
 
-| Tag | Produced from | Condition (finalised in the milestone's `-00` spec) | Milestone |
+| Tag | Produced from | Condition (M3 and M5 rows are finalised in their milestone's `-00` spec) | Milestone |
 |---|---|---|---|
-| `C2PA_CAPTURE` | `irr.intake/1` | valid signed C2PA manifest with a capture action; no AI source type | M2 |
-| `C2PA_AI` | `irr.intake/1` | valid signed C2PA manifest declaring an AI digital source type | M2 |
-| `META_AI` | `irr.intake/1` | unsigned metadata (IPTC/XMP/PNG text) declares AI generation | M2 |
+| `C2PA_CAPTURE` | `irr.intake/1` | a `Trusted` manifest store (bundled trust lists) whose active manifest has a `c2pa.created` action with a capture source type, and no AI-involved source type in any action of any manifest of the store; for a claim target the signed values match the claim's value (below) | M2 |
+| `C2PA_AI` | `irr.intake/1` | a `Trusted` store whose `parentOf` provenance chain is complete (every manifest on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose root has a `c2pa.created` action with an AI-generated source type | M2 |
+| `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, or in a manifest of a `Trusted` store that has its own failure codes; generative edits never count | M2 |
 | `NEAR_DUP` | `irr.match/1` | candidate class in `identical`, `near_duplicate`, `resized`, `recompressed`, `crop` | M3 |
 | `LOCAL_EDIT` | `irr.match/1` | localised difference between subject and an earlier near-duplicate above threshold | M3 |
 | `EARLIER_COPY` | `irr.firstseen/1` | a `NEAR_DUP` copy first seen before the claim's `time.start` minus tolerance (default 24 h) | M3 |
@@ -177,6 +178,31 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `ORIGIN_AI` | `irr.firstseen/1` + linked `read` | the earliest copy's own page states the media is AI-generated (read evidence citing that page's text) | M3 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
+
+**Intake tags** (ADR-0013 sections 1-5, `irr_common/gates/intake.py`). The source-type sets
+are those of `data/c2pa/source-types.json`: AI-generated `trainedAlgorithmicMedia`; AI-involved
+that plus `compositeWithTrainedAlgorithmicMedia`; capture `digitalCapture` and
+`computationalCapture`. The provenance chain runs from the active manifest through `parentOf`
+ingredients, at most 16 manifests; `componentOf` and `inputTo` ingredients are not on it. A
+generative edit (`compositeWithTrainedAlgorithmicMedia` in any action, or an action other than
+`c2pa.created` with `trainedAlgorithmicMedia`) gives no tag in M2 and blocks `C2PA_CAPTURE`.
+
+- The predicate tags only a whole subject-file record, cited at `/result/files/<i>`, and
+  computes the three tags from it together; any other pointer yields none. A record that does
+  not validate is a predicate error (section 8.3 step 0).
+- No tags from a record whose file is not a subject input of the envelope (path and sha256
+  among its `inputs`, under `input/`), or that was measured with other trust anchors or AI rules
+  than the installed ones (`tools.trust_list_sha256`, `tools.ai_rules_sha256`; a skill update
+  under a run is then `GATES_CHANGED`, section 9).
+- No C2PA tag from a summary intake cut or partly refused (`truncated`, `dropped`), or whose
+  chain cannot be walked (more than 16 manifests, a fork or a cycle).
+- **Claim-value match** of `C2PA_CAPTURE` for a claim target: for a time claim, every signed
+  capture time of the active manifest that carries a zone (each `c2pa.created` action's
+  `when`, and the EXIF assertion's `DateTimeOriginal` with `OffsetTimeOriginal`) lies in
+  `[start, end]`, and there is at least one; for a place claim with coordinates, the signed GPS
+  position lies within `radius_m` of the point (haversine on a sphere of radius 6 371 008.8 m).
+  Other claims (no value, a name-only place, `event`, `source`, `other`) get no
+  `C2PA_CAPTURE`; hypothesis targets get it without comparison.
 
 Test-only schemas (`irr.test/1`) may register arbitrary tags for unit tests of the board.
 
