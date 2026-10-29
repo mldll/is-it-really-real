@@ -1,6 +1,6 @@
 # M2-07: Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: none (finalises the conditions in `docs/EVIDENCE-RULES.md` section 7: the PR stays
   open until the maintainer approves)
 - Depends on: M2-06, M2-11, M2-12
@@ -150,8 +150,9 @@ M3 and M5 tags. Contradicting tags from signed capture times (`docs/dev/IDEAS.md
 
 ## Outcome
 
-- Status: implemented; the PR stays open until the maintainer approves the final conditions in
-  `docs/EVIDENCE-RULES.md` section 7 (and the section 5 wording).
+- Status: done. The maintainer approved the final conditions in `docs/EVIDENCE-RULES.md`
+  section 7 and the section 5 wording, including the five additions beyond ADR-0013 listed
+  under Decisions, on 2026-10-29 (PR #48). The six [ARCH] questions stay open (Follow-ups).
 - `irr_common/gates/intake.py` (`intake_tags`, families `c2pa`/`metadata`/`jpeg`, origin
   `subject`), `irr_common/gates/keyframes.py` (origin `subject`, intake group),
   `GateContext.pointer`, and `intake_model.signed_capture_spans`/`signed_capture_times`/
