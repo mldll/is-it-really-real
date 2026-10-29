@@ -33,8 +33,7 @@ SHA = "a" * 64
 QUOTE = "the photo was taken on 1 March 2026"
 TEST_SCHEMA = "irr.test/1"
 SUBJECT_SCHEMA = "irr.test/2"  # stands in for irr.intake/1: declared origin subject
-SUBJ = SUBJECT_SCHEMA
-LABEL = f"schema:{SUBJECT_SCHEMA}"
+LABEL = "ela, file:out/ela.json"  # a computed and a detector item of family ela
 
 
 @pytest.fixture(autouse=True)
@@ -385,13 +384,13 @@ def test_detector_cap_is_per_target() -> None:
     assert math.isclose(scores["C2"].score, math.log(5))
 
 
-def test_computed_and_detector_items_on_one_subject_output_are_one_group() -> None:
-    """Section 5: one output of a subject schema is one group whatever the kinds; a detector
-    item below the group's other evidence adds nothing and is not detector output."""
+def test_computed_and_detector_items_of_one_family_are_one_group() -> None:
+    """Section 5: one origin and family is one group whatever the kinds; a detector item below
+    the group's other evidence adds nothing and is not detector output."""
     board_ = make_board(
         [
-            item(1, kind="computed", family="ela", strength=20.0, origin="subject", schema=SUBJ),
-            item(2, kind="detector", family="ela", strength=3.0, origin="subject", schema=SUBJ),
+            item(1, kind="computed", family="ela", strength=20.0, origin="subject"),
+            item(2, kind="detector", family="ela", strength=3.0, origin="subject"),
         ]
     )
     (group,) = score_targets(board_)["C1"].groups
@@ -409,8 +408,8 @@ def test_only_the_detector_excess_of_a_group_shares_the_detector_cap() -> None:
         for n in range(1, 5)
     ]
     mixed = [
-        item(5, kind="computed", family="ela", strength=2.0, origin="subject", schema=SUBJ),
-        item(6, kind="detector", family="ela", strength=3.0, origin="subject", schema=SUBJ),
+        item(5, kind="computed", family="ela", strength=2.0, origin="subject"),
+        item(6, kind="detector", family="ela", strength=3.0, origin="subject"),
     ]
     score = score_targets(make_board([*detectors, *mixed]))["C1"]
     (group,) = [g for g in score.groups if g.family_or_kind == LABEL]
@@ -428,8 +427,8 @@ def test_a_tie_names_the_group_after_the_kind_that_carries_its_weight() -> None:
     group (M1-05 counts computed/read groups by kind)."""
     board_ = make_board(
         [
-            item(1, kind="computed", family="ela", strength=3.0, origin="subject", schema=SUBJ),
-            item(2, kind="detector", family="ela", strength=3.0, origin="subject", schema=SUBJ),
+            item(1, kind="computed", family="ela", strength=3.0, origin="subject"),
+            item(2, kind="detector", family="ela", strength=3.0, origin="subject"),
         ]
     )
     (group,) = score_targets(board_)["C1"].groups

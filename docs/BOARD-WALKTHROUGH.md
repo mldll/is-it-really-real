@@ -543,13 +543,13 @@ can find.
 
 ### Q4. One origin, several methods
 
-**Current:** the group key includes the method (the cited output for `computed` items, the
-family for `detector` items, the kind otherwise), so one origin counts once per method. In
-scenario 2 the earlier copy on example.net counts as `computed` on `outputs/firstseen.json`
-(20) and again as `read` (5): one site gives a ratio of 100 against the time claim. Since
-ADR-0011 this holds for sources outside the subject only: everything cited from an output that
-measures the subject (`intake.json`, schemas with a declared origin `subject`) is one group per
-target and direction, however and wherever it is cited.
+**Current:** the group key includes the method (family or kind), so one origin counts once per
+method. In scenario 2 the earlier copy on example.net counts as `computed` on
+`outputs/firstseen.json` (20) and again as `read` (5): one site gives a ratio of 100 against
+the time claim. Since ADR-0011, items of one origin also join when they cite one output: a
+`computed` item counts once per cited file whatever family it names, and everything cited from
+an output that measures the subject (`intake.json`, schemas with a declared origin `subject`)
+is one group per target and direction, however and wherever it is cited.
 
 **Trade-off:** counting per method rewards checking a source in more than one way (the date
 in the page text and the archive date are separate facts); counting each origin once per target
@@ -558,8 +558,9 @@ corroboration within a source. Confidence `high` already requires two origins am
 items carrying the deciding tag, which limits the effect on confidence but not on the status.
 
 **Decision (2026-10-27):** keep counting one origin once per method (family or kind).
-Narrowed by ADR-0011 decision 5 (approved 2026-10-27): measurements of the subject count once
-per schema, and a `computed` item counts once per cited output, whatever its family.
+Tightened by ADR-0011 decision 5 (approved 2026-10-27): measurements of the subject count once
+per schema, and `computed` items count once per cited output, whatever their families; items
+are never split further than by method.
 
 ### Q5. Gates for `SUPPORTED` claims
 

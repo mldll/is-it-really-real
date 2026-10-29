@@ -7,9 +7,10 @@ evidence of every kind at strength 1, at the cap and in between, several origins
 between them, and cited files of several forms: `irr.test/1` envelopes with and without gate
 tags (the whole result, or one object under a pointer next to an object with other tags), an
 envelope of a schema with a declared origin (`irr.test/2`, which stands in for `irr.intake/1`),
-an envelope of a schema without a predicate, an envelope of another run, and plain text. Every
-envelope lists the subject among its inputs and is recorded in the output ledger, so it is a
-traced output (ADR-0011). Tags are
+an envelope of a schema without a predicate, an envelope of another run, a recorded envelope
+that does not trace to the subject (no tags, never cited as `computed`), and plain text. Every
+other envelope lists the subject among its inputs and is recorded in the output ledger, so it
+is a traced output (ADR-0011). Tags are
 drawn freely, so items of weak kinds, items of strength 1 and items for another target or
 direction carry tags too (ADR-0007, ADR-0008). Each scenario starts from a template that meets
 one verdict and then adds random items, so every verdict occurs
@@ -140,7 +141,9 @@ def registry() -> Iterator[None]:
 
 # --- Generated boards ---------------------------------------------------------------------------
 
-Form = Literal["result", "pointer", "untagged", "subject", "no-predicate", "other-run", "text"]
+Form = Literal[
+    "result", "pointer", "untagged", "subject", "no-predicate", "other-run", "untraced", "text"
+]
 FORMS: tuple[Form, ...] = get_args(Form)
 # A computed item must cite a traced output envelope of this run (section 4).
 COMPUTED_FORMS: tuple[Form, ...] = ("result", "pointer", "untagged", "subject", "no-predicate")
@@ -176,7 +179,9 @@ class Scenario:
         )
 
 
-def envelope(result: object, *, schema: str = TEST_SCHEMA, run_id: str = RUN_ID) -> bytes:
+def envelope(
+    result: object, *, schema: str = TEST_SCHEMA, run_id: str = RUN_ID, traced: bool = True
+) -> bytes:
     return json.dumps(
         {
             "schema": schema,
@@ -184,7 +189,7 @@ def envelope(result: object, *, schema: str = TEST_SCHEMA, run_id: str = RUN_ID)
             "tool_version": "0.0.0",
             "created_at": "2026-03-04T05:06:07Z",
             "run_id": run_id,
-            "inputs": [SUBJECT_REF.model_dump()],
+            "inputs": [SUBJECT_REF.model_dump()] if traced else [],
             "params": {},
             "result": result,
         },
@@ -214,6 +219,8 @@ def cited_file(
         return path, None, envelope({"tags": shown, "text": QUOTE}, schema=SUBJECT_SCHEMA)
     if form == "no-predicate":
         return path, None, envelope({"tags": shown, "text": QUOTE}, schema=NO_PREDICATE_SCHEMA)
+    if form == "untraced":  # recorded, but no subject file among its inputs: no tags
+        return path, None, envelope({"tags": shown, "text": QUOTE}, traced=False)
     if form == "other-run":
         return path, None, envelope({"tags": shown, "text": QUOTE}, run_id=OTHER_RUN_ID)
     return path, None, envelope({"tags": shown, "text": QUOTE})
@@ -507,8 +514,9 @@ def test_I2_detector_only_never_gives_ai_generated_or_manipulated(
 
 
 def group_label(item: Evidence) -> str:
-    """Section 5: items of any kind citing a schema with a declared origin group by that
-    schema, other computed items by cited file, detector items by family, others by kind."""
+    """Section 5, one method key of an item: the cited schema of a declared origin, else the
+    cited file of a computed item, else family or kind. Items sharing it are in one group (a
+    group may be larger: items also join through their family or kind)."""
     if item.cited_schema == SUBJECT_SCHEMA:
         return f"schema:{SUBJECT_SCHEMA}"
     if item.kind == "computed":

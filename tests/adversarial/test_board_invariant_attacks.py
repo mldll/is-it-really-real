@@ -624,7 +624,6 @@ def test_huge_integer_strength_in_board_json_is_rejected(
 
 
 def _ai_item(number: int, origin: str, family: str = "exif") -> Evidence:
-    """A computed item on `out/e.json` (computed items group by cited file, ADR-0011)."""
     return Evidence.model_validate(
         {
             "id": f"E{number}",
@@ -632,7 +631,7 @@ def _ai_item(number: int, origin: str, family: str = "exif") -> Evidence:
             "direction": "supports",
             "kind": "computed",
             "strength": 20.0,
-            "file": "out/e.json",
+            "file": f"out/e{number}.json",
             "file_sha256": SHA,
             "cited_schema": TEST_SCHEMA,
             "origin": origin,
@@ -644,8 +643,8 @@ def _ai_item(number: int, origin: str, family: str = "exif") -> Evidence:
 
 def test_merged_origin_of_the_same_family_does_not_corroborate_meta_ai() -> None:
     """Holds. 8.1 step 2 (META_AI needs another supporting gate item "in another group (a
-    different canonical origin or family)") with section 5 merges: the same output cited from
-    `domain:a.com` corroborates `META_AI` from `subject` (control: AI_GENERATED). Once
+    different canonical origin or family)") with section 5 merges: a second `exif` output
+    from `domain:a.com` corroborates `META_AI` from `subject` (control: AI_GENERATED). Once
     `domain:a.com` is declared a copy of `subject`, both items are one group, so the same
     board is not AI_GENERATED."""
     items = [_ai_item(1, "subject"), _ai_item(2, "domain:a.com")]

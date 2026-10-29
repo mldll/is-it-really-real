@@ -98,18 +98,24 @@ markup. For `.json` files the quote must occur inside one string value.
   cited file like evidence does.
 - **Declared origins:** an output schema that measures only the subject declares the origin its
   evidence carries (`register_origin`; ADR-0011: `subject` for `irr.intake/1` and
-  `irr.keyframes/1`, registered with their gate modules). An
+  `irr.keyframes/1`, registered with their gate modules from M2-07; until then neither declares
+  an origin, and `irr.intake/1` declares no families, so it cannot be cited as `computed`). An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
-- **Grouping:** items with the same `(target, direction, canonical origin, label)` form one
-  group. Only the group's **maximum** strength counts. The label is, in this order:
-  - `schema:<group>` for an item of any kind citing an envelope whose schema declares an origin
-    (the group is that schema, or the schema it declares to share a group with): everything
-    measured on the subject by one schema counts once per target and direction, however and
-    wherever it is cited;
-  - `file:<cited file>` for any other `computed` item, whatever its family or pointer: one
-    output counts once;
-  - the family for a `detector` item, the kind for `read`, `observed` and `inferred` items.
+- **Grouping:** items with the same target, direction and canonical origin form one group when
+  they share a **method key**, directly or through other items (transitively). Only the group's
+  **maximum** strength counts. Each item has two method keys:
+  - its family (`computed` and `detector` items) or its kind (`read`, `observed`, `inferred`):
+    one origin counts once per method;
+  - its label: `schema:<group>` for an item of any kind citing an envelope whose schema
+    declares an origin (the group is that schema, or the schema it declares to share a group
+    with), so everything measured on the subject by one schema counts once per target and
+    direction, however and wherever it is cited; `file:<cited file>` for any other `computed`
+    item, so one output counts once whatever family the agent names; otherwise the family or
+    kind again.
+
+  Both keys join, neither splits: grouping is never looser than by method alone (ADR-0011
+  decision 5). A group is shown with the sorted labels of its items (`rank`).
 
 ## 6. Scoring
 
@@ -184,7 +190,7 @@ detected wherever the tags appear.
    - `C2PA_AI`, or
    - `ORIGIN_AI`, or
    - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` in another
-     group (a different canonical origin or group label, section 5).
+     group (section 5: a different canonical origin, or no method key in common).
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT`.
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -232,9 +238,9 @@ AI-generated **and** a contradicted time claim) are reported too.
 Violations: cited file missing, changed (sha256), or outside the run directory (a path through
 a symlink or junction, or a file with a second hard link, counts as outside); pointer no longer
 resolves; `read` quote no longer found; a `computed` item citing a file that is not an output
-envelope of this run (`COMPUTED_NOT_OUTPUT`), or not a traced output (`OUTPUT_UNTRACED`: its
-ledger line is gone or names other bytes, its inputs no longer reach the subject, the ledger
-cannot be read, or it is one of the board's own outputs), or naming a family its schema no
+envelope (`COMPUTED_NOT_OUTPUT`), or not a traced output (`OUTPUT_UNTRACED`: an envelope of
+another run, its ledger line is gone or names other bytes, its inputs no longer reach the
+subject, the ledger cannot be read, or it is one of the board's own outputs), or naming a family its schema no
 longer declares (`FAMILY_UNDECLARED`); an item whose origin is not the one its cited schema
 declares (`ORIGIN_MISMATCH`); a stored cited schema that differs from the cited file's
 (`SCHEMA_CHANGED`, a hand edit of `board.json`); evidence target not on the board; origin merge
@@ -252,10 +258,11 @@ board; targets supported only by `observed`, `inferred` or `detector` items; int
 - **I1** Only `observed`, `inferred` and `detector` evidence can never produce a verdict other
   than `UNVERIFIED`.
 - **I2** Detector-only evidence never produces `AI_GENERATED` or `MANIPULATED`.
-- **I3** Adding items to an existing group (same target, direction, canonical origin and label,
-  section 5) never increases that target's score beyond the group's maximum: items citing one
-  output of a schema with a declared origin, or `computed` items citing one file, count once
-  whatever their kinds, families or pointers.
+- **I3** Adding items to an existing group (same target, direction and canonical origin, and a
+  method key in common, section 5) never increases that target's score beyond the group's
+  maximum: items of one family or kind, items citing one output of a schema with a declared
+  origin, and `computed` items citing one file count once whatever their kinds, families or
+  pointers.
 - **I4** The verdict, statuses and scores are independent of the order in which evidence and
   merges were added.
 - **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.

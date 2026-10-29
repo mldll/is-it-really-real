@@ -425,16 +425,67 @@ def test_two_computed_items_on_one_output_without_declared_origin_count_once(
     assert math.isclose(score.score, math.log(20.0))
 
 
-def test_computed_items_on_two_outputs_without_declared_origin_are_two_groups(
-    run: RunDir,
-) -> None:
-    """ADR-0011 decision 5: other computed items group by cited file (Q4 for outside sources)."""
+def test_two_outputs_of_one_method_from_one_origin_count_once(run: RunDir) -> None:
+    """Section 5 (walkthrough Q4): one origin counts once per method, also across two output
+    files; the file key only joins items, it never splits a family's group (reviewer finding)."""
     write_test_output(run, "out/a.json", {"tags": []})
     write_test_output(run, "out/b.json", {"tags": []})
     add(run, family="match")
     add(run, family="match", file="out/b.json")
     score = score_targets(load_board(run))["C1"]
+    assert [g.family_or_kind for g in score.groups] == ["file:out/a.json, file:out/b.json"]
+    assert math.isclose(score.score, math.log(20.0))
+
+
+def test_two_outputs_of_two_methods_from_one_origin_are_two_groups(run: RunDir) -> None:
+    write_test_output(run, "out/a.json", {"tags": []})
+    write_test_output(run, "out/b.json", {"tags": []})
+    add(run, family="match")
+    add(run, family="wayback", file="out/b.json")
+    score = score_targets(load_board(run))["C1"]
     assert [g.family_or_kind for g in score.groups] == ["file:out/a.json", "file:out/b.json"]
+    assert math.isclose(score.score, 2 * math.log(20.0))
+
+
+def test_computed_and_detector_of_one_family_are_one_group_without_declared_origin(
+    run: RunDir,
+) -> None:
+    """Section 5: a detector item of the computed item's family and origin joins its group,
+    whatever file either cites (reviewer finding: ln 20 + ln 3 under a per-file key)."""
+    write_test_output(run, "out/a.json", {"tags": []})
+    write_test_output(run, "out/d.json", {"tags": []})
+    add(run, family="ela")
+    add(run, kind="detector", strength=3.0, family="ela", file="out/d.json")
+    score = score_targets(load_board(run))["C1"]
+    assert [g.family_or_kind for g in score.groups] == ["ela, file:out/a.json"]
+    assert math.isclose(score.score, math.log(20.0))
+
+
+def test_one_method_from_merged_origins_does_not_corroborate_meta_ai(
+    run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """8.1 step 2 with section 5 merges: a second `exif` output from an origin merged into
+    `subject` is the same group, so it does not corroborate META_AI (reviewer finding)."""
+    write_test_output(run, "out/a.json", {"tags": ["META_AI"]})
+    write_test_output(run, "out/b.json", {"tags": []})
+    add(run, target="H:ai_generated", family="exif")
+    add(run, target="H:ai_generated", family="exif", file="out/b.json", origin="domain:a.com")
+    current = load_board(run)
+    result, tags = check_board(current, run)
+    assert derive_verdict(current, tags).verdict == "AI_GENERATED"  # control: two origins
+    page = run.path / "pages" / "m.txt"
+    page.parent.mkdir()
+    page.write_text("a.com copies the metadata of the subject", encoding="utf-8")
+    code, _, err = cli(
+        ["origins", "merge", "--run", str(run.path), "--into", "subject", "--from",
+         "domain:a.com", "--file", "pages/m.txt", "--why", "copies the metadata"],
+        capsys,
+    )  # fmt: skip
+    assert code == 0, err
+    current = load_board(run)
+    result, tags = check_board(current, run)
+    assert result.violations == []
+    assert derive_verdict(current, tags).verdict == "UNVERIFIED"
 
 
 def test_schemas_sharing_a_declared_group_count_once(run: RunDir) -> None:

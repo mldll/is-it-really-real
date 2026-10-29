@@ -123,7 +123,7 @@ def _item(number: int, **fields: object) -> Evidence:
         "direction": "supports",
         "file": "out/match.json",
         "file_sha256": SHA,
-        "cited_schema": SUBJECT_SCHEMA if fields.get("kind") == "computed" else None,
+        "cited_schema": TEST_SCHEMA if fields.get("kind") == "computed" else None,
         "why": "attack item",
     }
     data.update(fields)
@@ -162,7 +162,6 @@ def test_one_origin_and_family_counts_once_across_computed_and_detector() -> Non
         strength=3.0,
         origin="subject",
         family="ela",
-        cited_schema=SUBJECT_SCHEMA,
     )
     after = score_targets(_board([computed, detector]))["C1"].score
     assert math.isclose(before, math.log(20.0))
@@ -337,7 +336,6 @@ def test_adding_a_supporting_item_never_lowers_the_score() -> None:
         strength=2.5,
         origin="subject",
         family="ela",
-        cited_schema=SUBJECT_SCHEMA,
     )
     before = score_targets(_board([read, detector]))["C1"].score
     computed = _item(3, kind="computed", strength=1.1, origin="subject", family="ela")
@@ -360,7 +358,6 @@ def test_weaker_item_in_a_group_never_raises_the_score() -> None:
         strength=2.0,
         origin="subject",
         family="ela",
-        cited_schema=SUBJECT_SCHEMA,
     )
     computed = _item(2, kind="computed", strength=1.1, origin="subject", family="ela")
     after = score_targets(_board([detector, computed]))["C1"].score

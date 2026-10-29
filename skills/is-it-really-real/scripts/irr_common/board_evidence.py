@@ -237,10 +237,10 @@ def read_cited_file(path: Path, canonical: str, *, keep: bool) -> tuple[str, byt
 class ComputedSourceError(BadInputError):
     """A `computed` item's cited file is not a source the rules accept (exit 2 at add time).
 
-    `violation` is the `board.py check` violation for the same condition: `COMPUTED_NOT_OUTPUT` (not
-    an `irr` envelope of this run), `OUTPUT_UNTRACED` (not a recorded output that traces to the
-    subject, or one of the board's own outputs) or `FAMILY_UNDECLARED` (the item's family is
-    not one the cited schema declares).
+    `violation` is the `board.py check` violation for the same condition: `COMPUTED_NOT_OUTPUT`
+    (not an `irr` envelope at all), `OUTPUT_UNTRACED` (an envelope of another run, one that is
+    not a recorded output tracing to the subject, or one of the board's own outputs) or
+    `FAMILY_UNDECLARED` (the item's family is not one the cited schema declares).
     """
 
     def __init__(
@@ -296,7 +296,7 @@ def check_computed_source(
     if doc["run_id"] != run.run_id and not schema.startswith(BOARD_SCHEMA_PREFIXES):
         raise ComputedSourceError(
             f"{canonical} is the output of another run, not {run.run_id}",
-            violation="COMPUTED_NOT_OUTPUT",
+            violation="OUTPUT_UNTRACED",  # an envelope, but not a recorded output of this run
         )
     reason = untraced_reason(run, board, canonical, hashlib.sha256(data).hexdigest(), schema)
     if reason is not None:

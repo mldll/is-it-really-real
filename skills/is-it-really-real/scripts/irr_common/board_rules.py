@@ -1,9 +1,10 @@
 """Rules that derive results from the board: origins, independence, scoring, statuses, verdict.
 
 Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved
-to canonical origins (union-find), items are grouped by `(target, direction, canonical origin,
-group_label)` (the cited schema for schemas that measure the subject, the cited file for other
-`computed` items, else family-or-kind), each group counts once with its maximum strength, and
+to canonical origins (union-find), items of one target, direction and canonical origin form one
+group when they share a method key (`method_keys`: the family or kind, and the cited schema for
+schemas that measure the subject or the cited file for other `computed` items, joined
+transitively, `group_keys`), each group counts once with its maximum strength, and
 detector output shares the aggregate cap (`score_targets`, and exactly as
 `likelihood_ratios`). `derive_verdict` turns the ratios and the gate tags of gate items
 (section 8.0) into the integrity status, claim statuses, verdict and confidence.
@@ -48,8 +49,10 @@ __all__ = [
     "VerdictReport",
     "canonical_origins",
     "derive_verdict",
+    "group_keys",
     "group_label",
     "likelihood_ratios",
+    "method_keys",
     "rank_targets",
     "score_targets",
 ]
@@ -58,8 +61,7 @@ __all__ = [
 T = math.log(10)
 # Section 4: all detector output for one target and direction together contributes at most this.
 DETECTOR_AGGREGATE_CAP = math.log(5)
-# Kinds whose items carry a method family (section 3 requires it); only `detector` items are
-# grouped by it, `computed` items by their cited file or schema (`group_label`).
+# Kinds whose items carry a method family (section 3 requires it), one of their method keys.
 FAMILY_KINDS: frozenset[str] = frozenset({"computed", "detector"})
 # Tie-break when items of different kinds share a group's maximum. In a tie the weight lies in
 # the non-detector part (`_split`), so a non-detector kind names the group; among those the
@@ -76,7 +78,8 @@ _KIND_ORDER: dict[str, int] = {
 class GroupContribution(BaseModel):
     """One group of items that are not independent of each other, and what it adds.
 
-    `origin` is the canonical origin, `family_or_kind` the grouping label (`group_label`),
+    `origin` is the canonical origin, `family_or_kind` the group's label (`group_keys`: the
+    `group_label`s of its items, sorted and joined by `, `),
     `kind` the kind of the group's strongest item (`_KIND_ORDER` breaks ties), `strength` the
     group's maximum strength after kind caps. `contribution` is the signed natural log of that
     strength (negative for `contradicts`), except that its detector part is scaled down when
@@ -147,7 +150,7 @@ def canonical_origins(board: Board) -> dict[str, str]:
 
 
 def group_label(item: Evidence) -> str:
-    """Return the part of an item's group key after its target, direction and origin (section 5).
+    """Return the label an item shows for its group, and its narrowest method key (section 5).
 
     One measurement counts once, however it is cited (ADR-0011 decision 5):
 
@@ -168,9 +171,70 @@ def group_label(item: Evidence) -> str:
         return f"schema:{group}"
     if item.kind == "computed":
         return f"file:{item.file}"
+    return _method(item)
+
+
+def _method(item: Evidence) -> str:
+    """The family of a `computed` or `detector` item, the kind of any other (section 5)."""
     if item.kind in FAMILY_KINDS and item.family is not None:
         return item.family
     return item.kind
+
+
+def method_keys(item: Evidence) -> frozenset[str]:
+    """The method keys of an item: its family or kind, and its `group_label`.
+
+    Items of one target, direction and canonical origin that share a key are one group
+    (`group_keys`). Both keys count, so grouping is never looser than either: one origin counts
+    once per method (family or kind, walkthrough Q4), and once per cited output of a subject
+    schema or per cited file of a `computed` item, whatever family the agent names (ADR-0011).
+    """
+    return frozenset({_method(item), group_label(item)})
+
+
+def group_keys(board: Board) -> dict[str, tuple[str, Direction, str, str]]:
+    """Map every evidence ID to its group key `(target, direction, canonical origin, label)`.
+
+    Items with the same target, direction and canonical origin are one group when they share a
+    method key (`method_keys`), directly or through other items of the group (union-find). The
+    label is the sorted, distinct `group_label`s of the group's items joined by `, `; two
+    groups never share a label (a shared label would be a shared key). The result does not
+    depend on the order of the board's lists.
+    """
+    canon = canonical_origins(board)
+    parent: dict[str, str] = {}
+
+    def find(node: str) -> str:
+        root = parent.setdefault(node, node)
+        while root != parent[root]:
+            root = parent[root]
+        return root
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+
+    def side(item: Evidence) -> str:
+        # Nodes: one per item and one per (target, direction, origin, key); \x00 cannot occur
+        # in IDs, targets, origins or keys.
+        return "\x00".join((item.target, item.direction, canon[item.origin]))
+
+    for item in board.evidence:
+        for key in method_keys(item):
+            union(f"item\x00{item.id}", f"key\x00{side(item)}\x00{key}")
+    labels: dict[str, set[str]] = {}
+    for item in board.evidence:
+        labels.setdefault(find(f"item\x00{item.id}"), set()).add(group_label(item))
+    return {
+        item.id: (
+            item.target,
+            item.direction,
+            canon[item.origin],
+            ", ".join(sorted(labels[find(f"item\x00{item.id}")])),
+        )
+        for item in board.evidence
+    }
 
 
 def _id_number(evidence_id: str) -> int:
@@ -239,11 +303,10 @@ def _scale_detectors(parts: list[_Parts]) -> list[Fraction]:
 
 def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
     """The groups of section 5, by target, in no particular order."""
-    canon = canonical_origins(board)
+    keys = group_keys(board)
     buckets: dict[tuple[str, Direction, str, str], list[Evidence]] = {}
     for item in board.evidence:
-        key = (item.target, item.direction, canon[item.origin], group_label(item))
-        buckets.setdefault(key, []).append(item)
+        buckets.setdefault(keys[item.id], []).append(item)
     by_target: dict[str, list[_Parts]] = {}
     for key, items in buckets.items():
         by_target.setdefault(key[0], []).append(_Parts(key, items))
@@ -281,7 +344,8 @@ def likelihood_ratios(board: Board) -> dict[str, Fraction]:
 def score_targets(board: Board) -> dict[str, TargetScore]:
     """Score every target of the board (section 6), in `_targets` order.
 
-    Items are grouped by `(target, direction, canonical origin, group_label)`; a group counts
+    Items are grouped by `group_keys` (shared method keys within one target, direction and
+    canonical origin); a group counts
     once with its maximum strength (already capped by kind at intake), as `ln(strength)` for
     `supports` and `-ln(strength)` for `contradicts`. The detector parts of the groups
     (`_split`) share the aggregate cap per target and direction. Sums and the cap are computed
@@ -463,6 +527,7 @@ class _View:
     scores: Mapping[str, float]
     ratios: Mapping[str, Fraction]
     claims: Mapping[str, Claim]
+    groups: Mapping[str, tuple[str, Direction, str, str]]
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -493,7 +558,8 @@ class _View:
 
     def group_key(self, item: Evidence) -> tuple[str, str]:
         """The part of the section 5 group key that differs among one target's gate items."""
-        return (self.canon[item.origin], group_label(item))
+        _, _, origin, label = self.groups[item.id]
+        return (origin, label)
 
     def use(
         self,
@@ -845,6 +911,7 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
         scores={t: s.score for t, s in target_scores.items()},
         ratios=likelihood_ratios(board),
         claims={c.id: c for c in claims},
+        groups=group_keys(board),
     )
     conflict, conflict_note = _conflict(view)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)

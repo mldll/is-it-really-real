@@ -252,7 +252,16 @@ def test_ai_generated_meta_ai_alone_is_not_enough() -> None:
 
 
 def test_ai_generated_meta_ai_with_an_item_of_the_same_group_is_not_enough() -> None:
-    """Computed items group by cited file (ADR-0011): a second family on it is the same group."""
+    """One origin and family is one group, also across two output files (section 5)."""
+    report = verdict(
+        ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
+        ev(2, "H:ai_generated", family="exif"),
+    )
+    assert report.verdict == "UNVERIFIED"
+
+
+def test_ai_generated_meta_ai_with_another_family_on_its_own_file_is_not_enough() -> None:
+    """Computed items citing one file are one group whatever their families (ADR-0011)."""
     report = verdict(
         ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
         ev(2, "H:ai_generated", family="xmp", tags=[C.META_AI], file="out/e1.json"),
