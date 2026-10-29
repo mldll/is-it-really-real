@@ -117,6 +117,32 @@ M3 and M5 tags. Contradicting tags from signed capture times (`docs/dev/IDEAS.md
 
 ## Decisions
 
+- **`GateContext.pointer`** (new field). The predicate must tag only `/result/files/<i>`, and the
+  context had no pointer; I9 already lets tags depend on it. The two tests that pin the
+  context's fields now include it.
+- **Subject check on path and sha256.** The record's `path` and `sha256` must both appear as one
+  entry of the envelope's `inputs`, under `input/` (the spec names the sha256; intake writes both).
+- **Incomplete summaries give no C2PA tag** (M2-03 follow-up): `truncated`, `dropped > 0`, or a
+  chain that cannot be walked (a fork, a cycle, more than 16 manifests). `META_AI` is not
+  affected: a cut summary can only hide declarations.
+- **Chain length:** at most 16 manifests, the active one included (a chain of 16 still gives
+  `C2PA_AI`, 17 gives nothing; AC1). A `parentOf` ingredient without a manifest (M2-03
+  `ingredients_without_manifest`) leaves the chain `open`: no `C2PA_AI` (the origin is
+  unknown), but it does not block `C2PA_CAPTURE`.
+- **`source-types.json` is not hashed into the record.** The predicate reads the installed sets
+  when it evaluates, so a change of the sets changes the recomputed tags (`GATES_CHANGED`)
+  without a third hash in `tools`.
+- **Hash caching:** the AI-rules hash is cached per path, modification time and size; the trust
+  hash per anchor text (`c2pa_trust.load_trust_anchors()` is called through the module on every
+  evaluation). Both are filled on first use, never at import, so the anchor monkeypatch of the
+  tests reaches `read_c2pa` and the predicate alike and AC13 can change the files under a run.
+- **`AI_RULES_PATH`** is defined in `gates/intake.py` (`metadata.py` imports Pillow);
+  `test_ai_rules_path_is_the_one_metadata_applies` pins it to `metadata.RULES_PATH`.
+- **`irr.keyframes/1`** counts in the `irr.intake/1` group (`register_origin(..., group=...)`),
+  as the M2-11 notes state, so quoting `keyframes.json` adds no second group.
+- **`signed_capture_times`** never raises: a `when` or `DateTimeOriginal` without a zone or that
+  does not parse is left out (an exception would be a predicate error, ADR-0012).
+
 ## Outcome
 
 ## Follow-ups
