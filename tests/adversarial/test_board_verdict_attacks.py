@@ -47,6 +47,7 @@ def ev(
             "strength": strength,
             "file": f"out/e{number}.json",
             "file_sha256": SHA,
+            "cited_schema": "irr.test/1",
             "quote": QUOTE if kind == "read" else None,
             "origin": origin,
             "family": family,

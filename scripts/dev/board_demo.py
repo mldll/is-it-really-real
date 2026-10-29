@@ -7,7 +7,8 @@ walkthrough `docs/BOARD-WALKTHROUGH.md` embeds this output, and
 `tests/test_board_demo.py` checks that the two still agree.
 
 Gate tags need predicates, and the production predicates arrive with their output schemas in
-M2 and M3. This demo registers stand-ins for the test schema `irr.test/1` (`register_demo_gates`)
+M2 and M3. This demo registers stand-ins for the test schemas `irr.test/1` and `irr.test/2` (the
+latter stands in for `irr.intake/1`, declared origin `subject`) (`register_demo_gates`)
 that follow the conditions of docs/EVIDENCE-RULES.md section 7 in simplified form: they show
 how the board uses tags, not how the real predicates will read real files.
 
@@ -37,14 +38,22 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import board  # noqa: E402
-from irr_common.board_gates import GateContext, GateTag, register_gate  # noqa: E402
+from irr_common.board_gates import (  # noqa: E402
+    GateContext,
+    GateTag,
+    register_gate,
+    register_origin,
+)
 from irr_common.board_model import TimeValue  # noqa: E402
 from irr_common.cli import ExitCode, run_main  # noqa: E402
-from irr_common.envelope import Envelope, InputRef, write_envelope  # noqa: E402
+from irr_common.envelope import Envelope, InputRef  # noqa: E402
 from irr_common.hashing import sha256_file  # noqa: E402
 from irr_common.rundir import RunDir  # noqa: E402
 
 DEMO_SCHEMA = "irr.test/1"
+# Stands in for irr.intake/1: a schema that measures the subject (declared origin `subject`,
+# ADR-0011), so everything cited from it is one group per target and direction.
+DEMO_INTAKE_SCHEMA = "irr.test/2"
 DEMO_TOOL = "board_demo"
 CREATED_AT = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 SUBJECT_NAME = "photo.jpg"
@@ -113,9 +122,12 @@ def copy_tags(ctx: GateContext) -> frozenset[GateTag]:
 
 
 def register_demo_gates() -> None:
-    """Register the demo predicates for `irr.test/1` (idempotent)."""
-    for predicate in (c2pa_tags, metadata_tags, copy_tags):
-        register_gate(DEMO_SCHEMA, predicate)
+    """Register the demo predicates for `irr.test/1` and `irr.test/2`, and the declared origin
+    of `irr.test/2` (idempotent)."""
+    for schema in (DEMO_SCHEMA, DEMO_INTAKE_SCHEMA):
+        for predicate in (c2pa_tags, metadata_tags, copy_tags):
+            register_gate(schema, predicate)
+    register_origin(DEMO_INTAKE_SCHEMA, "subject")
 
 
 # --- Transcript ---------------------------------------------------------------------------
@@ -152,11 +164,12 @@ class Demo:
         path.write_text(text + "\n", encoding="utf-8")
         self.lines.append(f"# file {rel}: {text}")
 
-    def output_file(self, rel: str, result: dict[str, Any]) -> None:
-        """Write an `irr.test/1` envelope of this run whose input is the subject."""
+    def output_file(self, rel: str, result: dict[str, Any], schema: str = DEMO_SCHEMA) -> None:
+        """Write an envelope of `schema` for this run whose input is the subject, recorded in
+        the output ledger like a script's output (`RunDir.write_output`, ADR-0011)."""
         subject = self.run.path / "input" / SUBJECT_NAME
         doc = Envelope[dict[str, Any]](
-            schema_=DEMO_SCHEMA,
+            schema_=schema,
             tool=DEMO_TOOL,
             tool_version="0.0.0",
             created_at=CREATED_AT,
@@ -165,11 +178,9 @@ class Demo:
             params={},
             result=result,
         )
-        path = self.run.path / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_envelope(path, doc)
+        self.run.write_output(rel, doc)
         compact = json.dumps(result, sort_keys=True, ensure_ascii=False)
-        self.lines.append(f"# file {rel} ({DEMO_SCHEMA}), result: {compact}")
+        self.lines.append(f"# file {rel} ({schema}), result: {compact}")
 
 
 def command_lines(argv: Sequence[str]) -> list[str]:
@@ -313,6 +324,7 @@ def signed_ai(demo: Demo) -> None:
                 "claim_generator": "ExampleImageGen/2.1",
             }
         },
+        schema=DEMO_INTAKE_SCHEMA,
     )
     demo.board(
         "evidence", "add", "--target", "H:ai_generated", "--direction", "supports",
@@ -394,6 +406,7 @@ def conflict(demo: Demo) -> None:
                 "digital_source_type": IPTC + "trainedAlgorithmicMedia",
             },
         },
+        schema=DEMO_INTAKE_SCHEMA,
     )
     demo.board(
         "evidence", "add", "--target", "H:authentic", "--direction", "supports",

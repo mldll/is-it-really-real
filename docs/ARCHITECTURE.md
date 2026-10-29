@@ -103,7 +103,9 @@ irr-runs/<run-id>/
   JSON line per write; the latest line for a path counts. A file whose bytes or schema differ
   from that line is not a recorded output; the board's own schemas never are. A recorded output
   *traces to the subject* when its `inputs` list a subject file, directly or through other
-  recorded outputs (at most 16 levels). `--out` may not name anything under `.irr/`.
+  recorded outputs (at most 16 levels). `--out` may not name anything under `.irr/`. The board
+  accepts `computed` evidence and takes gate tags only from such traced outputs (M2-11,
+  EVIDENCE-RULES sections 4 and 7): a hand-written or edited envelope counts for nothing.
 - Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
 - The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete).
 
@@ -135,14 +137,14 @@ skills/is-it-really-real/
       http.py                # cached HTTP client with offline replay           (M0-04)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
       board_store.py         # board.json load/save with revision check; subject file lookup (M1-01, M2-05)
-      board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes (M1-02, M1-04)
+      board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes, traced outputs (M1-02, M1-04, M2-11)
       origin.py              # canonical origin keys (offline tldextract)       (M1-02)
       textnorm.py            # quote normalisation and quote-in-file checks     (M1-02)
       jsonpointer.py         # RFC 6901 JSON pointer resolution                 (M1-02)
-      board_gates.py         # gate predicate registry, tags from cited files   (M1-03)
+      board_gates.py         # gate predicates, families and origins per schema; tags from traced outputs (M1-03, M2-11)
       gates/                 # production gate predicates, one module per schema (M2, M3, M5)
       board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05)
-      board_check.py         # check: cited files, pointers, quotes, recomputed gate tags (M1-06)
+      board_check.py         # check: cited files, pointers, quotes, traced outputs, recomputed gate tags (M1-06, M2-11)
 ```
 
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without

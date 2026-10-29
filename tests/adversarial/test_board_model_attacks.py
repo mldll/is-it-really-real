@@ -61,6 +61,7 @@ def evidence(**overrides: Any) -> dict[str, Any]:
         "strength": 4.0,
         "file": "pages/abc.txt",
         "file_sha256": SHA,
+        "cited_schema": None,
         "quote": "the photo was taken on 1 March",
         "origin": "domain:example.com",
         "why": "The page dates the photo to 1 March.",

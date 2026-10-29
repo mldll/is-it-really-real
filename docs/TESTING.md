@@ -69,6 +69,16 @@ Board tests that need gate tags register predicates for the test-only schema `ir
 (`irr_common.board_gates.register_gate`) inside the test, cite `irr.test/1` envelopes written by
 the test, and call `clear_gates_for_tests()` afterwards (production predicates stay registered).
 A test that registers a predicate for a production schema must remove it itself.
+The board takes gate tags and `computed` evidence only from recorded outputs that trace to the
+subject ([ADR 0011](decisions/0011-output-ledger.md)), so test envelopes must be recorded:
+`tests/conftest.py::write_test_output(run, rel, result, inputs=...)` writes one through
+`RunDir.write_output` (inputs default to the board's subject files; `inputs=[]` gives a
+recorded output that does not trace), `record_test_file(run, rel, data)` records exact bytes,
+and `gate_tags_in_temp_run(board, cited)` computes the tags of a board built without a run.
+An envelope written with `write_envelope` or by hand is untraced: no tags, and refused as
+`computed`. Test schemas declare families and origins like production ones
+(`register_families`, `register_origin`, cleared by `clear_gates_for_tests()`); without a
+declaration an `irr.test/*` schema accepts any family and origin.
 Production code never registers `irr.test/*` predicates (`tests/test_board_gates.py`).
 The board walkthrough demo `scripts/dev/board_demo.py` is developer tooling, not production
 code: it registers stand-in predicates for `irr.test/1` in its own process, and

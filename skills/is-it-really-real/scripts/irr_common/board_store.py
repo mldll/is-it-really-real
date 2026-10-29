@@ -67,6 +67,11 @@ def load_board_snapshot(run: RunDir) -> tuple[Envelope[Board], str]:
     try:
         doc = Envelope[Board].model_validate(parse_json_bytes(data, str(path)))
     except ValidationError as err:
+        if _before_cited_schema(err):
+            raise BadInputError(
+                f"{path}: board from an older skill version; start a new run",
+                hint="evidence items lack cited_schema (ADR-0011); a run uses one skill version",
+            ) from err
         raise BadInputError(f"{path}: invalid envelope: {err}") from err
     if doc.schema_ != BOARD_SCHEMA:
         raise BadInputError(f"{path}: schema is {doc.schema_!r}, expected {BOARD_SCHEMA!r}")
@@ -78,6 +83,12 @@ def load_board_snapshot(run: RunDir) -> tuple[Envelope[Board], str]:
     if board.revision < 1:
         raise BadInputError(f"{path}: invalid revision {board.revision}; saved boards start at 1")
     return doc, hashlib.sha256(data).hexdigest()
+
+
+def _before_cited_schema(err: ValidationError) -> bool:
+    """Whether a board failed validation because evidence items lack `cited_schema` (ADR-0011):
+    it was written by an earlier skill version."""
+    return any(e["type"] == "missing" and e["loc"][-1:] == ("cited_schema",) for e in err.errors())
 
 
 def load_board_envelope(run: RunDir) -> Envelope[Board]:

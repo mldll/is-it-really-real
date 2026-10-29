@@ -38,7 +38,7 @@ from irr_common.rundir import RunDir
 from irr_common.textnorm import MAX_TEXT_BYTES
 from pydantic import ValidationError
 
-from tests.conftest import REPO_ROOT, SCRIPTS_DIR
+from tests.conftest import REPO_ROOT, SCRIPTS_DIR, record_test_file
 
 RUN_ID = "20260304T050607Z-0123abcd"
 OTHER_RUN_ID = "20260304T050607Z-ffffffff"
@@ -59,7 +59,7 @@ def envelope(schema: str = TEST_SCHEMA, run_id: str | None = RUN_ID, **result: A
             "tool_version": "0.0.0",
             "created_at": "2026-03-04T05:06:07Z",
             "run_id": run_id,
-            "inputs": [],
+            "inputs": [{"path": "input/subject.jpg", "sha256": "a" * 64}],
             "params": {},
             "result": result or {"candidates": CANDIDATES},
         }
@@ -94,14 +94,13 @@ def run(tmp_path: Path) -> RunDir:
     save_board(run, board_, expected_revision=0)
     files = {
         "match/test.json": envelope(),
-        "match/other-schema.json": envelope(schema="irr.other/1"),
+        "match/other-schema.json": envelope(schema="irr.test/2"),
         "match/other-run.json": envelope(run_id=OTHER_RUN_ID),
         "match/plain.json": json.dumps({"schema": TEST_SCHEMA, "result": {"note": QUOTE}}),
         "pages/abc.txt": f"Residents said {QUOTE}.\n",
     }
-    for rel, text in files.items():
-        (path / rel).parent.mkdir(exist_ok=True)
-        (path / rel).write_text(text, encoding="utf-8")
+    for rel, text in files.items():  # envelopes are recorded outputs that trace (ADR-0011)
+        record_test_file(run, rel, text.encode())
     (path / "crops").mkdir()
     (path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
     return run
@@ -203,7 +202,7 @@ def test_recomputation_follows_the_current_file(run: RunDir) -> None:
     register_gate(TEST_SCHEMA, by_class)
     item, _ = add(run, pointer="/result/candidates/0")
     edited = [{**CANDIDATES[0], "class": "edited"}, *CANDIDATES[1:]]
-    (run.path / "match" / "test.json").write_text(envelope(candidates=edited), encoding="utf-8")
+    record_test_file(run, "match/test.json", envelope(candidates=edited).encode())
     assert item.gate_tags == [GateTag.NEAR_DUP]
     assert compute_gate_tags(item, run, load_board(run)) == {GateTag.LOCAL_EDIT}
 
@@ -224,7 +223,7 @@ def test_recomputation_on_an_unreadable_file_or_pointer_yields_a_warning(
     if change == "delete":
         target.unlink()
     else:
-        target.write_text(envelope(candidates=CANDIDATES[:1]), encoding="utf-8")
+        record_test_file(run, "match/test.json", envelope(candidates=CANDIDATES[:1]).encode())
     result = evaluate_gates(item, run, load_board(run))
     assert result.tags == frozenset()
     assert len(result.warnings) == 1
@@ -259,6 +258,7 @@ def test_stored_gate_tags_must_be_known_tags() -> None:
         "strength": 2.0,
         "file": "crops/c1.png",
         "file_sha256": "b" * 64,
+        "cited_schema": None,
         "origin": "agent",
         "why": "Seen in the crop.",
     }

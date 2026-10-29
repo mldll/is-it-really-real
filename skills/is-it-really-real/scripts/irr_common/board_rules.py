@@ -2,13 +2,15 @@
 
 Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved
 to canonical origins (union-find), items are grouped by `(target, direction, canonical origin,
-family-or-kind)`, each group counts once with its maximum strength, and detector output shares
-the aggregate cap (`score_targets`, and exactly as `likelihood_ratios`). `derive_verdict` turns
-the ratios and the gate tags of gate items (section 8.0) into the integrity status, claim
-statuses, verdict and confidence.
+group_label)` (the cited schema for schemas that measure the subject, else family-or-kind,
+`group_keys`), each group counts once with its maximum strength, and
+detector output shares the aggregate cap (`score_targets`, and exactly as
+`likelihood_ratios`). `derive_verdict` turns the ratios and the gate tags of gate items
+(section 8.0) into the integrity status, claim statuses, verdict and confidence.
 
-Every function here is pure and depends only on the board's content, never on the order of
-its lists (invariant I4). The functions do not read cited files: whether those are unchanged
+Every function here is pure and depends only on the board's content and the origins declared
+per schema (`board_gates.origin_group`), never on the order of its lists (invariant I4). The
+functions do not read cited files: whether those are unchanged
 is `board.py check`'s job, and a score computed from a board with violations means nothing.
 """
 
@@ -20,6 +22,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from irr_common.board_gates import origin_group
 from irr_common.board_model import (
     HYPOTHESIS_IDS,
     Board,
@@ -45,6 +48,7 @@ __all__ = [
     "VerdictReport",
     "canonical_origins",
     "derive_verdict",
+    "group_keys",
     "group_label",
     "likelihood_ratios",
     "rank_targets",
@@ -143,17 +147,40 @@ def canonical_origins(board: Board) -> dict[str, str]:
 
 
 def group_label(item: Evidence) -> str:
-    """Return the family-or-kind part of an item's group key (section 5).
+    """Return the part of an item's group key after its target, direction and origin (section 5).
 
-    `computed` and `detector` items group by their method family; `read`, `observed` and
-    `inferred` items by their kind, even when intake stored a family on them, so a free-form
-    family cannot split one origin into several groups. A `computed` and a `detector` item
-    with one family and origin are one group (section 5); `_split` decides which part of its
-    weight is detector output.
+    - An item of any kind citing an envelope whose schema declares an origin (a schema that
+      measures the subject, `board_gates.origin_group`) is labelled `schema:<group>`, whatever
+      its kind, family, pointer or file: a `computed` and a `read` item on one `intake.json`,
+      or two intake outputs at two paths, are one group (ADR-0011 decision 5).
+    - Any other `computed` or `detector` item is labelled by its method family, so one origin
+      counts once per method (walkthrough Q4), and a `computed` and a `detector` item of one
+      family are one group. One output cannot count once per invented family: `computed` items
+      citing the same output must name one family (`board_evidence.check_one_family`).
+    - `read`, `observed` and `inferred` items are labelled by their kind, even when intake
+      stored a family on them, so a free-form family cannot split one origin into several
+      groups.
+
+    The `schema:` prefix keeps the forms apart (families and kinds never contain `:` outside
+    `ai-detector:`). A label depends on the item alone, so adding an item never joins or splits
+    existing groups. It says which items are not independent, not what they show.
     """
+    group = origin_group(item.cited_schema) if item.cited_schema is not None else None
+    if group is not None:
+        return f"schema:{group}"
     if item.kind in FAMILY_KINDS and item.family is not None:
         return item.family
     return item.kind
+
+
+def group_keys(board: Board) -> dict[str, tuple[str, Direction, str, str]]:
+    """Map every evidence ID to its group key `(target, direction, canonical origin,
+    group_label)` (section 5); items with the same key are one group."""
+    canon = canonical_origins(board)
+    return {
+        item.id: (item.target, item.direction, canon[item.origin], group_label(item))
+        for item in board.evidence
+    }
 
 
 def _id_number(evidence_id: str) -> int:
@@ -222,11 +249,10 @@ def _scale_detectors(parts: list[_Parts]) -> list[Fraction]:
 
 def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
     """The groups of section 5, by target, in no particular order."""
-    canon = canonical_origins(board)
+    keys = group_keys(board)
     buckets: dict[tuple[str, Direction, str, str], list[Evidence]] = {}
     for item in board.evidence:
-        key = (item.target, item.direction, canon[item.origin], group_label(item))
-        buckets.setdefault(key, []).append(item)
+        buckets.setdefault(keys[item.id], []).append(item)
     by_target: dict[str, list[_Parts]] = {}
     for key, items in buckets.items():
         by_target.setdefault(key[0], []).append(_Parts(key, items))
@@ -446,6 +472,7 @@ class _View:
     scores: Mapping[str, float]
     ratios: Mapping[str, Fraction]
     claims: Mapping[str, Claim]
+    groups: Mapping[str, tuple[str, Direction, str, str]]
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -476,7 +503,8 @@ class _View:
 
     def group_key(self, item: Evidence) -> tuple[str, str]:
         """The part of the section 5 group key that differs among one target's gate items."""
-        return (self.canon[item.origin], group_label(item))
+        _, _, origin, label = self.groups[item.id]
+        return (origin, label)
 
     def use(
         self,
@@ -828,6 +856,7 @@ def derive_verdict(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> Verd
         scores={t: s.score for t, s in target_scores.items()},
         ratios=likelihood_ratios(board),
         claims={c.id: c for c in claims},
+        groups=group_keys(board),
     )
     conflict, conflict_note = _conflict(view)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)

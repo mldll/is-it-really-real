@@ -28,7 +28,14 @@ from pydantic import (
 )
 
 from irr_common.cli import BadInputError
-from irr_common.envelope import RUN_ID_RE, InputRef, RunRelativePath, Sha256Hex, UntrustedText
+from irr_common.envelope import (
+    RUN_ID_RE,
+    SCHEMA_RE,
+    InputRef,
+    RunRelativePath,
+    Sha256Hex,
+    UntrustedText,
+)
 from irr_common.origin import check_origin
 from irr_common.textnorm import normalize_text
 
@@ -268,9 +275,13 @@ class Evidence(BaseModel):
 
     This model checks field shapes and the add-time rules that need no file: kind caps,
     `strength_requested`, `quote` for `read`, `family` for `detector`/`computed`, canonical
-    `origin` and `family` spellings. Whether the file exists and matches `file_sha256`, whether
-    `pointer` resolves and `quote` occurs are checked when an item is added
-    (`board_evidence.add_evidence`) and re-checked by `board.py check`. `gate_tags` are always
+    `origin` and `family` spellings, a `cited_schema` on `computed` items. Whether the file
+    exists and matches `file_sha256`, whether `pointer` resolves and `quote` occurs, and whether
+    `cited_schema` is the schema of the cited envelope (None for a file that is not one) are
+    checked when an item is added (`board_evidence.add_evidence`) and re-checked by
+    `board.py check`. The cited schema decides the item's group (`board_rules.group_label`) and
+    origin (declared per schema, ADR-0011); a board written before the field existed does not
+    load (`board_store`). `gate_tags` are always
     computed by the board (`board_gates`), never taken from the agent; stored tags are a record
     of the add; `check` and `verdict` recompute them from the current files and report stored
     tags that differ (`board_check`, `GATES_CHANGED`).
@@ -286,6 +297,8 @@ class Evidence(BaseModel):
     strength_requested: Strength | None = None
     file: CitedPath
     file_sha256: Sha256Hex
+    # Required, also when None: a board from before the field cannot pass as one without it.
+    cited_schema: Annotated[str, Field(pattern=SCHEMA_RE)] | None
     # RFC 6901 syntax: "" or "/"-separated tokens whose only escapes are ~0 and ~1.
     pointer: Annotated[str, Field(pattern=r"^(/([^~]|~[01])*)?$")] | None = None
     quote: Annotated[str, Field(min_length=1, max_length=QUOTE_MAX)] | None = None
@@ -313,6 +326,8 @@ class Evidence(BaseModel):
             raise ValueError("read evidence needs a quote")
         if self.kind in ("detector", "computed") and self.family is None:
             raise ValueError(f"{self.kind} evidence needs a family")
+        if self.kind == "computed" and self.cited_schema is None:
+            raise ValueError("computed evidence cites an output envelope: cited_schema is needed")
         if self.quote is not None and len(normalize_text(self.quote)) < QUOTE_MIN_CHARS:
             raise ValueError(f"quote needs at least {QUOTE_MIN_CHARS} normalised characters")
         if (

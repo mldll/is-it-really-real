@@ -1,6 +1,6 @@
 # M2-11: Board accepts only traced outputs; one group per output; families and origins declared per schema
 
-- Status: ready
+- Status: done (PR open until the maintainer approves the EVIDENCE-RULES change)
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer approves)
 - Depends on: M2-10, M2-00 (ADR-0011 accepted)
 - Read first: `docs/decisions/0011-output-ledger.md`, `docs/EVIDENCE-RULES.md` (sections 3, 4,
@@ -107,7 +107,115 @@ Predicate errors, conflict scope, `META_AI` corroboration (M2-12). The intake pr
 - (M2-00 review) `Evidence.cited_schema` is a new required board field: a `board.json` written
   before it is refused at load with "board from an older skill version; start a new run" (a run
   uses one skill version, ADR-0013 section 8); no migration.
+- **`SCHEMA_CHANGED`.** `cited_schema` is "checked by `check` like the hash"; a mismatch can only
+  come from a hand edit of `board.json` (the bytes are unchanged, or `FILE_CHANGED` fires
+  first), so it gets its own violation code rather than borrowing `FILE_CHANGED` or
+  `GATES_CHANGED`. Documented in EVIDENCE-RULES section 9. A `computed` item without
+  `cited_schema` fails the model (the board does not load); the "older skill version" message
+  is given only when `cited_schema` is the missing field.
+- **`cited_schema` for any envelope.** It is the schema of the cited `.json` file when that file
+  parses as an `irr` envelope of any run, else None, so the origin rule and the schema group
+  apply to an envelope of another run or a hand-written one too (stricter than tracing).
+- **Untraced note channel.** The note for an untraced envelope with predicates goes into
+  `GateEvaluation.warnings`, as the "output of another run" note does (ADR-0011 decision 4), so
+  `check` reports it as a `PREDICATE_ERROR` warning. See Follow-ups for M2-12.
+- **Board schemas cited as `computed`** are refused with "the board's own output" and reported
+  as `OUTPUT_UNTRACED` (ADR-0011 decision 2: never recorded outputs); the run-ID check is
+  skipped for them so that message wins.
+- **Ledger lookup path.** `board_gates.untraced_reason` looks up `run.relative(run.path / file)`,
+  the form `RunDir.write_output` records (M2-10 follow-up). A ledger that cannot be read
+  (malformed, a link, oversized) traces nothing: refused at add time, `OUTPUT_UNTRACED` naming
+  the ledger in `check`, never a crash.
+- **Group labels** carry a prefix: `schema:<group>`, `file:<path>`; families and kinds never
+  contain `:` except `ai-detector:<name>`, so the three forms cannot collide. `register_origin`
+  takes `group=<schema>` (default the schema itself); the field in `irr.rank/1` keeps its name
+  `family_or_kind`.
+- **`register_families` / `register_origin` replace** an earlier declaration (needed to test a
+  family removed after citing, AC6); both validate their arguments (ValueError).
+- **One output, one family (maintainer decision, 2026-10-29, in the M2-11 review).** ADR-0011
+  decision 5 keyed other `computed` items by cited file. The reviewer showed that this counts
+  more than before: two outputs of one method from one origin (ln 400 instead of ln 20), a
+  `computed` and a `detector` item of one family (+ln 3), and a second `exif` output from a
+  merged origin corroborating `META_AI`. Joining groups that share either key (union) avoided
+  that but was not monotonic: a bridging item merged two groups, so adding contradicting
+  evidence could undo a contradiction (evidence-auditor). The maintainer chose the third option:
+  the group key stays family-or-kind (plus `schema:<group>` for declared-origin schemas), and
+  `computed` items citing the same output (same sha256, any path, any target) of a schema
+  without a declared origin must name one family: refused at add time, `FAMILY_SPLIT` in
+  `check`. B-024 is closed by the refusal instead of by grouping; the key depends on the item
+  alone, so adding an item never joins or splits groups. EVIDENCE-RULES section 5 and I3 state
+  it; walkthrough Q4 notes it.
+- **Board outputs are never evidence, of any kind** (evidence-auditor: a `read` item quoting
+  `report/verdict.json` raised the next verdict's confidence). ADR-0011 decision 2 says board
+  schemas are "never recorded outputs for evidence purposes"; the board refuses any item citing
+  one (exit 2) and `check` reports `BOARD_OUTPUT_CITED`.
+- **`cited_schema` from content, any file name** (evidence-auditor: an intake envelope saved as
+  `.txt` escaped its schema group and origin rule). Cited files up to `MAX_TEXT_BYTES` are kept
+  (`read_cited_file(keep_small=True)`) and parsed when they start with `{`; only `.json`
+  envelopes yield tags or can be `computed`.
+- **Second audit.** A UTF-8 BOM no longer hides an envelope's schema; a cited file over
+  `MAX_TEXT_BYTES` that starts like JSON is refused (exit 4), since its schema cannot be read
+  (media never starts with `{`); the invariant generator writes the item number into every
+  envelope, so no two generated items cite identical bytes (it had generated boards intake
+  refuses under "one output, one family"). Edited copies of an output (a header line, an extra
+  key) still escape: strict xfail, follow-up below.
+- **An envelope of another run cited as `computed`** is `OUTPUT_UNTRACED`, not
+  `COMPUTED_NOT_OUTPUT` (ADR-0011 decision 4 keeps that code for a file that is not an envelope
+  at all; reviewer).
+- **The demo** gained `irr.test/2` (declared origin `subject`) for its intake stand-in
+  (scenarios 3 and 5 cite one output under two families); numbers unchanged, three transcript
+  lines differ.
+- **Test helpers.** `tests/conftest.py`: `write_test_output` (spec), `record_test_file` (exact
+  bytes, recorded), `gate_tags_in_temp_run` (tags of a board built without a run, as `check`
+  computes them). The invariant generator gained a form for a declared-origin schema
+  (`irr.test/2`); its "no predicate" form uses `irr.test/9`, since a production schema without
+  declared families can no longer be cited as `computed`.
 
 ## Outcome
 
+- The board enforces ADR-0011: `computed` cites a recorded output that traces to the subject
+  with a declared family; only traced `.json` outputs yield tags; items citing a declared-origin
+  schema carry its origin and count as one `schema:<group>` group; board outputs are never
+  evidence. `check` adds `OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`, `FAMILY_SPLIT`,
+  `ORIGIN_MISMATCH`, `BOARD_OUTPUT_CITED`, `SCHEMA_CHANGED`.
+- Deviation (maintainer decision in review): "one output, one family" replaces ADR-0011's
+  per-file group key for schemas without a declared origin; the key stays family-or-kind.
+- Beyond the spec: `BOARD_OUTPUT_CITED`, `SCHEMA_CHANGED`, `FAMILY_SPLIT`, `cited_schema` from
+  content for any file name, refusal of large JSON-like cited files.
+- Tests: `tests/test_board_traced_outputs.py`, `tests/adversarial/test_board_traced_outputs_attacks.py`
+  (two audits), migrated board tests and property tests; walkthrough regenerated.
+
 ## Follow-ups
+
+- (M2-12) The note for an untraced envelope (and for an envelope of another run) is a
+  `PREDICATE_ERROR` warning. Once ADR-0012 makes every predicate error force `UNVERIFIED`, a
+  `read` item quoting an injected or untraced envelope would block the verdict and the report
+  would say the tags are unknown, although they are known to be none. Give these notes their
+  own warning code, or exclude them from the predicate errors passed to `derive_verdict`.
+- (M2-12) Until M2-12 requires another canonical origin for `META_AI` corroboration, a
+  `computed` item of another family from the same origin corroborates it (8.1 step 2 as
+  written). No production predicate yields `META_AI` before M2-07.
+- (M3-00, M4-00) "One output, one family" bounds a schema without a declared origin to one
+  family per output; two runs of a script at two paths (different bytes) may still be cited
+  under two declared families. A schema measuring several things of the subject should declare
+  origin `subject` (schema group); one measuring outside sources should declare one family.
+- (any) `untraced_reason` reads the ledger twice per item and `check` calls it up to twice per
+  `computed` item (O(items x ledger), ledger capped at 16 MiB); cache the latest records per
+  `check` if boards grow (reviewer).
+- (any) `declared_families` accepts any family for `irr.test/*` in production too; harmless
+  without a forged ledger line, but a production guard could refuse test schemas outright
+  (reviewer).
+- [ARCH] (M3-00) `cited_schema` comes from exact envelope parsing: a copy of a subject output
+  with any edit that keeps its text (a header line, an extra key, a wrapper, a trailing NUL)
+  is not recognised, so a `read` item quoting it escapes the declared origin and schema group
+  (`META_AI` alone reached `AI_GENERATED`, `high`). Strict xfail
+  `test_an_edited_copy_of_a_subject_output_cannot_corroborate_the_subject`. Closing it needs a
+  rule, e.g. a quote matching text of a recorded subject output inherits its origin.
+- (M3-00, M4-00) "One output, one family" covers `computed` items only and same bytes only: two
+  recorded runs of a multi-family schema without a declared origin (different `created_at`)
+  cited as two families, plus a `detector` item of a third family and a `read` item, reached a
+  ratio of 1200 from one measurement of one origin. Schemas measuring the subject should
+  declare origin `subject` (schema group covers every kind).
+- Spec-permitted, from the audit: for a schema without a declared origin the origin of
+  `computed` and `read` items is still typed by the agent, so one output cited as `computed`
+  from `subject` and as `read` from `domain:x` is two origins (backlog B-013/B-030).

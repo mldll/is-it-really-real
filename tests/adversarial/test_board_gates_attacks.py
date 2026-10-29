@@ -23,6 +23,8 @@ from irr_common.cli import BadInputError, run_main
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.rundir import RunDir
 
+from tests.conftest import record_test_file
+
 RUN_ID = "20260304T050607Z-0123abcd"
 TEST_SCHEMA = "irr.test/1"
 CANDIDATES = [{"class": "near_duplicate", "url": "https://example.com/a"}]
@@ -35,7 +37,7 @@ def envelope_dict(**overrides: Any) -> dict[str, Any]:
         "tool_version": "0.0.0",
         "created_at": "2026-03-04T05:06:07Z",
         "run_id": RUN_ID,
-        "inputs": [],
+        "inputs": [{"path": "input/subject.jpg", "sha256": "a" * 64}],
         "params": {},
         "result": {"candidates": CANDIDATES},
     }
@@ -68,8 +70,7 @@ def run(tmp_path: Path) -> RunDir:
     value = TimeValue.model_validate({"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"})
     board_, _ = add_claim(board_, "time", "The photo was taken on 1 March 2026.", value)
     save_board(run, board_, expected_revision=0)
-    (path / "match").mkdir()
-    (path / "match" / "test.json").write_text(json.dumps(envelope_dict()), encoding="utf-8")
+    record_test_file(run, "match/test.json", json.dumps(envelope_dict()).encode())
     return run
 
 

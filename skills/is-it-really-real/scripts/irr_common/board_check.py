@@ -3,10 +3,12 @@
 `check_board` re-applies to every evidence item the add-time rules that need its file (section
 3, through the same functions as `board_evidence.add_evidence`): the file is a regular file
 inside the run, reached without links, whose sha256 still matches; a pointer resolves (`.json`
-only); a quote occurs; a `computed` item cites an output envelope of this run. Each file is
-read once and every check, including the recomputed gate tags (`board_gates`), uses those
-bytes. Stored tags that differ from the recomputed ones (a hand edit, or predicates that
-changed since the item was added) are the violation `GATES_CHANGED`. Origin merges get the
+only); a quote occurs; the stored cited schema is the file's; a `computed` item cites a
+recorded output of this run that traces to the subject, with a family its schema declares; an
+item citing a schema with a declared origin carries it (ADR-0011). Each file is read once and
+every check, including the recomputed gate tags (`board_gates`), uses those bytes. Stored tags
+that differ from the recomputed ones (a hand edit, or predicates that changed since the item
+was added) are the violation `GATES_CHANGED`. Origin merges get the
 file checks too. Warnings (exit 0) point at boards that cannot reach a verdict.
 
 A board without violations cites files that are unchanged and still meet the intake rules. It
@@ -21,9 +23,14 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from irr_common.board_evidence import (
     CitedFileError,
+    ComputedSourceError,
+    check_board_output,
     check_computed_source,
+    check_declared_origin,
     check_pointer,
     check_quote,
+    envelope_schema,
+    family_splits,
     needs_content,
     read_cited_file,
     resolve_cited_file,
@@ -49,6 +56,12 @@ ViolationCode = Literal[
     "POINTER_UNRESOLVED",
     "QUOTE_MISSING",
     "COMPUTED_NOT_OUTPUT",
+    "OUTPUT_UNTRACED",
+    "FAMILY_UNDECLARED",
+    "ORIGIN_MISMATCH",
+    "SCHEMA_CHANGED",
+    "BOARD_OUTPUT_CITED",
+    "FAMILY_SPLIT",
     "TARGET_UNKNOWN",
     "MERGE_FILE_MISSING",
     "MERGE_FILE_CHANGED",
@@ -74,8 +87,10 @@ class CheckIssue(BaseModel):
     `evidence_id` names the evidence item the issue is about, or is None for the board, a claim
     or an origin merge (named in `message`). Violation codes: `FILE_MISSING`, `FILE_CHANGED`,
     `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`, `QUOTE_MISSING`, `COMPUTED_NOT_OUTPUT`,
-    `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`, `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge file
-    reached through a link is `FILE_OUTSIDE_RUN` without an evidence ID). Warning
+    `OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`, `ORIGIN_MISMATCH`, `SCHEMA_CHANGED`,
+    `BOARD_OUTPUT_CITED`, `FAMILY_SPLIT`, `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`,
+    `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge file reached through a link is
+    `FILE_OUTSIDE_RUN` without an evidence ID). Warning
     codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
     `STRENGTH_CLAMPED`, `PREDICATE_ERROR`. Messages may quote board fields (paths, origins).
     """
@@ -142,7 +157,7 @@ def _check_evidence(
     try:
         path, canonical = resolve_cited_file(run, item.file)
         keep = needs_content(item.kind, canonical, pointer=item.pointer, quote=item.quote)
-        sha256, data = read_cited_file(path, canonical, keep=keep)
+        sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     except CitedFileError as err:
         code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "FILE_MISSING"
         return [_violation(code, eid, err.message)], frozenset()
@@ -161,12 +176,30 @@ def _check_evidence(
         ], frozenset()
     issues: list[CheckIssue] = []
     gate_tags: frozenset[GateTag] = frozenset()
+    schema = envelope_schema(data, canonical) if data is not None else None
+    if schema != item.cited_schema:  # only a hand edit of board.json: the bytes are unchanged
+        issues.append(
+            _violation(
+                "SCHEMA_CHANGED",
+                eid,
+                f"stored cited schema ({item.cited_schema or 'none'}) differs from the schema of "
+                f"{item.file} ({schema or 'none'}); it is recorded at add time, never set",
+            )
+        )
+    try:
+        check_board_output(schema, canonical)
+    except BadInputError as err:
+        issues.append(_violation("BOARD_OUTPUT_CITED", eid, err.message))
+    try:
+        check_declared_origin(schema, item.origin, canonical)
+    except BadInputError as err:
+        issues.append(_violation("ORIGIN_MISMATCH", eid, err.message))
     if data is not None:
         if item.kind == "computed":
             try:
-                check_computed_source(data, canonical, run)
-            except BadInputError as err:
-                issues.append(_violation("COMPUTED_NOT_OUTPUT", eid, err.message))
+                check_computed_source(data, canonical, run, board, item.family)
+            except ComputedSourceError as err:
+                issues.append(_violation(err.violation, eid, err.message))
         if item.pointer is not None:
             try:
                 check_pointer(data, canonical, item.pointer)
@@ -177,7 +210,7 @@ def _check_evidence(
                 check_quote(data, canonical, item.quote, item.pointer)
             except BadInputError as err:
                 issues.append(_violation("QUOTE_MISSING", eid, err.message))
-        gates = evaluate_gate_bytes(data, item, board)
+        gates = evaluate_gate_bytes(data, item, board, run)
         gate_tags = gates.tags
         issues.extend(_warning("PREDICATE_ERROR", eid, w) for w in gates.warnings)
     stored = frozenset(item.gate_tags)
@@ -281,6 +314,8 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
             )
         item_issues, tags[item.id] = _check_evidence(item, board, run)
         issues.extend(item_issues)
+    for eid, message in family_splits(board).items():
+        issues.append(_violation("FAMILY_SPLIT", eid, message))
     for number, merge in enumerate(board.merges, start=1):
         issues.extend(_check_merge(number, merge, run))
     issues.extend(_board_warnings(board, tags))
