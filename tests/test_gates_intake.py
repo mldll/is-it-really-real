@@ -115,7 +115,6 @@ def manifest(
 
 def signed(
     *,
-    when: str | None = None,
     exif: str | None = None,
     offset: str | None = None,
     lat: float | None = None,
@@ -453,6 +452,26 @@ def test_real_photo_with_an_ai_component_is_neither_ai_nor_capture(table_run: Ru
     assert found == NONE  # the component is not on the chain; its trusted AI type blocks capture
 
 
+def test_source_type_listed_only_for_the_store_blocks_capture(table_run: RunDir) -> None:
+    """`source_types` is the reader's union over the store; an AI-involved type there blocks
+    the capture tag even when no summarised action carries it."""
+    c2pa = {**capture_store(), "source_types": [CAPTURE, COMPOSITE]}
+    assert tags(table_run, record(c2pa)) == NONE
+
+
+def test_fork_of_a_manifest_parent_and_a_plain_parent_gives_no_c2pa_tag(table_run: RunDir) -> None:
+    root = manifest("urn:p", act(dst=AI), relationship="parentOf", parent="urn:a")
+    fork = store("Trusted", manifest("urn:a", act("c2pa.edited"), plain=["parentOf"]), [root])
+    assert tags(table_run, record(fork)) == NONE
+
+
+def test_open_chain_does_not_block_a_capture(table_run: RunDir) -> None:
+    """A plain-file `parentOf` parent leaves the chain open: no C2PA_AI from it, but the active
+    manifest's signed capture still counts (Decisions)."""
+    c2pa = store("Trusted", manifest("urn:a", act(dst=CAPTURE), plain=["parentOf"]))
+    assert tags(table_run, record(c2pa)) == {C.C2PA_CAPTURE}
+
+
 def test_chain_with_a_fork_or_a_cycle_gives_no_c2pa_tag(table_run: RunDir) -> None:
     fork = store(
         "Trusted",
@@ -490,6 +509,8 @@ def test_long_chain_also_blocks_the_capture_of_its_active_manifest(table_run: Ru
     "rule", ["xmp-digital-source-type", "png-parameters", "png-prompt-workflow"]
 )
 def test_meta_ai_for_each_declaration_rule(table_run: RunDir, rule: str) -> None:
+    """Any declaration intake recorded gives META_AI; whether a file's fields match a rule is
+    `irr_common.metadata`'s job, tested in `tests/test_irr_common_metadata.py` (M2-02)."""
     assert tags(table_run, record(declarations=[declaration(rule)])) == {C.META_AI}
 
 
@@ -649,7 +670,10 @@ def test_place_claim_match(
 
 
 def test_haversine_is_metres_on_the_mean_sphere() -> None:
+    assert EARTH_RADIUS_M == 6_371_008.8  # ADR-0013 section 4
     assert haversine_m(*CENTRE, *CENTRE) == 0.0
+    # One degree of longitude on the equator, from the radius written out.
+    assert haversine_m(0.0, 0.0, 0.0, 1.0) == pytest.approx(111_195.08, abs=0.01)
     assert haversine_m(CENTRE[0], CENTRE[1], north_of_centre(1000), CENTRE[1]) == pytest.approx(
         1000.0, abs=1e-6
     )

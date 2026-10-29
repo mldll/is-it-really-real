@@ -51,7 +51,8 @@ blocks below no longer match the demo output.
   capture gives `C2PA_CAPTURE`; unsigned XMP with an AI source type gives `META_AI`; a
   near-duplicate copy gives `NEAR_DUP`, plus `EARLIER_COPY` when first seen more than 24 hours
   before the time claim's start. They show how the board uses tags, not how the real predicates
-  will read real files.
+  read real files: the production intake predicate (M2-07) needs a `Trusted` manifest store and
+  more, as EVIDENCE-RULES section 7 states.
 
 All six cases share the same subject and claimed context: a photo shared as
 "Flood in X: the old bridge under water on 1 March 2026".

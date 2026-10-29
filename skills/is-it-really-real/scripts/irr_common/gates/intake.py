@@ -87,9 +87,16 @@ def _file_sha256(path: str, mtime_ns: int, size: int) -> str:
 
 
 def installed_ai_rules_sha256() -> str:
-    """sha256 of the installed `data/ai-metadata.json`, the hash intake records."""
-    stat = AI_RULES_PATH.stat()
-    return _file_sha256(str(AI_RULES_PATH), stat.st_mtime_ns, stat.st_size)
+    """sha256 of the installed `data/ai-metadata.json`, the hash intake records.
+
+    A missing or unreadable file is a broken install (RuntimeError, as `metadata` and
+    `c2pa_trust` report theirs); inside a predicate it is a predicate error like any other.
+    """
+    try:
+        stat = AI_RULES_PATH.stat()
+        return _file_sha256(str(AI_RULES_PATH), stat.st_mtime_ns, stat.st_size)
+    except OSError as err:
+        raise RuntimeError(f"broken skill install: {AI_RULES_PATH}: {err}") from err
 
 
 @cache
@@ -148,6 +155,7 @@ def _chain(c2pa: C2paResult) -> tuple[ChainState, list[C2paManifestSummary]]:
             return "open", chain
         if not found:
             return "complete", chain
+        # A repeated label ends a cycle early; the length cap would end it too.
         if found[0].label in {m.label for m in chain} or len(chain) == MAX_CHAIN:
             return "broken", chain
         chain.append(found[0])
