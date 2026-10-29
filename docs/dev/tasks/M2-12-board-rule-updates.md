@@ -1,6 +1,6 @@
 # M2-12: Board rules for the first predicates (predicate errors, conflict scope, META_AI corroboration, pointers)
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer approves)
 - Depends on: M2-11, M2-00 (ADR-0012 and ADR-0013 accepted)
 - Read first: `docs/decisions/0012-predicate-errors-unverified.md`,
@@ -101,8 +101,9 @@ Production predicates (M2-07). Ledger enforcement (M2-11). B-019 (strength margi
 
 ## Outcome
 
-- Status: implemented; the PR stays open until the maintainer approves the
-  `docs/EVIDENCE-RULES.md` changes (sections 4, 7, 8.0, 8.1, 8.3, 9, 10).
+- Status: done. The maintainer approved the `docs/EVIDENCE-RULES.md` changes (sections 4, 7,
+  8.0, 8.1, 8.3, 9, 10), including the warning `UNTRACED_ENVELOPE` and the "every `META_AI`
+  item" reading of the corroboration rule, on 2026-10-29 (PR #46).
 - `derive_verdict(board, tags, predicate_errors)` with 8.3 step 0; conflict check over every
   item; `META_AI` corroborated from another canonical origin; pointer rule for all schemas;
   `CheckResult.predicate_errors`; warning `UNTRACED_ENVELOPE`; `GATES_CHANGED` names a skill
