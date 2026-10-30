@@ -19,7 +19,8 @@ Format: `## I-<NNN> <title>` with the fields below.
 
 ## I-001 Alias table for platform and service names
 
-- Status: parked
+- Status: parked (M3-00: stays parked; ADR-0015 derives `domain:` origins from fetched URLs and
+  counts one platform as one origin, which this table would refine)
 - Origin: M1-02 evidence-auditor finding; discussed with the maintainer on 2026-10-26
 - Related: backlog B-013 (origins derived from cited files, M3-00);
   `tests/adversarial/test_board_evidence_attacks.py::test_platform_and_service_aliases_have_one_key`
@@ -71,7 +72,8 @@ needed and cannot be derived from the cited file alone.
 
 ## I-002 A trusted capture time or place that differs from the claim contradicts it
 
-- Status: parked
+- Status: parked (M3-00: stays parked, ADR-0016 section 6; no real recycled file with a trusted
+  capture manifest yet)
 - Origin: M2-00 (ADR-0013, section 4)
 - Related: EVIDENCE-RULES 8.2 (`CONTRADICTED` gates)
 
@@ -96,7 +98,7 @@ M3-00 designs `EARLIER_COPY` and its tolerance.
 
 ## I-003 A composite with AI elements as a manipulation signal
 
-- Status: taken up in M3-00 (backlog B-049; direction approved by the maintainer on
+- Status: taken up in M3-11, placed by M3-00 (backlog B-049; direction approved by the maintainer on
   2026-10-27: tag `C2PA_AI_EDIT`, a `MANIPULATED` gate, ADR-0013 section 2); M2-08 found a
   real signed composite (B-049)
 - Origin: M2-00 (ADR-0013, section 2)
@@ -150,3 +152,67 @@ whatever the line holds.
 **Why parked.** The text is bounded and goes to stderr, not into outputs; no case of harm.
 
 **Trigger.** Ledger or envelope errors reach an agent from untrusted runs.
+
+## I-006 Yandex Cloud Search API for reverse image search
+
+- Status: parked
+- Origin: M3-00 (ADR-0014 decision 3)
+
+**Problem.** API mode offers TinEye and Google Cloud Vision. Yandex finds copies on Russian- and
+Ukrainian-language sites that the two others index poorly.
+
+**Use case.** A photo from the war in Ukraine recycled on Telegram channels and Russian news
+sites; manual search on Yandex finds it, the two APIs do not.
+
+**Proposal.** A third engine adapter for the official `searchByImage` method of the Yandex Cloud
+Search API (service account, API key, billing account; about USD 7.50 per 1,000 searches),
+behind `--allow-upload` like the others.
+
+**Why parked.** It needs a billing account in a jurisdiction Yandex Cloud serves, and returns no
+dates; manual Yandex links already cover the use case.
+
+**Trigger.** M3-08 or M6-05 cases where only Yandex found the earlier copy, and a maintainer or
+contributor who can hold a Yandex Cloud account.
+
+## I-007 Engine crawl dates or declared page dates as gate times
+
+- Status: parked
+- Origin: M3-00 (ADR-0016 section 2, "Alternatives")
+
+**Problem.** `EARLIER_COPY` uses only a Wayback capture of the image URL whose digest matches
+the fetched bytes. TinEye's `crawl_date` and a page's declared publication date are ignored by
+the gates, so an earlier copy that the Wayback Machine never stored cannot decide
+`OUT_OF_CONTEXT`.
+
+**Use case.** A news photo from 2019, on a regional site never archived as an image, found by
+TinEye with a 2019 crawl date, reposted in 2026 as new.
+
+**Proposal.** Accept a TinEye crawl date (a third party's record, but of a page that may have
+changed) or a declared date older than the claim by a larger tolerance (for example 30 days) as
+a weaker `EARLIER_COPY` source, possibly needing two of them from distinct origins.
+
+**Why parked.** Both can be wrong in ways the board cannot check (a page edited later, a
+backdated article), and M3 has no real data on how often archive captures are missing.
+
+**Trigger.** M3-08's archive-cost table shows that many genuine earlier copies have no
+digest-matched capture.
+
+## I-008 Save Page Now for pages the skill relies on
+
+- Status: parked
+- Origin: M3-00 (ADR-0014 decision 6)
+
+**Problem.** A page cited as `read` evidence can change or disappear after the run; the run keeps
+its own copy, but no third party does.
+
+**Use case.** A report shared with others cites a page that is edited the next day; an archive
+capture made during the run would let readers check it.
+
+**Proposal.** An opt-in `fetch.py --archive` that asks the Wayback Machine's Save Page Now 2 to
+capture each fetched page (account keys from the environment), and records the capture URL.
+
+**Why parked.** It publishes the URL to a public archive (a privacy decision for the person),
+needs an account, and is rate limited; nothing in the verdict needs it.
+
+**Trigger.** M6 report design asks for durable links, or users ask for it.
+

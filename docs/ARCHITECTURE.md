@@ -173,7 +173,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `board.py` | Evidence board CLI: init, claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
-| `revsearch.py` | Reverse image search: manual import, browser mode, optional paid API | yes (opt-in upload) | M3 | planned |
+| `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision); no browser automation (ADR-0014) | API mode only (opt-in upload) | M3 | planned |
 | `fetch.py` | Fetch pages safely, strip hidden text, extract dates, archive snapshots | yes | M3 | planned |
 | `match.py` | Rank candidates against the subject; classify identical/near-duplicate/crop/edited/different; diff masks | no | M3 | planned |
 | `firstseen.py` | Build a dated timeline from page metadata and web archive captures | yes | M3 | planned |

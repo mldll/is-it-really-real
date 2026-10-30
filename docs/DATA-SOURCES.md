@@ -23,22 +23,29 @@ packages pinned by version (Windows), [ADR 0010](decisions/0010-ci-system-tools-
 
 ## Web services (media mode)
 
+Re-checked on 2026-10-30 for M3 (ADR-0014). Several primary pages could not be opened from the
+cloud session; such facts are marked (snippet) and are re-checked in M3-08 from a local machine.
+
 | Service | Used by | Auth / cost | Terms and risks | Domains (cloud allowlist) | Status |
 |---|---|---|---|---|---|
-| Wayback Machine CDX API | `firstseen.py` | none | rate limits; be polite (cache, backoff); `web.archive.org` resets connections from the cloud environment, `archive.org` endpoints (`archive.org/wayback/available`) work (`docs/dev/DEV-SETUP.md`) | `web.archive.org`, `archive.org` | verify |
-| Wayback Save Page Now | `fetch.py` (optional) | none / account for higher limits | rate limited; opt-in only | `web.archive.org` | verify |
-| archive.today | manual only | none | no API, CAPTCHAs; link generation only | n/a | — |
-| Open-Meteo historical weather | `context.py` | none (non-commercial) | attribution required | `archive-api.open-meteo.com`, `api.open-meteo.com` | verify |
-| Google Fact Check Tools API (claim search, image search) | `factcheck.py` | free API key | key handled as a secret, never committed | `factchecktools.googleapis.com` | verify |
-| Google Lens / Google Images | `revsearch.py` browser mode | none | no official API; automated use may violate terms; CAPTCHAs; uploads subject media | not used from cloud sessions | verify |
-| Yandex Images | `revsearch.py` browser mode | none | as above | not used from cloud sessions | verify |
-| Bing visual search | `revsearch.py` browser mode | none | public API retired; browser only | not used from cloud sessions | verify |
-| TinEye | `revsearch.py` API mode (optional) | paid API | official API; uploads subject media | `api.tineye.com` | verify |
-| Fact-checker sites (AFP Fact Check, Full Fact, Snopes, EUvsDisinfo, StopFake, VoxCheck, others) | `factcheck.py` | none | link generation and fetch of individual pages only; respect robots.txt | per site | verify |
+| Wayback Machine CDX API | `firstseen.py` | none | `GET https://web.archive.org/cdx/search/cdx` (<https://github.com/internetarchive/wayback/blob/master/wayback-cdx-server/README.md>): `url`, `matchType`, `from`/`to`, `output=json` (first row = field names), `fl` (`timestamp`, `original`, `mimetype`, `statuscode`, `digest`, `length`), `filter`, `collapse`, `limit` (results ascending by time); no published rate limit; since 2026-09 the Internet Archive answers high-volume automated traffic with HTTP 429 (blog post 2026-09-15, snippet): one request per second, cache, honour `Retry-After`. **Not served on `archive.org`** (404), and `web.archive.org` resets connections from the cloud environment: CDX fixtures are recorded on a local machine (B-009) | `web.archive.org` (not reachable from cloud sessions) | verified 2026-10-30 |
+| Wayback availability API | `firstseen.py` (fallback) | none | `GET https://archive.org/wayback/available?url=&timestamp=` (<https://archive.org/help/wayback_api.php>): the one closest snapshot, no digest; "subject to change" | `archive.org` (reachable) | verified 2026-10-30 |
+| Wayback Save Page Now 2 | not used (`docs/dev/IDEAS.md` I-008) | account S3 keys | publishes the URL to a public archive; rate limited | `web.archive.org` | — |
+| archive.today | manual links only | none | no API, CAPTCHAs | n/a (blocked from cloud sessions) | — |
+| Google Lens / Google Images | `revsearch.py links` (manual) | none | no official API; automated access against Google's terms; Google sued SerpApi (a Lens scraper) on 2025-12-19 (snippet). The skill only prints links (ADR-0014) | not used from cloud sessions | verified 2026-10-30 |
+| Bing visual search | `revsearch.py links` (manual) | none | Bing Search APIs retired on 2025-08-11 (<https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement>, snippet); the replacement is an LLM agent service, excluded by ADR-0001; browser links only | not used from cloud sessions | verified 2026-10-30 |
+| Yandex Images | `revsearch.py links` (manual) | none | web UI only in the skill; the official Yandex Cloud Search API `searchByImage` (billing account, about USD 7.50 per 1,000, <https://yandex.cloud/en/docs/search-api/operations/search-images-by-pic>) is parked (`docs/dev/IDEAS.md` I-006) | not used from cloud sessions | verified 2026-10-30 |
+| TinEye API | `revsearch.py api` (M3-05, opt-in) | prepaid, about USD 200 per 5,000 searches (snippet) | official API (<https://services.tineye.com/developers/tineyeapi/>): `POST /rest/search/` with `image_upload` or `image_url`, `sort=crawl_date`; matches with `backlinks[]` (`url`, `backlink`, `crawl_date`); sandbox key with fixed results for fixtures; uploads a metadata-free copy behind `--allow-upload` | `api.tineye.com` (not on the cloud allowlist) | verify exact auth header in M3-05 |
+| Google Cloud Vision `WEB_DETECTION` | `revsearch.py api` (M3-05, opt-in) | API key; first 1,000 units a month free, then USD 3.50 per 1,000 (snippet) | official API, `POST https://vision.googleapis.com/v1/images:annotate` (discovery document rev. 20261023): `pagesWithMatchingImages`, `fullMatchingImages`, `partialMatchingImages`, `visuallySimilarImages`, `bestGuessLabels`; **no dates**; `score` deprecated; image bytes or `imageUri` (unreliable for external hosts); synchronous requests not persisted (<https://cloud.google.com/vision/docs/data-usage>, snippet) | `vision.googleapis.com` (reachable) | verified 2026-10-30 |
+| Web pages and images | `fetch.py` (M3-02) | none | GET only, no JavaScript or cookies, project user agent, `robots.txt` obeyed (RFC 9309: 4xx allows all, 5xx or network error disallows all, cached at most 24 h), one request per second per host (ADR-0014 decision 6) | per site (most news sites are blocked from cloud sessions) | — |
+| Open-Meteo historical weather | `context.py` | none (non-commercial) | attribution required | `archive-api.open-meteo.com`, `api.open-meteo.com` | verify (M5) |
+| Google Fact Check Tools API (claim search, image search) | `factcheck.py` | free API key | key handled as a secret, never committed | `factchecktools.googleapis.com` | verify (M5) |
+| Fact-checker sites (AFP Fact Check, Full Fact, Snopes, EUvsDisinfo, StopFake, VoxCheck, others) | `factcheck.py`, `fetch.py` | none | link generation and fetch of individual pages only; respect robots.txt | per site | verify (M5) |
 
 **Upload policy.** Reverse image search sends the subject media to a third party. `revsearch.py`
-requires `--allow-upload` for browser and API modes; manual mode only prints search links. The
-skill instructs the agent to ask the person before allowing uploads.
+requires `--allow-upload` for API mode (also for a URL-only request) and then sends a copy
+re-encoded without metadata, never the subject file; manual mode only prints search links
+(ADR-0014). The skill instructs the agent to ask the person before allowing uploads.
 
 ## Models (optional, downloaded on first use)
 
