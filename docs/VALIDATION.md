@@ -75,4 +75,4 @@ individuals.
   (B-070); a real signed composite for B-049. Fixed in M2-13: capitalised action names and
   manifest-less ingredient deltas.
 - Native Windows: offline test suite green on the `windows` workflow at milestone close:
-  WINDOWS_RUN_LINK.
+  <https://github.com/mldll/is-it-really-real/actions/runs/41100670895>.
