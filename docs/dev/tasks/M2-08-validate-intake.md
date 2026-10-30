@@ -1,6 +1,6 @@
 # M2-08: [MAINTAINER] Validate intake on real photos, AI images and a video
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [MAINTAINER]
 - Depends on: M2-07
 - Read first: `docs/dev/validation/README.md`, `docs/dev/WORKFLOW.md` ("Windows check",
@@ -67,10 +67,67 @@ Verdicts on real cases (M3 and M6 validations).
   newer ffmpeg builds read `-autorotate 1` as a flag and an output named `1` (keyframes failed
   on Windows), and a test file name used `|`, which Windows refuses. Fixed in PR #49
   (`fix/windows-ffmpeg-autorotate`) before the runbook, as WORKFLOW "Windows check" requires.
+- **P2 came from Wikimedia Commons.** No signing camera was at hand and no maker publishes a
+  clean sample. Commons keeps uploads byte for byte, so Pixel 10 originals there still carry their
+  manifests. The first candidate turned out to be a Photoshop export and stayed in the signed-files
+  table as an Adobe signer.
+- **Linux ran in a local container, approved by the maintainer.** The inputs are private and a
+  cloud session does not have them. Ubuntu 24.04 as in CI, code from `HEAD`, `--network none`,
+  inputs mounted read-only. Recipe and comparison rules: `docs/dev/validation/README.md`; ADR-0006
+  option 7 extended.
+- **`validation-media/<task-id>/` replaces the ad hoc `test_img/` folder**, so that later
+  `[MAINTAINER]` tasks have one documented place for local inputs (`.gitignore`,
+  `docs/dev/validation/README.md`, `docs/dev/WORKFLOW.md`).
+- **Doctor rows rest on the maintainer's own test**, plus a simulation with the tools hidden from
+  PATH; `winget show` finds both IDs.
+- **V1 accepted by the maintainer with its limits:** the phone video is one continuous shot, so
+  one keyframe per scene is shown only on a synthetic file with hard cuts.
+- **Two defects became M2-13; the rest stay follow-ups.** Only the false `incomplete` summaries
+  can cost gate tags on genuine files (neither file here lost one), and M2-03 asked to widen
+  `ACTION_RE` if real files need it.
 
 ## Outcome
 
-- Runbook `docs/dev/validation/M2-08-validate-intake.md` prepared; the `windows` workflow run on
-  `main` is linked in it. Waiting for the maintainer to run it and fill in the results.
+- Run on 2026-10-30 on native Windows and in an Ubuntu 24.04 container, on 12 files; results and
+  findings are in `docs/dev/validation/M2-08-validate-intake.md`.
+- `C2PA_CAPTURE`, `C2PA_AI` and `META_AI` each fired on real files, as ADR-0013 expects, and both
+  platforms agree on every field the gates read.
+- False-negative count (ADR-0013 section 1): 3 of 5 signed sources reach `Trusted`, all of them
+  Google's; Adobe reads `Valid` and OpenAI `Invalid`.
+- Incomplete summaries (M2-07): 2 of 5 have `dropped` above 0, none is `truncated`.
+- One comparison failed: `image/phash` of solid-colour pictures differs across platforms, marked
+  `Fail` on the Linux D2 row and noted on the Linux D1, V1 and Pillow rows.
+- Deviations: no fresh-machine doctor run by Claude, no real pan across scenes, and Linux is a
+  container on a WSL2 kernel, not a native machine.
 
 ## Follow-ups
+
+For M2-99 to move to the backlog. Details are in the runbook's "Follow-ups".
+
+- [ARCH] Revisit the interim trust list with these numbers (M2-03 decision 1,
+  `skills/is-it-really-real/data/c2pa/README.md`): only Google's sources reached `Trusted`, but
+  only Adobe is `Valid`, so "several real signers" is not clearly met. Check whether Adobe and
+  OpenAI's signer are on it; A2 would stay `Invalid` either way. By: M3-00.
+- [ARCH] A manifest without a time stamp is validated against the reading date, so a genuine file
+  can change state when its certificate ends (A2 reads `Invalid`, `signingCredential.expired`).
+  This sits badly with `docs/SCRIPT-CONTRACT.md` section 7, and ADR-0013 describes `Invalid` as a
+  broken signature or binding. Decide how to treat it. By: M3-00.
+- `capture` reads `ExifIFD:DateTimeOriginal` only, so a phone video shows no capture time although
+  `QuickTime:CreateDate` is in `tags` and `creation_time` in `keyframes.json`. By: M3-00.
+- `phash` of a flat picture is rounding noise (the M2-01 follow-up, now measured): it differs
+  across platforms and between grey levels. `match.py` must not read it as a hash. By: M3-00.
+- A real signed composite exists for B-049: a Pixel 10 Pro photo re-signed by Google Photos
+  (`Trusted`, `compositeWithTrainedAlgorithmicMedia`, action `c2pa.deleted`). By: M3-00.
+- Repeat V1 with a real pan across distinct scenes. By: M3-08.
+- `metadata summary` reads "incomplete: 0 value(s) refused or cut" when a value was cut, because
+  the count leaves out cut values. By: any.
+- `run_tool` on Windows (M2-02): no leftover processes after these runs, but no tool timed out, so
+  the kill path was not exercised. By: any.
+- `test_generated_boards_reach_every_verdict[OUT_OF_CONTEXT]` failed once in a full local Windows
+  run, with no code changed, and the message was not kept. It then passed in a full run, 3 reruns
+  and under 40 values of `PYTHONHASHSEED`; the cause is unknown. By: any.
+
+Answered here, nothing left to do: B-012; M2-04 (six real JPEGs, no `parse_error`); M2-07 (the
+counts above); I-002 stays parked (no recycled media was tested); the exiftool tag difference and
+the allowed differences are in `docs/dev/validation/README.md`; the other runbook wording items go
+with the runbook.

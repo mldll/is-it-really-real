@@ -53,7 +53,8 @@ listed in the order they run (IDs stay stable).
 - [x] M2-11 Board accepts only traced outputs; one group per output; families and origins declared per schema (ADR-0011)
 - [x] M2-12 Board rules for the first predicates: predicate errors, conflict scope, META_AI corroboration, pointers (ADR-0012, ADR-0013)
 - [x] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
-- [ ] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video
+- [x] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video
+- [ ] M2-13 C2PA summaries of real files: accept capitalised action names, stop counting manifest-less ingredients as refused
 - [ ] M2-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M3 Provenance
@@ -135,7 +136,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-009 (M0-06) Design `firstseen.py` to prefer `archive.org` endpoints and treat `web.archive.org` as possibly unavailable (it resets cloud connections); live Wayback checks run locally - by: M3-00
 - [ ] B-010 (M0-07) `check_inline_deps.py`: recognise namespace packages in the scripts directory if one is ever added - by: any
 - [x] B-011 (M0-09) Bump `actions/checkout` and `astral-sh/setup-uv` in both workflows off Node.js 20 when new major versions are adopted - by: M2-00 (placed in M2-09)
-- [x] B-012 (M0-09) Confirm the `doctor.py` winget install hints on a real Windows machine in the first Windows runbook - by: M2-08 (placed in M2-08)
+- [x] B-012 (M0-09) Confirm the `doctor.py` winget install hints on a real Windows machine in the first Windows runbook - by: M2-08 (done in M2-08)
 - [ ] B-013 (M1-02) [ARCH] Derive the origin of evidence citing a fetched file from the URL its envelope records (final URL after redirects, `domain:<registrable domain>` only, no alias list); an agent-typed origin must match it, so one source cannot be spelled as two. Per-account splits only by a rule checked against the file. Turn `test_platform_and_service_aliases_have_one_key` into a passing test; reconsider docs/dev/IDEAS.md I-001 - by: M3-00
 - [x] B-014 (M1-03) [ARCH, direction approved 2026-10-26] Tie script outputs to script runs before the first production predicate: `write_envelope` records `(path, sha256, schema, tool)` in `<run>/.irr/outputs.jsonl`; `computed` intake and gate evaluation require a matching entry, and the output must trace to a subject file (its `inputs`, directly or through the outputs it read); `check` reports a violation otherwise. Write the ADR, stating that this catches accidental and injected forgery, not a determined agent. Each milestone's `-00` decides per output whether `verdict` re-runs offline deterministic outputs (`intake`, `match`, `forensics`) and compares results - by: M2-00 (placed in M2-10, M2-11 (ADR-0011))
 - [ ] B-015 (M1-03) `ORIGIN_AI` needs a second item (read evidence citing the earliest copy's page text), which a single-item predicate cannot see (ADR-0007): put the page's extracted text into the `firstseen` output so the predicate checks it, or define `ORIGIN_AI` as a section-8 rule - by: M3-00

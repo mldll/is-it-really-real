@@ -80,6 +80,10 @@ and `uv`; [ADR 0006](../decisions/0006-windows-runtime-support.md)), while devel
 `winget install --id OliverBetz.ExifTool -e`, `winget install --id Gyan.FFmpeg -e` and
 `winget install --id astral-sh.uv -e`; `doctor.py` prints these hints on Windows.
 
+Real-data validation: real inputs stay in the git-ignored `validation-media/<task-id>/`, and the
+Linux run for private inputs uses a local container, so that step also needs Docker
+(`docs/dev/validation/README.md`).
+
 ## 4. Continuous integration
 
 `.github/workflows/ci.yml` runs `scripts/dev/verify.sh` on pushes to `main` and on pull requests.

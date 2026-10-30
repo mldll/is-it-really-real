@@ -176,8 +176,24 @@ trigger: the GitHub MCP tool `actions_run_trigger` (`run_workflow`, `workflow_id
 ## Real-data validation (`[MAINTAINER]` tasks)
 
 Claude prepares `docs/dev/validation/<ID>-<slug>.md` with: purpose, exact commands for the local
-machine, what to look at in the outputs, and a results table. The maintainer runs it, fills in the
-table (or pastes outputs into a session), and the next task reads the results. At milestone close
-the results are summarised in `docs/VALIDATION.md` (public) and the runbook is deleted. Results
-never include downloaded media, screenshots of accounts, or links to posts by private individuals;
-link published fact-checks instead.
+machine, what to look at in the outputs, and a results table. The maintainer runs it, alone or with
+a local Claude session, fills in the table (or pastes outputs into a session), and the next task
+reads the results.
+
+Real inputs are kept in the git-ignored `validation-media/<ID>/` on the maintainer's machine.
+Private inputs reach Linux through a local container, never through a cloud session, and a Claude
+session opens them only on the maintainer's explicit instruction
+(`docs/dev/validation/README.md`).
+
+The task closes when the results are recorded, in a new PR on `task/<ID>` (the first one merged the
+runbook, which ended the claim):
+
+1. Runbook: `Status: done`, `Run by`, the results and the follow-ups.
+2. Spec: `Status: done`, "Outcome", "Decisions", and each open follow-up with the milestone or task
+   it must be done by. Questions that earlier specs left for this validation are answered here.
+3. `docs/dev/PLAN.md`: tick the task. A defect that must be fixed before the milestone can close
+   becomes a new task with a spec; other follow-ups wait for the milestone close.
+
+At milestone close the results are summarised in `docs/VALIDATION.md` (public) and the runbook is
+deleted. Results never include downloaded media, screenshots of accounts, or links to posts by
+private individuals; link published fact-checks instead.

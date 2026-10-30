@@ -9,7 +9,8 @@ disable-model-invocation: true
 1. **Gate:** `/verify` must have passed on the final state. If not, run it now and stop on failure.
    (The Windows workflow runs in the milestone close task, `docs/dev/WORKFLOW.md`.)
 2. **Task spec** (`docs/dev/tasks/<ID>-*.md`):
-   - set `Status: done` (or `Status: awaiting-maintainer` for [ARCH]/[MAINTAINER] tasks),
+   - set `Status: done` (or `Status: awaiting-maintainer` for [ARCH] tasks, and for [MAINTAINER]
+     tasks until the results are recorded),
    - fill "Outcome" with 3-6 lines: what was built, where, and any deviation from the spec,
    - make sure "Decisions" and "Follow-ups" are current.
    - The spec is deleted at milestone close: any decision a future contributor needs must also be

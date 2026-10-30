@@ -3,9 +3,92 @@
 Runbooks and results for `[MAINTAINER]` tasks. One file per task: `<task-id>-<slug>.md`.
 
 Platforms ([ADR 0006](../../decisions/0006-windows-runtime-support.md)): from M2-08 on, every
-runbook includes a run in Claude Code on native Windows and one in a Linux product (Cowork or a
-cloud session), and its results table has a `Platform` column. Before preparing a runbook,
-Claude runs the `windows` workflow on `main` and links the run (`docs/dev/WORKFLOW.md`).
+runbook includes a run in Claude Code on native Windows and one on Linux, and its results table
+has a `Platform` column. The Linux run uses Cowork or a cloud session when the inputs are public,
+and a local container when they are private (see "Linux run with private inputs"). Before
+preparing a runbook, Claude runs the `windows` workflow on `main` and links the run
+(`docs/dev/WORKFLOW.md`).
+
+## Local test media
+
+Real inputs of a `[MAINTAINER]` task live in `validation-media/<task-id>/` at the repository
+root, with names that start with the runbook's input IDs (for example
+`validation-media/M2-08/P1.jpg`). The folder is git-ignored and is kept only on the maintainer's
+machine.
+
+- **Local only.** Nothing in it is committed or attached to an issue or PR, and private inputs are
+  not copied into a cloud session. `irr-runs/` holds copies of the inputs, so the same applies
+  there.
+- **Claude sessions.** Whatever a session reads, images and tool output included, goes to the
+  model provider, even when the session runs on the local machine (`CLAUDE.md`, rule 7). A session
+  runs the tools on private inputs and reads only what the runbook needs. It opens a private
+  picture or prints private values, such as coordinates or capture times, only on the maintainer's
+  explicit instruction.
+- **What goes in.** The maintainer's own media, which can hold GPS positions, dates and faces, and
+  public samples downloaded for the task.
+- **What the results say.** The kind of file and its source, never personal data: no coordinates
+  or dated file names of private inputs, and no names of people. A public sample is cited by its
+  page and licence, or by its collection when the page title names a person.
+- **Not a way into the repository.** Media that should be committed goes through
+  `cases/README.md`, with its licence recorded.
+- **Lifetime.** Inputs stay until the milestone is closed, because a later task may run them
+  again; then the maintainer deletes what is no longer needed, with its copies under `irr-runs/`.
+  Git holds no copy to fall back on.
+
+## Linux run with private inputs
+
+A cloud session does not have `validation-media/`, and private media is not uploaded to get it
+there. A local container gives the same check: Ubuntu 24.04 with apt's exiftool and ffmpeg as in
+CI, the committed code, no network, and the inputs mounted read-only. It needs Docker. From the
+repository root, in Git Bash on Windows (elsewhere replace `$(pwd -W)` with `$PWD`):
+
+```bash
+mkdir -p irr-runs/linux
+ctx=$(mktemp -d)
+git archive --format=tar -o "$ctx/repo.tar" HEAD skills pyproject.toml uv.lock
+cat > "$ctx/Dockerfile" <<'EOF'
+FROM ubuntu:24.04
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && apt-get install -y libimage-exiftool-perl \
+ && apt-get install -y --no-install-recommends ffmpeg
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+ENV PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /work
+COPY repo.tar /tmp/repo.tar
+RUN tar -xf /tmp/repo.tar && rm /tmp/repo.tar
+# Fill uv's cache, because the run itself has no network.
+RUN uv run skills/is-it-really-real/scripts/doctor.py \
+ && uv run skills/is-it-really-real/scripts/intake.py --help \
+ && uv run skills/is-it-really-real/scripts/board.py --help
+ENV UV_OFFLINE=1
+EOF
+docker build -t irr-validate:local "$ctx"
+MSYS_NO_PATHCONV=1 docker run --rm -it --network none \
+  --mount "type=bind,src=$(pwd -W)/validation-media,dst=/work/validation-media,readonly" \
+  --mount "type=bind,src=$(pwd -W)/irr-runs/linux,dst=/work/irr-runs" \
+  irr-validate:local bash
+```
+
+Inside the container, run the runbook's bash commands from `/work`, with
+`validation-media/<task-id>/<name>` as the file. The runs land in `irr-runs/linux/` on the host.
+In a mintty window, start `docker run` through `winpty`.
+
+- exiftool and ffmpeg share `/usr/bin`, so hiding exiftool for a Pillow fallback step hides ffmpeg
+  too: pass `--no-keyframes` for videos.
+- Times measured in a container are indicative only.
+
+## Comparing the platforms
+
+The same file must give the same results on both platforms: compare the two `intake.json`
+records, and `keyframes.json` for a video. These differences are expected:
+
+- `created_at`, the run ID, and the versions in `tools.exiftool`, `tools.ffmpeg` and
+  `metadata.exiftool_version`;
+- keyframe bytes and hashes, and the `keyframes.json` hash in `inputs` (ffmpeg builds differ);
+- raw `metadata.tags` that only one exiftool version reads or names (seen on Pixel files in M2-08).
+
+Anything else is a finding. A difference in a field a gate reads is always a finding.
 
 ## Runbook template
 
@@ -20,7 +103,8 @@ Claude runs the `windows` workflow on `main` and links the run (`docs/dev/WORKFL
 What this validation must show.
 
 ## Prerequisites
-Local tools, keys, inputs (with how to obtain them).
+Local tools, keys, inputs (with how to obtain them; real inputs go to
+`validation-media/<task-id>/`).
 
 ## Steps
 1. Exact command.

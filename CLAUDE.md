@@ -53,7 +53,8 @@ building it.
 | `docs/dev/WORKFLOW.md` | How a task is run, reviewed, merged; maintainer gates; document lifecycle |
 | `docs/dev/DEV-SETUP.md` | Local and cloud development environment |
 | `docs/dev/tasks/` | Specs of open tasks (temporary, removed at milestone close) |
-| `docs/dev/validation/` | Runbooks of open `[MAINTAINER]` validations (temporary, removed at milestone close) |
+| `docs/dev/validation/` | Runbooks of open `[MAINTAINER]` validations (temporary, removed at milestone close); its `README.md` is permanent |
+| `validation-media/` | Real inputs of `[MAINTAINER]` validations: git-ignored, local machine only (`docs/dev/validation/README.md`) |
 | `cases/` | Regression cases (inputs by reference, expected outcomes, checkpoints) |
 | `tests/` | Offline test suite; `tests/fixtures/` holds synthetic inputs and recorded responses |
 | `scripts/dev/` | Developer tooling (`verify.sh`, consistency checks) |
@@ -118,8 +119,8 @@ uv add --group dev <package>              # dev-only dep
   stack a branch on an unmerged one. PR body per `/finish-task`. Never force-push `main`.
 - Several tasks per session are fine; each gets its own branch and PR, merged before the next
   starts.
-- Never commit run outputs (`irr-runs/`), caches (`.irr-cache/`), secrets, or media without a
-  recorded licence (see `cases/README.md`).
+- Never commit run outputs (`irr-runs/`), caches (`.irr-cache/`), validation inputs
+  (`validation-media/`), secrets, or media without a recorded licence (see `cases/README.md`).
 
 ## Writing style for docs
 
