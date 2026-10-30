@@ -55,7 +55,8 @@ firstseen.py --run DIR --match PATH [--out PATH] [--offline]
     `page_first_archived_at` but never `archived_at`), and the candidate gets
     `archive_status: "unavailable"` (B-009). "Unavailable" and "no capture" stay distinct.
 - `inputs`: the match envelope and each fetch envelope it names. A candidate's page and image
-  fetch items are joined by `candidate_id` (`requested_url` is redacted and cannot be a key).
+  fetch items are joined by `candidate` (revsearch envelope sha256 and candidate ID) within the
+  same `irr.fetch/1` envelope (`requested_url` is redacted and cannot be a key).
 - These are documented API calls, not page fetches: `robots.txt` applies to `fetch.py` (ADR-0014
   decision 6), not here.
 - Default `--out`: `timeline/firstseen-<sha8>.json`.

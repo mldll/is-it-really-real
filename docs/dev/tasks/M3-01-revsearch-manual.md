@@ -67,7 +67,8 @@ class Candidate(BaseModel):
     page_url: str | None  # normalised: scheme and host lowercased, fragment removed;
     # None for an image an API found without a page (M3-05)
     image_url: str | None
-    page_domain: str  # registrable domain of the page, else of the image URL
+    page_domain: str  # registrable domain of the page, else of the image URL (display only;
+    # never an origin: origins come from fetched final URLs, ADR-0015 section 3)
     title: UntrustedText | None  # engine-reported page title (API mode)
     crawl_date: str | None  # engine-reported (API mode only; None here)
     imported: bool  # True for `import`

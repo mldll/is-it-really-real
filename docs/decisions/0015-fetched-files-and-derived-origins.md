@@ -84,7 +84,8 @@ declared origins, ADR-0011 decision 6):
   `domain:<…>` from the candidate's page URL (M3-03, M3-04); `irr.revsearch/1` derives the
   engine that reported the candidate, `service:<engine>`, or `agent` for an imported list
   (ADR-0014 decision 5). The page URL a resolver uses is the **final URL of the page's own fetch
-  item** (joined by candidate ID), never a URL typed in an import list and never the image's
+  item** (joined by the candidate's key: the `irr.revsearch/1` envelope's sha256 and the
+  candidate ID, within one `irr.fetch/1` envelope), never a URL typed in an import list and never the image's
   host (a CDN such as `twimg.com` is not the publisher); a candidate whose page was not fetched
   resolves to None.
 - An item citing a schema with a resolver at a pointer where it returns None (the whole result,

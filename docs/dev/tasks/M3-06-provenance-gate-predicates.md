@@ -61,8 +61,9 @@ compared exactly (`archived_at` is a CDX timestamp to the second).
    null` → none.
 5. A record whose `rules_sha256` differs from the installed files yields no tags; changing a
    rule file after adding an item gives `GATES_CHANGED`.
-6. Pointers other than the documented ones (`/result`, `/result/candidates`, a field inside a
-   candidate) yield no tags and no warning; a malformed candidate at a documented pointer is a
+6. Called directly (the board refuses such items earlier, `ORIGIN_UNRESOLVED`, M3-09), the
+   predicate yields no tags and no warning at pointers other than the documented ones
+   (`/result`, `/result/candidates`, a field inside a candidate); a malformed candidate at a documented pointer is a
    predicate error and the verdict `UNVERIFIED`.
 7. I9 holds for both schemas (the Hypothesis test of I9 gains `irr.match/1` and
    `irr.firstseen/1` records).

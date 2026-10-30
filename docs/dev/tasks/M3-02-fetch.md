@@ -66,8 +66,9 @@ fetch.py --run DIR (--url URL ... | --candidates PATH [--top N]) [--out PATH] [-
 - `--url` may repeat (at most 50 URLs per call); `--candidates` reads an `irr.revsearch/1`
   envelope of this run (recorded output) and fetches the page URL and image URL of its first
   `--top` candidates by rank (default 20, at most 50), and lists that envelope in `inputs`;
-  each item keeps its `candidate_id`, and an image item the page it was found on (`found_on`).
-  Duplicates are fetched once.
+  each item records its `candidate` (the revsearch envelope's sha256 and the candidate ID, a key
+  unique across imports), and an image item the page it was found on (`found_on`). A URL listed
+  by several candidates is requested once but gets one item per candidate (same files).
 - Default `--out`: `pages/fetch-<first 8 hex of sha256 of the sorted requested URLs>.json`.
 - Files are named by the body's sha256 and the first 8 hex of the sha256 of the final URL, so
   one body served by two sites gives two files with two origins (ADR-0015 section 3): page
@@ -106,6 +107,11 @@ class Statement(BaseModel):
     excerpt: UntrustedText  # at most 300 characters around the match
 
 
+class CandidateRef(BaseModel):
+    revsearch_sha256: str  # the irr.revsearch/1 envelope the candidate comes from
+    id: str  # its candidate ID, "K1".. (unique only within that envelope)
+
+
 class FetchItem(BaseModel):
     requested_url: str  # as given, redacted (`http.redact_url`)
     final_url: str | None
@@ -130,8 +136,9 @@ class FetchItem(BaseModel):
     attributions: list[Statement]  # credits and creators (ADR-0016 section 3)
     ai_statements: list[Statement]  # page text rules, or image metadata AI declarations
     image_urls: list[str]  # pages: og:image, twitter:image, <img src>, absolute, max 50
-    candidate_id: str | None  # the irr.revsearch/1 candidate this URL came from
-    found_on: str | None  # for its image URL: that candidate's page_url
+    candidate: CandidateRef | None  # revsearch envelope sha256 + candidate ID ("K3")
+    found_on: str | None  # for its image URL: that candidate's typed page_url (display only;
+    # never an origin: origins come from final URLs, ADR-0015 section 3)
     notes: list[FetchNote]  # closed Literal of fixed messages
 
 

@@ -48,7 +48,9 @@ luminance is compared per 16x16 block; a block is flagged when its mean absolute
 exceeds 3 times the median block difference plus 8 (of 255), so global recompression noise is
 discounted. A **local difference** exists when the flagged blocks form one connected region (8
 neighbours) covering at least 0.5 % and at most 50 % of the overlap; its bounding box and a mask
-PNG are part of the output. Above 50 % the pair counts as not aligned.
+PNG are part of the output. Above 50 % the pair counts as not aligned. Two or more separate
+regions are not a local difference: such a pair falls to `different` unless the hashes say
+`near_duplicate` (a known limit: two separate pastes are never `edited`; M3-08 measures it).
 
 **Step 3, class** (first row that applies):
 
@@ -167,6 +169,10 @@ need a tolerance that only real data can set. Trigger unchanged (M3-08).
   moves to `irr.firstseen/1`, the `ORIGIN_AI` row loses "+ linked `read`"), 8.1 steps 1 and 2
   change (sections 3 and 4 above), and the walkthrough's Q8 is closed at 24 hours. Implemented
   by M3-06 (predicates) and M3-10 (8.1 changes).
+- A candidate whose page was not fetched (an image URL given directly, a page refused by
+  `robots.txt`, an API hit without a page) has no derived origin, so it cannot be cited: its
+  `EARLIER_COPY`, and an `ORIGIN_TRACED` resting on the image's own credit fields, are lost. M3-08
+  counts these.
 - `OUT_OF_CONTEXT` needs an archived copy of the image itself. Many genuine earlier copies are
   on pages the Wayback Machine never captured as images; those stay `read` evidence (a declared
   date, strength up to 10) and cannot decide the verdict alone. This trades recall for

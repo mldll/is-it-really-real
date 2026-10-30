@@ -90,9 +90,9 @@ class MatchCandidate(BaseModel):
     id: str  # "M1", "M2", ... in input order
     image: InputRef  # the fetched image file
     fetch: InputRef  # the irr.fetch/1 envelope that lists it
-    candidate_id: str | None  # the revsearch candidate (fetch item `candidate_id`)
+    candidate: CandidateRef | None  # the fetch item's `candidate` (revsearch sha256 + ID)
     page_url: str | None  # final URL of the same candidate's page fetch item, if fetched
-    # (joined by candidate_id); never a URL typed in an import list
+    # (same `candidate` in the same irr.fetch/1 envelope); never a URL typed in an import list
     image_url: str  # final URL of the image fetch
     cls: MatchClass  # JSON key "class"
     keyframe: int | None
@@ -150,6 +150,9 @@ at least 25 inliers, block 16 px at 512 px long side, block threshold 3 x median
    is not installed (with the install hint), 4 for a refused `--out`.
 10. A candidate whose page was not fetched has `page_url: null`, and the resolver gives None for
     it (an item citing it is refused by the board, M3-09).
+11. Two imports from two engines, both with a candidate `K1` (one on site A, one on site B),
+    fetched in one or two fetch envelopes: each image is joined with its own page and resolves
+    to its own domain.
 
 ## Out of scope
 

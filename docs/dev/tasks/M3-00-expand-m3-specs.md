@@ -56,7 +56,7 @@ with the ADRs approved at this review, that approval is a check that the text ma
 | B-013 derived origins | `domain:` of the recorded final URL; one platform = one origin | M3-09 (ADR-0015 s3) |
 | B-015 `ORIGIN_AI` single item | rule matches stored in the firstseen record | M3-04, M3-06 (ADR-0016 s3) |
 | B-027 read files traced to a fetch | `irr.fetch/1` lists its files; read items cite fetched files | M3-02, M3-09 (ADR-0015 s1-2) |
-| B-029 merges | need a file whose derived origins include both | M3-09 (ADR-0015 s5) |
+| B-029 merges | need one object linking both origins (a cross-site redirect, or near-duplicates in one match record); reduce supporting items only | M3-09 (ADR-0015 s5) |
 | B-030 agent-typed origins | `observed`/`inferred` carry `agent` | M3-09 (ADR-0015 s4) |
 | B-037 AI tags with `ORIGIN_TRACED` | second conflict pair | M3-10 (ADR-0016 s4) |
 | B-040 quotes | 8 letters or digits; NFKC except `No` | M3-09 (ADR-0015 s8) |
@@ -68,7 +68,7 @@ with the ADRs approved at this review, that approval is a check that the text ma
 | B-051 expiry without time stamp | documents corrected; no gate change | M3-11 (ADR-0017 s6) |
 | B-052 trusted incomplete AI summary | `META_AI` | M3-11 (ADR-0017 s5) |
 | B-053 QuickTime creation time | unsigned capture field, display only | M3-11 |
-| B-054 flat pHash | `phash: null` for flat pictures | M3-03 (ADR-0016 s1) |
+| B-054 flat pHash | `is_flat` separate; `match.py` ignores pHash for flat pictures (`phash_distance: null`); `phash` unchanged | M3-03 (ADR-0016 s1) |
 | B-055 Pillow/numpy versions | closed: `match.py` recomputes hashes in one run and records its tool versions | M3-03 |
 | B-056 invisible characters | `untrusted.strip_invisible`, shared | M3-02 |
 | B-057 IPTC terms | checked in M3-11, else in M3-08 from a local machine | M3-11 |
@@ -157,5 +157,14 @@ re-encoding function; Interface sections for M3-07, M3-08 and M3-10.
     M6-05.
 
 ## Outcome
+
+- ADRs 0014-0017 proposed; specs M3-01 to M3-11 `ready` (M3-09, M3-10, M3-11 new); PLAN order,
+  M3-05 renamed to API mode, 32 backlog items placed, B-087 new; ideas I-006 to I-008;
+  DATA-SOURCES web services re-verified on 2026-10-30.
+- Two `reviewer` passes: eleven blocking findings in the first draft and two in the second, all
+  fixed (see "Review before the PR"; the second pass added a unique candidate key across imports
+  and corrected two rows of the backlog table).
+- Waiting for the maintainer to answer the questions above and approve the ADRs; no M3
+  implementation starts before that.
 
 ## Follow-ups
