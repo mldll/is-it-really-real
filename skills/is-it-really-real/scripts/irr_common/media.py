@@ -126,6 +126,7 @@ def _decode(path: Path) -> _Decoded:
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(path, formats=formats) as img:
                 width, height = img.size
+                # Before counting frames: counting GIF frames loads frame 0.
                 if width * height > MAX_IMAGE_PIXELS:
                     raise RefusedError(
                         f"image too large: {width}x{height} = {width * height} pixels "

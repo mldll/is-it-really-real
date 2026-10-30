@@ -416,7 +416,7 @@ def test_monkeypatching_the_trust_module_reaches_read_c2pa(
 def test_sdk_trusts_claim_signers_under_tsa_anchors(signed: Signed) -> None:
     """Records an SDK behaviour (c2pa-rs 0.91.0) documented in data/c2pa/README.md: claim
     signers are checked against every anchor set, whatever its kind. If this fails after an
-    SDK update, update that README and the Decisions of M2-03."""
+    SDK update, update that README and `docs/DATA-SOURCES.md`."""
     settings = c2pa_settings(c2pa_trust.load_trust_anchors(), signed.trusted.ca_pem)
     with (
         c2pa.Context.from_dict(settings) as context,

@@ -9,7 +9,9 @@ only files (`board.py`, `doctor.py`) import `hashing.py` and need not declare ei
 A small distance means the pictures look alike at thumbnail scale: the same scene resized,
 recompressed or lightly edited. It does not prove that one is a copy of the other, and a large
 distance does not prove they are unrelated (crops, mirroring and rotation change the hash).
-Matching thresholds are set by M3, not here.
+Matching thresholds are set by M3, not here. On a flat (single-colour) image the DCT
+coefficients other than DC are rounding noise, so its pHash bits are noise: they may differ
+from ImageHash's and between platforms (seen in the M2-08 validation).
 """
 
 from dataclasses import dataclass

@@ -244,6 +244,8 @@ def _exiftool_tags(exe: str, path: Path) -> tuple[dict[str, RawValue], int, list
         f"exiftool failed (exit {done.returncode}): {first[0][:200] if first else 'no message'}",
         hint=hint,
     )
+    # exiftool prints number-like text unquoted: huge integers, 1e999 and NaN stay text and
+    # duplicate keys keep the first value, so no file can turn its metadata into exit 3.
     try:
         parsed = json.loads(
             done.stdout.decode("utf-8", "replace"),
@@ -352,6 +354,8 @@ def _pillow_tags(path: Path) -> tuple[dict[str, RawValue], int, list[MetadataNot
     for keyword, text in sorted(png_text.items()):
         if keyword == "XML:com.adobe.xmp":
             continue  # the XMP packet, parsed above
+        # As exiftool spells keywords (words capitalised, other characters dropped):
+        # "parameters", "Parameters" and "parameters " all become PNG:Parameters.
         name = "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9_-]+", keyword))
         dropped += _put(tags, f"PNG:{name}", str(text))
     return tags, dropped, notes
@@ -374,7 +378,9 @@ def _exif_without_decoding(img: Image.Image) -> Image.Exif:
 
 def _png_text(img: Image.Image) -> dict[str, str]:
     """PNG text chunks. Chunks after the pixel data need a decode, done only within the pixel
-    limit and kept only if it succeeds; otherwise the chunks before the pixel data are used."""
+    limit and kept only if it succeeds; otherwise the chunks before the pixel data are used.
+    For an animated PNG, Pillow's text is empty after `load()`, so chunks after the pixel data
+    are not returned (exiftool reads them)."""
     before = {str(key): value for key, value in img.info.items() if isinstance(value, str)}
     width, height = img.size
     if width * height > MAX_IMAGE_PIXELS:

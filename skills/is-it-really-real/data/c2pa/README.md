@@ -35,14 +35,16 @@ Attribution 4.0 International licence (CC BY 4.0,
   that are on the C2PA Trust List as well; the others are time-stamping intermediates of the
   same CAs and NETLOCK's TSA CA. `tests/test_irr_common_c2pa.py` records this SDK behaviour.
   Accepted by the maintainer on 2026-10-28; an own check of the signer certificate is the
-  option if a strict separation is needed later.
+  option if a strict separation is needed later. A check of the list named in the SDK's
+  explanation text was rejected: 16 of the 23 TSA entries are also on the C2PA list, and the
+  SDK keeps anchor sets in hash-set order, so the named list would vary between runs.
 - OCSP is off: a listed signer whose certificate was revoked after this snapshot stays trusted
   until the lists are refreshed.
 
 ## Interim trust list: not bundled
 
-Decided in task M2-03 and approved by the maintainer on 2026-10-28; to be revisited with
-the real-file results of task M2-08.
+Decided in task M2-03 and approved by the maintainer on 2026-10-28. The M2-08 real-file
+results (`docs/VALIDATION.md`) left the question open; reconsidering it is backlog B-050.
 
 The C2PA interim trust list (ITL, the "known certificate" lists used by the Content
 Credentials Verify site) was frozen on 1 January 2026 and superseded by the lists above
@@ -62,4 +64,5 @@ licence, which would allow redistribution. They are not bundled, for three reaso
 
 Consequence: media signed before the conformance programme (earlier cameras, editors and
 generators on the ITL) reads `Valid` with `signingCredential.untrusted` and gets no C2PA gate
-tag. Task M2-08 measures this on real files.
+tag. In M2-08, three signed sources read `Trusted` (all Google's) and one only `Valid` (an
+Adobe Photoshop export), so this cost is real but was not measured on ITL-signed media.

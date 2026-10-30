@@ -37,6 +37,12 @@ with AI-generation metadata, an image without metadata, and a short video (when 
 present). Tests assert properties, not byte-exact hashes, because encoders differ across
 library versions.
 
+`tests/fixtures/c2pa_fixtures.py` signs copies of these fixtures with the C2PA SDK at test
+time, under a throwaway CA generated with `cryptography` (a dev dependency); nothing signed is
+committed. The video's second scene cut scores about 0.31 against `keyframes.py`'s default
+`--scene` of 0.30 (other x264 presets moved it by at most 0.002). If an ffmpeg build moves it
+below 0.30, the fixture is regenerated with more distinct scenes; the default is not lowered.
+
 ## Recorded HTTP responses
 
 `irr_common.http` replays responses from a fixture directory (`fixtures_dir`, or
