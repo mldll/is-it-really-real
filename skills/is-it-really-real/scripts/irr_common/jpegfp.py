@@ -144,7 +144,8 @@ _APP_SIGNATURES: tuple[tuple[int, bytes, JpegIdent], ...] = (
 _APP11 = 0xEB
 # JPEG XT APP11: common identifier "JP", box instance (2), sequence number (4), then a JUMBF
 # superbox header (LBox 4, TBox "jumb"); the first segment's description box ("jumd") follows
-# with its 16-byte type, which for a C2PA manifest store begins with "c2pa".
+# with its 16-byte type, which for a C2PA manifest store begins with "c2pa". A superbox with
+# LBox 1 (an 8-byte XLBox) is not recognised; c2pa-rs does not write one.
 _JUMBF_TBOX = slice(12, 16)
 _JUMD_TBOX = slice(20, 24)
 _JUMD_TYPE = slice(24, 28)
@@ -250,7 +251,11 @@ _RATIOS: dict[tuple[int, int], JpegSubsampling] = {
 
 
 def _subsampling(components: list[tuple[int, int, int]]) -> JpegSubsampling | None:
-    """J:a:b notation from the sampling factors; None for a single (greyscale) component."""
+    """J:a:b notation from the sampling factors; None for a single (greyscale) component.
+
+    Luma factors are divided by the (equal) chroma factors, so a file with every component at
+    2x2 is 4:4:4; unequal chroma factors give `other`.
+    """
     if len(components) < 2:
         return None
     (h, v, _), others = components[0], {(ch, cv) for ch, cv, _ in components[1:]}

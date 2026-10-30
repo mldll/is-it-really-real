@@ -106,4 +106,5 @@ Node.js 24); bumping one is a deliberate change that a repository contract test 
 `.github/workflows/windows.yml`, runs the offline tests on a Windows runner with exiftool and
 ffmpeg from pinned Chocolatey packages (versions approved by the maintainer; a bump is reviewed
 the same way); it runs on demand at milestone ends, not on every PR (`docs/dev/WORKFLOW.md`,
-"Windows check").
+"Windows check"). Its job limit is 25 minutes (the Linux job keeps 15) to fit the 10-minute
+install step.

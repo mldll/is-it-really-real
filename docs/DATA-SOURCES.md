@@ -19,7 +19,7 @@ change often.
 | tldextract | `board.py` (`irr_common/origin.py`) | registrable domain of `domain:` origins | PyPI `tldextract`, pinned exactly (`==`, the snapshot decides stored origin keys); bundled Public Suffix List snapshot only (`suffix_list_urls=()`, no cache directory, ICANN section only), never fetched |
 
 From task M2-09, CI installs exiftool and ffmpeg from Ubuntu packages (Linux) and Chocolatey
-packages pinned by version (Windows), [ADR 0010](decisions/0010-ci-system-tools-restored.md) (proposed).
+packages pinned by version (Windows), [ADR 0010](decisions/0010-ci-system-tools-restored.md).
 
 ## Web services (media mode)
 

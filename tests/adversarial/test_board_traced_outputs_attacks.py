@@ -325,7 +325,7 @@ def test_a_subject_output_saved_with_a_utf8_bom_is_still_the_subjects_measuremen
 
 @pytest.mark.xfail(
     strict=True,
-    reason="rule gap, [ARCH] for the maintainer (M2-11 follow-up): cited_schema is read by "
+    reason="rule gap, [ARCH] for the maintainer (B-062): cited_schema is read by "
     "exact envelope parsing, so any edit that keeps the text (a header line, an extra key, a "
     "wrapper) hides a copy of a subject output from the declared-origin rule and its schema "
     "group; closing it needs a rule such as matching cited text against recorded outputs",

@@ -700,7 +700,7 @@ def test_predicate_error_after_add_is_gates_changed_naming_a_skill_update(
 def test_untraced_envelope_note_is_not_a_predicate_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """M2-11 follow-up: a read item quoting an envelope that no script of this run wrote has no
+    """M2-11, M2-12: a read item quoting an envelope that no script of this run wrote has no
     tags, known to be none: the warning UNTRACED_ENVELOPE, and the verdict still holds."""
     run = authentic_board(tmp_path, capsys)
     doc = {

@@ -130,7 +130,7 @@ def read_ledger(run: "RunDir") -> list[OutputRecord]:
 
     Raises BadInputError (exit 2) naming a line that is not a valid record (a last line without
     its newline, the trace of an interrupted write, is reported first) and RefusedError (exit 4)
-    for a ledger over `MAX_LEDGER_BYTES` or one reached through a link (`_ledger_file`). A valid
+    for a ledger over `MAX_LEDGER_BYTES` or one reached through a link (`ledger_file`). A valid
     ledger says which outputs were recorded, not that the files still match (`recorded_output`).
     """
     path = ledger_file(run)

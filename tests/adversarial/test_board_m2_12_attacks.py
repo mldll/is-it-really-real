@@ -135,7 +135,8 @@ def check_codes(run: RunDir, capsys: pytest.CaptureFixture[str]) -> dict[str, li
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (I12, 8.3 step 0, ADR-0012): a predicate error "
+    reason="[ARCH] question for the maintainer (B-063, I12, 8.3 step 0, ADR-0012): a predicate "
+    "error "
     "reported since the item was added disappears when an upstream output is re-run and the "
     "cited envelope stops tracing; check then reports UNTRACED_ENVELOPE (tags 'known to be "
     "none') and the verdict is released, while a working predicate with tags on the same file "
@@ -257,7 +258,7 @@ def test_predicate_raising_a_base_exception_is_reported_as_a_predicate_error(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (8.1 step 2, ADR-0013 section 7): the "
+    reason="[ARCH] question for the maintainer (B-064, 8.1 step 2, ADR-0013 section 7): the "
     "corroborating item only needs a canonical origin other than every META_AI item's; origin "
     "`agent` (the agent's own observations and inferences, section 5) qualifies, so a `read` "
     "item quoting a note the agent wrote into the run corroborates unsigned AI metadata. "
@@ -295,7 +296,7 @@ def test_meta_ai_corroborated_by_the_agents_own_note(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (8.1 step 2, ADR-0013 section 7, ADR-0011 "
+    reason="[ARCH] question for the maintainer (B-064, 8.1 step 2, ADR-0013 section 7, ADR-0011 "
     "decision 6): the declared origin binds only a cited file that is itself an envelope of the "
     "schema; the subject's intake envelope wrapped in another JSON object is not one, so a "
     "`read` item quoting it may carry any origin and corroborates META_AI with the file's own "

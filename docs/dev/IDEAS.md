@@ -97,7 +97,8 @@ M3-00 designs `EARLIER_COPY` and its tolerance.
 ## I-003 A composite with AI elements as a manipulation signal
 
 - Status: taken up in M3-00 (backlog B-049; direction approved by the maintainer on
-  2026-10-27: tag `C2PA_AI_EDIT`, a `MANIPULATED` gate, ADR-0013 section 2)
+  2026-10-27: tag `C2PA_AI_EDIT`, a `MANIPULATED` gate, ADR-0013 section 2); M2-08 found a
+  real signed composite (B-049)
 - Origin: M2-00 (ADR-0013, section 2)
 
 **Problem.** A trusted C2PA manifest declaring `compositeWithTrainedAlgorithmicMedia` (for
@@ -114,3 +115,38 @@ gate, or a `LOCAL_EDIT`-like reading of the manifest's region-of-interest assert
 composites to look at.
 
 **Trigger.** M3-00 (`LOCAL_EDIT`) or M4-00 (manipulation signals), or M2-08 finds such files.
+
+## I-004 `write_output` checks the envelope's run ID
+
+- Status: parked
+- Origin: M2-10 (optional follow-up)
+
+**Problem.** `RunDir.write_output` records any envelope it is given, also one whose `run_id`
+names another run.
+
+**Use case.** A script that builds its envelope from another run's data would record an output
+the board then refuses as an envelope of another run, with a less direct message.
+
+**Proposal.** Refuse an envelope whose `run_id` differs from the run's in `write_output`.
+
+**Why parked.** The board already refuses envelopes of another run, so nothing wrong can be
+counted; no script builds envelopes that way.
+
+**Trigger.** A script writes envelopes built from another run's data.
+
+## I-005 Shorter error text for a malformed ledger line
+
+- Status: parked
+- Origin: M2-10 (optional follow-up)
+
+**Problem.** A malformed line of `.irr/outputs.jsonl` is reported with pydantic's validation
+text on stderr, as invalid envelopes are; the ledger is untrusted, so that text can echo
+whatever the line holds.
+
+**Use case.** An agent reads stderr of a run whose ledger someone edited.
+
+**Proposal.** Report the line number and the failing field names only.
+
+**Why parked.** The text is bounded and goes to stderr, not into outputs; no case of harm.
+
+**Trigger.** Ledger or envelope errors reach an agent from untrusted runs.

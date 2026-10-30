@@ -76,6 +76,8 @@ RESERVED_DIRS = ("intake/thumbs/", "intake/keyframes/")  # --out may not point i
 # Evidence families `irr.intake/1` declares (ADR-0011 decision 6; enforced by the board, M2-11).
 FAMILIES = ("c2pa", "metadata", "jpeg")
 MAX_JPEG_BYTES = 512 * 1024 * 1024  # the JPEG fingerprint reads the whole file into memory
+# Other reads are bounded where they happen: image pixels by `media.MAX_IMAGE_PIXELS`, videos by
+# the limits of `keyframes.py`, metadata by `metadata.EXIFTOOL_MAX_OUTPUT_BYTES`.
 MD_TEXT_CHARS = 200  # external strings in intake.md and the summary are cut to this length
 MD_MAX_ITEMS = 10  # AI declarations, source types and failure codes listed per file
 _HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
@@ -168,6 +170,8 @@ def generative_edit(c2pa: C2paResult) -> bool:
     (`compositeWithTrainedAlgorithmicMedia`), or an action other than `c2pa.created` with an
     AI-generated one (`trainedAlgorithmicMedia`). Any manifest of the store, whatever its
     validation state: the record says what was signed, not by whom it can be trusted.
+    `intake.json` stores the signed actions, not this flag; a future `C2PA_AI_EDIT` tag (backlog
+    B-049) is to derive the edit from them the same way.
     """
     types = c2pa_trust.load_source_types()
     generated, involved = types["ai_generated"], types["ai_involved"]
@@ -273,8 +277,9 @@ def run_intake(
 
     Refusals that need no measurement come first and write nothing: the `--out` rules
     (exit 4, or 2 for an `.md` path), a run without a board, a file that is not a subject file
-    or is unsupported (exit 2), ffmpeg or ffprobe missing for a video unless `no_keyframes`
-    (exit 3), an exiftool that is too old or fails (exit 3). Returns the envelope and its path.
+    or is unsupported (exit 2), a JPEG over `MAX_JPEG_BYTES` (exit 4), ffmpeg or ffprobe
+    missing for a video unless `no_keyframes` (exit 3), an exiftool that is too old or fails
+    (exit 3). Returns the envelope and its path.
     """
     out_path = run.output_path(out or DEFAULT_OUT)
     if out_path.suffix.casefold() == ".md":
@@ -544,6 +549,9 @@ def _c2pa_line(c2pa: C2paResult) -> str:
 
 
 def summary_lines(doc: Envelope[IntakeResult], md_path: str) -> list[str]:
+    """The stdout summary: the fixed lines (where to read, how to cite, warnings) first, then two
+    lines per file, so 8 files fit `print_summary`'s 25 lines; beyond that the last files are
+    cut, never the instructions."""
     result = doc.result
     lines = [
         f"intake: {len(result.files)} subject file(s), metadata read by "

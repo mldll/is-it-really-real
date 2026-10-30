@@ -25,7 +25,10 @@ machine.
   picture or prints private values, such as coordinates or capture times, only on the maintainer's
   explicit instruction.
 - **What goes in.** The maintainer's own media, which can hold GPS positions, dates and faces, and
-  public samples downloaded for the task.
+  public samples downloaded for the task. Wikimedia Commons keeps uploads byte for byte, so
+  signed originals there still carry their C2PA manifests (M2-08 took a Pixel 10 capture from
+  it); an upload can also be an editor's export, so the signer is checked before a file stands
+  in for a device.
 - **What the results say.** The kind of file and its source, never personal data: no coordinates
   or dated file names of private inputs, and no names of people. A public sample is cited by its
   page and licence, or by its collection when the page title names a person.
@@ -89,6 +92,11 @@ records, and `keyframes.json` for a video. These differences are expected:
 - raw `metadata.tags` that only one exiftool version reads or names (seen on Pixel files in M2-08).
 
 Anything else is a finding. A difference in a field a gate reads is always a finding.
+
+**Pillow fallback.** exiftool is hidden from PATH for one terminal (nothing is uninstalled) and
+intake writes a second output into the same run: `intake.py --run <run> --out
+intake/intake-pillow.json`. When ffmpeg shares exiftool's folder (winget's `Links`, `/usr/bin`),
+videos take `--no-keyframes`.
 
 ## Runbook template
 

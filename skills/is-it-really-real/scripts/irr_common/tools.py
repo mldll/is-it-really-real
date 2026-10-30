@@ -1,9 +1,10 @@
 """Running system tools (exiftool, ffmpeg, ffprobe): bounded subprocesses and install hints.
 
 `run_tool` runs an argument list (never a shell) with a timeout and a limit on the output it
-keeps, and kills the process tree when either is exceeded. `install_hint` gives the install
-command for a tool on the current platform (ADR-0006). `doctor.py`, `irr_common.metadata` and
-`keyframes.py` use these helpers, so every tool call has the same limits.
+keeps, and kills the process (its whole group on POSIX) when either is exceeded.
+`install_hint` gives the install command for a tool on the current platform (ADR-0006).
+`doctor.py`, `irr_common.metadata` and `keyframes.py` use these helpers, so every tool call has
+the same limits.
 
 A successful run means the tool exited and its output fit the limit; it does not mean the
 output is correct or that the tool understood the file.
@@ -73,7 +74,9 @@ class ToolResult:
 def _kill_tree(proc: "subprocess.Popen[bytes]") -> None:
     """Kill `proc` and, on POSIX, its whole process group (started with its own session).
 
-    Windows has no process groups to kill: only the process itself is terminated; readers of
+    Windows has no process groups to kill: only the process itself is terminated (with a
+    launcher chain such as a Chocolatey shim, exiftool's launcher and perl, an inner process may
+    survive); readers of
     its pipes are joined with a bounded wait, so a grandchild that keeps a pipe open cannot
     hang the caller.
     """

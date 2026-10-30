@@ -110,6 +110,11 @@ class CaptureFields(BaseModel):
     clock, no zone); `offset_time_original` its zone offset when written. GPS is decimal
     degrees (WGS84, negative south and west) and metres above sea level. Anyone can edit these
     fields: they say what the file claims, not when or where it was taken.
+
+    A `DateTimeOriginal` that is not a calendar date (e.g. `0000:00:00 00:00:00`) and a
+    coordinate without its N/S or E/W reference are refused and counted in `dropped`.
+    Coordinates are rounded to 7 decimals (about 1 cm) and altitude to 3, so exiftool and
+    Pillow give equal values.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -316,7 +321,9 @@ class C2paResult(BaseModel):
 
     `validation_state` is the SDK's verdict on the store: `Trusted` (valid, and the signer
     chains to the bundled C2PA Trust List), `Valid` (intact, signer not trusted: anyone can make
-    such a manifest), `Invalid` (broken signature or binding, or a store the SDK could not
+    such a manifest), `Invalid` (broken signature or binding, a signing certificate that
+    expired without a trusted time stamp (validity is checked at reading time, so this state
+    can change for an unchanged file; seen in M2-08), or a store the SDK could not
     parse, then `read_error` is set), None (no store, or a remote manifest that was not
     fetched). The SDK derives it from the active manifest and its own ingredient deltas only: a
     `Trusted` store can hold an ingredient whose signer is untrusted (the parent recorded the
@@ -349,7 +356,7 @@ class C2paResult(BaseModel):
 
 
 # JPEG fingerprint (M2-04): bounds of what a JPEG's segment layout can put into `intake.json`.
-MAX_SEGMENTS = 1000  # segments before the first SOS
+MAX_SEGMENTS = 1000  # segments up to and including the first SOS
 
 JpegHint = Literal[
     "IJG_STANDARD_TABLES",
@@ -398,7 +405,9 @@ U16 = Annotated[int, Field(strict=True, ge=0, le=0xFFFF)]
 
 
 class JpegSegment(BaseModel):
-    """One marker segment before the first SOS, in file order (`irr_common.jpegfp`).
+    """One marker segment after SOI up to and including the first SOS, in file order
+    (`irr_common.jpegfp`). Standalone markers (TEM, RST0-7) and fill bytes are not listed;
+    parsing stops at `MAX_SEGMENTS`.
 
     `length` is the segment's 2-byte length field (it counts itself, not the marker).
     `ident` names a known APPn payload by its leading signature (`JUMBF`: an APP11 JPEG XT box

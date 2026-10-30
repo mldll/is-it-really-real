@@ -153,7 +153,9 @@ def requires_tool(*names: str) -> pytest.MarkDecorator:
 
     Evaluated once, when the test module is collected (the PATH at that moment counts). A test
     that passes with this mark ran with every named tool on PATH; a skip means only that the tool
-    was missing on this machine, not that the code path works without it.
+    was missing on this machine, not that the code path works without it. Without
+    IRR_REQUIRE_TOOLS a missing tool gives `pytest.mark.skip`, not the `requires_tool` mark, so
+    `-m requires_tool` selects different tests on different machines.
     """
     missing = [name for name in names if shutil.which(name) is None]
     if not missing:

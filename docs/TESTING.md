@@ -18,7 +18,7 @@
 ```
 tests/
   conftest.py                # puts the skill's scripts/ on sys.path; shared fixtures
-  test_repo_contracts.py     # structure contracts (frontmatter, plan/spec consistency)
+  test_repo_contracts.py     # repo contracts (frontmatter, plan/spec, tool lookups, writes, pins)
   test_<script>.py           # one file per script
   test_irr_common_<mod>.py   # one file per shared module
   test_board_invariants.py   # one property test per invariant I1-I12 (EVIDENCE-RULES section 10)
@@ -36,6 +36,12 @@ make/model), resized, cropped, recompressed and locally edited copies, an unrela
 with AI-generation metadata, an image without metadata, and a short video (when ffmpeg is
 present). Tests assert properties, not byte-exact hashes, because encoders differ across
 library versions.
+
+`tests/fixtures/c2pa_fixtures.py` signs copies of these fixtures with the C2PA SDK at test
+time, under a throwaway CA generated with `cryptography` (a dev dependency); nothing signed is
+committed. The video's second scene cut scores about 0.31 against `keyframes.py`'s default
+`--scene` of 0.30 (other x264 presets moved it by at most 0.002). If an ffmpeg build moves it
+below 0.30, the fixture is regenerated with more distinct scenes; the default is not lowered.
 
 ## Recorded HTTP responses
 
