@@ -1,6 +1,6 @@
 # M3-00: [ARCH] Expand M3 specs
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M2-99
 - Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/EVIDENCE-RULES.md`,
@@ -155,6 +155,18 @@ re-encoding function; Interface sections for M3-07, M3-08 and M3-10.
 13. **ADR-0017 sections 6-7:** no gate change for expired certificates without a time stamp
     (documents and SCRIPT-CONTRACT section 7 corrected); the interim trust list stays out until
     M6-05.
+
+### Maintainer decisions (2026-10-30)
+
+- ADR-0014, ADR-0015, ADR-0016 and ADR-0017 accepted as proposed.
+- Questions 1-13 approved as proposed: no browser automation and API mode with TinEye and
+  Google Cloud Vision only; metadata-free uploads behind `--allow-upload`; `read` evidence from
+  fetched pages and allowed recorded outputs only; derived `domain:` origins (one platform, one
+  origin); merges by one linking object, supporting items only; archive-digest-only
+  `EARLIER_COPY`; `LOCAL_EDIT` from `irr.firstseen/1` with its known risk; `ORIGIN_AI`
+  corroboration; the two new conflict pairs; provisional match thresholds; the stricter
+  `C2PA_CAPTURE` and `C2PA_AI_EDIT`; no re-run of `match`/`firstseen` at `verdict`; documents
+  corrected for expired certificates; the interim trust list stays out until M6-05.
 
 ## Outcome
 

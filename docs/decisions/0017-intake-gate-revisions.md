@@ -1,6 +1,7 @@
 # 0017. Intake gates after real files: a signed generative edit is a manipulation, capture needs a clean store
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
 - Amends: ADR-0013 sections 1-4
 

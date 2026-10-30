@@ -1,6 +1,7 @@
 # 0016. Match classes, archive-backed first-seen times and the provenance tags
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
 
 ## Context
