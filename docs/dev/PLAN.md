@@ -54,7 +54,7 @@ listed in the order they run (IDs stay stable).
 - [x] M2-12 Board rules for the first predicates: predicate errors, conflict scope, META_AI corroboration, pointers (ADR-0012, ADR-0013)
 - [x] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
 - [x] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video
-- [ ] M2-13 C2PA summaries of real files: accept capitalised action names, stop counting manifest-less ingredients as refused
+- [x] M2-13 C2PA summaries of real files: accept capitalised action names, stop counting manifest-less ingredients as refused
 - [ ] M2-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M3 Provenance

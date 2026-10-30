@@ -1,6 +1,6 @@
 # M2-13: C2PA summaries of real files: capitalised actions and manifest-less ingredients
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M2-08
 - Read first: `docs/dev/validation/M2-08-validate-intake.md` ("Follow-ups"),
@@ -67,6 +67,36 @@ refused summary gives no C2PA tag stays as it is. Other M2-08 follow-ups are in
 
 ## Decisions
 
+- **Which deltas are exempt.** A delta leaves `dropped` only when it is well formed
+  (`validationDeltas` is an object, `success` and `failure` are lists or absent), has no
+  failures, and its key (parent label, ingredient label) belongs to an ingredient with a string
+  label and no `active_manifest`, which no ingredient naming a manifest shares. The
+  `evidence-auditor` found the last two conditions missing in the first version: a malformed
+  `failure` read as empty, and a manifest-less sibling with the same label hid the delta of an
+  ingredient naming a missing manifest; both gave `C2PA_AI` or `C2PA_CAPTURE` with `dropped == 0`.
+  Its tests are in `tests/adversarial/test_board_m2_13_attacks.py`. The rationale is in the
+  comment above the count in `c2pa_read._summarise`.
+- **Capitals are matched exactly.** Every match on action names (`gates/intake.py`,
+  `intake.generative_edit`, `intake_model.signed_capture_spans`, the created time in
+  `intake.md`) compares with `==`; `c2pa.Created` is an edit action with no signed capture time.
+
 ## Outcome
 
+- `ACTION_RE` accepts capitals (`irr_common/untrusted.py`); `c2pa.adjustedColor` is listed and
+  not counted in `dropped`.
+- `c2pa_read._summarise` no longer counts a clean, well-formed delta of a manifest-less
+  ingredient in `dropped`; failing, malformed, unattributed and shared-key deltas still count.
+- Tests: `tests/test_irr_common_c2pa.py` (AC 1-5, 7), `tests/test_gates_intake.py` (AC 4, 6, 7,
+  through `_summarise` and the gate), `tests/adversarial/test_board_m2_13_attacks.py`. No field
+  of `irr.intake/1` changed.
+
 ## Follow-ups
+
+- `docs/dev/tasks/M2-03-c2pa.md` still quotes the lowercase `ACTION_RE`; the spec is deleted at
+  M2-99, so nothing to carry - by: M2-99.
+- `_status_lists` reads a malformed status list as empty for deltas taken by an ingredient with a
+  manifest and for `activeManifest.failure` (before M2-13 too); count a malformed list as refused
+  (`dropped`) - by: any.
+- The recorded `validation_status` / `validation_results` of an ingredient without a manifest are
+  never read (before M2-13 too); decide whether a recorded failure there should reach
+  `failure_codes` or `dropped` - by: M3-00.

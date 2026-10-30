@@ -45,7 +45,7 @@ from irr_common.board_store import load_board, save_board
 from irr_common.cli import run_main
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.gates import intake as gate
-from irr_common.intake_model import EARTH_RADIUS_M, C2paManifestSummary, haversine_m
+from irr_common.intake_model import EARTH_RADIUS_M, C2paManifestSummary, C2paResult, haversine_m
 from irr_common.intake_model import signed_capture_spans as capture_spans
 from irr_common.intake_model import signed_capture_times as capture_times
 from irr_common.rundir import RunDir
@@ -1172,3 +1172,12 @@ def test_a_capitalised_created_is_no_creation(table_run: RunDir, dst: str) -> No
     assert store_["dropped"] == 0
     assert [a["action"] for a in store_["active"]["actions"]] == ["c2pa.Created"]
     assert tags(table_run, record(store_)) == NONE
+
+
+def test_a_capitalised_created_is_an_edit_and_gives_no_signed_capture_time() -> None:
+    lookalike = C2paManifestSummary.model_validate(
+        manifest("urn:active", act("c2pa.Created", dst=AI, when=WHEN_INSIDE))
+    )
+    assert capture_spans(lookalike) == []
+    c2pa = C2paResult.model_validate(store("Trusted", lookalike.model_dump(mode="json")))
+    assert intake.generative_edit(c2pa) is True
