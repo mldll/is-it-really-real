@@ -1,0 +1,115 @@
+# M3-01: `revsearch.py` manual mode (search links, result import)
+
+- Status: ready
+- Tags: none
+- Depends on: M3-00
+- Read first: `docs/decisions/0014-reverse-search-engines-and-upload-policy.md` (all),
+  `docs/SCRIPT-CONTRACT.md`, `irr_common/media.py` (re-encoding, `sniff_media_type`),
+  `irr_common/board_store.py` (`subject_file`), `docs/DATA-SOURCES.md` ("Web services")
+
+## Goal
+
+The default way to find copies of the subject: `revsearch.py links` tells the person (or an
+agent with a browser tool) where to search and which file to upload, and `revsearch.py import`
+turns the result URLs they copied from an engine into an `irr.revsearch/1` candidate list that
+`fetch.py --candidates` (M3-02) can fetch. Nothing leaves the machine and nothing is fetched
+here. Candidates are leads: they carry no gate tags and cannot be cited as `computed`
+(ADR-0014 decision 5).
+
+## Deliverables
+
+- `scripts/revsearch.py` with subcommands `links` and `import` (the `api` subcommand is M3-05).
+- `irr_common/revsearch_model.py` (pydantic only).
+- `irr_common/gates/revsearch.py`: `register_families("irr.revsearch/1", ())` (no families) and
+  no predicates; the origin resolver is added by M3-09.
+- `data/search-engines.json` (new): per engine (`google-lens`, `bing`, `yandex`, `tineye`) the
+  search-by-URL template and the upload page URL, with the date checked; listed in
+  `data/README.md`.
+- Tests `tests/test_revsearch.py`.
+- Docs: ARCHITECTURE inventory (`revsearch.py` row: "manual links and import; API mode M3-05"),
+  run directory (`search/`), DATA-SOURCES rows for the four engines ("manual links").
+
+## Interface
+
+```
+revsearch.py links --run DIR [--file input/<name>] [--image-url URL] [--out PATH]
+revsearch.py import --run DIR --engine ENGINE --results PATH [--file input/<name>] [--out PATH]
+```
+
+- `links` writes `search/upload/<sha8>.jpg`, a copy of the subject re-encoded by
+  `irr_common.media` without metadata (JPEG quality 90, longest side at most 2048 px; for a
+  video the first keyframe of `intake/keyframes/<sha8>/keyframes.json`, so `intake.py` must have
+  run), and an `irr.revsearch/1` envelope with `candidates: []` and `links`: one per engine,
+  the search-by-URL link when `--image-url` is given (URL-encoded into the template), else the
+  upload page. stdout lists the links and the path of the file to upload.
+- `import` reads `--results`: a UTF-8 text file the agent or person wrote, one result per
+  line, `PAGE_URL` or `PAGE_URL<TAB>IMAGE_URL`, `#` comments and blank lines ignored, in the
+  engine's order (line order = rank). At most 200 lines; `http`/`https` URLs only; a line that
+  is not a valid URL pair is skipped with a warning naming its line number. The results file is
+  external text: it is copied to `search/imported/<sha256>.txt` and listed in `inputs`.
+- `--file` picks one subject file when the board has several (default: the only one; exit 2
+  if ambiguous).
+- Default `--out`: `search/revsearch-<engine or "links">-<sha8>.json`.
+
+```python
+class SearchLink(BaseModel):
+    engine: Literal["google-lens", "bing", "yandex", "tineye"]
+    url: str
+    mode: Literal["by_url", "upload_page"]
+
+
+class Candidate(BaseModel):
+    id: str  # "K1", "K2", ... in rank order
+    engine: str  # engine name, or "manual"
+    rank: int  # 1-based
+    page_url: str | None  # normalised: scheme and host lowercased, fragment removed;
+    # None for an image an API found without a page (M3-05)
+    image_url: str | None
+    page_domain: str  # registrable domain of the page, else of the image URL
+    title: UntrustedText | None  # engine-reported page title (API mode)
+    crawl_date: str | None  # engine-reported (API mode only; None here)
+    imported: bool  # True for `import`
+
+
+class RevsearchResult(BaseModel):
+    subject: InputRef
+    upload: InputRef | None  # the metadata-free copy, when written
+    links: list[SearchLink]
+    candidates: list[Candidate]
+    engine: str | None
+```
+
+Exit codes: 0 written; 2 bad arguments, missing subject, unreadable results file, a video
+without keyframes; 4 `--out` refused. No network: the script imports no HTTP client
+(contract test).
+
+## Acceptance criteria
+
+1. `links` for an image writes the metadata-free copy (EXIF GPS of the camera fixture absent,
+   checked with `irr_common.metadata`), its sha256 in the envelope, and one upload-page link per
+   engine; with `--image-url`, four `by_url` links with the URL encoded.
+2. `links` for a video uses the first keyframe (exit 2 if `keyframes.json` is missing).
+3. `import` keeps line order as rank, skips comments and blank lines, normalises URLs, assigns
+   `K1..Kn`, records `page_domain`, copies the results file under `search/imported/` and lists
+   it in `inputs`; an invalid line gives a warning with its number and is skipped.
+4. More than 200 result lines: the first 200 are kept with a warning.
+5. The envelope traces to the subject (`inputs` lists the subject file) and is a recorded
+   output; `irr.revsearch/1` registers no families and no predicates, so a `computed` item
+   citing it is refused (`FAMILY_UNDECLARED` / not citable as `computed`).
+6. No network: no `irr_common.http` import in `revsearch.py` for these subcommands; `--offline`
+   is accepted and has no effect.
+7. Determinism: same inputs give the same `result` (the re-encoded copy is byte-identical on one
+   platform; tests compare its decoded pixels and absence of metadata, not bytes across
+   platforms).
+8. `--help` says what a candidate means and does not mean: an engine's report that a similar
+   picture appears on a page, not that it does, nor when.
+
+## Out of scope
+
+API mode (M3-05), fetching candidates (M3-02), any browser automation (ADR-0014 decision 2).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups

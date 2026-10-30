@@ -81,8 +81,9 @@ by candidate ID.
 
 ### 3. Tags
 
-- **`NEAR_DUP`** (`irr.match/1`, pointer `/result/candidates/<i>`): the candidate's class is
-  `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (unchanged).
+- **`NEAR_DUP`** (`irr.match/1` and `irr.firstseen/1`, pointer `/result/candidates/<i>`): the
+  candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop`
+  (unchanged; a firstseen candidate carries its match class).
 - **`LOCAL_EDIT`** moves to `irr.firstseen/1` (pointer `/result/candidates/<i>`): the candidate
   is `edited`, has an `archived_at`, and no candidate of a `NEAR_DUP` class has an earlier
   `archived_at`. A local difference alone does not say which picture was changed; an edited

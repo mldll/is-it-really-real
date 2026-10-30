@@ -1,0 +1,122 @@
+# M3-04: `firstseen.py` timeline from archive captures and page dates
+
+- Status: ready
+- Tags: none
+- Depends on: M3-03
+- Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 2, 3, 5),
+  `docs/decisions/0014-reverse-search-engines-and-upload-policy.md` (decision 6),
+  `docs/DATA-SOURCES.md` (Wayback rows), `docs/dev/DEV-SETUP.md` (cloud network notes),
+  `irr_common/match_model.py`, `irr_common/fetch_model.py`, `irr_common/http.py`
+
+## Goal
+
+Date every copy that `match.py` found and pick the earliest one. The only date the gates use is
+an archive capture of the candidate image URL whose content digest equals the fetched bytes:
+a third-party record that those exact bytes existed then (ADR-0016 section 2). Page
+publication dates and page captures are shown next to it. The record of the earliest copy
+carries what its page and image state about credit and AI generation, so `ORIGIN_TRACED` and
+`ORIGIN_AI` can be computed from one cited object (B-015).
+
+## Deliverables
+
+- `scripts/firstseen.py` (new CLI), `irr_common/firstseen_model.py` (pydantic only, loadable by
+  `board.py`), `irr_common/wayback.py` (new: CDX and availability queries through
+  `irr_common.http`, parsing, base-32 SHA-1 comparison).
+- `irr_common/gates/firstseen.py`: `register_families("irr.firstseen/1", {"firstseen"})`;
+  predicates are M3-06, the origin resolver M3-09.
+- Recorded responses `tests/fixtures/http/wayback/` written from the CDX README format with
+  synthetic URLs (offline tests); real recordings come from a local machine in M3-08 (cloud
+  sessions cannot reach `web.archive.org`, backlog B-009).
+- Tests `tests/test_firstseen.py`, `tests/test_irr_common_wayback.py`; a `live` test for one
+  public CDX query.
+- Docs: ARCHITECTURE (inventory, `timeline/`), DATA-SOURCES (Wayback rows re-verified in M3-00:
+  CDX only on `web.archive.org`, 429 protections since 2026-09, availability API on
+  `archive.org`), DEV-SETUP (recording CDX fixtures locally).
+
+## Interface
+
+```
+firstseen.py --run DIR --match PATH [--out PATH] [--offline]
+```
+
+- `--match`: a recorded `irr.match/1` output of this run. Candidates of every class except
+  `different` and `undecodable` are dated.
+- Wayback lookups per candidate (at most 100 candidates, one request per second):
+  - image: `GET https://web.archive.org/cdx/search/cdx?url=<image_url>&output=json&fl=timestamp,statuscode,digest&filter=statuscode:200&limit=50`
+    (earliest first); the earliest row whose `digest` equals the fetch item's `sha1_base32`
+    gives `archived_at`;
+  - page: the same query for `page_url` with `limit=1` gives `page_first_archived_at`;
+  - when the CDX call fails (429, reset, timeout) after the client's retries, the availability
+    API `https://archive.org/wayback/available?url=<url>&timestamp=19960101` is asked for the
+    page only (it returns one closest capture and no digest, so it can give
+    `page_first_archived_at` but never `archived_at`), and the candidate gets
+    `archive_status: "unavailable"` (B-009). "Unavailable" and "no capture" stay distinct.
+- `inputs`: the match envelope and each fetch envelope it names.
+- Default `--out`: `timeline/firstseen-<sha8>.json`.
+
+```python
+class TimelineCandidate(BaseModel):
+    id: str  # the match candidate ID ("M3")
+    cls: MatchClass  # JSON key "class", from irr.match/1
+    page_url: str | None
+    image_url: str
+    archived_at: str | None  # RFC 3339 UTC; digest-matched capture of the image URL
+    archive_status: Literal["found", "none", "digest_mismatch", "unavailable"]
+    page_first_archived_at: str | None
+    declared_published_at: PageDate | None  # earliest parsable declared date of the page
+    attributions: list[Statement]  # from the page's and the image's fetch items
+    ai_statements: list[Statement]
+
+
+class Earliest(BaseModel):
+    candidate: str  # TimelineCandidate.id
+    archived_at: str
+    page_url: str | None
+    image_url: str
+    attributions: list[Statement]
+    ai_statements: list[Statement]
+
+
+class FirstseenResult(BaseModel):
+    candidates: list[TimelineCandidate]  # sorted by (archived_at or "~", id)
+    earliest: Earliest | None  # ADR-0016 section 2: NEAR_DUP classes only
+    rules_sha256: str  # copied from the fetch envelopes (one value, else exit 2)
+    wayback: Literal["cdx", "availability_only", "offline"]
+```
+
+## Acceptance criteria
+
+1. A candidate whose image CDX rows include a digest equal to its `sha1_base32` gets
+   `archived_at` from the earliest such row and `archive_status: found`; rows with other digests
+   only → `digest_mismatch`, `archived_at: null`; no rows → `none`.
+2. A recorded CDX reset falls back to the availability API: `page_first_archived_at` from its
+   closest snapshot, `archive_status: unavailable`, `wayback: availability_only`, never
+   `archived_at`.
+3. `earliest` is the `NEAR_DUP`-class candidate with the smallest `archived_at` (ties by ID); an
+   `edited` candidate is dated but never `earliest`; no dated `NEAR_DUP` candidate → `earliest:
+   null`.
+4. `earliest` carries the attributions and AI statements of its page and image fetch items;
+   `rules_sha256` is copied from them, and fetch envelopes with different rule hashes are exit 2.
+5. Declared dates and page captures are recorded but never set `archived_at` (a page date in
+   2015 on a candidate without an image capture leaves it undated for the gates).
+6. Tracing: `inputs` list the match and fetch envelopes; the output traces to the subject
+   through the match output.
+7. Politeness: requests are spaced at least one second apart per host (fake clock), and 429 with
+   `Retry-After` is honoured by `irr_common.http`.
+8. Offline: every recorded response replayed; a miss for a candidate gives
+   `archive_status: unavailable` for it; `wayback: offline` when `--offline` is set.
+9. Determinism: same inputs and recordings give the same `result`.
+10. `--help` states that `archived_at` is when an archive first stored those exact bytes, not
+    when the picture was taken or first published, and that an empty result does not mean the
+    picture is new.
+
+## Out of scope
+
+Gate predicates (M3-06), Save Page Now and archive.today (ADR-0014 decision 6), TinEye crawl
+dates as gate inputs (they are shown in `irr.revsearch/1` only; `docs/dev/IDEAS.md` I-007).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups
