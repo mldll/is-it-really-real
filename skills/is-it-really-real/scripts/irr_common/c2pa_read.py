@@ -296,19 +296,34 @@ _REPLACES: Mapping[str, frozenset[str]] = {
 }
 
 
-def _deltas(results: Json) -> dict[tuple[str, str], tuple[list[Any], list[Any]]]:
+def _well_formed(delta: object) -> bool:
+    """Whether a delta's `validationDeltas` is an object whose status lists are lists (or absent);
+    `_status_lists` reads any other form as empty."""
+    entries = _mapping(delta).get("validationDeltas")
+    return isinstance(entries, Mapping) and all(
+        isinstance(entries.get(name, []), list) for name in ("success", "failure")
+    )
+
+
+def _deltas(
+    results: Json,
+) -> tuple[dict[tuple[str, str], tuple[list[Any], list[Any]]], set[tuple[str, str]]]:
     """The reader's own validation deltas per ingredient, keyed by (parent label, assertion);
-    a delta whose URI has another form is keyed ("", uri) and attributed to no ingredient."""
+    a delta whose URI has another form is keyed ("", uri) and attributed to no ingredient.
+    Also the keys with a delta that is not well formed (`_well_formed`)."""
     found: dict[tuple[str, str], tuple[list[Any], list[Any]]] = {}
+    malformed: set[tuple[str, str]] = set()
     for delta in _list(results.get("ingredientDeltas")):
         uri = _mapping(delta).get("ingredientAssertionURI")
         match = _DELTA_URI_RE.fullmatch(uri) if isinstance(uri, str) else None
         key = (match.group(1), match.group(2)) if match else ("", str(uri))
+        if not _well_formed(delta):
+            malformed.add(key)
         success, failure = _status_lists(_mapping(delta).get("validationDeltas"))
         known = found.setdefault(key, ([], []))
         known[0].extend(success)
         known[1].extend(failure)
-    return found
+    return found, malformed
 
 
 def _ingredient_failures(ingredient: Json, delta: tuple[list[Any], list[Any]] | None) -> list[Any]:
@@ -344,10 +359,12 @@ def _summarise(
 ) -> C2paResult:
     manifests = _mapping(store.get("manifests"))
     results = _mapping(store.get("validation_results"))
-    deltas = _deltas(results)
+    deltas, malformed = _deltas(results)
     _, active_failures = _status_lists(results.get("activeManifest"))
     delta_failures = [entry for _, fails in deltas.values() for entry in fails]
     used_deltas: set[tuple[str, str]] = set()
+    plain_keys: set[tuple[str, str]] = set()  # ingredients of summarised manifests naming none
+    named_keys: set[tuple[str, str]] = set()  # ingredients that name a manifest, found or not
     source_types: set[str] = set()
     summaries: list[C2paManifestSummary] = []
     active_label = store.get("active_manifest")
@@ -376,11 +393,16 @@ def _summarise(
             else:
                 cuts.dropped += 1
             child = entry.get("active_manifest")
+            if child is not None:
+                named_keys.add((label, str(entry.get("label"))))
             if child is not None and not matches(LABEL_RE, child):
                 cuts.dropped += 1  # an unreadable label: kept visible as a manifest-less part
                 child = None
             if not isinstance(child, str) or not isinstance(manifests.get(child), Mapping):
                 without_manifest.append(ingredient_relationship)
+                own_label = entry.get("label")
+                if entry.get("active_manifest") is None and isinstance(own_label, str):
+                    plain_keys.add((label, own_label))
             elif label not in expanded:
                 key = (label, str(entry.get("label")))
                 used_deltas.add(key)
@@ -392,8 +414,15 @@ def _summarise(
         )
         summaries.append(summary)
     # Deltas no summarised ingredient took (an unexpected URI, an ingredient without a label, or
-    # one past a limit) still count in the store codes; they are counted as dropped.
-    cuts.dropped += len(set(deltas) - used_deltas)
+    # one past a limit) still count in the store codes; they are counted as dropped. A delta
+    # without failures of an ingredient that names no manifest (a plain-file part, listed in
+    # `ingredients_without_manifest`) hides nothing and is not. A failing or malformed one, or one
+    # whose key an ingredient naming a manifest shares, stays dropped: the gates read `dropped`,
+    # not the store's `failure_codes`.
+    clean_plain = {
+        key for key in plain_keys - named_keys - malformed if key in deltas and not deltas[key][1]
+    }
+    cuts.dropped += len(set(deltas) - used_deltas - clean_plain)
     store_codes = set(cuts.codes(active_failures + delta_failures))
     for summary in summaries:
         store_codes.update(summary.failure_codes)

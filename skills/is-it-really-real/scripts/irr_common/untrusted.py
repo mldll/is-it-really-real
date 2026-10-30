@@ -20,7 +20,8 @@ TAG_KEY_RE = r"^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,128}$"  # `Group:Name`; name
 EXIF_DATETIME_RE = r"^[0-9]{4}:[0-9]{2}:[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$"
 OFFSET_RE = r"^[+-][0-9]{2}:[0-9]{2}$"
 # C2PA manifests (M2-03). A time must carry its zone (RFC 3339); a fraction has 1-9 digits.
-ACTION_RE = r"^[a-z0-9_.]{1,64}$"  # e.g. "c2pa.created"
+# Capitals occur in real custom actions ("c2pa.adjustedColor", M2-08) and are matched exactly.
+ACTION_RE = r"^[A-Za-z0-9_.]{1,64}$"  # e.g. "c2pa.created"
 SOURCE_TYPE_RE = r"^https?://[A-Za-z0-9./_-]{1,200}$"  # an IPTC digital source type URI
 ISO_TIME_RE = (
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
