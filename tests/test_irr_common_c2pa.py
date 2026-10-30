@@ -21,7 +21,7 @@ from irr_common import c2pa_read, c2pa_trust
 from irr_common.c2pa_read import c2pa_settings, read_c2pa
 from irr_common.cli import BadInputError
 from irr_common.envelope import UntrustedText
-from irr_common.intake_model import MAX_ACTIONS, C2paResult
+from irr_common.intake_model import MAX_ACTIONS, MAX_INGREDIENTS, C2paResult
 
 from tests.conftest import requires_tool
 from tests.fixtures.c2pa_fixtures import (
@@ -805,3 +805,104 @@ def test_a_recorded_failure_stays_unless_the_reader_reports_its_opposite() -> No
     )
     failures = c2pa_read._ingredient_failures(ingredient, delta)
     assert [f["code"] for f in failures] == ["signingCredential.revoked"]
+
+
+# --- Real-file summaries (M2-13) ---------------------------------------------------------------
+
+
+def _delta(parent: str, ingredient: str, *failures: str) -> dict[str, object]:
+    return {
+        "ingredientAssertionURI": f"self#jumbf=/c2pa/{parent}/c2pa.assertions/{ingredient}",
+        "validationDeltas": {
+            "success": [{"code": "ingredient.manifest.validated"}],
+            "failure": [{"code": code} for code in failures],
+        },
+    }
+
+
+def _active(*actions: str, ingredients: list[object] | None = None) -> dict[str, object]:
+    data = {"actions": [{"action": name} for name in actions]}
+    return {
+        "assertions": [{"label": "c2pa.actions.v2", "data": data}],
+        "ingredients": ingredients or [],
+    }
+
+
+def test_a_capitalised_action_is_kept_under_its_own_name() -> None:
+    result = _crafted({"urn:c2pa:active": _active("c2pa.created", "c2pa.adjustedColor")}, [])
+    assert result.active is not None
+    assert [a.action for a in result.active.actions] == ["c2pa.created", "c2pa.adjustedColor"]
+    assert result.dropped == 0
+
+
+@pytest.mark.parametrize("name", ["c2pa.adjusted Color", "c2pa.edited\x00", "a" * 65, ""])
+def test_an_action_name_outside_the_pattern_is_still_refused(name: str) -> None:
+    result = _crafted({"urn:c2pa:active": _active("c2pa.created", name)}, [])
+    assert result.active is not None
+    assert [a.action for a in result.active.actions] == ["c2pa.created"]
+    assert result.dropped == 1
+
+
+def test_capitals_name_another_action() -> None:
+    result = _crafted({"urn:c2pa:active": _active("c2pa.Created")}, [])
+    assert result.active is not None
+    assert [a.action for a in result.active.actions] == ["c2pa.Created"]
+
+
+def _plain_component(label: object = "c2pa.ingredient.v3") -> dict[str, object]:
+    return {"relationship": "componentOf", "label": label}
+
+
+def test_a_clean_delta_of_an_ingredient_without_a_manifest_is_not_dropped() -> None:
+    result = _crafted(
+        {"urn:c2pa:active": _active("c2pa.created", ingredients=[_plain_component()])},
+        [_delta("urn:c2pa:active", "c2pa.ingredient.v3")],
+    )
+    assert result.active is not None
+    assert result.active.ingredients_without_manifest == ["componentOf"]
+    assert result.failure_codes == []
+    assert result.dropped == 0
+
+
+def test_a_failing_delta_of_an_ingredient_without_a_manifest_stays_dropped() -> None:
+    result = _crafted(
+        {"urn:c2pa:active": _active("c2pa.created", ingredients=[_plain_component()])},
+        [_delta("urn:c2pa:active", "c2pa.ingredient.v3", "assertion.dataHash.mismatch")],
+    )
+    assert result.failure_codes == ["assertion.dataHash.mismatch"]
+    assert result.dropped == 1
+
+
+@pytest.mark.parametrize(
+    ("ingredients", "uri_parent", "uri_ingredient"),
+    [
+        # An unexpected URI: attributed to no ingredient.
+        ([_plain_component()], "urn:c2pa:active", "other"),
+        # A delta for a manifest that is not summarised.
+        ([_plain_component()], "urn:c2pa:nowhere", "c2pa.ingredient.v3"),
+        # An ingredient without a label of its own.
+        ([_plain_component(None)], "urn:c2pa:active", "None"),
+        # An ingredient past the limit, which is not summarised.
+        (
+            [_plain_component(f"c2pa.ingredient.v3__{i}") for i in range(MAX_INGREDIENTS)]
+            + [_plain_component("c2pa.ingredient.v3__last")],
+            "urn:c2pa:active",
+            "c2pa.ingredient.v3__last",
+        ),
+        # An ingredient that names a manifest the store does not hold.
+        (
+            [{**_plain_component(), "active_manifest": "urn:c2pa:missing"}],
+            "urn:c2pa:active",
+            "c2pa.ingredient.v3",
+        ),
+    ],
+    ids=["unexpected-uri", "unsummarised-parent", "no-label", "past-limit", "missing-manifest"],
+)
+def test_a_clean_delta_that_no_plain_ingredient_takes_stays_dropped(
+    ingredients: list[object], uri_parent: str, uri_ingredient: str
+) -> None:
+    result = _crafted(
+        {"urn:c2pa:active": _active("c2pa.created", ingredients=ingredients)},
+        [_delta(uri_parent, uri_ingredient)],
+    )
+    assert result.dropped == 1

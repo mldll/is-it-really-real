@@ -22,7 +22,7 @@ import intake
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from irr_common import c2pa_trust
+from irr_common import c2pa_read, c2pa_trust
 from irr_common.board_gates import (
     GateEvaluation,
     GateTag,
@@ -1099,3 +1099,76 @@ def test_board_check_imports_no_c2pa_pillow_or_numpy(
     )
     assert "LOADED []" in done.stdout, done.stdout + done.stderr
     assert "gates C2PA_AI" in done.stdout or "check passed" in done.stdout, done.stdout
+
+
+# --- Real-file summaries through `_summarise` (M2-13) ------------------------------------------
+
+
+def summarised(
+    actions: Sequence[tuple[str, str | None]] = (("c2pa.created", AI),),
+    ingredients: Sequence[Any] = (),
+    deltas: Sequence[Any] = (),
+) -> dict[str, Any]:
+    """A raw `Trusted` store, by default an AI generation, summarised by intake."""
+    data = {
+        "actions": [
+            {"action": name, **({"digitalSourceType": dst} if dst else {})} for name, dst in actions
+        ]
+    }
+    raw = {
+        "active_manifest": "urn:c2pa:active",
+        "manifests": {
+            "urn:c2pa:active": {
+                "assertions": [{"label": "c2pa.actions.v2", "data": data}],
+                "ingredients": list(ingredients),
+            }
+        },
+        "validation_results": {"activeManifest": {"failure": []}, "ingredientDeltas": list(deltas)},
+    }
+    common = {"sdk_version": "0.91.0", "trust_list_sha256": gate.installed_trust_sha256()}
+    result_ = c2pa_read._summarise(raw, "Trusted", True, None, c2pa_read._Cuts(), common)
+    return result_.model_dump(mode="json")
+
+
+PLAIN_URI = "self#jumbf=/c2pa/urn:c2pa:active/c2pa.assertions/c2pa.ingredient.v3"
+PLAIN_COMPONENT = {"relationship": "componentOf", "label": "c2pa.ingredient.v3"}
+
+
+def plain_delta(*failures: str) -> dict[str, Any]:
+    return {
+        "ingredientAssertionURI": PLAIN_URI,
+        "validationDeltas": {"failure": [{"code": code} for code in failures]},
+    }
+
+
+def test_a_trusted_ai_store_with_a_plain_component_and_a_clean_delta_gets_c2pa_ai(
+    table_run: RunDir,
+) -> None:
+    store_ = summarised(ingredients=[PLAIN_COMPONENT], deltas=[plain_delta()])
+    assert store_["dropped"] == 0
+    assert tags(table_run, record(store_)) == {C.C2PA_AI}
+
+
+def test_a_trusted_ai_store_with_a_capitalised_action_gets_c2pa_ai(table_run: RunDir) -> None:
+    store_ = summarised([("c2pa.created", AI), ("c2pa.adjustedColor", None)])
+    assert store_["dropped"] == 0
+    assert tags(table_run, record(store_)) == {C.C2PA_AI}
+
+
+def test_a_failing_delta_of_a_plain_component_keeps_every_c2pa_tag_away(
+    table_run: RunDir,
+) -> None:
+    store_ = summarised(
+        ingredients=[PLAIN_COMPONENT], deltas=[plain_delta("assertion.dataHash.mismatch")]
+    )
+    assert store_["dropped"] == 1
+    assert store_["failure_codes"] == ["assertion.dataHash.mismatch"]
+    assert tags(table_run, record(store_)) == NONE
+
+
+@pytest.mark.parametrize("dst", [AI, CAPTURE])
+def test_a_capitalised_created_is_no_creation(table_run: RunDir, dst: str) -> None:
+    store_ = summarised([("c2pa.Created", dst)])
+    assert store_["dropped"] == 0
+    assert [a["action"] for a in store_["active"]["actions"]] == ["c2pa.Created"]
+    assert tags(table_run, record(store_)) == NONE

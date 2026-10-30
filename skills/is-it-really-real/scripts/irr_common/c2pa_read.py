@@ -348,6 +348,7 @@ def _summarise(
     _, active_failures = _status_lists(results.get("activeManifest"))
     delta_failures = [entry for _, fails in deltas.values() for entry in fails]
     used_deltas: set[tuple[str, str]] = set()
+    plain_keys: set[tuple[str, str]] = set()  # ingredients of summarised manifests naming none
     source_types: set[str] = set()
     summaries: list[C2paManifestSummary] = []
     active_label = store.get("active_manifest")
@@ -381,6 +382,9 @@ def _summarise(
                 child = None
             if not isinstance(child, str) or not isinstance(manifests.get(child), Mapping):
                 without_manifest.append(ingredient_relationship)
+                own_label = entry.get("label")
+                if entry.get("active_manifest") is None and isinstance(own_label, str):
+                    plain_keys.add((label, own_label))
             elif label not in expanded:
                 key = (label, str(entry.get("label")))
                 used_deltas.add(key)
@@ -392,8 +396,12 @@ def _summarise(
         )
         summaries.append(summary)
     # Deltas no summarised ingredient took (an unexpected URI, an ingredient without a label, or
-    # one past a limit) still count in the store codes; they are counted as dropped.
-    cuts.dropped += len(set(deltas) - used_deltas)
+    # one past a limit) still count in the store codes; they are counted as dropped. A delta
+    # without failures of an ingredient that names no manifest (a plain-file part, listed in
+    # `ingredients_without_manifest`) hides nothing and is not. A failing one stays dropped:
+    # the gates read `dropped`, not the store's `failure_codes`.
+    clean_plain = {key for key in plain_keys if key in deltas and not deltas[key][1]}
+    cuts.dropped += len(set(deltas) - used_deltas - clean_plain)
     store_codes = set(cuts.codes(active_failures + delta_failures))
     for summary in summaries:
         store_codes.update(summary.failure_codes)
