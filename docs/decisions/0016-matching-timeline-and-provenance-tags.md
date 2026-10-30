@@ -34,29 +34,42 @@ Facts that shape the conditions:
 ### 1. Match classes (`match.py`, `irr.match/1`)
 
 `match.py` compares the subject (a still image, or each keyframe of a video) with each candidate
-image and assigns exactly one class, first rule that applies:
+image in three steps, all on both pictures decoded through `irr_common.media`.
 
-| Class | Condition (subject S, candidate K, both decoded through `irr_common.media`) |
+**Step 1, geometry.** The relation is established without looking at differences: `same_size`
+(equal pixel size), `scaled` (aspect ratios within 1 %, compared after resampling the larger to
+the smaller), or `similarity` (a similarity transform, rotation at most 2°, found by ORB features
+and RANSAC with at least 25 inliers, mapping one picture into the other; the smaller covers at
+least 20 % of the larger's area). The output records whether the candidate covers the whole
+subject (`covers_subject`: the subject lies inside the candidate) or only part of it.
+
+**Step 2, local difference.** On the aligned overlap, reduced to 512 px on the longer side,
+luminance is compared per 16x16 block; a block is flagged when its mean absolute difference
+exceeds 3 times the median block difference plus 8 (of 255), so global recompression noise is
+discounted. A **local difference** exists when the flagged blocks form one connected region (8
+neighbours) covering at least 0.5 % and at most 50 % of the overlap; its bounding box and a mask
+PNG are part of the output. Above 50 % the pair counts as not aligned.
+
+**Step 3, class** (first row that applies):
+
+| Class | Condition |
 |---|---|
 | `identical` | same sha256 |
-| `recompressed` | same pixel size; PSNR(S, K) on luminance >= 30 dB; no local difference (below) |
-| `resized` | aspect ratios within 1 %; after resampling the larger to the smaller size, PSNR >= 30 dB; no local difference |
-| `crop` | a similarity transform (scale, rotation <= 2°, translation) found by ORB features and RANSAC maps K into S or S into K, the smaller covers 20-95 % of the larger's area, aligned PSNR >= 28 dB over the overlap; no local difference |
-| `edited` | S and K align (one of the three geometric relations above) but a **local difference** exists |
-| `near_duplicate` | no alignment established, pHash distance <= 8 and dHash distance <= 10 (neither picture flat) |
+| `recompressed` | `same_size`; no local difference; PSNR over the overlap >= 30 dB |
+| `resized` | `scaled`; no local difference; PSNR >= 30 dB |
+| `crop` | `similarity`; no local difference; PSNR >= 28 dB |
+| `edited` | aligned (any relation) with a local difference; PSNR over the **unflagged** blocks >= 28 dB |
+| `near_duplicate` | not aligned, pHash distance <= 8 and dHash distance <= 10, neither picture flat |
 | `different` | anything else |
 
-**Local difference:** after alignment both pictures are reduced to 512 px on the longer side,
-luminance is compared per 16x16 block, and a block counts when its mean absolute difference
-exceeds 3 times the median block difference plus 8 (of 255), so global recompression noise is
-discounted. A local difference exists when the flagged blocks form a connected region (8
-neighbours) covering at least 0.5 % and at most 50 % of the overlap. Above 50 % the pair is not
-aligned (`different` unless the hashes say `near_duplicate`). The region's bounding box and a
-mask PNG are part of the output.
+PSNR is luminance PSNR. For a video subject, each candidate keeps the first class of this table
+that any keyframe reaches.
 
 **Flat pictures** (B-054): a picture whose 32x32 DCT has AC energy below 1e-6 of its DC energy
-has no pHash (`phash: null`, `flat: true`); flat pictures can be `identical`, `recompressed` or
-`resized` by pixels, never `near_duplicate` by hashes.
+is flat; `match.py` ignores pHash for it (`phash_distance: null`), so flat pictures can be
+`identical`, `recompressed` or `resized` by pixels but never `near_duplicate` by hashes.
+`irr_common.perceptual.phash` itself is unchanged (keyframe deduplication and the intake and
+keyframes records keep a hash for every picture); `is_flat` is a separate function.
 
 Thresholds are provisional (from common practice for PSNR of re-encoded copies and for 64-bit
 perceptual hashes) and are measured on real copies in M3-08; a change is a rules change.
@@ -67,17 +80,21 @@ For each candidate whose class is `identical`, `recompressed`, `resized`, `crop`
 `near_duplicate` or `edited`, `firstseen.py` records:
 
 - `archived_at`: the earliest Wayback capture (status 200) of the candidate **image URL** whose
-  digest equals the SHA-1 of the fetched candidate bytes; None if there is none. This is the
-  only time the gates use.
+  digest equals the SHA-1 of the fetched candidate bytes (one CDX query filtered by that digest,
+  so later matching captures are never missed); None if there is none. This is the only time the
+  gates use.
 - `page_first_archived_at`: the earliest capture of the page URL (shown, not a gate input:
   the page may have changed).
 - `declared_published_at`: the page's own publication time from `fetch.py`'s date extraction
   (meta `article:published_time`, JSON-LD `datePublished`, `<time datetime>`), with its source;
   shown and citable as `read` evidence, not a gate input.
 
-The **earliest copy** is the candidate with the smallest `archived_at` among those of a
-`NEAR_DUP` class (`identical`, `near_duplicate`, `resized`, `recompressed`, `crop`); ties broken
-by candidate ID.
+The **earliest copy** is the candidate with the smallest `archived_at` among those that show the
+whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject` (the
+subject lies inside it); ties broken by candidate ID. A `near_duplicate` (hash-only, edits
+undetectable) or a crop smaller than the subject (the subject has content the copy lacks, for
+example an outpainted border) can give `EARLIER_COPY` but is never the earliest copy that
+`ORIGIN_TRACED` or `ORIGIN_AI` speak about.
 
 ### 3. Tags
 
@@ -88,7 +105,10 @@ by candidate ID.
   is `edited`, has an `archived_at`, and no candidate of a `NEAR_DUP` class has an earlier
   `archived_at`. A local difference alone does not say which picture was changed; an edited
   variant archived before any unedited copy of the subject says the subject is the later one.
-  `irr.match/1` keeps reporting the difference without a tag.
+  `irr.match/1` keeps reporting the difference without a tag. Known risk: when the subject is
+  the original and was never archived as an image, an archived edited variant still tags it;
+  the conflict pair of section 4 (`LOCAL_EDIT` with `C2PA_CAPTURE`) covers signed originals, and
+  M3-08 measures how often this happens.
 - **`EARLIER_COPY`** (`irr.firstseen/1`, pointer `/result/candidates/<i>`): the candidate is of
   a `NEAR_DUP` class, and its `archived_at` is before the target time claim's `start` minus
   24 hours (Q8). Only for a target that is a time claim with a value (B-043): the predicate sees
@@ -109,10 +129,14 @@ by candidate ID.
 
 ### 4. Conflicts (B-037)
 
-The conflict check (8.1 step 1) gains a second pair: `ORIGIN_TRACED` together with any of
-`C2PA_AI`, `ORIGIN_AI`, `META_AI` on any items → `CONFLICT`, as for `C2PA_CAPTURE`. An
-attributed earliest copy says "a person's capture"; an AI tag says the opposite; neither
-overrides the other.
+The conflict check (8.1 step 1) gains two pairs:
+
+- `ORIGIN_TRACED` together with any of `C2PA_AI`, `ORIGIN_AI`, `META_AI` on any items →
+  `CONFLICT`, as for `C2PA_CAPTURE`. An attributed earliest copy says "a person's capture"; an
+  AI tag says the opposite; neither overrides the other.
+- `C2PA_CAPTURE` together with `LOCAL_EDIT` → `CONFLICT` (the rest of B-049): a trusted signed
+  capture says the subject is an unaltered capture, an archived edited variant says it is the
+  later, edited one. Without this pair, 8.1's order would let `MANIPULATED` win silently.
 
 ### 5. Inputs and tracing (B-047, B-065)
 
@@ -122,7 +146,14 @@ overrides the other.
   never compared.
 - `irr.firstseen/1` lists the `irr.match/1` envelope and the `irr.fetch/1` envelopes it read.
 - Neither schema declares an origin; each declares one family (`match`, `firstseen`) and an
-  origin resolver (ADR-0015 section 3): the candidate's page URL, or the earliest copy's.
+  origin resolver (ADR-0015 section 3): the final URL of the candidate's (or the earliest
+  copy's) fetched page. `irr.firstseen/1` counts in the `irr.match/1` group, so one candidate
+  cited through both schemas counts once (B-065).
+- **No re-run at verdict** (ADR-0011 decision 7 asks M3-00 to decide for `match`): `verdict`
+  does not re-run `match.py` or `firstseen.py`. `firstseen.py` depends on the network and on the
+  archive's state, and `match.py` on the OpenCV build; the ledger, tracing and the sha256 of
+  every cited file already stop edited outputs. Whether `report.py` re-runs `match.py` offline
+  and compares classes is left to M6-00 (as B-046 for intake).
 
 ### 6. I-002 stays parked
 

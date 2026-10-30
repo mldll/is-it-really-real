@@ -36,7 +36,8 @@ videos (B-053) and a check of the IPTC terms (B-057).
 - `irr_common/gates/intake.py`: `C2PA_CAPTURE` conditions of ADR-0017 sections 1-3;
   `C2PA_AI_EDIT` (section 4); `META_AI` for a trusted incomplete summary (section 5).
 - `irr_common/board_model.py`: `GateTag.C2PA_AI_EDIT`; `irr_common/board_rules.py`: 8.1 step 3
-  accepts `LOCAL_EDIT` or `C2PA_AI_EDIT`.
+  accepts `LOCAL_EDIT` or `C2PA_AI_EDIT`; EVIDENCE-RULES 8.3 step 0 lists `C2PA_AI_EDIT` among
+  the tags a predicate error can lose.
 - `intake.py`: `intake.md` shows the QuickTime creation time and, for a generative edit, whether
   it is on the provenance chain.
 - `docs/EVIDENCE-RULES.md` section 7 (rows `C2PA_CAPTURE`, `META_AI`, new `C2PA_AI_EDIT`; intake

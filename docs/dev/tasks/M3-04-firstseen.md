@@ -2,7 +2,7 @@
 
 - Status: ready
 - Tags: none
-- Depends on: M3-03
+- Depends on: M3-03, M3-09
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 2, 3, 5),
   `docs/decisions/0014-reverse-search-engines-and-upload-policy.md` (decision 6),
   `docs/DATA-SOURCES.md` (Wayback rows), `docs/dev/DEV-SETUP.md` (cloud network notes),
@@ -22,8 +22,10 @@ carries what its page and image state about credit and AI generation, so `ORIGIN
 - `scripts/firstseen.py` (new CLI), `irr_common/firstseen_model.py` (pydantic only, loadable by
   `board.py`), `irr_common/wayback.py` (new: CDX and availability queries through
   `irr_common.http`, parsing, base-32 SHA-1 comparison).
-- `irr_common/gates/firstseen.py`: `register_families("irr.firstseen/1", {"firstseen"})`;
-  predicates are M3-06, the origin resolver M3-09.
+- `irr_common/gates/firstseen.py`: `register_families("irr.firstseen/1", {"firstseen"})` and the
+  origin resolver with group `irr.match/1` (one candidate cited through match and firstseen
+  counts once, B-065) through M3-09's API: a candidate or `earliest` → `domain:` of its page
+  fetch item's final URL; anything else None. Predicates are M3-06.
 - Recorded responses `tests/fixtures/http/wayback/` written from the CDX README format with
   synthetic URLs (offline tests); real recordings come from a local machine in M3-08 (cloud
   sessions cannot reach `web.archive.org`, backlog B-009).
@@ -42,16 +44,20 @@ firstseen.py --run DIR --match PATH [--out PATH] [--offline]
 - `--match`: a recorded `irr.match/1` output of this run. Candidates of every class except
   `different` and `undecodable` are dated.
 - Wayback lookups per candidate (at most 100 candidates, one request per second):
-  - image: `GET https://web.archive.org/cdx/search/cdx?url=<image_url>&output=json&fl=timestamp,statuscode,digest&filter=statuscode:200&limit=50`
-    (earliest first); the earliest row whose `digest` equals the fetch item's `sha1_base32`
-    gives `archived_at`;
+  - image: `GET https://web.archive.org/cdx/search/cdx?url=<image_url>&output=json&fl=timestamp,statuscode,digest&filter=statuscode:200&filter=digest:<sha1_base32>&limit=1`
+    (earliest first): the row gives `archived_at`; when it is empty, a second query without the
+    digest filter and `limit=1` tells `digest_mismatch` (captures exist, none of these bytes)
+    from `none`;
   - page: the same query for `page_url` with `limit=1` gives `page_first_archived_at`;
   - when the CDX call fails (429, reset, timeout) after the client's retries, the availability
     API `https://archive.org/wayback/available?url=<url>&timestamp=19960101` is asked for the
     page only (it returns one closest capture and no digest, so it can give
     `page_first_archived_at` but never `archived_at`), and the candidate gets
     `archive_status: "unavailable"` (B-009). "Unavailable" and "no capture" stay distinct.
-- `inputs`: the match envelope and each fetch envelope it names.
+- `inputs`: the match envelope and each fetch envelope it names. A candidate's page and image
+  fetch items are joined by `candidate_id` (`requested_url` is redacted and cannot be a key).
+- These are documented API calls, not page fetches: `robots.txt` applies to `fetch.py` (ADR-0014
+  decision 6), not here.
 - Default `--out`: `timeline/firstseen-<sha8>.json`.
 
 ```python
@@ -79,7 +85,7 @@ class Earliest(BaseModel):
 
 class FirstseenResult(BaseModel):
     candidates: list[TimelineCandidate]  # sorted by (archived_at or "~", id)
-    earliest: Earliest | None  # ADR-0016 section 2: NEAR_DUP classes only
+    earliest: Earliest | None  # ADR-0016 section 2: copies showing the whole subject
     rules_sha256: str  # copied from the fetch envelopes (one value, else exit 2)
     wayback: Literal["cdx", "availability_only", "offline"]
 ```
@@ -92,9 +98,10 @@ class FirstseenResult(BaseModel):
 2. A recorded CDX reset falls back to the availability API: `page_first_archived_at` from its
    closest snapshot, `archive_status: unavailable`, `wayback: availability_only`, never
    `archived_at`.
-3. `earliest` is the `NEAR_DUP`-class candidate with the smallest `archived_at` (ties by ID); an
-   `edited` candidate is dated but never `earliest`; no dated `NEAR_DUP` candidate → `earliest:
-   null`.
+3. `earliest` is the candidate with the smallest `archived_at` among `identical`,
+   `recompressed`, `resized`, and `crop` with `covers_subject` (ties by ID); an `edited`, a
+   `near_duplicate` and a crop smaller than the subject are dated but never `earliest`; no such
+   dated candidate → `earliest: null` (ADR-0016 section 2).
 4. `earliest` carries the attributions and AI statements of its page and image fetch items;
    `rules_sha256` is copied from them, and fetch envelopes with different rule hashes are exit 2.
 5. Declared dates and page captures are recorded but never set `archived_at` (a page date in

@@ -39,6 +39,16 @@ The runbook covers, on native Windows and on Linux (a local container when input
    response, recorded with `record_dir` for the offline tests (secrets stripped).
 7. If not done in M3-11: the IPTC term check (B-057) from the local machine.
 
+## Interface
+
+Runbook `docs/dev/validation/M3-08-validate-provenance.md` (template in
+`docs/dev/validation/README.md`); inputs in the git-ignored `validation-media/M3-08/`; results
+tables: cases (Platform, case, fact-check link, verdict, key gates, class and `archive_status` of
+the named copy), thresholds (copy, relation, PSNR, inliers, local-difference area, class),
+archive cost (copy, image capture with matching digest, page capture, declared date), and
+`LOCAL_EDIT` risk (subjects that are originals but get `LOCAL_EDIT` from an archived edited
+variant).
+
 ## Acceptance criteria
 
 1. The runbook lists exact commands for both platforms, what to look at in each output, and a

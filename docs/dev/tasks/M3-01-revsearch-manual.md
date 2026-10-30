@@ -20,6 +20,8 @@ here. Candidates are leads: they carry no gate tags and cannot be cited as `comp
 
 - `scripts/revsearch.py` with subcommands `links` and `import` (the `api` subcommand is M3-05).
 - `irr_common/revsearch_model.py` (pydantic only).
+- `irr_common/media.py`: `reencode_without_metadata(image, out, *, quality=90, max_side=2048)`
+  (new: oriented pixels, RGB, JPEG, no EXIF, XMP, ICC or other segments; also used by M3-05).
 - `irr_common/gates/revsearch.py`: `register_families("irr.revsearch/1", ())` (no families) and
   no predicates; the origin resolver is added by M3-09.
 - `data/search-engines.json` (new): per engine (`google-lens`, `bing`, `yandex`, `tineye`) the

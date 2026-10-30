@@ -36,6 +36,15 @@ so later milestones add cases without new test code.
 - Docs: `cases/README.md` (the new fields), `docs/TESTING.md` ("Regression cases" names the
   runner).
 
+## Interface
+
+```
+uv run scripts/dev/run_case.py cases/<id> [--keep RUN_DIR]
+```
+
+Exit 0 when the verdict, key gates and every checkpoint match, 1 with the first mismatch
+(file, pointer, expected, found), 2 for a malformed `case.json`.
+
 ## Acceptance criteria
 
 1. `uv run pytest tests/test_cases.py` runs `ooc-0001` offline and reaches `OUT_OF_CONTEXT`
@@ -43,8 +52,9 @@ so later milestones add cases without new test code.
 2. Checkpoints: `match.py` classes the earlier copy `recompressed` (or another `NEAR_DUP`
    class) and ranks it first; `firstseen.py` sets its `archived_at` from the digest-matched CDX
    row; the item's origin is derived (`domain:example.org`).
-3. Changing the claim's time to after the archived copy plus 24 hours yields `UNVERIFIED` (a
-   second claim variant in the same case, or a second case `ooc-0001b`).
+3. Moving the claim's start to less than 24 hours after the archived copy's `archived_at`
+   yields `UNVERIFIED` (no `EARLIER_COPY`; a second claim variant in the same case, or a second
+   case `ooc-0001b`).
 4. The runner fails with a clear message when a checkpoint fails, naming the file and pointer.
 5. No network: the test passes with socket connections and DNS lookups made to fail (the
    autouse guard of `tests/test_irr_common_http.py`, moved to a shared fixture for this test),

@@ -2,7 +2,7 @@
 
 - Status: ready
 - Tags: none
-- Depends on: M3-01
+- Depends on: M3-01, M3-02
 - Read first: `docs/decisions/0014-reverse-search-engines-and-upload-policy.md` (decisions 3-5),
   `docs/DATA-SOURCES.md` (TinEye and Cloud Vision rows), `irr_common/http.py`
   (`SECRET_PARAMS`, header redaction), `irr_common/revsearch_model.py` (M3-01),
@@ -29,7 +29,6 @@ ADR-0014 drops browser automation.
   stripped; `live` tests for each engine, skipped without a key.
 - `docs/DATA-SOURCES.md`: TinEye and Cloud Vision rows with endpoints, cost, upload behaviour
   and the date checked; `api.tineye.com` noted as not on the cloud allowlist.
-- PLAN line renamed: "M3-05 `revsearch.py` API mode (TinEye, Google Cloud Vision)".
 
 ## Interface
 

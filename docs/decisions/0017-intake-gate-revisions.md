@@ -86,7 +86,9 @@ size condition: C2PA region-of-interest assertions are rare, and a signed genera
 (Google Photos' `c2pa.deleted` with a composite type) is a content change whatever its size.
 A store with both an AI-generated root and a later generative edit gets `C2PA_AI` and
 `C2PA_AI_EDIT`; `AI_GENERATED` takes precedence (8.3). A generative edit already blocks
-`C2PA_CAPTURE` (decision 1), so the two never come from one record.
+`C2PA_CAPTURE` (decision 1), so the two never come from one record. The other half of B-049, a
+signed capture together with `LOCAL_EDIT` from matching, is a conflict pair (ADR-0016
+section 4).
 
 ### 5. A trusted AI declaration in an incomplete summary is `META_AI`
 

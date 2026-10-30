@@ -57,8 +57,11 @@ subject); the board needs no such tracing for `read` items.
 A `read` item must cite one of:
 
 - a **fetched file** with a `.txt` suffix (a page's visible text), or
-- a **recorded output** (`.json`, any schema except the board's own) of this run, quoted inside
-  one string value, as today.
+- a **recorded output** (`.json`) of this run, quoted inside one string value, as today, except
+  the board's own schemas and the four M3 schemas `irr.revsearch/1`, `irr.fetch/1`,
+  `irr.match/1` and `irr.firstseen/1`: their strings are URLs the agent chose, engine reports or
+  excerpts of pages, so a quote of them would give an agent-chosen string an outside origin. What
+  a page states is quoted from its fetched `.txt`; what a script measured is cited as `computed`.
 
 Anything else is refused at add time (exit 2) and reported by `check` as `READ_NOT_FETCHED`: a
 `.txt` the agent wrote, an edited or wrapped copy of an output (B-062, B-064), a page saved by
@@ -71,15 +74,29 @@ An item citing a fetched file, or an object of an output schema that records a s
 declared origins, ADR-0011 decision 6):
 
 - for a fetched file: `domain:<registrable domain>` of the final URL of the fetch item that lists
-  it (`irr_common.origin.normalize_origin`, the same Public Suffix List snapshot);
+  it (`irr_common.origin.normalize_origin`, the same Public Suffix List snapshot). File names
+  include the final URL (`pages/<sha256 of body>-<sha8 of final URL>.txt`), so identical bodies
+  from two sites are two files with two origins. A page fetched from the Wayback Machine derives
+  `domain:archive.org`: the archive, not the original publisher, is the source of that copy;
 - for an output object: the schema registers an origin resolver
   (`register_origin_resolver(schema, fn)`: the object at the item's pointer → an origin, or
   None), applied to the cited object: `irr.match/1` and `irr.firstseen/1` derive
   `domain:<…>` from the candidate's page URL (M3-03, M3-04); `irr.revsearch/1` derives the
   engine that reported the candidate, `service:<engine>`, or `agent` for an imported list
-  (ADR-0014 decision 5). A pointer at which
-  the resolver returns None (for example the whole result) leaves the origin as typed, but such
-  an item then cannot carry the schema's gate tags (the predicates tag single candidates only).
+  (ADR-0014 decision 5). The page URL a resolver uses is the **final URL of the page's own fetch
+  item** (joined by candidate ID), never a URL typed in an import list and never the image's
+  host (a CDN such as `twimg.com` is not the publisher); a candidate whose page was not fetched
+  resolves to None.
+- An item citing a schema with a resolver at a pointer where it returns None (the whole result,
+  a field inside a candidate, a candidate without a fetched page) is **refused**, whatever its
+  kind: an agent-typed origin there would count as an independent source.
+- `board.py evidence add` fills a derived origin when `--origin` is omitted; a given origin
+  must equal it.
+- **One group per measurement** (B-065): schemas with a resolver declare a group, as declared
+  origins do (`register_origin(..., group=...)`): `irr.firstseen/1` counts in the
+  `irr.match/1` group, so a `computed` item on a candidate's match record and one on its
+  firstseen record form one group (label `schema:irr.match/1`) per target, direction and
+  derived origin.
 
 Social platforms count as one origin per registrable domain (`domain:x.com`), not per account:
 deriving `account:` keys from URL paths needs a hand-kept table of platform URL forms, which
@@ -91,18 +108,26 @@ a fetched file. Docs/dev/IDEAS.md I-001 stays parked with this as its trigger.
 
 `observed` and `inferred` items must carry origin `agent` (EVIDENCE-RULES section 5 already
 defines `agent` as "the agent's own observations and inferences"); another origin is refused at
-add time and reported as `ORIGIN_MISMATCH` (B-030). All of the agent's own evidence on one
+add time and reported as `ORIGIN_MISMATCH` (B-030). Where the cited file has a declared or
+derived origin, that origin wins (an `observed` item citing `intake.json` carries `subject`, as
+today). All of the agent's own evidence on one
 target and direction therefore forms one group per kind.
 
 ### 5. Merges need a file that shows both origins
 
-`board.py origins merge --into A --from B --file F` requires `F` to be a recorded output or a
-fetched file whose derived origins (section 3, over every object the schema's resolver can read,
-and for a fetched file the origin of its fetch item) include both canonical origins `A` and `B`,
-for example a `match.json` that classifies a candidate of `A` and one of `B` as near-duplicates
-of each other, or a fetch output listing pages of both. A merge of origins that no file connects
-is refused (exit 2) and reported by `check` as `MERGE_UNSUPPORTED` (B-029). `subject` and
-`agent` cannot be merged with anything.
+`board.py origins merge --into A --from B --file F --pointer P` requires one object of a
+recorded output that links the two origins (B-029):
+
+- an `irr.fetch/1` item whose requested URL is on one origin and whose final URL, after the
+  server's redirects, is on the other (one site serves the other's page), or
+- two candidates of one `irr.match/1` record (cited at `/result`), one per origin, both of a
+  `NEAR_DUP` class: both sites carry copies of the same picture.
+
+Other files are refused (exit 2) and reported by `check` as `MERGE_UNSUPPORTED`; `subject` and
+`agent` cannot be merged with anything. **Merges apply only to supporting items:** contradicting
+items keep their own origins. A copy of the same picture does not show that two sites copied
+each other's statement, so merging cannot be allowed to weaken a contradiction; it can still
+reduce support that rests on copies.
 
 ### 6. `META_AI` corroboration needs an outside source
 
@@ -129,7 +154,7 @@ fractions, circled digits), which are kept as they are, so "10²" no longer matc
 ## Consequences
 
 - EVIDENCE-RULES sections 3, 4, 5, 8.1 (step 2), 8.3 (step 0), 9 and 10 change; new violation
-  codes `READ_NOT_FETCHED` and `MERGE_UNSUPPORTED`; I13 (a `read` item cites a fetched file or
+  codes `READ_NOT_FETCHED`, `ORIGIN_UNRESOLVED` and `MERGE_UNSUPPORTED`; I13 (a `read` item cites a fetched file or
   a recorded output) and I14 (an item citing a fetched file or a resolvable object carries the
   derived origin) are added. Implemented by M3-09 after `fetch.py` exists (M3-02).
 - The strict xfails of B-062, B-063 and B-064 become passing tests;

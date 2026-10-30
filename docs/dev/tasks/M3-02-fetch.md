@@ -2,7 +2,7 @@
 
 - Status: ready
 - Tags: none
-- Depends on: M3-00
+- Depends on: M3-01
 - Read first: `docs/decisions/0014-reverse-search-engines-and-upload-policy.md` (decisions 5-6),
   `docs/decisions/0015-fetched-files-and-derived-origins.md` (sections 1-3),
   `docs/SCRIPT-CONTRACT.md` (sections 3, 4, 8, 9), `irr_common/http.py`, `irr_common/origin.py`,
@@ -39,7 +39,15 @@ from a text the agent wrote (B-027).
   `is-it-really-real`, cached per host for 24 hours through `HttpClient` (4xx: all allowed;
   5xx or transport error: all disallowed).
 - `data/ai-statements.json` and `data/attribution-rules.json` (new, closed rule lists, ADR-0016
-  section 3), listed in `data/README.md` with source and licence.
+  section 3), listed in `data/README.md` with source and licence. Format of both:
+  `{"schema": "irr.text-rules/1", "version": 1, "rules": [{"id": "...", "pattern": "...",
+  "negations": ["..."]}]}`; `pattern` and each negation are Python regular expressions matched
+  case-insensitively on whole words of the visible text after `strip_invisible`; a match is
+  dropped when a negation matches within the 40 characters before it (for example "not",
+  "no", "fake claim that" before "AI-generated"). First rules: "AI-generated", "generated
+  (with|by) AI", "made with AI", "created (with|using) (Midjourney|DALL·E|Stable Diffusion|
+  Firefly|Sora|Imagen)", platform AI labels; credits: "Photo:", "Photograph by", "©", "Credit:",
+  "Courtesy of".
 - `irr_common/gates/fetch.py` (new): `register_origin_resolver("irr.fetch/1", ...)` is added by
   M3-09; this task only registers no families and no predicates for `irr.fetch/1`.
 - Tests `tests/test_fetch.py`, `tests/test_irr_common_visible_text.py`,
@@ -61,9 +69,14 @@ fetch.py --run DIR (--url URL ... | --candidates PATH [--top N]) [--out PATH] [-
   each item keeps its `candidate_id`, and an image item the page it was found on (`found_on`).
   Duplicates are fetched once.
 - Default `--out`: `pages/fetch-<first 8 hex of sha256 of the sorted requested URLs>.json`.
-- Files: page bodies `pages/<sha256>.html`, visible text `pages/<sha256>.txt` (named after the
-  HTML body's sha256), images `pages/images/<sha256>.<ext>` (`ext` from the sniffed type,
+- Files are named by the body's sha256 and the first 8 hex of the sha256 of the final URL, so
+  one body served by two sites gives two files with two origins (ADR-0015 section 3): page
+  bodies `pages/<sha256>-<url8>.html`, visible text `pages/<sha256>-<url8>.txt`, images
+  `pages/images/<sha256>-<url8>.<ext>` (`ext` from the sniffed type,
   `irr_common.media.sniff_media_type`). Other content types are not stored.
+- Image metadata (creator, credit, AI declarations) is read with `irr_common.metadata`
+  (exiftool, Pillow fallback) without decoding pixels; images over the pixel limit of
+  `irr_common.media` are stored and listed but their metadata is not read (note).
 
 Result model (`irr_common/fetch_model.py`):
 
@@ -130,7 +143,8 @@ class FetchResult(BaseModel):
 
 Limits: page body 5 MiB, image body 25 MiB (exit status per item `too_large`, never exit 4 for
 the whole call), visible text 1,000,000 characters (`text_truncated`), 50 URLs per call, one
-request per second per host, deadline 60 s per call. Exit codes: 0 when the envelope is written
+request per second per host, deadline 60 s per HTTP call (one URL with its redirects; the whole
+CLI is bounded by the URL count). Exit codes: 0 when the envelope is written
 (also when items failed: their `outcome` says why), 2 bad arguments or a candidates file that is
 not a recorded `irr.revsearch/1` output, 3 offline miss for every URL, 4 only for an `--out`
 refused by `RunDir.output_path`.

@@ -98,7 +98,7 @@ M3-00 designs `EARLIER_COPY` and its tolerance.
 
 ## I-003 A composite with AI elements as a manipulation signal
 
-- Status: taken up in M3-00 (backlog B-049; direction approved by the maintainer on
+- Status: taken up in M3-11, placed by M3-00 (backlog B-049; direction approved by the maintainer on
   2026-10-27: tag `C2PA_AI_EDIT`, a `MANIPULATED` gate, ADR-0013 section 2); M2-08 found a
   real signed composite (B-049)
 - Origin: M2-00 (ADR-0013, section 2)

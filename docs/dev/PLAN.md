@@ -56,8 +56,8 @@ Specs and decisions: `docs/dev/tasks/M3-00-expand-m3-specs.md`; ADR-0014 to ADR-
 listed in the order they run (IDs stay stable).
 
 - [ ] M3-00 [ARCH] Expand M3 specs (engine strategy, upload policy, match thresholds, timeline rules)
-- [ ] M3-02 `fetch.py` safe page fetching, visible-text extraction, date extraction
 - [ ] M3-01 `revsearch.py` manual mode (search links, result import)
+- [ ] M3-02 `fetch.py` safe page fetching, visible-text extraction, date extraction
 - [ ] M3-11 Intake gate revisions: `C2PA_AI_EDIT`, clean capture stores, normalised source types (ADR-0017)
 - [ ] M3-09 Board: read evidence cites fetched files; derived origins; merges; quote rules (ADR-0015)
 - [ ] M3-03 `match.py` candidate ranking, classification, diff masks
@@ -164,7 +164,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [x] B-040 (M1-07) [ARCH] NFKC changes numbers in quotes ("10²" matches "102"), and an 8-character quote may consist only of punctuation or invisible characters; decide whether the quote minimum counts letters and digits and whether NFKC applies to digits - by: M3-00 (placed in M3-09 (ADR-0015))
 - [ ] B-041 (M1-07) [ARCH] A time, place or event statement filed as a claim of kind `other` escapes the `AUTHENTIC` requirement (I10); only `SKILL.md` can steer this (with B-017) - by: M6-01
 - [x] B-042 (M1-07, M1-08) [ARCH] Align `docs/EVIDENCE-RULES.md` with the code: section 4 quotes come from `.txt` or `.json` only (`.html` and `.md` are refused; `fetch.py` stores visible text as `.txt`; refusal kept by the maintainer 2026-10-27, walkthrough Q9); section 7 and ADR-0007 say predicates see the target claim's value (`GateContext.claim_value`), not the board's claims; optionally, the section 9 rationale states that evidence or merges deleted from `board.json` by hand are not detected (every such state is reachable through the CLI) - by: M2-00 (placed in M2-12)
-- [x] B-043 (M1-07) `EARLIER_COPY` can be computed only for items whose target is a time claim with a value (the predicate sees the value, not the claim's kind or text): the M3-00 predicate spec states this and `SKILL.md` tells the agent to give time claims a value - by: M3-00 (placed in M3-06)
+- [x] B-043 (M1-07) `EARLIER_COPY` can be computed only for items whose target is a time claim with a value (the predicate sees the value, not the claim's kind or text): the M3-00 predicate spec states this and `SKILL.md` tells the agent to give time claims a value - by: M3-00 (placed in M3-06; the `SKILL.md` half with B-017, M6-01)
 - [x] B-044 (M1-07) `GateContext.target` still gives predicates the target's ID (section 7 allows it); review with the first production predicate whether any needs more than telling claims from hypotheses - by: M2-00 (placed in M2-07: kept (ADR-0013))
 - [ ] B-045 (M1-08) `board.py rank` lists each detector group at its own strength but does not show that the detector cap reduced their total (two groups of 3 count as `ln 5`, not `ln 9`); show it in the summary (`detector_contribution` is already in `rank --json`) - by: any
 - [ ] B-046 (M2-00, ADR-0011) Decide whether `report.py` re-runs `intake.py` and compares the gate-relevant fields (C2PA state and source types, AI declarations) with the cited `intake.json`; `verdict` does not re-run intake - by: M6-00

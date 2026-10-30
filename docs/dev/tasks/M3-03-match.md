@@ -2,7 +2,7 @@
 
 - Status: ready
 - Tags: none
-- Depends on: M3-02
+- Depends on: M3-02, M3-09
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 1, 5),
   `irr_common/perceptual.py`, `irr_common/media.py`, `irr_common/fetch_model.py` (M3-02),
   `docs/SCRIPT-CONTRACT.md` (sections 1, 7, 9), `docs/TESTING.md` ("Synthetic media fixtures")
@@ -22,14 +22,18 @@ which copy came first.
   map; OpenCV and numpy). OpenCV (`opencv-python-headless`, pinned exactly) joins
   `pyproject.toml`, the `irr_common` import allowlist (`tests/test_irr_common_imports.py`) and the
   header of `match.py`; `board.py` does not load `align.py`.
-- `irr_common/perceptual.py`: `is_flat(image) -> bool` and `phash` returning None for a flat
-  picture (B-054; `intake.py` records `phash: null` from then on, `ImageInfo.phash` becomes
-  optional).
-- `irr_common/gates/match.py`: `register_families("irr.match/1", {"match"})`; the `NEAR_DUP`
-  predicate is M3-06, the origin resolver M3-09.
+- `irr_common/perceptual.py`: `is_flat(image) -> bool` (B-054); `phash` is unchanged
+  (keyframe deduplication and the intake and keyframes records keep a hash for every picture).
+- `irr_common/gates/match.py`: `register_families("irr.match/1", {"match"})` and the origin
+  resolver with group `irr.match/1` through M3-09's `register_origin_resolver` (a candidate →
+  `domain:` of its page fetch item's final URL; anything else None) and merge links (at
+  `/result`: every pair of distinct resolved origins of two `NEAR_DUP`-class candidates,
+  ADR-0015 section 5). The `NEAR_DUP` predicate is M3-06.
 - Synthetic fixtures in `tests/fixtures/make_fixtures.py`: the camera picture resized,
   recompressed at quality 60, cropped to 50 % and rotated 1°, with a local paste of 3 % area, with
-  a global colour shift, a flat grey picture, an unrelated picture.
+  a global brightness shift of +5 levels, a flat grey picture, an unrelated picture; each kept far
+  from the thresholds (the classes must not change between OpenCV builds on Linux, Windows and
+  macOS).
 - Tests `tests/test_match.py`, `tests/test_irr_common_align.py`.
 - Docs: ARCHITECTURE (inventory, `match/` in the run directory, the OpenCV import note),
   DATA-SOURCES (OpenCV row: version, licence Apache-2.0).
@@ -70,7 +74,8 @@ class Alignment(BaseModel):
     scale: float  # candidate -> subject, 4 decimals
     rotation_deg: float  # 2 decimals
     overlap: float  # share of the larger picture covered, 4 decimals
-    psnr_db: float  # luminance over the overlap, 2 decimals
+    covers_subject: bool  # the subject lies inside the candidate
+    psnr_db: float  # luminance over the overlap (unflagged blocks for `edited`), 2 decimals
     inliers: int
 
 
@@ -85,8 +90,9 @@ class MatchCandidate(BaseModel):
     id: str  # "M1", "M2", ... in input order
     image: InputRef  # the fetched image file
     fetch: InputRef  # the irr.fetch/1 envelope that lists it
-    page_url: str | None  # the fetch item's `found_on`: the page of the revsearch
-    # candidate the image came from; None for a bare image URL
+    candidate_id: str | None  # the revsearch candidate (fetch item `candidate_id`)
+    page_url: str | None  # final URL of the same candidate's page fetch item, if fetched
+    # (joined by candidate_id); never a URL typed in an import list
     image_url: str  # final URL of the image fetch
     cls: MatchClass  # JSON key "class"
     keyframe: int | None
@@ -104,8 +110,15 @@ class MatchResult(BaseModel):
     tools: dict[str, str]  # numpy, opencv, pillow versions (B-055)
 ```
 
+Classes follow ADR-0016 section 1 in three steps: geometry (relation, inliers, overlap,
+`covers_subject`) without looking at differences; the local difference on the aligned overlap;
+then the first class of the table whose condition holds, PSNR for `edited` taken over the
+unflagged blocks only. For a video subject a candidate keeps the first class of that table any
+keyframe reaches (the table's order is the ranking).
+
 Thresholds (ADR-0016 section 1, module constants with the ADR named in their comment): PSNR
-30 dB (`recompressed`, `resized`), 28 dB (`crop`), aspect tolerance 1 %, crop overlap 20-95 %,
+30 dB (`recompressed`, `resized`), 28 dB (`crop`, `edited`), aspect tolerance 1 %, similarity
+overlap at least 20 %,
 rotation 2°, ORB 2000 features, RANSAC reprojection 3 px with a fixed OpenCV RNG seed (0) and
 at least 25 inliers, block 16 px at 512 px long side, block threshold 3 x median + 8, region
 0.5-50 %, pHash <= 8, dHash <= 10, flat AC/DC energy below 1e-6.
@@ -115,15 +128,16 @@ at least 25 inliers, block 16 px at 512 px long side, block threshold 3 x median
 1. Each synthetic fixture gets its class: same file `identical`; quality-60 copy
    `recompressed`; resized `resized`; 50 % crop rotated 1° `crop`; local paste `edited` with a
    mask, bbox around the paste and area within ±0.5 % of the pasted share; unrelated
-   `different`; a global colour shift `recompressed` or `resized`, never `edited` (the median
-   term discounts it).
+   `different`; the +5 brightness shift `recompressed`, never `edited` (the median term
+   discounts it). The 50 % crop has `covers_subject` false when the candidate is the crop, true
+   when the subject is.
 2. Flat pictures (B-054): a flat grey candidate has `phash_distance: null`, `flat: true`, and
-   never `near_duplicate`; the same grey re-encoded is `recompressed`; `perceptual.phash`
-   returns None for it and `intake.py` writes `phash: null`.
+   never `near_duplicate`; the same grey re-encoded is `recompressed`; `perceptual.phash` and the
+   keyframes deduplication are unchanged (a black-frame video still deduplicates).
 3. A candidate the hashes call similar but that cannot be aligned (a mirrored copy) is
    `near_duplicate`.
-4. Video subject: candidates are compared with each keyframe; the best class and its keyframe
-   index are recorded.
+4. Video subject: candidates are compared with each keyframe; the class that comes first in the
+   table and its keyframe index are recorded.
 5. Tracing: `inputs` list the subject, intake and each fetch envelope; the output traces to the
    subject; each candidate names its fetch envelope and image file with sha256 (B-047).
 6. A non-image body, or one over the pixel limit, is `undecodable`, not an exit.
@@ -134,6 +148,8 @@ at least 25 inliers, block 16 px at 512 px long side, block threshold 3 x median
    unrelated.
 9. Exit codes: 2 for a `--fetch` file that is not a recorded `irr.fetch/1` output, 3 when OpenCV
    is not installed (with the install hint), 4 for a refused `--out`.
+10. A candidate whose page was not fetched has `page_url: null`, and the resolver gives None for
+    it (an item citing it is refused by the board, M3-09).
 
 ## Out of scope
 
