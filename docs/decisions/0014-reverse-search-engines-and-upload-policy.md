@@ -1,6 +1,7 @@
 # 0014. Reverse image search: manual links by default, official APIs behind an upload opt-in, no browser automation
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
 
 ## Context

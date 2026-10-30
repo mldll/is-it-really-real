@@ -40,7 +40,7 @@ Each with the reason it was not chosen.
 | [0011](0011-output-ledger.md) | Script outputs are tied to script runs and to the subject; families are declared per schema | accepted |
 | [0012](0012-predicate-errors-unverified.md) | A failing gate predicate makes the verdict UNVERIFIED | accepted |
 | [0013](0013-c2pa-and-metadata-gates.md) | C2PA tags need a trusted signer; intake tags are computed per subject file; the conflict check reads every kind | accepted |
-| [0014](0014-reverse-search-engines-and-upload-policy.md) | Reverse image search: manual links by default, official APIs behind an upload opt-in, no browser automation | proposed |
-| [0015](0015-fetched-files-and-derived-origins.md) | Read evidence cites fetched files; origins of outside sources come from recorded URLs | proposed |
-| [0016](0016-matching-timeline-and-provenance-tags.md) | Match classes, archive-backed first-seen times and the provenance tags | proposed |
-| [0017](0017-intake-gate-revisions.md) | Intake gates after real files: a signed generative edit is a manipulation, capture needs a clean store | proposed |
+| [0014](0014-reverse-search-engines-and-upload-policy.md) | Reverse image search: manual links by default, official APIs behind an upload opt-in, no browser automation | accepted |
+| [0015](0015-fetched-files-and-derived-origins.md) | Read evidence cites fetched files; origins of outside sources come from recorded URLs | accepted |
+| [0016](0016-matching-timeline-and-provenance-tags.md) | Match classes, archive-backed first-seen times and the provenance tags | accepted |
+| [0017](0017-intake-gate-revisions.md) | Intake gates after real files: a signed generative edit is a manipulation, capture needs a clean store | accepted |

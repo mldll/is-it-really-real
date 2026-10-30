@@ -55,7 +55,7 @@ Task specs and runbooks: `git show 6b99bd6:docs/dev/tasks/` and
 Specs and decisions: `docs/dev/tasks/M3-00-expand-m3-specs.md`; ADR-0014 to ADR-0017. Tasks are
 listed in the order they run (IDs stay stable).
 
-- [ ] M3-00 [ARCH] Expand M3 specs (engine strategy, upload policy, match thresholds, timeline rules)
+- [x] M3-00 [ARCH] Expand M3 specs (engine strategy, upload policy, match thresholds, timeline rules)
 - [ ] M3-01 `revsearch.py` manual mode (search links, result import)
 - [ ] M3-02 `fetch.py` safe page fetching, visible-text extraction, date extraction
 - [ ] M3-11 Intake gate revisions: `C2PA_AI_EDIT`, clean capture stores, normalised source types (ADR-0017)

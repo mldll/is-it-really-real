@@ -1,6 +1,7 @@
 # 0015. Read evidence cites fetched files; origins of outside sources come from recorded URLs
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
 
 ## Context
