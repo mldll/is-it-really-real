@@ -210,7 +210,8 @@ def declared_origin(schema: str) -> str | None:
 
 def origin_group(schema: str) -> str | None:
     """The group that items citing `schema` count in (a schema name), or None without a
-    declared origin (then `computed` items group by cited file, other items by kind)."""
+    declared origin (then `computed` and `detector` items group by family, other items by kind;
+    `board_rules.group_label`)."""
     importlib.import_module("irr_common.gates")
     declared = _ORIGINS.get(schema)
     return declared[1] if declared else None

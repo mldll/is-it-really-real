@@ -20,14 +20,16 @@ The conditions (EVIDENCE-RULES section 7):
   root has a `c2pa.created` action with an AI-generated source type.
 - `C2PA_CAPTURE`: a `Trusted` store whose active manifest has a `c2pa.created` action with a
   capture source type, and no AI-involved source type in any action of any manifest of the
-  store; for a claim target the signed time or place must also match the claim's value.
+  store; for a claim target the signed time or place must also match the claim's value. The
+  `parentOf` chain may end in a parent without a manifest (`open`) but must not be broken.
 - `META_AI`: an AI declaration in the file's own metadata, or an AI-generated `c2pa.created`
   action in a store that is not `Trusted`, or in a manifest of a `Trusted` store that has its
   own failure codes. Generative edits never count.
 
 No C2PA tag comes from a summary that intake cut or partly refused (`truncated`, `dropped`), or
 whose chain cannot be walked (more than `MAX_CHAIN` manifests, a fork or a cycle): a missing
-value could hide an AI source type or a failure. Imports the intake models and data tables
+value could hide an AI source type or a failure. `META_AI` still comes from such a summary: a
+cut can only hide a declaration, never add one. Imports the intake models and data tables
 only, never the C2PA SDK, Pillow or numpy, so `board.py` loads it without them.
 
 A tag says what the record shows, not that the picture is genuine or synthetic: a trusted

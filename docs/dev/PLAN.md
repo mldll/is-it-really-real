@@ -36,26 +36,19 @@ Task specs and runbooks: `git show f848765:docs/dev/tasks/` and
 
 - [x] M1-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
-## M2 Intake
+## M2 Intake - done 2026-10-30
 
-Specs and decisions: `docs/dev/tasks/M2-00-expand-m2-specs.md`; ADR-0010 to ADR-0013. Tasks are
-listed in the order they run (IDs stay stable).
+`intake.py` (`intake.json` + `intake.md`) with `irr_common` readers for hashes and thumbnails,
+EXIF/XMP/IPTC metadata (exiftool, Pillow fallback), C2PA manifests validated offline against
+bundled trust lists, JPEG fingerprints, and `keyframes.py` for video; every output is recorded
+in the run's output ledger and the board accepts only traced outputs with declared families and
+origins (ADR-0011). Gate predicates `C2PA_CAPTURE`, `C2PA_AI` and `META_AI` (ADR-0013), predicate
+errors give `UNVERIFIED` (ADR-0012), exiftool and ffmpeg in CI (ADR-0010). Real-file results:
+`docs/VALIDATION.md`; layout: `docs/ARCHITECTURE.md`; services: `docs/DATA-SOURCES.md`.
+Task specs and runbooks: `git show 6b99bd6:docs/dev/tasks/` and
+`git show 6b99bd6:docs/dev/validation/` (archived at milestone close).
 
-- [x] M2-00 [ARCH] Expand M2 specs (metadata fields, C2PA handling, gate predicates; bring exiftool/ffmpeg back into CI for the Linux and Windows jobs, see ADR-0005 and ADR-0006)
-- [x] M2-09 exiftool and ffmpeg in the Linux and Windows CI jobs (ADR-0010)
-- [x] M2-10 Output ledger, recording side (`RunDir.write_output`, ADR-0011)
-- [x] M2-01 Hashes and thumbnails (sha256, pHash, dHash)
-- [x] M2-02 Metadata extraction (EXIF/XMP/IPTC via exiftool, Pillow fallback)
-- [x] M2-03 C2PA manifest reading and validation
-- [x] M2-04 JPEG fingerprint (quantisation tables, estimated quality, recompression hints)
-- [x] M2-05 `keyframes.py` for video
-- [x] M2-06 `intake.py` orchestrator (`intake.json` + `intake.md`)
-- [x] M2-11 Board accepts only traced outputs; one group per output; families and origins declared per schema (ADR-0011)
-- [x] M2-12 Board rules for the first predicates: predicate errors, conflict scope, META_AI corroboration, pointers (ADR-0012, ADR-0013)
-- [x] M2-07 Gate predicates `C2PA_CAPTURE`, `C2PA_AI`, `META_AI`
-- [x] M2-08 [MAINTAINER] Validate intake on real photos, AI images and a video
-- [x] M2-13 C2PA summaries of real files: accept capitalised action names, stop counting manifest-less ingredients as refused
-- [ ] M2-99 Close milestone (harvest decisions and follow-ups, archive specs)
+- [x] M2-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M3 Provenance
 
@@ -125,8 +118,6 @@ the items targeted at their milestone.
 
 Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
 
-- [x] B-001 (M0-03) Refuse `--out` paths under the run's `input/` (new files can still be written there) - by: M1-06 (done in M1-06: `RunDir.output_path`)
-- [x] B-002 (M0-03) Reconcile `docs/SCRIPT-CONTRACT.md` section 3 (`--run DIR` "created if missing") with `RunDir.open` (requires an existing run) - by: M1-06 (done in M1-06: only `board.py init` creates a run)
 - [ ] B-003 (M0-03) `envelope.load_json` (was `_load_json`): add a size limit (recursion and digit-limit errors exit 2 since M1-01) - by: any
 - [ ] B-004 (M0-04) `irr_common.http`: pin the checked address for the connection (DNS rebinding) before fetching URLs from untrusted pages at scale - by: M3-02
 - [ ] B-005 (M0-04) `irr_common.http`: add an overall per-call deadline (`timeout_s` is per operation; `getaddrinfo` has none) if M3 fetching needs it - by: M3-00
@@ -173,6 +164,43 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-046 (M2-00, ADR-0011) Decide whether `report.py` re-runs `intake.py` and compares the gate-relevant fields (C2PA state and source types, AI declarations) with the cited `intake.json`; `verdict` does not re-run intake - by: M6-00
 - [ ] B-047 (M2-00, ADR-0011) Thumbnails and keyframe PNGs are not envelopes and not in the output ledger; an M3 output that measures them (match, revsearch uploads) traces to the subject only if it lists the keyframes or intake envelope among its `inputs` - by: M3-00
 - [ ] B-048 (M2-00 review) A time claim with a very long interval or a place claim with a very large radius is trivially `SUPPORTED` by one `C2PA_CAPTURE` item; consider a `check` warning or a `SKILL.md` rule on claim precision - by: M6-00
-- [ ] B-049 (M2-00, ADR-0013 section 2) [ARCH, direction approved 2026-10-27] Gate tag `C2PA_AI_EDIT` from `irr.intake/1` for a trusted generative edit (`compositeWithTrainedAlgorithmicMedia`, or an edit action with `trainedAlgorithmicMedia`) on a valid provenance chain, accepted by EVIDENCE-RULES 8.1 step 3 as a `MANIPULATED` gate; decide region-of-interest or edit-size conditions and the conflict with `C2PA_CAPTURE` together with `LOCAL_EDIT` - by: M3-00
+- [ ] B-049 (M2-00, ADR-0013 section 2) [ARCH, direction approved 2026-10-27] Gate tag `C2PA_AI_EDIT` from `irr.intake/1` for a trusted generative edit (`compositeWithTrainedAlgorithmicMedia`, or an edit action with `trainedAlgorithmicMedia`) on a valid provenance chain, accepted by EVIDENCE-RULES 8.1 step 3 as a `MANIPULATED` gate; decide region-of-interest or edit-size conditions and the conflict with `C2PA_CAPTURE` together with `LOCAL_EDIT`; a real sample (M2-08): a Pixel 10 Pro photo re-signed by Google Photos (Wikimedia Commons, CC BY 4.0), `Trusted`, `compositeWithTrainedAlgorithmicMedia`, action `c2pa.deleted` - by: M3-00
+- [ ] B-050 (M2-03, M2-08) [ARCH] Revisit bundling the C2PA interim trust list (not at all, or as a separate weaker tier; `data/c2pa/README.md`): in M2-08 every `Trusted` source was Google's, an Adobe export read `Valid` and OpenAI's `Invalid`; first check whether Adobe's and Truepic's signers are on the ITL (it would not change an expired certificate without a time stamp) - by: M3-00
+- [ ] B-051 (M2-08) [ARCH] A C2PA manifest without a time stamp is validated against the reading date, so a genuine file turns `Invalid` when its certificate ends (OpenAI sample: `signingCredential.expired` while signature and hashes verify); this sits badly with `docs/SCRIPT-CONTRACT.md` section 7 and with ADR-0013's "`Invalid` = broken signature or binding"; decide how to treat it - by: M3-00
+- [ ] B-052 (M2-08) [ARCH] A `Trusted` AI picture whose C2PA summary is incomplete (`dropped`, `truncated`) gets no AI tag at all: `C2PA_AI` needs a whole summary and `META_AI` does not cover a `Trusted` store without failure codes (M2-13 removed the two causes seen on real files); decide whether such a record yields `META_AI` - by: M3-00
+- [ ] B-053 (M2-08) `capture` reads `ExifIFD:DateTimeOriginal` only, so a phone video shows no capture time although `QuickTime:CreateDate` is in `tags` and `creation_time` in `keyframes.json`; decide whether and how to read the QuickTime time - by: M3-00
+- [ ] B-054 (M2-01, M2-08) pHash of a flat (solid-colour) picture is DCT rounding noise: it differs across platforms and grey levels (M2-08); `match.py` must not read it as a hash (e.g. report no pHash for near-zero AC energy) - by: M3-00
+- [ ] B-055 (M2-06) `ToolVersions` records no Pillow or numpy version, though `ImageInfo` hashes are reproducible only with the same Pillow build; add them if M3 matching compares hashes across runs - by: M3-00
+- [ ] B-056 (M2-06) `intake.clean_text` removes Cc, Cf, Zl and Zp only; other invisible characters (U+3164 Hangul filler, variation selectors, unassigned code points) pass; widen it with the M3 page-text rules - by: M3-00
+- [ ] B-057 (M2-00, M2-02) Check `data/ai-metadata.json` and `data/c2pa/source-types.json` against the IPTC Digital Source Type vocabulary (`cv.iptc.org`) from a machine that can reach it (unreachable from cloud sessions on 2026-10-27/28) - by: M3-00
+- [ ] B-058 (M2-07) [ARCH] `C2PA_CAPTURE` compares source types as exact URIs: an `https` or trailing-slash spelling of `compositeWithTrainedAlgorithmicMedia` on a trusted edit keeps the capture tag (`AUTHENTIC`); normalise IPTC URIs in the reader or the predicate, or let an unknown source type block the tag (with B-049). Strict xfail `test_capture_with_a_generative_edit_in_another_spelling_is_not_authentic` - by: M3-00
+- [ ] B-059 (M2-07) [ARCH] Only AI-involved source types block `C2PA_CAPTURE`: a declared `compositeSynthetic` or `algorithmicMedia` edit of a trusted capture still reaches `AUTHENTIC`; decide with `LOCAL_EDIT` and `C2PA_AI_EDIT` (B-049) what a signed non-capture source type in a capture's store means. Strict xfail `test_capture_with_a_declared_synthetic_edit_is_not_authentic` - by: M3-00
+- [ ] B-060 (M2-07) [ARCH] `C2PA_CAPTURE` ignores the health of the store's other manifests: a trusted capture listing a self-signed `parentOf` parent or `componentOf` part still reaches `AUTHENTIC` (a capture with any `parentOf` ingredient is itself odd); option: no capture tag when the active manifest has a `parentOf` ingredient or any ingredient has failures. Strict xfail `test_capture_listing_a_self_signed_parent_or_part_is_not_authentic` - by: M3-00
+- [ ] B-061 (M2-07) [ARCH] A signed `DateTimeOriginal` with its own zone wins over a disagreeing `OffsetTimeOriginal` (`signed_capture_spans`); option: drop both, or require them to agree. Strict xfail `test_signed_exif_time_whose_offset_field_disagrees_does_not_match` - by: M3-00
+- [ ] B-062 (M2-11) [ARCH] `cited_schema` comes from exact envelope parsing: a copy of a subject output with an edit that keeps its text (a header line, an extra key, a wrapper, a trailing NUL) is not recognised, so a `read` item quoting it escapes the declared origin and schema group (`META_AI` alone reached `AI_GENERATED`, `high`); needs a rule, e.g. a quote matching text of a recorded subject output inherits its origin; decide with B-064. Strict xfail `test_an_edited_copy_of_a_subject_output_cannot_corroborate_the_subject` - by: M3-00
+- [ ] B-063 (M2-12) [ARCH] An upstream re-run can turn a predicate error into `UNTRACED_ENVELOPE`: a `read` item quoting an output traced through an intermediate output re-traces as "known none" (stored and recomputed tags both empty, so no `GATES_CHANGED`) and the verdict is released; option: an error or untraced note on an item whose output traced when it was added stays blocking until a new run. Strict xfail `test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note` - by: M3-00
+- [ ] B-064 (M2-12) [ARCH] `META_AI` corroboration accepts any other canonical origin, also `agent` (a `read` item quoting the agent's own note) and an origin typed on a copy of the intake envelope wrapped in another `.json`, while ADR-0013 section 7 names "a page, account or service"; option: corroboration needs an attributable source (a traced fetch output) or excludes `agent`; decide with B-013, B-027 and B-062. Strict xfails `test_meta_ai_corroborated_by_the_agents_own_note`, `test_meta_ai_corroborated_by_a_wrapped_copy_of_the_intake_envelope` - by: M3-00
+- [ ] B-065 (M2-11) "One output, one family" covers `computed` items with identical bytes only: two recorded runs of a multi-family schema without a declared origin cited under two families, plus a `detector` and a `read` item, reached a ratio of 1200 from one measurement of one origin; each new schema measuring the subject declares origin `subject` (its schema group covers every kind), one measuring outside sources declares one family - by: M3-00, M4-00
+- [ ] B-066 (M2-13) `c2pa_read`: decide whether a recorded validation failure (`validation_status`, `validation_results`) of an ingredient without a manifest reaches `failure_codes` or `dropped`; today it is never read - by: M3-00
+- [ ] B-067 (M2-07) [ARCH] An agent can cite an intake record made without exiftool (Pillow fallback, fewer fields, possibly no XMP declaration) and so avoid the `META_AI` that would conflict with a signed capture; option: no `C2PA_CAPTURE` from a record with `metadata.extractor != "exiftool"`, or `verdict`/`report.py` re-runs intake (B-046). Strict xfail `test_conflict_escaped_by_citing_the_measurement_without_exiftool` - by: M6-00
+- [ ] B-068 (M2-07) [ARCH] A board with several subject files: citing one file's capture record gives `AUTHENTIC` while another file's record declares AI (EVIDENCE-RULES section 1 defines one image or one video); decide whether `init` refuses several images or the conflict check reads every subject file's record. Strict xfail `test_conflict_escaped_in_a_two_file_subject` - by: M6-00
+- [ ] B-069 (M2-08) `SKILL.md` sets time expectations for intake from M2-08 (about 2-3 s per photo, 5-6 s for a 30 s 1080p video; `docs/VALIDATION.md`, M2 Intake) - by: M6-01
+- [ ] B-070 (M2-08) Repeat the keyframes check on a real phone video panning across distinct scenes (M2-08 had one continuous shot; one keyframe per scene is shown only on a synthetic file with hard cuts) - by: M3-08
+- [ ] B-071 (M2-08) `intake.md` "metadata summary" reads "incomplete: 0 value(s) refused or cut" when a value was only cut (`truncated`, `dropped` 0); word it from both fields - by: any
+- [ ] B-072 (M2-02, M2-08) `run_tool` on Windows kills only the direct child on timeout (with a Chocolatey shim, exiftool's launcher and perl an inner process may survive), and the kill path has not run on a real tool on native Windows; use a Job object or `taskkill /T /F` if leftovers are seen, and exercise it in a Windows runbook or test - by: any
+- [ ] B-073 (M2-08) `test_generated_boards_reach_every_verdict[OUT_OF_CONTEXT]` failed once in a full local Windows run (message not kept), then passed in full runs, 3 reruns and 40 `PYTHONHASHSEED` values; keep the output if it recurs and find the cause - by: any
+- [ ] B-074 (M2-01) `media`: `ImageOps.exif_transpose` copies the decoded frame (a 200 Mpx RGB image peaks at about 1.2 GB); transpose in place if memory matters for intake or keyframes - by: any
+- [ ] B-075 (M2-02) `irr_common.tools`: the output-limit kill runs on the reader thread and could, in a very small window, signal a reaped and reused process group; move it to the main thread if the limit is ever hit routinely - by: any
+- [ ] B-076 (M2-02) The Pillow fallback misses the text chunks of an animated PNG after the pixel data (exiftool reads them) - by: any
+- [ ] B-077 (M2-05, M2-06) `keyframes.py --out` into a directory holding another video's `irr.keyframes/1` envelope overwrites its `kf-NNNN.png` (intake always uses `intake/keyframes/<sha8>/` and refuses sha8 collisions, so only a direct call can), and a failure after frames were moved into an existing directory leaves them there; refuse such an `--out` and clean up on failure - by: any
+- [ ] B-078 (M2-05) `doctor.py` reports ffmpeg as OK whatever its release; report one older than 5.1 (`keyframes.ffmpeg_version` refuses it with exit 3) - by: any
+- [ ] B-079 (M2-06) A failure while measuring a later subject file (an undecodable image, exit 2) leaves the earlier files' thumbnails and keyframes in `intake/` with no envelope naming them (not outputs; a rerun replaces them); consider removing them on failure - by: any
+- [ ] B-080 (M2-06) `board_store.subject_file` error messages echo the `--file` argument uncleaned (the caller's own argument, not file text); clean it like `intake._shown` if such messages ever carry untrusted text - by: any
+- [ ] B-081 (M2-10) `RunDir.output_path` does not refuse `board.json` (only `board.py verdict` and `intake.py` guard it), so a script without its own guard given `--out board.json` replaces the board through `write_output`; refuse it in `output_path`, case-insensitively - by: any
+- [ ] B-082 (M2-10) On case-insensitive or normalising file systems (macOS, Windows) one file can have two ledger keys (`resolve()` keeps the given case on macOS), and Windows names such as `.irr.` or an 8.3 short name may reach `.irr/` past `output_path`'s case-folded check; a stale line only re-accepts bytes a script really wrote; not reproducible on Linux (related: B-028) - by: any
+- [ ] B-083 (M2-11) `untraced_reason` reads the ledger twice per item and `check` calls it up to twice per `computed` item (O(items x ledger), ledger capped at 16 MiB); cache the latest records per `check` if boards grow - by: any
+- [ ] B-084 (M2-11) `declared_families` accepts any family for `irr.test/*` in production too (harmless without a forged ledger line); a production guard could refuse test schemas outright - by: any
+- [ ] B-085 (M2-12) An envelope with a UTF-8 BOM or under a non-`.json` name yields no tags and no `UNTRACED_ENVELOPE` note (warnings only; the verdict is unaffected); add the note - by: any
+- [ ] B-086 (M2-13) `c2pa_read._status_lists` reads a malformed status list as empty for a delta taken by an ingredient with a manifest and for `activeManifest.failure`; count it as refused (`dropped`) - by: any
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

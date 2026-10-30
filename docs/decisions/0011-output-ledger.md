@@ -3,6 +3,11 @@
 - Status: accepted
 - Approved: maintainer, 2026-10-27 (including decision 5, which narrows walkthrough Q4 for
   measurements of the subject)
+- Amended: maintainer, 2026-10-29 (M2-11 review): in decision 5, other `computed` items keep
+  the family-or-kind key; instead, `computed` items citing one output (same bytes) of a schema
+  without a declared origin must name one family (`FAMILY_SPLIT`, EVIDENCE-RULES section 5). A
+  per-file key counted one method's outputs from one origin twice, and joining groups that
+  share either key was not monotonic.
 - Date: 2026-10-27
 
 ## Context
@@ -58,7 +63,7 @@ one written by `intake.py`. Four backlog items describe the gaps:
      origin, cited schema)`, whatever its kind, family, pointer or file: a `computed` and a
      `read` item on one `intake.json`, or two intake runs written to two paths, form one group;
    - any other `computed` item is grouped by `(target, direction, canonical origin, cited
-     file)`, whatever its family or pointer.
+     file)`, whatever its family or pointer (replaced in M2-11; see "Amended" above).
    Other items keep the key `(target, direction, canonical origin, family-or-kind)`. Only the
    group's maximum strength counts.
 6. **Declared families and origins per schema.** Each output schema declares, next to its gate
@@ -104,7 +109,8 @@ one written by `intake.py`. Four backlog items describe the gaps:
 - Existing tests that cite hand-written `irr.test/1` envelopes must record them; the strict
   xfail of B-024 becomes a passing test (an undeclared family is refused).
 - `docs/EVIDENCE-RULES.md` changes: section 4 (`computed` cites a traced output of a declared
-  family), section 5 (grouping of `computed` items by cited file; declared origins), section 7
+  family), section 5 (grouping of `computed` items by cited file, replaced in M2-11 by "one output, one
+  family"; declared origins), section 7
   (only traced outputs yield tags), section 9 (`OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`,
   `ORIGIN_MISMATCH`). The walkthrough output is regenerated if a scenario changes. Task M2-10
   builds the recording side (no rule change); task M2-11 enforces the rules on the board, and

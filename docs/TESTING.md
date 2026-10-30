@@ -18,7 +18,7 @@
 ```
 tests/
   conftest.py                # puts the skill's scripts/ on sys.path; shared fixtures
-  test_repo_contracts.py     # structure contracts (frontmatter, plan/spec consistency)
+  test_repo_contracts.py     # repo contracts (frontmatter, plan/spec, tool lookups, writes, pins)
   test_<script>.py           # one file per script
   test_irr_common_<mod>.py   # one file per shared module
   test_board_invariants.py   # one property test per invariant I1-I12 (EVIDENCE-RULES section 10)
