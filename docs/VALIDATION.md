@@ -47,14 +47,14 @@ individuals.
 |---|---|---|
 | Phone photo, no C2PA | capture time, GPS and camera read; IJG quality 98 (exact table match); no manifest store | none |
 | Signed capture, Google Pixel 10 ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Harbourside_Shopping_Centre_redevelopment,_November_2025.jpg), CC BY-SA 4.0) | `Trusted`, signer `Pixel Camera`, `computationalCapture`; certificate ended, kept `Trusted` by a time stamp; no signed time or GPS | `C2PA_CAPTURE` |
-| Pixel 10 Pro photo re-signed by Google Photos after a generative edit (Commons, CC BY 4.0) | `Trusted`, `compositeWithTrainedAlgorithmicMedia`; summary incomplete (`c2pa.adjustedColor` refused, fixed in M2-13) | none |
+| Pixel 10 Pro photo re-signed by Google Photos after a generative edit (Commons category `Taken with Google Pixel 10 Pro`, CC BY 4.0) | `Trusted`, `compositeWithTrainedAlgorithmicMedia`; summary incomplete (`c2pa.adjustedColor` refused, fixed in M2-13) | none |
 | Photoshop export of a street photo | `Valid` (untrusted), kept valid by a time stamp; summary incomplete (manifest-less ingredient, fixed in M2-13) | none |
 | AI image, Google | `Trusted`, `trainedAlgorithmicMedia` | `C2PA_AI` |
 | AI image, OpenAI ChatGPT | `Invalid`: certificate expired and no time stamp (signature and hashes verify); also untrusted | `META_AI` |
 | ComfyUI PNG; PNG with a `parameters` chunk | `png-prompt-workflow`; `png-parameters` | `META_AI` |
 | IPTC `trainedAlgorithmicMedia` written with exiftool | `xmp-digital-source-type` | `META_AI` |
 | Screenshot of the Google AI image | no manifest store, no provenance kept; dHash 1 bit and pHash 4 bits from the original | none |
-| Phone video, 28.5 s, one continuous shot | 4 evenly spread `fill` keyframes, not capped, rotation applied | none |
+| Phone video, 28.5 s, one continuous shot | 4 evenly spread keyframes (`first`, then 3 `fill`), not capped, rotation applied | none |
 | Synthetic video, 21 s, 3 hard cuts | 3 keyframes, one per scene | none |
 
 - False negatives of ADR-0013 section 1: 3 of 5 signed sources reach `Trusted`, all of them
@@ -69,6 +69,8 @@ individuals.
 - Intake time per file on Windows: photos 1.75-3.12 s; videos 2.36 s (21 s, 640x360) and
   5.45 s (28.5 s, 1080p). In the container (indicative only): photos 0.83-1.69 s, videos 1.64 s
   and 5.68 s (B-069).
+- JPEG fingerprints: no `parse_error` on the real JPEGs (the padding between header segments
+  that M2-04 worried about did not occur).
 - Issues found: interim trust list (B-050); `Invalid` from expiry without a time stamp (B-051);
   an incomplete `Trusted` AI summary gets no AI tag (B-052); no capture time for videos (B-053);
   pHash of flat pictures (B-054); metadata summary wording (B-071); keyframes on a real pan

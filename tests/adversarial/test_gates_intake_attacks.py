@@ -191,7 +191,7 @@ def test_signed_time_with_an_offset_of_75_minutes_is_not_a_time_with_a_zone(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (EVIDENCE-RULES 7, ADR-0013 section 2): the "
+    reason="[ARCH] question for the maintainer (B-058, EVIDENCE-RULES 7, ADR-0013 section 2): the "
     "source-type sets are compared as exact URIs, so a trusted capture that records a generative "
     "edit as `https://cv.iptc.org/.../compositeWithTrainedAlgorithmicMedia` (or with a trailing "
     "slash) keeps C2PA_CAPTURE and reaches AUTHENTIC. The SDK and intake keep such URIs "
@@ -233,7 +233,8 @@ def test_capture_with_a_generative_edit_in_another_spelling_is_not_authentic(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (ADR-0013 section 2): only AI-involved source "
+    reason="[ARCH] question for the maintainer (B-059, ADR-0013 section 2): only AI-involved "
+    "source "
     "types block C2PA_CAPTURE, so a trusted capture whose manifest records an edit declared "
     "`compositeSynthetic` (synthetic elements composited in) or `algorithmicMedia` gets "
     "AUTHENTIC. Decide whether any non-capture source type on an action of the store blocks "
@@ -267,7 +268,7 @@ def test_capture_with_a_declared_synthetic_edit_is_not_authentic(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (EVIDENCE-RULES 7, ADR-0013 section 2): "
+    reason="[ARCH] question for the maintainer (B-060, EVIDENCE-RULES 7, ADR-0013 section 2): "
     "C2PA_AI needs every link of the provenance chain valid, C2PA_CAPTURE needs nothing of the "
     "chain or the parts. A trusted capture manifest that names a parentOf ingredient (an "
     "earlier version: not a fresh capture) whose own manifest fails validation (self-signed), "
@@ -322,7 +323,7 @@ def test_capture_listing_a_self_signed_parent_or_part_is_not_authentic(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (EVIDENCE-RULES 7, ADR-0013 section 4): the "
+    reason="[ARCH] question for the maintainer (B-061, EVIDENCE-RULES 7, ADR-0013 section 4): the "
     "signed EXIF assertion can carry DateTimeOriginal with its own zone and an "
     "OffsetTimeOriginal that disagrees; the predicate uses the value's own zone and ignores "
     "the offset field. Decide which zone is the signed one, or whether a disagreement gives "
@@ -380,7 +381,7 @@ def subject_run(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (8.1 step 1, ADR-0013 sections 5-6): the "
+    reason="[ARCH] question for the maintainer (B-067, 8.1 step 1, ADR-0013 sections 5-6): the "
     "predicate does not look at what measured the metadata (`tools.exiftool`, "
     "`metadata.extractor`), and an agent can run intake twice in one run (`--out`, once with "
     "exiftool off PATH). The Pillow fallback reads fewer fields (first XMP packet, no "
@@ -418,7 +419,7 @@ def test_conflict_escaped_by_citing_the_measurement_without_exiftool(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] question for the maintainer (EVIDENCE-RULES 1, 8.1 step 1, 8.3 step 5): "
+    reason="[ARCH] question for the maintainer (B-068, EVIDENCE-RULES 1, 8.1 step 1, 8.3 step 5): "
     "`board.py init` takes several subject files and the predicate tags each file's record on "
     "its own, so the integrity of a two-file subject can be AUTHENTIC_CAPTURE from one file "
     "while the other file declares AI generation in the same intake envelope. Decide whether "
