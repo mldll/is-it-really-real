@@ -189,15 +189,6 @@ def test_signed_time_with_an_offset_of_75_minutes_is_not_a_time_with_a_zone(
 # --- [ARCH] questions: C2PA_CAPTURE conditions ---------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-058, EVIDENCE-RULES 7, ADR-0013 section 2): the "
-    "source-type sets are compared as exact URIs, so a trusted capture that records a generative "
-    "edit as `https://cv.iptc.org/.../compositeWithTrainedAlgorithmicMedia` (or with a trailing "
-    "slash) keeps C2PA_CAPTURE and reaches AUTHENTIC. The SDK and intake keep such URIs "
-    "(Trusted, dropped 0). Decide whether source types are normalised (scheme, trailing slash, "
-    "case of the host) or whether an unknown source type in a store blocks C2PA_CAPTURE",
-)
 @pytest.mark.parametrize(
     "edit_type",
     [
@@ -231,16 +222,6 @@ def test_capture_with_a_generative_edit_in_another_spelling_is_not_authentic(
     assert authentic_attempt(run, capsys) != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-059, ADR-0013 section 2): only AI-involved "
-    "source "
-    "types block C2PA_CAPTURE, so a trusted capture whose manifest records an edit declared "
-    "`compositeSynthetic` (synthetic elements composited in) or `algorithmicMedia` gets "
-    "AUTHENTIC. Decide whether any non-capture source type on an action of the store blocks "
-    "the capture tag, or which ones (compositeSynthetic, algorithmicMedia, digitalCreation, "
-    "composite, screenCapture, virtualRecording)",
-)
 @pytest.mark.parametrize("edit_type", [ST + "compositeSynthetic", ST + "algorithmicMedia"])
 def test_capture_with_a_declared_synthetic_edit_is_not_authentic(
     media: MediaFixtures,
@@ -266,16 +247,6 @@ def test_capture_with_a_declared_synthetic_edit_is_not_authentic(
     assert authentic_attempt(run, capsys) != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-060, EVIDENCE-RULES 7, ADR-0013 section 2): "
-    "C2PA_AI needs every link of the provenance chain valid, C2PA_CAPTURE needs nothing of the "
-    "chain or the parts. A trusted capture manifest that names a parentOf ingredient (an "
-    "earlier version: not a fresh capture) whose own manifest fails validation (self-signed), "
-    "or that places a self-signed componentOf part, gets C2PA_CAPTURE and AUTHENTIC. Decide "
-    "whether C2PA_CAPTURE needs an active manifest without a parentOf ingredient, and whether "
-    "failure codes on any manifest of the store, or placed parts, block it",
-)
 @pytest.mark.parametrize("relationship", ["parentOf", "componentOf"])
 def test_capture_listing_a_self_signed_parent_or_part_is_not_authentic(
     media: MediaFixtures,
@@ -321,14 +292,6 @@ def test_capture_listing_a_self_signed_parent_or_part_is_not_authentic(
     assert authentic_attempt(run, capsys) != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-061, EVIDENCE-RULES 7, ADR-0013 section 4): the "
-    "signed EXIF assertion can carry DateTimeOriginal with its own zone and an "
-    "OffsetTimeOriginal that disagrees; the predicate uses the value's own zone and ignores "
-    "the offset field. Decide which zone is the signed one, or whether a disagreement gives "
-    "no C2PA_CAPTURE for a time claim",
-)
 def test_signed_exif_time_whose_offset_field_disagrees_does_not_match(
     media: MediaFixtures,
     tmp_path: Path,

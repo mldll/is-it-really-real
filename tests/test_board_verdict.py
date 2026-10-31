@@ -395,6 +395,21 @@ def test_manipulated() -> None:
     assert (report.integrity, report.verdict) == ("MANIPULATED", "MANIPULATED")
 
 
+def test_a_signed_generative_edit_is_a_manipulated_gate() -> None:
+    """ADR-0017 section 4: C2PA_AI_EDIT satisfies 8.1 step 3 like LOCAL_EDIT."""
+    report = verdict(ev(1, "H:manipulated", strength=20.0, tags=[C.C2PA_AI_EDIT]))
+    assert (report.integrity, report.verdict) == ("MANIPULATED", "MANIPULATED")
+
+
+def test_an_ai_root_with_a_later_edit_is_ai_generated() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", strength=20.0, tags=[C.C2PA_AI]),
+        ev(2, "H:manipulated", strength=20.0, tags=[C.C2PA_AI_EDIT]),
+    )
+    assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
+    assert report.secondary_findings == ["H:manipulated meets MANIPULATED by C2PA_AI_EDIT (E2)"]
+
+
 def test_manipulated_missed_with_score_just_below_t() -> None:
     report = verdict(ev(1, "H:manipulated", strength=JUST_BELOW, tags=[C.LOCAL_EDIT]))
     assert report.integrity == "UNKNOWN"

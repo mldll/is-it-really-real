@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Approved: maintainer, 2026-10-27, with the amendments in sections 2 and 3 (generative edits)
+- Amended by: [ADR-0017](0017-intake-gate-revisions.md) (sections 1-4: capture-compatible types, clean stores, agreeing times, `C2PA_AI_EDIT`; `Invalid` also covers an expired certificate without a time stamp)
 - Date: 2026-10-27
 
 ## Context

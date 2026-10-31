@@ -93,6 +93,12 @@ the check ran and failed.
 Same inputs + same parameters give the same `result`: sorted collections, fixed random seeds,
 no wall-clock values in `result`. Tests assert this for every script.
 
+One exception is stated where it applies: C2PA validation (`intake.py`) depends on the bundled
+trust lists and on the reading date, the envelope's `created_at`, because a signing
+certificate without a trusted time stamp is checked against that date. Two intake runs of one
+file across a certificate's expiry can therefore differ; within a run they cannot (ADR-0017
+section 6).
+
 ## 8. Network
 
 Only through `irr_common.http` (cache, timeouts, retries, offline replay, request log). No other

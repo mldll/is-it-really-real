@@ -20,7 +20,7 @@ TRUST_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "c2pa"
 TRUST_LIST = TRUST_DIR / "C2PA-TRUST-LIST.pem"
 TSA_TRUST_LIST = TRUST_DIR / "C2PA-TSA-TRUST-LIST.pem"
 SOURCE_TYPES = TRUST_DIR / "source-types.json"
-SOURCE_TYPE_SETS = ("ai_generated", "ai_involved", "capture")
+SOURCE_TYPE_SETS = ("ai_generated", "ai_involved", "capture", "capture_compatible")
 
 
 @cache
@@ -63,7 +63,8 @@ def trust_anchors_sha256() -> str:
 def load_source_types() -> dict[str, frozenset[str]]:
     """The digital source type sets of ADR-0013 section 2 (`data/c2pa/source-types.json`).
 
-    Keys `ai_generated`, `ai_involved` and `capture`, each a set of full IPTC URIs. A missing
+    Keys `ai_generated`, `ai_involved`, `capture` and `capture_compatible` (the only types a
+    store may hold for `C2PA_CAPTURE`, ADR-0017 section 1), each a set of full IPTC URIs. A missing
     or malformed file is a broken install (RuntimeError, exit 70). Membership says which
     words a signer used, not that the declaration is true.
     """

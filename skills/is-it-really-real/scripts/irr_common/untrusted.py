@@ -94,3 +94,24 @@ def strip_invisible(text: str, *, multiline: bool = False) -> str:
         if (multiline and ch == "\n")
         or (ch not in INVISIBLE_CHARS and unicodedata.category(ch) not in INVISIBLE_CATEGORIES)
     )
+
+
+IPTC_SOURCE_TYPE_PREFIX = "http://cv.iptc.org/newscodes/digitalsourcetype/"
+_IPTC_SPELLING = re.compile(
+    r"(?i:https?://cv\.iptc\.org/newscodes/digitalsourcetype/)?([A-Za-z]{1,80})/?"
+)
+
+
+def normalise_source_type(value: str) -> str:
+    """An IPTC digital source type in one form: `http://cv.iptc.org/newscodes/digitalsourcetype/
+    <term>` (ADR-0017 section 1).
+
+    `http` or `https`, any case in the scheme and host part, a trailing slash, and a bare term
+    (`trainedAlgorithmicMedia`) all give that form; the term keeps its case (IPTC terms are
+    case-sensitive). A value of another vocabulary is returned unchanged, so it stays visible
+    and, not being a known type, blocks the capture tag.
+    """
+    match = _IPTC_SPELLING.fullmatch(value.strip())
+    if match is None:
+        return value
+    return IPTC_SOURCE_TYPE_PREFIX + match.group(1)

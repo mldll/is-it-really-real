@@ -400,9 +400,14 @@ def test_ai_rules_path_is_the_one_metadata_applies() -> None:
             id="capture-with-composite-input",
         ),
         pytest.param(
-            lambda: capture_store(act("c2pa.edited", dst=COMPOSITE)), NONE, id="composite-edit"
+            # ADR-0017 section 4: a trusted generative edit is C2PA_AI_EDIT, never a capture.
+            lambda: capture_store(act("c2pa.edited", dst=COMPOSITE)),
+            {C.C2PA_AI_EDIT},
+            id="composite-edit",
         ),
-        pytest.param(lambda: capture_store(act("c2pa.edited", dst=AI)), NONE, id="ai-type-edit"),
+        pytest.param(
+            lambda: capture_store(act("c2pa.edited", dst=AI)), {C.C2PA_AI_EDIT}, id="ai-type-edit"
+        ),
         pytest.param(lambda: capture_store(truncated=True), NONE, id="capture-truncated"),
         pytest.param(lambda: capture_store(dropped=1), NONE, id="capture-dropped"),
         pytest.param(lambda: ai_store(), {C.C2PA_AI}, id="trusted-ai"),
@@ -410,17 +415,17 @@ def test_ai_rules_path_is_the_one_metadata_applies() -> None:
         pytest.param(lambda: ai_store("Invalid"), {C.META_AI}, id="ai-invalid-is-meta"),
         pytest.param(
             lambda: store("Trusted", manifest("urn:a", act("c2pa.opened", dst=AI))),
-            NONE,
+            {C.C2PA_AI_EDIT},  # an AI-generated type on another action is an edit (ADR-0017 s4)
             id="ai-without-created",
         ),
         pytest.param(
             lambda: store("Trusted", manifest("urn:a", act(dst=COMPOSITE))),
-            NONE,
+            {C.C2PA_AI_EDIT},
             id="composite-created",
         ),
         pytest.param(
             lambda: store("Trusted", manifest("urn:a", act(dst=AI)), truncated=True),
-            NONE,
+            {C.META_AI},  # ADR-0017 section 5: a cut summary still shows the declaration
             id="ai-truncated",
         ),
         pytest.param(lambda: edited_ai_chain(), {C.C2PA_AI}, id="ai-root-edited-by-trusted-editor"),
@@ -466,11 +471,11 @@ def test_fork_of_a_manifest_parent_and_a_plain_parent_gives_no_c2pa_tag(table_ru
     assert tags(table_run, record(fork)) == NONE
 
 
-def test_open_chain_does_not_block_a_capture(table_run: RunDir) -> None:
-    """A plain-file `parentOf` parent leaves the chain open: no C2PA_AI from it, but the active
-    manifest's signed capture still counts (Decisions)."""
+def test_a_capture_with_a_plain_parent_gets_no_capture_tag(table_run: RunDir) -> None:
+    """ADR-0017 section 2 (B-060): a capture has no parent, so a `parentOf` ingredient, even a
+    plain file, withholds C2PA_CAPTURE (in M2 an open chain still let it through)."""
     c2pa = store("Trusted", manifest("urn:a", act(dst=CAPTURE), plain=["parentOf"]))
-    assert tags(table_run, record(c2pa)) == {C.C2PA_CAPTURE}
+    assert tags(table_run, record(c2pa)) == NONE
 
 
 def test_chain_with_a_fork_or_a_cycle_gives_no_c2pa_tag(table_run: RunDir) -> None:
@@ -538,11 +543,13 @@ def test_meta_ai_for_each_declaration_rule(table_run: RunDir, rule: str) -> None
             id="untrusted-composite-created",
         ),
         pytest.param(
-            lambda: capture_store(act("c2pa.edited", dst=AI)), NONE, id="trusted-ai-edit-blocks"
+            lambda: capture_store(act("c2pa.edited", dst=AI)),
+            {C.C2PA_AI_EDIT},  # never META_AI; the edit is its own tag since ADR-0017
+            id="trusted-ai-edit-blocks",
         ),
         pytest.param(
             lambda: capture_store(act("c2pa.edited", dst=COMPOSITE)),
-            NONE,
+            {C.C2PA_AI_EDIT},
             id="trusted-composite-edit-blocks",
         ),
         pytest.param(
@@ -1163,7 +1170,8 @@ def test_a_failing_delta_of_a_plain_component_keeps_every_c2pa_tag_away(
     )
     assert store_["dropped"] == 1
     assert store_["failure_codes"] == ["assertion.dataHash.mismatch"]
-    assert tags(table_run, record(store_)) == NONE
+    # No C2PA tag from a partly refused summary; its AI declaration is META_AI (ADR-0017 s5).
+    assert tags(table_run, record(store_)) == {C.META_AI}
 
 
 @pytest.mark.parametrize("dst", [AI, CAPTURE])
@@ -1171,7 +1179,10 @@ def test_a_capitalised_created_is_no_creation(table_run: RunDir, dst: str) -> No
     store_ = summarised([("c2pa.Created", dst)])
     assert store_["dropped"] == 0
     assert [a["action"] for a in store_["active"]["actions"]] == ["c2pa.Created"]
-    assert tags(table_run, record(store_)) == NONE
+    # Not a creation: with an AI type it is an edit action (ADR-0017 s4), with a capture type
+    # nothing.
+    expected = {C.C2PA_AI_EDIT} if dst == AI else NONE
+    assert tags(table_run, record(store_)) == expected
 
 
 def test_a_capitalised_created_is_an_edit_and_gives_no_signed_capture_time() -> None:
@@ -1181,3 +1192,140 @@ def test_a_capitalised_created_is_an_edit_and_gives_no_signed_capture_time() -> 
     assert capture_spans(lookalike) == []
     c2pa = C2paResult.model_validate(store("Trusted", lookalike.model_dump(mode="json")))
     assert intake.generative_edit(c2pa) is True
+
+
+# --- M3-11: ADR-0017 (capture-compatible types, clean stores, C2PA_AI_EDIT, META_AI) ----------
+
+HUMAN_EDITS = ST + "humanEdits"
+MINOR_EDITS = ST + "minorHumanEdits"
+SYNTHETIC = ST + "compositeSynthetic"
+
+
+@pytest.mark.parametrize(
+    ("extra_type", "expected"),
+    [
+        (MINOR_EDITS, {C.C2PA_CAPTURE}),
+        (COMPUTATIONAL, {C.C2PA_CAPTURE}),
+        (HUMAN_EDITS, NONE),
+        (SYNTHETIC, NONE),
+        (ST + "algorithmicMedia", NONE),
+        ("https://example.org/vocab/other", NONE),
+    ],
+    ids=["minor", "computational", "human-edits", "synthetic", "algorithmic", "unknown"],
+)
+def test_capture_needs_only_capture_compatible_types(
+    table_run: RunDir, extra_type: str, expected: set[GateTag]
+) -> None:
+    c2pa = capture_store(act("c2pa.edited", dst=extra_type))
+    assert tags(table_run, record(c2pa)) == frozenset(expected)
+
+
+def test_capture_with_a_manifest_parent_or_failing_parts_gets_no_capture(table_run: RunDir) -> None:
+    parent = manifest("urn:p", act(dst=CAPTURE), relationship="parentOf", parent="urn:active")
+    with_parent = store(
+        "Trusted", manifest("urn:active", act(dst=CAPTURE, when=WHEN_INSIDE)), [parent]
+    )
+    assert C.C2PA_CAPTURE not in tags(table_run, record(with_parent))
+    failing = dict(manifest("urn:active", act(dst=CAPTURE, when=WHEN_INSIDE)))
+    failing["ingredient_failure_codes"] = ["assertion.dataHash.mismatch"]
+    assert tags(table_run, record(store("Trusted", failing))) == NONE
+
+
+def test_a_trusted_composite_on_a_parent_of_the_chain_is_c2pa_ai_edit(table_run: RunDir) -> None:
+    parent = manifest(
+        "urn:p", act("c2pa.edited", dst=COMPOSITE), relationship="parentOf", parent="urn:a"
+    )
+    root = manifest("urn:r", act(dst=CAPTURE), relationship="parentOf", parent="urn:p")
+    chain = store("Trusted", manifest("urn:a", act("c2pa.edited")), [parent, root])
+    assert tags(table_run, record(chain)) == {C.C2PA_AI_EDIT}
+
+
+@pytest.mark.parametrize(
+    ("make", "why"),
+    [
+        (lambda: store("Valid", manifest("urn:a", act("c2pa.edited", dst=AI))), "untrusted"),
+        (
+            lambda: store("Trusted", manifest("urn:a", act("c2pa.edited", dst=AI)), dropped=1),
+            "cut",
+        ),
+        (
+            lambda: store(
+                "Trusted",
+                manifest("urn:a", act("c2pa.edited")),
+                [
+                    manifest(
+                        "urn:p", act("c2pa.edited", dst=AI), relationship="parentOf", parent="urn:a"
+                    ),
+                    manifest("urn:q", act(), relationship="parentOf", parent="urn:a"),
+                ],
+            ),
+            "fork",
+        ),
+        (
+            lambda: store(
+                "Trusted",
+                manifest("urn:a", act("c2pa.edited"), failures=["signingCredential.untrusted"]),
+                [
+                    manifest(
+                        "urn:p", act("c2pa.edited", dst=AI), relationship="parentOf", parent="urn:a"
+                    )
+                ],
+            ),
+            "failure-before-the-edit",
+        ),
+        (
+            lambda: store(
+                "Trusted",
+                manifest("urn:a", act(dst=CAPTURE)),
+                [
+                    manifest(
+                        "urn:i",
+                        act("c2pa.edited", dst=AI),
+                        relationship="componentOf",
+                        parent="urn:a",
+                    )
+                ],
+            ),
+            "component-only",
+        ),
+    ],
+    ids=["untrusted", "cut", "fork", "failure-before-the-edit", "component-only"],
+)
+def test_no_c2pa_ai_edit_without_a_trusted_whole_healthy_chain(
+    table_run: RunDir, make: Callable[[], dict[str, Any]], why: str
+) -> None:
+    assert C.C2PA_AI_EDIT not in tags(table_run, record(make()))
+
+
+def test_the_google_photos_shape_is_c2pa_ai_edit(table_run: RunDir) -> None:
+    """M2-08: a Pixel photo re-signed by Google Photos after a generative removal."""
+    root = manifest("urn:cam", act(dst=COMPUTATIONAL), relationship="parentOf", parent="urn:gp")
+    photos = manifest("urn:gp", act("c2pa.deleted", dst=COMPOSITE), act("c2pa.adjustedColor"))
+    assert tags(table_run, record(store("Trusted", photos, [root]))) == {C.C2PA_AI_EDIT}
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "https://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+        "HTTP://CV.IPTC.ORG/newscodes/digitalsourcetype/trainedAlgorithmicMedia/",
+        "trainedAlgorithmicMedia",
+    ],
+)
+def test_reader_normalises_source_type_spellings(spelling: str) -> None:
+    store_ = summarised([("c2pa.created", spelling)])
+    assert store_["source_types"] == [AI]
+    assert store_["active"]["actions"][0]["digital_source_type"] == AI
+
+
+def test_recorded_failures_of_a_manifest_less_ingredient_are_kept() -> None:
+    ingredient = {
+        "relationship": "componentOf",
+        "label": "c2pa.ingredient.v3",
+        "validation_results": {
+            "activeManifest": {"failure": [{"code": "assertion.dataHash.mismatch"}]}
+        },
+    }
+    store_ = summarised([("c2pa.created", CAPTURE)], ingredients=[ingredient])
+    assert store_["active"]["ingredient_failure_codes"] == ["assertion.dataHash.mismatch"]
+    assert "assertion.dataHash.mismatch" in store_["failure_codes"]

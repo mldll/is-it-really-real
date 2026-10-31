@@ -43,8 +43,10 @@ Attribution 4.0 International licence (CC BY 4.0,
 
 ## Interim trust list: not bundled
 
-Decided in task M2-03 and approved by the maintainer on 2026-10-28. The M2-08 real-file
-results (`docs/VALIDATION.md`) left the question open; reconsidering it is backlog B-050.
+Decided in task M2-03 and approved by the maintainer on 2026-10-28; kept by ADR-0017 section 7
+(M3-00) after the M2-08 real-file results (`docs/VALIDATION.md`): the ITL would not change the
+expired OpenAI sample, and only one real file (an Adobe export) read `Valid`. Revisited with
+the M6-05 counts (backlog B-087).
 
 The C2PA interim trust list (ITL, the "known certificate" lists used by the Content
 Credentials Verify site) was frozen on 1 January 2026 and superseded by the lists above

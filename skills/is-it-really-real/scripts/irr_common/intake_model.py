@@ -128,6 +128,12 @@ class CaptureFields(BaseModel):
     gps_lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None = None
     gps_lon: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None = None
     gps_alt_m: Annotated[float, Field(allow_inf_nan=False)] | None = None
+    # A video's QuickTime CreateDate as RFC 3339 UTC (the format stores UTC); unsigned like every
+    # field here, and no gate reads it (B-053).
+    quicktime_create_date: (
+        Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")]
+        | None
+    ) = None
 
 
 class MetadataResult(BaseModel):
@@ -250,11 +256,24 @@ def _capture_texts(summary: "C2paManifestSummary") -> list[str]:
     capture = summary.signed_capture
     if capture is not None and capture.datetime_original is not None:
         original = capture.datetime_original
-        if ":" in original[:10] and capture.offset_time_original is not None:  # EXIF form
+        offset = capture.offset_time_original
+        if ":" in original[:10] and offset is not None:  # EXIF form
             day, clock = original.split(" ")
-            original = f"{day.replace(':', '-')}T{clock}{capture.offset_time_original}"
+            original = f"{day.replace(':', '-')}T{clock}{offset}"
+        elif offset is not None and _own_zone(original) not in (None, offset):
+            # A time with its own zone and an OffsetTimeOriginal that disagrees: neither is
+            # trusted (ADR-0017 section 3, B-061).
+            return texts
         texts.append(original)
     return texts
+
+
+def _own_zone(text: str) -> str | None:
+    """The `+HH:MM` zone written in an ISO time (`Z` as `+00:00`), or None if it has none."""
+    match = re.search(r"(Z|[+-][0-9]{2}:[0-9]{2})$", text)
+    if match is None or "T" not in text:
+        return None
+    return "+00:00" if match.group(1) == "Z" else match.group(1)
 
 
 def signed_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime, datetime]]:
@@ -297,8 +316,10 @@ class C2paManifestSummary(BaseModel):
     process). `failure_codes` are this manifest's own validation failures as the reader sees
     them now: for an ingredient, the results its parent recorded at signing time, corrected by
     the reader's own deltas. `ingredients_without_manifest` lists the relationships of this
-    manifest's ingredients that carry no manifest (plain files). The signer fields are text
-    from the certificate, not a verified identity unless the store is `Trusted`.
+    manifest's ingredients that carry no manifest (plain files), and `ingredient_failure_codes`
+    the failures this manifest recorded for them when it was signed (B-066, ADR-0017 section 2).
+    The signer fields are text from the certificate, not a verified identity unless the store is
+    `Trusted`.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -314,6 +335,7 @@ class C2paManifestSummary(BaseModel):
     actions: Annotated[list[C2paAction], Field(max_length=MAX_ACTIONS)]
     signed_capture: C2paSignedCapture | None
     ingredients_without_manifest: Annotated[list[Relationship], Field(max_length=MAX_INGREDIENTS)]
+    ingredient_failure_codes: Annotated[list[C2paCode], Field(max_length=MAX_ACTIONS)] = []
 
 
 class C2paResult(BaseModel):

@@ -2,7 +2,7 @@
   "schema": "irr.c2pa-source-types/1",
   "version": 1,
   "source": {
-    "decision": "docs/decisions/0013-c2pa-and-metadata-gates.md, section 2",
+    "decision": "docs/decisions/0013-c2pa-and-metadata-gates.md, section 2; docs/decisions/0017-intake-gate-revisions.md, section 1 (capture_compatible)",
     "vocabulary": "IPTC Digital Source Type, http://cv.iptc.org/newscodes/digitalsourcetype/"
   },
   "sets": {
@@ -16,6 +16,11 @@
     "capture": [
       "http://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture",
       "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"
+    ],
+    "capture_compatible": [
+      "http://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture",
+      "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture",
+      "http://cv.iptc.org/newscodes/digitalsourcetype/minorHumanEdits"
     ]
   }
 }

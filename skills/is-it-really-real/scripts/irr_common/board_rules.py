@@ -379,6 +379,7 @@ _GATE_PLACES: dict[GateTag, str] = {
     GateTag.ORIGIN_AI: "supporting H:ai_generated",
     GateTag.META_AI: "supporting H:ai_generated",
     GateTag.LOCAL_EDIT: "supporting H:manipulated",
+    GateTag.C2PA_AI_EDIT: "supporting H:manipulated",
     GateTag.ORIGIN_TRACED: "supporting H:authentic",
     GateTag.EARLIER_COPY: "contradicting a claim",
     GateTag.CONTEXT_CONTRA: "contradicting a claim",
@@ -601,14 +602,15 @@ def _ai_generated(view: _View) -> _Check:
 
 
 def _manipulated(view: _View) -> _Check:
-    """8.1 step 3: score(H:manipulated) >= T and LOCAL_EDIT on a supporting gate item."""
+    """8.1 step 3: score(H:manipulated) >= T and LOCAL_EDIT or C2PA_AI_EDIT (ADR-0017 section
+    4) on a supporting gate item."""
     target = "H:manipulated"
-    uses = view.tag_uses(target, "supports", (GateTag.LOCAL_EDIT,))
+    uses = view.tag_uses(target, "supports", (GateTag.LOCAL_EDIT, GateTag.C2PA_AI_EDIT))
     missing: list[str] = []
     if not uses:
         missing.append(
             "missing: MANIPULATED needs a supporting gate item (computed or read, strength above "
-            "1) for H:manipulated carrying LOCAL_EDIT"
+            "1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT"
         )
     if view.ratio(target) < _TEN:
         missing.append(_below("MANIPULATED", view, target))
@@ -753,7 +755,7 @@ def _counts_at(tag: GateTag, item: Evidence, claims: Mapping[str, Claim]) -> boo
     if target == "H:ai_generated":
         return tag in (*_AI_STRONG_TAGS, GateTag.META_AI)
     if target == "H:manipulated":
-        return tag == GateTag.LOCAL_EDIT
+        return tag in (GateTag.LOCAL_EDIT, GateTag.C2PA_AI_EDIT)
     if target == "H:authentic":
         return tag in _AUTH_TAGS
     claim = claims.get(target)
