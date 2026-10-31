@@ -83,6 +83,7 @@ __all__ = [
     "registered_schemas",
     "resolve_origin",
     "strict_gates_for_tests",
+    "thaw",
     "untraced_reason",
 ]
 
@@ -387,6 +388,16 @@ def registered_schemas() -> list[str]:
     """Return the schemas that have at least one predicate, production modules loaded, sorted."""
     importlib.import_module("irr_common.gates")
     return sorted(schema for schema, predicates in _REGISTRY.items() if predicates)
+
+
+def thaw(value: Any) -> Any:
+    """A read-only view (`_freeze`) back as plain dicts and lists, for predicates that
+    validate the cited object with a pydantic model."""
+    if isinstance(value, Mapping):
+        return {key: thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple | list):
+        return [thaw(item) for item in value]
+    return value
 
 
 def _freeze(value: Any) -> Any:

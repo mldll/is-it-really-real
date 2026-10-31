@@ -182,7 +182,7 @@ def test_an_archived_edited_original_makes_the_subject_manipulated(
     add(run, capsys, target="H:manipulated", direction="supports", kind="computed",
         strength="20", family="firstseen", file=record, pointer=pointer)  # fmt: skip
     report = verdict(run, capsys)
-    assert report["verdict"] == "MANIPULATED"
+    assert (report["verdict"], report["confidence"]) == ("MANIPULATED", "medium")
     assert report["deciding_gates"][0]["tag"] == "LOCAL_EDIT"
 
 
@@ -205,7 +205,8 @@ def test_an_attributed_earliest_copy_with_supported_context_is_authentic(
                 file=page, quote="taken on 17 May 2024 at noon in Lausanne")  # fmt: skip
     report = verdict(run, capsys)
     assert report["integrity"] == "AUTHENTIC_CAPTURE"
-    assert report["verdict"] == "AUTHENTIC"
+    assert report["claims"] == {"C1": "SUPPORTED", "C2": "SUPPORTED"}
+    assert (report["verdict"], report["confidence"]) == ("AUTHENTIC", "medium")
     assert "ORIGIN_TRACED" in [g["tag"] for g in report["deciding_gates"]]
 
 

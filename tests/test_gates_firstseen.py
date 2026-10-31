@@ -15,6 +15,7 @@ from irr_common.board_check import check_board
 from irr_common.board_evidence import EvidenceSpec, add_evidence
 from irr_common.board_gates import GateTag, evaluate_gate_bytes, registered_schemas
 from irr_common.board_model import KIND_CAPS, Evidence
+from irr_common.board_rules import derive_verdict
 from irr_common.board_store import load_board, save_board
 from irr_common.gates import firstseen as gate
 from irr_common.rundir import RunDir
@@ -231,6 +232,7 @@ def test_a_malformed_record_is_a_predicate_error(run: RunDir, break_it: str) -> 
     found = evaluate(run, SCHEMA, rec, pointer="/result/candidates/0", family="firstseen")
     assert found.tags == frozenset()
     assert found.warnings
+    assert "raised ValidationError" in found.warnings[0]
 
 
 # --- AC7: I9 for the real predicates of both schemas -----------------------------------------
@@ -340,3 +342,26 @@ def test_board_loads_the_predicates_without_opencv_numpy_or_pillow() -> None:
         check=True, timeout=60,
     )  # fmt: skip
     assert out.stdout.strip() == "[]"
+
+
+def test_a_malformed_firstseen_record_holds_the_verdict(tmp_path: Path) -> None:
+    """AC6: a malformed record cited at a documented pointer is a predicate error, and the
+    verdict is UNVERIFIED (ADR-0012) even with an otherwise deciding board."""
+    run = make_run(tmp_path / RUN_ID)
+    good = record(candidate("M1", "identical", "2010-01-01T00:00:00Z"))
+    write_test_output(run, "timeline/good.json", good, schema=SCHEMA)
+    board = load_board(run)
+    spec = EvidenceSpec(target="C1", direction="contradicts", kind="computed", strength=20.0,
+                        file="timeline/good.json", pointer="/result/candidates/0",
+                        family="firstseen", why="An earlier copy.")  # fmt: skip
+    board, _ = add_evidence(board, run, spec)
+    bad = {**good, "wayback": "maybe"}
+    write_test_output(run, "timeline/bad.json", bad, schema=SCHEMA)
+    spec2 = spec.model_copy(update={"file": "timeline/bad.json", "target": "C4"})
+    board, added = add_evidence(board, run, spec2)
+    assert added.evidence.predicate_error_at_add
+    result, tags = check_board(board, run)
+    assert result.predicate_errors == {"E2"}
+    report = derive_verdict(board, tags, result.predicate_errors)
+    assert (report.verdict, report.confidence) == ("UNVERIFIED", "none")
+    assert any("OUT_OF_CONTEXT" in s for s in report.secondary_findings)

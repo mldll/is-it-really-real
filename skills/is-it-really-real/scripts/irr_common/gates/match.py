@@ -31,6 +31,7 @@ from irr_common.board_gates import (
     register_gate,
     register_merge_links,
     register_origin_resolver,
+    thaw,
 )
 from irr_common.match_model import NEAR_DUP_CLASSES, MatchCandidate
 from irr_common.origin import domain_origin
@@ -67,15 +68,6 @@ def copy_links(
         }
     )
     return frozenset(frozenset(pair) for pair in itertools.combinations(origins, 2))
-
-
-def thaw(value: Any) -> Any:
-    """A read-only view (`board_gates._freeze`) back as plain dicts and lists."""
-    if isinstance(value, Mapping):
-        return {key: thaw(item) for key, item in value.items()}
-    if isinstance(value, tuple | list):
-        return [thaw(item) for item in value]
-    return value
 
 
 def match_tags(ctx: GateContext) -> frozenset[GateTag]:

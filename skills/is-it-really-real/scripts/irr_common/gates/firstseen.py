@@ -38,10 +38,10 @@ from irr_common.board_gates import (
     register_families,
     register_gate,
     register_origin_resolver,
+    thaw,
 )
 from irr_common.board_model import TimeValue
 from irr_common.firstseen_model import FirstseenResult, TimelineCandidate
-from irr_common.gates.match import thaw
 from irr_common.match_model import NEAR_DUP_CLASSES
 from irr_common.origin import domain_origin
 
