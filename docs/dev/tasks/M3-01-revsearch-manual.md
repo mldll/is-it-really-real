@@ -1,6 +1,6 @@
 # M3-01: `revsearch.py` manual mode (search links, result import)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M3-00
 - Read first: `docs/decisions/0014-reverse-search-engines-and-upload-policy.md` (all),
@@ -127,8 +127,31 @@ API mode (M3-05), fetching candidates (M3-02), any browser automation (ADR-0014 
   subject, and its first frame must still match its sha256; the envelope lists it in `inputs`.
 - **`page_domain`** uses `irr_common.origin.normalize_origin` (the board's registrable-domain
   rule), falling back to the host for IP addresses and local names; it is display only.
+- **Hidden characters in URLs** (reviewer): a URL with a character of category Cc (DEL
+  included), Cf (right-to-left override, zero-width space), Co, Cn, Zl, Zp or Zs is refused, so
+  a candidate cannot show one address and lead to another; IPv6 literals keep their brackets.
+  Line numbers count `\n` only (`splitlines` also splits at form feeds and U+2028).
+- **Side files are not outputs:** the upload copy and the imported list are written through
+  `RunDir.output_path` and listed with sha256 (`result.upload`, `inputs`), not recorded in the
+  ledger (they are not envelopes, like thumbnails, B-047); `--out` may not point into
+  `search/upload/` or `search/imported/` (exit 4). M3-05 sends the upload copy and names it by
+  sha256 in its envelope.
+- **`--results` must be a regular file** (a FIFO or device would block the read).
 - Tests were written before the implementation and run together with it.
 
 ## Outcome
 
+- `scripts/revsearch.py` with `links` (metadata-free upload copy, search-by-URL or upload-page
+  links from `data/search-engines.json`) and `import` (result lists into `irr.revsearch/1`
+  candidates); models in `irr_common/revsearch_model.py`, `media.reencode_without_metadata`,
+  `irr_common/gates/revsearch.py` (no families, no predicates).
+- Tests `tests/test_revsearch.py` (29): every criterion plus the reviewer's URL, line-number,
+  limit and reserved-path cases; no network module is loaded (subprocess check).
+- Deviation: `reencode_without_metadata` returns bytes instead of writing to `out` (Decisions).
+
 ## Follow-ups
+
+- The engines' URL templates in `data/search-engines.json` could not be opened from the cloud
+  session; re-checked in M3-08 from a local machine (its runbook lists them) - by: M3-08.
+- EXIF orientation of the upload copy is applied by `media.open_image` (covered by the media
+  tests), not tested again through `revsearch.py links` - by: any.

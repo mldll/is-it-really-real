@@ -23,6 +23,7 @@ Example:
 
 import argparse
 import json
+import unicodedata
 from pathlib import Path
 from typing import Any, get_args
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -34,6 +35,7 @@ from irr_common.cli import (
     BadInputError,
     ExitCode,
     IrrError,
+    RefusedError,
     add_run_arguments,
     print_summary,
     run_main,
@@ -66,6 +68,7 @@ IMPORTED_PATH = "search/imported/{sha256}.txt"
 KEYFRAMES_PATH = "intake/keyframes/{sha8}/keyframes.json"
 MAX_RESULTS_BYTES = 4 * 1024 * 1024
 KEYFRAMES_SCHEMA = "irr.keyframes/1"
+RESERVED_DIRS = ("search/upload/", "search/imported/")  # side files; --out may not point there
 
 
 # --- Subject ---------------------------------------------------------------------------------
@@ -148,7 +151,7 @@ def write_links(
         image_url = normalise_url(image_url)
         if image_url is None:
             raise BadInputError("--image-url must be an http or https URL")
-    out_path = run.output_path(out or DEFAULT_OUT.format(engine="links", sha8=ref.sha256[:8]))
+    out_path = _out_path(run, out or DEFAULT_OUT.format(engine="links", sha8=ref.sha256[:8]))
     inputs = [ref]
     media_type = _media_type(run, ref)
     if media_type is not None and media_type.startswith("video/"):
@@ -171,10 +174,19 @@ def write_links(
 # --- import --------------------------------------------------------------------------------
 
 
+# Characters a URL copied from a browser never holds: controls (DEL included), format characters
+# (right-to-left overrides, zero-width spaces), separators, private-use and unassigned code points.
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn", "Zl", "Zp", "Zs"})
+
+
 def normalise_url(raw: str) -> str | None:
     """`raw` with scheme and host lowercased and the fragment removed; None if it is not an
-    absolute http or https URL with a host, or longer than MAX_URL_CHARS."""
-    if len(raw) > MAX_URL_CHARS or any(ch.isspace() or ord(ch) < 0x20 for ch in raw):
+    absolute http or https URL with a host, is longer than MAX_URL_CHARS, has a user part, or
+    holds a hidden or space character (`_HIDDEN_CATEGORIES`): such a URL could show one address
+    to a reader and lead to another."""
+    if len(raw) > MAX_URL_CHARS or any(
+        unicodedata.category(ch) in _HIDDEN_CATEGORIES for ch in raw
+    ):
         return None
     try:
         parts = urlsplit(raw)
@@ -185,7 +197,8 @@ def normalise_url(raw: str) -> str | None:
     scheme = parts.scheme.lower()
     if scheme not in ("http", "https") or not host:
         return None
-    netloc = host.lower() if port is None else f"{host.lower()}:{port}"
+    host = f"[{host.lower()}]" if ":" in host else host.lower()  # IPv6 literals keep brackets
+    netloc = host if port is None else f"{host}:{port}"
     if "@" in parts.netloc:
         return None  # a user part is never part of a result URL
     return urlunsplit((scheme, netloc, parts.path or "/", parts.query, ""))
@@ -208,7 +221,9 @@ def parse_results(text: str, engine: str) -> tuple[list[Candidate], list[str]]:
     candidates: list[Candidate] = []
     warnings: list[str] = []
     extra = 0
-    for number, line in enumerate(text.splitlines(), start=1):
+    # Split on "\n" only, so line numbers match what an editor shows (`splitlines` also breaks
+    # at form feeds, U+2028 and other separators).
+    for number, line in enumerate(text.split("\n"), start=1):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -245,7 +260,9 @@ def import_results(
     run: RunDir, ref: InputRef, *, engine: str, results: Path, out: str | None
 ) -> tuple[Envelope[RevsearchResult], Path]:
     """Copy the results file into the run and write its candidates as an envelope."""
-    out_path = run.output_path(out or DEFAULT_OUT.format(engine=engine, sha8=ref.sha256[:8]))
+    out_path = _out_path(run, out or DEFAULT_OUT.format(engine=engine, sha8=ref.sha256[:8]))
+    if not results.is_file():
+        raise BadInputError(f"results file not found or not a regular file: {results}")
     try:
         with results.open("rb") as handle:
             data = handle.read(MAX_RESULTS_BYTES + 1)
@@ -267,6 +284,16 @@ def import_results(
     )
     params: dict[str, Any] = {"command": "import", "engine": engine}
     return _write(run, out_path, [ref, copy], params, warnings, result), out_path
+
+
+def _out_path(run: RunDir, out: str) -> Path:
+    """`RunDir.output_path`, also refusing (exit 4) the directories of the side files, so an
+    envelope cannot replace an upload copy or an imported list."""
+    path = run.output_path(out)
+    rel = run.relative(path).casefold()
+    if rel.startswith(RESERVED_DIRS):
+        raise RefusedError(f"--out may not point into {', '.join(RESERVED_DIRS)}: {out}")
+    return path
 
 
 def _write(

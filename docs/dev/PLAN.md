@@ -56,7 +56,7 @@ Specs and decisions: `docs/dev/tasks/M3-00-expand-m3-specs.md`; ADR-0014 to ADR-
 listed in the order they run (IDs stay stable).
 
 - [x] M3-00 [ARCH] Expand M3 specs (engine strategy, upload policy, match thresholds, timeline rules)
-- [ ] M3-01 `revsearch.py` manual mode (search links, result import)
+- [x] M3-01 `revsearch.py` manual mode (search links, result import)
 - [ ] M3-02 `fetch.py` safe page fetching, visible-text extraction, date extraction
 - [ ] M3-11 Intake gate revisions: `C2PA_AI_EDIT`, clean capture stores, normalised source types (ADR-0017)
 - [ ] M3-09 Board: read evidence cites fetched files; derived origins; merges; quote rules (ADR-0015)

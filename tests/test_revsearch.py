@@ -12,9 +12,10 @@ import board
 import pytest
 import revsearch
 from irr_common import metadata
-from irr_common.board_gates import declared_families
+from irr_common.board_gates import declared_families, registered_schemas
 from irr_common.board_store import load_board
 from irr_common.cli import run_main
+from irr_common.gates import revsearch as revsearch_gates
 from irr_common.hashing import sha256_file
 from irr_common.media import open_image
 from irr_common.outputs import recorded_output, traces_to_subject
@@ -72,6 +73,14 @@ def image_run(tmp_path: Path, media: MediaFixtures, capsys: Any) -> RunDir:
     return make_run(tmp_path, [media.camera], capsys)
 
 
+def mean_abs_diff(a: Image.Image, b: Image.Image) -> float:
+    """Mean absolute difference of two pictures in RGB, the second resized to the first."""
+    left = a.convert("RGB")
+    right = b.convert("RGB").resize(left.size)
+    pairs = zip(left.tobytes(), right.tobytes(), strict=True)
+    return sum(abs(x - y) for x, y in pairs) / (left.size[0] * left.size[1] * 3)
+
+
 def write_results(tmp_path: Path, text: str) -> Path:
     path = tmp_path / "results.txt"
     path.write_text(text, encoding="utf-8")
@@ -100,6 +109,8 @@ def test_links_writes_a_metadata_free_copy_and_upload_pages(
     copy_meta = metadata.read_metadata(upload, exiftool=None)
     assert copy_meta.capture.gps_lat is None
     assert copy_meta.capture.datetime_original is None
+    # The copy shows the subject's pixels (JPEG noise only), not just any picture.
+    assert mean_abs_diff(open_image(upload), open_image(media.camera)) < 4
     with Image.open(upload) as img:
         assert not img.getexif()
         assert "icc_profile" not in img.info
@@ -153,6 +164,7 @@ def test_links_for_a_real_video_copies_the_first_keyframe(
     copy = open_image(run.path / result.upload.path)
     frame = open_image(run.path / first)
     assert copy.size == frame.size
+    assert mean_abs_diff(copy, frame) < 4
 
 
 # --- import (AC3, AC4) --------------------------------------------------------------------------
@@ -268,7 +280,9 @@ def test_output_is_recorded_traces_to_the_subject_and_cannot_be_computed(
     rel = image_run.relative(path)
     assert recorded_output(image_run, rel, sha256_file(path), "irr.revsearch/1") is not None
     assert traces_to_subject(image_run, rel, sha256_file(path), load_board(image_run).subject.files)
+    assert revsearch_gates.SCHEMA == "irr.revsearch/1"
     assert declared_families("irr.revsearch/1") == frozenset()
+    assert "irr.revsearch/1" not in registered_schemas()  # no predicates
     code, _, err = cli(
         board.main,
         [
@@ -298,7 +312,7 @@ def test_output_is_recorded_traces_to_the_subject_and_cannot_be_computed(
         capsys,
     )
     assert code == 2
-    assert "famil" in err
+    assert "irr.revsearch/1 declares; it declares no families" in " ".join(err.split())
 
 
 # --- no network, determinism, help (AC6-AC8) --------------------------------------------------
@@ -358,3 +372,82 @@ def test_help_says_what_a_candidate_means(capsys: Any) -> None:
     text = " ".join(capsys.readouterr().out.split())
     assert "not that it does" in text
     assert "nor when" in text
+
+
+# --- review findings ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://exa\x7fmple.org/",  # DEL
+        "https://example.org/\u202egpj.exe",  # right-to-left override
+        "https://example.org/\u200bx",  # zero-width space
+        "https://example.org/a\u00a0b",  # no-break space
+        "https://user@example.org/",  # a user part
+        "https://example.org/" + "a" * 2048,  # too long
+        "javascript:alert(1)",
+    ],
+)
+def test_hidden_characters_user_parts_and_odd_schemes_are_refused(url: str) -> None:
+    assert revsearch.normalise_url(url) is None
+
+
+def test_ipv6_hosts_keep_their_brackets() -> None:
+    assert (
+        revsearch.normalise_url("https://[2001:DB8::1]:8443/a#x") == "https://[2001:db8::1]:8443/a"
+    )
+    assert revsearch.normalise_url("https://[2001:db8::1]/a") == "https://[2001:db8::1]/a"
+
+
+def test_line_numbers_count_newlines_only(image_run: RunDir, tmp_path: Path, capsys: Any) -> None:
+    results = write_results(tmp_path, "https://example.org/a\x0cstill line 1\nbad line\n")
+    argv = ["import", "--run", str(image_run.path), "--engine", "manual"]
+    assert cli(revsearch.main, [*argv, "--results", str(results)], capsys)[0] == 0
+    warnings = envelope(only_output(image_run, "search/revsearch-manual-*.json"))["warnings"]
+    assert [w.split(":")[0] for w in warnings] == ["line 1", "line 2"]
+
+
+def test_a_results_file_over_the_limit_is_refused(
+    image_run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    results = tmp_path / "big.txt"
+    results.write_bytes(b"#" * (revsearch.MAX_RESULTS_BYTES + 1))
+    argv = ["import", "--run", str(image_run.path), "--engine", "manual"]
+    code, _, err = cli(revsearch.main, [*argv, "--results", str(results)], capsys)
+    assert code == 2
+    assert "bytes" in err
+
+
+def test_a_results_path_that_is_a_directory_is_refused(
+    image_run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    argv = ["import", "--run", str(image_run.path), "--engine", "manual"]
+    code, _, _ = cli(revsearch.main, [*argv, "--results", str(tmp_path)], capsys)
+    assert code == 2
+
+
+def test_an_invalid_image_url_is_refused(image_run: RunDir, capsys: Any) -> None:
+    argv = ["links", "--run", str(image_run.path), "--image-url", "file:///etc/passwd"]
+    code, _, err = cli(revsearch.main, argv, capsys)
+    assert code == 2
+    assert "--image-url" in err
+
+
+def test_import_with_several_subjects_needs_file(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    run = make_run(tmp_path, [media.camera, media.different], capsys)
+    results = write_results(tmp_path, "https://example.org/a\n")
+    argv = ["import", "--run", str(run.path), "--engine", "manual", "--results", str(results)]
+    code, _, err = cli(revsearch.main, argv, capsys)
+    assert code == 2
+    assert "--file" in err
+
+
+@pytest.mark.parametrize("out", ["search/upload/x.json", "search/imported/x.json"])
+def test_out_into_the_side_file_directories_is_refused(
+    image_run: RunDir, out: str, capsys: Any
+) -> None:
+    code, _, _ = cli(revsearch.main, ["links", "--run", str(image_run.path), "--out", out], capsys)
+    assert code == 4
