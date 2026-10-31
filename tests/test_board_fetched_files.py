@@ -1,0 +1,646 @@
+"""Read evidence cites fetched files; derived origins; merges; quote rules (task M3-09).
+
+ADR-0015 and EVIDENCE-RULES sections 3-5, 8.1 step 2, 8.3 step 0 and 9: a `read` item quotes a
+fetched `.txt` or an allowed recorded output (`READ_NOT_FETCHED`), the origin of a fetched file
+or of an object of a schema with a resolver is derived (`ORIGIN_UNRESOLVED`,
+`ORIGIN_MISMATCH`), the agent's own items carry `agent`, a merge cites one object linking both
+origins (`MERGE_UNSUPPORTED`) and joins supporting items only, and `META_AI` corroboration needs
+an outside origin.
+"""
+
+import hashlib
+import json
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from irr_common.board_check import check_board
+from irr_common.board_evidence import (
+    EvidenceSpec,
+    MergeSourceError,
+    OriginRuleError,
+    add_evidence,
+    add_merge,
+)
+from irr_common.board_gates import (
+    GateContext,
+    clear_gates_for_tests,
+    merge_links,
+    register_gate,
+    register_origin,
+    register_origin_resolver,
+    resolve_origin,
+)
+from irr_common.board_model import (
+    Board,
+    Claim,
+    Evidence,
+    GateTag,
+    OriginMerge,
+    Subject,
+    add_claim,
+)
+from irr_common.board_rules import derive_verdict, score_targets
+from irr_common.board_store import load_board, save_board
+from irr_common.cli import BadInputError
+from irr_common.envelope import InputRef, UntrustedText
+from irr_common.outputs import fetched_file
+from irr_common.rundir import RunDir
+
+from tests.conftest import record_fetch, record_fetched_text, record_test_file, write_test_output
+
+RUN_ID = "20260304T050607Z-0123abcd"
+TEST_SCHEMA = "irr.test/1"
+SUBJECT_SCHEMA = "irr.test/2"  # declared origin subject, like irr.intake/1
+SOURCE_SCHEMA = "irr.test/3"  # an origin resolver, like irr.match/1 (M3-03)
+SOURCE_SCHEMA_B = "irr.test/4"  # counts in SOURCE_SCHEMA's group, like irr.firstseen/1
+QUOTE = "the photo was taken on 1 March 2026"
+PAGE = f"Local news. Residents said {QUOTE} near the bridge.\n"
+C = GateTag
+
+
+def tags_from_file(ctx: GateContext) -> frozenset[GateTag]:
+    target = ctx.target_object
+    if not isinstance(target, Mapping):
+        return frozenset()
+    return frozenset(GateTag(t) for t in target.get("tags", ()))
+
+
+def page_origin(document: Mapping[str, Any], target: Any, pointer: str | None) -> str | None:
+    """Test resolver: a candidate at `/result/candidates/<i>` names its page's domain."""
+    if pointer is None or not pointer.startswith("/result/candidates/"):
+        return None
+    if not isinstance(target, Mapping) or "/" in pointer.removeprefix("/result/candidates/"):
+        return None
+    domain = target.get("domain")
+    return f"domain:{domain}" if isinstance(domain, str) else None
+
+
+@pytest.fixture(autouse=True)
+def registry() -> Iterator[None]:
+    clear_gates_for_tests()
+    register_gate(TEST_SCHEMA, tags_from_file)
+    register_gate(SUBJECT_SCHEMA, tags_from_file)
+    register_origin(SUBJECT_SCHEMA, "subject")
+    register_origin_resolver(SOURCE_SCHEMA, page_origin)
+    register_origin_resolver(SOURCE_SCHEMA_B, page_origin, group=SOURCE_SCHEMA)
+    yield
+    clear_gates_for_tests()
+
+
+@pytest.fixture
+def run(tmp_path: Path) -> RunDir:
+    subject = tmp_path / "subject.jpg"
+    subject.write_bytes(b"fake jpeg bytes")
+    run = RunDir.create(tmp_path / "runs", subject, run_id=RUN_ID)
+    board = Board(
+        mode="media",
+        run_id=RUN_ID,
+        revision=0,
+        subject=Subject(files=[run.copy_input(subject)], claimed_context=UntrustedText(text="X")),
+    )
+    board, _ = add_claim(board, "event", "A flood in X.", None)
+    save_board(run, board, expected_revision=0)
+    return run
+
+
+def spec(**fields: Any) -> EvidenceSpec:
+    values: dict[str, Any] = {
+        "target": "C1",
+        "direction": "supports",
+        "kind": "read",
+        "strength": 4.0,
+        "file": "pages/abc.txt",
+        "quote": QUOTE,
+        "origin": None,
+        "why": "The page says so.",
+        **fields,
+    }
+    return EvidenceSpec(**values)
+
+
+def add(run: RunDir, **fields: Any) -> Evidence:
+    """Add one item and save the board; return the stored item."""
+    current = load_board(run)
+    updated, result = add_evidence(current, run, spec(**fields))
+    save_board(run, updated, expected_revision=current.revision)
+    return result.evidence
+
+
+def refused(run: RunDir, violation: str, **fields: Any) -> str:
+    with pytest.raises(OriginRuleError) as caught:
+        add_evidence(load_board(run), run, spec(**fields))
+    assert caught.value.violation == violation, caught.value.message
+    return caught.value.message
+
+
+def codes(run: RunDir) -> dict[str, list[str | None]]:
+    result, _ = check_board(load_board(run), run)
+    found: dict[str, list[str | None]] = {}
+    for issue in result.issues:
+        found.setdefault(issue.code, []).append(issue.evidence_id)
+    return found
+
+
+# --- AC1: read cites a fetched .txt; the origin is derived ---------------------------------------
+
+
+def test_a_fetched_page_is_quoted_and_its_origin_filled_in(run: RunDir) -> None:
+    rel = record_fetched_text(run, "https://www.news.example.co.uk/a?x=1", PAGE)
+    item = add(run, file=rel)
+    assert item.origin == "domain:example.co.uk"
+    assert codes(run) == {}
+    ref = fetched_file(run, rel, item.file_sha256)
+    assert ref is not None
+    assert ref.final_url == "https://www.news.example.co.uk/a?x=1"
+    assert ref.pointer == "/result/items/0"
+
+
+def test_a_typed_origin_equal_to_the_derived_one_is_accepted(run: RunDir) -> None:
+    rel = record_fetched_text(run, "https://example.org/a", PAGE)
+    assert add(run, file=rel, origin="domain:https://www.example.org/b").origin == (
+        "domain:example.org"
+    )
+
+
+def test_a_hand_written_text_is_not_a_fetched_page(run: RunDir) -> None:
+    path = run.path / "pages" / "abc.txt"
+    path.parent.mkdir()
+    path.write_text(PAGE, encoding="utf-8")
+    message = refused(run, "READ_NOT_FETCHED", origin="domain:example.org")
+    assert "not listed by a recorded irr.fetch/1 output" in message
+
+
+def test_an_edited_copy_of_a_fetched_page_is_not_fetched(run: RunDir) -> None:
+    rel = record_fetched_text(run, "https://example.org/a", PAGE)
+    copy = run.path / "pages" / "copy.txt"
+    copy.write_text(PAGE + "Added by hand.\n", encoding="utf-8")
+    refused(run, "READ_NOT_FETCHED", file="pages/copy.txt", origin="domain:example.org")
+    (run.path / rel).write_text(PAGE + " ", encoding="utf-8")  # the fetched file, edited
+    refused(run, "READ_NOT_FETCHED", file=rel, origin="domain:example.org")
+
+
+def test_a_fetch_output_of_another_run_lists_nothing(run: RunDir) -> None:
+    rel = "pages/abc.txt"
+    (run.path / "pages").mkdir()
+    (run.path / rel).write_text(PAGE, encoding="utf-8")
+    data = (run.path / rel).read_bytes()
+    item = {
+        "requested_url": "https://example.org/a", "final_url": "https://example.org/a",
+        "outcome": "fetched", "status": 200, "content_type": "text/html", "kind": "page",
+        "body": None, "text": {"path": rel, "sha256": hashlib.sha256(data).hexdigest(),
+                               "bytes": len(data)},
+        "text_truncated": False, "sha1_base32": None, "title": None, "dates": [],
+        "attributions": [], "ai_statements": [], "image_urls": [], "candidate": None,
+        "found_on": None, "notes": [],
+    }  # fmt: skip
+    result = {"items": [item], "rules_sha256": "0" * 64, "user_agent": "test"}
+    write_test_output(
+        run,
+        "fetch/f.json",
+        result,
+        inputs=[],
+        schema="irr.fetch/1",
+        run_id="20260101T000000Z-ffffffff",
+    )
+    assert fetched_file(run, rel, hashlib.sha256(data).hexdigest()) is None
+    refused(run, "READ_NOT_FETCHED", origin="domain:example.org")
+
+
+@pytest.mark.parametrize("copy", ["byte-copy", "wrapped", "renamed-txt"])
+def test_copies_of_a_subject_output_cannot_be_read_evidence(run: RunDir, copy: str) -> None:
+    """B-062, B-064: no copy of a subject output is a fetched page or a recorded output."""
+    write_test_output(run, "intake/intake.json", {"tags": ["META_AI"], "note": QUOTE},
+                      schema=SUBJECT_SCHEMA)  # fmt: skip
+    data = (run.path / "intake" / "intake.json").read_bytes()
+    rel, content = {
+        "byte-copy": ("notes/copy.json", data),
+        "wrapped": ("notes/copy.json", json.dumps({"copy": json.loads(data)}).encode()),
+        "renamed-txt": ("notes/copy.txt", data),
+    }[copy]
+    (run.path / "notes").mkdir()
+    (run.path / rel).write_bytes(content)
+    with pytest.raises(OriginRuleError) as caught:
+        add_evidence(load_board(run), run, spec(file=rel, origin="domain:example.org"))
+    assert caught.value.violation == "READ_NOT_FETCHED"
+
+
+# --- AC2: recorded outputs that read may and may not quote ---------------------------------------
+
+
+def test_read_quoting_a_recorded_subject_output_carries_subject(run: RunDir) -> None:
+    write_test_output(run, "intake/intake.json", {"note": QUOTE}, schema=SUBJECT_SCHEMA)
+    item = add(run, file="intake/intake.json")
+    assert (item.origin, item.cited_schema) == ("subject", SUBJECT_SCHEMA)
+    refused(run, "ORIGIN_MISMATCH", file="intake/intake.json", origin="domain:example.org")
+
+
+def test_read_quoting_the_production_intake_schema_carries_subject(run: RunDir) -> None:
+    write_test_output(run, "intake/intake.json", {"files": [], "note": QUOTE},
+                      schema="irr.intake/1")  # fmt: skip
+    current = load_board(run)
+    _, result = add_evidence(current, run, spec(file="intake/intake.json"))
+    assert result.evidence.origin == "subject"
+
+
+@pytest.mark.parametrize("schema", ["irr.fetch/1", "irr.revsearch/1", "irr.match/1",
+                                    "irr.firstseen/1"])  # fmt: skip
+def test_read_never_quotes_the_m3_schemas(run: RunDir, schema: str) -> None:
+    """ADR-0015 section 2: their strings are URLs the agent chose, engine reports or excerpts."""
+    write_test_output(run, "out/m3.json", {"url": f"https://example.org/{QUOTE}", "note": QUOTE},
+                      inputs=[], schema=schema)  # fmt: skip
+    message = refused(run, "READ_NOT_FETCHED", file="out/m3.json", origin="domain:example.org")
+    assert "may not quote" in message
+
+
+def test_read_quoting_a_recorded_output_of_another_schema_is_accepted(run: RunDir) -> None:
+    write_test_output(run, "out/a.json", {"note": QUOTE})
+    assert add(run, file="out/a.json", origin="domain:example.org").origin == "domain:example.org"
+
+
+# --- AC3: redirects derive the final site (B-013) -----------------------------------------------
+
+
+def test_a_redirect_from_twitter_to_x_derives_the_final_domain(run: RunDir) -> None:
+    rel = record_fetched_text(
+        run, "https://x.com/bbc/status/1", PAGE, requested_url="https://twitter.com/bbc/status/1"
+    )
+    for typed in ("account:x/bbc", "domain:twitter.com"):
+        message = refused(run, "ORIGIN_MISMATCH", file=rel, origin=typed)
+        assert "must carry origin domain:x.com" in message
+    assert add(run, file=rel).origin == "domain:x.com"
+
+
+def test_an_archive_copy_is_the_archives_origin(run: RunDir) -> None:
+    rel = record_fetched_text(run, "https://web.archive.org/web/2020/https://example.org/", PAGE)
+    assert add(run, file=rel).origin == "domain:archive.org"
+
+
+def test_identical_bodies_from_two_sites_are_two_files_and_two_origins(run: RunDir) -> None:
+    a = record_fetched_text(run, "https://a-site.com/p", PAGE)
+    b = record_fetched_text(run, "https://b-site.com/p", PAGE)
+    assert a != b
+    assert {add(run, file=a).origin, add(run, file=b).origin} == {"domain:a-site.com",
+                                                                   "domain:b-site.com"}  # fmt: skip
+
+
+def test_fetch_items_listing_one_file_with_two_final_urls_are_malformed(run: RunDir) -> None:
+    rel = record_fetched_text(run, "https://a-site.com/p", PAGE, rel="pages/p.txt")
+    record_fetched_text(run, "https://b-site.com/p", rel=rel)
+    with pytest.raises(BadInputError, match="different final URLs"):
+        add_evidence(load_board(run), run, spec(file=rel))
+
+
+def test_observed_and_detector_items_citing_a_fetched_file_carry_its_origin(run: RunDir) -> None:
+    rel = record_fetched_text(run, "https://example.org/p", PAGE)
+    assert add(run, file=rel, kind="observed", quote=None, strength=2.0).origin == (
+        "domain:example.org"
+    )
+    refused(run, "ORIGIN_MISMATCH", file=rel, kind="inferred", quote=None, strength=2.0,
+            origin="agent")  # fmt: skip
+    refused(run, "ORIGIN_MISMATCH", file=rel, kind="detector", quote=None, strength=2.0,
+            family="ela", origin="service:x")  # fmt: skip
+
+
+# --- AC4: resolver schemas --------------------------------------------------------------------
+
+
+def source_output(run: RunDir, rel: str = "match/m.json", schema: str = SOURCE_SCHEMA) -> str:
+    write_test_output(
+        run,
+        rel,
+        {"candidates": [{"domain": "a-site.com", "note": QUOTE}, {"note": "no page fetched"}]},
+        schema=schema,
+    )
+    return rel
+
+
+@pytest.mark.parametrize("kind", ["computed", "observed", "detector"])
+def test_an_item_at_a_resolved_pointer_gets_the_derived_origin(run: RunDir, kind: str) -> None:
+    rel = source_output(run)
+    item = add(run, kind=kind, file=rel, pointer="/result/candidates/0", quote=None,
+               strength=2.0, family=None if kind == "observed" else "match")  # fmt: skip
+    assert item.origin == "domain:a-site.com"
+    assert codes(run).get("ORIGIN_MISMATCH") is None
+
+
+@pytest.mark.parametrize("kind", ["computed", "observed", "inferred"])
+@pytest.mark.parametrize(
+    "pointer", [None, "/result", "/result/candidates/0/domain", "/result/candidates/1", "/params"]
+)
+def test_an_item_at_an_unresolved_pointer_is_refused(
+    run: RunDir, kind: str, pointer: str | None
+) -> None:
+    rel = source_output(run)
+    refused(run, "ORIGIN_UNRESOLVED", kind=kind, file=rel, pointer=pointer, quote=None,
+            strength=2.0, family="match" if kind == "computed" else None,
+            origin="domain:a-site.com")  # fmt: skip
+
+
+def test_an_unrecorded_envelope_of_a_resolver_schema_resolves_nothing(run: RunDir) -> None:
+    rel = source_output(run)
+    data = (run.path / rel).read_bytes()
+    record = run.path / "match" / "copy.json"
+    record.write_bytes(data)  # not in the ledger
+    refused(run, "ORIGIN_UNRESOLVED", kind="observed", file="match/copy.json",
+            pointer="/result/candidates/0", quote=None, strength=2.0)  # fmt: skip
+
+
+def test_two_schemas_sharing_a_resolver_group_form_one_group(run: RunDir) -> None:
+    """B-065, ADR-0015 section 3: a match record and a firstseen record of one candidate."""
+    a = source_output(run, "match/m.json", SOURCE_SCHEMA)
+    b = source_output(run, "timeline/f.json", SOURCE_SCHEMA_B)
+    for rel, family, strength in ((a, "match", 8.0), (b, "wayback", 5.0)):
+        add(run, kind="computed", file=rel, pointer="/result/candidates/0", quote=None,
+            strength=strength, family=family)  # fmt: skip
+    (group,) = score_targets(load_board(run))["C1"].groups
+    assert (group.family_or_kind, group.evidence_ids) == (f"schema:{SOURCE_SCHEMA}", ["E1", "E2"])
+
+
+def test_a_schema_has_a_declared_origin_or_a_resolver_not_both() -> None:
+    with pytest.raises(ValueError, match="resolver"):
+        register_origin(SOURCE_SCHEMA, "subject")
+    with pytest.raises(ValueError, match="declares an origin"):
+        register_origin_resolver(SUBJECT_SCHEMA, page_origin)
+
+
+def test_a_failing_resolver_resolves_nothing() -> None:
+    def boom(document: Mapping[str, Any], target: Any, pointer: str | None) -> str | None:
+        raise RuntimeError("bug")
+
+    def wrong(document: Mapping[str, Any], target: Any, pointer: str | None) -> str | None:
+        return "domain:"  # not an origin key
+
+    doc = {"schema": "irr.test/5", "result": {}}
+    for fn in (boom, wrong):
+        register_origin_resolver("irr.test/5", fn)
+        assert resolve_origin("irr.test/5", doc, "/result") is None
+
+
+def test_revsearch_candidates_resolve_to_their_reporter() -> None:
+    doc = {
+        "schema": "irr.revsearch/1",
+        "result": {
+            "candidates": [
+                {"engine": "tineye", "imported": False},
+                {"engine": "manual", "imported": True},
+                {"engine": "unknown-engine", "imported": False},
+            ]
+        },
+    }
+    origins = [resolve_origin("irr.revsearch/1", doc, f"/result/candidates/{i}") for i in range(3)]
+    assert origins == ["service:tineye", "agent", None]
+    assert resolve_origin("irr.revsearch/1", doc, "/result") is None
+    assert resolve_origin("irr.revsearch/1", doc, "/result/candidates/0/engine") is None
+
+
+def test_fetch_items_resolve_to_their_final_domain() -> None:
+    item = {"requested_url": "https://t.co/x", "final_url": "https://www.example.org/a"}
+    doc = {"schema": "irr.fetch/1", "result": {"items": [item, {**item, "final_url": None}]}}
+    assert resolve_origin("irr.fetch/1", doc, "/result/items/0") == "domain:example.org"
+    assert resolve_origin("irr.fetch/1", doc, "/result/items/1") is None
+    assert resolve_origin("irr.fetch/1", doc, "/result/items") is None
+    assert merge_links("irr.fetch/1", doc, "/result/items/0") == {
+        frozenset({"domain:t.co", "domain:example.org"})
+    }
+    assert merge_links("irr.fetch/1", doc, "/result") == frozenset()
+
+
+# --- AC5: the agent's own items carry agent (B-030) ---------------------------------------------
+
+
+def test_observed_and_inferred_items_carry_agent(run: RunDir) -> None:
+    crop = run.path / "crops" / "c1.png"
+    crop.parent.mkdir()
+    crop.write_bytes(b"\x89PNG fake crop")
+    for kind in ("observed", "inferred"):
+        for origin in ("domain:example.org", "subject", "service:x", "account:x/someone"):
+            message = refused(run, "ORIGIN_MISMATCH", kind=kind, file="crops/c1.png",
+                              quote=None, strength=2.0, origin=origin)  # fmt: skip
+            assert "must carry origin agent" in message
+        assert add(run, kind=kind, file="crops/c1.png", quote=None, strength=2.0).origin == "agent"
+
+
+def test_observed_items_citing_a_subject_output_carry_subject(run: RunDir) -> None:
+    write_test_output(run, "intake/intake.json", {"note": QUOTE}, schema=SUBJECT_SCHEMA)
+    item = add(run, kind="observed", file="intake/intake.json", quote=None, strength=2.0)
+    assert item.origin == "subject"
+
+
+def test_check_reports_an_observed_item_hand_edited_to_another_origin(run: RunDir) -> None:
+    crop = run.path / "crops" / "c1.png"
+    crop.parent.mkdir()
+    crop.write_bytes(b"\x89PNG fake crop")
+    add(run, kind="observed", file="crops/c1.png", quote=None, strength=2.0)
+    board = load_board(run)
+    edited = board.evidence[0].model_copy(update={"origin": "domain:example.org"})
+    save_board(
+        run, board.model_copy(update={"evidence": [edited]}), expected_revision=board.revision
+    )
+    assert codes(run).get("ORIGIN_MISMATCH") == ["E1"]
+
+
+# --- AC6: merges cite one linking object and join supporting items only (B-029) ------------------
+
+
+def merge(run: RunDir, into: str, from_: str, file: str, pointer: str | None) -> None:
+    current = load_board(run)
+    updated, _ = add_merge(current, run, into=into, from_=from_, file=file, pointer=pointer,
+                           why="b-site.com serves the a-site.com page")  # fmt: skip
+    save_board(run, updated, expected_revision=current.revision)
+
+
+def two_sites(run: RunDir, direction: str) -> None:
+    for site in ("a", "b"):
+        rel = record_fetched_text(run, f"https://{site}-site.com/story", PAGE)
+        add(run, file=rel, direction=direction, strength=5.0)
+
+
+def test_a_redirect_merges_its_two_sites_for_supporting_items(run: RunDir) -> None:
+    two_sites(run, "supports")
+    assert len(score_targets(load_board(run))["C1"].groups) == 2
+    _, fetch = record_fetch(run, "https://a-site.com/story", "copy\n", rel="pages/r.txt",
+                            requested_url="https://b-site.com/story")  # fmt: skip
+    merge(run, "domain:a-site.com", "domain:b-site.com", fetch, "/result/items/0")
+    (group,) = score_targets(load_board(run))["C1"].groups
+    assert group.evidence_ids == ["E1", "E2"]
+    assert codes(run) == {}
+
+
+def test_merged_origins_still_count_twice_against_a_target(run: RunDir) -> None:
+    two_sites(run, "contradicts")
+    _, fetch = record_fetch(run, "https://a-site.com/story", "copy\n", rel="pages/r.txt",
+                            requested_url="https://b-site.com/story")  # fmt: skip
+    merge(run, "domain:a-site.com", "domain:b-site.com", fetch, "/result/items/0")
+    groups = score_targets(load_board(run))["C1"].groups
+    assert sorted(g.origin for g in groups) == ["domain:a-site.com", "domain:b-site.com"]
+
+
+@pytest.mark.parametrize(
+    ("into", "from_", "case"),
+    [
+        ("domain:a-site.com", "domain:b-site.com", "lists-both"),
+        ("domain:a-site.com", "domain:b-site.com", "lists-both-0"),
+        ("domain:a-site.com", "domain:b-site.com", "lists-both-1"),
+        ("domain:a-site.com", "domain:b-site.com", "agent-txt"),
+        ("domain:a-site.com", "domain:b-site.com", "no-pointer"),
+        ("domain:a-site.com", "domain:c-site.com", "other-pair"),
+        ("subject", "domain:b-site.com", "redirect"),
+        ("domain:a-site.com", "agent", "redirect"),
+    ],
+)
+def test_a_merge_without_a_linking_object_is_refused(
+    run: RunDir, into: str, from_: str, case: str
+) -> None:
+    _, redirect = record_fetch(run, "https://a-site.com/story", "copy\n", rel="pages/r.txt",
+                               requested_url="https://b-site.com/story")  # fmt: skip
+    _, a = record_fetch(run, "https://a-site.com/p", "a page\n", rel="pages/a.txt")
+    _, b = record_fetch(run, "https://b-site.com/p", "b page\n", rel="pages/b.txt")
+    both = run.path / "fetch" / "both.json"
+    doc_a, doc_b = (json.loads((run.path / f).read_text(encoding="utf-8")) for f in (a, b))
+    doc_a["result"]["items"] += doc_b["result"]["items"]
+    record_test_file(run, "fetch/both.json", json.dumps(doc_a).encode())
+    note = run.path / "notes" / "copy.txt"
+    note.parent.mkdir()
+    note.write_text("b-site.com copies a-site.com\n", encoding="utf-8")
+    file, pointer = {
+        "lists-both": ("fetch/both.json", "/result"),
+        "lists-both-0": ("fetch/both.json", "/result/items/0"),
+        "lists-both-1": ("fetch/both.json", "/result/items/1"),
+        "agent-txt": ("notes/copy.txt", "/result"),
+        "no-pointer": (redirect, None),
+        "other-pair": (redirect, "/result/items/0"),
+        "redirect": (redirect, "/result/items/0"),
+    }[case]
+    assert both.exists()
+    with pytest.raises(MergeSourceError) as caught:
+        merge(run, into, from_, file, pointer)
+    expected = {
+        "lists-both": "does not link",
+        "lists-both-0": "does not link",
+        "lists-both-1": "does not link",
+        "agent-txt": "recorded output",
+        "no-pointer": "needs --pointer",
+        "other-pair": "does not link",
+        "redirect": "cannot be merged",
+    }[case]
+    assert expected in caught.value.message
+
+
+def test_check_reports_a_merge_whose_object_no_longer_links_the_pair(run: RunDir) -> None:
+    _, fetch = record_fetch(run, "https://a-site.com/story", "copy\n", rel="pages/r.txt",
+                            requested_url="https://b-site.com/story")  # fmt: skip
+    merge(run, "domain:a-site.com", "domain:b-site.com", fetch, "/result/items/0")
+    board = load_board(run)
+    moved = board.merges[0].model_copy(update={"pointer": "/result"})
+    save_board(run, board.model_copy(update={"merges": [moved]}), expected_revision=board.revision)
+    assert codes(run).get("MERGE_UNSUPPORTED") == [None]
+
+
+def test_a_merge_from_before_pointers_is_unsupported(run: RunDir) -> None:
+    _, fetch = record_fetch(run, "https://a-site.com/story", "copy\n", rel="pages/r.txt",
+                            requested_url="https://b-site.com/story")  # fmt: skip
+    data = (run.path / fetch).read_bytes()
+    old = OriginMerge.model_validate(
+        {"into": "domain:a-site.com", "from": "domain:b-site.com", "file": fetch,
+         "file_sha256": hashlib.sha256(data).hexdigest(), "why": "copy"}
+    )  # fmt: skip
+    board = load_board(run)
+    save_board(run, board.model_copy(update={"merges": [old]}), expected_revision=board.revision)
+    assert codes(run).get("MERGE_UNSUPPORTED") == [None]
+
+
+# --- AC7: META_AI corroboration needs an outside origin (B-064) ---------------------------------
+
+
+def pure_item(number: int, origin: str, **fields: Any) -> Evidence:
+    values: dict[str, Any] = {
+        "id": f"E{number}",
+        "target": "H:ai_generated",
+        "direction": "supports",
+        "kind": "read",
+        "strength": 10.0,
+        "file": f"out/e{number}.json",
+        "file_sha256": "0" * 64,
+        "cited_schema": None,
+        "quote": QUOTE,
+        "origin": origin,
+        **fields,
+    }
+    return Evidence.model_validate({"why": "generated", **values})
+
+
+@pytest.mark.parametrize(
+    ("other", "verdict"),
+    [
+        ("agent", "UNVERIFIED"),
+        ("subject", "UNVERIFIED"),
+        ("domain:example.org", "AI_GENERATED"),
+        ("account:x/someone", "AI_GENERATED"),
+        ("service:x", "AI_GENERATED"),
+    ],
+)
+def test_meta_ai_is_corroborated_only_by_an_outside_origin(other: str, verdict: str) -> None:
+    meta = pure_item(1, "domain:a-site.com", kind="computed", strength=20.0, family="exif",
+                     cited_schema=TEST_SCHEMA, quote=None)  # fmt: skip
+    board = Board(
+        mode="media",
+        run_id=RUN_ID,
+        revision=1,
+        subject=Subject(
+            files=[InputRef(path="input/subject.jpg", sha256="0" * 64)],
+            claimed_context=UntrustedText(text="X"),
+        ),
+        claims=[Claim(id="C1", kind="event", text="A flood.", value=None)],
+        evidence=[meta, pure_item(2, other)],
+    )
+    report = derive_verdict(board, {"E1": frozenset({C.META_AI})})
+    assert report.verdict == verdict
+
+
+# --- AC11: boards written before M3-09 load, and check reports their read items ---------------
+
+
+def test_an_old_board_with_a_read_item_on_an_agent_text_loads_and_fails_check(
+    run: RunDir,
+) -> None:
+    path = run.path / "pages" / "abc.txt"
+    path.parent.mkdir()
+    path.write_text(PAGE, encoding="utf-8")
+    old = Evidence.model_validate(
+        {"id": "E1", "target": "C1", "direction": "supports", "kind": "read", "strength": 4.0,
+         "file": "pages/abc.txt", "file_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+         "cited_schema": None, "quote": QUOTE, "origin": "domain:example.org", "why": "old"}
+    )  # fmt: skip
+    board = load_board(run)
+    save_board(run, board.model_copy(update={"evidence": [old]}), expected_revision=board.revision)
+    stored = json.loads((run.path / "board.json").read_text(encoding="utf-8"))
+    stored["result"]["evidence"][0].pop("predicate_error_at_add")  # as written before M3-09
+    (run.path / "board.json").write_text(json.dumps(stored), encoding="utf-8")
+    loaded = load_board(run)
+    assert loaded.evidence[0].predicate_error_at_add is False
+    assert codes(run).get("READ_NOT_FETCHED") == ["E1"]
+
+
+# --- AC9: quotes count letters and digits and keep superscripts (B-040) ------------------------
+
+
+@pytest.mark.parametrize(
+    ("quote", "accepted"),
+    [
+        ("a²b²c²d²e²f²g²h", True),
+        ("a b c d e f g", False),
+        ("!?!?!?!?", False),
+        ("by 102 metres", False),
+        ("by 10² metres", True),
+    ],
+)
+def test_board_quotes_follow_the_letter_minimum(run: RunDir, quote: str, accepted: bool) -> None:
+    text = "x a²b²c²d²e²f²g²h a b c d e f g !?!?!?!? up by 10² metres\n"
+    rel = record_fetched_text(run, "https://example.org/q", text)
+    if accepted:
+        assert add(run, file=rel, quote=quote).quote == quote
+    else:
+        with pytest.raises(BadInputError, match="quote"):
+            add_evidence(load_board(run), run, spec(file=rel, quote=quote))

@@ -27,7 +27,7 @@ import tldextract
 
 from irr_common.cli import BadInputError
 
-__all__ = ["ORIGIN_FORMS", "check_origin", "extractor", "normalize_origin"]
+__all__ = ["ORIGIN_FORMS", "check_origin", "domain_origin", "extractor", "normalize_origin"]
 
 ORIGIN_FORMS = (
     "subject",
@@ -162,3 +162,19 @@ def check_origin(value: str) -> str:
     if canonical != value:
         raise ValueError(f"origin {value!r} is not normalised (expected {canonical!r})")
     return value
+
+
+def domain_origin(url: object) -> str | None:
+    """The origin `domain:<registrable domain>` of a recorded URL, or None when `url` is not a
+    string or has no registrable domain (an IP address, a local name, a bare public suffix).
+
+    Used for origins the board derives from recorded final URLs (ADR-0015 section 3). The key
+    names the site that served a copy, not the original author: a page from the Wayback Machine
+    is `domain:archive.org`, and two accounts on one platform are one origin.
+    """
+    if not isinstance(url, str) or not url:
+        return None
+    try:
+        return f"domain:{_registrable_domain(url)}"
+    except ValueError:
+        return None

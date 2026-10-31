@@ -59,7 +59,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-01 `revsearch.py` manual mode (search links, result import)
 - [x] M3-02 `fetch.py` safe page fetching, visible-text extraction, date extraction
 - [x] M3-11 Intake gate revisions: `C2PA_AI_EDIT`, clean capture stores, normalised source types (ADR-0017)
-- [ ] M3-09 Board: read evidence cites fetched files; derived origins; merges; quote rules (ADR-0015)
+- [x] M3-09 Board: read evidence cites fetched files; derived origins; merges; quote rules (ADR-0015)
 - [ ] M3-03 `match.py` candidate ranking, classification, diff masks
 - [ ] M3-04 `firstseen.py` timeline from page metadata and web archive captures
 - [ ] M3-10 Board rules for the provenance tags: conflict pair, `ORIGIN_AI` corroboration (ADR-0016)
@@ -209,5 +209,13 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-085 (M2-12) An envelope with a UTF-8 BOM or under a non-`.json` name yields no tags and no `UNTRACED_ENVELOPE` note (warnings only; the verdict is unaffected); add the note - by: any
 - [ ] B-086 (M2-13) `c2pa_read._status_lists` reads a malformed status list as empty for a delta taken by an ingredient with a manifest and for `activeManifest.failure`; count it as refused (`dropped`) - by: any
 - [ ] B-087 (M3-00, ADR-0017 section 7) [ARCH] Revisit bundling the C2PA interim trust list with the M6-05 counts of real signed files that read `Valid` only - by: M6-05
+- [ ] B-088 (M3-09 audit) [ARCH] ADR-0015 section 4 makes the agent's own items one group per kind, but a derived origin wins: `observed` items citing fetched pages of three sites form three groups (agent-chosen weak evidence counted per site). Decide whether `observed`/`inferred` items always carry `agent`. Strict xfail `test_observed_items_on_pages_of_many_sites_count_once_per_site` - by: M3-10
+- [ ] B-089 (M3-09 audit) [ARCH] A fetched page that reflects the requested URL (search or 404 page) gives an agent-chosen string the page's domain, which can corroborate `META_AI`; option: refuse quotes found in the fetch item's requested or final URL. Strict xfail `test_a_search_page_echoing_the_agents_query_corroborates_meta_ai` - by: M3-10
+- [ ] B-090 (M3-09 audit) [ARCH] A page and its Wayback copy are two origins (`domain:<publisher>`, `domain:archive.org`) and no object links them, so a merge is refused and one statement counts twice; options: derive the archived URL's domain for archive copies, or let `irr.firstseen/1` link them. Strict xfail `test_a_page_and_its_archive_copy_are_two_independent_origins` - by: M3-04
+- [ ] B-091 (M3-09 audit) [ARCH] Merges are transitive, so a redirect hub (a link shortener, an open redirect) linking to two sites joins two independent sites (support from them counts once, can release AUTHENTIC elsewhere); options: non-transitive merge links, or no links from hubs that redirect to several sites. Strict xfail `test_a_redirect_hub_merges_two_independent_sites` - by: M3-10
+- [ ] B-092 (M3-09 audit) [ARCH] Only category `No` is exempt from NFKC in quotes; superscript letters (`Lm`, e.g. U+207F) still fold, so "2ⁿ" matches "2n"; decide whether to exempt superscript and subscript letters too. Strict xfail `test_a_superscript_letter_exponent_matches_a_plain_letter` - by: any
+- [ ] B-093 (M3-09 audit) [ARCH] `predicate_error_at_add` records only what the add saw: an item added after an upstream re-run never sees the predicate error, so B-063 still holds in that order (only `UNTRACED_ENVELOPE`, verdict released). Decide whether an untraced envelope of a schema whose predicate fails on it is a predicate error. Strict xfail `test_adding_after_the_upstream_rerun_hides_the_predicate_error` - by: M3-10
+- [ ] B-094 (M3-09 audit) A `read` item quoting a recorded output of a schema with neither a declared origin nor a resolver takes any typed origin (also `domain:`), which can corroborate `META_AI`; no production schema is affected today. Option: production schemas must declare an origin or a resolver before `read` may quote them - by: M3-06
+- [ ] B-095 (M3-09 review) `outputs.fetched_file` re-reads and validates every recorded fetch output for each cited item at add and `check` time; cache it per `check` if runs hold many fetches (with B-083) - by: any
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

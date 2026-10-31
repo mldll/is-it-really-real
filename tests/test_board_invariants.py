@@ -26,6 +26,7 @@ implementation's helpers.
 """
 
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -51,6 +52,7 @@ from irr_common.board_gates import (
     clear_gates_for_tests,
     register_gate,
     register_origin,
+    register_origin_resolver,
 )
 from irr_common.board_model import (
     KIND_CAPS,
@@ -76,11 +78,12 @@ from irr_common.board_rules import (
 from irr_common.board_store import save_board
 from irr_common.cli import BadInputError
 from irr_common.envelope import InputRef, UntrustedText
+from irr_common.origin import normalize_origin
 from irr_common.rundir import RunDir
-from irr_common.textnorm import normalize_text
+from irr_common.textnorm import normalize_text, quote_letters
 from pydantic import ValidationError
 
-from tests.conftest import gate_tags_in_temp_run, record_test_file
+from tests.conftest import gate_tags_in_temp_run, record_fetch, record_test_file
 
 RUN_ID = "20260304T050607Z-0123abcd"
 OTHER_RUN_ID = "20260101T000000Z-ffffffff"
@@ -260,6 +263,12 @@ def make_item(
         family = "match"
     if form == "subject":
         origin = "subject"  # the schema's declared origin (section 5)
+    elif form == "text":  # a fetched page: its origin is derived from the final URL (ADR-0015)
+        origin = origin if origin.startswith("domain:") else "domain:a.com"
+    elif kind in ("observed", "inferred"):
+        origin = "agent"  # the agent's own items (ADR-0015 section 4)
+    if kind == "read" and form == "other-run":
+        form = "untraced"  # read cites only recorded outputs of this run (ADR-0015 section 2)
     path, pointer, data = cited_file(number, form, tags, decoy)
     evidence = Evidence.model_validate(
         {
@@ -396,7 +405,23 @@ CLAIM_ROWS = st.lists(
     max_size=3,
 )
 TEMPLATES: st.SearchStrategy[Template] = st.sampled_from(get_args(Template))
-MERGE_PAIRS = st.lists(st.tuples(ANY_ORIGIN, ANY_ORIGIN).filter(lambda p: p[0] != p[1]), max_size=2)
+# Merges join outside sites linked by a fetch that redirected (ADR-0015 section 5).
+DOMAINS = st.sampled_from([o for o in ORIGINS if o.startswith("domain:")])
+MERGE_PAIRS = st.lists(st.tuples(DOMAINS, DOMAINS).filter(lambda p: p[0] != p[1]), max_size=2)
+
+
+def redirect_envelope(into: str, from_: str, number: int) -> bytes:
+    """An `irr.fetch/1` output whose one item was requested on `from_` and served by `into`."""
+    item = {
+        "requested_url": f"https://{from_.removeprefix('domain:')}/m{number}",
+        "final_url": f"https://{into.removeprefix('domain:')}/m{number}",
+        "outcome": "fetched", "status": 200, "content_type": "text/html", "kind": "page",
+        "body": None, "text": None, "text_truncated": False, "sha1_base32": None,
+        "title": None, "dates": [], "attributions": [], "ai_statements": [], "image_urls": [],
+        "candidate": None, "found_on": None, "notes": [],
+    }  # fmt: skip
+    result = {"items": [item], "rules_sha256": "0" * 64, "user_agent": "test"}
+    return envelope(result, schema="irr.fetch/1", traced=False)
 
 
 @st.composite
@@ -410,14 +435,15 @@ def scenarios(draw: st.DrawFn, *, max_noise: int = 6) -> Scenario:
     for row in draw(st.lists(ITEM_ROWS, max_size=max_noise)):
         items.append(random_item(row, len(items) + 1, targets))
     pairs = draw(MERGE_PAIRS)
-    merge_files = tuple(f"{b} reposts {a} verbatim.\n".encode() for a, b in pairs)
+    merge_files = tuple(redirect_envelope(a, b, n) for n, (a, b) in enumerate(pairs, start=1))
     merges = tuple(
         OriginMerge.model_validate(
             {
                 "into": a,
                 "from": b,
-                "file": f"pages/m{n}.txt",
+                "file": f"fetch/m{n}.json",
                 "file_sha256": hashlib.sha256(data).hexdigest(),
+                "pointer": "/result/items/0",
                 "why": "copy",
             }
         )
@@ -555,17 +581,25 @@ def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
 ) -> None:
     """I3: items added to an existing group (same target, direction and group label: cited
     schema of a declared origin, else family or kind; from the group's origin or one merged
-    with it) count only through the group's maximum: up to
+    with it when they support) count only through the group's maximum: up to
     it they change no score; above it they count as one item at their own maximum."""
     assume(scenario.items)
     board = scenario.board()
     base = data.draw(st.sampled_from(scenario.items))
     canon = canonical_origins(board)
-    same_origin = sorted(o for o in canon if canon[o] == canon[base.evidence.origin])
+
+    def counted(e: Evidence) -> str:  # merges apply to supporting items only (ADR-0015)
+        return canon[e.origin] if e.direction == "supports" else e.origin
+
+    same_origin = (
+        sorted(o for o in canon if canon[o] == canon[base.evidence.origin])
+        if base.evidence.direction == "supports"
+        else [base.evidence.origin]
+    )
     key = (
         base.evidence.target,
         base.evidence.direction,
-        canon[base.evidence.origin],
+        counted(base.evidence),
         group_label(base.evidence),
     )
     n = len(scenario.items)
@@ -591,7 +625,7 @@ def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
     top_same = max(
         e.strength
         for e in board.evidence
-        if (e.target, e.direction, canon[e.origin], group_label(e)) == key
+        if (e.target, e.direction, counted(e), group_label(e)) == key
         and (e.kind == "detector") == is_detector
     )
     below = st.floats(1.0, min(top_same, KIND_CAPS[base.evidence.kind]))
@@ -727,6 +761,8 @@ def materialise(scenario: Scenario, root: Path) -> tuple[RunDir, Board, list[str
     for item in scenario.items:
         e = item.evidence
         record_test_file(run, e.file, item.data)
+        if e.file.endswith(".txt"):  # a fetched page (ADR-0015 section 1)
+            record_fetch(run, f"https://{e.origin.removeprefix('domain:')}/{e.id}", rel=e.file)
         spec = EvidenceSpec(
             target=e.target,
             direction=e.direction,
@@ -742,12 +778,16 @@ def materialise(scenario: Scenario, root: Path) -> tuple[RunDir, Board, list[str
         board, _ = add_evidence(board, run, spec)
         cited.append(e.file)
     for merge, content in zip(scenario.merges, scenario.merge_files, strict=True):
-        path = run.path / merge.file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
+        record_test_file(run, merge.file, content)
         try:
             board, _ = add_merge(
-                board, run, into=merge.into, from_=merge.from_, file=merge.file, why=merge.why
+                board,
+                run,
+                into=merge.into,
+                from_=merge.from_,
+                file=merge.file,
+                pointer=merge.pointer,
+                why=merge.why,
             )
         except BadInputError:  # the merge already holds through earlier ones
             continue
@@ -913,6 +953,7 @@ def intake_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[RunDir, Board]
     board, _ = add_claim(board, "event", "A flood in X.", None)
     for rel, content in (("pages/page.txt", PAGE_TEXT.encode()), ("out/e.json", envelope({}))):
         record_test_file(run, rel, content)
+    record_fetch(run, "https://a.com/page", rel="pages/page.txt")
     return run, board
 
 
@@ -944,8 +985,9 @@ def test_I6_read_item_whose_quote_is_absent_is_rejected_at_add_time(
     longer word, is rejected at add time and the board is not changed; a quote that does occur
     is accepted; a Markdown file never backs a quote (markup)."""
     run, board = intake_run
-    (run.path / doc.name).parent.mkdir(parents=True, exist_ok=True)
-    (run.path / doc.name).write_bytes(doc.data)
+    record_test_file(run, doc.name, doc.data)  # an envelope is a recorded output
+    if doc.name.endswith(".txt"):  # a page's text is quoted from a fetch (ADR-0015 section 2)
+        record_fetch(run, "https://a.com/doc", rel=doc.name)
     if mode == "slice":
         which = data.draw(st.integers(0, len(doc.texts) - 1))
         spans = doc.spans[which]
@@ -967,13 +1009,164 @@ def test_I6_read_item_whose_quote_is_absent_is_rejected_at_add_time(
     if doc.name.endswith(".md"):  # markup: cited through its extracted text, never quoted
         with pytest.raises(BadInputError, match="Markdown"):
             add_evidence(board, run, read_spec(doc.name, quote))
-    elif len(needle) < 8 or not found:
+    elif quote_letters(quote) < 8 or not found:
         with pytest.raises(BadInputError, match="quote"):
             add_evidence(board, run, read_spec(doc.name, quote))
     else:
         updated, result = add_evidence(board, run, read_spec(doc.name, quote))
         assert result.evidence.quote == quote
         assert updated.evidence == [*board.evidence, result.evidence]
+
+
+# --- I13, I14: read cites fetched files or allowed outputs; derived origins (ADR-0015) ----------
+
+SOURCE_SCHEMA = "irr.test/3"  # an origin resolver, as irr.match/1 will have (M3-03)
+CitedForm = Literal[
+    "fetched", "hand-txt", "edited-fetched", "recorded", "unrecorded", "other-run",
+    "fetch-output", "revsearch-output", "match-output", "firstseen-output", "source",
+]  # fmt: skip
+CITED_FORMS: tuple[CitedForm, ...] = get_args(CitedForm)
+FINAL_URLS = (
+    "https://a.com/p",
+    "https://www.a.com/q",
+    "https://b.com/p",
+    "https://web.archive.org/web/2020/https://a.com/p",
+)
+_counter = itertools.count()
+
+
+def source_origin(document: Mapping[str, Any], target: Any, pointer: str | None) -> str | None:
+    """Test resolver: a candidate at `/result/candidates/<i>` names its page's domain."""
+    if pointer is None or not re.fullmatch(r"/result/candidates/[0-9]+", pointer):
+        return None
+    domain = target.get("domain") if isinstance(target, Mapping) else None
+    return f"domain:{domain}" if isinstance(domain, str) else None
+
+
+def cite(run: RunDir, form: CitedForm, url: str) -> tuple[str, str | None, str | None]:
+    """Write a file of `form` holding QUOTE; return (path, pointer, derived origin or None)."""
+    n = next(_counter)
+    if form in ("fetched", "hand-txt", "edited-fetched"):
+        rel = f"pages/i{n}.txt"
+        if form == "hand-txt":
+            (run.path / "pages").mkdir(exist_ok=True)
+            (run.path / rel).write_text(PAGE_TEXT, encoding="utf-8")
+            return rel, None, None
+        record_fetch(run, url, PAGE_TEXT, rel=rel)
+        if form == "edited-fetched":
+            (run.path / rel).write_text(PAGE_TEXT + "edited\n", encoding="utf-8")
+            return rel, None, None
+        return rel, None, normalize_origin(f"domain:{url}")
+    rel = f"out/i{n}.json"
+    if form == "unrecorded":
+        (run.path / "out").mkdir(exist_ok=True)
+        (run.path / rel).write_bytes(envelope({"n": n, "text": QUOTE}))
+        return rel, None, None
+    if form == "other-run":
+        record_test_file(run, rel, envelope({"n": n, "text": QUOTE}, run_id=OTHER_RUN_ID))
+        return rel, None, None
+    if form == "source":
+        result = {"n": n, "candidates": [{"domain": "c.org", "text": QUOTE}]}
+        record_test_file(run, rel, envelope(result, schema=SOURCE_SCHEMA))
+        return rel, "/result/candidates/0", "domain:c.org"
+    schema = {
+        "recorded": TEST_SCHEMA,
+        "fetch-output": "irr.fetch/1",
+        "revsearch-output": "irr.revsearch/1",
+        "match-output": "irr.match/1",
+        "firstseen-output": "irr.firstseen/1",
+    }[form]
+    record_test_file(run, rel, envelope({"n": n, "text": QUOTE}, schema=schema))
+    return rel, None, None
+
+
+@pytest.fixture(scope="module")
+def origin_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[RunDir, Board]:
+    root = tmp_path_factory.mktemp("origins")
+    subject = root / "subject.jpg"
+    subject.write_bytes(SUBJECT_BYTES)
+    run = RunDir.create(root / "runs", subject, run_id=RUN_ID)
+    board = Board(
+        mode="media",
+        run_id=RUN_ID,
+        revision=0,
+        subject=Subject(files=[run.copy_input(subject)], claimed_context=UntrustedText(text="X")),
+    )
+    board, _ = add_claim(board, "event", "A flood in X.", None)
+    return run, board
+
+
+@pytest.fixture
+def source_resolver() -> None:
+    register_origin_resolver(SOURCE_SCHEMA, source_origin)  # cleared by `registry`
+
+
+@settings(
+    max_examples=150,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
+)
+@given(st.sampled_from(CITED_FORMS), st.sampled_from(FINAL_URLS), st.sampled_from(ORIGINS))
+def test_I13_read_items_cite_fetched_files_or_allowed_recorded_outputs(
+    origin_run: tuple[RunDir, Board], source_resolver: None, form: CitedForm, url: str,
+    typed: str,
+) -> None:  # fmt: skip
+    """I13: a `read` item is accepted (and then passes `check`) only when it cites a fetched
+    `.txt` (listed with its current bytes by a recorded fetch output of this run) or a recorded
+    `.json` output of this run whose schema is neither the board's own nor one of the four M3
+    schemas; anything else is refused at add time as `READ_NOT_FETCHED`."""
+    run, board = origin_run
+    rel, pointer, derived = cite(run, form, url)
+    spec = EvidenceSpec(target="C1", direction="supports", kind="read", strength=4.0, file=rel,
+                        pointer=pointer, quote=QUOTE, origin=derived or typed,
+                        why="I13")  # fmt: skip
+    if form not in ("fetched", "recorded", "source"):
+        with pytest.raises(board_evidence.OriginRuleError) as caught:
+            add_evidence(board, run, spec)
+        assert caught.value.violation == "READ_NOT_FETCHED"
+        return
+    updated, result = add_evidence(board, run, spec)
+    issues, _ = check_board(updated, run)
+    assert not {"READ_NOT_FETCHED", "ORIGIN_MISMATCH"} & {i.code for i in issues.issues}
+    assert result.evidence.origin == (derived or normalize_origin(typed))
+
+
+@settings(
+    max_examples=150,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
+)
+@given(
+    st.sampled_from(("fetched", "source")),
+    st.sampled_from(KINDS),
+    st.sampled_from(FINAL_URLS),
+    st.one_of(st.none(), st.sampled_from(ORIGINS)),
+)
+def test_I14_items_citing_fetched_files_or_resolver_schemas_carry_the_derived_origin(
+    origin_run: tuple[RunDir, Board], source_resolver: None, form: CitedForm,
+    kind: EvidenceKind, url: str, typed: str | None,
+) -> None:  # fmt: skip
+    """I14: an item of any kind citing a fetched file, or an object of a schema with an origin
+    resolver, is stored with the derived origin (`domain:` of the fetch item's final URL, or
+    the resolver's result); a typed origin is accepted only when it equals it."""
+    run, board = origin_run
+    rel, pointer, derived = cite(run, form, url)
+    assert derived is not None
+    if form == "fetched" and kind == "computed":
+        return  # a page is not a measurement: computed is refused for its own reasons
+    family = "match" if kind in ("computed", "detector") else None
+    spec = EvidenceSpec(target="C1", direction="supports", kind=kind, strength=2.0, file=rel,
+                        pointer=pointer, quote=QUOTE if kind == "read" else None,
+                        origin=typed, family=family, why="I14")  # fmt: skip
+    if typed is not None and normalize_origin(typed) != derived:
+        with pytest.raises(board_evidence.OriginRuleError) as caught:
+            add_evidence(board, run, spec)
+        assert caught.value.violation == "ORIGIN_MISMATCH"
+        return
+    updated, result = add_evidence(board, run, spec)
+    assert result.evidence.origin == derived
+    issues, _ = check_board(updated, run)
+    assert not {"ORIGIN_MISMATCH", "ORIGIN_UNRESOLVED"} & {i.code for i in issues.issues}
 
 
 # --- I7: OUT_OF_CONTEXT needs a contradicting gate -----------------------------------------------
@@ -1050,7 +1243,8 @@ def test_I8_strength_is_clamped_to_the_cap_and_invalid_strengths_are_rejected(
         strength=strength,
         file="out/e.json" if kind == "computed" else "pages/page.txt",
         quote=QUOTE if kind == "read" else None,
-        origin="subject",
+        # A fetched page's origin is derived (ADR-0015 section 3); the test schema's is free.
+        origin="subject" if kind == "computed" else None,
         family="match" if kind in ("computed", "detector") else None,
         why="Generated strength.",
     )

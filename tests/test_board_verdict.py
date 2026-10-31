@@ -309,7 +309,7 @@ def test_ai_generated_meta_ai_from_the_same_origin_is_not_corroborated(
     )
     assert report.verdict == "UNVERIFIED"
     assert report.integrity == "UNKNOWN"
-    assert any("has none from an origin other than subject" in n for n in missing(report))
+    assert any("has none from an outside origin other than subject" in n for n in missing(report))
 
 
 def test_ai_generated_meta_ai_corroboration_from_a_merged_origin_is_not_another_origin() -> None:
@@ -333,7 +333,8 @@ def test_ai_generated_meta_ai_alone_is_not_enough() -> None:
     report = verdict(ev(1, "H:ai_generated", tags=[C.META_AI]))
     assert report.verdict == "UNVERIFIED"
     assert any(
-        "META_AI on E1 has none from an origin other than subject" in n for n in missing(report)
+        "META_AI on E1 has none from an outside origin other than subject" in n
+        for n in missing(report)
     )
 
 
@@ -807,7 +808,9 @@ def test_confidence_authentic_without_c2pa_needs_two_origins_in_its_gate() -> No
     assert verdict(*items, second, claims=("time",)).confidence == "high"
 
 
-def test_gate_use_reports_canonical_origins() -> None:
+def test_gate_use_reports_the_own_origins_of_contradicting_items() -> None:
+    """ADR-0015 section 5: merges apply to supporting items only, so two contradicting items of
+    merged origins keep their own origins (two groups, two origins in the gate use)."""
     report = verdict(
         ev(
             1,
@@ -830,8 +833,8 @@ def test_gate_use_reports_canonical_origins() -> None:
         merges=[("domain:b.com", "domain:a.com")],
     )
     [use] = report.deciding_gates
-    assert (use.evidence_ids, use.origins) == (["E1", "E2"], ["domain:a.com"])
-    assert report.confidence == "medium"  # one canonical origin
+    assert (use.evidence_ids, use.origins) == (["E1", "E2"], ["domain:a.com", "domain:b.com"])
+    assert report.scores["C1"] == pytest.approx(-2 * math.log(10))  # two groups
 
 
 def test_confidence_out_of_context_takes_the_best_claim() -> None:
@@ -1205,7 +1208,8 @@ def test_strength_one_does_not_corroborate_meta_ai() -> None:
     report = verdict(meta, page)
     assert report.verdict == "UNVERIFIED"
     assert any(
-        "META_AI on E1 has none from an origin other than subject" in n for n in missing(report)
+        "META_AI on E1 has none from an outside origin other than subject" in n
+        for n in missing(report)
     )
     page_2 = ev(2, "H:ai_generated", kind="read", strength=2.0, origin="domain:b.com")
     assert verdict(meta, page_2).verdict == "AI_GENERATED"

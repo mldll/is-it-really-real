@@ -27,10 +27,11 @@ from irr_common.outputs import read_ledger, recorded_output
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
-from tests.conftest import write_test_output
+from tests.conftest import record_fetch, record_fetched_text, write_test_output
 
 FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
 TEST_SCHEMA = "irr.test/1"
+MERGE_FILE = "fetch/mirror.json"
 QUOTE = "the photo was taken on 1 March 2026"
 PAGE_TEXT = f"Local news. Residents said {QUOTE} near the bridge.\n"
 VERDICT_FILE = "report/verdict.json"
@@ -100,9 +101,17 @@ def new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *claims: str) ->
             ["claim", "add", "--run", str(run.path), "--kind", kind, "--text", f"A {kind} claim."],
             capsys,
         )
-    (run.path / "pages").mkdir()
-    (run.path / "pages" / "abc.txt").write_text(PAGE_TEXT, encoding="utf-8")
-    (run.path / "pages" / "mirror.txt").write_text(PAGE_TEXT, encoding="utf-8")
+    record_fetched_text(run, "https://example.com/news", PAGE_TEXT, rel="pages/abc.txt")
+    record_fetched_text(run, "https://b.org/mirror", PAGE_TEXT, rel="pages/mirror.txt")
+    # mirror.org redirects to the example.com page: the object an origin merge cites.
+    record_fetch(
+        run,
+        "https://example.com/news",
+        PAGE_TEXT,
+        rel="pages/redirected.txt",
+        requested_url="https://mirror.org/news",
+        fetch_rel=MERGE_FILE,
+    )
     (run.path / "crops").mkdir()
     (run.path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
     return run
@@ -202,17 +211,19 @@ def test_changed_merge_file_fails_check(tmp_path: Path, capsys: pytest.CaptureFi
             "--from",
             "domain:mirror.org",
             "--file",
-            "pages/mirror.txt",
+            MERGE_FILE,
+            "--pointer",
+            "/result/items/0",
             "--why",
             "Reposts the article.",
         ],
         capsys,
     )
-    (run.path / "pages" / "mirror.txt").write_text("changed", encoding="utf-8")
+    (run.path / MERGE_FILE).write_text("changed", encoding="utf-8")
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == ExitCode.CHECK_FAILED
     assert "MERGE_FILE_CHANGED" in issues(out)
-    (run.path / "pages" / "mirror.txt").unlink()
+    (run.path / MERGE_FILE).unlink()
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == ExitCode.CHECK_FAILED
     assert issues(out)["MERGE_FILE_MISSING"][0]["evidence_id"] is None
@@ -330,7 +341,9 @@ def test_clean_board_check_passes_and_verdict_records_inputs(
             "--from",
             "domain:mirror.org",
             "--file",
-            "pages/mirror.txt",
+            MERGE_FILE,
+            "--pointer",
+            "/result/items/0",
             "--why",
             "Reposts the article.",
         ],
@@ -355,7 +368,7 @@ def test_clean_board_check_passes_and_verdict_records_inputs(
             "pages/abc.txt",
             "timeline/firstseen.json",
             "crops/c1.png",
-            "pages/mirror.txt",
+            MERGE_FILE,
         )
     }
     assert {ref.path: ref.sha256 for ref in doc.inputs} == expected
@@ -428,10 +441,11 @@ def test_verdict_is_recorded_in_the_output_ledger(
     run = new_run(tmp_path, capsys, "event")
     code, _, _ = cli(["verdict", "--run", str(run.path), "--out", ".IRR/v.json"], capsys)
     assert code == ExitCode.REFUSED
-    assert read_ledger(run) == []
+    fetches = read_ledger(run)  # the fixture's fetched pages
+    assert {r.schema_ for r in fetches} == {"irr.fetch/1"}
     ok(["verdict", "--run", str(run.path)], capsys)
     path = run.path / VERDICT_FILE
-    [record] = read_ledger(run)
+    [record] = read_ledger(run)[len(fetches) :]
     assert (record.path, record.sha256, record.schema_) == (
         VERDICT_FILE,
         sha(path),
@@ -447,10 +461,11 @@ def test_hard_linked_merge_file_is_outside_the_run(
     run = new_run(tmp_path, capsys, "event")
     ok(
         ["origins", "merge", "--run", str(run.path), "--into", "domain:example.com", "--from",
-         "domain:mirror.org", "--file", "pages/mirror.txt", "--why", "Reposts the article."],
+         "domain:mirror.org", "--file", MERGE_FILE, "--pointer", "/result/items/0", "--why",
+         "Reposts the article."],
         capsys,
     )  # fmt: skip
-    os.link(run.path / "pages" / "mirror.txt", tmp_path / "elsewhere.txt")
+    os.link(run.path / MERGE_FILE, tmp_path / "elsewhere.txt")
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == ExitCode.CHECK_FAILED
     assert [i["evidence_id"] for i in issues(out)["FILE_OUTSIDE_RUN"]] == [None]
@@ -525,7 +540,7 @@ def test_verdict_json_is_deterministic_and_valid(
 def test_check_json_is_sorted_and_valid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = new_run(tmp_path, capsys, "source", "other")
     add_read(run, capsys, strength=40)
-    add_read(run, capsys, target="C2", strength=12, file="pages/mirror.txt")
+    add_read(run, capsys, target="C2", strength=12, file="pages/mirror.txt", origin="domain:b.org")
     (run.path / "pages" / "abc.txt").unlink()
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == ExitCode.CHECK_FAILED
@@ -714,7 +729,9 @@ def test_untraced_envelope_note_is_not_a_predicate_error(
         "result": {"tags": ["META_AI"], "note": QUOTE},
     }
     (run.path / "pages" / "copy.json").write_text(json.dumps(doc), encoding="utf-8")
-    add_read(run, capsys, target="H:authentic", file="pages/copy.json")
+    # An untraced envelope cited as observed: read items may not quote it (READ_NOT_FETCHED).
+    add(run, capsys, target="H:authentic", direction="supports", kind="observed", strength=2,
+        file="pages/copy.json", origin="agent")  # fmt: skip
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == 0
     found = issues(out)

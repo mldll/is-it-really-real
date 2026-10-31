@@ -5,6 +5,9 @@ with the file's path, sha256, schema, tool and tool version. The board uses the 
 outputs a script wrote from files that merely look like envelopes (a hand-written file, a copy
 from another run, an edited output), and to follow an output's `inputs` back to the subject.
 
+`fetched_file` finds the recorded `irr.fetch/1` output item that lists a file the run kept
+from a server (ADR-0015 section 1), which is where the board takes that file's origin from.
+
 The ledger is a plain file in the run: it catches accidental edits and files injected into the
 run, not an agent that appends forged lines on purpose.
 """
@@ -34,11 +37,14 @@ if TYPE_CHECKING:  # rundir imports this module for write_output
 
 __all__ = [
     "BOARD_SCHEMA_PREFIXES",
+    "FETCH_SCHEMA",
     "LEDGER_DIR",
     "LEDGER_PATH",
     "MAX_LEDGER_BYTES",
+    "FetchedFileRef",
     "OutputRecord",
     "append_record",
+    "fetched_file",
     "latest_records",
     "ledger_file",
     "read_ledger",
@@ -51,6 +57,7 @@ LEDGER_PATH = f"{LEDGER_DIR}/outputs.jsonl"
 MAX_LEDGER_BYTES = 16 * 1024 * 1024
 # The board's own outputs are never evidence (ADR-0011 decision 2, backlog B-036).
 BOARD_SCHEMA_PREFIXES = ("irr.board/", "irr.verdict/", "irr.check/", "irr.rank/")
+FETCH_SCHEMA = "irr.fetch/1"
 
 
 class OutputRecord(BaseModel):
@@ -263,3 +270,65 @@ def traces_to_subject(
     except ValidationError:
         return False
     return visit(start, 1)
+
+
+class FetchedFileRef(BaseModel):
+    """The fetch item that lists a fetched file: the `irr.fetch/1` output (`fetch_path`,
+    `fetch_sha256`), the item's pointer in it and its final URL. It says which server returned
+    the bytes, not that what they state is true."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fetch_path: RunRelativePath
+    fetch_sha256: Sha256Hex
+    pointer: str
+    final_url: str
+
+
+def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None:
+    """The fetch item listing the file at run-relative `path` with bytes `sha256`, or None when
+    no recorded `irr.fetch/1` output of this run lists it (ADR-0015 section 1).
+
+    Only the latest ledger line of each path counts, with the output's current bytes, its
+    schema, this run's ID and a result that validates as `FetchResult` (anything else lists
+    nothing). An item lists a file as its `body` or `text`, by path and sha256, and only with a
+    final URL. File names include the final URL (M3-02), so every item listing one file shares
+    its final URL; items listing it with different final URLs make the fetch outputs malformed:
+    BadInputError (exit 2). A malformed ledger raises as `read_ledger` does.
+    """
+    from irr_common.fetch_model import FetchResult  # pydantic only; kept out of every script
+
+    matches: list[FetchedFileRef] = []
+    for record in sorted(latest_records(run).values(), key=lambda r: r.path):
+        if record.schema_ != FETCH_SCHEMA:
+            continue
+        data = _read_envelope_bytes(run, record.path)
+        if data is None or sha256_bytes(data) != record.sha256:
+            continue
+        try:
+            doc = parse_any_envelope(data, record.path)
+            result = FetchResult.model_validate(doc["result"])
+        except (BadInputError, ValidationError):
+            continue
+        if doc["schema"] != FETCH_SCHEMA or doc["run_id"] != run.run_id:
+            continue
+        for index, item in enumerate(result.items):
+            for listed in (item.body, item.text):
+                if listed is None or listed.path != path or listed.sha256 != sha256:
+                    continue
+                if item.final_url is not None:
+                    matches.append(
+                        FetchedFileRef(
+                            fetch_path=record.path,
+                            fetch_sha256=record.sha256,
+                            pointer=f"/result/items/{index}",
+                            final_url=item.final_url,
+                        )
+                    )
+    if len({m.final_url for m in matches}) > 1:
+        raise BadInputError(
+            f"{path} is listed by fetch items with different final URLs "
+            f"({', '.join(sorted({m.final_url for m in matches})[:3])}): malformed fetch outputs",
+            hint="fetch.py names files after their final URL; start a new run",
+        )
+    return matches[0] if matches else None

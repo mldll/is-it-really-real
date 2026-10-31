@@ -1,6 +1,6 @@
 # M3-09: Board: read evidence cites fetched files; derived origins; merges; quote rules
 
-- Status: ready
+- Status: done (PR open for the maintainer: it changes `docs/EVIDENCE-RULES.md`)
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer
   approves it)
 - Depends on: M3-02, M3-01
@@ -139,6 +139,89 @@ conflict and `ORIGIN_AI` rule changes (M3-10).
 
 ## Decisions
 
+- **Resolvers apply to recorded outputs only.** An envelope of a schema with an origin resolver
+  that is not a recorded output of this run (latest ledger line, current bytes, this run's ID)
+  resolves nothing, so an item citing it is `ORIGIN_UNRESOLVED`. Otherwise a hand-written
+  `irr.revsearch/1` file would give an `observed` item `service:<engine>` instead of `agent`.
+  A resolver or merge linker that raises or returns something that is not a valid origin key
+  resolves to None or links nothing; this fails closed.
+- **Duplicate listings.** `fetched_file` accepts several fetch items listing one file (path and
+  sha256), for example the same URL fetched twice, as long as they share one final URL.
+  Different final URLs mean malformed fetch outputs: exit 2 at add time, `ORIGIN_UNRESOLVED` in
+  `check`. File names include the final URL, so this does not happen with `fetch.py`.
+- **Fetched files without a registrable domain.** A fetched file whose final URL has no
+  registrable domain (an IP address, a local name) is `ORIGIN_UNRESOLVED`. `fetch.py` refuses
+  private addresses, so this is defensive.
+- **Precedence.** The order is: declared origin, then resolver, then fetched file, then `agent`.
+  The `read` rule is checked first, so a `read` item quoting a recorded `irr.intake/1` output
+  carries `subject` (AC2).
+- **`observed` items citing the fetch output itself.** These follow the resolver
+  (`/result/items/<i>` gives the final domain). `read` items never cite it.
+- **Merges.** `origins merge` now requires `--pointer`. `OriginMerge.pointer` defaults to None,
+  so boards from before this task load, and `check` reports their merges as `MERGE_UNSUPPORTED`
+  (no migration, as for `read` items). The merge summary shows the file and the pointer.
+- **Contradicting items keep their own origins** in gate uses (`GateUse.origins`) as well as in
+  grouping (`board_rules.counted_origin`). The test that expected one canonical origin for two
+  merged contradicting items now expects two.
+- **`META_AI` corroboration** checks the outside prefix on the counted (canonical) origin.
+- **`predicate_error_at_add`** turns a later `UNTRACED_ENVELOPE` into a `PREDICATE_ERROR`
+  warning (note "predicate error when added; the cited output no longer traces: start a new
+  run"). `check` then names the item in `predicate_errors`, and `derive_verdict` answers
+  `UNVERIFIED` through 8.3 step 0 with no further change.
+- **Tests:**
+  - The quote tests are added to the existing `tests/test_textnorm.py`; the spec's
+    `tests/test_irr_common_textnorm.py` does not exist.
+  - The shared helpers are in `tests/conftest.py`: `record_fetch` (returns the `.txt` and
+    fetch-output paths), `record_fetched_text` (the `.txt` path) and `write_page` (writes a
+    page and records it as fetched).
+  - The `accepted` helpers of the adversarial quote tests re-raise `OriginRuleError`, so a test
+    cannot pass because its page was not fetched.
+  - `test_board_check_attacks` and the I6/I8 invariants record their pages as fetched.
+  - The invariant generator gives fetched pages a `domain:` origin, gives the agent's own items
+    `agent`, and builds merges between `domain:` origins that cite a redirecting fetch item.
+- **Existing tests whose expectations changed:**
+  - a `read` item on an unrecorded envelope is refused (was accepted without tags); the
+    `UNTRACED_ENVELOPE` check moved to an `observed` item;
+  - a merge into `subject` is refused (the corroboration test that used it);
+  - an `inferred` item citing a fetched page carries the page's domain;
+  - copied, renamed or edited intake envelopes are refused as `read` evidence;
+  - the B-062, B-063 and B-064 strict xfails now pass;
+  - the B-013 alias test keeps its strict xfail for typed aliases, now pointing at I-001, and
+    gains the passing fetched-file case `test_a_fetched_alias_has_the_final_sites_key`.
+
+- **Audit fix:** `quote_letters` does not count the invisible letters of
+  `untrusted.INVISIBLE_CHARS` (Hangul fillers, category `Lo`).
+- **Reviewer fixes:**
+  - `evidence add --help` states the new rules;
+  - `check` reports an unreadable ledger as `ORIGIN_UNRESOLVED` instead of exiting 4;
+  - the B-063 test asserts the stored flag and the note.
+- **B-057, B-065:** B-065 (one group per measurement) is implemented through resolver groups;
+  `irr.match/1` and `irr.firstseen/1` register theirs in M3-03 and M3-04.
+
 ## Outcome
 
+- **Read sources:** `read` items cite fetched `.txt` files (`outputs.fetched_file`) or allowed
+  recorded outputs (`READ_NOT_FETCHED`).
+- **Derived origins:** declared, resolved, from a fetched file, or `agent`, filled in by
+  `evidence add` (`ORIGIN_MISMATCH`, `ORIGIN_UNRESOLVED`).
+- **Registries:** resolvers and merge links per schema, with resolvers for `irr.fetch/1` and
+  `irr.revsearch/1`.
+- **Merges:** cite a linking object with `--pointer` and apply to supporting items only
+  (`MERGE_UNSUPPORTED`).
+- **`META_AI`:** corroboration needs an outside origin.
+- **Predicate errors:** `predicate_error_at_add` keeps a predicate error through a later
+  `UNTRACED_ENVELOPE`.
+- **Quotes:** NFKC except category `No`; at least 8 letters or digits.
+- **Expected failures:** the B-062, B-063 and B-064 strict xfails pass; the B-013 alias test
+  has a passing fetched-file case.
+- **Tests:** I13 and I14 are covered by property tests.
+- **Audit:** the evidence-auditor wrote `tests/adversarial/test_board_m3_09_attacks.py`: 1 real
+  gap (fixed), 6 rule questions as strict xfails (B-088 to B-093), 18 attacks that hold.
+- **Docs:** EVIDENCE-RULES, BOARD-WALKTHROUGH (regenerated with an `irr.fetch/1` stand-in) and
+  ARCHITECTURE are updated.
+
 ## Follow-ups
+
+- B-088 to B-093: rule questions from the audit, all [ARCH] for the maintainer.
+- B-094: production schemas without a declared origin or a resolver fail open for `read`.
+- B-095: cache `fetched_file` per `check`.

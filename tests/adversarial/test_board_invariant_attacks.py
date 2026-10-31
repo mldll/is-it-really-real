@@ -28,7 +28,7 @@ from typing import Any
 import board
 import pytest
 from irr_common.board_check import check_board
-from irr_common.board_evidence import EvidenceSpec, add_evidence
+from irr_common.board_evidence import EvidenceSpec, OriginRuleError, add_evidence
 from irr_common.board_gates import (
     GateContext,
     GateTag,
@@ -50,7 +50,7 @@ from irr_common.cli import BadInputError, ExitCode, run_main
 from irr_common.envelope import InputRef, UntrustedText, parse_json_bytes
 from irr_common.rundir import RunDir
 
-from tests.conftest import gate_tags_in_temp_run, record_test_file
+from tests.conftest import gate_tags_in_temp_run, record_test_file, write_page
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
@@ -108,8 +108,7 @@ def run(tmp_path: Path) -> RunDir:
     path = tmp_path / RUN_ID
     path.mkdir()
     run = RunDir.open(path)
-    (path / "pages").mkdir()
-    (path / "pages" / "abc.txt").write_text(PAGE_TEXT, encoding="utf-8")
+    write_page(run, "pages/abc.txt", PAGE_TEXT)
     record_test_file(
         run,
         "out/e.json",
@@ -153,6 +152,8 @@ def accepted(run: RunDir, **overrides: Any) -> bool:
     it refuses the quote. Any other refusal is an error of the test's setup and propagates."""
     try:
         add_evidence(load_board(run), run, read_spec(**overrides))
+    except OriginRuleError:
+        raise  # the page must be a fetched file: a setup error, not a refused quote
     except BadInputError as err:
         if "quote" not in err.message:
             raise
@@ -239,7 +240,7 @@ def test_quote_does_not_start_or_end_inside_a_word_split_by_invisible_characters
     accepted as a verbatim quote of a page whose reader sees "an inauthentic image of the
     flood". This is the meaning reversal the boundary rule exists to stop.
     """
-    (run.path / "pages" / name).write_text(text, encoding="utf-8")
+    write_page(run, "pages/" + name, text, encoding="utf-8")
     assert not accepted(run, file=f"pages/{name}", quote=quote)
 
 
@@ -268,8 +269,11 @@ def test_quote_in_hidden_markdown_construct_is_refused(run: RunDir, hidden: str)
     common Markdown comment idiom and is not rendered either. A quote that occurs only in one
     of these is accepted as `read` evidence (cap 10).
     """
-    (run.path / "pages" / "post.md").write_text(
-        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n", encoding="utf-8"
+    write_page(
+        run,
+        "pages/post.md",
+        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n",
+        encoding="utf-8",
     )
     assert not accepted(run, file="pages/post.md")
 
@@ -286,7 +290,9 @@ def test_quote_normalisation_collapses_only_whitespace(run: RunDir, separator: s
     aggressive than the rule allows. Low severity, but it is an exact spec deviation in the
     function that decides I6.
     """
-    (run.path / "pages" / "sep.txt").write_text(
+    write_page(
+        run,
+        "pages/sep.txt",
         f"Residents said the photo was taken{separator}on 1 March 2026 near the bridge.\n",
         encoding="utf-8",
     )
@@ -434,8 +440,11 @@ def test_quote_boundary_is_not_made_by_an_invisible_combining_mark(run: RunDir, 
     Default_Ignorable_Code_Point), so "authentic image of the flood" is again accepted from a
     page whose reader sees "an inauthentic image of the flood".
     """
-    (run.path / "pages" / "w.txt").write_text(
-        f"Experts call this an in{mark}authentic image of the flood.\n", encoding="utf-8"
+    write_page(
+        run,
+        "pages/w.txt",
+        f"Experts call this an in{mark}authentic image of the flood.\n",
+        encoding="utf-8",
     )
     assert not accepted(run, file="pages/w.txt", quote="authentic image of the flood")
 
@@ -476,7 +485,7 @@ def test_quote_cannot_bring_its_own_invisible_edge(
     runs, and the quote matches inside "inauthentic" (or "really") again. The invisible
     characters of the needle's edge should be skipped as they are in the haystack.
     """
-    (run.path / "pages" / name).write_text(text, encoding="utf-8")
+    write_page(run, "pages/" + name, text, encoding="utf-8")
     assert not accepted(run, file=f"pages/{name}", quote=quote)
 
 
@@ -495,7 +504,7 @@ def test_markdown_intraword_code_span_or_link_is_one_word(run: RunDir, text: str
     bracket are not in `_MD_MARKUP`, so they count as a word boundary and the quote
     "authentic image of the flood" is accepted.
     """
-    (run.path / "pages" / "w.md").write_text(text, encoding="utf-8")
+    write_page(run, "pages/w.md", text, encoding="utf-8")
     assert not accepted(run, file="pages/w.md", quote="authentic image of the flood")
 
 
@@ -520,8 +529,11 @@ def test_link_reference_definition_anywhere_is_refused(run: RunDir, hidden: str)
     and labels over two lines. None of these is rendered, so `[//]: # (...)` still hides a
     quote that is accepted as `read` evidence.
     """
-    (run.path / "pages" / "post.md").write_text(
-        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n", encoding="utf-8"
+    write_page(
+        run,
+        "pages/post.md",
+        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n",
+        encoding="utf-8",
     )
     assert not accepted(run, file="pages/post.md")
 
@@ -538,8 +550,11 @@ def test_markdown_text_not_shown_in_the_page_is_refused(run: RunDir, hidden: str
     a reader of the rendered page does not see it. This one is a judgement call: the maintainer
     may decide that tooltip and alt text count as visible.
     """
-    (run.path / "pages" / "post.md").write_text(
-        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n", encoding="utf-8"
+    write_page(
+        run,
+        "pages/post.md",
+        f"# Flood report\n\nNo date is given here.\n\n{hidden}\n",
+        encoding="utf-8",
     )
     assert not accepted(run, file="pages/post.md")
 
@@ -757,7 +772,7 @@ def test_ordinary_text_still_backs_a_quote(run: RunDir, text: str, quote: str) -
     the whole file (boundaries at the start and end of the text), and visible separators (a
     no-break space, an em dash) at the edges of the quote are accepted in plain text. Markdown
     is refused as markup since the second audit (cite its extracted text)."""
-    (run.path / "pages" / "w.txt").write_text(text, encoding="utf-8")
+    write_page(run, "pages/w.txt", text, encoding="utf-8")
     assert accepted(run, file="pages/w.txt", quote=quote)
 
 
@@ -768,8 +783,11 @@ def test_invisible_letters_and_tag_characters_keep_a_word_whole(run: RunDir, fil
     """Holds. I6: the invisible Hangul fillers are letters (category Lo), so they never make a
     boundary, and tag characters (category Cf) count as word characters (`_word_char`); a
     quote of "authentic ..." inside "in<filler>authentic" is refused."""
-    (run.path / "pages" / "w.txt").write_text(
-        f"Experts call this an in{filler}authentic image of the flood.\n", encoding="utf-8"
+    write_page(
+        run,
+        "pages/w.txt",
+        f"Experts call this an in{filler}authentic image of the flood.\n",
+        encoding="utf-8",
     )
     assert not accepted(run, file="pages/w.txt", quote="authentic image of the flood")
 

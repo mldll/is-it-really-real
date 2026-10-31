@@ -38,7 +38,7 @@ from irr_common.rundir import RunDir
 from irr_common.textnorm import MAX_TEXT_BYTES
 from pydantic import ValidationError
 
-from tests.conftest import REPO_ROOT, SCRIPTS_DIR, record_test_file
+from tests.conftest import REPO_ROOT, SCRIPTS_DIR, record_fetched_text, record_test_file
 
 RUN_ID = "20260304T050607Z-0123abcd"
 OTHER_RUN_ID = "20260304T050607Z-ffffffff"
@@ -101,9 +101,13 @@ def run(tmp_path: Path) -> RunDir:
     }
     for rel, text in files.items():  # envelopes are recorded outputs that trace (ADR-0011)
         record_test_file(run, rel, text.encode())
+    record_fetched_text(run, "https://example.com/a", rel="pages/abc.txt")
     (path / "crops").mkdir()
     (path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
     return run
+
+
+AGENT = {"origin": "agent"}  # the agent's own observations carry agent (ADR-0015 section 4)
 
 
 def spec(**overrides: Any) -> EvidenceSpec:
@@ -157,9 +161,9 @@ def test_registered_predicate_tags_evidence_citing_its_schema(run: RunDir) -> No
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"file": "pages/abc.txt", "kind": "read", "quote": QUOTE, "family": None},
-        {"file": "crops/c1.png", "kind": "observed", "family": None, "strength": 2.0},
-        {"file": "match/plain.json", "kind": "observed", "family": None, "strength": 2.0},
+        {"file": "pages/abc.txt", "kind": "read", "quote": QUOTE, "family": None, "origin": None},
+        {"file": "crops/c1.png", "kind": "observed", "family": None, "strength": 2.0, **AGENT},
+        {"file": "match/plain.json", "kind": "observed", "family": None, "strength": 2.0, **AGENT},
         {"file": "match/other-schema.json"},
     ],
     ids=["txt", "png", "json-not-envelope", "unregistered-schema"],
@@ -176,7 +180,9 @@ def test_no_tags_from_non_envelopes_or_unregistered_schemas(
 
 def test_envelope_of_another_run_yields_no_tags_and_a_warning(run: RunDir) -> None:
     register_gate(TEST_SCHEMA, near_dup)
-    item, notes = add(run, file="match/other-run.json", kind="observed", family=None, strength=2.0)
+    item, notes = add(
+        run, file="match/other-run.json", kind="observed", family=None, strength=2.0, **AGENT
+    )
     assert item.gate_tags == []
     assert notes == ["E1: match/other-run.json is the output of another run; no gate tags"]
 
@@ -237,7 +243,9 @@ def test_recomputation_never_reads_non_json_files(run: RunDir) -> None:
     big = run.path / "crops" / "big.mp4"
     with big.open("wb") as handle:
         handle.truncate(MAX_TEXT_BYTES + 1)
-    item, notes = add(run, file="crops/big.mp4", kind="observed", family=None, strength=2.0)
+    item, notes = add(
+        run, file="crops/big.mp4", kind="observed", family=None, strength=2.0, **AGENT
+    )
     assert (item.gate_tags, notes) == ([], [])
     assert evaluate_gates(item, run, load_board(run)) == GateEvaluation(frozenset())
 

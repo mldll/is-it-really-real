@@ -26,7 +26,10 @@ from irr_common.board_store import BOARD_FILE, load_board
 from irr_common.cli import ExitCode, run_main
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.hashing import sha256_file
+from irr_common.origin import normalize_origin
 from irr_common.rundir import RunDir
+
+from tests.conftest import record_fetch, record_fetched_text
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
@@ -602,10 +605,23 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
         capsys,
     )
     assert code == 0, err
-    (run.path / "pages").mkdir()
-    (run.path / "pages" / "abc.txt").write_text(f"Residents said {QUOTE}.\n", encoding="utf-8")
-    (run.path / "pages" / "copy.txt").write_text("b.com reposts a.com verbatim\n", encoding="utf-8")
+    # Fetch items that redirected across sites: the objects an origin merge cites (ADR-0015).
+    for into, from_ in (("a", "b"), ("b", "c"), ("a", "c")):
+        record_fetch(
+            run,
+            f"https://{into}.com/story",
+            f"{from_}.com serves the {into}.com story\n",
+            rel=f"pages/{from_}-to-{into}.txt",
+            requested_url=f"https://{from_}.com/story",
+            fetch_rel=f"fetch/{into}{from_}.json",
+        )
     return run
+
+
+def link_file(into: str, from_: str) -> str:
+    """The fetch output whose item links the two `domain:` origins (see the fixture)."""
+    a, b = sorted(normalize_origin(o).removeprefix("domain:").split(".")[0] for o in (into, from_))
+    return f"fetch/{a}{b}.json"
 
 
 def add_read(run: RunDir, origin: str, strength: str, capsys: pytest.CaptureFixture[str]) -> None:
@@ -624,7 +640,9 @@ def add_read(run: RunDir, origin: str, strength: str, capsys: pytest.CaptureFixt
             "--strength",
             strength,
             "--file",
-            "pages/abc.txt",
+            record_fetched_text(
+                run, f"https://{origin.removeprefix('domain:')}/story", f"Residents said {QUOTE}.\n"
+            ),
             "--quote",
             QUOTE,
             "--origin",
@@ -643,9 +661,12 @@ def merge_cli(
     from_: str,
     capsys: pytest.CaptureFixture[str],
     *,
-    file: str = "pages/copy.txt",
+    file: str | None = None,
+    pointer: str = "/result/items/0",
     why: str = "b.com copies the a.com article verbatim",
 ) -> tuple[int, str, str]:
+    if file is None:
+        file = link_file(into, from_)
     return cli(
         [
             "origins",
@@ -658,6 +679,8 @@ def merge_cli(
             from_,
             "--file",
             file,
+            "--pointer",
+            pointer,
             "--why",
             why,
         ],
@@ -680,9 +703,10 @@ def test_origins_merge_records_the_merge_and_collapses_groups(
     assert (stored.into, stored.from_, stored.file) == (
         "domain:a.com",
         "domain:b.com",
-        "pages/copy.txt",
+        "fetch/ab.json",
     )
-    assert stored.file_sha256 == sha256_file(run.path / "pages" / "copy.txt")
+    assert stored.pointer == "/result/items/0"
+    assert stored.file_sha256 == sha256_file(run.path / "fetch" / "ab.json")
     assert "domain:b.com copies domain:a.com" in out
     assert out.rstrip().endswith(f"-> {(run.path / BOARD_FILE).as_posix()}")
 
@@ -713,8 +737,8 @@ def test_origins_merge_is_transitive_through_the_cli(
         ("domain:a.com", "domain:b.com", "pages/missing.txt", "missing"),
         ("domain:a.com", "domain:b.com", "../outside.txt", "outside"),
         ("domain:a.com", "domain:b.com", BOARD_FILE, "cannot be cited"),
-        ("domain:a.com", "domain:www.a.com", "pages/copy.txt", "itself"),
-        ("domain:a.com", "a.com", "pages/copy.txt", "invalid origin"),
+        ("domain:a.com", "domain:www.a.com", "fetch/ab.json", "itself"),
+        ("domain:a.com", "a.com", "fetch/ab.json", "invalid origin"),
     ],
 )
 def test_origins_merge_rejects_invalid_input(
@@ -767,7 +791,7 @@ def test_origins_merge_refuses_a_symlinked_file(
 ) -> None:
     link = run.path / "pages" / "link.txt"
     try:
-        link.symlink_to(run.path / "pages" / "copy.txt")
+        link.symlink_to(run.path / "fetch" / "ab.json")
     except OSError:
         pytest.skip("symlinks are not available")
     code, _, err = merge_cli(run, "domain:a.com", "domain:b.com", capsys, file="pages/link.txt")

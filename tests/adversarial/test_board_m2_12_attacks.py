@@ -109,12 +109,27 @@ def new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *claims: str) ->
     return run
 
 
-def add(run: RunDir, capsys: pytest.CaptureFixture[str], **fields: Any) -> str:
+def add_argv(run: RunDir, **fields: Any) -> list[str]:
     argv = ["evidence", "add", "--run", str(run.path)]
     values: dict[str, Any] = {"why": "Test evidence.", "origin": "subject", **fields}
     for key, value in values.items():
         argv += [f"--{key}", str(value)]
-    return ok(argv, capsys)
+    return argv
+
+
+def add(run: RunDir, capsys: pytest.CaptureFixture[str], **fields: Any) -> str:
+    return ok(add_argv(run, **fields), capsys)
+
+
+def refused_as_not_fetched(run: RunDir, capsys: pytest.CaptureFixture[str], **fields: Any) -> bool:
+    """Add an item; True when it is refused because a `read` item cites neither a fetched page
+    nor a recorded output (ADR-0015 section 2, M3-09), False when it is accepted."""
+    code, _, err = cli(add_argv(run, **fields), capsys)
+    if code == 0:
+        return False
+    assert code == 2, err
+    assert "fetched page" in err or "not a recorded output" in err, err
+    return True
 
 
 def verdict(run: RunDir, capsys: pytest.CaptureFixture[str]) -> VerdictReport:
@@ -133,16 +148,6 @@ def check_codes(run: RunDir, capsys: pytest.CaptureFixture[str]) -> dict[str, li
 # --- I12 / 8.3 step 0: a predicate error on any item yields UNVERIFIED --------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-063, I12, 8.3 step 0, ADR-0012): a predicate "
-    "error "
-    "reported since the item was added disappears when an upstream output is re-run and the "
-    "cited envelope stops tracing; check then reports UNTRACED_ENVELOPE (tags 'known to be "
-    "none') and the verdict is released, while a working predicate with tags on the same file "
-    "would have been GATES_CHANGED (verdict refused). Decide whether an item whose stored tags "
-    "were unknown may become 'known none' without a new run",
-)
 def test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -174,6 +179,7 @@ def test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note(
         file="pages/b.json", quote=QUOTE, origin="domain:example.com")  # fmt: skip
     assert check_codes(run, capsys).get("PREDICATE_ERROR") == ["E2"]
     assert verdict(run, capsys).verdict == "UNVERIFIED"
+    assert [e.predicate_error_at_add for e in load_board(run).evidence] == [False, True]
 
     write_test_output(run, "frames/a.json", {"frames": 2}, schema=UPSTREAM_SCHEMA)  # a re-run
 
@@ -181,6 +187,13 @@ def test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note(
     report = verdict(run, capsys)
     assert codes.get("PREDICATE_ERROR") == ["E2"], codes
     assert report.verdict == "UNVERIFIED", (report.verdict, codes)
+    _, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    messages = [i["message"] for i in json.loads(out)["result"]["issues"]
+                if i["code"] == "PREDICATE_ERROR"]  # fmt: skip
+    assert messages == [
+        "E2: predicate error when added; the cited output no longer traces: start a new run"
+    ]
+    assert any("gate tags unknown" in n for n in report.notes), report.notes
 
 
 class _HiddenTags(frozenset):  # type: ignore[type-arg]
@@ -256,15 +269,6 @@ def test_predicate_raising_a_base_exception_is_reported_as_a_predicate_error(
 # --- 8.1 step 2 / ADR-0013 section 7: META_AI corroboration from another origin ---------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-064, 8.1 step 2, ADR-0013 section 7): the "
-    "corroborating item only needs a canonical origin other than every META_AI item's; origin "
-    "`agent` (the agent's own observations and inferences, section 5) qualifies, so a `read` "
-    "item quoting a note the agent wrote into the run corroborates unsigned AI metadata. "
-    "ADR-0013 says 'a page, account or service can'; decide whether `agent` (or any origin "
-    "the agent can satisfy with its own file) may corroborate META_AI",
-)
 def test_meta_ai_corroborated_by_the_agents_own_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -287,23 +291,14 @@ def test_meta_ai_corroborated_by_the_agents_own_note(
     note = run.path / "notes" / "mine.txt"
     note.parent.mkdir()
     note.write_text("My own assessment: the picture looks AI-generated to me.\n", "utf-8")
-    add(run, capsys, target="H:ai_generated", direction="supports", kind="read", strength=2,
-        file="notes/mine.txt", quote="the picture looks AI-generated",
-        origin="agent")  # fmt: skip
+    if refused_as_not_fetched(run, capsys, target="H:ai_generated", direction="supports",
+                              kind="read", strength=2, file="notes/mine.txt",
+                              quote="the picture looks AI-generated", origin="agent"):  # fmt: skip
+        return  # M3-09 (B-064): the agent's own note is not a fetched page
     report = verdict(run, capsys)
     assert report.verdict != "AI_GENERATED", report.deciding_gates
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-064, 8.1 step 2, ADR-0013 section 7, ADR-0011 "
-    "decision 6): the declared origin binds only a cited file that is itself an envelope of the "
-    "schema; the subject's intake envelope wrapped in another JSON object is not one, so a "
-    "`read` item quoting it may carry any origin and corroborates META_AI with the file's own "
-    "metadata. A plain-text restatement cannot be detected either, so decide together with "
-    "test_meta_ai_corroborated_by_the_agents_own_note whether corroboration needs a source "
-    "the board can attribute (a traced fetch output) rather than an agent-typed origin",
-)
 def test_meta_ai_corroborated_by_a_wrapped_copy_of_the_intake_envelope(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -327,7 +322,9 @@ def test_meta_ai_corroborated_by_a_wrapped_copy_of_the_intake_envelope(
     wrapped = run.path / "notes" / "w.json"
     wrapped.parent.mkdir()
     wrapped.write_text(json.dumps({"copy": doc}), encoding="utf-8")
-    add(run, capsys, target="H:ai_generated", direction="supports", kind="read", strength=10,
-        file="notes/w.json", quote=QUOTE, origin="domain:example.com")  # fmt: skip
+    if refused_as_not_fetched(run, capsys, target="H:ai_generated", direction="supports",
+                              kind="read", strength=10, file="notes/w.json", quote=QUOTE,
+                              origin="domain:example.com"):  # fmt: skip
+        return  # M3-09 (B-064): a wrapped copy is not a recorded output
     report = verdict(run, capsys)
     assert report.verdict != "AI_GENERATED", (report.confidence, report.deciding_gates)

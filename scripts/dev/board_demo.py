@@ -55,6 +55,7 @@ DEMO_SCHEMA = "irr.test/1"
 # ADR-0011), so everything cited from it is one group per target and direction.
 DEMO_INTAKE_SCHEMA = "irr.test/2"
 DEMO_TOOL = "board_demo"
+FETCH_SCHEMA = "irr.fetch/1"  # stand-in fetch outputs: what fetch.py records (ADR-0015)
 CREATED_AT = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 SUBJECT_NAME = "photo.jpg"
 SUBJECT_BYTES = b"demo subject: stands in for the shared JPEG"
@@ -163,6 +164,39 @@ class Demo:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text + "\n", encoding="utf-8")
         self.lines.append(f"# file {rel}: {text}")
+
+    def fetched_page(self, rel: str, url: str, text: str, *, requested: str | None = None) -> str:
+        """Write a page's visible text at `rel` and record an `irr.fetch/1` output listing it
+        with final URL `url` (requested `requested`, default `url`), as `fetch.py` does: a
+        stand-in for a real fetch, so `read` items may quote it and the board derives its
+        origin from `url` (ADR-0015). Returns the fetch output's path."""
+        path = self.run.path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + "\n", encoding="utf-8")
+        listed = {"path": rel, "sha256": sha256_file(path), "bytes": path.stat().st_size}
+        item = {
+            "requested_url": requested or url, "final_url": url, "outcome": "fetched",
+            "status": 200, "content_type": "text/html", "kind": "page", "body": None,
+            "text": listed, "text_truncated": False, "sha1_base32": None, "title": None,
+            "dates": [], "attributions": [], "ai_statements": [], "image_urls": [],
+            "candidate": None, "found_on": None, "notes": [],
+        }  # fmt: skip
+        out = f"fetch/{Path(rel).stem}.json"
+        doc = Envelope[dict[str, Any]](
+            schema_=FETCH_SCHEMA,
+            tool=DEMO_TOOL,
+            tool_version="0.0.0",
+            created_at=CREATED_AT,
+            run_id=self.run.run_id,
+            inputs=[],
+            params={},
+            result={"items": [item], "rules_sha256": "0" * 64, "user_agent": DEMO_TOOL},
+        )
+        self.run.write_output(out, doc)
+        via = f" (requested {requested})" if requested else ""
+        self.lines.append(f"# file {rel}: {text}")
+        self.lines.append(f"#   fetched from {url}{via}, listed by {out} ({FETCH_SCHEMA})")
+        return out
 
     def output_file(self, rel: str, result: dict[str, Any], schema: str = DEMO_SCHEMA) -> None:
         """Write an envelope of `schema` for this run whose input is the subject, recorded in
@@ -287,8 +321,9 @@ def old_photo(demo: Demo) -> None:
             }
         },
     )
-    demo.text_file(
+    demo.fetched_page(
         "pages/example-net-2024.txt",
+        "https://example.net/2024/02/storm-damage",
         "Storm damage in X. Photo taken on 14 February 2024 at the old bridge.",
     )
     demo.board(
@@ -301,7 +336,7 @@ def old_photo(demo: Demo) -> None:
     demo.board(
         "evidence", "add", "--target", "C1", "--direction", "contradicts",
         "--kind", "read", "--strength", "5", "--file", "pages/example-net-2024.txt",
-        "--quote", "Photo taken on 14 February 2024", "--origin", "domain:example.net",
+        "--quote", "Photo taken on 14 February 2024",
         "--why", "The earlier page dates the photo to 2024.",
     )  # fmt: skip
     demo.board("rank")
@@ -337,17 +372,18 @@ def signed_ai(demo: Demo) -> None:
 
 COPY_QUOTE = "flood water covered the old bridge in X on 1 March 2026"
 COPY_SENTENCE = "Flood water covered the old bridge in X on 1 March 2026."
-COPY_ORIGINS = (
-    "domain:example.com",
-    "domain:www.example.com",
-    "domain:news.example.com",
-    "domain:m.example.com",
-    "domain:https://example.com/live/flood",
-    "domain:amp.example.com",
-    "domain:example.com",
-    "domain:www.example.com",
-    "domain:news.example.com",
-    "domain:m.example.com",
+# Final URLs of the ten fetched copies: hosts of one registrable domain, so one origin.
+COPY_URLS = (
+    "https://example.com/flood",
+    "https://www.example.com/flood?page=2",
+    "https://news.example.com/flood",
+    "https://m.example.com/flood",
+    "https://example.com/live/flood",
+    "https://amp.example.com/flood",
+    "https://example.com/flood/update-7",
+    "https://www.example.com/flood/update-8",
+    "https://news.example.com/flood/update-9",
+    "https://m.example.com/flood/update-10",
 )
 
 
@@ -356,30 +392,37 @@ def ten_copies(demo: Demo) -> None:
         "claim", "add", "--kind", "event",
         "--text", "The photo shows the old bridge in X under flood water on 1 March 2026.",
     )  # fmt: skip
-    for n, origin in enumerate(COPY_ORIGINS, start=1):
+    for n, url in enumerate(COPY_URLS, start=1):
         rel = f"pages/copy-{n:02d}.txt"
-        demo.text_file(rel, f"Update {n}: {COPY_SENTENCE}")
+        demo.fetched_page(rel, url, f"Update {n}: {COPY_SENTENCE}")
         demo.board(
             "evidence", "add", "--target", "C1", "--direction", "supports",
             "--kind", "read", "--strength", "4", "--file", rel, "--quote", COPY_QUOTE,
-            "--origin", origin, "--why", f"Page {n} of the story states it.",
+            "--why", f"Page {n} of the story states it.",
         )  # fmt: skip
-    demo.text_file(
+    demo.fetched_page(
         "pages/mirror.txt",
+        "https://example.org/repost/flood",
         f"Reposted from example.com: {COPY_SENTENCE}",
     )
     demo.board(
         "evidence", "add", "--target", "C1", "--direction", "supports",
         "--kind", "read", "--strength", "4", "--file", "pages/mirror.txt",
-        "--quote", COPY_QUOTE, "--origin", "domain:example.org",
-        "--why", "A second site states it.",
+        "--quote", COPY_QUOTE, "--why", "A second site states it.",
     )  # fmt: skip
+    redirect = demo.fetched_page(
+        "pages/redirect.txt",
+        "https://example.com/flood",
+        f"Update 1: {COPY_SENTENCE}",
+        requested="https://example.org/flood",
+    )
     demo.say("before the merge: example.org looks like a second, independent origin")
     demo.board("rank")
     demo.board("verdict", "--out", "report/verdict-before-merge.json")
     demo.board(
         "origins", "merge", "--into", "domain:example.com", "--from", "domain:example.org",
-        "--file", "pages/mirror.txt", "--why", "The page says it reposts example.com.",
+        "--file", redirect, "--pointer", "/result/items/0",
+        "--why", "example.org redirects its flood page to example.com.",
     )  # fmt: skip
     demo.say("after the merge: one origin")
     demo.board("rank")

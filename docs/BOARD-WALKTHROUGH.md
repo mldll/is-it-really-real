@@ -112,7 +112,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
 warning CLAIM_UNTESTED: C1 (event) has no evidence
 warning WEAK_ONLY: H:ai_generated is supported only by weak evidence (E1, E2, E3): observed, inferred or detector items, or items of strength 1, satisfy no gate (EVIDENCE-RULES 8.0)
 -> <run>/report/verdict.json
@@ -145,6 +145,7 @@ board revision 2
 -> <run>/board.json
 # file outputs/firstseen.json (irr.test/1), result: {"earliest": {"first_seen": "2024-02-14T09:30:00+00:00", "match_class": "near_duplicate", "url": "https://example.net/2024/02/storm-damage"}}
 # file pages/example-net-2024.txt: Storm damage in X. Photo taken on 14 February 2024 at the old bridge.
+#   fetched from https://example.net/2024/02/storm-damage, listed by fetch/example-net-2024.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction contradicts --kind computed \
     --strength 20 --family firstseen --file outputs/firstseen.json --pointer /result/earliest \
     --origin domain:example.net --why 'A near-duplicate was online on 14 February 2024.'
@@ -154,7 +155,7 @@ board revision 3
 -> <run>/board.json
 $ board.py evidence add --run <run> --target C1 --direction contradicts --kind read \
     --strength 5 --file pages/example-net-2024.txt --quote 'Photo taken on 14 February 2024' \
-    --origin domain:example.net --why 'The earlier page dates the photo to 2024.'
+    --why 'The earlier page dates the photo to 2024.'
 E2 added
 E2 contradicts C1 read 5 domain:example.net pages/example-net-2024.txt
 board revision 4
@@ -226,8 +227,11 @@ the verdict is `AI_GENERATED`; confidence is `medium` because one computed item 
 ## Scenario 4: Ten copies, one source
 
 Ten pages on example.com and its subdomains repeat the claim, and example.org reposts the same
-article. Before the repost is declared a copy, the claim looks supported by two sites; after
-`origins merge` it rests on one.
+article. Every page is quoted from its fetched text (the demo records an `irr.fetch/1`
+stand-in for each), so the board derives each origin from the final URL and the agent types
+none (ADR-0015). Before the repost is declared a copy, the claim looks supported by two sites;
+`origins merge` then cites a fetch item that shows example.org redirecting to example.com, and
+the claim rests on one.
 
 <!-- demo-output: scenario 4 -->
 ```text
@@ -245,93 +249,106 @@ C1 added (event)
 board revision 2
 -> <run>/board.json
 # file pages/copy-01.txt: Update 1: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://example.com/flood, listed by fetch/copy-01.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-01.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:example.com --why 'Page 1 of the story states it.'
+    --why 'Page 1 of the story states it.'
 E1 added
 E1 supports C1 read 4 domain:example.com pages/copy-01.txt
 board revision 3
 -> <run>/board.json
 # file pages/copy-02.txt: Update 2: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://www.example.com/flood?page=2, listed by fetch/copy-02.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-02.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:www.example.com --why 'Page 2 of the story states it.'
+    --why 'Page 2 of the story states it.'
 E2 added
 E2 supports C1 read 4 domain:example.com pages/copy-02.txt
 board revision 4
 -> <run>/board.json
 # file pages/copy-03.txt: Update 3: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://news.example.com/flood, listed by fetch/copy-03.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-03.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:news.example.com --why 'Page 3 of the story states it.'
+    --why 'Page 3 of the story states it.'
 E3 added
 E3 supports C1 read 4 domain:example.com pages/copy-03.txt
 board revision 5
 -> <run>/board.json
 # file pages/copy-04.txt: Update 4: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://m.example.com/flood, listed by fetch/copy-04.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-04.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:m.example.com --why 'Page 4 of the story states it.'
+    --why 'Page 4 of the story states it.'
 E4 added
 E4 supports C1 read 4 domain:example.com pages/copy-04.txt
 board revision 6
 -> <run>/board.json
 # file pages/copy-05.txt: Update 5: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://example.com/live/flood, listed by fetch/copy-05.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-05.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:https://example.com/live/flood --why 'Page 5 of the story states it.'
+    --why 'Page 5 of the story states it.'
 E5 added
 E5 supports C1 read 4 domain:example.com pages/copy-05.txt
 board revision 7
 -> <run>/board.json
 # file pages/copy-06.txt: Update 6: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://amp.example.com/flood, listed by fetch/copy-06.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-06.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:amp.example.com --why 'Page 6 of the story states it.'
+    --why 'Page 6 of the story states it.'
 E6 added
 E6 supports C1 read 4 domain:example.com pages/copy-06.txt
 board revision 8
 -> <run>/board.json
 # file pages/copy-07.txt: Update 7: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://example.com/flood/update-7, listed by fetch/copy-07.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-07.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:example.com --why 'Page 7 of the story states it.'
+    --why 'Page 7 of the story states it.'
 E7 added
 E7 supports C1 read 4 domain:example.com pages/copy-07.txt
 board revision 9
 -> <run>/board.json
 # file pages/copy-08.txt: Update 8: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://www.example.com/flood/update-8, listed by fetch/copy-08.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-08.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:www.example.com --why 'Page 8 of the story states it.'
+    --why 'Page 8 of the story states it.'
 E8 added
 E8 supports C1 read 4 domain:example.com pages/copy-08.txt
 board revision 10
 -> <run>/board.json
 # file pages/copy-09.txt: Update 9: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://news.example.com/flood/update-9, listed by fetch/copy-09.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-09.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:news.example.com --why 'Page 9 of the story states it.'
+    --why 'Page 9 of the story states it.'
 E9 added
 E9 supports C1 read 4 domain:example.com pages/copy-09.txt
 board revision 11
 -> <run>/board.json
 # file pages/copy-10.txt: Update 10: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://m.example.com/flood/update-10, listed by fetch/copy-10.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/copy-10.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:m.example.com --why 'Page 10 of the story states it.'
+    --why 'Page 10 of the story states it.'
 E10 added
 E10 supports C1 read 4 domain:example.com pages/copy-10.txt
 board revision 12
 -> <run>/board.json
 # file pages/mirror.txt: Reposted from example.com: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://example.org/repost/flood, listed by fetch/mirror.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction supports --kind read --strength 4 \
     --file pages/mirror.txt --quote 'flood water covered the old bridge in X on 1 March 2026' \
-    --origin domain:example.org --why 'A second site states it.'
+    --why 'A second site states it.'
 E11 added
 E11 supports C1 read 4 domain:example.org pages/mirror.txt
 board revision 13
 -> <run>/board.json
+# file pages/redirect.txt: Update 1: Flood water covered the old bridge in X on 1 March 2026.
+#   fetched from https://example.com/flood (requested https://example.org/flood), listed by fetch/redirect.json (irr.fetch/1)
 # before the merge: example.org looks like a second, independent origin
 $ board.py rank --run <run>
 rank: 4 targets by |score| (T = 2.303; scores are not verdicts; cited files not checked, see board.py check)
@@ -344,7 +361,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): SUPPORTED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -352,8 +369,9 @@ note: missing: AUTHENTIC needs a supporting gate item (computed or read, strengt
 note: missing: AUTHENTIC needs score(H:authentic) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 -> <run>/report/verdict-before-merge.json
 $ board.py origins merge --run <run> --into domain:example.com --from domain:example.org \
-    --file pages/mirror.txt --why 'The page says it reposts example.com.'
-merge added: domain:example.org copies domain:example.com (pages/mirror.txt)
+    --file fetch/redirect.json --pointer /result/items/0 \
+    --why 'example.org redirects its flood page to example.com.'
+merge added: domain:example.org copies domain:example.com (fetch/redirect.json /result/items/0)
 one origin now: domain:example.com (2 origins)
 board revision 14
 -> <run>/board.json
@@ -369,7 +387,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -379,10 +397,11 @@ note: missing: AUTHENTIC needs claim C1 (event) SUPPORTED: score(C1) >= 2.303, l
 -> <run>/report/verdict.json
 ```
 
-**Why:** subdomains collapse to `example.com`, so its ten items form one group (strength 4);
-example.org first counts as a second origin (score `ln 16 = 2.773`, two origins:
-`SUPPORTED`); after the merge both are one origin, the score drops to `ln 4 = 1.386` and the
-claim is `UNVERIFIED`. The verdict is `UNVERIFIED` throughout: no integrity gate is shown.
+**Why:** the ten final URLs are hosts of `example.com`, so their derived origins are one key and
+the ten items form one group (strength 4); example.org first counts as a second origin (score `ln 16 = 2.773`, two origins:
+`SUPPORTED`); after the merge, which cites the redirecting fetch item (a merge needs one object that links
+both origins, and joins supporting items only), both are one origin, the score drops to
+`ln 4 = 1.386` and the claim is `UNVERIFIED`. The verdict is `UNVERIFIED` throughout: no integrity gate is shown.
 
 ## Scenario 5: Conflict
 
@@ -427,7 +446,7 @@ claim C1 (time): UNVERIFIED
 secondary: H:authentic meets AUTHENTIC_CAPTURE by C2PA_CAPTURE (E1)
 note: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
 note: missing: every verdict needs the conflict resolved: C2PA_CAPTURE cannot hold together with C2PA_AI, ORIGIN_AI or META_AI; check which cited file is wrong
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from a canonical origin that no META_AI item has (META_AI on E2 has none from an origin other than subject)
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has (META_AI on E2 has none from an outside origin other than subject)
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 1.609 (ratio 5)
 warning CLAIM_UNTESTED: C1 (time) has no evidence
 warning INTEGRITY_CONFLICT: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
@@ -574,8 +593,9 @@ shows two `read` sources making an event claim `SUPPORTED` before the merge.
 **Trade-off:** requiring a tag for `SUPPORTED` (as `CONTRADICTED` does) would make `AUTHENTIC`
 nearly unreachable until M5 context checks exist, since most support for a context is what
 pages say; not requiring one means independence rests on origins, and copies across domains
-are only caught when the agent declares a merge (scenario 4; backlog B-013 derives origins
-from fetched URLs but cannot detect a cross-domain repost).
+are only caught when the agent declares a merge citing an object that links them (scenario 4;
+since M3-09 origins are derived from fetched URLs, which cannot detect a cross-domain repost
+by itself).
 
 **Decision (2026-10-27):** keep: `SUPPORTED` needs gate items from two origins, no tag
 (`C2PA_CAPTURE` can replace the second origin for time and place claims).
@@ -584,7 +604,9 @@ from fetched URLs but cannot detect a cross-domain repost).
 
 **Current:** unsigned AI metadata (`META_AI`) yields `AI_GENERATED` only with a second
 supporting gate item from another canonical origin (since M2-12, ADR-0013 section 7: another
-group of the same origin, such as a second reading of the same file, is not enough), and
+group of the same origin, such as a second reading of the same file, is not enough), which
+since M3-09 must be an outside origin (`domain:`, `account:` or `service:`, never `agent` or
+`subject`; ADR-0015 section 6), and
 together with a signed `C2PA_CAPTURE` it is a conflict that stops every verdict (ADR-0008).
 Scenario 5 shows the conflict.
 

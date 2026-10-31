@@ -323,13 +323,6 @@ def test_a_subject_output_saved_with_a_utf8_bom_is_still_the_subjects_measuremen
         assert_meta_ai_uncorroborated(run)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap, [ARCH] for the maintainer (B-062): cited_schema is read by "
-    "exact envelope parsing, so any edit that keeps the text (a header line, an extra key, a "
-    "wrapper) hides a copy of a subject output from the declared-origin rule and its schema "
-    "group; closing it needs a rule such as matching cited text against recorded outputs",
-)
 @pytest.mark.parametrize("edit", ["header-line", "extra-key", "wrapped-in-list", "trailing-nul"])
 def test_an_edited_copy_of_a_subject_output_cannot_corroborate_the_subject(
     run: RunDir, edit: str
@@ -346,7 +339,9 @@ def test_an_edited_copy_of_a_subject_output_cannot_corroborate_the_subject(
     intact: a header line ("intake output:"), one extra key, wrapped in a JSON list, or a
     trailing NUL byte. Quoted as `read` evidence (10) from `domain:example.com`, the copy is
     not recognised as the subject's measurement (`cited_schema` None), so it is accepted as an
-    independent second group and the verdict is AI_GENERATED at confidence `high`.
+    independent second group and the verdict is AI_GENERATED at confidence `high`. Fixed in
+    M3-09 (B-062, ADR-0015 section 2): a `read` item cites only a fetched `.txt` or a recorded
+    output, so every copy is refused.
     """
     meta_ai_board(run)
     data = (run.path / "intake" / "intake.json").read_bytes()

@@ -107,6 +107,96 @@ def record_test_file(run: RunDir, rel: str, data: bytes) -> InputRef:
     return ref
 
 
+PAGE_URL = "https://example.com/page"  # derives origin domain:example.com
+
+
+def record_fetch(
+    run: RunDir,
+    url: str,
+    text: str | None = None,
+    *,
+    rel: str | None = None,
+    requested_url: str | None = None,
+    fetch_rel: str | None = None,
+) -> tuple[str, str]:
+    """Make a fetched page's visible text: write `text` at `rel` (default
+    `pages/<sha8>-<sha8 of url>.txt`; `text` None keeps the file already there) and record an
+    `irr.fetch/1` output listing it with final URL `url` (requested `requested_url`, default
+    `url`), as `fetch.py` does (ADR-0015 section 1), at `fetch_rel` (default
+    `fetch/<sha12>.json`). Returns the `.txt` path and the fetch output's path (its one item is
+    at `/result/items/0`).
+
+    The fetch output lists no inputs (a fetch does not trace to the subject); the board then
+    derives the origin `domain:<registrable domain of url>` for every item citing the file, and
+    a requested URL on another domain links the two for an origin merge.
+    """
+    from irr_common.fetch_model import FetchedFile, FetchItem, FetchResult
+
+    url_key = hashlib.sha256(url.encode()).hexdigest()[:8]
+    if rel is None:
+        assert text is not None, "a new page needs its text"
+        rel = f"pages/{hashlib.sha256(text.encode()).hexdigest()[:8]}-{url_key}.txt"
+    path = run.path / rel
+    if text is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    data = path.read_bytes()
+    listed = FetchedFile(path=rel, sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
+    item = FetchItem(
+        requested_url=requested_url or url,
+        final_url=url,
+        outcome="fetched",
+        status=200,
+        content_type="text/html",
+        kind="page",
+        body=None,
+        text=listed,
+        text_truncated=False,
+        sha1_base32=None,
+        title=None,
+        dates=[],
+        attributions=[],
+        ai_statements=[],
+        image_urls=[],
+        candidate=None,
+        found_on=None,
+        notes=[],
+    )
+    result = FetchResult(items=[item], rules_sha256="0" * 64, user_agent="test")
+    key = f"{rel}|{listed.sha256}|{requested_url or url}|{url}"
+    fetch_rel = fetch_rel or f"fetch/{hashlib.sha256(key.encode()).hexdigest()[:12]}.json"
+    write_test_output(
+        run, fetch_rel, result.model_dump(mode="json"), inputs=[], schema="irr.fetch/1"
+    )
+    return rel, fetch_rel
+
+
+def record_fetched_text(
+    run: RunDir,
+    url: str,
+    text: str | None = None,
+    *,
+    rel: str | None = None,
+    requested_url: str | None = None,
+) -> str:
+    """`record_fetch`, returning only the `.txt` path to cite in `read` evidence."""
+    return record_fetch(run, url, text, rel=rel, requested_url=requested_url)[0]
+
+
+def write_page(
+    run: RunDir, rel: str, text: str, encoding: str = "utf-8", *, url: str = PAGE_URL
+) -> str:
+    """Write `text` at `rel`; a `.txt` file is also recorded as fetched from `url`
+    (`record_fetched_text`), so `read` items may quote it (ADR-0015 section 2). Other files
+    (markup) stay unrecorded. Returns `rel`."""
+    path = run.path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding=encoding)
+    if rel.endswith(".txt"):
+        record_fetched_text(run, url, rel=rel)
+    return rel
+
+
 def gate_tags_in_temp_run(
     board: Board, cited: Sequence[tuple[Evidence, bytes]]
 ) -> dict[str, frozenset[GateTag]]:
