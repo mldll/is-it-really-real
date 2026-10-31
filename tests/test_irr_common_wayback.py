@@ -41,8 +41,8 @@ def client(tmp_path: Path, respond: httpx.Response | Exception) -> HttpClient:
     ("timestamp", "expected"),
     [
         ("20190501120000", "2019-05-01T12:00:00Z"),
-        ("2019", "2019-01-01T00:00:00Z"),
-        ("201905", "2019-05-01T00:00:00Z"),
+        ("2019", None),  # short forms are not padded earlier
+        ("201905", None),
         ("20190230000000", None),  # 30 February
         ("2019-05-01", None),
         ("", None),
@@ -63,6 +63,7 @@ def test_the_cdx_query_asks_for_one_earliest_200_capture_of_a_digest() -> None:
     )
     assert parse_qsl(parts.query) == [
         ("url", "https://img.example.org/a.jpg?x=1"),
+        ("matchType", "exact"),
         ("output", "json"),
         ("fl", "timestamp,statuscode,digest"),
         ("filter", "statuscode:200"),
@@ -193,3 +194,10 @@ def test_the_earliest_of_several_matching_rows_wins(tmp_path: Path) -> None:
     with client(tmp_path, httpx.Response(200, json=rows)) as c:
         found = earliest_capture(c, "https://x.org/a.jpg", digest="same")
     assert found == Capture("2012-01-01T00:00:00Z", "200", "SAME")
+
+
+def test_rows_that_are_not_status_200_never_count(tmp_path: Path) -> None:
+    rows = [["timestamp", "statuscode", "digest"], ["20100101000000", "404", "SAME"]]
+    with client(tmp_path, httpx.Response(200, json=rows)) as c:
+        assert earliest_capture(c, "https://x.org/a.jpg", digest="SAME") is None
+        assert earliest_capture(c, "https://x.org/a.jpg", digest=None) is None

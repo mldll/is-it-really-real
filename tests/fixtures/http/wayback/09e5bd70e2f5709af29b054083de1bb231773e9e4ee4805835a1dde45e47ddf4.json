@@ -1,0 +1,15 @@
+{
+  "bytes": 102,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "102",
+    "content-type": "text/plain"
+  },
+  "key": "09e5bd70e2f5709af29b054083de1bb231773e9e4ee4805835a1dde45e47ddf4",
+  "method": "GET",
+  "recorded_at": "2026-10-31T13:41:10Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fimg.site-b.org%2Fb.jpg",
+  "sha256": "51719d499b450331a5c7bb3f3ad23f9502aa52d89be4c5761c051a368d3384b4",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fimg.site-b.org%2Fb.jpg"
+}

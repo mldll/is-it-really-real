@@ -42,13 +42,13 @@ class Capture:
 
 
 def to_rfc3339(timestamp: str) -> str | None:
-    """A Wayback timestamp (`YYYYMMDDhhmmss`, UTC; shorter forms padded) as RFC 3339 UTC, or
-    None when it does not parse."""
-    if not timestamp.isascii() or not timestamp.isdigit() or not 4 <= len(timestamp) <= 14:
+    """A Wayback timestamp (`YYYYMMDDhhmmss`, 14 digits, UTC) as RFC 3339 UTC, or None when it
+    does not parse. Shorter forms are refused, not padded: padding would move a capture to the
+    start of its period, earlier than the archive recorded."""
+    if not timestamp.isascii() or not timestamp.isdigit() or len(timestamp) != 14:
         return None
-    padded = timestamp + "0101000000"[len(timestamp) - 4 :] if len(timestamp) < 14 else timestamp
     try:
-        moment = datetime.strptime(padded, "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+        moment = datetime.strptime(timestamp, "%Y%m%d%H%M%S").replace(tzinfo=UTC)
     except ValueError:
         return None
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -56,7 +56,13 @@ def to_rfc3339(timestamp: str) -> str | None:
 
 def cdx_query_url(url: str, *, digest: str | None, ok_only: bool = True) -> str:
     """The CDX query for the earliest capture of `url` (one row), optionally of one digest."""
-    params: list[tuple[str, str]] = [("url", url), ("output", "json"), ("fl", CDX_FIELDS)]
+    # matchType=exact: a URL ending in `*` would otherwise be a prefix query (M3-04 audit).
+    params: list[tuple[str, str]] = [
+        ("url", url),
+        ("matchType", "exact"),
+        ("output", "json"),
+        ("fl", CDX_FIELDS),
+    ]
     if ok_only:
         params.append(("filter", "statuscode:200"))
     if digest is not None:
@@ -118,6 +124,7 @@ def parse_cdx(data: Any) -> list[Capture]:
 def earliest_capture(client: HttpClient, url: str, *, digest: str | None) -> Capture | None:
     """The earliest status-200 capture of `url` (of exactly `digest`, when given), or None."""
     rows = parse_cdx(_json(client, cdx_query_url(url, digest=digest)))
+    rows = [r for r in rows if r.status == "200"]  # the server's filter is not trusted alone
     if digest is not None:
         rows = [r for r in rows if r.digest == digest.upper()]
     return min(rows, key=lambda r: r.archived_at) if rows else None

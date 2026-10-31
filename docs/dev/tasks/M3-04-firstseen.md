@@ -1,6 +1,6 @@
 # M3-04: `firstseen.py` timeline from archive captures and page dates
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M3-03, M3-09
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 2, 3, 5),
@@ -156,6 +156,39 @@ dates as gate inputs (they are shown in `irr.revsearch/1` only; `docs/dev/IDEAS.
   records directly, as recorded `irr.match/1` outputs over fixed image bytes, so the digests do
   not depend on an image encoder.
 
+- **Review fixes.**
+  - Malformed, deeply nested or oversized Wayback answers, and refused redirects, give
+    `unavailable` for that candidate instead of exit 70 or 4.
+  - `covers_subject` is True for whole-frame classes.
+  - A page item needs a `final_url`.
+  - `tldextract` left the header.
+- **Audit fixes.**
+  - Rows that are not status 200 never count; the server's filter is not trusted alone.
+  - CDX queries send `matchType=exact`, so an image URL ending in `*` is not a prefix query.
+  - Wayback timestamps must have 14 digits: padding a short form would move a capture
+    earlier.
+
 ## Outcome
 
+- **`firstseen.py`** writes `irr.firstseen/1`:
+  - digest-matched `archived_at` of the image URL;
+  - page captures, falling back to the availability API;
+  - declared publication dates, statements, and the earliest whole-subject copy.
+- **New modules:** `irr_common/wayback.py` and `firstseen_model.py` (pydantic only).
+- **`gates/firstseen.py`:** family `firstseen` and a resolver in the `irr.match/1` group.
+- **`Throttle`** moved to `irr_common/http.py`.
+- **Recordings:** synthetic Wayback recordings with their generator, and a currency test.
+- **Reviewer:** one blocking finding, crashes on malformed answers, fixed.
+- **Evidence-auditor:** 2 real gaps fixed; 3 rule questions as strict xfails (B-099 new;
+  B-096 and B-097 extended to firstseen); 37 attacks hold.
+
 ## Follow-ups
+
+- **B-099:** the earliest copy depends on which fetch outputs the match record used.
+- **Pacing:** it waits before requests the cache answers, and the HTTP client's retries are
+  paced by its backoff (reviewer notes); refine if runs with many cached candidates get slow.
+- **Cache trust:** cached and fixture answers are trusted like live ones (the
+  `IRR_HTTP_FIXTURES` variable, the `.irr-cache` entries); the record then says `cdx` (auditor
+  note, out of scope like ledger forging).
+- **Video subjects:** the earliest copy of a video subject can be a still of one keyframe
+  (close to B-098).
