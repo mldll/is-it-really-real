@@ -40,8 +40,7 @@ import hashlib
 import json
 import re
 import shutil
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -85,6 +84,7 @@ from irr_common.http import (
     HttpResponse,
     OfflineMissError,
     ResponseTooLargeError,
+    Throttle,
     redact_url,
 )
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text
@@ -107,7 +107,6 @@ MAX_URLS = 50
 DEFAULT_TOP = 20
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
-HOST_INTERVAL_S = 1.0
 NEGATION_WINDOW = 40
 IMAGE_EXTENSIONS = {
     "image/jpeg": "jpg",
@@ -378,32 +377,6 @@ class Request:
     url: str
     candidate: CandidateRef | None = None
     found_on: str | None = None
-
-
-class Throttle:
-    """At most one request per HOST_INTERVAL_S per host (skipped offline: nothing is sent)."""
-
-    def __init__(
-        self,
-        *,
-        enabled: bool,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._enabled = enabled
-        self._clock = clock
-        self._sleep = sleep
-        self._last: dict[str, float] = {}
-
-    def wait(self, url: str) -> None:
-        if not self._enabled:
-            return
-        host = (urlsplit(url).hostname or "").lower()
-        last = self._last.get(host)
-        now = self._clock()
-        if last is not None and now - last < HOST_INTERVAL_S:
-            self._sleep(HOST_INTERVAL_S - (now - last))
-        self._last[host] = self._clock()
 
 
 @dataclass

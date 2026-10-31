@@ -29,7 +29,7 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "http.py": {"httpcore"},
     "align.py": {"cv2", "numpy"},  # match.py only; board.py never loads it
 }
-PYDANTIC_ONLY = ("intake_model.py", "untrusted.py", "match_model.py")
+PYDANTIC_ONLY = ("intake_model.py", "untrusted.py", "match_model.py", "firstseen_model.py")
 STDLIB_ONLY = ("jpegfp.py",)  # besides irr_common itself (its models)
 
 

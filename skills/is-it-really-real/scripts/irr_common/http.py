@@ -52,6 +52,7 @@ REDACTED = "REDACTED"
 KEPT_HEADERS = ("content-type", "content-length", "last-modified", "date", "etag")
 MAX_REDIRECTS = 5
 MAX_RETRY_AFTER_S = 30.0
+HOST_INTERVAL_S = 1.0
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _ENTRY_FORMAT: Literal["irr.http-entry/1"] = "irr.http-entry/1"
 
@@ -660,6 +661,36 @@ class HttpClient:
                 headers={"user-agent": self.user_agent, "accept-encoding": "identity"},
             )
         return self._client
+
+
+class Throttle:
+    """At most one request per HOST_INTERVAL_S per host (skipped offline: nothing is sent).
+
+    ADR-0014 decision 6: `fetch.py` and `firstseen.py` space their requests to one host by at
+    least one second. Call `wait(url)` right before each request. It paces this process only.
+    """
+
+    def __init__(
+        self,
+        *,
+        enabled: bool,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._enabled = enabled
+        self._clock = clock
+        self._sleep = sleep
+        self._last: dict[str, float] = {}
+
+    def wait(self, url: str) -> None:
+        if not self._enabled:
+            return
+        host = (urlsplit(url).hostname or "").lower()
+        last = self._last.get(host)
+        now = self._clock()
+        if last is not None and now - last < HOST_INTERVAL_S:
+            self._sleep(HOST_INTERVAL_S - (now - last))
+        self._last[host] = self._clock()
 
 
 def _to_response(entry: _Entry, content: bytes, *, from_cache: bool) -> HttpResponse:

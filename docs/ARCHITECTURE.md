@@ -82,7 +82,7 @@ irr-runs/<run-id>/
   search/                    # revsearch-<engine|links>-<sha8>.json (irr.revsearch/1), upload/<sha8>.jpg (metadata-free copy), imported/<sha256>.txt (result lists)
   pages/                     # fetch-<sha8>.json (irr.fetch/1), <sha256>-<url8>.html (raw), .txt (visible text), images/<sha256>-<url8>.<ext>
   match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
-  timeline/                  # firstseen.json
+  timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
   forensics/                 # forensics.json, heatmaps/
   context/                   # weather.json, sun.json
   factcheck/                 # factcheck.json
@@ -127,6 +127,8 @@ skills/is-it-really-real/
       perceptual.py          # pHash, dHash, Hamming distance, is_flat (numpy, Pillow) (M2-01, M3-03)
       align.py               # ORB/RANSAC alignment, block differences, PSNR, masks (OpenCV, numpy; match.py only) (M3-03)
       match_model.py         # match result models, pydantic only (board loads them) (M3-03)
+      firstseen_model.py     # firstseen result models, pydantic only (board loads them) (M3-04)
+      wayback.py             # Wayback CDX and availability queries through http.py (M3-04)
       media.py               # media type sniffing, guarded image decoding, thumbnails, metadata-free copies (M2-01, M3-01)
       revsearch_model.py     # reverse search links and candidates, pydantic only (M3-01)
       intake_model.py        # intake result models, pydantic only (board loads them via gates) (M2)
@@ -183,7 +185,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision); no browser automation (ADR-0014) | API mode only (opt-in upload) | M3 | in progress (manual mode M3-01; API mode M3-05) |
 | `fetch.py` | Fetch pages and images safely (robots.txt, limits, no private addresses): raw body, visible text, stated dates, credits, AI statements, image metadata (`irr.fetch/1`, ADR-0015) | yes | M3 | done |
 | `match.py` | Compare the subject (or each keyframe) with every fetched candidate image: identical, recompressed, resized, crop, edited (with a difference mask), near_duplicate, different, undecodable (`irr.match/1`, ADR-0016) | no | M3 | done |
-| `firstseen.py` | Build a dated timeline from page metadata and web archive captures | yes | M3 | planned |
+| `firstseen.py` | Date the match candidates with Wayback captures of the exact image bytes (CDX digest; availability API fallback for pages), page captures and declared dates; pick the earliest whole-subject copy with its credits and AI statements (`irr.firstseen/1`, ADR-0016) | yes | M3 | done |
 | `forensics.py` | Error level analysis, noise residual, JPEG double compression, copy-move | no | M4 | planned |
 | `aigen.py` | AI-generation signals from metadata/C2PA; optional detector plugins (capped) | optional | M4 | planned |
 | `context.py` | Historical weather and sun position checks for claimed time/place | yes | M5 | planned |

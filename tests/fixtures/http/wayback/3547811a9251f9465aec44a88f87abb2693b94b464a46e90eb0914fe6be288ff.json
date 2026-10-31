@@ -1,0 +1,15 @@
+{
+  "bytes": 102,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "102",
+    "content-type": "text/plain"
+  },
+  "key": "3547811a9251f9465aec44a88f87abb2693b94b464a46e90eb0914fe6be288ff",
+  "method": "GET",
+  "recorded_at": "2026-10-31T13:23:55Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&output=json&url=https%3A%2F%2Fc-site.net%2Fgallery",
+  "sha256": "1d0165fc59863221410a7e05a5f50d161d5b2231eb805ef794b4afd1d2114c00",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&output=json&url=https%3A%2F%2Fc-site.net%2Fgallery"
+}

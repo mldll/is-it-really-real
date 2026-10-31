@@ -1,0 +1,400 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "httpcore>=1.0",
+#     "httpx>=0.27",
+#     "pydantic>=2.7",
+#     "tldextract==5.4.0",
+# ]
+# ///
+"""Date the copies `match.py` found and pick the earliest one (task M3-04; ADR-0016 section 2).
+
+For every candidate of a recorded `irr.match/1` output except `different` and `undecodable`,
+the Wayback Machine's CDX server is asked for the earliest status-200 capture of the candidate
+image URL whose digest equals the SHA-1 of the fetched bytes (`archived_at`), and for the
+earliest capture of its page (`page_first_archived_at`). When the CDX server fails after the
+client's retries, the availability API is asked for the page only, and the candidate's image
+is `unavailable` (not "no capture"). The page's declared publication date and the credits and AI
+statements of its page and image fetch items are carried along. The earliest copy is the
+candidate with the smallest `archived_at` among copies that show the whole subject.
+
+Meaning: `archived_at` is when an archive first stored those exact bytes, not when the picture
+was taken or first published; the earliest copy is the earliest one in the archive, not
+necessarily the original. An empty or undated result does not mean the picture is new.
+Requests are spaced one second apart per host; these are documented APIs, so robots.txt (which
+`fetch.py` obeys) does not apply.
+
+Example:
+    uv run scripts/firstseen.py --run irr-runs/20260101T000000Z-1a2b3c4d \\
+        --match match/match-1a2b3c4d.json
+"""
+
+import argparse
+import base64
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import irr_common
+from irr_common import envelope
+from irr_common.cli import BadInputError, ExitCode, add_run_arguments, print_summary, run_main
+from irr_common.envelope import Envelope, InputRef, read_envelope
+from irr_common.fetch_model import FetchItem, FetchResult, PageDate, Statement
+from irr_common.firstseen_model import (
+    EARLIEST_CLASSES,
+    MAX_TIMELINE_CANDIDATES,
+    ArchiveStatus,
+    Earliest,
+    FirstseenResult,
+    TimelineCandidate,
+)
+from irr_common.hashing import sha256_file
+from irr_common.http import HttpClient, Throttle
+from irr_common.match_model import MatchCandidate, MatchResult
+from irr_common.outputs import FETCH_SCHEMA, recorded_output
+from irr_common.rundir import RunDir
+from irr_common.wayback import (
+    AVAILABILITY_URL,
+    CDX_URL,
+    WaybackUnavailableError,
+    closest_snapshot,
+    earliest_capture,
+)
+
+SCHEMA = "irr.firstseen/1"
+TOOL = "firstseen"
+MATCH_SCHEMA = "irr.match/1"
+DEFAULT_OUT = "timeline/firstseen-{sha8}.json"
+UNDATED_CLASSES = frozenset({"different", "undecodable"})
+# The page's own publication statements (ADR-0016 section 2); modified dates and the server's
+# Last-Modified are not publication dates.
+PUBLISHED_SOURCES = frozenset({"jsonld_date_published", "og_published_time", "time_element"})
+
+
+# --- Inputs ---------------------------------------------------------------------------------
+
+
+def recorded(run: RunDir, rel: str, schema: str, hint: str) -> tuple[Path, InputRef]:
+    """A recorded output of `schema` at run-relative `rel` (exit 2 otherwise)."""
+    path = run.resolve_inside(rel)
+    canonical = run.relative(path)
+    if not path.is_file():
+        raise BadInputError(f"{canonical} is missing", hint=hint)
+    sha = sha256_file(path)
+    if recorded_output(run, canonical, sha, schema) is None:
+        raise BadInputError(f"{canonical} is not a recorded {schema} output of this run", hint=hint)
+    return path, InputRef(path=canonical, sha256=sha)
+
+
+def load_match(run: RunDir, rel: str) -> tuple[Envelope[MatchResult], InputRef]:
+    hint = "pass the output match.py wrote for this run (its path is in its summary)"
+    path, ref = recorded(run, rel, MATCH_SCHEMA, hint)
+    doc = read_envelope(path, MatchResult)
+    if doc.run_id != run.run_id:
+        raise BadInputError(f"{ref.path} is the output of another run", hint=hint)
+    return doc, ref
+
+
+def load_fetches(run: RunDir, match: Envelope[MatchResult]) -> dict[InputRef, FetchResult]:
+    """The fetch envelopes the match record names, still as recorded (exit 2 otherwise)."""
+    hint = "the match record's fetch outputs changed or are gone; run fetch.py and match.py again"
+    names = [c.fetch for c in match.result.candidates]
+    names += [  # fetch envelopes among the match inputs (match.py lists every --fetch)
+        i for i in match.inputs if recorded_output(run, i.path, i.sha256, FETCH_SCHEMA) is not None
+    ]
+    fetches: dict[InputRef, FetchResult] = {}
+    for ref in names:
+        if ref in fetches:
+            continue
+        path, current = recorded(run, ref.path, FETCH_SCHEMA, hint)
+        if current.sha256 != ref.sha256:
+            raise BadInputError(f"{ref.path} changed since match.py read it", hint=hint)
+        fetches[ref] = read_envelope(path, FetchResult).result
+    return fetches
+
+
+def rules_sha256(fetches: dict[InputRef, FetchResult]) -> str:
+    values = sorted({result.rules_sha256 for result in fetches.values()})
+    if len(values) != 1:
+        raise BadInputError(
+            f"the fetch outputs were made with {len(values)} different rule files "
+            f"({', '.join(v[:12] for v in values) or 'none'})",
+            hint="fetch every candidate with one skill version, then run match.py again",
+        )
+    return values[0]
+
+
+@dataclass(frozen=True)
+class Joined:
+    """A match candidate with its image and page fetch items (same envelope, same candidate)."""
+
+    candidate: MatchCandidate
+    image: FetchItem
+    page: FetchItem | None
+
+
+def join(candidate: MatchCandidate, result: FetchResult) -> Joined:
+    image = next(
+        (
+            item
+            for item in result.items
+            if item.kind == "image"
+            and item.body is not None
+            and item.body.path == candidate.image.path
+            and item.body.sha256 == candidate.image.sha256
+        ),
+        None,
+    )
+    if image is None:
+        raise BadInputError(
+            f"{candidate.id}: {candidate.fetch.path} does not list {candidate.image.path}",
+            hint="the match record does not belong to these fetch outputs; run match.py again",
+        )
+    page = None
+    if candidate.candidate is not None:
+        page = next(
+            (
+                item
+                for item in result.items
+                if item.kind == "page"
+                and item.found_on is None  # requested as the candidate's page (M3-03)
+                and item.outcome == "fetched"
+                and item.candidate == candidate.candidate
+            ),
+            None,
+        )
+    return Joined(candidate, image, page)
+
+
+def sha1_base32(run: RunDir, joined: Joined) -> str:
+    """The CDX digest of the fetched image bytes (verified against the recorded sha256)."""
+    ref = joined.candidate.image
+    path = run.resolve_inside(ref.path)
+    data = path.read_bytes() if path.is_file() else b""
+    if hashlib.sha256(data).hexdigest() != ref.sha256:
+        raise BadInputError(
+            f"fetched image {ref.path} is missing or changed", hint="fetch it again with fetch.py"
+        )
+    return base64.b32encode(hashlib.sha1(data).digest()).decode("ascii")  # noqa: S324 - CDX
+
+
+def declared_published(page: FetchItem | None) -> PageDate | None:
+    """The page's earliest parsable publication date of its own (never Last-Modified)."""
+    if page is None:
+        return None
+    dated = [d for d in page.dates if d.source in PUBLISHED_SOURCES and d.value is not None]
+    return min(dated, key=lambda d: (d.value or "", d.source)) if dated else None
+
+
+def _statements(*lists: Sequence[Statement]) -> list[Statement]:
+    seen: list[Statement] = []
+    for statements in lists:
+        for statement in statements:
+            if statement not in seen:
+                seen.append(statement)
+    return seen
+
+
+# --- Wayback -------------------------------------------------------------------------------
+
+
+@dataclass
+class Archive:
+    """The Wayback lookups of one call; `cdx_failed` is set once a CDX request fails."""
+
+    client: HttpClient
+    throttle: Throttle
+    cdx_failed: bool = False
+
+    def image(self, url: str, digest: str) -> tuple[str | None, ArchiveStatus]:
+        try:
+            self.throttle.wait(CDX_URL)
+            match = earliest_capture(self.client, url, digest=digest)
+            if match is not None:
+                return match.archived_at, "found"
+            self.throttle.wait(CDX_URL)
+            other = earliest_capture(self.client, url, digest=None)
+        except WaybackUnavailableError:
+            self.cdx_failed = True
+            return None, "unavailable"
+        return None, ("digest_mismatch" if other is not None else "none")
+
+    def page(self, url: str | None) -> str | None:
+        if url is None:
+            return None
+        try:
+            self.throttle.wait(CDX_URL)
+            capture = earliest_capture(self.client, url, digest=None)
+            return capture.archived_at if capture is not None else None
+        except WaybackUnavailableError:
+            self.cdx_failed = True
+        try:  # the availability API: one closest capture, no digest (page only)
+            self.throttle.wait(AVAILABILITY_URL)
+            return closest_snapshot(self.client, url)
+        except WaybackUnavailableError:
+            return None
+
+
+def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
+    c = joined.candidate
+    archived_at, status = archive.image(c.image_url, sha1_base32(run, joined))
+    page = joined.page
+    return TimelineCandidate(
+        id=c.id,
+        cls=c.cls,
+        covers_subject=bool(c.alignment and c.alignment.covers_subject),
+        page_url=c.page_url,
+        image_url=c.image_url,
+        archived_at=archived_at,
+        archive_status=status,
+        page_first_archived_at=archive.page(c.page_url),
+        declared_published_at=declared_published(joined.page),
+        attributions=_statements(page.attributions if page else [], joined.image.attributions),
+        ai_statements=_statements(page.ai_statements if page else [], joined.image.ai_statements),
+    )
+
+
+def _number(candidate_id: str) -> int:
+    return int(candidate_id[1:])
+
+
+def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
+    """ADR-0016 section 2: the smallest `archived_at` among copies that show the whole subject
+    (`identical`, `recompressed`, `resized`, `crop` covering the subject); ties by ID."""
+    eligible = [
+        c
+        for c in candidates
+        if c.archived_at is not None
+        and c.cls in EARLIEST_CLASSES
+        and (c.cls != "crop" or c.covers_subject)
+    ]
+    if not eligible:
+        return None
+    first = min(eligible, key=lambda c: (c.archived_at or "", _number(c.id)))
+    return Earliest(
+        candidate=first.id,
+        archived_at=first.archived_at or "",
+        page_url=first.page_url,
+        image_url=first.image_url,
+        attributions=first.attributions,
+        ai_statements=first.ai_statements,
+    )
+
+
+def make_client(run: RunDir, offline: bool) -> HttpClient:
+    """The HTTP client for one call: cache next to the run (`.irr-cache/`)."""
+    return HttpClient(run.path.parent / ".irr-cache", offline=offline or None)
+
+
+def run_firstseen(
+    run: RunDir,
+    *,
+    match: str,
+    out: str | None,
+    client: HttpClient,
+    throttle: Throttle | None = None,
+) -> tuple[Envelope[FirstseenResult], Path]:
+    doc, match_ref = load_match(run, match)
+    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
+    fetches = load_fetches(run, doc)
+    rules = rules_sha256(fetches)
+    dated = [c for c in doc.result.candidates if c.cls not in UNDATED_CLASSES]
+    if len(dated) > MAX_TIMELINE_CANDIDATES:
+        raise BadInputError(
+            f"{len(dated)} candidates to date; at most {MAX_TIMELINE_CANDIDATES} per call",
+            hint="run match.py on fewer fetch outputs",
+        )
+    archive = Archive(client, throttle or Throttle(enabled=not client.offline))
+    timeline = [date(run, archive, join(c, fetches[c.fetch])) for c in dated]
+    timeline.sort(key=lambda c: (c.archived_at or "~", _number(c.id)))
+    mode: Literal["cdx", "availability_only", "offline"] = "cdx"
+    if client.offline:
+        mode = "offline"
+    elif archive.cdx_failed:
+        mode = "availability_only"
+    result = FirstseenResult(
+        candidates=timeline, earliest=earliest(timeline), rules_sha256=rules, wayback=mode
+    )
+    out_doc = Envelope[FirstseenResult](
+        schema_=SCHEMA,
+        tool=TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=[match_ref, *fetches],
+        params={"match": match_ref.path, "offline": client.offline},
+        network=client.log,
+        result=result,
+    )
+    run.write_output(out_path, out_doc)
+    return out_doc, out_path
+
+
+# --- CLI -------------------------------------------------------------------------------------
+
+
+def summary_lines(doc: Envelope[FirstseenResult]) -> list[str]:
+    result = doc.result
+    found = sum(1 for c in result.candidates if c.archived_at is not None)
+    lines = [
+        f"candidates dated: {len(result.candidates)} ({found} with an archived copy of the "
+        f"same bytes; archive: {result.wayback})"
+    ]
+    for c in result.candidates[:10]:
+        when = c.archived_at or c.archive_status
+        lines.append(f"{c.id} {c.cls} {when}: {(c.page_url or c.image_url)[:120]}")
+    if len(result.candidates) > 10:
+        lines.append(f"... {len(result.candidates) - 10} more in the envelope")
+    if result.earliest is not None:
+        lines.append(f"earliest copy: {result.earliest.candidate} {result.earliest.archived_at}")
+    else:
+        lines.append("earliest copy: none archived (that does not mean the picture is new)")
+    lines.append("note: archived_at is when an archive stored the bytes (URLs are untrusted)")
+    return lines
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="firstseen.py",
+        description=(
+            "Date the candidates of a match.py record with the Wayback Machine: archived_at is "
+            "the earliest capture of the candidate image URL whose content digest equals the "
+            "fetched bytes (the only time the gates use); the earliest capture of its page, the "
+            "page's declared publication date, and its credits and AI statements are shown. "
+            "Picks the earliest archived copy that shows the whole subject. Writes "
+            "timeline/firstseen-<sha8>.json."
+        ),
+        epilog=(
+            "Meaning: archived_at is when an archive first stored those exact bytes, not when "
+            "the picture was taken or first published; the earliest copy is the earliest in the "
+            "archive, not necessarily the original. An empty result does not mean the picture is "
+            "new: the archive may never have stored it, or could not be asked (unavailable). "
+            "Requests are spaced one second apart per host; on CDX failures the availability API "
+            "gives page captures only. Exit codes: 2 a --match file that is not a recorded "
+            "irr.match/1 output of this run, changed fetch outputs, fetch outputs made with "
+            "different rule files, over 100 candidates; 4 an --out path outside the rules."
+        ),
+    )
+    add_run_arguments(parser, out_default=None)
+    parser.add_argument(
+        "--match", required=True, metavar="PATH", help="a recorded irr.match/1 output of this run"
+    )
+    parser.add_argument(
+        "--offline", action="store_true", help="use recorded or cached responses only"
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    run = RunDir.open(args.run)
+    with make_client(run, args.offline) as client:
+        doc, path = run_firstseen(run, match=args.match, out=args.out, client=client)
+    print_summary(summary_lines(doc), path)
+    return int(ExitCode.OK)
+
+
+if __name__ == "__main__":
+    run_main(main)

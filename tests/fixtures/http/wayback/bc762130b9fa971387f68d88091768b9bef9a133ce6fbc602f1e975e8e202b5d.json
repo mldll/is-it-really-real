@@ -1,0 +1,15 @@
+{
+  "bytes": 205,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "205",
+    "content-type": "application/json"
+  },
+  "key": "bc762130b9fa971387f68d88091768b9bef9a133ce6fbc602f1e975e8e202b5d",
+  "method": "GET",
+  "recorded_at": "2026-10-31T13:23:55Z",
+  "request_url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Fsite-a.com%2Fstory",
+  "sha256": "ad589fd0b9360858b26b44808ceff73a3a9d1fe8f282d58a3757c9857d8eaa30",
+  "status": 200,
+  "url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Fsite-a.com%2Fstory"
+}
