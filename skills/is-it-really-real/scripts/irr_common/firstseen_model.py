@@ -9,7 +9,7 @@ candidate without it was not shown to be new.
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from irr_common.fetch_model import MAX_STATEMENTS, PageDate, Statement
 from irr_common.match_model import MatchClass
@@ -47,6 +47,13 @@ class TimelineCandidate(BaseModel):
     declared_published_at: PageDate | None
     attributions: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
     ai_statements: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
+
+    @model_validator(mode="after")
+    def _dated_only_when_found(self) -> "TimelineCandidate":
+        # `archived_at` comes from a found capture and from nothing else (ADR-0016 section 2).
+        if (self.archived_at is not None) != (self.archive_status == "found"):
+            raise ValueError("archived_at is set exactly when archive_status is found")
+        return self
 
 
 class Earliest(BaseModel):

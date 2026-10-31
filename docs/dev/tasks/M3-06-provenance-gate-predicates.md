@@ -1,6 +1,6 @@
 # M3-06: Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M3-03, M3-04, M3-09, M3-10
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 1-3),
@@ -82,6 +82,68 @@ compared exactly (`archived_at` is a CDX timestamp to the second).
 
 ## Decisions
 
+- **Rules hash.** `gates/firstseen.installed_rules_sha256()` hashes `data/ai-statements.json`
+  and `data/attribution-rules.json` concatenated in that order, as `fetch.load_rules()` does.
+  `board.py` cannot import `fetch.py`, because of httpx, so a test pins the two values equal.
+  The hash is cached per path, modification time and size, like the intake predicate's AI-rules
+  hash.
+- **Validation.** The firstseen predicate validates the whole `result` (`FirstseenResult`),
+  because `LOCAL_EDIT` reads the record's other candidates. The candidate at the pointer must
+  equal the validated candidate at that index (a mismatch is a predicate error).
+- **Equal archive times.** For `LOCAL_EDIT`, "earlier" is strict: a `NEAR_DUP` copy archived at
+  the same second as the edited variant does not withhold the tag.
+- **Tracing.** Tracing to the subject is checked by `board_gates` before any predicate runs
+  (M2-11), so the predicates do not repeat it.
+- **Test helpers.**
+  - `tests/gate_records.py` holds the shared helpers: a run with C1 time with a value, C2 time
+    without a value, C3 place, C4 event; and records evaluated as `check` does.
+  - The I9 property test for both schemas varies every agent-chosen field and the claims'
+    wording (`test_i9_provenance_tags_ignore_the_agents_choices`).
+- **End-to-end tests** (`tests/test_provenance_end_to_end.py`) run the real scripts:
+  - `revsearch.import_results`, then `fetch.run_fetch` on a `MockTransport` (pages with a meta
+    author or an AI statement);
+  - `match.run_match` (OpenCV on the synthetic fixtures), then `firstseen.run_firstseen` on a
+    fake CDX server;
+  - the board CLI.
+
+  The AUTHENTIC case supports its time and place claims with `read` items quoting two fetched
+  pages of two sites.
+
+- **Backlog items due "by: M3-06" (reviewer).**
+  - B-094 moved to M4-00: no production schema is affected yet.
+  - B-096, B-097 and B-099 ([ARCH]) stay open for the maintainer, moved to M3-08. B-099 now
+    has an effect: the agent's choice of fetch outputs can select the earliest copy and so
+    `ORIGIN_TRACED`/`ORIGIN_AI`.
+- **Audit fixes.**
+  - `EARLIER_COPY` compares `start - archived_at > 24 h`: `start - 24 h` overflowed for a claim
+    in year 1, which made the claim value alone a predicate error.
+  - The tags at `/result/earliest` require `earliest` to be the record's own earliest copy:
+    recomputed from the candidates by ADR-0016 section 2, with its candidate's URLs and
+    statements. Any other value is a predicate error.
+  - `TimelineCandidate` requires `archived_at` exactly when `archive_status` is `found`, so a
+    self-contradicting record is a predicate error.
+- **Review fixes.**
+  - `thaw` moved to `board_gates`.
+  - A board-level test that a malformed record holds the verdict.
+  - Confidence and claim statuses asserted in the end-to-end tests.
+
 ## Outcome
 
+- **Predicates:** `irr.match/1` gives `NEAR_DUP`. `irr.firstseen/1` gives `NEAR_DUP`,
+  `EARLIER_COPY` and `LOCAL_EDIT` at candidates, and `ORIGIN_AI` or `ORIGIN_TRACED` at
+  `/result/earliest`. No tags with other statement rules.
+- **Tests:**
+  - table tests, I9 for both schemas, and the `GATES_CHANGED` and import checks;
+  - an end-to-end verdict per tag through the real scripts (`OUT_OF_CONTEXT` medium,
+    `MANIPULATED`, `AUTHENTIC`, `AI_GENERATED` with corroboration and `UNVERIFIED` without);
+  - the audit: 3 real gaps fixed, 3 rule questions as strict xfails (B-100 to B-102), and the
+    other attacks hold.
+
 ## Follow-ups
+
+- **B-100 to B-102** ([ARCH], M3-08); B-096, B-097, B-099 (M3-08); B-094 (M4-00).
+- **Cache trust:** cached Wayback answers under `--offline` are trusted like ledger lines
+  (auditor note; covered by ADR-0011's threat model unless the maintainer decides otherwise).
+- **One archive, two origins:** two archived copies on two sites cited from one firstseen
+  record count as two origins, although both dates come from one archive (a resolver decision,
+  ADR-0015).
