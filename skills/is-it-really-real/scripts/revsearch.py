@@ -9,14 +9,18 @@
 #     "tldextract==5.4.0",
 # ]
 # ///
-"""Reverse image search leads for a subject file, by hand (task M3-01; ADR-0014).
+"""Reverse image search leads for a subject file, by hand or through an API (M3-01, M3-05;
+ADR-0014).
 
 `links` writes a copy of the subject re-encoded without any metadata (for a video, of its first
 keyframe) and prints where to search with it: each engine's search-by-URL link when the subject
 has a public URL (`--image-url`), else its upload page. `import` turns the result URLs that the
 person, or an agent with its own browser tool, copied from an engine's page into an
-`irr.revsearch/1` candidate list for `fetch.py --candidates`. Nothing leaves the machine and
-nothing is fetched: the script opens no network connection. API mode is M3-05.
+`irr.revsearch/1` candidate list for `fetch.py --candidates`; `links` and `import` send nothing
+and open no network connection. `api` searches TinEye or Google Cloud Vision through their
+official APIs: only with `--allow-upload`, sending the metadata-free copy (or `--image-url`),
+with the key from `IRR_TINEYE_API_KEY` or `IRR_GOOGLE_VISION_API_KEY`; its results are the
+same candidate list, with TinEye's crawl dates.
 
 Meaning: a candidate is a lead. It records that an engine (or a person) reported a similar
 picture on a page; it is not evidence that the page shows the picture, nor of when it appeared
@@ -26,6 +30,8 @@ Example:
     uv run scripts/revsearch.py links --run irr-runs/20260101T000000Z-1a2b3c4d
     uv run scripts/revsearch.py import --run irr-runs/20260101T000000Z-1a2b3c4d \\
         --engine google-lens --results lens-results.txt
+    uv run scripts/revsearch.py api --run irr-runs/20260101T000000Z-1a2b3c4d \\
+        --engine tineye --allow-upload        # key in IRR_TINEYE_API_KEY
 """
 
 import argparse
@@ -330,15 +336,21 @@ def candidates_from_hits(
     hits: "list[Hit]", engine: str, limit: int
 ) -> tuple[list[Candidate], list[str]]:
     """Candidates from an engine's hits, in order: URLs normalised as for an import, hits
-    without a usable URL skipped with a warning, at most `limit` kept."""
+    without a usable URL skipped with a warning, a page-less image already listed skipped, at
+    most `limit` kept."""
     candidates: list[Candidate] = []
     warnings: list[str] = []
+    images: set[str] = set()
     for number, hit in enumerate(hits, start=1):
         page_url = normalise_url(hit.page_url) if hit.page_url else None
         image_url = normalise_url(hit.image_url) if hit.image_url else None
         if page_url is None and image_url is None:
             warnings.append(f"result {number}: no usable page or image URL; skipped")
             continue
+        if page_url is None and image_url in images:
+            continue  # an image already listed with its page (URLs equal once normalised)
+        if image_url is not None:
+            images.add(image_url)
         if len(candidates) == limit:
             warnings.append(f"only the first {limit} results were kept")
             break
@@ -475,7 +487,8 @@ def summary_lines(doc: Envelope[RevsearchResult]) -> list[str]:
     for link in result.links:
         lines.append(f"{link.engine}: {link.url}")
     if result.engine is not None:
-        lines.append(f"imported: {len(result.candidates)} candidates from {result.engine}")
+        verb = "reported" if doc.params.get("command") == "api" else "imported"
+        lines.append(f"{verb}: {len(result.candidates)} candidates from {result.engine}")
         lines += doc.warnings[:5]
         if len(doc.warnings) > 5:
             lines.append(f"... {len(doc.warnings) - 5} more warnings in the envelope")
@@ -487,11 +500,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="revsearch.py",
         description=(
-            "Reverse image search by hand. `links` writes a copy of the subject without any "
+            "Reverse image search. `links` writes a copy of the subject without any "
             "metadata and prints where to search with it (search-by-URL links with "
             "--image-url, else the engines' upload pages); `import` turns result URLs copied "
             "from an engine's page into an irr.revsearch/1 candidate list for fetch.py. "
-            "Nothing leaves the machine: this script opens no network connection."
+            "`links` and `import` send nothing and open no network connection. `api` sends "
+            "the metadata-free copy (or --image-url) to TinEye or Google Cloud Vision, only "
+            "with --allow-upload and a key in the environment (see `revsearch.py api --help`)."
         ),
         epilog=(
             "A candidate is a lead: an engine's (or a person's) report that a similar picture "
@@ -500,7 +515,9 @@ def build_parser() -> argparse.ArgumentParser:
             "or PAGE_URL<TAB>IMAGE_URL, in the engine's order; # comments and blank lines are "
             "ignored; at most 200 results. Exit codes: 2 bad arguments, a missing or ambiguous "
             "subject, an unreadable results file, a video without keyframes (run intake.py "
-            "first); 4 an image over the pixel limit or an --out path outside the rules."
+            "first); 3 (api) no key, a refused key, an engine that cannot be reached, an offline "
+            "miss; 4 an image over the pixel limit, an --out path outside the rules, (api) no "
+            "--allow-upload."
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True)

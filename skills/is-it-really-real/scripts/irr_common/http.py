@@ -350,13 +350,16 @@ class HttpClient:
         *,
         headers: Mapping[str, str] | None = None,
         ttl_s: int | None = None,
+        cacheable: Callable[[bytes], bool] | None = None,
     ) -> HttpResponse:
-        """POST `payload` as compact JSON with sorted keys (so equal payloads share a cache key)."""
+        """POST `payload` as compact JSON with sorted keys (so equal payloads share a cache key).
+        `cacheable(body)` false keeps a successful answer out of the cache (an API's error
+        answer sent with HTTP 200, for example)."""
         body = json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
         ).encode("utf-8")
         merged = {"content-type": "application/json", **(headers or {})}
-        return self._request("POST", url, body, merged, ttl_s)
+        return self._request("POST", url, body, merged, ttl_s, cacheable)
 
     def close(self) -> None:
         if self._client is not None:
@@ -381,12 +384,13 @@ class HttpClient:
         files: Mapping[str, tuple[str, bytes, str]],
         headers: Mapping[str, str] | None = None,
         ttl_s: int | None = None,
+        cacheable: Callable[[bytes], bool] | None = None,
     ) -> HttpResponse:
         """POST `files` (field -> (file name, bytes, content type)) as multipart/form-data.
 
         The boundary is derived from the content, so the same upload gives the same body and the
         same cache key (fixtures replay). Request headers (an API key header, for example) are
-        sent but never stored, logged or part of the cache key.
+        sent but never stored, logged or part of the cache key. `cacheable` as for `post_json`.
         """
         digest = sha256_bytes(
             b"".join(name.encode() + data for name, (_, data, _) in sorted(files.items()))
@@ -402,7 +406,7 @@ class HttpClient:
             )
         body = b"".join(parts) + f"--{boundary}--\r\n".encode()
         merged = {"content-type": f"multipart/form-data; boundary={boundary}", **(headers or {})}
-        return self._request("POST", url, body, merged, ttl_s)
+        return self._request("POST", url, body, merged, ttl_s, cacheable)
 
     # --- internals ---------------------------------------------------------------------------
 
@@ -413,6 +417,7 @@ class HttpClient:
         body: bytes,
         headers: Mapping[str, str] | None,
         ttl_s: int | None,
+        cacheable: Callable[[bytes], bool] | None = None,
     ) -> HttpResponse:
         self._check_url(url, resolve=False)
         key = cache_key(method, url, body)
@@ -431,7 +436,9 @@ class HttpClient:
         if hit is not None:
             return self._logged(method, hit)
         entry, content = self._live(method, url, body, headers or {}, key)
-        if entry.status < 400 or entry.status in (404, 410):
+        if (entry.status < 400 or entry.status in (404, 410)) and (
+            cacheable is None or cacheable(content)
+        ):
             _write_entry(self.cache_dir, entry, content)
         if self.record_dir is not None:
             _write_entry(self.record_dir, entry, content)

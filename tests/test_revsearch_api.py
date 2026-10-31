@@ -68,7 +68,10 @@ def run(tmp_path: Path, media: MediaFixtures, capsys: Any) -> RunDir:
 
 
 @pytest.fixture(autouse=True)
-def no_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+def no_keys(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Offline tests see no real key; `live` tests keep the environment's keys."""
+    if request.node.get_closest_marker("live") is not None:
+        return
     for name in (*KEYS.values(), "IRR_OFFLINE", "IRR_HTTP_FIXTURES"):
         monkeypatch.delenv(name, raising=False)
 
@@ -363,6 +366,55 @@ def test_vision_errors(answer: Any, refused: bool) -> None:
 # --- AC5: refusals and retries --------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("engine_name", "answer"),
+    [
+        ("vision", {"responses": [{"error": {"code": 8, "message": "quota"}}]}),
+        ("vision", {"responses": [{"error": {"code": 7, "message": "denied"}}]}),
+        ("tineye", {"code": 400, "messages": ["bad"], "results": {"matches": []}}),
+    ],
+)
+def test_an_error_answer_sent_with_200_is_not_cached(
+    run: RunDir, engine: Engine, capsys: Any, monkeypatch: pytest.MonkeyPatch,
+    engine_name: str, answer: dict[str, Any],
+) -> None:  # fmt: skip
+    monkeypatch.setenv(KEYS[engine_name], TEST_KEY)
+    engine.answer = lambda request: httpx.Response(200, json=answer)
+    for _ in range(2):
+        code, _, err = cli(api_argv(run, engine_name, "--allow-upload"), capsys)
+        assert code == ExitCode.UNAVAILABLE, err
+    assert len(engine.requests) == 2  # the second run asked again
+    engine.answer = handler
+    code, _, err = cli(api_argv(run, engine_name, "--allow-upload"), capsys)
+    assert code == 0, err
+    assert result_of(output_of(run, engine_name)).candidates
+
+
+def test_a_good_answer_is_cached(
+    run: RunDir, engine: Engine, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(vision.KEY_ENV, TEST_KEY)
+    for _ in range(2):
+        code, _, err = cli(api_argv(run, "vision", "--allow-upload", "--out",
+                                    f"search/v{_}.json"), capsys)  # fmt: skip
+        assert code == 0, err
+    assert len(engine.requests) == 1
+
+
+def test_a_vision_key_is_url_encoded_and_redacted(
+    run: RunDir, engine: Engine, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    odd = "abc&def=1#frag"
+    monkeypatch.setenv(vision.KEY_ENV, odd)
+    code, out, err = cli(api_argv(run, "vision", "--allow-upload"), capsys)
+    assert code == 0, err
+    (request,) = engine.requests
+    assert request.url.params["key"] == odd
+    stored = all_bytes(run.path, run.path.parent / ".irr-cache") + (out + err).encode()
+    for part in (b"abc", b"def=1", b"frag"):
+        assert part not in stored
+
+
 @pytest.mark.parametrize("engine_name", ENGINES)
 @pytest.mark.parametrize("status", [401, 403])
 def test_a_refused_key_is_exit_3(
@@ -443,6 +495,17 @@ def test_limit_caps_the_candidates(
     code, _, err = cli(api_argv(run, "tineye", "--allow-upload", "--limit", "2"), capsys)
     assert code == 0, err
     assert len(result_of(output_of(run, "tineye")).candidates) == 2
+
+
+def test_an_engine_candidate_resolves_to_its_service() -> None:
+    from irr_common.gates.revsearch import reporter_origin
+
+    pointer = "/result/candidates/0"
+    for name in ("vision", "tineye"):
+        target = {"engine": name, "imported": False}
+        assert reporter_origin({}, target, pointer) == f"service:{name}"
+    assert reporter_origin({}, {"engine": "other", "imported": False}, pointer) is None
+    assert reporter_origin({}, {"engine": "vision", "imported": True}, pointer) == "agent"
 
 
 # --- AC6: offline replay --------------------------------------------------------------------

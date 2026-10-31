@@ -4,7 +4,8 @@ The key goes in the `x-api-key` header (TinEye's header authorisation since 2021
 is `sort=crawl_date`, `order=asc`, `limit=N`, with the image as multipart `image_upload` or its
 public URL as `image_url`. The answer lists `results.matches[*].backlinks[*]` with `backlink`
 (the page), `url` (the image) and `crawl_date` (`YYYY-MM-DD` or `YYYY-MM-DD hh:mm:ss`, UTC).
-Each backlink is one hit, in crawl-date order (undated last). The format is checked against
+Each backlink is one hit, in crawl-date order (undated last). An answer whose `code` is not
+200 is an engine error and is not cached. The format is checked against
 recordings written from TinEye's documentation; live checks run on a local machine (M3-08).
 """
 
@@ -33,7 +34,9 @@ def query_url(limit: int, image_url: str | None) -> str:
 
 
 def crawl_date(value: object) -> str | None:
-    """A TinEye crawl date as RFC 3339 UTC, or None when it does not parse."""
+    """A TinEye crawl date as RFC 3339 UTC, or None when it does not parse. A date-only value
+    becomes midnight UTC (`T00:00:00Z`): that is the start of the day TinEye named, not a time
+    it reported."""
     if not isinstance(value, str):
         return None
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
@@ -47,6 +50,8 @@ def crawl_date(value: object) -> str | None:
 
 def parse(data: Any) -> list[Hit]:
     """Hits from a TinEye search answer, in crawl-date order (stable; undated last)."""
+    if isinstance(data, dict) and data.get("code") not in (None, 200):
+        raise EngineError(f"TinEye reported an error (code {data.get('code')!r:.20})")
     if not isinstance(data, dict) or not isinstance(data.get("results"), dict):
         raise EngineError("TinEye answer has no results object")
     matches = data["results"].get("matches", [])
@@ -72,6 +77,15 @@ def parse(data: Any) -> list[Hit]:
     return [hits[i] for i in order]
 
 
+def answer_ok(content: bytes) -> bool:
+    """False for an answer whose `code` is not 200 (an error sent with HTTP 200): not cached."""
+    try:
+        data = json.loads(content)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(data, dict) and data.get("code", 200) == 200
+
+
 def search(
     client: HttpClient, key: str, *, image: bytes | None, image_url: str | None, limit: int
 ) -> list[Hit]:
@@ -80,9 +94,9 @@ def search(
     url = query_url(limit, image_url)
     if image is not None:
         files = {"image_upload": ("upload.jpg", image, "image/jpeg")}
-        response = client.post_form(url, files=files, headers=headers)
+        response = client.post_form(url, files=files, headers=headers, cacheable=answer_ok)
     else:
-        response = client.post_form(url, files={}, headers=headers)
+        response = client.post_form(url, files={}, headers=headers, cacheable=answer_ok)
     if response.status in (401, 403):
         raise KeyRefusedError(
             f"TinEye refused the key in {KEY_ENV} (HTTP {response.status})",
