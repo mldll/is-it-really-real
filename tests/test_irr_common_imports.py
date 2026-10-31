@@ -1,6 +1,7 @@
 """irr_common imports only the stdlib, pydantic, httpx, tldextract, numpy, Pillow and c2pa.
 
-M0-03 acceptance criterion 10 (stdlib + pydantic); httpx added by M0-04 for `irr_common.http`;
+M0-03 acceptance criterion 10 (stdlib + pydantic); httpx added by M0-04 for `irr_common.http`,
+which also imports httpcore directly since M3-02 (address pinning);
 tldextract added by M1-02 for registrable domains, in `irr_common.origin` only; numpy and Pillow
 added by M2-01 for pixel work, in `irr_common.perceptual` and `irr_common.media` only, and
 Pillow in `irr_common.metadata` (M2-02); c2pa-python added by M2-03, in `irr_common.c2pa_read`
@@ -25,6 +26,7 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "media.py": {"PIL"},
     "metadata.py": {"PIL"},
     "c2pa_read.py": {"c2pa"},
+    "http.py": {"httpcore"},
 }
 PYDANTIC_ONLY = ("intake_model.py", "untrusted.py")
 STDLIB_ONLY = ("jpegfp.py",)  # besides irr_common itself (its models)

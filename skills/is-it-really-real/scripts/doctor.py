@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["httpx>=0.27", "pydantic>=2.7"]
+# dependencies = ["httpcore>=1.0", "httpx>=0.27", "pydantic>=2.7"]
 # ///
 """Check whether this machine can run the is-it-really-real skill.
 

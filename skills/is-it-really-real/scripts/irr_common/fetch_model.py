@@ -1,0 +1,139 @@
+"""Result models of `fetch.py` (`irr.fetch/1`, task M3-02; ADR-0015 section 1).
+
+Pydantic and the pydantic-only `irr_common.envelope` only, so `board.py` can load them (M3-09
+reads which files a fetch output lists). A fetch item records what a server returned for one
+URL and which files the run keeps of it; it says nothing about whether the page's statements
+are true, and the final URL names the source of the copy, not the original author.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from irr_common.envelope import RunRelativePath, Sha256Hex, UntrustedText
+
+MAX_ITEMS = 100  # 50 URLs per call, each page or image item listed once per candidate
+MAX_STATEMENTS = 20
+MAX_DATES = 50
+MAX_IMAGE_URLS = 50
+MAX_TEXT_CHARS = 1_000_000
+EXCERPT_CHARS = 300
+DATE_RAW_CHARS = 100
+TITLE_CHARS = 300
+
+Outcome = Literal[
+    "fetched",
+    "http_error",
+    "robots_disallowed",
+    "refused",
+    "unavailable",
+    "too_large",
+    "unsupported_type",
+]
+DateSource = Literal[
+    "jsonld_date_published",
+    "jsonld_date_modified",
+    "og_published_time",
+    "og_modified_time",
+    "time_element",
+    "http_last_modified",
+]
+# Fixed messages fetch.py may attach to an item; never text from the page.
+FetchNote = Literal[
+    "visible text cut at 1,000,000 characters",
+    "page charset unknown: decoded as UTF-8 with replacements",
+    "image over the pixel limit: metadata not read",
+    "image header unreadable: metadata not read",
+    "more image URLs on the page than are listed",
+    "more statements on the page than are listed",
+]
+
+
+class FetchedFile(BaseModel):
+    """A file the run keeps from a response, by run-relative path and sha256."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: RunRelativePath
+    sha256: Sha256Hex
+    bytes: Annotated[int, Field(ge=0)]
+
+
+class PageDate(BaseModel):
+    """A date the page or the server states. `value` is RFC 3339 UTC when `raw` parses with a
+    time zone, else None. It is what the page says, not when the picture was taken or posted."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source: DateSource
+    value: (
+        Annotated[str, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")]
+        | None
+    )
+    raw: UntrustedText
+
+
+class Statement(BaseModel):
+    """A credit or an AI statement found by a fixed rule (ADR-0016 section 3), with an excerpt.
+
+    `rule` is a rule ID of `data/ai-statements.json` or `data/attribution-rules.json`, a page
+    field (`meta:author`, `jsonld:author`) or a metadata field (`XMP-dc:Creator`). A rule match
+    says the text is there; rules cannot read context, so it is not proof of who made the
+    picture or how.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rule: Annotated[str, Field(min_length=1, max_length=100)]
+    excerpt: UntrustedText
+
+
+class CandidateRef(BaseModel):
+    """The reverse-search candidate a URL came from: unique across imports and fetches."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    revsearch_sha256: Sha256Hex  # the irr.revsearch/1 envelope the candidate comes from
+    id: Annotated[str, Field(pattern=r"^K[1-9][0-9]{0,3}$")]  # unique only within that envelope
+
+
+class FetchItem(BaseModel):
+    """One requested URL and what came of it. `final_url` is the URL after redirects (the
+    origin of everything derived from the item, ADR-0015 section 3); `found_on` is a URL typed
+    in an import list, for display only and never an origin."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    requested_url: str  # as given, secrets redacted
+    final_url: str | None
+    outcome: Outcome
+    status: int | None
+    content_type: str | None
+    kind: Literal["page", "image"] | None
+    body: FetchedFile | None
+    text: FetchedFile | None  # pages only: the visible text (`.txt`)
+    text_truncated: bool
+    sha1_base32: Annotated[str, Field(pattern=r"^[A-Z2-7]{32}$")] | None  # Wayback CDX digest form
+    title: UntrustedText | None
+    dates: Annotated[list[PageDate], Field(max_length=MAX_DATES)]
+    attributions: Annotated[list[Statement], Field(max_length=MAX_STATEMENTS)]
+    ai_statements: Annotated[list[Statement], Field(max_length=MAX_STATEMENTS)]
+    image_urls: Annotated[list[str], Field(max_length=MAX_IMAGE_URLS)]
+    candidate: CandidateRef | None
+    found_on: str | None
+    notes: list[FetchNote]
+
+
+class FetchResult(BaseModel):
+    """Every item of one `fetch.py` call, sorted by requested URL and candidate.
+
+    `rules_sha256` names the rule files the statements were found with (a change of them under
+    a run changes the provenance tags of M3-06). An item that was not fetched says why
+    (`outcome`); it is not evidence that the page does not exist.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[FetchItem], Field(max_length=MAX_ITEMS)]
+    rules_sha256: Sha256Hex
+    user_agent: str

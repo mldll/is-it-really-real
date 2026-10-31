@@ -1,0 +1,12 @@
+{
+  "schema": "irr.text-rules/1",
+  "version": 1,
+  "source": "docs/decisions/0016-matching-timeline-and-provenance-tags.md, section 3 (project data)",
+  "rules": [
+    {"id": "photo-credit", "pattern": "(?:photo|image|picture)\\s*(?:credit)?\\s*:\\s*\\w", "negations": []},
+    {"id": "photograph-by", "pattern": "(?:photo(?:graph)?|picture|image)s?\\s+(?:taken\\s+)?by\\s+\\w", "negations": []},
+    {"id": "copyright-sign", "pattern": "©\\s*\\w", "negations": []},
+    {"id": "credit-line", "pattern": "credit\\s*:\\s*\\w", "negations": []},
+    {"id": "courtesy-of", "pattern": "courtesy of\\s+\\w", "negations": []}
+  ]
+}

@@ -28,7 +28,6 @@ Example:
 
 import argparse
 import shutil
-import unicodedata
 import warnings
 from collections.abc import Iterable
 from pathlib import Path
@@ -66,6 +65,7 @@ from irr_common.jpegfp import jpeg_fingerprint
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text
 from irr_common.media import decodes, inspect_image, make_thumbnail, open_image, sniff_media_type
 from irr_common.rundir import RunDir
+from irr_common.untrusted import strip_invisible
 from PIL import Image
 
 SCHEMA = "irr.intake/1"
@@ -80,7 +80,6 @@ MAX_JPEG_BYTES = 512 * 1024 * 1024  # the JPEG fingerprint reads the whole file 
 # the limits of `keyframes.py`, metadata by `metadata.EXIFTOOL_MAX_OUTPUT_BYTES`.
 MD_TEXT_CHARS = 200  # external strings in intake.md and the summary are cut to this length
 MD_MAX_ITEMS = 10  # AI declarations, source types and failure codes listed per file
-_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 # Line breaks and tabs become a space before the hidden characters are removed, so words on
 # two lines stay two words.
 _BREAKS_TO_SPACE = str.maketrans(dict.fromkeys("\t\n\v\f\r\x1c\x1d\x1e\x85\u2028\u2029", " "))
@@ -351,18 +350,17 @@ def run_intake(
 
 
 def clean_text(value: str) -> str:
-    """`value` on one line for people and agents to read: backticks and every character of
-    Unicode category Cc, Cf, Zl or Zp removed (control, format, bidirectional and zero-width
-    characters, line and paragraph separators; line breaks and tabs become a space first), then
-    cut to MD_TEXT_CHARS characters.
+    """`value` on one line for people and agents to read: backticks and every invisible
+    character removed (`untrusted.strip_invisible`: control, format, bidirectional, zero-width,
+    private-use and unassigned characters, line and paragraph separators, variation selectors
+    and filler letters; line breaks and tabs become a space first), then cut to MD_TEXT_CHARS
+    characters.
 
     Cleaning makes hidden text visible as what it is (nothing), not safe to follow: the text
     is still data from the file.
     """
     spaced = value.translate(_BREAKS_TO_SPACE)
-    kept = "".join(
-        ch for ch in spaced if ch != "`" and unicodedata.category(ch) not in _HIDDEN_CATEGORIES
-    )
+    kept = strip_invisible(spaced).replace("`", "")
     return kept[:MD_TEXT_CHARS]
 
 

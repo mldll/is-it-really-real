@@ -10,6 +10,7 @@ dates), not that the value is true. Imports the standard library and pydantic on
 """
 
 import re
+import unicodedata
 from typing import NamedTuple
 
 from irr_common.envelope import UntrustedText
@@ -63,3 +64,33 @@ def bounded_text(value: str, max_chars: int) -> Bounded:
     clean = value.encode("utf-8", "replace").decode("utf-8")
     cut = len(clean) > max_chars
     return Bounded(UntrustedText(text=clean[:max_chars] if cut else clean), cut)
+
+
+# Invisible in rendered text, or used to hide or disguise text (B-056): control, format,
+# private-use and unassigned characters and line or paragraph separators by category, plus the
+# variation selectors and the "filler" letters some fonts draw as nothing.
+INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn", "Zl", "Zp"})
+INVISIBLE_CHARS = frozenset(
+    {chr(c) for c in range(0xFE00, 0xFE10)}
+    | {chr(c) for c in range(0xE0100, 0xE01F0)}
+    | {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
+)
+
+
+def strip_invisible(text: str, *, multiline: bool = False) -> str:
+    """`text` without invisible characters (`INVISIBLE_CATEGORIES`, `INVISIBLE_CHARS`).
+
+    With `multiline`, line breaks (`\\n`, `\\r\\n`, `\\r`, U+2028, U+2029) become `\\n` and a
+    tab becomes a space; otherwise they are removed like any control or separator character
+    (callers that want a space there translate them first). What remains is still untrusted
+    data: removing hidden characters makes text show what it is, not safe to follow.
+    """
+    if multiline:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = text.replace("\u2028", "\n").replace("\u2029", "\n").replace("\t", " ")
+    return "".join(
+        ch
+        for ch in text
+        if (multiline and ch == "\n")
+        or (ch not in INVISIBLE_CHARS and unicodedata.category(ch) not in INVISIBLE_CATEGORIES)
+    )

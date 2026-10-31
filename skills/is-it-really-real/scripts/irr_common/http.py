@@ -4,6 +4,17 @@ It is polite (timeouts, retries with backoff, a project user agent), cached on d
 (http/https only, no private or local addresses, size limits, secrets redacted), logs every
 request for the output envelope, and replays recorded fixtures offline without opening a
 socket. Format of cache entries and fixtures: tests/fixtures/http/README.md.
+
+Each call has an overall deadline (`deadline_s`) over its redirects, retries and body, checked
+between operations: the worst case is about `deadline_s + timeout_s` plus a host lookup (which
+cannot be interrupted) and a `Retry-After` wait. Without a proxy, the address that passed the
+private-address check is the one connected to: a network backend maps each checked host name to
+that address, so a second DNS answer (rebinding) is never used; TLS still verifies the host
+name. When the environment names a proxy (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, as in cloud
+sessions), httpx's own transport and the proxy are used, the proxy resolves names, and only the
+check applies; `allow_private` (tests) also uses httpx's transport, unpinned. Bodies are read
+raw and decoded here (`gzip` and `deflate` only, any other `content-encoding` refused), each
+inflation step bounded by `max_bytes`; a truncated compressed body is refused.
 """
 
 import contextlib
@@ -12,15 +23,17 @@ import json
 import os
 import socket
 import time
-from collections.abc import Callable, Mapping
+import zlib
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from types import TracebackType
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+import httpcore
 import httpx
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue, ValidationError
 
@@ -70,6 +83,83 @@ class ResponseTooLargeError(RefusedError):
 
 class BlockedAddressError(RefusedError):
     """The URL's scheme or address is not allowed (exit 4)."""
+
+
+class UnsupportedEncodingError(RefusedError):
+    """The response uses a content encoding other than identity, gzip or deflate (exit 4)."""
+
+
+class DeadlineExceededError(UnavailableError):
+    """The call did not finish within the client's overall deadline (exit 3)."""
+
+
+class _PinningBackend(httpcore.NetworkBackend):
+    """Connects to the address `HttpClient` checked for a host name, never to a fresh lookup.
+
+    `pins` maps lowercase host names to the address that passed `_check_url`; a host without a
+    pin is refused. The TLS handshake is unchanged (it still names and verifies the host).
+    """
+
+    def __init__(self, pins: dict[str, str], inner: httpcore.NetworkBackend | None = None):
+        self._pins = pins
+        self._inner = inner or httpcore.SyncBackend()
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.NetworkStream:
+        address = self._pins.get(_pin_key(host))
+        if address is None:
+            raise httpcore.ConnectError(f"no checked address for host {host!r}")
+        return self._inner.connect_tcp(
+            address,
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+    def connect_unix_socket(
+        self, path: str, timeout: float | None = None, socket_options: Any = None
+    ) -> httpcore.NetworkStream:
+        raise httpcore.ConnectError("unix sockets are not used")
+
+    def sleep(self, seconds: float) -> None:
+        self._inner.sleep(seconds)
+
+
+def _environment_proxy() -> bool:
+    """True when the environment names a proxy httpx would use (then no pinning, see above)."""
+    return any(
+        os.environ.get(name)
+        for name in (
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        )
+    )
+
+
+def _pin_key(host: str) -> str:
+    return host.lower().rstrip(".")
+
+
+def _pinned_transport(pins: dict[str, str]) -> httpx.HTTPTransport:
+    """The default transport with its connection pool built on `_PinningBackend(pins)`."""
+    transport = httpx.HTTPTransport()
+    # httpx builds its pool without a network-backend option; the pool is replaced with one
+    # that has the same TLS settings and the pinning backend (httpcore's public API).
+    transport._pool = httpcore.ConnectionPool(
+        ssl_context=httpx.create_ssl_context(), network_backend=_PinningBackend(pins)
+    )
+    return transport
 
 
 class _Entry(BaseModel):
@@ -183,8 +273,10 @@ class HttpClient:
     Other 4xx responses are returned but not cached. Transport errors, 429 and 5xx are retried
     up to `max_retries` times (backoff 1 s, 2 s, ...; a `Retry-After` in seconds or as an HTTP
     date replaces the backoff, capped at MAX_RETRY_AFTER_S); persistent 429/5xx and transport
-    failures raise UnavailableError. `timeout_s` applies per operation (connect, read, ...); it
-    is not an overall deadline for the call.
+    failures raise UnavailableError. `timeout_s` applies per operation (connect, read, ...);
+    `deadline_s` bounds the whole call, redirects, retries and body included
+    (DeadlineExceededError, exit 3), checked between operations and between body chunks (a host
+    lookup itself cannot be interrupted).
     """
 
     def __init__(
@@ -196,12 +288,14 @@ class HttpClient:
         record_dir: Path | None = None,
         user_agent: str = DEFAULT_USER_AGENT,
         timeout_s: float = 20.0,
+        deadline_s: float = 60.0,
         max_bytes: int = 25 * 1024 * 1024,
         max_retries: int = 2,
         allow_private: bool = False,
         transport: httpx.BaseTransport | None = None,
         resolver: Callable[[str], list[str]] | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if fixtures_dir is None and os.environ.get("IRR_HTTP_FIXTURES"):
             fixtures_dir = Path(os.environ["IRR_HTTP_FIXTURES"])
@@ -211,12 +305,15 @@ class HttpClient:
         self.record_dir = record_dir
         self.user_agent = user_agent
         self.timeout_s = timeout_s
+        self.deadline_s = deadline_s
         self.max_bytes = max_bytes
         self.max_retries = max_retries
         self.allow_private = allow_private
         self._transport = transport
         self._resolver = resolver or _default_resolver
         self._sleep = sleep
+        self._clock = clock
+        self._pins: dict[str, str] = {}
         self._client: httpx.Client | None = None
         self._log = NetworkLog()
 
@@ -326,13 +423,17 @@ class HttpClient:
         self, method: str, url: str, body: bytes, headers: Mapping[str, str], key: str
     ) -> tuple[_Entry, bytes]:
         redacted = redact_url(url)
+        deadline = self._clock() + self.deadline_s
         self._check_url(url, resolve=True)  # first hop: refused before any network contact
         attempt = 0
         while True:
             self._log.used = True
             failure: str | None = None
             try:
-                status, final_url, resp_headers, content = self._send(method, url, body, headers)
+                self._check_deadline(deadline, method, url)
+                status, final_url, resp_headers, content = self._send(
+                    method, url, body, headers, deadline
+                )
             except httpx.HTTPError as err:
                 if isinstance(err, httpx.TransportError) and attempt < self.max_retries:
                     self._sleep(float(2**attempt))
@@ -394,8 +495,15 @@ class HttpClient:
             )
         )
 
+    def _check_deadline(self, deadline: float, method: str, url: str) -> None:
+        if self._clock() > deadline:
+            raise DeadlineExceededError(
+                f"no answer within {self.deadline_s:g} s: {method} {redact_url(url)}",
+                hint="the server is slow or the body is large; try again later",
+            )
+
     def _send(
-        self, method: str, url: str, body: bytes, headers: Mapping[str, str]
+        self, method: str, url: str, body: bytes, headers: Mapping[str, str], deadline: float
     ) -> tuple[int, str, dict[str, str], bytes]:
         """Send one request, following redirects by hand so every hop passes `_check_url`.
 
@@ -407,9 +515,11 @@ class HttpClient:
         for hop in range(MAX_REDIRECTS + 1):
             if hop:
                 self._check_url(current, resolve=True)
+                self._check_deadline(deadline, method, url)
             request = client.build_request(method, current, content=body or None, headers=headers)
             response = client.send(request, stream=True)
             try:
+                self._check_deadline(deadline, method, url)
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECT_STATUSES and location:
                     target, cross_origin = _redirect_target(current, location)
@@ -431,23 +541,44 @@ class HttpClient:
                             f"{redact_url(target)}"
                         )
                     continue
-                content = self._read_limited(response, url)
+                content = self._read_limited(response, url, deadline)
                 resp_headers = {k.lower(): v for k, v in response.headers.items()}
                 return response.status_code, current, resp_headers, content
             finally:
                 response.close()
         raise UnavailableError(f"too many redirects: {method} {redact_url(url)}")
 
-    def _read_limited(self, response: httpx.Response, url: str) -> bytes:
+    def _read_limited(self, response: httpx.Response, url: str, deadline: float) -> bytes:
+        """The body, decoded here from `gzip` or `deflate`, never more than `max_bytes` long.
+
+        The raw stream is read in chunks and inflated with a bounded output per step, so a small
+        compressed body cannot expand in memory past the limit (ResponseTooLargeError).
+        """
         declared = response.headers.get("content-length", "")
         if _is_ascii_digits(declared) and int(declared) > self.max_bytes:
             raise ResponseTooLargeError(
                 f"response too large: {redact_url(url)} declares {declared} bytes"
                 f" (limit {self.max_bytes})"
             )
+        decoder = _decoder(response.headers.get("content-encoding", ""), url)
         buffer = bytearray()
-        for chunk in response.iter_bytes():
-            buffer += chunk
+        raw: Iterable[bytes]
+        if response.is_stream_consumed:
+            # Already read and decoded by httpx (a test transport's `content=`): only the size
+            # limit applies. A live response is streamed raw and decoded below.
+            raw, decoder = [response.content], None
+        else:
+            raw = response.iter_raw()
+        for chunk in raw:
+            self._check_deadline(deadline, response.request.method, url)
+            data = chunk if decoder is None else decoder.feed(chunk, self.max_bytes - len(buffer))
+            buffer += data
+            if len(buffer) > self.max_bytes:
+                raise ResponseTooLargeError(
+                    f"response too large: {redact_url(url)} exceeds {self.max_bytes} bytes"
+                )
+        if decoder is not None:
+            buffer += decoder.finish(self.max_bytes - len(buffer))
             if len(buffer) > self.max_bytes:
                 raise ResponseTooLargeError(
                     f"response too large: {redact_url(url)} exceeds {self.max_bytes} bytes"
@@ -457,8 +588,9 @@ class HttpClient:
     def _check_url(self, url: str, *, resolve: bool) -> None:
         """Refuse non-http(s) schemes always, and local/private targets unless allowed.
 
-        With `resolve`, the host is resolved and every address must be global. This check
-        does not pin the address httpx then connects to (DNS rebinding is not prevented).
+        With `resolve`, the host is resolved, every address must be global, and the first one is
+        pinned: the default transport connects to it (`_PinningBackend`), so DNS rebinding
+        between the check and the connection is not possible.
         """
         parsed = _parse_url(url)
         if parsed is None:
@@ -506,14 +638,25 @@ class HttpClient:
                     f"refused {redacted}: host {host!r} resolves to non-public address {ip}",
                     hint="private, loopback, link-local and reserved addresses are not fetched",
                 )
+        # The connection goes to this checked address (`_PinningBackend`), not to a new lookup.
+        # Keyed by the ASCII host httpcore connects with (`xn--` form of an IDN name).
+        self._pins[_pin_key(parsed.raw_host.decode("ascii"))] = addresses[0].split("%", 1)[0]
+
+    def _default_transport(self) -> httpx.BaseTransport | None:
+        """The pinning transport, or None (httpx's own, with the environment's proxy) when a
+        proxy is configured or private addresses are allowed (see the module docstring)."""
+        if self.allow_private or _environment_proxy():
+            return None
+        return _pinned_transport(self._pins)
 
     def _http(self) -> httpx.Client:
         if self._client is None:
             self._client = httpx.Client(
-                transport=self._transport,
+                transport=self._transport or self._default_transport(),
                 timeout=self.timeout_s,
                 follow_redirects=False,
-                # identity: no compressed bodies, so decoding cannot inflate past max_bytes.
+                # identity: ask for uncompressed bodies; compressed ones are still decoded here,
+                # bounded (`_read_limited`).
                 headers={"user-agent": self.user_agent, "accept-encoding": "identity"},
             )
         return self._client
@@ -555,4 +698,62 @@ def _write_entry(directory: Path, entry: _Entry, content: bytes) -> None:
     atomic_write_bytes(directory / f"{entry.key}.body", content)
     atomic_write_text(
         directory / f"{entry.key}.json", canonical_dumps(entry.model_dump(mode="json"))
+    )
+
+
+class _Decoder:
+    """Bounded inflation of a `gzip` or `deflate` body (zlib, gzip or raw deflate streams)."""
+
+    def __init__(self, gzip: bool) -> None:
+        self._gzip = gzip
+        self._inflater: Any = None
+
+    def _start(self, first: bytes) -> None:
+        if self._gzip:
+            wbits = 16 + zlib.MAX_WBITS
+        elif len(first) >= 2 and first[0] & 0x0F == 8 and (first[0] * 256 + first[1]) % 31 == 0:
+            wbits = zlib.MAX_WBITS  # deflate as servers send it: a zlib stream
+        else:
+            wbits = -zlib.MAX_WBITS  # raw deflate, which some servers send instead
+        self._inflater = zlib.decompressobj(wbits)
+
+    def feed(self, chunk: bytes, room: int) -> bytes:
+        """Inflate `chunk`, producing at most `room + 1` bytes (one more signals the overflow)."""
+        if not chunk:
+            return b""
+        if self._inflater is None:
+            self._start(chunk)
+        out = bytearray()
+        data = chunk
+        try:
+            while data and len(out) <= room:
+                out += self._inflater.decompress(data, room + 1 - len(out))
+                data = self._inflater.unconsumed_tail
+        except zlib.error as err:
+            raise UnavailableError(f"corrupt compressed body: {err}") from None
+        return bytes(out)
+
+    def finish(self, room: int) -> bytes:
+        if self._inflater is None:
+            return b""
+        try:
+            rest = bytes(self._inflater.flush(max(room + 1, 1)))
+        except zlib.error as err:
+            raise UnavailableError(f"corrupt compressed body: {err}") from None
+        if not self._inflater.eof and len(rest) <= room:
+            raise UnavailableError("truncated compressed body")
+        return rest
+
+
+def _decoder(header: str, url: str) -> _Decoder | None:
+    """A decoder for the `content-encoding` header, None for identity; other codings refused."""
+    codings = [c.strip().lower() for c in header.split(",") if c.strip()]
+    codings = [c for c in codings if c != "identity"]
+    if not codings:
+        return None
+    if len(codings) == 1 and codings[0] in ("gzip", "x-gzip", "deflate"):
+        return _Decoder(gzip=codings[0] != "deflate")
+    raise UnsupportedEncodingError(
+        f"refused content-encoding {header!r}: {redact_url(url)}",
+        hint="only gzip and deflate are decoded",
     )
