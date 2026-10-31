@@ -1,0 +1,393 @@
+"""Geometric alignment and local differences of two pictures (ADR-0016 section 1, M3-03).
+
+`match.py` compares the subject with a candidate in two steps here, both on luminance:
+
+1. **Geometry** (`geometry`), without looking at differences: `same_size` (equal pixel size),
+   `scaled` (aspect ratios within 1 %; the larger is resampled to the smaller), or
+   `similarity` (rotation at most 2 degrees, found with ORB features and RANSAC, at least 25
+   inliers; the smaller covers at least 20 % of the larger's area). The transform maps the
+   candidate into the subject's pixels.
+2. **Local difference** (`compare`): on the aligned overlap, reduced to 512 px on the longer
+   side, the mean absolute luminance difference of each 16x16 block is compared with
+   3 x the median block difference + 8 (of 255), so global recompression noise and small
+   brightness shifts are discounted. The flagged blocks give the regions (8 neighbours) and the
+   PSNR over the overlap, and over its unflagged blocks.
+
+Results are deterministic for one OpenCV build (fixed RNG seed, one thread); other builds can
+differ in the last digits, which is why classes rely on margins, not exact values. A result
+says how two pictures relate pixel by pixel, not which one is older, nor which one was changed.
+OpenCV and numpy only; `board.py` never imports this module.
+"""
+
+import math
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
+# OpenCV's stubs type most results loosely; calls go through this handle and results are
+# converted to typed numpy arrays where they are used.
+_cv: Any = cv2
+
+# Thresholds of ADR-0016 section 1 (provisional; measured on real copies in M3-08).
+ASPECT_TOLERANCE = 0.01  # ADR-0016 s1: `scaled` when aspect ratios differ by at most 1 %
+MAX_ROTATION_DEG = 2.0  # ADR-0016 s1: similarity transforms rotate by at most 2 degrees
+MIN_OVERLAP = 0.20  # ADR-0016 s1: the smaller covers at least 20 % of the larger's area
+ORB_FEATURES = 2000  # ADR-0016 s1
+RANSAC_REPROJ_PX = 3.0  # ADR-0016 s1
+RANSAC_SEED = 0  # ADR-0016 s1: fixed OpenCV RNG seed
+MIN_INLIERS = 25  # ADR-0016 s1
+BLOCK_PX = 16  # ADR-0016 s1: block size on the reduced overlap
+REDUCED_SIDE = 512  # ADR-0016 s1: the overlap's longer side is reduced to this
+BLOCK_FACTOR = 3.0  # ADR-0016 s1: a block is flagged above 3 x median + 8
+BLOCK_OFFSET = 8.0  # ADR-0016 s1
+MIN_REGION = 0.005  # ADR-0016 s1: a local difference covers at least 0.5 % of the overlap
+MAX_REGION = 0.50  # ADR-0016 s1: ... and at most 50 %; above, the pair is not aligned
+FEATURE_SIDE = 1600  # features are found on copies reduced to this longer side (speed)
+
+Relation = Literal["same_size", "scaled", "similarity"]
+Grey = NDArray[np.float32]
+
+
+@dataclass(frozen=True)
+class Geometry:
+    """How the candidate maps into the subject's pixels. `matrix` is the 2x3 affine transform
+    (candidate pixel -> subject pixel), `overlap` the share of the larger picture covered by
+    the smaller (in subject pixels), `covers_subject` whether the subject lies inside the
+    candidate. A geometry says the pictures can be laid over each other, not that they agree."""
+
+    relation: Relation
+    matrix: NDArray[np.float64]
+    scale: float
+    rotation_deg: float
+    overlap: float
+    covers_subject: bool
+    inliers: int
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """The block comparison of an aligned pair on the reduced overlap.
+
+    `flagged` is the block grid of the flagged blocks that belong to a counted region (an
+    8-connected region covering at least `MIN_REGION` of the overlap; smaller islands are noise),
+    `valid` the blocks fully inside the overlap, `regions` the number of counted regions, `area`
+    their share of the valid blocks (the share of all flagged blocks when it exceeds
+    `MAX_REGION`, so a pair flagged nearly everywhere is not aligned), `psnr_db` the luminance
+    PSNR over the overlap and `psnr_unflagged_db` over its unflagged blocks (all flagged blocks,
+    noise included, are left out; inf when they are equal). `bbox` (x, y, w, h, subject pixels)
+    bounds the counted flagged blocks, None without any. `reduction` maps reduced pixels to
+    subject pixels and `origin` is the overlap's top-left corner in subject pixels.
+    """
+
+    flagged: NDArray[np.bool_]
+    valid: NDArray[np.bool_]
+    regions: int
+    area: float
+    psnr_db: float
+    psnr_unflagged_db: float
+    bbox: tuple[int, int, int, int] | None
+    reduction: float
+    origin: tuple[int, int]
+
+    @property
+    def blocks(self) -> int:
+        return int(self.flagged.sum())
+
+    @property
+    def local_difference(self) -> bool:
+        """One connected region covering 0.5-50 % of the overlap (ADR-0016 section 1)."""
+        return self.regions == 1 and MIN_REGION <= self.area <= MAX_REGION
+
+    @property
+    def aligned(self) -> bool:
+        """False when more than 50 % of the overlap is flagged: the layers do not agree."""
+        return self.area <= MAX_REGION
+
+
+def luminance(rgb: NDArray[np.uint8]) -> Grey:
+    """ITU-R BT.601 luminance (as Pillow's `L`) of an RGB array, as float32 in 0-255."""
+    weights = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    return (rgb.astype(np.float32) @ weights).astype(np.float32)
+
+
+def _configure() -> None:
+    _cv.setNumThreads(1)  # thread scheduling must not change a result
+    _cv.setRNGSeed(RANSAC_SEED)
+
+
+def _corners(width: int, height: int) -> NDArray[np.float64]:
+    return np.array([[0, 0], [width, 0], [width, height], [0, height]], dtype=np.float64)
+
+
+def _apply(matrix: NDArray[np.float64], points: NDArray[np.float64]) -> NDArray[np.float64]:
+    return points @ matrix[:, :2].T + matrix[:, 2]
+
+
+def _polygon_area(points: NDArray[np.float64]) -> float:
+    x, y = points[:, 0], points[:, 1]
+    return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2.0)
+
+
+def _clip(polygon: NDArray[np.float64], width: int, height: int) -> NDArray[np.float64]:
+    """Sutherland-Hodgman clip of a convex polygon to the rectangle [0, width] x [0, height]."""
+    points: list[tuple[float, float]] = [(float(x), float(y)) for x, y in polygon]
+    # (axis, bound, keep values at or above the bound)
+    for axis, bound, above in ((0, 0.0, True), (0, float(width), False), (1, 0.0, True),
+                               (1, float(height), False)):  # fmt: skip
+
+        def inside(p: tuple[float, float], axis: int = axis, bound: float = bound,
+                   above: bool = above) -> bool:  # fmt: skip
+            return p[axis] >= bound if above else p[axis] <= bound
+
+        result: list[tuple[float, float]] = []
+        for i, current in enumerate(points):
+            previous = points[i - 1]
+            if inside(current):
+                if not inside(previous):
+                    result.append(_cut(previous, current, axis, bound))
+                result.append(current)
+            elif inside(previous):
+                result.append(_cut(previous, current, axis, bound))
+        points = result
+        if not points:
+            break
+    return np.array(points, dtype=np.float64).reshape(-1, 2)
+
+
+def _cut(
+    a: tuple[float, float], b: tuple[float, float], axis: int, value: float
+) -> tuple[float, float]:
+    t = (value - a[axis]) / (b[axis] - a[axis])
+    return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+
+
+def _reduced(grey: Grey, side: int) -> tuple[NDArray[np.uint8], float]:
+    """`grey` as uint8, reduced so its longer side is at most `side`; and the factor applied."""
+    height, width = grey.shape
+    factor = min(1.0, side / max(width, height))
+    image = np.clip(np.rint(grey), 0, 255).astype(np.uint8)
+    if factor < 1.0:
+        size = (max(1, round(width * factor)), max(1, round(height * factor)))
+        image = _cv.resize(image, size, interpolation=_cv.INTER_AREA)
+    return image, factor
+
+
+def _similarity(subject: Grey, candidate: Grey) -> Geometry | None:
+    """ORB + RANSAC similarity transform candidate -> subject, or None (ADR-0016 section 1)."""
+    _configure()
+    s_img, s_factor = _reduced(subject, FEATURE_SIDE)
+    c_img, c_factor = _reduced(candidate, FEATURE_SIDE)
+    orb = _cv.ORB_create(nfeatures=ORB_FEATURES)
+    s_kp, s_desc = orb.detectAndCompute(s_img, None)
+    c_kp, c_desc = orb.detectAndCompute(c_img, None)
+    if s_desc is None or c_desc is None or len(s_kp) < MIN_INLIERS or len(c_kp) < MIN_INLIERS:
+        return None
+    matcher = _cv.BFMatcher(_cv.NORM_HAMMING, crossCheck=True)
+    matches = sorted(matcher.match(c_desc, s_desc), key=lambda m: (m.distance, m.queryIdx))
+    if len(matches) < MIN_INLIERS:
+        return None
+    src = np.array([c_kp[m.queryIdx].pt for m in matches], dtype=np.float64) / c_factor
+    dst = np.array([s_kp[m.trainIdx].pt for m in matches], dtype=np.float64) / s_factor
+    _cv.setRNGSeed(RANSAC_SEED)
+    matrix, mask = _cv.estimateAffinePartial2D(
+        src,
+        dst,
+        method=_cv.RANSAC,
+        ransacReprojThreshold=RANSAC_REPROJ_PX,
+        maxIters=2000,
+        confidence=0.995,
+        refineIters=10,
+    )
+    if matrix is None or mask is None:
+        return None
+    matrix = np.asarray(matrix, dtype=np.float64)
+    inliers = int(mask.sum())
+    if inliers < MIN_INLIERS:
+        return None
+    a, b = float(matrix[0, 0]), float(matrix[1, 0])
+    scale = math.hypot(a, b)
+    rotation = math.degrees(math.atan2(b, a))
+    if abs(rotation) > MAX_ROTATION_DEG or scale <= 0:
+        return None
+    s_h, s_w = subject.shape
+    c_h, c_w = candidate.shape
+    footprint = _apply(matrix, _corners(c_w, c_h))
+    inside = _clip(footprint, s_w, s_h)
+    shared = _polygon_area(inside) if len(inside) >= 3 else 0.0
+    larger = max(float(s_w * s_h), _polygon_area(footprint))
+    overlap = shared / larger if larger > 0 else 0.0
+    if overlap < MIN_OVERLAP:
+        return None
+    inverse = np.asarray(_cv.invertAffineTransform(matrix), dtype=np.float64)
+    subject_in_candidate = _apply(inverse, _corners(s_w, s_h))
+    tolerance = 2.0  # pixels of the candidate
+    covers = bool(
+        (subject_in_candidate[:, 0] >= -tolerance).all()
+        and (subject_in_candidate[:, 0] <= c_w + tolerance).all()
+        and (subject_in_candidate[:, 1] >= -tolerance).all()
+        and (subject_in_candidate[:, 1] <= c_h + tolerance).all()
+    )
+    return Geometry("similarity", matrix, scale, rotation, overlap, covers, inliers)
+
+
+def geometry(subject: Grey, candidate: Grey) -> Geometry | None:
+    """Step 1 of ADR-0016 section 1: the relation of `candidate` to `subject`, or None when
+    the pictures cannot be laid over each other. Never looks at differences."""
+    s_h, s_w = subject.shape
+    c_h, c_w = candidate.shape
+    if (s_w, s_h) == (c_w, c_h):
+        identity = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        return Geometry("same_size", identity, 1.0, 0.0, 1.0, True, 0)
+    s_aspect, c_aspect = s_w / s_h, c_w / c_h
+    if abs(s_aspect - c_aspect) <= ASPECT_TOLERANCE * s_aspect:
+        sx, sy = s_w / c_w, s_h / c_h
+        matrix = np.array([[sx, 0.0, 0.0], [0.0, sy, 0.0]])
+        return Geometry("scaled", matrix, (sx + sy) / 2, 0.0, 1.0, True, 0)
+    return _similarity(subject, candidate)
+
+
+def _psnr(a: Grey, b: Grey) -> float:
+    if a.size == 0:
+        return math.inf
+    mse = float(np.mean((a.astype(np.float64) - b.astype(np.float64)) ** 2))
+    return math.inf if mse == 0 else 10.0 * math.log10(255.0**2 / mse)
+
+
+def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
+    """Step 2 of ADR-0016 section 1: block differences of the aligned overlap.
+
+    For `scaled`, the larger picture is resampled to the smaller's size (INTER_AREA); for
+    `similarity`, the candidate is warped into the subject's pixels and compared inside its
+    footprint. The overlap's bounding box is reduced to `REDUCED_SIDE` before blocks are taken.
+    """
+    s_h, s_w = subject.shape
+    if geo.relation == "same_size":
+        a, b = subject, candidate
+        valid_px = np.ones(subject.shape, dtype=bool)
+        scale_to_subject = 1.0
+    elif geo.relation == "scaled":
+        c_h, c_w = candidate.shape
+        if c_w * c_h > s_w * s_h:  # resample the larger to the smaller
+            a = subject
+            b = _cv.resize(candidate, (s_w, s_h), interpolation=_cv.INTER_AREA)
+            scale_to_subject = 1.0
+        else:
+            a = _cv.resize(subject, (c_w, c_h), interpolation=_cv.INTER_AREA)
+            b = candidate
+            scale_to_subject = s_w / c_w
+        valid_px = np.ones(a.shape, dtype=bool)
+    else:
+        b = _cv.warpAffine(
+            candidate, geo.matrix, (s_w, s_h), flags=_cv.INTER_LINEAR, borderValue=0.0
+        )
+        ones = np.ones(candidate.shape, dtype=np.uint8)
+        footprint = _cv.warpAffine(ones, geo.matrix, (s_w, s_h), flags=_cv.INTER_NEAREST)
+        footprint = _cv.erode(footprint, np.ones((5, 5), np.uint8))  # drop resampled borders
+        a, valid_px = subject, footprint.astype(bool)
+        scale_to_subject = 1.0
+    ys, xs = np.nonzero(valid_px)
+    if ys.size == 0:
+        empty = np.zeros((0, 0), dtype=bool)
+        return Comparison(empty, empty, 0, 1.0, 0.0, 0.0, None, 1.0, (0, 0))
+    y0, y1, x0, x1 = int(np.min(ys)), int(np.max(ys)) + 1, int(np.min(xs)), int(np.max(xs)) + 1
+    a, b, valid_px = a[y0:y1, x0:x1], b[y0:y1, x0:x1], valid_px[y0:y1, x0:x1]
+    height, width = a.shape
+    factor = min(1.0, REDUCED_SIDE / max(width, height))
+    size = (max(1, round(width * factor)), max(1, round(height * factor)))
+    if factor < 1.0:
+        a = _cv.resize(a, size, interpolation=_cv.INTER_AREA)
+        b = _cv.resize(b, size, interpolation=_cv.INTER_AREA)
+        valid_px = _cv.resize(valid_px.astype(np.uint8), size, interpolation=_cv.INTER_NEAREST)
+        valid_px = valid_px.astype(bool)
+    rows, cols = a.shape[0] // BLOCK_PX, a.shape[1] // BLOCK_PX
+    if rows == 0 or cols == 0:
+        empty = np.zeros((0, 0), dtype=bool)
+        return Comparison(empty, empty, 0, 1.0, 0.0, 0.0, None, 1.0, (x0, y0))
+    shape = (rows, BLOCK_PX, cols, BLOCK_PX)
+    crop = (slice(0, rows * BLOCK_PX), slice(0, cols * BLOCK_PX))
+    diff = np.abs(a[crop].astype(np.float64) - b[crop].astype(np.float64))
+    block_diff = diff.reshape(shape).mean(axis=(1, 3))
+    valid = valid_px[crop].reshape(shape).all(axis=(1, 3))
+    if not valid.any():
+        return Comparison(valid, valid, 0, 1.0, 0.0, 0.0, None, 1.0, (x0, y0))
+    threshold = BLOCK_FACTOR * float(np.median(block_diff[valid])) + BLOCK_OFFSET
+    any_flagged = (block_diff > threshold) & valid
+    count, labels, stats, _ = _cv.connectedComponentsWithStats(
+        any_flagged.astype(np.uint8), connectivity=8
+    )
+    total = float(valid.sum())
+    # A region counts when it alone covers MIN_REGION of the overlap; smaller flagged islands
+    # are resampling or compression noise (one block at a sharp edge after a rotation).
+    kept = [i for i in range(1, int(count)) if stats[i, _cv.CC_STAT_AREA] / total >= MIN_REGION]
+    flagged = np.isin(labels, kept) & valid
+    regions = len(kept)
+    area = (
+        float(any_flagged.sum() / total)
+        if any_flagged.sum() / total > MAX_REGION
+        else float(flagged.sum() / total)
+    )
+    pixel_valid = np.repeat(np.repeat(valid, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
+    pixel_flagged = np.repeat(np.repeat(any_flagged, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
+    psnr_all = _psnr(a[crop][pixel_valid], b[crop][pixel_valid])
+    keep = pixel_valid & ~pixel_flagged
+    psnr_unflagged = _psnr(a[crop][keep], b[crop][keep])
+    reduction = scale_to_subject / factor
+    bbox = None
+    if flagged.any():
+        f_rows, f_cols = np.nonzero(flagged)
+        bx0 = x0 + round(int(np.min(f_cols)) * BLOCK_PX * reduction)
+        by0 = y0 + round(int(np.min(f_rows)) * BLOCK_PX * reduction)
+        bx1 = x0 + round((int(np.max(f_cols)) + 1) * BLOCK_PX * reduction)
+        by1 = y0 + round((int(np.max(f_rows)) + 1) * BLOCK_PX * reduction)
+        bbox = (bx0, by0, min(bx1, s_w) - bx0, min(by1, s_h) - by0)
+    return Comparison(
+        flagged, valid, regions, area, psnr_all, psnr_unflagged, bbox, reduction, (x0, y0)
+    )
+
+
+def mask_png(comparison: Comparison, subject_size: tuple[int, int]) -> bytes:
+    """A PNG the size of the subject, white where blocks are flagged, black elsewhere."""
+    width, height = subject_size
+    mask = np.zeros((height, width), dtype=np.uint8)
+    step = BLOCK_PX * comparison.reduction
+    x0, y0 = comparison.origin
+    for row, col in zip(*np.nonzero(comparison.flagged), strict=True):
+        left, top = x0 + round(col * step), y0 + round(row * step)
+        right, bottom = x0 + round((col + 1) * step), y0 + round((row + 1) * step)
+        mask[top : min(bottom, height), left : min(right, width)] = 255
+    ok, encoded = _cv.imencode(".png", mask, [_cv.IMWRITE_PNG_COMPRESSION, 9])
+    if not ok:  # pragma: no cover - encoding a uint8 array cannot fail
+        raise RuntimeError("cannot encode the difference mask")
+    return bytes(encoded.tobytes())
+
+
+FALLBACK_PSNR_DB = 28.0  # below this the cheap relation does not lay the pictures over each other
+
+
+def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | None:
+    """Steps 1 and 2 for one pair: the geometry and its block comparison, or None.
+
+    `same_size` and `scaled` are tried first (they need no features). They assume the whole
+    frame was kept, so when their overlap does not agree (more than 50 % flagged, or a PSNR of
+    the unflagged blocks below `FALLBACK_PSNR_DB`, the lowest PSNR any aligned class accepts),
+    a similarity transform is tried as well and used when it lays the pictures over each other
+    better: a central crop keeps the aspect ratio, so it would otherwise pass as `scaled`.
+    """
+    first = geometry(subject, candidate)
+    if first is None:
+        return None
+    first_cmp = compare(subject, candidate, first)
+    if first.relation == "similarity" or (
+        first_cmp.aligned and first_cmp.psnr_unflagged_db >= FALLBACK_PSNR_DB
+    ):
+        return first, first_cmp
+    second = _similarity(subject, candidate)
+    if second is None:
+        return first, first_cmp
+    second_cmp = compare(subject, candidate, second)
+    if second_cmp.aligned and second_cmp.psnr_unflagged_db > first_cmp.psnr_unflagged_db:
+        return second, second_cmp
+    return first, first_cmp

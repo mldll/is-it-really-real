@@ -79,6 +79,25 @@ def dhash(image: Image.Image) -> str:
     return _bits_to_hex(pixels[:, 1:] > pixels[:, :-1])
 
 
+FLAT_ENERGY_RATIO = 1e-6  # ADR-0016 section 1 (B-054): AC energy below 1e-6 of DC energy
+
+
+def is_flat(image: Image.Image) -> bool:
+    """Whether `image` is flat: the AC energy of its 32 x 32 DCT (grey levels, LANCZOS, as for
+    `phash`) is at most `FLAT_ENERGY_RATIO` of the DC energy (ADR-0016 section 1, B-054).
+
+    The pHash bits of a flat picture are rounding noise, so `match.py` does not compare them;
+    `phash` itself is unchanged. Flat says the picture has no structure at thumbnail scale (a
+    single colour, a black frame), not that it is empty or unimportant.
+    """
+    grey = image.convert("L").resize((PHASH_SIZE, PHASH_SIZE), Image.Resampling.LANCZOS)
+    pixels = np.asarray(grey, dtype=np.float64)
+    dct = _dct_matrix(PHASH_SIZE)
+    energy = ((dct @ pixels) @ dct.T) ** 2
+    dc = float(energy[0, 0])
+    return float(energy.sum()) - dc <= FLAT_ENERGY_RATIO * dc
+
+
 def image_hashes(image: Image.Image) -> ImageHashes:
     """Both perceptual hashes of `image` (see `phash` and `dhash` for what they mean)."""
     return ImageHashes(phash=phash(image), dhash=dhash(image))

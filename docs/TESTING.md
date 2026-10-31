@@ -35,7 +35,11 @@ binary files need to be committed. The set covers: a camera-like JPEG with EXIF 
 make/model), resized, cropped, recompressed and locally edited copies, an unrelated image, a PNG
 with AI-generation metadata, an image without metadata, and a short video (when ffmpeg is
 present). Tests assert properties, not byte-exact hashes, because encoders differ across
-library versions.
+library versions. For `match.py` (M3-03) the set adds a crop of half the area rotated by 1
+degree, a +5 brightness shift, a flat grey PNG and its quality-60 JPEG, a blurred copy stretched
+to 90 % height (hashes close, no alignment: `near_duplicate`) and a mirrored copy; each lies far
+from the ADR-0016 thresholds (PSNR margins of several dB, the 128 px paste exactly 2.08 % of the
+picture on the block grid), so OpenCV builds on other platforms give the same classes.
 
 `tests/fixtures/c2pa_fixtures.py` signs copies of these fixtures with the C2PA SDK at test
 time, under a throwaway CA generated with `cryptography` (a dev dependency); nothing signed is

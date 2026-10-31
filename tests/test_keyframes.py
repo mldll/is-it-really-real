@@ -210,6 +210,20 @@ def test_static_video_gets_fill_frames_that_are_dropped_as_duplicates(
 
 
 @needs_ffmpeg
+def test_black_frames_still_deduplicate(tmp_path: Path, capsys: Any) -> None:
+    """B-054 (M3-03): `perceptual.phash` is unchanged, so the noise bits of flat frames still
+    match and a black video keeps one frame; `is_flat` is used by match.py only."""
+    black = np.zeros((120, 160, 3), dtype=np.uint8)
+    video = encode(tmp_path / "black.mp4", [black] * (6 * VIDEO_FPS))
+    run = make_run(tmp_path, video, capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/black.mp4")
+    assert code == 0, err
+    result = _result(run)
+    assert [f.reason for f in result.frames] == ["first"]
+    assert result.dropped_duplicates == 3
+
+
+@needs_ffmpeg
 def test_slow_fade_keeps_fill_frames(tmp_path: Path, capsys: Any) -> None:
     first = make_scene(1, (160, 120)).astype(np.float64)
     last = make_scene(2, (160, 120)).astype(np.float64)

@@ -1,0 +1,499 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "numpy>=1.26",
+#     "opencv-python-headless==4.14.0.94",
+#     "pillow>=10.3",
+#     "pydantic>=2.7",
+#     "tldextract==5.4.0",
+# ]
+# ///
+"""Compare the subject with fetched candidate images (task M3-03; ADR-0016 section 1).
+
+Every image item of the given `irr.fetch/1` outputs is compared with the subject (a still
+image, or each keyframe of a video) in three fixed steps: geometry (same size, scaled, or a
+similarity transform found with ORB and RANSAC), a block comparison of the aligned overlap, and
+the first class of ADR-0016's table that applies: `identical`, `recompressed`, `resized`,
+`crop`, `edited`, `near_duplicate`, `different` (`undecodable` for a body that is not a
+decodable image). An `edited` candidate gets a mask of the differing region.
+
+Meaning: a class says how two pictures relate pixel by pixel. `edited` says they differ in one
+region, not which one was changed; `different` does not prove the candidate is unrelated (a
+mirrored or heavily cropped copy can land there); no class says which copy is older or who
+published it first (`firstseen.py`, M3-04). Thresholds are provisional (measured in M3-08).
+
+Example:
+    uv run scripts/match.py --run irr-runs/20260101T000000Z-1a2b3c4d \\
+        --fetch pages/fetch-1a2b3c4d.json
+"""
+
+import argparse
+import importlib.metadata
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import irr_common
+import numpy as np
+from irr_common import envelope
+from irr_common.cli import (
+    BadInputError,
+    ExitCode,
+    RefusedError,
+    UnavailableError,
+    add_run_arguments,
+    print_summary,
+    run_main,
+)
+from irr_common.envelope import Envelope, InputRef, read_envelope
+from irr_common.fetch_model import CandidateRef, FetchItem, FetchResult
+from irr_common.hashing import sha256_bytes, sha256_file
+from irr_common.intake_model import KeyframesResult
+from irr_common.jsonio import atomic_write_bytes
+from irr_common.match_model import (
+    CLASS_ORDER,
+    MAX_MATCH_CANDIDATES,
+    Alignment,
+    LocalDifference,
+    MatchCandidate,
+    MatchClass,
+    MatchResult,
+)
+from irr_common.media import open_image, sniff_media_type
+from irr_common.outputs import FETCH_SCHEMA, recorded_output
+from irr_common.perceptual import dhash, hamming, is_flat, phash
+from irr_common.rundir import RunDir
+from PIL import Image
+
+SCHEMA = "irr.match/1"
+TOOL = "match"
+INTAKE_PATH = "intake/intake.json"
+INTAKE_SCHEMA = "irr.intake/1"
+KEYFRAMES_PATH = "intake/keyframes/{sha8}/keyframes.json"
+KEYFRAMES_SCHEMA = "irr.keyframes/1"
+DEFAULT_OUT = "match/match-{sha8}.json"
+MASK_PATH = "match/diffs/{sha8}.png"
+RESERVED_DIR = "match/diffs/"  # masks only; --out may not point there
+OPENCV_HINT = (
+    "install the skill's dependencies (uv runs scripts with their header: "
+    "opencv-python-headless==4.14.0.94)"
+)
+
+# Class thresholds of ADR-0016 section 1 (provisional; measured on real copies in M3-08).
+PSNR_SAME_DB = 30.0  # ADR-0016 s1: `recompressed` and `resized`
+PSNR_CROP_DB = 28.0  # ADR-0016 s1: `crop` and `edited` (over the unflagged blocks)
+PHASH_MAX = 8  # ADR-0016 s1: `near_duplicate`
+DHASH_MAX = 10  # ADR-0016 s1: `near_duplicate`
+
+
+# --- Inputs ---------------------------------------------------------------------------------
+
+
+def _load_align() -> Any:
+    """`irr_common.align`, or UnavailableError (exit 3) when OpenCV is not installed."""
+    try:
+        import cv2  # noqa: F401
+        from irr_common import align
+    except ImportError as err:
+        raise UnavailableError(f"OpenCV is not installed: {err}", hint=OPENCV_HINT) from err
+    return align
+
+
+def choose_subject(run: RunDir, file: str | None) -> InputRef:
+    """The subject file named by `--file`, or the board's only subject file (exit 2 if several)."""
+    from irr_common.board_store import load_board, subject_file
+
+    if file is not None:
+        return subject_file(run, file)
+    files = load_board(run).subject.files
+    if len(files) != 1:
+        raise BadInputError(
+            f"the board has {len(files)} subject files; name one with --file",
+            hint="see `board.py show` for the subject files",
+        )
+    return subject_file(run, files[0].path)
+
+
+def recorded(run: RunDir, rel: str, schema: str, hint: str) -> tuple[Path, InputRef]:
+    """A recorded output of `schema` at run-relative `rel` (exit 2 otherwise)."""
+    path = run.resolve_inside(rel)
+    canonical = run.relative(path)
+    if not path.is_file():
+        raise BadInputError(f"{canonical} is missing", hint=hint)
+    sha = sha256_file(path)
+    if recorded_output(run, canonical, sha, schema) is None:
+        raise BadInputError(f"{canonical} is not a recorded {schema} output of this run", hint=hint)
+    return path, InputRef(path=canonical, sha256=sha)
+
+
+@dataclass(frozen=True)
+class Picture:
+    """One subject picture: the image itself, or keyframe `keyframe` of a video."""
+
+    keyframe: int | None
+    sha256: str
+    image: Image.Image
+    grey: Any  # luminance array (align.luminance)
+    phash: str
+    dhash: str
+    flat: bool
+
+
+def _picture(align: Any, path: Path, keyframe: int | None, sha: str) -> Picture:
+    image = open_image(path).convert("RGB")
+    grey = align.luminance(np.asarray(image))
+    return Picture(keyframe, sha, image, grey, phash(image), dhash(image), is_flat(image))
+
+
+def subject_pictures(
+    run: RunDir, align: Any, ref: InputRef
+) -> tuple[list[Picture], list[InputRef]]:
+    """The pictures to compare with (the image, or every keyframe) and the inputs they add."""
+    path = run.resolve_inside(ref.path)
+    with path.open("rb") as handle:
+        media_type = sniff_media_type(handle.read(64))
+    if media_type is None or not media_type.startswith("video/"):
+        return [_picture(align, path, None, ref.sha256)], []
+    hint = "run intake.py first: it extracts the keyframes of a video subject"
+    rel = KEYFRAMES_PATH.format(sha8=ref.sha256[:8])
+    kf_path, kf_ref = recorded(run, rel, KEYFRAMES_SCHEMA, hint)
+    doc = read_envelope(kf_path, KeyframesResult)
+    if ref not in doc.inputs or not doc.result.frames:
+        raise BadInputError(f"{rel} lists no keyframes of {ref.path}", hint=hint)
+    pictures: list[Picture] = []
+    for index, frame in enumerate(doc.result.frames):
+        frame_path = run.resolve_inside(frame.path)
+        if not frame_path.is_file() or sha256_file(frame_path) != frame.sha256:
+            raise BadInputError(f"keyframe {frame.path} is missing or changed", hint=hint)
+        pictures.append(_picture(align, frame_path, index, frame.sha256))
+    return pictures, [kf_ref]
+
+
+@dataclass(frozen=True)
+class Source:
+    """One candidate image: its fetch item, the fetch envelope and the page it was found on."""
+
+    item: FetchItem
+    fetch: InputRef
+    page_url: str | None
+
+
+def _page_urls(result: FetchResult) -> dict[CandidateRef, str]:
+    """Final URLs of the fetched page items, by candidate (first item wins)."""
+    pages: dict[CandidateRef, str] = {}
+    for item in result.items:
+        if (
+            item.kind == "page"
+            and item.outcome == "fetched"
+            and item.candidate is not None
+            and item.final_url is not None
+        ):
+            pages.setdefault(item.candidate, item.final_url)
+    return pages
+
+
+def candidate_sources(run: RunDir, fetches: Sequence[str]) -> tuple[list[Source], list[InputRef]]:
+    """The fetched image items of the `--fetch` outputs, in order, and their envelopes.
+
+    Each must be a recorded `irr.fetch/1` output of this run (exit 2 otherwise). A candidate's
+    page is the page item of the same candidate in the same envelope; an image without a
+    candidate, or whose page was not fetched there, has no page.
+    """
+    hint = "pass an output that fetch.py wrote for this run (its path is in its summary)"
+    sources: list[Source] = []
+    refs: list[InputRef] = []
+    for rel in fetches:
+        path, ref = recorded(run, rel, FETCH_SCHEMA, hint)
+        doc = read_envelope(path, FetchResult)
+        if doc.run_id != run.run_id:
+            raise BadInputError(f"{ref.path} is the output of another run", hint=hint)
+        if ref not in refs:
+            refs.append(ref)
+        pages = _page_urls(doc.result)
+        for item in doc.result.items:
+            if item.kind != "image" or item.outcome != "fetched" or item.body is None:
+                continue
+            page = pages.get(item.candidate) if item.candidate is not None else None
+            sources.append(Source(item, ref, page))
+    if len(sources) > MAX_MATCH_CANDIDATES:
+        raise BadInputError(
+            f"{len(sources)} candidate images; at most {MAX_MATCH_CANDIDATES} per call",
+            hint="split the --fetch outputs over several calls",
+        )
+    return sources, refs
+
+
+# --- Classes ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """The class one subject picture gives a candidate, with what led to it."""
+
+    cls: MatchClass
+    keyframe: int | None
+    phash_distance: int | None
+    dhash_distance: int
+    flat: bool
+    geometry: Any  # align.Geometry | None
+    comparison: Any  # align.Comparison | None
+
+
+def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: Any) -> Outcome:
+    """Steps 1-3 of ADR-0016 section 1 for one subject picture and one candidate image."""
+    flat = picture.flat or is_flat(image)
+    p_dist = None if flat else hamming(picture.phash, phash(image))
+    d_dist = hamming(picture.dhash, dhash(image))
+    if sha == picture.sha256:
+        return Outcome("identical", picture.keyframe, p_dist, d_dist, flat, None, None)
+    pair = align.align_pair(picture.grey, grey)
+    geo, cmp = pair if pair is not None else (None, None)
+    cls: MatchClass | None = None
+    if geo is not None and cmp is not None and cmp.aligned:
+        if cmp.regions == 0:
+            if geo.relation == "same_size" and cmp.psnr_db >= PSNR_SAME_DB:
+                cls = "recompressed"
+            elif geo.relation == "scaled" and cmp.psnr_db >= PSNR_SAME_DB:
+                cls = "resized"
+            elif geo.relation == "similarity" and cmp.psnr_db >= PSNR_CROP_DB:
+                cls = "crop"
+        elif cmp.local_difference and cmp.psnr_unflagged_db >= PSNR_CROP_DB:
+            cls = "edited"
+    if cls is None:
+        close = p_dist is not None and p_dist <= PHASH_MAX and d_dist <= DHASH_MAX
+        cls = "near_duplicate" if close and not flat else "different"
+    return Outcome(cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp)
+
+
+def best(outcomes: Sequence[Outcome]) -> Outcome:
+    """The outcome whose class comes first in ADR-0016's table (earliest keyframe on a tie)."""
+    return min(outcomes, key=lambda o: (CLASS_ORDER.index(o.cls), o.keyframe or 0))
+
+
+def _round_db(value: float) -> float | None:
+    return None if math.isinf(value) else round(value, 2)
+
+
+def alignment(outcome: Outcome) -> Alignment | None:
+    geo, cmp = outcome.geometry, outcome.comparison
+    if geo is None or cmp is None:
+        return None
+    psnr = cmp.psnr_unflagged_db if outcome.cls == "edited" else cmp.psnr_db
+    return Alignment(
+        relation=geo.relation,
+        scale=round(geo.scale, 4),
+        rotation_deg=round(geo.rotation_deg, 2) + 0.0,  # no negative zero
+        overlap=round(geo.overlap, 4),
+        covers_subject=geo.covers_subject,
+        psnr_db=_round_db(psnr),
+        inliers=geo.inliers,
+    )
+
+
+def write_mask(
+    run: RunDir, align: Any, outcome: Outcome, image_sha: str, size: tuple[int, int]
+) -> LocalDifference:
+    cmp = outcome.comparison
+    data = align.mask_png(cmp, size)
+    path = run.output_path(MASK_PATH.format(sha8=image_sha[:8]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(path, data)
+    return LocalDifference(
+        area=round(cmp.area, 4),
+        bbox=cmp.bbox,
+        blocks=cmp.blocks,
+        mask=InputRef(path=run.relative(path), sha256=sha256_bytes(data)),
+    )
+
+
+def compare_candidate(
+    run: RunDir, align: Any, number: int, source: Source, pictures: Sequence[Picture]
+) -> MatchCandidate:
+    """Compare one fetched image with every subject picture; keep the best class."""
+    body = source.item.body
+    if body is None:  # pragma: no cover - candidate_sources keeps items with a body
+        raise BadInputError(f"fetch item {source.item.requested_url} has no body")
+    path = run.resolve_inside(body.path)
+    if not path.is_file() or sha256_file(path) != body.sha256:
+        raise BadInputError(
+            f"fetched image {body.path} is missing or changed since {source.fetch.path} listed it",
+            hint="fetch it again with fetch.py",
+        )
+    common: dict[str, Any] = {
+        "id": f"M{number}",
+        "image": InputRef(path=body.path, sha256=body.sha256),
+        "fetch": source.fetch,
+        "candidate": source.item.candidate,
+        "page_url": source.page_url,
+        "image_url": source.item.final_url or source.item.requested_url,
+    }
+    try:
+        image = open_image(path).convert("RGB")
+    except (BadInputError, RefusedError):  # not an image, or over the pixel limit
+        return MatchCandidate(
+            **common,
+            cls="undecodable",
+            keyframe=None,
+            phash_distance=None,
+            dhash_distance=None,
+            alignment=None,
+            local_difference=None,
+            flat=False,
+        )
+    grey = align.luminance(np.asarray(image))
+    outcome = best([classify(align, p, body.sha256, image, grey) for p in pictures])
+    local = None
+    if outcome.cls == "edited":
+        subject = next(p for p in pictures if p.keyframe == outcome.keyframe)
+        local = write_mask(run, align, outcome, body.sha256, subject.image.size)
+    return MatchCandidate(
+        **common,
+        cls=outcome.cls,
+        keyframe=outcome.keyframe,
+        phash_distance=outcome.phash_distance,
+        dhash_distance=outcome.dhash_distance,
+        alignment=alignment(outcome),
+        local_difference=local,
+        flat=outcome.flat,
+    )
+
+
+def thresholds(align: Any) -> dict[str, float]:
+    return {
+        "aspect_tolerance": align.ASPECT_TOLERANCE,
+        "block_factor": align.BLOCK_FACTOR,
+        "block_offset": align.BLOCK_OFFSET,
+        "block_px": float(align.BLOCK_PX),
+        "dhash_max": float(DHASH_MAX),
+        "flat_energy_ratio": 1e-6,
+        "max_region": align.MAX_REGION,
+        "max_rotation_deg": align.MAX_ROTATION_DEG,
+        "min_inliers": float(align.MIN_INLIERS),
+        "min_overlap": align.MIN_OVERLAP,
+        "min_region": align.MIN_REGION,
+        "orb_features": float(align.ORB_FEATURES),
+        "phash_max": float(PHASH_MAX),
+        "psnr_crop_db": PSNR_CROP_DB,
+        "psnr_same_db": PSNR_SAME_DB,
+        "ransac_reproj_px": align.RANSAC_REPROJ_PX,
+        "reduced_side": float(align.REDUCED_SIDE),
+    }
+
+
+def tools() -> dict[str, str]:
+    import cv2
+
+    return {
+        "numpy": np.__version__,
+        "opencv": str(cv2.__version__),
+        "pillow": importlib.metadata.version("pillow"),
+    }
+
+
+def out_path(run: RunDir, out: str | None, ref: InputRef) -> Path:
+    path = run.output_path(out or DEFAULT_OUT.format(sha8=ref.sha256[:8]))
+    if run.relative(path).casefold().startswith(RESERVED_DIR):
+        raise RefusedError(f"--out may not point into {RESERVED_DIR}: {out}")
+    return path
+
+
+def run_match(
+    run: RunDir, *, fetches: Sequence[str], file: str | None, out: str | None
+) -> tuple[Envelope[MatchResult], Path]:
+    align = _load_align()
+    ref = choose_subject(run, file)
+    path = out_path(run, out, ref)
+    _, intake_ref = recorded(
+        run, INTAKE_PATH, INTAKE_SCHEMA, "run intake.py first: match.py lists its record"
+    )
+    pictures, extra = subject_pictures(run, align, ref)
+    sources, fetch_refs = candidate_sources(run, fetches)
+    candidates = [
+        compare_candidate(run, align, n, source, pictures)
+        for n, source in enumerate(sources, start=1)
+    ]
+    result = MatchResult(
+        subject=ref, candidates=candidates, thresholds=thresholds(align), tools=tools()
+    )
+    doc = Envelope[MatchResult](
+        schema_=SCHEMA,
+        tool=TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=[ref, intake_ref, *extra, *fetch_refs],
+        params={"fetch": list(fetches), "file": ref.path},
+        result=result,
+    )
+    run.write_output(path, doc)
+    return doc, path
+
+
+# --- CLI -------------------------------------------------------------------------------------
+
+
+def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
+    result = doc.result
+    counts: dict[str, int] = {}
+    for c in result.candidates:
+        counts[c.cls] = counts.get(c.cls, 0) + 1
+    shown = ", ".join(f"{cls} {counts[cls]}" for cls in CLASS_ORDER if cls in counts) or "none"
+    lines = [f"subject: {result.subject.path}", f"candidates: {len(result.candidates)} ({shown})"]
+    for c in result.candidates[:10]:
+        where = c.page_url or c.image_url
+        extra = f" mask {c.local_difference.mask.path}" if c.local_difference else ""
+        lines.append(f"{c.id} {c.cls}: {where[:120]}{extra}")
+    if len(result.candidates) > 10:
+        lines.append(f"... {len(result.candidates) - 10} more in the envelope")
+    lines.append("note: a class compares pixels; it does not say which copy is older")
+    return lines
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="match.py",
+        description=(
+            "Compare the subject (an image, or each keyframe of a video) with every fetched "
+            "image of the given irr.fetch/1 outputs and classify each pair by fixed rules "
+            "(ADR-0016): identical (same file), recompressed (same size, same pixels within "
+            "30 dB PSNR), resized (same aspect ratio), crop (a similarity transform, rotation "
+            "up to 2 degrees, at least 20 % overlap), edited (aligned, one region of 0.5-50 % "
+            "differs; a mask is written to match/diffs/), near_duplicate (not aligned, but the "
+            "perceptual hashes are close), different, undecodable (the body is not a decodable "
+            "image). Writes match/match-<sha8>.json."
+        ),
+        epilog=(
+            "Meaning: a class says how two pictures relate pixel by pixel. edited says the two "
+            "pictures differ in one region, not which one was changed. different does not prove "
+            "the candidate is unrelated (a mirrored or heavily cropped copy can land there). No "
+            "class says which copy is older or who published it first (firstseen.py). Flat "
+            "pictures (one colour) are never near_duplicate. Exit codes: 2 a --fetch file that is "
+            "not a recorded irr.fetch/1 output of this run, a missing intake record or "
+            "keyframes, a changed fetched file; 3 OpenCV not installed; 4 an --out path outside "
+            "the rules or under match/diffs/."
+        ),
+    )
+    add_run_arguments(parser, out_default=None)
+    parser.add_argument(
+        "--fetch",
+        action="append",
+        required=True,
+        metavar="PATH",
+        help="a recorded irr.fetch/1 output of this run (repeatable)",
+    )
+    parser.add_argument("--file", metavar="input/NAME", help="subject file (default: the only one)")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    run = RunDir.open(args.run)
+    doc, path = run_match(run, fetches=args.fetch, file=args.file, out=args.out)
+    print_summary(summary_lines(doc), path)
+    return int(ExitCode.OK)
+
+
+if __name__ == "__main__":
+    run_main(main)
