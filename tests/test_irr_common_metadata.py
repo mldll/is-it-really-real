@@ -4,6 +4,7 @@ import json
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -782,3 +783,62 @@ def test_broken_rules_file_is_an_internal_error(
     finally:
         load_ai_rules.cache_clear()
     assert not issubclass(RuntimeError, IrrError)
+
+
+# --- M3-11: QuickTime creation time (B-053), normalised XMP source types (ADR-0017 s1) --------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected", "dropped"),
+    [
+        ("2024:05:17 12:32:10", "2024-05-17T12:32:10Z", 0),
+        ("0000:00:00 00:00:00", None, 0),  # the format's "not set" value
+        ("2024:13:40 25:61:00", None, 1),
+        (12345, None, 1),
+    ],
+)
+def test_quicktime_create_date_is_utc_rfc3339(
+    raw: object, expected: str | None, dropped: int
+) -> None:
+    cuts = metadata._Cuts(0)
+    fields = metadata._capture({"QuickTime:CreateDate": raw}, cuts)  # type: ignore[dict-item]  # a deliberately odd value
+    assert fields.quicktime_create_date == expected
+    assert cuts.dropped == dropped
+
+
+@requires_tool("exiftool", "ffmpeg")
+def test_a_video_reads_its_quicktime_time(media: MediaFixtures, tmp_path: Path) -> None:
+    """The fixture video has the "not set" value (ffmpeg writes zero times in bit-exact mode),
+    so a copy with a creation time set is read."""
+    assert media.video is not None
+    dated = tmp_path / "dated.mp4"
+    subprocess.run(  # noqa: S603 - fixed argument list
+        [
+            need_tool("ffmpeg"),
+            *("-v", "error", "-i", str(media.video), "-c", "copy"),
+            *("-metadata", "creation_time=2024-05-17T12:32:10Z", str(dated)),
+        ],
+        check=True,
+        timeout=60,
+    )
+    result = read_metadata(dated, exiftool=need_tool("exiftool"))
+    assert result.capture.quicktime_create_date == "2024-05-17T12:32:10Z"
+    assert (
+        read_metadata(media.video, exiftool=need_tool("exiftool")).capture.quicktime_create_date
+        is None
+    )
+    assert read_metadata(dated, exiftool=None).capture.quicktime_create_date is None
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "https://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+        "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia/",
+        "trainedAlgorithmicMedia",
+    ],
+)
+def test_xmp_source_type_spellings_are_one_declaration(spelling: str) -> None:
+    raw = {"XMP-iptcExt:DigitalSourceType": spelling}
+    found = metadata._declarations(raw, metadata._Cuts(0))
+    assert [d.rule for d in found] == ["xmp-digital-source-type"]

@@ -168,9 +168,10 @@ only tags on **gate items** satisfy a gate (section 8.0).
 
 | Tag | Produced from | Condition (M3 and M5 rows are finalised in their milestone's `-00` spec) | Milestone |
 |---|---|---|---|
-| `C2PA_CAPTURE` | `irr.intake/1` | a `Trusted` manifest store (bundled trust lists) whose active manifest has a `c2pa.created` action with a capture source type, and no AI-involved source type in any action of any manifest of the store; for a claim target the signed values match the claim's value (below) | M2 |
+| `C2PA_CAPTURE` | `irr.intake/1` | a `Trusted` manifest store (bundled trust lists) whose active manifest has a `c2pa.created` action with a capture source type, in which every source type is capture-compatible, the active manifest has no `parentOf` ingredient, and no manifest has failure codes or recorded failures of manifest-less ingredients (ADR-0017); for a claim target the signed values match the claim's value (below) | M2, M3 |
 | `C2PA_AI` | `irr.intake/1` | a `Trusted` store whose `parentOf` provenance chain is complete (every manifest on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose root has a `c2pa.created` action with an AI-generated source type | M2 |
-| `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, or in a manifest of a `Trusted` store that has its own failure codes; generative edits never count | M2 |
+| `C2PA_AI_EDIT` | `irr.intake/1` | a `Trusted` store with a whole summary whose `parentOf` chain is complete or open and has a manifest recording a generative edit, with no failures on the manifests from the active one down to it (ADR-0017 section 4) | M3 |
+| `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own failure codes, or anywhere in a `Trusted` store whose summary is cut or partly refused; generative edits never count | M2, M3 |
 | `NEAR_DUP` | `irr.match/1` | candidate class in `identical`, `near_duplicate`, `resized`, `recompressed`, `crop` | M3 |
 | `LOCAL_EDIT` | `irr.match/1` | localised difference between subject and an earlier near-duplicate above threshold | M3 |
 | `EARLIER_COPY` | `irr.firstseen/1` | a `NEAR_DUP` copy first seen before the claim's `time.start` minus tolerance (default 24 h) | M3 |
@@ -179,23 +180,30 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
 
-**Intake tags** (ADR-0013 sections 1-5, `irr_common/gates/intake.py`). The source-type sets
-are those of `data/c2pa/source-types.json`: AI-generated `trainedAlgorithmicMedia`; AI-involved
-that plus `compositeWithTrainedAlgorithmicMedia`; capture `digitalCapture` and
-`computationalCapture`. The provenance chain runs from the active manifest through `parentOf`
-ingredients, at most 16 manifests; `componentOf` and `inputTo` ingredients are not on it. A
-generative edit (`compositeWithTrainedAlgorithmicMedia` in any action, or an action other than
-`c2pa.created` with `trainedAlgorithmicMedia`) gives no tag in M2 and blocks `C2PA_CAPTURE`.
+**Intake tags** (ADR-0013 sections 1-5, ADR-0017, `irr_common/gates/intake.py`). The
+source-type sets are those of `data/c2pa/source-types.json`: AI-generated
+`trainedAlgorithmicMedia`; AI-involved that plus `compositeWithTrainedAlgorithmicMedia`; capture
+`digitalCapture` and `computationalCapture`; capture-compatible those two plus
+`minorHumanEdits`. Source types are compared in one spelling (`http://cv.iptc.org/newscodes/
+digitalsourcetype/<term>`; intake normalises `https`, a trailing slash and a bare term); any
+type outside the capture-compatible set, known or not, blocks `C2PA_CAPTURE`. The provenance
+chain runs from the active manifest through `parentOf` ingredients, at most 16 manifests;
+`componentOf` and `inputTo` ingredients are not on it. A generative edit is an action with an
+AI-involved type that is not AI-generated (`compositeWithTrainedAlgorithmicMedia`), or an action
+other than `c2pa.created` with an AI-generated type; on the chain it gives `C2PA_AI_EDIT`, and
+anywhere in the store it blocks `C2PA_CAPTURE`. A signed EXIF `DateTimeOriginal` whose own zone
+disagrees with `OffsetTimeOriginal` is not a signed capture time.
 
 - The predicate tags only a whole subject-file record, cited at `/result/files/<i>`, and
-  computes the three tags from it together; any other pointer yields none. A record that does
+  computes the four tags from it together; any other pointer yields none. A record that does
   not validate is a predicate error (section 8.3 step 0).
 - No tags from a record whose file is not a subject input of the envelope (path and sha256
   among its `inputs`, under `input/`), or that was measured with other trust anchors or AI rules
   than the installed ones (`tools.trust_list_sha256`, `tools.ai_rules_sha256`; a skill update
   under a run is then `GATES_CHANGED`, section 9).
 - No C2PA tag from a summary intake cut or partly refused (`truncated`, `dropped`), or whose
-  chain cannot be walked (more than 16 manifests, a fork or a cycle).
+  chain cannot be walked (more than 16 manifests, a fork or a cycle); its AI-generated
+  `c2pa.created` action, if one is visible, is `META_AI`.
 - **Claim-value match** of `C2PA_CAPTURE` for a claim target: for a time claim, every signed
   capture time of the active manifest that carries a valid RFC 3339 zone (each `c2pa.created`
   action's `when`, and the EXIF assertion's `DateTimeOriginal` with `OffsetTimeOriginal`) lies
@@ -239,7 +247,7 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
      second reading of the file (a `read` item quoting `intake.json`, another family) cannot
      corroborate it; a page, account or service can.
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
-   `H:manipulated` carries `LOCAL_EDIT`.
+   `H:manipulated` carries `LOCAL_EDIT` or `C2PA_AI_EDIT` (ADR-0017 section 4).
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
    carries `C2PA_CAPTURE` or `ORIGIN_TRACED`, and `score(H:manipulated) < T` and
    `score(H:ai_generated) < T`.
@@ -258,7 +266,8 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
 
 0. **Predicate error** on any evidence item (section 7, warning `PREDICATE_ERROR`) →
    `UNVERIFIED` with confidence `none`, whatever the statuses (ADR-0012). The item's tags are
-   unknown, and a lost `META_AI`, `ORIGIN_AI`, `LOCAL_EDIT` or `EARLIER_COPY` could let a
+   unknown, and a lost `META_AI`, `ORIGIN_AI`, `LOCAL_EDIT`, `C2PA_AI_EDIT` or `EARLIER_COPY`
+   could let a
    stronger verdict through. Integrity and claim statuses are still derived from the tags that
    were computed; the statuses that hold and the verdict they would give are secondary
    findings, and the report carries one note per affected item:
@@ -337,7 +346,11 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I3** Adding items to an existing group (same target, direction, canonical origin and label,
   section 5) never increases that target's score beyond the group's maximum: items of one
   family or kind, and items citing outputs of one schema with a declared origin, count once
-  whatever their kinds, families, pointers or files.
+  whatever their kinds, families, pointers or files. An added item no stronger than the group's
+  strongest item of its own class (detector output, or other evidence) changes no score; a
+  non-detector item that reaches a maximum set by detector output is new non-detector evidence
+  for that part, which the detector cap (section 4) no longer reduces (maintainer decision,
+  M3-11).
 - **I4** The verdict, statuses and scores are independent of the order in which evidence and
   merges were added.
 - **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.

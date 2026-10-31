@@ -47,6 +47,7 @@ from irr_common.cli import (
     run_main,
 )
 from irr_common.envelope import Envelope, InputRef
+from irr_common.gates.intake import provenance_chain
 from irr_common.hashing import sha256_file
 from irr_common.intake_model import (
     C2paManifestSummary,
@@ -162,6 +163,18 @@ def _check_sha8(refs: list[InputRef]) -> None:
 # --- Measuring one file ---------------------------------------------------------------------
 
 
+def generative_edit_in(manifests: list[C2paManifestSummary]) -> bool:
+    """True when one of `manifests` records a generative edit (see `generative_edit`)."""
+    types = c2pa_trust.load_source_types()
+    generated, involved = types["ai_generated"], types["ai_involved"]
+    return any(
+        action.digital_source_type in involved - generated
+        or (action.digital_source_type in generated and action.action != "c2pa.created")
+        for manifest in manifests
+        for action in manifest.actions
+    )
+
+
 def generative_edit(c2pa: C2paResult) -> bool:
     """True when a manifest in the store records a generative edit (ADR-0013 section 2).
 
@@ -169,18 +182,11 @@ def generative_edit(c2pa: C2paResult) -> bool:
     (`compositeWithTrainedAlgorithmicMedia`), or an action other than `c2pa.created` with an
     AI-generated one (`trainedAlgorithmicMedia`). Any manifest of the store, whatever its
     validation state: the record says what was signed, not by whom it can be trusted.
-    `intake.json` stores the signed actions, not this flag; a future `C2PA_AI_EDIT` tag (backlog
-    B-049) is to derive the edit from them the same way.
+    `intake.json` stores the signed actions, not this flag. The `C2PA_AI_EDIT` gate tag
+    (`irr_common.gates.intake`) derives the edit the same way but also needs a trusted, whole
+    store and a healthy chain; this flag alone is not that tag.
     """
-    types = c2pa_trust.load_source_types()
-    generated, involved = types["ai_generated"], types["ai_involved"]
-    manifests = [m for m in (c2pa.active, *c2pa.ingredients) if m is not None]
-    return any(
-        action.digital_source_type in involved - generated
-        or (action.digital_source_type in generated and action.action != "c2pa.created")
-        for manifest in manifests
-        for action in manifest.actions
-    )
+    return generative_edit_in([m for m in (c2pa.active, *c2pa.ingredients) if m is not None])
 
 
 def _write_thumbnail(run: RunDir, sha256: str, image: Image.Image) -> str:
@@ -403,7 +409,13 @@ def _c2pa_rows(c2pa: C2paResult) -> list[tuple[str, str]]:
             rows.append(("C2PA claim generator", code(c2pa.active.claim_generator.text)))
     rows.append(("C2PA source types", _codes(c2pa.source_types)))
     if generative_edit(c2pa):
-        rows.append(("C2PA generative edit", "edited using generative AI (signed)"))
+        _, chain = provenance_chain(c2pa)
+        where = (
+            "on the provenance chain"
+            if generative_edit_in(chain)
+            else "only in a component or input, not on the provenance chain"
+        )
+        rows.append(("C2PA generative edit", f"edited using generative AI (signed), {where}"))
     if c2pa.failure_codes:
         rows.append(("C2PA failure codes", _codes(c2pa.failure_codes)))
     if c2pa.ingredients:
@@ -442,6 +454,11 @@ def _metadata_rows(meta: MetadataResult) -> list[tuple[str, str]]:
     rows = [
         ("metadata", f"read by {meta.extractor}{version}, {len(meta.tags)} tags"),
         ("capture time (metadata)", code(when) if when else "none"),
+        *(
+            [("QuickTime creation time (UTC, unsigned)", code(capture.quicktime_create_date))]
+            if capture.quicktime_create_date
+            else []
+        ),
         ("GPS (metadata)", _gps(capture.gps_lat, capture.gps_lon, capture.gps_alt_m)),
         ("camera (metadata)", code(camera) if camera else "none"),
         ("software (metadata)", code(software) if software else "none"),

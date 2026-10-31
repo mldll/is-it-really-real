@@ -741,3 +741,30 @@ def test_source_type_sets_load_from_the_bundled_file() -> None:
     assert sets["ai_generated"] == {AI}
     assert sets["ai_involved"] == {AI, AI_COMPOSITE}
     assert CAPTURE in sets["capture"]
+
+
+@requires_tool("exiftool", "ffmpeg", "ffprobe")
+def test_intake_md_shows_the_quicktime_creation_time(
+    media: MediaFixtures, tmp_path: Path, capsys: Any
+) -> None:
+    """B-053 (M3-11): the unsigned QuickTime creation time of a video is shown, never a gate."""
+    import subprocess
+
+    dated = tmp_path / "dated.mp4"
+    subprocess.run(  # noqa: S603 - fixed argument list
+        [
+            need_tool("ffmpeg"),
+            *("-v", "error", "-i", str(fixture_video(media)), "-c", "copy"),
+            *("-metadata", "creation_time=2024-05-17T12:32:10Z", str(dated)),
+        ],
+        check=True,
+        timeout=60,
+    )
+    run = make_run(tmp_path, [dated], capsys)
+    assert run_intake(run, capsys)[0] == 0
+    assert intake_result(run).files[0].metadata.capture.quicktime_create_date == (
+        "2024-05-17T12:32:10Z"
+    )
+    md = (run.path / "intake/intake.md").read_text(encoding="utf-8")
+    assert "QuickTime creation time (UTC, unsigned)" in md
+    assert "2024-05-17T12:32:10Z" in md

@@ -502,6 +502,9 @@ def test_source_type_sets_follow_adr_0013() -> None:
         "ai_generated": [AI],
         "ai_involved": sorted([AI, AI_COMPOSITE]),
         "capture": sorted([CAPTURE, SOURCE_TYPE + "computationalCapture"]),
+        "capture_compatible": sorted(
+            [CAPTURE, SOURCE_TYPE + "computationalCapture", SOURCE_TYPE + "minorHumanEdits"]
+        ),
     }
 
 
