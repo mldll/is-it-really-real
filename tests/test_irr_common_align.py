@@ -138,14 +138,15 @@ def test_a_pair_flagged_over_half_is_not_aligned(camera: align.Grey) -> None:
     assert not half.local_difference
 
 
-def test_isolated_noise_blocks_are_not_regions(camera: align.Grey) -> None:
+def test_a_tiny_region_counts_but_is_not_a_local_difference(camera: align.Grey) -> None:
     edited = camera.copy()
-    edited[96:112, 96:112] = 255 - edited[96:112, 96:112]  # one 8x8 block at 512 px: 0.13 %
+    edited[96:128, 96:128] = 255 - edited[96:128, 96:128]  # one block at 512 px: 0.13 %
     geo = align.geometry(camera, edited)
     assert geo is not None
     cmp = align.compare(camera, edited, geo)
-    assert cmp.regions == 0
-    assert cmp.bbox is None
+    assert cmp.regions == 1
+    assert cmp.area < align.MIN_REGION
+    assert not cmp.local_difference
 
 
 def test_identical_pixels_have_infinite_psnr(camera: align.Grey) -> None:

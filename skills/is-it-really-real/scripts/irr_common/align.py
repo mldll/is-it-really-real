@@ -7,7 +7,8 @@
    `similarity` (rotation at most 2 degrees, found with ORB features and RANSAC, at least 25
    inliers; the smaller covers at least 20 % of the larger's area). The transform maps the
    candidate into the subject's pixels.
-2. **Local difference** (`compare`): on the aligned overlap, reduced to 512 px on the longer
+2. **Local difference** (`compare`): on the aligned overlap (for a similarity transform, both
+   pictures smoothed alike before the warp, `RESAMPLE_SIGMA`), reduced to 512 px on the longer
    side, the mean absolute luminance difference of each 16x16 block is compared with
    3 x the median block difference + 8 (of 255), so global recompression noise and small
    brightness shifts are discounted. The flagged blocks give the regions (8 neighbours) and the
@@ -45,6 +46,7 @@ BLOCK_FACTOR = 3.0  # ADR-0016 s1: a block is flagged above 3 x median + 8
 BLOCK_OFFSET = 8.0  # ADR-0016 s1
 MIN_REGION = 0.005  # ADR-0016 s1: a local difference covers at least 0.5 % of the overlap
 MAX_REGION = 0.50  # ADR-0016 s1: ... and at most 50 %; above, the pair is not aligned
+RESAMPLE_SIGMA = 1.2  # M3-03: Gaussian smoothing of both pictures before a similarity warp
 FEATURE_SIDE = 1600  # features are found on copies reduced to this longer side (speed)
 
 Relation = Literal["same_size", "scaled", "similarity"]
@@ -71,15 +73,13 @@ class Geometry:
 class Comparison:
     """The block comparison of an aligned pair on the reduced overlap.
 
-    `flagged` is the block grid of the flagged blocks that belong to a counted region (an
-    8-connected region covering at least `MIN_REGION` of the overlap; smaller islands are noise),
-    `valid` the blocks fully inside the overlap, `regions` the number of counted regions, `area`
-    their share of the valid blocks (the share of all flagged blocks when it exceeds
-    `MAX_REGION`, so a pair flagged nearly everywhere is not aligned), `psnr_db` the luminance
-    PSNR over the overlap and `psnr_unflagged_db` over its unflagged blocks (all flagged blocks,
-    noise included, are left out; inf when they are equal). `bbox` (x, y, w, h, subject pixels)
-    bounds the counted flagged blocks, None without any. `reduction` maps reduced pixels to
-    subject pixels and `origin` is the overlap's top-left corner in subject pixels.
+    `flagged` is the block grid (True = flagged), `valid` the blocks fully inside the overlap,
+    `regions` the number of 8-connected flagged regions (every one counts, however small:
+    ADR-0016 section 1), `area` the flagged share of the valid blocks, `psnr_db` the luminance
+    PSNR over the overlap and `psnr_unflagged_db` over its unflagged blocks (inf when they are
+    equal). `bbox` (x, y, w, h, subject pixels) bounds the flagged blocks, None without any.
+    `reduction` maps reduced pixels to subject pixels and `origin` is the overlap's top-left
+    corner in subject pixels.
     """
 
     flagged: NDArray[np.bool_]
@@ -280,6 +280,10 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
             scale_to_subject = s_w / c_w
         valid_px = np.ones(a.shape, dtype=bool)
     else:
+        # Warping resamples the candidate; both pictures are smoothed alike first, so the
+        # interpolation's peaks at sharp edges are not flagged as differences (M3-03).
+        subject = _cv.GaussianBlur(subject, (0, 0), RESAMPLE_SIGMA)
+        candidate = _cv.GaussianBlur(candidate, (0, 0), RESAMPLE_SIGMA)
         b = _cv.warpAffine(
             candidate, geo.matrix, (s_w, s_h), flags=_cv.INTER_LINEAR, borderValue=0.0
         )
@@ -314,23 +318,12 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
     if not valid.any():
         return Comparison(valid, valid, 0, 1.0, 0.0, 0.0, None, 1.0, (x0, y0))
     threshold = BLOCK_FACTOR * float(np.median(block_diff[valid])) + BLOCK_OFFSET
-    any_flagged = (block_diff > threshold) & valid
-    count, labels, stats, _ = _cv.connectedComponentsWithStats(
-        any_flagged.astype(np.uint8), connectivity=8
-    )
-    total = float(valid.sum())
-    # A region counts when it alone covers MIN_REGION of the overlap; smaller flagged islands
-    # are resampling or compression noise (one block at a sharp edge after a rotation).
-    kept = [i for i in range(1, int(count)) if stats[i, _cv.CC_STAT_AREA] / total >= MIN_REGION]
-    flagged = np.isin(labels, kept) & valid
-    regions = len(kept)
-    area = (
-        float(any_flagged.sum() / total)
-        if any_flagged.sum() / total > MAX_REGION
-        else float(flagged.sum() / total)
-    )
+    flagged = (block_diff > threshold) & valid
+    count, _ = _cv.connectedComponents(flagged.astype(np.uint8), connectivity=8)
+    regions = int(count) - 1
+    area = float(flagged.sum() / valid.sum())
     pixel_valid = np.repeat(np.repeat(valid, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
-    pixel_flagged = np.repeat(np.repeat(any_flagged, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
+    pixel_flagged = np.repeat(np.repeat(flagged, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
     psnr_all = _psnr(a[crop][pixel_valid], b[crop][pixel_valid])
     keep = pixel_valid & ~pixel_flagged
     psnr_unflagged = _psnr(a[crop][keep], b[crop][keep])

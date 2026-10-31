@@ -84,7 +84,8 @@ FLAT_ENERGY_RATIO = 1e-6  # ADR-0016 section 1 (B-054): AC energy below 1e-6 of 
 
 def is_flat(image: Image.Image) -> bool:
     """Whether `image` is flat: the AC energy of its 32 x 32 DCT (grey levels, LANCZOS, as for
-    `phash`) is at most `FLAT_ENERGY_RATIO` of the DC energy (ADR-0016 section 1, B-054).
+    `phash`) is below `FLAT_ENERGY_RATIO` of the DC energy, or zero as for a black picture
+    (ADR-0016 section 1, B-054).
 
     The pHash bits of a flat picture are rounding noise, so `match.py` does not compare them;
     `phash` itself is unchanged. Flat says the picture has no structure at thumbnail scale (a
@@ -95,7 +96,8 @@ def is_flat(image: Image.Image) -> bool:
     dct = _dct_matrix(PHASH_SIZE)
     energy = ((dct @ pixels) @ dct.T) ** 2
     dc = float(energy[0, 0])
-    return float(energy.sum()) - dc <= FLAT_ENERGY_RATIO * dc
+    ac = float(energy.sum()) - dc
+    return ac == 0.0 or ac < FLAT_ENERGY_RATIO * dc
 
 
 def image_hashes(image: Image.Image) -> ImageHashes:

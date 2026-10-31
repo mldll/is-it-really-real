@@ -10,6 +10,7 @@ from typing import Any
 
 import board
 import match
+import numpy as np
 import pytest
 from irr_common.board_gates import (
     declared_families,
@@ -242,6 +243,38 @@ def test_the_same_grey_re_encoded_is_recompressed(
     path = run_match(run, capsys, fetch_output(run, [image_item(run, media.flat_recompressed)]))
     (candidate,) = result_of(path).candidates
     assert (candidate.cls, candidate.flat, candidate.phash_distance) == ("recompressed", True, None)
+
+
+def test_flat_pictures_of_two_greys_are_never_near_duplicate(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """Without the flat rule, these two hash close (pHash noise bits): B-054."""
+    run = make_run(tmp_path, media.flat, capsys)
+    other = tmp_path / "other-grey.png"
+    Image.new("RGB", (500, 500), (90, 90, 90)).save(other)
+    path = run_match(run, capsys, fetch_output(run, [image_item(run, other)]))
+    (candidate,) = result_of(path).candidates
+    assert candidate.flat is True
+    assert candidate.phash_distance is None
+    assert candidate.cls == "different"
+
+
+def test_several_small_separate_edits_are_not_recompressed(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """ADR-0016 section 1: two or more regions, however small, are not a local difference and
+    give no aligned class (reviewer finding: dropping small regions made this `recompressed`)."""
+    run = make_run(tmp_path, media.camera, capsys)
+    with Image.open(media.camera) as img:
+        pixels = np.asarray(img.convert("RGB")).astype(np.int16)
+    for k in range(6):
+        y, x = 100 + 90 * k, 100 + 130 * k
+        pixels[y : y + 32, x : x + 32] += 50
+    edited = tmp_path / "six-edits.jpg"
+    Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8)).save(edited, quality=92)
+    path = run_match(run, capsys, fetch_output(run, [image_item(run, edited)]))
+    (candidate,) = result_of(path).candidates
+    assert candidate.cls in ("near_duplicate", "different")
 
 
 # --- AC3: hashes close, no alignment -----------------------------------------------------------

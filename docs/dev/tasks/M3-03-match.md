@@ -166,11 +166,19 @@ optional re-ranking, not in M3), video-to-video matching (candidates are still i
   not agree: more than 50 % flagged, or a PSNR of the unflagged blocks below 28 dB, the lowest
   any aligned class accepts. The similarity transform is used when it agrees better. Without
   this, a central crop, which keeps the aspect ratio, would be `scaled` and never `crop`.
-- **Noise islands.** A flagged region counts only when it alone covers at least 0.5 % of the
-  overlap. Smaller 8-connected islands are resampling or compression noise: the 1° rotated crop
-  leaves about four isolated blocks at sharp edges, about 0.6 % in total. ADR-0016's "two or more
-  separate regions are not a local difference" then applies to regions that each meet the
-  minimum. All flagged blocks, noise included, are left out of the PSNR of the unflagged blocks.
+- **Smoothing before a similarity warp (for the maintainer).** Warping resamples the candidate,
+  and on the 1° rotated crop that leaves about four isolated flagged blocks at sharp edges
+  (about 0.6 % in total, four regions), which would make a real crop `different`. Both pictures
+  are therefore smoothed alike (Gaussian, σ = `align.RESAMPLE_SIGMA` = 1.2 px) before a
+  `similarity` comparison; `same_size` and `scaled` pairs are not smoothed. With it the rotated
+  crop has no flagged block. Every 8-connected flagged region still counts, as ADR-0016 says.
+  - An earlier draft dropped regions under 0.5 % instead. The reviewer showed that this lets
+    six to twenty small separate edits pass as `recompressed`; that draft was withdrawn.
+  - "No local difference" reads the ADR literally: no region, or one region below 0.5 % (not a
+    local difference). Two or more regions give no aligned class, however small
+    (`test_several_small_separate_edits_are_not_recompressed`). A one-region edit below 0.5 % is
+    therefore `recompressed`, `resized` or `crop`: an edit of under 0.5 % of the picture is not
+    detected, as the ADR's minimum implies.
 - **`near_duplicate` as the fallback.** It is the class whenever no aligned row applies, for
   example a same-size blurred copy whose PSNR fails, not only when geometry fails; this reads
   ADR-0016's "not aligned" as "no aligned class".

@@ -252,7 +252,9 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
     geo, cmp = pair if pair is not None else (None, None)
     cls: MatchClass | None = None
     if geo is not None and cmp is not None and cmp.aligned:
-        if cmp.regions == 0:
+        # No local difference: no flagged region, or one too small to be one (ADR-0016 s1).
+        # Two or more regions, however small, give no aligned class.
+        if cmp.regions == 0 or (cmp.regions == 1 and cmp.area < align.MIN_REGION):
             if geo.relation == "same_size" and cmp.psnr_db >= PSNR_SAME_DB:
                 cls = "recompressed"
             elif geo.relation == "scaled" and cmp.psnr_db >= PSNR_SAME_DB:
@@ -447,7 +449,9 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
         lines.append(f"{c.id} {c.cls}: {where[:120]}{extra}")
     if len(result.candidates) > 10:
         lines.append(f"... {len(result.candidates) - 10} more in the envelope")
-    lines.append("note: a class compares pixels; it does not say which copy is older")
+    lines.append(
+        "note: a class compares pixels; it does not say which copy is older (URLs are untrusted)"
+    )
     return lines
 
 
