@@ -247,6 +247,46 @@ def test_a_cdx_reset_falls_back_to_the_availability_api(tmp_path: Path, capsys: 
     assert doc.network.used
 
 
+def test_an_image_found_with_a_failing_page_query_keeps_found(tmp_path: Path, capsys: Any) -> None:
+    """The page CDX query fails after the image was dated: the page comes from the availability
+    API, the image keeps `found`, and the record says `availability_only`."""
+    run, match = build(tmp_path, capsys, [wf.COPIES[0]])
+    page_url = wf.COPIES[0].page_url
+
+    def page_fails(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "web.archive.org" and request.url.params.get("url") == page_url:
+            raise httpx.ConnectError("reset", request=request)
+        return wf.handler(request)
+
+    client = HttpClient(
+        run.path.parent / ".irr-cache",
+        transport=httpx.MockTransport(page_fails),
+        resolver=lambda host: [wf.PUBLIC_IP],
+        sleep=lambda s: None,
+    )
+    with client:
+        doc, _ = firstseen.run_firstseen(
+            run, match=match, out=None, client=client, throttle=Throttle(enabled=False)
+        )
+    (m1,) = doc.result.candidates
+    assert (m1.archive_status, m1.archived_at) == ("found", "2019-05-01T12:00:00Z")
+    assert m1.page_first_archived_at == "2019-04-30T08:00:00Z"
+    assert doc.result.wayback == "availability_only"
+
+
+def test_undecodable_candidates_are_not_dated(tmp_path: Path, capsys: Any) -> None:
+    undecodable = wf.Copy("M1", "undecodable", "https://img.site-a.com/a.jpg", None, (), ())
+    run, match = build(tmp_path, capsys, [undecodable, wf.COPIES[1]])
+    assert [c.id for c in run_offline(run, match).candidates] == ["M2"]
+
+
+def test_whole_frame_copies_cover_the_subject(scenario: tuple[RunDir, FirstseenResult]) -> None:
+    _, result = scenario
+    found = by_id(result)
+    assert found["M1"].covers_subject is True  # recompressed
+    assert found["M3"].covers_subject is False  # a crop smaller than the subject
+
+
 # --- AC3: the earliest copy shows the whole subject ---------------------------------------------
 
 

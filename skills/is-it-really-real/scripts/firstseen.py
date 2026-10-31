@@ -4,7 +4,6 @@
 #     "httpcore>=1.0",
 #     "httpx>=0.27",
 #     "pydantic>=2.7",
-#     "tldextract==5.4.0",
 # ]
 # ///
 """Date the copies `match.py` found and pick the earliest one (task M3-04; ADR-0016 section 2).
@@ -161,6 +160,7 @@ def join(candidate: MatchCandidate, result: FetchResult) -> Joined:
                 if item.kind == "page"
                 and item.found_on is None  # requested as the candidate's page (M3-03)
                 and item.outcome == "fetched"
+                and item.final_url is not None
                 and item.candidate == candidate.candidate
             ),
             None,
@@ -244,7 +244,9 @@ def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
     return TimelineCandidate(
         id=c.id,
         cls=c.cls,
-        covers_subject=bool(c.alignment and c.alignment.covers_subject),
+        # Whole-frame classes cover the subject by definition; a crop only when aligned so.
+        covers_subject=c.cls in ("identical", "recompressed", "resized")
+        or bool(c.alignment and c.alignment.covers_subject),
         page_url=c.page_url,
         image_url=c.image_url,
         archived_at=archived_at,

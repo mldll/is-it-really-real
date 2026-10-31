@@ -1,5 +1,6 @@
 """Tests for `irr_common.wayback`: CDX and availability parsing and queries (task M3-04)."""
 
+import contextlib
 import json
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -145,3 +146,50 @@ def test_the_closest_snapshot_needs_status_200(tmp_path: Path) -> None:
     bad = httpx.Response(200, content=json.dumps([1]).encode())
     with client(tmp_path / "e", bad) as c, pytest.raises(WaybackUnavailableError):
         closest_snapshot(c, "https://x.org/")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"archived_snapshots": [1]},
+        {"archived_snapshots": "x"},
+        {"archived_snapshots": {"closest": 3}},
+    ],
+)
+def test_malformed_availability_answers_are_unavailable_or_none(
+    tmp_path: Path, body: object
+) -> None:
+    with (
+        client(tmp_path, httpx.Response(200, json=body)) as c,
+        contextlib.suppress(WaybackUnavailableError),  # either answer is fine: never a crash
+    ):
+        assert closest_snapshot(c, "https://x.org/") is None
+
+
+def test_a_deeply_nested_body_is_unavailable(tmp_path: Path) -> None:
+    deep = httpx.Response(200, content=b"[" * 100_000)
+    with client(tmp_path, deep) as c, pytest.raises(WaybackUnavailableError):
+        earliest_capture(c, "https://x.org/a.jpg", digest=None)
+
+
+def test_an_oversized_answer_is_unavailable(tmp_path: Path) -> None:
+    big = HttpClient(
+        tmp_path / "cache",
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"[]" + b" " * 4096)),
+        resolver=lambda host: [PUBLIC_IP],
+        max_bytes=1024,
+    )
+    with big as c, pytest.raises(WaybackUnavailableError):
+        earliest_capture(c, "https://x.org/a.jpg", digest=None)
+
+
+def test_the_earliest_of_several_matching_rows_wins(tmp_path: Path) -> None:
+    rows = [
+        ["timestamp", "statuscode", "digest"],
+        ["20200101000000", "200", "SAME"],
+        ["20120101000000", "200", "SAME"],
+        ["20100101000000", "200", "OTHER"],
+    ]
+    with client(tmp_path, httpx.Response(200, json=rows)) as c:
+        found = earliest_capture(c, "https://x.org/a.jpg", digest="same")
+    assert found == Capture("2012-01-01T00:00:00Z", "200", "SAME")

@@ -139,7 +139,7 @@ skills/is-it-really-real/
       c2pa_read.py           # C2PA manifest store read and validated offline (c2pa-python) (M2-03)
       jpegfp.py              # JPEG segments, quantisation tables, IJG quality, hints; stdlib only (M2-04)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
-      http.py                # cached HTTP client with offline replay, deadline, address pinning, bounded decoding (M0-04, M3-02)
+      http.py                # cached HTTP client with offline replay, deadline, address pinning, bounded decoding, per-host pacing (M0-04, M3-02, M3-04)
       robots.py              # robots.txt rules (RFC 9309) for fetched URLs      (M3-02)
       visible_text.py        # visible text and page facts of HTML, stdlib parser (M3-02)
       fetch_model.py         # fetch result models, pydantic only (board loads them) (M3-02)

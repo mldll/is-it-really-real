@@ -38,7 +38,7 @@ class TimelineCandidate(BaseModel):
 
     id: Annotated[str, Field(pattern=r"^M[1-9][0-9]{0,3}$")]
     cls: MatchClass = Field(alias="class")
-    covers_subject: bool  # from the match alignment; False without one
+    covers_subject: bool  # whole-frame classes: True; crop: from the match alignment
     page_url: str | None
     image_url: str
     archived_at: Annotated[str, Field(pattern=RFC3339_UTC)] | None

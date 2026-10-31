@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
-from irr_common.cli import UnavailableError
+from irr_common.cli import RefusedError, UnavailableError
 from irr_common.http import HttpClient
 
 CDX_URL = "https://web.archive.org/cdx/search/cdx"
@@ -73,7 +73,8 @@ def availability_query_url(url: str) -> str:
 def _json(client: HttpClient, url: str) -> Any:
     try:
         response = client.get(url, ttl_s=TTL_S)
-    except UnavailableError as err:  # transport, 429/5xx after retries, deadline, offline miss
+    except (UnavailableError, RefusedError) as err:  # transport, 429/5xx, deadline, offline
+        # miss, an oversized body or a refused redirect: this answer is unusable, not "none"
         raise WaybackUnavailableError(f"Wayback request failed: {err.message}") from err
     if response.status != 200:
         raise WaybackUnavailableError(f"Wayback answered HTTP {response.status} for {url}")
@@ -81,7 +82,7 @@ def _json(client: HttpClient, url: str) -> Any:
         return []  # the CDX server sends an empty body when nothing matches
     try:
         return json.loads(response.content)
-    except (ValueError, UnicodeDecodeError) as err:
+    except (ValueError, UnicodeDecodeError, RecursionError) as err:
         raise WaybackUnavailableError(f"Wayback sent a body that is not JSON for {url}") from err
 
 
@@ -128,7 +129,12 @@ def closest_snapshot(client: HttpClient, url: str) -> str | None:
     data = _json(client, availability_query_url(url))
     if not isinstance(data, dict):
         raise WaybackUnavailableError("availability answer is not a JSON object")
-    closest = (data.get("archived_snapshots") or {}).get("closest")
+    snapshots = data.get("archived_snapshots")
+    if snapshots is None or snapshots == {}:
+        return None
+    if not isinstance(snapshots, dict):
+        raise WaybackUnavailableError("availability answer has no snapshot object")
+    closest = snapshots.get("closest")
     if not isinstance(closest, dict) or closest.get("available") is not True:
         return None
     if str(closest.get("status", "")) != "200":
