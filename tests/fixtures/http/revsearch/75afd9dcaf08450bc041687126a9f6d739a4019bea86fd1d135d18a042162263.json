@@ -1,0 +1,15 @@
+{
+  "bytes": 552,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "552",
+    "content-type": "application/json"
+  },
+  "key": "75afd9dcaf08450bc041687126a9f6d739a4019bea86fd1d135d18a042162263",
+  "method": "POST",
+  "recorded_at": "2026-10-31T21:23:45Z",
+  "request_url": "https://vision.googleapis.com/v1/images:annotate?key=REDACTED",
+  "sha256": "7d57a70e080026e37b3b014edc02b80187c0793cfcd22a003d006b44b2b0d0b0",
+  "status": 200,
+  "url": "https://vision.googleapis.com/v1/images:annotate?key=REDACTED"
+}

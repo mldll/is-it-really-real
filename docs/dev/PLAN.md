@@ -64,7 +64,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-04 `firstseen.py` timeline from page metadata and web archive captures
 - [x] M3-10 Board rules for the provenance tags: conflict pair, `ORIGIN_AI` corroboration (ADR-0016)
 - [x] M3-06 Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
-- [ ] M3-05 `revsearch.py` API mode (TinEye, Google Cloud Vision)
+- [x] M3-05 `revsearch.py` API mode (TinEye, Google Cloud Vision)
 - [ ] M3-07 First offline regression case (out of context) in `cases/`
 - [ ] M3-08 [MAINTAINER] Live validation on published out-of-context cases
 - [ ] M3-99 Close milestone (harvest decisions and follow-ups, archive specs)

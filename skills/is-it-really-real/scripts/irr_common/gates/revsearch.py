@@ -5,9 +5,9 @@ no predicates and no families, so it cannot be cited as `computed`, and `read` i
 quote it (`board_gates.READ_REFUSED_SCHEMAS`).
 
 Origin resolver: a candidate at `/result/candidates/<i>` has the origin of whoever reported it,
-`service:<engine>` for an engine's result and `agent` for an imported list (a person pasted
-it); the page URL is never its origin (that comes from the page's own fetch). Any other
-pointer resolves to None, so an item citing it there is refused.
+`service:<engine>` for an engine's result (`service:tineye`, `service:vision`) and `agent` for
+an imported list (a person pasted it); the page URL is never its origin (that comes from the
+page's own fetch). Any other pointer resolves to None, so an item citing it there is refused.
 """
 
 import re
@@ -19,7 +19,8 @@ from irr_common.revsearch_model import Engine
 
 SCHEMA = "irr.revsearch/1"
 _CANDIDATE_POINTER = re.compile(r"^/result/candidates/(?:0|[1-9][0-9]*)$")
-_ENGINES = frozenset(get_args(Engine))
+# Search-link engines and the API-only engine `vision` (M3-05).
+_ENGINES = frozenset(get_args(Engine)) | {"vision"}
 
 
 def reporter_origin(document: Mapping[str, Any], target: Any, pointer: str | None) -> str | None:
