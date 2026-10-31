@@ -157,3 +157,15 @@ Run `uv run pytest --cov --cov-report=term-missing` to check.
 
 `cases/` holds end-to-end cases (see `cases/README.md`). Offline cases (recorded inputs) run in
 CI from milestone M3; live cases run in `[MAINTAINER]` validation tasks.
+
+`scripts/dev/run_case.py cases/<id> [--keep RUN_DIR]` replays one offline case: for the case and
+each variant it creates a run with the case's synthetic subject, adds the claims, runs the
+`pipeline` commands in-process with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES` set to the case's
+`recorded/`, adds the `evidence` items, and compares `board.py verdict --json` (verdict,
+confidence, deciding gate tags in order) and every machine checkpoint with `expected`. Exit 0
+when everything matches, 1 with the first mismatch per scenario (file, pointer, expected,
+found) or a failed command, 2 for a malformed `case.json`. `tests/test_cases.py` runs every
+case marked `"offline": true` with the shared `no_real_network` fixture (`tests/conftest.py`),
+so a new case needs no new test code. A case's recordings come from a generator in
+`tests/fixtures/` that runs the same pipeline with `HttpClient(record_dir=...)` over a mock
+transport (`tests/fixtures/case_ooc_0001.py`); a test checks that every recording is used.

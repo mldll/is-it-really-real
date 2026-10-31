@@ -8,6 +8,7 @@ and individual script modules exactly as `uv run scripts/<name>.py` would, and m
 import hashlib
 import os
 import shutil
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -215,6 +216,20 @@ def gate_tags_in_temp_run(
             if not (run.path / evidence.file).exists():
                 record_test_file(run, evidence.file, data)
         return {e.id: evaluate_gate_bytes(data, e, board, run).tags for e, data in cited}
+
+
+@pytest.fixture
+def no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make socket connections and DNS lookups fail loudly (M0-04, M3-07): a test using it
+    proves that its code reaches no network, not even through a library."""
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a test tried to open a real network connection")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
 
 
 @pytest.fixture(scope="session")

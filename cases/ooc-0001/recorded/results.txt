@@ -1,0 +1,2 @@
+https://www.example.org/2015/03/flood	https://images.example.org/2015/flood.jpg
+https://example.net/gallery/rivers	https://example.net/img/river.jpg

@@ -1,0 +1,15 @@
+{
+  "bytes": 97,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "97",
+    "content-type": "application/json"
+  },
+  "key": "e61fdc611d5b60de597ba95d84432eccddde8b263b08fe2a664559122bb67e5f",
+  "method": "GET",
+  "recorded_at": "2026-10-31T21:55:55Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=digest%3AIYBY22QDQDMWC63QR2V3MJG6IKYKUTNG&filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fimages.example.org%2F2015%2Fflood.jpg",
+  "sha256": "13f1564dbd2a93d472c6bfe3b954ef304a114d343edb94bb17ab23b579d6417e",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=digest%3AIYBY22QDQDMWC63QR2V3MJG6IKYKUTNG&filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fimages.example.org%2F2015%2Fflood.jpg"
+}

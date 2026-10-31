@@ -1,0 +1,14 @@
+{
+  "bytes": 9,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "9"
+  },
+  "key": "3abeb81a0322b4bcfa843fda49d9ea3599d7dcc855598abe9e7b54d48869d2ba",
+  "method": "GET",
+  "recorded_at": "2026-10-31T21:55:55Z",
+  "request_url": "https://www.example.org/robots.txt",
+  "sha256": "907ba78b4545338d3539683e63ecb51cf51c10adc9dabd86e92bd52339f298b9",
+  "status": 404,
+  "url": "https://www.example.org/robots.txt"
+}

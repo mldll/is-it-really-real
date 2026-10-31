@@ -1,0 +1,15 @@
+{
+  "bytes": 49758,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "49758",
+    "content-type": "image/jpeg"
+  },
+  "key": "e268d367a74223a14ba3eb1f75db8095bb2a75b90db3749f58c411b54cf12959",
+  "method": "GET",
+  "recorded_at": "2026-10-31T21:55:55Z",
+  "request_url": "https://images.example.org/2015/flood.jpg",
+  "sha256": "6fd3200282aaca5d78c0a9e96b6adbdf7003324e640bbc9da16746b3939fb449",
+  "status": 200,
+  "url": "https://images.example.org/2015/flood.jpg"
+}
