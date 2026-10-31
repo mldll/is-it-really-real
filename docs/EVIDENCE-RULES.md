@@ -304,8 +304,8 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
    - `C2PA_AI`, or
    - `META_AI` or `ORIGIN_AI`, plus at least one other supporting gate item for
      `H:ai_generated` from an outside source, origin `domain:`, `account:` or `service:`
-     (never `agent` or `subject`), whose canonical origin differs from that of every
-     supporting gate item for `H:ai_generated` carrying `META_AI` or `ORIGIN_AI` (ADR-0013
+     (never `agent` or `subject`), whose canonical origin differs from that of every item
+     carrying `META_AI` or `ORIGIN_AI`, of any kind, target, direction or strength (ADR-0013
      section 7, ADR-0015 section 6, ADR-0016
      section 3). Another group of the same origin is not enough: all intake evidence has
      origin `subject`, so a second reading of the file (a `read` item quoting `intake.json`,
@@ -450,5 +450,6 @@ since every such board is reachable through the CLI by not adding the item or me
   `irr.fetch/1`, `irr.match/1` or `irr.firstseen/1` (section 4).
 - **I14** An item citing a fetched file, or an object of a schema with an origin resolver,
   carries the derived origin (section 5); a typed origin that differs is refused.
-- **I15** `ORIGIN_AI` or `META_AI` without a supporting gate item of an outside canonical origin
-  that no `ORIGIN_AI` or `META_AI` item has never yields `AI_GENERATED` (8.1 step 2).
+- **I15** Without `C2PA_AI` on a supporting gate item, `ORIGIN_AI` or `META_AI` without a
+  supporting gate item of an outside canonical origin that no item carrying `ORIGIN_AI` or
+  `META_AI` has never yields `AI_GENERATED` (8.1 step 2).

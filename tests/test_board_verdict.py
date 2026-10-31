@@ -1176,7 +1176,7 @@ class Gate:
 GATES = {
     "AI_GENERATED": [
         Gate(C.C2PA_AI, "H:ai_generated", "supports", "H:manipulated"),
-    ],  # ORIGIN_AI and META_AI need a second item: test_origin_ai_alone_is_not_ai_generated and below
+    ],  # ORIGIN_AI and META_AI need a second item: see test_origin_ai_alone_is_not_ai_generated
     "MANIPULATED": [Gate(C.LOCAL_EDIT, "H:manipulated", "supports", "H:ai_generated")],
     "AUTHENTIC_CAPTURE": [
         Gate(C.C2PA_CAPTURE, "H:authentic", "supports", "H:manipulated"),

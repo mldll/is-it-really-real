@@ -1475,7 +1475,10 @@ def test_I15_corroborated_tags_need_an_outside_corroboration(scenario: Scenario)
     if any(C.C2PA_AI in tags[e.id] for e in gate):
         return
     weak = [e for e in gate if tags[e.id] & {C.ORIGIN_AI, C.META_AI}]
-    weak_origins = {canon[e.origin] for e in weak}
+    # Every item carrying ORIGIN_AI or META_AI excludes its origin, gate item or not.
+    weak_origins = {
+        canon[e.origin] for e in board.evidence if tags[e.id] & {C.ORIGIN_AI, C.META_AI}
+    }
     assert weak, report.deciding_gates
     assert any(
         canon[e.origin] not in weak_origins and canon[e.origin].startswith(OUTSIDE) for e in gate

@@ -437,8 +437,8 @@ class GateUse(BaseModel):
     strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
     `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by `META_AI`
     and `ORIGIN_AI` only: the other supporting gate items for `H:ai_generated` from an outside
-    source whose canonical origin differs from that of every `META_AI` and `ORIGIN_AI` gate item
-    (8.1 step 2). A gate use says which
+    source whose canonical origin differs from that of every item carrying `META_AI` or
+    `ORIGIN_AI` (8.1 step 2). A gate use says which
     files the rules relied on, not that they are right.
     """
 
@@ -630,7 +630,13 @@ def _ai_generated(view: _View) -> _Check:
     # item; the subject, the agent's own notes or a second reading of the same source never
     # count.
     weak = {tag: view.carrying(items, tag) for tag in _AI_CORROBORATED_TAGS}
-    weak_origins = set(view.origins(e for carriers in weak.values() for e in carriers))
+    # The excluded origins are those of every item carrying META_AI or ORIGIN_AI, of any kind,
+    # target, direction or strength: citing the AI-statement page weakly must not let that page
+    # corroborate itself (M3-10 audit).
+    carriers_anywhere = [
+        e for e in view.evidence if view.tags_of(e) & frozenset(_AI_CORROBORATED_TAGS)
+    ]
+    weak_origins = {view.canon.get(e.origin, e.origin) for e in carriers_anywhere}
     others = [
         e
         for e in items
@@ -749,7 +755,7 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     at least 100 or at most 1/100), else `medium`.
 
     The items that satisfy a `META_AI` or `ORIGIN_AI` gate include its corroborating items, from
-    outside canonical origins no `META_AI` or `ORIGIN_AI` gate item has (8.1 step 2).
+    outside canonical origins no item carrying `META_AI` or `ORIGIN_AI` has (8.1 step 2).
     """
     ids = {i for use in uses for i in (*use.evidence_ids, *use.corroborated_by)}
     origins = view.origins(e for e in view.evidence if e.id in ids)

@@ -62,7 +62,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-09 Board: read evidence cites fetched files; derived origins; merges; quote rules (ADR-0015)
 - [x] M3-03 `match.py` candidate ranking, classification, diff masks
 - [x] M3-04 `firstseen.py` timeline from page metadata and web archive captures
-- [ ] M3-10 Board rules for the provenance tags: conflict pair, `ORIGIN_AI` corroboration (ADR-0016)
+- [x] M3-10 Board rules for the provenance tags: conflict pair, `ORIGIN_AI` corroboration (ADR-0016)
 - [ ] M3-06 Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
 - [ ] M3-05 `revsearch.py` API mode (TinEye, Google Cloud Vision)
 - [ ] M3-07 First offline regression case (out of context) in `cases/`
