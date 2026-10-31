@@ -206,12 +206,14 @@ decision 6).
 ## Decisions
 
 - **Address pinning through httpcore's network backend.** `_PinningBackend` maps each checked
-  host name to the address that passed `_check_url`; the default transport's pool is rebuilt
-  with it (httpx's `HTTPTransport` has no backend option, so its `_pool` is replaced). TLS still
-  names and verifies the host. Behind the environment's proxy (`HTTPS_PROXY`, cloud sessions)
-  httpx connects to the proxy, which resolves names; only the check applies there. `httpcore`
-  joins `pyproject.toml`, the import allowlist (`http.py`) and the headers of `doctor.py` and
-  `fetch.py`.
+  host name (its ASCII `xn--` form) to the address that passed `_check_url`; the default
+  transport's pool is rebuilt with it (httpx's `HTTPTransport` has no backend option, so its
+  `_pool` is replaced). TLS still names and verifies the host. **With an environment proxy**
+  (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, set in cloud sessions) httpx's own transport and the
+  proxy are used and the proxy resolves names; only the check applies (a custom transport would
+  turn httpx's environment proxies off, reviewer finding). `allow_private` (tests only) also uses
+  httpx's transport. `httpcore` joins `pyproject.toml`, the import allowlist (`http.py`) and the
+  headers of `doctor.py` and `fetch.py`.
 - **Bodies are read raw and decoded here** (`gzip`, `x-gzip`, `deflate` as zlib or raw stream),
   each inflation step bounded by the room left under `max_bytes`; a response that httpx has
   already read (a test transport's `content=`) is taken as decoded. `accept-encoding: identity`
@@ -236,6 +238,21 @@ decision 6).
   `<html`; anything else is `unsupported_type` and stores nothing.
 - The cache is `.irr-cache/` next to the run directory (`irr-runs/.irr-cache/`), shared across
   runs as ARCHITECTURE says.
+- **Pages are downloaded up to the image limit** (25 MiB, one client per call) and marked
+  `too_large` above 5 MiB before anything is stored: the type is known only from the body.
+- **External strings in the envelope:** URLs (`requested_url`, `final_url`, `found_on`,
+  `image_urls`) are percent-encoded down to visible ASCII and at most 2048 characters (a longer
+  image URL is left out), so a hidden character shows as `%E2%80%8B` instead of being removed
+  (the URL still names the same resource); `content_type` loses invisible characters and is cut
+  at 200 characters; text fields are `UntrustedText`.
+- **Charsets:** only text encodings named by the header or a `<meta charset>` are used
+  (`idna`, `rot13` or `base64` fall back to UTF-8 with replacements and a note).
+- **Robots and refused addresses:** a URL the client refuses (literal IP, private address) is
+  `refused`, not `robots_disallowed`; the `robots.txt` request is throttled like a page request.
+- **Truncated compressed bodies** are refused (`unavailable`), not stored as complete.
+- Both rule sets read the same visible text (cut at 1,000,000 characters when longer).
+- The deadline is checked between operations: the worst case of a call is about
+  `deadline_s + timeout_s`, plus a host lookup and a `Retry-After` wait (http.py docstring).
 - Implementation and tests were written in the same session; the tests encode every criterion.
 
 ## Outcome

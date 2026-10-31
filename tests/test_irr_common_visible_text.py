@@ -69,3 +69,37 @@ def test_strip_invisible_removes_hidden_characters() -> None:
 
 def test_intake_clean_text_uses_strip_invisible() -> None:
     assert intake.clean_text("a\u3164b\ufe0fc\u202ed") == "abcd"
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        ("<html><head><title>T</title><body><p>Visible body</p>", "Visible body"),
+        ("<head><title>T</title><p>No body tag</p>", "No body tag"),
+        ('<p style="display:none">h<p>VISIBLE', "VISIBLE"),
+        ("<p hidden>h<div>VISIBLE</div>", "VISIBLE"),
+        ("<ul><li hidden>h<li>VISIBLE</ul>", "VISIBLE"),
+        ("<dl><dt hidden>h<dd>VISIBLE</dl>", "VISIBLE"),
+        ("<table><tr hidden><td>h<tr><td>VISIBLE</table>", "VISIBLE"),
+        ("<select><option hidden>h<option>VISIBLE</select>", "VISIBLE"),
+    ],
+)
+def test_implied_end_tags_do_not_hide_visible_text(page: str, expected: str) -> None:
+    assert visible_text(page) == expected
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<div hidden/>SECRET</div><p>ok</p>",
+        "<script/>SECRET_SCRIPT</script><p>ok</p>",
+        "<style/>SECRET_STYLE</style><p>ok</p>",
+        '<span style="display:none"/>SECRET</span><p>ok</p>',
+    ],
+)
+def test_self_closing_syntax_on_html_elements_does_not_reveal_hidden_text(page: str) -> None:
+    assert visible_text(page) == "ok"
+
+
+def test_self_closing_inside_svg_closes_the_element() -> None:
+    assert visible_text("<p>a<svg><rect/></svg>b</p>") == "ab"

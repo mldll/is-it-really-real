@@ -908,10 +908,53 @@ def test_a_rebinding_answer_after_the_check_is_never_used(tmp_path: Path) -> Non
     assert next(answers) == ["10.0.0.5"]  # never consumed by the client
 
 
-def test_the_default_transport_uses_the_pinning_backend(tmp_path: Path) -> None:
+PROXY_VARS = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")
+
+
+def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in PROXY_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_the_default_transport_uses_the_pinning_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    no_proxy(monkeypatch)
     client = HttpClient(tmp_path / "cache", offline=False)
     pool = client._http()._transport._pool  # type: ignore[attr-defined]  # httpx internals, read in a test
     assert isinstance(pool._network_backend, http_module._PinningBackend)
+
+
+def test_with_an_environment_proxy_httpx_and_the_proxy_are_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    no_proxy(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.org:3128")
+    client = HttpClient(tmp_path / "cache", offline=False)
+    http = client._http()
+    assert http._mounts  # the proxy mount httpx builds from the environment
+    assert not isinstance(
+        getattr(http._transport, "_pool", None) and http._transport._pool._network_backend,  # type: ignore[attr-defined]  # internals, read in a test
+        http_module._PinningBackend,
+    )
+
+
+def test_a_live_call_connects_to_the_pinned_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End to end through the real default transport: the TCP connection goes to the address
+    the check pinned, for an IDN host too (pinned under its `xn--` name)."""
+    no_proxy(monkeypatch)
+    inner = RecordingBackend()
+    monkeypatch.setattr(httpcore, "SyncBackend", lambda: inner)
+    client = HttpClient(
+        tmp_path / "cache", offline=False, resolver=lambda host: [PUBLIC_IP], max_retries=0
+    )
+    for url in ("https://example.org/a", "https://b\u00fccher.example/a"):
+        with pytest.raises(UnavailableError):
+            client.get(url)
+    assert inner.connected == [(PUBLIC_IP, 443), (PUBLIC_IP, 443)]
+    assert set(client._pins) == {"example.org", "xn--bcher-kva.example"}
 
 
 @pytest.mark.parametrize("encoding", ["br", "zstd", "gzip, br", "compress"])
@@ -923,6 +966,44 @@ def test_other_content_encodings_are_refused(tmp_path: Path, encoding: str) -> N
     with pytest.raises(UnsupportedEncodingError) as exc:
         client.get("https://example.org/a")
     assert exc.value.code == 4
+
+
+def test_each_inflation_step_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every `decompress` call is given a `max_length` within the room left, so one small
+    compressed chunk can never produce more than the limit in memory (B-006)."""
+    real = zlib.decompressobj
+    steps: list[tuple[int, int]] = []
+
+    class Spy:
+        def __init__(self, wbits: int) -> None:
+            self._d = real(wbits)
+
+        def decompress(self, data: bytes, max_length: int = 0) -> bytes:
+            out = self._d.decompress(data, max_length)
+            steps.append((max_length, len(out)))
+            return out
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._d, name)
+
+    monkeypatch.setattr(zlib, "decompressobj", Spy)
+    bomb = gzip.compress(b"\0" * 20_000_000)
+    server = Server(httpx.Response(200, stream=_Stream(bomb), headers={"content-encoding": "gzip"}))
+    client = make_client(tmp_path, server.transport, max_bytes=100_000)
+    with pytest.raises(ResponseTooLargeError):
+        client.get("https://example.org/bomb")
+    assert steps
+    assert all(0 < limit <= 100_001 and produced <= limit for limit, produced in steps)
+
+
+def test_a_truncated_gzip_body_is_unavailable(tmp_path: Path) -> None:
+    packed = gzip.compress(b"x" * 10_000)[:-20]
+    server = Server(
+        httpx.Response(200, stream=_Stream(packed), headers={"content-encoding": "gzip"})
+    )
+    client = make_client(tmp_path, server.transport)
+    with pytest.raises(UnavailableError, match="truncated"):
+        client.get("https://example.org/t")
 
 
 def test_a_compressed_body_cannot_expand_past_the_limit(tmp_path: Path) -> None:

@@ -16,8 +16,8 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
-from irr_common.cli import RefusedError, UnavailableError
-from irr_common.http import HttpClient, OfflineMissError
+from irr_common.cli import BadInputError, RefusedError, UnavailableError
+from irr_common.http import BlockedAddressError, HttpClient, OfflineMissError
 
 PRODUCT_TOKEN = "is-it-really-real"  # noqa: S105 - the robots.txt product token, not a secret
 MAX_ROBOTS_BYTES = 500 * 1024  # RFC 9309 section 2.5: parse at least 500 KiB
@@ -118,8 +118,8 @@ class RobotsChecker:
         robots_url = urlunsplit((parts.scheme.lower(), parts.netloc.lower(), "/robots.txt", "", ""))
         try:
             response = self._client.get(robots_url, ttl_s=TTL_S)
-        except OfflineMissError:
-            raise
+        except (OfflineMissError, BlockedAddressError, BadInputError):
+            raise  # unknown offline; a refused address is the page's refusal, not robots'
         except (UnavailableError, RefusedError):
             rules = RobotsRules(disallow_all=True)  # unreachable (RFC 9309 section 2.3.1.4)
         else:
@@ -132,6 +132,11 @@ class RobotsChecker:
                 rules = RobotsRules(disallow_all=True)
         self._hosts[origin] = rules
         return rules
+
+    def known(self, url: str) -> bool:
+        """Whether the URL's host has been asked already (no request needed for it)."""
+        parts = urlsplit(url)
+        return f"{parts.scheme.lower()}://{parts.netloc.lower()}" in self._hosts
 
     def allowed(self, url: str) -> bool:
         """Whether `url` may be fetched under its host's `robots.txt` (see `rules_for`)."""

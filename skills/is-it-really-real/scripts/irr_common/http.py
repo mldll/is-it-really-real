@@ -5,12 +5,16 @@ It is polite (timeouts, retries with backoff, a project user agent), cached on d
 request for the output envelope, and replays recorded fixtures offline without opening a
 socket. Format of cache entries and fixtures: tests/fixtures/http/README.md.
 
-Each call has an overall deadline (`deadline_s`) over its redirects, retries and body. The
-address that passed the private-address check is the one connected to: a network backend maps
-each checked host name to that address, so a second DNS answer (rebinding) is never used; TLS
-still verifies the host name. Behind an HTTP proxy (the environment's `HTTPS_PROXY`) the proxy
-resolves names, and only the check applies. Bodies are read raw and decoded here (`gzip` and
-`deflate` only, any other `content-encoding` refused), bounded by `max_bytes` while decoding.
+Each call has an overall deadline (`deadline_s`) over its redirects, retries and body, checked
+between operations: the worst case is about `deadline_s + timeout_s` plus a host lookup (which
+cannot be interrupted) and a `Retry-After` wait. Without a proxy, the address that passed the
+private-address check is the one connected to: a network backend maps each checked host name to
+that address, so a second DNS answer (rebinding) is never used; TLS still verifies the host
+name. When the environment names a proxy (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, as in cloud
+sessions), httpx's own transport and the proxy are used, the proxy resolves names, and only the
+check applies; `allow_private` (tests) also uses httpx's transport, unpinned. Bodies are read
+raw and decoded here (`gzip` and `deflate` only, any other `content-encoding` refused), each
+inflation step bounded by `max_bytes`; a truncated compressed body is refused.
 """
 
 import contextlib
@@ -108,7 +112,7 @@ class _PinningBackend(httpcore.NetworkBackend):
         local_address: str | None = None,
         socket_options: Any = None,
     ) -> httpcore.NetworkStream:
-        address = self._pins.get(host.lower().rstrip("."))
+        address = self._pins.get(_pin_key(host))
         if address is None:
             raise httpcore.ConnectError(f"no checked address for host {host!r}")
         return self._inner.connect_tcp(
@@ -126,6 +130,25 @@ class _PinningBackend(httpcore.NetworkBackend):
 
     def sleep(self, seconds: float) -> None:
         self._inner.sleep(seconds)
+
+
+def _environment_proxy() -> bool:
+    """True when the environment names a proxy httpx would use (then no pinning, see above)."""
+    return any(
+        os.environ.get(name)
+        for name in (
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        )
+    )
+
+
+def _pin_key(host: str) -> str:
+    return host.lower().rstrip(".")
 
 
 def _pinned_transport(pins: dict[str, str]) -> httpx.HTTPTransport:
@@ -547,7 +570,7 @@ class HttpClient:
         else:
             raw = response.iter_raw()
         for chunk in raw:
-            self._check_deadline(deadline, "GET", url)
+            self._check_deadline(deadline, response.request.method, url)
             data = chunk if decoder is None else decoder.feed(chunk, self.max_bytes - len(buffer))
             buffer += data
             if len(buffer) > self.max_bytes:
@@ -616,15 +639,24 @@ class HttpClient:
                     hint="private, loopback, link-local and reserved addresses are not fetched",
                 )
         # The connection goes to this checked address (`_PinningBackend`), not to a new lookup.
-        self._pins[host.lower().rstrip(".")] = addresses[0].split("%", 1)[0]
+        # Keyed by the ASCII host httpcore connects with (`xn--` form of an IDN name).
+        self._pins[_pin_key(parsed.raw_host.decode("ascii"))] = addresses[0].split("%", 1)[0]
+
+    def _default_transport(self) -> httpx.BaseTransport | None:
+        """The pinning transport, or None (httpx's own, with the environment's proxy) when a
+        proxy is configured or private addresses are allowed (see the module docstring)."""
+        if self.allow_private or _environment_proxy():
+            return None
+        return _pinned_transport(self._pins)
 
     def _http(self) -> httpx.Client:
         if self._client is None:
             self._client = httpx.Client(
-                transport=self._transport or _pinned_transport(self._pins),
+                transport=self._transport or self._default_transport(),
                 timeout=self.timeout_s,
                 follow_redirects=False,
-                # identity: no compressed bodies, so decoding cannot inflate past max_bytes.
+                # identity: ask for uncompressed bodies; compressed ones are still decoded here,
+                # bounded (`_read_limited`).
                 headers={"user-agent": self.user_agent, "accept-encoding": "identity"},
             )
         return self._client
@@ -705,9 +737,12 @@ class _Decoder:
         if self._inflater is None:
             return b""
         try:
-            return bytes(self._inflater.flush(max(room + 1, 1)))
+            rest = bytes(self._inflater.flush(max(room + 1, 1)))
         except zlib.error as err:
             raise UnavailableError(f"corrupt compressed body: {err}") from None
+        if not self._inflater.eof and len(rest) <= room:
+            raise UnavailableError("truncated compressed body")
+        return rest
 
 
 def _decoder(header: str, url: str) -> _Decoder | None:

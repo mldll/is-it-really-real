@@ -7,10 +7,19 @@ the visible text and the facts `fetch.py` records: the title, `<meta>` values, J
 Hidden content is dropped: the elements `head`, `script`, `style`, `noscript`, `template`,
 `svg`, `iframe` and `object`, comments, and any element with the `hidden` attribute,
 `aria-hidden="true"`, or an inline `style` with `display:none`, `visibility:hidden`,
-`font-size:0`, `opacity:0`, or a `color` equal to its `background-color`. Stylesheet rules are
-not evaluated: text hidden by a CSS class stays in the result (a known limitation; the text is
-untrusted data either way). Block elements end a line, whitespace runs collapse, and invisible
-characters are removed last (`untrusted.strip_invisible`).
+`font-size:0`, `opacity:0`, or a `color` equal to its `background-color`. End tags that HTML
+lets a page leave out are implied as a browser does for the common cases (`head` ends at the
+first body content, `p` at a block start, `li`, `dt`, `dd`, `tr`, `td`, `th` and `option` at
+their next sibling), and `<tag/>` on an element that is not void is an open start tag, as in a
+browser (so `<div hidden/>` hides what follows and `<script/>` still hides its body). Block
+elements end a line, whitespace runs collapse, and invisible characters are removed last
+(`untrusted.strip_invisible`; it drops unassigned code points, so the result can differ between
+Python versions with different Unicode tables).
+
+Known limitations (the text is untrusted data either way): stylesheet rules are not evaluated (a
+class hidden by CSS stays visible); only literal inline styles are read (`display:/**/none`,
+the `background` shorthand, and colours written two ways such as `white` and `#fff` are not
+recognised as hiding); a `<title>` outside `head` counts as visible.
 
 The result is what the page shows, not what is true: a page states things, nothing here checks
 them.
@@ -33,6 +42,25 @@ BLOCK_TAGS = frozenset(
         "th", "tr", "ul", "body", "html", "title",
     }
 )  # fmt: skip
+HEAD_TAGS = frozenset({"title", "meta", "link", "base", "style", "script", "noscript", "template"})
+P_CLOSERS = frozenset(
+    {
+        "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset",
+        "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
+        "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "table", "ul",
+    }
+)  # fmt: skip
+# A start tag closes the open elements named here when one of them is the innermost.
+IMPLIED_CLOSE: dict[str, frozenset[str]] = {
+    "li": frozenset({"li"}),
+    "dt": frozenset({"dt", "dd"}),
+    "dd": frozenset({"dt", "dd"}),
+    "tr": frozenset({"tr", "td", "th"}),
+    "td": frozenset({"td", "th"}),
+    "th": frozenset({"td", "th"}),
+    "option": frozenset({"option"}),
+}
+FOREIGN_TAGS = frozenset({"svg", "math"})  # where `<x/>` really closes the element
 VOID_TAGS = frozenset(
     {
         "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
@@ -96,6 +124,29 @@ class _Parser(HTMLParser):
     def _hidden(self) -> bool:
         return bool(self._stack) and self._stack[-1][1]
 
+    def _pop(self) -> None:
+        open_tag, _ = self._stack.pop()
+        if open_tag == "title" and self._title is not None and self.facts.title is None:
+            self.facts.title = "".join(self._title)
+        if open_tag == "script" and self._jsonld is not None:
+            if len(self.facts.jsonld) < MAX_COLLECTED:
+                self.facts.jsonld.append("".join(self._jsonld)[:MAX_JSONLD_CHARS])
+            self._jsonld = None
+
+    def _imply_end_tags(self, tag: str) -> None:
+        """Close what a browser closes before `tag` opens (see the module docstring)."""
+        open_tags = [name for name, _ in self._stack]
+        if "head" in open_tags and tag not in HEAD_TAGS and tag != "head":
+            while self._stack and self._stack[-1][0] != "head":
+                self._pop()
+            self._pop()  # head itself
+        if tag in P_CLOSERS:
+            while self._stack and self._stack[-1][0] == "p":
+                self._pop()
+        closes = IMPLIED_CLOSE.get(tag)
+        while closes and self._stack and self._stack[-1][0] in closes:
+            self._pop()
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {name.lower(): value for name, value in attrs}
         facts = self.facts
@@ -112,6 +163,7 @@ class _Parser(HTMLParser):
             src = values.get("src")
             if src and len(facts.images) < MAX_COLLECTED:
                 facts.images.append(src)
+        self._imply_end_tags(tag)
         if tag in BLOCK_TAGS:
             self._parts.append("\n")
         if tag in VOID_TAGS:
@@ -125,8 +177,11 @@ class _Parser(HTMLParser):
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
-        if tag not in VOID_TAGS and self._stack and self._stack[-1][0] == tag:
-            self._stack.pop()
+        # Browsers ignore the `/` on HTML elements that are not void: `<div hidden/>` opens a
+        # hidden div. Only inside SVG or MathML does `<x/>` close the element.
+        in_foreign = any(name in FOREIGN_TAGS for name, _ in self._stack[:-1])
+        if tag not in VOID_TAGS and in_foreign and self._stack and self._stack[-1][0] == tag:
+            self._pop()
 
     def handle_endtag(self, tag: str) -> None:
         if tag in BLOCK_TAGS:
@@ -134,13 +189,8 @@ class _Parser(HTMLParser):
         if not any(open_tag == tag for open_tag, _ in self._stack):
             return  # an end tag that closes nothing is ignored
         while self._stack:
-            open_tag, _ = self._stack.pop()
-            if open_tag == "title" and self._title is not None and self.facts.title is None:
-                self.facts.title = "".join(self._title)
-            if open_tag == "script" and self._jsonld is not None:
-                if len(self.facts.jsonld) < MAX_COLLECTED:
-                    self.facts.jsonld.append("".join(self._jsonld)[:MAX_JSONLD_CHARS])
-                self._jsonld = None
+            open_tag = self._stack[-1][0]
+            self._pop()
             if open_tag == tag:
                 break
 

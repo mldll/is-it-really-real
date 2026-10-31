@@ -527,7 +527,8 @@ def test_offline_replay_misses_and_determinism(
         "https://example.org/a": "fetched",
         "https://example.org/missing": "unavailable",
     }
-    assert outs[0]["network"]["requests"]
+    urls = {r["url"] for r in outs[0]["network"]["requests"]}
+    assert {"https://example.org/robots.txt", "https://example.org/a"} <= urls
     path = run.path / "pages/one.json"
     assert recorded_output(run, "pages/one.json", sha256_file(path), "irr.fetch/1") is not None
     text_rel = next(i for i in outs[0]["result"]["items"] if i["text"])["text"]["path"]
@@ -574,3 +575,51 @@ def test_fetch_opens_no_connection_of_its_own() -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0])
     assert not imported & {"socket", "httpx", "httpcore", "urllib3", "requests", "http"}
+
+
+# --- review findings ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("charset", ["idna", "rot13", "base64", "no-such-charset"])
+def test_a_hostile_charset_falls_back_to_utf8(run: RunDir, tmp_path: Path, charset: str) -> None:
+    page = httpx.Response(
+        200,
+        content=b"<!doctype html><p>caf\xc3\xa9</p>",
+        headers={"content-type": f"text/html; charset={charset}"},
+    )
+    site = Site({"https://example.org/cs": page})
+    result, _ = do_fetch(run, site.client(tmp_path), ["https://example.org/cs"])
+    item = item_for(result, "https://example.org/cs")
+    assert item.outcome == "fetched"
+    assert item.text is not None
+    assert (run.path / item.text.path).read_text(encoding="utf-8") == "caf\u00e9\n"
+
+
+def test_urls_and_headers_in_the_envelope_are_visible_ascii_and_bounded(
+    run: RunDir, tmp_path: Path
+) -> None:
+    body = (
+        '<img src="/a\u200b\u202eb.jpg"><img src="/a b.jpg#1"><img src="/a b.jpg#2">'
+        '<img src="/' + "x" * 3000 + '.jpg">'
+    )
+    page = httpx.Response(
+        200,
+        content=f"<!doctype html><p>{body}</p>".encode(),
+        headers={"content-type": "text/html; x=" + "y" * 500},
+    )
+    site = Site({"https://example.org/u": page})
+    result, _ = do_fetch(run, site.client(tmp_path), ["https://example.org/u"])
+    item = item_for(result, "https://example.org/u")
+    assert item.image_urls == [
+        "https://example.org/a%E2%80%8B%E2%80%AEb.jpg",
+        "https://example.org/a%20b.jpg",
+    ]
+    assert item.content_type is not None
+    assert len(item.content_type) <= 200
+
+
+def test_a_literal_ip_url_is_refused_not_robots_disallowed(run: RunDir, tmp_path: Path) -> None:
+    site = Site({})
+    result, _ = do_fetch(run, site.client(tmp_path), ["https://10.0.0.1/a", "http://localhost/b"])
+    assert {item.outcome for item in result.items} == {"refused"}
+    assert site.requests == []

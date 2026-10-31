@@ -36,7 +36,6 @@ Example:
 import argparse
 import base64
 import codecs
-import contextlib
 import hashlib
 import json
 import re
@@ -48,7 +47,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import irr_common
 from irr_common import envelope, metadata
@@ -91,7 +90,7 @@ from irr_common.http import (
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text
 from irr_common.media import MAX_IMAGE_PIXELS, sniff_media_type
 from irr_common.outputs import recorded_output
-from irr_common.revsearch_model import RevsearchResult
+from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
 from irr_common.untrusted import bounded_text, strip_invisible
@@ -299,11 +298,37 @@ def page_image_urls(facts: PageFacts, base: str) -> tuple[list[str], bool]:
     raw = [v for k, v in facts.metas if k in ("og:image", "twitter:image")] + facts.images
     seen: list[str] = []
     for value in raw:
-        url = urljoin(base, value.strip())
+        url = safe_url(urljoin(base, value.strip()).split("#", 1)[0])
+        if url is None:
+            continue
         parts = urlsplit(url)
         if parts.scheme in ("http", "https") and parts.netloc and url not in seen:
-            seen.append(url.split("#", 1)[0])
+            seen.append(url)
     return seen[:MAX_IMAGE_URLS], len(seen) > MAX_IMAGE_URLS
+
+
+# Characters a URL keeps as they are; everything else (non-ASCII, spaces, controls, invisible
+# characters) is percent-encoded, so a URL in the envelope shows every byte it carries.
+_URL_SAFE = ":/?#[]@!$&'()*+,;=%~-._"
+
+
+def safe_url(url: str | None) -> str | None:
+    """`url` percent-encoded down to visible ASCII, or None when longer than MAX_URL_CHARS.
+
+    Encoding instead of removing keeps the URL pointing at the same resource while hidden or
+    look-alike characters become visible (`%E2%80%AE`).
+    """
+    if url is None:
+        return None
+    encoded = quote(url, safe=_URL_SAFE)
+    return encoded if len(encoded) <= MAX_URL_CHARS else None
+
+
+def safe_header(value: str | None) -> str | None:
+    """A server header for the envelope: invisible characters removed, at most 200 characters."""
+    if value is None:
+        return None
+    return " ".join(strip_invisible(value).split())[:200] or None
 
 
 def decode_page(body: bytes, content_type: str | None) -> tuple[str, bool]:
@@ -318,9 +343,13 @@ def decode_page(body: bytes, content_type: str | None) -> tuple[str, bool]:
     if meta:
         candidates.append(meta.group(1).decode("ascii", "replace"))
     for name in candidates:
-        with contextlib.suppress(LookupError):
-            codecs.lookup(name)
-            return body.decode(name, "replace"), False
+        try:
+            info = codecs.lookup(name)
+            # Only text encodings (not `idna`, `rot13` or the bytes codecs a page could name).
+            if getattr(info, "_is_text_encoding", True):
+                return body.decode(info.name, "replace"), False
+        except (LookupError, UnicodeError, ValueError, TypeError):
+            continue
     try:
         return body.decode("utf-8"), False
     except UnicodeDecodeError:
@@ -382,7 +411,7 @@ class Fetcher:
 
     def _item(self, request: Request, outcome: str, **fields: Any) -> FetchItem:
         values: dict[str, Any] = {
-            "requested_url": redact_url(request.url),
+            "requested_url": safe_url(redact_url(request.url)) or "(URL too long)",
             "final_url": None,
             "outcome": outcome,
             "status": None,
@@ -398,7 +427,7 @@ class Fetcher:
             "ai_statements": [],
             "image_urls": [],
             "candidate": request.candidate,
-            "found_on": request.found_on,
+            "found_on": safe_url(request.found_on),
             "notes": [],
         }
         values.update(fields)
@@ -407,6 +436,8 @@ class Fetcher:
     def fetch(self, url: str) -> tuple[str, dict[str, Any]]:
         """Fetch `url` once; the outcome and the item fields every request for it shares."""
         try:
+            if not self.robots.known(url):
+                self.throttle.wait(url)  # the robots.txt request counts for the host too
             if not self.robots.allowed(url):
                 return "robots_disallowed", {}
             self.throttle.wait(url)
@@ -421,9 +452,9 @@ class Fetcher:
         except (RefusedError, BadInputError):
             return "refused", {}
         common: dict[str, Any] = {
-            "final_url": response.url,
+            "final_url": safe_url(response.url),
             "status": response.status,
-            "content_type": response.headers.get("content-type"),
+            "content_type": safe_header(response.headers.get("content-type")),
         }
         if response.status >= 400:
             return "http_error", common
@@ -470,6 +501,7 @@ class Fetcher:
         images, more = page_image_urls(facts, response.url)
         if more:
             notes.append("more image URLs on the page than are listed")
+        facts.text = text  # both rule sets read the same (possibly cut) text
         attributions = page_attributions(facts, self.credit_rules)
         ai = match_rules(text, self.ai_rules)
         if len(attributions) > MAX_STATEMENTS:
@@ -503,6 +535,8 @@ class Fetcher:
         try:
             with Image.open(path) as img:
                 width, height = img.size
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+            return fields | {"notes": ["image over the pixel limit: metadata not read"]}
         except Exception:
             return fields | {"notes": ["image header unreadable: metadata not read"]}
         if width * height > MAX_IMAGE_PIXELS:
