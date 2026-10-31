@@ -1,6 +1,6 @@
 # M3-09: Board: read evidence cites fetched files; derived origins; merges; quote rules
 
-- Status: ready
+- Status: in-progress
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer
   approves it)
 - Depends on: M3-02, M3-01
@@ -138,6 +138,56 @@ Resolvers and merge links of `irr.match/1` and `irr.firstseen/1` (M3-03, M3-04 r
 conflict and `ORIGIN_AI` rule changes (M3-10).
 
 ## Decisions
+
+- **Resolvers apply to recorded outputs only.** An envelope of a schema with an origin resolver
+  that is not a recorded output of this run (latest ledger line, current bytes, this run's ID)
+  resolves nothing, so an item citing it is `ORIGIN_UNRESOLVED`. Otherwise a hand-written
+  `irr.revsearch/1` file would give an `observed` item `service:<engine>` instead of `agent`.
+  A resolver or merge linker that raises or returns something that is not a valid origin key
+  resolves to None or links nothing; this fails closed.
+- **Duplicate listings.** `fetched_file` accepts several fetch items listing one file (path and
+  sha256), for example the same URL fetched twice, as long as they share one final URL.
+  Different final URLs mean malformed fetch outputs: exit 2 at add time, `ORIGIN_UNRESOLVED` in
+  `check`. File names include the final URL, so this does not happen with `fetch.py`.
+- **Fetched files without a registrable domain.** A fetched file whose final URL has no
+  registrable domain (an IP address, a local name) is `ORIGIN_UNRESOLVED`. `fetch.py` refuses
+  private addresses, so this is defensive.
+- **Precedence.** The order is: declared origin, then resolver, then fetched file, then `agent`.
+  The `read` rule is checked first, so a `read` item quoting a recorded `irr.intake/1` output
+  carries `subject` (AC2).
+- **`observed` items citing the fetch output itself.** These follow the resolver
+  (`/result/items/<i>` gives the final domain). `read` items never cite it.
+- **Merges.** `origins merge` now requires `--pointer`. `OriginMerge.pointer` defaults to None,
+  so boards from before this task load, and `check` reports their merges as `MERGE_UNSUPPORTED`
+  (no migration, as for `read` items). The merge summary shows the file and the pointer.
+- **Contradicting items keep their own origins** in gate uses (`GateUse.origins`) as well as in
+  grouping (`board_rules.counted_origin`). The test that expected one canonical origin for two
+  merged contradicting items now expects two.
+- **`META_AI` corroboration** checks the outside prefix on the counted (canonical) origin.
+- **`predicate_error_at_add`** turns a later `UNTRACED_ENVELOPE` into a `PREDICATE_ERROR`
+  warning (note "predicate error when added; the cited output no longer traces: start a new
+  run"). `check` then names the item in `predicate_errors`, and `derive_verdict` answers
+  `UNVERIFIED` through 8.3 step 0 with no further change.
+- **Tests:**
+  - The quote tests are added to the existing `tests/test_textnorm.py`; the spec's
+    `tests/test_irr_common_textnorm.py` does not exist.
+  - The shared helpers are in `tests/conftest.py`: `record_fetch` (returns the `.txt` and
+    fetch-output paths), `record_fetched_text` (the `.txt` path) and `write_page` (writes a
+    page and records it as fetched).
+  - The `accepted` helpers of the adversarial quote tests re-raise `OriginRuleError`, so a test
+    cannot pass because its page was not fetched.
+  - `test_board_check_attacks` and the I6/I8 invariants record their pages as fetched.
+  - The invariant generator gives fetched pages a `domain:` origin, gives the agent's own items
+    `agent`, and builds merges between `domain:` origins that cite a redirecting fetch item.
+- **Existing tests whose expectations changed:**
+  - a `read` item on an unrecorded envelope is refused (was accepted without tags); the
+    `UNTRACED_ENVELOPE` check moved to an `observed` item;
+  - a merge into `subject` is refused (the corroboration test that used it);
+  - an `inferred` item citing a fetched page carries the page's domain;
+  - copied, renamed or edited intake envelopes are refused as `read` evidence;
+  - the B-062, B-063 and B-064 strict xfails now pass;
+  - the B-013 alias test keeps its strict xfail for typed aliases, now pointing at I-001, and
+    gains the passing fetched-file case `test_a_fetched_alias_has_the_final_sites_key`.
 
 ## Outcome
 
