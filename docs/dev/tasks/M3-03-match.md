@@ -1,6 +1,6 @@
 # M3-03: `match.py` candidate comparison, classes and difference masks
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M3-02, M3-09
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 1, 5),
@@ -160,6 +160,46 @@ Dates and the earliest copy (M3-04), gate predicates (M3-06), learned embeddings
 optional re-ranking, not in M3), video-to-video matching (candidates are still images).
 
 ## Decisions
+
+- **Geometry fallback.** `align.align_pair` tries `same_size` and `scaled` first, since they need
+  no features. It falls back to an ORB+RANSAC similarity transform when the cheap overlap does
+  not agree: more than 50 % flagged, or a PSNR of the unflagged blocks below 28 dB, the lowest
+  any aligned class accepts. The similarity transform is used when it agrees better. Without
+  this, a central crop, which keeps the aspect ratio, would be `scaled` and never `crop`.
+- **Noise islands.** A flagged region counts only when it alone covers at least 0.5 % of the
+  overlap. Smaller 8-connected islands are resampling or compression noise: the 1° rotated crop
+  leaves about four isolated blocks at sharp edges, about 0.6 % in total. ADR-0016's "two or more
+  separate regions are not a local difference" then applies to regions that each meet the
+  minimum. All flagged blocks, noise included, are left out of the PSNR of the unflagged blocks.
+- **`near_duplicate` as the fallback.** It is the class whenever no aligned row applies, for
+  example a same-size blurred copy whose PSNR fails, not only when geometry fails; this reads
+  ADR-0016's "not aligned" as "no aligned class".
+- **Fixtures:**
+  - **AC3:** a mirrored copy is far by both hashes (dHash about 39), so it cannot be
+    `near_duplicate`. The hash-close, unalignable fixture is the camera picture blurred (radius
+    6) and stretched to 90 % height; the mirror is tested as `different`.
+  - **AC1 paste:** the existing 128 px `edited` fixture is used (2.08 % of the picture, on the
+    block grid, area exact) instead of a new 3 % paste.
+  - **50 % crop:** 71 % of each side, i.e. half the area, of the camera picture rotated 1°,
+    cropped inside the rotated frame (no black corners).
+- **Model:**
+  - `Alignment.psnr_db` is None for an infinite PSNR (equal pixels), since JSON has no infinity.
+  - `dhash_distance` is None for `undecodable` candidates.
+  - `alignment` is recorded whenever a geometry was found, also for `different` and
+    `near_duplicate` pairs.
+- **PSNR and blocks** are measured on the overlap reduced to 512 px (INTER_AREA), the same
+  arrays as the block comparison.
+- **Join rules:**
+  - A candidate's page is the first `page` item with the same `candidate` in the same fetch
+    envelope.
+  - `image_url` is the image item's final URL (its requested URL when none).
+  - More than 200 candidate images is exit 2 (split the call).
+- **Candidate files:** a fetched image whose file is missing or changed is exit 2 (the fetch
+  output no longer describes the run). A body that does not decode, or exceeds the pixel limit,
+  is `undecodable`.
+- **OpenCV.** OpenCV is pinned to 4.14.0.94: 4.12.0.88 caps numpy below 2.3 and would downgrade
+  numpy 2.5. The import goes through an `Any`-typed handle in `align.py`, because OpenCV's stubs
+  fail `mypy --strict`. `cv2.setNumThreads(1)` and seed 0 make results repeat on one machine.
 
 ## Outcome
 
