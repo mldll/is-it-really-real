@@ -1,24 +1,77 @@
-"""Declarations for `irr.firstseen/1` (ADR-0015 section 3, ADR-0016 sections 2-5; M3-04).
+"""Declarations and predicate for `irr.firstseen/1` (ADR-0015 section 3, ADR-0016 sections
+2-5; M3-04, M3-06).
 
 A firstseen record dates the candidates of a match record, so `computed` items cite it with
 family `firstseen`. It counts in the `irr.match/1` group: one candidate cited through its match
 record and its firstseen record is one measurement (B-065). Origin resolver: a candidate at
 `/result/candidates/<i>`, or the earliest copy at `/result/earliest`, has the origin `domain:`
 of its `page_url` (the final URL of its page fetch item); a candidate without a fetched page,
-and any other pointer, resolve to None, so an item citing it there is refused. The `NEAR_DUP`,
-`LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED` and `ORIGIN_AI` predicates arrive with M3-06.
+and any other pointer, resolve to None, so an item citing it there is refused.
+
+Predicate (ADR-0016 section 3, EVIDENCE-RULES section 7), on a record whose `rules_sha256` is
+that of the installed statement rules (`data/ai-statements.json`, `data/attribution-rules.json`;
+another value gives no tags, and a skill update under a run is then `GATES_CHANGED`):
+
+- at `/result/candidates/<i>`: `NEAR_DUP` for a near-duplicate class; `EARLIER_COPY` for such a
+  candidate whose `archived_at` is before the target time claim's `start` minus 24 hours (only
+  a time claim with a value: any other target gets none, B-043); `LOCAL_EDIT` for an `edited`
+  candidate with an `archived_at` when no near-duplicate candidate of the record has an earlier
+  one;
+- at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
+  `ORIGIN_TRACED` when it has attributions.
+
+Any other pointer gives none. A record that does not validate is a predicate error (ADR-0012).
+A tag says what the archive and the copies' own statements show, not who made the picture.
 """
 
+import hashlib
 import re
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from functools import cache
+from pathlib import Path
 from typing import Any
 
-from irr_common.board_gates import register_families, register_origin_resolver
+from irr_common.board_gates import (
+    GateContext,
+    GateTag,
+    register_families,
+    register_gate,
+    register_origin_resolver,
+)
+from irr_common.board_model import TimeValue
+from irr_common.firstseen_model import FirstseenResult, TimelineCandidate
+from irr_common.gates.match import thaw
+from irr_common.match_model import NEAR_DUP_CLASSES
 from irr_common.origin import domain_origin
 
 SCHEMA = "irr.firstseen/1"
 GROUP = "irr.match/1"
+# fetch.py records the sha256 of these files, concatenated in this order (`fetch.RULE_FILES`).
+DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+RULE_FILES = ("ai-statements.json", "attribution-rules.json")
+EARLIER_COPY_MARGIN = timedelta(hours=24)  # ADR-0016 section 3 (walkthrough Q8)
 _POINTER = re.compile(r"^/result/(?:candidates/(?:0|[1-9][0-9]*)|earliest)$")
+_CANDIDATE = re.compile(r"^/result/candidates/(0|[1-9][0-9]*)$")
+
+
+@cache
+def _rules_sha256(stamps: tuple[tuple[str, int, int], ...]) -> str:
+    return hashlib.sha256(b"".join(Path(path).read_bytes() for path, _, _ in stamps)).hexdigest()
+
+
+def installed_rules_sha256() -> str:
+    """sha256 of the installed statement rule files, as `fetch.py` records it in
+    `rules_sha256`. A missing file is a broken install (RuntimeError; a predicate error)."""
+    try:
+        stamps = tuple(
+            (str(DATA_DIR / name), (DATA_DIR / name).stat().st_mtime_ns,
+             (DATA_DIR / name).stat().st_size)
+            for name in RULE_FILES
+        )  # fmt: skip
+        return _rules_sha256(stamps)
+    except OSError as err:
+        raise RuntimeError(f"broken skill install: {DATA_DIR}: {err}") from err
 
 
 def page_origin(document: Mapping[str, Any], target: Any, pointer: str | None) -> str | None:
@@ -28,5 +81,59 @@ def page_origin(document: Mapping[str, Any], target: Any, pointer: str | None) -
     return domain_origin(target.get("page_url"))
 
 
+def _utc(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def _candidate_tags(
+    result: FirstseenResult, candidate: TimelineCandidate, claim: object
+) -> frozenset[GateTag]:
+    tags: set[GateTag] = set()
+    if candidate.cls in NEAR_DUP_CLASSES:
+        tags.add(GateTag.NEAR_DUP)
+        if (
+            isinstance(claim, TimeValue)
+            and candidate.archived_at is not None
+            and _utc(candidate.archived_at) < claim.start - EARLIER_COPY_MARGIN
+        ):
+            tags.add(GateTag.EARLIER_COPY)
+    elif candidate.cls == "edited" and candidate.archived_at is not None:
+        edited_at = _utc(candidate.archived_at)
+        earlier_copy = any(
+            c.cls in NEAR_DUP_CLASSES
+            and c.archived_at is not None
+            and _utc(c.archived_at) < edited_at
+            for c in result.candidates
+        )
+        if not earlier_copy:
+            tags.add(GateTag.LOCAL_EDIT)
+    return frozenset(tags)
+
+
+def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
+    """The provenance tags of one firstseen object (see the module docstring)."""
+    if ctx.pointer is None or not _POINTER.fullmatch(ctx.pointer):
+        return frozenset()
+    result = FirstseenResult.model_validate(thaw(ctx.document["result"]))
+    if result.rules_sha256 != installed_rules_sha256():
+        return frozenset()
+    found = _CANDIDATE.fullmatch(ctx.pointer)
+    if found is not None:
+        index = int(found.group(1))
+        candidate = TimelineCandidate.model_validate(thaw(ctx.target_object))
+        if index >= len(result.candidates) or result.candidates[index] != candidate:
+            raise ValueError(f"candidate {index} does not match the record")
+        return _candidate_tags(result, candidate, ctx.claim_value)
+    earliest = result.earliest
+    if earliest is None:
+        return frozenset()
+    if earliest.ai_statements:
+        return frozenset({GateTag.ORIGIN_AI})
+    if earliest.attributions:
+        return frozenset({GateTag.ORIGIN_TRACED})
+    return frozenset()
+
+
+register_gate(SCHEMA, firstseen_tags)
 register_families(SCHEMA, ("firstseen",))
 register_origin_resolver(SCHEMA, page_origin, group=GROUP)

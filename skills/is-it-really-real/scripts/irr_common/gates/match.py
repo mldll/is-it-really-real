@@ -13,7 +13,10 @@ instead of a declared origin, in the group `irr.match/1` (`irr.firstseen/1` join
   picture. A link shows shared pictures, not that the sites copied each other's statements;
   merges join supporting items only.
 
-The `NEAR_DUP` and `LOCAL_EDIT` predicates arrive with M3-06.
+Predicate (M3-06): `NEAR_DUP` at `/result/candidates/<i>` when the candidate's class is in
+`match_model.NEAR_DUP_CLASSES`. A match record never gives `LOCAL_EDIT`: a local difference
+alone does not say which picture was changed (ADR-0016 section 3; `irr.firstseen/1` does). A
+candidate that does not validate is a predicate error (ADR-0012).
 """
 
 import itertools
@@ -21,8 +24,15 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from irr_common.board_gates import register_families, register_merge_links, register_origin_resolver
-from irr_common.match_model import NEAR_DUP_CLASSES
+from irr_common.board_gates import (
+    GateContext,
+    GateTag,
+    register_families,
+    register_gate,
+    register_merge_links,
+    register_origin_resolver,
+)
+from irr_common.match_model import NEAR_DUP_CLASSES, MatchCandidate
 from irr_common.origin import domain_origin
 
 SCHEMA = "irr.match/1"
@@ -59,6 +69,29 @@ def copy_links(
     return frozenset(frozenset(pair) for pair in itertools.combinations(origins, 2))
 
 
+def thaw(value: Any) -> Any:
+    """A read-only view (`board_gates._freeze`) back as plain dicts and lists."""
+    if isinstance(value, Mapping):
+        return {key: thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple | list):
+        return [thaw(item) for item in value]
+    return value
+
+
+def match_tags(ctx: GateContext) -> frozenset[GateTag]:
+    """`NEAR_DUP` for a candidate of a near-duplicate class (see the module docstring).
+
+    Empty at any pointer other than `/result/candidates/<i>`. Raises when the candidate does not
+    validate (a predicate error). A tag says the pictures are copies by the fixed rules, not
+    which is older.
+    """
+    if ctx.pointer is None or not _CANDIDATE_POINTER.fullmatch(ctx.pointer):
+        return frozenset()
+    candidate = MatchCandidate.model_validate(thaw(ctx.target_object))
+    return frozenset({GateTag.NEAR_DUP}) if candidate.cls in NEAR_DUP_CLASSES else frozenset()
+
+
+register_gate(SCHEMA, match_tags)
 register_families(SCHEMA, ("match",))
 register_origin_resolver(SCHEMA, page_origin, group=SCHEMA)
 register_merge_links(SCHEMA, copy_links)

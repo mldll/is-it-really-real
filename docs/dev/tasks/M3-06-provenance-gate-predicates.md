@@ -1,6 +1,6 @@
 # M3-06: Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M3-03, M3-04, M3-09, M3-10
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 1-3),
@@ -81,6 +81,33 @@ compared exactly (`archived_at` is a CDX timestamp to the second).
 `FACTCHECK_MATCH` (M5), `C2PA_AI_EDIT` (M3-11), regression case files (M3-07).
 
 ## Decisions
+
+- **Rules hash.** `gates/firstseen.installed_rules_sha256()` hashes `data/ai-statements.json`
+  and `data/attribution-rules.json` concatenated in that order, as `fetch.load_rules()` does.
+  `board.py` cannot import `fetch.py`, because of httpx, so a test pins the two values equal.
+  The hash is cached per path, modification time and size, like the intake predicate's AI-rules
+  hash.
+- **Validation.** The firstseen predicate validates the whole `result` (`FirstseenResult`),
+  because `LOCAL_EDIT` reads the record's other candidates. The candidate at the pointer must
+  equal the validated candidate at that index (a mismatch is a predicate error).
+- **Equal archive times.** For `LOCAL_EDIT`, "earlier" is strict: a `NEAR_DUP` copy archived at
+  the same second as the edited variant does not withhold the tag.
+- **Tracing.** Tracing to the subject is checked by `board_gates` before any predicate runs
+  (M2-11), so the predicates do not repeat it.
+- **Test helpers.**
+  - `tests/gate_records.py` holds the shared helpers: a run with C1 time with a value, C2 time
+    without a value, C3 place, C4 event; and records evaluated as `check` does.
+  - The I9 property test for both schemas varies every agent-chosen field and the claims'
+    wording (`test_i9_provenance_tags_ignore_the_agents_choices`).
+- **End-to-end tests** (`tests/test_provenance_end_to_end.py`) run the real scripts:
+  - `revsearch.import_results`, then `fetch.run_fetch` on a `MockTransport` (pages with a meta
+    author or an AI statement);
+  - `match.run_match` (OpenCV on the synthetic fixtures), then `firstseen.run_firstseen` on a
+    fake CDX server;
+  - the board CLI.
+
+  The AUTHENTIC case supports its time and place claims with `read` items quoting two fetched
+  pages of two sites.
 
 ## Outcome
 
