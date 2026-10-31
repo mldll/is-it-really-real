@@ -119,8 +119,26 @@ def test_a_missing_recording_fails_the_case_without_network(tmp_path: Path) -> N
             body.unlink()
     main, _ = run_case.run_case(case)
     assert main.problem is not None
-    # The archive could not be asked: no capture date, so no EARLIER_COPY.
-    assert main.problem == "verdict: expected 'OUT_OF_CONTEXT', found 'UNVERIFIED'"
+    assert main.problem.startswith("no recording for GET https://web.archive.org/cdx/search/cdx")
+
+
+@pytest.mark.parametrize(
+    "url", ["https://example.net/gallery/rivers", "url=https%3A%2F%2Fwww.example.org%2F2015"]
+)
+def test_any_missing_recording_fails_even_when_the_verdict_holds(tmp_path: Path, url: str) -> None:
+    """A miss that leaves the verdict unchanged (a page of the unrelated result, the earlier
+    page's own archive lookup) still fails the scenario."""
+    case = copy_case(tmp_path)
+    removed = 0
+    for entry in (case / "recorded").glob("*.json"):
+        if url in json.loads(entry.read_text("utf-8"))["url"]:
+            entry.unlink()
+            removed += 1
+    assert removed == 1
+    for outcome in run_case.run_case(case):
+        assert outcome.problem is not None
+        assert outcome.problem.startswith("no recording for GET ")
+        assert outcome.verdict is not None
 
 
 @pytest.mark.parametrize(
@@ -148,6 +166,32 @@ def test_an_unknown_script_fails_the_case(tmp_path: Path) -> None:
     main, _ = run_case.run_case(case)
     assert main.problem is not None
     assert "unknown script 'curl.py'" in main.problem
+
+
+def test_an_unknown_placeholder_is_a_malformed_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    case = copy_case(tmp_path)
+    edit_case(case, lambda d: d["pipeline"][0].append("{subject}"))
+    assert run_case.main([str(case)]) == 2
+    assert "placeholder" in capsys.readouterr().err
+
+
+def test_checkpoints_compare_types(tmp_path: Path) -> None:
+    case = copy_case(tmp_path)
+    edit_case(case, lambda d: d["checkpoints"].append(
+        {"file": "board.json", "pointer": "/result/revision", "equals": True}))  # fmt: skip
+    main, _ = run_case.run_case(case)
+    assert main.problem is not None
+    assert "/result/revision" in main.problem
+
+
+def test_a_used_keep_directory_is_refused(tmp_path: Path) -> None:
+    keep = tmp_path / "runs"
+    keep.mkdir()
+    (keep / "old").write_text("x", "utf-8")
+    with pytest.raises(run_case.CaseError):
+        run_case.run_case(OOC, keep)
 
 
 def test_keep_leaves_the_runs(tmp_path: Path) -> None:

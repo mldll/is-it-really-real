@@ -162,9 +162,11 @@ CI from milestone M3; live cases run in `[MAINTAINER]` validation tasks.
 each variant it creates a run with the case's synthetic subject, adds the claims, runs the
 `pipeline` commands in-process with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES` set to the case's
 `recorded/`, adds the `evidence` items, and compares `board.py verdict --json` (verdict,
-confidence, deciding gate tags in order) and every machine checkpoint with `expected`. Exit 0
-when everything matches, 1 with the first mismatch per scenario (file, pointer, expected,
-found) or a failed command, 2 for a malformed `case.json`. `tests/test_cases.py` runs every
+confidence, deciding gate tags in order) and every machine checkpoint (JSON values with their
+types) with `expected`. Any request without a recording fails the scenario, even when the
+verdict holds. Exit 0 when everything matches, 1 with the first mismatch per scenario (file,
+pointer, expected, found), an offline miss or a failed command, 2 for a malformed `case.json`
+or a `--keep` directory that is not empty. `tests/test_cases.py` runs every
 case marked `"offline": true` with the shared `no_real_network` fixture (`tests/conftest.py`),
 so a new case needs no new test code. A case's recordings come from a generator in
 `tests/fixtures/` that runs the same pipeline with `HttpClient(record_dir=...)` over a mock

@@ -7,7 +7,7 @@ adds the claims, runs the `pipeline` commands, adds the `evidence` items, then r
 `board.py check` and `board.py verdict --json`. Every script runs in this process through
 `run_main`, exactly as its entry point does, with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES`
 pointing at the case's `recorded/` directory: nothing is fetched, and a request without a
-recording fails the case.
+recording (an offline miss) fails the scenario, whatever the verdict.
 
 Checks: the verdict, its confidence (when given) and the deciding gate tags (`key_gates`, in
 order) against `expected`; each machine checkpoint `{"file", "pointer", "equals"}` against the
@@ -17,8 +17,11 @@ checked.
 A pass means this build reaches the recorded outcome on these recorded inputs; it does not mean
 the skill would reach it on the live web, where pages, archives and engines change.
 
+Checkpoint values compare as JSON with their types (`1`, `1.0` and `true` differ).
+
 Exit codes: 0 everything matches; 1 the first mismatch of each scenario (file, pointer,
-expected, found) or a command that failed; 2 a malformed or not offline `case.json`.
+expected, found), an offline miss or a command that failed; 2 a malformed or not offline
+`case.json` (also an unknown `{placeholder}`), or a `--keep` directory that is not empty.
 
 Example:
     uv run python scripts/dev/run_case.py cases/ooc-0001
@@ -30,6 +33,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
@@ -51,6 +55,7 @@ import firstseen  # noqa: E402
 import intake  # noqa: E402
 import match  # noqa: E402
 import revsearch  # noqa: E402
+from irr_common import http  # noqa: E402
 from irr_common.cli import run_main  # noqa: E402
 from irr_common.jsonpointer import resolve_pointer  # noqa: E402
 
@@ -66,6 +71,8 @@ SCRIPTS: dict[str, Callable[[list[str] | None], int]] = {
 }
 RUN_ID = "20260101T000000Z-0000000a"
 ENV = ("IRR_OFFLINE", "IRR_HTTP_FIXTURES")
+PLACEHOLDERS = frozenset({"run", "case", "recorded"})
+PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 
 
 class CaseError(Exception):
@@ -171,6 +178,11 @@ def load_case(case_dir: Path) -> Case:
         raise CaseError(f"{path}: not an offline case")
     if len(case.media) != 1 or case.media[0].fixture not in MediaFixtures.__dataclass_fields__:
         raise CaseError(f"{path}: an offline case needs one media entry naming a fixture")
+    for command in case.pipeline:
+        for part in command:
+            unknown = set(PLACEHOLDER_RE.findall(part)) - PLACEHOLDERS
+            if unknown:
+                raise CaseError(f"{path}: unknown placeholder {sorted(unknown)} in {command}")
     return case
 
 
@@ -205,6 +217,33 @@ def offline_env(recorded: Path) -> Iterator[None]:
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = value
+
+
+@contextlib.contextmanager
+def record_misses() -> Iterator[list[str]]:
+    """Every offline miss of `HttpClient` while active ("GET <url>"). The scripts turn a miss
+    into an unavailable lookup (fetch item without status, archive unavailable), which can
+    leave the verdict unchanged; the runner fails the scenario on any miss instead."""
+    misses: list[str] = []
+    original = http.HttpClient._request
+
+    def spy(self: http.HttpClient, method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return original(self, method, url, *args, **kwargs)
+        except http.OfflineMissError:
+            misses.append(f"{method} {http.redact_url(url)}")
+            raise
+
+    http.HttpClient._request = spy  # type: ignore[method-assign]
+    try:
+        yield misses
+    finally:
+        http.HttpClient._request = original  # type: ignore[method-assign]
+
+
+def same(left: Any, right: Any) -> bool:
+    """JSON equality that keeps types apart (`1`, `1.0` and `true` differ)."""
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
 def call(argv: list[str]) -> str:
@@ -256,7 +295,7 @@ def check(run: Path, scenario: Scenario, report: dict[str, Any]) -> str | None:
         except (KeyError, IndexError, ValueError, TypeError) as err:
             return (f"checkpoint {point.file} {point.pointer}: expected {point.equals!r}, "
                     f"pointer does not resolve ({err})")  # fmt: skip
-        if found != point.equals:
+        if not same(found, point.equals):
             return (f"checkpoint {point.file} {point.pointer}: expected {point.equals!r}, "
                     f"found {found!r}")  # fmt: skip
     return None
@@ -276,20 +315,25 @@ def run_scenario(
             if claim.value is not None:
                 argv += ["--value", json.dumps(claim.value)]
             call(argv)
-        for command in case.pipeline:
-            call([part.format_map(values) for part in command])
+        with record_misses() as misses:
+            for command in case.pipeline:
+                call([part.format_map(values) for part in command])
         for item in scenario.evidence:
             call(evidence_argv(run, item))
         call(["board.py", "check", "--run", str(run)])
         report = json.loads(call(["board.py", "verdict", "--run", str(run), "--json"]))["result"]
     except (CommandFailedError, KeyError, ValueError) as err:
         return Outcome(scenario.id, f"command failed: {err}", None)
+    if misses:
+        return Outcome(scenario.id, f"no recording for {misses[0]} ({len(misses)} misses)", report)
     return Outcome(scenario.id, check(run, scenario, report), report)
 
 
 def run_case(case_dir: Path, keep: Path | None = None) -> list[Outcome]:
     """Replay every scenario of the case in `case_dir`; CaseError for a malformed case."""
     case = load_case(case_dir)
+    if keep is not None and keep.exists() and any(keep.iterdir()):
+        raise CaseError(f"--keep {keep}: the directory must be new or empty")
     with contextlib.ExitStack() as stack:
         work = (
             keep if keep is not None else Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -304,7 +348,9 @@ def run_case(case_dir: Path, keep: Path | None = None) -> list[Outcome]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="run_case.py", description=__doc__.split("\n\n")[0])
     parser.add_argument("case", type=Path, help="case directory, e.g. cases/ooc-0001")
-    parser.add_argument("--keep", type=Path, metavar="RUN_DIR", help="keep the runs here")
+    parser.add_argument(
+        "--keep", type=Path, metavar="RUN_DIR", help="keep the runs in this new or empty directory"
+    )
     args = parser.parse_args(argv)
     try:
         outcomes = run_case(args.case.resolve(), args.keep)
