@@ -50,7 +50,10 @@ below 0.30, the fixture is regenerated with more distinct scenes; the default is
 `<key>.json` metadata file (status, headers subset, `recorded_at`, body hash) plus a `<key>.body`
 file, keyed by request method + redacted URL + request-body hash. Secrets are never recorded.
 Format and how to record: `tests/fixtures/http/README.md`. Tests that only need a scripted
-response use `httpx.MockTransport` instead.
+response use `httpx.MockTransport` instead. The fetch tests (`tests/test_fetch.py`) serve
+synthetic pages and images from a `MockTransport`, and record them with `record_dir` into a
+temporary fixture directory that the CLI then replays offline; a body meant to be read raw (a
+compressed one) is sent as a stream, since httpx decodes a response given as `content=`.
 
 ## Property tests
 

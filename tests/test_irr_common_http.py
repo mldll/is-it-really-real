@@ -4,22 +4,28 @@ No test opens a real socket: every client gets an injected transport and resolve
 autouse fixture makes socket connections and DNS lookups fail loudly (criterion 9).
 """
 
+import gzip
 import json
 import socket
+import zlib
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpcore
 import httpx
 import pytest
 from irr_common import envelope
+from irr_common import http as http_module
 from irr_common.cli import BadInputError, ExitCode, UnavailableError
 from irr_common.http import (
     BlockedAddressError,
+    DeadlineExceededError,
     HttpClient,
     OfflineMissError,
     ResponseTooLargeError,
+    UnsupportedEncodingError,
     cache_key,
     redact_url,
 )
@@ -792,3 +798,171 @@ def test_urls_urlsplit_rejects_are_bad_input(tmp_path: Path, url: str) -> None:
     with pytest.raises(BadInputError) as info:
         client.get(url)
     assert info.value.__context__ is None
+
+
+# --- M3-02: deadline, address pinning, content encodings (B-004, B-005, B-006) --------------
+
+
+class _Stream(httpx.SyncByteStream):
+    def __init__(self, *chunks: bytes) -> None:
+        self.chunks = chunks
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield from self.chunks
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_the_deadline_covers_a_slow_body(tmp_path: Path) -> None:
+    clock = FakeClock()
+
+    class SlowStream(httpx.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            for _ in range(5):
+                clock.now += 20
+                yield b"x" * 10
+
+    server = Server(httpx.Response(200, stream=SlowStream()))
+    client = make_client(tmp_path, server.transport, clock=clock, deadline_s=60)
+    with pytest.raises(DeadlineExceededError) as exc:
+        client.get("https://example.org/slow")
+    assert exc.value.code == 3
+    assert client.log.requests[-1].status is None  # the failed call is logged
+
+
+def test_the_deadline_covers_redirect_hops(tmp_path: Path) -> None:
+    clock = FakeClock()
+
+    def hop(request: httpx.Request) -> httpx.Response:
+        clock.now += 40
+        return httpx.Response(302, headers={"location": "https://example.org/next"})
+
+    server = Server(hop, hop, ok())
+    client = make_client(tmp_path, server.transport, clock=clock, deadline_s=60)
+    with pytest.raises(DeadlineExceededError):
+        client.get("https://example.org/start")
+
+
+def test_a_fast_call_is_within_the_deadline(tmp_path: Path) -> None:
+    client = make_client(tmp_path, Server(ok()).transport, clock=FakeClock(), deadline_s=60)
+    assert client.get("https://example.org/a").content == b"hello"
+
+
+def test_each_hop_pins_the_address_it_checked(tmp_path: Path) -> None:
+    answers = iter([[PUBLIC_IP], ["93.184.215.15"]])
+    calls: list[str] = []
+
+    def resolver(host: str) -> list[str]:
+        calls.append(host)
+        return next(answers)
+
+    server = Server(httpx.Response(302, headers={"location": "https://b.example.org/x"}), ok())
+    client = make_client(tmp_path, server.transport, resolver=resolver)
+    client.get("https://a.example.org/x")
+    assert calls == ["a.example.org", "b.example.org"]  # one lookup per hop, never a second one
+    assert client._pins == {"a.example.org": PUBLIC_IP, "b.example.org": "93.184.215.15"}
+
+
+class RecordingBackend(httpcore.NetworkBackend):
+    def __init__(self) -> None:
+        self.connected: list[tuple[str, int]] = []
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.NetworkStream:
+        self.connected.append((host, port))
+        raise httpcore.ConnectError("test backend")
+
+
+def test_the_pinning_backend_connects_to_the_pinned_address_only() -> None:
+    inner = RecordingBackend()
+    backend = http_module._PinningBackend({"example.org": PUBLIC_IP}, inner)
+    with pytest.raises(httpcore.ConnectError):
+        backend.connect_tcp("Example.ORG.", 443)
+    assert inner.connected == [(PUBLIC_IP, 443)]
+    with pytest.raises(httpcore.ConnectError, match="no checked address"):
+        backend.connect_tcp("rebound.example.org", 443)
+    assert inner.connected == [(PUBLIC_IP, 443)]
+
+
+def test_a_rebinding_answer_after_the_check_is_never_used(tmp_path: Path) -> None:
+    """The resolver is asked once per hop; its first answer is public, a later one private.
+    The default transport would connect to the pinned public address (the backend test above),
+    and no second lookup happens that could return the private one."""
+    answers = iter([[PUBLIC_IP], ["10.0.0.5"]])
+    server = Server(ok())
+    client = make_client(tmp_path, server.transport, resolver=lambda host: next(answers))
+    client.get("https://example.org/a")
+    assert client._pins == {"example.org": PUBLIC_IP}
+    assert next(answers) == ["10.0.0.5"]  # never consumed by the client
+
+
+def test_the_default_transport_uses_the_pinning_backend(tmp_path: Path) -> None:
+    client = HttpClient(tmp_path / "cache", offline=False)
+    pool = client._http()._transport._pool  # type: ignore[attr-defined]  # httpx internals, read in a test
+    assert isinstance(pool._network_backend, http_module._PinningBackend)
+
+
+@pytest.mark.parametrize("encoding", ["br", "zstd", "gzip, br", "compress"])
+def test_other_content_encodings_are_refused(tmp_path: Path, encoding: str) -> None:
+    server = Server(
+        httpx.Response(200, stream=_Stream(b"x"), headers={"content-encoding": encoding})
+    )
+    client = make_client(tmp_path, server.transport)
+    with pytest.raises(UnsupportedEncodingError) as exc:
+        client.get("https://example.org/a")
+    assert exc.value.code == 4
+
+
+def test_a_compressed_body_cannot_expand_past_the_limit(tmp_path: Path) -> None:
+    bomb = gzip.compress(b"\0" * 5_000_000)
+    assert len(bomb) < 10_000
+    server = Server(httpx.Response(200, stream=_Stream(bomb), headers={"content-encoding": "gzip"}))
+    client = make_client(tmp_path, server.transport, max_bytes=1_000_000)
+    with pytest.raises(ResponseTooLargeError):
+        client.get("https://example.org/bomb")
+
+
+@pytest.mark.parametrize(
+    ("encoding", "pack"),
+    [
+        ("gzip", gzip.compress),
+        ("x-gzip", gzip.compress),
+        ("deflate", zlib.compress),
+        ("deflate", lambda data: zlib.compress(data)[2:-4]),  # raw deflate
+        ("identity", lambda data: data),
+    ],
+)
+def test_gzip_and_deflate_are_decoded_in_chunks(
+    tmp_path: Path, encoding: str, pack: Callable[[bytes], bytes]
+) -> None:
+    data = bytes(range(256)) * 400
+    packed = pack(data)
+    chunks = [packed[i : i + 100] for i in range(0, len(packed), 100)]
+    server = Server(
+        httpx.Response(200, stream=_Stream(*chunks), headers={"content-encoding": encoding})
+    )
+    client = make_client(tmp_path, server.transport)
+    assert client.get("https://example.org/a").content == data
+
+
+def test_a_corrupt_compressed_body_is_unavailable(tmp_path: Path) -> None:
+    server = Server(
+        httpx.Response(
+            200, stream=_Stream(b"not gzip at all"), headers={"content-encoding": "gzip"}
+        )
+    )
+    client = make_client(tmp_path, server.transport)
+    with pytest.raises(UnavailableError):
+        client.get("https://example.org/a")

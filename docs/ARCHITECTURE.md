@@ -80,7 +80,7 @@ irr-runs/<run-id>/
     thumbs/<sha8>.jpg        # per subject: thumbnail for people to look at (not an output envelope)
     keyframes/<sha8>/        # per video subject (first 8 hex of its sha256): keyframes.json, kf-NNNN.png
   search/                    # revsearch-<engine|links>-<sha8>.json (irr.revsearch/1), upload/<sha8>.jpg (metadata-free copy), imported/<sha256>.txt (result lists)
-  pages/                     # <sha>.html (raw), <sha>.txt (visible text), <sha>.meta.json
+  pages/                     # fetch-<sha8>.json (irr.fetch/1), <sha256>-<url8>.html (raw), .txt (visible text), images/<sha256>-<url8>.<ext>
   match/                     # match.json, diffs/
   timeline/                  # firstseen.json
   forensics/                 # forensics.json, heatmaps/
@@ -135,7 +135,10 @@ skills/is-it-really-real/
       c2pa_read.py           # C2PA manifest store read and validated offline (c2pa-python) (M2-03)
       jpegfp.py              # JPEG segments, quantisation tables, IJG quality, hints; stdlib only (M2-04)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
-      http.py                # cached HTTP client with offline replay           (M0-04)
+      http.py                # cached HTTP client with offline replay, deadline, address pinning, bounded decoding (M0-04, M3-02)
+      robots.py              # robots.txt rules (RFC 9309) for fetched URLs      (M3-02)
+      visible_text.py        # visible text and page facts of HTML, stdlib parser (M3-02)
+      fetch_model.py         # fetch result models, pydantic only (board loads them) (M3-02)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
       board_store.py         # board.json load/save with revision check; subject file lookup (M1-01, M2-05)
       board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes, traced outputs (M1-02, M1-04, M2-11)
@@ -151,7 +154,8 @@ skills/is-it-really-real/
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without
 installation. Tests do the same through `tests/conftest.py`.
 
-`irr_common` currently imports only the standard library, pydantic and httpx, plus tldextract in
+`irr_common` currently imports only the standard library, pydantic and httpx (and httpcore, its
+connection layer, in `http.py` for address pinning), plus tldextract in
 `origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, Pillow in `metadata.py`, and
 c2pa-python in `c2pa_read.py` (`tests/test_irr_common_imports.py`), so every script can import it
 with a small PEP 723 header.
@@ -175,7 +179,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
 | `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision); no browser automation (ADR-0014) | API mode only (opt-in upload) | M3 | in progress (manual mode M3-01; API mode M3-05) |
-| `fetch.py` | Fetch pages safely, strip hidden text, extract dates, archive snapshots | yes | M3 | planned |
+| `fetch.py` | Fetch pages and images safely (robots.txt, limits, no private addresses): raw body, visible text, stated dates, credits, AI statements, image metadata (`irr.fetch/1`, ADR-0015) | yes | M3 | done |
 | `match.py` | Rank candidates against the subject; classify identical/near-duplicate/crop/edited/different; diff masks | no | M3 | planned |
 | `firstseen.py` | Build a dated timeline from page metadata and web archive captures | yes | M3 | planned |
 | `forensics.py` | Error level analysis, noise residual, JPEG double compression, copy-move | no | M4 | planned |

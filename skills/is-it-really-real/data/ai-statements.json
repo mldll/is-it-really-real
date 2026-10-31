@@ -1,0 +1,32 @@
+{
+  "schema": "irr.text-rules/1",
+  "version": 1,
+  "source": "docs/decisions/0016-matching-timeline-and-provenance-tags.md, section 3 (project data)",
+  "rules": [
+    {
+      "id": "ai-generated",
+      "pattern": "ai[- ]generated\\b",
+      "negations": ["\\bnot\\b", "\\bno\\b", "\\bnever\\b", "\\bisn'?t\\b", "\\bwasn'?t\\b", "\\bfalsely\\b", "\\bfake claims? that\\b"]
+    },
+    {
+      "id": "generated-with-ai",
+      "pattern": "generated (?:with|by|using) (?:an? )?ai\\b",
+      "negations": ["\\bnot\\b", "\\bnever\\b", "\\bisn'?t\\b", "\\bwasn'?t\\b", "\\bfalsely\\b"]
+    },
+    {
+      "id": "made-with-ai",
+      "pattern": "made with ai\\b",
+      "negations": ["\\bnot\\b", "\\bnever\\b", "\\bisn'?t\\b", "\\bwasn'?t\\b", "\\bfalsely\\b"]
+    },
+    {
+      "id": "created-with-tool",
+      "pattern": "(?:created|made|generated) (?:with|using|by|in) (?:midjourney|dall[·.\\- ]?e|stable diffusion|adobe firefly|firefly|sora|imagen|flux)\\b",
+      "negations": ["\\bnot\\b", "\\bnever\\b", "\\bisn'?t\\b", "\\bwasn'?t\\b", "\\bfalsely\\b"]
+    },
+    {
+      "id": "platform-ai-label",
+      "pattern": "(?:ai info|altered or synthetic content|ai-generated content|imagined with ai)\\b",
+      "negations": ["\\bnot\\b", "\\bno\\b"]
+    }
+  ]
+}
