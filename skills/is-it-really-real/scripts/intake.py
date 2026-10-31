@@ -182,8 +182,9 @@ def generative_edit(c2pa: C2paResult) -> bool:
     (`compositeWithTrainedAlgorithmicMedia`), or an action other than `c2pa.created` with an
     AI-generated one (`trainedAlgorithmicMedia`). Any manifest of the store, whatever its
     validation state: the record says what was signed, not by whom it can be trusted.
-    `intake.json` stores the signed actions, not this flag; a future `C2PA_AI_EDIT` tag (backlog
-    B-049) is to derive the edit from them the same way.
+    `intake.json` stores the signed actions, not this flag. The `C2PA_AI_EDIT` gate tag
+    (`irr_common.gates.intake`) derives the edit the same way but also needs a trusted, whole
+    store and a healthy chain; this flag alone is not that tag.
     """
     return generative_edit_in([m for m in (c2pa.active, *c2pa.ingredients) if m is not None])
 

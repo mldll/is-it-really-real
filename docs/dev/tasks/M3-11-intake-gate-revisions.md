@@ -107,6 +107,11 @@ certificates (section 6), region or size conditions for `C2PA_AI_EDIT`.
 - `normalise_source_type` lives in `irr_common/untrusted.py` and is ASCII-only: the scheme and
   host match case-insensitively, the term keeps its case, and a value with any non-ASCII
   character is left as written (so `ſ`/`ı` cannot fold into an IPTC term; auditor finding).
+- Reviewer finding (fixed): `normalise_source_type` no longer strips the value, so padding or
+  control characters around a capture type are refused as before instead of folded into
+  `digitalCapture` (`test_padded_source_types_are_not_normalised`).
+- AC 8: the video fixture carries the zero "not set" QuickTime date, so the tests make an ffmpeg
+  copy with `creation_time` set; a zero date is skipped.
 - `c2pa_read` applies template defaults (by action name or `*`) to actions without their own
   `digitalSourceType`, so a template-typed generative edit is seen (auditor finding).
 - `ingredient_failure_codes` is the union of `validation_results.activeManifest.failure`,
@@ -145,3 +150,11 @@ certificates (section 6), region or size conditions for `C2PA_AI_EDIT`.
 - An unsigned XMP `compositeWithTrainedAlgorithmicMedia` declaration gives no tag (only
   `META_AI` for AI-generated types); decide at M6-05 whether an unsigned edit declaration should
   appear as a note.
+- `validation_status` of an ingredient manifest is read as failures even next to
+  `validation_results`; check against the M3-08 real files that the SDK puts no success codes
+  there (safe direction: a success code would only withhold a tag).
+- `intake.generative_edit_in` duplicates `gates.intake._generative_edit`; share one helper. The
+  `intake.md` row "on the provenance chain" does not say whether `C2PA_AI_EDIT` follows (trust,
+  chain health); consider naming the tag outcome there.
+- A template whose `action` is not a string acts as a `*` default (only adds types, so safe);
+  document it in `c2pa_read`.

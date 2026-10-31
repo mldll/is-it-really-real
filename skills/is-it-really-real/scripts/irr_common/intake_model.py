@@ -282,10 +282,12 @@ def signed_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime,
 
     These are the `when` of every `c2pa.created` action and the EXIF assertion's
     `DateTimeOriginal`, the latter combined with `OffsetTimeOriginal` when it is in EXIF form
-    (`YYYY:MM:DD HH:MM:SS`). A time without a zone, with an offset outside RFC 3339 (minutes
-    above 59, hours above 23), or that does not parse is left out (never raised), in manifest
-    order. A time is what the signing device's clock said, not proof of when the picture was
-    taken unless the signer is trusted, and an empty list says nothing about the capture time.
+    (`YYYY:MM:DD HH:MM:SS`); a `DateTimeOriginal` with its own zone that disagrees with
+    `OffsetTimeOriginal` is left out (B-061). A time without a zone, with an offset outside
+    RFC 3339 (minutes above 59, hours above 23), or that does not parse is left out (never
+    raised), in manifest order. A time is what the signing device's clock said, not proof of
+    when the picture was taken unless the signer is trusted, and an empty list says nothing
+    about the capture time.
     """
     return [span for span in map(_span, _capture_texts(summary)) if span is not None]
 

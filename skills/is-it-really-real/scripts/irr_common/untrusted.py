@@ -112,10 +112,12 @@ def normalise_source_type(value: str) -> str:
 
     `http` or `https`, any case in the scheme and host part, a trailing slash, and a bare term
     (`trainedAlgorithmicMedia`) all give that form; the term keeps its case (IPTC terms are
-    case-sensitive). A value of another vocabulary is returned unchanged, so it stays visible
-    and, not being a known type, blocks the capture tag.
+    case-sensitive). Nothing else is folded: surrounding whitespace or control characters leave
+    the value as written (refused by `SOURCE_TYPE_RE` downstream). A value of another
+    vocabulary is returned unchanged, so it stays visible and, not being a known type, blocks
+    the capture tag.
     """
-    match = _IPTC_SPELLING.fullmatch(value.strip()) if value.isascii() else None
+    match = _IPTC_SPELLING.fullmatch(value) if value.isascii() else None
     if match is None:
         return value
     return IPTC_SOURCE_TYPE_PREFIX + match.group(1)

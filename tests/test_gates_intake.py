@@ -49,6 +49,7 @@ from irr_common.intake_model import EARTH_RADIUS_M, C2paManifestSummary, C2paRes
 from irr_common.intake_model import signed_capture_spans as capture_spans
 from irr_common.intake_model import signed_capture_times as capture_times
 from irr_common.rundir import RunDir
+from irr_common.untrusted import normalise_source_type
 
 from tests.conftest import SCRIPTS_DIR, write_test_output
 from tests.fixtures.c2pa_fixtures import (
@@ -1319,6 +1320,14 @@ def test_reader_normalises_source_type_spellings(spelling: str) -> None:
     store_ = summarised([("c2pa.created", spelling)])
     assert store_["source_types"] == [AI]
     assert store_["active"]["actions"][0]["digital_source_type"] == AI
+
+
+@pytest.mark.parametrize("padded", [" digitalCapture", "\x1fdigitalCapture\n", CAPTURE + " "])
+def test_padded_source_types_are_not_normalised(padded: str) -> None:
+    """Only the spellings ADR-0017 section 1 lists are folded; padding is not one of them."""
+    assert normalise_source_type(padded) == padded
+    store_ = summarised([("c2pa.created", padded)])
+    assert CAPTURE not in store_["source_types"]
 
 
 def test_recorded_failures_of_a_manifest_less_ingredient_are_kept() -> None:
