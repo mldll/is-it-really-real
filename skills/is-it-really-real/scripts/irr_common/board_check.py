@@ -27,15 +27,18 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from irr_common.board_evidence import (
     CitedFileError,
     ComputedSourceError,
+    OriginRuleError,
     check_board_output,
     check_computed_source,
-    check_declared_origin,
+    check_item_origin,
+    check_merge_source,
     check_pointer,
     check_quote,
     envelope_schema,
     family_splits,
     needs_content,
     read_cited_file,
+    required_origin,
     resolve_cited_file,
 )
 from irr_common.board_gates import evaluate_gate_bytes
@@ -68,6 +71,9 @@ ViolationCode = Literal[
     "TARGET_UNKNOWN",
     "MERGE_FILE_MISSING",
     "MERGE_FILE_CHANGED",
+    "MERGE_UNSUPPORTED",
+    "READ_NOT_FETCHED",
+    "ORIGIN_UNRESOLVED",
     "GATES_CHANGED",
 ]
 WarningCode = Literal[
@@ -88,18 +94,21 @@ _CONTEXT_KINDS = frozenset({"time", "place", "event"})
 class CheckIssue(BaseModel):
     """One finding of `check`: a `violation` (exit 1, `verdict` refuses) or a `warning`.
 
-    `evidence_id` names the evidence item the issue is about, or is None for the board, a claim
-    or an origin merge (named in `message`). Violation codes: `FILE_MISSING`, `FILE_CHANGED`,
+    `evidence_id` names the evidence item the issue is about, or is None for the board, a claim or
+    an origin merge (named in `message`). Violation codes: `FILE_MISSING`, `FILE_CHANGED`,
     `FILE_OUTSIDE_RUN`, `POINTER_UNRESOLVED`, `QUOTE_MISSING`, `COMPUTED_NOT_OUTPUT`,
     `OUTPUT_UNTRACED`, `FAMILY_UNDECLARED`, `ORIGIN_MISMATCH`, `SCHEMA_CHANGED`,
     `BOARD_OUTPUT_CITED`, `FAMILY_SPLIT`, `TARGET_UNKNOWN`, `MERGE_FILE_MISSING`,
-    `MERGE_FILE_CHANGED`, `GATES_CHANGED` (a merge file reached through a link is
-    `FILE_OUTSIDE_RUN` without an evidence ID). Warning
-    codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
+    `MERGE_FILE_CHANGED`, `MERGE_UNSUPPORTED` (the merge's cited object does not link its two
+    origins), `READ_NOT_FETCHED` (a `read` item cites neither a fetched `.txt` nor an allowed
+    recorded output), `ORIGIN_UNRESOLVED` (the cited object or fetched file gives no origin),
+    `GATES_CHANGED` (a merge file reached through a link is `FILE_OUTSIDE_RUN` without an evidence
+    ID). Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
     `STRENGTH_CLAMPED`, `PREDICATE_ERROR` (the item's gate tags are unknown: the verdict is
-    `UNVERIFIED`, ADR-0012), `UNTRACED_ENVELOPE` (an envelope of a schema with predicates that
-    is not a traced output of this run: no gate tags, known to be none). Messages may quote
-    board fields (paths, origins).
+    `UNVERIFIED`, ADR-0012; also an item that had a predicate error when added and whose cited
+    output no longer traces, ADR-0015 section 7), `UNTRACED_ENVELOPE` (an envelope of a schema with
+    predicates that is not a traced output of this run: no gate tags, known to be none). Messages
+    may quote board fields (paths, origins).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -208,9 +217,20 @@ def _check_evidence(
     except BadInputError as err:
         issues.append(_violation("BOARD_OUTPUT_CITED", eid, err.message))
     try:
-        check_declared_origin(schema, item.origin, canonical)
-    except BadInputError as err:
-        issues.append(_violation("ORIGIN_MISMATCH", eid, err.message))
+        expected = required_origin(
+            run,
+            kind=item.kind,
+            canonical=canonical,
+            sha256=sha256,
+            data=data,
+            schema=schema,
+            pointer=item.pointer,
+        )
+        check_item_origin(expected, item.origin, canonical, item.kind)
+    except OriginRuleError as err:
+        issues.append(_violation(err.violation, eid, err.message))
+    except BadInputError as err:  # malformed fetch outputs: no origin can be derived
+        issues.append(_violation("ORIGIN_UNRESOLVED", eid, err.message))
     if data is not None:
         if item.kind == "computed":
             try:
@@ -231,6 +251,16 @@ def _check_evidence(
         gate_tags = gates.tags
         issues.extend(_warning("UNTRACED_ENVELOPE", eid, n) for n in gates.notes)
         issues.extend(_warning("PREDICATE_ERROR", eid, w) for w in gates.warnings)
+        if item.predicate_error_at_add and gates.notes and not gates.warnings:
+            # ADR-0015 section 7: an upstream re-run must not turn unknown tags into none.
+            issues.append(
+                _warning(
+                    "PREDICATE_ERROR",
+                    eid,
+                    f"{eid}: predicate error when added; the cited output no longer traces: "
+                    "start a new run",
+                )
+            )
     stored = frozenset(item.gate_tags)
     if stored != gate_tags:
         issues.append(
@@ -250,10 +280,12 @@ def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssu
     what = f"merge {number} ({merge.from_} copies {merge.into})"
     try:
         path, canonical = resolve_cited_file(run, merge.file)
-        sha256, _ = read_cited_file(path, canonical, keep=False)
+        sha256, data = read_cited_file(path, canonical, keep=False, keep_small=True)
     except CitedFileError as err:
         code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "MERGE_FILE_MISSING"
         return [_violation(code, None, f"{what}: {err.message}")]
+    except RefusedError as err:  # a JSON document over the size limit
+        return [_violation("MERGE_UNSUPPORTED", None, f"{what}: {err.message}")]
     except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
         return [_violation("MERGE_FILE_MISSING", None, f"{what}: {err.message}")]
     if sha256 != merge.file_sha256:
@@ -262,6 +294,18 @@ def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssu
                 "MERGE_FILE_CHANGED", None, f"{what}: {merge.file} changed since it was cited"
             )
         ]
+    try:
+        check_merge_source(
+            run,
+            canonical=canonical,
+            sha256=sha256,
+            data=data,
+            pointer=merge.pointer,
+            into=merge.into,
+            from_=merge.from_,
+        )
+    except BadInputError as err:
+        return [_violation("MERGE_UNSUPPORTED", None, f"{what}: {err.message}")]
     return []
 
 

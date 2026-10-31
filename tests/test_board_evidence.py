@@ -32,10 +32,11 @@ from irr_common.cli import BadInputError, run_main
 from irr_common.hashing import sha256_file
 from irr_common.rundir import RunDir
 
-from tests.conftest import record_test_file, write_test_output
+from tests.conftest import record_fetched_text, record_test_file, write_test_output
 
 QUOTE = "the photo was taken on 1 March 2026"
 PAGE_TEXT = f"Local news. Residents said {QUOTE} near the bridge.\n"
+PAGE_URL = "https://www.news.example.co.uk/a"
 
 
 def cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
@@ -75,8 +76,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
         capsys,
     )
     assert code == 0, err
-    (run.path / "pages").mkdir()
-    (run.path / "pages" / "abc.txt").write_text(PAGE_TEXT, encoding="utf-8")
+    record_fetched_text(run, PAGE_URL, PAGE_TEXT, rel="pages/abc.txt")
     (run.path / "pages" / "abc.html").write_text(f"<p>{PAGE_TEXT}</p>", encoding="utf-8")
     record_test_file(
         run,
@@ -180,7 +180,7 @@ def test_each_kind_is_added_with_ids_hashes_and_caps(
                 "--kind": "inferred",
                 "--strength": "2",
                 "--file": "pages/abc.txt",
-                "--origin": "agent",
+                "--origin": None,  # derived from the fetch: a fetched file's origin wins
                 "--quote": None,
                 "--target": "H:authentic",
             },

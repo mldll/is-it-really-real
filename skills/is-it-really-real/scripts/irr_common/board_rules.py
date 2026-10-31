@@ -1,13 +1,13 @@
 """Rules that derive results from the board: origins, independence, scoring, statuses, verdict.
 
-Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved
-to canonical origins (union-find), items are grouped by `(target, direction, canonical origin,
-group_label)` (the cited schema for schemas that measure the subject, else family-or-kind,
-`group_keys`), each group counts once with its maximum strength, and
-detector output shares the aggregate cap (`score_targets`, and exactly as
-`likelihood_ratios`). `derive_verdict` turns the ratios and the gate tags of gate items
-(section 8.0) into the integrity status, claim statuses, verdict and confidence; while any item
-has a predicate error (its tags are unknown) the verdict is `UNVERIFIED` (8.3 step 0, ADR-0012).
+Implements EVIDENCE-RULES sections 4-6 and 8 on a validated `Board`: origin merges are resolved to
+canonical origins (union-find) for supporting items only, items are grouped by `(target, direction,
+counted origin, group_label)` (the cited schema for schemas that measure the subject or resolve an
+origin, else family-or-kind, `group_keys`), each group counts once with its maximum strength, and
+detector output shares the aggregate cap (`score_targets`, and exactly as `likelihood_ratios`).
+`derive_verdict` turns the ratios and the gate tags of gate items (section 8.0) into the integrity
+status, claim statuses, verdict and confidence; while any item has a predicate error (its tags are
+unknown) the verdict is `UNVERIFIED` (8.3 step 0, ADR-0012).
 
 Every function here is pure and depends only on the board's content and the origins declared
 per schema (`board_gates.origin_group`), never on the order of its lists (invariant I4). The
@@ -48,6 +48,7 @@ __all__ = [
     "Verdict",
     "VerdictReport",
     "canonical_origins",
+    "counted_origin",
     "derive_verdict",
     "group_keys",
     "group_label",
@@ -77,7 +78,8 @@ _KIND_ORDER: dict[str, int] = {
 class GroupContribution(BaseModel):
     """One group of items that are not independent of each other, and what it adds.
 
-    `origin` is the canonical origin, `family_or_kind` the grouping label (`group_label`),
+    `origin` is the counted origin (canonical for supporting items, `counted_origin`),
+    `family_or_kind` the grouping label (`group_label`),
     `kind` the kind of the group's strongest item (`_KIND_ORDER` breaks ties), `strength` the
     group's maximum strength after kind caps. `contribution` is the signed natural log of that
     strength (negative for `contradicts`), except that its detector part is scaled down when
@@ -174,12 +176,20 @@ def group_label(item: Evidence) -> str:
     return item.kind
 
 
+def counted_origin(item: Evidence, canon: Mapping[str, str]) -> str:
+    """The origin an item counts under: its canonical origin (`canonical_origins`) when it
+    supports its target, its own origin when it contradicts it. Merges apply to supporting
+    items only (ADR-0015 section 5): a copy of the same picture does not show that two sites
+    copied each other's statement, so a merge never weakens a contradiction."""
+    return canon.get(item.origin, item.origin) if item.direction == "supports" else item.origin
+
+
 def group_keys(board: Board) -> dict[str, tuple[str, Direction, str, str]]:
-    """Map every evidence ID to its group key `(target, direction, canonical origin,
-    group_label)` (section 5); items with the same key are one group."""
+    """Map every evidence ID to its group key `(target, direction, counted origin,
+    group_label)` (section 5, `counted_origin`); items with the same key are one group."""
     canon = canonical_origins(board)
     return {
-        item.id: (item.target, item.direction, canon[item.origin], group_label(item))
+        item.id: (item.target, item.direction, counted_origin(item, canon), group_label(item))
         for item in board.evidence
     }
 
@@ -291,7 +301,8 @@ def likelihood_ratios(board: Board) -> dict[str, Fraction]:
 def score_targets(board: Board) -> dict[str, TargetScore]:
     """Score every target of the board (section 6), in `_targets` order.
 
-    Items are grouped by `(target, direction, canonical origin, group_label)`; a group counts
+    Items are grouped by `(target, direction, counted origin, group_label)` (merges apply to
+    supporting items only, `counted_origin`); a group counts
     once with its maximum strength (already capped by kind at intake), as `ln(strength)` for
     `supports` and `-ln(strength)` for `contradicts`. The detector parts of the groups
     (`_split`) share the aggregate cap per target and direction. Sums and the cap are computed
@@ -363,6 +374,8 @@ Confidence = Literal["high", "medium", "none"]
 GATE_KINDS: frozenset[EvidenceKind] = frozenset({"computed", "read"})
 _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_MATCH)
 _AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI)
+# 8.1 step 2: origins of outside sources, the only ones that corroborate META_AI (ADR-0015).
+_OUTSIDE = ("domain:", "account:", "service:")
 # 8.1 step 1: tags that conflict with C2PA_CAPTURE (unsigned META_AI too, ADR-0008).
 _CONFLICT_AI_TAGS = (*_AI_STRONG_TAGS, GateTag.META_AI)
 _AUTH_TAGS = (GateTag.C2PA_CAPTURE, GateTag.ORIGIN_TRACED)
@@ -396,10 +409,10 @@ class GateUse(BaseModel):
 
     `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
     strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
-    `origins` are their canonical origins. `corroborated_by` is used by `META_AI` only: the
-    other supporting gate items for `H:ai_generated` whose canonical origin differs from that of
-    every `META_AI` item (8.1 step 2). A gate use says which files the rules relied on, not that
-    they are right.
+    `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by `META_AI`
+    only: the other supporting gate items for `H:ai_generated` from an outside source whose
+    canonical origin differs from that of every `META_AI` item (8.1 step 2). A gate use says which
+    files the rules relied on, not that they are right.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -501,8 +514,11 @@ class _View:
     def carrying(self, items: Iterable[Evidence], tag: GateTag) -> list[Evidence]:
         return [e for e in items if tag in self.tags_of(e)]
 
+    def origin_of(self, item: Evidence) -> str:
+        return counted_origin(item, self.canon)
+
     def origins(self, items: Iterable[Evidence]) -> list[str]:
-        return sorted({self.canon[e.origin] for e in items})
+        return sorted({self.origin_of(e) for e in items})
 
     def use(
         self,
@@ -576,10 +592,16 @@ def _ai_generated(view: _View) -> _Check:
     items = view.gate_items(target, "supports")
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
     meta = view.carrying(items, GateTag.META_AI)
-    # Corroboration (ADR-0013 section 7): a supporting gate item whose canonical origin differs
-    # from that of every META_AI item; a second reading of the same file or subject never counts.
+    # Corroboration (ADR-0013 section 7, ADR-0015 section 6): a supporting gate item from an
+    # outside source (`domain:`, `account:` or `service:`) whose canonical origin differs from
+    # that of every META_AI item; the subject, the agent's own notes or a second reading of the
+    # same file never count.
     meta_origins = set(view.origins(meta))
-    others = [e for e in items if view.canon[e.origin] not in meta_origins]
+    others = [
+        e
+        for e in items
+        if view.origin_of(e) not in meta_origins and view.origin_of(e).startswith(_OUTSIDE)
+    ]
     if meta and others:
         uses.append(view.use(target, GateTag.META_AI, meta, others))
     missing: list[str] = []
@@ -587,12 +609,13 @@ def _ai_generated(view: _View) -> _Check:
         text = (
             "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
             "1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another "
-            "supporting gate item from a canonical origin that no META_AI item has"
+            "supporting gate item from an outside source (domain:, account: or service:) whose "
+            "canonical origin no META_AI item has"
         )
         if meta:
             text += (
-                f" (META_AI on {', '.join(_ids(meta))} has none from an origin other than "
-                f"{', '.join(sorted(meta_origins))})"
+                f" (META_AI on {', '.join(_ids(meta))} has none from an outside origin other "
+                f"than {', '.join(sorted(meta_origins))})"
             )
         missing.append(text)
     if view.ratio(target) < _TEN:

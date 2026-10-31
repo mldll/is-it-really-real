@@ -7,7 +7,13 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from irr_common.cli import BadInputError, RefusedError
-from irr_common.textnorm import MAX_TEXT_BYTES, normalize_text, quote_in_file
+from irr_common.textnorm import (
+    MAX_TEXT_BYTES,
+    normalize_text,
+    quote_in_bytes,
+    quote_in_file,
+    quote_letters,
+)
 
 PAGE = (
     "Local news, 2 March.\n\nResidents said \u201cthe  street was\tflooded\u201d on "
@@ -249,3 +255,42 @@ def test_plain_json_is_searched_whole(tmp_path: Path) -> None:
     path = tmp_path / "plain.json"
     path.write_text(json.dumps({"params": "The photo was taken in 2019."}), encoding="utf-8")
     assert quote_in_file(path, "The photo was taken")
+
+
+# --- ADR-0015 section 8 (M3-09, B-040): superscripts kept, letters and digits counted ----------
+
+
+def test_superscripts_are_not_folded_into_digits() -> None:
+    assert normalize_text("10²") == "10²"
+    page = "It rose by 10² metres.".encode()
+    assert not quote_in_bytes(page, "p.txt", "by 102 metres")
+    assert quote_in_bytes(page, "p.txt", "by 10² metres")
+
+
+FULL_WIDTH_102 = "".join(chr(0xFF10 + d) for d in (1, 0, 2))
+FULL_WIDTH_LETTERS = "".join(chr(0xFF21 + i) for i in range(8))  # A to H, full width
+
+
+def test_full_width_digits_still_match() -> None:
+    assert normalize_text(FULL_WIDTH_102) == "102"
+    assert quote_in_bytes(f"Road {FULL_WIDTH_102} is closed.".encode(), "p.txt", "Road 102 is")
+
+
+@pytest.mark.parametrize("kept", ["½", "①", "₂", "¹"])
+def test_other_no_characters_are_kept(kept: str) -> None:
+    assert normalize_text(f"a{kept}b") == f"a{kept}b"
+
+
+@pytest.mark.parametrize(
+    ("quote", "letters"),
+    [
+        ("!!!!!!!!", 0),
+        ("a b c d e f g", 7),
+        ("​a​b​c​d​e​f​g​", 7),
+        ("ab²cd³ef¹gh", 8),
+        (FULL_WIDTH_LETTERS, 8),
+        ("1 March 26", 8),
+    ],
+)
+def test_the_quote_minimum_counts_letters_and_digits(quote: str, letters: int) -> None:
+    assert quote_letters(quote) == letters

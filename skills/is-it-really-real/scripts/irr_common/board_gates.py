@@ -27,6 +27,11 @@ Each output schema also declares, next to its predicates, the method families it
 only the subject, the origin every item citing it must carry and the group it counts in
 (`register_origin`, EVIDENCE-RULES section 5). Test schemas without a declaration accept any
 family and origin; a production schema without declared families cannot be cited as `computed`.
+A schema whose objects record a source URL registers an origin resolver instead of a declared
+origin (`register_origin_resolver`: the object at an item's pointer gives the origin the item
+must carry, ADR-0015 section 3), and may register merge links (`register_merge_links`: the
+origin pairs one object shows to be one source, section 5). `read` items never cite the board's
+own schemas nor `READ_REFUSED_SCHEMAS` (section 2).
 
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
@@ -49,10 +54,11 @@ from irr_common.board_model import FAMILY_MAX, FAMILY_RE, Board, ClaimValue, Evi
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import SCHEMA_RE, parse_any_envelope
 from irr_common.jsonpointer import PointerError, resolve_pointer
-from irr_common.origin import check_origin
+from irr_common.origin import check_origin, normalize_origin
 from irr_common.rundir import RunDir
 
 __all__ = [
+    "READ_REFUSED_SCHEMAS",
     "TEST_SCHEMA_PREFIX",
     "GateContext",
     "GateEvaluation",
@@ -65,16 +71,27 @@ __all__ = [
     "declared_origin",
     "evaluate_gate_bytes",
     "evaluate_gates",
+    "has_origin_resolver",
+    "merge_links",
     "origin_group",
+    "read_citable",
     "register_families",
     "register_gate",
+    "register_merge_links",
     "register_origin",
+    "register_origin_resolver",
     "registered_schemas",
+    "resolve_origin",
     "strict_gates_for_tests",
     "untraced_reason",
 ]
 
 TEST_SCHEMA_PREFIX = "irr.test/"
+# ADR-0015 section 2: their strings are URLs the agent chose, engine reports or page excerpts,
+# so a quote of them would give an agent-chosen string an outside origin.
+READ_REFUSED_SCHEMAS = frozenset(
+    {"irr.revsearch/1", "irr.fetch/1", "irr.match/1", "irr.firstseen/1"}
+)
 
 
 @dataclass(frozen=True)
@@ -102,6 +119,10 @@ class GateContext:
 
 
 GatePredicate = Callable[[GateContext], frozenset[GateTag]]
+# (document, target_object, pointer) -> origin key or None; both read-only views (`_freeze`).
+OriginResolver = Callable[[Mapping[str, Any], Any, str | None], str | None]
+# (document, target_object, pointer) -> the origin pairs the object links.
+MergeLinker = Callable[[Mapping[str, Any], Any, str | None], frozenset[frozenset[str]]]
 
 
 @dataclass(frozen=True)
@@ -130,6 +151,9 @@ _REGISTRY: dict[str, list[GatePredicate]] = {}
 _FAMILIES: dict[str, frozenset[str]] = {}
 # schema -> (origin its evidence must carry, schema whose group it counts in)
 _ORIGINS: dict[str, tuple[str, str]] = {}
+# schema -> (resolver, schema whose group its items count in)
+_RESOLVERS: dict[str, tuple[OriginResolver, str]] = {}
+_MERGE_LINKS: dict[str, MergeLinker] = {}
 _STRICT = False
 _NO_TAGS = GateEvaluation(frozenset())
 
@@ -194,6 +218,8 @@ def register_origin(schema: str, origin: str, *, group: str | None = None) -> No
     """
     _check_schema(schema)
     _check_schema(group or schema)
+    if schema in _RESOLVERS:
+        raise ValueError(f"{schema} has an origin resolver: a declared origin cannot join it")
     try:
         check_origin(origin)
     except (ValueError, BadInputError) as err:
@@ -210,20 +236,134 @@ def declared_origin(schema: str) -> str | None:
 
 def origin_group(schema: str) -> str | None:
     """The group that items citing `schema` count in (a schema name), or None without a
-    declared origin (then `computed` and `detector` items group by family, other items by kind;
-    `board_rules.group_label`)."""
+    declared origin or origin resolver (then `computed` and `detector` items group by family,
+    other items by kind; `board_rules.group_label`)."""
     importlib.import_module("irr_common.gates")
     declared = _ORIGINS.get(schema)
-    return declared[1] if declared else None
+    if declared:
+        return declared[1]
+    resolver = _RESOLVERS.get(schema)
+    return resolver[1] if resolver else None
+
+
+def register_origin_resolver(
+    schema: str, resolver: OriginResolver, *, group: str | None = None
+) -> None:
+    """Declare that the objects of output schema `schema` record a source: `resolver(document,
+    target_object, pointer)` gives the origin an item citing the object must carry, or None
+    where the object names no source (ADR-0015 section 3).
+
+    Items citing `schema` at a pointer the resolver resolves carry the resolved origin and count
+    in the group `schema:<group>` (a schema name, default `schema`), whatever their kind
+    (B-065); at any other pointer they are refused (`ORIGIN_UNRESOLVED`). A schema has a
+    declared origin or a resolver, not both (ValueError), and a new registration replaces the
+    previous one. The resolver sees read-only views; one that raises or returns anything but a
+    valid origin key resolves to None.
+    """
+    _check_schema(schema)
+    _check_schema(group or schema)
+    if schema in _ORIGINS:
+        raise ValueError(f"{schema} declares an origin: it cannot also have a resolver")
+    _RESOLVERS[schema] = (resolver, group or schema)
+
+
+def register_merge_links(schema: str, linker: MergeLinker) -> None:
+    """Declare which origin pairs an object of output schema `schema` links (ADR-0015
+    section 5): `linker(document, target_object, pointer)` returns pairs `{A, B}` that the object
+    shows to be one source (a redirect from A to B). A merge of A and B must cite such an object.
+    A new registration replaces the previous one."""
+    _check_schema(schema)
+    _MERGE_LINKS[schema] = linker
+
+
+def has_origin_resolver(schema: str) -> bool:
+    """Whether items citing `schema` take their origin from its resolver."""
+    importlib.import_module("irr_common.gates")
+    return schema in _RESOLVERS
+
+
+def read_citable(schema: str) -> bool:
+    """Whether a `read` item may quote a recorded output of `schema` (ADR-0015 section 2): not
+    the board's own schemas, nor `READ_REFUSED_SCHEMAS`."""
+    return not schema.startswith(outputs.BOARD_SCHEMA_PREFIXES) and schema not in (
+        READ_REFUSED_SCHEMAS
+    )
+
+
+def _object_at(document: Mapping[str, Any], pointer: str | None) -> Any:
+    """The object a resolver or linker sees: the result for no pointer; raises PointerError."""
+    return document["result"] if pointer is None else resolve_pointer(document, pointer)
+
+
+def resolve_origin(schema: str, document: Mapping[str, Any], pointer: str | None) -> str | None:
+    """The origin the registered resolver of `schema` gives the object at `pointer` of
+    `document` (canonical), or None: no resolver, a pointer outside `/result` or not
+    resolving, a resolver that raises, or a value that is not an origin key. None for a schema
+    with a resolver means the item is refused (`ORIGIN_UNRESOLVED`)."""
+    importlib.import_module("irr_common.gates")
+    entry = _RESOLVERS.get(schema)
+    if entry is None or not _in_result(pointer):
+        return None
+    try:
+        value = entry[0](_freeze(document), _freeze(_object_at(document, pointer)), pointer)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:  # a resolver bug never yields an origin
+        return None
+    if type(value) is not str:
+        return None
+    try:
+        return normalize_origin(value)
+    except BadInputError:
+        return None
+
+
+def merge_links(
+    schema: str, document: Mapping[str, Any], pointer: str | None
+) -> frozenset[frozenset[str]]:
+    """The canonical origin pairs the object at `pointer` of `document` links (ADR-0015
+    section 5), or an empty set: no linker, a pointer outside `/result` or not resolving, a
+    linker that raises, or pairs that are not two valid origin keys."""
+    importlib.import_module("irr_common.gates")
+    linker = _MERGE_LINKS.get(schema)
+    if linker is None or not _in_result(pointer):
+        return frozenset()
+    try:
+        value = linker(_freeze(document), _freeze(_object_at(document, pointer)), pointer)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:
+        return frozenset()
+    if type(value) is not frozenset:
+        return frozenset()
+    pairs: set[frozenset[str]] = set()
+    for pair in value:
+        if type(pair) is not frozenset or len(pair) != 2:
+            continue
+        try:
+            keys = frozenset(normalize_origin(o) for o in pair if type(o) is str)
+        except BadInputError:
+            continue
+        if len(keys) == 2:
+            pairs.add(keys)
+    return frozenset(pairs)
 
 
 def clear_gates_for_tests() -> None:
-    """Remove every predicate, family and origin declared for a test schema (`irr.test/<n>`).
+    """Remove every predicate, family, origin, resolver and merge linker declared for a test
+    schema (`irr.test/<n>`).
 
     Tests only. Production declarations stay registered, so tests that clean up do not disturb
     others.
     """
-    for registry in (_REGISTRY, _FAMILIES, _ORIGINS):
+    registries: tuple[dict[str, Any], ...] = (
+        _REGISTRY,
+        _FAMILIES,
+        _ORIGINS,
+        _RESOLVERS,
+        _MERGE_LINKS,
+    )
+    for registry in registries:
         for schema in [s for s in registry if s.startswith(TEST_SCHEMA_PREFIX)]:
             del registry[schema]
 

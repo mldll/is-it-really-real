@@ -118,7 +118,7 @@ def test_direction_and_kind_never_change_tags(run: RunDir) -> None:
     register_gate(TEST_SCHEMA, follows_agent_choices)
     baseline, _ = add(run)
     flipped, _ = add(run, direction="supports")
-    observed, _ = add(run, kind="observed", family=None, strength=2.0)
+    observed, _ = add(run, kind="observed", family=None, strength=2.0, origin="agent")
     assert baseline[0]  # the predicate does produce tags here
     assert flipped == baseline
     assert observed == baseline
@@ -142,7 +142,7 @@ def test_envelope_spelled_with_schema_field_name_is_not_a_crash(run: RunDir) -> 
     register_gate(TEST_SCHEMA, near_dup)
     for kind, extra in (("observed", {"family": None, "strength": 2.0}), ("computed", {})):
         try:
-            tags, _ = add(run, file="match/alias.json", kind=kind, **extra)
+            tags, _ = add(run, file="match/alias.json", kind=kind, **{"origin": "agent", **extra})
         except BadInputError:
             continue  # refused as invalid input: acceptable
         assert tags == []

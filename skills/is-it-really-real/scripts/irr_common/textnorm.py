@@ -27,6 +27,7 @@ __all__ = [
     "normalize_text",
     "quote_in_bytes",
     "quote_in_file",
+    "quote_letters",
 ]
 
 # Retrieved pages and outputs are far smaller; a larger file is refused (exit 4), not scanned.
@@ -55,15 +56,45 @@ _PUNCTUATION = str.maketrans(
 )
 
 
-def normalize_text(s: str) -> str:
-    """Normalise text for quote matching: NFKC, casefold, unify quotes and dashes, collapse
-    whitespace runs to one space and trim the ends.
+def _nfkc_keeping_no(s: str) -> str:
+    """NFKC on every character except those of category `No` (superscripts, subscripts, vulgar
+    fractions, circled digits), which are kept as they are, so "10\u00b2" never becomes "102"
+    (ADR-0015 section 8). The text between such characters is normalised as one run."""
+    parts: list[str] = []
+    run: list[str] = []
+    for ch in s:
+        if unicodedata.category(ch) == "No":
+            parts.append(unicodedata.normalize("NFKC", "".join(run)))
+            parts.append(ch)
+            run = []
+        else:
+            run.append(ch)
+    parts.append(unicodedata.normalize("NFKC", "".join(run)))
+    return "".join(parts)
 
-    Nothing else changes: punctuation, word forms and invisible characters (such as zero-width
-    spaces) are kept, so two strings that differ in them still differ. Idempotent.
+
+def normalize_text(s: str) -> str:
+    """Normalise text for quote matching: NFKC except for characters of category `No`,
+    casefold, unify quotes and dashes, collapse whitespace runs to one space and trim the ends.
+
+    Nothing else changes: punctuation, word forms, superscript and subscript digits and
+    invisible characters (such as zero-width spaces) are kept, so two strings that differ in
+    them still differ ("10\u00b2" is not "102", ADR-0015 section 8). Full-width and ligature
+    forms are folded. Idempotent.
     """
-    folded = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", s).casefold())
+    folded = _nfkc_keeping_no(_nfkc_keeping_no(s).casefold())
     return " ".join(part for part in _WHITESPACE_RE.split(folded.translate(_PUNCTUATION)) if part)
+
+
+def quote_letters(s: str) -> int:
+    """The number of letters and decimal digits (categories `L*` and `Nd`) in `s` after
+    `normalize_text`: what the quote minimum counts (ADR-0015 section 8). Punctuation, symbols,
+    spaces, superscripts and invisible characters do not count."""
+    return sum(
+        1
+        for ch in normalize_text(s)
+        if unicodedata.category(ch)[0] == "L" or unicodedata.category(ch) == "Nd"
+    )
 
 
 def _word_char(ch: str) -> bool:

@@ -37,7 +37,7 @@ from irr_common.envelope import (
     UntrustedText,
 )
 from irr_common.origin import check_origin
-from irr_common.textnorm import normalize_text
+from irr_common.textnorm import quote_letters
 
 
 def is_blank(text: str) -> bool:
@@ -58,7 +58,7 @@ WHY_MAX = 500
 PLACE_NAME_MAX = 200
 ORIGIN_MAX = 200
 QUOTE_MAX = 1000
-QUOTE_MIN_CHARS = 8  # after textnorm.normalize_text (EVIDENCE-RULES section 3)
+QUOTE_MIN_CHARS = 8  # letters and digits after normalisation (`textnorm.quote_letters`)
 FAMILY_MAX = 100
 # One spelling per method family, as for origins: grouping (section 5) keys on it. Words of
 # [a-z0-9] joined by single hyphens; only AI detectors carry a `:<name>` (which may hold dots).
@@ -306,6 +306,10 @@ class Evidence(BaseModel):
     family: Family | None = None
     why: Why
     gate_tags: list[GateTag] = Field(default_factory=list)
+    # Whether a predicate failed on the item when it was added (ADR-0015 section 7): if its
+    # cited output later stops tracing, the error still counts (8.3 step 0). False on boards
+    # written before the field existed; their items are re-checked as usual.
+    predicate_error_at_add: bool = False
 
     @field_validator("gate_tags")
     @classmethod
@@ -328,8 +332,8 @@ class Evidence(BaseModel):
             raise ValueError(f"{self.kind} evidence needs a family")
         if self.kind == "computed" and self.cited_schema is None:
             raise ValueError("computed evidence cites an output envelope: cited_schema is needed")
-        if self.quote is not None and len(normalize_text(self.quote)) < QUOTE_MIN_CHARS:
-            raise ValueError(f"quote needs at least {QUOTE_MIN_CHARS} normalised characters")
+        if self.quote is not None and quote_letters(self.quote) < QUOTE_MIN_CHARS:
+            raise ValueError(f"quote needs at least {QUOTE_MIN_CHARS} letters or digits")
         if (
             self.family is not None
             and self.family.startswith(AI_DETECTOR_PREFIX)
@@ -341,10 +345,13 @@ class Evidence(BaseModel):
 
 
 class OriginMerge(BaseModel):
-    """A declaration that origin `from` copies origin `into`, citing the file that shows it.
+    """A declaration that origin `from` copies origin `into`, citing the object that shows it.
 
-    Merges are transitive (EVIDENCE-RULES section 5). A merge only lowers independence: it
-    never adds a group, but joining contradicting copies can raise a target's score.
+    `file` and `pointer` name one object of a recorded output whose registered merge links
+    include the pair (ADR-0015 section 5; `board_evidence.add_merge`). Merges are transitive
+    (EVIDENCE-RULES section 5) and apply to supporting items only, so a merge never adds a
+    group and never weakens a contradiction. A board written before `pointer` existed loads
+    with None, and `check` reports the merge as `MERGE_UNSUPPORTED`.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -353,6 +360,7 @@ class OriginMerge(BaseModel):
     from_: Origin = Field(alias="from")
     file: CitedPath
     file_sha256: Sha256Hex
+    pointer: Annotated[str, Field(pattern=r"^(/([^~]|~[01])*)?$")] | None = None
     why: Why
 
 

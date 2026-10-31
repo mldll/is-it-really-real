@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from irr_common import board_evidence, textnorm
-from irr_common.board_evidence import EvidenceSpec, add_evidence, normalize_family
+from irr_common.board_evidence import EvidenceSpec, OriginRuleError, add_evidence, normalize_family
 from irr_common.board_model import Board, Claim, Subject
 from irr_common.board_store import BOARD_FILE, load_board, save_board
 from irr_common.cli import BadInputError
@@ -23,6 +23,8 @@ from irr_common.envelope import InputRef, UntrustedText
 from irr_common.hashing import sha256_file
 from irr_common.origin import normalize_origin
 from irr_common.rundir import RunDir
+
+from tests.conftest import record_fetched_text, write_page
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
@@ -36,8 +38,7 @@ def run(tmp_path: Path) -> RunDir:
     path = tmp_path / RUN_ID
     path.mkdir()
     run = RunDir.open(path)
-    (path / "pages").mkdir()
-    (path / "pages" / "abc.txt").write_text(PAGE, encoding="utf-8")
+    write_page(run, "pages/abc.txt", PAGE)
     (path / "out").mkdir()
     (path / "out" / "match.json").write_text(
         json.dumps(
@@ -78,6 +79,8 @@ def accepted(run: RunDir, **overrides: Any) -> bool:
     """True if add_evidence accepts the item (the attack got evidence onto the board)."""
     try:
         add_evidence(load_board(run), run, spec(**overrides))
+    except OriginRuleError:
+        raise  # the page must be a fetched file: a setup error, not the refusal under test
     except BadInputError:
         return False
     return True
@@ -141,7 +144,7 @@ def test_quote_must_not_start_or_end_inside_a_word(run: RunDir, text: str, quote
     middle of a word. "authentic image of the flood" is accepted against a page that says
     "inauthentic image": the quoted words are not in the file and the meaning is reversed.
     """
-    (run.path / "pages" / "w.txt").write_text(text, encoding="utf-8")
+    write_page(run, "pages/w.txt", text, encoding="utf-8")
     assert not accepted(run, file="pages/w.txt", quote=quote)
 
 
@@ -152,7 +155,9 @@ def test_quote_in_hidden_markdown_comment_is_refused(run: RunDir) -> None:
     raw text, and Markdown carries raw HTML: a quote that occurs only in an HTML comment (or a
     `display:none` element) of a retrieved page saved as `.md` is accepted as `read` evidence.
     """
-    (run.path / "pages" / "post.md").write_text(
+    write_page(
+        run,
+        "pages/post.md",
         "# Flood report\n\nNo date is given here.\n\n"
         f'<!-- {QUOTE} -->\n<div style="display:none">{QUOTE}</div>\n',
         encoding="utf-8",
@@ -306,9 +311,9 @@ def test_platform_and_service_names_have_one_spelling(a: str, b: str) -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="owned by M3-00 (backlog B-013): origins of fetched files are derived from the "
-    "recorded URL (domain only), not from the agent's spelling; name aliases are not resolved "
-    "by a table (docs/dev/IDEAS.md, I-001); until then origin merges declare such copies",
+    reason="parked as docs/dev/IDEAS.md I-001 (ADR-0015 section 3): typed account: and service: "
+    "aliases are not resolved by a table; fetched files take a derived domain: origin instead "
+    "(test_a_fetched_alias_has_the_final_sites_key)",
 )
 @pytest.mark.parametrize(
     ("a", "b"),
@@ -321,6 +326,25 @@ def test_platform_and_service_aliases_have_one_key(a: str, b: str) -> None:
     """Section 5: an alias (`twitter` for `x`, `openmeteo` for `open-meteo`) is a valid name
     under the spelling rule, so one source still gets two keys and counts twice."""
     assert same_source_or_refused(a, b)
+
+
+def test_a_fetched_alias_has_the_final_sites_key(run: RunDir) -> None:
+    """B-013 (ADR-0015 section 3): a page reached through `twitter.com` and one fetched from
+    `x.com` derive one key, `domain:x.com`, whatever the agent would type; typed aliases are
+    refused for them."""
+    old = record_fetched_text(
+        run, "https://x.com/somehandle/status/1", PAGE, rel="pages/old.txt",
+        requested_url="https://twitter.com/somehandle/status/1",
+    )  # fmt: skip
+    new = record_fetched_text(run, "https://x.com/somehandle/status/2", PAGE, rel="pages/new.txt")
+    keys = set()
+    for rel in (old, new):
+        for typed in ("account:twitter/somehandle", "account:x/somehandle", "domain:twitter.com"):
+            with pytest.raises(OriginRuleError):
+                add_evidence(load_board(run), run, spec(file=rel, origin=typed))
+        _, result = add_evidence(load_board(run), run, spec(file=rel, origin=None))
+        keys.add(result.evidence.origin)
+    assert keys == {"domain:x.com"}
 
 
 # --- Hand-edited board.json: file-free add-time rules (decisions 2, 6) -------------------------

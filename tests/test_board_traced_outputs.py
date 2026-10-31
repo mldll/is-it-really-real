@@ -15,7 +15,7 @@ from typing import Any
 import board
 import pytest
 from irr_common.board_check import check_board
-from irr_common.board_evidence import EvidenceSpec, add_evidence
+from irr_common.board_evidence import EvidenceSpec, OriginRuleError, add_evidence
 from irr_common.board_gates import (
     GateContext,
     GateTag,
@@ -35,7 +35,7 @@ from irr_common.envelope import InputRef
 from irr_common.outputs import LEDGER_PATH
 from irr_common.rundir import RunDir
 
-from tests.conftest import write_test_output
+from tests.conftest import record_fetched_text, write_test_output
 
 TEST_SCHEMA = "irr.test/1"
 SUBJECT_SCHEMA = "irr.test/2"
@@ -264,9 +264,18 @@ def test_declared_families_api() -> None:
 # --- AC4: an unrecorded envelope yields no tags ------------------------------------------------
 
 
-def test_read_item_quoting_an_unrecorded_envelope_is_accepted_without_tags(run: RunDir) -> None:
+def test_read_item_quoting_an_unrecorded_envelope_is_refused(run: RunDir) -> None:
+    """ADR-0015 section 2: a `read` item quotes a fetched `.txt` or a recorded output; a
+    hand-written envelope is neither (M3-09; until then it was accepted without tags)."""
     hand_written(run, "out/a.json", {"tags": ["EARLIER_COPY"], "note": NOTE})
-    saved, notes = add(run, kind="read", strength=10.0, quote=NOTE, origin="domain:example.com")
+    with pytest.raises(OriginRuleError, match="not a recorded output") as caught:
+        add(run, kind="read", strength=10.0, quote=NOTE, origin="domain:example.com")
+    assert caught.value.violation == "READ_NOT_FETCHED"
+
+
+def test_an_observed_item_on_an_unrecorded_envelope_gets_an_untraced_note(run: RunDir) -> None:
+    hand_written(run, "out/a.json", {"tags": ["EARLIER_COPY"], "note": NOTE})
+    saved, notes = add(run, kind="observed", strength=2.0, quote=NOTE, origin="agent")
     assert saved.evidence[0].gate_tags == []
     assert f"E1: out/a.json {UNTRACED}" in notes
     found = codes(run)
@@ -491,28 +500,25 @@ def test_computed_and_detector_of_one_family_are_one_group_without_declared_orig
 def test_one_method_from_merged_origins_does_not_corroborate_meta_ai(
     run: RunDir, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """8.1 step 2 with section 5 merges: a second `exif` output from an origin merged into
-    `subject` is the same group, so it does not corroborate META_AI (reviewer finding)."""
+    """8.1 step 2 with section 5 merges: an origin merged into `subject` would make a second
+    `exif` output the same group (reviewer finding). Since ADR-0015 section 5 `subject` is never
+    merged, so the merge is refused and the board is unchanged."""
     write_test_output(run, "out/a.json", {"tags": ["META_AI"]})
     write_test_output(run, "out/b.json", {"tags": []})
     add(run, target="H:ai_generated", family="exif")
     add(run, target="H:ai_generated", family="exif", file="out/b.json", origin="domain:a.com")
     current = load_board(run)
-    result, tags = check_board(current, run)
+    _, tags = check_board(current, run)
     assert derive_verdict(current, tags).verdict == "AI_GENERATED"  # control: two origins
-    page = run.path / "pages" / "m.txt"
-    page.parent.mkdir()
-    page.write_text("a.com copies the metadata of the subject", encoding="utf-8")
     code, _, err = cli(
         ["origins", "merge", "--run", str(run.path), "--into", "subject", "--from",
-         "domain:a.com", "--file", "pages/m.txt", "--why", "copies the metadata"],
+         "domain:a.com", "--file", "out/b.json", "--pointer", "/result", "--why",
+         "copies the metadata"],
         capsys,
     )  # fmt: skip
-    assert code == 0, err
-    current = load_board(run)
-    result, tags = check_board(current, run)
-    assert result.violations == []
-    assert derive_verdict(current, tags).verdict == "UNVERIFIED"
+    assert code == ExitCode.BAD_INPUT
+    assert "subject cannot be merged" in err
+    assert load_board(run).merges == []
 
 
 def test_schemas_sharing_a_declared_group_count_once(run: RunDir) -> None:
@@ -579,11 +585,10 @@ def test_declared_origin_api() -> None:
 
 
 def test_the_cited_schema_is_stored_and_none_for_other_files(run: RunDir) -> None:
-    page = run.path / "pages" / "a.txt"
-    page.parent.mkdir()
-    page.write_text(f"The page says it {NOTE} here.", encoding="utf-8")
-    saved, _ = add(run, kind="read", strength=4.0, quote=NOTE, file="pages/a.txt", origin="agent")
+    page = record_fetched_text(run, "https://example.org/a", f"The page says it {NOTE} here.")
+    saved, _ = add(run, kind="read", strength=4.0, quote=NOTE, file=page, origin=None)
     assert saved.evidence[0].cited_schema is None
+    assert saved.evidence[0].origin == "domain:example.org"
 
 
 def test_a_hand_edited_cited_schema_is_a_violation(run: RunDir) -> None:

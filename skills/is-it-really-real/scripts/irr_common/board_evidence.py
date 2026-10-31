@@ -27,7 +27,11 @@ from irr_common.board_gates import (
     declared_families,
     declared_origin,
     evaluate_gate_bytes,
+    has_origin_resolver,
+    merge_links,
     origin_group,
+    read_citable,
+    resolve_origin,
     untraced_reason,
 )
 from irr_common.board_model import (
@@ -53,10 +57,10 @@ from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
-from irr_common.origin import normalize_origin
-from irr_common.outputs import BOARD_SCHEMA_PREFIXES
+from irr_common.origin import domain_origin, normalize_origin
+from irr_common.outputs import BOARD_SCHEMA_PREFIXES, fetched_file, recorded_output
 from irr_common.rundir import PathOutsideRunError, RunDir
-from irr_common.textnorm import MAX_TEXT_BYTES, check_quote_suffix, normalize_text, quote_in_bytes
+from irr_common.textnorm import MAX_TEXT_BYTES, check_quote_suffix, quote_in_bytes, quote_letters
 
 __all__ = [
     "KIND_CAPS",
@@ -65,11 +69,15 @@ __all__ = [
     "CitedFileError",
     "ComputedSourceError",
     "EvidenceSpec",
+    "MergeSourceError",
+    "OriginRuleError",
     "add_evidence",
     "add_merge",
     "check_board_output",
     "check_computed_source",
     "check_declared_origin",
+    "check_item_origin",
+    "check_merge_source",
     "check_one_family",
     "check_pointer",
     "check_quote",
@@ -79,6 +87,7 @@ __all__ = [
     "normalize_family",
     "normalize_origin",
     "read_cited_file",
+    "required_origin",
     "resolve_cited_file",
 ]
 
@@ -105,7 +114,8 @@ class EvidenceSpec(BaseModel):
     """What the agent asks to add; every field is checked by `add_evidence`.
 
     `strength` is the likelihood ratio in `direction` before the kind's cap; `file` is relative
-    to the run directory; `origin` may be given in any spelling `normalize_origin` accepts.
+    to the run directory; `origin` may be given in any spelling `normalize_origin` accepts, or
+    left out (None) when the board derives it from the cited file (`required_origin`).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -117,7 +127,7 @@ class EvidenceSpec(BaseModel):
     file: str
     pointer: str | None = None
     quote: str | None = None
-    origin: str
+    origin: str | None = None
     family: str | None = None
     why: str
 
@@ -419,6 +429,186 @@ def check_declared_origin(schema: str | None, origin: str, canonical: str) -> No
         )
 
 
+OriginViolation = Literal["READ_NOT_FETCHED", "ORIGIN_UNRESOLVED", "ORIGIN_MISMATCH"]
+
+
+class OriginRuleError(BadInputError):
+    """An item breaks a source or origin rule of ADR-0015 (exit 2 at add time).
+
+    `violation` is the `board.py check` code for the same condition: `READ_NOT_FETCHED` (a
+    `read` item cites neither a fetched `.txt` nor an allowed recorded output),
+    `ORIGIN_UNRESOLVED` (the cited object of a schema with an origin resolver, or a fetched
+    file's final URL, gives no origin) or `ORIGIN_MISMATCH` (the item's origin is not the one
+    the rules require).
+    """
+
+    def __init__(self, message: str, hint: str | None = None, *, violation: OriginViolation):
+        super().__init__(message, hint)
+        self.violation = violation
+
+
+def _recorded_document(
+    run: RunDir, canonical: str, sha256: str, data: bytes | None, schema: str | None
+) -> dict[str, object] | None:
+    """The parsed envelope when `data` is a recorded output of this run (latest ledger line,
+    these bytes, this schema, this run's ID), else None. Not tracing: a fetch output does not
+    trace to the subject."""
+    if data is None or schema is None or Path(canonical).suffix.lower() != ".json":
+        return None
+    try:
+        document = parse_any_envelope(data, canonical)
+        key = run.relative(run.path / canonical)  # the ledger records resolved paths
+        if document["run_id"] != run.run_id:
+            return None
+        if recorded_output(run, key, sha256, schema) is None:
+            return None
+    except (BadInputError, RefusedError):
+        return None
+    return document
+
+
+def required_origin(
+    run: RunDir,
+    *,
+    kind: str,
+    canonical: str,
+    sha256: str,
+    data: bytes | None,
+    schema: str | None,
+    pointer: str | None,
+) -> str | None:
+    """The origin an item citing this file must carry, or None when the agent chooses it
+    (ADR-0015 sections 2-4; EVIDENCE-RULES sections 3 and 5).
+
+    First the `read` rule: a `read` item cites a fetched `.txt` (`outputs.fetched_file`) or a
+    recorded `.json` output of this run whose schema `board_gates.read_citable` allows, else
+    `READ_NOT_FETCHED`. Then, in this order: a schema's declared origin; a schema's origin
+    resolver, applied to the object at `pointer` of a recorded output of this run (an unrecorded
+    envelope, or a pointer it does not resolve, is `ORIGIN_UNRESOLVED`); for a fetched file,
+    `domain:` of its fetch item's final URL (`ORIGIN_UNRESOLVED` without a registrable domain);
+    for `observed` and `inferred` items, `agent`. Raises OriginRuleError, or BadInputError for
+    malformed fetch outputs. The origin says where the information comes from, not that it is
+    true.
+    """
+    fetched = fetched_file(run, canonical, sha256)
+    suffix = Path(canonical).suffix.lower()
+    if kind == "read":
+        if suffix == ".txt" and fetched is None:
+            raise OriginRuleError(
+                f"read evidence must quote a fetched page: {canonical} is not listed by a "
+                "recorded irr.fetch/1 output of this run",
+                hint="fetch the page with fetch.py and quote its .txt; a text that was not "
+                "fetched can be cited as inferred",
+                violation="READ_NOT_FETCHED",
+            )
+        if suffix == ".json":
+            document = _recorded_document(run, canonical, sha256, data, schema)
+            if document is None or schema is None or not read_citable(schema):
+                what = (
+                    f"{schema} is a schema read evidence may not quote (its strings are URLs, "
+                    "engine reports or page excerpts)"
+                    if document is not None
+                    else "it is not a recorded output of this run"
+                )
+                raise OriginRuleError(
+                    f"read evidence cannot quote {canonical}: {what}",
+                    hint="quote a fetched page's .txt, or cite a measurement as computed",
+                    violation="READ_NOT_FETCHED",
+                )
+        elif suffix != ".txt":  # pragma: no cover - check_quote_suffix refuses other files first
+            raise OriginRuleError(
+                f"read evidence cannot quote {canonical}", violation="READ_NOT_FETCHED"
+            )
+    declared = declared_origin(schema) if schema is not None else None
+    if declared is not None:
+        return declared
+    if schema is not None and has_origin_resolver(schema):
+        document = _recorded_document(run, canonical, sha256, data, schema)
+        resolved = None if document is None else resolve_origin(schema, document, pointer)
+        if resolved is None:
+            where = (
+                "it is not a recorded output of this run"
+                if document is None
+                else (f"no source at {pointer or 'its result'}")
+            )
+            raise OriginRuleError(
+                f"evidence citing {canonical} ({schema}) has no derivable origin: {where}",
+                hint="cite one object that names its source (e.g. /result/items/<i>, "
+                "/result/candidates/<i>)",
+                violation="ORIGIN_UNRESOLVED",
+            )
+        return resolved
+    if fetched is not None:
+        origin = domain_origin(fetched.final_url)
+        if origin is None:
+            raise OriginRuleError(
+                f"{canonical} was fetched from a final URL without a registrable domain",
+                violation="ORIGIN_UNRESOLVED",
+            )
+        return origin
+    if kind in ("observed", "inferred"):
+        return "agent"
+    return None
+
+
+def check_item_origin(expected: str | None, origin: str, canonical: str, kind: str) -> None:
+    """Raise OriginRuleError (`ORIGIN_MISMATCH`) when `origin` is not `expected`
+    (`required_origin`); None accepts any origin."""
+    if expected is not None and origin != expected:
+        why = (
+            "the agent's own observations and inferences carry agent"
+            if expected == "agent"
+            else "the origin of a fetched file or a recorded source is derived, never typed"
+        )
+        raise OriginRuleError(
+            f"evidence ({kind}) citing {canonical} must carry origin {expected}, not {origin}: "
+            f"{why}",
+            hint=f"leave --origin out or use --origin {expected}",
+            violation="ORIGIN_MISMATCH",
+        )
+
+
+class MergeSourceError(BadInputError):
+    """A merge does not cite one object linking its two origins (`MERGE_UNSUPPORTED`, exit 2)."""
+
+
+def check_merge_source(
+    run: RunDir,
+    *,
+    canonical: str,
+    sha256: str,
+    data: bytes | None,
+    pointer: str | None,
+    into: str,
+    from_: str,
+) -> None:
+    """ADR-0015 section 5: a merge of `into` and `from_` cites, by file and pointer, one object of
+    a recorded output of this run whose registered merge links (`board_gates.merge_links`)
+    include the pair; `subject` and `agent` are never merged. Raises MergeSourceError otherwise.
+    A link shows that two origins serve one copy, not that they agree on anything else."""
+    for key in (into, from_):
+        if key in ("subject", "agent"):
+            raise MergeSourceError(
+                f"origin {key} cannot be merged with another origin",
+                hint="merges join two outside sources that one recorded object links",
+            )
+    schema = envelope_schema(data, canonical) if data is not None else None
+    document = _recorded_document(run, canonical, sha256, data, schema)
+    if document is None or schema is None:
+        raise MergeSourceError(
+            f"a merge must cite an object of a recorded output of this run, not {canonical}",
+            hint="cite the fetch item that redirected (irr.fetch/1, --pointer /result/items/<i>)",
+        )
+    if pointer is None:
+        raise MergeSourceError("a merge needs --pointer: the object that links both origins")
+    if frozenset({into, from_}) not in merge_links(schema, document, pointer):
+        raise MergeSourceError(
+            f"{canonical} at {pointer} ({schema}) does not link {from_} and {into}",
+            hint="cite a fetch item whose requested URL is on one origin and whose final URL "
+            "is on the other",
+        )
+
+
 def needs_content(kind: str, canonical: str, *, pointer: str | None, quote: str | None) -> bool:
     """Whether the rules read a cited file's content, not just its hash: for a pointer, a quote,
     a `computed` item, or any `.json` file (an envelope may yield gate tags, computed from the
@@ -461,16 +651,18 @@ def check_pointer(data: bytes, canonical: str, pointer: str) -> None:
 
 
 def check_quote(data: bytes, canonical: str, quote: str, pointer: str | None) -> None:
-    """Raise BadInputError unless `quote` (at most 1000 characters, at least 8 after
-    normalisation) occurs in `data` as whole words, below `pointer` when one is given
-    (`textnorm.quote_in_bytes`). Occurring means the words are in the file, nothing more."""
+    """Raise BadInputError unless `quote` (at most 1000 characters, at least 8 letters or
+    digits after normalisation, `textnorm.quote_letters`) occurs in `data` as whole words,
+    below `pointer` when one is given (`textnorm.quote_in_bytes`). Occurring means the words
+    are in the file, nothing more."""
     if len(quote) > QUOTE_MAX:
         raise BadInputError(f"quote is {len(quote)} characters; the limit is {QUOTE_MAX}")
-    normalised = normalize_text(quote)
-    if len(normalised) < QUOTE_MIN_CHARS:
+    letters = quote_letters(quote)
+    if letters < QUOTE_MIN_CHARS:
         raise BadInputError(
-            f"quote is {len(normalised)} characters after normalisation; at least "
+            f"quote has {letters} letters or digits after normalisation; at least "
             f"{QUOTE_MIN_CHARS} are needed",
+            hint="punctuation, symbols, spaces and invisible characters do not count",
         )
     if not quote_in_bytes(data, canonical, quote, pointer=pointer):
         raise BadInputError(
@@ -486,17 +678,19 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     Checks, in order: target (an existing claim or an integrity hypothesis), `why` (1-500
     characters, not blank), strength (finite, >= 1; above the kind's cap it is clamped and the
     requested value kept), family (required for `detector` and `computed`; canonical spelling),
-    an `ai-detector:*` family only with kind `detector`, origin (`normalize_origin`), file
-    (`resolve_cited_file`, read once by `read_cited_file`), a `computed` item cites a traced
-    output of this run with a declared family (`check_computed_source`), an item citing an
-    envelope whose schema declares an origin carries it (`check_declared_origin`), pointer
+    an `ai-detector:*` family only with kind `detector`, origin (`normalize_origin`, or derived
+    when not given), file (`resolve_cited_file`, read once by `read_cited_file`), the `read`
+    rule and the required origin (`required_origin`: a declared, resolved or fetched-file origin,
+    or `agent` for the agent's own items; a typed origin must equal it), a `computed` item cites
+    a traced output of this run with a declared family (`check_computed_source`), pointer
     (only for `.json`, must resolve), quote (required for `read`;
     any quote given must occur in the file as whole words, at least 8 normalised characters,
     below the pointer when one is given). Raises BadInputError (exit 2) or RefusedError
     (exit 4, oversized checked file, which includes every cited `.json` file) on the first
     failure. Gate tags are then computed from the bytes that were hashed
     (`board_gates.evaluate_gate_bytes`); its notes (an untraced envelope) and predicate errors are
-    added to the result's notes.
+    added to the result's notes, and a predicate error is recorded on the item
+    (`predicate_error_at_add`, ADR-0015 section 7).
     The input board is not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
@@ -510,7 +704,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         )
     if family is not None and family.startswith(AI_DETECTOR_PREFIX) and spec.kind != "detector":
         raise BadInputError(f"family {family} is detector output: use --kind detector")
-    origin = normalize_origin(spec.origin)
+    typed_origin = normalize_origin(spec.origin) if spec.origin is not None else None
     if spec.pointer is not None:
         try:
             parse_pointer(spec.pointer)
@@ -525,7 +719,22 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     cited_schema = envelope_schema(data, canonical) if data is not None else None
     check_board_output(cited_schema, canonical)
-    check_declared_origin(cited_schema, origin, canonical)
+    expected = required_origin(
+        run,
+        kind=spec.kind,
+        canonical=canonical,
+        sha256=sha256,
+        data=data,
+        schema=cited_schema,
+        pointer=spec.pointer,
+    )
+    origin = typed_origin if typed_origin is not None else expected
+    if origin is None:
+        raise BadInputError(
+            f"evidence citing {canonical} needs --origin: the board cannot derive it",
+            hint="name the source, e.g. domain:example.org, account:x/<handle>, service:<name>",
+        )
+    check_item_origin(expected, origin, canonical, spec.kind)
     if data is not None:
         if spec.kind == "computed":
             check_computed_source(data, canonical, run, board, family)
@@ -555,25 +764,38 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     check_one_family(board, evidence)
     if data is not None:
         gates = evaluate_gate_bytes(data, evidence, board, run)
-        evidence = evidence.model_copy(update={"gate_tags": sorted(gates.tags)})
+        evidence = evidence.model_copy(
+            update={
+                "gate_tags": sorted(gates.tags),
+                "predicate_error_at_add": bool(gates.warnings),
+            }
+        )
         notes = [*notes, *gates.notes, *gates.warnings]
     updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
     return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)
 
 
 def add_merge(
-    board: Board, run: RunDir, *, into: str, from_: str, file: str, why: str
+    board: Board,
+    run: RunDir,
+    *,
+    into: str,
+    from_: str,
+    file: str,
+    pointer: str | None,
+    why: str,
 ) -> tuple[Board, OriginMerge]:
     """Return a copy of `board` with an origin merge appended ("`from_` copies `into`").
 
     Both origins are normalised (`normalize_origin`). Refused with BadInputError (exit 2),
     nothing written, when `why` is blank or over 500 characters, when the two origins are one
     (also after normalisation), when the merge already holds (the same merge in either
-    direction, or implied by earlier merges, section 5), or when the cited file fails the
-    evidence file rules (`resolve_cited_file`, `read_cited_file`; its sha256 is recorded for
-    `check`). An origin need not have evidence yet. A merge only lowers independence: merged
-    origins count once per target and direction (`board_rules.score_targets`), which never
-    adds a group but can move a score either way (joined contradicting copies weigh less).
+    direction, or implied by earlier merges, section 5), when the cited file fails the evidence
+    file rules (`resolve_cited_file`, `read_cited_file`; its sha256 is recorded for `check`), or
+    when the object at `pointer` of that recorded output does not link the two origins, or one of
+    them is `subject` or `agent` (`check_merge_source`, ADR-0015 section 5). An origin need not
+    have evidence yet. Merged origins count once per target among supporting items only
+    (`board_rules.group_keys`): a merge never adds a group and never weakens a contradiction.
     """
     if len(why) > WHY_MAX or is_blank(why):
         raise BadInputError(f"--why must be 1-{WHY_MAX} characters with visible text")
@@ -591,11 +813,30 @@ def add_merge(
             f"(canonical {canon.get(into_key, into_key)})",
             hint="the existing merges already join them; nothing to add",
         )
+    if pointer is not None:
+        try:
+            parse_pointer(pointer)
+        except PointerError as err:
+            raise BadInputError(f"invalid --pointer: {err}") from err
     path, canonical = resolve_cited_file(run, file)
-    sha256, _ = read_cited_file(path, canonical, keep=False)
+    sha256, data = read_cited_file(path, canonical, keep=False, keep_small=True)
+    check_merge_source(
+        run,
+        canonical=canonical,
+        sha256=sha256,
+        data=data,
+        pointer=pointer,
+        into=into_key,
+        from_=from_key,
+    )
     try:
         merge = OriginMerge(
-            into=into_key, from_=from_key, file=canonical, file_sha256=sha256, why=why
+            into=into_key,
+            from_=from_key,
+            file=canonical,
+            file_sha256=sha256,
+            pointer=pointer,
+            why=why,
         )
     except ValidationError as err:
         raise BadInputError(f"invalid merge: {format_validation_error(err)}") from err

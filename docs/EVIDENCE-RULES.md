@@ -42,18 +42,21 @@ never "Why did X happen on 2026-03-01?" (false-premise framing).
 | `file_sha256` | auto | recorded when added; re-checked by `check` |
 | `cited_schema` | auto | schema of the cited file when it is an `irr` envelope (of any run, under any file name, with or without a UTF-8 BOM), else none; a cited file over 16 MiB that starts like JSON is refused (exit 4); recorded when added, re-checked by `check`; decides the item's group and declared origin (section 5) |
 | `pointer` | if JSON | RFC 6901 JSON pointer into `file` when the evidence refers to one object in a JSON output; must resolve |
-| `quote` | if `read` | verbatim text, at least 8 characters after normalisation, that must occur in `file` |
-| `origin` | yes | normalised origin key (section 5); for an envelope whose schema declares an origin, that origin |
+| `quote` | if `read` | verbatim text, at least 8 letters or digits after normalisation (section 4), that must occur in `file` |
+| `origin` | yes | normalised origin key (section 5); derived by the board where the rules fix it (section 5: a declared origin, a resolved origin, a fetched file's domain, `agent` for `observed` and `inferred`), and then filled in when the agent gives none; a given origin must equal it |
 | `family` | if `detector` or `computed` | method family, e.g. `c2pa`, `exif`, `match`, `wayback`, `weather`, `ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:<name>`; for `computed`, one of the families the cited schema declares (section 7) |
 | `why` | yes | at most 500 characters, plain statement of what the evidence shows |
 | `gate_tags` | auto | computed from `file` + `pointer` by registered predicates (section 7) |
+| `predicate_error_at_add` | auto | whether a predicate failed on the item when it was added (8.3 step 0); false on boards written before M3-09 |
 
 Rejected at add time (exit 2, nothing written): missing/out-of-run file, unresolvable pointer,
 `read` without a matching quote, `detector`/`computed` without `family`, unknown target, strength
 that is not a finite number >= 1.0, a `computed` item that does not cite a traced output
 (section 4), names a family its schema does not declare or a second family for one output
-(section 5), an item of any kind whose origin is not the one its cited schema declares
-(section 5), an item of any kind citing one of the board's own outputs (section 4).
+(section 5), an item of any kind whose origin is not the one the rules derive (section 5), an
+item citing an object of a schema with an origin resolver at a pointer the resolver does not
+resolve (section 5), a `read` item that cites neither a fetched `.txt` nor an allowed recorded
+output (section 4), an item of any kind citing one of the board's own outputs (section 4).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
 kept as `strength_requested`.
@@ -81,13 +84,30 @@ board's conclusion cited back would count as a new fact. An envelope written or 
 or copied from another run, is refused as `computed`. The ledger is a plain file in the run:
 this stops accidental edits and files injected into the run, not a determined forger.
 
-Quote normalisation for `read`: Unicode NFKC, case-folding, all whitespace runs collapsed to one
-space, straight/curly quotes and dashes unified. Nothing else (no stemming, no fuzzy matching).
-Quotes are checked in `.txt` and `.json` files only. `.html` and `.md` files are refused (exit
-2): their source holds text a reader does not see (hidden elements, comments, link targets), so
-a quote found there proves nothing about the page; `fetch.py` (M3) will store a page's visible
-text as `.txt`, which is cited instead (walkthrough Q9). For `.json` files the quote must occur inside
-one string value.
+A `read` item cites one of (ADR-0015 section 2):
+
+- a **fetched file** with a `.txt` suffix: a page's visible text that a recorded `irr.fetch/1`
+  output of this run (latest ledger line for its path, current sha256, this run's ID) lists with
+  the file's current sha256 (`result.items[*].text` or `body`); or
+- a **recorded output** (`.json`) of this run, quoted inside one string value of its `result`,
+  except the board's own schemas and `irr.revsearch/1`, `irr.fetch/1`, `irr.match/1` and
+  `irr.firstseen/1`: their strings are URLs the agent chose, engine reports or excerpts of pages.
+
+Anything else is refused at add time (exit 2) and reported by `check` as `READ_NOT_FETCHED`: a
+`.txt` the agent wrote, an edited or wrapped copy of an output, a page saved by hand. A text the
+agent relies on without a fetch can be cited as `inferred`.
+
+Quote normalisation for `read`: Unicode NFKC except for characters of category `No`
+(superscripts, subscripts, vulgar fractions, circled digits, kept as they are, so "10²" does
+not match "102"), case-folding, all whitespace runs collapsed to one space, straight/curly
+quotes and dashes unified. Nothing else (no stemming, no fuzzy matching). The quote must hold
+at least **8 letters or digits** (categories `L*` and `Nd`) after normalisation; punctuation,
+symbols, spaces and invisible characters do not count (ADR-0015 section 8). Quotes are checked
+in `.txt` and `.json` files only. `.html` and `.md` files are refused (exit 2): their source
+holds text a reader does not see (hidden elements, comments, link targets), so a quote found
+there proves nothing about the page; `fetch.py` stores a page's visible text as `.txt`, which
+is cited instead (walkthrough Q9). For `.json` files the quote must occur inside one string
+value.
 
 ## 5. Origins and independence
 
@@ -98,9 +118,36 @@ one string value.
   - `account:<platform>/<handle>`: a social media account,
   - `service:<name>`: an external dataset or API (e.g. `service:open-meteo`),
   - `agent`: the agent's own observations and inferences.
-- `board.py origins merge --into A --from B --why ... --file ...` declares that B copies A
-  (same text, same media, same timestamp cluster). Merges are transitive (union-find) and need a
-  cited file like evidence does.
+- **Derived origins** (ADR-0015 sections 3-4): where the rules fix an item's origin, the board
+  derives it, `board.py evidence add` fills it in when `--origin` is left out, and a given origin
+  must equal it (else refused at add time, `ORIGIN_MISMATCH` in `check`). In this order:
+  1. a schema's **declared origin** (below);
+  2. a schema's **origin resolver** (`register_origin_resolver`): the object at the item's
+     pointer of a recorded output of this run gives the origin (`irr.fetch/1`: `domain:` of the
+     fetch item's final URL at `/result/items/<i>`; `irr.revsearch/1`: `service:<engine>` of a
+     candidate at `/result/candidates/<i>`, `agent` for an imported list; `irr.match/1` and
+     `irr.firstseen/1` from M3-03 and M3-04). An item of **any kind** at a pointer the resolver
+     does not resolve (the whole result, a field inside an object, a candidate without a
+     fetched page), or citing an envelope of such a schema that is not a recorded output of
+     this run, is refused (`ORIGIN_UNRESOLVED`): an agent-typed origin there would count as an
+     independent source;
+  3. for a **fetched file** (section 4), `domain:<registrable domain>` of the final URL of the
+     fetch item that lists it (`ORIGIN_UNRESOLVED` without a registrable domain). Social
+     platforms count as one origin per registrable domain (`domain:x.com`), never per account;
+     a page from the Wayback Machine is `domain:archive.org`;
+  4. for `observed` and `inferred` items, `agent`.
+
+  Otherwise (a `read` item quoting a recorded output of a schema without either, a `detector`
+  item on a file without a derived origin) the agent names the origin.
+- `board.py origins merge --into A --from B --file F --pointer P --why ...` declares that B
+  copies A. It must cite one object of a recorded output of this run whose registered **merge
+  links** include the pair `{A, B}` (`register_merge_links`, ADR-0015 section 5): an
+  `irr.fetch/1` item whose requested URL is on one origin and whose final URL on the other (one
+  site serves the other's page), or two `NEAR_DUP` candidates of one `irr.match/1` record (M3-03).
+  `subject` and `agent` are never merged. Anything else is refused at add time (exit 2) and
+  reported by `check` (`MERGE_UNSUPPORTED`). Merges are transitive (union-find) and apply to
+  **supporting items only**: contradicting items keep their own origins, so a merge can reduce
+  support that rests on copies but never weakens a contradiction.
 - **Declared origins:** an output schema that measures only the subject declares the origin its
   evidence carries (`register_origin`; ADR-0011: `subject` for `irr.intake/1` and
   `irr.keyframes/1`, registered in `irr_common/gates/`; `irr.keyframes/1` counts in the
@@ -108,12 +155,16 @@ one string value.
   `computed`, with family `c2pa`, `metadata` or `jpeg`). An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
-- **Grouping:** items with the same `(target, direction, canonical origin, label)` form one
-  group. Only the group's **maximum** strength counts. The label is:
+- **Grouping:** items with the same `(target, direction, counted origin, label)` form one
+  group, where the counted origin is the canonical origin (after merges) of a supporting item
+  and the item's own origin of a contradicting one. Only the group's **maximum** strength
+  counts. The label is:
   - `schema:<group>` for an item of any kind citing an envelope whose schema declares an origin
-    (the group is that schema, or the schema it declares to share a group with): everything
-    measured on the subject by one schema counts once per target and direction, however and
-    wherever it is cited (ADR-0011 decision 5);
+    or registers an origin resolver (the group is that schema, or the schema it declares to
+    share a group with; `irr.firstseen/1` counts in the `irr.match/1` group): everything
+    measured on the subject by one schema, or about one source by schemas of one group, counts
+    once per target, direction and origin, however and wherever it is cited (ADR-0011
+    decision 5, ADR-0015 section 3, B-065);
   - otherwise the family for `computed` and `detector` items and the kind for `read`,
     `observed` and `inferred` items: one origin counts once per method.
 
@@ -233,11 +284,13 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
    `H:ai_generated` carries at least one of:
    - `C2PA_AI`, or
    - `ORIGIN_AI`, or
-   - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` whose
-     canonical origin differs from that of every `META_AI` item (ADR-0013 section 7). Another
-     group of the same origin is not enough: all intake evidence has origin `subject`, so a
-     second reading of the file (a `read` item quoting `intake.json`, another family) cannot
-     corroborate it; a page, account or service can.
+   - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` from an
+     outside source, origin `domain:`, `account:` or `service:` (never `agent` or `subject`),
+     whose canonical origin differs from that of every `META_AI` item (ADR-0013 section 7,
+     ADR-0015 section 6). Another group of the same origin is not enough: all intake evidence
+     has origin `subject`, so a second reading of the file (a `read` item quoting
+     `intake.json`, another family) cannot corroborate it, nor can the agent's own note; a
+     fetched page or an output about an outside source can.
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT`.
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -263,7 +316,11 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
    were computed; the statuses that hold and the verdict they would give are secondary
    findings, and the report carries one note per affected item:
    `predicate error: E<n> (<file>): gate tags unknown (<schema>); the verdict is UNVERIFIED
-   until the error is fixed`.
+   until the error is fixed`. An item that had a predicate error when it was added
+   (`predicate_error_at_add`) keeps it when its cited output later stops tracing
+   (`UNTRACED_ENVELOPE`, e.g. after an upstream output was re-run): `check` reports
+   `PREDICATE_ERROR` with "predicate error when added; the cited output no longer traces:
+   start a new run" instead of "tags known to be none" (ADR-0015 section 7, B-063).
 1. Integrity `CONFLICT` → `UNVERIFIED` with a conflict note.
 2. Integrity `AI_GENERATED` → `AI_GENERATED`.
 3. Integrity `MANIPULATED` → `MANIPULATED`.
@@ -297,11 +354,16 @@ envelope (`COMPUTED_NOT_OUTPUT`), or not a traced output (`OUTPUT_UNTRACED`: an 
 another run, its ledger line is gone or names other bytes, its inputs no longer reach the
 subject, the ledger cannot be read, or it is one of the board's own outputs), or naming a
 family its schema no longer declares (`FAMILY_UNDECLARED`); `computed` items naming two
-families for one output (`FAMILY_SPLIT`); an item whose origin is not the one its cited schema
-declares (`ORIGIN_MISMATCH`); an item citing one of the board's own outputs
+families for one output (`FAMILY_SPLIT`); a `read` item citing neither a fetched `.txt` nor an
+allowed recorded output (`READ_NOT_FETCHED`, section 4); an item whose origin is not the one the
+rules derive, declared, resolved, of a fetched file or `agent` (`ORIGIN_MISMATCH`, section 5);
+an item citing a schema with an origin resolver at a pointer it does not resolve, or a fetched
+file without a registrable domain (`ORIGIN_UNRESOLVED`); an item citing one of the board's own outputs
 (`BOARD_OUTPUT_CITED`); a stored cited schema that differs from the cited file's
 (`SCHEMA_CHANGED`, a hand edit of `board.json`); evidence target not on the board; origin merge
-citing a missing or changed file; stored gate tags that differ from the tags recomputed from the
+citing a missing or changed file, or an object that does not link its two origins, or naming
+`subject` or `agent` (`MERGE_UNSUPPORTED`; also a merge from before merges had a pointer);
+stored gate tags that differ from the tags recomputed from the
 cited file (`GATES_CHANGED`, ADR-0009).
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
@@ -334,7 +396,7 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I1** Only `observed`, `inferred` and `detector` evidence can never produce a verdict other
   than `UNVERIFIED`.
 - **I2** Detector-only evidence never produces `AI_GENERATED` or `MANIPULATED`.
-- **I3** Adding items to an existing group (same target, direction, canonical origin and label,
+- **I3** Adding items to an existing group (same target, direction, counted origin and label,
   section 5) never increases that target's score beyond the group's maximum: items of one
   family or kind, and items citing outputs of one schema with a declared origin, count once
   whatever their kinds, families, pointers or files.
@@ -354,3 +416,8 @@ since every such board is reachable through the CLI by not adding the item or me
   by items for another target or direction, never satisfy a gate (section 8.0); they count only
   for the conflict check, which reads every item (8.0, exception).
 - **I12** A board with a predicate error on any item yields `UNVERIFIED` (8.3 step 0).
+- **I13** A `read` item that is accepted (and passes `check`) cites a fetched `.txt` or a
+  recorded output of this run whose schema is neither the board's own nor `irr.revsearch/1`,
+  `irr.fetch/1`, `irr.match/1` or `irr.firstseen/1` (section 4).
+- **I14** An item citing a fetched file, or an object of a schema with an origin resolver,
+  carries the derived origin (section 5); a typed origin that differs is refused.

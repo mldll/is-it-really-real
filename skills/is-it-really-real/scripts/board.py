@@ -226,10 +226,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evidence_add.add_argument(
         "--origin",
-        required=True,
         metavar="O",
         help="subject, agent, domain:<host or URL>, account:<platform>/<handle> or "
-        "service:<name> (normalised before it is stored)",
+        "service:<name> (normalised before it is stored); leave it out where the board derives "
+        "it (a fetched file, a recorded source, a schema that measures the subject, and agent "
+        "for observed and inferred items): a given origin must equal the derived one",
     )
     evidence_add.add_argument(
         "--why", required=True, metavar="TEXT", help=f"what the evidence shows (1-{WHY_MAX} chars)"
@@ -254,14 +255,15 @@ def build_parser() -> argparse.ArgumentParser:
         "merge",
         help="declare that --from copies --into",
         description=(
-            "Declare that origin --from copies origin --into (same text, same media, same "
-            "timestamp cluster), citing a file inside the run that shows it (same rules as "
-            "evidence files; its sha256 is recorded). Merges are transitive: merged origins "
-            "count as one origin, named by the alphabetically smallest member. Refused (exit 2, "
-            "nothing written) for a self-merge, a merge that already holds (also in the other "
-            "direction or implied by earlier merges), an invalid origin or file. A merge only "
-            "lowers independence: copies count once per target and direction, so support or "
-            "contradiction from them weighs less."
+            "Declare that origin --from copies origin --into, citing one object of a recorded "
+            "output of this run that links both (--file and --pointer; for example a fetch item "
+            "whose requested URL is on one origin and whose final URL on the other; its sha256 "
+            "is recorded). Merges are transitive: merged origins count as one origin, named by "
+            "the alphabetically smallest member, among supporting items only (contradicting "
+            "items keep their own origins). Refused (exit 2, nothing written) for a self-merge, "
+            "a merge that already holds (also in the other direction or implied by earlier "
+            "merges), an invalid origin or file, subject or agent, or an object that does not "
+            "link the two origins."
         ),
     )
     origins_merge.add_argument(
@@ -278,7 +280,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="the origin that copies it (normalised like evidence origins)",
     )
     origins_merge.add_argument(
-        "--file", required=True, metavar="REL", help="cited file showing the copy"
+        "--file", required=True, metavar="REL", help="recorded output that links both origins"
+    )
+    origins_merge.add_argument(
+        "--pointer",
+        required=True,
+        metavar="PTR",
+        help="JSON pointer to the linking object (e.g. /result/items/0)",
     )
     origins_merge.add_argument(
         "--why", required=True, metavar="TEXT", help=f"what shows the copy (1-{WHY_MAX} chars)"
@@ -476,7 +484,13 @@ def cmd_origins_merge(args: argparse.Namespace) -> int:
     run = RunDir.open(args.run)
     board = load_board(run)
     updated, merge = add_merge(
-        board, run, into=args.into, from_=args.from_, file=args.file, why=args.why
+        board,
+        run,
+        into=args.into,
+        from_=args.from_,
+        file=args.file,
+        pointer=args.pointer,
+        why=args.why,
     )
     saved = save_board(run, updated, expected_revision=board.revision)
     canon = canonical_origins(saved)
@@ -526,7 +540,7 @@ def describe_evidence(item: Evidence) -> str:
 def describe_merge(merge: OriginMerge) -> str:
     return (
         f"{one_line(merge.from_, 200)} copies {one_line(merge.into, 200)} "
-        f"({one_line(merge.file, 300)})"
+        f"({one_line(merge.file, 300)} {one_line(merge.pointer or '(no pointer)', 200)})"
     )
 
 
