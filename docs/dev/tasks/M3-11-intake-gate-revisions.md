@@ -1,6 +1,6 @@
 # M3-11: Intake gate revisions: `C2PA_AI_EDIT`, clean capture stores, normalised source types
 
-- Status: ready
+- Status: done (PR open for the maintainer: it changes `docs/EVIDENCE-RULES.md`)
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer
   approves it)
 - Depends on: M3-00
@@ -97,6 +97,64 @@ certificates (section 6), region or size conditions for `C2PA_AI_EDIT`.
 
 ## Decisions
 
+- **I3 and computed items (maintainer decision, 2026-10-31).** A Hypothesis counterexample
+  (reproduced on `main`) showed invariant I3 contradicting section 4: a `computed` item at its
+  group's maximum strength is real non-detector evidence and leaves the detector cap, so a score
+  of -ln 9 is correct. The maintainer chose "section 4 wins": I3 in `docs/EVIDENCE-RULES.md` now
+  says the cap bounds detector items only, the I3 oracle in `tests/test_board_invariants.py`
+  takes the maximum of the same detector class in the group, and
+  `test_a_computed_item_at_a_detector_maximum_leaves_the_cap` pins the case.
+- `normalise_source_type` lives in `irr_common/untrusted.py` and is ASCII-only: the scheme and
+  host match case-insensitively, the term keeps its case, and a value with any non-ASCII
+  character is left as written (so `ſ`/`ı` cannot fold into an IPTC term; auditor finding).
+- Reviewer finding (fixed): `normalise_source_type` no longer strips the value, so padding or
+  control characters around a capture type are refused as before instead of folded into
+  `digitalCapture` (`test_padded_source_types_are_not_normalised`).
+- AC 8: the video fixture carries the zero "not set" QuickTime date, so the tests make an ffmpeg
+  copy with `creation_time` set; a zero date is skipped.
+- `c2pa_read` applies template defaults (by action name or `*`) to actions without their own
+  `digitalSourceType`, so a template-typed generative edit is seen (auditor finding).
+- `ingredient_failure_codes` is the union of `validation_results.activeManifest.failure`,
+  `validation_status` and recorded `ingredientDeltas` failures of the manifest-less ingredient
+  (auditor finding: one list alone could be left empty while another carries the failure).
+- A trusted store whose chain is `broken`, or whose summary is cut, with an AI `c2pa.created`
+  action gives `META_AI` (ADR-0017 section 5 read with section 4: no C2PA tag can be relied on,
+  the declaration still counts). Existing tests that expected no tag for a fork, a cycle and a
+  chain of 17 manifests now expect `{META_AI}`; the adversarial cycle case too.
+- 8.1 confidence: `C2PA_AI_EDIT` joins the C2PA tags that allow `high` (auditor finding: it
+  stayed `medium` while the equivalent `C2PA_AI` reached `high`).
+- B-057: `cv.iptc.org` is not reachable from the cloud session (proxy 403 on 2026-10-31); the
+  term check stays in M3-08's runbook (item 7 of its spec).
+- AC 9: the updated intake tests are those whose shapes ADR-0017 changes on purpose: signed
+  generative edits now give `{C2PA_AI_EDIT}` (was none), cut or broken AI stores give
+  `{META_AI}` (was none), a capture with a plain `parentOf` ingredient gives none (was
+  `C2PA_CAPTURE`). No M2-08 real-file shape changed its tags except the Google Photos re-sign,
+  which gains `C2PA_AI_EDIT` as ADR-0017 intends; P2 (`computationalCapture` only) keeps
+  `C2PA_CAPTURE`.
+
 ## Outcome
 
+- New gate tag `C2PA_AI_EDIT` (`MANIPULATED` gate in 8.1 step 3, alongside `LOCAL_EDIT`).
+- `C2PA_CAPTURE` needs capture-compatible normalised source types, no `parentOf` ingredient and
+  a store without manifest or ingredient failures; a disagreeing EXIF zone drops the EXIF time.
+- `META_AI` covers trusted but incomplete or broken AI stores.
+- `capture.quicktime_create_date` from exiftool, shown in `intake.md` (unsigned, no gate).
+- The four strict xfails B-058 to B-061 pass; the evidence-auditor found five attacks, all fixed
+  and kept as tests in `tests/adversarial/test_board_m3_11_attacks.py` (11 attacks, 40 holds).
+- `CI=1 bash scripts/dev/verify.sh`: 2304 passed, 3 skipped, 14 xfailed.
+
 ## Follow-ups
+
+- A capture in one subject file and a generative edit in another is the two-file subject
+  question already open as B-068.
+- An unsigned XMP `compositeWithTrainedAlgorithmicMedia` declaration gives no tag (only
+  `META_AI` for AI-generated types); decide at M6-05 whether an unsigned edit declaration should
+  appear as a note.
+- `validation_status` of an ingredient manifest is read as failures even next to
+  `validation_results`; check against the M3-08 real files that the SDK puts no success codes
+  there (safe direction: a success code would only withhold a tag).
+- `intake.generative_edit_in` duplicates `gates.intake._generative_edit`; share one helper. The
+  `intake.md` row "on the provenance chain" does not say whether `C2PA_AI_EDIT` follows (trust,
+  chain health); consider naming the tag outcome there.
+- A template whose `action` is not a string acts as a `*` default (only adds types, so safe);
+  document it in `c2pa_read`.

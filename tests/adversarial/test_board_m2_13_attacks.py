@@ -36,6 +36,9 @@ from tests.test_gates_intake import (
 
 C = GateTag
 NONE: frozenset[GateTag] = frozenset()
+# A refused or cut value keeps every C2PA tag away; the trusted AI declaration it cannot hide is
+# META_AI (ADR-0017 section 5, M3-11).
+AI_DECLARED_ONLY = frozenset({GateTag.META_AI})
 FAILURE = {"code": "assertion.dataHash.mismatch", "url": "self#jumbf=/c2pa/x"}
 
 
@@ -77,7 +80,7 @@ def test_a_malformed_failure_of_a_plain_component_delta_is_refused_not_clean(
     delta = {"ingredientAssertionURI": PLAIN_URI, "validationDeltas": deltas}
     store_ = summarised(ingredients=[PLAIN_COMPONENT], deltas=[delta])
     assert store_["dropped"] >= 1, "a refused failure value of a delta is not counted"
-    assert tags(table_run, record(store_)) == NONE
+    assert tags(table_run, record(store_)) == AI_DECLARED_ONLY
 
 
 @pytest.mark.parametrize(("dst", "tag"), [(AI, C.C2PA_AI), (CAPTURE, C.C2PA_CAPTURE)])
@@ -119,7 +122,7 @@ def test_holds_a_failing_and_a_clean_delta_merged_under_one_key_stay_dropped(
     for order in ([plain_delta(), plain_delta("x.y")], [plain_delta("x.y"), plain_delta()]):
         store_ = summarised(ingredients=[PLAIN_COMPONENT], deltas=order)
         assert store_["dropped"] == 1
-        assert tags(table_run, record(store_)) == NONE
+        assert tags(table_run, record(store_)) == AI_DECLARED_ONLY
 
 
 def test_holds_duplicate_plain_labels_with_a_failing_delta_stay_dropped(
@@ -132,7 +135,7 @@ def test_holds_duplicate_plain_labels_with_a_failing_delta_stay_dropped(
         deltas=[plain_delta("assertion.dataHash.mismatch")],
     )
     assert store_["dropped"] == 1
-    assert tags(table_run, record(store_)) == NONE
+    assert tags(table_run, record(store_)) == AI_DECLARED_ONLY
 
 
 @pytest.mark.parametrize("bad", ["bad label!", 7, ""])
@@ -144,7 +147,7 @@ def test_holds_a_plain_ingredient_with_an_unreadable_manifest_label_stays_droppe
     ingredient = {**PLAIN_COMPONENT, "active_manifest": bad}
     store_ = summarised(ingredients=[ingredient], deltas=[plain_delta()])
     assert store_["dropped"] >= 1
-    assert tags(table_run, record(store_)) == NONE
+    assert tags(table_run, record(store_)) == AI_DECLARED_ONLY
 
 
 @pytest.mark.parametrize(
@@ -155,10 +158,12 @@ def test_holds_a_capitalised_lookalike_of_created_gives_no_tag(
     table_run: RunDir, name: str, dst: str
 ) -> None:
     """Holds. AC7: capitals carry no meaning; a lookalike of `c2pa.created` creates nothing, so
-    neither `C2PA_AI`, `C2PA_CAPTURE` nor `META_AI` follows."""
+    neither `C2PA_AI`, `C2PA_CAPTURE` nor `META_AI` follows. With an AI type it is an action
+    other than `c2pa.created`, which ADR-0017 section 4 calls a generative edit."""
     store_ = summarised([(name, dst)])
     assert store_["dropped"] == 0
-    assert tags(table_run, record(store_)) == NONE
+    expected = frozenset({C.C2PA_AI_EDIT}) if dst == AI else NONE
+    assert tags(table_run, record(store_)) == expected
 
 
 @pytest.mark.parametrize("name", ["C2PA.created", "c2pa.Edited", "C2PA.PLACED"])

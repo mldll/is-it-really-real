@@ -1,7 +1,8 @@
-"""Gate predicate for `irr.intake/1`: `C2PA_CAPTURE`, `C2PA_AI`, `META_AI` (ADR-0013, M2-07).
+"""Gate predicate for `irr.intake/1`: `C2PA_CAPTURE`, `C2PA_AI`, `C2PA_AI_EDIT`, `META_AI`
+(ADR-0013, ADR-0017; M2-07, M3-11).
 
 `intake_tags` reads one subject file's whole intake record, cited at `/result/files/<i>`, and
-computes the three tags from it together, so a citation cannot keep the signed capture of a
+computes the four tags from it together, so a citation cannot keep the signed capture of a
 file and leave out the AI declaration that conflicts with it (ADR-0013 section 5). Any other
 pointer, or none, yields no tags and no warning. A record that does not validate as
 `IntakeFile` raises, which the board reports as a predicate error (ADR-0012).
@@ -19,12 +20,19 @@ The conditions (EVIDENCE-RULES section 7):
   on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose
   root has a `c2pa.created` action with an AI-generated source type.
 - `C2PA_CAPTURE`: a `Trusted` store whose active manifest has a `c2pa.created` action with a
-  capture source type, and no AI-involved source type in any action of any manifest of the
-  store; for a claim target the signed time or place must also match the claim's value. The
-  `parentOf` chain may end in a parent without a manifest (`open`) but must not be broken.
+  capture source type, in which every source type (any action or template of any manifest) is
+  capture-compatible (`capture_compatible`: `digitalCapture`, `computationalCapture`,
+  `minorHumanEdits`), the active manifest has no `parentOf` ingredient, and no manifest has
+  failure codes or recorded failures of manifest-less ingredients (ADR-0017 sections 1-2); for a
+  claim target the signed time or place must also match the claim's value.
+- `C2PA_AI_EDIT`: a `Trusted` store whose `parentOf` chain is complete or open, with a manifest
+  on the chain that records a generative edit (an action with an AI-involved type that is not
+  AI-generated, or an action other than `c2pa.created` with an AI-generated type), and no
+  failures on the manifests from the active one down to it (ADR-0017 section 4).
 - `META_AI`: an AI declaration in the file's own metadata, or an AI-generated `c2pa.created`
-  action in a store that is not `Trusted`, or in a manifest of a `Trusted` store that has its
-  own failure codes. Generative edits never count.
+  action in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own
+  failure codes, or anywhere in a `Trusted` store whose summary is cut or partly refused
+  (ADR-0017 section 5). Generative edits never count.
 
 No C2PA tag comes from a summary that intake cut or partly refused (`truncated`, `dropped`), or
 whose chain cannot be walked (more than `MAX_CHAIN` manifests, a fork or a cycle): a missing
@@ -128,6 +136,11 @@ def _manifests(c2pa: C2paResult) -> list[C2paManifestSummary]:
     return [*([c2pa.active] if c2pa.active is not None else []), *c2pa.ingredients]
 
 
+def provenance_chain(c2pa: C2paResult) -> tuple[ChainState, list[C2paManifestSummary]]:
+    """The `parentOf` chain of `c2pa` and its state (`_chain`), for display in `intake.md`."""
+    return _chain(c2pa)
+
+
 def _created_with(summary: C2paManifestSummary, types: frozenset[str]) -> bool:
     return any(a.action == _CREATED and a.digital_source_type in types for a in summary.actions)
 
@@ -186,12 +199,37 @@ def _capture_matches(record: IntakeFile, ctx: GateContext) -> bool:
     return False
 
 
+def _healthy(summary: C2paManifestSummary) -> bool:
+    """No failure of the manifest itself, nor recorded for its manifest-less ingredients."""
+    return not summary.failure_codes and not summary.ingredient_failure_codes
+
+
+def _generative_edit(
+    summary: C2paManifestSummary, generated: frozenset[str], involved: frozenset[str]
+) -> bool:
+    """ADR-0017 section 4: an AI-involved type that is not AI-generated (a composite), or an
+    AI-generated type on an action other than `c2pa.created` (an edit)."""
+    return any(
+        a.digital_source_type in involved - generated
+        or (a.digital_source_type in generated and a.action != _CREATED)
+        for a in summary.actions
+    )
+
+
+def _has_parent(c2pa: C2paResult, summary: C2paManifestSummary) -> bool:
+    return "parentOf" in summary.ingredients_without_manifest or any(
+        item.relationship == "parentOf" and item.parent_label == summary.label
+        for item in c2pa.ingredients
+    )
+
+
 def _tags(record: IntakeFile, ctx: GateContext) -> frozenset[GateTag]:
     types = c2pa_trust.load_source_types()
-    ai_generated, ai_involved, capture = (
+    ai_generated, ai_involved, capture, compatible = (
         types["ai_generated"],
         types["ai_involved"],
         types["capture"],
+        types["capture_compatible"],
     )
     c2pa = record.c2pa
     manifests = _manifests(c2pa)
@@ -209,16 +247,26 @@ def _tags(record: IntakeFile, ctx: GateContext) -> frozenset[GateTag]:
     ):
         tags.add(GateTag.C2PA_AI)
 
-    no_ai = not any(
-        a.digital_source_type in ai_involved for m in manifests for a in m.actions
-    ) and not (set(c2pa.source_types) & ai_involved)
+    if trusted and whole and state != "broken":
+        for summary in chain:
+            if not _healthy(summary):
+                break  # a failure between the active manifest and the edit
+            if _generative_edit(summary, ai_generated, ai_involved):
+                tags.add(GateTag.C2PA_AI_EDIT)
+                break
+
+    all_types = set(c2pa.source_types) | {
+        a.digital_source_type for m in manifests for a in m.actions if a.digital_source_type
+    }
     if (
         trusted
         and whole
         and state != "broken"
         and c2pa.active is not None
         and _created_with(c2pa.active, capture)
-        and no_ai
+        and all_types <= compatible
+        and not _has_parent(c2pa, c2pa.active)
+        and all(_healthy(m) for m in manifests)
         and _capture_matches(record, ctx)
     ):
         tags.add(GateTag.C2PA_CAPTURE)
@@ -227,6 +275,11 @@ def _tags(record: IntakeFile, ctx: GateContext) -> frozenset[GateTag]:
         bool(record.metadata.ai_declarations)
         or (c2pa.present and not trusted and any(_created_with(m, ai_generated) for m in manifests))
         or (trusted and any(m.failure_codes and _created_with(m, ai_generated) for m in manifests))
+        or (
+            trusted
+            and (not whole or state == "broken")
+            and any(_created_with(m, ai_generated) for m in manifests)
+        )
     )
     if declared_ai:
         tags.add(GateTag.META_AI)
@@ -239,7 +292,7 @@ def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
     Empty for a pointer other than `/result/files/<i>`, a record of a file that is not a
     subject input of the envelope, or a record measured with other trust anchors or AI rules
     than the installed ones. Raises (a predicate error, ADR-0012) when the record or the
-    envelope's `tools` do not validate. An empty set says the record shows none of the three,
+    envelope's `tools` do not validate. An empty set says the record shows none of the four,
     not that the file is a genuine capture or free of AI.
     """
     if ctx.pointer is None or not _FILE_POINTER.fullmatch(ctx.pointer):

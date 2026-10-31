@@ -363,7 +363,7 @@ integrity: UNKNOWN
 claim C1 (event): SUPPORTED
 note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
-note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT
+note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: AUTHENTIC needs a supporting gate item (computed or read, strength above 1) for H:authentic carrying C2PA_CAPTURE or ORIGIN_TRACED
 note: missing: AUTHENTIC needs score(H:authentic) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -389,7 +389,7 @@ integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
 note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
-note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT
+note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: AUTHENTIC needs a supporting gate item (computed or read, strength above 1) for H:authentic carrying C2PA_CAPTURE or ORIGIN_TRACED
 note: missing: AUTHENTIC needs score(H:authentic) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)

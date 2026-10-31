@@ -51,6 +51,7 @@ from irr_common.untrusted import (
     TAG_KEY_RE,
     bounded_text,
     matches,
+    normalise_source_type,
 )
 
 # Older versions have known flaws when reading untrusted files: CVE-2021-22204 (DjVu
@@ -86,6 +87,8 @@ _BINARY_PREFIX = "(Binary data "
 _MAX_INT_DIGITS = 15
 
 _DATETIME_FIELD = "ExifIFD:DateTimeOriginal"
+# A video's creation time in its QuickTime header: UTC by the QuickTime format (B-053, M3-11).
+_QUICKTIME_CREATE_FIELD = "QuickTime:CreateDate"
 _OFFSET_FIELD = "ExifIFD:OffsetTimeOriginal"
 _TEXT_FIELDS = {
     "make": "IFD0:Make",
@@ -559,7 +562,8 @@ def _build(
 ) -> MetadataResult:
     cuts = _Cuts(dropped)
     rules = load_ai_rules().rules
-    source_types = sorted(set(_strings(raw.get(rules.xmp_digital_source_type.field))))
+    field = rules.xmp_digital_source_type.field
+    source_types = sorted({normalise_source_type(v) for v in _strings(raw.get(field))})
     if len(source_types) > MAX_SOURCE_TYPES:
         cuts.truncated = True
     tags: dict[str, object] = {}
@@ -603,6 +607,15 @@ def _capture(raw: Mapping[str, RawValue], cuts: _Cuts) -> CaptureFields:
         value = raw.get(key)
         if value is not None:
             fields[name] = cuts.text(_as_text(value))
+    created = raw.get(_QUICKTIME_CREATE_FIELD)
+    if isinstance(created, str) and created.startswith("0000:"):
+        pass  # the format's "not set" value, written by many cameras: no time, nothing refused
+    elif created is not None:
+        if isinstance(created, str) and matches(EXIF_DATETIME_RE, created) and _is_date(created):
+            day, clock = created.split(" ")
+            fields["quicktime_create_date"] = f"{day.replace(':', '-')}T{clock}Z"
+        else:
+            cuts.dropped += 1
     for name, (key, ref_key, refs) in {
         "gps_lat": ("GPS:GPSLatitude", "GPS:GPSLatitudeRef", ("N", "S", 90.0)),
         "gps_lon": ("GPS:GPSLongitude", "GPS:GPSLongitudeRef", ("E", "W", 180.0)),
@@ -660,7 +673,8 @@ def _declarations(raw: Mapping[str, RawValue], cuts: _Cuts) -> list[AiDeclaratio
     found: list[tuple[AiRule, str, str]] = []
     xmp = rules.xmp_digital_source_type
     for value in _strings(raw.get(xmp.field)):
-        term = value.removeprefix(xmp.uri_prefix)
+        # `https`, a trailing slash or a bare term name the same type (ADR-0017 section 1).
+        term = normalise_source_type(value).removeprefix(xmp.uri_prefix)
         if term in xmp.ai_generated_terms:
             found.append(("xmp-digital-source-type", xmp.field, value))
     params = rules.png_parameters

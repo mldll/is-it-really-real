@@ -85,6 +85,7 @@ class GateTag(StrEnum):
 
     C2PA_CAPTURE = "C2PA_CAPTURE"
     C2PA_AI = "C2PA_AI"
+    C2PA_AI_EDIT = "C2PA_AI_EDIT"
     META_AI = "META_AI"
     NEAR_DUP = "NEAR_DUP"
     LOCAL_EDIT = "LOCAL_EDIT"

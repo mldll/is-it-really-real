@@ -51,6 +51,7 @@ from irr_common.untrusted import (
     SOURCE_TYPE_RE,
     bounded_text,
     matches,
+    normalise_source_type,
 )
 
 TRUST_DIR = c2pa_trust.TRUST_DIR
@@ -331,10 +332,12 @@ def _ingredient_failures(ingredient: Json, delta: tuple[list[Any], list[Any]] | 
     those a delta success replaces for the same URL (`_REPLACES`), plus the deltas' failures.
     A recorded `validation_status` list (older ingredients) counts as failures in full."""
     recorded = _mapping(ingredient.get("validation_results"))
-    if recorded:
-        _, failures = _status_lists(recorded.get("activeManifest"))
-    else:
-        failures = _list(ingredient.get("validation_status"))
+    _, failures = _status_lists(recorded.get("activeManifest"))
+    # Every recorded failure counts: a `validation_status` list next to `validation_results`,
+    # and the failures the parent recorded for the ingredient's own parts (M3-11 audit).
+    failures = [*failures, *_list(ingredient.get("validation_status"))]
+    for delta in _list(recorded.get("ingredientDeltas")):
+        failures += _status_lists(_mapping(delta).get("validationDeltas"))[1]
     successes, new_failures = delta if delta is not None else ([], [])
     replaced = {
         (code, _mapping(entry).get("url"))
@@ -381,6 +384,7 @@ def _summarise(
         if cuts.pattern(LABEL_RE, label) is None:
             continue
         without_manifest: list[Relationship] = []
+        plain_failures: list[Any] = []  # recorded failures of manifest-less ingredients (B-066)
         ingredients = _list(manifest.get("ingredients"))
         if len(ingredients) > MAX_INGREDIENTS:
             cuts.truncated = True
@@ -400,6 +404,7 @@ def _summarise(
                 child = None
             if not isinstance(child, str) or not isinstance(manifests.get(child), Mapping):
                 without_manifest.append(ingredient_relationship)
+                plain_failures += _ingredient_failures(entry, None)
                 own_label = entry.get("label")
                 if entry.get("active_manifest") is None and isinstance(own_label, str):
                     plain_keys.add((label, own_label))
@@ -410,7 +415,15 @@ def _summarise(
                 queue.append((child, ingredient_relationship, label, failures_now))
         expanded.add(label)
         summary = _summary(
-            cuts, manifest, label, relationship, parent, failures, without_manifest, source_types
+            cuts,
+            manifest,
+            label,
+            relationship,
+            parent,
+            failures,
+            without_manifest,
+            plain_failures,
+            source_types,
         )
         summaries.append(summary)
     # Deltas no summarised ingredient took (an unexpected URI, an ingredient without a label, or
@@ -426,6 +439,7 @@ def _summarise(
     store_codes = set(cuts.codes(active_failures + delta_failures))
     for summary in summaries:
         store_codes.update(summary.failure_codes)
+        store_codes.update(summary.ingredient_failure_codes)
     if len(source_types) > MAX_ACTIONS:
         cuts.truncated = True
     validation_state: ValidationState = (
@@ -460,6 +474,7 @@ def _summary(
     parent: str | None,
     failures: list[Any],
     without_manifest: list[Relationship],
+    plain_failures: list[Any],
     source_types: set[str],
 ) -> C2paManifestSummary:
     signature = _mapping(manifest.get("signature_info"))
@@ -477,6 +492,7 @@ def _summary(
             "actions": actions,
             "signed_capture": _signed_capture(cuts, manifest) if relationship == "active" else None,
             "ingredients_without_manifest": without_manifest,
+            "ingredient_failure_codes": cuts.codes(plain_failures),
         }
     )
 
@@ -516,19 +532,37 @@ def _agent(value: object) -> object:
     return value
 
 
+def _source_type(item: Json) -> object:
+    """The item's `digitalSourceType`, normalised when it is a string (ADR-0017 section 1)."""
+    value = item.get("digitalSourceType")
+    return normalise_source_type(value) if isinstance(value, str) else value
+
+
 def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAction]:
     """Actions of every actions assertion; their source types (and those of action templates,
     which set defaults for actions) also go into `source_types`."""
     actions: list[C2paAction] = []
     for data in _assertions(manifest, _ACTION_LABELS):
+        # Templates set defaults for actions: by action name, or for every action ("*"). An
+        # action without its own type takes its template's (M3-11 audit: an edit typed by its
+        # template is still a generative edit).
+        defaults: dict[str, str] = {}
         for template in _list(data.get("templates")):
-            kind = cuts.pattern(SOURCE_TYPE_RE, _mapping(template).get("digitalSourceType"))
+            entry = _mapping(template)
+            kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(entry))
             if kind is not None:
                 source_types.add(kind)
+                name = entry.get("action")
+                defaults.setdefault(name if isinstance(name, str) else "*", kind)
         for entry in _list(data.get("actions")):
             item = _mapping(entry)
             # Every action's source type counts, also of actions refused or past the limit.
-            kind = cuts.pattern(SOURCE_TYPE_RE, item.get("digitalSourceType"))
+            kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(item))
+            if kind is None and item.get("digitalSourceType") is None:
+                action_name = item.get("action")
+                kind = defaults.get(
+                    action_name if isinstance(action_name, str) else "", defaults.get("*")
+                )
             if kind is not None:
                 source_types.add(kind)
             if len(actions) == MAX_ACTIONS:
