@@ -217,17 +217,17 @@ family and origin.
 A tag records what the cited file shows. Whether it counts for a status is decided by section 8:
 only tags on **gate items** satisfy a gate (section 8.0).
 
-| Tag | Produced from | Condition (M3 and M5 rows are finalised in their milestone's `-00` spec) | Milestone |
+| Tag | Produced from | Condition (M5 rows are finalised in M5's `-00` spec) | Milestone |
 |---|---|---|---|
 | `C2PA_CAPTURE` | `irr.intake/1` | a `Trusted` manifest store (bundled trust lists) whose active manifest has a `c2pa.created` action with a capture source type, in which every source type is capture-compatible, the active manifest has no `parentOf` ingredient, and no manifest has failure codes or recorded failures of manifest-less ingredients (ADR-0017); for a claim target the signed values match the claim's value (below) | M2, M3 |
 | `C2PA_AI` | `irr.intake/1` | a `Trusted` store whose `parentOf` provenance chain is complete (every manifest on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose root has a `c2pa.created` action with an AI-generated source type | M2 |
 | `C2PA_AI_EDIT` | `irr.intake/1` | a `Trusted` store with a whole summary whose `parentOf` chain is complete or open and has a manifest recording a generative edit, with no failures on the manifests from the active one down to it (ADR-0017 section 4) | M3 |
 | `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own failure codes, or anywhere in a `Trusted` store whose summary is cut or partly refused; generative edits never count | M2, M3 |
-| `NEAR_DUP` | `irr.match/1` | candidate class in `identical`, `near_duplicate`, `resized`, `recompressed`, `crop` | M3 |
-| `LOCAL_EDIT` | `irr.match/1` | localised difference between subject and an earlier near-duplicate above threshold | M3 |
-| `EARLIER_COPY` | `irr.firstseen/1` | a `NEAR_DUP` copy first seen before the claim's `time.start` minus tolerance (default 24 h) | M3 |
-| `ORIGIN_TRACED` | `irr.firstseen/1` | earliest copy identified with an attributed source | M3 |
-| `ORIGIN_AI` | `irr.firstseen/1` + linked `read` | the earliest copy's own page states the media is AI-generated (read evidence citing that page's text) | M3 |
+| `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class) | M3 |
+| `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at`, and no candidate of a `NEAR_DUP` class has an earlier `archived_at` (an edited variant archived before any unedited copy says the subject is the later one; `irr.match/1` reports the difference without a tag) | M3 |
+| `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag | M3 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; and no `ORIGIN_AI` rule matched on it | M3 |
+| `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt, so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
 
@@ -285,20 +285,32 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
 
 ### 8.1 Integrity (evaluated in this order; first match wins)
 
-1. **Conflict:** `C2PA_CAPTURE` and any of `C2PA_AI`, `ORIGIN_AI`, `META_AI` present on any
-   evidence items, of any kind (8.0, exception) → `CONFLICT`. Unsigned AI metadata does not
-   override a signed capture; both stop the verdict (ADR-0008).
+1. **Conflict:** a conflict pair present on any evidence items, of any kind, target,
+   direction and strength (8.0, exception) → `CONFLICT`. The pairs (ADR-0008, ADR-0016
+   section 4):
+
+   | Capture side | Against |
+   |---|---|
+   | `C2PA_CAPTURE` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `LOCAL_EDIT` |
+   | `ORIGIN_TRACED` | `C2PA_AI`, `ORIGIN_AI`, `META_AI` |
+
+   Unsigned AI metadata does not override a signed capture, an attributed earliest copy does
+   not override an AI tag, and an archived edited variant does not silently make a signed
+   capture `MANIPULATED`: each pair stops the verdict, and the note names every pair shown
+   (`conflict: <capture tag> (E<n>) and <tag> (E<m>) are shown by the cited evidence; <why>, so
+   no verdict is given`).
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
    - `C2PA_AI`, or
-   - `ORIGIN_AI`, or
-   - `META_AI`, plus at least one other supporting gate item for `H:ai_generated` from an
-     outside source, origin `domain:`, `account:` or `service:` (never `agent` or `subject`),
-     whose canonical origin differs from that of every `META_AI` item (ADR-0013 section 7,
-     ADR-0015 section 6). Another group of the same origin is not enough: all intake evidence
-     has origin `subject`, so a second reading of the file (a `read` item quoting
-     `intake.json`, another family) cannot corroborate it, nor can the agent's own note; a
-     fetched page or an output about an outside source can.
+   - `META_AI` or `ORIGIN_AI`, plus at least one other supporting gate item for
+     `H:ai_generated` from an outside source, origin `domain:`, `account:` or `service:`
+     (never `agent` or `subject`), whose canonical origin differs from that of every
+     `META_AI` and every `ORIGIN_AI` item (ADR-0013 section 7, ADR-0015 section 6, ADR-0016
+     section 3). Another group of the same origin is not enough: all intake evidence has
+     origin `subject`, so a second reading of the file (a `read` item quoting `intake.json`,
+     another family) cannot corroborate it, nor can the agent's own note, nor the page the
+     `ORIGIN_AI` statement was read from; a fetched page or an output about another outside
+     source can. A phrase on a page can be negated or quoted, and rules cannot read context.
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT` or `C2PA_AI_EDIT` (ADR-0017 section 4).
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -403,7 +415,8 @@ since every such board is reachable through the CLI by not adding the item or me
 ## 10. Invariants (must be covered by tests)
 
 - **I1** Only `observed`, `inferred` and `detector` evidence can never produce a verdict other
-  than `UNVERIFIED`.
+  than `UNVERIFIED`; its tags can still give integrity `CONFLICT` through either conflict pair
+  (8.1 step 1).
 - **I2** Detector-only evidence never produces `AI_GENERATED` or `MANIPULATED`.
 - **I3** Adding items to an existing group (same target, direction, counted origin and label,
   section 5) never increases that target's score beyond the group's maximum: items of one
@@ -428,10 +441,13 @@ since every such board is reachable through the CLI by not adding the item or me
   `SUPPORTED`, nor on a board without such a claim.
 - **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength 1, or
   by items for another target or direction, never satisfy a gate (section 8.0); they count only
-  for the conflict check, which reads every item (8.0, exception).
+  for the conflict check, which reads every item for both pairs (`C2PA_CAPTURE` and
+  `ORIGIN_TRACED` against the AI tags, `C2PA_CAPTURE` against `LOCAL_EDIT`; 8.0, exception).
 - **I12** A board with a predicate error on any item yields `UNVERIFIED` (8.3 step 0).
 - **I13** A `read` item that is accepted (and passes `check`) cites a fetched `.txt` or a
   recorded output of this run whose schema is neither the board's own nor `irr.revsearch/1`,
   `irr.fetch/1`, `irr.match/1` or `irr.firstseen/1` (section 4).
 - **I14** An item citing a fetched file, or an object of a schema with an origin resolver,
   carries the derived origin (section 5); a typed origin that differs is refused.
+- **I15** `ORIGIN_AI` or `META_AI` without a supporting gate item of an outside canonical origin
+  that no `ORIGIN_AI` or `META_AI` item has never yields `AI_GENERATED` (8.1 step 2).

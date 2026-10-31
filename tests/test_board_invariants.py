@@ -116,7 +116,20 @@ EXAMPLES = settings(max_examples=200, deadline=None, suppress_health_check=[Heal
 C = GateTag
 CONTRA_TAGS = frozenset({C.EARLIER_COPY, C.CONTEXT_CONTRA, C.FACTCHECK_MATCH})
 # 8.1 step 1: the tags the conflict check reads on items of every kind, wherever they are.
-CONFLICT_TAGS = frozenset({C.C2PA_CAPTURE, C.C2PA_AI, C.ORIGIN_AI, C.META_AI})
+CONFLICT_TAGS = frozenset(
+    {C.C2PA_CAPTURE, C.ORIGIN_TRACED, C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.LOCAL_EDIT}
+)
+AI_TAGS = frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI})
+OUTSIDE = ("domain:", "account:", "service:")
+
+
+def shows_conflict(shown: frozenset[GateTag]) -> bool:
+    """8.1 step 1 written out (ADR-0016 section 4): C2PA_CAPTURE or ORIGIN_TRACED with an AI
+    tag, or C2PA_CAPTURE with LOCAL_EDIT."""
+    capture = bool(shown & {C.C2PA_CAPTURE, C.ORIGIN_TRACED}) and bool(shown & AI_TAGS)
+    return capture or {C.C2PA_CAPTURE, C.LOCAL_EDIT} <= shown
+
+
 # Section 8: the tags a supporting gate item for each hypothesis can satisfy a gate with.
 SUPPORT_GATES: Mapping[str, frozenset[GateTag]] = {
     "H:ai_generated": frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI}),
@@ -371,6 +384,8 @@ def template_items(template: Template, claims: Sequence[Claim]) -> list[Cited]:
         add("H:ai_generated", kind="read", strength=5.0, origin="domain:a.com", form="text")
     elif template == "ai-origin":
         add("H:ai_generated", kind="read", strength=10.0, origin="domain:b.com", tags=[C.ORIGIN_AI])
+        # ORIGIN_AI needs a corroboration from another outside origin (ADR-0016 section 3).
+        add("H:ai_generated", kind="read", strength=5.0, origin="domain:c.org", form="text")
     elif template == "manipulated":
         add("H:manipulated", tags=[C.LOCAL_EDIT])
     elif template == "out-of-context" and claims:
@@ -526,8 +541,7 @@ def test_I1_only_weak_kinds_never_give_a_verdict(scenario: Scenario, data: st.Da
     # Weak items satisfy no gate; the conflict check reads them (8.0 exception, ADR-0013).
     tags = recomputed_tags(with_evidence(scenario, weak).board(), weak)
     shown = frozenset().union(*tags.values())
-    conflict = C.C2PA_CAPTURE in shown and bool(shown & (CONFLICT_TAGS - {C.C2PA_CAPTURE}))
-    assert report.integrity == ("CONFLICT" if conflict else "UNKNOWN")
+    assert report.integrity == ("CONFLICT" if shows_conflict(shown) else "UNKNOWN")
     assert set(report.claims.values()) <= {"UNVERIFIED"}
     assert report.deciding_gates == []
 
@@ -1432,6 +1446,40 @@ def test_I11_tags_off_gate_items_satisfy_no_gate(scenario: Scenario) -> None:
     claims = {c.id: c for c in scenario.claims}
     only_gates = {e.id: counting_tags(e, tags[e.id], claims) for e in board.evidence}
     assert outcome(derive_verdict(board, only_gates)) == outcome(derive_verdict(board, tags))
+
+
+# --- I15: ORIGIN_AI and META_AI decide AI_GENERATED only with an outside corroboration ------
+
+
+@EXAMPLES
+@given(scenarios())
+def test_I15_corroborated_tags_need_an_outside_corroboration(scenario: Scenario) -> None:
+    """I15 (ADR-0016 section 3, ADR-0015 section 6): AI_GENERATED rests on C2PA_AI on a
+    supporting gate item for H:ai_generated, or on ORIGIN_AI or META_AI corroborated by a
+    supporting gate item whose counted origin is outside (domain:, account:, service:) and
+    differs from that of every ORIGIN_AI and META_AI item."""
+    board = scenario.board()
+    tags = recomputed_tags(board, scenario.items)
+    report = derive_verdict(board, tags)
+    if report.integrity != "AI_GENERATED":
+        return
+    canon = canonical_origins(board)
+    gate = [
+        e
+        for e in board.evidence
+        if e.target == "H:ai_generated"
+        and e.direction == "supports"
+        and e.kind in GATE_KINDS
+        and e.strength > 1.0
+    ]
+    if any(C.C2PA_AI in tags[e.id] for e in gate):
+        return
+    weak = [e for e in gate if tags[e.id] & {C.ORIGIN_AI, C.META_AI}]
+    weak_origins = {canon[e.origin] for e in weak}
+    assert weak, report.deciding_gates
+    assert any(
+        canon[e.origin] not in weak_origins and canon[e.origin].startswith(OUTSIDE) for e in gate
+    ), report.deciding_gates
 
 
 # --- I12: a predicate error on any item gives UNVERIFIED -----------------------------------------

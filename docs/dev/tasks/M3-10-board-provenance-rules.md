@@ -1,6 +1,6 @@
 # M3-10: Board rules for the provenance tags (conflict pair, `ORIGIN_AI` corroboration)
 
-- Status: ready
+- Status: in-progress
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer
   approves it)
 - Depends on: M3-09
@@ -72,6 +72,38 @@ pair's tags).
 The predicates themselves (M3-06), `C2PA_AI_EDIT` in 8.1 step 3 (M3-11).
 
 ## Decisions
+
+- **Conflict pairs.** They live in one table, `board_rules._CONFLICT_PAIRS`, each with its
+  reason. The note keeps the existing form (`conflict: <capture> (E<n>) and <tag> (E<m>) are
+  shown by the cited evidence; <reason>, so no verdict is given`) and joins every pair that
+  holds with "; ". The spec's sample wording ("until one is explained") was not adopted: the
+  existing tests and walkthrough use "so no verdict is given".
+- **Where `LOCAL_EDIT` is reported.** `LOCAL_EDIT` joins the tags the conflict check reads on
+  items of every kind. A `LOCAL_EDIT` on a weak item is therefore reported as "it still counts
+  for the conflict check", like the AI tags; the expectation of
+  `test_weak_item_with_a_misplaced_tag_is_not_told_to_cite_as_computed` changed accordingly.
+- **Corroboration.** `META_AI` and `ORIGIN_AI` share one corroboration set: a supporting gate
+  item with an outside counted origin that no `META_AI` or `ORIGIN_AI` item has. One such item
+  corroborates both, and each tag gets its own gate use.
+- **`C2PA_AI` alone.** `C2PA_AI` is now the only AI tag that decides alone (`_AI_STRONG_TAGS`).
+  Tests that used `ORIGIN_AI` as a lone gate now use `C2PA_AI`:
+  - `test_ai_generated_wins_over_manipulated`;
+  - the `AI_GENERATED` row of `GATES`;
+  - the `ORIGIN_AI` case of `test_confidence_high_needs_two_origins_and_2t`.
+
+  `ORIGIN_AI` has its own tests.
+- **Invariants.**
+  - The I1 and I11 oracles read both pairs (`shows_conflict`, `CONFLICT_TAGS`).
+  - The `ai-origin` template adds an outside corroborating page.
+  - I15 is a property over generated boards: an `AI_GENERATED` without `C2PA_AI` always has a
+    corroborating item of an outside origin outside the weak tags' origins. The generator
+    already samples every `GateTag`, `ORIGIN_TRACED` and `ORIGIN_AI` included.
+- **Demo.** The stand-in for the firstseen predicates now reads `archived_at` (renamed from
+  `first_seen`) and gives `LOCAL_EDIT` for an `edited` copy archived before every
+  near-duplicate copy of the record. The walkthrough output was regenerated (key name only).
+- **Out of scope.** `C2PA_AI_EDIT` (M3-11) stays out of the conflict pairs, as the spec says.
+  `C2PA_CAPTURE` and `C2PA_AI_EDIT` cannot both come from one store (a generative edit blocks
+  `C2PA_CAPTURE`), but they could from two files of one subject (B-068).
 
 ## Outcome
 
