@@ -47,7 +47,7 @@ P_CLOSERS = frozenset(
     {
         "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset",
         "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header",
-        "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "table", "ul",
+        "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "ul",
     }
 )  # fmt: skip
 # A start tag closes the open elements named here when one of them is the innermost.
@@ -135,11 +135,9 @@ class _Parser(HTMLParser):
 
     def _imply_end_tags(self, tag: str) -> None:
         """Close what a browser closes before `tag` opens (see the module docstring)."""
-        open_tags = [name for name, _ in self._stack]
-        if "head" in open_tags and tag not in HEAD_TAGS and tag != "head":
-            while self._stack and self._stack[-1][0] != "head":
-                self._pop()
-            self._pop()  # head itself
+        # Only an innermost head ends: content of a `template` or `noscript` in it stays hidden.
+        if self._stack and self._stack[-1][0] == "head" and tag not in HEAD_TAGS | {"head"}:
+            self._pop()
         if tag in P_CLOSERS:
             while self._stack and self._stack[-1][0] == "p":
                 self._pop()
@@ -177,11 +175,22 @@ class _Parser(HTMLParser):
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
+        if tag in VOID_TAGS or not self._stack or self._stack[-1][0] != tag:
+            return
+        if tag in FOREIGN_TAGS:
+            self._pop()  # an empty `<svg/>` or `<math/>`: nothing in it to show or hide
+            return
         # Browsers ignore the `/` on HTML elements that are not void: `<div hidden/>` opens a
-        # hidden div. Only inside SVG or MathML does `<x/>` close the element.
+        # hidden div. Inside SVG or MathML `<x/>` closes the element, but only when that cannot
+        # change what is visible (HTML elements such as `div` break out of MathML in a browser).
         in_foreign = any(name in FOREIGN_TAGS for name, _ in self._stack[:-1])
-        if tag not in VOID_TAGS and in_foreign and self._stack and self._stack[-1][0] == tag:
+        parent_hidden = len(self._stack) > 1 and self._stack[-2][1]
+        if in_foreign and self._stack[-1][1] == parent_hidden:
             self._pop()
+        elif tag in self.CDATA_CONTENT_ELEMENTS:
+            # `<script/>` still starts a script: its body is raw text up to `</script>`, so an
+            # end tag inside it cannot close the script early and reveal what follows.
+            self.set_cdata_mode(tag)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in BLOCK_TAGS:

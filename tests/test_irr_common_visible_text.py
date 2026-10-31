@@ -103,3 +103,25 @@ def test_self_closing_syntax_on_html_elements_does_not_reveal_hidden_text(page: 
 
 def test_self_closing_inside_svg_closes_the_element() -> None:
     assert visible_text("<p>a<svg><rect/></svg>b</p>") == "ab"
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<html><head><template><p>SECRET</p></template></head><body>ok",
+        "<html><head><noscript><p>SECRET</p></noscript></head><body>ok",
+        "<p hidden><table><tr><td>SECRET</table></p>ok",
+        "<math><div hidden/>SECRET</div></math>ok",
+        "<math><span style='display:none'/>SECRET</span></math>ok",
+        "<div><script/>x</div>SECRET</script>ok",
+        "<div><style/>x</div>SECRET</style>ok",
+        "<head><script/>x<p>SECRET</script></head>ok",
+    ],
+)
+def test_hidden_text_stays_hidden_in_tricky_markup(page: str) -> None:
+    assert "SECRET" not in visible_text(page)
+    assert visible_text(page).endswith("ok")
+
+
+def test_an_empty_svg_does_not_hide_what_follows() -> None:
+    assert visible_text("<p>a<svg/>VISIBLE</p>") == "aVISIBLE"

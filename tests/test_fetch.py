@@ -623,3 +623,16 @@ def test_a_literal_ip_url_is_refused_not_robots_disallowed(run: RunDir, tmp_path
     result, _ = do_fetch(run, site.client(tmp_path), ["https://10.0.0.1/a", "http://localhost/b"])
     assert {item.outcome for item in result.items} == {"refused"}
     assert site.requests == []
+
+
+def test_safe_url_keeps_idn_hosts_and_encodes_the_rest() -> None:
+    assert (
+        fetch.safe_url("https://b\u00fccher.example/a b") == "https://xn--bcher-kva.example/a%20b"
+    )
+
+
+def test_a_meta_utf16_declaration_is_read_as_utf8() -> None:
+    page = b'<!doctype html><meta charset="utf-16"><p>caf\xc3\xa9</p>'
+    text, guessed = fetch.decode_page(page, "text/html")
+    assert "caf\u00e9" in text
+    assert guessed is False

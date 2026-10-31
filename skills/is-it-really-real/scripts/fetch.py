@@ -320,6 +320,15 @@ def safe_url(url: str | None) -> str | None:
     """
     if url is None:
         return None
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        ascii_host = host.encode("idna").decode("ascii") if host and not host.isascii() else host
+    except (ValueError, UnicodeError):
+        return None
+    if ascii_host != host:  # an IDN host in its `xn--` form names the same host
+        netloc = ascii_host + (f":{parts.port}" if parts.port else "")
+        url = parts._replace(netloc=netloc).geturl()
     encoded = quote(url, safe=_URL_SAFE)
     return encoded if len(encoded) <= MAX_URL_CHARS else None
 
@@ -341,7 +350,10 @@ def decode_page(body: bytes, content_type: str | None) -> tuple[str, bool]:
             candidates.append(match.group(1))
     meta = _META_CHARSET.search(body[:4096])
     if meta:
-        candidates.append(meta.group(1).decode("ascii", "replace"))
+        name = meta.group(1).decode("ascii", "replace")
+        # A `<meta>` that names UTF-16 or UTF-32 is read as UTF-8 (HTML: the declaration could
+        # only be read because the page is ASCII-compatible).
+        candidates.append("utf-8" if re.match(r"(?i)utf-?(16|32)", name) else name)
     for name in candidates:
         try:
             info = codecs.lookup(name)
