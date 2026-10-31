@@ -41,7 +41,7 @@ from irr_common.board_gates import (
     thaw,
 )
 from irr_common.board_model import TimeValue
-from irr_common.firstseen_model import FirstseenResult, TimelineCandidate
+from irr_common.firstseen_model import EARLIEST_CLASSES, FirstseenResult, TimelineCandidate
 from irr_common.match_model import NEAR_DUP_CLASSES
 from irr_common.origin import domain_origin
 
@@ -94,7 +94,8 @@ def _candidate_tags(
         if (
             isinstance(claim, TimeValue)
             and candidate.archived_at is not None
-            and _utc(candidate.archived_at) < claim.start - EARLIER_COPY_MARGIN
+            # Written as a difference: `start - 24 h` overflows for a claim in year 1.
+            and claim.start - _utc(candidate.archived_at) > EARLIER_COPY_MARGIN
         ):
             tags.add(GateTag.EARLIER_COPY)
     elif candidate.cls == "edited" and candidate.archived_at is not None:
@@ -108,6 +109,38 @@ def _candidate_tags(
         if not earlier_copy:
             tags.add(GateTag.LOCAL_EDIT)
     return frozenset(tags)
+
+
+def _expected_earliest(result: FirstseenResult) -> TimelineCandidate | None:
+    """The earliest copy ADR-0016 section 2 defines, recomputed from the record's candidates."""
+    eligible = [
+        c
+        for c in result.candidates
+        if c.archived_at is not None
+        and c.cls in EARLIEST_CLASSES
+        and (c.cls != "crop" or c.covers_subject)
+    ]
+    return min(eligible, key=lambda c: (c.archived_at or "", int(c.id[1:])), default=None)
+
+
+def _check_earliest(result: FirstseenResult) -> None:
+    """Raise (a predicate error) unless `earliest` is the record's own earliest copy with its
+    candidate's URLs and statements: the tags at `/result/earliest` read that field."""
+    expected = _expected_earliest(result)
+    earliest = result.earliest
+    if expected is None or earliest is None:
+        if (expected is None) != (earliest is None):
+            raise ValueError("the earliest copy does not match the record's candidates")
+        return
+    if (
+        earliest.candidate != expected.id
+        or earliest.archived_at != expected.archived_at
+        or earliest.page_url != expected.page_url
+        or earliest.image_url != expected.image_url
+        or earliest.attributions != expected.attributions
+        or earliest.ai_statements != expected.ai_statements
+    ):
+        raise ValueError("the earliest copy does not match the record's candidates")
 
 
 def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
@@ -124,6 +157,7 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         if index >= len(result.candidates) or result.candidates[index] != candidate:
             raise ValueError(f"candidate {index} does not match the record")
         return _candidate_tags(result, candidate, ctx.claim_value)
+    _check_earliest(result)
     earliest = result.earliest
     if earliest is None:
         return frozenset()

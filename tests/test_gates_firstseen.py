@@ -178,7 +178,8 @@ def test_an_equal_archive_time_is_not_earlier(run: RunDir) -> None:
 def test_the_earliest_copy_gives_origin_tags(
     run: RunDir, fields: dict[str, Any], expected: set[GateTag]
 ) -> None:
-    rec = record(candidate("M1", "identical", "2020-01-01T00:00:00Z"), top=earliest(**fields))
+    rec = record(candidate("M1", "identical", "2020-01-01T00:00:00Z", **fields),
+                 top=earliest(**fields))  # fmt: skip
     assert tags_at(run, rec, "/result/earliest", "H:authentic") == expected
 
 
