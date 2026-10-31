@@ -141,7 +141,7 @@ certificates (section 6), region or size conditions for `C2PA_AI_EDIT`.
 - `capture.quicktime_create_date` from exiftool, shown in `intake.md` (unsigned, no gate).
 - The four strict xfails B-058 to B-061 pass; the evidence-auditor found five attacks, all fixed
   and kept as tests in `tests/adversarial/test_board_m3_11_attacks.py` (11 attacks, 40 holds).
-- `CI=1 bash scripts/dev/verify.sh`: 2301 passed, 3 skipped, 14 xfailed.
+- `CI=1 bash scripts/dev/verify.sh`: 2304 passed, 3 skipped, 14 xfailed.
 
 ## Follow-ups
 
