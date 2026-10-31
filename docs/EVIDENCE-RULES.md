@@ -226,8 +226,8 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class) | M3 |
 | `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at`, and no candidate of a `NEAR_DUP` class has an earlier `archived_at` (an edited variant archived before any unedited copy says the subject is the later one; `irr.match/1` reports the difference without a tag) | M3 |
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag | M3 |
-| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; and no `ORIGIN_AI` rule matched on it | M3 |
-| `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt, so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; and no `ORIGIN_AI` rule matched on it | M3 |
+| `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
 
@@ -305,7 +305,8 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
    - `META_AI` or `ORIGIN_AI`, plus at least one other supporting gate item for
      `H:ai_generated` from an outside source, origin `domain:`, `account:` or `service:`
      (never `agent` or `subject`), whose canonical origin differs from that of every
-     `META_AI` and every `ORIGIN_AI` item (ADR-0013 section 7, ADR-0015 section 6, ADR-0016
+     supporting gate item for `H:ai_generated` carrying `META_AI` or `ORIGIN_AI` (ADR-0013
+     section 7, ADR-0015 section 6, ADR-0016
      section 3). Another group of the same origin is not enough: all intake evidence has
      origin `subject`, so a second reading of the file (a `read` item quoting `intake.json`,
      another family) cannot corroborate it, nor can the agent's own note, nor the page the

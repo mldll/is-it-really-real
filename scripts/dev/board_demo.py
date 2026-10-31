@@ -114,11 +114,14 @@ def copy_tags(ctx: GateContext) -> frozenset[GateTag]:
     `edited` copy archived before every near-duplicate copy of the record.
     """
     obj = ctx.target_object
-    if not hasattr(obj, "get") or obj.get("archived_at") is None:
+    if not hasattr(obj, "get"):
         return frozenset()
-    archived_at = datetime.fromisoformat(str(obj.get("archived_at")))
     cls = obj.get("match_class")
+    raw = obj.get("archived_at")
+    archived_at = datetime.fromisoformat(str(raw)) if raw is not None else None
     if cls == "edited":
+        if archived_at is None:
+            return frozenset()
         result = ctx.document.get("result")
         others: Any = result.get("candidates", ()) if result is not None else ()
         earlier_copy = any(
@@ -131,9 +134,13 @@ def copy_tags(ctx: GateContext) -> frozenset[GateTag]:
         return frozenset() if earlier_copy else frozenset({GateTag.LOCAL_EDIT})
     if cls not in NEAR_DUP_CLASSES:
         return frozenset()
-    tags = {GateTag.NEAR_DUP}
+    tags = {GateTag.NEAR_DUP}  # from the class alone (ADR-0016 section 3)
     claim = ctx.claim_value
-    if isinstance(claim, TimeValue) and archived_at < claim.start - EARLIER_COPY_TOLERANCE:
+    if (
+        isinstance(claim, TimeValue)
+        and archived_at is not None
+        and archived_at < claim.start - EARLIER_COPY_TOLERANCE
+    ):
         tags.add(GateTag.EARLIER_COPY)
     return frozenset(tags)
 

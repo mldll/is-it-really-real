@@ -436,8 +436,9 @@ class GateUse(BaseModel):
     `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
     strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
     `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by `META_AI`
-    only: the other supporting gate items for `H:ai_generated` from an outside source whose
-    canonical origin differs from that of every `META_AI` item (8.1 step 2). A gate use says which
+    and `ORIGIN_AI` only: the other supporting gate items for `H:ai_generated` from an outside
+    source whose canonical origin differs from that of every `META_AI` and `ORIGIN_AI` gate item
+    (8.1 step 2). A gate use says which
     files the rules relied on, not that they are right.
     """
 
@@ -747,8 +748,8 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     satisfy it (or a C2PA tag) and |score| >= 2T (`ratio`, the deciding likelihood ratio,
     at least 100 or at most 1/100), else `medium`.
 
-    The items that satisfy a `META_AI` gate include its corroborating items, from canonical
-    origins no `META_AI` item has (8.1 step 2).
+    The items that satisfy a `META_AI` or `ORIGIN_AI` gate include its corroborating items, from
+    outside canonical origins no `META_AI` or `ORIGIN_AI` gate item has (8.1 step 2).
     """
     ids = {i for use in uses for i in (*use.evidence_ids, *use.corroborated_by)}
     origins = view.origins(e for e in view.evidence if e.id in ids)

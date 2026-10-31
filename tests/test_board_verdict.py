@@ -313,6 +313,28 @@ def test_origin_ai_and_meta_ai_do_not_corroborate_each_other() -> None:
     assert report.integrity == "UNKNOWN"
 
 
+def test_two_origin_ai_items_of_two_sites_do_not_corroborate_each_other() -> None:
+    report = verdict(
+        ev(
+            1,
+            "H:ai_generated",
+            strength=20.0,
+            origin="domain:a.com",
+            family="firstseen",
+            tags=[C.ORIGIN_AI],
+        ),
+        ev(
+            2,
+            "H:ai_generated",
+            kind="read",
+            strength=10.0,
+            origin="domain:b.com",
+            tags=[C.ORIGIN_AI],
+        ),
+    )
+    assert report.integrity == "UNKNOWN"
+
+
 def test_c2pa_ai_alone_still_decides() -> None:
     report = verdict(ev(1, "H:ai_generated", strength=20.0, family="c2pa", tags=[C.C2PA_AI]))
     assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
@@ -1154,7 +1176,7 @@ class Gate:
 GATES = {
     "AI_GENERATED": [
         Gate(C.C2PA_AI, "H:ai_generated", "supports", "H:manipulated"),
-    ],  # ORIGIN_AI and META_AI need a second item: test_origin_ai_needs_an_outside_corroboration
+    ],  # ORIGIN_AI and META_AI need a second item: test_origin_ai_alone_is_not_ai_generated and below
     "MANIPULATED": [Gate(C.LOCAL_EDIT, "H:manipulated", "supports", "H:ai_generated")],
     "AUTHENTIC_CAPTURE": [
         Gate(C.C2PA_CAPTURE, "H:authentic", "supports", "H:manipulated"),
