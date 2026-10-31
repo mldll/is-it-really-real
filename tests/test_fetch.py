@@ -23,7 +23,7 @@ import revsearch
 from irr_common.cli import run_main
 from irr_common.fetch_model import FetchItem, FetchResult
 from irr_common.hashing import sha256_file
-from irr_common.http import HttpClient
+from irr_common.http import HttpClient, Throttle
 from irr_common.outputs import recorded_output
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
@@ -134,7 +134,7 @@ def do_fetch(
         inputs=[],
         params={},
         out=kwargs.pop("out", None),
-        throttle=fetch.Throttle(enabled=False),
+        throttle=Throttle(enabled=False),
     )
     return doc.result, path
 
@@ -387,7 +387,7 @@ def test_candidates_fetch_pages_and_images_with_their_candidate(
         inputs=[ref],
         params={},
         out=None,
-        throttle=fetch.Throttle(enabled=False),
+        throttle=Throttle(enabled=False),
     )
     items = doc.result.items
     assert [(i.requested_url, i.candidate.id if i.candidate else None) for i in items] == [

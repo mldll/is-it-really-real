@@ -61,7 +61,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-11 Intake gate revisions: `C2PA_AI_EDIT`, clean capture stores, normalised source types (ADR-0017)
 - [x] M3-09 Board: read evidence cites fetched files; derived origins; merges; quote rules (ADR-0015)
 - [x] M3-03 `match.py` candidate ranking, classification, diff masks
-- [ ] M3-04 `firstseen.py` timeline from page metadata and web archive captures
+- [x] M3-04 `firstseen.py` timeline from page metadata and web archive captures
 - [ ] M3-10 Board rules for the provenance tags: conflict pair, `ORIGIN_AI` corroboration (ADR-0016)
 - [ ] M3-06 Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
 - [ ] M3-05 `revsearch.py` API mode (TinEye, Google Cloud Vision)
@@ -220,5 +220,6 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-096 (M3-03 audit) [ARCH] An image and a page are joined by the candidate key alone, and both URLs of an imported candidate are typed by the agent: any image (e.g. the subject re-uploaded elsewhere) takes the origin of any fetched page as an `identical` copy, even when the page's `image_urls` does not list it; option: join only when the page lists the image URL (after redirects). Strict xfail `test_an_image_not_on_its_page_gets_no_page_origin` - by: M3-06
 - [ ] B-097 (M3-03 audit) [ARCH] One candidate's picture counts in two groups: a `computed` item on its match record (`schema:irr.match/1`, the page's domain) and an `observed` item on its fetch item (`schema:irr.fetch/1`, the page's or the image host's domain); decide whether fetch items of a matched candidate join the `irr.match/1` group (B-065). Strict xfail `test_one_candidate_counts_in_one_group_only` - by: M3-06
 - [ ] B-098 (M3-03 audit) [ARCH] `irr.match/1` merge links ignore `keyframe`: two sites carrying different keyframes of one video (or two crops that do not overlap) are linked although they do not carry the same picture; option: link only candidates of one keyframe whose overlaps intersect. Strict xfail `test_near_dups_of_different_keyframes_do_not_link` - by: M3-08
+- [ ] B-099 (M3-04 audit) [ARCH] The earliest copy is the earliest among the candidates of the one match record the agent passes, and `match.py` accepts any subset of the run's fetch outputs: a record built from site A alone makes A the earliest copy (with A's credit) although the run holds an earlier copy on B with an AI label, which steers `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT`; options: date every fetched candidate image of the run, or have the predicates read every recorded firstseen record. Strict xfail `test_the_earliest_copy_does_not_depend_on_which_fetch_outputs_the_agent_passes` (B-096 and B-097 gain firstseen xfails too) - by: M3-06
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

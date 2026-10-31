@@ -1,6 +1,6 @@
 # M3-04: `firstseen.py` timeline from archive captures and page dates
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M3-03, M3-09
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 2, 3, 5),
@@ -125,6 +125,70 @@ dates as gate inputs (they are shown in `irr.revsearch/1` only; `docs/dev/IDEAS.
 
 ## Decisions
 
+- **Pacing.** `Throttle`, the per-host pacing of `fetch.py`, moved to `irr_common/http.py`
+  (`HOST_INTERVAL_S`), so `firstseen.py` uses the same pacing. `fetch.py` imports it from there.
+- **Image digest.** The digest of a candidate image is computed from the fetched file. Its
+  sha256 is checked against the match record first; a missing or changed file is exit 2. The
+  fetch item's `sha1_base32` is not trusted alone.
+- **Joins.** The image fetch item is the one whose body is the match candidate's image, by path
+  and sha256. The page is the first `page` item of the same candidate, with `found_on` None, in
+  the same envelope; this is the M3-03 audit rule. A match record that names a fetch output not
+  listing its image is exit 2.
+- **CDX queries.** The second, digest-free query keeps `filter=statuscode:200`, so
+  `digest_mismatch` means status-200 captures exist, none of these bytes. The client also
+  filters returned rows by digest, so a server that ignores the filter cannot date other bytes.
+  An empty CDX body counts as no rows.
+- **When the archive fails.**
+  - A CDX failure on the image gives `unavailable` for that candidate. A CDX failure on the
+    page falls back to the availability API, which never sets `archived_at`.
+  - `wayback` is `offline` with `--offline`, `availability_only` when any CDX request failed,
+    else `cdx`. A run where everything failed still writes its record.
+- **Declared date.** `declared_published_at` is the earliest dated `jsonld_date_published`,
+  `og_published_time` or `time_element` of the page item. Modified dates and `Last-Modified`
+  are not publication dates.
+- **Ordering.** Ties of `archived_at`, and the order of candidates, use the candidate's number
+  (M2 before M10) rather than the plain string.
+- **Model.** `TimelineCandidate.covers_subject` (from the match alignment) is added, so the
+  M3-06 predicates and readers see why a crop is or is not eligible for `earliest`.
+- **Recordings.** The offline recordings are generated through `HttpClient`'s own recording
+  path from a `MockTransport` serving the CDX README format with synthetic URLs
+  (`tests/fixtures/wayback_fixtures.py`); a test checks they are current. The tests build match
+  records directly, as recorded `irr.match/1` outputs over fixed image bytes, so the digests do
+  not depend on an image encoder.
+
+- **Review fixes.**
+  - Malformed, deeply nested or oversized Wayback answers, and refused redirects, give
+    `unavailable` for that candidate instead of exit 70 or 4.
+  - `covers_subject` is True for whole-frame classes.
+  - A page item needs a `final_url`.
+  - `tldextract` left the header.
+- **Audit fixes.**
+  - Rows that are not status 200 never count; the server's filter is not trusted alone.
+  - CDX queries send `matchType=exact`, so an image URL ending in `*` is not a prefix query.
+  - Wayback timestamps must have 14 digits: padding a short form would move a capture
+    earlier.
+
 ## Outcome
 
+- **`firstseen.py`** writes `irr.firstseen/1`:
+  - digest-matched `archived_at` of the image URL;
+  - page captures, falling back to the availability API;
+  - declared publication dates, statements, and the earliest whole-subject copy.
+- **New modules:** `irr_common/wayback.py` and `firstseen_model.py` (pydantic only).
+- **`gates/firstseen.py`:** family `firstseen` and a resolver in the `irr.match/1` group.
+- **`Throttle`** moved to `irr_common/http.py`.
+- **Recordings:** synthetic Wayback recordings with their generator, and a currency test.
+- **Reviewer:** one blocking finding, crashes on malformed answers, fixed.
+- **Evidence-auditor:** 2 real gaps fixed; 3 rule questions as strict xfails (B-099 new;
+  B-096 and B-097 extended to firstseen); 37 attacks hold.
+
 ## Follow-ups
+
+- **B-099:** the earliest copy depends on which fetch outputs the match record used.
+- **Pacing:** it waits before requests the cache answers, and the HTTP client's retries are
+  paced by its backoff (reviewer notes); refine if runs with many cached candidates get slow.
+- **Cache trust:** cached and fixture answers are trusted like live ones (the
+  `IRR_HTTP_FIXTURES` variable, the `.irr-cache` entries); the record then says `cdx` (auditor
+  note, out of scope like ledger forging).
+- **Video subjects:** the earliest copy of a video subject can be a still of one keyframe
+  (close to B-098).

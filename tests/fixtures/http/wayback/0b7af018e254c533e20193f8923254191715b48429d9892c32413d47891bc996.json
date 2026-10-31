@@ -1,0 +1,15 @@
+{
+  "bytes": 209,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "209",
+    "content-type": "application/json"
+  },
+  "key": "0b7af018e254c533e20193f8923254191715b48429d9892c32413d47891bc996",
+  "method": "GET",
+  "recorded_at": "2026-10-31T13:41:10Z",
+  "request_url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Fc-site.net%2Fgallery",
+  "sha256": "1793ad45d961c8c5fcf278854bfae5409e40577379fa577151265777aa8f24a5",
+  "status": 200,
+  "url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Fc-site.net%2Fgallery"
+}

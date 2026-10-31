@@ -1,0 +1,79 @@
+"""Result models of `firstseen.py` (`irr.firstseen/1`, task M3-04; ADR-0016 sections 2-3).
+
+Pydantic and the pydantic-only `irr_common` models only, so `board.py` can load them (its
+origin resolver and the M3-06 predicates read `irr.firstseen/1` records). `archived_at` is when
+the Wayback Machine first stored the exact bytes of a candidate image: a third-party record that
+those bytes existed then. It is not when the picture was taken or first published, and a
+candidate without it was not shown to be new.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from irr_common.fetch_model import MAX_STATEMENTS, PageDate, Statement
+from irr_common.match_model import MatchClass
+
+MAX_TIMELINE_CANDIDATES = 100  # candidates dated per call (task M3-04)
+RFC3339_UTC = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+ArchiveStatus = Literal["found", "none", "digest_mismatch", "unavailable"]
+# ADR-0016 section 2: the classes whose copies show the whole subject (`crop` only with
+# `covers_subject`); only these can be the earliest copy.
+EARLIEST_CLASSES: frozenset[str] = frozenset({"identical", "recompressed", "resized", "crop"})
+
+
+class TimelineCandidate(BaseModel):
+    """One dated match candidate.
+
+    `archived_at` (RFC 3339 UTC) is the earliest status-200 Wayback capture of `image_url` whose
+    digest equals the SHA-1 of the fetched bytes; `archive_status` says why it is missing:
+    `none` (no capture of the URL), `digest_mismatch` (captures, none of these bytes) or
+    `unavailable` (the archive could not be asked; not the same as no capture).
+    `page_first_archived_at` and `declared_published_at` are shown, never gate inputs: a page can
+    change and states its own date. `attributions` and `ai_statements` are those of the page's
+    and the image's fetch items (untrusted excerpts).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    id: Annotated[str, Field(pattern=r"^M[1-9][0-9]{0,3}$")]
+    cls: MatchClass = Field(alias="class")
+    covers_subject: bool  # whole-frame classes: True; crop: from the match alignment
+    page_url: str | None
+    image_url: str
+    archived_at: Annotated[str, Field(pattern=RFC3339_UTC)] | None
+    archive_status: ArchiveStatus
+    page_first_archived_at: Annotated[str, Field(pattern=RFC3339_UTC)] | None
+    declared_published_at: PageDate | None
+    attributions: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
+    ai_statements: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
+
+
+class Earliest(BaseModel):
+    """The earliest archived copy that shows the whole subject (ADR-0016 section 2), with what
+    its page and image state about credit and AI generation. Earliest in the archive, not
+    necessarily the original."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    candidate: Annotated[str, Field(pattern=r"^M[1-9][0-9]{0,3}$")]
+    archived_at: Annotated[str, Field(pattern=RFC3339_UTC)]
+    page_url: str | None
+    image_url: str
+    attributions: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
+    ai_statements: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
+
+
+class FirstseenResult(BaseModel):
+    """Every dated candidate, sorted by (`archived_at`, candidate number; undated last), the
+    earliest whole-subject copy, the rule files the statements were found with, and how the
+    archive was reached: `cdx`, `availability_only` (the CDX server failed for at least one
+    candidate) or `offline` (recorded responses only). An empty or undated list does not mean
+    the picture is new."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidates: Annotated[list[TimelineCandidate], Field(max_length=MAX_TIMELINE_CANDIDATES)]
+    earliest: Earliest | None
+    rules_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    wayback: Literal["cdx", "availability_only", "offline"]
