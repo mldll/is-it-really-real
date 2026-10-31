@@ -1,0 +1,15 @@
+{
+  "bytes": 153,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "153",
+    "content-type": "text/html; charset=utf-8"
+  },
+  "key": "dcd661754833dbde79e0723b6259754f88158480222dc8a448c45ae26c31e9bc",
+  "method": "GET",
+  "recorded_at": "2026-10-31T21:55:55Z",
+  "request_url": "https://example.net/gallery/rivers",
+  "sha256": "c901c9858ac768bd470708d2842e169fba55cde5ae7f09922c496aff130e4f3a",
+  "status": 200,
+  "url": "https://example.net/gallery/rivers"
+}

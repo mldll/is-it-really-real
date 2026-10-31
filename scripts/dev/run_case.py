@@ -1,0 +1,368 @@
+"""Replay a regression case offline and check its expected outcome (task M3-07).
+
+Reads `cases/<id>/case.json` (fields: `cases/README.md`), and for the case and each of its
+`variants` (other claims, other expected outcome): creates a run in a temporary directory with
+the case's synthetic subject (`media[].fixture`, a file of `tests/fixtures/make_fixtures.py`),
+adds the claims, runs the `pipeline` commands, adds the `evidence` items, then runs
+`board.py check` and `board.py verdict --json`. Every script runs in this process through
+`run_main`, exactly as its entry point does, with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES`
+pointing at the case's `recorded/` directory: nothing is fetched, and a request without a
+recording (an offline miss) fails the scenario, whatever the verdict.
+
+Checks: the verdict, its confidence (when given) and the deciding gate tags (`key_gates`, in
+order) against `expected`; each machine checkpoint `{"file", "pointer", "equals"}` against the
+JSON value at `pointer` in that run file. Text checkpoints are notes for a person and are not
+checked.
+
+A pass means this build reaches the recorded outcome on these recorded inputs; it does not mean
+the skill would reach it on the live web, where pages, archives and engines change.
+
+Checkpoint values compare as JSON with their types (`1`, `1.0` and `true` differ).
+
+Exit codes: 0 everything matches; 1 the first mismatch of each scenario (file, pointer,
+expected, found), an offline miss or a command that failed; 2 a malformed or not offline
+`case.json` (also an unknown `{placeholder}`), or a `--keep` directory that is not empty.
+
+Example:
+    uv run python scripts/dev/run_case.py cases/ooc-0001
+    uv run python scripts/dev/run_case.py cases/ooc-0001 --keep /tmp/ooc-runs
+"""
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = ROOT / "skills" / "is-it-really-real" / "scripts"
+for _path in (SCRIPTS_DIR, ROOT):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+import board  # noqa: E402
+import fetch  # noqa: E402
+import firstseen  # noqa: E402
+import intake  # noqa: E402
+import match  # noqa: E402
+import revsearch  # noqa: E402
+from irr_common import http  # noqa: E402
+from irr_common.cli import run_main  # noqa: E402
+from irr_common.jsonpointer import resolve_pointer  # noqa: E402
+
+from tests.fixtures.make_fixtures import MediaFixtures, make_all  # noqa: E402
+
+SCRIPTS: dict[str, Callable[[list[str] | None], int]] = {
+    "board.py": board.main,
+    "intake.py": intake.main,
+    "revsearch.py": revsearch.main,
+    "fetch.py": fetch.main,
+    "match.py": match.main,
+    "firstseen.py": firstseen.main,
+}
+RUN_ID = "20260101T000000Z-0000000a"
+ENV = ("IRR_OFFLINE", "IRR_HTTP_FIXTURES")
+PLACEHOLDERS = frozenset({"run", "case", "recorded"})
+PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+
+
+class CaseError(Exception):
+    """`case.json` is malformed or cannot be replayed offline (exit 2)."""
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Media(_Model):
+    fixture: str | None = None  # a MediaFixtures field, e.g. "camera"
+    url: str | None = None
+    sha256: str | None = None
+    license: str
+
+
+class Claim(_Model):
+    kind: str
+    text: str
+    value: Any = None
+
+
+class EvidenceItem(_Model):
+    target: str
+    direction: Literal["supports", "contradicts"]
+    kind: str
+    strength: float
+    file: str
+    why: str
+    pointer: str | None = None
+    family: str | None = None
+    quote: str | None = None
+    origin: str | None = None
+
+
+class Expected(_Model):
+    verdict: str
+    confidence: str | None = None
+    key_gates: list[str]
+
+
+class Checkpoint(_Model):
+    file: str
+    pointer: str
+    equals: Any
+
+
+class Variant(_Model):
+    id: Annotated[str, Field(pattern=r"^[a-z0-9-]{1,40}$")]
+    title: str
+    claims: list[Claim] | None = None
+    evidence: list[EvidenceItem] | None = None
+    expected: Expected
+    checkpoints: list[Checkpoint | str] = []
+
+
+class Case(_Model):
+    id: str
+    title: str
+    license: str | None = None
+    media: Annotated[list[Media], Field(min_length=1)]
+    claimed_context: str
+    claims: list[Claim] = []
+    pipeline: list[Annotated[list[str], Field(min_length=1)]]
+    evidence: list[EvidenceItem] = []
+    expected: Expected
+    checkpoints: list[Checkpoint | str] = []
+    variants: list[Variant] = []
+    sources: list[str] = []
+    offline: bool
+
+
+@dataclass(frozen=True)
+class Scenario:
+    id: str
+    claims: list[Claim]
+    evidence: list[EvidenceItem]
+    expected: Expected
+    checkpoints: list[Checkpoint]
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """One scenario's result: `problem` is None when everything matched."""
+
+    scenario: str
+    problem: str | None
+    verdict: dict[str, Any] | None
+
+
+class CommandFailedError(Exception):
+    pass
+
+
+def load_case(case_dir: Path) -> Case:
+    path = case_dir / "case.json"
+    try:
+        case = Case.model_validate_json(path.read_bytes())
+    except (OSError, ValidationError) as err:
+        raise CaseError(f"{path}: {err}") from err
+    if not case.offline:
+        raise CaseError(f"{path}: not an offline case")
+    if len(case.media) != 1 or case.media[0].fixture not in MediaFixtures.__dataclass_fields__:
+        raise CaseError(f"{path}: an offline case needs one media entry naming a fixture")
+    for command in case.pipeline:
+        for part in command:
+            unknown = set(PLACEHOLDER_RE.findall(part)) - PLACEHOLDERS
+            if unknown:
+                raise CaseError(f"{path}: unknown placeholder {sorted(unknown)} in {command}")
+    return case
+
+
+def scenarios(case: Case) -> list[Scenario]:
+    def machine(points: Sequence[Checkpoint | str]) -> list[Checkpoint]:
+        return [p for p in points if isinstance(p, Checkpoint)]
+
+    found = [Scenario("main", case.claims, case.evidence, case.expected, machine(case.checkpoints))]
+    for v in case.variants:
+        found.append(
+            Scenario(
+                v.id,
+                case.claims if v.claims is None else v.claims,
+                case.evidence if v.evidence is None else v.evidence,
+                v.expected,
+                machine(v.checkpoints),
+            )
+        )
+    return found
+
+
+@contextlib.contextmanager
+def offline_env(recorded: Path) -> Iterator[None]:
+    saved = {name: os.environ.get(name) for name in ENV}
+    os.environ["IRR_OFFLINE"] = "1"
+    os.environ["IRR_HTTP_FIXTURES"] = str(recorded)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+@contextlib.contextmanager
+def record_misses() -> Iterator[list[str]]:
+    """Every offline miss of `HttpClient` while active ("GET <url>"). The scripts turn a miss
+    into an unavailable lookup (fetch item without status, archive unavailable), which can
+    leave the verdict unchanged; the runner fails the scenario on any miss instead."""
+    misses: list[str] = []
+    original = http.HttpClient._request
+
+    def spy(self: http.HttpClient, method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return original(self, method, url, *args, **kwargs)
+        except http.OfflineMissError:
+            misses.append(f"{method} {http.redact_url(url)}")
+            raise
+
+    http.HttpClient._request = spy  # type: ignore[method-assign]
+    try:
+        yield misses
+    finally:
+        http.HttpClient._request = original  # type: ignore[method-assign]
+
+
+def same(left: Any, right: Any) -> bool:
+    """JSON equality that keeps types apart (`1`, `1.0` and `true` differ)."""
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
+def call(argv: list[str]) -> str:
+    """Run one script command in this process; its stdout, or CommandFailedError."""
+    script, *args = argv
+    main = SCRIPTS.get(script)
+    if main is None:
+        raise CommandFailedError(f"unknown script {script!r} (known: {', '.join(sorted(SCRIPTS))})")
+    out, err = io.StringIO(), io.StringIO()
+    code: object = 0
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            run_main(main, args)
+        except SystemExit as exc:
+            code = exc.code
+    if code != 0:
+        raise CommandFailedError(f"`{' '.join(argv)}` exited {code}: {err.getvalue().strip()}")
+    return out.getvalue()
+
+
+def evidence_argv(run: Path, item: EvidenceItem) -> list[str]:
+    argv = ["board.py", "evidence", "add", "--run", str(run), "--target", item.target,
+            "--direction", item.direction, "--kind", item.kind, "--strength",
+            repr(item.strength), "--file", item.file, "--why", item.why]  # fmt: skip
+    for flag, value in (("--pointer", item.pointer), ("--family", item.family),
+                        ("--quote", item.quote), ("--origin", item.origin)):  # fmt: skip
+        if value is not None:
+            argv += [flag, value]
+    return argv
+
+
+def check(run: Path, scenario: Scenario, report: dict[str, Any]) -> str | None:
+    """The first mismatch of `scenario` in `run`, or None."""
+    exp = scenario.expected
+    gates = [g.get("tag") for g in report.get("deciding_gates", [])]
+    for name, want, got in (("verdict", exp.verdict, report.get("verdict")),
+                            ("confidence", exp.confidence, report.get("confidence")),
+                            ("key gates", exp.key_gates, gates)):  # fmt: skip
+        if want is not None and want != got:
+            return f"{name}: expected {want!r}, found {got!r}"
+    for point in scenario.checkpoints:
+        path = run / point.file
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as err:
+            return f"checkpoint {point.file} {point.pointer}: cannot read the file ({err})"
+        try:
+            found = resolve_pointer(document, point.pointer)
+        except (KeyError, IndexError, ValueError, TypeError) as err:
+            return (f"checkpoint {point.file} {point.pointer}: expected {point.equals!r}, "
+                    f"pointer does not resolve ({err})")  # fmt: skip
+        if not same(found, point.equals):
+            return (f"checkpoint {point.file} {point.pointer}: expected {point.equals!r}, "
+                    f"found {found!r}")  # fmt: skip
+    return None
+
+
+def run_scenario(
+    case: Case, case_dir: Path, scenario: Scenario, subject: Path, work: Path
+) -> Outcome:
+    run = work / scenario.id / RUN_ID
+    values = {"run": str(run), "case": str(case_dir), "recorded": str(case_dir / "recorded")}
+    try:
+        call(["board.py", "init", "--run", str(run), "--subject", str(subject),
+              "--context", case.claimed_context])  # fmt: skip
+        for claim in scenario.claims:
+            argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
+                    "--text", claim.text]  # fmt: skip
+            if claim.value is not None:
+                argv += ["--value", json.dumps(claim.value)]
+            call(argv)
+        with record_misses() as misses:
+            for command in case.pipeline:
+                call([part.format_map(values) for part in command])
+        for item in scenario.evidence:
+            call(evidence_argv(run, item))
+        call(["board.py", "check", "--run", str(run)])
+        report = json.loads(call(["board.py", "verdict", "--run", str(run), "--json"]))["result"]
+    except (CommandFailedError, KeyError, ValueError) as err:
+        return Outcome(scenario.id, f"command failed: {err}", None)
+    if misses:
+        return Outcome(scenario.id, f"no recording for {misses[0]} ({len(misses)} misses)", report)
+    return Outcome(scenario.id, check(run, scenario, report), report)
+
+
+def run_case(case_dir: Path, keep: Path | None = None) -> list[Outcome]:
+    """Replay every scenario of the case in `case_dir`; CaseError for a malformed case."""
+    case = load_case(case_dir)
+    if keep is not None and keep.exists() and any(keep.iterdir()):
+        raise CaseError(f"--keep {keep}: the directory must be new or empty")
+    with contextlib.ExitStack() as stack:
+        work = (
+            keep if keep is not None else Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        )
+        work.mkdir(parents=True, exist_ok=True)
+        fixture = case.media[0].fixture or ""  # load_case checked it names a fixture
+        subject = Path(getattr(make_all(work / "media"), fixture))
+        stack.enter_context(offline_env(case_dir / "recorded"))
+        return [run_scenario(case, case_dir, s, subject, work) for s in scenarios(case)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="run_case.py", description=__doc__.split("\n\n")[0])
+    parser.add_argument("case", type=Path, help="case directory, e.g. cases/ooc-0001")
+    parser.add_argument(
+        "--keep", type=Path, metavar="RUN_DIR", help="keep the runs in this new or empty directory"
+    )
+    args = parser.parse_args(argv)
+    try:
+        outcomes = run_case(args.case.resolve(), args.keep)
+    except CaseError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    for outcome in outcomes:
+        verdict = (outcome.verdict or {}).get("verdict", "-")
+        status = "ok" if outcome.problem is None else f"FAIL: {outcome.problem}"
+        print(f"{args.case.name} [{outcome.scenario}]: {verdict}: {status}")
+    return 0 if all(o.problem is None for o in outcomes) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

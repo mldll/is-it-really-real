@@ -1,0 +1,15 @@
+{
+  "bytes": 256,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "256",
+    "content-type": "text/html; charset=utf-8"
+  },
+  "key": "748408271d1e66b2bb7a53541442ede2d76f12db74135ff018d52362e097de89",
+  "method": "GET",
+  "recorded_at": "2026-10-31T21:55:55Z",
+  "request_url": "https://www.example.org/2015/03/flood",
+  "sha256": "4dc0aa128bc4c876d7f4d3b3d606978cb3b765534f839801e6f612cabd9acd07",
+  "status": 200,
+  "url": "https://www.example.org/2015/03/flood"
+}

@@ -1,0 +1,15 @@
+{
+  "bytes": 153188,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "153188",
+    "content-type": "image/jpeg"
+  },
+  "key": "16169b377e187bc279f0869fa7d548a0f0dd3790e2ed63e2a27f729e6cf99513",
+  "method": "GET",
+  "recorded_at": "2026-10-31T21:55:55Z",
+  "request_url": "https://example.net/img/river.jpg",
+  "sha256": "39f40b2a41b3743353db8252cd08ee540916692c111bea910efd107f579804e5",
+  "status": 200,
+  "url": "https://example.net/img/river.jpg"
+}

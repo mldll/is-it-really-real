@@ -1,0 +1,15 @@
+{
+  "bytes": 2,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "2",
+    "content-type": "application/json"
+  },
+  "key": "633161a585188d2994a7d9fb401109fe188af25fcaf4e66e4341a0c456bc6f61",
+  "method": "GET",
+  "recorded_at": "2026-10-31T21:55:55Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fwww.example.org%2F2015%2F03%2Fflood",
+  "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fwww.example.org%2F2015%2F03%2Fflood"
+}

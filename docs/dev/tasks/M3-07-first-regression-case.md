@@ -1,6 +1,6 @@
 # M3-07: First offline regression case (out of context) in `cases/`
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M3-06, M3-11
 - Read first: `cases/README.md`, `docs/TESTING.md` ("Regression cases"),
@@ -66,6 +66,50 @@ Real published cases (M3-08), the public benchmark (M7-01).
 
 ## Decisions
 
+- **The runner runs every script in-process** (`run_main`, as `board_demo.py` does), not as
+  subprocesses: the test's socket and DNS guard then covers the scripts too (AC5), and the
+  runner returns structured outcomes (`run_case.run_case`) the test can assert on. The
+  interface is `uv run python scripts/dev/run_case.py` (a dev tool importing the repository's
+  `tests/fixtures/make_fixtures.py`, like `board_demo.py`), not a PEP 723 script.
+- **"Ranks it first" is checked by class, not list position.** `match.py` keeps candidates in
+  the order of the fetched images (M3-03: "the table's order is the ranking"); `fetch.py`
+  sorts its requests by URL, so the unrelated `example.net` picture comes first (`M1`) although
+  the result list names the earlier copy first. The checkpoints on `match.json` positions 0 and 1
+  therefore depend on that URL order; they check the unrelated picture's class `different`, the
+  earlier copy's class `recompressed`, and that `firstseen.py` picks the earlier copy as
+  `earliest` (`M2`).
+- **`key_gates` is the exact, ordered list of deciding gate tags** of `board.py verdict --json`;
+  `[]` in the variant states that nothing decided.
+- **The variant uses the same recordings** (AC3 option 1): a claim of 2 March 2015 from 00:00,
+  12 hours after the capture at 2015-03-01T12:00:00Z. Its checkpoint shows the item keeps
+  `NEAR_DUP` and loses `EARLIER_COPY`.
+- **Every command has an explicit `--out`**: default output names carry the sha of an input
+  envelope, which holds timestamps, so they differ between runs.
+- **Recordings are generated** by `tests/fixtures/case_ooc_0001.py` (the pipeline in-process with
+  a recording client over a mock transport), like the M3-05 fixtures. No "recordings are
+  current" byte comparison: the recorded image is a Pillow re-encoding, so the bytes depend on
+  the encoder version. Instead `test_the_recorded_requests_are_all_used` fails when a
+  recording goes stale, and any offline miss fails the scenario: the scripts turn a miss into an
+  unavailable lookup that can leave the verdict unchanged, so the runner wraps
+  `HttpClient._request` in-process to count misses (review finding).
+- **Checkpoints compare as JSON with types** (`1`, `1.0`, `true` differ); an unknown
+  `{placeholder}` and a non-empty `--keep` directory are malformed input (exit 2).
+- **The network guard is now `no_real_network` in `tests/conftest.py`**;
+  `tests/test_irr_common_http.py` keeps using it for every test through an autouse wrapper.
+- **`claim add`, not `claims add`**: the spec's spelling of the board command was a typo.
+
 ## Outcome
 
+`cases/ooc-0001` (synthetic, MIT) replays offline through `board.py init` → `intake.py` →
+`revsearch.py import` → `fetch.py --candidates` → `match.py` → `firstseen.py` → `board.py
+evidence add` → `board.py verdict`: `OUT_OF_CONTEXT` (medium) through `EARLIER_COPY` with the
+derived origin `domain:example.org`; its variant `claim-after-capture` is `UNVERIFIED`.
+`scripts/dev/run_case.py` replays any offline case; `tests/test_cases.py` runs them all.
+
 ## Follow-ups
+
+- `tests/fixtures/case_ooc_0001.py` restates the case's pipeline as function calls instead of
+  reading `case.json`; the two can drift (only the "all recordings used" test and the case
+  itself would notice). A recording mode in the runner (a transport per case) would remove it.
+- AC3 is checked 12 hours after the capture; the 24-hour boundary itself is
+  covered by `tests/test_gates_firstseen.py` (exactly 24 h and 24 h + 1 s), not by a case variant.
