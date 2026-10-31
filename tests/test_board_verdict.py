@@ -251,13 +251,151 @@ def test_capture_and_meta_ai_conflict_whatever_kind_cites_them(
 # --- AC1, 8.1 step 2: AI_GENERATED ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize("tag", [C.C2PA_AI, C.ORIGIN_AI])
+@pytest.mark.parametrize("tag", [C.C2PA_AI])
 def test_ai_generated_strong_tag(tag: GateTag) -> None:
     report = verdict(ev(1, "H:ai_generated", strength=10.0, tags=[tag]))
     assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
     assert [(g.target, g.tag, g.evidence_ids) for g in report.deciding_gates] == [
         ("H:ai_generated", tag, ["E1"])
     ]
+
+
+# --- M3-10 AC2: ORIGIN_AI needs an outside corroboration (ADR-0016 section 3) -------------------
+
+
+def test_origin_ai_alone_is_not_ai_generated() -> None:
+    report = verdict(
+        ev(
+            1,
+            "H:ai_generated",
+            kind="computed",
+            strength=20.0,
+            origin="domain:a.com",
+            family="firstseen",
+            tags=[C.ORIGIN_AI],
+        )
+    )
+    assert report.scores["H:ai_generated"] > T
+    assert (report.integrity, report.verdict) == ("UNKNOWN", "UNVERIFIED")
+    assert any("ORIGIN_AI on E1 has none from an outside origin" in n for n in missing(report))
+
+
+def test_origin_ai_with_another_outside_origin_is_ai_generated() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", family="firstseen",
+           tags=[C.ORIGIN_AI]),
+        ev(2, "H:ai_generated", kind="read", strength=5.0, origin="domain:b.com"),
+    )  # fmt: skip
+    assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
+    [use] = report.deciding_gates
+    assert (use.tag, use.evidence_ids, use.corroborated_by) == (C.ORIGIN_AI, ["E1"], ["E2"])
+
+
+@pytest.mark.parametrize("second", ["agent", "subject", "domain:a.com"])
+def test_origin_ai_with_its_own_origin_agent_or_subject_is_not_corroborated(second: str) -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", family="firstseen",
+           tags=[C.ORIGIN_AI]),
+        ev(2, "H:ai_generated", kind="read", strength=5.0, origin=second),
+    )  # fmt: skip
+    assert report.integrity == "UNKNOWN"
+    assert report.verdict == "UNVERIFIED"
+
+
+def test_origin_ai_and_meta_ai_do_not_corroborate_each_other() -> None:
+    """Each needs an outside origin that no META_AI or ORIGIN_AI item has."""
+    report = verdict(
+        ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", family="firstseen",
+           tags=[C.ORIGIN_AI]),
+        ev(2, "H:ai_generated", strength=20.0, origin="subject", family="exif",
+           tags=[C.META_AI]),
+    )  # fmt: skip
+    assert report.integrity == "UNKNOWN"
+
+
+def test_two_origin_ai_items_of_two_sites_do_not_corroborate_each_other() -> None:
+    report = verdict(
+        ev(
+            1,
+            "H:ai_generated",
+            strength=20.0,
+            origin="domain:a.com",
+            family="firstseen",
+            tags=[C.ORIGIN_AI],
+        ),
+        ev(
+            2,
+            "H:ai_generated",
+            kind="read",
+            strength=10.0,
+            origin="domain:b.com",
+            tags=[C.ORIGIN_AI],
+        ),
+    )
+    assert report.integrity == "UNKNOWN"
+
+
+def test_c2pa_ai_alone_still_decides() -> None:
+    report = verdict(ev(1, "H:ai_generated", strength=20.0, family="c2pa", tags=[C.C2PA_AI]))
+    assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
+
+
+# --- M3-10 AC1, AC6: the conflict pairs (ADR-0016 section 4) -----------------------------------
+
+
+@pytest.mark.parametrize("ai_tag", [C.META_AI, C.ORIGIN_AI, C.C2PA_AI])
+@pytest.mark.parametrize(
+    "weak", [{}, {"kind": "observed", "strength": 2.0}, {"strength": 1.0}],
+    ids=["gate", "observed", "strength-1"],
+)  # fmt: skip
+def test_origin_traced_with_an_ai_tag_is_a_conflict(ai_tag: GateTag, weak: dict[str, Any]) -> None:
+    report = verdict(
+        ev(1, "H:authentic", strength=20.0, family="firstseen", origin="domain:a.com",
+           tags=[C.ORIGIN_TRACED]),
+        ev(2, "H:ai_generated", tags=[ai_tag], **weak),
+        claims=("time",),
+    )  # fmt: skip
+    assert (report.integrity, report.verdict, report.confidence) == (
+        "CONFLICT",
+        "UNVERIFIED",
+        "none",
+    )
+    note = next(n for n in report.notes if n.startswith("conflict: "))
+    assert f"ORIGIN_TRACED (E1) and {ai_tag} (E2)" in note
+
+
+@pytest.mark.parametrize(
+    "capture", [{}, {"kind": "observed", "strength": 2.0}, {"target": "C1"}],
+    ids=["gate", "observed", "claim"],
+)  # fmt: skip
+def test_c2pa_capture_with_local_edit_is_a_conflict_not_manipulated(
+    capture: dict[str, Any],
+) -> None:
+    fields: dict[str, Any] = {"target": "H:authentic", "family": "c2pa", **capture}
+    target = fields.pop("target")
+    report = verdict(
+        ev(1, target, tags=[C.C2PA_CAPTURE], **fields),
+        ev(2, "H:manipulated", strength=20.0, family="firstseen", origin="domain:a.com",
+           tags=[C.LOCAL_EDIT]),
+        claims=("time",),
+    )  # fmt: skip
+    assert report.scores["H:manipulated"] > T
+    assert (report.integrity, report.verdict) == ("CONFLICT", "UNVERIFIED")
+    note = next(n for n in report.notes if n.startswith("conflict: "))
+    assert "C2PA_CAPTURE (E1) and LOCAL_EDIT (E2)" in note
+    assert any("MANIPULATED" in s for s in report.secondary_findings)
+
+
+def test_two_conflict_pairs_are_both_named() -> None:
+    report = verdict(
+        ev(1, "H:authentic", family="c2pa", tags=[C.C2PA_CAPTURE, C.ORIGIN_TRACED]),
+        ev(2, "H:ai_generated", tags=[C.META_AI]),
+        ev(3, "H:manipulated", tags=[C.LOCAL_EDIT]),
+    )
+    note = next(n for n in report.notes if n.startswith("conflict: "))
+    assert "C2PA_CAPTURE (E1) and META_AI (E2)" in note
+    assert "C2PA_CAPTURE (E1) and LOCAL_EDIT (E3)" in note
+    assert "ORIGIN_TRACED (E1) and META_AI (E2)" in note
 
 
 def test_ai_generated_missed_with_score_just_below_t() -> None:
@@ -593,7 +731,7 @@ def test_ai_generated_wins_over_a_contradicted_claim() -> None:
 
 def test_ai_generated_wins_over_manipulated() -> None:
     report = verdict(
-        ev(1, "H:ai_generated", tags=[C.ORIGIN_AI]), ev(2, "H:manipulated", tags=[C.LOCAL_EDIT])
+        ev(1, "H:ai_generated", tags=[C.C2PA_AI]), ev(2, "H:manipulated", tags=[C.LOCAL_EDIT])
     )
     assert (report.integrity, report.verdict) == ("AI_GENERATED", "AI_GENERATED")
     assert report.secondary_findings == ["H:manipulated meets MANIPULATED by LOCAL_EDIT (E2)"]
@@ -722,7 +860,6 @@ def two_t(target: str, direction: str, tag: GateTag, second_origin: str) -> list
     [
         ("H:manipulated", "supports", C.LOCAL_EDIT, "MANIPULATED"),
         ("C1", "contradicts", C.EARLIER_COPY, "OUT_OF_CONTEXT"),
-        ("H:ai_generated", "supports", C.ORIGIN_AI, "AI_GENERATED"),
     ],
 )
 def test_confidence_high_needs_two_origins_and_2t(
@@ -1039,8 +1176,7 @@ class Gate:
 GATES = {
     "AI_GENERATED": [
         Gate(C.C2PA_AI, "H:ai_generated", "supports", "H:manipulated"),
-        Gate(C.ORIGIN_AI, "H:ai_generated", "supports", "H:authentic"),
-    ],
+    ],  # ORIGIN_AI and META_AI need a second item: see test_origin_ai_alone_is_not_ai_generated
     "MANIPULATED": [Gate(C.LOCAL_EDIT, "H:manipulated", "supports", "H:ai_generated")],
     "AUTHENTIC_CAPTURE": [
         Gate(C.C2PA_CAPTURE, "H:authentic", "supports", "H:manipulated"),
@@ -1080,8 +1216,8 @@ def test_weak_item_with_a_misplaced_tag_is_not_told_to_cite_as_computed() -> Non
     report = verdict(ev(1, "H:authentic", kind="observed", strength=1.0, tags=[C.LOCAL_EDIT]))
     assert not_counted(report) == [
         "not counted: E1 carries LOCAL_EDIT for H:authentic (supports) as observed evidence, "
-        "which counts for no gate; LOCAL_EDIT counts only on computed or read items supporting "
-        "H:manipulated"
+        "which counts for no gate (it still counts for the conflict check); LOCAL_EDIT counts "
+        "only on computed or read items supporting H:manipulated"
     ]
 
 

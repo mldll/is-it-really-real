@@ -112,7 +112,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI or ORIGIN_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI or ORIGIN_AI item has
 warning CLAIM_UNTESTED: C1 (event) has no evidence
 warning WEAK_ONLY: H:ai_generated is supported only by weak evidence (E1, E2, E3): observed, inferred or detector items, or items of strength 1, satisfy no gate (EVIDENCE-RULES 8.0)
 -> <run>/report/verdict.json
@@ -143,7 +143,7 @@ $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 Ma
 C1 added (time)
 board revision 2
 -> <run>/board.json
-# file outputs/firstseen.json (irr.test/1), result: {"earliest": {"first_seen": "2024-02-14T09:30:00+00:00", "match_class": "near_duplicate", "url": "https://example.net/2024/02/storm-damage"}}
+# file outputs/firstseen.json (irr.test/1), result: {"earliest": {"archived_at": "2024-02-14T09:30:00+00:00", "match_class": "near_duplicate", "url": "https://example.net/2024/02/storm-damage"}}
 # file pages/example-net-2024.txt: Storm damage in X. Photo taken on 14 February 2024 at the old bridge.
 #   fetched from https://example.net/2024/02/storm-damage, listed by fetch/example-net-2024.json (irr.fetch/1)
 $ board.py evidence add --run <run> --target C1 --direction contradicts --kind computed \
@@ -361,7 +361,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): SUPPORTED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI or ORIGIN_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI or ORIGIN_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -387,7 +387,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI or ORIGIN_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI or ORIGIN_AI item has
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -445,8 +445,8 @@ integrity: CONFLICT
 claim C1 (time): UNVERIFIED
 secondary: H:authentic meets AUTHENTIC_CAPTURE by C2PA_CAPTURE (E1)
 note: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
-note: missing: every verdict needs the conflict resolved: C2PA_CAPTURE cannot hold together with C2PA_AI, ORIGIN_AI or META_AI; check which cited file is wrong
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI item has (META_AI on E2 has none from an outside origin other than subject)
+note: missing: every verdict needs the conflict resolved: C2PA_CAPTURE and ORIGIN_TRACED cannot hold together with C2PA_AI, ORIGIN_AI or META_AI, nor C2PA_CAPTURE with LOCAL_EDIT; check which cited file is wrong
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI or ORIGIN_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI or ORIGIN_AI item has (META_AI on E2 has none from an outside origin other than subject)
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 1.609 (ratio 5)
 warning CLAIM_UNTESTED: C1 (time) has no evidence
 warning INTEGRITY_CONFLICT: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
@@ -477,7 +477,7 @@ $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 Ma
 C1 added (time)
 board revision 2
 -> <run>/board.json
-# file outputs/firstseen.json (irr.test/1), result: {"earliest": {"first_seen": "2024-02-14T09:30:00+00:00", "match_class": "near_duplicate", "url": "https://example.net/2024/02/storm-damage"}}
+# file outputs/firstseen.json (irr.test/1), result: {"earliest": {"archived_at": "2024-02-14T09:30:00+00:00", "match_class": "near_duplicate", "url": "https://example.net/2024/02/storm-damage"}}
 $ board.py evidence add --run <run> --target C1 --direction contradicts --kind computed \
     --strength 20 --family firstseen --file outputs/firstseen.json --pointer /result/earliest \
     --origin domain:example.net --why 'A near-duplicate was online on 14 February 2024.'
@@ -489,15 +489,15 @@ $ board.py check --run <run>
 board: <run>/board.json (revision 3)
 0 violation(s), 0 warning(s); check passed: cited files are unchanged and meet the intake rules
 # the cited file is rewritten after the evidence was added: copy now dated 2026
-# file outputs/firstseen.json (irr.test/1), result: {"earliest": {"first_seen": "2026-03-01T10:00:00+00:00", "match_class": "near_duplicate", "url": "https://example.net/2024/02/storm-damage"}}
+# file outputs/firstseen.json (irr.test/1), result: {"earliest": {"archived_at": "2026-03-01T10:00:00+00:00", "match_class": "near_duplicate", "url": "https://example.net/2024/02/storm-damage"}}
 $ board.py check --run <run>
 board: <run>/board.json (revision 3)
 1 violation(s), 0 warning(s); check failed: board.py verdict refuses until every violation is fixed
-violation FILE_CHANGED E1: outputs/firstseen.json changed since it was cited (sha256 80b37857b1d9, recorded f81d14f3097b)
+violation FILE_CHANGED E1: outputs/firstseen.json changed since it was cited (sha256 8eeea9e354ea, recorded f151953c4b56)
 [exit 1]
 $ board.py verdict --run <run>
 verdict refused: 1 violation(s), 0 warning(s); nothing written
-violation FILE_CHANGED E1: outputs/firstseen.json changed since it was cited (sha256 80b37857b1d9, recorded f81d14f3097b)
+violation FILE_CHANGED E1: outputs/firstseen.json changed since it was cited (sha256 8eeea9e354ea, recorded f151953c4b56)
 [exit 1]
 ```
 
@@ -635,16 +635,18 @@ almost decorative; a higher one would let them carry even weaker gate items.
 
 ### Q8. Earlier-copy tolerance
 
-**Current:** `EARLIER_COPY` needs a near-duplicate first seen more than 24 hours before the
-time claim's start (EVIDENCE-RULES section 7 "default 24 h", to be finalised in M3-00; the
-demo predicate uses the same value).
+**Current:** `EARLIER_COPY` needs a near-duplicate whose image Wayback capture of the same
+bytes (`archived_at`) is more than 24 hours before the time claim's start, for a time claim
+with a value only (EVIDENCE-RULES section 7, ADR-0016 section 3; the demo predicate uses the
+same value).
 
 **Trade-off:** a short tolerance catches recycled photos quickly but risks time zone and
 crawl-date errors on genuine same-day posts; a longer one (e.g. 72 hours) avoids those but
 misses media recycled from a few days before.
 
-**Decision (2026-10-27):** keep 24 hours; the value is finalised with the `EARLIER_COPY` predicate
-in M3-00.
+**Decision (2026-10-27):** keep 24 hours. Closed in M3-00 (ADR-0016 section 3, approved
+2026-10-30): 24 hours is the final value, recorded in the section 7 row since M3-10; M3-08
+measures it on real cases.
 
 ### Q9. Markdown pages as quote sources
 
@@ -680,7 +682,9 @@ strength (the 8.0 exception); the change would widen that exception to every kin
 
 **Decision (2026-10-27):** decided in ADR-0013 section 6 (backlog B-018): the conflict check
 reads the tags of every item, whatever its kind, target, direction and strength. Implemented by
-task M2-12.
+task M2-12. Extended in M3-10 (ADR-0016 section 4) to the second capture side and the edit pair:
+`ORIGIN_TRACED` against `C2PA_AI`, `ORIGIN_AI` and `META_AI`, and `C2PA_CAPTURE` against
+`LOCAL_EDIT`, read on items of every kind in the same way.
 
 ### Q11. The margin of "strength above 1"
 

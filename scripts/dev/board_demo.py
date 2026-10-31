@@ -106,18 +106,41 @@ def metadata_tags(ctx: GateContext) -> frozenset[GateTag]:
 
 
 def copy_tags(ctx: GateContext) -> frozenset[GateTag]:
-    """NEAR_DUP, plus EARLIER_COPY when the copy predates the target time claim.
+    """Stand-in for the M3-06 predicates on a firstseen candidate (ADR-0016 section 3).
 
-    Shape: `{"match_class": ..., "first_seen": ISO-8601, "url": ...}`. EARLIER_COPY needs a
-    near-duplicate class and `first_seen` before the claim's start minus 24 hours.
+    Shape: `{"match_class": ..., "archived_at": ISO-8601, "url": ...}`, alone or in the
+    record's `candidates` list. NEAR_DUP for a near-duplicate class; EARLIER_COPY when such a
+    copy's `archived_at` is before the time claim's start minus 24 hours; LOCAL_EDIT for an
+    `edited` copy archived before every near-duplicate copy of the record.
     """
     obj = ctx.target_object
-    if not hasattr(obj, "get") or obj.get("match_class") not in NEAR_DUP_CLASSES:
+    if not hasattr(obj, "get"):
         return frozenset()
-    tags = {GateTag.NEAR_DUP}
-    first_seen = datetime.fromisoformat(str(obj.get("first_seen")))
+    cls = obj.get("match_class")
+    raw = obj.get("archived_at")
+    archived_at = datetime.fromisoformat(str(raw)) if raw is not None else None
+    if cls == "edited":
+        if archived_at is None:
+            return frozenset()
+        result = ctx.document.get("result")
+        others: Any = result.get("candidates", ()) if result is not None else ()
+        earlier_copy = any(
+            hasattr(c, "get")
+            and c.get("match_class") in NEAR_DUP_CLASSES
+            and c.get("archived_at") is not None
+            and datetime.fromisoformat(str(c.get("archived_at"))) < archived_at
+            for c in others
+        )
+        return frozenset() if earlier_copy else frozenset({GateTag.LOCAL_EDIT})
+    if cls not in NEAR_DUP_CLASSES:
+        return frozenset()
+    tags = {GateTag.NEAR_DUP}  # from the class alone (ADR-0016 section 3)
     claim = ctx.claim_value
-    if isinstance(claim, TimeValue) and first_seen < claim.start - EARLIER_COPY_TOLERANCE:
+    if (
+        isinstance(claim, TimeValue)
+        and archived_at is not None
+        and archived_at < claim.start - EARLIER_COPY_TOLERANCE
+    ):
         tags.add(GateTag.EARLIER_COPY)
     return frozenset(tags)
 
@@ -316,7 +339,7 @@ def old_photo(demo: Demo) -> None:
         {
             "earliest": {
                 "match_class": "near_duplicate",
-                "first_seen": "2024-02-14T09:30:00+00:00",
+                "archived_at": "2024-02-14T09:30:00+00:00",
                 "url": "https://example.net/2024/02/storm-damage",
             }
         },
@@ -473,7 +496,7 @@ def tampering(demo: Demo) -> None:
     )  # fmt: skip
     earliest = {
         "match_class": "near_duplicate",
-        "first_seen": "2024-02-14T09:30:00+00:00",
+        "archived_at": "2024-02-14T09:30:00+00:00",
         "url": "https://example.net/2024/02/storm-damage",
     }
     demo.output_file("outputs/firstseen.json", {"earliest": earliest})
@@ -488,7 +511,7 @@ def tampering(demo: Demo) -> None:
     demo.say("the cited file is rewritten after the evidence was added: copy now dated 2026")
     demo.output_file(
         "outputs/firstseen.json",
-        {"earliest": {**earliest, "first_seen": "2026-03-01T10:00:00+00:00"}},
+        {"earliest": {**earliest, "archived_at": "2026-03-01T10:00:00+00:00"}},
     )
     demo.board("check", expect=1)
     demo.board("verdict", expect=1)

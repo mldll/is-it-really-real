@@ -373,14 +373,39 @@ Confidence = Literal["high", "medium", "none"]
 # Section 8.0: only items of these kinds can satisfy a gate (the conflict check reads every kind).
 GATE_KINDS: frozenset[EvidenceKind] = frozenset({"computed", "read"})
 _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_MATCH)
-_AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI)
-# 8.1 step 2: origins of outside sources, the only ones that corroborate META_AI (ADR-0015).
+# 8.1 step 2: C2PA_AI decides alone; META_AI and ORIGIN_AI need an outside corroboration
+# (ADR-0013 section 7, ADR-0016 section 3): a phrase on a page or unsigned metadata can be
+# negated, quoted or wrong, and rules cannot read context.
+_AI_STRONG_TAGS = (GateTag.C2PA_AI,)
+_AI_CORROBORATED_TAGS = (GateTag.META_AI, GateTag.ORIGIN_AI)
+# 8.1 step 2: origins of outside sources, the only ones that corroborate (ADR-0015 section 6).
 _OUTSIDE = ("domain:", "account:", "service:")
-# 8.1 step 1: tags that conflict with C2PA_CAPTURE (unsigned META_AI too, ADR-0008).
-_CONFLICT_AI_TAGS = (*_AI_STRONG_TAGS, GateTag.META_AI)
+# 8.1 step 1: tags that conflict with C2PA_CAPTURE and ORIGIN_TRACED (ADR-0008, ADR-0016 s4).
+_CONFLICT_AI_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI, GateTag.META_AI)
+# 8.1 step 1: the conflict pairs (capture side, tags against it, why both cannot hold).
+_CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
+    (
+        GateTag.C2PA_CAPTURE,
+        _CONFLICT_AI_TAGS,
+        "the media cannot be both a signed capture and AI-generated",
+    ),
+    (
+        GateTag.C2PA_CAPTURE,
+        (GateTag.LOCAL_EDIT,),
+        "the media cannot be both an unaltered signed capture and the later, edited variant of "
+        "an archived copy",
+    ),
+    (
+        GateTag.ORIGIN_TRACED,
+        _CONFLICT_AI_TAGS,
+        "an attributed earliest copy says a person's capture, an AI tag says the opposite",
+    ),
+)
 _AUTH_TAGS = (GateTag.C2PA_CAPTURE, GateTag.ORIGIN_TRACED)
 _C2PA_TAGS = frozenset({GateTag.C2PA_CAPTURE, GateTag.C2PA_AI, GateTag.C2PA_AI_EDIT})
-_CONFLICT_TAGS = frozenset({GateTag.C2PA_CAPTURE, *_CONFLICT_AI_TAGS})
+_CONFLICT_TAGS = frozenset(
+    {tag for capture, against, _ in _CONFLICT_PAIRS for tag in (capture, *against)}
+)
 # Claims that `AUTHENTIC` needs SUPPORTED (8.3 step 5, I10); claims C2PA_CAPTURE can support.
 _AUTHENTIC_CLAIM_KINDS = frozenset({"time", "place", "event"})
 _C2PA_CLAIM_KINDS = frozenset({"time", "place"})
@@ -411,8 +436,9 @@ class GateUse(BaseModel):
     `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
     strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
     `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by `META_AI`
-    only: the other supporting gate items for `H:ai_generated` from an outside source whose
-    canonical origin differs from that of every `META_AI` item (8.1 step 2). A gate use says which
+    and `ORIGIN_AI` only: the other supporting gate items for `H:ai_generated` from an outside
+    source whose canonical origin differs from that of every item carrying `META_AI` or
+    `ORIGIN_AI` (8.1 step 2). A gate use says which
     files the rules relied on, not that they are right.
     """
 
@@ -572,19 +598,25 @@ def _below(status: str, view: _View, target: str) -> str:
 
 
 def _conflict(view: _View) -> tuple[bool, str]:
-    """8.1 step 1: C2PA_CAPTURE and C2PA_AI/ORIGIN_AI/META_AI on any items, whatever their
-    kind, target, direction and strength (8.0, exception; ADR-0013 section 6): tags come from
-    the cited files, so the kind the agent chose never hides a conflict."""
-    capture = view.carrying(view.evidence, GateTag.C2PA_CAPTURE)
-    ai = [(tag, c) for tag in _CONFLICT_AI_TAGS if (c := view.carrying(view.evidence, tag))]
-    if not capture or not ai:
+    """8.1 step 1: a conflict pair (`_CONFLICT_PAIRS`: C2PA_CAPTURE or ORIGIN_TRACED with
+    C2PA_AI, ORIGIN_AI or META_AI; C2PA_CAPTURE with LOCAL_EDIT) on any items, whatever their
+    kind, target, direction and strength (8.0, exception; ADR-0013 section 6, ADR-0016 section
+    4): tags come from the cited files, so the kind the agent chose never hides a conflict. The
+    note names every pair that holds."""
+    parts: list[str] = []
+    for capture_tag, against, reason in _CONFLICT_PAIRS:
+        capture = view.carrying(view.evidence, capture_tag)
+        other = [(tag, c) for tag in against if (c := view.carrying(view.evidence, tag))]
+        if not capture or not other:
+            continue
+        shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in other)
+        parts.append(
+            f"{capture_tag} ({', '.join(_ids(capture))}) and {shown} are shown by the cited "
+            f"evidence; {reason}"
+        )
+    if not parts:
         return False, ""
-    shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in ai)
-    return True, (
-        f"conflict: C2PA_CAPTURE ({', '.join(_ids(capture))}) and {shown} are shown by the cited "
-        "evidence; the media cannot be both a signed capture and AI-generated, so no verdict is "
-        "given"
-    )
+    return True, "conflict: " + "; ".join(parts) + ", so no verdict is given"
 
 
 def _ai_generated(view: _View) -> _Check:
@@ -592,32 +624,41 @@ def _ai_generated(view: _View) -> _Check:
     target = "H:ai_generated"
     items = view.gate_items(target, "supports")
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
-    meta = view.carrying(items, GateTag.META_AI)
-    # Corroboration (ADR-0013 section 7, ADR-0015 section 6): a supporting gate item from an
-    # outside source (`domain:`, `account:` or `service:`) whose canonical origin differs from
-    # that of every META_AI item; the subject, the agent's own notes or a second reading of the
-    # same file never count.
-    meta_origins = set(view.origins(meta))
+    # Corroboration (ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3): META_AI and
+    # ORIGIN_AI each need a supporting gate item from an outside source (`domain:`, `account:`
+    # or `service:`) whose canonical origin differs from that of every META_AI and ORIGIN_AI
+    # item; the subject, the agent's own notes or a second reading of the same source never
+    # count.
+    weak = {tag: view.carrying(items, tag) for tag in _AI_CORROBORATED_TAGS}
+    # The excluded origins are those of every item carrying META_AI or ORIGIN_AI, of any kind,
+    # target, direction or strength: citing the AI-statement page weakly must not let that page
+    # corroborate itself (M3-10 audit).
+    carriers_anywhere = [
+        e for e in view.evidence if view.tags_of(e) & frozenset(_AI_CORROBORATED_TAGS)
+    ]
+    weak_origins = {view.canon.get(e.origin, e.origin) for e in carriers_anywhere}
     others = [
         e
         for e in items
-        if view.origin_of(e) not in meta_origins and view.origin_of(e).startswith(_OUTSIDE)
+        if view.origin_of(e) not in weak_origins and view.origin_of(e).startswith(_OUTSIDE)
     ]
-    if meta and others:
-        uses.append(view.use(target, GateTag.META_AI, meta, others))
+    for tag, carriers in weak.items():
+        if carriers and others:
+            uses.append(view.use(target, tag, carriers, others))
     missing: list[str] = []
     if not uses:
         text = (
             "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
-            "1) for H:ai_generated carrying C2PA_AI or ORIGIN_AI, or carrying META_AI with another "
-            "supporting gate item from an outside source (domain:, account: or service:) whose "
-            "canonical origin no META_AI item has"
+            "1) for H:ai_generated carrying C2PA_AI, or carrying META_AI or ORIGIN_AI with "
+            "another supporting gate item from an outside source (domain:, account: or service:) "
+            "whose canonical origin no META_AI or ORIGIN_AI item has"
         )
-        if meta:
-            text += (
-                f" (META_AI on {', '.join(_ids(meta))} has none from an outside origin other "
-                f"than {', '.join(sorted(meta_origins))})"
-            )
+        for tag, carriers in weak.items():
+            if carriers:
+                text += (
+                    f" ({tag} on {', '.join(_ids(carriers))} has none from an outside origin "
+                    f"other than {', '.join(sorted(weak_origins))})"
+                )
         missing.append(text)
     if view.ratio(target) < _TEN:
         missing.append(_below("AI_GENERATED", view, target))
@@ -713,8 +754,8 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     satisfy it (or a C2PA tag) and |score| >= 2T (`ratio`, the deciding likelihood ratio,
     at least 100 or at most 1/100), else `medium`.
 
-    The items that satisfy a `META_AI` gate include its corroborating items, from canonical
-    origins no `META_AI` item has (8.1 step 2).
+    The items that satisfy a `META_AI` or `ORIGIN_AI` gate include its corroborating items, from
+    outside canonical origins no item carrying `META_AI` or `ORIGIN_AI` has (8.1 step 2).
     """
     ids = {i for use in uses for i in (*use.evidence_ids, *use.corroborated_by)}
     origins = view.origins(e for e in view.evidence if e.id in ids)
@@ -776,7 +817,7 @@ def _counts_at(tag: GateTag, item: Evidence, claims: Mapping[str, Claim]) -> boo
     if direction == "contradicts":
         return target in claims and tag in _CONTRA_TAGS
     if target == "H:ai_generated":
-        return tag in (*_AI_STRONG_TAGS, GateTag.META_AI)
+        return tag in (*_AI_STRONG_TAGS, *_AI_CORROBORATED_TAGS)
     if target == "H:manipulated":
         return tag in (GateTag.LOCAL_EDIT, GateTag.C2PA_AI_EDIT)
     if target == "H:authentic":
@@ -813,8 +854,9 @@ def _missing(
         )
     if conflict:
         notes.append(
-            "missing: every verdict needs the conflict resolved: C2PA_CAPTURE cannot hold "
-            "together with C2PA_AI, ORIGIN_AI or META_AI; check which cited file is wrong"
+            "missing: every verdict needs the conflict resolved: C2PA_CAPTURE and ORIGIN_TRACED "
+            "cannot hold together with C2PA_AI, ORIGIN_AI or META_AI, nor C2PA_CAPTURE with "
+            "LOCAL_EDIT; check which cited file is wrong"
         )
     claims = list(view.claims.values())
     # Relevant scores as exact likelihood ratios (the order of ratios is the order of scores).
