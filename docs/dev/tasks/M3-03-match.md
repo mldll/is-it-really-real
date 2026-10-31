@@ -1,6 +1,6 @@
 # M3-03: `match.py` candidate comparison, classes and difference masks
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M3-02, M3-09
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 1, 5),
@@ -209,6 +209,35 @@ optional re-ranking, not in M3), video-to-video matching (candidates are still i
   numpy 2.5. The import goes through an `Any`-typed handle in `align.py`, because OpenCV's stubs
   fail `mypy --strict`. `cv2.setNumThreads(1)` and seed 0 make results repeat on one machine.
 
+- **Audit fix:** a candidate's page is only a `page` item without `found_on`. fetch.py sets
+  `found_on` on the item it requested as the candidate's image URL; HTML served there is not
+  the candidate's page (`test_a_page_requested_as_the_image_url_is_not_the_candidates_page`).
+
 ## Outcome
 
+- **`match.py`:** writes `irr.match/1` with eight classes, alignment, masks for `edited`, and
+  tracing to the subject, intake, keyframes and fetch outputs.
+- **`irr_common/align.py`:** OpenCV, numpy.
+- **`match_model.py`:** pydantic only.
+- **`perceptual.is_flat`.**
+- **`gates/match.py`:** family `match`, a resolver in the `irr.match/1` group, and merge links.
+- **New fixtures:** a rotated half-area crop, a brightness shift, flat grey and its re-encode,
+  a blurred stretched copy, and a mirror.
+- **OpenCV 4.14.0.94** is pinned in `pyproject.toml` and the script header.
+- **Reviewer:** one blocking finding, small separate edits passing as `recompressed`. It is
+  fixed by counting every region and smoothing similarity pairs instead.
+- **Evidence-auditor:** 1 real gap (fixed), 3 rule questions as strict xfails (B-096 to B-098),
+  and 43 attacks that hold.
+
 ## Follow-ups
+
+- **B-096 to B-098:** rule questions from the audit, [ARCH] for the maintainer.
+- **Mask paths:** `match/diffs/<candidate sha8>.png` is shared by all subjects of a board.
+  Running match.py for a second subject overwrites a mask recorded by the first (reviewer
+  note); prefix the subject's sha8 when multi-subject boards are used.
+- **Off-grid paste:** add a paste fixture off the block grid, to test bbox and area where
+  blocks are cut.
+- **Memory:** `compare` warps candidates to the subject's full size; align on reduced copies
+  if large subjects make M3-08 slow.
+- **Intake record:** `match.py` checks only that `intake/intake.json` is a recorded output, not
+  that it lists this subject (tracing holds through the subject input).

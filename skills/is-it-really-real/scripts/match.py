@@ -181,11 +181,17 @@ class Source:
 
 
 def _page_urls(result: FetchResult) -> dict[CandidateRef, str]:
-    """Final URLs of the fetched page items, by candidate (first item wins)."""
+    """Final URLs of the fetched page items, by candidate (first item wins).
+
+    Only an item requested as the candidate's page counts: fetch.py records `found_on` (the
+    candidate's page URL) on the item it requested as the candidate's image URL, so a server that
+    answers that request with HTML gives a `page` item that is not the candidate's page.
+    """
     pages: dict[CandidateRef, str] = {}
     for item in result.items:
         if (
             item.kind == "page"
+            and item.found_on is None
             and item.outcome == "fetched"
             and item.candidate is not None
             and item.final_url is not None

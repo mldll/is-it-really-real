@@ -60,7 +60,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-02 `fetch.py` safe page fetching, visible-text extraction, date extraction
 - [x] M3-11 Intake gate revisions: `C2PA_AI_EDIT`, clean capture stores, normalised source types (ADR-0017)
 - [x] M3-09 Board: read evidence cites fetched files; derived origins; merges; quote rules (ADR-0015)
-- [ ] M3-03 `match.py` candidate ranking, classification, diff masks
+- [x] M3-03 `match.py` candidate ranking, classification, diff masks
 - [ ] M3-04 `firstseen.py` timeline from page metadata and web archive captures
 - [ ] M3-10 Board rules for the provenance tags: conflict pair, `ORIGIN_AI` corroboration (ADR-0016)
 - [ ] M3-06 Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
@@ -217,5 +217,8 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-093 (M3-09 audit) [ARCH] `predicate_error_at_add` records only what the add saw: an item added after an upstream re-run never sees the predicate error, so B-063 still holds in that order (only `UNTRACED_ENVELOPE`, verdict released). Decide whether an untraced envelope of a schema whose predicate fails on it is a predicate error. Strict xfail `test_adding_after_the_upstream_rerun_hides_the_predicate_error` - by: M3-10
 - [ ] B-094 (M3-09 audit) A `read` item quoting a recorded output of a schema with neither a declared origin nor a resolver takes any typed origin (also `domain:`), which can corroborate `META_AI`; no production schema is affected today. Option: production schemas must declare an origin or a resolver before `read` may quote them - by: M3-06
 - [ ] B-095 (M3-09 review) `outputs.fetched_file` re-reads and validates every recorded fetch output for each cited item at add and `check` time; cache it per `check` if runs hold many fetches (with B-083) - by: any
+- [ ] B-096 (M3-03 audit) [ARCH] An image and a page are joined by the candidate key alone, and both URLs of an imported candidate are typed by the agent: any image (e.g. the subject re-uploaded elsewhere) takes the origin of any fetched page as an `identical` copy, even when the page's `image_urls` does not list it; option: join only when the page lists the image URL (after redirects). Strict xfail `test_an_image_not_on_its_page_gets_no_page_origin` - by: M3-06
+- [ ] B-097 (M3-03 audit) [ARCH] One candidate's picture counts in two groups: a `computed` item on its match record (`schema:irr.match/1`, the page's domain) and an `observed` item on its fetch item (`schema:irr.fetch/1`, the page's or the image host's domain); decide whether fetch items of a matched candidate join the `irr.match/1` group (B-065). Strict xfail `test_one_candidate_counts_in_one_group_only` - by: M3-06
+- [ ] B-098 (M3-03 audit) [ARCH] `irr.match/1` merge links ignore `keyframe`: two sites carrying different keyframes of one video (or two crops that do not overlap) are linked although they do not carry the same picture; option: link only candidates of one keyframe whose overlaps intersect. Strict xfail `test_near_dups_of_different_keyframes_do_not_link` - by: M3-08
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

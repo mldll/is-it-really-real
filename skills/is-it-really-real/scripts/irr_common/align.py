@@ -321,7 +321,7 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
     flagged = (block_diff > threshold) & valid
     count, _ = _cv.connectedComponents(flagged.astype(np.uint8), connectivity=8)
     regions = int(count) - 1
-    area = float(flagged.sum() / valid.sum())
+    area = float(flagged.sum()) / float(valid.sum())
     pixel_valid = np.repeat(np.repeat(valid, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
     pixel_flagged = np.repeat(np.repeat(flagged, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
     psnr_all = _psnr(a[crop][pixel_valid], b[crop][pixel_valid])
