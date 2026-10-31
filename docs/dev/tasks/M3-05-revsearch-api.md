@@ -75,6 +75,36 @@ using `crawl_date` as a gate time (I-007).
 
 ## Decisions
 
+- **TinEye auth and format from the documentation as known, not re-read.** `services.tineye.com`
+  and `api.tineye.com` are not reachable from cloud sessions and a web search did not return the
+  reference page. The adapter uses the `x-api-key` header, `POST /rest/search/` with
+  `sort=crawl_date&order=asc&limit=N` in the query and `image_upload` (multipart) or `image_url`;
+  the answer's `results.matches[*].backlinks[*]` with `url`, `backlink`, `crawl_date`. M3-08
+  checks this against a live answer on a local machine and re-records the fixtures.
+- **No header redaction code.** `HttpClient` never stores, logs or hashes request headers, so a
+  key header cannot reach the cache, the envelope or a fixture; tests search the bytes. The Vision
+  key goes in `key=`, already in `SECRET_PARAMS`.
+- **`HttpClient.post_form`** (multipart) with a boundary derived from the content, so the same
+  upload gives the same body and cache key (offline replay of a recorded upload works).
+- **Recordings use `--image-url`**: request bodies (cache keys) then do not depend on the JPEG
+  encoder of the installed Pillow. They are produced by `tests/fixtures/revsearch_fixtures.py`
+  through `HttpClient(record_dir=...)`; a test checks they are current.
+- **Crawl-date order is applied by the adapter** (stable sort, undated last) as well as asked of
+  TinEye, so a server ignoring `sort` cannot reorder candidates. Rank and `K<n>` ids follow the
+  final order; an unparsable crawl date gives `crawl_date: null`, not a dropped candidate.
+- **Hits without a usable http(s) URL are skipped with a warning**, as in an import; `--limit`
+  caps the kept candidates as well as the request.
+- **Vision per-request `error`** with code 401/403 (HTTP) or 7/16 (gRPC PERMISSION_DENIED,
+  UNAUTHENTICATED) is a refused key; any other code an engine error; both exit 3.
+- **Answers are cached without expiry** (`ttl_s=None`, as other recorded lookups): a repeated
+  search of the same bytes is not billed again. 401/403 and 429/5xx are not cached (`http.py`).
+- **The `irr.revsearch/1` origin resolver accepts `vision`** (`service:vision`): `Engine` lists the
+  link engines, `vision` is API-only.
+- **`links` and `import` still load no HTTP client** (M3-01 test): the adapters and `http.py` are
+  imported inside `api` only.
+- **Live tests** (`-m live`) search by `IRR_LIVE_IMAGE_URL` with the engine's key and skip
+  without either.
+
 
 ## Outcome
 

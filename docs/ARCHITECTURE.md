@@ -131,6 +131,7 @@ skills/is-it-really-real/
       wayback.py             # Wayback CDX and availability queries through http.py (M3-04)
       media.py               # media type sniffing, guarded image decoding, thumbnails, metadata-free copies (M2-01, M3-01)
       revsearch_model.py     # reverse search links and candidates, pydantic only (M3-01)
+      engines/               # reverse search API adapters through http.py: tineye.py, vision.py (M3-05)
       intake_model.py        # intake result models, pydantic only (board loads them via gates) (M2)
       untrusted.py           # strict patterns and bounded untrusted text for file strings (M2-02)
       tools.py               # bounded subprocesses (timeout, output limit, tree kill), install hints (M2-02)
@@ -139,7 +140,7 @@ skills/is-it-really-real/
       c2pa_read.py           # C2PA manifest store read and validated offline (c2pa-python) (M2-03)
       jpegfp.py              # JPEG segments, quantisation tables, IJG quality, hints; stdlib only (M2-04)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)
-      http.py                # cached HTTP client with offline replay, deadline, address pinning, bounded decoding, per-host pacing (M0-04, M3-02, M3-04)
+      http.py                # cached HTTP client with offline replay, deadline, address pinning, bounded decoding, per-host pacing, multipart uploads (M0-04, M3-02, M3-04, M3-05)
       robots.py              # robots.txt rules (RFC 9309) for fetched URLs      (M3-02)
       visible_text.py        # visible text and page facts of HTML, stdlib parser (M3-02)
       fetch_model.py         # fetch result models, pydantic only (board loads them) (M3-02)
@@ -182,7 +183,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `board.py` | Evidence board CLI: init, claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
-| `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision); no browser automation (ADR-0014) | API mode only (opt-in upload) | M3 | in progress (manual mode M3-01; API mode M3-05) |
+| `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision); no browser automation (ADR-0014) | API mode only (opt-in upload) | M3 | done (manual mode M3-01; API mode M3-05) |
 | `fetch.py` | Fetch pages and images safely (robots.txt, limits, no private addresses): raw body, visible text, stated dates, credits, AI statements, image metadata (`irr.fetch/1`, ADR-0015) | yes | M3 | done |
 | `match.py` | Compare the subject (or each keyframe) with every fetched candidate image: identical, recompressed, resized, crop, edited (with a difference mask), near_duplicate, different, undecodable (`irr.match/1`, ADR-0016) | no | M3 | done |
 | `firstseen.py` | Date the match candidates with Wayback captures of the exact image bytes (CDX digest; availability API fallback for pages), page captures and declared dates; pick the earliest whole-subject copy with its credits and AI statements (`irr.firstseen/1`, ADR-0016) | yes | M3 | done |

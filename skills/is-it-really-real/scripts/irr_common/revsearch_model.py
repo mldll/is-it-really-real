@@ -35,7 +35,7 @@ class Candidate(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: Annotated[str, Field(pattern=r"^K[1-9][0-9]{0,3}$")]  # "K1", "K2", ... in rank order
-    engine: str  # an `Engine`, or "manual" for an import of unknown source
+    engine: str  # an `Engine`, "vision" (API mode), or "manual" for an import of unknown source
     rank: Annotated[int, Field(ge=1)]
     page_url: Url | None  # scheme and host lowercased, fragment removed
     image_url: Url | None

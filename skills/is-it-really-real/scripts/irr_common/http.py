@@ -374,6 +374,36 @@ class HttpClient:
     ) -> None:
         self.close()
 
+    def post_form(
+        self,
+        url: str,
+        *,
+        files: Mapping[str, tuple[str, bytes, str]],
+        headers: Mapping[str, str] | None = None,
+        ttl_s: int | None = None,
+    ) -> HttpResponse:
+        """POST `files` (field -> (file name, bytes, content type)) as multipart/form-data.
+
+        The boundary is derived from the content, so the same upload gives the same body and the
+        same cache key (fixtures replay). Request headers (an API key header, for example) are
+        sent but never stored, logged or part of the cache key.
+        """
+        digest = sha256_bytes(
+            b"".join(name.encode() + data for name, (_, data, _) in sorted(files.items()))
+        )
+        boundary = f"irr-{digest[:32]}"
+        parts: list[bytes] = []
+        for name, (filename, data, content_type) in sorted(files.items()):
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; '
+                f'filename="{filename}"\r\nContent-Type: {content_type}\r\n\r\n'.encode()
+                + data
+                + b"\r\n"
+            )
+        body = b"".join(parts) + f"--{boundary}--\r\n".encode()
+        merged = {"content-type": f"multipart/form-data; boundary={boundary}", **(headers or {})}
+        return self._request("POST", url, body, merged, ttl_s)
+
     # --- internals ---------------------------------------------------------------------------
 
     def _request(

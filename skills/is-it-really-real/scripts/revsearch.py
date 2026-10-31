@@ -1,6 +1,13 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=1.26", "pillow>=10.3", "pydantic>=2.7", "tldextract==5.4.0"]
+# dependencies = [
+#     "httpcore>=1.0",
+#     "httpx>=0.27",
+#     "numpy>=1.26",
+#     "pillow>=10.3",
+#     "pydantic>=2.7",
+#     "tldextract==5.4.0",
+# ]
 # ///
 """Reverse image search leads for a subject file, by hand (task M3-01; ADR-0014).
 
@@ -23,9 +30,10 @@ Example:
 
 import argparse
 import json
+import os
 import unicodedata
 from pathlib import Path
-from typing import Any, get_args
+from typing import TYPE_CHECKING, Any, get_args
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import irr_common
@@ -36,11 +44,12 @@ from irr_common.cli import (
     ExitCode,
     IrrError,
     RefusedError,
+    UnavailableError,
     add_run_arguments,
     print_summary,
     run_main,
 )
-from irr_common.envelope import Envelope, InputRef, read_envelope
+from irr_common.envelope import Envelope, InputRef, NetworkLog, read_envelope
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.intake_model import KeyframesResult
 from irr_common.jsonio import atomic_write_bytes
@@ -56,6 +65,13 @@ from irr_common.revsearch_model import (
     SearchLink,
 )
 from irr_common.rundir import RunDir
+from irr_common.untrusted import bounded_text
+
+if TYPE_CHECKING:  # links and import load no HTTP client (only `api` imports them)
+    from types import ModuleType
+
+    from irr_common.engines import Hit
+    from irr_common.http import HttpClient
 
 SCHEMA = "irr.revsearch/1"
 TOOL = "revsearch"
@@ -69,6 +85,7 @@ KEYFRAMES_PATH = "intake/keyframes/{sha8}/keyframes.json"
 MAX_RESULTS_BYTES = 4 * 1024 * 1024
 KEYFRAMES_SCHEMA = "irr.keyframes/1"
 RESERVED_DIRS = ("search/upload/", "search/imported/")  # side files; --out may not point there
+TITLE_CHARS = 300  # characters kept of an engine-reported page title (untrusted)
 
 
 # --- Subject ---------------------------------------------------------------------------------
@@ -143,6 +160,24 @@ def search_links(image_url: str | None) -> list[SearchLink]:
     return links
 
 
+def write_upload(run: RunDir, ref: InputRef) -> tuple[InputRef, bytes, list[InputRef]]:
+    """Write the metadata-free copy of the subject (for a video, of its first keyframe) to
+    `search/upload/<sha8>.jpg`: re-encoded without EXIF, XMP, IPTC or C2PA (ADR-0014 decision 4).
+    Returns its reference, its bytes and the inputs it adds (the keyframes record)."""
+    extra: list[InputRef] = []
+    media_type = _media_type(run, ref)
+    if media_type is not None and media_type.startswith("video/"):
+        source, kf_ref = first_keyframe(run, ref)
+        extra.append(kf_ref)
+    else:
+        source = run.resolve_inside(ref.path)
+    data = reencode_without_metadata(open_image(source))
+    upload_path = run.output_path(UPLOAD_PATH.format(sha8=ref.sha256[:8]))
+    upload_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(upload_path, data)
+    return InputRef(path=run.relative(upload_path), sha256=sha256_bytes(data)), data, extra
+
+
 def write_links(
     run: RunDir, ref: InputRef, *, image_url: str | None, out: str | None
 ) -> tuple[Envelope[RevsearchResult], Path]:
@@ -152,18 +187,8 @@ def write_links(
         if image_url is None:
             raise BadInputError("--image-url must be an http or https URL")
     out_path = _out_path(run, out or DEFAULT_OUT.format(engine="links", sha8=ref.sha256[:8]))
-    inputs = [ref]
-    media_type = _media_type(run, ref)
-    if media_type is not None and media_type.startswith("video/"):
-        source, kf_ref = first_keyframe(run, ref)
-        inputs.append(kf_ref)
-    else:
-        source = run.resolve_inside(ref.path)
-    data = reencode_without_metadata(open_image(source))
-    upload_path = run.output_path(UPLOAD_PATH.format(sha8=ref.sha256[:8]))
-    upload_path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(upload_path, data)
-    upload = InputRef(path=run.relative(upload_path), sha256=sha256_bytes(data))
+    upload, _, extra = write_upload(run, ref)
+    inputs = [ref, *extra]
     result = RevsearchResult(
         subject=ref, upload=upload, links=search_links(image_url), candidates=[], engine=None
     )
@@ -286,6 +311,123 @@ def import_results(
     return _write(run, out_path, [ref, copy], params, warnings, result), out_path
 
 
+# --- api ---------------------------------------------------------------------------------
+
+
+API_ENGINES = ("tineye", "vision")
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 100
+
+
+def _adapter(engine: str) -> "ModuleType":
+    """The engine's adapter module, imported only for `api`."""
+    from irr_common.engines import tineye, vision
+
+    return {"tineye": tineye, "vision": vision}[engine]
+
+
+def candidates_from_hits(
+    hits: "list[Hit]", engine: str, limit: int
+) -> tuple[list[Candidate], list[str]]:
+    """Candidates from an engine's hits, in order: URLs normalised as for an import, hits
+    without a usable URL skipped with a warning, at most `limit` kept."""
+    candidates: list[Candidate] = []
+    warnings: list[str] = []
+    for number, hit in enumerate(hits, start=1):
+        page_url = normalise_url(hit.page_url) if hit.page_url else None
+        image_url = normalise_url(hit.image_url) if hit.image_url else None
+        if page_url is None and image_url is None:
+            warnings.append(f"result {number}: no usable page or image URL; skipped")
+            continue
+        if len(candidates) == limit:
+            warnings.append(f"only the first {limit} results were kept")
+            break
+        rank = len(candidates) + 1
+        title = bounded_text(hit.title, TITLE_CHARS).text if hit.title else None
+        candidates.append(
+            Candidate(
+                id=f"K{rank}",
+                engine=engine,
+                rank=rank,
+                page_url=page_url,
+                image_url=image_url,
+                page_domain=display_domain(page_url or image_url or ""),
+                title=title,
+                crawl_date=hit.crawl_date,
+                imported=False,
+            )
+        )
+    return candidates, warnings
+
+
+def api_search(
+    run: RunDir,
+    ref: InputRef,
+    *,
+    engine: str,
+    allow_upload: bool,
+    image_url: str | None,
+    limit: int,
+    out: str | None,
+    client: "HttpClient | None" = None,
+    offline: bool = False,
+) -> tuple[Envelope[RevsearchResult], Path]:
+    """Search one engine's API (ADR-0014 decisions 3-5). Refused (exit 4) without
+    `allow_upload` before anything is written or sent; exit 3 without the key in the
+    environment, for a refused key and for an engine that cannot be reached."""
+    if not allow_upload:
+        raise RefusedError(
+            f"revsearch.py api sends the picture (or its URL) to {engine}: pass --allow-upload "
+            "to consent",
+            hint="without it, use `revsearch.py links` and `revsearch.py import` (nothing leaves "
+            "the machine)",
+        )
+    adapter = _adapter(engine)
+    key = os.environ.get(adapter.KEY_ENV, "").strip()
+    if not key:
+        raise UnavailableError(
+            f"no API key: set {adapter.KEY_ENV} in the environment",
+            hint="keys are read from the environment only, never from an argument",
+        )
+    if not 1 <= limit <= MAX_LIMIT:
+        raise BadInputError(f"--limit must be between 1 and {MAX_LIMIT}")
+    if image_url is not None:
+        image_url = normalise_url(image_url)
+        if image_url is None:
+            raise BadInputError("--image-url must be an http or https URL")
+    out_path = _out_path(run, out or DEFAULT_OUT.format(engine=engine, sha8=ref.sha256[:8]))
+    inputs = [ref]
+    upload: InputRef | None = None
+    image: bytes | None = None
+    if image_url is None:
+        upload, image, extra = write_upload(run, ref)
+        inputs += extra
+    own = client is None
+    from irr_common import http
+
+    client = client or http.HttpClient(run.path.parent / ".irr-cache", offline=offline or None)
+    try:
+        hits = adapter.search(client, key, image=image, image_url=image_url, limit=limit)
+    finally:
+        log = client.log
+        if own:
+            client.close()
+    candidates, warnings = candidates_from_hits(hits, engine, limit)
+    result = RevsearchResult(
+        subject=ref, upload=upload, links=[], candidates=candidates, engine=engine
+    )
+    params: dict[str, Any] = {
+        "command": "api",
+        "engine": engine,
+        "limit": limit,
+        "image_url": image_url,
+        "offline": client.offline,
+    }
+    doc = _write(run, out_path, [*inputs, *([upload] if upload else [])], params, warnings,
+                 result, network=log)  # fmt: skip
+    return doc, out_path
+
+
 def _out_path(run: RunDir, out: str) -> Path:
     """`RunDir.output_path`, also refusing (exit 4) the directories of the side files, so an
     envelope cannot replace an upload copy or an imported list."""
@@ -303,6 +445,8 @@ def _write(
     params: dict[str, Any],
     warnings: list[str],
     result: RevsearchResult,
+    *,
+    network: NetworkLog | None = None,
 ) -> Envelope[RevsearchResult]:
     doc = Envelope[RevsearchResult](
         schema_=SCHEMA,
@@ -314,6 +458,7 @@ def _write(
         params=params,
         warnings=warnings,
         result=result,
+        network=network or NetworkLog(),
     )
     run.write_output(out_path, doc)
     return doc
@@ -361,16 +506,48 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     links = commands.add_parser("links", help="write the upload copy and print search links")
     imports = commands.add_parser("import", help="import result URLs copied from an engine")
-    for sub in (links, imports):
+    api = commands.add_parser(
+        "api",
+        help="search TinEye or Google Cloud Vision through their APIs (uploads; costs)",
+        description=(
+            "Search one engine's official API: TinEye (POST api.tineye.com/rest/search/, prepaid, "
+            "about USD 200 per 5,000 searches; results sorted by crawl date) or Google Cloud "
+            "Vision WEB_DETECTION (first 1,000 a month free, then about USD 3.50 per 1,000; no "
+            "dates). Uploads a copy of the subject re-encoded without any metadata (no EXIF, GPS, "
+            "XMP or C2PA; written to search/upload/), never the subject file, or sends "
+            "--image-url instead; either needs --allow-upload. The key is read from "
+            "IRR_TINEYE_API_KEY or IRR_GOOGLE_VISION_API_KEY, never from an argument, and is "
+            "never stored."
+        ),
+        epilog=(
+            "Candidates are an engine's leads, not evidence: they record that the engine "
+            "reported a similar picture on a page, not that the page shows it, nor when "
+            "(TinEye's crawl date is when TinEye saw it). fetch.py, match.py and firstseen.py "
+            "check them. Exit codes: 2 bad arguments; 3 no key, a refused key (HTTP 401/403), "
+            "an engine that cannot be reached (also after retries on 429), an offline miss; 4 "
+            "no --allow-upload (nothing is written or sent), an --out path outside the rules."
+        ),
+    )
+    for sub in (links, imports, api):
         add_run_arguments(sub, out_default=None)
         sub.add_argument(
             "--file", metavar="input/NAME", help="subject file (default: the only one)"
         )
         sub.add_argument(
-            "--offline", action="store_true", help="accepted for symmetry; nothing is fetched"
+            "--offline",
+            action="store_true",
+            help="api: recorded or cached responses only (links and import fetch nothing)",
         )
     links.add_argument("--image-url", metavar="URL", help="public URL of the subject, if any")
     imports.add_argument("--engine", required=True, choices=IMPORT_ENGINES)
+    api.add_argument("--engine", required=True, choices=API_ENGINES)
+    api.add_argument(
+        "--allow-upload", action="store_true", help="consent to send the picture or its URL"
+    )
+    api.add_argument("--image-url", metavar="URL", help="send this public URL instead of bytes")
+    api.add_argument(
+        "--limit", type=int, default=DEFAULT_LIMIT, help=f"results kept (1-{MAX_LIMIT})"
+    )
     imports.add_argument(
         "--results", required=True, type=Path, metavar="PATH", help="UTF-8 results file"
     )
@@ -383,6 +560,17 @@ def main(argv: list[str] | None = None) -> int:
     ref = choose_subject(run, args.file)
     if args.command == "links":
         doc, path = write_links(run, ref, image_url=args.image_url, out=args.out)
+    elif args.command == "api":
+        doc, path = api_search(
+            run,
+            ref,
+            engine=args.engine,
+            allow_upload=args.allow_upload,
+            image_url=args.image_url,
+            limit=args.limit,
+            out=args.out,
+            offline=args.offline,
+        )
     else:
         doc, path = import_results(run, ref, engine=args.engine, results=args.results, out=args.out)
     print_summary(summary_lines(doc), path)
