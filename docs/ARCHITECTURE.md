@@ -142,13 +142,13 @@ skills/is-it-really-real/
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
       board_store.py         # board.json load/save with revision check; subject file lookup (M1-01, M2-05)
       board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes, traced outputs, read sources, derived origins, merge links (M1-02, M1-04, M2-11, M3-09)
-      origin.py              # canonical origin keys (offline tldextract)       (M1-02)
+      origin.py              # canonical origin keys (offline tldextract); domain_origin of recorded URLs (M1-02, M3-09)
       textnorm.py            # quote normalisation and quote-in-file checks     (M1-02, M3-09)
       jsonpointer.py         # RFC 6901 JSON pointer resolution                 (M1-02)
       board_gates.py         # gate predicates, families, origins, origin resolvers and merge links per schema; tags from traced outputs (M1-03, M2-11, M3-09)
-      gates/                 # production gate predicates and schema declarations, one module per schema: intake.py, keyframes.py (M2-07), revsearch.py (M3-01); M3, M5
+      gates/                 # production gate predicates and schema declarations, one module per schema: intake.py, keyframes.py (M2-07), revsearch.py (M3-01), fetch.py (M3-02); origin resolvers and merge links (M3-09); M3, M5
       board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05); predicate errors give UNVERIFIED (M2-12); merges for supporting items only (M3-09)
-      board_check.py         # check: cited files, pointers, quotes, traced outputs, recomputed gate tags, predicate errors (M1-06, M2-11, M2-12)
+      board_check.py         # check: cited files, pointers, quotes, traced outputs, recomputed gate tags, predicate errors, read sources, derived origins, merge links (M1-06, M2-11, M2-12, M3-09)
 ```
 
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without

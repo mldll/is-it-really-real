@@ -604,7 +604,9 @@ by itself).
 
 **Current:** unsigned AI metadata (`META_AI`) yields `AI_GENERATED` only with a second
 supporting gate item from another canonical origin (since M2-12, ADR-0013 section 7: another
-group of the same origin, such as a second reading of the same file, is not enough), and
+group of the same origin, such as a second reading of the same file, is not enough), which
+since M3-09 must be an outside origin (`domain:`, `account:` or `service:`, never `agent` or
+`subject`; ADR-0015 section 6), and
 together with a signed `C2PA_CAPTURE` it is a conflict that stops every verdict (ADR-0008).
 Scenario 5 shows the conflict.
 

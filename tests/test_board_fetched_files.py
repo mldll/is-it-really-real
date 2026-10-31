@@ -221,9 +221,9 @@ def test_copies_of_a_subject_output_cannot_be_read_evidence(run: RunDir, copy: s
     }[copy]
     (run.path / "notes").mkdir()
     (run.path / rel).write_bytes(content)
-    with pytest.raises(BadInputError) as caught:  # READ_NOT_FETCHED or the declared origin
+    with pytest.raises(OriginRuleError) as caught:
         add_evidence(load_board(run), run, spec(file=rel, origin="domain:example.org"))
-    assert isinstance(caught.value, OriginRuleError)
+    assert caught.value.violation == "READ_NOT_FETCHED"
 
 
 # --- AC2: recorded outputs that read may and may not quote ---------------------------------------
@@ -481,6 +481,8 @@ def test_merged_origins_still_count_twice_against_a_target(run: RunDir) -> None:
     ("into", "from_", "case"),
     [
         ("domain:a-site.com", "domain:b-site.com", "lists-both"),
+        ("domain:a-site.com", "domain:b-site.com", "lists-both-0"),
+        ("domain:a-site.com", "domain:b-site.com", "lists-both-1"),
         ("domain:a-site.com", "domain:b-site.com", "agent-txt"),
         ("domain:a-site.com", "domain:b-site.com", "no-pointer"),
         ("domain:a-site.com", "domain:c-site.com", "other-pair"),
@@ -504,14 +506,26 @@ def test_a_merge_without_a_linking_object_is_refused(
     note.write_text("b-site.com copies a-site.com\n", encoding="utf-8")
     file, pointer = {
         "lists-both": ("fetch/both.json", "/result"),
+        "lists-both-0": ("fetch/both.json", "/result/items/0"),
+        "lists-both-1": ("fetch/both.json", "/result/items/1"),
         "agent-txt": ("notes/copy.txt", "/result"),
         "no-pointer": (redirect, None),
         "other-pair": (redirect, "/result/items/0"),
         "redirect": (redirect, "/result/items/0"),
     }[case]
     assert both.exists()
-    with pytest.raises(MergeSourceError):
+    with pytest.raises(MergeSourceError) as caught:
         merge(run, into, from_, file, pointer)
+    expected = {
+        "lists-both": "does not link",
+        "lists-both-0": "does not link",
+        "lists-both-1": "does not link",
+        "agent-txt": "recorded output",
+        "no-pointer": "needs --pointer",
+        "other-pair": "does not link",
+        "redirect": "cannot be merged",
+    }[case]
+    assert expected in caught.value.message
 
 
 def test_check_reports_a_merge_whose_object_no_longer_links_the_pair(run: RunDir) -> None:

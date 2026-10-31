@@ -398,8 +398,9 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I2** Detector-only evidence never produces `AI_GENERATED` or `MANIPULATED`.
 - **I3** Adding items to an existing group (same target, direction, counted origin and label,
   section 5) never increases that target's score beyond the group's maximum: items of one
-  family or kind, and items citing outputs of one schema with a declared origin, count once
-  whatever their kinds, families, pointers or files.
+  family or kind, and items citing outputs of one schema with a declared origin or of schemas
+  of one resolver group (with one derived origin), count once whatever their kinds, families,
+  pointers or files.
 - **I4** The verdict, statuses and scores are independent of the order in which evidence and
   merges were added.
 - **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.

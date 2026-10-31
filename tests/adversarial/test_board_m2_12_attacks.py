@@ -179,6 +179,7 @@ def test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note(
         file="pages/b.json", quote=QUOTE, origin="domain:example.com")  # fmt: skip
     assert check_codes(run, capsys).get("PREDICATE_ERROR") == ["E2"]
     assert verdict(run, capsys).verdict == "UNVERIFIED"
+    assert [e.predicate_error_at_add for e in load_board(run).evidence] == [False, True]
 
     write_test_output(run, "frames/a.json", {"frames": 2}, schema=UPSTREAM_SCHEMA)  # a re-run
 
@@ -186,6 +187,13 @@ def test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note(
     report = verdict(run, capsys)
     assert codes.get("PREDICATE_ERROR") == ["E2"], codes
     assert report.verdict == "UNVERIFIED", (report.verdict, codes)
+    _, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    messages = [i["message"] for i in json.loads(out)["result"]["issues"]
+                if i["code"] == "PREDICATE_ERROR"]  # fmt: skip
+    assert messages == [
+        "E2: predicate error when added; the cited output no longer traces: start a new run"
+    ]
+    assert any("gate tags unknown" in n for n in report.notes), report.notes
 
 
 class _HiddenTags(frozenset):  # type: ignore[type-arg]

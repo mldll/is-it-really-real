@@ -684,7 +684,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     or `agent` for the agent's own items; a typed origin must equal it), a `computed` item cites
     a traced output of this run with a declared family (`check_computed_source`), pointer
     (only for `.json`, must resolve), quote (required for `read`;
-    any quote given must occur in the file as whole words, at least 8 normalised characters,
+    any quote given must occur in the file as whole words, at least 8 letters or digits,
     below the pointer when one is given). Raises BadInputError (exit 2) or RefusedError
     (exit 4, oversized checked file, which includes every cited `.json` file) on the first
     failure. Gate tags are then computed from the bytes that were hashed

@@ -229,7 +229,7 @@ def _check_evidence(
         check_item_origin(expected, item.origin, canonical, item.kind)
     except OriginRuleError as err:
         issues.append(_violation(err.violation, eid, err.message))
-    except BadInputError as err:  # malformed fetch outputs: no origin can be derived
+    except (BadInputError, RefusedError) as err:  # malformed fetch outputs or ledger
         issues.append(_violation("ORIGIN_UNRESOLVED", eid, err.message))
     if data is not None:
         if item.kind == "computed":
