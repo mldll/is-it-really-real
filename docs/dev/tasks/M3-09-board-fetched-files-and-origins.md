@@ -1,6 +1,6 @@
 # M3-09: Board: read evidence cites fetched files; derived origins; merges; quote rules
 
-- Status: in-progress
+- Status: done (PR open for the maintainer: it changes `docs/EVIDENCE-RULES.md`)
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR stays open until the maintainer
   approves it)
 - Depends on: M3-02, M3-01
@@ -189,6 +189,39 @@ conflict and `ORIGIN_AI` rule changes (M3-10).
   - the B-013 alias test keeps its strict xfail for typed aliases, now pointing at I-001, and
     gains the passing fetched-file case `test_a_fetched_alias_has_the_final_sites_key`.
 
+- **Audit fix:** `quote_letters` does not count the invisible letters of
+  `untrusted.INVISIBLE_CHARS` (Hangul fillers, category `Lo`).
+- **Reviewer fixes:**
+  - `evidence add --help` states the new rules;
+  - `check` reports an unreadable ledger as `ORIGIN_UNRESOLVED` instead of exiting 4;
+  - the B-063 test asserts the stored flag and the note.
+- **B-057, B-065:** B-065 (one group per measurement) is implemented through resolver groups;
+  `irr.match/1` and `irr.firstseen/1` register theirs in M3-03 and M3-04.
+
 ## Outcome
 
+- **Read sources:** `read` items cite fetched `.txt` files (`outputs.fetched_file`) or allowed
+  recorded outputs (`READ_NOT_FETCHED`).
+- **Derived origins:** declared, resolved, from a fetched file, or `agent`, filled in by
+  `evidence add` (`ORIGIN_MISMATCH`, `ORIGIN_UNRESOLVED`).
+- **Registries:** resolvers and merge links per schema, with resolvers for `irr.fetch/1` and
+  `irr.revsearch/1`.
+- **Merges:** cite a linking object with `--pointer` and apply to supporting items only
+  (`MERGE_UNSUPPORTED`).
+- **`META_AI`:** corroboration needs an outside origin.
+- **Predicate errors:** `predicate_error_at_add` keeps a predicate error through a later
+  `UNTRACED_ENVELOPE`.
+- **Quotes:** NFKC except category `No`; at least 8 letters or digits.
+- **Expected failures:** the B-062, B-063 and B-064 strict xfails pass; the B-013 alias test
+  has a passing fetched-file case.
+- **Tests:** I13 and I14 are covered by property tests.
+- **Audit:** the evidence-auditor wrote `tests/adversarial/test_board_m3_09_attacks.py`: 1 real
+  gap (fixed), 6 rule questions as strict xfails (B-088 to B-093), 18 attacks that hold.
+- **Docs:** EVIDENCE-RULES, BOARD-WALKTHROUGH (regenerated with an `irr.fetch/1` stand-in) and
+  ARCHITECTURE are updated.
+
 ## Follow-ups
+
+- B-088 to B-093: rule questions from the audit, all [ARCH] for the maintainer.
+- B-094: production schemas without a declared origin or a resolver fail open for `read`.
+- B-095: cache `fetched_file` per `check`.

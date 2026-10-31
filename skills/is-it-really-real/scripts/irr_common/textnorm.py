@@ -19,6 +19,7 @@ from pathlib import Path
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import parse_json_bytes
 from irr_common.jsonpointer import PointerError, resolve_pointer
+from irr_common.untrusted import INVISIBLE_CHARS
 
 __all__ = [
     "MAX_TEXT_BYTES",
@@ -89,11 +90,13 @@ def normalize_text(s: str) -> str:
 def quote_letters(s: str) -> int:
     """The number of letters and decimal digits (categories `L*` and `Nd`) in `s` after
     `normalize_text`: what the quote minimum counts (ADR-0015 section 8). Punctuation, symbols,
-    spaces, superscripts and invisible characters do not count."""
+    spaces, superscripts and invisible characters (also the letters in
+    `untrusted.INVISIBLE_CHARS`, such as Hangul fillers) do not count."""
     return sum(
         1
         for ch in normalize_text(s)
-        if unicodedata.category(ch)[0] == "L" or unicodedata.category(ch) == "Nd"
+        if ch not in INVISIBLE_CHARS  # Hangul fillers and the like are letters nobody sees
+        and (unicodedata.category(ch)[0] == "L" or unicodedata.category(ch) == "Nd")
     )
 
 
