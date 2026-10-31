@@ -113,6 +113,22 @@ API mode (M3-05), fetching candidates (M3-02), any browser automation (ADR-0014 
 
 ## Decisions
 
+- **`reencode_without_metadata(image, *, quality, max_side) -> bytes`** rather than writing to
+  `out`: it follows `make_thumbnail` next to it (media.py decodes and encodes; scripts write
+  files). The pixels are pasted into a new image, so no EXIF, XMP, ICC, comment or C2PA segment
+  can be carried over by Pillow.
+- **URL rules of `import`:** a result URL must be absolute `http`/`https` with a host, at most
+  2048 characters, without whitespace, control characters or a user part (`user@host`);
+  scheme and host are lowercased (port kept), the fragment dropped, an empty path becomes `/`.
+  Spaces must be percent-encoded, as browsers copy them. `--image-url` follows the same rules.
+- **`--engine manual`** is accepted for `import` (a list of unknown source, `engine: "manual"`).
+- **Results file limit 4 MiB** (exit 2 above it), far above 200 lines of URLs.
+- **Video subjects:** `keyframes.json` must be a recorded `irr.keyframes/1` output listing the
+  subject, and its first frame must still match its sha256; the envelope lists it in `inputs`.
+- **`page_domain`** uses `irr_common.origin.normalize_origin` (the board's registrable-domain
+  rule), falling back to the host for IP addresses and local names; it is display only.
+- Tests were written before the implementation and run together with it.
+
 ## Outcome
 
 ## Follow-ups
