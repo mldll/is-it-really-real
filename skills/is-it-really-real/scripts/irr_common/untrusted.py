@@ -97,8 +97,12 @@ def strip_invisible(text: str, *, multiline: bool = False) -> str:
 
 
 IPTC_SOURCE_TYPE_PREFIX = "http://cv.iptc.org/newscodes/digitalsourcetype/"
+# ASCII only, case-insensitive in the scheme and host only (U+017F or U+0131 must not fold into `s`
+# or `i`, and the path keeps its case), as ADR-0017 section 1 lists.
 _IPTC_SPELLING = re.compile(
-    r"(?i:https?://cv\.iptc\.org/newscodes/digitalsourcetype/)?([A-Za-z]{1,80})/?"
+    r"(?:[Hh][Tt][Tt][Pp][Ss]?://[Cc][Vv]\.[Ii][Pp][Tt][Cc]\.[Oo][Rr][Gg]"
+    r"/newscodes/digitalsourcetype/)?([A-Za-z]{1,80})/?",
+    re.ASCII,
 )
 
 
@@ -111,7 +115,7 @@ def normalise_source_type(value: str) -> str:
     case-sensitive). A value of another vocabulary is returned unchanged, so it stays visible
     and, not being a known type, blocks the capture tag.
     """
-    match = _IPTC_SPELLING.fullmatch(value.strip())
+    match = _IPTC_SPELLING.fullmatch(value.strip()) if value.isascii() else None
     if match is None:
         return value
     return IPTC_SOURCE_TYPE_PREFIX + match.group(1)

@@ -441,7 +441,9 @@ def test_ai_rules_path_is_the_one_metadata_applies() -> None:
         ),
         pytest.param(lambda: edited_ai_chain(plain=True), NONE, id="plain-file-parent"),
         pytest.param(lambda: long_chain(gate.MAX_CHAIN), {C.C2PA_AI}, id="chain-of-16"),
-        pytest.param(lambda: long_chain(gate.MAX_CHAIN + 1), NONE, id="chain-of-17"),
+        pytest.param(
+            lambda: long_chain(gate.MAX_CHAIN + 1), {C.META_AI}, id="chain-of-17"
+        ),  # too long to walk: no C2PA tag; its visible AI creation is META_AI (ADR-0017 s5)
     ],
 )
 def test_c2pa_conditions(
@@ -468,7 +470,8 @@ def test_source_type_listed_only_for_the_store_blocks_capture(table_run: RunDir)
 def test_fork_of_a_manifest_parent_and_a_plain_parent_gives_no_c2pa_tag(table_run: RunDir) -> None:
     root = manifest("urn:p", act(dst=AI), relationship="parentOf", parent="urn:a")
     fork = store("Trusted", manifest("urn:a", act("c2pa.edited"), plain=["parentOf"]), [root])
-    assert tags(table_run, record(fork)) == NONE
+    # No C2PA tag from a broken chain; its visible AI creation is META_AI (ADR-0017 s5, M3-11).
+    assert tags(table_run, record(fork)) == {C.META_AI}
 
 
 def test_a_capture_with_a_plain_parent_gets_no_capture_tag(table_run: RunDir) -> None:
@@ -495,8 +498,8 @@ def test_chain_with_a_fork_or_a_cycle_gives_no_c2pa_tag(table_run: RunDir) -> No
             manifest("urn:a", act(dst=AI), relationship="parentOf", parent="urn:p"),
         ],
     )
-    assert tags(table_run, record(fork)) == NONE
-    assert tags(table_run, record(cycle)) == NONE
+    assert tags(table_run, record(fork)) == {C.META_AI}  # ADR-0017 s5 (M3-11)
+    assert tags(table_run, record(cycle)) == {C.META_AI}
 
 
 def test_long_chain_also_blocks_the_capture_of_its_active_manifest(table_run: RunDir) -> None:

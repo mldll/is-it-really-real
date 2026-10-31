@@ -366,7 +366,7 @@ _AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI)
 # 8.1 step 1: tags that conflict with C2PA_CAPTURE (unsigned META_AI too, ADR-0008).
 _CONFLICT_AI_TAGS = (*_AI_STRONG_TAGS, GateTag.META_AI)
 _AUTH_TAGS = (GateTag.C2PA_CAPTURE, GateTag.ORIGIN_TRACED)
-_C2PA_TAGS = frozenset({GateTag.C2PA_CAPTURE, GateTag.C2PA_AI})
+_C2PA_TAGS = frozenset({GateTag.C2PA_CAPTURE, GateTag.C2PA_AI, GateTag.C2PA_AI_EDIT})
 _CONFLICT_TAGS = frozenset({GateTag.C2PA_CAPTURE, *_CONFLICT_AI_TAGS})
 # Claims that `AUTHENTIC` needs SUPPORTED (8.3 step 5, I10); claims C2PA_CAPTURE can support.
 _AUTHENTIC_CLAIM_KINDS = frozenset({"time", "place", "event"})

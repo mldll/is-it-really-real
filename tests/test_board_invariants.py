@@ -117,7 +117,7 @@ CONFLICT_TAGS = frozenset({C.C2PA_CAPTURE, C.C2PA_AI, C.ORIGIN_AI, C.META_AI})
 # Section 8: the tags a supporting gate item for each hypothesis can satisfy a gate with.
 SUPPORT_GATES: Mapping[str, frozenset[GateTag]] = {
     "H:ai_generated": frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI}),
-    "H:manipulated": frozenset({C.LOCAL_EDIT}),
+    "H:manipulated": frozenset({C.LOCAL_EDIT, C.C2PA_AI_EDIT}),  # C2PA_AI_EDIT: ADR-0017
     "H:authentic": frozenset({C.C2PA_CAPTURE, C.ORIGIN_TRACED}),
 }
 
@@ -568,11 +568,6 @@ def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
         canon[base.evidence.origin],
         group_label(base.evidence),
     )
-    top = max(
-        e.strength
-        for e in board.evidence
-        if (e.target, e.direction, canon[e.origin], group_label(e)) == key
-    )
     n = len(scenario.items)
     count = data.draw(st.integers(min_value=1, max_value=3))
 
@@ -588,8 +583,18 @@ def test_I3_items_of_an_existing_group_never_add_beyond_its_maximum(
         ]
 
     # Items of several kinds can share a group (a subject schema's), so its maximum may lie above
-    # the base item's own cap: copies stay within both.
-    below = st.floats(1.0, min(top, KIND_CAPS[base.evidence.kind]))
+    # the base item's own cap: copies stay within both. They also stay within the strongest
+    # item of their own class (detector or not): a non-detector copy that reaches a maximum a
+    # detector item set is new non-detector evidence, which the detector cap no longer reduces
+    # (EVIDENCE-RULES I3, section 4; `test_a_computed_item_at_a_detector_maximum_leaves_the_cap`).
+    is_detector = base.evidence.kind == "detector"
+    top_same = max(
+        e.strength
+        for e in board.evidence
+        if (e.target, e.direction, canon[e.origin], group_label(e)) == key
+        and (e.kind == "detector") == is_detector
+    )
+    below = st.floats(1.0, min(top_same, KIND_CAPS[base.evidence.kind]))
     weaker = with_evidence(scenario, [*scenario.items, *copies(below)]).board()
     assert plain_scores(weaker) == plain_scores(board)
     assert likelihood_ratios(weaker) == likelihood_ratios(board)

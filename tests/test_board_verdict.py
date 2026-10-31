@@ -1427,3 +1427,23 @@ def test_predicate_error_and_conflict_are_both_reported() -> None:
     assert prefixes[:2] == ["conflict", "predicate error"]
     assert "missing: every verdict needs the predicate errors fixed" in missing(report)[0]
     assert "missing: every verdict needs the conflict resolved" in missing(report)[1]
+
+
+def test_a_computed_item_at_a_detector_maximum_leaves_the_cap() -> None:
+    """EVIDENCE-RULES I3 and section 4 (maintainer decision, M3-11): a computed item that reaches
+    the maximum a detector item set in its group is new non-detector evidence, so that part no
+    longer shares the detector cap. Two detector parts of 3 count as ln 5 together; with a
+    computed 3 in the first group they count as ln 3 + ln 3."""
+    base = [
+        ev(1, "H:manipulated", "contradicts", strength=1.0, family="x"),
+        ev(2, "H:manipulated", "contradicts", kind="detector", strength=3.0, family="x"),
+        ev(3, "H:manipulated", "contradicts", kind="detector", strength=3.0, family="y"),
+    ]
+    before = score_targets(make_board(base))["H:manipulated"].score
+    weaker = ev(4, "H:manipulated", "contradicts", strength=1.0, family="x")
+    same = score_targets(make_board([*base, weaker]))["H:manipulated"].score
+    reached = ev(4, "H:manipulated", "contradicts", strength=3.0, family="x")
+    after = score_targets(make_board([*base, reached]))["H:manipulated"].score
+    assert before == pytest.approx(-math.log(5))
+    assert same == before  # no stronger than the group's computed item: nothing changes
+    assert after == pytest.approx(-2 * math.log(3))

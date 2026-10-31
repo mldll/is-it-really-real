@@ -603,7 +603,7 @@ def test_capture_and_ai_declaration_conflict_whatever_the_target(
                     manifest("urn:a", act(dst=AI), relationship="parentOf", parent="urn:a"),
                 ],
             ),
-            set(),
+            {GateTag.META_AI},  # a broken chain's visible AI creation (ADR-0017 s5, M3-11)
             id="active-label-as-its-own-parent-is-a-cycle",
         ),
         pytest.param(

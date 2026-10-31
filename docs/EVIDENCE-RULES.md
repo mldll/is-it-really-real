@@ -346,7 +346,11 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I3** Adding items to an existing group (same target, direction, canonical origin and label,
   section 5) never increases that target's score beyond the group's maximum: items of one
   family or kind, and items citing outputs of one schema with a declared origin, count once
-  whatever their kinds, families, pointers or files.
+  whatever their kinds, families, pointers or files. An added item no stronger than the group's
+  strongest item of its own class (detector output, or other evidence) changes no score; a
+  non-detector item that reaches a maximum set by detector output is new non-detector evidence
+  for that part, which the detector cap (section 4) no longer reduces (maintainer decision,
+  M3-11).
 - **I4** The verdict, statuses and scores are independent of the order in which evidence and
   merges were added.
 - **I5** Modifying or deleting any cited file makes `check` fail and `verdict` refuse.

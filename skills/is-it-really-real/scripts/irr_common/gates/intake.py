@@ -275,7 +275,11 @@ def _tags(record: IntakeFile, ctx: GateContext) -> frozenset[GateTag]:
         bool(record.metadata.ai_declarations)
         or (c2pa.present and not trusted and any(_created_with(m, ai_generated) for m in manifests))
         or (trusted and any(m.failure_codes and _created_with(m, ai_generated) for m in manifests))
-        or (trusted and not whole and any(_created_with(m, ai_generated) for m in manifests))
+        or (
+            trusted
+            and (not whole or state == "broken")
+            and any(_created_with(m, ai_generated) for m in manifests)
+        )
     )
     if declared_ai:
         tags.add(GateTag.META_AI)

@@ -332,10 +332,12 @@ def _ingredient_failures(ingredient: Json, delta: tuple[list[Any], list[Any]] | 
     those a delta success replaces for the same URL (`_REPLACES`), plus the deltas' failures.
     A recorded `validation_status` list (older ingredients) counts as failures in full."""
     recorded = _mapping(ingredient.get("validation_results"))
-    if recorded:
-        _, failures = _status_lists(recorded.get("activeManifest"))
-    else:
-        failures = _list(ingredient.get("validation_status"))
+    _, failures = _status_lists(recorded.get("activeManifest"))
+    # Every recorded failure counts: a `validation_status` list next to `validation_results`,
+    # and the failures the parent recorded for the ingredient's own parts (M3-11 audit).
+    failures = [*failures, *_list(ingredient.get("validation_status"))]
+    for delta in _list(recorded.get("ingredientDeltas")):
+        failures += _status_lists(_mapping(delta).get("validationDeltas"))[1]
     successes, new_failures = delta if delta is not None else ([], [])
     replaced = {
         (code, _mapping(entry).get("url"))
@@ -541,14 +543,26 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
     which set defaults for actions) also go into `source_types`."""
     actions: list[C2paAction] = []
     for data in _assertions(manifest, _ACTION_LABELS):
+        # Templates set defaults for actions: by action name, or for every action ("*"). An
+        # action without its own type takes its template's (M3-11 audit: an edit typed by its
+        # template is still a generative edit).
+        defaults: dict[str, str] = {}
         for template in _list(data.get("templates")):
-            kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(_mapping(template)))
+            entry = _mapping(template)
+            kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(entry))
             if kind is not None:
                 source_types.add(kind)
+                name = entry.get("action")
+                defaults.setdefault(name if isinstance(name, str) else "*", kind)
         for entry in _list(data.get("actions")):
             item = _mapping(entry)
             # Every action's source type counts, also of actions refused or past the limit.
             kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(item))
+            if kind is None and item.get("digitalSourceType") is None:
+                action_name = item.get("action")
+                kind = defaults.get(
+                    action_name if isinstance(action_name, str) else "", defaults.get("*")
+                )
             if kind is not None:
                 source_types.add(kind)
             if len(actions) == MAX_ACTIONS:
