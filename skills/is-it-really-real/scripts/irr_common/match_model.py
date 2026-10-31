@@ -1,0 +1,111 @@
+"""Result models of `match.py` (`irr.match/1`, task M3-03; ADR-0016 section 1).
+
+Pydantic and the pydantic-only `irr_common.envelope` and `fetch_model` only, so `board.py`
+can load them (its origin resolver reads `irr.match/1` records). A match candidate says how a
+fetched picture relates to the subject pixel by pixel; it says nothing about which copy is
+older, who published it first, or which of the two was changed.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from irr_common.envelope import InputRef
+from irr_common.fetch_model import CandidateRef
+
+MAX_MATCH_CANDIDATES = 200  # candidates compared per call (task M3-03)
+
+MatchClass = Literal[
+    "identical",
+    "recompressed",
+    "resized",
+    "crop",
+    "edited",
+    "near_duplicate",
+    "different",
+    "undecodable",
+]
+# Classes in ranking order (ADR-0016 section 1: the first row that applies; for a video, the
+# first class any keyframe reaches). `undecodable` is never compared.
+CLASS_ORDER: tuple[MatchClass, ...] = (
+    "identical",
+    "recompressed",
+    "resized",
+    "crop",
+    "edited",
+    "near_duplicate",
+    "different",
+    "undecodable",
+)
+# EVIDENCE-RULES section 7: the classes that count as a near-duplicate of the subject.
+NEAR_DUP_CLASSES: frozenset[str] = frozenset(
+    {"identical", "near_duplicate", "resized", "recompressed", "crop"}
+)
+
+
+class Alignment(BaseModel):
+    """How the candidate lies over the subject. `scale` maps candidate to subject pixels,
+    `overlap` is the share of the larger picture the smaller covers, `covers_subject` whether
+    the subject lies inside the candidate, `psnr_db` the luminance PSNR over the overlap (over
+    its unflagged blocks for `edited`). Rounded: 4 decimals, angles and dB 2."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    relation: Literal["same_size", "scaled", "similarity"]
+    scale: float
+    rotation_deg: float
+    overlap: float
+    covers_subject: bool
+    psnr_db: float | None  # None when the overlap has no difference at all (infinite PSNR)
+    inliers: int
+
+
+class LocalDifference(BaseModel):
+    """One region where the two pictures differ (ADR-0016 section 1): its share of the overlap,
+    bounding box in subject pixels (x, y, w, h), number of 16 px blocks and the mask PNG
+    (white = flagged). It says the pictures differ there, not which one was changed."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    area: float
+    bbox: tuple[int, int, int, int]
+    blocks: Annotated[int, Field(ge=1)]
+    mask: InputRef
+
+
+class MatchCandidate(BaseModel):
+    """One fetched candidate image compared with the subject.
+
+    `page_url` is the final URL of the same candidate's page fetch item (same `candidate` in the
+    same `irr.fetch/1` envelope), None when its page was not fetched; it is never a URL typed in
+    an import list. `keyframe` is the index of the keyframe that gave the class (video
+    subjects). `phash_distance` is None when either picture is flat.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    id: Annotated[str, Field(pattern=r"^M[1-9][0-9]{0,3}$")]
+    image: InputRef
+    fetch: InputRef
+    candidate: CandidateRef | None
+    page_url: str | None
+    image_url: str
+    cls: MatchClass = Field(alias="class")
+    keyframe: int | None
+    phash_distance: int | None
+    dhash_distance: int | None
+    alignment: Alignment | None
+    local_difference: LocalDifference | None
+    flat: bool
+
+
+class MatchResult(BaseModel):
+    """Every candidate of one `match.py` call, in input order, with the thresholds and library
+    versions used. An empty list says no fetched image was given, not that no copy exists."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    subject: InputRef
+    candidates: Annotated[list[MatchCandidate], Field(max_length=MAX_MATCH_CANDIDATES)]
+    thresholds: dict[str, float]
+    tools: dict[str, str]

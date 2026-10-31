@@ -1,0 +1,552 @@
+"""Tests for `match.py`: candidate classes, masks, tracing and resolvers (task M3-03)."""
+
+import hashlib
+import json
+import shutil
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import board
+import match
+import numpy as np
+import pytest
+from irr_common.board_gates import (
+    declared_families,
+    merge_links,
+    origin_group,
+    resolve_origin,
+)
+from irr_common.cli import RefusedError, run_main
+from irr_common.fetch_model import CandidateRef, FetchedFile, FetchItem, FetchResult
+from irr_common.hashing import sha256_file
+from irr_common.match_model import MatchCandidate, MatchResult
+from irr_common.media import open_image
+from irr_common.outputs import recorded_output, traces_to_subject
+from irr_common.rundir import RunDir
+from PIL import Image
+
+from tests.conftest import requires_tool, write_test_output
+from tests.fixtures.make_fixtures import MediaFixtures
+
+REV_A = "a" * 64  # sha256 of one irr.revsearch/1 envelope
+REV_B = "b" * 64  # ... of another, from another engine
+
+
+def cli(
+    main: Callable[[list[str] | None], int], argv: list[str], capsys: Any
+) -> tuple[int, str, str]:
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(main, argv)
+    out, err = capsys.readouterr()
+    code = exc.value.code
+    assert isinstance(code, int)
+    return code, out, err
+
+
+def make_run(tmp_path: Path, subject: Path, capsys: Any, *, intake: bool = True) -> RunDir:
+    target = tmp_path / "20260101T000000Z-0000000a"
+    code, _, err = cli(
+        board.main,
+        ["init", "--run", str(target), "--subject", str(subject), "--context", "a picture"],
+        capsys,
+    )
+    assert code == 0, err
+    run = RunDir.open(target)
+    if intake:  # match.py lists the intake record among its inputs; its content is not read
+        write_test_output(run, "intake/intake.json", {"files": []}, schema="irr.intake/1")
+    return run
+
+
+def image_item(
+    run: RunDir,
+    source: Path,
+    *,
+    name: str | None = None,
+    candidate: CandidateRef | None = None,
+    url: str | None = None,
+) -> FetchItem:
+    """Copy `source` into the run as a fetched image and describe it as fetch.py would."""
+    rel = f"pages/images/{name or source.name}"
+    target = run.path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    data = target.read_bytes()
+    final = url or f"https://cdn.example.org/{name or source.name}"
+    return FetchItem(
+        requested_url=final, final_url=final, outcome="fetched", status=200,
+        content_type="image/jpeg", kind="image",
+        body=FetchedFile(path=rel, sha256=hashlib.sha256(data).hexdigest(), bytes=len(data)),
+        text=None, text_truncated=False, sha1_base32=None, title=None, dates=[],
+        attributions=[], ai_statements=[], image_urls=[], candidate=candidate,
+        found_on=None, notes=[],
+    )  # fmt: skip
+
+
+def page_item(candidate: CandidateRef, url: str) -> FetchItem:
+    return FetchItem(
+        requested_url=url, final_url=url, outcome="fetched", status=200,
+        content_type="text/html", kind="page", body=None, text=None, text_truncated=False,
+        sha1_base32=None, title=None, dates=[], attributions=[], ai_statements=[],
+        image_urls=[], candidate=candidate, found_on=None, notes=[],
+    )  # fmt: skip
+
+
+def fetch_output(run: RunDir, items: Sequence[FetchItem], rel: str = "pages/fetch-1.json") -> str:
+    result = FetchResult(items=list(items), rules_sha256="0" * 64, user_agent="test")
+    write_test_output(run, rel, result.model_dump(mode="json"), inputs=[], schema="irr.fetch/1")
+    return rel
+
+
+def run_match(run: RunDir, capsys: Any, *fetches: str, extra: Sequence[str] = ()) -> Path:
+    argv = ["--run", str(run.path)]
+    for rel in fetches:
+        argv += ["--fetch", rel]
+    code, out, err = cli(match.main, [*argv, *extra], capsys)
+    assert code == 0, err
+    return run.path / out.rstrip().rsplit("-> ", 1)[1].removeprefix(run.path.as_posix() + "/")
+
+
+def result_of(path: Path) -> MatchResult:
+    return MatchResult.model_validate(json.loads(path.read_text(encoding="utf-8"))["result"])
+
+
+def by_name(result: MatchResult) -> dict[str, MatchCandidate]:
+    return {Path(c.image.path).name: c for c in result.candidates}
+
+
+@pytest.fixture
+def classes(tmp_path: Path, media: MediaFixtures, capsys: Any) -> tuple[RunDir, MatchResult]:
+    run = make_run(tmp_path, media.camera, capsys)
+    sources = {
+        "identical.jpg": media.camera,
+        "recompressed.jpg": media.recompressed,
+        "resized.jpg": media.resized,
+        "crop_rotated.jpg": media.crop_rotated,
+        "edited.jpg": media.edited,
+        "different.jpg": media.different,
+        "brighter.jpg": media.brighter,
+        "flat.png": media.flat,
+        "stretched_blur.jpg": media.stretched_blur,
+        "mirrored.jpg": media.mirrored,
+    }
+    items = [image_item(run, path, name=name) for name, path in sources.items()]
+    path = run_match(run, capsys, fetch_output(run, items))
+    return run, result_of(path)
+
+
+# --- AC1: the classes of the synthetic copies ---------------------------------------------------
+
+
+def test_each_synthetic_copy_gets_its_class(classes: tuple[RunDir, MatchResult]) -> None:
+    _, result = classes
+    got = {name: c.cls for name, c in by_name(result).items()}
+    assert got == {
+        "identical.jpg": "identical",
+        "recompressed.jpg": "recompressed",
+        "resized.jpg": "resized",
+        "crop_rotated.jpg": "crop",
+        "edited.jpg": "edited",
+        "different.jpg": "different",
+        "brighter.jpg": "recompressed",  # the median term discounts a global shift
+        "flat.png": "different",
+        "stretched_blur.jpg": "near_duplicate",
+        "mirrored.jpg": "different",
+    }
+    assert [c.id for c in result.candidates] == [f"M{n}" for n in range(1, 11)]
+
+
+def test_the_edited_copy_has_a_mask_around_the_paste(
+    classes: tuple[RunDir, MatchResult], media: MediaFixtures
+) -> None:
+    run, result = classes
+    edited = by_name(result)["edited.jpg"]
+    local = edited.local_difference
+    assert local is not None
+    x0, y0, x1, y1 = media.edit_info.box
+    pasted = (x1 - x0) * (y1 - y0) / (1024 * 768)
+    assert abs(local.area - pasted) <= 0.005
+    bx, by, bw, bh = local.bbox
+    assert bx <= x0
+    assert by <= y0
+    assert bx + bw >= x1
+    assert by + bh >= y1
+    assert bw <= (x1 - x0) + 64
+    assert bh <= (y1 - y0) + 64
+    mask = run.path / local.mask.path
+    assert local.mask.path == f"match/diffs/{edited.image.sha256[:8]}.png"
+    assert sha256_file(mask) == local.mask.sha256
+    with Image.open(mask) as img:
+        assert img.size == (1024, 768)
+        assert img.getpixel(((x0 + x1) // 2, (y0 + y1) // 2)) == 255
+        assert img.getpixel((10, 10)) == 0
+    assert edited.alignment is not None
+    assert edited.alignment.psnr_db is not None
+    assert edited.alignment.psnr_db >= 28
+    for name, c in by_name(result).items():
+        assert (c.local_difference is None) == (name != "edited.jpg")
+
+
+def test_alignment_numbers_of_the_copies(classes: tuple[RunDir, MatchResult]) -> None:
+    _, result = classes
+    found = by_name(result)
+    recompressed = found["recompressed.jpg"].alignment
+    assert recompressed is not None
+    assert (recompressed.relation, recompressed.scale, recompressed.overlap) == (
+        "same_size",
+        1.0,
+        1.0,
+    )
+    resized = found["resized.jpg"].alignment
+    assert resized is not None
+    assert resized.relation == "scaled"
+    assert resized.scale == 2.0
+    crop = found["crop_rotated.jpg"].alignment
+    assert crop is not None
+    assert crop.relation == "similarity"
+    assert abs(abs(crop.rotation_deg) - 1.0) < 0.2
+    assert 0.4 < crop.overlap < 0.6
+    assert crop.covers_subject is False  # the candidate is the crop
+    assert crop.inliers >= 25
+    assert found["identical.jpg"].alignment is None
+
+
+def test_a_crop_as_the_subject_is_covered_by_the_full_picture(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    run = make_run(tmp_path, media.crop_rotated, capsys)
+    path = run_match(run, capsys, fetch_output(run, [image_item(run, media.camera)]))
+    (candidate,) = result_of(path).candidates
+    assert candidate.cls == "crop"
+    assert candidate.alignment is not None
+    assert candidate.alignment.covers_subject is True
+
+
+# --- AC2: flat pictures (B-054) ---------------------------------------------------------------
+
+
+def test_a_flat_candidate_has_no_phash_distance_and_is_never_near_duplicate(
+    classes: tuple[RunDir, MatchResult],
+) -> None:
+    _, result = classes
+    flat = by_name(result)["flat.png"]
+    assert (flat.flat, flat.phash_distance, flat.cls) == (True, None, "different")
+    assert all(c.phash_distance is not None for n, c in by_name(result).items() if n != "flat.png")
+
+
+def test_the_same_grey_re_encoded_is_recompressed(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    run = make_run(tmp_path, media.flat, capsys)
+    path = run_match(run, capsys, fetch_output(run, [image_item(run, media.flat_recompressed)]))
+    (candidate,) = result_of(path).candidates
+    assert (candidate.cls, candidate.flat, candidate.phash_distance) == ("recompressed", True, None)
+
+
+def test_flat_pictures_of_two_greys_are_never_near_duplicate(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """Without the flat rule, these two hash close (pHash noise bits): B-054."""
+    run = make_run(tmp_path, media.flat, capsys)
+    other = tmp_path / "other-grey.png"
+    Image.new("RGB", (500, 500), (90, 90, 90)).save(other)
+    path = run_match(run, capsys, fetch_output(run, [image_item(run, other)]))
+    (candidate,) = result_of(path).candidates
+    assert candidate.flat is True
+    assert candidate.phash_distance is None
+    assert candidate.cls == "different"
+
+
+def test_several_small_separate_edits_are_not_recompressed(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """ADR-0016 section 1: two or more regions, however small, are not a local difference and
+    give no aligned class (reviewer finding: dropping small regions made this `recompressed`)."""
+    run = make_run(tmp_path, media.camera, capsys)
+    with Image.open(media.camera) as img:
+        pixels = np.asarray(img.convert("RGB")).astype(np.int16)
+    for k in range(6):
+        y, x = 100 + 90 * k, 100 + 130 * k
+        pixels[y : y + 32, x : x + 32] += 50
+    edited = tmp_path / "six-edits.jpg"
+    Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8)).save(edited, quality=92)
+    path = run_match(run, capsys, fetch_output(run, [image_item(run, edited)]))
+    (candidate,) = result_of(path).candidates
+    assert candidate.cls in ("near_duplicate", "different")
+
+
+# --- AC3: hashes close, no alignment -----------------------------------------------------------
+
+
+def test_a_hash_close_copy_that_cannot_be_aligned_is_near_duplicate(
+    classes: tuple[RunDir, MatchResult],
+) -> None:
+    _, result = classes
+    blurred = by_name(result)["stretched_blur.jpg"]
+    assert blurred.cls == "near_duplicate"
+    assert blurred.alignment is None
+    assert blurred.phash_distance is not None
+    assert blurred.phash_distance <= 8
+    assert blurred.dhash_distance is not None
+    assert blurred.dhash_distance <= 10
+
+
+def test_a_mirrored_copy_is_not_close_by_hashes(classes: tuple[RunDir, MatchResult]) -> None:
+    """A mirror inverts most dHash bits: no class but `different` (a known limit)."""
+    _, result = classes
+    mirrored = by_name(result)["mirrored.jpg"]
+    assert mirrored.dhash_distance is not None
+    assert mirrored.dhash_distance > 10
+
+
+# --- AC4: video subjects ---------------------------------------------------------------------
+
+
+@requires_tool("ffmpeg", "ffprobe")
+def test_a_video_is_compared_keyframe_by_keyframe(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    import intake
+
+    assert media.video is not None
+    run = make_run(tmp_path, media.video, capsys, intake=False)
+    code, _, err = cli(intake.main, ["--run", str(run.path)], capsys)
+    assert code == 0, err
+    kf_path = next(run.path.glob("intake/keyframes/*/keyframes.json"))
+    frames = json.loads(kf_path.read_text(encoding="utf-8"))["result"]["frames"]
+    assert len(frames) >= 2
+    last = run.path / frames[-1]["path"]
+    copy = tmp_path / "last.jpg"
+    Image.open(last).convert("RGB").save(copy, "JPEG", quality=60)
+    items = [image_item(run, copy), image_item(run, media.different, name="other.jpg")]
+    path = run_match(run, capsys, fetch_output(run, items))
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert run.relative(kf_path) in [i["path"] for i in doc["inputs"]]
+    found = by_name(result_of(path))
+    assert found["last.jpg"].cls == "recompressed"
+    assert found["last.jpg"].keyframe == len(frames) - 1
+    assert found["other.jpg"].cls == "different"
+
+
+def test_the_best_class_over_keyframes_wins() -> None:
+    def outcome(cls: Any, keyframe: int) -> match.Outcome:
+        return match.Outcome(cls, keyframe, 0, 0, False, None, None)
+
+    picked = match.best([outcome("different", 0), outcome("crop", 1), outcome("crop", 2)])
+    assert (picked.cls, picked.keyframe) == ("crop", 1)
+
+
+# --- AC5: tracing (B-047) ---------------------------------------------------------------------
+
+
+def test_the_output_traces_to_the_subject_and_names_each_fetch(
+    classes: tuple[RunDir, MatchResult],
+) -> None:
+    run, result = classes
+    path = next(run.path.glob("match/match-*.json"))
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    inputs = [i["path"] for i in doc["inputs"]]
+    assert inputs == [result.subject.path, "intake/intake.json", "pages/fetch-1.json"]
+    assert recorded_output(run, run.relative(path), sha256_file(path), "irr.match/1") is not None
+    assert traces_to_subject(run, run.relative(path), sha256_file(path), [result.subject])
+    for candidate in result.candidates:
+        assert candidate.fetch.path == "pages/fetch-1.json"
+        assert sha256_file(run.path / candidate.image.path) == candidate.image.sha256
+    assert declared_families("irr.match/1") == frozenset({"match"})
+    assert origin_group("irr.match/1") == "irr.match/1"
+
+
+def test_a_fetch_output_that_is_not_recorded_is_exit_2(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    run = make_run(tmp_path, media.camera, capsys)
+    rel = fetch_output(run, [image_item(run, media.recompressed)])
+    (run.path / "pages" / "copy.json").write_bytes((run.path / rel).read_bytes())
+    code, _, err = cli(match.main, ["--run", str(run.path), "--fetch", "pages/copy.json"], capsys)
+    assert code == 2
+    assert "not a recorded irr.fetch/1 output" in err
+
+
+def test_a_missing_intake_record_is_exit_2(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    run = make_run(tmp_path, media.camera, capsys, intake=False)
+    rel = fetch_output(run, [image_item(run, media.recompressed)])
+    code, _, err = cli(match.main, ["--run", str(run.path), "--fetch", rel], capsys)
+    assert code == 2
+    assert "intake" in err
+
+
+def test_a_changed_fetched_image_is_exit_2(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    run = make_run(tmp_path, media.camera, capsys)
+    item = image_item(run, media.recompressed)
+    rel = fetch_output(run, [item])
+    assert item.body is not None
+    (run.path / item.body.path).write_bytes(b"changed")
+    code, _, err = cli(match.main, ["--run", str(run.path), "--fetch", rel], capsys)
+    assert code == 2
+    assert "changed" in err
+
+
+# --- AC6: undecodable bodies ------------------------------------------------------------------
+
+
+def test_a_body_that_is_not_an_image_or_too_large_is_undecodable(
+    tmp_path: Path, media: MediaFixtures, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = make_run(tmp_path, media.camera, capsys)
+    text = tmp_path / "page.jpg"
+    text.write_text("<html>not an image</html>", encoding="utf-8")
+    items = [image_item(run, text), image_item(run, media.recompressed, name="huge.jpg")]
+    rel = fetch_output(run, items)
+    real_open = open_image
+
+    def guarded(path: Path) -> Image.Image:
+        if path.name == "huge.jpg":
+            raise RefusedError("image too large: 1x1 = 1 pixels (limit 0)")
+        return real_open(path)
+
+    monkeypatch.setattr(match, "open_image", guarded)
+    found = by_name(result_of(run_match(run, capsys, rel)))
+    for name in ("page.jpg", "huge.jpg"):
+        c = found[name]
+        assert (c.cls, c.alignment, c.dhash_distance, c.phash_distance) == (
+            "undecodable",
+            None,
+            None,
+            None,
+        )
+
+
+# --- AC7: determinism -------------------------------------------------------------------------
+
+
+def test_two_runs_give_the_same_result(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
+    run = make_run(tmp_path, media.camera, capsys)
+    items = [
+        image_item(run, path)
+        for path in (media.crop_rotated, media.edited, media.resized, media.stretched_blur)
+    ]
+    rel = fetch_output(run, items)
+    first = result_of(run_match(run, capsys, rel)).model_dump()
+    second = result_of(run_match(run, capsys, rel)).model_dump()
+    assert first == second
+    assert first["tools"]["opencv"]
+
+
+# --- AC8, AC9: help and exit codes ------------------------------------------------------------
+
+
+def test_help_says_what_a_class_does_not_mean(capsys: Any) -> None:
+    code, out, _ = cli(match.main, ["--help"], capsys)
+    assert code == 0
+    text = " ".join(out.split())
+    assert "edited says the two pictures differ in one region, not which one was changed" in text
+    assert "different does not prove the candidate is unrelated" in text
+
+
+def test_missing_opencv_is_exit_3(
+    tmp_path: Path, media: MediaFixtures, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = make_run(tmp_path, media.camera, capsys)
+    rel = fetch_output(run, [image_item(run, media.recompressed)])
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    monkeypatch.delitem(sys.modules, "irr_common.align", raising=False)
+    code, _, err = cli(match.main, ["--run", str(run.path), "--fetch", rel], capsys)
+    assert code == 3
+    assert "opencv-python-headless" in err
+
+
+@pytest.mark.parametrize("out", ["../outside.json", "match/diffs/x.json", "input/x.json"])
+def test_a_refused_out_is_exit_4(
+    tmp_path: Path, media: MediaFixtures, capsys: Any, out: str
+) -> None:
+    run = make_run(tmp_path, media.camera, capsys)
+    rel = fetch_output(run, [image_item(run, media.recompressed)])
+    code, _, _ = cli(match.main, ["--run", str(run.path), "--fetch", rel, "--out", out], capsys)
+    assert code == 4
+
+
+# --- AC10, AC11: pages, resolver and merge links ------------------------------------------------
+
+
+def test_a_candidate_without_a_fetched_page_resolves_to_nothing(
+    classes: tuple[RunDir, MatchResult],
+) -> None:
+    run, result = classes
+    path = next(run.path.glob("match/match-*.json"))
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert all(c.page_url is None for c in result.candidates)
+    assert resolve_origin("irr.match/1", doc, "/result/candidates/0") is None
+
+
+@pytest.mark.parametrize("envelopes", [1, 2])
+def test_same_candidate_ids_of_two_imports_join_their_own_pages(
+    tmp_path: Path, media: MediaFixtures, capsys: Any, envelopes: int
+) -> None:
+    """AC11: `K1` of two engines' imports, on sites A and B, each joined with its own page."""
+    run = make_run(tmp_path, media.camera, capsys)
+    k1_a = CandidateRef(revsearch_sha256=REV_A, id="K1")
+    k1_b = CandidateRef(revsearch_sha256=REV_B, id="K1")
+    a = [
+        page_item(k1_a, "https://www.site-a.com/story"),
+        image_item(run, media.recompressed, name="a.jpg", candidate=k1_a),
+    ]
+    b = [
+        page_item(k1_b, "https://news.site-b.org/item"),
+        image_item(run, media.resized, name="b.jpg", candidate=k1_b),
+    ]
+    if envelopes == 1:
+        fetches = [fetch_output(run, [*a, *b])]
+    else:
+        fetches = [
+            fetch_output(run, a, "pages/fetch-a.json"),
+            fetch_output(run, b, "pages/fetch-b.json"),
+        ]
+    path = run_match(run, capsys, *fetches)
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    found = by_name(result_of(path))
+    assert found["a.jpg"].page_url == "https://www.site-a.com/story"
+    assert found["b.jpg"].page_url == "https://news.site-b.org/item"
+    origins = [
+        resolve_origin("irr.match/1", doc, f"/result/candidates/{i}")
+        for i in range(len(doc["result"]["candidates"]))
+    ]
+    assert sorted(o for o in origins if o) == ["domain:site-a.com", "domain:site-b.org"]
+    assert resolve_origin("irr.match/1", doc, "/result") is None
+    assert resolve_origin("irr.match/1", doc, "/result/candidates/0/page_url") is None
+    # Both are NEAR_DUP classes (recompressed, resized): the record links the two sites.
+    assert merge_links("irr.match/1", doc, "/result") == {
+        frozenset({"domain:site-a.com", "domain:site-b.org"})
+    }
+    assert merge_links("irr.match/1", doc, "/result/candidates/0") == frozenset()
+
+
+def test_an_image_page_of_another_envelope_is_not_joined(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """A page is joined within the image's own fetch envelope only."""
+    run = make_run(tmp_path, media.camera, capsys)
+    k1 = CandidateRef(revsearch_sha256=REV_A, id="K1")
+    pages = fetch_output(run, [page_item(k1, "https://site-a.com/p")], "pages/fetch-p.json")
+    images = fetch_output(run, [image_item(run, media.recompressed, candidate=k1)])
+    (candidate,) = result_of(run_match(run, capsys, pages, images)).candidates
+    assert candidate.page_url is None
+
+
+def test_edited_and_different_candidates_link_no_merge() -> None:
+    doc = {
+        "result": {
+            "candidates": [
+                {"class": "edited", "page_url": "https://a-site.com/1"},
+                {"class": "different", "page_url": "https://b-site.com/1"},
+                {"class": "crop", "page_url": "https://c-site.com/1"},
+                {"class": "near_duplicate", "page_url": None},
+            ]
+        }
+    }
+    assert merge_links("irr.match/1", doc, "/result") == frozenset()

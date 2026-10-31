@@ -25,13 +25,21 @@ from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
-from PIL import ExifTags, Image, ImageDraw, PngImagePlugin, TiffImagePlugin
+from PIL import ExifTags, Image, ImageDraw, ImageFilter, PngImagePlugin, TiffImagePlugin
 
 CAMERA_SIZE = (1024, 768)
 CAMERA_QUALITY = 92
 RECOMPRESSED_QUALITY = 60
 CROP_FRACTION = 0.6
 PATCH_SIZE = 128
+# Match fixtures (M3-03, ADR-0016 section 1), each far from the class thresholds.
+ROTATED_CROP_SIDE = 0.71  # half the area: crop of the camera picture rotated by 1 degree
+ROTATION_DEG = 1.0
+BRIGHTNESS_SHIFT = 5  # grey levels added everywhere: still `recompressed`
+FLAT_SIZE = (640, 480)
+FLAT_GREY = (128, 128, 128)
+BLUR_RADIUS = 6  # with a 10 % vertical stretch: hashes stay close, features do not align
+STRETCH = 0.9
 VIDEO_SIZE = (320, 240)
 VIDEO_FPS = 25
 VIDEO_SCENES = 3
@@ -93,6 +101,12 @@ class MediaFixtures:
     no_meta: Path  # camera pixels re-saved as JPEG without EXIF/XMP
     video: Path | None  # 3 scenes x 1 s, 320x240 MP4; None when ffmpeg is missing
     exif: dict[str, str]  # the EXIF values written into camera.jpg
+    crop_rotated: Path  # camera rotated 1 degree, central 71 % of each side (half the area)
+    brighter: Path  # camera + 5 grey levels, same size
+    flat: Path  # 640x480 flat grey PNG
+    flat_recompressed: Path  # the same grey as a quality-60 JPEG
+    stretched_blur: Path  # camera blurred (radius 6) and stretched to 90 % height
+    mirrored: Path  # camera flipped left to right
 
 
 def make_scene(seed: int, size: tuple[int, int]) -> Image8:
@@ -326,6 +340,30 @@ def make_all(out_dir: Path, seed: int = 1234) -> MediaFixtures:
 
     video = _write_video(seed, out_dir / "video.mp4")
 
+    camera_image = Image.fromarray(decoded, "RGB")
+    rotated = camera_image.rotate(ROTATION_DEG, resample=Image.Resampling.BICUBIC)
+    rx0, ry0, rx1, ry1 = crop_box(CAMERA_SIZE, ROTATED_CROP_SIDE)
+    crop_rotated = out_dir / "crop_rotated.jpg"
+    _save_jpeg(np.asarray(rotated.crop((rx0, ry0, rx1, ry1))), crop_rotated, CAMERA_QUALITY)
+
+    brighter = out_dir / "brighter.jpg"
+    shifted = np.clip(decoded.astype(np.int16) + BRIGHTNESS_SHIFT, 0, 255).astype(np.uint8)
+    _save_jpeg(shifted, brighter, CAMERA_QUALITY)
+
+    flat = out_dir / "flat.png"
+    Image.new("RGB", FLAT_SIZE, FLAT_GREY).save(flat, "PNG")
+    flat_recompressed = out_dir / "flat_q60.jpg"
+    Image.new("RGB", FLAT_SIZE, FLAT_GREY).save(flat_recompressed, "JPEG", quality=60)
+
+    stretched_blur = out_dir / "stretched_blur.jpg"
+    blurred = camera_image.filter(ImageFilter.GaussianBlur(BLUR_RADIUS))
+    blurred.resize((width, round(height * STRETCH)), Image.Resampling.LANCZOS).save(
+        stretched_blur, "JPEG", quality=CAMERA_QUALITY
+    )
+
+    mirrored = out_dir / "mirrored.jpg"
+    _save_jpeg(np.ascontiguousarray(decoded[:, ::-1]), mirrored, CAMERA_QUALITY)
+
     return MediaFixtures(
         camera=camera,
         resized=resized,
@@ -339,6 +377,12 @@ def make_all(out_dir: Path, seed: int = 1234) -> MediaFixtures:
         no_meta=no_meta,
         video=video,
         exif=dict(EXIF_VALUES),
+        crop_rotated=crop_rotated,
+        brighter=brighter,
+        flat=flat,
+        flat_recompressed=flat_recompressed,
+        stretched_blur=stretched_blur,
+        mirrored=mirrored,
     )
 
 

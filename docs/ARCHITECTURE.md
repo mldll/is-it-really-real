@@ -81,7 +81,7 @@ irr-runs/<run-id>/
     keyframes/<sha8>/        # per video subject (first 8 hex of its sha256): keyframes.json, kf-NNNN.png
   search/                    # revsearch-<engine|links>-<sha8>.json (irr.revsearch/1), upload/<sha8>.jpg (metadata-free copy), imported/<sha256>.txt (result lists)
   pages/                     # fetch-<sha8>.json (irr.fetch/1), <sha256>-<url8>.html (raw), .txt (visible text), images/<sha256>-<url8>.<ext>
-  match/                     # match.json, diffs/
+  match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
   timeline/                  # firstseen.json
   forensics/                 # forensics.json, heatmaps/
   context/                   # weather.json, sun.json
@@ -124,7 +124,9 @@ skills/is-it-really-real/
       rundir.py              # run directory creation, path guards, write_output (M0-03, M2-10)
       outputs.py             # output ledger: records, lookup, tracing to the subject (M2-10); fetched files (M3-09)
       hashing.py             # sha256 of files and bytes                        (M0-03)
-      perceptual.py          # pHash, dHash, Hamming distance (numpy, Pillow)   (M2-01)
+      perceptual.py          # pHash, dHash, Hamming distance, is_flat (numpy, Pillow) (M2-01, M3-03)
+      align.py               # ORB/RANSAC alignment, block differences, PSNR, masks (OpenCV, numpy; match.py only) (M3-03)
+      match_model.py         # match result models, pydantic only (board loads them) (M3-03)
       media.py               # media type sniffing, guarded image decoding, thumbnails, metadata-free copies (M2-01, M3-01)
       revsearch_model.py     # reverse search links and candidates, pydantic only (M3-01)
       intake_model.py        # intake result models, pydantic only (board loads them via gates) (M2)
@@ -156,9 +158,9 @@ installation. Tests do the same through `tests/conftest.py`.
 
 `irr_common` currently imports only the standard library, pydantic and httpx (and httpcore, its
 connection layer, in `http.py` for address pinning), plus tldextract in
-`origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, Pillow in `metadata.py`, and
-c2pa-python in `c2pa_read.py` (`tests/test_irr_common_imports.py`), so every script can import it
-with a small PEP 723 header.
+`origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, Pillow in `metadata.py`,
+c2pa-python in `c2pa_read.py`, and OpenCV with numpy in `align.py`, which only `match.py` imports
+(`tests/test_irr_common_imports.py`), so every script can import it with a small PEP 723 header.
 Modules that `board.py` loads, directly or through gate predicates, stay free of numpy, Pillow
 and the C2PA SDK: `hashing.py` hashes files only, `intake_model.py` imports pydantic and the
 pydantic-only `envelope.py` and `untrusted.py`, and `c2pa_trust.py` (the only reader of the
@@ -180,7 +182,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
 | `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision); no browser automation (ADR-0014) | API mode only (opt-in upload) | M3 | in progress (manual mode M3-01; API mode M3-05) |
 | `fetch.py` | Fetch pages and images safely (robots.txt, limits, no private addresses): raw body, visible text, stated dates, credits, AI statements, image metadata (`irr.fetch/1`, ADR-0015) | yes | M3 | done |
-| `match.py` | Rank candidates against the subject; classify identical/near-duplicate/crop/edited/different; diff masks | no | M3 | planned |
+| `match.py` | Compare the subject (or each keyframe) with every fetched candidate image: identical, recompressed, resized, crop, edited (with a difference mask), near_duplicate, different, undecodable (`irr.match/1`, ADR-0016) | no | M3 | done |
 | `firstseen.py` | Build a dated timeline from page metadata and web archive captures | yes | M3 | planned |
 | `forensics.py` | Error level analysis, noise residual, JPEG double compression, copy-move | no | M4 | planned |
 | `aigen.py` | AI-generation signals from metadata/C2PA; optional detector plugins (capped) | optional | M4 | planned |

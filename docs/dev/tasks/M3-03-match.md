@@ -1,6 +1,6 @@
 # M3-03: `match.py` candidate comparison, classes and difference masks
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M3-02, M3-09
 - Read first: `docs/decisions/0016-matching-timeline-and-provenance-tags.md` (sections 1, 5),
@@ -161,6 +161,83 @@ optional re-ranking, not in M3), video-to-video matching (candidates are still i
 
 ## Decisions
 
+- **Geometry fallback.** `align.align_pair` tries `same_size` and `scaled` first, since they need
+  no features. It falls back to an ORB+RANSAC similarity transform when the cheap overlap does
+  not agree: more than 50 % flagged, or a PSNR of the unflagged blocks below 28 dB, the lowest
+  any aligned class accepts. The similarity transform is used when it agrees better. Without
+  this, a central crop, which keeps the aspect ratio, would be `scaled` and never `crop`.
+- **Smoothing before a similarity warp (for the maintainer).** Warping resamples the candidate,
+  and on the 1° rotated crop that leaves about four isolated flagged blocks at sharp edges
+  (about 0.6 % in total, four regions), which would make a real crop `different`. Both pictures
+  are therefore smoothed alike (Gaussian, σ = `align.RESAMPLE_SIGMA` = 1.2 px) before a
+  `similarity` comparison; `same_size` and `scaled` pairs are not smoothed. With it the rotated
+  crop has no flagged block. Every 8-connected flagged region still counts, as ADR-0016 says.
+  - An earlier draft dropped regions under 0.5 % instead. The reviewer showed that this lets
+    six to twenty small separate edits pass as `recompressed`; that draft was withdrawn.
+  - "No local difference" reads the ADR literally: no region, or one region below 0.5 % (not a
+    local difference). Two or more regions give no aligned class, however small
+    (`test_several_small_separate_edits_are_not_recompressed`). A one-region edit below 0.5 % is
+    therefore `recompressed`, `resized` or `crop`: an edit of under 0.5 % of the picture is not
+    detected, as the ADR's minimum implies.
+- **`near_duplicate` as the fallback.** It is the class whenever no aligned row applies, for
+  example a same-size blurred copy whose PSNR fails, not only when geometry fails; this reads
+  ADR-0016's "not aligned" as "no aligned class".
+- **Fixtures:**
+  - **AC3:** a mirrored copy is far by both hashes (dHash about 39), so it cannot be
+    `near_duplicate`. The hash-close, unalignable fixture is the camera picture blurred (radius
+    6) and stretched to 90 % height; the mirror is tested as `different`.
+  - **AC1 paste:** the existing 128 px `edited` fixture is used (2.08 % of the picture, on the
+    block grid, area exact) instead of a new 3 % paste.
+  - **50 % crop:** 71 % of each side, i.e. half the area, of the camera picture rotated 1°,
+    cropped inside the rotated frame (no black corners).
+- **Model:**
+  - `Alignment.psnr_db` is None for an infinite PSNR (equal pixels), since JSON has no infinity.
+  - `dhash_distance` is None for `undecodable` candidates.
+  - `alignment` is recorded whenever a geometry was found, also for `different` and
+    `near_duplicate` pairs.
+- **PSNR and blocks** are measured on the overlap reduced to 512 px (INTER_AREA), the same
+  arrays as the block comparison.
+- **Join rules:**
+  - A candidate's page is the first `page` item with the same `candidate` in the same fetch
+    envelope.
+  - `image_url` is the image item's final URL (its requested URL when none).
+  - More than 200 candidate images is exit 2 (split the call).
+- **Candidate files:** a fetched image whose file is missing or changed is exit 2 (the fetch
+  output no longer describes the run). A body that does not decode, or exceeds the pixel limit,
+  is `undecodable`.
+- **OpenCV.** OpenCV is pinned to 4.14.0.94: 4.12.0.88 caps numpy below 2.3 and would downgrade
+  numpy 2.5. The import goes through an `Any`-typed handle in `align.py`, because OpenCV's stubs
+  fail `mypy --strict`. `cv2.setNumThreads(1)` and seed 0 make results repeat on one machine.
+
+- **Audit fix:** a candidate's page is only a `page` item without `found_on`. fetch.py sets
+  `found_on` on the item it requested as the candidate's image URL; HTML served there is not
+  the candidate's page (`test_a_page_requested_as_the_image_url_is_not_the_candidates_page`).
+
 ## Outcome
 
+- **`match.py`:** writes `irr.match/1` with eight classes, alignment, masks for `edited`, and
+  tracing to the subject, intake, keyframes and fetch outputs.
+- **`irr_common/align.py`:** OpenCV, numpy.
+- **`match_model.py`:** pydantic only.
+- **`perceptual.is_flat`.**
+- **`gates/match.py`:** family `match`, a resolver in the `irr.match/1` group, and merge links.
+- **New fixtures:** a rotated half-area crop, a brightness shift, flat grey and its re-encode,
+  a blurred stretched copy, and a mirror.
+- **OpenCV 4.14.0.94** is pinned in `pyproject.toml` and the script header.
+- **Reviewer:** one blocking finding, small separate edits passing as `recompressed`. It is
+  fixed by counting every region and smoothing similarity pairs instead.
+- **Evidence-auditor:** 1 real gap (fixed), 3 rule questions as strict xfails (B-096 to B-098),
+  and 43 attacks that hold.
+
 ## Follow-ups
+
+- **B-096 to B-098:** rule questions from the audit, [ARCH] for the maintainer.
+- **Mask paths:** `match/diffs/<candidate sha8>.png` is shared by all subjects of a board.
+  Running match.py for a second subject overwrites a mask recorded by the first (reviewer
+  note); prefix the subject's sha8 when multi-subject boards are used.
+- **Off-grid paste:** add a paste fixture off the block grid, to test bbox and area where
+  blocks are cut.
+- **Memory:** `compare` warps candidates to the subject's full size; align on reduced copies
+  if large subjects make M3-08 slow.
+- **Intake record:** `match.py` checks only that `intake/intake.json` is a recorded output, not
+  that it lists this subject (tracing holds through the subject input).
