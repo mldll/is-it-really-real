@@ -1,9 +1,9 @@
 """Media type sniffing, safe image decoding and thumbnails for untrusted files.
 
-`intake.py` and `keyframes.py` sniff a file's type here, once, from its first bytes (never from
-its name). Images are decoded with a pixel guard and only by the Pillow plugins of the types
-sniffed here, so an unusual format cannot reach a rarely used decoder (or Ghostscript, which
-Pillow calls for EPS). Importing this module sets Pillow's own guard,
+`intake.py`, `keyframes.py` and `revsearch.py` sniff a file's type here, once, from its first
+bytes (never from its name). Images are decoded with a pixel guard and only by the Pillow
+plugins of the types sniffed here, so an unusual format cannot reach a rarely used decoder (or
+Ghostscript, which Pillow calls for EPS). Importing this module sets Pillow's own guard,
 `PIL.Image.MAX_IMAGE_PIXELS`, to the skill's limit.
 
 A decoded image tells what the pixels are, not where they came from: EXIF orientation is
@@ -252,4 +252,35 @@ def make_thumbnail(image: Image.Image, max_side: int = 512) -> bytes:
     rgb.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     buffer = io.BytesIO()
     rgb.save(buffer, "JPEG", quality=THUMBNAIL_QUALITY)
+    return buffer.getvalue()
+
+
+REENCODE_QUALITY = 90
+REENCODE_MAX_SIDE = 2048
+
+
+def reencode_without_metadata(
+    image: Image.Image, *, quality: int = REENCODE_QUALITY, max_side: int = REENCODE_MAX_SIDE
+) -> bytes:
+    """JPEG bytes (RGB) of `image` scaled to fit `max_side`, with no metadata at all.
+
+    The copy to send to a search engine (ADR-0014 decision 4): the pixels are copied into a new
+    image, so no EXIF (GPS, camera serial), XMP, ICC profile, comment or C2PA manifest of the
+    source can travel with it. Transparent pixels are composited on white; never enlarged.
+    Deterministic for a given image and Pillow build. The copy is not the subject: it is fit
+    for searching, not for any measurement.
+    """
+    if max_side < 1:
+        raise ValueError(f"max_side must be at least 1, got {max_side}")
+    if image.has_transparency_data:
+        rgba = image.convert("RGBA")
+        white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        rgb = Image.alpha_composite(white, rgba).convert("RGB")
+    else:
+        rgb = image.convert("RGB")
+    rgb.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    clean = Image.new("RGB", rgb.size)
+    clean.paste(rgb)
+    buffer = io.BytesIO()
+    clean.save(buffer, "JPEG", quality=quality)
     return buffer.getvalue()

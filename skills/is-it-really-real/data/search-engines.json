@@ -1,0 +1,23 @@
+{
+  "schema": "irr.search-engines/1",
+  "version": 1,
+  "checked": "2026-10-31: templates as the engines' own search-by-URL and upload pages use them; not reachable from cloud sessions, re-checked in M3-08 from a local machine",
+  "engines": {
+    "google-lens": {
+      "by_url": "https://lens.google.com/uploadbyurl?url={url}",
+      "upload_page": "https://lens.google.com/"
+    },
+    "bing": {
+      "by_url": "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:{url}",
+      "upload_page": "https://www.bing.com/visualsearch"
+    },
+    "yandex": {
+      "by_url": "https://yandex.com/images/search?rpt=imageview&url={url}",
+      "upload_page": "https://yandex.com/images/"
+    },
+    "tineye": {
+      "by_url": "https://tineye.com/search?url={url}",
+      "upload_page": "https://tineye.com/"
+    }
+  }
+}
