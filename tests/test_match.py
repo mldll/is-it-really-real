@@ -153,7 +153,7 @@ def test_each_synthetic_copy_gets_its_class(classes: tuple[RunDir, MatchResult])
         "brighter.jpg": "recompressed",  # the median term discounts a global shift
         "flat.png": "different",
         "stretched_blur.jpg": "near_duplicate",
-        "mirrored.jpg": "different",
+        "mirrored.jpg": "recompressed",  # mirrored back, it is the camera re-encoded (M3-12)
     }
     assert [c.id for c in result.candidates] == [f"M{n}" for n in range(1, 11)]
 
@@ -293,12 +293,61 @@ def test_a_hash_close_copy_that_cannot_be_aligned_is_near_duplicate(
     assert blurred.dhash_distance <= 10
 
 
-def test_a_mirrored_copy_is_not_close_by_hashes(classes: tuple[RunDir, MatchResult]) -> None:
-    """A mirror inverts most dHash bits: no class but `different` (a known limit)."""
+def test_a_mirrored_copy_is_found_by_alignment_not_by_hashes(
+    classes: tuple[RunDir, MatchResult],
+) -> None:
+    """A mirror inverts most dHash bits, so the hashes do not find it; the mirrored retry of
+    the alignment does (M3-12), and the record says so."""
     _, result = classes
     mirrored = by_name(result)["mirrored.jpg"]
     assert mirrored.dhash_distance is not None
     assert mirrored.dhash_distance > 10
+    assert mirrored.alignment is not None
+    assert (mirrored.alignment.quarter_turns, mirrored.alignment.mirrored) == (0, True)
+
+
+def test_copies_aligned_as_they_are_record_no_turn(classes: tuple[RunDir, MatchResult]) -> None:
+    _, result = classes
+    for name in ("recompressed.jpg", "resized.jpg", "crop_rotated.jpg", "edited.jpg"):
+        alignment = by_name(result)[name].alignment
+        assert alignment is not None
+        assert (alignment.quarter_turns, alignment.mirrored) == (0, False), name
+
+
+def test_turned_copies_get_the_class_of_their_upright_copy(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """M3-12, ADR-0016 section 1: quarter turns of a whole copy, of a crop and of an edit."""
+    run = make_run(tmp_path, media.camera, capsys)
+    sources = {
+        "turned90.jpg": (media.recompressed, Image.Transpose.ROTATE_90),
+        "turned180.jpg": (media.recompressed, Image.Transpose.ROTATE_180),
+        "turned270.jpg": (media.resized, Image.Transpose.ROTATE_270),
+        "crop_turned.jpg": (media.crop_rotated, Image.Transpose.ROTATE_90),
+        "edited_turned.jpg": (media.edited, Image.Transpose.ROTATE_180),
+        "different_turned.jpg": (media.different, Image.Transpose.ROTATE_90),
+    }
+    items = []
+    for name, (source, transpose) in sources.items():
+        path = tmp_path / name
+        with Image.open(source) as img:
+            img.convert("RGB").transpose(transpose).save(path, "JPEG", quality=95)
+        items.append(image_item(run, path, name=name))
+    found = by_name(result_of(run_match(run, capsys, fetch_output(run, items))))
+    expected = {
+        "turned90.jpg": ("recompressed", 1),
+        "turned180.jpg": ("recompressed", 2),
+        "turned270.jpg": ("resized", 3),
+        "crop_turned.jpg": ("crop", 1),
+        "edited_turned.jpg": ("edited", 2),
+    }
+    for name, (cls, turns) in expected.items():
+        alignment = found[name].alignment
+        assert alignment is not None, name
+        assert (found[name].cls, alignment.quarter_turns, alignment.mirrored) == (
+            cls, turns, False
+        ), name  # fmt: skip
+    assert found["different_turned.jpg"].cls == "different"
 
 
 # --- AC4: video subjects ---------------------------------------------------------------------

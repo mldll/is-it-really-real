@@ -6,7 +6,10 @@
    `scaled` (aspect ratios within 1 %; the larger is resampled to the smaller), or
    `similarity` (rotation at most 2 degrees, found with ORB features and RANSAC, at least 25
    inliers; the smaller covers at least 20 % of the larger's area). The transform maps the
-   candidate into the subject's pixels.
+   candidate into the subject's pixels. A candidate that does not align this way is tried
+   turned upright (when ORB finds it turned by a quarter turn, within the same 2 degrees) and
+   mirrored left to right (M3-12); the geometry then records `quarter_turns` and `mirrored`,
+   and everything else is measured on the candidate as turned or mirrored.
 2. **Local difference** (`compare`): on the aligned overlap (for a similarity transform, both
    pictures smoothed alike before the warp, `RESAMPLE_SIGMA`), reduced to 512 px on the longer
    side, the mean absolute luminance difference of each 16x16 block is compared with
@@ -21,7 +24,7 @@ OpenCV and numpy only; `board.py` never imports this module.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import cv2
@@ -58,7 +61,10 @@ class Geometry:
     """How the candidate maps into the subject's pixels. `matrix` is the 2x3 affine transform
     (candidate pixel -> subject pixel), `overlap` the share of the larger picture covered by
     the smaller (in subject pixels), `covers_subject` whether the subject lies inside the
-    candidate. A geometry says the pictures can be laid over each other, not that they agree."""
+    candidate. The candidate is the subject turned by `quarter_turns` (0-3) quarter turns
+    counter-clockwise and then, if `mirrored`, mirrored left to right; when either is set, the
+    other fields describe the candidate turned and mirrored back. A geometry says the pictures
+    can be laid over each other, not that they agree."""
 
     relation: Relation
     matrix: NDArray[np.float64]
@@ -67,6 +73,8 @@ class Geometry:
     overlap: float
     covers_subject: bool
     inliers: int
+    quarter_turns: int = 0
+    mirrored: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,8 +183,9 @@ def _reduced(grey: Grey, side: int) -> tuple[NDArray[np.uint8], float]:
     return image, factor
 
 
-def _similarity(subject: Grey, candidate: Grey) -> Geometry | None:
-    """ORB + RANSAC similarity transform candidate -> subject, or None (ADR-0016 section 1)."""
+def _estimate(subject: Grey, candidate: Grey) -> tuple[NDArray[np.float64], int] | None:
+    """ORB + RANSAC similarity transform candidate -> subject with its inlier count (at least
+    `MIN_INLIERS`), whatever its rotation, or None."""
     _configure()
     s_img, s_factor = _reduced(subject, FEATURE_SIDE)
     c_img, c_factor = _reduced(candidate, FEATURE_SIDE)
@@ -203,13 +212,38 @@ def _similarity(subject: Grey, candidate: Grey) -> Geometry | None:
     )
     if matrix is None or mask is None:
         return None
-    matrix = np.asarray(matrix, dtype=np.float64)
     inliers = int(mask.sum())
     if inliers < MIN_INLIERS:
         return None
+    return np.asarray(matrix, dtype=np.float64), inliers
+
+
+def _rotation_deg(matrix: NDArray[np.float64]) -> float:
+    return math.degrees(math.atan2(float(matrix[1, 0]), float(matrix[0, 0])))
+
+
+def _quarter_turns(subject: Grey, candidate: Grey) -> int | None:
+    """How many quarter turns counter-clockwise (1-3) `candidate` is turned from `subject`, when
+    ORB finds it turned by a quarter turn within `MAX_ROTATION_DEG`; else None (M3-12)."""
+    found = _estimate(subject, candidate)
+    if found is None:
+        return None
+    rotation = _rotation_deg(found[0])
+    turns = round(rotation / 90.0)
+    if turns % 4 == 0 or abs(rotation - 90.0 * turns) > MAX_ROTATION_DEG:
+        return None
+    return turns % 4
+
+
+def _similarity(subject: Grey, candidate: Grey) -> Geometry | None:
+    """ORB + RANSAC similarity transform candidate -> subject, or None (ADR-0016 section 1)."""
+    found = _estimate(subject, candidate)
+    if found is None:
+        return None
+    matrix, inliers = found
     a, b = float(matrix[0, 0]), float(matrix[1, 0])
     scale = math.hypot(a, b)
-    rotation = math.degrees(math.atan2(b, a))
+    rotation = _rotation_deg(matrix)
     if abs(rotation) > MAX_ROTATION_DEG or scale <= 0:
         return None
     s_h, s_w = subject.shape
@@ -360,8 +394,39 @@ def mask_png(comparison: Comparison, subject_size: tuple[int, int]) -> bytes:
 FALLBACK_PSNR_DB = 28.0  # below this the cheap relation does not lay the pictures over each other
 
 
+def _lays_over(pair: tuple[Geometry, Comparison] | None) -> bool:
+    """The pair is laid over the subject well enough for an aligned class to be possible."""
+    return pair is not None and pair[1].aligned and pair[1].psnr_unflagged_db >= FALLBACK_PSNR_DB
+
+
 def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | None:
     """Steps 1 and 2 for one pair: the geometry and its block comparison, or None.
+
+    The candidate is first aligned as it is (`_align_upright`). When that does not lay it over
+    the subject, it is tried turned upright, when ORB finds it turned by a quarter turn, and then
+    mirrored left to right (turned upright too, if needed): recycled copies are often
+    republished that way (M3-12, ADR-0016 section 1). A turned or mirrored attempt is used only
+    when it lays the pictures over each other, so a pair that aligns as it is never changes, and
+    an unrelated picture gains nothing from the extra attempts but their time.
+    """
+    direct = _align_upright(subject, candidate)
+    if _lays_over(direct):
+        return direct
+    for mirrored in (False, True):
+        base = np.ascontiguousarray(candidate[:, ::-1]) if mirrored else candidate
+        turns = _quarter_turns(subject, base)
+        if turns is None and not mirrored:
+            continue  # the candidate as it is was tried above
+        upright = base if turns is None else np.ascontiguousarray(np.rot90(base, -turns))
+        pair = _align_upright(subject, upright)
+        if pair is not None and _lays_over(pair):
+            geo, cmp = pair
+            return replace(geo, quarter_turns=turns or 0, mirrored=mirrored), cmp
+    return direct
+
+
+def _align_upright(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | None:
+    """Steps 1 and 2 for a candidate as it is (rotated by at most `MAX_ROTATION_DEG`).
 
     `same_size` and `scaled` are tried first (they need no features). They assume the whole
     frame was kept, so when their overlap does not agree (more than 50 % flagged, or a PSNR of
