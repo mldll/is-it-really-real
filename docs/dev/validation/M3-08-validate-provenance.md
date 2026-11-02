@@ -31,8 +31,9 @@ Changing a threshold is out of scope: the numbers go to M4-00 (or a rules task) 
 
 ## Prerequisites
 
-- The repository at `main` (this runbook's merge or later) on the Windows machine, `uv sync` run
-  once. exiftool and ffmpeg installed as in M2-08 (`doctor.py` exits 0).
+- The repository at `main` with M3-12 (quarter turns and mirrors in `match.py`) and M3-13 (the
+  provenance rule fixes B-097, B-100, B-101, B-102) merged, on the Windows machine, `uv sync`
+  run once. exiftool and ffmpeg installed as in M2-08 (`doctor.py` exits 0).
 - Network on the Windows machine. The Wayback Machine (`web.archive.org`) must be reachable:
   open <https://web.archive.org/cdx/search/cdx?url=example.com&limit=1&output=json> in a
   browser; it should show a small JSON list.
@@ -48,7 +49,7 @@ Changing a threshold is out of scope: the numbers go to M4-00 (or a rules task) 
 
   | ID | Input | How to obtain |
   |---|---|---|
-  | C1 ... C5 (to C10) | One folder per case, `validation-media/M3-08/C<n>/`, holding the circulating copy as `subject.<ext>`, and later the results files (step 2.3) | Five to ten published fact-checks of recycled media (AFP Fact Check, Full Fact, Reuters Fact Check, or similar). Each must name an **earlier copy with a URL and a date** (a news agency picture, a news article, Flickr, Wikimedia Commons, a stock site). Take the copy the fact-check itself reproduces (without its "false" stamp or frame), or the circulating copy from a public post by a public account the fact-check links; never a screenshot of the fact-check page, and never a post by a private individual (the results link only the fact-check). Prefer at least: one copy the fact-check says is cropped or resized; one whose earlier page is old (before 2015); one video (step 2 works on its keyframes; the earlier copy must be a picture: a news photo, or the earlier video's thumbnail); one edited picture whose original the fact-check links (used again in step 5). No minors, no graphic content |
+  | C1 ... C5 (to C10) | One folder per case, `validation-media/M3-08/C<n>/`, holding the circulating copy as `subject.<ext>`, and later the results files (step 2.3) | Five to ten published fact-checks of recycled media (AFP Fact Check, Full Fact, Reuters Fact Check, or similar). Each must name an **earlier copy with a URL and a date** (a news agency picture, a news article, Flickr, Wikimedia Commons, a stock site). Take the copy the fact-check itself reproduces (without its "false" stamp or frame), or the circulating copy from a public post by a public account the fact-check links; never a screenshot of the fact-check page, and never a post by a private individual (the results link only the fact-check). Prefer at least: one copy the fact-check says is cropped or resized; one whose earlier page is old (before 2015); one video (step 2 works on its keyframes; the earlier copy must be a picture: a news photo, or the earlier video's thumbnail); one edited picture whose original the fact-check links (used again in step 5). No minors as the subject (crowd scenes are allowed), no graphic content |
   | O1 (optional) | `validation-media/M3-08/O1/subject.<ext>`: the **original** of the edited case, as published by its source | The original the fact-check links (step 5) |
   | V2 | `validation-media/M3-08/V2.mp4` (or `.mov`): a phone video of 30-60 s panning across 3-5 clearly distinct scenes, with a short pause on each | The maintainer's own phone. It is private: Linux only through the local container, and Claude sessions do not open its frames |
 
@@ -171,7 +172,8 @@ evidence items with their gate tags and the verdict.
 **2.6 Evidence.** Identify the copy (or copies) the fact-check names among the match and
 timeline rows by page or image URL. Cite each timeline row whose class is `identical`,
 `recompressed`, `resized`, `crop` or `near_duplicate`, whose `archive_status` is `found` and
-whose `archived_at` is before the claim's start, and the named copy's row in any case. A named
+whose `archived_at` is more than 24 hours before the claim's start (the `EARLIER_COPY` margin,
+`docs/EVIDENCE-RULES.md` section 7), and the named copy's row in any case. A named
 copy of class `different` or `undecodable` has no timeline row (`firstseen.py` dates only the
 other classes) and cannot be cited: record its class.
 
@@ -205,6 +207,19 @@ make the step 4 comparison fail on every line).
 
 **2.8 Fill in** the cases, thresholds and archive-cost tables for this case.
 
+**2.9 Backlog questions (B-096, B-098, B-099).** The helper's last sections print what B-096 and
+B-098 need. For B-099, when the case has two or more fetch outputs, date the copies again
+without the fetch output that holds the earliest copy (the `fetch` path of its match row):
+
+```powershell
+uv run skills/is-it-really-real/scripts/match.py --run <run> --fetch <every fetch output except that one> --out match/match-b099.json
+uv run skills/is-it-really-real/scripts/firstseen.py --run <run> --match match/match-b099.json --out timeline/firstseen-b099.json
+uv run python irr-runs/m3_08_tables.py <run>
+```
+
+The helper then prints the earliest copy of both timeline files. Cite nothing from these two
+files, and do not repeat this step on Linux. Fill in the backlog table.
+
 ### 3. API mode on at least two cases (optional, needs a key)
 
 Only on cases already run in step 2, in a **new** run each (repeat 2.1, then):
@@ -221,7 +236,9 @@ uv run skills/is-it-really-real/scripts/revsearch.py api --run <run> --engine ti
 unset IRR_TINEYE_API_KEY
 ```
 
-(`Read-Host -MaskInput` needs PowerShell 7; in PowerShell 5 use Git Bash for this step.)
+(`Read-Host -MaskInput` needs PowerShell 7. In PowerShell 5, read the key as a secure string
+instead, or use Git Bash:
+`$k = Read-Host -AsSecureString "TinEye key"; $env:IRR_TINEYE_API_KEY = [System.Net.NetworkCredential]::new('', $k).Password; Remove-Variable k`.)
 `--limit 25` keeps one fetch call within its 50 URLs.
 
 For Cloud Vision, set `IRR_GOOGLE_VISION_API_KEY` and use `--engine vision --out
@@ -293,6 +310,10 @@ diff validation-media/M3-08/C1/tables-windows.md validation-media/M3-08/C1/table
   ffmpeg builds.
 
 ### 5. `LOCAL_EDIT` risk (the edited case, if available)
+
+No edited case with a fetchable original was found when the inputs were prepared (2026-11-02):
+every candidate's original was gone, behind a login, or on a host that fails TLS. Record step 5
+as not run unless one turns up.
 
 For the case whose circulating copy is an edit of an original the fact-check links:
 
@@ -374,7 +395,14 @@ skill's reading. Also note any term on the page that the table lacks and that me
   relation `same_size`/`scaled`, or below 28 dB with relation `similarity`, and why (mirrored, a frame or caption added,
   heavy crop, colour filter, a video thumbnail). Note the PSNR of genuine copies to see how far
   they sit above the thresholds, and any unrelated picture classed above `different` (a false
-  match).
+  match). A copy turned by a quarter turn or mirrored is aligned since M3-12 (`rotation_deg`
+  near 90, 180 or -90, `mirrored` true): record each one, and any such genuine copy still
+  `different`.
+- **Backlog questions (step 2.9):**
+  - B-096: rows whose image URL is not listed in their page's `image_urls`, for genuine copies
+    (the cost of requiring it) and for unrelated pictures (the risk of not requiring it);
+  - B-098 (videos): near-duplicate candidates of different keyframes in one match record;
+  - B-099: whether the earliest copy changes when one fetch output is left out.
 - **Archive cost (step 2.5):** for every named copy: image capture with a matching digest
   (`archive_status found`), only another digest (`digest_mismatch`: the archive stored other
   bytes under that URL), none, or unavailable; `page first archived`; the declared date and its
@@ -426,6 +454,12 @@ Archive cost (every named copy):
 
 Summary: named copies without a digest-matched image capture: _ of _; of these with a page
 capture: _; with a declared date: _; not citable (page not fetched): _.
+
+Backlog questions (step 2.9; Windows only):
+
+| Case | B-096: rows not on their page (genuine / unrelated) | B-098: near-duplicates of different keyframes | B-099: earliest copy, all fetch outputs / one left out | Notes |
+|---|---|---|---|---|
+| | | | | |
 
 `LOCAL_EDIT` risk:
 
@@ -513,15 +547,16 @@ verdict = load(run / "report" / "verdict.json").get("result", {})
 
 print("## match.py (threshold table)")
 print(
-    "| id | class | relation | PSNR dB | inliers | overlap | covers | local diff area"
-    " | pHash | dHash | keyframe | image URL |"
+    "| id | class | relation | rotation | mirrored | PSNR dB | inliers | overlap | covers"
+    " | local diff area | pHash | dHash | keyframe | image URL |"
 )
-print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for c in match.get("candidates", []):
     a = c.get("alignment") or {}
     d = c.get("local_difference") or {}
     print(
-        f"| {c['id']} | {c['class']} | {cell(a.get('relation'))} | {cell(a.get('psnr_db'))} "
+        f"| {c['id']} | {c['class']} | {cell(a.get('relation'))} | {cell(a.get('rotation_deg'))} "
+        f"| {cell(a.get('mirrored'))} | {cell(a.get('psnr_db'))} "
         f"| {cell(a.get('inliers'))} | {cell(a.get('overlap'))} | {cell(a.get('covers_subject'))} "
         f"| {cell(d.get('area'))} | {cell(c.get('phash_distance'))} | {cell(c.get('dhash_distance'))} "
         f"| {cell(c.get('keyframe'))} | {c['image_url'][:100]} |"
@@ -543,6 +578,40 @@ for i, c in enumerate(timeline.get("candidates", [])):
         f"| {cell(c.get('archived_at'))} | {cell(c.get('page_first_archived_at'))} "
         f"| {declared} | {'yes' if c.get('page_url') else 'no'} |"
     )
+for path in sorted((run / "timeline").glob("firstseen*.json")):  # B-099 (step 2.9)
+    first = load(path).get("result", {}).get("earliest") or {}
+    print(
+        f"earliest in {path.name}: {cell(first.get('candidate'))} {cell(first.get('archived_at'))}"
+    )
+
+print()
+print("## backlog questions (step 2.9)")
+fetches: dict = {}
+print("B-096, image URL listed on its page (yes / no / no page):")
+for c in match.get("candidates", []):
+    path = c["fetch"]["path"]
+    fetched = fetches.setdefault(path, load(run / path).get("result", {}))
+    items = [i for i in fetched.get("items", []) if i.get("candidate") == c.get("candidate")]
+    pages = [i for i in items if i.get("kind") == "page"]
+    urls = {c["image_url"]} | {
+        u
+        for i in items
+        if i.get("kind") == "image"
+        for u in (i.get("requested_url"), i.get("final_url"))
+        if u
+    }
+    listed = (
+        "no page"
+        if not pages
+        else ("yes" if urls & set(pages[0].get("image_urls") or []) else "no")
+    )
+    print(f"- {c['id']} {c['class']}: {listed}")
+near_dup = ("identical", "recompressed", "resized", "crop", "near_duplicate")
+by_keyframe: dict = {}
+for c in match.get("candidates", []):
+    if c["class"] in near_dup and c.get("keyframe") is not None:
+        by_keyframe.setdefault(c["keyframe"], []).append(c["id"])
+print(f"B-098, near-duplicates by keyframe: {by_keyframe or '-'}")
 
 print()
 print("## board evidence")

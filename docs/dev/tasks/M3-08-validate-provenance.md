@@ -2,7 +2,7 @@
 
 - Status: awaiting-maintainer
 - Tags: [MAINTAINER]
-- Depends on: M3-07, M3-05
+- Depends on: M3-07, M3-05; the run also waits for M3-12 and M3-13 (maintainer, 2026-11-02)
 - Read first: `docs/dev/validation/README.md`, `docs/dev/WORKFLOW.md` ("Windows check",
   "Real-data validation"), ADR-0014, ADR-0016, `docs/VALIDATION.md` (M2 Intake)
 
@@ -85,6 +85,23 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
   `cases/ooc-0001/recorded/`: same cache key) and, only with an explicit `--tineye`, one TinEye
   answer through `HttpClient(record_dir=...)`. Recordings stay under `irr-runs/recordings/` until a task adds
   tests that read them.
+- Maintainer, 2026-11-02: the "no minors" rule for inputs means no minor as the subject; crowd
+  scenes are allowed. No edited case with a fetchable original was found, so step 5 is
+  expected not to run.
+- Input pre-screen (2026-11-02, local): five cases prepared from published fact-checks (Full
+  Fact, Snopes) with their notes in the git-ignored `validation-media/M3-08/`. Two of the five
+  named copies are the same picture turned by 90 or 180 degrees, which `match.py` classed
+  `different`. The maintainer decided to fix that before the run (M3-12).
+- Backlog items due by M3-08 (B-096 to B-102) were not in the first runbook. The maintainer
+  decided on 2026-11-02:
+  - B-097, B-101, B-102 and the `LOCAL_EDIT` part of B-100 are fixed before the run (M3-13);
+  - B-096, B-098, B-099 are measured in the run (step 2.9) and decided after it;
+  - the `EARLIER_COPY` part of B-100 is decided after the run. A predicate does not see the
+    board's time claims (I9), so it needs a board-level check or an I9 change.
+- Reverse search without manual steps: manual mode is acceptable for this validation only. The
+  design for the finished skill is M3-14 [ARCH].
+- The maintainer runs the validation from `main` after M3-12 and M3-13 merge. This runbook PR is
+  merged first, as `docs/dev/WORKFLOW.md` asks.
 
 ## Outcome
 
@@ -92,3 +109,5 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
 
 - Runbook review (2026-11-02): all blocking and non-blocking findings were applied to the
   runbook before merge; none left open.
+- After the run: decide B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 with the step
+  2.9 numbers (one ADR).
