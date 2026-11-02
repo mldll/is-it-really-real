@@ -40,6 +40,7 @@ from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.envelope import UntrustedText
 from irr_common.fetch_model import CandidateRef, FetchedFile, FetchItem, FetchResult
+from irr_common.gates import fetch as fetch_gate
 from irr_common.rundir import RunDir
 
 from tests.conftest import write_test_output
@@ -426,15 +427,6 @@ def test_merged_sites_count_once(env: Env) -> None:
     assert score(env.run) == pytest.approx(math.log(20.0))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-097: "
-    "one candidate's picture counts in two groups/origins: an item on its match "
-    "candidate (schema:irr.match/1, domain of the page) and an item on its fetch item "
-    "(schema:irr.fetch/1, the page's domain or the image host's domain); the rules give "
-    "irr.fetch/1 its own group, so the maintainer decides whether fetch items of a matched "
-    "candidate join the irr.match/1 group (B-065)",
-)
 @pytest.mark.parametrize("fetch_item", ["image", "page"])
 def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> None:
     """Attack (section 5 grouping, B-065: one candidate cited through several schemas counts
@@ -453,6 +445,26 @@ def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> No
         pointer=f"/result/items/{index}")  # fmt: skip
     assert violations(env.run) == []
     assert score(env.run) == pytest.approx(math.log(20.0))
+
+
+def test_a_fetched_image_takes_its_candidates_page_origin_only_from_that_page() -> None:
+    """ADR-0018 (B-097): an image item of a candidate has the origin of the candidate's own page,
+    found as match.py finds it (`_page_urls`); otherwise it keeps the image host's domain."""
+    cand = {"revsearch_sha256": "0" * 64, "id": "K1"}
+    image = {"kind": "image", "final_url": "https://cdn.example.org/a.jpg", "candidate": cand}
+    page = {"kind": "page", "found_on": None, "outcome": "fetched",
+            "final_url": "https://www.site-a.com/story", "candidate": cand}  # fmt: skip
+
+    def origin(*items: dict[str, object]) -> str | None:
+        doc = {"result": {"items": [*items, image]}}
+        return fetch_gate.final_origin(doc, image, f"/result/items/{len(items)}")
+
+    assert origin(page) == "domain:site-a.com"
+    assert origin() == "domain:example.org"  # no page fetched
+    assert origin({**page, "found_on": "https://www.site-a.com/story"}) == "domain:example.org"
+    assert origin({**page, "outcome": "http_error", "final_url": None}) == "domain:example.org"
+    other = {**page, "candidate": {"revsearch_sha256": "0" * 64, "id": "K2"}}
+    assert origin(other) == "domain:example.org"  # another candidate's page
 
 
 # --- Pages and images joined wrongly -------------------------------------------------------

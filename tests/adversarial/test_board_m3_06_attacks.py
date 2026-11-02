@@ -26,6 +26,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import firstseen
 import httpx
 import pytest
 from irr_common.board_check import check_board
@@ -36,6 +37,7 @@ from irr_common.board_rules import VerdictReport, derive_verdict
 from irr_common.board_store import load_board, save_board
 from irr_common.envelope import UntrustedText
 from irr_common.fetch_model import FetchItem, FetchResult, PageDate, Statement
+from irr_common.firstseen_model import TimelineCandidate
 from irr_common.gates import firstseen as gate
 from irr_common.rundir import RunDir
 
@@ -284,20 +286,21 @@ def test_time_tags_need_a_found_capture(
     assert tag not in found.tags
 
 
-# --- [ARCH] questions (strict xfail) ------------------------------------------------------------
+# --- Former [ARCH] questions (B-100 to B-102, ADR-0018) ----------------------------------------
 
 
-@pytest.mark.xfail(
+B100_EARLIER_COPY = pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] B-100: "
-    "ADR-0013 section 5 tags one whole record so a citation cannot select the "
-    "capture part and leave out what conflicts with it; the firstseen record spreads LOCAL_EDIT "
-    "/ EARLIER_COPY (at /result/candidates/<i>) and ORIGIN_TRACED (at /result/earliest) over "
-    "pointers, so citing only the earliest copy gives AUTHENTIC from a record that shows the "
-    "subject is a later edit, or older than claimed; options: withhold ORIGIN_TRACED when the "
-    "record shows LOCAL_EDIT, or add ORIGIN_TRACED-with-LOCAL_EDIT as a conflict pair",
+    reason="[ARCH] B-100 (EARLIER_COPY part, decided in M4-00): a predicate does not see the "
+    "board's time claims (I9), so ORIGIN_TRACED at /result/earliest cannot be withheld when the "
+    "same record shows an EARLIER_COPY before a claimed time; the LOCAL_EDIT part is fixed "
+    "(ADR-0018)",
 )
-@pytest.mark.parametrize("shown", ["LOCAL_EDIT", "EARLIER_COPY"])
+
+
+@pytest.mark.parametrize(
+    "shown", ["LOCAL_EDIT", pytest.param("EARLIER_COPY", marks=B100_EARLIER_COPY)]
+)
 def test_citing_the_earliest_copy_cannot_leave_out_what_its_record_shows(
     tmp_path: Path, media: MediaFixtures, shown: str
 ) -> None:
@@ -321,20 +324,14 @@ def test_citing_the_earliest_copy_cannot_leave_out_what_its_record_shows(
         hidden, target = "a.jpg", "C1"
     _, rel, doc = timeline(run, copies, FakeArchive(), times)
     assert GateTag(shown) in tags_at(run, rel, at(doc, hidden), target)  # the record shows it
-    assert tags_at(run, rel, "/result/earliest", "H:authentic") == {C.ORIGIN_TRACED}
+    earliest_tags = tags_at(run, rel, "/result/earliest", "H:authentic")
+    # ADR-0018: a record that shows a later edit gives no ORIGIN_TRACED
+    assert earliest_tags == (frozenset() if shown == "LOCAL_EDIT" else {C.ORIGIN_TRACED})
     add(run, target="H:authentic", file=rel, pointer="/result/earliest")
     support_context(run, "C1")
     assert verdict(run).verdict != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-101: "
-    "ADR-0016 section 2 breaks a tie on archived_at by candidate ID, and match.py "
-    "numbers candidates in the agent's import order, so which of two copies archived in the "
-    "same second is the earliest copy (credited -> ORIGIN_TRACED, AI-labelled -> ORIGIN_AI) is "
-    "the agent's choice; option: on a tie, carry the statements of every tied copy (AI wins)",
-)
 def test_a_tie_for_the_earliest_copy_does_not_follow_the_import_order(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -368,14 +365,6 @@ class FlakyArchive(FakeArchive):
         return super().handler(request)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-102: "
-    "the LOCAL_EDIT row reads 'no NEAR_DUP candidate has an earlier archived_at', "
-    "so a copy whose archive lookup failed (archive_status unavailable, wayback "
-    "availability_only; 'not the same as no capture') does not withhold it; options: no "
-    "LOCAL_EDIT while a NEAR_DUP candidate is unavailable, or while wayback is not cdx",
-)
 def test_local_edit_waits_for_every_copy_to_be_looked_up(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -619,3 +608,70 @@ def test_the_origin_ai_copy_cannot_corroborate_itself_through_its_candidate(
     add(run, target="H:ai_generated", file=rel, pointer="/result/earliest")
     add(run, target="H:ai_generated", file=rel, pointer=at(doc, "b.jpg"))
     assert verdict(run).verdict == "UNVERIFIED"
+
+
+# --- ADR-0018 edges (M3-13) -------------------------------------------------------------------
+
+T2015, T2019 = "2015-01-01T00:00:00Z", "2019-01-01T00:00:00Z"
+
+
+def test_one_copy_listed_twice_keeps_its_earliest_copy(gate_run: RunDir) -> None:
+    """B-101: the same copy imported from two engines (same page, image URL and statements)
+    is not a tie; the lowest ID stays the earliest copy, in the predicate and in firstseen.py."""
+    same = {"image_url": "https://a-site.com/M1.jpg", "attributions": [CREDIT]}
+    cands = [candidate("M1", "recompressed", T2019, **same),
+             candidate("M2", "recompressed", T2019, **same)]  # fmt: skip
+    rec = record(*cands, top=earliest("M1", T2019))
+    found = evaluate(gate_run, "irr.firstseen/1", rec, pointer="/result/earliest",
+                     target="H:authentic", family="firstseen")  # fmt: skip
+    assert found.tags == {C.ORIGIN_TRACED}
+    first = firstseen.earliest([TimelineCandidate.model_validate(c) for c in cands])
+    assert first is not None
+    assert first.candidate == "M1"
+
+
+def test_different_copies_that_tie_leave_no_earliest_copy_in_firstseen() -> None:
+    cands = [candidate("M1", "recompressed", T2019, attributions=[CREDIT]),
+             candidate("M2", "resized", T2019)]  # fmt: skip
+    timeline_cands = [TimelineCandidate.model_validate(c) for c in cands]
+    assert firstseen.earliest(timeline_cands) is None
+    assert firstseen.tie(timeline_cands)
+
+
+def test_a_tie_after_the_earliest_copy_changes_nothing(gate_run: RunDir) -> None:
+    cands = [candidate("M1", "recompressed", T2015, attributions=[CREDIT]),
+             candidate("M2", "resized", T2019), candidate("M3", "recompressed", T2019)]  # fmt: skip
+    rec = record(*cands, top=earliest("M1", T2015))
+    found = evaluate(gate_run, "irr.firstseen/1", rec, pointer="/result/earliest",
+                     target="H:authentic", family="firstseen")  # fmt: skip
+    assert found.tags == {C.ORIGIN_TRACED}
+
+
+def test_an_unavailable_copy_that_is_not_a_near_duplicate_does_not_withhold_local_edit(
+    gate_run: RunDir,
+) -> None:
+    """B-102 counts only near-duplicate copies: an unrelated picture whose lookup failed says
+    nothing about an unedited copy archived earlier."""
+    cands = [candidate("M1", "edited", "2011-01-01T00:00:00Z"),
+             candidate("M2", "different", None, archive_status="unavailable")]  # fmt: skip
+    found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
+                     pointer="/result/candidates/0", target="H:manipulated",
+                     family="firstseen")  # fmt: skip
+    assert found.tags == {C.LOCAL_EDIT}
+
+
+def test_a_failed_lookup_does_not_switch_off_the_later_edit_guard(gate_run: RunDir) -> None:
+    """B-100 with B-102: an edited variant archived in 2011, the credited earliest copy in 2019,
+    and a third near-duplicate copy whose lookup failed. LOCAL_EDIT waits for that lookup, and
+    ORIGIN_TRACED is still withheld: the record shows the later edit whatever the third copy's
+    date is."""
+    cands = [candidate("M1", "edited", "2011-01-01T00:00:00Z"),
+             candidate("M2", "recompressed", T2019, attributions=[CREDIT]),
+             candidate("M3", "resized", None, archive_status="unavailable")]  # fmt: skip
+    rec = record(*cands, top=earliest("M2", T2019))
+    at_edit = evaluate(gate_run, "irr.firstseen/1", rec, pointer="/result/candidates/0",
+                       target="H:manipulated", family="firstseen")  # fmt: skip
+    at_earliest = evaluate(gate_run, "irr.firstseen/1", rec, pointer="/result/earliest",
+                           target="H:authentic", family="firstseen")  # fmt: skip
+    assert C.LOCAL_EDIT not in at_edit.tags
+    assert C.ORIGIN_TRACED not in at_earliest.tags

@@ -73,7 +73,8 @@ class Earliest(BaseModel):
 
 class FirstseenResult(BaseModel):
     """Every dated candidate, sorted by (`archived_at`, candidate number; undated last), the
-    earliest whole-subject copy, the rule files the statements were found with, and how the
+    earliest whole-subject copy (None also when different copies tie for it, ADR-0018), the
+    rule files the statements were found with, and how the
     archive was reached: `cdx`, `availability_only` (the CDX server failed for at least one
     candidate) or `offline` (recorded responses only). An empty or undated list does not mean
     the picture is new."""

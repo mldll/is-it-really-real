@@ -678,13 +678,6 @@ def test_the_earliest_copy_carries_its_own_pages_statements_only(
 # --- [ARCH] questions --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-097 extends to irr.firstseen/1: "
-    "a candidate cited on its firstseen entry (schema:irr.match/1) and on its page fetch item "
-    "(schema:irr.fetch/1) counts in two groups of one origin; the maintainer decides whether "
-    "fetch items of a matched candidate join the irr.match/1 group (B-065)",
-)
 def test_a_firstseen_candidate_and_its_fetch_item_count_once(env: Env) -> None:
     """Attack (section 5 grouping, B-065: one candidate cited through several schemas counts
     once): b.jpg cited as `computed` on its firstseen entry and as `observed` on the page item

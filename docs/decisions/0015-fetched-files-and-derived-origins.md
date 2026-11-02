@@ -3,6 +3,8 @@
 - Status: accepted
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
+- Amended: 2026-11-02 by ADR-0018 (section 3: an image fetch item of a candidate whose page was
+  fetched takes the page's origin; `irr.fetch/1` counts in the `irr.match/1` group)
 
 ## Context
 

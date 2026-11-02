@@ -3,6 +3,8 @@
 - Status: accepted
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
+- Amended: 2026-11-02 by ADR-0018 (sections 2 and 3: ties for the earliest copy, `LOCAL_EDIT`
+  after a failed lookup, `ORIGIN_TRACED` from a record that shows a later edit)
 
 ## Context
 
@@ -94,7 +96,9 @@ For each candidate whose class is `identical`, `recompressed`, `resized`, `crop`
 
 The **earliest copy** is the candidate with the smallest `archived_at` among those that show the
 whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject` (the
-subject lies inside it); ties broken by candidate ID. A `near_duplicate` (hash-only, edits
+subject lies inside it); a tie between copies that differ leaves no earliest copy, and one copy
+listed twice keeps its lowest candidate ID (ADR-0018, which replaced "ties broken by candidate
+ID"). A `near_duplicate` (hash-only, edits
 undetectable) or a crop smaller than the subject (the subject has content the copy lacks, for
 example an outpainted border) can give `EARLIER_COPY` but is never the earliest copy that
 `ORIGIN_TRACED` or `ORIGIN_AI` speak about.

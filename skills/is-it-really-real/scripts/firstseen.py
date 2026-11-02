@@ -15,7 +15,9 @@ earliest capture of its page (`page_first_archived_at`). When the CDX server fai
 client's retries, the availability API is asked for the page only, and the candidate's image
 is `unavailable` (not "no capture"). The page's declared publication date and the credits and AI
 statements of its page and image fetch items are carried along. The earliest copy is the
-candidate with the smallest `archived_at` among copies that show the whole subject.
+candidate with the smallest `archived_at` among copies that show the whole subject; when copies
+that differ (page, image URL or statements) tie for it, there is none (ADR-0018, B-101), while
+one copy listed twice keeps its lowest ID.
 
 Meaning: `archived_at` is when an archive first stored those exact bytes, not when the picture
 was taken or first published; the earliest copy is the earliest one in the archive, not
@@ -264,7 +266,9 @@ def _number(candidate_id: str) -> int:
 
 def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
     """ADR-0016 section 2: the smallest `archived_at` among copies that show the whole subject
-    (`identical`, `recompressed`, `resized`, `crop` covering the subject); ties by ID."""
+    (`identical`, `recompressed`, `resized`, `crop` covering the subject). None when copies
+    that differ tie for it (ADR-0018, B-101): which of them is first would follow the import
+    order. One copy listed twice (same page, image URL and statements) keeps its lowest ID."""
     eligible = [
         c
         for c in candidates
@@ -275,6 +279,10 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
     if not eligible:
         return None
     first = min(eligible, key=lambda c: (c.archived_at or "", _number(c.id)))
+    if any(
+        _copy_key(c) != _copy_key(first) for c in eligible if c.archived_at == first.archived_at
+    ):
+        return None
     return Earliest(
         candidate=first.id,
         archived_at=first.archived_at or "",
@@ -282,6 +290,28 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
         image_url=first.image_url,
         attributions=first.attributions,
         ai_statements=first.ai_statements,
+    )
+
+
+def _copy_key(c: TimelineCandidate) -> tuple[object, ...]:
+    """What makes two candidates archived at the same time different copies."""
+    return (c.page_url, c.image_url, c.attributions, c.ai_statements)
+
+
+def tie(candidates: Sequence[TimelineCandidate]) -> bool:
+    """Whether different copies tie for the earliest copy (`earliest` then gives None)."""
+    eligible = [
+        c
+        for c in candidates
+        if c.archived_at is not None
+        and c.cls in EARLIEST_CLASSES
+        and (c.cls != "crop" or c.covers_subject)
+    ]
+    if not eligible:
+        return False
+    first = min(eligible, key=lambda c: (c.archived_at or "", _number(c.id)))
+    return any(
+        _copy_key(c) != _copy_key(first) for c in eligible if c.archived_at == first.archived_at
     )
 
 
@@ -351,6 +381,8 @@ def summary_lines(doc: Envelope[FirstseenResult]) -> list[str]:
         lines.append(f"... {len(result.candidates) - 10} more in the envelope")
     if result.earliest is not None:
         lines.append(f"earliest copy: {result.earliest.candidate} {result.earliest.archived_at}")
+    elif tie(result.candidates):
+        lines.append("earliest copy: none (different copies archived at the same time)")
     else:
         lines.append("earliest copy: none archived (that does not mean the picture is new)")
     lines.append("note: archived_at is when an archive stored the bytes (URLs are untrusted)")
