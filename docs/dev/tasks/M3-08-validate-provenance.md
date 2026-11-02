@@ -66,20 +66,29 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
   `IRR_HTTP_FIXTURES` pointing at `irr-runs/.irr-cache/`) in the network-less container of
   `docs/dev/validation/README.md`, so both platforms see the same web answers; a live second run
   would compare two moments of changing pages and archives. Responses that are not cached (4xx
-  other than 404 and 410, 5xx) are expected offline misses there. The container image warms up
-  every M3 script (`match.py` needs OpenCV), not only the README's three.
+  other than 404 and 410, 429, 5xx) are expected offline misses there; an uncached `robots.txt`
+  answer makes every URL of its host `unavailable` on Linux (the runbook says how to tell this
+  from a finding). `revsearch.py api --offline` still asks for a key, so the replay sets a dummy
+  one. The container image warms up every M3 script (`match.py` needs OpenCV), not only the
+  README's three, and keeps the real `doctor.py` run.
 - Cases are chosen by the maintainer from published fact-checks by the criteria in the
   runbook's input table (a named earlier copy with a URL and a date; at least a crop, an old
   page, a video and an edited picture); the runbook names no fact-checks itself.
-- `fetch.py` downloads only image URLs given in the import list, so the runbook asks for
-  `PAGE_URL<TAB>IMAGE_URL` lines and lists the fact-check's named copies under a comment when
-  no engine returned them (so engine recall is recorded too).
-- Two read-only helpers are given inline in the runbook (not committed as code): one prints a
-  run's match, timeline and evidence rows, one records the CDX queries `firstseen.py` sends
-  (checked against `cases/ooc-0001/recorded/`: same cache key) and one TinEye answer through
-  `HttpClient(record_dir=...)`. Recordings stay under `irr-runs/recordings/` until a task adds
+- `fetch.py` downloads only image URLs given in the import list and takes at most 50 URLs per
+  call, so the runbook asks for `PAGE_URL<TAB>IMAGE_URL` lines, one results file per engine of
+  at most 25 lines plus one for the fact-check's named copies, one `fetch.py --top 25` per
+  import, and every fetch output passed to one `match.py` call (repeated `--fetch`). Engine
+  recall of the named copies is recorded too.
+- Two helpers are given inline in the runbook (not committed as code): a read-only one prints a
+  run's match, timeline and evidence rows (UTF-8 file output, so PowerShell 5 redirection is not
+  needed); the other records the CDX queries `firstseen.py` sends (checked against
+  `cases/ooc-0001/recorded/`: same cache key) and, only with an explicit `--tineye`, one TinEye
+  answer through `HttpClient(record_dir=...)`. Recordings stay under `irr-runs/recordings/` until a task adds
   tests that read them.
 
 ## Outcome
 
 ## Follow-ups
+
+- Runbook review (2026-11-02): all blocking and non-blocking findings were applied to the
+  runbook before merge; none left open.
