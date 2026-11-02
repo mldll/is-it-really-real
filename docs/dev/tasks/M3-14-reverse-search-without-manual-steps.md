@@ -36,11 +36,11 @@ otherwise (skip with a clear warning). The implementation tasks follow from the 
 
 1. Engine-page automation (Playwright or similar) is ruled out for every engine whose robots.txt
    disallows the pages it would drive. Agreed?
-2. The agent's own browser tool in the person's browser, one search per engine, person present
-   and consenting: allowed and documented as a fallback, or left out because it is still
-   automated access? If allowed, how does the explicit upload opt-in (CLAUDE.md rule 7,
-   ADR-0014 decision 4) apply to an upload the agent makes through that tool, where no script
-   flag is involved?
+2. ADR-0014 decision 2 already allows an agent with its own browser tool to use the engines
+   by hand, with the person's consent to the upload. Keep that (and document it in `SKILL.md`
+   as the fallback, one search per engine, the person present), or revise it, given that the
+   engines' robots.txt disallow automated access to those pages? The opt-in for script uploads
+   is `--allow-upload` (ADR-0014 decision 3); the browser path's consent is the person's.
 3. Yandex Cloud `searchByImage` as a third API (I-006): take up, or stay parked?
 
 ## Interface

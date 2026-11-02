@@ -152,8 +152,8 @@ uv run skills/is-it-really-real/scripts/match.py --run <run> --fetch fetch/fetch
 uv run skills/is-it-really-real/scripts/firstseen.py --run <run> --match match/match.json --out timeline/firstseen.json
 ```
 
-(the first pair repeated for `bing`, `yandex` and `tineye`; pass `match.py` only the fetch
-outputs that exist: a missing one is an error, exit 2). A copy that several files list is fetched and matched once per file; that
+(the first pair repeated for `bing`, `yandex` and `tineye`; pass `match.py` only the
+fetch outputs that exist: a missing one is an error, exit 2). A copy that several files list is fetched and matched once per file; that
 is expected.
 
 Note the wall-clock time of each `fetch.py` and of `firstseen.py` (one request per second per
@@ -172,7 +172,8 @@ distances), the timeline rows with their pointers (`/result/candidates/<i>`, sor
 evidence items with their gate tags and the verdict.
 
 **2.6 Evidence.** Identify the copy (or copies) the fact-check names among the match and
-timeline rows: find its image URL in the match table, then its `id` in the timeline table. Cite each timeline row whose class is `identical`,
+timeline rows: find its image URL in the match table, then its `id` in the timeline
+table. Cite each timeline row whose class is `identical`,
 `recompressed`, `resized`, `crop` or `near_duplicate`, whose `archive_status` is `found` and
 whose `archived_at` is more than 24 hours before the claim's start (the `EARLIER_COPY` margin,
 `docs/EVIDENCE-RULES.md` section 7), and the named copy's row in any case. A named
@@ -219,8 +220,8 @@ uv run skills/is-it-really-real/scripts/firstseen.py --run <run> --match match/m
 uv run python irr-runs/m3_08_tables.py <run>
 ```
 
-The helper then prints the earliest copy of both timeline files. When the first has none
-(`-`), or its copy is in every fetch output, skip the rerun and note why. When the copy is in
+The helper then prints the earliest copy of both timeline files. When `timeline/firstseen.json`
+has none (`-`), or its copy is in every fetch output, skip the rerun and note why. When the copy is in
 several outputs, leave out all of them. Cite nothing from these two files, and do not repeat
 this step on Linux. Fill in the backlog table.
 
@@ -596,7 +597,7 @@ print()
 print("## backlog questions (step 2.9)")
 fetches: dict = {}
 print(
-    "B-096, image URL listed on its page (yes / no / no page; capped: the page lists 50 of more):"
+    "B-096, image URL listed on its page (yes / no / no page; capped: the page names more than 50; 50 are listed):"
 )
 for c in match.get("candidates", []):
     path = c["fetch"]["path"]
