@@ -33,7 +33,9 @@ Changing a threshold is out of scope: the numbers go to M4-00 (or a rules task) 
 
 - The repository at `main` with M3-12 (quarter turns and mirrors in `match.py`) and M3-13 (the
   provenance rule fixes B-097, B-100, B-101, B-102) merged, on the Windows machine, `uv sync`
-  run once. exiftool and ffmpeg installed as in M2-08 (`doctor.py` exits 0).
+  run once. exiftool and ffmpeg installed as in M2-08 (`doctor.py` exits 0). The `windows`
+  workflow re-run on that `main` and linked under "Windows check" above (Claude triggers it
+  after M3-13 merges).
 - Network on the Windows machine. The Wayback Machine (`web.archive.org`) must be reachable:
   open <https://web.archive.org/cdx/search/cdx?url=example.com&limit=1&output=json> in a
   browser; it should show a small JSON list.
@@ -150,12 +152,12 @@ uv run skills/is-it-really-real/scripts/match.py --run <run> --fetch fetch/fetch
 uv run skills/is-it-really-real/scripts/firstseen.py --run <run> --match match/match.json --out timeline/firstseen.json
 ```
 
-(the first pair repeated for `bing`, `yandex` and `tineye`; `match.py` takes only the fetch
-outputs that exist). A copy that several files list is fetched and matched once per file; that
+(the first pair repeated for `bing`, `yandex` and `tineye`; pass `match.py` only the fetch
+outputs that exist: a missing one is an error, exit 2). A copy that several files list is fetched and matched once per file; that
 is expected.
 
 Note the wall-clock time of each `fetch.py` and of `firstseen.py` (one request per second per
-host). `firstseen.py` ends its summary with `archive: cdx`; `availability_only` means the CDX
+host). `firstseen.py`'s summary shows `archive: cdx`; `availability_only` means the CDX
 server failed for at least one candidate (rerun later; if it persists, record it).
 
 **2.5 Result rows.**
@@ -170,7 +172,7 @@ distances), the timeline rows with their pointers (`/result/candidates/<i>`, sor
 evidence items with their gate tags and the verdict.
 
 **2.6 Evidence.** Identify the copy (or copies) the fact-check names among the match and
-timeline rows by page or image URL. Cite each timeline row whose class is `identical`,
+timeline rows: find its image URL in the match table, then its `id` in the timeline table. Cite each timeline row whose class is `identical`,
 `recompressed`, `resized`, `crop` or `near_duplicate`, whose `archive_status` is `found` and
 whose `archived_at` is more than 24 hours before the claim's start (the `EARLIER_COPY` margin,
 `docs/EVIDENCE-RULES.md` section 7), and the named copy's row in any case. A named
@@ -217,8 +219,10 @@ uv run skills/is-it-really-real/scripts/firstseen.py --run <run> --match match/m
 uv run python irr-runs/m3_08_tables.py <run>
 ```
 
-The helper then prints the earliest copy of both timeline files. Cite nothing from these two
-files, and do not repeat this step on Linux. Fill in the backlog table.
+The helper then prints the earliest copy of both timeline files. When the first has none
+(`-`), or its copy is in every fetch output, skip the rerun and note why. When the copy is in
+several outputs, leave out all of them. Cite nothing from these two files, and do not repeat
+this step on Linux. Fill in the backlog table.
 
 ### 3. API mode on at least two cases (optional, needs a key)
 
@@ -273,7 +277,8 @@ MSYS_NO_PATHCONV=1 docker run --rm -it --network none \
 ```
 
 Inside, for each case, the commands of 2.1 (bash quoting), 2.4 with `--offline` added to every
-`fetch.py` and to `firstseen.py`, and 2.6 and 2.7 with the same evidence. Step 2.2 and the
+`fetch.py` and to `firstseen.py`, and 2.6 and 2.7 (without 2.7's helper line, which runs on
+the host) with the same evidence. Step 2.2 and the
 manual search are not repeated: `import` reads the same results files. For API runs, run
 `revsearch.py api` with `--offline` and the same arguments; it still asks for a key before it
 looks at the cache, so set a dummy one first (`export IRR_TINEYE_API_KEY=offline-replay`;
@@ -288,15 +293,16 @@ diff validation-media/M3-08/C1/tables-windows.md validation-media/M3-08/C1/table
 
 - Expected identical: every class, relation, PSNR, inlier count, overlap, local-difference area,
   hash distance, `archive_status`, `archived_at`, gate tag and the verdict. Expected to differ:
-  the `archive:` value on the firstseen line (always `offline` in a replay), and keyframe-based
+  the `wayback:` value on the helper's firstseen line (always `offline` in a replay), and keyframe-based
   numbers of a video, slightly (ffmpeg builds differ; M2-08).
 - A difference that follows from an answer the cache does not keep is expected, not a finding.
   Only 2xx, 3xx, 404 and 410 answers are cached, so:
   - a page or image that answered 403, 429 or 5xx on Windows is an offline miss on Linux;
   - a `robots.txt` that answered 401, 403 or another uncached 4xx on Windows counted as "no
     rules" there, but is an offline miss on Linux, so **every** URL of that host reads
-    `unavailable` on Linux; a `robots.txt` that answered 5xx gives `robots_disallowed` on Windows
-    and `unavailable` on Linux.
+    `unavailable` on Linux; a `robots.txt` that answered 5xx or a persistent 429, or whose
+    request failed (a network or TLS error), gives `robots_disallowed` on Windows and
+    `unavailable` on Linux.
 
   Before calling a fetch difference a finding, look up the host's `robots.txt` and the item's
   own URL in `network.requests` (`status`) of the Windows `fetch/fetch-<engine>.json`, and
@@ -305,7 +311,8 @@ diff validation-media/M3-08/C1/tables-windows.md validation-media/M3-08/C1/table
   differ between the platforms (the cache key includes the request body): a finding. Record the
   Pillow version of the script environment on both platforms (the `revsearch` envelope does not
   record it): `uv export --script skills/is-it-really-real/scripts/revsearch.py` lists it as
-  `pillow==<version>`.
+  `pillow==<version>`. That is a fresh resolution, which can differ from the cached environment
+  the run used; when the two platforms disagree, say so in the notes rather than as a finding.
   For a video it is expected: the upload copy is the first keyframe, whose bytes differ between
   ffmpeg builds.
 
@@ -318,7 +325,8 @@ as not run unless one turns up.
 For the case whose circulating copy is an edit of an original the fact-check links:
 
 - **5a, the circulating edit as subject** (already run in step 2): if the archived original is
-  matched as `edited` and archived earlier than any unedited copy, cite its row with `--target
+  matched as `edited` and archived earlier than any unedited copy, and no unedited copy is
+  `unavailable` (M3-13: a failed lookup withholds `LOCAL_EDIT`), cite its row with `--target
   H:manipulated --direction supports` (same command as 2.6, `--why` adapted). Expected: gate
   `LOCAL_EDIT`, verdict `MANIPULATED` (EVIDENCE-RULES 8.3: integrity `MANIPULATED` comes before a
   contradicted claim, so an `EARLIER_COPY` on C1 shows as a secondary finding).
@@ -388,8 +396,8 @@ skill's reading. Also note any term on the page that the table lacks and that me
     copy gave `EARLIER_COPY` instead;
   - any `OUT_OF_CONTEXT` resting on a copy that is not the picture (a wrong match) is a failure:
     look at the candidate picture under `<run>/pages/images/` before accepting it;
-  - whether the engines returned the named copy at all (the lines under `# from the
-    fact-check`).
+  - whether the engines returned the named copy at all (compare `factcheck.txt` with the
+    engines' files).
 - **Thresholds (step 2.5):** for every copy the fact-check names, class and numbers. Count the
   genuine copies (same picture by the fact-check) that are `different`, or below 30 dB with
   relation `same_size`/`scaled`, or below 28 dB with relation `similarity`, and why (mirrored, a frame or caption added,
@@ -587,12 +595,21 @@ for path in sorted((run / "timeline").glob("firstseen*.json")):  # B-099 (step 2
 print()
 print("## backlog questions (step 2.9)")
 fetches: dict = {}
-print("B-096, image URL listed on its page (yes / no / no page):")
+print(
+    "B-096, image URL listed on its page (yes / no / no page; capped: the page lists 50 of more):"
+)
 for c in match.get("candidates", []):
     path = c["fetch"]["path"]
     fetched = fetches.setdefault(path, load(run / path).get("result", {}))
     items = [i for i in fetched.get("items", []) if i.get("candidate") == c.get("candidate")]
-    pages = [i for i in items if i.get("kind") == "page"]
+    pages = [  # the candidate's own page, found as match.py finds it
+        i
+        for i in items
+        if i.get("kind") == "page"
+        and i.get("found_on") is None
+        and i.get("outcome") == "fetched"
+        and i.get("final_url")
+    ]
     urls = {c["image_url"]} | {
         u
         for i in items
@@ -600,11 +617,12 @@ for c in match.get("candidates", []):
         for u in (i.get("requested_url"), i.get("final_url"))
         if u
     }
-    listed = (
-        "no page"
-        if not pages
-        else ("yes" if urls & set(pages[0].get("image_urls") or []) else "no")
-    )
+    if not pages:
+        listed = "no page"
+    else:
+        listed = "yes" if urls & set(pages[0].get("image_urls") or []) else "no"
+        if listed == "no" and any("more image URLs" in str(n) for n in pages[0].get("notes") or []):
+            listed = "no (capped)"
     print(f"- {c['id']} {c['class']}: {listed}")
 near_dup = ("identical", "recompressed", "resized", "crop", "near_duplicate")
 by_keyframe: dict = {}

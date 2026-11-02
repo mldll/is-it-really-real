@@ -38,8 +38,14 @@ otherwise (skip with a clear warning). The implementation tasks follow from the 
    disallows the pages it would drive. Agreed?
 2. The agent's own browser tool in the person's browser, one search per engine, person present
    and consenting: allowed and documented as a fallback, or left out because it is still
-   automated access?
+   automated access? If allowed, how does the explicit upload opt-in (CLAUDE.md rule 7,
+   ADR-0014 decision 4) apply to an upload the agent makes through that tool, where no script
+   flag is involved?
 3. Yandex Cloud `searchByImage` as a third API (I-006): take up, or stay parked?
+
+## Interface
+
+An ADR in `docs/decisions/` and `ready` specs for the implementation tasks it names; no code.
 
 ## Deliverables
 

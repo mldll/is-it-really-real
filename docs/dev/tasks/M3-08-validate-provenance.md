@@ -95,8 +95,9 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
 - Backlog items due by M3-08 (B-096 to B-102) were not in the first runbook. The maintainer
   decided on 2026-11-02:
   - B-097, B-101, B-102 and the `LOCAL_EDIT` part of B-100 are fixed before the run (M3-13);
-  - B-096, B-098, B-099 are measured in the run (step 2.9) and decided after it;
-  - the `EARLIER_COPY` part of B-100 is decided after the run. A predicate does not see the
+  - B-096, B-098, B-099 are measured in the run (step 2.9) and decided in M4-00 with those
+    numbers;
+  - the `EARLIER_COPY` part of B-100 is decided in M4-00 too. A predicate does not see the
     board's time claims (I9), so it needs a board-level check or an I9 change.
 - Reverse search without manual steps: manual mode is acceptable for this validation only. The
   design for the finished skill is M3-14 [ARCH].
@@ -107,7 +108,15 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
 
 ## Follow-ups
 
-- Runbook review (2026-11-02): all blocking and non-blocking findings were applied to the
-  runbook before merge; none left open.
-- After the run: decide B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 with the step
-  2.9 numbers (one ADR).
+- Runbook review (2026-11-02, first round): all blocking and non-blocking findings were applied
+  to the runbook before merge.
+- Runbook review (2026-11-02, second round, with M3-12 to M3-14 planned): two blocking findings
+  in the M3-13 spec (a copy listed twice must not count as a tie for B-101; the B-100 guard
+  must not depend on the `LOCAL_EDIT` tag, which B-102 can withhold) and the non-blocking ones
+  were applied before merge. Notes for M3-12 (record defaults, evidence-auditor run) are in
+  its PR.
+- After the run (M4-00): decide B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 with
+  the step 2.9 numbers (one ADR); also whether a fetched image cited directly as a file should
+  count with its candidate (M3-13 leaves it apart).
+- Before the run: re-run the `windows` workflow on the `main` that has M3-12 and M3-13, and
+  link it in the runbook.
