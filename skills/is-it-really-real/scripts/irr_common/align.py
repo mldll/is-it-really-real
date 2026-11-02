@@ -61,10 +61,11 @@ class Geometry:
     """How the candidate maps into the subject's pixels. `matrix` is the 2x3 affine transform
     (candidate pixel -> subject pixel), `overlap` the share of the larger picture covered by
     the smaller (in subject pixels), `covers_subject` whether the subject lies inside the
-    candidate. The candidate is the subject turned by `quarter_turns` (0-3) quarter turns
-    counter-clockwise and then, if `mirrored`, mirrored left to right; when either is set, the
-    other fields describe the candidate turned and mirrored back. A geometry says the pictures
-    can be laid over each other, not that they agree."""
+    candidate. `quarter_turns` (0-3) and `mirrored` give the candidate's orientation relative to
+    the subject: it lies over the subject turned by that many quarter turns counter-clockwise
+    and then, if `mirrored`, mirrored left to right. They do not say which copy was turned or
+    mirrored. When either is set, the other fields describe the candidate turned and mirrored
+    back. A geometry says the pictures can be laid over each other, not that they agree."""
 
     relation: Relation
     matrix: NDArray[np.float64]
@@ -407,11 +408,16 @@ def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | 
     mirrored left to right (turned upright too, if needed): recycled copies are often
     republished that way (M3-12, ADR-0016 section 1). A turned or mirrored attempt is used only
     when it lays the pictures over each other, so a pair that aligns as it is never changes, and
-    an unrelated picture gains nothing from the extra attempts but their time.
+    an unrelated picture gains nothing from the extra attempts but their time. Of the attempts
+    that lay over, the one with the smallest flagged area wins (then the higher unflagged PSNR,
+    then turned before mirrored): a mirror of a nearly symmetric picture can also lay over
+    turned by 180 degrees with one region flagged, and that region is the orientation, not an
+    edit (M3-12 audit).
     """
     direct = _align_upright(subject, candidate)
     if _lays_over(direct):
         return direct
+    found: list[tuple[Geometry, Comparison]] = []
     for mirrored in (False, True):
         base = np.ascontiguousarray(candidate[:, ::-1]) if mirrored else candidate
         turns = _quarter_turns(subject, base)
@@ -421,8 +427,13 @@ def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | 
         pair = _align_upright(subject, upright)
         if pair is not None and _lays_over(pair):
             geo, cmp = pair
-            return replace(geo, quarter_turns=turns or 0, mirrored=mirrored), cmp
-    return direct
+            found.append((replace(geo, quarter_turns=turns or 0, mirrored=mirrored), cmp))
+    if not found:
+        return direct
+    best = min(
+        range(len(found)), key=lambda n: (found[n][1].area, -found[n][1].psnr_unflagged_db, n)
+    )
+    return found[best]
 
 
 def _align_upright(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | None:

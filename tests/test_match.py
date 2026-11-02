@@ -476,9 +476,19 @@ def test_a_body_that_is_not_an_image_or_too_large_is_undecodable(
 
 def test_two_runs_give_the_same_result(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
     run = make_run(tmp_path, media.camera, capsys)
+    turned = tmp_path / "turned.jpg"
+    with Image.open(media.recompressed) as img:
+        img.convert("RGB").transpose(Image.Transpose.ROTATE_90).save(turned, "JPEG", quality=95)
     items = [
         image_item(run, path)
-        for path in (media.crop_rotated, media.edited, media.resized, media.stretched_blur)
+        for path in (
+            media.crop_rotated,
+            media.edited,
+            media.resized,
+            media.stretched_blur,
+            media.mirrored,  # the mirrored retry (M3-12)
+            turned,  # the quarter-turn retry (M3-12)
+        )
     ]
     rel = fetch_output(run, items)
     first = result_of(run_match(run, capsys, rel)).model_dump()
@@ -496,6 +506,8 @@ def test_help_says_what_a_class_does_not_mean(capsys: Any) -> None:
     text = " ".join(out.split())
     assert "edited says the two pictures differ in one region, not which one was changed" in text
     assert "different does not prove the candidate is unrelated" in text
+    assert "a mirrored or heavily cropped copy can land there" not in text  # M3-12
+    assert "not which one was turned or mirrored" in text
 
 
 def test_missing_opencv_is_exit_3(

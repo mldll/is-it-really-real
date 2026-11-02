@@ -31,7 +31,8 @@ M3-08 run, so that the run measures the fixed behaviour.
 ## Interface
 
 - A similarity transform is accepted when its rotation is within `MAX_ROTATION_DEG` (2 degrees)
-  of 0, 90, 180 or -90 degrees. `rotation_deg` keeps the measured angle (for example 179.98).
+  of 0, 90, 180 or -90 degrees. As built, `rotation_deg` is the angle left after the candidate
+  is turned upright (at most 2 degrees); the turn itself is `quarter_turns`.
 - When the direct attempt gives no aligned pair (`align_pair` returns None, or a comparison that
   is not aligned), the candidate mirrored left to right is tried the same way. A mirrored result
   is used only when it aligns; then `Geometry.mirrored` is True. The direct attempt is always
@@ -75,17 +76,48 @@ Other angles beyond 2 degrees of a quarter turn; perspective changes; any thresh
   `test_turned_copies_get_the_class_of_their_upright_copy`, and the mirrored fixture is now
   `recompressed`). Gate tags do not change: every such class is a near-duplicate class.
 - **Record compatibility.** `Alignment.quarter_turns` (0) and `Alignment.mirrored` (False) have
-  defaults, so records written before this task still validate; `irr.match/1` stays major 1
-  (`docs/SCRIPT-CONTRACT.md`: an added field with a default is not a breaking change).
+  defaults, so records written before this task still validate. Nothing that read a record
+  before breaks, so this is not a breaking change in the sense of `docs/SCRIPT-CONTRACT.md` and
+  `irr.match/1` stays major 1.
+- **Fixtures.** Turned and mirrored copies are made inside the tests from the existing fixtures
+  (Pillow `transpose`, `np.rot90`), not added to `make_fixtures.py`: one line each, and no new
+  file in the session fixture set.
 - **Evidence-auditor.** Turned and mirrored copies now get near-duplicate classes, so they can
   give `NEAR_DUP` and `EARLIER_COPY` and become the earliest copy; the auditor runs on this
   change (runbook review, 2026-11-02).
 - **When the extra attempts run.** Only when the candidate as it is does not lay over the
   subject (no relation, more than 50 % flagged, or unflagged PSNR below 28 dB, the lowest PSNR
-  any aligned class accepts). So results for pairs that align today are unchanged. An unrelated
-  candidate costs two more ORB estimates (as it is and mirrored), plus an alignment for each
-  quarter turn ORB reports.
+  any aligned class accepts), so results for pairs that align today are unchanged. An unrelated
+  candidate then costs about four ORB estimates per subject picture instead of one (the quarter
+  turn estimate and the similarity inside each retry, as it is and mirrored), plus a block
+  comparison for each retry ORB lays over.
+- **Choosing among retries (evidence-auditor, real gap fixed).** Of the retries that lay over,
+  the one with the smallest flagged area wins, then the higher unflagged PSNR, then turned
+  before mirrored. Taking the first one made a pure mirror of a nearly symmetric picture (a
+  reflection in water) `edited` through a 180-degree turn: one region flagged, which is the
+  orientation, not an edit, and `LOCAL_EDIT` followed.
 
 ## Outcome
 
+- Built as specified, with the as-built deviations under "Decisions": classes of the upright
+  copy, `quarter_turns`, and the best of several retries.
+- Evidence-auditor: one real gap, fixed (see "Decisions"); `tests/adversarial/test_match_m3_12_attacks.py`
+  holds 37 attacks that failed and 3 strict xfails for the maintainer, listed under "Follow-ups".
+- Reviewer: one blocking finding fixed (the determinism test now runs a mirrored and a turned
+  copy); its non-blocking notes applied.
+
 ## Follow-ups
+
+Rule questions for the maintainer (strict xfails in `tests/adversarial/test_match_m3_12_attacks.py`),
+to decide in M4-00 with the M3-08 numbers:
+
+- A pure mirror of a picture that is symmetric left to right with one detail on its middle line
+  lays over as it is with one region: `edited` (pixels cannot tell "mirrored" from "that region
+  edited"); the retries never run for it.
+- A mirrored copy can be the earliest copy, so a credited original gives `ORIGIN_TRACED` and
+  `AUTHENTIC` to a subject that is its mirror image; no gate reads `mirrored`.
+- Low-contrast pictures (fog, dusk) of different scenes reach 30 dB (already upright; the
+  mirrored retry adds the opposite orientation), so `EARLIER_COPY` can rest on a different photo.
+
+Also noted by the reviewer: a nearly symmetric picture whose mirror lays over as it is with one
+region stays `edited` (the first question above); M3-08 records any such case.

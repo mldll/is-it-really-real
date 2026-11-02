@@ -47,10 +47,10 @@ class Alignment(BaseModel):
     """How the candidate lies over the subject. `scale` maps candidate to subject pixels,
     `overlap` is the share of the larger picture the smaller covers, `covers_subject` whether
     the subject lies inside the candidate, `psnr_db` the luminance PSNR over the overlap (over
-    its unflagged blocks for `edited`). The candidate is the subject turned by `quarter_turns`
-    quarter turns counter-clockwise and then, if `mirrored`, mirrored left to right (M3-12);
-    the other fields describe it turned and mirrored back, so its class is that of an upright
-    copy. Rounded: 4 decimals, angles and dB 2."""
+    its unflagged blocks for `edited`). `quarter_turns` (counter-clockwise) and `mirrored` give
+    the candidate's orientation relative to the subject (M3-12), not which copy was turned or
+    mirrored; the other fields describe it turned and mirrored back, so its class is that of an
+    upright copy. Rounded: 4 decimals, angles and dB 2."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
