@@ -1,6 +1,6 @@
 # M3-08: [MAINTAINER] Live validation on published out-of-context cases
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M3-07, M3-05
 - Read first: `docs/dev/validation/README.md`, `docs/dev/WORKFLOW.md` ("Windows check",
@@ -60,6 +60,25 @@ variant).
 Changing thresholds (a rules change for the next milestone kickoff, with these numbers).
 
 ## Decisions
+
+- Runbook: `docs/dev/validation/M3-08-validate-provenance.md`, prepared 2026-11-02.
+- The Linux run replays the Windows run's HTTP cache offline (`IRR_OFFLINE=1`,
+  `IRR_HTTP_FIXTURES` pointing at `irr-runs/.irr-cache/`) in the network-less container of
+  `docs/dev/validation/README.md`, so both platforms see the same web answers; a live second run
+  would compare two moments of changing pages and archives. Responses that are not cached (4xx
+  other than 404 and 410, 5xx) are expected offline misses there. The container image warms up
+  every M3 script (`match.py` needs OpenCV), not only the README's three.
+- Cases are chosen by the maintainer from published fact-checks by the criteria in the
+  runbook's input table (a named earlier copy with a URL and a date; at least a crop, an old
+  page, a video and an edited picture); the runbook names no fact-checks itself.
+- `fetch.py` downloads only image URLs given in the import list, so the runbook asks for
+  `PAGE_URL<TAB>IMAGE_URL` lines and lists the fact-check's named copies under a comment when
+  no engine returned them (so engine recall is recorded too).
+- Two read-only helpers are given inline in the runbook (not committed as code): one prints a
+  run's match, timeline and evidence rows, one records the CDX queries `firstseen.py` sends
+  (checked against `cases/ooc-0001/recorded/`: same cache key) and one TinEye answer through
+  `HttpClient(record_dir=...)`. Recordings stay under `irr-runs/recordings/` until a task adds
+  tests that read them.
 
 ## Outcome
 
