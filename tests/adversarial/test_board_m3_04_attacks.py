@@ -679,9 +679,9 @@ def test_the_earliest_copy_carries_its_own_pages_statements_only(
 
 
 def test_a_firstseen_candidate_and_its_fetch_item_count_once(env: Env) -> None:
-    """Attack (section 5 grouping, B-065: one candidate cited through several schemas counts
-    once): b.jpg cited as `computed` on its firstseen entry and as `observed` on the page item
-    it came from adds up (ln 20 + ln 3), so one picture on one page counts as two sources."""
+    """Holds since ADR-0018 (B-097; section 5 grouping, B-065): b.jpg cited as `computed` on
+    its firstseen entry and as `observed` on the page item it came from is one group (fetch
+    items count in the `irr.match/1` group), so only ln 20 counts."""
     add(env.run, file=env.timeline, pointer=env.at("b.jpg"), strength=20.0)
     items = json.loads((env.run.path / env.fetch).read_text(encoding="utf-8"))["result"]["items"]
     index = next(i for i, it in enumerate(items)

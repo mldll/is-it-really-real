@@ -3,8 +3,9 @@
 - Status: accepted
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
-- Amended: 2026-11-02 by ADR-0018 (sections 2 and 3: ties for the earliest copy, `LOCAL_EDIT`
-  after a failed lookup, `ORIGIN_TRACED` from a record that shows a later edit)
+- Amended by: [ADR-0018](0018-provenance-rule-fixes.md), 2026-11-02 (M3-13; sections 2 and 3:
+  ties for the earliest copy, `LOCAL_EDIT` after a failed lookup, `ORIGIN_TRACED` from a record
+  that shows a later edit)
 
 ## Context
 
@@ -104,6 +105,9 @@ example an outpainted border) can give `EARLIER_COPY` but is never the earliest 
 `ORIGIN_TRACED` or `ORIGIN_AI` speak about.
 
 ### 3. Tags
+
+(Amended by ADR-0018: no `LOCAL_EDIT` while a near-duplicate copy is `unavailable`; no
+`ORIGIN_TRACED` from a record that shows a later edit.)
 
 - **`NEAR_DUP`** (`irr.match/1` and `irr.firstseen/1`, pointer `/result/candidates/<i>`): the
   candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop`

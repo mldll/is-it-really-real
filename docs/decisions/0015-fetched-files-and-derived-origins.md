@@ -3,8 +3,9 @@
 - Status: accepted
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
-- Amended: 2026-11-02 by ADR-0018 (section 3: an image fetch item of a candidate whose page was
-  fetched takes the page's origin; `irr.fetch/1` counts in the `irr.match/1` group)
+- Amended by: [ADR-0018](0018-provenance-rule-fixes.md), 2026-11-02 (M3-13; section 3: an image
+  fetch item of a candidate whose page was fetched takes the page's origin; `irr.fetch/1` counts
+  in the `irr.match/1` group)
 
 ## Context
 
@@ -90,7 +91,8 @@ declared origins, ADR-0011 decision 6):
   item** (joined by the candidate's key: the `irr.revsearch/1` envelope's sha256 and the
   candidate ID, within one `irr.fetch/1` envelope), never a URL typed in an import list and never the image's
   host (a CDN such as `twimg.com` is not the publisher); a candidate whose page was not fetched
-  resolves to None.
+  resolves to None. (Amended by ADR-0018: an image fetch item of a candidate takes the origin of
+  the candidate's own fetched page, and `irr.fetch/1` counts in the `irr.match/1` group.)
 - An item citing a schema with a resolver at a pointer where it returns None (the whole result,
   a field inside a candidate, a candidate without a fetched page) is **refused**, whatever its
   kind: an agent-typed origin there would count as an independent source.

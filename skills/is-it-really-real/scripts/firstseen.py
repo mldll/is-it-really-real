@@ -309,10 +309,7 @@ def tie(candidates: Sequence[TimelineCandidate]) -> bool:
     ]
     if not eligible:
         return False
-    first = min(eligible, key=lambda c: (c.archived_at or "", _number(c.id)))
-    return any(
-        _copy_key(c) != _copy_key(first) for c in eligible if c.archived_at == first.archived_at
-    )
+    return earliest(candidates) is None
 
 
 def make_client(run: RunDir, offline: bool) -> HttpClient:
@@ -382,7 +379,7 @@ def summary_lines(doc: Envelope[FirstseenResult]) -> list[str]:
     if result.earliest is not None:
         lines.append(f"earliest copy: {result.earliest.candidate} {result.earliest.archived_at}")
     elif tie(result.candidates):
-        lines.append("earliest copy: none (different copies archived at the same time)")
+        lines.append("earliest copy: none (tie: different copies archived at the same time)")
     else:
         lines.append("earliest copy: none archived (that does not mean the picture is new)")
     lines.append("note: archived_at is when an archive stored the bytes (URLs are untrusted)")
@@ -397,7 +394,8 @@ def build_parser() -> argparse.ArgumentParser:
             "the earliest capture of the candidate image URL whose content digest equals the "
             "fetched bytes (the only time the gates use); the earliest capture of its page, the "
             "page's declared publication date, and its credits and AI statements are shown. "
-            "Picks the earliest archived copy that shows the whole subject. Writes "
+            "Picks the earliest archived copy that shows the whole subject; none when different "
+            "copies (page, image URL or statements) tie for it. Writes "
             "timeline/firstseen-<sha8>.json."
         ),
         epilog=(
@@ -405,6 +403,8 @@ def build_parser() -> argparse.ArgumentParser:
             "the picture was taken or first published; the earliest copy is the earliest in the "
             "archive, not necessarily the original. An empty result does not mean the picture is "
             "new: the archive may never have stored it, or could not be asked (unavailable). "
+            "No earliest copy can also mean a tie (one image embedded on several pages ties by "
+            "construction), not that nothing was archived. "
             "Requests are spaced one second apart per host; on CDX failures the availability API "
             "gives page captures only. Exit codes: 2 a --match file that is not a recorded "
             "irr.match/1 output of this run, changed fetch outputs, fetch outputs made with "

@@ -9,7 +9,7 @@ purpose, and its reason names it as an `[ARCH]` question for the maintainer; eve
 an attack that failed ("Holds.").
 
 Known questions are not re-reported: B-096 (an image joined to any page by the candidate key),
-B-097 (one candidate in two groups), B-098 (keyframes in merge links) and B-099 (the earliest
+B-098 (keyframes in merge links) and B-099 (the earliest
 copy depends on which fetch outputs the agent passes to `match.py`, which also steers
 `LOCAL_EDIT`, `ORIGIN_TRACED` and `ORIGIN_AI`).
 
@@ -347,10 +347,11 @@ def test_a_tie_for_the_earliest_copy_does_not_follow_the_import_order(
              [page_item(ref(i), pages[name][1], **pages[name][2])])  # type: ignore[arg-type]
             for i, name in enumerate(names, start=1)
         ]  # fmt: skip
-        _, rel, _ = timeline(run, copies, FakeArchive(),
-                             {"a.jpg": "20190501120000", "b.jpg": "20190501120000"})  # fmt: skip
+        _, rel, doc = timeline(run, copies, FakeArchive(),
+                               {"a.jpg": "20190501120000", "b.jpg": "20190501120000"})  # fmt: skip
         found.append(tags_at(run, rel, "/result/earliest", "H:authentic"))
-    assert found[0] == found[1], found
+        assert doc["result"]["earliest"] is None  # ADR-0018: different copies tie
+    assert found[0] == found[1] == frozenset(), found
 
 
 class FlakyArchive(FakeArchive):
@@ -650,10 +651,10 @@ def test_a_tie_after_the_earliest_copy_changes_nothing(gate_run: RunDir) -> None
 def test_an_unavailable_copy_that_is_not_a_near_duplicate_does_not_withhold_local_edit(
     gate_run: RunDir,
 ) -> None:
-    """B-102 counts only near-duplicate copies: an unrelated picture whose lookup failed says
+    """B-102 counts only near-duplicate copies: another edited variant whose lookup failed says
     nothing about an unedited copy archived earlier."""
     cands = [candidate("M1", "edited", "2011-01-01T00:00:00Z"),
-             candidate("M2", "different", None, archive_status="unavailable")]  # fmt: skip
+             candidate("M2", "edited", None, archive_status="unavailable")]  # fmt: skip
     found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
                      pointer="/result/candidates/0", target="H:manipulated",
                      family="firstseen")  # fmt: skip
@@ -675,3 +676,20 @@ def test_a_failed_lookup_does_not_switch_off_the_later_edit_guard(gate_run: RunD
                            target="H:authentic", family="firstseen")  # fmt: skip
     assert C.LOCAL_EDIT not in at_edit.tags
     assert C.ORIGIN_TRACED not in at_earliest.tags
+
+
+def test_one_image_on_two_pages_ties_by_construction(gate_run: RunDir) -> None:
+    """ADR-0018 decision 3, consequence: `archived_at` belongs to the image URL, so one image
+    embedded on two pages (a wire photo, an embed) always ties; with different pages and
+    statements the record has no earliest copy, hence neither ORIGIN_TRACED nor ORIGIN_AI.
+    Measured in M3-08 step 2.9 and revisited in M4-00."""
+    shared = "https://cdn.example.org/wire.jpg"
+    cands = [candidate("M1", "recompressed", T2019, image_url=shared, attributions=[CREDIT]),
+             candidate("M2", "recompressed", T2019, image_url=shared,
+                       page_url="https://b-site.org/p")]  # fmt: skip
+    timeline_cands = [TimelineCandidate.model_validate(c) for c in cands]
+    assert firstseen.earliest(timeline_cands) is None
+    found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
+                     pointer="/result/earliest", target="H:authentic",
+                     family="firstseen")  # fmt: skip
+    assert found.tags == frozenset()

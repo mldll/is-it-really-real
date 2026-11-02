@@ -27,9 +27,11 @@ wait for the M3-08 run.
 ## Decision
 
 1. **One picture counts once (B-097).** Items citing `irr.fetch/1` count in the `irr.match/1`
-   group (with `irr.firstseen/1`). An image item of a candidate whose page item in the same
-   fetch output has a final URL has the origin `domain:` of that page, as its match and
-   firstseen rows have; without a fetched page it keeps the image host's domain.
+   group (with `irr.firstseen/1`). An image item of a candidate has the origin `domain:` of
+   the candidate's own page item in the same fetch output, found as `match.py` finds it (kind
+   `page`, outcome `fetched`, `found_on` null, with a final URL), as its match and firstseen
+   rows have. Without such a page item, or when that page's final URL has no registrable
+   domain (then its match row is refused anyway), it keeps the image host's domain.
 2. **No `ORIGIN_TRACED` from a record that shows a later edit (B-100, `LOCAL_EDIT` part).**
    `/result/earliest` gives no `ORIGIN_TRACED` when the record shows a later edit: an `edited`
    candidate with an `archived_at` and no near-duplicate candidate archived earlier. This reads
@@ -46,8 +48,12 @@ wait for the M3-08 run.
 ## Consequences
 
 - An agent cannot double a source by citing the fetch item beside the match row.
-- A tie, rare in practice (two copies archived in the same second), now costs the origin tags;
-  the timeline rows themselves are unchanged.
+- A tie costs the origin tags; the timeline rows themselves are unchanged. Ties are not rare:
+  `archived_at` belongs to the image URL, so one image embedded on several pages (a wire photo,
+  an embed) ties by construction, and with different pages or statements its record has no
+  earliest copy, hence neither `ORIGIN_TRACED` nor `ORIGIN_AI`. M3-08 step 2.9 counts these
+  ties; M4-00 revisits the rule with those numbers (the alternative below, "AI wins", keeps the
+  tags).
 - A CDX outage or rate limit now also withholds `LOCAL_EDIT` until the lookups succeed (run
   `firstseen.py` again); with it, a `C2PA_CAPTURE` + `LOCAL_EDIT` conflict (EVIDENCE-RULES 8.1)
   cannot show until then either.

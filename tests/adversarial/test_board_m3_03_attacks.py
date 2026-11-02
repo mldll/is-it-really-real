@@ -429,11 +429,11 @@ def test_merged_sites_count_once(env: Env) -> None:
 
 @pytest.mark.parametrize("fetch_item", ["image", "page"])
 def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> None:
-    """Attack (section 5 grouping, B-065: one candidate cited through several schemas counts
-    once): the candidate a.jpg is cited as `computed` on its match record and as `observed` on
-    the fetch item it came from (its image item, origin `domain:cdn.example.org`, or its page
-    item, origin `domain:site-a.com` but label `schema:irr.fetch/1`). Both are accepted and add
-    up, so one picture on one page counts as two sources."""
+    """Holds since ADR-0018 (B-097; section 5 grouping, B-065: one candidate cited through
+    several schemas counts once): the candidate a.jpg is cited as `computed` on its match record
+    and as `observed` on the fetch item it came from (its image item, which now takes its page's
+    origin, or its page item). Fetch items count in the `irr.match/1` group, so the two items
+    are one group and only the stronger counts."""
     add(env.run, file=env.record, pointer=env.at("a.jpg"), strength=20.0)
     items = json.loads((env.run.path / env.fetch).read_text(encoding="utf-8"))["result"]["items"]
     index = next(
@@ -452,7 +452,7 @@ def test_a_fetched_image_takes_its_candidates_page_origin_only_from_that_page() 
     found as match.py finds it (`_page_urls`); otherwise it keeps the image host's domain."""
     cand = {"revsearch_sha256": "0" * 64, "id": "K1"}
     image = {"kind": "image", "final_url": "https://cdn.example.org/a.jpg", "candidate": cand}
-    page = {"kind": "page", "found_on": None, "outcome": "fetched",
+    page: dict[str, object] = {"kind": "page", "found_on": None, "outcome": "fetched",
             "final_url": "https://www.site-a.com/story", "candidate": cand}  # fmt: skip
 
     def origin(*items: dict[str, object]) -> str | None:
@@ -463,7 +463,7 @@ def test_a_fetched_image_takes_its_candidates_page_origin_only_from_that_page() 
     assert origin() == "domain:example.org"  # no page fetched
     assert origin({**page, "found_on": "https://www.site-a.com/story"}) == "domain:example.org"
     assert origin({**page, "outcome": "http_error", "final_url": None}) == "domain:example.org"
-    other = {**page, "candidate": {"revsearch_sha256": "0" * 64, "id": "K2"}}
+    other: dict[str, object] = {**page, "candidate": {"revsearch_sha256": "0" * 64, "id": "K2"}}
     assert origin(other) == "domain:example.org"  # another candidate's page
 
 
