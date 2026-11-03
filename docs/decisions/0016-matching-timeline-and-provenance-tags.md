@@ -3,9 +3,6 @@
 - Status: accepted
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
-- Amended by: [ADR-0018](0018-provenance-rule-fixes.md), 2026-11-02 (M3-13; sections 2 and 3:
-  ties for the earliest copy, `LOCAL_EDIT` after a failed lookup, `ORIGIN_TRACED` from a record
-  that shows a later edit)
 
 ## Context
 
