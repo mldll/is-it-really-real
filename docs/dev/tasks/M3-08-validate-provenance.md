@@ -3,6 +3,7 @@
 - Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M3-07, M3-05; the run also waits for M3-12 and M3-13 (maintainer, 2026-11-02)
+  and M3-18 (maintainer, 2026-11-03)
 - Read first: `docs/dev/validation/README.md`, `docs/dev/WORKFLOW.md` ("Windows check",
   "Real-data validation"), ADR-0014, ADR-0016, `docs/VALIDATION.md` (M2 Intake)
 
@@ -103,6 +104,33 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
   design for the finished skill is M3-14 [ARCH].
 - The maintainer runs the validation from `main` after M3-12 and M3-13 merge. This runbook PR is
   merged first, as `docs/dev/WORKFLOW.md` asks.
+- Re-check of the inputs (2026-11-03, local, `main` at 080ea40 with M3-12 and M3-13):
+  - Both turned copies now align: `crop`, 51.9 dB and, against the fact-check's own cut of the
+    subject, 28.2 dB.
+  - Genuine named copies still fell under the thresholds for two reasons in step 2 of
+    ADR-0016 section 1:
+    - resampling: a small copy compared with an original 5 to 7 times larger aliases in the
+      warp, 25.6 and 26.4 dB;
+    - tone: renderings of the same photo with other tones, 12.5 and 27.8 dB.
+  - As prepared, at most one of the cases would reach `OUT_OF_CONTEXT`.
+  - The maintainer decided to fix both before the run (M3-18; approved 2026-11-03): an
+    area-reduced and a tone-mapped fallback, with safeguards from two review rounds. Pairs
+    classed today keep their class, and neither fallback gives `edited`. A prototype gives
+    30.3-35.7 dB on those copies.
+- Inputs changed on 2026-11-03 (maintainer):
+  - one of the cases now uses the circulating post's own file as its subject, instead of the
+    fact-check's cut of it;
+  - a sixth case was added (an iconic photo reused for a 2025 protest; it measures engine
+    recall and the archive cost, since its named copy was never archived).
+  - Other candidates were dropped:
+    - an original whose page `robots.txt` closes to the project;
+    - a face edit of a private person;
+    - a video;
+    - a fact-check site that refuses the fetch.
+- Windows check: the `windows` run on `main` at 080ea40 (2026-11-03) was red. A test found a
+  key fragment (`abc`) inside a SHA-256 by chance; the key was not leaked. The fix is on
+  `fix/vision-key-test-fragments` (PR #72), merged before the run. The run is repeated after
+  M3-18 merges.
 
 ## Outcome
 
@@ -118,5 +146,5 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
 - After the run (M4-00): decide B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 with
   the step 2.9 numbers (one ADR); also whether a fetched image cited directly as a file should
   count with its candidate (M3-13 leaves it apart).
-- Before the run: re-run the `windows` workflow on the `main` that has M3-12 and M3-13, and
-  link it in the runbook.
+- Before the run: re-run the `windows` workflow on the `main` that has M3-12, M3-13, M3-18 and
+  the key-fragment test fix, and link it in the runbook.

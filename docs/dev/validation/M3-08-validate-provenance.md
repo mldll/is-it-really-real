@@ -3,8 +3,12 @@
 - Status: ready
 - Prepared by: Claude, 2026-11-02
 - Run by: (maintainer, date)
-- Windows check: `windows` workflow on `main` at `e04afe8`:
-  [run 20](https://github.com/mldll/is-it-really-real/actions/runs/41439518089), green.
+- Windows check: re-run on the `main` that has M3-18 (Claude links it here). Earlier runs: `main`
+  at `e04afe8`, [run 20](https://github.com/mldll/is-it-really-real/actions/runs/41439518089),
+  green; `main` at `080ea40`,
+  [run 21](https://github.com/mldll/is-it-really-real/actions/runs/41684469114), red on a test
+  defect (a key fragment found inside a digest by chance); the fix (PR #72) is merged before
+  the run.
 
 ## Purpose
 
@@ -31,11 +35,15 @@ Changing a threshold is out of scope: the numbers go to M4-00 (or a rules task) 
 
 ## Prerequisites
 
-- The repository at `main` with M3-12 (quarter turns and mirrors in `match.py`) and M3-13 (the
-  provenance rule fixes B-097, B-100, B-101, B-102) merged, on the Windows machine, `uv sync`
-  run once. exiftool and ffmpeg installed as in M2-08 (`doctor.py` exits 0). The `windows`
-  workflow re-run on that `main` and linked under "Windows check" above (Claude triggers it
-  after M3-13 merges).
+- The repository at `main` on the Windows machine, with `uv sync` run once and these merged:
+  - M3-12: quarter turns and mirrors in `match.py`;
+  - M3-13: the provenance rule fixes B-097, B-100, B-101, B-102;
+  - M3-18: area resampling and a tone-mapped fallback in `match.py`;
+  - PR #72: the key-fragment test fix (the `windows` workflow is red without it).
+
+  exiftool and ffmpeg installed as in M2-08 (`doctor.py` exits 0). The `windows` workflow
+  re-run on that `main` and linked under "Windows check" above (Claude triggers it after
+  M3-18 merges).
 - Network on the Windows machine. The Wayback Machine (`web.archive.org`) must be reachable:
   open <https://web.archive.org/cdx/search/cdx?url=example.com&limit=1&output=json> in a
   browser; it should show a small JSON list.
@@ -115,7 +123,8 @@ uv run skills/is-it-really-real/scripts/revsearch.py links --run <run>
 
 It prints `file to upload (no metadata): search/upload/<sha8>.jpg` and the engines' pages.
 Upload **that** file (inside `<run>`), not the subject, to Google Lens, Bing Visual Search,
-Yandex Images and TinEye in a browser. For a video, it is the first keyframe.
+Yandex Images (where it is reachable) and TinEye in a browser. For a video, it is the first
+keyframe.
 
 **2.3 Results files.** One file per engine in the case folder, `<case>/google-lens.txt`,
 `<case>/bing.txt`, `<case>/yandex.txt`, `<case>/tineye.txt`, and one more,
