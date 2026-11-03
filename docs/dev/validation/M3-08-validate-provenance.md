@@ -404,8 +404,8 @@ skill's reading. Also note any term on the page that the table lacks and that me
   relation `same_size`/`scaled`, or below 28 dB with relation `similarity`, and why (mirrored, a frame or caption added,
   heavy crop, colour filter, a video thumbnail). Note the PSNR of genuine copies to see how far
   they sit above the thresholds, and any unrelated picture classed above `different` (a false
-  match). A copy turned by a quarter turn or mirrored is aligned since M3-12 (`rotation_deg`
-  near 90, 180 or -90, `mirrored` true): record each one, and any such genuine copy still
+  match). A copy turned by a quarter turn or mirrored is aligned since M3-12 (`quarter_turns`
+  1-3, `mirrored` true): record each one, and any such genuine copy still
   `different`.
 - **Backlog questions (step 2.9):**
   - B-096: rows whose image URL is not listed in their page's `image_urls`, for genuine copies
@@ -559,16 +559,16 @@ verdict = load(run / "report" / "verdict.json").get("result", {})
 
 print("## match.py (threshold table)")
 print(
-    "| id | class | relation | rotation | mirrored | PSNR dB | inliers | overlap | covers"
+    "| id | class | relation | rotation | turns | mirrored | PSNR dB | inliers | overlap | covers"
     " | local diff area | pHash | dHash | keyframe | image URL |"
 )
-print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for c in match.get("candidates", []):
     a = c.get("alignment") or {}
     d = c.get("local_difference") or {}
     print(
         f"| {c['id']} | {c['class']} | {cell(a.get('relation'))} | {cell(a.get('rotation_deg'))} "
-        f"| {cell(a.get('mirrored'))} | {cell(a.get('psnr_db'))} "
+        f"| {cell(a.get('quarter_turns'))} | {cell(a.get('mirrored'))} | {cell(a.get('psnr_db'))} "
         f"| {cell(a.get('inliers'))} | {cell(a.get('overlap'))} | {cell(a.get('covers_subject'))} "
         f"| {cell(d.get('area'))} | {cell(c.get('phash_distance'))} | {cell(c.get('dhash_distance'))} "
         f"| {cell(c.get('keyframe'))} | {c['image_url'][:100]} |"

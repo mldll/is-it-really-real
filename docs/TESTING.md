@@ -37,7 +37,8 @@ with AI-generation metadata, an image without metadata, and a short video (when 
 present). Tests assert properties, not byte-exact hashes, because encoders differ across
 library versions. For `match.py` (M3-03) the set adds a crop of half the area rotated by 1
 degree, a +5 brightness shift, a flat grey PNG and its quality-60 JPEG, a blurred copy stretched
-to 90 % height (hashes close, no alignment: `near_duplicate`) and a mirrored copy; each lies far
+to 90 % height (hashes close, no alignment: `near_duplicate`) and a mirrored copy (aligned
+mirrored back since M3-12; the tests also turn copies by quarter turns); each lies far
 from the ADR-0016 thresholds (PSNR margins of several dB, the 128 px paste exactly 2.08 % of the
 picture on the block grid), so OpenCV builds on other platforms give the same classes.
 

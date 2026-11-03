@@ -3,6 +3,8 @@
 - Status: accepted
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
+- Amended: 2026-11-02 (M3-12, approved by the maintainer in the M3-08 review): quarter turns and
+  mirrored copies in section 1, step 1
 
 ## Context
 
@@ -43,6 +45,18 @@ the smaller), or `similarity` (a similarity transform, rotation at most 2°, fou
 and RANSAC with at least 25 inliers, mapping one picture into the other; the smaller covers at
 least 20 % of the larger's area). The output records whether the candidate covers the whole
 subject (`covers_subject`: the subject lies inside the candidate) or only part of it.
+
+**Turned and mirrored copies** (amendment, M3-12). Recycled pictures are often republished
+turned by a quarter turn or mirrored: two of the five copies that fact-checks named, found while
+preparing M3-08, were turned by 90 or 180 degrees. When step 1 does not lay the candidate over
+the subject (no relation, or more than 50 % flagged, or a PSNR of the unflagged blocks below
+28 dB), the candidate is tried again: turned upright when the ORB transform shows it turned by a
+quarter turn (within the same 2°), then mirrored left to right (and turned upright if needed).
+An attempt is used only when it lays the pictures over each other. Steps 2 and 3 then measure
+the candidate as turned and mirrored back, so a turned whole copy is `recompressed` or `resized`
+like an upright one. The output records `quarter_turns` (0-3, counter-clockwise) and `mirrored`.
+An orientation change is not a local difference: it never gives `edited` by itself. Other angles
+stay unaligned.
 
 **Step 2, local difference.** On the aligned overlap, reduced to 512 px on the longer side,
 luminance is compared per 16x16 block; a block is flagged when its mean absolute difference

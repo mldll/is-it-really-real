@@ -15,12 +15,15 @@ image, or each keyframe of a video) in three fixed steps: geometry (same size, s
 similarity transform found with ORB and RANSAC), a block comparison of the aligned overlap, and
 the first class of ADR-0016's table that applies: `identical`, `recompressed`, `resized`,
 `crop`, `edited`, `near_duplicate`, `different` (`undecodable` for a body that is not a
-decodable image). An `edited` candidate gets a mask of the differing region.
+decodable image). An `edited` candidate gets a mask of the differing region. A candidate
+turned by a quarter turn or mirrored is classed as its upright copy would be, and its
+alignment records `quarter_turns` and `mirrored` (M3-12).
 
 Meaning: a class says how two pictures relate pixel by pixel. `edited` says they differ in one
 region, not which one was changed; `different` does not prove the candidate is unrelated (a
-mirrored or heavily cropped copy can land there); no class says which copy is older or who
-published it first (`firstseen.py`, M3-04). Thresholds are provisional (measured in M3-08).
+heavily cropped copy, or one turned by another angle, can land there); no class says which
+copy is older or who published it first (`firstseen.py`, M3-04). Thresholds are provisional
+(measured in M3-08).
 
 Example:
     uv run scripts/match.py --run irr-runs/20260101T000000Z-1a2b3c4d \\
@@ -297,6 +300,8 @@ def alignment(outcome: Outcome) -> Alignment | None:
         covers_subject=geo.covers_subject,
         psnr_db=_round_db(psnr),
         inliers=geo.inliers,
+        quarter_turns=geo.quarter_turns,
+        mirrored=geo.mirrored,
     )
 
 
@@ -472,12 +477,15 @@ def build_parser() -> argparse.ArgumentParser:
             "up to 2 degrees, at least 20 % overlap), edited (aligned, one region of 0.5-50 % "
             "differs; a mask is written to match/diffs/), near_duplicate (not aligned, but the "
             "perceptual hashes are close), different, undecodable (the body is not a decodable "
-            "image). Writes match/match-<sha8>.json."
+            "image). A candidate turned by a quarter turn or mirrored is classed as its upright "
+            "copy would be (alignment quarter_turns, mirrored). Writes match/match-<sha8>.json."
         ),
         epilog=(
             "Meaning: a class says how two pictures relate pixel by pixel. edited says the two "
             "pictures differ in one region, not which one was changed. different does not prove "
-            "the candidate is unrelated (a mirrored or heavily cropped copy can land there). No "
+            "the candidate is unrelated (a heavily cropped copy, or one turned by another angle, "
+            "can land there). quarter_turns and mirrored say how a copy lies over the subject, "
+            "not which one was turned or mirrored. No "
             "class says which copy is older or who published it first (firstseen.py). Flat "
             "pictures (one colour) are never near_duplicate. Exit codes: 2 a --fetch file that is "
             "not a recorded irr.fetch/1 output of this run, a missing intake record or "
