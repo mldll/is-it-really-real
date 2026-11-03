@@ -50,7 +50,11 @@ class Alignment(BaseModel):
     its unflagged blocks for `edited`). `quarter_turns` (counter-clockwise) and `mirrored` give
     the candidate's orientation relative to the subject (M3-12), not which copy was turned or
     mirrored; the other fields describe it turned and mirrored back, so its class is that of an
-    upright copy. Rounded: 4 decimals, angles and dB 2."""
+    upright copy. `tone_gain` and `tone_offset` give how the candidate's luminance was mapped
+    (`gain * value + offset`) before the comparison that gave `psnr_db` (M3-18): 1.0 and 0.0
+    unless the tone-mapped fallback was used. They do not say which copy's tones were changed,
+    and a pixel class does not say the copies have the same tones or size. Rounded: 4 decimals,
+    angles and dB 2, `tone_gain` 3, `tone_offset` 1 (never -0.0)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -63,6 +67,8 @@ class Alignment(BaseModel):
     inliers: int
     quarter_turns: Annotated[int, Field(ge=0, le=3)] = 0
     mirrored: bool = False
+    tone_gain: float = 1.0
+    tone_offset: float = 0.0
 
 
 class LocalDifference(BaseModel):

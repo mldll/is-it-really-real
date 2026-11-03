@@ -15,7 +15,11 @@
    side, the mean absolute luminance difference of each 16x16 block is compared with
    3 x the median block difference + 8 (of 255), so global recompression noise and small
    brightness shifts are discounted. The flagged blocks give the regions (8 neighbours) and the
-   PSNR over the overlap, and over its unflagged blocks.
+   PSNR over the overlap, and over its unflagged blocks. A pair this comparison gives no pixel
+   class (`pixel_class`) is compared again (M3-18): a much larger candidate first reduced by
+   area averaging, then the candidate's tones mapped onto the subject's by one gain and offset.
+   These fallbacks are used only when they reach `recompressed`, `resized` or `crop`, never
+   `edited`, and change the pixels compared, not the geometry.
 
 Results are deterministic for one OpenCV build (fixed RNG seed, one thread); other builds can
 differ in the last digits, which is why classes rely on margins, not exact values. A result
@@ -51,9 +55,40 @@ MIN_REGION = 0.005  # ADR-0016 s1: a local difference covers at least 0.5 % of t
 MAX_REGION = 0.50  # ADR-0016 s1: ... and at most 50 %; above, the pair is not aligned
 RESAMPLE_SIGMA = 1.2  # M3-03: Gaussian smoothing of both pictures before a similarity warp
 FEATURE_SIDE = 1600  # features are found on copies reduced to this longer side (speed)
+# Class floors of ADR-0016 section 1 (provisional; measured on real copies in M3-08).
+PSNR_SAME_DB = 30.0  # ADR-0016 s1: `recompressed` and `resized`
+PSNR_CROP_DB = 28.0  # ADR-0016 s1: `crop` and `edited` (over the unflagged blocks)
+# Fallbacks of the comparison (M3-18, ADR-0016 section 1 as amended on 2026-11-03).
+AREA_SCALE_MAX = 0.75  # a similarity candidate is area-reduced when its scale is below this
+TONE_GAIN_MIN = 0.5  # the tone map's gain lies in [0.5, 2.0] (genuine pairs: 0.61-1.02)
+TONE_GAIN_MAX = 2.0
+SUPPORT_TOLERANCE = 0.02  # ORB's scale and translation agree with the geometry within 2 %
+SUPPORT_CELLS = 4  # ... and its inliers spread over at least 4 cells of a 3x3 grid of the overlap
+SUPPORT_CELL_INLIERS = 3  # a cell counts with at least 3 inliers
+SUPPORT_INNER_BAND = 0.15  # ... and over at least 2 cells of the overlap without its outer 15 %
+SUPPORT_INNER_CELLS = 2  # band, where publishers put logos and tickers (second audit)
+TONE_FIT_ROUNDS = 3  # the tone map is refitted without the pixels it does not explain ...
+TONE_TRIM = 3.0  # ... those whose residual is beyond 3 robust standard deviations (MAD),
+TONE_TRIM_MAX = 8.0  # ... and at most 8 levels from the median residual (second audit)
+TONE_CLIP_LOW = 2.0  # candidate luminance at or beyond these is clipped: it bounds the
+TONE_CLIP_HIGH = 253.0  # subject's value instead of giving it, and is left out of the fit
+REFINE_MAX_SHARE = 0.02  # the area fallback's ECC refinement moves no subject corner further
+# than 2 % of the subject's longer side (measured: at most 1 % on the synthetic copies)
+ECC_SIDE = 1024  # ECC runs on copies reduced to this longer side (speed)
+ECC_LEVELS = 3  # ... at 1/4, 1/2 and full scale (coarse to fine: a wider capture range)
+ECC_ITERATIONS = 100  # per level
+ECC_EPS = 1e-6
 
 Relation = Literal["same_size", "scaled", "similarity"]
+PixelClass = Literal["recompressed", "resized", "crop", "edited"]
 Grey = NDArray[np.float32]
+
+_WHOLE_BY_RELATION: dict[str, PixelClass] = {
+    "same_size": "recompressed",
+    "scaled": "resized",
+    "similarity": "crop",
+}
+_WHOLE: frozenset[str] = frozenset(_WHOLE_BY_RELATION.values())
 
 
 @dataclass(frozen=True)
@@ -88,7 +123,10 @@ class Comparison:
     PSNR over the overlap and `psnr_unflagged_db` over its unflagged blocks (inf when they are
     equal). `bbox` (x, y, w, h, subject pixels) bounds the flagged blocks, None without any.
     `reduction` maps reduced pixels to subject pixels and `origin` is the overlap's top-left
-    corner in subject pixels.
+    corner in subject pixels. `tone_gain` and `tone_offset` are the map applied to the
+    candidate's luminance before the blocks were compared (`gain * b + offset`, M3-18): 1.0 and
+    0.0 unless the tone-mapped fallback was used. They say how the tones were mapped, not that
+    the copies have the same tones.
     """
 
     flagged: NDArray[np.bool_]
@@ -100,6 +138,8 @@ class Comparison:
     bbox: tuple[int, int, int, int] | None
     reduction: float
     origin: tuple[int, int]
+    tone_gain: float = 1.0
+    tone_offset: float = 0.0
 
     @property
     def blocks(self) -> int:
@@ -187,6 +227,14 @@ def _reduced(grey: Grey, side: int) -> tuple[NDArray[np.uint8], float]:
 def _estimate(subject: Grey, candidate: Grey) -> tuple[NDArray[np.float64], int] | None:
     """ORB + RANSAC similarity transform candidate -> subject with its inlier count (at least
     `MIN_INLIERS`), whatever its rotation, or None."""
+    found = _estimate_points(subject, candidate)
+    return None if found is None else (found[0], len(found[1]))
+
+
+def _estimate_points(
+    subject: Grey, candidate: Grey
+) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
+    """As `_estimate`, with the inliers' positions in subject pixels instead of their count."""
     _configure()
     s_img, s_factor = _reduced(subject, FEATURE_SIDE)
     c_img, c_factor = _reduced(candidate, FEATURE_SIDE)
@@ -213,10 +261,10 @@ def _estimate(subject: Grey, candidate: Grey) -> tuple[NDArray[np.float64], int]
     )
     if matrix is None or mask is None:
         return None
-    inliers = int(mask.sum())
-    if inliers < MIN_INLIERS:
+    keep = np.asarray(mask, dtype=bool).ravel()
+    if int(keep.sum()) < MIN_INLIERS:
         return None
-    return np.asarray(matrix, dtype=np.float64), inliers
+    return np.asarray(matrix, dtype=np.float64), dst[keep]
 
 
 def _rotation_deg(matrix: NDArray[np.float64]) -> float:
@@ -291,13 +339,23 @@ def _psnr(a: Grey, b: Grey) -> float:
     return math.inf if mse == 0 else 10.0 * math.log10(255.0**2 / mse)
 
 
-def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
-    """Step 2 of ADR-0016 section 1: block differences of the aligned overlap.
+@dataclass(frozen=True)
+class _Overlap:
+    """The aligned overlap, reduced and cut to whole blocks, before any block is compared."""
 
-    For `scaled`, the larger picture is resampled to the smaller's size (INTER_AREA); for
-    `similarity`, the candidate is warped into the subject's pixels and compared inside its
-    footprint. The overlap's bounding box is reduced to `REDUCED_SIDE` before blocks are taken.
-    """
+    a: Grey  # subject pixels
+    b: Grey  # candidate pixels laid over them
+    valid: NDArray[np.bool_]  # block grid: blocks fully inside the overlap
+    origin: tuple[int, int]  # the overlap's top-left corner in subject pixels
+    reduction: float  # reduced pixels -> subject pixels
+    subject_size: tuple[int, int]
+
+
+def _overlap(
+    subject: Grey, candidate: Grey, geo: Geometry, matrix: NDArray[np.float64]
+) -> _Overlap | Comparison:
+    """The overlap of `candidate` laid over `subject` by `geo.relation` and `matrix`; a
+    Comparison without any valid block (the early returns of `compare`) when there is none."""
     s_h, s_w = subject.shape
     if geo.relation == "same_size":
         a, b = subject, candidate
@@ -319,11 +377,9 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
         # interpolation's peaks at sharp edges are not flagged as differences (M3-03).
         subject = _cv.GaussianBlur(subject, (0, 0), RESAMPLE_SIGMA)
         candidate = _cv.GaussianBlur(candidate, (0, 0), RESAMPLE_SIGMA)
-        b = _cv.warpAffine(
-            candidate, geo.matrix, (s_w, s_h), flags=_cv.INTER_LINEAR, borderValue=0.0
-        )
+        b = _cv.warpAffine(candidate, matrix, (s_w, s_h), flags=_cv.INTER_LINEAR, borderValue=0.0)
         ones = np.ones(candidate.shape, dtype=np.uint8)
-        footprint = _cv.warpAffine(ones, geo.matrix, (s_w, s_h), flags=_cv.INTER_NEAREST)
+        footprint = _cv.warpAffine(ones, matrix, (s_w, s_h), flags=_cv.INTER_NEAREST)
         footprint = _cv.erode(footprint, np.ones((5, 5), np.uint8))  # drop resampled borders
         a, valid_px = subject, footprint.astype(bool)
         scale_to_subject = 1.0
@@ -347,11 +403,22 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
         return Comparison(empty, empty, 0, 1.0, 0.0, 0.0, None, 1.0, (x0, y0))
     shape = (rows, BLOCK_PX, cols, BLOCK_PX)
     crop = (slice(0, rows * BLOCK_PX), slice(0, cols * BLOCK_PX))
-    diff = np.abs(a[crop].astype(np.float64) - b[crop].astype(np.float64))
-    block_diff = diff.reshape(shape).mean(axis=(1, 3))
     valid = valid_px[crop].reshape(shape).all(axis=(1, 3))
     if not valid.any():
         return Comparison(valid, valid, 0, 1.0, 0.0, 0.0, None, 1.0, (x0, y0))
+    reduction = scale_to_subject / factor
+    return _Overlap(a[crop], b[crop], valid, (x0, y0), reduction, (s_w, s_h))
+
+
+def _blocks(
+    ov: _Overlap, b: NDArray[np.floating[Any]], gain: float = 1.0, offset: float = 0.0
+) -> Comparison:
+    """The block comparison of the overlap's subject pixels with `b` (ADR-0016 section 1)."""
+    a, valid = ov.a, ov.valid
+    rows, cols = valid.shape
+    shape = (rows, BLOCK_PX, cols, BLOCK_PX)
+    diff = np.abs(a.astype(np.float64) - b.astype(np.float64))
+    block_diff = diff.reshape(shape).mean(axis=(1, 3))
     threshold = BLOCK_FACTOR * float(np.median(block_diff[valid])) + BLOCK_OFFSET
     flagged = (block_diff > threshold) & valid
     count, _ = _cv.connectedComponents(flagged.astype(np.uint8), connectivity=8)
@@ -359,10 +426,12 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
     area = float(flagged.sum()) / float(valid.sum())
     pixel_valid = np.repeat(np.repeat(valid, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
     pixel_flagged = np.repeat(np.repeat(flagged, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
-    psnr_all = _psnr(a[crop][pixel_valid], b[crop][pixel_valid])
+    psnr_all = _psnr(a[pixel_valid], b[pixel_valid])
     keep = pixel_valid & ~pixel_flagged
-    psnr_unflagged = _psnr(a[crop][keep], b[crop][keep])
-    reduction = scale_to_subject / factor
+    psnr_unflagged = _psnr(a[keep], b[keep])
+    x0, y0 = ov.origin
+    s_w, s_h = ov.subject_size
+    reduction = ov.reduction
     bbox = None
     if flagged.any():
         f_rows, f_cols = np.nonzero(flagged)
@@ -372,8 +441,261 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
         by1 = y0 + round((int(np.max(f_rows)) + 1) * BLOCK_PX * reduction)
         bbox = (bx0, by0, min(bx1, s_w) - bx0, min(by1, s_h) - by0)
     return Comparison(
-        flagged, valid, regions, area, psnr_all, psnr_unflagged, bbox, reduction, (x0, y0)
+        flagged, valid, regions, area, psnr_all, psnr_unflagged, bbox, reduction, (x0, y0),
+        gain, offset,
+    )  # fmt: skip
+
+
+def pixel_class(geo: Geometry, cmp: Comparison) -> PixelClass | None:
+    """The pixel row of ADR-0016's class table that `cmp` reaches for `geo`, or None.
+
+    A whole class (`recompressed`, `resized`, `crop` by relation) needs no local difference (no
+    flagged region, or one smaller than `MIN_REGION`) and the relation's PSNR floor over the
+    overlap; `edited` needs one local difference and `PSNR_CROP_DB` over the unflagged blocks.
+    Two or more regions, however small, give none. `identical` (same file) and the hash class
+    are decided by `match.py`. A class says how the pixels compare, not which copy is older or
+    which one was changed.
+    """
+    if not cmp.aligned:
+        return None
+    if cmp.regions == 0 or (cmp.regions == 1 and cmp.area < MIN_REGION):
+        floor = PSNR_CROP_DB if geo.relation == "similarity" else PSNR_SAME_DB
+        if cmp.psnr_db < floor:
+            return None
+        return _WHOLE_BY_RELATION[geo.relation]
+    if cmp.local_difference and cmp.psnr_unflagged_db >= PSNR_CROP_DB:
+        return "edited"
+    return None
+
+
+def _homogeneous(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.vstack([matrix, [0.0, 0.0, 1.0]])
+
+
+def _refine(
+    subject: Grey, candidate: Grey, matrix: NDArray[np.float64]
+) -> NDArray[np.float64] | None:
+    """`matrix` (candidate -> subject) corrected by an affine ECC alignment of the warped
+    candidate onto the subject, or None when ECC does not converge or moves a corner of the
+    subject by more than `REFINE_MAX_SHARE` of its longer side (M3-18). ORB's transform is
+    accurate to a few pixels; laid over a much larger candidate, that is enough to flag sharp
+    edges, so the comparison refines it to sub-pixel accuracy. Both pictures are smoothed by
+    `RESAMPLE_SIGMA` and reduced to `ECC_SIDE` first; ECC runs coarse to fine over
+    `ECC_LEVELS` levels. The refinement changes the pixels compared, not the geometry."""
+    _configure()
+    s_h, s_w = subject.shape
+    blurred = _cv.GaussianBlur(candidate, (0, 0), RESAMPLE_SIGMA)
+    warped = _cv.warpAffine(blurred, matrix, (s_w, s_h), flags=_cv.INTER_LINEAR)
+    ones = np.ones(candidate.shape, dtype=np.uint8)
+    mask = _cv.warpAffine(ones, matrix, (s_w, s_h), flags=_cv.INTER_NEAREST)
+    template = _cv.GaussianBlur(subject, (0, 0), RESAMPLE_SIGMA)
+    k = min(1.0, ECC_SIDE / max(s_w, s_h))
+    if k < 1.0:
+        size = (max(1, round(s_w * k)), max(1, round(s_h * k)))
+        template = _cv.resize(template, size, interpolation=_cv.INTER_AREA)
+        warped = _cv.resize(warped, size, interpolation=_cv.INTER_AREA)
+        mask = _cv.resize(mask, size, interpolation=_cv.INTER_NEAREST)
+    mask = _cv.erode(mask, np.ones((5, 5), np.uint8))
+    warp = np.eye(2, 3, dtype=np.float64)
+    criteria = (_cv.TERM_CRITERIA_COUNT | _cv.TERM_CRITERIA_EPS, ECC_ITERATIONS, ECC_EPS)
+    for level in range(ECC_LEVELS - 1, -1, -1):
+        t, w, m = template, warped, mask
+        for _ in range(level):
+            t, w = _cv.pyrDown(t), _cv.pyrDown(w)
+            m = _cv.resize(m, (t.shape[1], t.shape[0]), interpolation=_cv.INTER_NEAREST)
+        f = 2.0**-level  # pyrDown keeps pixel 2i at i: x_level = f x
+        to_level = np.diag([f, f, 1.0])
+        start = (to_level @ _homogeneous(warp) @ np.linalg.inv(to_level))[:2]
+        try:
+            _, found = _cv.findTransformECC(
+                np.asarray(t, dtype=np.float32), np.asarray(w, dtype=np.float32),
+                start.astype(np.float32), _cv.MOTION_AFFINE, criteria, m, 1,
+            )  # fmt: skip
+        except _cv.error:
+            return None
+        warp = (np.linalg.inv(to_level) @ _homogeneous(np.asarray(found, np.float64)) @ to_level)[
+            :2
+        ]
+    # `warp` maps template pixels to warped pixels at scale k (pixel centres: x_k = k x + (k-1)/2).
+    scale = np.array([[k, 0.0, (k - 1.0) / 2.0], [0.0, k, (k - 1.0) / 2.0], [0.0, 0.0, 1.0]])
+    correction = np.linalg.inv(scale) @ _homogeneous(np.asarray(warp, np.float64)) @ scale
+    refined = (np.linalg.inv(correction) @ _homogeneous(matrix))[:2]
+    corners = _corners(s_w, s_h)
+    inverse = np.asarray(_cv.invertAffineTransform(matrix), dtype=np.float64)
+    moved = _apply(refined, _apply(inverse, corners)) - corners
+    if float(np.abs(moved).max()) > REFINE_MAX_SHARE * max(s_w, s_h):
+        return None
+    return np.asarray(refined, dtype=np.float64)
+
+
+def _area_reduced(subject: Grey, candidate: Grey, geo: Geometry) -> _Overlap | Comparison:
+    """The overlap with the candidate first reduced by area averaging to about the subject's
+    scale (M3-18). The transform is adjusted to the reduced candidate's pixel centres and
+    refined to sub-pixel accuracy by `_refine` (unrefined when that fails); `geo` itself is
+    not changed."""
+    c_h, c_w = candidate.shape
+    size = (max(1, round(c_w * geo.scale)), max(1, round(c_h * geo.scale)))
+    reduced = np.asarray(_cv.resize(candidate, size, interpolation=_cv.INTER_AREA), np.float32)
+    fx, fy = size[0] / c_w, size[1] / c_h
+    # Reduced pixel centre u is candidate pixel centre (u + 0.5) / f - 0.5 (INTER_AREA).
+    matrix = geo.matrix.copy()
+    matrix[:, 0] /= fx
+    matrix[:, 1] /= fy
+    matrix[:, 2] = (
+        geo.matrix[:, 2] + geo.matrix[:, 0] * (0.5 / fx - 0.5) + geo.matrix[:, 1] * (0.5 / fy - 0.5)
     )
+    refined = _refine(subject, reduced, matrix)
+    if refined is not None:
+        # The refinement may correct ORB's scale, not the picture's proportions: the candidate
+        # -> subject map stays a similarity within `ASPECT_TOLERANCE` (second audit: a
+        # squeezed subject was laid over its original).
+        stretch = np.linalg.svd(refined[:, :2] @ np.diag([fx, fy]), compute_uv=False)
+        if float(stretch[0] / stretch[1]) > 1.0 + ASPECT_TOLERANCE:
+            refined = None
+    return _overlap(subject, reduced, geo, matrix if refined is None else refined)
+
+
+def _tone_map(ov: _Overlap) -> tuple[float, float] | None:
+    """Gain and offset of the global linear map of the candidate's tones onto the subject's,
+    or None when the candidate is flat or the gain lies outside [`TONE_GAIN_MIN`,
+    `TONE_GAIN_MAX`] (M3-18).
+
+    The map matches mean and standard deviation over the pixels of the valid blocks, then is
+    refitted `TONE_FIT_ROUNDS - 1` times without the pixels it does not explain (residual
+    beyond `TONE_TRIM` robust standard deviations of the median residual), so a local edit
+    does not pull the map and is still flagged after it (M3-18 audit). Clipped highlights and
+    shadows are left out the same way."""
+    mask = np.repeat(np.repeat(ov.valid, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
+    a = ov.a[mask].astype(np.float64)
+    b = ov.b[mask].astype(np.float64)
+    keep = (b > TONE_CLIP_LOW) & (b < TONE_CLIP_HIGH)
+    gain = offset = 0.0
+    for round_ in range(TONE_FIT_ROUNDS):
+        spread = float(np.std(b[keep]))
+        if spread == 0.0:
+            return None
+        gain = float(np.std(a[keep])) / spread
+        offset = float(np.mean(a[keep])) - gain * float(np.mean(b[keep]))
+        if round_ == TONE_FIT_ROUNDS - 1:
+            break
+        residual = a - (gain * b + offset)
+        centre = float(np.median(residual))
+        mad = float(np.median(np.abs(residual - centre)))
+        window = min(max(TONE_TRIM * 1.4826 * mad, 1.0), TONE_TRIM_MAX)
+        keep &= np.abs(residual - centre) <= window
+    if not TONE_GAIN_MIN <= gain <= TONE_GAIN_MAX:
+        return None
+    return gain, offset
+
+
+def _mapped(ov: _Overlap, gain: float, offset: float) -> NDArray[np.float64]:
+    """The candidate's pixels mapped by `gain * value + offset` (clipped to 0-255). Where the
+    candidate is clipped (`TONE_CLIP_LOW`, `TONE_CLIP_HIGH`), the subject's own value is used
+    when it lies beyond the mapped clip level: a blown-out pixel says only that the original
+    was at least that bright (or dark), so it differs only when the subject is not."""
+    a = ov.a.astype(np.float64)
+    b = ov.b.astype(np.float64)
+    mapped = np.clip(gain * b + offset, 0.0, 255.0)
+    bound = ((b >= TONE_CLIP_HIGH) & (a > mapped)) | ((b <= TONE_CLIP_LOW) & (a < mapped))
+    return np.where(bound, a, mapped)
+
+
+def _spread(points: NDArray[np.float64], box: tuple[float, float, float, float]) -> int:
+    """How many cells of the 3x3 grid over `box` (x0, y0, x1, y1) hold at least
+    `SUPPORT_CELL_INLIERS` of `points`."""
+    x0, y0, x1, y1 = box
+    cols = np.floor((points[:, 0] - x0) / max(x1 - x0, 1e-9) * 3).astype(int)
+    rows = np.floor((points[:, 1] - y0) / max(y1 - y0, 1e-9) * 3).astype(int)
+    inside = (cols >= 0) & (cols < 3) & (rows >= 0) & (rows < 3)
+    counts = np.bincount(rows[inside] * 3 + cols[inside], minlength=9)
+    return int((counts >= SUPPORT_CELL_INLIERS).sum())
+
+
+def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
+    """ORB features agree with the geometry over the overlap (M3-18): an ORB transform with
+    `MIN_INLIERS` inliers spread over at least `SUPPORT_CELLS` cells of a 3x3 grid of the
+    overlap's bounding box (in subject pixels), so one shared patch (a watermark, a logo) is not
+    enough, and over at least `SUPPORT_INNER_CELLS` cells of a 3x3 grid of that box without its
+    outer `SUPPORT_INNER_BAND`, so an overlay a publisher puts along the edges of every picture
+    (corner logos, a ticker) is not enough either. For `same_size` and `scaled` (laid over by
+    size alone), that transform must also have a rotation within `MAX_ROTATION_DEG`, and a scale
+    and translation within `SUPPORT_TOLERANCE` of the geometry's (relative to the scale and to
+    the subject's width and height); a similarity is ORB's transform already."""
+    found = _estimate_points(subject, candidate)
+    if found is None:
+        return False
+    matrix, points = found
+    s_h, s_w = subject.shape
+    c_h, c_w = candidate.shape
+    footprint = _clip(_apply(geo.matrix, _corners(c_w, c_h)), s_w, s_h)
+    if len(footprint) < 3:
+        return False
+    low, high = np.min(footprint, axis=0), np.max(footprint, axis=0)
+    box = (float(low[0]), float(low[1]), float(high[0]), float(high[1]))
+    if _spread(points, box) < SUPPORT_CELLS:
+        return False
+    x0, y0, x1, y1 = box
+    dx, dy = SUPPORT_INNER_BAND * (x1 - x0), SUPPORT_INNER_BAND * (y1 - y0)
+    if _spread(points, (x0 + dx, y0 + dy, x1 - dx, y1 - dy)) < SUPPORT_INNER_CELLS:
+        return False
+    if geo.relation == "similarity":
+        return True
+    scale = math.hypot(float(matrix[0, 0]), float(matrix[1, 0]))
+    return (
+        abs(_rotation_deg(matrix)) <= MAX_ROTATION_DEG
+        and abs(scale - geo.scale) <= SUPPORT_TOLERANCE * geo.scale
+        and abs(float(matrix[0, 2]) - float(geo.matrix[0, 2])) <= SUPPORT_TOLERANCE * s_w
+        and abs(float(matrix[1, 2]) - float(geo.matrix[1, 2])) <= SUPPORT_TOLERANCE * s_h
+    )
+
+
+def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
+    """Step 2 of ADR-0016 section 1: block differences of the aligned overlap.
+
+    For `scaled`, the larger picture is resampled to the smaller's size (INTER_AREA); for
+    `similarity`, the candidate is warped into the subject's pixels and compared inside its
+    footprint. The overlap's bounding box is reduced to `REDUCED_SIDE` before blocks are taken.
+
+    This plain comparison is returned when it reaches a pixel class (`pixel_class`) or has no
+    valid block. Otherwise two fallbacks are tried (M3-18), and used only when they reach a
+    whole class (`recompressed`, `resized`, `crop`), never `edited`:
+
+    1. for a `similarity` with `geo.scale < AREA_SCALE_MAX`, the candidate reduced by area
+       averaging to the subject's scale before the warp (a much larger candidate aliases), its
+       transform refined to sub-pixel accuracy (`_refine`);
+    2. the candidate's tones mapped onto the subject's by one global gain and offset
+       (`tone_gain`, `tone_offset`; a trimmed fit, clipped pixels as bounds: `_tone_map`,
+       `_mapped`), on the area-reduced pixels when step 1 applied; used only when ORB also
+       supports the geometry with inliers spread over the overlap (`_orb_supports`), so
+       low-contrast scenes laid over by their gradient, or by one shared watermark, gain
+       nothing.
+
+    Otherwise the plain comparison is returned. A fallback changes the pixels compared, never
+    the geometry. A whole class through a fallback does not say the copies have the same size
+    or tones; an edit on a much larger or tone-changed copy is not recognised as one.
+    """
+    plain_ov = _overlap(subject, candidate, geo, geo.matrix)
+    if isinstance(plain_ov, Comparison):
+        return plain_ov
+    plain = _blocks(plain_ov, plain_ov.b)
+    if pixel_class(geo, plain) is not None:
+        return plain
+    base = plain_ov
+    if geo.relation == "similarity" and geo.scale < AREA_SCALE_MAX:
+        area_ov = _area_reduced(subject, candidate, geo)
+        if isinstance(area_ov, _Overlap):
+            area = _blocks(area_ov, area_ov.b)
+            if pixel_class(geo, area) in _WHOLE:
+                return area
+            base = area_ov
+    tone = _tone_map(base)
+    if tone is None:
+        return plain
+    gain, offset = tone
+    toned = _blocks(base, _mapped(base, gain, offset), gain, offset)
+    if pixel_class(geo, toned) in _WHOLE and _orb_supports(subject, candidate, geo):
+        return toned
+    return plain
 
 
 def mask_png(comparison: Comparison, subject_size: tuple[int, int]) -> bytes:

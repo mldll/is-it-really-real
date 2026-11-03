@@ -83,6 +83,8 @@ Changing a threshold is out of scope: the numbers go to M4-00 (or a rules task) 
 - Two helpers are saved once from the blocks in the appendix: `irr-runs/m3_08_tables.py`
   (read-only: prints the result rows of a run) and `irr-runs/m3_08_record.py` (step 7: sends
   the recording requests and writes `irr-runs/recordings/`).
+- `irr-runs/m3_08_tables.py` changed in M3-18 (a `tone` column in the match table): save it
+  again from the appendix before the run, even if an older copy exists.
 
 ## Steps
 
@@ -175,8 +177,8 @@ server failed for at least one candidate (rerun later; if it persists, record it
 uv run python irr-runs/m3_08_tables.py <run>
 ```
 
-It prints the match rows (class, relation, PSNR, inliers, overlap, local difference, hash
-distances), the timeline rows with their pointers (`/result/candidates/<i>`, sorted by
+It prints the match rows (class, relation, PSNR, tone map, inliers, overlap, local difference,
+hash distances), the timeline rows with their pointers (`/result/candidates/<i>`, sorted by
 `archived_at`, so not in match order), the earliest copy, and once evidence exists, the
 evidence items with their gate tags and the verdict.
 
@@ -415,7 +417,10 @@ skill's reading. Also note any term on the page that the table lacks and that me
   they sit above the thresholds, and any unrelated picture classed above `different` (a false
   match). A copy turned by a quarter turn or mirrored is aligned since M3-12 (`quarter_turns`
   1-3, `mirrored` true): record each one, and any such genuine copy still
-  `different`.
+  `different`. Since M3-18 a pair without a pixel class is compared again after area
+  resampling and with a global tone map (`tone` column: gain/offset, `-` when no map was used):
+  record each genuine copy matched through a fallback (a tone map, or a relation `similarity`
+  with scale below 0.75), and any unrelated picture that reaches a pixel class.
 - **Backlog questions (step 2.9):**
   - B-096: rows whose image URL is not listed in their page's `image_urls`, for genuine copies
     (the cost of requiring it) and for unrelated pictures (the risk of not requiring it);
@@ -460,9 +465,9 @@ API mode:
 Thresholds (every copy a fact-check names; one row per copy, Windows numbers; Linux only where
 it differs):
 
-| Case | Copy (domain) | Relation (fact-check) | Class | Relation (match) | PSNR dB | Inliers | Overlap | Local diff area | pHash / dHash | Below threshold or `different`? | Notes |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | | |
+| Case | Copy (domain) | Relation (fact-check) | Class | Relation (match) | PSNR dB | Tone (gain/offset) | Inliers | Overlap | Local diff area | pHash / dHash | Below threshold or `different`? | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | | | | |
 
 Summary: genuine named copies `different` or below their PSNR threshold: _ of _. Unrelated
 pictures classed above `different`: _.
@@ -568,16 +573,19 @@ verdict = load(run / "report" / "verdict.json").get("result", {})
 
 print("## match.py (threshold table)")
 print(
-    "| id | class | relation | rotation | turns | mirrored | PSNR dB | inliers | overlap | covers"
-    " | local diff area | pHash | dHash | keyframe | image URL |"
+    "| id | class | relation | rotation | turns | mirrored | PSNR dB | tone | inliers | overlap"
+    " | covers | local diff area | pHash | dHash | keyframe | image URL |"
 )
-print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for c in match.get("candidates", []):
     a = c.get("alignment") or {}
     d = c.get("local_difference") or {}
+    gain, offset = a.get("tone_gain", 1.0), a.get("tone_offset", 0.0)
+    tone = "-" if (gain, offset) == (1.0, 0.0) else f"{gain}/{offset}"  # M3-18
     print(
         f"| {c['id']} | {c['class']} | {cell(a.get('relation'))} | {cell(a.get('rotation_deg'))} "
         f"| {cell(a.get('quarter_turns'))} | {cell(a.get('mirrored'))} | {cell(a.get('psnr_db'))} "
+        f"| {tone} "
         f"| {cell(a.get('inliers'))} | {cell(a.get('overlap'))} | {cell(a.get('covers_subject'))} "
         f"| {cell(d.get('area'))} | {cell(c.get('phash_distance'))} | {cell(c.get('dhash_distance'))} "
         f"| {cell(c.get('keyframe'))} | {c['image_url'][:100]} |"

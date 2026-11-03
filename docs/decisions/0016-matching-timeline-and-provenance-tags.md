@@ -5,6 +5,10 @@
 - Date: 2026-10-30
 - Amended: 2026-11-02 (M3-12, approved by the maintainer in the M3-08 review): quarter turns and
   mirrored copies in section 1, step 1
+- Amended: 2026-11-03 (M3-18, approved by the maintainer in the M3-08 re-check; the sub-pixel
+  refinement, the trimmed tone fit, clipped pixels as bounds and the inlier spread rules approved
+  by the maintainer during M3-18 after two evidence audits): area-reduced and
+  tone-mapped comparisons in section 1, step 2
 
 ## Context
 
@@ -66,6 +70,84 @@ neighbours) covering at least 0.5 % and at most 50 % of the overlap; its boundin
 PNG are part of the output. Above 50 % the pair counts as not aligned. Two or more separate
 regions are not a local difference: such a pair falls to `different` unless the hashes say
 `near_duplicate` (a known limit: two separate pastes are never `edited`; M3-08 measures it).
+
+**Resampled and tone-changed copies** (amendment, M3-18). The M3-08 re-check (2026-11-03,
+`main` at 080ea40) found genuine copies that fact-checks name under the PSNR floors for two
+reasons in step 2, not in the thresholds. A candidate several times larger than the subject is
+warped with linear interpolation, which skips pixels and aliases: a 918 px screenshot against
+its 6616 px original scored 26.4 dB and a 373 px copy against a 2048 px original 25.6 dB
+(`different`), and 32.7 and 35.7 dB (`crop`) with the candidate first reduced by area averaging.
+The same photograph is also published in renderings with other tones: fitted maps had gains of
+0.61 (12.5 dB) and 1.02 with offset -8.9 (27.8 dB, under the 28 dB floor even for laying a
+turned copy over), and 30.3 and 30.6 dB (`crop`) after a global linear tone map. So:
+
+1. **Pixel class in one place.** The pixel rows of the step 3 table (`recompressed`, `resized`,
+   `crop`, `edited`) are one function (`align.pixel_class`), used by the comparison and by the
+   class; the PSNR floors (30 and 28 dB) live with it. `identical` and the hash rows stay in
+   `match.py`.
+2. **Today's comparison first.** The comparison above ("plain") is computed first. When it
+   reaches a pixel class, or has no valid block, it is the result: no fallback is tried, so
+   every pair that had a pixel class keeps it and its numbers.
+3. **Area-reduced fallback.** For a `similarity` with a scale below 0.75, the candidate is
+   first reduced with area averaging to its scale in the subject (`max(1, round(side *
+   scale))` per side), and the transform is mapped onto the reduced candidate's pixel centres
+   (linear part divided by the reduction per axis, translation corrected by the half pixel the
+   reduction moves). ORB's transform is accurate to a few pixels, which on a much larger
+   candidate is enough to flag sharp edges (on the synthetic pairs: errors of 0.2 to 6 subject
+   pixels; the half-pixel term alone made results worse). So the transform is then refined to
+   sub-pixel accuracy by an affine ECC alignment of the warped candidate onto the subject (both
+   smoothed as for the warp, reduced to 1024 px, coarse to fine over three levels); a refinement
+   that does not converge, moves a corner of the subject by more than 2 % of its longer side, or
+   changes the proportions (the candidate-to-subject map stretched by more than the 1 % aspect
+   tolerance in one direction, which would lay a squeezed copy over its original) is dropped and
+   the unrefined transform used. Then the candidate is smoothed, warped and
+   compared as above. On 27 synthetic reductions (factor 3 to 5.2, blur 0 and 3, quality 75 and
+   90) the refined comparison gave `crop` with no flagged region (50 to 54 dB) in 26, the
+   unrefined one in 1. It is used only when it reaches a whole class (`recompressed`, `resized`,
+   `crop`); its `edited` is never used, since a pure resampled copy can show one small aliasing
+   region.
+4. **Tone-mapped fallback.** Tried when neither gave a class to use, on the area-reduced pixels
+   when step 3 applied, else on the plain ones. Over the pixels of the valid blocks of the
+   reduced overlap that are not clipped in the candidate (luminance above 2 and below 253),
+   `gain = std(subject) / std(candidate)` and `offset = mean(subject) - gain *
+   mean(candidate)`, refitted twice without the pixels whose residual lies beyond 3 robust
+   standard deviations (median absolute deviation) of the median residual, and at most 8 levels
+   from it (so an edit over most of the frame cannot widen the window to keep itself): a local
+   edit must
+   not pull the map, or after mapping every block differs a little, the median-based block
+   threshold rises and the edit is no longer flagged (M3-18 audit). The candidate's pixels
+   become `clip(gain * value + offset, 0, 255)`, except that a clipped candidate pixel counts as
+   equal when the subject lies beyond the mapped clip level (a blown-out pixel says only that
+   the original was at least that bright), and the blocks, regions and PSNRs are computed
+   again. It is skipped for a flat candidate and for a gain outside [0.5, 2.0] (the genuine
+   pairs measured 0.61 to 1.02); the gain is positive, so an inverted picture is never mapped
+   over. It is used only when it reaches a whole class **and** ORB supports the geometry: an
+   ORB transform with at least 25 inliers, spread over at least 4 cells (3 inliers each) of a
+   3x3 grid of the overlap, so one shared watermark or logo is not enough, and over at least 2
+   cells of a 3x3 grid of the overlap without its outer 15 % band, so an overlay a publisher
+   puts along the edges of every picture (corner logos, a news ticker) is not enough either; for `same_size` and
+   `scaled`, which lay pictures over by size alone, that transform must also have a rotation
+   within 2°, and a scale and translation within 2 % of the geometry's (of the scale, and of
+   the subject's width and height). This keeps different low-contrast scenes (fog, dusk),
+   which a tone map lays over by their gradient alone, out.
+5. Otherwise the plain comparison is the result. The fallbacks change the pixels compared, never
+   the geometry (relation, scale, rotation, overlap, `covers_subject`, inliers). The output
+   records the map used (`tone_gain`, `tone_offset`; 1 and 0 without it) and the PSNR of the
+   comparison used.
+
+A pixel class does not say the copies have the same size or tones. Accepted flip sides: an
+edited copy that is also much larger, or whose tones also changed, stays as before (mostly
+unaligned), so its edit gives no `LOCAL_EDIT`; a pure resampled copy that the plain comparison
+already calls `edited` (one aliasing region just above 0.5 %) stays `edited`, a question for
+M4-00; a tone-changed copy whose ORB inliers cluster in fewer than 4 cells of the overlap (seen
+for a much larger, darker copy of the synthetic scene) stays unmatched, so a shared watermark
+cannot lay different scenes over; a clipped copy cannot show what lies beyond its clip, so an
+edit hidden there (a bright object in a sky blown out in a brighter copy) is not seen, as the
+clipped highlights of a genuine high-contrast copy are not; a copy matched through a fallback is a whole copy like any other and can be the earliest
+copy behind `ORIGIN_TRACED` or `ORIGIN_AI`, since a tone or size change does not change what a
+picture shows (no gate reads `tone_gain`). Not covered: `edited` through a fallback, non-linear
+tone curves, per-channel colour and local tone changes, and reducing the subject when it is the
+larger picture.
 
 **Step 3, class** (first row that applies):
 
