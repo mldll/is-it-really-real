@@ -404,14 +404,15 @@ def test_a_good_answer_is_cached(
 def test_a_vision_key_is_url_encoded_and_redacted(
     run: RunDir, engine: Engine, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    odd = "abc&def=1#frag"
+    # Fragments with letters outside hex: a digest in the stored files cannot contain one.
+    odd = "qzkwvx&jyqtmp=1#vqzfrg"
     monkeypatch.setenv(vision.KEY_ENV, odd)
     code, out, err = cli(api_argv(run, "vision", "--allow-upload"), capsys)
     assert code == 0, err
     (request,) = engine.requests
     assert request.url.params["key"] == odd
     stored = all_bytes(run.path, run.path.parent / ".irr-cache") + (out + err).encode()
-    for part in (b"abc", b"def=1", b"frag"):
+    for part in (b"qzkwvx", b"jyqtmp=1", b"vqzfrg"):
         assert part not in stored
 
 
