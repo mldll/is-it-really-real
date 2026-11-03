@@ -296,41 +296,68 @@ class" is `recompressed`, `resized` or `crop`.
 
 ## Decisions
 
-- **AC1 recipe: factor 4.5 instead of 5** (the escape AC1 allows; assertions unchanged:
-  `crop`, `regions == 0`, `psnr_db >= 40`). On the Linux build (OpenCV 4.14.0, manylinux wheel,
-  this container) the factor-5 recipe is laid over by ORB with a false rotation of 0.46 degrees
-  and a translation about 1 subject pixel off (blur 3, quality 90: 8 regions, 24.2 dB plain;
-  8 regions, 25.3 dB area-reduced). With the exact transform the area-reduced comparison gives
-  2 regions (38.3 dB), and with the exact transform and a half-pixel-exact correction 0 regions
-  (53 dB): the miss is ORB's registration, not the area method. Neighbours on Linux (blur 3,
-  quality 90 unless named; plain / new): factor 4.3 6 / 6 regions; 4.4 6 regions / `crop` with one
-  0.14 % region; **4.5 4 regions / `crop`, 0 regions, 45.4 dB**; 4.6 5 / 5 regions; 4.7 not
-  aligned; 5.0 8 / 8. Factor 4.5 with blur 2, 2.5, 3, 4 and quality 85, 88, 90, 92, 95: `crop`
-  with 0 regions at 43.4-47.4 dB in 13 of 14 combinations (blur 3.5 at quality 92: 5 regions).
-  Heavier blurs (8-12) at factor 5 were already a pixel class plain, so they do not test the
-  fallback. The Windows result is in the PR (the `windows` workflow on `task/M3-18`).
+- **Sub-pixel refinement of the area-reduced comparison (maintainer, 2026-11-03, in this task;
+  amends Interface 3).** The spec's AC1 recipe (factor 5) failed on the Linux build: ORB laid
+  it over with a false rotation of 0.46 degrees and a translation several pixels off (8 regions,
+  24.2 dB plain, 25.3 dB area-reduced). Measured on 23 reductions (factor 3 to 5.2, blur 0 and 3,
+  quality 75 and 90), `crop` from the area-reduced comparison: ORB's transform as specified 7;
+  with the half-pixel-exact mapping only 1 (ORB's error, 0.2 to 6 px, swamps the 0.4 px term:
+  the spec's "not added" was right for that term alone); exact transform with the half-pixel
+  mapping 23 of 23 (about 53 dB). The maintainer chose to resolve it in M3-18:
+  - the half-pixel-exact mapping onto the reduced candidate's pixel centres;
+  - `_refine`: affine ECC of the warped candidate onto the subject, smoothed as for the warp,
+    reduced to `ECC_SIDE` 1024, coarse to fine over `ECC_LEVELS` 3 (`pyrDown`), 100 iterations,
+    eps 1e-6 per level; a correction that does not converge, or moves a subject corner by more
+    than `REFINE_MAX_SHARE` (2 %) of the subject's longer side, is dropped. Measured moves: 0.4
+    to 6.4 px on a 656 px subject (at most 1 %). Euclidean ECC (no scale) reached 18 of 23 and
+    left the factor-5 recipes failing, since ORB's scale was off by 0.5 %; affine reached 26 of
+    27 (the 27th is the plain `edited` kept by Interface 2).
+  - Only the pixels compared change; `Geometry` and the record do not. AC1 uses the spec's
+    recipe (factor 5).
+- **Tone fit, from the evidence-auditor (blocking).** Fitted over every valid block, the map
+  absorbed low-amplitude local edits (a rectangle brightened by 15 levels over 15 %, on copies
+  times 0.9, 0.7, minus 10; two such edits on an unchanged copy; an edited subject against its
+  larger original; end to end, `AUTHENTIC` through `ORIGIN_TRACED` from a darker original of
+  an edited subject): the pulled offset raised the median block difference, so the edit was no
+  longer flagged. Fix: the fit is refitted `TONE_FIT_ROUNDS - 1` (2) times without the pixels
+  whose residual is beyond `TONE_TRIM` (3) robust standard deviations (1.4826 x MAD, floor 1
+  level) of the median residual. All five attacks hold.
+- **Clipped pixels as bounds (follows from the trimmed fit).** Trimmed, the fit is exact, and
+  the clipped highlights of the contrast-1.3 copy (AC2) were flagged as 2 regions (0.65 %).
+  Candidate pixels with luminance at or beyond `TONE_CLIP_LOW` 2 / `TONE_CLIP_HIGH` 253 are left
+  out of the fit and count as equal where the subject lies beyond the mapped clip level (a
+  blown-out pixel bounds the original's value). Contrast 1.3: `recompressed`, gain 0.782, one
+  region of 3 blocks of 768 (0.39 %; a fourth block would cross `MIN_REGION`); contrasts 1.35,
+  1.4, 1.5 and times 1.2 the same. Partial clipping in one channel is not visible in
+  luminance; it is what leaves those 3 blocks.
+- **Inlier spread, from the evidence-auditor (was a strict xfail).** A semi-transparent
+  watermark shared by two different foggy scenes gave about 260 ORB inliers on itself and the
+  tone map laid the gradients over (`recompressed`). ORB support now needs the inliers spread
+  over at least `SUPPORT_CELLS` 4 cells (`SUPPORT_CELL_INLIERS` 3 each) of a 3x3 grid of the
+  overlap's bounding box, for every relation (a similarity used to rely on its inlier count).
+  The test now holds. A shared overlay around the whole frame (a border) is not covered.
+- **`SUPPORT_TOLERANCE` is relative** (maintainer, 2026-11-03): the ORB scale within 2 % of
+  `geo.scale`, the translation within 2 % of the subject's width and height of the geometry's.
+- **Every new constant is in `thresholds()`**, beyond the four the spec lists: `ecc_*`,
+  `refine_max_share`, `support_cells`, `support_cell_inliers`, `tone_fit_rounds`, `tone_trim`,
+  `tone_clip_low`, `tone_clip_high`.
 - **Fixture recipes inline in the tests**, not in `tests/fixtures/make_fixtures.py`:
   `resampled_pair` and `changed` in `tests/test_irr_common_align.py` (imported by
   `tests/test_match.py` and the attack file). The 4096 px copy is large and only these tests use
-  it; the session-wide fixture set stays small.
-- **`SUPPORT_TOLERANCE` is relative**: the ORB scale within 2 % of `geo.scale` (so 0.02 of 1.0
-  for `same_size`, 0.04 of 2.0 for a half-size `scaled` copy), the translation within 2 % of the
-  subject's width and height of the geometry's translation (0 for both relations).
+  it.
 - **Attacks compare with the plain comparison in the same process** (`without_fallbacks`
-  swaps `align.compare` for the comparison before M3-18) rather than with numbers measured on
-  `main`, so "not a pixel class it does not reach on `main`" holds on any OpenCV build.
-- **The area-reduced overlap without a valid block** (cannot happen for a similarity laid over
+  swaps `align.compare` for the comparison before M3-18), so "not a pixel class it does not
+  reach on `main`" holds on any OpenCV build.
+- **The area-reduced overlap without a valid block** (not reachable for a similarity laid over
   with 20 % overlap, but handled): the area fallback is skipped and the tone fallback works on
   the plain pixels.
-- **`_blocks` compares the tone-mapped pixels as float64** (the clip of `gain * b + offset`);
-  the plain path is unchanged (its pixels were already cast to float64 for the differences),
-  so every plain number is bit for bit the one before M3-18 (tested:
+- **The plain path is unchanged bit for bit** (`_overlap` + `_blocks` as before; tested by
   `test_pairs_with_a_plain_class_are_not_tone_mapped`).
 - The low-contrast attack has a precondition test (the tone map alone lays the 170-110 fog pair
-  over, so the ORB check is what keeps it out); it skips on a build where the tone map does not
-  reach a whole class, since the attack itself then holds without the ORB check.
-- Today's false `edited` (factor 3, blur 3): on Linux it is `edited` at quality 90 (xfail) and
-  not at 75 (xpass), which the non-strict marker allows.
+  over); it skips on a build where the tone map does not reach a whole class there.
+- Today's false `edited` (factor 3, blur 3): on Linux `edited` at quality 90 (xfail) and not at
+  75 (xpass), which the non-strict marker allows. The area-reduced comparison now gives this
+  pair `crop` with no region (54 dB), which supports the M4-00 option in its reason.
 
 ## Outcome
 

@@ -63,6 +63,18 @@ AREA_SCALE_MAX = 0.75  # a similarity candidate is area-reduced when its scale i
 TONE_GAIN_MIN = 0.5  # the tone map's gain lies in [0.5, 2.0] (genuine pairs: 0.61-1.02)
 TONE_GAIN_MAX = 2.0
 SUPPORT_TOLERANCE = 0.02  # ORB's scale and translation agree with the geometry within 2 %
+SUPPORT_CELLS = 4  # ... and its inliers spread over at least 4 cells of a 3x3 grid of the overlap
+SUPPORT_CELL_INLIERS = 3  # a cell counts with at least 3 inliers
+TONE_FIT_ROUNDS = 3  # the tone map is refitted without the pixels it does not explain ...
+TONE_TRIM = 3.0  # ... those whose residual is beyond 3 robust standard deviations (MAD)
+TONE_CLIP_LOW = 2.0  # candidate luminance at or beyond these is clipped: it bounds the
+TONE_CLIP_HIGH = 253.0  # subject's value instead of giving it, and is left out of the fit
+REFINE_MAX_SHARE = 0.02  # the area fallback's ECC refinement moves no subject corner further
+# than 2 % of the subject's longer side (measured: at most 1 % on the synthetic copies)
+ECC_SIDE = 1024  # ECC runs on copies reduced to this longer side (speed)
+ECC_LEVELS = 3  # ... at 1/4, 1/2 and full scale (coarse to fine: a wider capture range)
+ECC_ITERATIONS = 100  # per level
+ECC_EPS = 1e-6
 
 Relation = Literal["same_size", "scaled", "similarity"]
 PixelClass = Literal["recompressed", "resized", "crop", "edited"]
@@ -212,6 +224,14 @@ def _reduced(grey: Grey, side: int) -> tuple[NDArray[np.uint8], float]:
 def _estimate(subject: Grey, candidate: Grey) -> tuple[NDArray[np.float64], int] | None:
     """ORB + RANSAC similarity transform candidate -> subject with its inlier count (at least
     `MIN_INLIERS`), whatever its rotation, or None."""
+    found = _estimate_points(subject, candidate)
+    return None if found is None else (found[0], len(found[1]))
+
+
+def _estimate_points(
+    subject: Grey, candidate: Grey
+) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
+    """As `_estimate`, with the inliers' positions in subject pixels instead of their count."""
     _configure()
     s_img, s_factor = _reduced(subject, FEATURE_SIDE)
     c_img, c_factor = _reduced(candidate, FEATURE_SIDE)
@@ -238,10 +258,10 @@ def _estimate(subject: Grey, candidate: Grey) -> tuple[NDArray[np.float64], int]
     )
     if matrix is None or mask is None:
         return None
-    inliers = int(mask.sum())
-    if inliers < MIN_INLIERS:
+    keep = np.asarray(mask, dtype=bool).ravel()
+    if int(keep.sum()) < MIN_INLIERS:
         return None
-    return np.asarray(matrix, dtype=np.float64), inliers
+    return np.asarray(matrix, dtype=np.float64), dst[keep]
 
 
 def _rotation_deg(matrix: NDArray[np.float64]) -> float:
@@ -445,50 +465,165 @@ def pixel_class(geo: Geometry, cmp: Comparison) -> PixelClass | None:
     return None
 
 
+def _homogeneous(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    return np.vstack([matrix, [0.0, 0.0, 1.0]])
+
+
+def _refine(
+    subject: Grey, candidate: Grey, matrix: NDArray[np.float64]
+) -> NDArray[np.float64] | None:
+    """`matrix` (candidate -> subject) corrected by an affine ECC alignment of the warped
+    candidate onto the subject, or None when ECC does not converge or moves a corner of the
+    subject by more than `REFINE_MAX_SHARE` of its longer side (M3-18). ORB's transform is
+    accurate to a few pixels; laid over a much larger candidate, that is enough to flag sharp
+    edges, so the comparison refines it to sub-pixel accuracy. Both pictures are smoothed by
+    `RESAMPLE_SIGMA` and reduced to `ECC_SIDE` first; ECC runs coarse to fine over
+    `ECC_LEVELS` levels. The refinement changes the pixels compared, not the geometry."""
+    _configure()
+    s_h, s_w = subject.shape
+    blurred = _cv.GaussianBlur(candidate, (0, 0), RESAMPLE_SIGMA)
+    warped = _cv.warpAffine(blurred, matrix, (s_w, s_h), flags=_cv.INTER_LINEAR)
+    ones = np.ones(candidate.shape, dtype=np.uint8)
+    mask = _cv.warpAffine(ones, matrix, (s_w, s_h), flags=_cv.INTER_NEAREST)
+    template = _cv.GaussianBlur(subject, (0, 0), RESAMPLE_SIGMA)
+    k = min(1.0, ECC_SIDE / max(s_w, s_h))
+    if k < 1.0:
+        size = (max(1, round(s_w * k)), max(1, round(s_h * k)))
+        template = _cv.resize(template, size, interpolation=_cv.INTER_AREA)
+        warped = _cv.resize(warped, size, interpolation=_cv.INTER_AREA)
+        mask = _cv.resize(mask, size, interpolation=_cv.INTER_NEAREST)
+    mask = _cv.erode(mask, np.ones((5, 5), np.uint8))
+    warp = np.eye(2, 3, dtype=np.float64)
+    criteria = (_cv.TERM_CRITERIA_COUNT | _cv.TERM_CRITERIA_EPS, ECC_ITERATIONS, ECC_EPS)
+    for level in range(ECC_LEVELS - 1, -1, -1):
+        t, w, m = template, warped, mask
+        for _ in range(level):
+            t, w = _cv.pyrDown(t), _cv.pyrDown(w)
+            m = _cv.resize(m, (t.shape[1], t.shape[0]), interpolation=_cv.INTER_NEAREST)
+        f = 2.0**-level  # pyrDown keeps pixel 2i at i: x_level = f x
+        to_level = np.diag([f, f, 1.0])
+        start = (to_level @ _homogeneous(warp) @ np.linalg.inv(to_level))[:2]
+        try:
+            _, found = _cv.findTransformECC(
+                np.asarray(t, dtype=np.float32), np.asarray(w, dtype=np.float32),
+                start.astype(np.float32), _cv.MOTION_AFFINE, criteria, m, 1,
+            )  # fmt: skip
+        except _cv.error:
+            return None
+        warp = (np.linalg.inv(to_level) @ _homogeneous(np.asarray(found, np.float64)) @ to_level)[
+            :2
+        ]
+    # `warp` maps template pixels to warped pixels at scale k (pixel centres: x_k = k x + (k-1)/2).
+    scale = np.array([[k, 0.0, (k - 1.0) / 2.0], [0.0, k, (k - 1.0) / 2.0], [0.0, 0.0, 1.0]])
+    correction = np.linalg.inv(scale) @ _homogeneous(np.asarray(warp, np.float64)) @ scale
+    refined = (np.linalg.inv(correction) @ _homogeneous(matrix))[:2]
+    corners = _corners(s_w, s_h)
+    inverse = np.asarray(_cv.invertAffineTransform(matrix), dtype=np.float64)
+    moved = _apply(refined, _apply(inverse, corners)) - corners
+    if float(np.abs(moved).max()) > REFINE_MAX_SHARE * max(s_w, s_h):
+        return None
+    return np.asarray(refined, dtype=np.float64)
+
+
 def _area_reduced(subject: Grey, candidate: Grey, geo: Geometry) -> _Overlap | Comparison:
     """The overlap with the candidate first reduced by area averaging to about the subject's
-    scale, the transform adjusted to it (Interface 3 of M3-18)."""
+    scale (M3-18). The transform is adjusted to the reduced candidate's pixel centres and
+    refined to sub-pixel accuracy by `_refine` (unrefined when that fails); `geo` itself is
+    not changed."""
     c_h, c_w = candidate.shape
     size = (max(1, round(c_w * geo.scale)), max(1, round(c_h * geo.scale)))
-    reduced = np.asarray(
-        _cv.resize(candidate, size, interpolation=_cv.INTER_AREA), dtype=np.float32
-    )
+    reduced = np.asarray(_cv.resize(candidate, size, interpolation=_cv.INTER_AREA), np.float32)
+    fx, fy = size[0] / c_w, size[1] / c_h
+    # Reduced pixel centre u is candidate pixel centre (u + 0.5) / f - 0.5 (INTER_AREA).
     matrix = geo.matrix.copy()
-    matrix[:, 0] /= size[0] / c_w
-    matrix[:, 1] /= size[1] / c_h
-    return _overlap(subject, reduced, geo, matrix)
+    matrix[:, 0] /= fx
+    matrix[:, 1] /= fy
+    matrix[:, 2] = (
+        geo.matrix[:, 2] + geo.matrix[:, 0] * (0.5 / fx - 0.5) + geo.matrix[:, 1] * (0.5 / fy - 0.5)
+    )
+    refined = _refine(subject, reduced, matrix)
+    return _overlap(subject, reduced, geo, matrix if refined is None else refined)
 
 
 def _tone_map(ov: _Overlap) -> tuple[float, float] | None:
-    """Gain and offset of the global linear map of the candidate's tones onto the subject's
-    (matching mean and standard deviation over the valid blocks), or None when the candidate is
-    flat there or the gain lies outside [`TONE_GAIN_MIN`, `TONE_GAIN_MAX`]."""
+    """Gain and offset of the global linear map of the candidate's tones onto the subject's,
+    or None when the candidate is flat or the gain lies outside [`TONE_GAIN_MIN`,
+    `TONE_GAIN_MAX`] (M3-18).
+
+    The map matches mean and standard deviation over the pixels of the valid blocks, then is
+    refitted `TONE_FIT_ROUNDS - 1` times without the pixels it does not explain (residual
+    beyond `TONE_TRIM` robust standard deviations of the median residual), so a local edit
+    does not pull the map and is still flagged after it (M3-18 audit). Clipped highlights and
+    shadows are left out the same way."""
     mask = np.repeat(np.repeat(ov.valid, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
     a = ov.a[mask].astype(np.float64)
     b = ov.b[mask].astype(np.float64)
-    spread = float(np.std(b))
-    if spread == 0.0:
-        return None
-    gain = float(np.std(a)) / spread
+    keep = (b > TONE_CLIP_LOW) & (b < TONE_CLIP_HIGH)
+    gain = offset = 0.0
+    for round_ in range(TONE_FIT_ROUNDS):
+        spread = float(np.std(b[keep]))
+        if spread == 0.0:
+            return None
+        gain = float(np.std(a[keep])) / spread
+        offset = float(np.mean(a[keep])) - gain * float(np.mean(b[keep]))
+        if round_ == TONE_FIT_ROUNDS - 1:
+            break
+        residual = a - (gain * b + offset)
+        centre = float(np.median(residual))
+        mad = float(np.median(np.abs(residual - centre)))
+        keep &= np.abs(residual - centre) <= max(TONE_TRIM * 1.4826 * mad, 1.0)
     if not TONE_GAIN_MIN <= gain <= TONE_GAIN_MAX:
         return None
-    return gain, float(np.mean(a)) - gain * float(np.mean(b))
+    return gain, offset
+
+
+def _mapped(ov: _Overlap, gain: float, offset: float) -> NDArray[np.float64]:
+    """The candidate's pixels mapped by `gain * value + offset` (clipped to 0-255). Where the
+    candidate is clipped (`TONE_CLIP_LOW`, `TONE_CLIP_HIGH`), the subject's own value is used
+    when it lies beyond the mapped clip level: a blown-out pixel says only that the original
+    was at least that bright (or dark), so it differs only when the subject is not."""
+    a = ov.a.astype(np.float64)
+    b = ov.b.astype(np.float64)
+    mapped = np.clip(gain * b + offset, 0.0, 255.0)
+    bound = ((b >= TONE_CLIP_HIGH) & (a > mapped)) | ((b <= TONE_CLIP_LOW) & (a < mapped))
+    return np.where(bound, a, mapped)
+
+
+def _spread(points: NDArray[np.float64], box: tuple[float, float, float, float]) -> int:
+    """How many cells of the 3x3 grid over `box` (x0, y0, x1, y1) hold at least
+    `SUPPORT_CELL_INLIERS` of `points`."""
+    x0, y0, x1, y1 = box
+    cols = np.floor((points[:, 0] - x0) / max(x1 - x0, 1e-9) * 3).astype(int)
+    rows = np.floor((points[:, 1] - y0) / max(y1 - y0, 1e-9) * 3).astype(int)
+    inside = (cols >= 0) & (cols < 3) & (rows >= 0) & (rows < 3)
+    counts = np.bincount(rows[inside] * 3 + cols[inside], minlength=9)
+    return int((counts >= SUPPORT_CELL_INLIERS).sum())
 
 
 def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
-    """ORB features agree with the geometry: a similarity has its inliers already; for
-    `same_size` and `scaled` (laid over by size alone), an ORB transform must exist with
-    `MIN_INLIERS` inliers, a rotation within `MAX_ROTATION_DEG`, and a scale and translation
-    within `SUPPORT_TOLERANCE` of the geometry's (relative to the scale and to the subject's
-    width and height)."""
-    if geo.relation == "similarity":
-        return geo.inliers >= MIN_INLIERS
-    found = _estimate(subject, candidate)
+    """ORB features agree with the geometry over the overlap (M3-18): an ORB transform with
+    `MIN_INLIERS` inliers spread over at least `SUPPORT_CELLS` cells of a 3x3 grid of the
+    overlap's bounding box (in subject pixels), so one shared patch (a watermark, a logo) is not
+    enough. For `same_size` and `scaled` (laid over by size alone), that transform must also
+    have a rotation within `MAX_ROTATION_DEG`, and a scale and translation within
+    `SUPPORT_TOLERANCE` of the geometry's (relative to the scale and to the subject's width
+    and height); a similarity is ORB's transform already."""
+    found = _estimate_points(subject, candidate)
     if found is None:
         return False
-    matrix, _ = found
-    scale = math.hypot(float(matrix[0, 0]), float(matrix[1, 0]))
+    matrix, points = found
     s_h, s_w = subject.shape
+    c_h, c_w = candidate.shape
+    footprint = _clip(_apply(geo.matrix, _corners(c_w, c_h)), s_w, s_h)
+    if len(footprint) < 3:
+        return False
+    low, high = np.min(footprint, axis=0), np.max(footprint, axis=0)
+    box = (float(low[0]), float(low[1]), float(high[0]), float(high[1]))
+    if _spread(points, box) < SUPPORT_CELLS:
+        return False
+    if geo.relation == "similarity":
+        return True
+    scale = math.hypot(float(matrix[0, 0]), float(matrix[1, 0]))
     return (
         abs(_rotation_deg(matrix)) <= MAX_ROTATION_DEG
         and abs(scale - geo.scale) <= SUPPORT_TOLERANCE * geo.scale
@@ -509,11 +644,14 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
     whole class (`recompressed`, `resized`, `crop`), never `edited`:
 
     1. for a `similarity` with `geo.scale < AREA_SCALE_MAX`, the candidate reduced by area
-       averaging to the subject's scale before the warp (a much larger candidate aliases);
+       averaging to the subject's scale before the warp (a much larger candidate aliases), its
+       transform refined to sub-pixel accuracy (`_refine`);
     2. the candidate's tones mapped onto the subject's by one global gain and offset
-       (`tone_gain`, `tone_offset`), on the area-reduced pixels when step 1 applied; used only
-       when ORB also supports the geometry (`_orb_supports`), so low-contrast scenes laid over
-       by their gradient alone gain nothing.
+       (`tone_gain`, `tone_offset`; a trimmed fit, clipped pixels as bounds: `_tone_map`,
+       `_mapped`), on the area-reduced pixels when step 1 applied; used only when ORB also
+       supports the geometry with inliers spread over the overlap (`_orb_supports`), so
+       low-contrast scenes laid over by their gradient, or by one shared watermark, gain
+       nothing.
 
     Otherwise the plain comparison is returned. A fallback changes the pixels compared, never
     the geometry. A whole class through a fallback does not say the copies have the same size
@@ -537,8 +675,7 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
     if tone is None:
         return plain
     gain, offset = tone
-    mapped = np.clip(gain * base.b.astype(np.float64) + offset, 0.0, 255.0)
-    toned = _blocks(base, mapped, gain, offset)
+    toned = _blocks(base, _mapped(base, gain, offset), gain, offset)
     if pixel_class(geo, toned) in _WHOLE and _orb_supports(subject, candidate, geo):
         return toned
     return plain

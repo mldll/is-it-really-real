@@ -1,5 +1,6 @@
 """Tests for `match.py`: candidate classes, masks, tracing and resolvers (task M3-03)."""
 
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -556,6 +557,28 @@ def test_tone_mapped_copies_record_their_map(
     assert abs(lighter.tone_offset - 20) <= 3
 
 
+def test_a_negative_zero_tone_offset_is_recorded_as_zero(camera_geometry: Any) -> None:
+    geo, cmp = camera_geometry
+    outcome = match.Outcome("recompressed", None, 0, 0, False, geo,
+                            dataclasses.replace(cmp, tone_gain=1.2, tone_offset=-0.04))  # fmt: skip
+    alignment = match.alignment(outcome)
+    assert alignment is not None
+    assert alignment.tone_offset == 0.0
+    assert str(alignment.tone_offset) == "0.0"  # not -0.0
+    assert alignment.tone_gain == 1.2
+
+
+@pytest.fixture
+def camera_geometry(media: MediaFixtures) -> Any:
+    from irr_common import align
+
+    with Image.open(media.camera) as img:
+        grey = align.luminance(np.asarray(img.convert("RGB")))
+    geo = align.geometry(grey, grey)
+    assert geo is not None
+    return geo, align.compare(grey, grey, geo)
+
+
 def test_records_written_before_m3_18_validate() -> None:
     old = {
         "relation": "same_size", "scale": 1.0, "rotation_deg": 0.0, "overlap": 1.0,
@@ -574,6 +597,16 @@ def test_thresholds_list_the_fallback_constants(classes: tuple[RunDir, MatchResu
     } == {"area_scale_max": 0.75, "tone_gain_min": 0.5, "tone_gain_max": 2.0,
           "support_tolerance": 0.02}  # fmt: skip
     assert (result.thresholds["psnr_same_db"], result.thresholds["psnr_crop_db"]) == (30.0, 28.0)
+    # the refinement, trimmed fit, clip bounds and inlier spread added after the M3-18 audit
+    assert {
+        key: result.thresholds[key]
+        for key in ("refine_max_share", "ecc_side", "ecc_levels", "ecc_iterations", "ecc_eps",
+                    "support_cells", "support_cell_inliers", "tone_fit_rounds", "tone_trim",
+                    "tone_clip_low", "tone_clip_high")
+    } == {"refine_max_share": 0.02, "ecc_side": 1024.0, "ecc_levels": 3.0,
+          "ecc_iterations": 100.0, "ecc_eps": 1e-6, "support_cells": 4.0,
+          "support_cell_inliers": 3.0, "tone_fit_rounds": 3.0, "tone_trim": 3.0,
+          "tone_clip_low": 2.0, "tone_clip_high": 253.0}  # fmt: skip
 
 
 # --- AC8, AC9: help and exit codes ------------------------------------------------------------

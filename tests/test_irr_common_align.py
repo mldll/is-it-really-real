@@ -352,10 +352,9 @@ def test_the_psnr_floors_live_in_align() -> None:
 
 # --- Area-reduced comparison (M3-18, Interface 3, AC1) ----------------------------------------
 
-# The AC1 recipe with factor 4.5 instead of the spec's 5 (task spec M3-18 "Decisions": at
-# factor 5, ORB on the Linux OpenCV build lays the pair over with a 0.46 degree rotation and the
-# comparison cannot recover from it; 4.5 sat in the middle of the passing band).
-RESAMPLE_FACTOR = 4.5
+# The AC1 recipe of the M3-18 spec. Without the ECC refinement of the area-reduced comparison,
+# ORB lays it over a few pixels off on the Linux OpenCV build (task spec "Decisions").
+RESAMPLE_FACTOR = 5.0
 RESAMPLE_BLUR = 3.0
 RESAMPLE_QUALITY = 90
 
@@ -418,9 +417,7 @@ def test_a_much_larger_candidate_is_compared_after_area_reduction(
     assert before is None or align.pixel_class(*before) is None
 
 
-def test_the_area_reduced_comparison_gives_no_edited(
-    media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_area_reduced_comparison_gives_no_edited(media: MediaFixtures, tmp_path: Path) -> None:
     """Interface 3: only a whole class of the area-reduced comparison is used. A paste on the
     large candidate, which the area-reduced comparison would flag as one region, stays
     unclassed (as before M3-18)."""
@@ -438,9 +435,12 @@ def test_the_area_reduced_comparison_gives_no_edited(
     assert align.pixel_class(geo, align.compare(subject, candidate, geo)) is None
 
 
-def test_copies_of_about_the_subjects_scale_are_not_area_reduced(
-    camera: align.Grey, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch
+def test_only_a_much_larger_candidate_is_area_reduced(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Interface 3: the area-reduced comparison runs for a similarity with a scale below
+    `AREA_SCALE_MAX` only. A darker crop of about the subject's scale reaches the fallbacks
+    (through the tone map) without it; the resampled pair goes through it."""
     calls: list[float] = []
     real = align._area_reduced
 
@@ -449,11 +449,15 @@ def test_copies_of_about_the_subjects_scale_are_not_area_reduced(
         return real(subject, candidate, geo)
 
     monkeypatch.setattr(align, "_area_reduced", spy)
-    with Image.open(media.camera) as img:
-        rotated = img.convert("RGB").rotate(5.0, resample=Image.Resampling.BICUBIC)
-    for other in (grey(media.crop_rotated), grey(media.different), grey(media.stretched_blur),
-                  align.luminance(np.asarray(rotated.crop((200, 150, 800, 600))))):  # fmt: skip
-        align.align_pair(camera, other)
+    darker = changed(media.crop, tmp_path / "crop-times0.6.jpg", TONE_CHANGES["times0.6"])
+    pair = align.align_pair(camera, grey(darker))
+    assert pair is not None
+    assert (pair[0].relation, align.pixel_class(*pair)) == ("similarity", "crop")
+    assert pair[1].tone_gain != 1.0  # it reached the fallbacks
+    assert calls == []
+    small, big = resampled_pair(media.camera, tmp_path / "pair")
+    align.align_pair(grey(small), grey(big))
+    assert calls
     assert all(scale < align.AREA_SCALE_MAX for scale in calls)
 
 
@@ -525,6 +529,62 @@ def test_a_crop_of_a_tone_changed_copy_is_a_crop(
     assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="[ARCH] pending the maintainer (M3-18 audit fixes): the tone map lays this pair over "
+    "(about 50 dB) but ORB's 37 inliers lie in one cell of the 3x3 grid, so the inlier spread "
+    "rule (SUPPORT_CELLS 4) withholds the class; the rule keeps a shared watermark from laying "
+    "different scenes over. Options: keep the rule for every relation (this copy stays "
+    "unmatched), or apply it to same_size and scaled only (a similarity relies on its inliers)",
+)
+def test_a_much_larger_and_darker_candidate_is_tone_mapped_after_area_reduction(
+    media: MediaFixtures, tmp_path: Path
+) -> None:
+    """Interface 4: the tone map works on the area-reduced pixels when Interface 3 applies."""
+    small, big = resampled_pair(media.camera, tmp_path / "pair")
+    darker = changed(big, tmp_path / "big-times0.6.jpg", TONE_CHANGES["times0.6"])
+    pair = align.align_pair(grey(small), grey(darker))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.relation, align.pixel_class(geo, cmp), cmp.regions) == ("similarity", "crop", 0)
+    assert geo.scale < align.AREA_SCALE_MAX
+    assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
+    assert cmp.psnr_db >= 40
+
+
+def test_a_half_size_darker_copy_is_resized_through_the_tone_map(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    """Interface 4 for `scaled`: ORB's scale is checked relative to `geo.scale` (2.0 here)."""
+    darker = changed(media.resized, tmp_path / "resized-times0.6.jpg", TONE_CHANGES["times0.6"])
+    pair = align.align_pair(camera, grey(darker))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.relation, align.pixel_class(geo, cmp)) == ("scaled", "resized")
+    assert geo.scale == pytest.approx(2.0)
+    assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
+
+
+def test_orb_support_is_checked_only_after_a_whole_class(
+    camera: align.Grey, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Interface 4: ORB runs only when the tone-mapped comparison reaches a whole class, which
+    keeps its cost off unrelated pairs."""
+    calls: list[str] = []
+
+    def spy(*args: object) -> bool:
+        calls.append("orb")
+        return True
+
+    monkeypatch.setattr(align, "_orb_supports", spy)
+    other = grey(media.different)
+    geo = align.geometry(camera, other)
+    assert geo is not None
+    assert align.pixel_class(geo, align.compare(camera, other, geo)) is None
+    assert calls == []
+
+
 def test_the_tone_map_needs_orb_support_for_a_pair_laid_over_by_size(
     camera: align.Grey, media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -536,10 +596,26 @@ def test_the_tone_map_needs_orb_support_for_a_pair_laid_over_by_size(
     assert geo is not None
     assert geo.relation == "same_size"
     assert align._orb_supports(camera, candidate, geo)
-    monkeypatch.setattr(align, "_estimate", lambda subject, candidate: None)
+    monkeypatch.setattr(align, "_estimate_points", lambda subject, candidate: None)
     cmp = align.compare(camera, candidate, geo)
     assert (cmp.tone_gain, cmp.tone_offset) == (1.0, 0.0)
     assert align.pixel_class(geo, cmp) is None
+
+
+@pytest.mark.parametrize(
+    ("scale", "found", "supported"),
+    [(2.0, 2.039, True), (2.0, 2.041, False)],  # relative: 2 % of 2.0 is 0.04
+)
+def test_orb_support_scale_is_relative_to_the_geometry(
+    camera: align.Grey, monkeypatch: pytest.MonkeyPatch, scale: float, found: float,
+    supported: bool,
+) -> None:  # fmt: skip
+    geo = align.Geometry("scaled", np.array([[scale, 0.0, 0.0], [0.0, scale, 0.0]]), scale, 0.0,
+                         1.0, True, 0)  # fmt: skip
+    matrix = np.array([[found, 0.0, 0.0], [0.0, found, 0.0]])
+    small = np.ascontiguousarray(camera[::2, ::2])
+    monkeypatch.setattr(align, "_estimate_points", lambda s, c: (matrix, SPREAD_POINTS))
+    assert align._orb_supports(camera, small, geo) is supported
 
 
 @pytest.mark.parametrize(
@@ -558,8 +634,29 @@ def test_orb_support_bounds(camera: align.Grey, monkeypatch: pytest.MonkeyPatch,
                             matrix: list[list[float]], supported: bool) -> None:  # fmt: skip
     geo = align.geometry(camera, camera)
     assert geo is not None
-    found = (np.array(matrix), align.MIN_INLIERS)
-    monkeypatch.setattr(align, "_estimate", lambda subject, candidate: found)
+    found = (np.array(matrix), SPREAD_POINTS)
+    monkeypatch.setattr(align, "_estimate_points", lambda subject, candidate: found)
+    assert align._orb_supports(camera, camera, geo) is supported
+
+
+# Inliers in every cell of a 3x3 grid over the 1024x768 frame, 3 per cell.
+SPREAD_POINTS = np.array(
+    [[x + dx, y] for x in (170.0, 512.0, 850.0) for y in (128.0, 384.0, 640.0) for dx in (0, 4, 8)]
+)
+
+
+@pytest.mark.parametrize(("cells", "supported"), [(9, True), (4, True), (3, False), (1, False)])
+def test_orb_support_needs_inliers_spread_over_the_overlap(
+    camera: align.Grey, monkeypatch: pytest.MonkeyPatch, cells: int, supported: bool
+) -> None:
+    """M3-18 audit: one shared patch (a watermark) gives hundreds of inliers on itself; the
+    inliers must cover at least `SUPPORT_CELLS` cells of a 3x3 grid of the overlap."""
+    geo = align.geometry(camera, camera)
+    assert geo is not None
+    points = SPREAD_POINTS[: 3 * cells]
+    points = np.vstack([points, np.repeat(points[:1], 200, axis=0)])  # many on one patch
+    found = (np.eye(2, 3), points)
+    monkeypatch.setattr(align, "_estimate_points", lambda subject, candidate: found)
     assert align._orb_supports(camera, camera, geo) is supported
 
 

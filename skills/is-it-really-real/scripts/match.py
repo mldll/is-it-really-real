@@ -381,6 +381,10 @@ def thresholds(align: Any) -> dict[str, float]:
         "block_offset": align.BLOCK_OFFSET,
         "block_px": float(align.BLOCK_PX),
         "dhash_max": float(DHASH_MAX),
+        "ecc_eps": align.ECC_EPS,
+        "ecc_iterations": float(align.ECC_ITERATIONS),
+        "ecc_levels": float(align.ECC_LEVELS),
+        "ecc_side": float(align.ECC_SIDE),
         "flat_energy_ratio": 1e-6,
         "max_region": align.MAX_REGION,
         "max_rotation_deg": align.MAX_ROTATION_DEG,
@@ -393,9 +397,16 @@ def thresholds(align: Any) -> dict[str, float]:
         "psnr_same_db": align.PSNR_SAME_DB,
         "ransac_reproj_px": align.RANSAC_REPROJ_PX,
         "reduced_side": float(align.REDUCED_SIDE),
+        "refine_max_share": align.REFINE_MAX_SHARE,
+        "support_cell_inliers": float(align.SUPPORT_CELL_INLIERS),
+        "support_cells": float(align.SUPPORT_CELLS),
         "support_tolerance": align.SUPPORT_TOLERANCE,
+        "tone_clip_high": align.TONE_CLIP_HIGH,
+        "tone_clip_low": align.TONE_CLIP_LOW,
+        "tone_fit_rounds": float(align.TONE_FIT_ROUNDS),
         "tone_gain_max": align.TONE_GAIN_MAX,
         "tone_gain_min": align.TONE_GAIN_MIN,
+        "tone_trim": align.TONE_TRIM,
     }
 
 

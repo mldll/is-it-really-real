@@ -5,8 +5,9 @@
 - Date: 2026-10-30
 - Amended: 2026-11-02 (M3-12, approved by the maintainer in the M3-08 review): quarter turns and
   mirrored copies in section 1, step 1
-- Amended: 2026-11-03 (M3-18, approved by the maintainer in the M3-08 re-check): area-reduced and
-  tone-mapped comparisons in section 1, step 2
+- Amended: 2026-11-03 (M3-18, approved by the maintainer in the M3-08 re-check; the sub-pixel
+  refinement approved by the maintainer during M3-18): area-reduced and tone-mapped comparisons
+  in section 1, step 2
 
 ## Context
 
@@ -88,24 +89,40 @@ turned copy over), and 30.3 and 30.6 dB (`crop`) after a global linear tone map.
    every pair that had a pixel class keeps it and its numbers.
 3. **Area-reduced fallback.** For a `similarity` with a scale below 0.75, the candidate is
    first reduced with area averaging to its scale in the subject (`max(1, round(side *
-   scale))` per side), the transform's linear part divided by the reduction per axis (its
-   translation kept; this leaves a shift of about `(1 - scale) / 2` subject pixels, which a
-   half-pixel correction did not improve on the measured pairs), and then smoothed, warped and
-   compared as above. It is used only when it reaches a whole class (`recompressed`, `resized`,
+   scale))` per side), and the transform is mapped onto the reduced candidate's pixel centres
+   (linear part divided by the reduction per axis, translation corrected by the half pixel the
+   reduction moves). ORB's transform is accurate to a few pixels, which on a much larger
+   candidate is enough to flag sharp edges (on the synthetic pairs: errors of 0.2 to 6 subject
+   pixels; the half-pixel term alone made results worse). So the transform is then refined to
+   sub-pixel accuracy by an affine ECC alignment of the warped candidate onto the subject (both
+   smoothed as for the warp, reduced to 1024 px, coarse to fine over three levels); a refinement
+   that does not converge, or moves a corner of the subject by more than 2 % of its longer side,
+   is dropped and the unrefined transform used. Then the candidate is smoothed, warped and
+   compared as above. On 27 synthetic reductions (factor 3 to 5.2, blur 0 and 3, quality 75 and
+   90) the refined comparison gave `crop` with no flagged region (50 to 54 dB) in 26, the
+   unrefined one in 1. It is used only when it reaches a whole class (`recompressed`, `resized`,
    `crop`); its `edited` is never used, since a pure resampled copy can show one small aliasing
    region.
 4. **Tone-mapped fallback.** Tried when neither gave a class to use, on the area-reduced pixels
    when step 3 applied, else on the plain ones. Over the pixels of the valid blocks of the
-   reduced overlap, `gain = std(subject) / std(candidate)` and `offset = mean(subject) - gain *
-   mean(candidate)`; the candidate's pixels become `clip(gain * value + offset, 0, 255)` and the
-   blocks, regions and PSNRs are computed again. It is skipped for a flat candidate and for a
-   gain outside [0.5, 2.0] (the genuine pairs measured 0.61 to 1.02); the gain is positive, so
-   an inverted picture is never mapped over. It is used only when it reaches a whole class
-   **and** ORB supports the geometry: for a `similarity` that is its own inliers; for
-   `same_size` and `scaled`, which lay pictures over by size alone, an ORB transform with at
-   least 25 inliers, a rotation within 2°, and a scale and translation within 2 % of the
-   geometry's (of the scale, and of the subject's width and height). This keeps different
-   low-contrast scenes (fog, dusk), which a tone map lays over by their gradient alone, out.
+   reduced overlap that are not clipped in the candidate (luminance above 2 and below 253),
+   `gain = std(subject) / std(candidate)` and `offset = mean(subject) - gain *
+   mean(candidate)`, refitted twice without the pixels whose residual lies beyond 3 robust
+   standard deviations (median absolute deviation) of the median residual: a local edit must
+   not pull the map, or after mapping every block differs a little, the median-based block
+   threshold rises and the edit is no longer flagged (M3-18 audit). The candidate's pixels
+   become `clip(gain * value + offset, 0, 255)`, except that a clipped candidate pixel counts as
+   equal when the subject lies beyond the mapped clip level (a blown-out pixel says only that
+   the original was at least that bright), and the blocks, regions and PSNRs are computed
+   again. It is skipped for a flat candidate and for a gain outside [0.5, 2.0] (the genuine
+   pairs measured 0.61 to 1.02); the gain is positive, so an inverted picture is never mapped
+   over. It is used only when it reaches a whole class **and** ORB supports the geometry: an
+   ORB transform with at least 25 inliers, spread over at least 4 cells (3 inliers each) of a
+   3x3 grid of the overlap, so one shared watermark or logo is not enough; for `same_size` and
+   `scaled`, which lay pictures over by size alone, that transform must also have a rotation
+   within 2°, and a scale and translation within 2 % of the geometry's (of the scale, and of
+   the subject's width and height). This keeps different low-contrast scenes (fog, dusk),
+   which a tone map lays over by their gradient alone, out.
 5. Otherwise the plain comparison is the result. The fallbacks change the pixels compared, never
    the geometry (relation, scale, rotation, overlap, `covers_subject`, inliers). The output
    records the map used (`tone_gain`, `tone_offset`; 1 and 0 without it) and the PSNR of the
