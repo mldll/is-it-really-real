@@ -1,6 +1,7 @@
 # 0014. Reverse image search: manual links by default, official APIs behind an upload opt-in, no browser automation
 
-- Status: accepted
+- Status: accepted; once ADR-0019 (proposed 2026-11-03) is accepted, decision 2 is superseded and
+  decision 1 amended by it (manual mode stays available but is no longer the default)
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
 
