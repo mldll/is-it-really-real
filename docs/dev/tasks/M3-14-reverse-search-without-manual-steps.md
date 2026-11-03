@@ -1,6 +1,6 @@
 # M3-14: [ARCH] Reverse image search without manual steps
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M3-05
 - Read first: ADR-0014, ADR-0015, `docs/DATA-SOURCES.md` (reverse search rows),
@@ -100,14 +100,14 @@ Implementation; the Yandex Cloud Search API (I-006).
 
 ## Outcome
 
-- ADR-0019 (proposed) decides all six items of the deliverables:
+- ADR-0019 (accepted by the maintainer on 2026-11-03) decides all six items of the deliverables:
   - browser mode: script, engines, browser, flow, parsers, output, exit codes;
   - the upload consent through `--allow-upload`;
   - the order of providers and the skip notice;
   - the `DATA-SOURCES.md` rows (dated 2026-11-03);
   - packaging and tests, including the exceptions to the script contract;
   - the agent browser-tool procedure.
-- ADR-0014 is marked: once ADR-0019 is accepted, decision 2 is superseded and decision 1 amended.
+- ADR-0014 is marked: decision 2 superseded and decision 1 amended by ADR-0019 (accepted 2026-11-03).
 - New tasks:
   - M3-15: the core, built anywhere;
   - M3-17: the parsers, on a local machine;

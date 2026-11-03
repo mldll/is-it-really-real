@@ -69,7 +69,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-12 `match.py` aligns copies turned by a quarter turn or mirrored (ADR-0016 amendment)
 - [ ] M3-13 Provenance rule fixes B-097, B-100 (`LOCAL_EDIT` part), B-101, B-102 (ADR-0018)
 - [ ] M3-08 [MAINTAINER] Live validation on published out-of-context cases
-- [ ] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
+- [x] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
 - [ ] M3-15 `browsersearch.py` core: browser layer, flow, outputs, `doctor.py` (ADR-0019; no engine parsers)
 - [ ] M3-17 Bing and Google Lens parsers on recorded result pages (local machine)
 - [ ] M3-16 [MAINTAINER] Browser-mode validation on the M3-08 cases
