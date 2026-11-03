@@ -399,7 +399,11 @@ def test_a_turned_or_mirrored_crop_never_covers_the_subject(
     geo, cmp = pair
     assert (geo.quarter_turns, geo.mirrored) == (quarter_turns, mirrored)
     assert (geo.relation, geo.covers_subject) == ("similarity", False)
-    assert cmp.regions == 0
+    # No local difference, as `match.py` reads it (ADR-0016 section 1): one region below
+    # MIN_REGION is not one. OpenCV builds differ in the last digits (Linux CI flags one tiny
+    # region on the turned 1-degree crop), so the test asserts the rule, not a region count.
+    assert cmp.regions == 0 or (cmp.regions == 1 and cmp.area < align.MIN_REGION)
+    assert cmp.psnr_db >= 28
 
 
 def test_a_portrait_crop_turned_to_the_subjects_aspect_does_not_cover_it(
