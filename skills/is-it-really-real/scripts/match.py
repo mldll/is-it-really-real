@@ -400,6 +400,8 @@ def thresholds(align: Any) -> dict[str, float]:
         "refine_max_share": align.REFINE_MAX_SHARE,
         "support_cell_inliers": float(align.SUPPORT_CELL_INLIERS),
         "support_cells": float(align.SUPPORT_CELLS),
+        "support_inner_band": align.SUPPORT_INNER_BAND,
+        "support_inner_cells": float(align.SUPPORT_INNER_CELLS),
         "support_tolerance": align.SUPPORT_TOLERANCE,
         "tone_clip_high": align.TONE_CLIP_HIGH,
         "tone_clip_low": align.TONE_CLIP_LOW,
@@ -407,6 +409,7 @@ def thresholds(align: Any) -> dict[str, float]:
         "tone_gain_max": align.TONE_GAIN_MAX,
         "tone_gain_min": align.TONE_GAIN_MIN,
         "tone_trim": align.TONE_TRIM,
+        "tone_trim_max": align.TONE_TRIM_MAX,
     }
 
 

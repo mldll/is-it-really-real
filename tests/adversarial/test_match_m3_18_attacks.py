@@ -492,3 +492,303 @@ def test_different_foggy_scenes_with_one_watermark_are_not_tone_mapped_over(
     require(before(subject, other) is None, "no pixel class before M3-18")
     found, cmp = pixel_class(subject, other)
     assert found is None, f"two different scenes with one watermark are {found} ({describe(cmp)})"
+
+
+# --- Second audit of M3-18: the refinement, the clip bound, the trimmed fit, the spread rule ---
+#
+# After the first audit the area-reduced comparison is refined by an affine ECC (`_refine`,
+# bounded by `REFINE_MAX_SHARE`), the tone fit is trimmed (`TONE_FIT_ROUNDS`, `TONE_TRIM`) and
+# leaves clipped candidate pixels out, which count as equal where the subject lies beyond the
+# mapped clip level (`_mapped`), and ORB support needs inliers in `SUPPORT_CELLS` cells of a 3x3
+# grid of the overlap (`_spread`). The attacks below aim at those parts.
+
+# A trimmed fit drops the pixels beyond `TONE_TRIM` robust standard deviations of the median
+# residual. That works while an edit is a minority of the pixels: the median absolute deviation
+# is then the noise. Near an even split the residuals form two modes, the deviation is half their
+# distance, and the window keeps both: the map is a compromise between them, every block differs
+# by about half the change, and the median-based block threshold rises over the edit.
+
+FAINT_PASTE = make_scene(778, (229, 172)).astype(np.float64)  # about 5 % of the frame
+
+
+def half_dodged(source: Path, path: Path, share: float, *, paste: float = 0.0,
+                tone: Any = None) -> Path:  # fmt: skip
+    """`source` with its left `share` of the frame brightened by 15 levels (a dodge of the
+    whole left side), optionally `make_scene(778)` blended in at opacity `paste` over about 5 %
+    of the frame on the right side (at (600, 400)), then `tone` applied; JPEG quality 92."""
+
+    def change(x: np.ndarray[Any, Any]) -> Any:
+        out = x.copy()
+        out[:, : round(FRAME[0] * share)] += 15.0
+        if paste:
+            box = (slice(400, 572), slice(600, 829))
+            out[box] = (1.0 - paste) * out[box] + paste * FAINT_PASTE
+        out = np.clip(out, 0, 255)
+        return out if tone is None else tone(out)
+
+    return changed(source, path, change)
+
+
+@pytest.mark.parametrize("tone", ["untoned", "times0.7"])
+@pytest.mark.parametrize("share", [0.55, 0.60], ids=["55pc", "60pc"])
+def test_a_dodge_over_more_than_half_the_frame_gets_no_whole_class(
+    media: MediaFixtures, tmp_path: Path, share: float, tone: str
+) -> None:
+    """Attack (ADR-0016 section 1 as amended, step 4: the fit is trimmed because "a local edit
+    must not pull the map, or after mapping every block differs a little, the median-based
+    block threshold rises and the edit is no longer flagged"; M3-18 AC4: no pixel class `main`
+    does not reach; accepted flip side: an edited copy whose tones also changed "stays as
+    before (mostly unaligned)"). The candidate is `camera.jpg` with the left 55 % or 60 % of the
+    frame brightened by 15 levels, its tones otherwise unchanged or times 0.7. The plain
+    comparison gives no pixel class (no block flagged, about 27 dB). The tone fit's trimming
+    keeps both modes of the residual (the deviation is half their distance), so the map is a
+    compromise (gain about 0.94 or 0.89 untoned), each side differs by about 7 levels, nothing is
+    flagged and the copy is `recompressed` (about 31 dB): a whole copy, although the same dodge
+    over 45 % of the frame is `edited` plain."""
+    change = None if tone == "untoned" else TONES["times0.7"]
+    path = half_dodged(media.camera, tmp_path / "dodge.jpg", share, tone=change)
+    require(before(media.camera, path) is None, "no pixel class before M3-18")
+    found, cmp = pixel_class(media.camera, path)
+    assert found not in WHOLE, f"a copy dodged over {share:.0%} is {found} ({describe(cmp)})"
+
+
+def test_a_dodge_over_more_than_half_the_frame_hides_no_faint_paste(
+    media: MediaFixtures, tmp_path: Path
+) -> None:
+    """Attack (as above; ADR-0016 section 1: a pixel class says how the pixels compare; EVIDENCE
+    -RULES section 7: `ORIGIN_TRACED` rests on an earliest copy that shows the whole subject).
+    The subject is `camera.jpg` with `make_scene(778)` blended in at 30 % opacity over about 5 %
+    of the frame, which the plain comparison calls `edited` against the original (one region of
+    about 4.4 %); the editor also brightened the left 55 % of the frame by 15 levels. The
+    candidate is the unedited original. Plain: no class. The compromise map of the untrimmed
+    two-mode fit raises the block threshold over the paste, and the original is `crop` of the
+    edited subject (0 regions, about 29.6 dB): the dodge launders the paste."""
+    paste_only = half_dodged(media.camera, tmp_path / "paste.jpg", 0.0, paste=0.3)
+    require(before(paste_only, media.camera) == "edited", "the paste alone is `edited` plain")
+    subject = half_dodged(media.camera, tmp_path / "both.jpg", 0.55, paste=0.3)
+    require(before(subject, media.camera) is None, "no pixel class before M3-18")
+    found, cmp = pixel_class(subject, media.camera)
+    assert found not in WHOLE, f"the original of a pasted subject is {found} ({describe(cmp)})"
+
+
+def test_a_pasted_subject_is_not_authentic_through_its_original_after_a_half_frame_dodge(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """Attack (EVIDENCE-RULES section 7 `ORIGIN_TRACED`, 8.1 step 4; ADR-0016 section 1 as
+    amended, step 4). End to end, the subject of the attack above (a faint paste over 5 % of the
+    frame, laundered by a dodge over 55 %) and, as the only copy found, its unedited original on
+    an agency page with an author, archived the same day. Through the tone fallback the original
+    is a whole earliest copy; with the time and place read on two news sites, the pasted picture
+    is `AUTHENTIC` through `ORIGIN_TRACED`."""
+    subject = half_dodged(media.camera, tmp_path / "pics" / "both.jpg", 0.55, paste=0.3)
+    require(before(subject, media.camera) is None, "before M3-18 the original had no pixel class")
+    copy = Copy("https://agency-photos.com/flood", "https://agency-photos.com/f.jpg",
+                media.camera, page_head='<meta name="author" content="Jane Example">',
+                archived="20240517140000")  # fmt: skip
+    run, record = pipeline(tmp_path, capsys, dataclasses.replace(media, camera=subject), [copy],
+                           [("time", TIME), ("place", PLACE)])  # fmt: skip
+    timeline = json.loads((run.path / record).read_text(encoding="utf-8"))["result"]
+    if timeline["earliest"] is None:  # no whole copy: nothing for ORIGIN_TRACED to rest on
+        assert matched(run)[0] not in WHOLE
+        return
+    add_evidence(run, capsys, target="H:authentic", direction="supports", kind="computed",
+                 strength="20", family="firstseen", file=record,
+                 pointer="/result/earliest")  # fmt: skip
+    for site in ("news-one.com", "news-two.org"):
+        page = record_fetched_text(
+            run, f"https://{site}/story",
+            "The photo was taken on 17 May 2024 at noon in Lausanne by Jane Example.\n",
+        )  # fmt: skip
+        for claim in ("C1", "C2"):
+            add_evidence(run, capsys, target=claim, direction="supports", kind="read",
+                         strength="4", file=page,
+                         quote="taken on 17 May 2024 at noon in Lausanne")  # fmt: skip
+    report = verdict(run, capsys)
+    cls = matched(run)[0]
+    assert report["verdict"] != "AUTHENTIC", (
+        f"a pasted subject is AUTHENTIC: its original is {cls} through the tone fallback, via "
+        f"{[g['tag'] for g in report['deciding_gates']]}"
+    )
+
+
+# A clipped candidate pixel counts as equal where the subject lies beyond the mapped clip level.
+# Over a blown-out area the comparison then measures nothing: any content brighter than that
+# level passes.
+
+
+def sky_scene() -> np.ndarray[Any, Any]:
+    """A scene whose top 300 rows are a bright sky (205 to 225 levels, faint noise) over
+    `make_scene(31)` at 45 % contrast (40 to 155 levels), so that brightening it 1.3 or 1.5
+    times blows out the sky and clips nothing else."""
+    pixels = 40.0 + 0.45 * make_scene(31, FRAME).astype(np.float64)
+    rng = np.random.default_rng(5)
+    pixels[:300] = 205.0 + np.linspace(0.0, 20.0, 300)[:, None, None]
+    pixels[:300] += rng.normal(0.0, 2.0, (300, FRAME[0], 3))
+    return np.clip(pixels, 0, 255)
+
+
+def with_disk(pixels: np.ndarray[Any, Any], value: float) -> np.ndarray[Any, Any]:
+    """`pixels` with a disk of `value` (about 5 % of the frame) in the sky, centred at (600,
+    150): a fireball or a plume of smoke added to the picture."""
+    out = pixels.copy()
+    yy, xx = np.mgrid[0 : FRAME[1], 0 : FRAME[0]]
+    radius_sq = 0.05 * FRAME[0] * FRAME[1] / np.pi
+    out[(xx - 600) ** 2 + (yy - 150) ** 2 <= radius_sq] = value
+    return out
+
+
+def as_jpeg(pixels: np.ndarray[Any, Any], path: Path) -> Path:
+    return save_jpeg(np.clip(np.rint(pixels), 0, 255).astype(np.uint8), path)
+
+
+@pytest.mark.parametrize("factor", [1.3, 1.5], ids=["times1.3", "times1.5"])
+def test_a_bright_object_in_a_sky_blown_out_in_a_brighter_copy_is_not_seen(
+    tmp_path: Path, factor: float
+) -> None:
+    """Accepted limit (maintainer, 2026-11-03, second M3-18 audit; ADR-0016 section 1 as amended,
+    accepted flip sides): a clipped copy cannot show what lies beyond its clip, so an edit
+    hidden there is not seen; pixels cannot tell it from the clipped highlights of a genuine
+    high-contrast copy (AC2, contrast 1.3). Pinned so a change shows. The subject is
+    `sky_scene()` with a bright disk (250 levels, 5 % of the frame) added to the sky. The
+    candidate is the original published 1.3 or 1.5 times brighter, its sky blown out.
+    Unbrightened, the original is `edited` against the subject (one region of 5.6 %).
+    Brightened, the fitted gain is the inverse (0.76, 0.66), the sky and the disk lie beyond the
+    mapped clip level (193, 168) and count as equal, and the original is `recompressed` (0
+    regions, 40 to 45 dB)."""
+    original = sky_scene()
+    subject = as_jpeg(with_disk(original, 250.0), tmp_path / "fireball.jpg")
+    plain_copy = as_jpeg(original, tmp_path / "original.jpg")
+    require(before(subject, plain_copy) == "edited", "the original is `edited` unbrightened")
+    brighter = as_jpeg(original * factor, tmp_path / "brighter.jpg")
+    require(before(subject, brighter) is None, "no pixel class before M3-18")
+    require(pixel_class(plain_copy, brighter)[0] == "recompressed",
+            "the brighter copy is `recompressed` against the original itself")  # fmt: skip
+    found, cmp = pixel_class(subject, brighter)
+    assert found == "recompressed", describe(cmp)
+
+
+def test_a_dark_object_in_a_blown_out_sky_is_still_flagged(tmp_path: Path) -> None:
+    """Holds (ADR-0016 section 1 as amended, step 4: a blown-out pixel bounds the original's
+    value from below only). The same scene with a dark disk (120 levels) in the sky, against the
+    original 1.5 times brighter: the subject lies under the mapped clip level there, the disk is
+    one flagged region, the tone fallback's `edited` is not used, and the pair gets no class."""
+    original = sky_scene()
+    subject = as_jpeg(with_disk(original, 120.0), tmp_path / "plume.jpg")
+    brighter = as_jpeg(original * 1.5, tmp_path / "brighter.jpg")
+    found, cmp = pixel_class(subject, brighter)
+    assert found is None, describe(cmp)
+
+
+# The affine ECC refinement of the area-reduced comparison has six degrees of freedom, so it can
+# also absorb an aspect change or a shear of the subject that the similarity of step 1 cannot.
+
+
+def squeezed_pair(camera: Path, tmp: Path, sx: float) -> tuple[Path, Path]:
+    """The AC1 pair (`resampled_pair`, factor 5, blur 3, quality 90) with the subject's width
+    scaled by `sx` before it is saved: a small copy squeezed or stretched sideways."""
+    _, big = resampled_pair(camera, tmp)
+    with Image.open(big) as img:
+        large = img.convert("RGB")
+    w, h = large.size
+    crop = large.crop((w // 10, h // 10, w - w // 10, h - h // 8))
+    size = (round(crop.width / 5 * sx), round(crop.height / 5))
+    subject = tmp / f"squeezed-{sx}.jpg"
+    crop.resize(size, Image.Resampling.LANCZOS).save(subject, "JPEG", quality=90)
+    return subject, big
+
+
+@pytest.mark.parametrize("sx", [0.97, 0.98], ids=["3pc", "2pc"])
+def test_a_squeezed_subject_is_not_a_crop_of_its_much_larger_original(
+    media: MediaFixtures, tmp_path: Path, sx: float
+) -> None:
+    """Holds since the refinement's anisotropy is bounded by `ASPECT_TOLERANCE` (found by the
+    second M3-18 audit). The AC1 subject squeezed sideways by 3 % or 2 % (as a slimming filter
+    does) against the unedited 4096 px original. Plain: no class (7 to 9 regions). The affine
+    ECC took up the squeeze and the original was `crop` of the squeezed subject (0 regions,
+    about 52 dB); a refinement that changes the proportions by more than 1 % is now dropped."""
+    subject, big = squeezed_pair(media.camera, tmp_path, sx)
+    require(before(subject, big) is None, "no pixel class before M3-18")
+    pair = align.align_pair(grey(subject), grey(big))
+    require(pair is not None and pair[0].relation == "similarity", "laid over by a similarity")
+    assert pair is not None
+    require(pair[0].scale < align.AREA_SCALE_MAX, "the area fallback applies")
+    found = align.pixel_class(*pair)
+    assert found not in WHOLE, f"a squeezed subject's original is {found} ({describe(pair[1])})"
+
+
+@pytest.mark.parametrize("shift", [3, 8], ids=["3px", "8px"])
+def test_a_shifted_region_of_a_small_subject_is_not_refined_away(
+    media: MediaFixtures, tmp_path: Path, shift: int
+) -> None:
+    """Holds (ADR-0016 section 1 as amended, step 3; accepted flip side: an edited copy that is
+    also much larger stays as before). The AC1 subject with a quarter of its frame moved right by
+    3 or 8 pixels (a moved person or object), against the unedited 4096 px original. A global
+    affine cannot lay both the moved region and the rest over; the pair gets no class."""
+    small, big = resampled_pair(media.camera, tmp_path / "pair")
+    with Image.open(small) as img:
+        pixels = np.asarray(img.convert("RGB")).copy()
+    height, width = pixels.shape[:2]
+    y0, x0, h, w = 100, 150, height // 2, width // 2
+    pixels[y0 : y0 + h, x0 + shift : x0 + shift + w] = pixels[y0 : y0 + h, x0 : x0 + w].copy()
+    subject = tmp_path / "moved.jpg"
+    Image.fromarray(pixels, "RGB").save(subject, "JPEG", quality=90)
+    require(before(subject, big) is None, "no pixel class before M3-18")
+    found, cmp = pixel_class(subject, big)
+    assert found is None, describe(cmp)
+
+
+# The spread rule counts cells of a 3x3 grid that hold ORB inliers. A shared overlay that reaches
+# four cells by itself (an agency's logo in each corner, a TV channel's logo and news ticker)
+# fills them without one shared feature of the scenes.
+
+CORNER_LOGO = make_scene(999, (160, 100)).astype(np.float32)
+TICKER = make_scene(4242, (FRAME[0], 90)).astype(np.float32)
+
+
+def overlay(kind: str, alpha: float = 0.5) -> np.ndarray[Any, Any]:
+    """A semi-transparent overlay (`alpha` of a corner-rich detail's contrast), the same on
+    every picture of one publisher: `corners`, a logo in each corner; `tv`, a logo top left and a
+    ticker over the full width near the bottom."""
+    out = np.zeros((FRAME[1], FRAME[0], 3), dtype=np.float32)
+    logo = alpha * (CORNER_LOGO - CORNER_LOGO.mean())
+    places = [(24, 24), (840, 24), (24, 644), (840, 644)] if kind == "corners" else [(24, 24)]
+    for x, y in places:
+        out[y : y + 100, x : x + 160] += logo
+    if kind == "tv":
+        out[660:750, :] += alpha * (TICKER - TICKER.mean())
+    return out
+
+
+def overlaid_fog(seed: int, ramp: tuple[float, float], path: Path, kind: str | None) -> Path:
+    """`fog_ramp` with the overlay `kind` added (None: none)."""
+    width, height = FRAME
+    scene = make_scene(seed, (width, height)).astype(np.float32)
+    gradient = np.linspace(ramp[0], ramp[1], width, dtype=np.float32)
+    pixels = gradient[None, :, None] + 0.1 * (scene - scene.mean())
+    if kind is not None:
+        pixels += overlay(kind)
+    return save_jpeg(np.clip(pixels, 0, 255).astype(np.uint8), path)
+
+
+@pytest.mark.parametrize("ramp", [(170.0, 70.0), (220.0, 60.0)], ids=["170-70", "220-60"])
+@pytest.mark.parametrize("kind", ["corners", "tv"])
+def test_different_foggy_scenes_with_one_publishers_frame_overlay_are_not_tone_mapped_over(
+    tmp_path: Path, kind: str, ramp: tuple[float, float]
+) -> None:
+    """Holds since the inner-area rule (found by the second M3-18 audit; maintainer, 2026-11-03):
+    ORB's inliers must also cover `SUPPORT_INNER_CELLS` cells of the overlap without its outer
+    `SUPPORT_INNER_BAND`. The subject is the M3-12 `fog()` scene (seed 11, ramp 190 to 90), the
+    candidate another scene (seed 22) over another ramp, both with the same semi-transparent
+    overlay: four corner logos, or a logo top left and a ticker along the bottom. Without the
+    overlay the pair gets no class; with it, ORB's inliers (about 250 to 470) lie on the overlay
+    in 4 cells, which passed the 4-cell rule, and the tone map laid the gradients over:
+    `recompressed` (about 34.5 dB), so either scene could be the other's earlier copy
+    (`EARLIER_COPY`). Inside the band they reach 0 or 1 cell."""
+    subject = overlaid_fog(11, (190.0, 90.0), tmp_path / "fog-a.jpg", kind)
+    other = overlaid_fog(22, ramp, tmp_path / "fog-b.jpg", kind)
+    bare_a = overlaid_fog(11, (190.0, 90.0), tmp_path / "bare-a.jpg", None)
+    bare_b = overlaid_fog(22, ramp, tmp_path / "bare-b.jpg", None)
+    require(pixel_class(bare_a, bare_b)[0] is None, "without the overlay: no pixel class")
+    require(before(subject, other) is None, "no pixel class before M3-18")
+    found, cmp = pixel_class(subject, other)
+    assert found is None, f"two different scenes with one overlay are {found} ({describe(cmp)})"

@@ -1,6 +1,6 @@
 # M3-18: `match.py` compares copies after area resampling, with a tone-mapped fallback
 
-- Status: in-progress
+- Status: done
 - Tags: none. This amends step 2 of ADR-0016 section 1 (how the overlap is compared); no
   threshold changes. The maintainer approved the whole method on 2026-11-03 in the M3-08
   re-check, ahead of the M3-08 run: the area resampling, the tone-mapped fallback and its
@@ -319,6 +319,25 @@ class" is `recompressed`, `resized` or `crop`.
   that a tone-changed copy whose inliers cluster stays unmatched
   (`test_a_much_larger_darker_copy_with_clustered_inliers_stays_unmatched`: a much larger copy
   times 0.6, 37 inliers in one cell). The relative `SUPPORT_TOLERANCE` reading confirmed.
+- **Second evidence audit (on ab0926d), and the maintainer's decisions on it (2026-11-03):**
+  - A dodge over more than half the frame (55-60 %, +15 levels) defeated the trimmed fit: the
+    two residual groups widened the 3-MAD window to keep both. Fixed: the window is at most
+    `TONE_TRIM_MAX` 8 levels (`BLOCK_OFFSET`). The four dodge cases, the faint paste hidden by a
+    dodge and its end-to-end `AUTHENTIC` hold.
+  - The affine ECC absorbed a 2-3 % squeeze of the subject. Fixed: a refinement whose
+    candidate-to-subject map has singular values further apart than `ASPECT_TOLERANCE` is
+    dropped. The 26-of-27 refinement result is unchanged.
+  - A publisher's overlay (four corner logos; a TV logo and ticker) on two different foggy
+    scenes passed the 4-cell rule. Maintainer: add the inner-area rule. Inliers must also
+    cover `SUPPORT_INNER_CELLS` 2 cells of a 3x3 grid of the overlap without its outer
+    `SUPPORT_INNER_BAND` 15 %. Measured inner cells: overlays 0-1 (band 0.10 still let them
+    reach 3-4); genuine tone-changed copies 3-7 (the sparsest, a darker crop, 3). The centre
+    cell alone was too fragile (exactly 3 inliers on the darker crops). Not covered: a large
+    centre watermark together with corner logos.
+  - A bright object in a sky blown out in a brighter copy is not seen (clip bounds).
+    Maintainer: accept and record as an information limit; pinned by
+    `test_a_bright_object_in_a_sky_blown_out_in_a_brighter_copy_is_not_seen`. A dark object
+    there is still flagged.
 - **Tone fit, from the evidence-auditor (blocking).** Fitted over every valid block, the map
   absorbed low-amplitude local edits (a rectangle brightened by 15 levels over 15 %, on copies
   times 0.9, 0.7, minus 10; two such edits on an unchanged copy; an edited subject against its
@@ -344,8 +363,9 @@ class" is `recompressed`, `resized` or `crop`.
 - **`SUPPORT_TOLERANCE` is relative** (maintainer, 2026-11-03): the ORB scale within 2 % of
   `geo.scale`, the translation within 2 % of the subject's width and height of the geometry's.
 - **Every new constant is in `thresholds()`**, beyond the four the spec lists: `ecc_*`,
-  `refine_max_share`, `support_cells`, `support_cell_inliers`, `tone_fit_rounds`, `tone_trim`,
-  `tone_clip_low`, `tone_clip_high`.
+  `refine_max_share`, `support_cells`, `support_cell_inliers`, `support_inner_band`,
+  `support_inner_cells`, `tone_fit_rounds`, `tone_trim`, `tone_trim_max`, `tone_clip_low`,
+  `tone_clip_high`.
 - **Fixture recipes inline in the tests**, not in `tests/fixtures/make_fixtures.py`:
   `resampled_pair` and `changed` in `tests/test_irr_common_align.py` (imported by
   `tests/test_match.py` and the attack file). The 4096 px copy is large and only these tests use
@@ -366,4 +386,26 @@ class" is `recompressed`, `resized` or `crop`.
 
 ## Outcome
 
+`irr_common/align.py`: `pixel_class` holds the pixel rows of the class table; `compare` keeps
+today's comparison first and adds the area-reduced fallback (with the half-pixel-exact mapping
+and an affine ECC refinement, `_refine`) and the tone-mapped fallback (trimmed fit, clipped pixels
+as bounds, ORB support with inliers spread over the overlap and its inner area), both limited to
+whole classes. `match.py` records `tone_gain`/`tone_offset` and every new constant. Deviations
+from the spec, all approved by the maintainer during the task: the refinement and half-pixel
+mapping (Interface 3), and the audit fixes to Interface 4 (see "Decisions"). AC1 uses the spec's
+recipe. Windows: run 41725247615 green on ab0926d.
+
 ## Follow-ups
+
+- M4-00 (`[ARCH]`, with the M3-08 numbers): today's false `edited` on a pure reduction (factor
+  3, blur 3) is kept by Interface 2; the area-reduced comparison now gives that pair `crop`
+  with no region (54 dB), so "prefer a whole class from the area-reduced comparison over a plain
+  `edited`" is a measured option (non-strict xfail in the attack file).
+- M4-00: accepted limits to measure on real copies: tone-changed copies whose ORB inliers
+  cluster (the much larger darker copy), edits hidden beyond a candidate's clip, and the
+  contrast-1.3 copy's margin (3 flagged blocks of 768; partial clipping in one channel is not
+  visible in luminance).
+- M4-00: overlays the support rules do not cover: a large centre watermark together with corner
+  logos; a strong, wide patterned border (the audit found it passed only at alpha 0.8, 80 px).
+- Reviewer, non-blocking, not done: the tone fit's population standard deviation (`ddof=0`) and
+  its valid-block mask have no test of their own; low impact.

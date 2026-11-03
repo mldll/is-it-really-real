@@ -65,8 +65,11 @@ TONE_GAIN_MAX = 2.0
 SUPPORT_TOLERANCE = 0.02  # ORB's scale and translation agree with the geometry within 2 %
 SUPPORT_CELLS = 4  # ... and its inliers spread over at least 4 cells of a 3x3 grid of the overlap
 SUPPORT_CELL_INLIERS = 3  # a cell counts with at least 3 inliers
+SUPPORT_INNER_BAND = 0.15  # ... and over at least 2 cells of the overlap without its outer 15 %
+SUPPORT_INNER_CELLS = 2  # band, where publishers put logos and tickers (second audit)
 TONE_FIT_ROUNDS = 3  # the tone map is refitted without the pixels it does not explain ...
-TONE_TRIM = 3.0  # ... those whose residual is beyond 3 robust standard deviations (MAD)
+TONE_TRIM = 3.0  # ... those whose residual is beyond 3 robust standard deviations (MAD),
+TONE_TRIM_MAX = 8.0  # ... and at most 8 levels from the median residual (second audit)
 TONE_CLIP_LOW = 2.0  # candidate luminance at or beyond these is clipped: it bounds the
 TONE_CLIP_HIGH = 253.0  # subject's value instead of giving it, and is left out of the fit
 REFINE_MAX_SHARE = 0.02  # the area fallback's ECC refinement moves no subject corner further
@@ -542,6 +545,13 @@ def _area_reduced(subject: Grey, candidate: Grey, geo: Geometry) -> _Overlap | C
         geo.matrix[:, 2] + geo.matrix[:, 0] * (0.5 / fx - 0.5) + geo.matrix[:, 1] * (0.5 / fy - 0.5)
     )
     refined = _refine(subject, reduced, matrix)
+    if refined is not None:
+        # The refinement may correct ORB's scale, not the picture's proportions: the candidate
+        # -> subject map stays a similarity within `ASPECT_TOLERANCE` (second audit: a
+        # squeezed subject was laid over its original).
+        stretch = np.linalg.svd(refined[:, :2] @ np.diag([fx, fy]), compute_uv=False)
+        if float(stretch[0] / stretch[1]) > 1.0 + ASPECT_TOLERANCE:
+            refined = None
     return _overlap(subject, reduced, geo, matrix if refined is None else refined)
 
 
@@ -571,7 +581,8 @@ def _tone_map(ov: _Overlap) -> tuple[float, float] | None:
         residual = a - (gain * b + offset)
         centre = float(np.median(residual))
         mad = float(np.median(np.abs(residual - centre)))
-        keep &= np.abs(residual - centre) <= max(TONE_TRIM * 1.4826 * mad, 1.0)
+        window = min(max(TONE_TRIM * 1.4826 * mad, 1.0), TONE_TRIM_MAX)
+        keep &= np.abs(residual - centre) <= window
     if not TONE_GAIN_MIN <= gain <= TONE_GAIN_MAX:
         return None
     return gain, offset
@@ -604,10 +615,12 @@ def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
     """ORB features agree with the geometry over the overlap (M3-18): an ORB transform with
     `MIN_INLIERS` inliers spread over at least `SUPPORT_CELLS` cells of a 3x3 grid of the
     overlap's bounding box (in subject pixels), so one shared patch (a watermark, a logo) is not
-    enough. For `same_size` and `scaled` (laid over by size alone), that transform must also
-    have a rotation within `MAX_ROTATION_DEG`, and a scale and translation within
-    `SUPPORT_TOLERANCE` of the geometry's (relative to the scale and to the subject's width
-    and height); a similarity is ORB's transform already."""
+    enough, and over at least `SUPPORT_INNER_CELLS` cells of a 3x3 grid of that box without its
+    outer `SUPPORT_INNER_BAND`, so an overlay a publisher puts along the edges of every picture
+    (corner logos, a ticker) is not enough either. For `same_size` and `scaled` (laid over by
+    size alone), that transform must also have a rotation within `MAX_ROTATION_DEG`, and a scale
+    and translation within `SUPPORT_TOLERANCE` of the geometry's (relative to the scale and to
+    the subject's width and height); a similarity is ORB's transform already."""
     found = _estimate_points(subject, candidate)
     if found is None:
         return False
@@ -620,6 +633,10 @@ def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
     low, high = np.min(footprint, axis=0), np.max(footprint, axis=0)
     box = (float(low[0]), float(low[1]), float(high[0]), float(high[1]))
     if _spread(points, box) < SUPPORT_CELLS:
+        return False
+    x0, y0, x1, y1 = box
+    dx, dy = SUPPORT_INNER_BAND * (x1 - x0), SUPPORT_INNER_BAND * (y1 - y0)
+    if _spread(points, (x0 + dx, y0 + dy, x1 - dx, y1 - dy)) < SUPPORT_INNER_CELLS:
         return False
     if geo.relation == "similarity":
         return True

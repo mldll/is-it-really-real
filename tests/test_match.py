@@ -602,11 +602,13 @@ def test_thresholds_list_the_fallback_constants(classes: tuple[RunDir, MatchResu
         key: result.thresholds[key]
         for key in ("refine_max_share", "ecc_side", "ecc_levels", "ecc_iterations", "ecc_eps",
                     "support_cells", "support_cell_inliers", "tone_fit_rounds", "tone_trim",
-                    "tone_clip_low", "tone_clip_high")
+                    "tone_clip_low", "tone_clip_high", "tone_trim_max", "support_inner_band",
+                    "support_inner_cells")
     } == {"refine_max_share": 0.02, "ecc_side": 1024.0, "ecc_levels": 3.0,
           "ecc_iterations": 100.0, "ecc_eps": 1e-6, "support_cells": 4.0,
           "support_cell_inliers": 3.0, "tone_fit_rounds": 3.0, "tone_trim": 3.0,
-          "tone_clip_low": 2.0, "tone_clip_high": 253.0}  # fmt: skip
+          "tone_clip_low": 2.0, "tone_clip_high": 253.0, "tone_trim_max": 8.0,
+          "support_inner_band": 0.15, "support_inner_cells": 2.0}  # fmt: skip
 
 
 # --- AC8, AC9: help and exit codes ------------------------------------------------------------

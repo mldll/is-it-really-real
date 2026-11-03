@@ -6,8 +6,8 @@
 - Amended: 2026-11-02 (M3-12, approved by the maintainer in the M3-08 review): quarter turns and
   mirrored copies in section 1, step 1
 - Amended: 2026-11-03 (M3-18, approved by the maintainer in the M3-08 re-check; the sub-pixel
-  refinement, the trimmed tone fit, clipped pixels as bounds and the inlier spread rule approved
-  by the maintainer during M3-18, the last three after the evidence audit): area-reduced and
+  refinement, the trimmed tone fit, clipped pixels as bounds and the inlier spread rules approved
+  by the maintainer during M3-18 after two evidence audits): area-reduced and
   tone-mapped comparisons in section 1, step 2
 
 ## Context
@@ -97,8 +97,10 @@ turned copy over), and 30.3 and 30.6 dB (`crop`) after a global linear tone map.
    pixels; the half-pixel term alone made results worse). So the transform is then refined to
    sub-pixel accuracy by an affine ECC alignment of the warped candidate onto the subject (both
    smoothed as for the warp, reduced to 1024 px, coarse to fine over three levels); a refinement
-   that does not converge, or moves a corner of the subject by more than 2 % of its longer side,
-   is dropped and the unrefined transform used. Then the candidate is smoothed, warped and
+   that does not converge, moves a corner of the subject by more than 2 % of its longer side, or
+   changes the proportions (the candidate-to-subject map stretched by more than the 1 % aspect
+   tolerance in one direction, which would lay a squeezed copy over its original) is dropped and
+   the unrefined transform used. Then the candidate is smoothed, warped and
    compared as above. On 27 synthetic reductions (factor 3 to 5.2, blur 0 and 3, quality 75 and
    90) the refined comparison gave `crop` with no flagged region (50 to 54 dB) in 26, the
    unrefined one in 1. It is used only when it reaches a whole class (`recompressed`, `resized`,
@@ -109,7 +111,9 @@ turned copy over), and 30.3 and 30.6 dB (`crop`) after a global linear tone map.
    reduced overlap that are not clipped in the candidate (luminance above 2 and below 253),
    `gain = std(subject) / std(candidate)` and `offset = mean(subject) - gain *
    mean(candidate)`, refitted twice without the pixels whose residual lies beyond 3 robust
-   standard deviations (median absolute deviation) of the median residual: a local edit must
+   standard deviations (median absolute deviation) of the median residual, and at most 8 levels
+   from it (so an edit over most of the frame cannot widen the window to keep itself): a local
+   edit must
    not pull the map, or after mapping every block differs a little, the median-based block
    threshold rises and the edit is no longer flagged (M3-18 audit). The candidate's pixels
    become `clip(gain * value + offset, 0, 255)`, except that a clipped candidate pixel counts as
@@ -119,7 +123,9 @@ turned copy over), and 30.3 and 30.6 dB (`crop`) after a global linear tone map.
    pairs measured 0.61 to 1.02); the gain is positive, so an inverted picture is never mapped
    over. It is used only when it reaches a whole class **and** ORB supports the geometry: an
    ORB transform with at least 25 inliers, spread over at least 4 cells (3 inliers each) of a
-   3x3 grid of the overlap, so one shared watermark or logo is not enough; for `same_size` and
+   3x3 grid of the overlap, so one shared watermark or logo is not enough, and over at least 2
+   cells of a 3x3 grid of the overlap without its outer 15 % band, so an overlay a publisher
+   puts along the edges of every picture (corner logos, a news ticker) is not enough either; for `same_size` and
    `scaled`, which lay pictures over by size alone, that transform must also have a rotation
    within 2°, and a scale and translation within 2 % of the geometry's (of the scale, and of
    the subject's width and height). This keeps different low-contrast scenes (fog, dusk),
@@ -135,7 +141,9 @@ unaligned), so its edit gives no `LOCAL_EDIT`; a pure resampled copy that the pl
 already calls `edited` (one aliasing region just above 0.5 %) stays `edited`, a question for
 M4-00; a tone-changed copy whose ORB inliers cluster in fewer than 4 cells of the overlap (seen
 for a much larger, darker copy of the synthetic scene) stays unmatched, so a shared watermark
-cannot lay different scenes over; a copy matched through a fallback is a whole copy like any other and can be the earliest
+cannot lay different scenes over; a clipped copy cannot show what lies beyond its clip, so an
+edit hidden there (a bright object in a sky blown out in a brighter copy) is not seen, as the
+clipped highlights of a genuine high-contrast copy are not; a copy matched through a fallback is a whole copy like any other and can be the earliest
 copy behind `ORIGIN_TRACED` or `ORIGIN_AI`, since a tone or size change does not change what a
 picture shows (no gate reads `tone_gain`). Not covered: `edited` through a fallback, non-linear
 tone curves, per-channel colour and local tone changes, and reducing the subject when it is the
