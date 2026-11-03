@@ -210,8 +210,8 @@ make the step 4 comparison fail on every line).
 
 **2.8 Fill in** the cases, thresholds and archive-cost tables for this case.
 
-**2.9 Backlog questions (B-096, B-098, B-099).** The helper's last sections print what B-096 and
-B-098 need. For B-099, when the case has two or more fetch outputs, date the copies again
+**2.9 Backlog questions (B-096, B-098, B-099, B-101).** The helper's last sections print what
+B-096, B-098 and B-101 need. For B-099, when the case has two or more fetch outputs, date the copies again
 without the fetch output that holds the earliest copy (the `fetch` path of its match row):
 
 ```powershell
@@ -411,7 +411,10 @@ skill's reading. Also note any term on the page that the table lacks and that me
   - B-096: rows whose image URL is not listed in their page's `image_urls`, for genuine copies
     (the cost of requiring it) and for unrelated pictures (the risk of not requiring it);
   - B-098 (videos): near-duplicate candidates of different keyframes in one match record;
-  - B-099: whether the earliest copy changes when one fetch output is left out.
+  - B-099: whether the earliest copy changes when one fetch output is left out;
+  - B-101 (ADR-0018): a tie for the earliest copy between copies that differ (often one image
+    embedded on several pages) leaves no earliest copy, hence no `ORIGIN_TRACED` or
+    `ORIGIN_AI`; count such ties.
 - **Archive cost (step 2.5):** for every named copy: image capture with a matching digest
   (`archive_status found`), only another digest (`digest_mismatch`: the archive stored other
   bytes under that URL), none, or unavailable; `page first archived`; the declared date and its
@@ -466,9 +469,9 @@ capture: _; with a declared date: _; not citable (page not fetched): _.
 
 Backlog questions (step 2.9; Windows only):
 
-| Case | B-096: rows not on their page (genuine / unrelated) | B-098: near-duplicates of different keyframes | B-099: earliest copy, all fetch outputs / one left out | Notes |
-|---|---|---|---|---|
-| | | | | |
+| Case | B-096: rows not on their page (genuine / unrelated) | B-098: near-duplicates of different keyframes | B-099: earliest copy, all fetch outputs / one left out | B-101: tie for the earliest copy | Notes |
+|---|---|---|---|---|---|
+| | | | | | |
 
 `LOCAL_EDIT` risk:
 
@@ -631,6 +634,24 @@ for c in match.get("candidates", []):
     if c["class"] in near_dup and c.get("keyframe") is not None:
         by_keyframe.setdefault(c["keyframe"], []).append(c["id"])
 print(f"B-098, near-duplicates by keyframe: {by_keyframe or '-'}")
+whole = [  # copies that can be the earliest copy (ADR-0016 section 2)
+    c
+    for c in timeline.get("candidates", [])
+    if c.get("archived_at")
+    and c["class"] in ("identical", "recompressed", "resized", "crop")
+    and (c["class"] != "crop" or c.get("covers_subject"))
+]
+if whole:
+    first_at = min(c["archived_at"] for c in whole)
+    tied = [c for c in whole if c["archived_at"] == first_at]
+    copies = {
+        json.dumps([c.get("page_url"), c["image_url"], c["attributions"], c["ai_statements"]])
+        for c in tied
+    }
+    ids = ", ".join(c["id"] for c in tied)
+    print(f"B-101, tie for the earliest copy: {'yes' if len(copies) > 1 else 'no'} ({ids})")
+else:
+    print("B-101, tie for the earliest copy: - (no dated whole copy)")
 
 print()
 print("## board evidence")

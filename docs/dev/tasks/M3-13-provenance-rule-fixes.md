@@ -1,6 +1,6 @@
 # M3-13: Provenance rule fixes B-097, B-100 (`LOCAL_EDIT` part), B-101, B-102
 
-- Status: ready
+- Status: done
 - Tags: none (rule changes the maintainer decided on 2026-11-02, M3-08 review). The PR changes
   `docs/EVIDENCE-RULES.md`, so it stays open until the maintainer approves it
   (`docs/dev/WORKFLOW.md`, "Merge policy").
@@ -98,6 +98,52 @@ options the maintainer chose. They need no real-data measurement. B-096, B-098, 
   with an `unavailable` copy has no `LOCAL_EDIT`, and so no `C2PA_CAPTURE` + `LOCAL_EDIT`
   conflict: recorded in ADR-0018's consequences.
 
+- **Ties are common (review).** `archived_at` belongs to the image URL, so one image embedded
+  on several pages ties by construction. With different pages or statements, its record then
+  has no earliest copy. The approved rule stays. ADR-0018 states this consequence, a test pins
+  it (`test_one_image_on_two_pages_ties_by_construction`), and M3-08 step 2.9 counts such ties
+  for M4-00.
+- **ADR-0016 header.** ADR-0018 records what it amends in its own header and in notes inside
+  ADR-0016 sections 2 and 3. ADR-0016's header gets no line, because M3-12 adds one at the
+  same place.
+
 ## Outcome
 
+- ADR-0018 is implemented in `irr_common/gates/fetch.py` (group and image origin),
+  `irr_common/gates/firstseen.py` (later-edit guard, ties, failed lookups) and `firstseen.py`
+  (ties: selection, summary, `--help`). `docs/EVIDENCE-RULES.md` sections 5 and 7 are updated,
+  with notes in ADR-0015 and ADR-0016.
+- Tests:
+  - the strict xfails of B-097 (also its firstseen variant), B-101 and B-102, and the
+    `LOCAL_EDIT` case of B-100, now pass;
+  - the `EARLIER_COPY` case of B-100 stays a strict xfail;
+  - edge tests for every acceptance criterion.
+- Changed expectations:
+  - `test_ties_are_broken_by_candidate_number` is now `test_one_copy_listed_twice_is_picked_by_candidate_number`;
+  - the `[LOCAL_EDIT]` assertion at `/result/earliest` flipped to no tag;
+  - the M3-04 xfail removed.
+- Evidence-auditor: no gap against the rules as written; 6 attacks that failed, and 4 rule
+  questions as strict xfails, in `tests/adversarial/test_board_m3_13_attacks.py` (below).
+- Reviewer: 3 blocking findings fixed (mypy in a test, `--help`, the tie consequence); its
+  non-blocking notes applied.
+- M3-08 runbook step 2.9 also counts ties for the earliest copy (B-101).
+
 ## Follow-ups
+
+Rule questions for M4-00, to decide with the M3-08 numbers (strict xfails in
+`tests/adversarial/test_board_m3_13_attacks.py`):
+
+- `ORIGIN_TRACED` while a lookup that could withhold it failed: the edited variant's, or that of
+  an AI-labelled whole copy that would be the earliest.
+- A `near_duplicate` or a partial crop archived before the edited variant switches off the
+  later-edit guard.
+- An edited variant archived in the same second as the only unedited copy still gives
+  `LOCAL_EDIT`.
+- The same image fetched again without its page (a second imported candidate, or a
+  `fetch.py --url` output) counts beside the match row.
+
+Also for M4-00:
+
+- the tie rule itself, with the M3-08 count (option: "AI wins", ADR-0018 alternatives);
+- whether an image file cited directly as `pages/images/...` counts with its candidate;
+- B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 (PLAN backlog).

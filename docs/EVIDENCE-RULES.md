@@ -124,7 +124,8 @@ value.
   1. a schema's **declared origin** (below);
   2. a schema's **origin resolver** (`register_origin_resolver`): the object at the item's
      pointer of a recorded output of this run gives the origin (`irr.fetch/1`: `domain:` of the
-     fetch item's final URL at `/result/items/<i>`; `irr.revsearch/1`: `service:<engine>` of a
+     fetch item's final URL at `/result/items/<i>`, and for an image item of a candidate whose
+     own page item in the same output was fetched, of that page's final URL (ADR-0018); `irr.revsearch/1`: `service:<engine>` of a
      candidate at `/result/candidates/<i>`, `agent` for an imported list; `irr.match/1` and
      `irr.firstseen/1` from M3-03 and M3-04). An item of **any kind** at a pointer the resolver
      does not resolve (the whole result, a field inside an object, a candidate without a
@@ -161,7 +162,8 @@ value.
   counts. The label is:
   - `schema:<group>` for an item of any kind citing an envelope whose schema declares an origin
     or registers an origin resolver (the group is that schema, or the schema it declares to
-    share a group with; `irr.firstseen/1` counts in the `irr.match/1` group): everything
+    share a group with; `irr.firstseen/1` and `irr.fetch/1` count in the `irr.match/1` group,
+    ADR-0018): everything
     measured on the subject by one schema, or about one source by schemas of one group, counts
     once per target, direction and origin, however and wherever it is cited (ADR-0011
     decision 5, ADR-0015 section 3, B-065);
@@ -224,9 +226,9 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `C2PA_AI_EDIT` | `irr.intake/1` | a `Trusted` store with a whole summary whose `parentOf` chain is complete or open and has a manifest recording a generative edit, with no failures on the manifests from the active one down to it (ADR-0017 section 4) | M3 |
 | `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own failure codes, or anywhere in a `Trusted` store whose summary is cut or partly refused; generative edits never count | M2, M3 |
 | `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class) | M3 |
-| `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at`, and no candidate of a `NEAR_DUP` class has an earlier `archived_at` (an edited variant archived before any unedited copy says the subject is the later one; `irr.match/1` reports the difference without a tag) | M3 |
+| `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at`, no candidate of a `NEAR_DUP` class has an earlier `archived_at`, and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag) | M3 |
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag | M3 |
-| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; and no `ORIGIN_AI` rule matched on it | M3 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; no `ORIGIN_AI` rule matched on it; and the record shows no later edit (an `edited` candidate with an `archived_at` and no `NEAR_DUP` candidate archived earlier, read from the record whatever the lookups' status; ADR-0018) | M3 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |

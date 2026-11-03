@@ -16,9 +16,12 @@ another value gives no tags, and a skill update under a run is then `GATES_CHANG
   candidate whose `archived_at` is before the target time claim's `start` minus 24 hours (only
   a time claim with a value: any other target gets none, B-043); `LOCAL_EDIT` for an `edited`
   candidate with an `archived_at` when no near-duplicate candidate of the record has an earlier
-  one;
+  one and none is `unavailable` (a failed lookup is not "no capture"; ADR-0018, B-102);
 - at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
-  `ORIGIN_TRACED` when it has attributions.
+  `ORIGIN_TRACED` when it has attributions and the record shows no later edit (an `edited`
+  candidate archived before every near-duplicate one, read from the record, so a failed lookup
+  cannot hide it; ADR-0018, B-100). A tie between different copies leaves no earliest copy
+  (ADR-0018, B-101).
 
 Any other pointer gives none. A record that does not validate is a predicate error (ADR-0012).
 A tag says what the archive and the copies' own statements show, not who made the picture.
@@ -98,21 +101,28 @@ def _candidate_tags(
             and claim.start - _utc(candidate.archived_at) > EARLIER_COPY_MARGIN
         ):
             tags.add(GateTag.EARLIER_COPY)
-    elif candidate.cls == "edited" and candidate.archived_at is not None:
-        edited_at = _utc(candidate.archived_at)
-        earlier_copy = any(
-            c.cls in NEAR_DUP_CLASSES
-            and c.archived_at is not None
-            and _utc(c.archived_at) < edited_at
-            for c in result.candidates
-        )
-        if not earlier_copy:
-            tags.add(GateTag.LOCAL_EDIT)
+    elif _shows_later_edit(result, candidate) and not any(
+        c.cls in NEAR_DUP_CLASSES and c.archive_status == "unavailable" for c in result.candidates
+    ):
+        tags.add(GateTag.LOCAL_EDIT)
     return frozenset(tags)
 
 
+def _shows_later_edit(result: FirstseenResult, candidate: TimelineCandidate) -> bool:
+    """`candidate` is an edited variant archived before every near-duplicate copy of the
+    record that has an `archived_at`: the record says the subject is the later, edited picture."""
+    if candidate.cls != "edited" or candidate.archived_at is None:
+        return False
+    edited_at = _utc(candidate.archived_at)
+    return not any(
+        c.cls in NEAR_DUP_CLASSES and c.archived_at is not None and _utc(c.archived_at) < edited_at
+        for c in result.candidates
+    )
+
+
 def _expected_earliest(result: FirstseenResult) -> TimelineCandidate | None:
-    """The earliest copy ADR-0016 section 2 defines, recomputed from the record's candidates."""
+    """The earliest copy ADR-0016 section 2 defines, recomputed from the record's candidates:
+    None when copies that differ tie for it (ADR-0018, B-101; `firstseen.earliest`)."""
     eligible = [
         c
         for c in result.candidates
@@ -120,7 +130,18 @@ def _expected_earliest(result: FirstseenResult) -> TimelineCandidate | None:
         and c.cls in EARLIEST_CLASSES
         and (c.cls != "crop" or c.covers_subject)
     ]
-    return min(eligible, key=lambda c: (c.archived_at or "", int(c.id[1:])), default=None)
+    if not eligible:
+        return None
+    first = min(eligible, key=lambda c: (c.archived_at or "", int(c.id[1:])))
+    tied = [c for c in eligible if c.archived_at == first.archived_at]
+    if any(_copy_key(c) != _copy_key(first) for c in tied):
+        return None
+    return first
+
+
+def _copy_key(c: TimelineCandidate) -> tuple[object, ...]:
+    """What makes two tied candidates different copies (equal: one copy listed twice)."""
+    return (c.page_url, c.image_url, c.attributions, c.ai_statements)
 
 
 def _check_earliest(result: FirstseenResult) -> None:
@@ -163,7 +184,7 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         return frozenset()
     if earliest.ai_statements:
         return frozenset({GateTag.ORIGIN_AI})
-    if earliest.attributions:
+    if earliest.attributions and not any(_shows_later_edit(result, c) for c in result.candidates):
         return frozenset({GateTag.ORIGIN_TRACED})
     return frozenset()
 

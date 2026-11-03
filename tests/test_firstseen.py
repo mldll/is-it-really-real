@@ -322,11 +322,14 @@ def test_without_a_dated_whole_copy_there_is_no_earliest(tmp_path: Path, capsys:
     assert all(c.archived_at for c in result.candidates if c.id != "M6")
 
 
-def test_ties_are_broken_by_candidate_number() -> None:
-    def candidate(cid: str) -> Any:
+def test_one_copy_listed_twice_is_picked_by_candidate_number() -> None:
+    """ADR-0018 (B-101): equal copies are one copy listed twice, so the lowest number is the
+    earliest copy; different copies that tie leave none (the order would be the agent's)."""
+
+    def candidate(cid: str, image_url: str = "https://x.com/a.jpg") -> Any:
         return TimelineCandidate(
             id=cid, cls="recompressed", covers_subject=True, page_url=None,
-            image_url=f"https://x.com/{cid}", archived_at="2020-01-01T00:00:00Z",
+            image_url=image_url, archived_at="2020-01-01T00:00:00Z",
             archive_status="found", page_first_archived_at=None, declared_published_at=None,
             attributions=[], ai_statements=[],
         )  # fmt: skip
@@ -334,6 +337,9 @@ def test_ties_are_broken_by_candidate_number() -> None:
     picked = firstseen.earliest([candidate("M10"), candidate("M2")])
     assert picked is not None
     assert picked.candidate == "M2"
+    tied = [candidate("M10"), candidate("M2", "https://x.com/b.jpg")]
+    assert firstseen.earliest(tied) is None
+    assert firstseen.tie(tied)
 
 
 # --- AC4: statements and rules ------------------------------------------------------------------

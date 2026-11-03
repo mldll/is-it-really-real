@@ -44,4 +44,5 @@ Each with the reason it was not chosen.
 | [0015](0015-fetched-files-and-derived-origins.md) | Read evidence cites fetched files; origins of outside sources come from recorded URLs | accepted |
 | [0016](0016-matching-timeline-and-provenance-tags.md) | Match classes, archive-backed first-seen times and the provenance tags | accepted |
 | [0017](0017-intake-gate-revisions.md) | Intake gates after real files: a signed generative edit is a manipulation, capture needs a clean store | accepted |
-| [0019](0019-reverse-search-browser-mode.md) | Reverse image search in a local browser by default, official APIs in addition, the agent's browser tool as fallback | proposed |
+| [0018](0018-provenance-rule-fixes.md) | Provenance rule fixes from the M3 audits: one picture counts once, no earliest copy on a tie, edits wait for every lookup | accepted |
+| [0019](0019-reverse-search-browser-mode.md) | Reverse image search in a local browser by default, official APIs in addition, the agent's browser tool as fallback | accepted |

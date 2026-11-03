@@ -108,12 +108,17 @@ For each candidate whose class is `identical`, `recompressed`, `resized`, `crop`
 
 The **earliest copy** is the candidate with the smallest `archived_at` among those that show the
 whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject` (the
-subject lies inside it); ties broken by candidate ID. A `near_duplicate` (hash-only, edits
+subject lies inside it); a tie between copies that differ leaves no earliest copy, and one copy
+listed twice keeps its lowest candidate ID (ADR-0018, which replaced "ties broken by candidate
+ID"). A `near_duplicate` (hash-only, edits
 undetectable) or a crop smaller than the subject (the subject has content the copy lacks, for
 example an outpainted border) can give `EARLIER_COPY` but is never the earliest copy that
 `ORIGIN_TRACED` or `ORIGIN_AI` speak about.
 
 ### 3. Tags
+
+(Amended by ADR-0018: no `LOCAL_EDIT` while a near-duplicate copy is `unavailable`; no
+`ORIGIN_TRACED` from a record that shows a later edit.)
 
 - **`NEAR_DUP`** (`irr.match/1` and `irr.firstseen/1`, pointer `/result/candidates/<i>`): the
   candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop`
