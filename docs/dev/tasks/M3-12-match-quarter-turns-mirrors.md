@@ -1,6 +1,6 @@
 # M3-12: `match.py` aligns copies turned by a quarter turn or mirrored
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M3-03
 - Read first: ADR-0016 section 1, `skills/is-it-really-real/scripts/irr_common/align.py`,
