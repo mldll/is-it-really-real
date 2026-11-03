@@ -119,5 +119,12 @@ to decide in M4-00 with the M3-08 numbers:
 - Low-contrast pictures (fog, dusk) of different scenes reach 30 dB (already upright; the
   mirrored retry adds the opposite orientation), so `EARLIER_COPY` can rest on a different photo.
 
+Cross-platform margin, found by CI on the PR: on Linux (OpenCV 4.14.0.94 manylinux build) the
+1-degree crop turned 180 degrees and re-encoded at quality 92 flags one region of 0.59 % of the
+overlap, just above `MIN_REGION` (0.5 %), so that pure turn would be `edited`; native Windows
+flags none. Kept visible as a non-strict xfail
+(`test_a_turned_or_mirrored_crop_has_no_local_difference`). For M4-00, with the M3-08 margins
+on real copies: `MIN_REGION`, or a wider footprint erosion for similarity pairs.
+
 Also noted by the reviewer: a nearly symmetric picture whose mirror lays over as it is with one
 region stays `edited` (the first question above); M3-08 records any such case.
