@@ -1,6 +1,6 @@
 # M3-18: `match.py` compares copies after area resampling, with a tone-mapped fallback
 
-- Status: ready
+- Status: in-progress
 - Tags: none. This amends step 2 of ADR-0016 section 1 (how the overlap is compared); no
   threshold changes. The maintainer approved the whole method on 2026-11-03 in the M3-08
   re-check, ahead of the M3-08 run: the area resampling, the tone-mapped fallback and its
@@ -295,6 +295,42 @@ class" is `recompressed`, `resized` or `crop`.
   synthetic reduced copies): both are measured in M3-08 and decided in M4-00.
 
 ## Decisions
+
+- **AC1 recipe: factor 4.5 instead of 5** (the escape AC1 allows; assertions unchanged:
+  `crop`, `regions == 0`, `psnr_db >= 40`). On the Linux build (OpenCV 4.14.0, manylinux wheel,
+  this container) the factor-5 recipe is laid over by ORB with a false rotation of 0.46 degrees
+  and a translation about 1 subject pixel off (blur 3, quality 90: 8 regions, 24.2 dB plain;
+  8 regions, 25.3 dB area-reduced). With the exact transform the area-reduced comparison gives
+  2 regions (38.3 dB), and with the exact transform and a half-pixel-exact correction 0 regions
+  (53 dB): the miss is ORB's registration, not the area method. Neighbours on Linux (blur 3,
+  quality 90 unless named; plain / new): factor 4.3 6 / 6 regions; 4.4 6 regions / `crop` with one
+  0.14 % region; **4.5 4 regions / `crop`, 0 regions, 45.4 dB**; 4.6 5 / 5 regions; 4.7 not
+  aligned; 5.0 8 / 8. Factor 4.5 with blur 2, 2.5, 3, 4 and quality 85, 88, 90, 92, 95: `crop`
+  with 0 regions at 43.4-47.4 dB in 13 of 14 combinations (blur 3.5 at quality 92: 5 regions).
+  Heavier blurs (8-12) at factor 5 were already a pixel class plain, so they do not test the
+  fallback. The Windows result is in the PR (the `windows` workflow on `task/M3-18`).
+- **Fixture recipes inline in the tests**, not in `tests/fixtures/make_fixtures.py`:
+  `resampled_pair` and `changed` in `tests/test_irr_common_align.py` (imported by
+  `tests/test_match.py` and the attack file). The 4096 px copy is large and only these tests use
+  it; the session-wide fixture set stays small.
+- **`SUPPORT_TOLERANCE` is relative**: the ORB scale within 2 % of `geo.scale` (so 0.02 of 1.0
+  for `same_size`, 0.04 of 2.0 for a half-size `scaled` copy), the translation within 2 % of the
+  subject's width and height of the geometry's translation (0 for both relations).
+- **Attacks compare with the plain comparison in the same process** (`without_fallbacks`
+  swaps `align.compare` for the comparison before M3-18) rather than with numbers measured on
+  `main`, so "not a pixel class it does not reach on `main`" holds on any OpenCV build.
+- **The area-reduced overlap without a valid block** (cannot happen for a similarity laid over
+  with 20 % overlap, but handled): the area fallback is skipped and the tone fallback works on
+  the plain pixels.
+- **`_blocks` compares the tone-mapped pixels as float64** (the clip of `gain * b + offset`);
+  the plain path is unchanged (its pixels were already cast to float64 for the differences),
+  so every plain number is bit for bit the one before M3-18 (tested:
+  `test_pairs_with_a_plain_class_are_not_tone_mapped`).
+- The low-contrast attack has a precondition test (the tone map alone lays the 170-110 fog pair
+  over, so the ORB check is what keeps it out); it skips on a build where the tone map does not
+  reach a whole class, since the attack itself then holds without the ORB check.
+- Today's false `edited` (factor 3, blur 3): on Linux it is `edited` at quality 90 (xfail) and
+  not at 75 (xpass), which the non-strict marker allows.
 
 ## Outcome
 

@@ -2,13 +2,15 @@
 
 import dataclasses
 import math
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 from irr_common import align
 from irr_common.perceptual import is_flat, phash
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from tests.fixtures.make_fixtures import MediaFixtures
 
@@ -307,3 +309,301 @@ def test_phash_is_unchanged_for_flat_pictures() -> None:
     black = Image.new("RGB", (64, 48), (0, 0, 0))
     assert len(phash(black)) == 16
     assert phash(black) == phash(black.copy())
+
+
+# --- Pixel class in one place (M3-18, Interface 1) --------------------------------------------
+
+
+def comparison(regions: int, area: float, psnr: float, unflagged: float) -> align.Comparison:
+    grid = np.zeros((2, 2), dtype=bool)
+    return align.Comparison(grid, grid, regions, area, psnr, unflagged, None, 1.0, (0, 0))
+
+
+def relation(name: align.Relation) -> align.Geometry:
+    return align.Geometry(name, np.zeros((2, 3)), 1.0, 0.0, 1.0, True, 0)
+
+
+@pytest.mark.parametrize(
+    ("name", "whole", "floor"),
+    [
+        ("same_size", "recompressed", 30.0),
+        ("scaled", "resized", 30.0),
+        ("similarity", "crop", 28.0),
+    ],
+)
+def test_pixel_class_rows_of_the_class_table(
+    name: align.Relation, whole: str, floor: float
+) -> None:
+    geo = relation(name)
+    assert align.pixel_class(geo, comparison(0, 0.0, floor, floor)) == whole
+    assert align.pixel_class(geo, comparison(0, 0.0, floor - 0.01, floor)) is None
+    assert align.pixel_class(geo, comparison(1, 0.0049, floor, floor)) == whole  # below MIN_REGION
+    assert align.pixel_class(geo, comparison(1, 0.02, 10.0, 28.0)) == "edited"
+    assert align.pixel_class(geo, comparison(1, 0.02, 10.0, 27.99)) is None
+    assert align.pixel_class(geo, comparison(2, 0.002, 50.0, 50.0)) is None  # two regions
+    assert align.pixel_class(geo, comparison(1, 0.6, 50.0, 50.0)) is None  # not aligned
+
+
+def test_the_psnr_floors_live_in_align() -> None:
+    assert (align.PSNR_SAME_DB, align.PSNR_CROP_DB) == (30.0, 28.0)
+    assert (align.AREA_SCALE_MAX, align.TONE_GAIN_MIN, align.TONE_GAIN_MAX) == (0.75, 0.5, 2.0)
+    assert align.SUPPORT_TOLERANCE == 0.02
+
+
+# --- Area-reduced comparison (M3-18, Interface 3, AC1) ----------------------------------------
+
+# The AC1 recipe with factor 4.5 instead of the spec's 5 (task spec M3-18 "Decisions": at
+# factor 5, ORB on the Linux OpenCV build lays the pair over with a 0.46 degree rotation and the
+# comparison cannot recover from it; 4.5 sat in the middle of the passing band).
+RESAMPLE_FACTOR = 4.5
+RESAMPLE_BLUR = 3.0
+RESAMPLE_QUALITY = 90
+
+
+def resampled_pair(
+    camera_path: Path,
+    tmp: Path,
+    *,
+    factor: float = RESAMPLE_FACTOR,
+    blur: float = RESAMPLE_BLUR,
+    quality: int = RESAMPLE_QUALITY,
+) -> tuple[Path, Path]:
+    """A 4096 px copy of the camera picture (the candidate) and a crop of it reduced `factor`
+    times (the subject): a small subject against its much larger original."""
+    tmp.mkdir(parents=True, exist_ok=True)
+    cam = Image.open(camera_path).convert("RGB")  # 1024x768
+    big = cam.resize((4096, 3072), Image.Resampling.BICUBIC)
+    if blur:
+        big = big.filter(ImageFilter.GaussianBlur(blur))
+    big.save(tmp / "big.jpg", "JPEG", quality=quality)
+    big = Image.open(tmp / "big.jpg").convert("RGB")  # decoded
+    w, h = big.size
+    crop = big.crop((w // 10, h // 10, w - w // 10, h - h // 8))
+    size = (round(crop.width / factor), round(crop.height / factor))
+    crop.resize(size, Image.Resampling.LANCZOS).save(tmp / "small.jpg", "JPEG", quality=quality)
+    return tmp / "small.jpg", tmp / "big.jpg"
+
+
+def plain_compare(
+    subject: align.Grey, candidate: align.Grey, geo: align.Geometry
+) -> align.Comparison:
+    """The comparison without the M3-18 fallbacks, as `compare` was before M3-18."""
+    overlap = align._overlap(subject, candidate, geo, geo.matrix)
+    if isinstance(overlap, align.Comparison):
+        return overlap
+    return align._blocks(overlap, overlap.b)
+
+
+def test_a_much_larger_candidate_is_compared_after_area_reduction(
+    media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    small, big = resampled_pair(media.camera, tmp_path)
+    subject, candidate = grey(small), grey(big)
+    pair = align.align_pair(subject, candidate)
+    assert pair is not None
+    geo, cmp = pair
+    assert geo.relation == "similarity"
+    assert geo.scale < align.AREA_SCALE_MAX
+    assert geo.covers_subject is True
+    assert (cmp.regions, align.pixel_class(geo, cmp)) == (0, "crop"), (cmp.regions, cmp.psnr_db)
+    assert cmp.psnr_db >= 40
+    assert (cmp.tone_gain, cmp.tone_offset) == (1.0, 0.0)
+    # The geometry is the one step 1 found; only the pixels compared changed.
+    step1 = align.geometry(subject, candidate)
+    assert step1 is not None
+    assert np.array_equal(geo.matrix, step1.matrix)
+    assert (geo.scale, geo.overlap, geo.inliers) == (step1.scale, step1.overlap, step1.inliers)
+    monkeypatch.setattr(align, "compare", plain_compare)  # as before M3-18
+    before = align.align_pair(subject, candidate)
+    assert before is None or align.pixel_class(*before) is None
+
+
+def test_the_area_reduced_comparison_gives_no_edited(
+    media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Interface 3: only a whole class of the area-reduced comparison is used. A paste on the
+    large candidate, which the area-reduced comparison would flag as one region, stays
+    unclassed (as before M3-18)."""
+    small, big = resampled_pair(media.camera, tmp_path)
+    pixels = np.asarray(Image.open(big).convert("RGB")).copy()
+    pixels[1200:1800, 1600:2400] = 255 - pixels[1200:1800, 1600:2400]
+    Image.fromarray(pixels).save(big, "JPEG", quality=RESAMPLE_QUALITY)
+    subject, candidate = grey(small), grey(big)
+    geo = align.geometry(subject, candidate)
+    assert geo is not None
+    assert geo.scale < align.AREA_SCALE_MAX
+    reduced = align._area_reduced(subject, candidate, geo)
+    assert isinstance(reduced, align._Overlap)
+    assert align.pixel_class(geo, align._blocks(reduced, reduced.b)) == "edited"  # precondition
+    assert align.pixel_class(geo, align.compare(subject, candidate, geo)) is None
+
+
+def test_copies_of_about_the_subjects_scale_are_not_area_reduced(
+    camera: align.Grey, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[float] = []
+    real = align._area_reduced
+
+    def spy(subject: align.Grey, candidate: align.Grey, geo: align.Geometry) -> object:
+        calls.append(geo.scale)
+        return real(subject, candidate, geo)
+
+    monkeypatch.setattr(align, "_area_reduced", spy)
+    with Image.open(media.camera) as img:
+        rotated = img.convert("RGB").rotate(5.0, resample=Image.Resampling.BICUBIC)
+    for other in (grey(media.crop_rotated), grey(media.different), grey(media.stretched_blur),
+                  align.luminance(np.asarray(rotated.crop((200, 150, 800, 600))))):  # fmt: skip
+        align.align_pair(camera, other)
+    assert all(scale < align.AREA_SCALE_MAX for scale in calls)
+
+
+# --- Tone-mapped comparison (M3-18, Interface 4, AC2) -----------------------------------------
+
+
+def changed(source: Path, path: Path, change: Callable[[np.ndarray[Any, Any]], Any]) -> Path:
+    """`source` changed in RGB (float), clipped to 0-255, saved as JPEG at quality 92."""
+    with Image.open(source) as img:
+        pixels = np.asarray(img.convert("RGB")).astype(np.float64)
+    out = np.clip(np.rint(change(pixels)), 0, 255).astype(np.uint8)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(out, "RGB").save(path, "JPEG", quality=92)
+    return path
+
+
+TONE_CHANGES: dict[str, Callable[[np.ndarray[Any, Any]], Any]] = {
+    "times0.6": lambda x: x * 0.6,
+    "minus20": lambda x: x - 20,
+    "contrast1.3": lambda x: (x - 128) * 1.3 + 128,
+}
+
+
+@pytest.mark.parametrize("name", list(TONE_CHANGES))
+def test_a_tone_changed_copy_is_recompressed_through_the_tone_map(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path, name: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    path = changed(media.camera, tmp_path / f"{name}.jpg", TONE_CHANGES[name])
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.relation, align.pixel_class(geo, cmp)) == ("same_size", "recompressed")
+    assert cmp.tone_gain != 1.0 or cmp.tone_offset != 0.0  # through the tone map
+    if name == "times0.6":
+        assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
+        assert abs(cmp.tone_offset) <= 3
+    elif name == "minus20":
+        assert cmp.tone_gain == pytest.approx(1.0, rel=0.05)
+        assert abs(cmp.tone_offset - 20) <= 3
+    else:
+        assert 0.70 <= cmp.tone_gain <= 0.85  # clipping bends the fit away from 1 / 1.3
+    monkeypatch.setattr(align, "compare", plain_compare)
+    before = align.align_pair(camera, grey(path))
+    assert before is None or align.pixel_class(*before) is None  # not a pixel class before M3-18
+
+
+def test_contrast_1_2_is_already_recompressed_plain(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    path = changed(media.camera, tmp_path / "c12.jpg", lambda x: (x - 128) * 1.2 + 128)
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    assert align.pixel_class(*pair) == "recompressed"
+    assert (pair[1].tone_gain, pair[1].tone_offset) == (1.0, 0.0)
+
+
+def test_a_crop_of_a_tone_changed_copy_is_a_crop(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    darker = changed(media.camera, tmp_path / "times0.6.jpg", TONE_CHANGES["times0.6"])
+    x0, y0, x1, y1 = media.crop_box
+    with Image.open(darker) as img:
+        img.convert("RGB").crop((x0, y0, x1, y1)).save(tmp_path / "crop.jpg", "JPEG", quality=92)
+    pair = align.align_pair(camera, grey(tmp_path / "crop.jpg"))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.relation, align.pixel_class(geo, cmp)) == ("similarity", "crop")
+    assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
+
+
+def test_the_tone_map_needs_orb_support_for_a_pair_laid_over_by_size(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Interface 4: a `same_size` or `scaled` pair is used through the tone map only when ORB
+    finds the same transform; without it, the plain comparison is returned."""
+    path = changed(media.camera, tmp_path / "times0.6.jpg", TONE_CHANGES["times0.6"])
+    candidate = grey(path)
+    geo = align.geometry(camera, candidate)
+    assert geo is not None
+    assert geo.relation == "same_size"
+    assert align._orb_supports(camera, candidate, geo)
+    monkeypatch.setattr(align, "_estimate", lambda subject, candidate: None)
+    cmp = align.compare(camera, candidate, geo)
+    assert (cmp.tone_gain, cmp.tone_offset) == (1.0, 0.0)
+    assert align.pixel_class(geo, cmp) is None
+
+
+@pytest.mark.parametrize(
+    ("matrix", "supported"),
+    [
+        ([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], True),
+        ([[1.019, 0.0, 0.0], [0.0, 1.019, 0.0]], True),
+        ([[1.021, 0.0, 0.0], [0.0, 1.021, 0.0]], False),  # scale off by 2.1 %
+        ([[1.0, 0.0, 21.0], [0.0, 1.0, 0.0]], False),  # 21 px of 1024 (2.05 %)
+        ([[1.0, 0.0, 0.0], [0.0, 1.0, 16.0]], False),  # 16 px of 768 (2.08 %)
+        ([[1.0, 0.0, 20.0], [0.0, 1.0, 15.0]], True),
+        ([[0.999, -0.0436, 0.0], [0.0436, 0.999, 0.0]], False),  # 2.5 degrees
+    ],
+)
+def test_orb_support_bounds(camera: align.Grey, monkeypatch: pytest.MonkeyPatch,
+                            matrix: list[list[float]], supported: bool) -> None:  # fmt: skip
+    geo = align.geometry(camera, camera)
+    assert geo is not None
+    found = (np.array(matrix), align.MIN_INLIERS)
+    monkeypatch.setattr(align, "_estimate", lambda subject, candidate: found)
+    assert align._orb_supports(camera, camera, geo) is supported
+
+
+def test_a_flat_candidate_is_not_tone_mapped(camera: align.Grey) -> None:
+    flat = np.full(camera.shape, 128.0, dtype=np.float32)
+    geo = align.geometry(camera, flat)
+    assert geo is not None
+    cmp = align.compare(camera, flat, geo)
+    assert (cmp.tone_gain, cmp.tone_offset) == (1.0, 0.0)
+
+
+# --- Today's comparison first (M3-18, Interface 2, AC3) ---------------------------------------
+
+
+def test_pairs_with_a_plain_class_are_not_tone_mapped(
+    camera: align.Grey, media: MediaFixtures
+) -> None:
+    for path in (media.recompressed, media.resized, media.crop_rotated, media.edited,
+                 media.brighter, media.mirrored, media.crop):  # fmt: skip
+        pair = align.align_pair(camera, grey(path))
+        assert pair is not None
+        geo, cmp = pair
+        assert align.pixel_class(geo, cmp) is not None, path.name
+        assert (cmp.tone_gain, cmp.tone_offset) == (1.0, 0.0), path.name
+        assert same(cmp, plain_compare(camera, *_upright(grey(path), geo))), path.name
+
+
+def same(one: align.Comparison, other: align.Comparison) -> bool:
+    """Every field equal (arrays element by element)."""
+    return all(
+        np.array_equal(a, b) if isinstance(a, np.ndarray) else a == b
+        for a, b in zip(dataclasses.astuple(one), dataclasses.astuple(other), strict=True)
+    )
+
+
+def _upright(candidate: align.Grey, geo: align.Geometry) -> tuple[align.Grey, align.Geometry]:
+    base = np.ascontiguousarray(candidate[:, ::-1]) if geo.mirrored else candidate
+    if geo.quarter_turns:
+        base = np.ascontiguousarray(np.rot90(base, -geo.quarter_turns))
+    return base, geo
+
+
+def test_the_brighter_copy_still_lays_over_plain(camera: align.Grey, media: MediaFixtures) -> None:
+    pair = align.align_pair(camera, grey(media.brighter))
+    assert pair is not None
+    assert pair[1].tone_gain == 1.0
+    assert 33 < pair[1].psnr_db < 36

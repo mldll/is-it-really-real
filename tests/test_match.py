@@ -21,7 +21,7 @@ from irr_common.board_gates import (
 from irr_common.cli import RefusedError, run_main
 from irr_common.fetch_model import CandidateRef, FetchedFile, FetchItem, FetchResult
 from irr_common.hashing import sha256_file
-from irr_common.match_model import MatchCandidate, MatchResult
+from irr_common.match_model import Alignment, MatchCandidate, MatchResult
 from irr_common.media import open_image
 from irr_common.outputs import recorded_output, traces_to_subject
 from irr_common.rundir import RunDir
@@ -29,6 +29,7 @@ from PIL import Image
 
 from tests.conftest import requires_tool, write_test_output
 from tests.fixtures.make_fixtures import MediaFixtures
+from tests.test_irr_common_align import TONE_CHANGES, changed, resampled_pair
 
 REV_A = "a" * 64  # sha256 of one irr.revsearch/1 envelope
 REV_B = "b" * 64  # ... of another, from another engine
@@ -490,11 +491,89 @@ def test_two_runs_give_the_same_result(tmp_path: Path, media: MediaFixtures, cap
             turned,  # the quarter-turn retry (M3-12)
         )
     ]
+    darker = changed(media.camera, tmp_path / "times0.6.jpg", TONE_CHANGES["times0.6"])
+    items.append(image_item(run, darker))  # the tone-mapped fallback (M3-18)
     rel = fetch_output(run, items)
     first = result_of(run_match(run, capsys, rel)).model_dump()
     second = result_of(run_match(run, capsys, rel)).model_dump()
     assert first == second
     assert first["tools"]["opencv"]
+    toned = next(c for c in first["candidates"] if c["image"]["path"].endswith("times0.6.jpg"))
+    assert toned["cls"] == "recompressed"
+    assert toned["alignment"]["tone_gain"] != 1.0
+
+
+def test_two_runs_on_a_resampled_pair_give_the_same_result(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """The area-reduced fallback (M3-18) repeats; the pair has its own subject."""
+    small, big = resampled_pair(media.camera, tmp_path / "pics")
+    run = make_run(tmp_path, small, capsys)
+    rel = fetch_output(run, [image_item(run, big)])
+    first = result_of(run_match(run, capsys, rel))
+    second = result_of(run_match(run, capsys, rel))
+    assert first.model_dump() == second.model_dump()
+    (candidate,) = first.candidates
+    assert candidate.cls == "crop"
+    assert candidate.alignment is not None
+    assert candidate.alignment.covers_subject is True
+
+
+# --- M3-18: fallbacks in the record -----------------------------------------------------------
+
+
+def test_tone_fields_are_in_every_alignment(classes: tuple[RunDir, MatchResult]) -> None:
+    run, result = classes
+    path = next(run.path.glob("match/match-*.json"))
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    for candidate in doc["result"]["candidates"]:
+        if candidate["alignment"] is not None:
+            assert candidate["alignment"]["tone_gain"] == 1.0, candidate["image"]["path"]
+            assert candidate["alignment"]["tone_offset"] == 0.0, candidate["image"]["path"]
+            assert not str(candidate["alignment"]["tone_offset"]).startswith("-")
+    assert sum(c.alignment is not None for c in result.candidates) >= 8
+
+
+def test_tone_mapped_copies_record_their_map(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """AC2 through `match.py`: the class, and the map rounded as `Alignment` says."""
+    run = make_run(tmp_path, media.camera, capsys)
+    pics = tmp_path / "pics"
+    items = [image_item(run, changed(media.camera, pics / f"{name}.jpg", change))
+             for name, change in TONE_CHANGES.items()]  # fmt: skip
+    found = by_name(result_of(run_match(run, capsys, fetch_output(run, items))))
+    for name in TONE_CHANGES:
+        assert found[f"{name}.jpg"].cls == "recompressed", name
+    darker = found["times0.6.jpg"].alignment
+    assert darker is not None
+    assert darker.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
+    assert darker.tone_gain == round(darker.tone_gain, 3)
+    assert abs(darker.tone_offset) <= 3
+    assert darker.tone_offset == round(darker.tone_offset, 1)
+    lighter = found["minus20.jpg"].alignment
+    assert lighter is not None
+    assert abs(lighter.tone_offset - 20) <= 3
+
+
+def test_records_written_before_m3_18_validate() -> None:
+    old = {
+        "relation": "same_size", "scale": 1.0, "rotation_deg": 0.0, "overlap": 1.0,
+        "covers_subject": True, "psnr_db": 41.2, "inliers": 0, "quarter_turns": 0,
+        "mirrored": False,
+    }  # fmt: skip
+    alignment = Alignment.model_validate(old)
+    assert (alignment.tone_gain, alignment.tone_offset) == (1.0, 0.0)
+
+
+def test_thresholds_list_the_fallback_constants(classes: tuple[RunDir, MatchResult]) -> None:
+    _, result = classes
+    assert {
+        key: result.thresholds[key]
+        for key in ("area_scale_max", "tone_gain_min", "tone_gain_max", "support_tolerance")
+    } == {"area_scale_max": 0.75, "tone_gain_min": 0.5, "tone_gain_max": 2.0,
+          "support_tolerance": 0.02}  # fmt: skip
+    assert (result.thresholds["psnr_same_db"], result.thresholds["psnr_crop_db"]) == (30.0, 28.0)
 
 
 # --- AC8, AC9: help and exit codes ------------------------------------------------------------
@@ -508,6 +587,10 @@ def test_help_says_what_a_class_does_not_mean(capsys: Any) -> None:
     assert "different does not prove the candidate is unrelated" in text
     assert "a mirrored or heavily cropped copy can land there" not in text  # M3-12
     assert "not which one was turned or mirrored" in text
+    # M3-18
+    assert "does not say the copies have the same tones or the same size" in text
+    assert "tone_gain and tone_offset say how the candidate's tones were mapped" in text
+    assert "is not recognised as an edit" in text
 
 
 def test_missing_opencv_is_exit_3(

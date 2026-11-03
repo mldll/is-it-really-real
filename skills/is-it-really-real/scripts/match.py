@@ -17,12 +17,19 @@ the first class of ADR-0016's table that applies: `identical`, `recompressed`, `
 `crop`, `edited`, `near_duplicate`, `different` (`undecodable` for a body that is not a
 decodable image). An `edited` candidate gets a mask of the differing region. A candidate
 turned by a quarter turn or mirrored is classed as its upright copy would be, and its
-alignment records `quarter_turns` and `mirrored` (M3-12).
+alignment records `quarter_turns` and `mirrored` (M3-12). A pair that gets no pixel class
+from the plain comparison is compared again with a much larger candidate first reduced by area
+averaging, and with the candidate's tones mapped onto the subject's by one gain and offset
+(M3-18); these fallbacks can only give `recompressed`, `resized` or `crop`, and the alignment
+records the map used (`tone_gain`, `tone_offset`).
 
 Meaning: a class says how two pictures relate pixel by pixel. `edited` says they differ in one
 region, not which one was changed; `different` does not prove the candidate is unrelated (a
 heavily cropped copy, or one turned by another angle, can land there); no class says which
-copy is older or who published it first (`firstseen.py`, M3-04). Thresholds are provisional
+copy is older or who published it first (`firstseen.py`, M3-04). A pixel class does not say
+the copies have the same tones or the same size; `tone_gain` and `tone_offset` say how the
+candidate's tones were mapped before the comparison. An edited copy that is also much larger,
+or whose tones also changed, is not recognised as an edit. Thresholds are provisional
 (measured in M3-08).
 
 Example:
@@ -84,9 +91,8 @@ OPENCV_HINT = (
     "opencv-python-headless==4.14.0.94)"
 )
 
-# Class thresholds of ADR-0016 section 1 (provisional; measured on real copies in M3-08).
-PSNR_SAME_DB = 30.0  # ADR-0016 s1: `recompressed` and `resized`
-PSNR_CROP_DB = 28.0  # ADR-0016 s1: `crop` and `edited` (over the unflagged blocks)
+# Hash thresholds of ADR-0016 section 1 (provisional; measured on real copies in M3-08). The
+# PSNR floors of the pixel classes are in `irr_common.align` (`PSNR_SAME_DB`, `PSNR_CROP_DB`).
 PHASH_MAX = 8  # ADR-0016 s1: `near_duplicate`
 DHASH_MAX = 10  # ADR-0016 s1: `near_duplicate`
 
@@ -251,7 +257,9 @@ class Outcome:
 
 
 def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: Any) -> Outcome:
-    """Steps 1-3 of ADR-0016 section 1 for one subject picture and one candidate image."""
+    """Steps 1-3 of ADR-0016 section 1 for one subject picture and one candidate image. The
+    pixel rows of the class table are `align.pixel_class`; `identical` and the hash rows are
+    decided here."""
     flat = picture.flat or is_flat(image)
     p_dist = None if flat else hamming(picture.phash, phash(image))
     d_dist = hamming(picture.dhash, dhash(image))
@@ -260,18 +268,8 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
     pair = align.align_pair(picture.grey, grey)
     geo, cmp = pair if pair is not None else (None, None)
     cls: MatchClass | None = None
-    if geo is not None and cmp is not None and cmp.aligned:
-        # No local difference: no flagged region, or one too small to be one (ADR-0016 s1).
-        # Two or more regions, however small, give no aligned class.
-        if cmp.regions == 0 or (cmp.regions == 1 and cmp.area < align.MIN_REGION):
-            if geo.relation == "same_size" and cmp.psnr_db >= PSNR_SAME_DB:
-                cls = "recompressed"
-            elif geo.relation == "scaled" and cmp.psnr_db >= PSNR_SAME_DB:
-                cls = "resized"
-            elif geo.relation == "similarity" and cmp.psnr_db >= PSNR_CROP_DB:
-                cls = "crop"
-        elif cmp.local_difference and cmp.psnr_unflagged_db >= PSNR_CROP_DB:
-            cls = "edited"
+    if geo is not None and cmp is not None:
+        cls = align.pixel_class(geo, cmp)
     if cls is None:
         close = p_dist is not None and p_dist <= PHASH_MAX and d_dist <= DHASH_MAX
         cls = "near_duplicate" if close and not flat else "different"
@@ -302,6 +300,8 @@ def alignment(outcome: Outcome) -> Alignment | None:
         inliers=geo.inliers,
         quarter_turns=geo.quarter_turns,
         mirrored=geo.mirrored,
+        tone_gain=round(cmp.tone_gain, 3),
+        tone_offset=round(cmp.tone_offset, 1) + 0.0,  # no negative zero
     )
 
 
@@ -375,6 +375,7 @@ def compare_candidate(
 
 def thresholds(align: Any) -> dict[str, float]:
     return {
+        "area_scale_max": align.AREA_SCALE_MAX,
         "aspect_tolerance": align.ASPECT_TOLERANCE,
         "block_factor": align.BLOCK_FACTOR,
         "block_offset": align.BLOCK_OFFSET,
@@ -388,10 +389,13 @@ def thresholds(align: Any) -> dict[str, float]:
         "min_region": align.MIN_REGION,
         "orb_features": float(align.ORB_FEATURES),
         "phash_max": float(PHASH_MAX),
-        "psnr_crop_db": PSNR_CROP_DB,
-        "psnr_same_db": PSNR_SAME_DB,
+        "psnr_crop_db": align.PSNR_CROP_DB,
+        "psnr_same_db": align.PSNR_SAME_DB,
         "ransac_reproj_px": align.RANSAC_REPROJ_PX,
         "reduced_side": float(align.REDUCED_SIDE),
+        "support_tolerance": align.SUPPORT_TOLERANCE,
+        "tone_gain_max": align.TONE_GAIN_MAX,
+        "tone_gain_min": align.TONE_GAIN_MIN,
     }
 
 
@@ -478,14 +482,22 @@ def build_parser() -> argparse.ArgumentParser:
             "differs; a mask is written to match/diffs/), near_duplicate (not aligned, but the "
             "perceptual hashes are close), different, undecodable (the body is not a decodable "
             "image). A candidate turned by a quarter turn or mirrored is classed as its upright "
-            "copy would be (alignment quarter_turns, mirrored). Writes match/match-<sha8>.json."
+            "copy would be (alignment quarter_turns, mirrored). A pair without a pixel class "
+            "is compared again with a much larger candidate reduced by area averaging, and "
+            "with its tones mapped onto the subject's by one gain and offset (alignment "
+            "tone_gain, tone_offset); these fallbacks give only recompressed, resized or crop. "
+            "Writes match/match-<sha8>.json."
         ),
         epilog=(
             "Meaning: a class says how two pictures relate pixel by pixel. edited says the two "
             "pictures differ in one region, not which one was changed. different does not prove "
             "the candidate is unrelated (a heavily cropped copy, or one turned by another angle, "
             "can land there). quarter_turns and mirrored say how a copy lies over the subject, "
-            "not which one was turned or mirrored. No "
+            "not which one was turned or mirrored. A pixel class (recompressed, resized, crop, "
+            "edited) does not say the copies have the same tones or the same size; tone_gain "
+            "and tone_offset say how the candidate's tones were mapped before the comparison. "
+            "An edited copy that is also much larger, or whose tones also changed, is not "
+            "recognised as an edit. No "
             "class says which copy is older or who published it first (firstseen.py). Flat "
             "pictures (one colour) are never near_duplicate. Exit codes: 2 a --fetch file that is "
             "not a recorded irr.fetch/1 output of this run, a missing intake record or "

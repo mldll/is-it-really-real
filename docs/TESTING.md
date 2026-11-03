@@ -40,7 +40,16 @@ degree, a +5 brightness shift, a flat grey PNG and its quality-60 JPEG, a blurre
 to 90 % height (hashes close, no alignment: `near_duplicate`) and a mirrored copy (aligned
 mirrored back since M3-12; the tests also turn copies by quarter turns); each lies far
 from the ADR-0016 thresholds (PSNR margins of several dB, the 128 px paste exactly 2.08 % of the
-picture on the block grid), so OpenCV builds on other platforms give the same classes.
+picture on the block grid), so OpenCV builds on other platforms give the same classes. The
+fallbacks of M3-18 are tested with copies made inline in `tests/test_irr_common_align.py`
+(`resampled_pair`: a 4096 px copy of the camera picture against a crop of it reduced 4.5 times;
+`changed`: tone changes of the camera picture) and attacked in
+`tests/adversarial/test_match_m3_18_attacks.py` (clipped brightening, inversion, a gain out of
+bounds, foggy scenes, pastes on a tone-changed copy, pure reductions). The attacks compare each
+class with the class the plain comparison gives in the same process, so they hold on any build.
+The resampled pair depends on ORB laying it over to within a pixel, which other factors (4.3,
+4.6, 5) did not on the Linux build; if a build fails it, a recipe with the same margins on
+Linux and Windows replaces it, and the assertions stay.
 
 `tests/fixtures/c2pa_fixtures.py` signs copies of these fixtures with the C2PA SDK at test
 time, under a throwaway CA generated with `cryptography` (a dev dependency); nothing signed is
