@@ -314,6 +314,11 @@ class" is `recompressed`, `resized` or `crop`.
     27 (the 27th is the plain `edited` kept by Interface 2).
   - Only the pixels compared change; `Geometry` and the record do not. AC1 uses the spec's
     recipe (factor 5).
+- **Maintainer approvals during M3-18 (2026-11-03):** the sub-pixel refinement; the trimmed
+  tone fit and clipped pixels as bounds; the inlier spread rule for every relation, accepting
+  that a tone-changed copy whose inliers cluster stays unmatched
+  (`test_a_much_larger_darker_copy_with_clustered_inliers_stays_unmatched`: a much larger copy
+  times 0.6, 37 inliers in one cell). The relative `SUPPORT_TOLERANCE` reading confirmed.
 - **Tone fit, from the evidence-auditor (blocking).** Fitted over every valid block, the map
   absorbed low-amplitude local edits (a rectangle brightened by 15 levels over 15 %, on copies
   times 0.9, 0.7, minus 10; two such edits on an unchanged copy; an edited subject against its

@@ -6,8 +6,9 @@
 - Amended: 2026-11-02 (M3-12, approved by the maintainer in the M3-08 review): quarter turns and
   mirrored copies in section 1, step 1
 - Amended: 2026-11-03 (M3-18, approved by the maintainer in the M3-08 re-check; the sub-pixel
-  refinement approved by the maintainer during M3-18): area-reduced and tone-mapped comparisons
-  in section 1, step 2
+  refinement, the trimmed tone fit, clipped pixels as bounds and the inlier spread rule approved
+  by the maintainer during M3-18, the last three after the evidence audit): area-reduced and
+  tone-mapped comparisons in section 1, step 2
 
 ## Context
 
@@ -132,7 +133,9 @@ A pixel class does not say the copies have the same size or tones. Accepted flip
 edited copy that is also much larger, or whose tones also changed, stays as before (mostly
 unaligned), so its edit gives no `LOCAL_EDIT`; a pure resampled copy that the plain comparison
 already calls `edited` (one aliasing region just above 0.5 %) stays `edited`, a question for
-M4-00; a copy matched through a fallback is a whole copy like any other and can be the earliest
+M4-00; a tone-changed copy whose ORB inliers cluster in fewer than 4 cells of the overlap (seen
+for a much larger, darker copy of the synthetic scene) stays unmatched, so a shared watermark
+cannot lay different scenes over; a copy matched through a fallback is a whole copy like any other and can be the earliest
 copy behind `ORIGIN_TRACED` or `ORIGIN_AI`, since a tone or size change does not change what a
 picture shows (no gate reads `tone_gain`). Not covered: `edited` through a fallback, non-linear
 tone curves, per-channel colour and local tone changes, and reducing the subject when it is the

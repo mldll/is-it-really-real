@@ -529,28 +529,30 @@ def test_a_crop_of_a_tone_changed_copy_is_a_crop(
     assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] pending the maintainer (M3-18 audit fixes): the tone map lays this pair over "
-    "(about 50 dB) but ORB's 37 inliers lie in one cell of the 3x3 grid, so the inlier spread "
-    "rule (SUPPORT_CELLS 4) withholds the class; the rule keeps a shared watermark from laying "
-    "different scenes over. Options: keep the rule for every relation (this copy stays "
-    "unmatched), or apply it to same_size and scaled only (a similarity relies on its inliers)",
-)
-def test_a_much_larger_and_darker_candidate_is_tone_mapped_after_area_reduction(
+def test_a_much_larger_darker_copy_with_clustered_inliers_stays_unmatched(
     media: MediaFixtures, tmp_path: Path
 ) -> None:
-    """Interface 4: the tone map works on the area-reduced pixels when Interface 3 applies."""
+    """Accepted limit (maintainer, 2026-11-03, M3-18 audit): the tone map works on the
+    area-reduced pixels and lays this pair over (Interface 4), but ORB's inliers lie in fewer
+    than `SUPPORT_CELLS` cells of the overlap, so the inlier spread rule, which keeps a shared
+    watermark from laying different scenes over, withholds the class. A missed copy leaves the
+    claim unverified; a false one could decide `OUT_OF_CONTEXT`."""
     small, big = resampled_pair(media.camera, tmp_path / "pair")
     darker = changed(big, tmp_path / "big-times0.6.jpg", TONE_CHANGES["times0.6"])
-    pair = align.align_pair(grey(small), grey(darker))
-    assert pair is not None
-    geo, cmp = pair
-    assert (geo.relation, align.pixel_class(geo, cmp), cmp.regions) == ("similarity", "crop", 0)
+    s, c = grey(small), grey(darker)
+    geo = align.geometry(s, c)
+    assert geo is not None
+    assert geo.relation == "similarity"
     assert geo.scale < align.AREA_SCALE_MAX
-    assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
-    assert cmp.psnr_db >= 40
+    overlap = align._area_reduced(s, c, geo)
+    assert isinstance(overlap, align._Overlap)
+    tone = align._tone_map(overlap)
+    assert tone is not None
+    assert tone[0] == pytest.approx(1 / 0.6, rel=0.05)  # the map is right ...
+    toned = align._blocks(overlap, align._mapped(overlap, *tone), *tone)
+    assert align.pixel_class(geo, toned) == "crop"  # ... and lays the pair over ...
+    assert not align._orb_supports(s, c, geo)  # ... but the inliers cluster
+    assert align.pixel_class(geo, align.compare(s, c, geo)) is None
 
 
 def test_a_half_size_darker_copy_is_resized_through_the_tone_map(
