@@ -216,3 +216,19 @@ needs an account, and is rate limited; nothing in the verdict needs it.
 
 **Trigger.** M6 report design asks for durable links, or users ask for it.
 
+## I-009 Baidu in browser mode
+
+- Status: parked
+- Origin: M3-14 (ADR-0019 section 2)
+
+**Problem.** Browser mode searches Bing and Google Lens. Baidu indexes Chinese-language pages that
+both cover poorly.
+
+**Use case.** A picture recycled on Chinese-language news sites or social platforms, where the
+earlier copy is only on such pages.
+
+**Proposal.** A third adapter and parser (`irr_common/engines/baidu_web.py`) for Baidu's image
+search page, built like the Bing and Google Lens ones (M3-15, M3-17).
+
+**Trigger.** A validation or user case where the earlier copy is found only on Chinese-language
+pages.

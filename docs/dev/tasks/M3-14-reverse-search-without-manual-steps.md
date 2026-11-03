@@ -15,7 +15,7 @@ searches without manual steps, and `ready` specs exist for the implementation ta
 
 ## Direction (maintainer, 2026-11-03)
 
-- **Default: browser mode.** `revsearch.py` opens each engine's search-by-image page in a local
+- **Default: browser mode.** The skill opens each engine's search-by-image page in a local
   browser on the person's machine, uploads the metadata-free copy (ADR-0014 decision 4), and
   turns the result page into an `irr.revsearch/1` candidate list. This supersedes ADR-0014
   decision 2.
@@ -38,15 +38,16 @@ ADR-0019 (proposed) and `ready` specs for the implementation tasks it names. The
    - What is read from a result page: page URL, image URL, title (untrusted), rank.
    - A screenshot of each result page kept in the run.
    - Pacing: one search per engine per subject, with timeouts.
-   - What happens on a verification page or consent wall: the engine is recorded as `blocked`
-     with its screenshot, the browser neither solves nor bypasses it, and the run moves on to
-     the next provider.
+   - What happens on a verification page or a consent dialog. The script neither solves nor
+     works around a verification page. The engine's outcome is recorded with its screenshot,
+     and the run moves on to the next provider.
 2. **Consent.** Browser mode uploads the picture to a third party, so it runs only with
    `--allow-upload`, like API mode (`CLAUDE.md` rule 7).
 3. **Provider order.**
    - The order of the four providers above, and how `revsearch.py` picks them.
    - What `doctor.py` reports (browser found, keys present).
-   - The notice when reverse search is skipped, and where it appears (summary, report).
+   - The notice when reverse search is skipped, and where it appears (the agent's answer, the
+     report).
 4. **Services.** Each engine's terms of use, robots.txt and limits are re-verified and recorded
    in `docs/DATA-SOURCES.md` with the date, as for every service the skill uses.
 5. **Packaging and tests.**
@@ -78,7 +79,24 @@ Implementation; the Yandex Cloud Search API (I-006).
   - The provider order and the skip notice belong to `SKILL.md`, which M6-01 writes (backlog
     B-103).
 - **Engines.** Bing and Google Lens (ADR-0019 section 2), both usable without an account.
-  Yandex stays parked with I-006; TinEye is used through its API; Baidu is left for later.
+  Yandex stays parked with I-006; TinEye is used through its API; Baidu is a new idea (I-009).
+- **A script of its own.** Browser mode is `browsersearch.py`, not a `revsearch.py` subcommand,
+  so that only this script depends on Playwright (ADR-0019 section 1).
+- **Review (2026-11-03).** The first draft of ADR-0019 left 13 points open, now decided in it:
+  - ADR-0014 decision 1 amended;
+  - the robots.txt and terms facts stated;
+  - the consent and verification handling;
+  - `doctor.py` keys;
+  - the report notice;
+  - the fallback condition;
+  - a Playwright-free browser finder;
+  - offline mode and the test guard;
+  - replay decided from HTML alone;
+  - the results view and redirect links;
+  - the upload copy always re-encoded;
+  - offline tests of the browser path;
+  - inputs and the candidate mapping;
+  - the pinned install hint.
 
 ## Outcome
 
@@ -90,7 +108,12 @@ Implementation; the Yandex Cloud Search API (I-006).
   - packaging and tests, including the exceptions to the script contract;
   - the agent browser-tool procedure.
 - ADR-0014 is marked "decision 2 superseded once ADR-0019 is accepted".
-- New tasks: M3-15 (`ready` once ADR-0019 is accepted) and M3-16 (outline, runbook after M3-15).
-  New backlog item: B-103 (M6-01).
+- New tasks:
+  - M3-15: the core, built anywhere;
+  - M3-17: the parsers, on a local machine;
+  - M3-16: the validation, an outline until M3-17 is done.
+
+  M3-15 and M3-17 start after ADR-0019 is accepted. New backlog items: B-103 (M6-01) and B-104
+  (M6-02).
 
 ## Follow-ups

@@ -52,7 +52,7 @@ Task specs and runbooks: `git show 6b99bd6:docs/dev/tasks/` and
 
 ## M3 Provenance
 
-Specs and decisions: `docs/dev/tasks/M3-00-expand-m3-specs.md`; ADR-0014 to ADR-0017. Tasks are
+Specs and decisions: `docs/dev/tasks/M3-00-expand-m3-specs.md`; ADR-0014 to ADR-0019. Tasks are
 listed in the order they run (IDs stay stable).
 
 - [x] M3-00 [ARCH] Expand M3 specs (engine strategy, upload policy, match thresholds, timeline rules)
@@ -70,7 +70,8 @@ listed in the order they run (IDs stay stable).
 - [ ] M3-13 Provenance rule fixes B-097, B-100 (`LOCAL_EDIT` part), B-101, B-102 (ADR-0018)
 - [ ] M3-08 [MAINTAINER] Live validation on published out-of-context cases
 - [ ] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
-- [ ] M3-15 `browsersearch.py`: reverse image search in a local browser (Bing, Google Lens; ADR-0019)
+- [ ] M3-15 `browsersearch.py` core: browser layer, flow, outputs, `doctor.py` (ADR-0019; no engine parsers)
+- [ ] M3-17 Bing and Google Lens parsers on recorded result pages (local machine)
 - [ ] M3-16 [MAINTAINER] Browser-mode validation on the M3-08 cases
 - [ ] M3-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
@@ -230,5 +231,6 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [x] B-101 (M3-06 audit) [ARCH] A tie on `archived_at` for the earliest copy is broken by candidate ID, which follows the agent's import order: two copies archived in the same second (one credited, one AI-labelled) give `ORIGIN_TRACED` or `ORIGIN_AI` by order; options: no earliest copy (or both tags, hence a conflict) on a tie. Strict xfail `test_a_tie_for_the_earliest_copy_does_not_follow_the_import_order` - by: M3-08 (direction approved 2026-11-02, M3-08 review; placed in M3-13)
 - [x] B-102 (M3-06 audit) [ARCH] `LOCAL_EDIT` is given while a `NEAR_DUP` candidate's archive lookup failed (`unavailable`, which is not "no capture"): an unedited copy archived earlier would have withheld it; options: no `LOCAL_EDIT` while any `NEAR_DUP` candidate is `unavailable`, or while `wayback` is not `cdx`. Strict xfail `test_local_edit_waits_for_every_copy_to_be_looked_up` - by: M3-08 (direction approved 2026-11-02, M3-08 review; placed in M3-13)
 - [ ] B-103 (M3-14) `SKILL.md` runs reverse search in the order of ADR-0019 section 9 (browser mode, then API mode when a key is present, then the agent's own browser tool, else the fixed skip notice) and asks the person's consent to the upload once per subject - by: M6-01
+- [ ] B-104 (M3-14) The report says which reverse-search providers ran and, when none could, gives the skip notice of ADR-0019 section 9 - by: M6-02
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

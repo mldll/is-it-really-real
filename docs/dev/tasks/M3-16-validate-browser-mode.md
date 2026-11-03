@@ -1,8 +1,8 @@
 # M3-16: [MAINTAINER] Browser-mode validation on the M3-08 cases
 
-- Status: outline (the runbook is written when M3-15 is done)
+- Status: outline (the runbook is written when M3-17 is done)
 - Tags: [MAINTAINER]
-- Depends on: M3-15, M3-08 (its inputs and results files)
+- Depends on: M3-17, M3-08 (its inputs and results files)
 - Read first: ADR-0019, `docs/dev/validation/README.md`, the M3-08 runbook and results
 
 ## Goal
@@ -24,9 +24,9 @@ Claude writes the runbook `docs/dev/validation/M3-16-validate-browser-mode.md` (
    Record the outcome, the number of candidates, the time per search, and whether the copy the
    fact-check names is among the candidates. Compare with the engines' manual results files of
    M3-08 (the same engines).
-2. **Linux, replay.** In the network-less container of `docs/dev/validation/README.md`, with
-   the Windows runs mounted read-only: `browsersearch.py --from-page` on each saved page. The
-   candidates must be identical to the Windows envelopes'.
+2. **Linux, replay.** Copy each Windows run into `irr-runs/linux/` (the writable mount) and, in
+   the network-less container of `docs/dev/validation/README.md`, run `browsersearch.py
+   --from-page` on each saved page. The candidates must be identical to the Windows envelopes'.
 3. **`doctor.py`** on both platforms: the `browser` line.
 
 ## Acceptance criteria
