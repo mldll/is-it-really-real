@@ -61,7 +61,7 @@ ADR-0019 (proposed) and `ready` specs for the implementation tasks it names. The
 ## Acceptance criteria
 
 1. ADR-0019 covers items 1-6 and states which parts of ADR-0014 it supersedes (decision 2) and
-   which stay (decisions 1 and 3-6).
+   which it amends (decision 1) and which stay (decisions 3-6).
 2. `docs/DATA-SOURCES.md` has a dated row for every engine browser mode uses.
 3. Every implementation task the ADR names has a `ready` spec with acceptance criteria and an
    offline test plan.
@@ -107,7 +107,7 @@ Implementation; the Yandex Cloud Search API (I-006).
   - the `DATA-SOURCES.md` rows (dated 2026-11-03);
   - packaging and tests, including the exceptions to the script contract;
   - the agent browser-tool procedure.
-- ADR-0014 is marked "decision 2 superseded once ADR-0019 is accepted".
+- ADR-0014 is marked: once ADR-0019 is accepted, decision 2 is superseded and decision 1 amended.
 - New tasks:
   - M3-15: the core, built anywhere;
   - M3-17: the parsers, on a local machine;

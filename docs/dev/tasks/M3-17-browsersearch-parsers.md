@@ -5,7 +5,9 @@
 - Depends on: M3-15
 - Environment: a local machine with network and Google Chrome, Microsoft Edge or Playwright's
   Chromium. Recording the pages and the `live` tests need the engines, which cloud sessions
-  cannot reach. The maintainer runs this task in a local session (`/next-task M3-17`).
+  cannot reach. The maintainer runs this task in a local session (`/next-task M3-17`). A cloud
+  session that selects it sets `Status: blocked` and `Blocked by: needs a local machine` and
+  stops; the maintainer frees the claim (`docs/dev/WORKFLOW.md`, "Stale claims").
 - Read first: ADR-0019 sections 2, 4 and 5, M3-15's outcome, `irr_common/engines/web_common.py`,
   `docs/TESTING.md`
 
@@ -27,6 +29,16 @@ In `irr_common/engines/bing_web.py` and `lens_web.py`:
 - `CONSENT_LABELS` and `MATCHES_VIEW` set from the recorded pages. The labels are English plus
   the language of the pages recorded.
 - `PARSER` stays `bing-web/1` and `lens-web/1` for this first version.
+
+## Work order
+
+1. Save one result page per engine by hand from the browser ("Webpage, Complete") and write
+   `page_state` and the consent and results-view labels from it. M3-15's stub `page_state`
+   always says `unknown`, so `browsersearch.py` cannot reach the consent click or the exact
+   matches view before this.
+2. Record the pages of deliverable 1 with `browsersearch.py`, then trim them.
+3. Write the `parse` tests on the trimmed pages, then `parse`.
+4. Run the `live` tests last, and record the result in "Outcome".
 
 ## Deliverables
 
@@ -64,9 +76,10 @@ In `irr_common/engines/bing_web.py` and `lens_web.py`:
    gives `unknown`.
 3. **Replay.** `browsersearch.py --from-page` on each recorded result page gives exit 0, outcome
    `ok`, the parser's version, and the same candidates twice.
-4. **Fixtures.** No fixture exceeds 200 KiB, and none contains `<script` except a results JSON
-   block named in the README, nor a cookie or session parameter. A test checks the size and the
-   absence of `<script` and of `on*=` attributes.
+4. **Fixtures.** No fixture exceeds 200 KiB, and none contains a script other than a
+   `<script type="application/json">` results block named in the README, nor a cookie or session
+   parameter. A test checks the size, that every `<script` is such a named block, and that
+   there are no `on*=` attributes.
 5. **Live.** One real search per engine with a public-domain picture gives `ok` with at least one
    candidate that has a page URL, or `blocked` with a screenshot. The result goes in "Outcome".
 6. **Contract.** `verify.sh` passes.

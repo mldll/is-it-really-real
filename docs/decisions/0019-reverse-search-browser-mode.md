@@ -92,9 +92,10 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
 - **Engine.** Playwright for Python, pinned in the script header and `pyproject.toml`;
   Chromium-based browsers only.
 - **Which browser.** The first available of: installed Google Chrome (`channel="chrome"`),
-  installed Microsoft Edge (`channel="msedge"`), Playwright's Chromium. None available: exit 3
-  with the hint `uvx playwright==<pinned version> install chromium` (the pinned version, because
-  each Playwright version expects its own Chromium build).
+  installed Microsoft Edge (`channel="msedge"`), Playwright's Chromium. None available, or the
+  chosen one fails to start (for example a Chromium build that is not the one the pinned
+  Playwright expects): exit 3 with the hint `uvx playwright==<pinned version> install chromium`
+  (the pinned version, because each Playwright version expects its own Chromium build).
 - **Finding it without Playwright.** `irr_common/browser_find.py`, standard library only, is
   shared with `doctor.py`, so `doctor.py` does not depend on Playwright. It looks for Chrome and
   Edge at their standard install paths per platform and through `shutil.which`, and for
@@ -123,10 +124,19 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
 3. **Consent dialog.** On a consent dialog, click the engine's "Reject all" button, found by the
    adapter's fixed labels, once. This declines optional cookies on the person's behalf, the
    choice that shares the least. If the dialog cannot be passed, the outcome is `consent`.
-4. **Results view.** Wait for a page whose state (section 5) is not `unknown`, checking every
-   500 ms for at most 45 s (`timeout` after that). When the adapter names a results view
-   (`MATCHES_VIEW`, the label of Lens's "Exact matches" tab), click it once and wait again the
-   same way. This is the only navigation after the upload.
+4. **Results view.**
+   - **Loading.** Wait at most 45 s for the page shown after the upload to finish loading (the
+     browser's `load` state). If none does, the outcome is `timeout`.
+   - **State.** Then check the page's state (section 5) every 500 ms, for at most 45 s, until it
+     is not `unknown`. If it stays `unknown`, the outcome is `parse_failed`: a page loaded, but
+     the parser does not recognise it.
+   - **Exact matches.** When the adapter names a results view (`MATCHES_VIEW`, the label of
+     Lens's "Exact matches" tab) and the state is `results`, click it once. Then wait for the
+     URL or the HTML to change, and for loading, at most 45 s, before checking the state again.
+     If the label is not on the page (`click_label` returns false), the page as shown is used.
+     This is the only navigation after the upload.
+   - **What is saved.** In both `timeout` and `parse_failed`, the page and screenshot are saved
+     as far as the browser can give them.
 5. **Verification page.** On a verification page (a CAPTCHA, an "unusual traffic" notice), a
    headless search ends at once with the outcome `blocked`. With a visible window the script
    keeps waiting within the same 45 s, so the person at the machine may solve it. The script
@@ -161,8 +171,8 @@ subject.
   and `MATCHES_VIEW` (a label, or None).
 - **Versions.** Each parser has a version string (`bing-web/1`, `lens-web/1`), written to the
   envelope and bumped whenever the parser changes.
-- **`parse_failed`.** A page whose state is `unknown` at the end gives the outcome
-  `parse_failed`, with the saved page and screenshot for the agent to look at.
+- **`parse_failed`.** A loaded page whose state stays `unknown` (section 4, step 4) gives the
+  outcome `parse_failed`, with the saved page and screenshot for the agent to look at.
 - **Turning results into candidates.** `Hit`s become candidates with `candidates_from_hits`.
   Titles go through `strip_invisible`, then `bounded_text` at `TITLE_CHARS` (300). URLs go
   through `normalise_url`.
@@ -190,10 +200,10 @@ the schema stays major 1.
   for a video the keyframes record. The fetch, match and firstseen outputs downstream then trace
   to the subject.
 - **`params`:** engine, limit, headless, fresh profile, from page.
-- **`network`:** one entry per top-level page the browser opened: method `GET` (the upload
-  itself is the page's own request and is not listed), URL, status where the browser reports
-  one, `from_cache` false, and `bytes` the size of the HTML saved for the final page (0 for the
-  others).
+- **`network`:** one entry per top-level page the browser opened: method `GET`, URL, status
+  where the browser reports one, `from_cache` false, and `bytes` the size of the HTML saved for
+  the final page (0 for the others). The upload is listed too when the browser reports its
+  request: method `POST`, the URL, its status, and `bytes` the size of the upload copy.
 
 ### 7. Exit codes
 
@@ -225,7 +235,8 @@ the schema stays major 1.
   skill.
 - **Section 10 (tests):** the browser layer (`irr_common/browser.py`) is replaced by a fake in
   every test except those marked `live`. An autouse fixture in `tests/conftest.py` makes any
-  real launch fail the test, and a test checks that guard. CI runs no browser.
+  real launch fail the test (it patches both `irr_common.browser.launch` and Playwright's own
+  entry point, so a name imported elsewhere cannot escape it), and a test checks that guard. CI runs no browser.
 
 ### 9. Order of providers (procedure in `SKILL.md`, M6-01)
 

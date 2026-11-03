@@ -22,7 +22,8 @@ Google Lens parsers on recorded pages, on a local machine.
   sections 1, 3, 4, 6 and 7.
 - **`irr_common/revsearch_common.py`:** moved from `revsearch.py` with unchanged behaviour:
   `normalise_url`, `display_domain`, `choose_subject`, `first_keyframe`, `write_upload`,
-  `candidates_from_hits`, `TITLE_CHARS`.
+  `candidates_from_hits`, `TITLE_CHARS`. One change: `candidates_from_hits` passes every title
+  through `strip_invisible` before `bounded_text`, in all modes.
   - `revsearch.py` imports them from there.
   - The tests that used them through `revsearch` (`tests/test_revsearch.py`,
     `tests/test_revsearch_api.py`) import them from `irr_common.revsearch_common` (no
@@ -52,6 +53,7 @@ Google Lens parsers on recorded pages, on a local machine.
     - `set_file(path: Path) -> None` (on the first `input[type=file]`);
     - `click_label(labels: Sequence[str]) -> bool` (clicks the first visible button or link
       whose text equals a label);
+    - `wait_loaded(timeout_s: float) -> bool` (the browser's `load` state reached);
     - `url() -> str`;
     - `content() -> str`;
     - `screenshot(path: Path, max_height: int) -> None`;
@@ -68,7 +70,8 @@ Google Lens parsers on recorded pages, on a local machine.
   In this task `bing_web.py` and `lens_web.py` hold their constants. Their `page_state` returns
   `unknown` and their `parse` returns `[]`, with a docstring "parser added in M3-17". A real
   search with them therefore ends `parse_failed`, which is the intended state until M3-17.
-- **`irr_common/engines/web_common.py`** (standard library only), the helpers both parsers use:
+- **`irr_common/engines/web_common.py`** (standard library and `irr_common.origin`), the helpers
+  both parsers use:
   - `unwrap_redirect(url: str) -> str` (Bing `/ck/a?...&u=a1<base64url>`, Google
     `/url?q=` or `?url=`; anything else unchanged);
   - `resolve(base_url: str, href: str) -> str`;
@@ -109,13 +112,14 @@ Google Lens parsers on recorded pages, on a local machine.
    - a fake `BrowserSession` that plays a scripted sequence of pages and records calls;
    - a fake adapter (`tests/fixtures/fake_web.py`) whose `page_state` and `parse` read simple
      marker pages;
-   - an autouse fixture that makes `irr_common.browser.launch` fail the test unless it is marked
-     `live`, and a test of that guard.
+   - an autouse fixture that makes `irr_common.browser.launch` and Playwright's
+     `sync_playwright` fail the test unless it is marked `live`, and a test of that guard that
+     runs `browsersearch.main` with a real `find_browsers` result.
 
 ## Acceptance criteria
 
 1. **Choosing the browser.** With `find_browsers` stubbed: chrome is preferred over msedge over
-   chromium. With none: exit 3, the pinned install hint, no envelope.
+   chromium. With none, or when `launch` raises: exit 3, the pinned install hint, no envelope.
 2. **Window.** Headless is the default only on Linux without `DISPLAY` and `WAYLAND_DISPLAY`
    (environment stubbed); `--headless` forces it.
 3. **Outcomes.** Scripted pages give these outcomes and exit codes, each with an envelope (page
@@ -123,18 +127,22 @@ Google Lens parsers on recorded pages, on a local machine.
    - `ok` (exit 0) and `no_results` (exit 0);
    - `blocked`: headless at once; visible after the wait; exit 3;
    - `consent`: a consent page that stays after the one click; exit 3;
-   - `timeout`: no known state within the wait (the wait shortened in tests); exit 3;
-   - `parse_failed`: `unknown` at the end, or HTML over 5 MiB, which is not saved; exit 3;
+   - `timeout`: `wait_loaded` returns false (the waits shortened in tests); exit 3;
+   - `parse_failed`: a loaded page that stays `unknown`, or HTML over 5 MiB, which is not
+     saved; exit 3;
    - `unavailable`: the session raises a network error; exit 3.
 4. **Consent click.** A consent page followed by a results page gives `ok`, with exactly one
    `click_label(CONSENT_LABELS)`.
-5. **Results view.** With `MATCHES_VIEW` set, the flow clicks it once after the first known
-   state and waits again; with None it does not.
+5. **Results view.**
+   - With `MATCHES_VIEW` set and the state `results`, the flow clicks it once, waits for the URL
+     or HTML to change, and checks the state again.
+   - If `click_label` returns false, the page as shown is used.
+   - With `MATCHES_VIEW` None, nothing is clicked.
 6. **Saved files.** The page and screenshot are written to `search/browser/<engine>-<sha8>.html`
    and `.png`, and listed as input references in `browser`. The screenshot call gets
    `max_height=20000`.
 7. **Network.** One `GET` entry per page opened, the final one with `bytes` equal to the saved
-   HTML's size.
+   HTML's size, and a `POST` entry for the upload when the session reports it.
 8. **Profile.** The profile is `.irr-cache/browser-profile/<channel>/` by default; with
    `--fresh-profile`, `launch` gets None and no profile folder remains afterwards.
 9. **Candidates.** From the fake adapter's hits:
