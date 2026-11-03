@@ -1,71 +1,96 @@
-# M3-14: [ARCH] Reverse image search without manual steps, within the engines' terms
+# M3-14: [ARCH] Reverse image search without manual steps
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [ARCH]
 - Depends on: M3-05
-- Read first: ADR-0014, `docs/DATA-SOURCES.md` (reverse search rows), `docs/dev/IDEAS.md`
-  I-006, `skills/is-it-really-real/SKILL.md`
+- Read first: ADR-0014, ADR-0015, `docs/DATA-SOURCES.md` (reverse search rows),
+  `docs/SCRIPT-CONTRACT.md`, `skills/is-it-really-real/SKILL.md`, `CLAUDE.md` rule 7 (uploads)
 
 ## Goal
 
-Manual mode (the person uploads the picture to four engines and copies up to 25 result lines
-per engine) takes 10-20 minutes per subject. That is acceptable for validation but not for the
-finished skill. After this task, an ADR fixes how the skill runs reverse image search with no
-manual steps wherever that can be done without breaking any engine's terms, and what it does
-otherwise (skip with a clear warning). The implementation tasks follow from the ADR.
+Today reverse image search runs in manual mode by default. The person uploads the picture to
+each engine and copies the result links into a file, which takes 10-20 minutes per subject.
+That suits validation, not the finished skill. After this task, an ADR defines how the skill
+searches without manual steps, and `ready` specs exist for the implementation tasks.
 
-## Facts gathered in the M3-08 review (2026-11-02)
+## Direction (maintainer, 2026-11-03)
 
-- robots.txt for `User-agent: *` disallows the engines' image-search result pages: Bing
-  `/images/search?`, `/images/searchbyimage`, `/search`; Yandex `/images/*` (only the
-  `/images/` start page allowed; read through the Wayback Machine, yandex.com did not answer
-  from the maintainer's network); Baidu `graph.baidu.com` everything except `/pcpage`; Google
-  `/search`; TinEye its internal `/api/v1/...` search endpoints.
-- Terms: Google forbids "automated means to access content ... in violation of the
-  machine-readable instructions on our web pages (for example, robots.txt files ...)"; Microsoft
-  forbids circumventing access restrictions, "impermissible scraping" among them. The Yandex and
-  TinEye terms texts could not be loaded and must be read before the ADR.
-- Official APIs: Google Cloud Vision `WEB_DETECTION` (first 1,000 a month free), TinEye
-  (prepaid), Yandex Cloud `searchByImage` (paid, parked as I-006). Bing has none since 2025.
-- geo-sleuth (MIT, `Oldcircle/geo-sleuth`) drives the Baidu and Yandex web pages with headless
-  Playwright: it requests pages those robots.txt files disallow, launches Chrome with
-  `--disable-blink-features=AutomationControlled` (hides the automation flag), downloads Baidu
-  thumbnails with a desktop Chrome user agent and a Baidu `Referer`, and stops at CAPTCHAs.
-
-## Questions for the maintainer (before the ADR)
-
-1. Engine-page automation (Playwright or similar) is ruled out for every engine whose robots.txt
-   disallows the pages it would drive. Agreed?
-2. ADR-0014 decision 2 already allows an agent with its own browser tool to use the engines
-   by hand, with the person's consent to the upload. Keep that (and document it in `SKILL.md`
-   as the fallback, one search per engine, the person present), or revise it, given that the
-   engines' robots.txt disallow automated access to those pages? The opt-in for script uploads
-   is `--allow-upload` (ADR-0014 decision 3); the browser path's consent is the person's.
-3. Yandex Cloud `searchByImage` as a third API (I-006): take up, or stay parked?
-
-## Interface
-
-An ADR in `docs/decisions/` and `ready` specs for the implementation tasks it names; no code.
+- **Default: browser mode.** `revsearch.py` opens each engine's search-by-image page in a local
+  browser on the person's machine, uploads the metadata-free copy (ADR-0014 decision 4), and
+  turns the result page into an `irr.revsearch/1` candidate list. This supersedes ADR-0014
+  decision 2.
+- **Additional: official APIs.** TinEye and Google Cloud Vision (M3-05) when the person has a
+  key.
+- **Fallback: the agent's browser tool** in the person's own browser, when browser mode cannot
+  run.
+- **Otherwise: skip with a notice.** The run continues without reverse search and the report
+  says so.
+- The Yandex Cloud Search API stays parked (`docs/dev/IDEAS.md` I-006).
 
 ## Deliverables
 
-ADR-0019 (proposed): the order of providers (APIs with keys, then the fallback of question 2 if
-allowed, then skip with a warning), the warning text and where it appears (summary, report,
-verdict notes), what `doctor.py` reports, and the follow-up implementation tasks with specs.
-`docs/DATA-SOURCES.md` rows re-verified.
+ADR-0019 (proposed) and `ready` specs for the implementation tasks it names. The ADR decides:
+
+1. **Browser mode.**
+   - Which engines, starting with those that accept an upload without an account.
+   - The browser: an installed Chrome or Edge first, then Playwright's Chromium; headless or
+     visible.
+   - What is read from a result page: page URL, image URL, title (untrusted), rank.
+   - A screenshot of each result page kept in the run.
+   - Pacing: one search per engine per subject, with timeouts.
+   - What happens on a verification page or consent wall: the engine is recorded as `blocked`
+     with its screenshot, the browser neither solves nor bypasses it, and the run moves on to
+     the next provider.
+2. **Consent.** Browser mode uploads the picture to a third party, so it runs only with
+   `--allow-upload`, like API mode (`CLAUDE.md` rule 7).
+3. **Provider order.**
+   - The order of the four providers above, and how `revsearch.py` picks them.
+   - What `doctor.py` reports (browser found, keys present).
+   - The notice when reverse search is skipped, and where it appears (summary, report).
+4. **Services.** Each engine's terms of use, robots.txt and limits are re-verified and recorded
+   in `docs/DATA-SOURCES.md` with the date, as for every service the skill uses.
+5. **Packaging and tests.**
+   - Playwright is a dependency of one script only (PEP 723), so the other scripts stay light.
+   - Runs on native Windows and Linux.
+   - Offline tests on saved result pages; `live` tests for the real engines, run locally only.
+   - CI runs no browser.
+6. **Agent browser tool.** The procedure for `SKILL.md` (M6-01): when to use it, how to write
+   the results file, and how the person's consent to the upload is asked.
 
 ## Acceptance criteria
 
-1. The ADR answers the three questions and cites the robots.txt and terms texts it relies on,
-   with dates.
-2. Each provider in the ADR has an implementation task with a `ready` spec.
+1. ADR-0019 covers items 1-6 and states which parts of ADR-0014 it supersedes (decision 2) and
+   which stay (decisions 1 and 3-6).
+2. `docs/DATA-SOURCES.md` has a dated row for every engine browser mode uses.
+3. Every implementation task the ADR names has a `ready` spec with acceptance criteria and an
+   offline test plan.
 
 ## Out of scope
 
-Implementation.
+Implementation; the Yandex Cloud Search API (I-006).
 
 ## Decisions
 
+- **Implementation split.**
+  - M3-15 builds `browsersearch.py` with both engines. It needs a local machine, to record the
+    result pages its tests use; its spec says what a cloud session does with it.
+  - M3-16 [MAINTAINER] validates browser mode on the M3-08 cases.
+  - The provider order and the skip notice belong to `SKILL.md`, which M6-01 writes (backlog
+    B-103).
+- **Engines.** Bing and Google Lens (ADR-0019 section 2), both usable without an account.
+  Yandex stays parked with I-006; TinEye is used through its API; Baidu is left for later.
+
 ## Outcome
+
+- ADR-0019 (proposed) decides all six items of the deliverables:
+  - browser mode: script, engines, browser, flow, parsers, output, exit codes;
+  - the upload consent through `--allow-upload`;
+  - the order of providers and the skip notice;
+  - the `DATA-SOURCES.md` rows (dated 2026-11-03);
+  - packaging and tests, including the exceptions to the script contract;
+  - the agent browser-tool procedure.
+- ADR-0014 is marked "decision 2 superseded once ADR-0019 is accepted".
+- New tasks: M3-15 (`ready` once ADR-0019 is accepted) and M3-16 (outline, runbook after M3-15).
+  New backlog item: B-103 (M6-01).
 
 ## Follow-ups

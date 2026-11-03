@@ -69,7 +69,9 @@ listed in the order they run (IDs stay stable).
 - [ ] M3-12 `match.py` aligns copies turned by a quarter turn or mirrored (ADR-0016 amendment)
 - [ ] M3-13 Provenance rule fixes B-097, B-100 (`LOCAL_EDIT` part), B-101, B-102 (ADR-0018)
 - [ ] M3-08 [MAINTAINER] Live validation on published out-of-context cases
-- [ ] M3-14 [ARCH] Reverse image search without manual steps, within the engines' terms
+- [ ] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
+- [ ] M3-15 `browsersearch.py`: reverse image search in a local browser (Bing, Google Lens; ADR-0019)
+- [ ] M3-16 [MAINTAINER] Browser-mode validation on the M3-08 cases
 - [ ] M3-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M4 Forensics and AI-generation signals
@@ -227,5 +229,6 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-100 (M3-06 audit) [ARCH] Citing only `/result/earliest` of a firstseen record (`ORIGIN_TRACED`) leaves out what its candidates show: the same record can show `LOCAL_EDIT` (an edited variant archived before the credited earliest copy) or an `EARLIER_COPY` before the claimed time, and the board still reaches `AUTHENTIC`; options: withhold `ORIGIN_TRACED` when the record shows `LOCAL_EDIT`, add `ORIGIN_TRACED` + `LOCAL_EDIT` as a conflict pair, or tag the record as a whole (ADR-0013 section 5). Strict xfail `test_citing_the_earliest_copy_cannot_leave_out_what_its_record_shows` - by: M4-00 (M3-08 review 2026-11-02: the `LOCAL_EDIT` part placed in M3-13; the `EARLIER_COPY` part needs the board's time claims, which predicates do not see by invariant I9)
 - [x] B-101 (M3-06 audit) [ARCH] A tie on `archived_at` for the earliest copy is broken by candidate ID, which follows the agent's import order: two copies archived in the same second (one credited, one AI-labelled) give `ORIGIN_TRACED` or `ORIGIN_AI` by order; options: no earliest copy (or both tags, hence a conflict) on a tie. Strict xfail `test_a_tie_for_the_earliest_copy_does_not_follow_the_import_order` - by: M3-08 (direction approved 2026-11-02, M3-08 review; placed in M3-13)
 - [x] B-102 (M3-06 audit) [ARCH] `LOCAL_EDIT` is given while a `NEAR_DUP` candidate's archive lookup failed (`unavailable`, which is not "no capture"): an unedited copy archived earlier would have withheld it; options: no `LOCAL_EDIT` while any `NEAR_DUP` candidate is `unavailable`, or while `wayback` is not `cdx`. Strict xfail `test_local_edit_waits_for_every_copy_to_be_looked_up` - by: M3-08 (direction approved 2026-11-02, M3-08 review; placed in M3-13)
+- [ ] B-103 (M3-14) `SKILL.md` runs reverse search in the order of ADR-0019 section 9 (browser mode, then API mode when a key is present, then the agent's own browser tool, else the fixed skip notice) and asks the person's consent to the upload once per subject - by: M6-01
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.
