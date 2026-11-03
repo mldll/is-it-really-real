@@ -66,7 +66,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-06 Gate predicates `NEAR_DUP`, `LOCAL_EDIT`, `EARLIER_COPY`, `ORIGIN_TRACED`, `ORIGIN_AI`
 - [x] M3-05 `revsearch.py` API mode (TinEye, Google Cloud Vision)
 - [x] M3-07 First offline regression case (out of context) in `cases/`
-- [ ] M3-12 `match.py` aligns copies turned by a quarter turn or mirrored (ADR-0016 amendment)
+- [x] M3-12 `match.py` aligns copies turned by a quarter turn or mirrored (ADR-0016 amendment)
 - [ ] M3-13 Provenance rule fixes B-097, B-100 (`LOCAL_EDIT` part), B-101, B-102 (ADR-0018)
 - [ ] M3-08 [MAINTAINER] Live validation on published out-of-context cases
 - [ ] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)

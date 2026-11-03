@@ -84,6 +84,99 @@ def test_rotations_above_two_degrees_are_not_similarities(
     assert pair[1].psnr_db < 28  # ... which does not lay it over the subject: no class
 
 
+# --- Quarter turns and mirrors (M3-12) ---------------------------------------------------------
+
+
+def turned(picture: align.Grey, quarter_turns: int, *, mirrored: bool = False) -> align.Grey:
+    """`picture` turned counter-clockwise by `quarter_turns`, then mirrored left to right."""
+    out = np.rot90(picture, quarter_turns)
+    return np.ascontiguousarray(out[:, ::-1] if mirrored else out)
+
+
+@pytest.mark.parametrize("quarter_turns", [1, 2, 3])
+def test_a_copy_turned_by_a_quarter_turn_is_aligned_upright(
+    camera: align.Grey, quarter_turns: int
+) -> None:
+    pair = align.align_pair(camera, turned(camera, quarter_turns))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.quarter_turns, geo.mirrored) == (quarter_turns, False)
+    assert geo.relation == "same_size"  # measured on the copy turned back
+    assert geo.covers_subject is True
+    assert cmp.regions == 0
+    assert math.isinf(cmp.psnr_db)
+
+
+def test_a_turned_crop_is_a_similarity_of_the_upright_crop(
+    camera: align.Grey, media: MediaFixtures
+) -> None:
+    pair = align.align_pair(camera, turned(grey(media.crop_rotated), 1))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.relation, geo.quarter_turns, geo.mirrored) == ("similarity", 1, False)
+    assert abs(abs(geo.rotation_deg) - 1.0) < 0.2  # the residual rotation of the crop
+    assert cmp.regions == 0
+    assert cmp.psnr_db >= 28
+
+
+def test_a_mirrored_copy_is_aligned_mirrored_back(camera: align.Grey, media: MediaFixtures) -> None:
+    pair = align.align_pair(camera, grey(media.mirrored))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.relation, geo.quarter_turns, geo.mirrored) == ("same_size", 0, True)
+    assert cmp.regions == 0
+    assert cmp.psnr_db >= 30
+
+
+def test_a_mirrored_and_turned_copy_is_aligned(camera: align.Grey) -> None:
+    pair = align.align_pair(camera, turned(camera, 1, mirrored=True))
+    assert pair is not None
+    assert (pair[0].quarter_turns, pair[0].mirrored) == (1, True)
+    assert pair[1].regions == 0
+
+
+def test_a_copy_that_aligns_as_it_is_is_neither_turned_nor_mirrored(
+    camera: align.Grey, media: MediaFixtures
+) -> None:
+    for path in (media.recompressed, media.resized, media.crop_rotated, media.edited):
+        pair = align.align_pair(camera, grey(path))
+        assert pair is not None
+        assert (pair[0].quarter_turns, pair[0].mirrored) == (0, False), path.name
+
+
+def lays_over(pair: tuple[align.Geometry, align.Comparison] | None) -> bool:
+    return pair is not None and pair[1].aligned and pair[1].psnr_unflagged_db >= 28
+
+
+@pytest.mark.parametrize("angle", [10.0, 45.0])
+def test_other_angles_are_not_aligned(
+    camera: align.Grey, media: MediaFixtures, angle: float
+) -> None:
+    with Image.open(media.camera) as img:
+        rotated = img.convert("RGB").rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)
+    assert not lays_over(align.align_pair(camera, align.luminance(np.asarray(rotated))))
+
+
+@pytest.mark.parametrize(("quarter_turns", "mirrored"), [(1, False), (2, False), (0, True)])
+def test_an_unrelated_picture_turned_or_mirrored_is_not_aligned(
+    camera: align.Grey, media: MediaFixtures, quarter_turns: int, mirrored: bool
+) -> None:
+    other = turned(grey(media.different), quarter_turns, mirrored=mirrored)
+    assert not lays_over(align.align_pair(camera, other))
+
+
+@pytest.mark.parametrize(("quarter_turns", "mirrored"), [(2, False), (0, True)])
+def test_a_turned_or_mirrored_edit_keeps_its_local_difference(
+    camera: align.Grey, media: MediaFixtures, quarter_turns: int, mirrored: bool
+) -> None:
+    pair = align.align_pair(camera, turned(grey(media.edited), quarter_turns, mirrored=mirrored))
+    assert pair is not None
+    geo, cmp = pair
+    assert (geo.quarter_turns, geo.mirrored) == (quarter_turns, mirrored)
+    assert cmp.local_difference
+    assert cmp.psnr_unflagged_db >= 28
+
+
 # --- Step 2: block differences ----------------------------------------------------------------
 
 
