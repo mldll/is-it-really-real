@@ -1,6 +1,7 @@
 # 0019. Reverse image search in a local browser by default, official APIs in addition, the agent's browser tool as fallback
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-11-03 (M3-14 review)
 - Date: 2026-11-03
 - Supersedes: ADR-0014 decision 2 (no browser automation)
 - Amends: ADR-0014 decision 1 (manual mode stays available but is no longer the default)
