@@ -45,11 +45,38 @@ class Candidate(BaseModel):
     imported: bool  # True for `revsearch.py import`
 
 
+BrowserOutcome = Literal[
+    "ok", "no_results", "blocked", "consent", "timeout", "parse_failed", "unavailable"
+]
+
+
+class BrowserSearch(BaseModel):
+    """How a browser-mode search went (`browsersearch.py`, ADR-0019 section 6).
+
+    `browser`, `browser_version` and `headless` are None for `--from-page` (no browser ran).
+    `page` and `screenshot` are the saved result page and its screenshot, where a page existed;
+    both are untrusted third-party content. `no_results` is not evidence that no copy exists;
+    `blocked`, `consent`, `timeout`, `parse_failed` and `unavailable` say nothing about the
+    picture.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    parser: str  # parser version, e.g. "bing-web/1"
+    browser: Literal["chrome", "msedge", "chromium"] | None
+    browser_version: str | None
+    headless: bool | None
+    outcome: BrowserOutcome
+    page: InputRef | None
+    screenshot: InputRef | None
+
+
 class RevsearchResult(BaseModel):
     """Links to search with, and candidates reported for one subject file.
 
-    `upload` is the metadata-free copy to search with (`links`), when one was written. An empty
-    `candidates` list says nothing was imported or found, not that no copy exists.
+    `upload` is the metadata-free copy to search with (`links`), or the copy that was sent (`api`,
+    `browser`), when one was written. An empty `candidates` list says nothing was imported or
+    found, not that no copy exists.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -59,3 +86,6 @@ class RevsearchResult(BaseModel):
     links: list[SearchLink]
     candidates: Annotated[list[Candidate], Field(max_length=MAX_CANDIDATES)]
     engine: str | None
+    # How the record was made (M3-15); None in records written before the field existed.
+    mode: Literal["links", "import", "api", "browser"] | None = None
+    browser: BrowserSearch | None = None  # mode "browser" only

@@ -12,6 +12,7 @@ from pathlib import Path
 import doctor
 import httpx
 import pytest
+from irr_common.browser_find import BrowserChoice
 from irr_common.envelope import Envelope
 
 ALL_TOOLS = {
@@ -55,6 +56,7 @@ def make_env(
     environ: dict[str, str] | None = None,
     transport: httpx.BaseTransport | None = None,
     platform: str = "linux",
+    browsers: list[BrowserChoice] | None = None,
 ) -> doctor.Environment:
     return doctor.Environment(
         which=fake_which(ALL_TOOLS if tools is None else tools),
@@ -65,6 +67,7 @@ def make_env(
         transport=transport,
         resolver=lambda host: ["93.184.216.34"],
         platform=platform,
+        find_browsers=lambda **kwargs: list(browsers or []),
     )
 
 
@@ -213,6 +216,8 @@ def test_json_result_is_deterministic(
         "ffmpeg",
         "workdir",
         "offline",
+        "browser",
+        "api keys",
         *sorted(i for i in ids if i.startswith("net:")),
     ]
 
@@ -470,3 +475,67 @@ def test_platform_hints_keep_schema_and_are_deterministic(
     first, second = (Envelope[doctor.DoctorResult].model_validate_json(o) for o in outputs)
     assert first.schema_ == "irr.doctor/1"
     assert first.result == second.result
+
+
+# --- browser and API keys (M3-15, ADR-0019 section 10) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("browsers", "expected"),
+    [
+        ([], None),
+        ([BrowserChoice("chromium", "131.0", Path("/c/chrome"))], "chromium 131.0"),
+        (
+            [
+                BrowserChoice("chromium", "131.0", Path("/c/chrome")),
+                BrowserChoice("msedge", None, Path("/e/msedge")),
+            ],
+            "msedge version unknown",
+        ),
+    ],
+    ids=["none", "chromium", "edge-before-chromium"],
+)
+def test_browser_line_names_the_browser_or_none_with_the_hint(
+    tmp_path: Path, browsers: list[BrowserChoice], expected: str | None
+) -> None:
+    result = doctor.run_checks(make_env(tmp_path, browsers=browsers), network=False, offline=False)
+    check = by_id(result.checks)["browser"]
+    assert not check.required
+    if expected is None:
+        assert check.status == "WARN"
+        assert check.detail.startswith("none")
+        assert check.hint is not None
+        assert "uvx playwright==" in check.hint
+    else:
+        assert check.status == "OK"
+        assert check.detail.startswith(expected)
+    assert result.required_ok  # informational: never decides the exit code
+
+
+def test_browser_finder_gets_the_environment(tmp_path: Path) -> None:
+    seen: dict[str, object] = {}
+
+    def finder(**kwargs: object) -> list[BrowserChoice]:
+        seen.update(kwargs)
+        return []
+
+    env = make_env(tmp_path, platform="win32", environ={"LOCALAPPDATA": "C:/x"})
+    env.find_browsers = finder
+    doctor.check_browser(env)
+    assert seen["platform"] == "win32"
+    assert seen["env"] == {"LOCALAPPDATA": "C:/x"}
+
+
+def test_api_keys_line_says_set_or_not_set_never_the_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = "secret-key-0123456789"  # noqa: S105 - a test value
+    env = make_env(tmp_path, environ={"IRR_TINEYE_API_KEY": secret})
+    check = by_id(doctor.run_checks(env, network=False, offline=False).checks)["api keys"]
+    assert check.detail == "IRR_TINEYE_API_KEY set; IRR_GOOGLE_VISION_API_KEY not set"
+    assert not check.required
+    for flags in ([], ["--json"]):
+        code = doctor.main(flags, env=env)
+        out = capsys.readouterr().out
+        assert secret not in out
+        assert code == 0

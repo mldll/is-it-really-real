@@ -54,7 +54,7 @@ Final verdict precedence: `AI_GENERATED` > `MANIPULATED` > `OUT_OF_CONTEXT` > `A
 flowchart LR
   A[media + claimed context] --> C[board.py init<br/>run, subject copies, claims C1..Cn]
   C --> B[intake.py<br/>hashes, metadata, C2PA, keyframes]
-  B --> D[revsearch.py<br/>candidates from search engines]
+  B --> D[revsearch.py, browsersearch.py<br/>candidates from search engines]
   D --> E[fetch.py<br/>pages, dates, archives]
   D --> F[match.py<br/>near-duplicates, crops, edits]
   E --> G[firstseen.py<br/>timeline, earliest copy]
@@ -79,7 +79,7 @@ irr-runs/<run-id>/
   intake/                    # intake.json, intake.md (written by intake.py after board.py init)
     thumbs/<sha8>.jpg        # per subject: thumbnail for people to look at (not an output envelope)
     keyframes/<sha8>/        # per video subject (first 8 hex of its sha256): keyframes.json, kf-NNNN.png
-  search/                    # revsearch-<engine|links>-<sha8>.json (irr.revsearch/1), upload/<sha8>.jpg (metadata-free copy), imported/<sha256>.txt (result lists)
+  search/                    # revsearch-<engine|links>-<sha8>.json and browsersearch-<engine>-<sha8>.json (irr.revsearch/1), upload/<sha8>.jpg (metadata-free copy), imported/<sha256>.txt (result lists), browser/<engine>-<sha8>.html and .png (saved result page and screenshot, untrusted; M3-15)
   pages/                     # fetch-<sha8>.json (irr.fetch/1), <sha256>-<url8>.html (raw), .txt (visible text), images/<sha256>-<url8>.<ext>
   match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
   timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
@@ -107,7 +107,9 @@ irr-runs/<run-id>/
   accepts `computed` evidence and takes gate tags only from such traced outputs (M2-11,
   EVIDENCE-RULES sections 4 and 7): a hand-written or edited envelope counts for nothing.
 - Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
-- The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete).
+- The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete). `browsersearch.py`
+  keeps one browser profile per browser in `.irr-cache/browser-profile/<channel>/` (consent
+  choices; never inside a run; `--fresh-profile` uses a temporary one, ADR-0019 section 3).
 
 ## Code layout
 
@@ -130,8 +132,11 @@ skills/is-it-really-real/
       firstseen_model.py     # firstseen result models, pydantic only (board loads them) (M3-04)
       wayback.py             # Wayback CDX and availability queries through http.py (M3-04)
       media.py               # media type sniffing, guarded image decoding, thumbnails, metadata-free copies (M2-01, M3-01)
-      revsearch_model.py     # reverse search links and candidates, pydantic only (M3-01)
-      engines/               # reverse search API adapters through http.py: tineye.py, vision.py (M3-05)
+      revsearch_model.py     # reverse search links, candidates and the browser-mode record, pydantic only (M3-01, M3-15)
+      revsearch_common.py    # subject choice, metadata-free upload copy, URL normalising, candidates from hits (M3-15)
+      browser_find.py        # finds Chrome, Edge or Playwright's Chromium without starting it; stdlib and tools.py (M3-15)
+      browser.py             # BrowserSession protocol and its Playwright implementation; the only Playwright import (M3-15)
+      engines/               # reverse search adapters: tineye.py, vision.py through http.py (M3-05); web_common.py, bing_web.py, lens_web.py for browser mode (M3-15; parsers M3-17)
       intake_model.py        # intake result models, pydantic only (board loads them via gates) (M2)
       untrusted.py           # strict patterns and bounded untrusted text for file strings (M2-02)
       tools.py               # bounded subprocesses (timeout, output limit, tree kill), install hints (M2-02)
@@ -179,11 +184,12 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
-| `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode; optional network probes (`--network`) | optional | M0 | done |
+| `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode, the browser for `browsersearch.py` and whether API keys are set (informational); optional network probes (`--network`) | optional | M0 | done |
 | `board.py` | Evidence board CLI: init, claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
-| `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision); no browser automation (ADR-0014) | API mode only (opt-in upload) | M3 | done (manual mode M3-01; API mode M3-05) |
+| `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision) (ADR-0014) | API mode only (opt-in upload) | M3 | done (manual mode M3-01; API mode M3-05) |
+| `browsersearch.py` | Reverse image search in a local Chromium-based browser (Playwright): uploads the metadata-free copy to Bing Visual Search or Google Lens behind `--allow-upload`, saves the result page and a screenshot, writes the exact matches as `irr.revsearch/1` candidates; `--from-page` parses a saved page offline (ADR-0019) | yes, through the browser (opt-in upload) | M3 | core done (M3-15); parsers M3-17 |
 | `fetch.py` | Fetch pages and images safely (robots.txt, limits, no private addresses): raw body, visible text, stated dates, credits, AI statements, image metadata (`irr.fetch/1`, ADR-0015) | yes | M3 | done |
 | `match.py` | Compare the subject (or each keyframe) with every fetched candidate image: identical, recompressed, resized, crop, edited (with a difference mask), near_duplicate, different, undecodable (`irr.match/1`, ADR-0016) | no | M3 | done |
 | `firstseen.py` | Date the match candidates with Wayback captures of the exact image bytes (CDX digest; availability API fallback for pages), page captures and declared dates; pick the earliest whole-subject copy with its credits and AI statements (`irr.firstseen/1`, ADR-0016) | yes | M3 | done |

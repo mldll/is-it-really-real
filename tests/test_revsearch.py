@@ -11,7 +11,7 @@ from urllib.parse import quote
 import board
 import pytest
 import revsearch
-from irr_common import metadata
+from irr_common import metadata, revsearch_common
 from irr_common.board_gates import declared_families, registered_schemas
 from irr_common.board_store import load_board
 from irr_common.cli import run_main
@@ -390,14 +390,15 @@ def test_help_says_what_a_candidate_means(capsys: Any) -> None:
     ],
 )
 def test_hidden_characters_user_parts_and_odd_schemes_are_refused(url: str) -> None:
-    assert revsearch.normalise_url(url) is None
+    assert revsearch_common.normalise_url(url) is None
 
 
 def test_ipv6_hosts_keep_their_brackets() -> None:
     assert (
-        revsearch.normalise_url("https://[2001:DB8::1]:8443/a#x") == "https://[2001:db8::1]:8443/a"
+        revsearch_common.normalise_url("https://[2001:DB8::1]:8443/a#x")
+        == "https://[2001:db8::1]:8443/a"
     )
-    assert revsearch.normalise_url("https://[2001:db8::1]/a") == "https://[2001:db8::1]/a"
+    assert revsearch_common.normalise_url("https://[2001:db8::1]/a") == "https://[2001:db8::1]/a"
 
 
 def test_line_numbers_count_newlines_only(image_run: RunDir, tmp_path: Path, capsys: Any) -> None:
@@ -450,4 +451,26 @@ def test_out_into_the_side_file_directories_is_refused(
     image_run: RunDir, out: str, capsys: Any
 ) -> None:
     code, _, _ = cli(revsearch.main, ["links", "--run", str(image_run.path), "--out", out], capsys)
+    assert code == 4
+
+
+def test_links_and_import_envelopes_carry_their_mode(
+    image_run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    """M3-15 (ADR-0019 section 6): `mode` says how the record was made; `browser` is null."""
+    code, _, err = cli(revsearch.main, ["links", "--run", str(image_run.path)], capsys)
+    assert code == 0, err
+    links = envelope(only_output(image_run, "search/revsearch-links-*.json"))["result"]
+    assert (links["mode"], links["browser"]) == ("links", None)
+    results = write_results(tmp_path, RESULTS)
+    argv = ["import", "--run", str(image_run.path), "--engine", "bing", "--results", str(results)]
+    code, _, err = cli(revsearch.main, argv, capsys)
+    assert code == 0, err
+    imported = envelope(only_output(image_run, "search/revsearch-bing-*.json"))["result"]
+    assert (imported["mode"], imported["browser"]) == ("import", None)
+
+
+def test_out_into_the_saved_browser_pages_is_refused(image_run: RunDir, capsys: Any) -> None:
+    argv = ["links", "--run", str(image_run.path), "--out", "search/browser/x.json"]
+    code, _, _ = cli(revsearch.main, argv, capsys)
     assert code == 4
