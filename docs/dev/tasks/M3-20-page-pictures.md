@@ -225,6 +225,22 @@ Deduplication by (page URL, image URL) uses the cleaned values. The docstring sa
   `Fetcher.fetch` pops into `Fetcher.sizes` (by URL), so it never reaches the item. Downloaded
   bytes per URL are kept in `Fetcher.downloaded`; the budget counts only URLs fetched (not
   reused) in the second phase, as the spec says.
+- **The byte budget counts every body read**, not only kept ones: an error body by its length,
+  and a body over the size limit without a declared length by the limit (it was read that far
+  before it was refused). Without this, 200 hostile picture URLs could transfer 200 x 25 MiB
+  (review finding).
+- **`Request.image`** marks a candidate's own image URL (`candidate_requests`), so a candidate
+  that names only an image URL is never page-only in `fetch.py`, also when that URL answers
+  with HTML (review finding). `match.py` keeps the existing `_page_urls` rule (a page item with
+  `found_on` null), which such an HTML answer satisfies: that candidate can then appear in
+  `pages_without_picture`, consistent with the origins `_page_urls` and `_candidate_page` give
+  (Follow-ups).
+- **The summary's page-only count** counts candidates that got page pictures or the budget note;
+  a page-only candidate whose page names no picture (or only `.svg`/`.ico`) is counted by
+  `match.py` in `pages_without_picture` instead.
+- **`--page-pictures` is range-checked only for `--candidates` calls**; `--url` ignores it.
+- **`match.py` exits 2** when more than 400 pages without a picture are listed (the model's
+  limit), as it does for more than 400 rows.
 - **A `too_small` item** keeps `final_url`, `status`, `content_type` and `kind` `image`; its
   `body`, `sha1_base32`, statements and notes are emptied.
 - **`match.py` reuse** caches `None` for an undecodable body too, so a second row with the same
@@ -254,3 +270,12 @@ with a reason, and compares each body once per call; `irr.match/1` gains both fi
 evidence rule changed: page pictures resolve to their page's origin and count once per group.
 
 ## Follow-ups
+
+- An image-only candidate whose image URL answers with HTML counts as having a page in
+  `match.py` (`_page_urls`) and `irr_common/gates/fetch.py` (`_candidate_page`), and can be
+  listed in `pages_without_picture`; tagging the request role in `irr.fetch/1` would settle it
+  for both (with B-096, M4-00).
+- AC11 checks an old `irr.fetch/1` record by model validation only; `firstseen.py` was run on a
+  rewritten old `irr.match/1` record whose fetch record has the new field.
+- AC5 relies on page pictures sharing `Fetcher.fetch` for the throttle, size limit and cache; no
+  page-picture-specific test of each.

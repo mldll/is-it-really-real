@@ -533,6 +533,11 @@ def run_match(
         for n, source in enumerate(sources, start=1)
     ]
     missing.sort(key=lambda m: (m.fetch.path, _candidate_number(m.candidate)))
+    if len(missing) > MAX_MATCH_CANDIDATES:
+        raise BadInputError(
+            f"{len(missing)} pages without a picture; at most {MAX_MATCH_CANDIDATES} per call",
+            hint="split the --fetch outputs over several calls",
+        )
     result = MatchResult(
         subject=ref,
         candidates=candidates,

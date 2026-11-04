@@ -4,7 +4,7 @@
 import base64
 
 import pytest
-from irr_common.engines import Hit
+from irr_common.engines import Hit, bing_web, lens_web
 from irr_common.engines.web_common import collect, keep, resolve, unwrap_redirect
 
 
@@ -103,10 +103,10 @@ def test_collect_gathers_elements_text_and_children_and_skips_scripts() -> None:
 @pytest.mark.parametrize(
     ("thumbnail", "own"),
     [
-        ("https://tse1.mm.bing.net/th?id=OIP.abc&pid=Api", frozenset({"bing.com", "bing.net"})),
+        ("https://tse1.mm.bing.net/th?id=OIP.abc&pid=Api", bing_web.OWN_DOMAINS),
         (
             "https://encrypted-tbn0.gstatic.com/images?q=tbn:abc",
-            frozenset({"google.com", "gstatic.com"}),
+            lens_web.OWN_DOMAINS,
         ),
     ],
     ids=["bing", "lens"],

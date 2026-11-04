@@ -21,7 +21,7 @@ import pytest
 import revsearch
 from irr_common import fetch_model, match_model
 from irr_common.cli import ExitCode, run_main
-from irr_common.fetch_model import FetchItem, FetchResult
+from irr_common.fetch_model import CandidateRef, FetchItem, FetchResult
 from irr_common.http import HttpClient, Throttle
 from irr_common.rundir import RunDir
 from PIL import Image
@@ -335,13 +335,15 @@ def test_different_k_writes_different_default_paths(
 def test_the_byte_budget_stops_the_second_phase(
     run: RunDir, tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Page 0 lists one picture and finishes in the first round; pages 1 and 2 still hold
+    entries when the fourth download reaches the budget, so only they get the note."""
     monkeypatch.setattr(fetch, "MAX_PAGE_PICTURE_BYTES", 1024 * 1024)
     routes: dict[str, Route] = {}
     pages = []
-    for p in range(3):
+    for p, count in enumerate((1, 3, 3)):
         page = f"https://site{p}.example.org/a"
         pages.append(page)
-        urls = [f"https://img{p}.example.net/img{j}.png" for j in range(3)]
+        urls = [f"https://img{p}.example.net/img{j}.png" for j in range(count)]
         routes[page] = page_with(None, urls)
         for j, url in enumerate(urls):
             routes[url] = picture(png(330, 330, seed=p * 10 + j, noise=True))
@@ -351,7 +353,70 @@ def test_the_byte_budget_stops_the_second_phase(
     result = run_candidates(run, site.client(tmp_path), rev, k=4)
     second = [i for i in result.items if i.page_image_index is not None]
     assert len(second) == 4
-    assert len([i for i in result.items if fetch.BUDGET_NOTE in i.notes]) == 3
+    noted = sorted(i.requested_url for i in result.items if fetch.BUDGET_NOTE in i.notes)
+    assert noted == pages[1:]
+
+
+@pytest.mark.parametrize("kind", ["too_large", "http_error"])
+def test_bodies_that_are_not_kept_count_for_the_byte_budget(
+    run: RunDir, tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """Review finding: a body over the size limit without a declared length is read up to the
+    limit, and an error body is read whole; both count, so hostile picture URLs cannot transfer
+    200 x 25 MiB."""
+    from tests.test_fetch import streamed
+
+    monkeypatch.setattr(fetch, "MAX_PAGE_PICTURE_BYTES", 1024 * 1024)
+    body = b"x" * (300 * 1024)
+    urls = [f"https://img.example.net/img{j}.png" for j in range(10)]
+    routes: dict[str, Route] = {PAGE: page_with(None, urls)}
+    for url in urls:
+        routes[url] = (
+            (lambda request: streamed(body))  # no Content-Length: read up to the limit
+            if kind == "too_large"
+            else httpx.Response(404, content=body)
+        )
+    site = Site(routes)
+    rev = import_lines(run, tmp_path, [PAGE], capsys)
+    client = site.client(tmp_path, max_bytes=200 * 1024 if kind == "too_large" else 1024 * 1024)
+    result = run_candidates(run, client, rev, k=8)
+    items = pictures_of(result)
+    assert {i.outcome for i in items} == {kind}
+    expected = 6 if kind == "too_large" else 4  # 6 x 200 KiB or 4 x 300 KiB reach 1 MiB
+    assert len(items) == expected
+    assert fetch.BUDGET_NOTE in next(i for i in result.items if i.kind == "page").notes
+
+
+def test_an_image_only_candidate_answering_html_gets_no_page_pictures(
+    run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    """Review finding: a candidate that names only an image URL is not page-only, also when that
+    URL answers with a page."""
+    site = ac1_site()
+    site.routes["https://cdn.example.org/looks.png"] = page_with(
+        "https://cdn.example.org/og.png", []
+    )
+    ref = CandidateRef(revsearch_sha256="0" * 64, id="K1")
+    requests = [fetch.Request(url="https://cdn.example.org/looks.png", image=True, candidate=ref)]
+    items = fetch.fetch_all(fetch.Fetcher(run=run, client=site.client(tmp_path),
+                            throttle=Throttle(enabled=False), ai_rules=[], credit_rules=[],
+                            exiftool=None), requests)  # fmt: skip
+    assert items[0].kind == "page"
+    assert fetch.page_picture_plan(items, requests, 4) == []
+
+
+def test_an_offline_miss_in_the_second_phase_is_an_item_not_exit_3(
+    run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    rev = import_lines(run, tmp_path, [PAGE], capsys)
+    fixtures = tmp_path / "fixtures"
+    run_candidates(run, ac1_site().client(tmp_path / "rec", record_dir=fixtures), rev, k=0,
+                   out="pages/rec.json")  # fmt: skip
+    client = HttpClient(tmp_path / "cache-off", offline=True, fixtures_dir=fixtures)
+    result = run_candidates(run, client, rev, k=4, out="pages/off.json")
+    items = pictures_of(result)
+    assert items
+    assert {i.outcome for i in items} == {"unavailable"}
 
 
 # --- AC5: politeness -------------------------------------------------------------------------
@@ -446,7 +511,9 @@ def test_pages_without_a_picture_one_per_reason(run: RunDir, tmp_path: Path, cap
     rev = import_lines(run, tmp_path, lines, capsys)
     result = run_candidates(run, site.client(tmp_path), rev, k=4, out="pages/r.json")
     ref = fetch_ref(run, "pages/r.json")
-    reasons = {m.page_url: m.reason for m in match.pages_without_picture(result, ref)}
+    listed = match.pages_without_picture(result, ref)
+    reasons = {m.page_url: m.reason for m in listed}
+    assert len(listed) == len(reasons) == 3  # exactly one entry per page
     assert reasons == {
         "https://a.example.org/none": "no_image_urls",
         "https://b.example.org/icons": "below_floor",

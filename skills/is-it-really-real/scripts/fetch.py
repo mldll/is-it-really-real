@@ -396,6 +396,7 @@ class Request:
     candidate: CandidateRef | None = None
     found_on: str | None = None
     page_image_index: int | None = None  # a page picture: its position in the page's image_urls
+    image: bool = False  # requested as the candidate's own image URL (candidate_requests)
 
 
 @dataclass
@@ -453,6 +454,8 @@ class Fetcher:
             self.offline_misses += 1
             return "unavailable", {}
         except ResponseTooLargeError:
+            # A body without a declared length was read up to the limit before it was refused.
+            self.downloaded[url] = self.client.max_bytes
             return "too_large", {}
         except UnavailableError:
             return "unavailable", {}
@@ -463,9 +466,9 @@ class Fetcher:
             "status": response.status,
             "content_type": safe_header(response.headers.get("content-type")),
         }
+        self.downloaded[url] = len(response.content)  # error bodies count for the budget too
         if response.status >= 400:
             return "http_error", common
-        self.downloaded[url] = len(response.content)
         media_type = sniff_media_type(response.content[:64])
         if media_type in IMAGE_EXTENSIONS:
             fields = self._image(response, media_type)
@@ -644,7 +647,7 @@ def page_picture_plan(
     for request in requests:
         if request.candidate is None:
             continue
-        if request.found_on is not None or request.page_image_index is not None:
+        if request.image or request.found_on is not None or request.page_image_index is not None:
             with_image.add(request.candidate)
         elif request.candidate not in order:
             order.append(request.candidate)
@@ -734,7 +737,9 @@ def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], 
             requests.append(Request(url=candidate.page_url, candidate=ref))
         if candidate.image_url:
             requests.append(
-                Request(url=candidate.image_url, candidate=ref, found_on=candidate.page_url)
+                Request(
+                    url=candidate.image_url, candidate=ref, found_on=candidate.page_url, image=True
+                )
             )
     return requests, InputRef(path=rel, sha256=sha)
 
@@ -892,7 +897,7 @@ def main(argv: list[str] | None = None) -> int:
     run = RunDir.open(args.run)
     if not 1 <= args.top <= MAX_URLS:
         raise BadInputError(f"--top must be 1 to {MAX_URLS}, got {args.top}")
-    if not 0 <= args.page_pictures <= MAX_PAGE_PICTURES:
+    if args.candidates and not 0 <= args.page_pictures <= MAX_PAGE_PICTURES:
         raise BadInputError(
             f"--page-pictures must be 0 to {MAX_PAGE_PICTURES}, got {args.page_pictures}"
         )
