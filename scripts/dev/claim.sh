@@ -56,7 +56,9 @@ take() {
   local id=$1 tip sha
   [[ "$id" =~ $ID_RE ]] || die 2 "'$id' is not a task ID (expected e.g. M3-02)"
   git fetch --quiet "$REMOTE" main || die 1 "cannot fetch $REMOTE/main"
-  git show "$REMOTE/main:docs/dev/PLAN.md" | grep -qE "^- \[ \] $id( |$)" ||
+  # No `grep -q`: it stops reading at the first match, and under pipefail the SIGPIPE of
+  # `git show` on a long PLAN.md would read as "not an unchecked task".
+  git show "$REMOTE/main:docs/dev/PLAN.md" | grep -E "^- \[ \] $id( |$)" >/dev/null ||
     die 2 "$id is not an unchecked task in docs/dev/PLAN.md on $REMOTE/main"
   tip=$(remote_tip "$id") || die 1 "cannot reach '$REMOTE'"
   [[ -z "$tip" ]] || die 3 "$id is already claimed (branch task/$id exists)"

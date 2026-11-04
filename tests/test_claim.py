@@ -154,3 +154,26 @@ def test_usage_errors_exit_2(origin: Path, tmp_path: Path) -> None:
     assert run(a).returncode == 2
     assert run(a, "take").returncode == 2
     assert run(a, "frobnicate").returncode == 2
+
+
+def test_a_task_near_the_top_of_a_long_plan_can_be_taken(tmp_path: Path) -> None:
+    """`grep -q` stops reading at the first match; under `set -o pipefail` the `git show`
+    writing the rest of a long PLAN.md then dies of SIGPIPE (141), and `take` reported the task
+    as missing (found when claiming M3-20 with a 43 KB plan)."""
+    bare = tmp_path / "owner" / "repo.git"
+    git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=main", str(bare))
+    seed = clone(bare, tmp_path / "seed", "seed")
+    (seed / "docs" / "dev").mkdir(parents=True)
+    filler = "".join(
+        f"- [x] M9-{n % 100:02d} done task with a long title {n}\n" for n in range(20000)
+    )
+    (seed / "docs" / "dev" / "PLAN.md").write_text(PLAN + filler, encoding="utf-8")
+    (seed / "scripts" / "dev").mkdir(parents=True)
+    shutil.copy(CLAIM, seed / "scripts" / "dev" / "claim.sh")
+    git(seed, "add", ".")
+    git(seed, "commit", "--quiet", "-m", "init")
+    git(seed, "push", "--quiet", "origin", "HEAD:main")
+    a = clone(bare, tmp_path / "a", "session-a")
+    proc = run(a, "take", "M3-01")
+    assert proc.returncode == 0, proc.stderr
+    assert git(a, "branch", "--show-current") == "task/M3-01"
