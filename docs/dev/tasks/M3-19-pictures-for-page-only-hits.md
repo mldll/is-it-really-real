@@ -1,6 +1,6 @@
 # M3-19: [ARCH] Pictures for browser-mode hits that name only a page
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M3-08 (found there), M3-14 (ADR-0019)
 - Read first: ADR-0019 sections 4-6, ADR-0016 sections 1-3,
@@ -120,7 +120,8 @@ amendment) and implementation specs, then stops for the maintainer.
 
 ## Outcome
 
-Deliverables, awaiting the maintainer's approval:
+ADR-0020 was accepted by the maintainer on 2026-11-04, with all decisions as proposed (questions
+1-3 below answered as proposed). Deliverables:
 
 - `docs/decisions/0020-pictures-of-page-only-candidates.md` (`proposed`);
 - the implementation spec `docs/dev/tasks/M3-20-page-pictures.md`, placed before M3-17 in
