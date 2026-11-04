@@ -14,6 +14,7 @@ skill.
 import contextlib
 import shutil
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -80,8 +81,23 @@ class BrowserSession(Protocol):
     def close(self) -> None: ...
 
 
+MAX_SCREENSHOT_WIDTH = 4000  # px; a page wider than this is cut on the right
+CONTENT_RETRY_S = 10.0  # how long `content()` waits out a page that is navigating
+ERROR_PAGE_PREFIX = "chrome-error://"  # Chromium's page for a navigation that failed
+
+
+def _first_line(err: BaseException) -> str:
+    return (str(err).splitlines() or [type(err).__name__])[0][:300]
+
+
 class _PlaywrightSession:
-    """`BrowserSession` over a Playwright persistent context (one page)."""
+    """`BrowserSession` over a Playwright persistent context (one page).
+
+    Every Playwright error becomes BrowserNetworkError (the outcome `unavailable`), so a search
+    never ends without its envelope: a page that cannot be reached, a closed window, a file
+    input or button that is gone, a screenshot that fails. `content()` first waits out a page
+    that is still navigating (Playwright refuses to read it then).
+    """
 
     def __init__(self, playwright: Any, context: Any, temp_profile: Path | None) -> None:
         self._playwright = playwright
@@ -96,6 +112,10 @@ class _PlaywrightSession:
         if request.is_navigation_request() and request.frame == self._page.main_frame:
             self._navigations.append(Navigation(request.method, response.url, response.status))
 
+    def _check_error_page(self) -> None:
+        if str(self._page.url).startswith(ERROR_PAGE_PREFIX):
+            raise BrowserNetworkError(f"the browser shows its error page ({self._page.url})")
+
     def goto(self, url: str) -> int | None:
         from playwright.sync_api import Error
 
@@ -104,48 +124,85 @@ class _PlaywrightSession:
                 url, timeout=NAVIGATION_TIMEOUT_S * 1000, wait_until="commit"
             )
         except Error as err:
-            raise BrowserNetworkError(str(err).splitlines()[0]) from err
+            raise BrowserNetworkError(_first_line(err)) from err
         return None if response is None else int(response.status)
 
     def set_file(self, path: Path) -> None:
-        self._page.locator("input[type=file]").first.set_input_files(str(path))
+        from playwright.sync_api import Error
+
+        try:
+            self._page.locator("input[type=file]").first.set_input_files(
+                str(path), timeout=NAVIGATION_TIMEOUT_S * 1000
+            )
+        except Error as err:
+            raise BrowserNetworkError(f"cannot set the upload: {_first_line(err)}") from err
 
     def click_label(self, labels: Sequence[str]) -> bool:
-        for label in labels:
-            for role in ("button", "link", "tab"):
-                locator = self._page.get_by_role(role, name=label, exact=True)
-                for i in range(locator.count()):
-                    item = locator.nth(i)
-                    if item.is_visible():
-                        item.click()
-                        return True
+        from playwright.sync_api import Error
+
+        try:
+            for label in labels:
+                for role in ("button", "link", "tab"):
+                    locator = self._page.get_by_role(role, name=label, exact=True)
+                    for i in range(locator.count()):
+                        item = locator.nth(i)
+                        if item.is_visible():
+                            item.click(timeout=NAVIGATION_TIMEOUT_S * 1000)
+                            return True
+        except Error as err:
+            raise BrowserNetworkError(f"cannot click {list(labels)}: {_first_line(err)}") from err
         return False
 
     def wait_loaded(self, timeout_s: float) -> bool:
+        from playwright.sync_api import Error
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
         try:
-            self._page.wait_for_load_state("load", timeout=timeout_s * 1000)
+            self._page.wait_for_load_state("load", timeout=max(1.0, timeout_s * 1000))
         except PlaywrightTimeout:
             return False
+        except Error as err:
+            raise BrowserNetworkError(_first_line(err)) from err
+        self._check_error_page()
         return True
 
     def url(self) -> str:
         return str(self._page.url)
 
     def content(self) -> str:
-        return str(self._page.content())
+        from playwright.sync_api import Error
+
+        deadline = time.monotonic() + CONTENT_RETRY_S
+        while True:
+            try:
+                html = str(self._page.content())
+            except Error as err:
+                navigating = "navigating" in str(err)
+                if not navigating or time.monotonic() >= deadline:
+                    raise BrowserNetworkError(_first_line(err)) from err
+                with contextlib.suppress(Error):
+                    self._page.wait_for_load_state("domcontentloaded", timeout=1000)
+                continue
+            self._check_error_page()
+            return html
 
     def screenshot(self, path: Path, max_height: int) -> None:
-        size = self._page.evaluate(
-            "() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]"
-        )
-        width, height = int(size[0]), int(size[1])
-        if height > max_height:
-            clip = {"x": 0, "y": 0, "width": width, "height": max_height}
-            self._page.screenshot(path=str(path), full_page=True, clip=clip)
-        else:
-            self._page.screenshot(path=str(path), full_page=True)
+        from playwright.sync_api import Error
+
+        try:
+            size = self._page.evaluate(
+                "() => [document.documentElement.scrollWidth,"
+                " document.documentElement.scrollHeight]"
+            )
+            width, height = int(size[0]), int(size[1])
+            if height > max_height or width > MAX_SCREENSHOT_WIDTH:
+                clip = {"x": 0, "y": 0, "width": min(width, MAX_SCREENSHOT_WIDTH),
+                        "height": min(height, max_height)}  # fmt: skip
+                self._page.screenshot(path=str(path), full_page=True, clip=clip)
+            else:
+                self._page.screenshot(path=str(path), full_page=True)
+        except Error as err:
+            raise BrowserNetworkError(f"screenshot failed: {_first_line(err)}") from err
 
     def navigations(self) -> list[Navigation]:
         return list(self._navigations)
@@ -161,25 +218,29 @@ class _PlaywrightSession:
 
 def launch(choice: BrowserChoice, *, headless: bool, profile_dir: Path | None) -> BrowserSession:
     """Start `choice` with a persistent profile in `profile_dir` (None: a temporary profile,
-    deleted on `close()`). BrowserStartError when it does not start."""
+    deleted on `close()` and on a failed start). BrowserStartError when it does not start (also
+    when Playwright's driver does not start, or the profile is in use by another browser)."""
     from playwright.sync_api import Error, sync_playwright
 
-    playwright = sync_playwright().start()
+    try:
+        playwright = sync_playwright().start()
+    except Error as err:
+        raise BrowserStartError(f"Playwright did not start: {_first_line(err)}") from err
     temp: Path | None = None
     if profile_dir is None:
         temp = user_data = Path(tempfile.mkdtemp(prefix="irr-browser-"))
     else:
         user_data = profile_dir
-    user_data.mkdir(parents=True, exist_ok=True)
     options: dict[str, Any] = {"headless": headless, "accept_downloads": False}
     if choice.channel != "chromium":
         options["channel"] = choice.channel
     try:
+        user_data.mkdir(parents=True, exist_ok=True)
         context = playwright.chromium.launch_persistent_context(str(user_data), **options)
-    except Error as err:
+    except (Error, OSError) as err:
         with contextlib.suppress(Exception):
             playwright.stop()
         if temp is not None:
             shutil.rmtree(temp, ignore_errors=True)
-        raise BrowserStartError(str(err).splitlines()[0]) from err
+        raise BrowserStartError(_first_line(err)) from err
     return _PlaywrightSession(playwright, context, temp)

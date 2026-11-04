@@ -322,6 +322,8 @@ def test_outcomes_and_exit_codes_each_with_an_envelope(
     assert (info.page is not None) is page_existed
     assert (info.screenshot is not None) is page_existed
     assert session.closed
+    if outcome == "consent":
+        assert session.count("click_label") == 1  # one click, then the dialog stayed
     if outcome == "blocked" and flags:
         assert harness.sleeps == []  # headless: ends at once
     if outcome == "blocked" and not flags:
@@ -377,6 +379,40 @@ def test_the_matches_view_is_clicked_once_and_its_page_is_read(
     assert code == 0, err
     clicks = [args for call, args in session.calls if call == "click_label"]
     assert clicks == [("Exact matches",)]
+    assert [c.page_url for c in result(harness).candidates] == ["https://site-c.com/p"]
+
+
+@dataclass
+class LaggingSession(FakeSession):
+    """After a click the old page stays for `lag` more reads, as a page drawn by script."""
+
+    lag: int = 0
+    old: str | None = None
+
+    def click_label(self, labels: Sequence[str]) -> bool:
+        before = self.content()
+        clicked = super().click_label(labels)
+        if clicked:
+            self.old, self.lag = before, 3
+        return clicked
+
+    def content(self) -> str:
+        if self.lag and self.old is not None:
+            self.lag -= 1
+            return self.old
+        return super().content()
+
+
+def test_the_flow_waits_for_the_clicked_view_to_change(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake_web, "MATCHES_VIEW", "Exact matches")
+    first = results(hits=HITS[:1], buttons=("Exact matches",))
+    exact = Screen(page("results", HITS[3:]), "https://search.example.com/results?id=1")
+    harness.session = LaggingSession([UPLOAD, first, exact])
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert harness.sleeps  # waited for the change
     assert [c.page_url for c in result(harness).candidates] == ["https://site-c.com/p"]
 
 

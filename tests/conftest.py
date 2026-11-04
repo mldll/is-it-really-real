@@ -222,8 +222,8 @@ def gate_tags_in_temp_run(
 def no_real_browser(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail any test that starts a real browser, unless it is marked `live` (ADR-0019 section 8).
 
-    Patches both `irr_common.browser.launch` and Playwright's own entry point
-    (`playwright.sync_api.sync_playwright`), so a name imported elsewhere cannot escape it.
+    Patches both `irr_common.browser.launch` and Playwright's own entry points
+    (`sync_playwright`, `async_playwright`), so a name imported elsewhere cannot escape it.
     Tests replace `launch` with a fake session after this runs (`tests/test_browsersearch.py`).
     """
     if request.node.get_closest_marker("live") is not None:
@@ -240,6 +240,9 @@ def no_real_browser(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPa
     except ImportError:  # pragma: no cover - Playwright is a dev dependency
         return
     monkeypatch.setattr(playwright.sync_api, "sync_playwright", refuse)
+    import playwright.async_api
+
+    monkeypatch.setattr(playwright.async_api, "async_playwright", refuse)
 
 
 @pytest.fixture

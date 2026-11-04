@@ -204,10 +204,28 @@ report (M6-02, B-104).
   `--allow-upload` (exit 4), offline (exit 3), `--out` (exit 4), finding a browser (exit 3), the
   upload copy (exit 2 for a video without keyframes), then the launch: nothing is written
   before a browser is found.
-- **The flow's waits** use one 45 s deadline for the state checks after loading (a consent
-  click, polling and a visible verification page all share it) and a fresh one after the
-  results-view click, as ADR-0019 section 4 says; `browsersearch.clock`, `sleep`, `WAIT_S` and
-  `POLL_S` are module attributes so tests shorten them.
+- **The flow's waits** use one 45 s deadline for the state checks after loading (the wait after
+  a consent click, polling and a visible verification page all share it) and one fresh 45 s
+  deadline for the results-view click (waiting for the change, for loading and the state checks
+  after it), as ADR-0019 section 4 says; `browsersearch.clock`, `sleep`, `WAIT_S` and `POLL_S`
+  are module attributes so tests shorten them (review finding: the consent wait first took a
+  full 45 s of its own).
+- **Every Playwright error in the session becomes BrowserNetworkError** (outcome
+  `unavailable`, the envelope still written): an unreachable page, a closed window, a file input
+  or button that is gone, a failed screenshot, Chromium's `chrome-error://` page. `content()`
+  first waits out a page that is still navigating (up to 10 s). A driver or browser that does
+  not start is BrowserStartError (exit 3 with the hint), and the hint also names a profile held
+  by another browser (two searches at once share `browser-profile/<channel>/`). Tested over a
+  fake Playwright object in `tests/test_browser_session.py`, with the temporary profile's
+  deletion on close and on a failed start (review findings).
+- **Screenshots are capped at 4000 px wide** as well as 20,000 px tall.
+- **`--from-page` checks the file size with `stat()`** before reading; a page over 5 MiB is
+  hashed and listed but not read.
+- **Titles that are empty after stripping become `null`** (`candidates_from_hits`), in all
+  modes: an empty string is no title.
+- **`click_label` also tries the `tab` role**, besides buttons and links: the Lens "Exact
+  matches" view is a tab on some layouts.
+- **The guard also patches `async_playwright`.**
 - **The consent dialog** is handled where it shows after the upload (the state checks); a
   dialog over the upload page itself does not stop `set_input_files`, which needs no click.
 - **`--out` refuses `search/browser/`, `search/upload/` and `search/imported/`**, and
@@ -226,4 +244,26 @@ report (M6-02, B-104).
 
 ## Outcome
 
+`browsersearch.py` runs the ADR-0019 flow through `irr_common/browser.py` (the only Playwright
+import; `BrowserSession` protocol, persistent or temporary profile, every error translated),
+finds the browser with `irr_common/browser_find.py` (shared with `doctor.py`, which gains the
+`browser` and `api keys` lines), and writes `irr.revsearch/1` with `mode: browser` and the
+`browser` record, the saved page and screenshot in `search/browser/`. `--from-page` parses a
+saved page offline. The shared helpers moved to `irr_common/revsearch_common.py`; `revsearch.py`
+sets `mode`. `engines/web_common.py` holds the parser helpers; `bing_web.py` and `lens_web.py`
+hold their constants, with parsers in M3-17 (until then a live search ends `parse_failed`).
+Offline tests use a fake session, a fake adapter, a fake Playwright object and an autouse guard.
+
 ## Follow-ups
+
+- **M3-17, Lens `page_state`:** after the "Exact matches" click the flow returns as soon as the
+  URL or HTML changes and the state is `results`; live pages change their HTML by script almost
+  at once, so `lens_web.page_state` must return `unknown` unless the exact-matches view is the
+  active one, or the default view would be parsed.
+- **M3-17, network log:** uploads sent by XHR or `fetch` (likely for both engines) are not
+  navigations and do not appear in `network`; if the final navigation is a `POST`, the saved
+  page's size goes to the last `GET`. Check on the recorded flows and record what the log
+  shows in `docs/DATA-SOURCES.md`.
+- **M3-16 (validation):** two engines searched at once with the same browser share its
+  profile, and Chromium's profile lock fails the second launch (exit 3, the hint names it);
+  the agent runs them one after the other (`SKILL.md`, M6-01), or with `--fresh-profile`.

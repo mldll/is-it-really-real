@@ -144,7 +144,7 @@ check that every tool test ran.
 No test starts a real browser except those marked `live`:
 
 - **Guard.** The autouse fixture `no_real_browser` (`tests/conftest.py`) replaces
-  `irr_common.browser.launch` and Playwright's `sync_playwright` with a function that fails the
+  `irr_common.browser.launch` and Playwright's `sync_playwright` and `async_playwright` with a function that fails the
   test, so a name imported elsewhere cannot escape it. `tests/test_browsersearch.py` checks the
   guard with the real `find_browsers` result.
 - **Fake browser layer.** `FakeSession` (`tests/test_browsersearch.py`) implements
@@ -157,6 +157,10 @@ No test starts a real browser except those marked `live`:
   `<a class="hit">` links through `engines/web_common.py`; `page(...)` writes such pages. Tests
   put it in `browsersearch.ADAPTERS` for both engines. The real parsers are tested on trimmed
   recorded pages from M3-17.
+- **Fake Playwright.** `tests/test_browser_session.py` replaces `sync_playwright` (over the
+  guard, one test at a time) with an object that records the launch options and raises
+  Playwright errors on demand, so the real `launch` and session code run without a browser:
+  error translation, the temporary profile's deletion, screenshot caps.
 
 ## Windows
 

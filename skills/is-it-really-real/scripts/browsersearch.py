@@ -53,7 +53,7 @@ from irr_common.cli import (
 )
 from irr_common.engines import bing_web, lens_web
 from irr_common.envelope import Envelope, InputRef, NetworkLog, NetworkRequest
-from irr_common.hashing import sha256_bytes
+from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.revsearch_common import candidates_from_hits, choose_subject, write_upload
 from irr_common.revsearch_model import MAX_URL_CHARS, BrowserOutcome, BrowserSearch, RevsearchResult
@@ -140,12 +140,14 @@ def _state(adapter: ModuleType, session: browser_layer.BrowserSession) -> PageSt
     return state
 
 
-def _wait_change(session: browser_layer.BrowserSession, before: tuple[str, str]) -> None:
-    """Wait for the URL or the HTML to change, then for loading, within WAIT_S."""
+def _wait_change(session: browser_layer.BrowserSession, before: tuple[str, str]) -> float:
+    """Wait for the URL or the HTML to change, then for loading, within one WAIT_S; returns
+    that wait's deadline, which the state checks after it share."""
     deadline = clock() + WAIT_S
     while (session.url(), session.content()) == before and clock() < deadline:
         sleep(POLL_S)
     session.wait_loaded(max(0.0, deadline - clock()))
+    return deadline
 
 
 def run_search(
@@ -169,14 +171,13 @@ def run_search(
         if state == "consent" and not consent_clicked:
             consent_clicked = True
             if session.click_label(adapter.CONSENT_LABELS):
-                session.wait_loaded(WAIT_S)
+                session.wait_loaded(max(0.0, deadline - clock()))
                 continue
         elif state == "results" and not view_clicked:
             view_clicked = True
             before = (session.url(), session.content())
             if session.click_label([adapter.MATCHES_VIEW]):
-                _wait_change(session, before)
-                deadline = clock() + WAIT_S
+                deadline = _wait_change(session, before)
                 continue
             return "ok"
         elif state in ("results", "no_results"):
@@ -313,7 +314,12 @@ def browser_search(
     try:
         session = browser_layer.launch(choice, headless=windowless, profile_dir=profile)
     except browser_layer.BrowserStartError as err:
-        raise UnavailableError(f"{choice.channel} did not start: {err}", hint=INSTALL_HINT) from err
+        raise UnavailableError(
+            f"{choice.channel} did not start: {err}",
+            hint=f"{INSTALL_HINT}; if another browser uses the profile in "
+            f"{PROFILE_DIR}/{choice.channel}/ (two searches at once), close it or pass "
+            "--fresh-profile",
+        ) from err
     page = shot = None
     size = 0
     html: str | None = None
@@ -379,11 +385,12 @@ def from_page(
     if not source.is_file():
         raise BadInputError(f"--from-page file not found: {page_file}")
     try:
-        data = source.read_bytes()
+        size = source.stat().st_size
+        page = InputRef(path=run.relative(source), sha256=sha256_file(source))
+        data = source.read_bytes() if size <= MAX_PAGE_BYTES else None
     except OSError as err:
         raise BadInputError(f"cannot read --from-page file {page_file}: {err}") from err
-    page = InputRef(path=run.relative(source), sha256=sha256_bytes(data))
-    if len(data) > MAX_PAGE_BYTES:
+    if data is None or len(data) > MAX_PAGE_BYTES:
         outcome: BrowserOutcome = "parse_failed"
         html = None
     else:

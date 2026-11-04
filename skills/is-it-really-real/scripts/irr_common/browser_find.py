@@ -47,6 +47,14 @@ class BrowserChoice:
     executable: Path
 
 
+# System install locations outside the user's folders (tests point these at a temporary tree).
+LINUX_PATHS: dict[str, list[Path]] = {
+    "chrome": [Path("/opt/google/chrome/chrome")],
+    "msedge": [Path("/opt/microsoft/msedge/msedge")],
+}
+MAC_APPLICATIONS = Path("/Applications")
+
+
 def _windows_dirs(env: Mapping[str, str]) -> list[Path]:
     names = ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
     return [Path(env[name]) for name in names if env.get(name)]
@@ -66,12 +74,9 @@ def _candidates(channel: Channel, platform: str, env: Mapping[str, str]) -> list
             "msedge": "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
         }[channel]
         home = env.get("HOME")
-        roots = [Path("/Applications"), *([Path(home) / "Applications"] if home else [])]
+        roots = [MAC_APPLICATIONS, *([Path(home) / "Applications"] if home else [])]
         return [root / app for root in roots]
-    return {
-        "chrome": [Path("/opt/google/chrome/chrome")],
-        "msedge": [Path("/opt/microsoft/msedge/msedge")],
-    }[channel]
+    return list(LINUX_PATHS[channel])
 
 
 _WHICH_NAMES = {

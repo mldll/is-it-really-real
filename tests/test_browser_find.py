@@ -12,6 +12,17 @@ from irr_common import browser_find
 from irr_common.browser_find import BrowserChoice, find_browsers
 
 
+@pytest.fixture(autouse=True)
+def no_system_installs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The system install roots point into an empty temporary tree, not the real machine."""
+    system = tmp_path / "system"
+    monkeypatch.setattr(browser_find, "LINUX_PATHS", {
+        "chrome": [system / "opt/google/chrome/chrome"],
+        "msedge": [system / "opt/microsoft/msedge/msedge"],
+    })  # fmt: skip
+    monkeypatch.setattr(browser_find, "MAC_APPLICATIONS", system / "Applications")
+
+
 def touch(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"")
@@ -107,3 +118,9 @@ def test_playwrights_browser_folder(
 def test_the_install_hint_names_the_pinned_version() -> None:
     hint = f"uvx playwright=={browser_find.PLAYWRIGHT_VERSION} install chromium"
     assert hint in browser_find.INSTALL_HINT
+
+
+def test_linux_finds_chrome_at_its_install_path(tmp_path: Path) -> None:
+    chrome = touch(tmp_path / "system/opt/google/chrome/chrome")
+    found = find_browsers(platform="linux", env={}, which=no_which, read_version=fixed)
+    assert [(c.channel, c.executable) for c in found] == [("chrome", chrome)]
