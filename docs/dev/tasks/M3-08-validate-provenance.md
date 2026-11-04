@@ -131,6 +131,23 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
   key fragment (`abc`) inside a SHA-256 by chance; the key was not leaked. The fix is on
   `fix/vision-key-test-fragments` (PR #72), merged before the run. The run is repeated after
   M3-18 merges.
+- Re-check on merged `main` (2026-11-04, 3d92972, M3-18 merged; local, no runbook step):
+  - one case reaches `OUT_OF_CONTEXT` as expected: its 918 px subject against the 6616 px
+    original is `crop` (32.9 dB) through the area-reduced fallback, archived 2021;
+  - the case whose two named copies differ in tone no longer does, unlike the M3-18
+    prototype. Two safeguards added during M3-18 reject them:
+    - the copy turned 180 degrees tone-maps to `crop` (31.2 dB), but its ORB inliers cover 3
+      cells of the 3x3 grid, and `SUPPORT_CELLS` needs 4: the dark sea and space carry no
+      features;
+    - the brighter rendering is not linear, and 8.8 % of it is clipped. The trimmed fit keeps
+      70 % of the pixels within 8 levels, and the rest leaves 4 small regions;
+  - the run measures both as costs of the safeguards, for M4-00. No change is made before the
+    run: these are rules the maintainer approved in M3-18;
+  - the other cases are unchanged: `near_duplicate` archived only in 2026; a video whose
+    earlier copy's thumbnail matches no keyframe; a copy turned 90 degrees on a page that
+    refuses the fetch; a copy of an iconic photo whose page and picture were never archived.
+  - Step 1 (smoke test) passes on that `main`. The local helper was saved again from the
+    appendix (it gained the `tone` column).
 
 ## Outcome
 
@@ -147,4 +164,7 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
   the step 2.9 numbers (one ADR); also whether a fetched image cited directly as a file should
   count with its candidate (M3-13 leaves it apart).
 - Before the run: re-run the `windows` workflow on the `main` that has M3-12, M3-13, M3-18 and
-  the key-fragment test fix, and link it in the runbook.
+  the key-fragment test fix, and link it in the runbook (done 2026-11-04, see the runbook's
+  "Windows check").
+- For M4-00, with the run's numbers: the spread rule (`SUPPORT_CELLS`) and the linear tone
+  map, measured on the case above (two genuine copies `different`).

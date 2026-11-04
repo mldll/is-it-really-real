@@ -3,12 +3,11 @@
 - Status: ready
 - Prepared by: Claude, 2026-11-02
 - Run by: (maintainer, date)
-- Windows check: re-run on the `main` that has M3-18 (Claude links it here). Earlier runs: `main`
-  at `e04afe8`, [run 20](https://github.com/mldll/is-it-really-real/actions/runs/41439518089),
-  green; `main` at `080ea40`,
-  [run 21](https://github.com/mldll/is-it-really-real/actions/runs/41684469114), red on a test
-  defect (a key fragment found inside a digest by chance); the fix (PR #72) is merged before
-  the run.
+- Windows check: `windows` workflow on `main` at `3d92972` (M3-12, M3-13, M3-18 and PR #72
+  merged): [run 25](https://github.com/mldll/is-it-really-real/actions/runs/41818109094),
+  green, 2026-11-04. Earlier: [run 20](https://github.com/mldll/is-it-really-real/actions/runs/41439518089)
+  on `e04afe8`, green; [run 21](https://github.com/mldll/is-it-really-real/actions/runs/41684469114)
+  on `080ea40`, red on a test defect fixed by PR #72.
 
 ## Purpose
 
