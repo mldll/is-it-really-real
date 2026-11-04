@@ -20,7 +20,7 @@ import httpx
 import pytest
 import revsearch
 from irr_common import http as http_module
-from irr_common import metadata
+from irr_common import metadata, revsearch_common
 from irr_common.cli import ExitCode, UnavailableError, run_main
 from irr_common.engines import KeyRefusedError, tineye, vision
 from irr_common.hashing import sha256_bytes, sha256_file
@@ -278,6 +278,7 @@ def test_tineye_backlinks_become_candidates_in_crawl_date_order(
     assert code == 0, err
     doc = json.loads(output_of(run, "tineye").read_text("utf-8"))
     assert doc["schema"] == "irr.revsearch/1"
+    assert (doc["result"]["mode"], doc["result"]["browser"]) == ("api", None)
     result = RevsearchResult.model_validate(doc["result"])
     assert result.engine == "tineye"
     rows = [(c.id, c.rank, c.page_url, c.image_url, c.crawl_date) for c in result.candidates]
@@ -318,12 +319,12 @@ def test_titles_are_bounded_and_hits_without_urls_are_skipped() -> None:
         Hit(page_url="https://a.example/p", image_url=None, crawl_date=None, title="t" * 1000),
         Hit(page_url="https://b.example/p", image_url=None, crawl_date=None, title=None),
     ]
-    candidates, warnings = revsearch.candidates_from_hits(hits, "vision", 1)
+    candidates, warnings = revsearch_common.candidates_from_hits(hits, "vision", 1)
     assert [c.page_url for c in candidates] == ["https://a.example/p"]
     title = candidates[0].title
     assert title is not None
     assert title.untrusted
-    assert len(title.text) <= revsearch.TITLE_CHARS
+    assert len(title.text) <= revsearch_common.TITLE_CHARS
     assert any("result 1" in w for w in warnings)
     assert any("first 1" in w for w in warnings)
 
@@ -534,7 +535,7 @@ def test_offline_replay_equals_the_online_result(
             client = HttpClient(tmp_path / "offline-cache", offline=True,
                                 fixtures_dir=RECORDINGS)  # fmt: skip
         with client:
-            subject = revsearch.choose_subject(run, None)
+            subject = revsearch_common.choose_subject(run, None)
             doc, _ = revsearch.api_search(run, subject, engine=engine_name, allow_upload=True,
                                           image_url=IMAGE_URL, limit=50, out=None,
                                           client=client)  # fmt: skip

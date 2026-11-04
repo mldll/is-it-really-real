@@ -218,6 +218,30 @@ def gate_tags_in_temp_run(
         return {e.id: evaluate_gate_bytes(data, e, board, run).tags for e, data in cited}
 
 
+@pytest.fixture(autouse=True)
+def no_real_browser(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any test that starts a real browser, unless it is marked `live` (ADR-0019 section 8).
+
+    Patches both `irr_common.browser.launch` and Playwright's own entry point
+    (`playwright.sync_api.sync_playwright`), so a name imported elsewhere cannot escape it.
+    Tests replace `launch` with a fake session after this runs (`tests/test_browsersearch.py`).
+    """
+    if request.node.get_closest_marker("live") is not None:
+        return
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a test tried to start a real browser (mark it live)")
+
+    from irr_common import browser
+
+    monkeypatch.setattr(browser, "launch", refuse)
+    try:
+        import playwright.sync_api
+    except ImportError:  # pragma: no cover - Playwright is a dev dependency
+        return
+    monkeypatch.setattr(playwright.sync_api, "sync_playwright", refuse)
+
+
 @pytest.fixture
 def no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make socket connections and DNS lookups fail loudly (M0-04, M3-07): a test using it

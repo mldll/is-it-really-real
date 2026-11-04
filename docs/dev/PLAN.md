@@ -71,7 +71,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-18 `match.py` compares copies after area resampling, with a tone-mapped fallback (ADR-0016 amendment)
 - [x] M3-08 [MAINTAINER] Live validation on published out-of-context cases
 - [x] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
-- [ ] M3-15 `browsersearch.py` core: browser layer, flow, outputs, `doctor.py` (ADR-0019; no engine parsers)
+- [x] M3-15 `browsersearch.py` core: browser layer, flow, outputs, `doctor.py` (ADR-0019; no engine parsers)
 - [ ] M3-19 [ARCH] Pictures for browser-mode hits that name only a page (found in M3-08)
 - [ ] M3-17 Bing and Google Lens parsers on recorded result pages (local machine)
 - [ ] M3-16 [MAINTAINER] Browser-mode validation on the M3-08 cases

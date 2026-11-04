@@ -62,7 +62,9 @@ set by the cloud platform (for its HTTPS proxy), not by this repository; the war
 ## 3. Local machine (for live tests and real-data validation)
 
 Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), git, exiftool, ffmpeg; from M3
-also Google Chrome or Playwright Chromium (`uvx playwright install chromium`).
+also Google Chrome, Microsoft Edge or Playwright's Chromium for `browsersearch.py`
+(`uvx playwright==1.64.0 install chromium`: the version pinned in `browsersearch.py`, since each
+Playwright version expects its own Chromium build). `doctor.py` shows which browser is found.
 
 ```bash
 git clone <repository-url> && cd is-it-really-real

@@ -99,6 +99,10 @@ certificate without a trusted time stamp is checked against that date. Two intak
 file across a certificate's expiry can therefore differ; within a run they cannot (ADR-0017
 section 6).
 
+A second exception: a live `browsersearch.py` search depends on what the engine's page shows at
+that moment. The same saved result page gives the same `result` (`--from-page`), and that is
+what tests and replays use (ADR-0019 section 8).
+
 ## 8. Network
 
 Only through `irr_common.http` (cache, timeouts, retries, offline replay, request log). No other
@@ -106,18 +110,34 @@ module opens sockets. Tests run offline with recorded responses. The envelope's 
 is the client's `log`: one entry per call that reached the network or was served from cache or
 fixtures; a URL refused before any network contact, or an offline miss, is not a request.
 
+One exception: `browsersearch.py` drives a local browser (Playwright, `irr_common/browser.py`)
+whose traffic does not go through `irr_common.http`. Its envelope's `network` lists the
+top-level pages the browser opened (method `GET`, URL, status, `bytes` the saved HTML's size for
+the final page and 0 for the others) and the upload's `POST` when the browser reports it
+(ADR-0019 sections 6 and 8). No other script drives a browser, and no other module imports
+Playwright.
+
 ## 9. Safety
 
 - Never execute or `eval` downloaded content. Downloaded files stay inside the run directory.
 - Guard image size (`PIL.Image.MAX_IMAGE_PIXELS`), download size, and number of items.
 - Subprocesses: argument lists, `shutil.which`, timeouts, never `shell=True`.
 - No model or LLM API calls.
+- `browsersearch.py` only: the engines' own scripts run inside the browser it drives. The
+  browser is isolated from the run (downloads off, profile in `.irr-cache/browser-profile/`,
+  never inside a run), and nothing it downloads is executed by the skill (ADR-0019 section 8).
 
 ## 10. Tests
 
 Each script has `tests/test_<script>.py` covering: happy path on fixtures; malformed input
 (exit 2); missing dependency or service (exit 3); policy refusal where relevant (exit 4); offline
 behaviour; determinism; and the envelope schema.
+
+`browsersearch.py`: the browser layer (`irr_common/browser.py`) is replaced by a fake session in
+every test except those marked `live`. An autouse fixture in `tests/conftest.py`
+(`no_real_browser`) makes any real launch fail the test: it patches both
+`irr_common.browser.launch` and Playwright's `sync_playwright`, so a name imported elsewhere
+cannot escape it, and a test checks the guard. CI runs no browser (ADR-0019 section 8).
 
 ## 11. Portability
 

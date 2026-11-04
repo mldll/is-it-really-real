@@ -1,0 +1,768 @@
+"""Tests for `browsersearch.py` (task M3-15, ADR-0019), by acceptance criterion.
+
+No real browser: `irr_common.browser.launch` is replaced by `FakeSession`, which plays a
+scripted sequence of marker pages (`tests/fixtures/fake_web.py`) and records every call; the
+autouse guard of `tests/conftest.py` fails any test that would start a real one.
+"""
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import board
+import browsersearch
+import fetch
+import pytest
+from irr_common import browser as browser_layer
+from irr_common import metadata
+from irr_common.board_store import load_board
+from irr_common.browser import BrowserNetworkError, Navigation
+from irr_common.browser import launch as real_launch
+from irr_common.browser_find import PLAYWRIGHT_VERSION, BrowserChoice, find_browsers
+from irr_common.cli import ExitCode, run_main
+from irr_common.gates.revsearch import reporter_origin
+from irr_common.hashing import sha256_bytes, sha256_file
+from irr_common.outputs import traces_to_subject
+from irr_common.revsearch_model import RevsearchResult
+from irr_common.rundir import RunDir
+from PIL import Image
+
+from tests.conftest import REPO_ROOT, SCRIPTS_DIR, requires_tool
+from tests.fixtures import fake_web
+from tests.fixtures.fake_web import page
+from tests.fixtures.make_fixtures import MediaFixtures
+
+FAKE_MP4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"\x00" * 64
+CHROME = BrowserChoice("chrome", "131.0.6778.86", Path("/opt/google/chrome/chrome"))
+EDGE = BrowserChoice("msedge", "131.0.2903.70", Path("/opt/microsoft/msedge/msedge"))
+CHROMIUM = BrowserChoice("chromium", "131.0.6778.33", Path("/pw/chromium-1243/chrome"))
+HITS = [
+    ("https://news-a.org/flood", "https://img.news-a.org/f.jpg", "Flood​ in town"),
+    ("https://Blog-B.NET/post#top", None, "x" * 400),
+    ("/images/search?q=1", "https://search.example.com/i.jpg", "own result"),  # own domain
+    ("https://site-c.com/p", "https://site-c.com/c.jpg", "Third"),
+]
+
+
+@dataclass
+class Screen:
+    html: str
+    url: str
+    status: int | None = 200
+
+
+@dataclass
+class FakeSession:
+    """Plays `screens`: `goto` shows the first, `set_file` and a matching `click_label` the
+    next (staying on the last)."""
+
+    screens: list[Screen]
+    loaded: bool = True
+    fail: str | None = None  # "goto" or "set_file": raise a network error there
+    report_post: bool = True
+    calls: list[tuple[str, Any]] = field(default_factory=list)
+    uploaded: bytes | None = None
+    index: int | None = None
+    navs: list[Navigation] = field(default_factory=list)
+    closed: bool = False
+
+    def _show(self, index: int) -> None:
+        self.index = min(index, len(self.screens) - 1)
+        screen = self.screens[self.index]
+        self.navs.append(Navigation("GET", screen.url, screen.status))
+
+    def goto(self, url: str) -> int | None:
+        self.calls.append(("goto", url))
+        if self.fail == "goto":
+            raise BrowserNetworkError("net::ERR_NAME_NOT_RESOLVED")
+        self._show(0)
+        return self.screens[0].status
+
+    def set_file(self, path: Path) -> None:
+        self.calls.append(("set_file", path))
+        self.uploaded = path.read_bytes()
+        if self.fail == "set_file":
+            raise BrowserNetworkError("net::ERR_CONNECTION_RESET")
+        if self.report_post:
+            self.navs.append(Navigation("POST", "https://search.example.com/upload", 302))
+        self._show((self.index or 0) + 1)
+
+    def click_label(self, labels: Sequence[str]) -> bool:
+        self.calls.append(("click_label", tuple(labels)))
+        html = self.content()
+        if any(f"<button>{label}</button>" in html for label in labels):
+            self._show((self.index or 0) + 1)
+            return True
+        return False
+
+    def wait_loaded(self, timeout_s: float) -> bool:
+        self.calls.append(("wait_loaded", timeout_s))
+        return self.loaded
+
+    def url(self) -> str:
+        return self.screens[self.index or 0].url
+
+    def content(self) -> str:
+        if self.index is None:
+            raise BrowserNetworkError("no page")
+        return self.screens[self.index].html
+
+    def screenshot(self, path: Path, max_height: int) -> None:
+        self.calls.append(("screenshot", max_height))
+        if self.index is None:
+            raise BrowserNetworkError("no page")
+        path.write_bytes(b"\x89PNG fake")
+
+    def navigations(self) -> list[Navigation]:
+        return list(self.navs)
+
+    def close(self) -> None:
+        self.closed = True
+
+    def count(self, name: str) -> int:
+        return sum(1 for call, _ in self.calls if call == name)
+
+
+UPLOAD = Screen(page(None), "https://search.example.com/upload")
+NONE = Screen(page("no_results"), "https://search.example.com/r")
+BLOCKED = Screen(page("blocked"), "https://search.example.com/verify")
+CONSENT = Screen(page("consent", buttons=("Reject all",)), "https://consent.example.com/")
+
+
+def results(
+    hits: Sequence[tuple[str, str | None, str]] = HITS, buttons: tuple[str, ...] = ()
+) -> Screen:
+    return Screen(page("results", hits, buttons), "https://search.example.com/results?id=1")
+
+
+@dataclass
+class Harness:
+    run: RunDir
+    session: FakeSession | None = None
+    launches: list[dict[str, Any]] = field(default_factory=list)
+    browsers: list[BrowserChoice] = field(default_factory=lambda: [CHROME])
+    sleeps: list[float] = field(default_factory=list)
+
+    def launch(
+        self, choice: BrowserChoice, *, headless: bool, profile_dir: Path | None
+    ) -> FakeSession:
+        self.launches.append({"choice": choice, "headless": headless, "profile_dir": profile_dir})
+        if profile_dir is not None:
+            profile_dir.mkdir(parents=True, exist_ok=True)
+        if self.session is None:
+            raise browser_layer.BrowserStartError("Executable doesn't exist")
+        return self.session
+
+    def play(self, *screens: Screen, **options: Any) -> FakeSession:
+        self.session = FakeSession(list(screens), **options)
+        return self.session
+
+
+@pytest.fixture
+def harness(
+    tmp_path: Path, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> Harness:
+    target = tmp_path / "runs" / "20260101T000000Z-0000000a"
+    code, _, err = cli(board.main, ["init", "--run", str(target), "--subject",
+                                    str(media.camera), "--context", "a flood"], capsys)  # fmt: skip
+    assert code == 0, err
+    h = Harness(RunDir.open(target))
+    monkeypatch.setitem(browsersearch.ADAPTERS, "bing", fake_web)
+    monkeypatch.setitem(browsersearch.ADAPTERS, "google-lens", fake_web)
+    monkeypatch.setattr(fake_web, "MATCHES_VIEW", None)
+    monkeypatch.setattr(browsersearch, "find_browsers", lambda: list(h.browsers))
+    monkeypatch.setattr(browser_layer, "launch", h.launch)
+    monkeypatch.setattr(browsersearch, "WAIT_S", 0.2)
+    monkeypatch.setattr(browsersearch, "POLL_S", 0.01)
+    real_sleep = browsersearch.sleep
+
+    def sleep(seconds: float) -> None:
+        h.sleeps.append(seconds)
+        real_sleep(seconds)
+
+    monkeypatch.setattr(browsersearch, "sleep", sleep)
+    monkeypatch.setattr(browsersearch, "default_headless", lambda: False)
+    monkeypatch.delenv("IRR_OFFLINE", raising=False)
+    return h
+
+
+def cli(main: Any, argv: list[str], capsys: Any) -> tuple[int, str, str]:
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(main, argv)
+    out, err = capsys.readouterr()
+    code = exc.value.code
+    assert isinstance(code, int)
+    return code, out, err
+
+
+def search(h: Harness, capsys: Any, *extra: str, engine: str = "bing") -> tuple[int, str, str]:
+    argv = ["--run", str(h.run.path), "--engine", engine, "--allow-upload", *extra]
+    return cli(browsersearch.main, argv, capsys)
+
+
+def output(h: Harness, engine: str = "bing") -> dict[str, Any]:
+    found = sorted((h.run.path / "search").glob(f"browsersearch-{engine}-*.json"))
+    assert len(found) == 1, found
+    data: dict[str, Any] = json.loads(found[0].read_text("utf-8"))
+    return data
+
+
+def result(h: Harness, engine: str = "bing") -> RevsearchResult:
+    return RevsearchResult.model_validate(output(h, engine)["result"])
+
+
+# --- AC1: choosing the browser ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("found", "chosen"),
+    [([CHROMIUM, EDGE, CHROME], CHROME), ([CHROMIUM, EDGE], EDGE), ([CHROMIUM], CHROMIUM)],
+    ids=["chrome", "msedge", "chromium"],
+)
+def test_chrome_is_preferred_over_edge_over_chromium(
+    harness: Harness, capsys: Any, found: list[BrowserChoice], chosen: BrowserChoice
+) -> None:
+    harness.browsers = found
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert harness.launches[0]["choice"] == chosen
+    search_info = result(harness).browser
+    assert search_info is not None
+    assert (search_info.browser, search_info.browser_version) == (chosen.channel, chosen.version)
+
+
+@pytest.mark.parametrize("problem", ["none", "start"])
+def test_no_browser_or_one_that_does_not_start_is_exit_3_with_the_hint(
+    harness: Harness, capsys: Any, problem: str
+) -> None:
+    if problem == "none":
+        harness.browsers = []
+    else:
+        harness.session = None  # launch raises BrowserStartError
+    code, _, err = search(harness, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert f"uvx playwright=={PLAYWRIGHT_VERSION} install chromium" in err
+    assert not list((harness.run.path / "search").glob("browsersearch-*.json"))
+
+
+# --- AC2: window -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("platform", "env", "headless"),
+    [
+        ("linux", {}, True),
+        ("linux", {"DISPLAY": ":0"}, False),
+        ("linux", {"WAYLAND_DISPLAY": "wayland-0"}, False),
+        ("darwin", {}, False),
+        ("win32", {}, False),
+    ],
+)
+def test_headless_is_the_default_only_on_linux_without_a_display(
+    platform: str, env: dict[str, str], headless: bool
+) -> None:
+    assert browsersearch.default_headless(platform, env) is headless
+
+
+def test_headless_flag_forces_headless(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys, "--headless")
+    assert code == 0, err
+    assert harness.launches[0]["headless"] is True
+    assert output(harness)["params"]["headless"] is True
+
+
+def test_the_default_window_follows_the_display(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(browsersearch, "default_headless", lambda: True)
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert harness.launches[0]["headless"] is True
+
+
+# --- AC3: outcomes ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("screens", "options", "flags", "outcome", "code"),
+    [
+        ([UPLOAD, results()], {}, [], "ok", 0),
+        ([UPLOAD, NONE], {}, [], "no_results", 0),
+        ([UPLOAD, BLOCKED], {}, ["--headless"], "blocked", 3),
+        ([UPLOAD, BLOCKED], {}, [], "blocked", 3),
+        ([UPLOAD, CONSENT, CONSENT], {}, [], "consent", 3),
+        ([UPLOAD, results()], {"loaded": False}, [], "timeout", 3),
+        ([UPLOAD, Screen(page(None), "https://search.example.com/r")], {}, [], "parse_failed", 3),
+        ([UPLOAD, results()], {"fail": "goto"}, [], "unavailable", 3),
+        ([UPLOAD, results()], {"fail": "set_file"}, [], "unavailable", 3),
+    ],
+    ids=["ok", "no_results", "blocked-headless", "blocked-visible", "consent", "timeout",
+         "parse_failed", "unavailable-goto", "unavailable-upload"],
+)  # fmt: skip
+def test_outcomes_and_exit_codes_each_with_an_envelope(
+    harness: Harness, capsys: Any, screens: list[Screen], options: dict[str, Any],
+    flags: list[str], outcome: str, code: int,
+) -> None:  # fmt: skip
+    session = harness.play(*screens, **options)
+    got, out, err = search(harness, capsys, *flags)
+    assert got == code, err
+    info = result(harness).browser
+    assert info is not None
+    assert info.outcome == outcome
+    assert f"outcome: {outcome}" in out
+    if code:
+        assert f"outcome {outcome}" in err
+    page_existed = options.get("fail") != "goto"
+    assert (info.page is not None) is page_existed
+    assert (info.screenshot is not None) is page_existed
+    assert session.closed
+    if outcome == "blocked" and flags:
+        assert harness.sleeps == []  # headless: ends at once
+    if outcome == "blocked" and not flags:
+        assert harness.sleeps  # visible: waited for the person
+
+
+def test_html_over_5_mib_is_not_saved_and_is_parse_failed(harness: Harness, capsys: Any) -> None:
+    big = Screen(page("results", HITS, filler="x" * (5 * 1024 * 1024)), "https://s.example.com/r")
+    harness.play(UPLOAD, big)
+    code, _, _ = search(harness, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    info = result(harness).browser
+    assert info is not None
+    assert (info.outcome, info.page) == ("parse_failed", None)
+    assert info.screenshot is not None
+    assert not list((harness.run.path / "search" / "browser").glob("*.html"))
+    assert result(harness).candidates == []
+
+
+def test_a_results_page_the_parser_reads_nothing_from_is_parse_failed(
+    harness: Harness, capsys: Any
+) -> None:
+    harness.play(UPLOAD, results(hits=[]))
+    code, _, _ = search(harness, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert result(harness).browser.outcome == "parse_failed"  # type: ignore[union-attr]
+
+
+# --- AC4: consent click ----------------------------------------------------------------------
+
+
+def test_one_consent_click_then_results_is_ok(harness: Harness, capsys: Any) -> None:
+    consent = Screen(page("consent", buttons=("Reject all",)), "https://consent.example.com/")
+    session = harness.play(UPLOAD, consent, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert result(harness).browser.outcome == "ok"  # type: ignore[union-attr]
+    clicks = [args for call, args in session.calls if call == "click_label"]
+    assert clicks == [fake_web.CONSENT_LABELS]
+
+
+# --- AC5: results view -----------------------------------------------------------------------
+
+
+def test_the_matches_view_is_clicked_once_and_its_page_is_read(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake_web, "MATCHES_VIEW", "Exact matches")
+    first = results(hits=HITS[:1], buttons=("Exact matches",))
+    exact = Screen(page("results", HITS[3:]), "https://search.example.com/results?tab=exact")
+    session = harness.play(UPLOAD, first, exact)
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    clicks = [args for call, args in session.calls if call == "click_label"]
+    assert clicks == [("Exact matches",)]
+    assert [c.page_url for c in result(harness).candidates] == ["https://site-c.com/p"]
+
+
+def test_without_the_view_label_the_page_as_shown_is_used(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake_web, "MATCHES_VIEW", "Exact matches")
+    session = harness.play(UPLOAD, results(hits=HITS[:1]))
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert session.count("click_label") == 1
+    assert [c.page_url for c in result(harness).candidates] == ["https://news-a.org/flood"]
+
+
+def test_with_no_matches_view_nothing_is_clicked(harness: Harness, capsys: Any) -> None:
+    session = harness.play(UPLOAD, results(buttons=("Exact matches",)))
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert session.count("click_label") == 0
+
+
+# --- AC6, AC7: saved files and network -------------------------------------------------------
+
+
+def test_page_and_screenshot_are_saved_and_listed(harness: Harness, capsys: Any) -> None:
+    session = harness.play(UPLOAD, results())
+    code, out, err = search(harness, capsys)
+    assert code == 0, err
+    sha8 = result(harness).subject.sha256[:8]
+    info = result(harness).browser
+    assert info is not None
+    assert info.page is not None
+    assert info.screenshot is not None
+    assert info.page.path == f"search/browser/bing-{sha8}.html"
+    assert info.screenshot.path == f"search/browser/bing-{sha8}.png"
+    saved = harness.run.path / info.page.path
+    assert saved.read_text("utf-8") == session.screens[1].html
+    assert sha256_file(saved) == info.page.sha256
+    assert ("screenshot", 20_000) in session.calls
+    assert info.page.path in out
+    assert info.screenshot.path in out
+    assert "results are leads; fetch.py, match.py and firstseen.py check them" in out
+
+
+def test_network_lists_each_page_and_the_upload(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    doc = output(harness)
+    upload = harness.run.path / doc["result"]["upload"]["path"]
+    saved = harness.run.path / doc["result"]["browser"]["page"]["path"]
+    rows = [(r["method"], r["url"], r["status"], r["from_cache"], r["bytes"])
+            for r in doc["network"]["requests"]]  # fmt: skip
+    assert rows == [
+        ("GET", "https://search.example.com/upload", 200, False, 0),
+        ("POST", "https://search.example.com/upload", 302, False, upload.stat().st_size),
+        ("GET", "https://search.example.com/results?id=1", 200, False, saved.stat().st_size),
+    ]
+    assert doc["network"]["used"] is True
+
+
+def test_no_post_entry_when_the_browser_does_not_report_it(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results(), report_post=False)
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert [r["method"] for r in output(harness)["network"]["requests"]] == ["GET", "GET"]
+
+
+# --- AC8: profile ----------------------------------------------------------------------------
+
+
+def test_the_profile_is_kept_next_to_the_cache(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    expected = harness.run.path.parent / ".irr-cache" / "browser-profile" / "chrome"
+    assert harness.launches[0]["profile_dir"] == expected
+    assert output(harness)["params"]["fresh_profile"] is False
+
+
+def test_a_fresh_profile_leaves_no_profile_folder(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys, "--fresh-profile")
+    assert code == 0, err
+    assert harness.launches[0]["profile_dir"] is None
+    assert not (harness.run.path.parent / ".irr-cache" / "browser-profile").exists()
+    assert output(harness)["params"]["fresh_profile"] is True
+
+
+# --- AC9: candidates -------------------------------------------------------------------------
+
+
+def test_candidates_from_the_adapters_hits(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    candidates = result(harness).candidates
+    assert [c.id for c in candidates] == ["K1", "K2", "K3"]
+    assert [c.rank for c in candidates] == [1, 2, 3]
+    assert {(c.engine, c.imported, c.crawl_date) for c in candidates} == {("bing", False, None)}
+    assert [c.page_url for c in candidates] == [
+        "https://news-a.org/flood",
+        "https://blog-b.net/post",  # host lowercased, fragment removed
+        "https://site-c.com/p",  # the engine's own result dropped
+    ]
+    first, second = candidates[0].title, candidates[1].title
+    assert first is not None
+    assert second is not None
+    assert (first.text, first.untrusted) == ("Flood in town", True)
+    assert len(second.text) == 300
+
+
+def test_limit_keeps_the_first_n(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys, "--limit", "2")
+    assert code == 0, err
+    assert [c.id for c in result(harness).candidates] == ["K1", "K2"]
+    assert output(harness)["params"]["limit"] == 2
+
+
+@pytest.mark.parametrize("limit", ["0", "26"])
+def test_limit_out_of_range_is_exit_2(harness: Harness, capsys: Any, limit: str) -> None:
+    code, _, _ = search(harness, capsys, "--limit", limit)
+    assert code == ExitCode.BAD_INPUT
+    assert harness.launches == []
+
+
+# --- AC11: upload consent and copy -----------------------------------------------------------
+
+
+def test_without_allow_upload_exit_4_and_no_launch(harness: Harness, capsys: Any) -> None:
+    code, _, err = cli(browsersearch.main, ["--run", str(harness.run.path), "--engine", "bing"],
+                       capsys)  # fmt: skip
+    assert code == ExitCode.REFUSED
+    assert "--allow-upload" in err
+    assert harness.launches == []
+    assert not (harness.run.path / "search").exists()
+
+
+def test_the_upload_is_always_a_fresh_metadata_free_copy(
+    harness: Harness, capsys: Any, media: MediaFixtures
+) -> None:
+    sha8 = sha256_file(media.camera)[:8]
+    stale = harness.run.path / "search" / "upload" / f"{sha8}.jpg"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(media.camera.read_bytes())  # carries EXIF and GPS
+    session = harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert session.uploaded is not None
+    assert session.uploaded != media.camera.read_bytes()
+    upload = result(harness).upload
+    assert upload is not None
+    assert upload.path == f"search/upload/{sha8}.jpg"
+    assert sha256_bytes(session.uploaded) == upload.sha256
+    assert metadata.read_metadata(stale, exiftool=None).capture.gps_lat is None
+    with Image.open(stale) as img:
+        assert not img.getexif()
+        assert "xmp" not in img.info
+
+
+def test_a_video_without_keyframes_is_exit_2(tmp_path: Path, harness: Harness, capsys: Any) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(FAKE_MP4)
+    target = tmp_path / "runs2" / "20260101T000000Z-0000000b"
+    code, _, err = cli(board.main, ["init", "--run", str(target), "--subject", str(video),
+                                    "--context", "a clip"], capsys)  # fmt: skip
+    assert code == 0, err
+    harness.play(UPLOAD, results())
+    argv = ["--run", str(target), "--engine", "bing", "--allow-upload"]
+    code, _, err = cli(browsersearch.main, argv, capsys)
+    assert code == ExitCode.BAD_INPUT
+    assert "keyframes" in err
+    assert harness.launches == []
+
+
+@requires_tool("ffmpeg", "ffprobe")
+def test_a_video_uploads_its_first_keyframe(
+    tmp_path: Path, harness: Harness, capsys: Any, media: MediaFixtures
+) -> None:
+    import intake
+
+    assert media.video is not None
+    target = tmp_path / "runs2" / "20260101T000000Z-0000000b"
+    code, _, err = cli(board.main, ["init", "--run", str(target), "--subject",
+                                    str(media.video), "--context", "a clip"], capsys)  # fmt: skip
+    assert code == 0, err
+    run = RunDir.open(target)
+    assert cli(intake.main, ["--run", str(run.path)], capsys)[0] == 0
+    session = harness.play(UPLOAD, results())
+    code, _, err = cli(browsersearch.main, ["--run", str(run.path), "--engine", "bing",
+                                            "--allow-upload"], capsys)  # fmt: skip
+    assert code == 0, err
+    doc = json.loads(next((run.path / "search").glob("browsersearch-bing-*.json")).read_text())
+    keyframes = [ref["path"] for ref in doc["inputs"] if ref["path"].endswith("keyframes.json")]
+    assert len(keyframes) == 1
+    assert session.uploaded is not None
+    with Image.open(run.path / doc["result"]["upload"]["path"]) as copy:
+        assert copy.format == "JPEG"
+
+
+# --- AC12: offline ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", ["flag", "env"])
+def test_browser_mode_offline_is_exit_3_with_the_from_page_hint(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    extra = ["--offline"] if how == "flag" else []
+    if how == "env":
+        monkeypatch.setenv("IRR_OFFLINE", "1")
+    code, _, err = search(harness, capsys, *extra)
+    assert code == ExitCode.UNAVAILABLE
+    assert "--from-page" in err
+    assert harness.launches == []
+
+
+# --- AC13: --from-page -----------------------------------------------------------------------
+
+
+def saved_page(h: Harness, html: str, name: str = "saved/page.html") -> str:
+    path = h.run.path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(html, "utf-8")
+    return name
+
+
+def from_page(h: Harness, capsys: Any, rel: str, *extra: str) -> tuple[int, str, str]:
+    argv = ["--run", str(h.run.path), "--engine", "google-lens", "--from-page", rel, *extra]
+    return cli(browsersearch.main, argv, capsys)
+
+
+def test_from_page_parses_a_saved_page_without_a_browser(harness: Harness, capsys: Any) -> None:
+    rel = saved_page(harness, page("results", HITS))
+    code, _, err = from_page(harness, capsys, rel)
+    assert code == 0, err
+    assert harness.launches == []
+    doc = output(harness, "google-lens")
+    info = doc["result"]["browser"]
+    assert info == {
+        "parser": "fake-web/1", "browser": None, "browser_version": None, "headless": None,
+        "outcome": "ok", "page": {"path": rel, "sha256": sha256_file(harness.run.path / rel)},
+        "screenshot": None,
+    }  # fmt: skip
+    assert doc["result"]["mode"] == "browser"
+    assert doc["result"]["upload"] is None
+    assert doc["params"]["from_page"] == rel
+    assert doc["network"] == {"used": False, "requests": []}
+    assert len(doc["result"]["candidates"]) == 3
+    assert {"path": rel, "sha256": info["page"]["sha256"]} in doc["inputs"]
+
+
+def test_from_page_twice_gives_the_same_result(harness: Harness, capsys: Any) -> None:
+    rel = saved_page(harness, page("results", HITS))
+    results_seen = []
+    for out in ("search/a.json", "search/b.json"):
+        code, _, err = from_page(harness, capsys, rel, "--out", out)
+        assert code == 0, err
+        results_seen.append(json.loads((harness.run.path / out).read_text("utf-8"))["result"])
+    assert results_seen[0] == results_seen[1]
+
+
+def test_from_page_outcome_follows_the_page(harness: Harness, capsys: Any) -> None:
+    rel = saved_page(harness, page("blocked"))
+    code, _, _ = from_page(harness, capsys, rel)
+    assert code == ExitCode.UNAVAILABLE
+    assert output(harness, "google-lens")["result"]["browser"]["outcome"] == "blocked"
+
+
+def test_from_page_outside_the_run_is_exit_4(harness: Harness, capsys: Any, tmp_path: Path) -> None:
+    outside = tmp_path / "page.html"
+    outside.write_text(page("results", HITS), "utf-8")
+    code, _, _ = from_page(harness, capsys, str(outside))
+    assert code == ExitCode.REFUSED
+
+
+def test_a_missing_from_page_file_is_exit_2(harness: Harness, capsys: Any) -> None:
+    code, _, _ = from_page(harness, capsys, "saved/none.html")
+    assert code == ExitCode.BAD_INPUT
+
+
+@pytest.mark.parametrize("flag", ["--allow-upload", "--headless", "--fresh-profile"])
+def test_from_page_with_a_browser_flag_is_exit_2(harness: Harness, capsys: Any, flag: str) -> None:
+    rel = saved_page(harness, page("results", HITS))
+    code, _, _ = from_page(harness, capsys, rel, flag)
+    assert code == ExitCode.BAD_INPUT
+
+
+# --- AC14: paths -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("out", ["search/browser/x.json", "search/upload/x.json"])
+def test_out_into_a_side_file_directory_is_exit_4(harness: Harness, capsys: Any, out: str) -> None:
+    harness.play(UPLOAD, results())
+    code, _, _ = search(harness, capsys, "--out", out)
+    assert code == ExitCode.REFUSED
+    assert harness.launches == []
+
+
+# --- AC15: downstream ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("engine", ["bing", "google-lens"])
+def test_the_envelope_feeds_fetch_and_traces_to_the_subject(
+    harness: Harness, capsys: Any, engine: str
+) -> None:
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys, engine=engine)
+    assert code == 0, err
+    path = next((harness.run.path / "search").glob(f"browsersearch-{engine}-*.json"))
+    rel = harness.run.relative(path)
+    requests, ref = fetch.candidate_requests(harness.run, rel, 10)
+    assert {r.url for r in requests} >= {"https://news-a.org/flood", "https://img.news-a.org/f.jpg"}
+    subject = load_board(harness.run).subject.files
+    assert traces_to_subject(harness.run, ref.path, ref.sha256, subject)
+    doc = output(harness, engine)
+    assert doc["result"]["mode"] == "browser"
+    target = doc["result"]["candidates"][0]
+    assert reporter_origin(doc, target, "/result/candidates/0") == f"service:{engine}"
+
+
+# --- AC16: compatibility ---------------------------------------------------------------------
+
+
+def test_a_record_without_mode_and_browser_still_validates() -> None:
+    old: dict[str, Any] = {
+        "subject": {"path": "input/a.jpg", "sha256": "0" * 64},
+        "upload": None,
+        "links": [],
+        "candidates": [],
+        "engine": "manual",
+    }
+    parsed = RevsearchResult.model_validate(old)
+    assert (parsed.mode, parsed.browser) == (None, None)
+
+
+# --- AC18: contract --------------------------------------------------------------------------
+
+
+def test_help_says_what_results_do_not_mean(capsys: Any) -> None:
+    with pytest.raises(SystemExit):
+        browsersearch.build_parser().parse_args(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert (
+        "results are leads, not evidence; `no_results` is not evidence that no copy exists; "
+        "`blocked`, `consent`, `timeout` and `parse_failed` say nothing about the picture"
+    ) in text
+    assert "--allow-upload" in text
+
+
+def test_playwright_is_pinned_in_one_header_and_pyproject() -> None:
+    pin = f'"playwright=={PLAYWRIGHT_VERSION}"'
+    assert pin in (REPO_ROOT / "pyproject.toml").read_text("utf-8")
+    for script in sorted(SCRIPTS_DIR.glob("*.py")):
+        header = script.read_text("utf-8").split("# ///", 2)[1]
+        assert (pin in header) is (script.name == "browsersearch.py"), script.name
+
+
+# --- The guard (ADR-0019 section 8) ----------------------------------------------------------
+
+
+def test_the_guard_stops_a_real_launch_from_main(
+    tmp_path: Path, media: MediaFixtures, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the real `find_browsers` result (or any choice when this machine has none) and the
+    real `launch` replaced only by the conftest guard, main never starts a browser."""
+    target = tmp_path / "runs" / "20260101T000000Z-0000000c"
+    assert cli(board.main, ["init", "--run", str(target), "--subject", str(media.camera),
+                            "--context", "x"], capsys)[0] == 0  # fmt: skip
+    monkeypatch.delenv("IRR_OFFLINE", raising=False)
+    found = find_browsers() or [CHROMIUM]
+    monkeypatch.setattr(browsersearch, "find_browsers", lambda: found)
+    with pytest.raises(AssertionError, match="real browser"):
+        browsersearch.main(["--run", str(target), "--engine", "bing", "--allow-upload",
+                            "--headless", "--fresh-profile"])  # fmt: skip
+
+
+def test_the_guard_also_stops_playwright_itself() -> None:
+    with pytest.raises(AssertionError, match="real browser"):
+        real_launch(CHROMIUM, headless=True, profile_dir=None)
+
+
+def test_no_module_but_the_browser_layer_imports_playwright() -> None:
+    importers = [
+        p.relative_to(SCRIPTS_DIR).as_posix()
+        for p in sorted(SCRIPTS_DIR.rglob("*.py"))
+        if "import playwright" in p.read_text("utf-8") or "from playwright" in p.read_text("utf-8")
+    ]
+    assert importers == ["irr_common/browser.py"]

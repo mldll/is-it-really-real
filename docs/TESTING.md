@@ -139,6 +139,25 @@ anywhere in `tests/` except `conftest.py` and the fixture generator, which produ
 without ffmpeg and is tested both ways. Run `IRR_REQUIRE_TOOLS=1 uv run pytest` locally to
 check that every tool test ran.
 
+## Browser mode (`browsersearch.py`, M3-15)
+
+No test starts a real browser except those marked `live`:
+
+- **Guard.** The autouse fixture `no_real_browser` (`tests/conftest.py`) replaces
+  `irr_common.browser.launch` and Playwright's `sync_playwright` with a function that fails the
+  test, so a name imported elsewhere cannot escape it. `tests/test_browsersearch.py` checks the
+  guard with the real `find_browsers` result.
+- **Fake browser layer.** `FakeSession` (`tests/test_browsersearch.py`) implements
+  `irr_common.browser.BrowserSession`: it plays a scripted sequence of pages (`goto` shows the
+  first, `set_file` and a matching `click_label` the next), records every call and the uploaded
+  bytes, and reports the navigations the network log is built from. Tests replace `launch` with a
+  function returning it, and shorten the 45 s waits (`browsersearch.WAIT_S`, `POLL_S`).
+- **Fake adapter.** `tests/fixtures/fake_web.py` has the interface of an engine adapter
+  (`bing_web.py`, `lens_web.py`): `page_state` reads `<meta name="fake-state">` and `parse` reads
+  `<a class="hit">` links through `engines/web_common.py`; `page(...)` writes such pages. Tests
+  put it in `browsersearch.ADAPTERS` for both engines. The real parsers are tested on trimmed
+  recorded pages from M3-17.
+
 ## Windows
 
 The skill's scripts must run on native Windows

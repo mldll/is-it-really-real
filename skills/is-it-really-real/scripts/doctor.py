@@ -5,8 +5,10 @@
 """Check whether this machine can run the is-it-really-real skill.
 
 Checks the required tools (Python >= 3.11, uv, exiftool, ffmpeg/ffprobe), whether the current
-directory can hold `irr-runs/` and `.irr-cache/`, whether offline mode is on, and, with
-`--network`, whether the external services the skill uses answer at all.
+directory can hold `irr-runs/` and `.irr-cache/`, whether offline mode is on, which browser
+`browsersearch.py` would use (found without starting it) and whether the API keys of
+`revsearch.py api` are set (never their values), and, with `--network`, whether the external
+services the skill uses answer at all.
 
 Output: a human summary (one line per check: OK, MISSING, WARN, SKIP, plus install hints), or
 with `--json` an envelope (`irr.doctor/1`, `run_id` null) on stdout. Doctor writes no files.
@@ -34,7 +36,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import irr_common
-from irr_common import envelope, tools
+from irr_common import browser_find, envelope, tools
 from irr_common.cli import ExitCode, IrrError, print_summary, run_main
 from irr_common.envelope import Envelope, NetworkLog
 from irr_common.http import HttpClient
@@ -129,6 +131,7 @@ class Environment:
     tool_timeout_s: float = TOOL_TIMEOUT_S
     probe_timeout_s: float = PROBE_TIMEOUT_S
     platform: str = sys.platform
+    find_browsers: Callable[..., list[browser_find.BrowserChoice]] = browser_find.find_browsers
 
 
 def install_hint(env: Environment, tool: str) -> str:
@@ -292,6 +295,39 @@ def probe_network(env: Environment, *, offline: bool) -> tuple[list[Check], Netw
     return checks, log
 
 
+API_KEYS = ("IRR_TINEYE_API_KEY", "IRR_GOOGLE_VISION_API_KEY")  # revsearch.py api (M3-05)
+
+
+def check_browser(env: Environment) -> Check:
+    """The browser `browsersearch.py` would use (ADR-0019 section 10), informational."""
+    found = env.find_browsers(platform=env.platform, env=env.environ, which=env.which)
+    for channel in browser_find.CHANNELS:
+        for choice in found:
+            if choice.channel == channel:
+                version = choice.version or "version unknown"
+                return Check(
+                    id="browser",
+                    required=False,
+                    status="OK",
+                    detail=f"{channel} {version} ({choice.executable})",
+                )
+    return Check(
+        id="browser",
+        required=False,
+        status="WARN",
+        detail="none: browsersearch.py cannot run",
+        hint=browser_find.INSTALL_HINT,
+    )
+
+
+def check_api_keys(env: Environment) -> Check:
+    """Whether each API key variable is set; never its value. Informational."""
+    parts = [
+        f"{name} {'set' if env.environ.get(name, '').strip() else 'not set'}" for name in API_KEYS
+    ]
+    return Check(id="api keys", required=False, status="OK", detail="; ".join(parts))
+
+
 def run_checks(env: Environment, *, network: bool, offline: bool) -> DoctorResult:
     """Run every check in a fixed order and return the result (no output, no files)."""
     result, _ = _run_checks(env, network=network, offline=offline)
@@ -308,6 +344,8 @@ def _run_checks(
         check_ffmpeg(env),
         check_workdir(env),
         check_offline(env),
+        check_browser(env),
+        check_api_keys(env),
     ]
     log = NetworkLog()
     if network:
