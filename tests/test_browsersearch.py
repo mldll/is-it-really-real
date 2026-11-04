@@ -802,3 +802,14 @@ def test_no_module_but_the_browser_layer_imports_playwright() -> None:
         if "import playwright" in p.read_text("utf-8") or "from playwright" in p.read_text("utf-8")
     ]
     assert importers == ["irr_common/browser.py"]
+
+
+def test_from_page_drops_an_engine_thumbnail_as_image_url(harness: Harness, capsys: Any) -> None:
+    """M3-20 AC12 (ADR-0020 section 4): a hit whose picture is the engine's thumbnail keeps its
+    page and gets no image URL, so fetch.py fetches the page's own pictures."""
+    hits = [("https://news-a.org/flood", "https://tbn.example.com/th?id=1", "Flood")]
+    rel = saved_page(harness, page("results", hits))
+    code, _, err = from_page(harness, capsys, rel)
+    assert code == 0, err
+    (candidate,) = output(harness, "google-lens")["result"]["candidates"]
+    assert (candidate["page_url"], candidate["image_url"]) == ("https://news-a.org/flood", None)

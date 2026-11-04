@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from irr_common.envelope import RunRelativePath, Sha256Hex, UntrustedText
 
-MAX_ITEMS = 100  # 50 URLs per call, each page or image item listed once per candidate
+# 100 first-phase items (50 URLs, each page or image listed once per candidate) plus at most 200
+# page-picture items (ADR-0020 section 1).
+MAX_ITEMS = 300
 MAX_STATEMENTS = 20
 MAX_DATES = 50
 MAX_IMAGE_URLS = 50
@@ -29,6 +31,7 @@ Outcome = Literal[
     "unavailable",
     "too_large",
     "unsupported_type",
+    "too_small",  # a page picture under the size floor (ADR-0020 section 1); no body kept here
 ]
 DateSource = Literal[
     "jsonld_date_published",
@@ -46,6 +49,7 @@ FetchNote = Literal[
     "image header unreadable: metadata not read",
     "more image URLs on the page than are listed",
     "more statements on the page than are listed",
+    "page pictures not requested: the call's budget is spent",
 ]
 
 
@@ -100,7 +104,14 @@ class CandidateRef(BaseModel):
 class FetchItem(BaseModel):
     """One requested URL and what came of it. `final_url` is the URL after redirects (the
     origin of everything derived from the item, ADR-0015 section 3); `found_on` is a URL typed
-    in an import list, for display only and never an origin."""
+    in an import list, or the final URL of the candidate's page for a page picture, for display
+    only and never an origin.
+
+    `page_image_index` is the position of this URL in the `image_urls` of the candidate's page
+    item: the item is a page picture (ADR-0020), a picture the page names. It says this page
+    carries the file, not that it is the picture the engine matched. It is null for a URL the
+    candidate names, and for every item written before ADR-0020.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -122,6 +133,7 @@ class FetchItem(BaseModel):
     candidate: CandidateRef | None
     found_on: str | None
     notes: list[FetchNote]
+    page_image_index: Annotated[int, Field(ge=0, lt=MAX_IMAGE_URLS)] | None = None
 
 
 class FetchResult(BaseModel):

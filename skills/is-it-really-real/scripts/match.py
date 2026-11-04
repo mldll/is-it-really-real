@@ -23,6 +23,12 @@ averaging, and with the candidate's tones mapped onto the subject's by one gain 
 (M3-18); these fallbacks can only give `recompressed`, `resized` or `crop`, and the alignment
 records the map used (`tone_gain`, `tone_offset`).
 
+A row with `page_image_index` is a page picture of a candidate that named only a page (ADR-0020):
+a picture the page names; it says this page carries the file, not that it is the picture the
+engine matched. `pages_without_picture` lists the page-only candidates that got no compared row,
+with the reason (no picture named, none requested, all under the size floor, none fetched).
+Rows with the same body are compared once per call.
+
 Meaning: a class says how two pictures relate pixel by pixel. `edited` says they differ in one
 region, not which one was changed; `different` does not prove the candidate is unrelated (a
 heavily cropped copy, or one turned by another angle, can land there); no class says which
@@ -70,6 +76,8 @@ from irr_common.match_model import (
     MatchCandidate,
     MatchClass,
     MatchResult,
+    PageReason,
+    PageWithoutPicture,
 )
 from irr_common.media import open_image, sniff_media_type
 from irr_common.outputs import FETCH_SCHEMA, recorded_output
@@ -209,7 +217,9 @@ def _page_urls(result: FetchResult) -> dict[CandidateRef, str]:
     return pages
 
 
-def candidate_sources(run: RunDir, fetches: Sequence[str]) -> tuple[list[Source], list[InputRef]]:
+def candidate_sources(
+    run: RunDir, fetches: Sequence[str], missing: list[PageWithoutPicture] | None = None
+) -> tuple[list[Source], list[InputRef]]:
     """The fetched image items of the `--fetch` outputs, in order, and their envelopes.
 
     Each must be a recorded `irr.fetch/1` output of this run (exit 2 otherwise). A candidate's
@@ -227,6 +237,8 @@ def candidate_sources(run: RunDir, fetches: Sequence[str]) -> tuple[list[Source]
         if ref not in refs:
             refs.append(ref)
         pages = _page_urls(doc.result)
+        if missing is not None and ref not in [m.fetch for m in missing]:
+            missing.extend(pages_without_picture(doc.result, ref))
         for item in doc.result.items:
             if item.kind != "image" or item.outcome != "fetched" or item.body is None:
                 continue
@@ -238,6 +250,51 @@ def candidate_sources(run: RunDir, fetches: Sequence[str]) -> tuple[list[Source]
             hint="split the --fetch outputs over several calls",
         )
     return sources, refs
+
+
+def _candidate_number(ref: CandidateRef) -> int:
+    return int(ref.id[1:])
+
+
+def pages_without_picture(result: FetchResult, ref: InputRef) -> list[PageWithoutPicture]:
+    """The page-only candidates of one fetch output that have no compared row, with a reason
+    (ADR-0020 section 2), in candidate-number order.
+
+    A candidate is page-only there when the output holds its fetched page item and no item
+    requested as its image URL (`found_on` set, `page_image_index` null). It has no compared
+    row when no item of it is a fetched image with a body. The reason is the first that
+    applies: `no_image_urls`, `not_requested`, `below_floor`, `not_fetched`.
+    """
+    pages = _page_urls(result)
+    page_items = {
+        item.candidate: item
+        for item in result.items
+        if item.candidate is not None and item.kind == "page" and item.found_on is None
+        and item.outcome == "fetched" and item.page_image_index is None
+    }  # fmt: skip
+    found: list[PageWithoutPicture] = []
+    for candidate in sorted(pages, key=_candidate_number):
+        own = [item for item in result.items if item.candidate == candidate]
+        if any(i.found_on is not None and i.page_image_index is None for i in own):
+            continue  # the candidate names an image URL
+        if any(i.kind == "image" and i.outcome == "fetched" and i.body is not None for i in own):
+            continue
+        pictures = [i for i in own if i.page_image_index is not None]
+        page = page_items.get(candidate)
+        reason: PageReason
+        if page is None or not page.image_urls:
+            reason = "no_image_urls"
+        elif not pictures:
+            reason = "not_requested"
+        elif any(i.outcome == "too_small" for i in pictures):
+            reason = "below_floor"
+        else:
+            reason = "not_fetched"
+        found.append(
+            PageWithoutPicture(candidate=candidate, fetch=ref, page_url=pages[candidate],
+                               reason=reason)
+        )  # fmt: skip
+    return found
 
 
 # --- Classes ---------------------------------------------------------------------------------
@@ -322,9 +379,18 @@ def write_mask(
 
 
 def compare_candidate(
-    run: RunDir, align: Any, number: int, source: Source, pictures: Sequence[Picture]
+    run: RunDir,
+    align: Any,
+    number: int,
+    source: Source,
+    pictures: Sequence[Picture],
+    reuse: dict[str, Outcome | None] | None = None,
 ) -> MatchCandidate:
-    """Compare one fetched image with every subject picture; keep the best class."""
+    """Compare one fetched image with every subject picture; keep the best class.
+
+    With `reuse`, the best outcome of each body (by sha256) is computed once per call and
+    reused for later rows with the same body (None: an undecodable body); this changes no
+    output (ADR-0020 section 2)."""
     body = source.item.body
     if body is None:  # pragma: no cover - candidate_sources keeps items with a body
         raise BadInputError(f"fetch item {source.item.requested_url} has no body")
@@ -341,10 +407,15 @@ def compare_candidate(
         "candidate": source.item.candidate,
         "page_url": source.page_url,
         "image_url": source.item.final_url or source.item.requested_url,
+        "page_image_index": source.item.page_image_index,
     }
-    try:
-        image = open_image(path).convert("RGB")
-    except (BadInputError, RefusedError):  # not an image, or over the pixel limit
+    if reuse is not None and body.sha256 in reuse:
+        cached = reuse[body.sha256]
+    else:
+        cached = _best_outcome(align, path, body.sha256, pictures)
+        if reuse is not None:
+            reuse[body.sha256] = cached
+    if cached is None:  # not an image, or over the pixel limit
         return MatchCandidate(
             **common,
             cls="undecodable",
@@ -355,8 +426,7 @@ def compare_candidate(
             local_difference=None,
             flat=False,
         )
-    grey = align.luminance(np.asarray(image))
-    outcome = best([classify(align, p, body.sha256, image, grey) for p in pictures])
+    outcome = cached
     local = None
     if outcome.cls == "edited":
         subject = next(p for p in pictures if p.keyframe == outcome.keyframe)
@@ -371,6 +441,16 @@ def compare_candidate(
         local_difference=local,
         flat=outcome.flat,
     )
+
+
+def _best_outcome(align: Any, path: Path, sha: str, pictures: Sequence[Picture]) -> Outcome | None:
+    """The best outcome of one body over every subject picture; None when it does not decode."""
+    try:
+        image = open_image(path).convert("RGB")
+    except (BadInputError, RefusedError):  # not an image, or over the pixel limit
+        return None
+    grey = align.luminance(np.asarray(image))
+    return best([classify(align, p, sha, image, grey) for p in pictures])
 
 
 def thresholds(align: Any) -> dict[str, float]:
@@ -431,7 +511,12 @@ def out_path(run: RunDir, out: str | None, ref: InputRef) -> Path:
 
 
 def run_match(
-    run: RunDir, *, fetches: Sequence[str], file: str | None, out: str | None
+    run: RunDir,
+    *,
+    fetches: Sequence[str],
+    file: str | None,
+    out: str | None,
+    reuse: bool = True,
 ) -> tuple[Envelope[MatchResult], Path]:
     align = _load_align()
     ref = choose_subject(run, file)
@@ -440,13 +525,25 @@ def run_match(
         run, INTAKE_PATH, INTAKE_SCHEMA, "run intake.py first: match.py lists its record"
     )
     pictures, extra = subject_pictures(run, align, ref)
-    sources, fetch_refs = candidate_sources(run, fetches)
+    missing: list[PageWithoutPicture] = []
+    sources, fetch_refs = candidate_sources(run, fetches, missing)
+    cache: dict[str, Outcome | None] | None = {} if reuse else None
     candidates = [
-        compare_candidate(run, align, n, source, pictures)
+        compare_candidate(run, align, n, source, pictures, cache)
         for n, source in enumerate(sources, start=1)
     ]
+    missing.sort(key=lambda m: (m.fetch.path, _candidate_number(m.candidate)))
+    if len(missing) > MAX_MATCH_CANDIDATES:
+        raise BadInputError(
+            f"{len(missing)} pages without a picture; at most {MAX_MATCH_CANDIDATES} per call",
+            hint="split the --fetch outputs over several calls",
+        )
     result = MatchResult(
-        subject=ref, candidates=candidates, thresholds=thresholds(align), tools=tools()
+        subject=ref,
+        candidates=candidates,
+        thresholds=thresholds(align),
+        tools=tools(),
+        pages_without_picture=missing,
     )
     doc = Envelope[MatchResult](
         schema_=SCHEMA,
@@ -475,9 +572,18 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
     for c in result.candidates[:10]:
         where = c.page_url or c.image_url
         extra = f" mask {c.local_difference.mask.path}" if c.local_difference else ""
-        lines.append(f"{c.id} {c.cls}: {where[:120]}{extra}")
+        index = f" #{c.page_image_index}" if c.page_image_index is not None else ""
+        lines.append(f"{c.id} {c.cls}{index}: {where[:120]}{extra}")
     if len(result.candidates) > 10:
         lines.append(f"... {len(result.candidates) - 10} more in the envelope")
+    if result.pages_without_picture:
+        reasons = ("no_image_urls", "not_requested", "below_floor", "not_fetched")
+        by = {r: sum(1 for m in result.pages_without_picture if m.reason == r) for r in reasons}
+        lines.append(
+            f"pages without a picture: {len(result.pages_without_picture)} ("
+            + ", ".join(f"{r} {by[r]}" for r in reasons)
+            + ")"
+        )
     lines.append(
         "note: a class compares pixels; it does not say which copy is older (URLs are untrusted)"
     )
@@ -513,7 +619,11 @@ def build_parser() -> argparse.ArgumentParser:
             "An edited copy that is also much larger, or whose tones also changed, is not "
             "recognised as an edit. No "
             "class says which copy is older or who published it first (firstseen.py). Flat "
-            "pictures (one colour) are never near_duplicate. Exit codes: 2 a --fetch file that is "
+            "pictures (one colour) are never near_duplicate. A page picture is a picture the page "
+            "names; it says this page carries the file, not that it is the picture the engine "
+            "matched (a row with page_image_index); pages_without_picture lists page-only "
+            "candidates that were not compared, which says nothing about whether the page shows "
+            "the picture. Exit codes: 2 a --fetch file that is "
             "not a recorded irr.fetch/1 output of this run, a missing intake record or "
             "keyframes, a changed fetched file; 3 OpenCV not installed; 4 an --out path outside "
             "the rules or under match/diffs/."

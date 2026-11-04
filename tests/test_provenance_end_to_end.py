@@ -64,6 +64,8 @@ class Copy:
     page_head: str = ""
     page_body: str = "A photo of the flood."
     archived: str | None = None  # Wayback timestamp of the image bytes
+    page_only: bool = False  # the result names only the page; its og:image is the picture (M3-20)
+    inline: tuple[str, Path] | None = None  # a second copy the page shows as <img> (M3-20)
 
 
 def archive(copies: Sequence[Copy], run: RunDir) -> Callable[[httpx.Request], httpx.Response]:
@@ -108,21 +110,35 @@ def pipeline(
         ok(board.main, [*argv, *(["--value", value] if value else [])], capsys)
     ok(intake.main, ["--run", str(run.path)], capsys)
     results = tmp_path / "results.txt"
-    results.write_text("".join(f"{c.page_url}\t{c.image_url}\n" for c in copies), "utf-8")
+    results.write_text(
+        "".join(
+            f"{c.page_url}\n" if c.page_only else f"{c.page_url}\t{c.image_url}\n" for c in copies
+        ),
+        "utf-8",
+    )
     subject = load_board(run).subject.files[0]
     _, rev_path = revsearch.import_results(run, subject, engine="manual", results=results, out=None)
     requests, rev_ref = fetch.candidate_requests(run, run.relative(rev_path), 10)
     routes: dict[str, Any] = {}
     for copy in copies:
-        routes[copy.page_url] = html(copy.page_body, copy.page_head)
+        head, body = copy.page_head, copy.page_body
+        if copy.page_only:
+            head += f'<meta property="og:image" content="{copy.image_url}">'
+        if copy.inline is not None:
+            body += f'<img src="{copy.inline[0]}">'
+            routes[copy.inline[0]] = httpx.Response(
+                200, content=copy.inline[1].read_bytes(), headers={"content-type": "image/jpeg"}
+            )
+        routes[copy.page_url] = html(body, head)
         routes[copy.image_url] = httpx.Response(
             200, content=copy.image.read_bytes(), headers={"content-type": "image/jpeg"}
         )
     site = Site(routes)
     with site.client(tmp_path) as client:
         _, fetch_path = fetch.run_fetch(run, requests, client=client, inputs=[rev_ref],
-                                        params={}, out=None,
-                                        throttle=Throttle(enabled=False))  # fmt: skip
+                                        params={}, out=None, throttle=Throttle(enabled=False),
+                                        page_pictures=4 if any(c.page_only for c in copies)
+                                        else None)  # fmt: skip
     _, match_path = match.run_match(run, fetches=[run.relative(fetch_path)], file=None, out=None)
     archive_client = HttpClient(
         tmp_path / "wayback-cache",
@@ -233,3 +249,70 @@ def test_an_earliest_copy_labelled_ai_needs_corroboration(
     else:
         assert report["verdict"] == "UNVERIFIED"
         assert report["integrity"] == "UNKNOWN"
+
+
+# --- M3-20 (ADR-0020): a candidate that names only a page --------------------------------------
+
+
+def test_a_page_only_candidate_is_dated_through_its_page_picture(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """AC13: the result names only the page; fetch.py downloads the page's og:image, match.py
+    classes it, firstseen.py dates it, and the board gives EARLIER_COPY."""
+    copy = Copy("https://old-news.com/2015/flood", "https://img.old-news.com/f.jpg",
+                media.recompressed, archived="20150301120000", page_only=True)  # fmt: skip
+    run, record = pipeline(tmp_path, capsys, media, [copy], [("time", TIME)])
+    revsearch_doc = next((run.path / "search").glob("revsearch-manual-*.json"))
+    candidates = json.loads(revsearch_doc.read_text("utf-8"))["result"]["candidates"]
+    assert [c["image_url"] for c in candidates] == [None]
+    i = candidate_index(run, record, "recompressed")
+    add(run, capsys, target="C1", direction="contradicts", kind="computed", strength="20",
+        family="firstseen", file=record, pointer=f"/result/candidates/{i}")  # fmt: skip
+    report = verdict(run, capsys)
+    assert (report["verdict"], report["confidence"]) == ("OUT_OF_CONTEXT", "medium")
+    assert report["deciding_gates"][0]["tag"] == "EARLIER_COPY"
+    assert report["deciding_gates"][0]["origins"] == ["domain:old-news.com"]
+
+
+def test_two_page_pictures_of_one_page_keep_its_origin_and_count_once(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """AC7 and AC8: the og:image and an inline copy of the subject are two NEAR_DUP rows of one
+    candidate; both rows and their fetch items resolve to the page's origin, and two items
+    citing the two rows form one group."""
+    from irr_common.board_gates import resolve_origin
+
+    copy = Copy("https://old-news.com/2015/flood", "https://img.old-news.com/f.jpg",
+                media.recompressed, archived="20150301120000", page_only=True,
+                inline=("https://img.old-news.com/small.jpg", media.resized))  # fmt: skip
+    run, _ = pipeline(tmp_path, capsys, media, [copy], [("time", TIME)])
+    match_path = next((run.path / "match").glob("match-*.json"))
+    match_doc = json.loads(match_path.read_text("utf-8"))
+    rows = match_doc["result"]["candidates"]
+    assert sorted((r["page_image_index"], r["class"]) for r in rows) == [
+        (0, "recompressed"),
+        (1, "resized"),
+    ]
+    assert {r["candidate"]["id"] for r in rows} == {"K1"}
+    for n in range(len(rows)):
+        pointer = f"/result/candidates/{n}"
+        assert resolve_origin("irr.match/1", match_doc, pointer) == "domain:old-news.com"
+    fetch_path = next((run.path / "pages").glob("fetch-*.json"))
+    fetch_doc = json.loads(fetch_path.read_text("utf-8"))
+    for n, item in enumerate(fetch_doc["result"]["items"]):
+        if item["page_image_index"] is not None:
+            origin = resolve_origin("irr.fetch/1", fetch_doc, f"/result/items/{n}")
+            assert origin == "domain:old-news.com"
+    match_rel = run.relative(match_path)
+    for n in range(len(rows)):
+        add(run, capsys, target="C1", direction="contradicts", kind="computed", strength="5",
+            family="match", file=match_rel, pointer=f"/result/candidates/{n}")  # fmt: skip
+    ranked = json.loads(ok(board.main, ["rank", "--run", str(run.path), "--json"], capsys))
+    (c1,) = [t for t in ranked["result"]["targets"] if t["target"] == "C1"]
+    groups = c1["groups"]  # the irr.match/1 group (ADR-0018): one picture counts once
+    assert len(groups) == 1
+    assert groups[0]["evidence_ids"] == ["E1", "E2"]
+    assert (groups[0]["family_or_kind"], groups[0]["origin"]) == (
+        "schema:irr.match/1",
+        "domain:old-news.com",
+    )
