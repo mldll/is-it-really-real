@@ -134,9 +134,17 @@ Questions for the maintainer:
 1. Is `K` = 4 (with up to 8 requests per page) the right default, given about 1 to 2 extra
    minutes of fetching per engine and 1 to 1.5 minutes of matching per still subject?
 2. Should every page picture be its own row (as proposed), or only the best row per candidate?
-3. Should the `LOCAL_EDIT` risk from `og:image` overlays wait for M3-16's numbers (as
-   proposed), or be ruled on now (for example, page pictures never give `LOCAL_EDIT`)?
+3. An `og:image` social card with the publisher's overlay can be `edited` against a genuine
+   subject. If archived before every unedited copy, it gives `LOCAL_EDIT` and a false
+   `MANIPULATED`. Should this wait for M3-16's numbers (as proposed), or should page pictures
+   give no `LOCAL_EDIT` until M4-00 (ADR-0020 section 3, interim option)?
 
 ## Follow-ups
+
+- Reviewer (2026-11-04): both blocking findings were fixed in the M3-20 spec. A downloaded
+  picture below the floor is never deleted, since another item may list the same file, and
+  reused URLs count towards both caps. Most non-blocking findings were applied too: the offline
+  check runs on phase 1 only, a byte budget per call, the default `--out` hashes `K`, tie and
+  citation notes in the ADR, numeric candidate sort, and the `observed` kind in AC7.
 
 - B-113 (M4-00): `srcset`, `data-src` and script-loaded pictures.

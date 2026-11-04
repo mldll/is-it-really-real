@@ -33,7 +33,8 @@ rule changes (ADR-0020 section 3).
   and one end-to-end test in `tests/test_provenance_end_to_end.py`.
 - Docs: `docs/ARCHITECTURE.md` (the `fetch.py` and `match.py` rows of the script inventory),
   the module docstrings and `--help` texts of both scripts (what a page picture means and does
-  not mean).
+  not mean). Once the maintainer has accepted ADR-0020, ADR-0019's header gains "Amended by:
+  ADR-0020 (section 5: no engine thumbnail as an image URL)".
 
 ## Interface
 
@@ -41,11 +42,16 @@ rule changes (ADR-0020 section 3).
 
 - New flag `--page-pictures K` (int, default `DEFAULT_PAGE_PICTURES = 4`, `0 <= K <=
   MAX_PAGE_PICTURES = 8`, else exit 2). It is recorded in `params` as `page_pictures` for
-  `--candidates` calls; `--url` calls ignore it and do not record it.
+  `--candidates` calls; `--url` calls ignore it and do not record it. For `--candidates`
+  calls, the default `--out` name hashes the phase-1 URL list followed by the line
+  `page-pictures=<K>`, so runs with different `K` on the same candidates do not write the same
+  path.
 - Constants: `PAGE_PICTURE_REQUESTS_PER_PAGE = 2` (times `K`), `MAX_PAGE_PICTURE_REQUESTS = 200`
   per call, `MIN_PICTURE_SHORT_PX = 100`, `MIN_PICTURE_LONG_PX = 200`,
   `SKIPPED_PICTURE_SUFFIXES = (".svg", ".ico")` (matched case-insensitively on the URL path,
-  without the query).
+  without the query). `MAX_PAGE_PICTURE_BYTES = 200 * 1024 * 1024`: the second phase
+  stops (with the budget note) once the bodies it downloaded in this call, reused results not
+  counted, reach this sum.
 - `candidate_requests` stays as it is: it returns the first-phase requests (pages and typed
   image URLs). `MAX_URLS` (50) still bounds that list only.
 - New pure function `page_picture_plan(items, requests, k) -> list[list[Request]]`: from the
@@ -55,24 +61,33 @@ rule changes (ADR-0020 section 3).
   page_image_index=<index in image_urls>)`, cut to `2 * k` entries. A candidate is page-only
   when its first-phase requests hold its page URL and no image URL, and its page item is
   `kind == "page"`, `found_on is None`, `outcome == "fetched"`.
-- Second phase, in `run_fetch` after the first phase: requests are taken in rounds, one per
-  queue per round, in queue order. A queue stops once it has `k` items whose outcome is
-  `fetched` with `kind == "image"`, or when it is empty. The call stops once it has made
-  `MAX_PAGE_PICTURE_REQUESTS` second-phase requests. Every page item whose queue still held
-  requests at that point gets the note "page pictures not requested: the call's budget is
-  spent". A URL already fetched in this call (either phase) reuses its result through the
-  shared map of `fetch_all`. It gets its own item, and it counts towards the queue's `k` when
-  it is a fetched image that passes the floor.
+- Second phase, in `run_fetch` after the first phase: entries are taken in rounds, one per
+  queue per round, in queue order. Every entry taken gives one second-phase item, whether its
+  URL is fetched now or reuses a result already fetched in this call (either phase) through
+  the shared map of `fetch_all` (no second network request). Both caps count these items, not
+  network requests: at most `2 * k` per page (the queue length) and at most
+  `MAX_PAGE_PICTURE_REQUESTS` per call. So the call never holds more than 100 + 200 items. A
+  queue stops once it has `k` items that are `fetched` with `kind == "image"` (after the size
+  floor), or when it is empty. The call stops once it holds `MAX_PAGE_PICTURE_REQUESTS`
+  second-phase items. Every page item whose queue still held entries at that point gets the
+  note "page pictures not requested: the call's budget is spent".
 - `Request` gains `page_image_index: int | None = None`, passed to the item.
-- Size floor: in `Fetcher._image`, only for requests with a `page_image_index`, a picture whose
-  decoded size (Pillow `Image.open(...).size`, as now) has a shorter side under 100 px or a
-  longer side under 200 px gives outcome `too_small`, `kind` `image`, `body` null (the stored
-  file is removed, or not written), `sha1_base32` null, no statements. An unreadable header is
-  handled as today (a fetched image with the existing note): `match.py` then classes it
-  `undecodable`. Typed image URLs never get `too_small`.
+- Size floor: a per-request step after the shared fetch, applied only to items of requests
+  with a `page_image_index`. `Fetcher._image` records the decoded size it already reads
+  (Pillow `Image.open(...).size`) among the shared fields. When the item's shorter side is
+  under 100 px or its longer side under 200 px, the page-picture item gets outcome
+  `too_small`, `kind` `image`, `body` null, `sha1_base32` null and no statements. The stored
+  file is never deleted: the same bytes of the same URL land on the same path
+  (`pages/images/<sha256>-<url8>.<ext>`) in every call, and an item of another request or of
+  an earlier output may list it. A URL reused from phase 1 (a typed image of another candidate
+  that is below the floor) gets `too_small` on the page-picture item only; the typed item keeps
+  its body. An unreadable header is handled as today (a fetched image with the existing note):
+  `match.py` then classes it `undecodable`. Typed image URLs never get `too_small`. The size is
+  not written to the envelope (no new field).
 - `fetch.py` exits 2 as today when the first-phase list is empty. The offline check
-  (`UnavailableError` when every first-phase URL is an offline miss) is unchanged. Offline
-  misses in the second phase give `unavailable` items, as for any URL.
+  (`UnavailableError` when every first-phase URL is an offline miss) runs right after phase 1,
+  on phase-1 misses only, so phase-2 misses never trigger it. Offline misses in the second
+  phase give `unavailable` items, as for any URL.
 - Summary: one more line, `page pictures: <n> fetched, <m> too small, <p> not fetched, for <q>
   page-only candidates` when `q > 0`.
 
@@ -95,7 +110,8 @@ rule changes (ADR-0020 section 3).
   InputRef`, `page_url: str`, `reason: Literal["no_image_urls", "not_requested",
   "below_floor", "not_fetched"]`.
 - `MatchResult.pages_without_picture: Annotated[list[PageWithoutPicture],
-  Field(max_length=MAX_MATCH_CANDIDATES)] = []`, sorted by (fetch path, candidate id).
+  Field(max_length=MAX_MATCH_CANDIDATES)] = []`, sorted by fetch path, then by the number of
+  the candidate ID (`K2` before `K10`).
 - New pure function `pages_without_picture(result: FetchResult, ref: InputRef) ->
   list[PageWithoutPicture]`. For each candidate of one fetch output that is page-only there
   (its fetched page item, as `_page_urls` finds it, and no item with `found_on` set and
@@ -139,8 +155,15 @@ Deduplication by (page URL, image URL) uses the cleaned values. The docstring sa
    exactly 200 second-phase requests are made, in rounds: every page's first picture is
    requested before any page's second. The pages left with requests get the budget note. The
    envelope validates with up to 300 items. `--page-pictures 9` and `-1` exit 2.
-4. **Per-page cap.** A page listing 20 icons (all below the floor) gets exactly `2K` requests
-   (8 by default), all `too_small`.
+4. **Per-page cap and reuse.** A page listing 20 icons (all below the floor) gets exactly `2K`
+   items (8 by default), all `too_small`. Fifty page-only candidates, each listing the same 16
+   pictures of one site, with `K` = 8: the second phase holds exactly 200 items (reused URLs
+   count), the envelope validates, and each picture is requested over the network once. A
+   picture below the floor fetched in phase 1 as another candidate's typed image keeps its
+   body and file there, and its page-picture item is `too_small`. Runs with `K` = 4 and `K` = 8
+   on the same candidates write different default `--out` paths. With `MAX_PAGE_PICTURE_BYTES` patched to 1 MiB in the test and
+   pictures of 300 KiB, the second phase stops after the fourth download and the remaining
+   pages get the budget note.
 5. **Politeness.** Page-picture requests go through `robots.txt` (a disallowed picture gives
    `robots_disallowed`), the throttle, size limits and the cache. A URL fetched in phase 1 for
    another candidate is not requested again (one network entry) but gets an item for this
@@ -148,9 +171,9 @@ Deduplication by (page URL, image URL) uses the cleaned values. The docstring sa
 6. **Replay.** The same call replayed offline from the recorded responses gives an identical
    `result` (the same items in the same order) twice.
 7. **Origins unchanged.** A `computed` item citing a page picture's match row resolves to the
-   page's `domain:` origin, and one citing its fetch item resolves to the same origin (the
-   existing resolvers, unchanged). Two `NEAR_DUP` rows of one candidate count once per target
-   and direction (one group).
+   page's `domain:` origin, and an `observed` item citing its fetch item resolves to the same
+   origin (the existing resolvers, unchanged). Two `NEAR_DUP` rows of one candidate count once
+   per target and direction (one group).
 8. **Rows.** `match.py` on that fetch output gives one row per fetched page picture, each with
    the candidate's `page_url`, its own `image_url` and `page_image_index`. A page showing the
    subject as `og:image` and as an inline copy gives two `NEAR_DUP` rows of one candidate.

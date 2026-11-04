@@ -35,11 +35,13 @@ Claude writes the runbook `docs/dev/validation/M3-16-validate-browser-mode.md` (
    - unrelated page pictures classed above `different` (expected 0);
    - every `edited` row from a page picture, with what differs (a publisher's overlay on an
      `og:image`: ADR-0020 section 3, `LOCAL_EDIT` risk);
-   - ties for the earliest copy between rows of one page;
+   - ties for the earliest copy between rows of one page, and between rows of one picture URL
+     listed by two pages;
    - `fetch.py`, `match.py` and `firstseen.py` times per case, against ADR-0020 section 5's
      estimates and M3-08's times;
    - for the cases where `K` = 4 missed a hand-picked picture, one rerun with
-     `--page-pictures 8`.
+     `--page-pictures 8` (its own `--out`; `match.py` on the browser-mode fetch outputs only, to
+     stay within 400 rows).
 2. **Linux, replay.** Copy each Windows run into `irr-runs/linux/` (the writable mount) and, in
    the network-less container of `docs/dev/validation/README.md`, run `browsersearch.py
    --from-page` on each saved page. The candidates must be identical to the Windows envelopes'.

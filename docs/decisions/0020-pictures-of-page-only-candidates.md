@@ -57,13 +57,19 @@ times larger 0.72 s (the area-reduced fallback with its ECC refinement).
   read; pages reached through a page picture are never read for pictures.
 - **How many.** At most `K` pictures per page that pass the size floor (`--page-pictures K`,
   default 4, 0 to 8; 0 turns page pictures off), from at most `2K` requests per page (8 by
-  default), and at most 200 page-picture requests per call. Requests go in rounds: the next
+  default), and at most 200 page-picture items per call. Both caps count items, so a picture
+  URL already fetched in the call (reused, no second download) uses them up too, and a call
+  never holds more than 300 items. Page pictures also stop once their bodies downloaded in the
+  call reach 200 MiB (`MAX_PAGE_PICTURE_BYTES`; each picture stays under the 25 MiB image
+  limit), so the worst case stays near today's (50 x 25 MiB). Requests go in rounds: the next
   picture of each page that still needs one, in candidate order, then the round after. The
   first pictures of every page are fetched before the call's budget can run out, and
   consecutive requests go to different hosts, so the one-request-per-second-per-host limit
   rarely waits.
 - **Size floor.** A fetched picture whose shorter side is below 100 px or whose longer side is
-  below 200 px gets the new outcome `too_small`, keeps no body, and does not count towards `K`.
+  below 200 px gets the new outcome `too_small` on its page-picture item, keeps no body there,
+  and does not count towards `K`. The downloaded file is not deleted: the same bytes of the same
+  URL land on one path in every call, and another item or output may list it.
   This drops icons, avatars, logos and tracking pixels. The smallest subject in M3-08 was 474x246
   px, so a copy at half its size still passes.
 - **Politeness.** Each request goes through the same `robots.txt` check, throttle, size limits,
@@ -99,7 +105,7 @@ that file, not that it is the picture the engine matched, and not that it shows 
   - `no_image_urls`: the page names no picture (a video page, or a picture loaded by script);
   - `not_requested`: no page picture was requested (`--page-pictures 0`, every URL skipped by
     extension, or the call's budget spent);
-  - `below_floor`: every page picture that answered with an image was `too_small`;
+  - `below_floor`: at least one page picture was `too_small`, and none was kept as an image;
   - `not_fetched`: otherwise (`robots.txt`, HTTP errors, answers that are not images).
 
   A page whose pictures are all `different` is not in this list: its rows show that the page
@@ -111,6 +117,9 @@ that file, not that it is the picture the engine matched, and not that it shows 
   `MAX_ITEMS` from 100 to 300 (100 as today plus the 200 page-picture requests). Both are
   validation limits: earlier records still validate. One `match.py` call should take every
   fetch output of the run, since the earliest copy is chosen within one match record (B-099).
+  With the default `K` = 4, Bing and Lens give at most 200 rows and leave 200 for other
+  providers. With `K` = 8 they alone can reach 400, and `match.py` then exits 2 (as above 200
+  today), so a `K` = 8 rerun passes only the browser-mode fetch outputs.
 
 ### 3. Effect on the evidence rules (none changed)
 
@@ -123,19 +132,31 @@ that file, not that it is the picture the engine matched, and not that it shows 
   `NEAR_DUP` rows of one candidate join an origin with itself and change nothing.
 - **B-096, image and page joined by the candidate key alone.** A page picture comes from its
   page's own list, so the join B-096 proposes ("only when the page lists the image URL") holds
-  for it by construction. Browser-mode hits therefore no longer depend on typed image addresses
-  and are unaffected by B-096's outcome in M4-00. B-096 stays open for typed image URLs (imports,
-  API hits), and its strict xfail is unchanged.
+  for it by construction. Page-only hits therefore do not depend on typed image addresses and
+  are unaffected by B-096's outcome in M4-00. B-096 stays open for typed image URLs (imports,
+  API hits, and browser hits whose result names a picture address off the engine's domains),
+  and its strict xfail is unchanged.
+- **A page picture cited as a fetched file.** Cited directly as a file (EVIDENCE-RULES section
+  5, rule 3), a page picture takes the domain of its own final URL, often a CDN, not the
+  page's. This is today's rule for every fetched image, unchanged.
 - **Earliest copy and ties (ADR-0018).** Rows of one page with different image URLs are copies
   that differ. If two of them are archived in the same second, the record has no earliest copy,
   the cautious result, as for B-107. One URL that two engines both lead to stays "one copy
-  listed twice" and keeps its lowest candidate ID.
+  listed twice" and keeps its lowest candidate ID. A new case becomes common: one picture URL
+  listed by two different pages (two articles of one site, or a picture hotlinked by another
+  site). Both rows get the same `archived_at` from one CDX lookup but different `page_url`s, so
+  if that capture is the earliest, the record has no earliest copy. `EARLIER_COPY` is not
+  affected (it is per row). M3-16 counts these ties.
 - **`LOCAL_EDIT` risk.** An `og:image` is often a social card with the publisher's overlay
   (a logo, a caption bar). Against the subject it can be `edited` (one local region). Archived
   before every unedited copy, it would give `LOCAL_EDIT` on a genuine subject. Typed image URLs
-  carry the same risk today, but page pictures put `og:image` first on every page. No rule
-  changes now. M3-16 records every `edited` row from a page picture with what differs, and
-  M4-00 decides with those numbers (with the `LOCAL_EDIT` risk M3-08 could not measure).
+  carry the same risk today, but page pictures put `og:image` first on every page. The
+  consequence would be a false `MANIPULATED` verdict (`LOCAL_EDIT` supports `H:manipulated`).
+  Proposed: no rule change now. M3-16 records every `edited` row from a page picture with what
+  differs, and M4-00 decides with those numbers (with the `LOCAL_EDIT` risk M3-08 could not
+  measure). An interim option for the maintainer: no `LOCAL_EDIT` from a row with a
+  `page_image_index` until M4-00 decides (an `og:image` overlay then gives no tag, at the cost
+  of a real edit found only on a page picture).
 
 ### 4. Parsers give no engine thumbnail as an image URL (ADR-0019 section 5)
 
@@ -158,7 +179,9 @@ Per engine, a browser search gives at most 25 hits, so one `fetch.py --top 25` c
 - **`match.py`.** Up to 2 x 25 x 4 = 200 rows per subject picture, fewer after deduplication by
   body. At 0.3-0.45 s per unrelated pair and up to 0.7 s for a crop of a much larger picture,
   this is about 1 to 1.5 minutes per still subject and about 3 to 4 minutes for a video with
-  three keyframes. Today a case with 21 candidates takes about 10 s.
+  three keyframes. By the same per-pair times, a case with M3-08's 21 candidates takes about
+  10 s today. These are lower bounds: the per-pair times come from synthetic pictures of at
+  most 3600 px, and real pictures reach 6616 px (M3-08 C1).
 - **`firstseen.py`.** It looks up only rows above `different`, about 1 to 2 per page that
   carries a copy, so its time grows with the copies found, as today, at most about twofold
   when a page shows the picture at two sizes.
@@ -195,8 +218,10 @@ Per engine, a browser search gives at most 25 hits, so one `fetch.py --top 25` c
   thumbnail match does not show that the page carries the picture.
 - **A separate `pagepics.py` that picks a page's picture by ORB features before `fetch.py`
   (option 4):** a new script and contract for what section 1 does inside the existing fetch. It
-  also leaves a judgement step (which picture is "the" picture) that `match.py` makes better by
-  comparing them all.
+  also adds a judgement step (which picture is "the" picture) in front of `match.py`. M3-08
+  picked by ORB alone to keep pictures `match.py` cannot class, but such a picture gives no
+  class above `different`, so no evidence either way: comparing every page picture in
+  `match.py` loses nothing that ORB-only picking would gain.
 - **Report only the best row per candidate:** fewer rows, but it hides archive lookups of the
   other sizes of the same picture, and it needs a ranking among rows of one class that
   ADR-0016's table does not give.
