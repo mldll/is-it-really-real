@@ -1,6 +1,9 @@
 # 0020. A candidate that names only a page is compared through the pictures its page lists
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-11-04 (M3-19 review, all decisions as proposed:
+  `K` = 4, every page picture its own row, the `LOCAL_EDIT` risk decided in M4-00 with M3-16's
+  numbers)
 - Date: 2026-11-04
 - Amends: ADR-0019 section 5 (what a parser may give as a hit's image URL)
 - Stand: ADR-0014 decision 6 (fetching policy), ADR-0016 sections 1-3, ADR-0018 (one picture

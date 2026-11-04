@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Approved: maintainer, 2026-11-03 (M3-14 review)
+- Amended by: ADR-0020 (2026-11-04, section 5: no engine thumbnail as an image URL)
 - Date: 2026-11-03
 - Supersedes: ADR-0014 decision 2 (no browser automation)
 - Amends: ADR-0014 decision 1 (manual mode stays available but is no longer the default)

@@ -1,8 +1,8 @@
 # M3-20: `fetch.py` downloads the pictures of page-only candidates; `match.py` lists pages without a picture (ADR-0020)
 
-- Status: ready (implement only after the maintainer approves ADR-0020)
+- Status: ready
 - Tags: none
-- Depends on: M3-19 (ADR-0020 approved)
+- Depends on: M3-19 (ADR-0020, accepted 2026-11-04)
 - Environment: any (offline tests only; cloud sessions can run it)
 - Read first: ADR-0020 (all), ADR-0018, ADR-0016 section 5, `docs/SCRIPT-CONTRACT.md`,
   `fetch.py` (`candidate_requests`, `fetch_all`, `Fetcher`), `irr_common/fetch_model.py`,
@@ -33,8 +33,7 @@ rule changes (ADR-0020 section 3).
   and one end-to-end test in `tests/test_provenance_end_to_end.py`.
 - Docs: `docs/ARCHITECTURE.md` (the `fetch.py` and `match.py` rows of the script inventory),
   the module docstrings and `--help` texts of both scripts (what a page picture means and does
-  not mean). Once the maintainer has accepted ADR-0020, ADR-0019's header gains "Amended by:
-  ADR-0020 (section 5: no engine thumbnail as an image URL)".
+  not mean).
 
 ## Interface
 
