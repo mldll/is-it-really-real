@@ -69,9 +69,10 @@ listed in the order they run (IDs stay stable).
 - [x] M3-12 `match.py` aligns copies turned by a quarter turn or mirrored (ADR-0016 amendment)
 - [x] M3-13 Provenance rule fixes B-097, B-100 (`LOCAL_EDIT` part), B-101, B-102 (ADR-0018)
 - [x] M3-18 `match.py` compares copies after area resampling, with a tone-mapped fallback (ADR-0016 amendment)
-- [ ] M3-08 [MAINTAINER] Live validation on published out-of-context cases
+- [x] M3-08 [MAINTAINER] Live validation on published out-of-context cases
 - [x] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
 - [ ] M3-15 `browsersearch.py` core: browser layer, flow, outputs, `doctor.py` (ADR-0019; no engine parsers)
+- [ ] M3-19 [ARCH] Pictures for browser-mode hits that name only a page (found in M3-08)
 - [ ] M3-17 Bing and Google Lens parsers on recorded result pages (local machine)
 - [ ] M3-16 [MAINTAINER] Browser-mode validation on the M3-08 cases
 - [ ] M3-99 Close milestone (harvest decisions and follow-ups, archive specs)
@@ -233,5 +234,12 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [x] B-102 (M3-06 audit) [ARCH] `LOCAL_EDIT` is given while a `NEAR_DUP` candidate's archive lookup failed (`unavailable`, which is not "no capture"): an unedited copy archived earlier would have withheld it; options: no `LOCAL_EDIT` while any `NEAR_DUP` candidate is `unavailable`, or while `wayback` is not `cdx`. Strict xfail `test_local_edit_waits_for_every_copy_to_be_looked_up` - by: M3-08 (direction approved 2026-11-02, M3-08 review; placed in M3-13)
 - [ ] B-103 (M3-14) `SKILL.md` runs reverse search in the order of ADR-0019 section 9 (browser mode, then API mode when a key is present, then the agent's own browser tool, else the fixed skip notice) and asks the person's consent to the upload once per subject - by: M6-01
 - [ ] B-104 (M3-14) The report says which reverse-search providers ran and, when none could, gives the skip notice of ADR-0019 section 9 - by: M6-02
+- [ ] B-105 (M3-08) [ARCH] Keyframes miss scenes joined by pans: a 35.6 s phone video across five scenes gets 4 keyframes (first and three `fill` frames 8.9 s apart), covering 2 scenes, one of them twice, plus a blurred mid-pan wall; the highest scene score is 0.20, under the 0.3 threshold (B-070 failed). Options: a cumulative-change trigger, a lower threshold for pans, or denser fill frames bounded by `max_frames` - by: M4-00
+- [ ] B-106 (M3-08) [ARCH] `match.py`'s ORB and RANSAC results differ between the Windows and Linux builds of OpenCV 4.14.0: inliers, residual rotation and PSNR (up to 1.3 dB) drift on `similarity` copies, and one cited copy changed class (`crop` through the tone fallback on Windows, `different` on Linux); with M3-12's Linux margin (0.59 % region). Options: a deterministic feature path (single thread, fixed detector parameters), margins around the class thresholds, or documented variance - by: M4-00
+- [ ] B-107 (M3-08) [ARCH] B-101 treats one picture under its http and https addresses as two copies that tie, so the record has no earliest copy (M3-08 C2); option: compare page and image URLs after normalising the scheme (and default ports) - by: M4-00
+- [ ] B-108 (M3-08) `firstseen.py`'s summary says "earliest copy: none archived" when archived copies exist but none covers the whole subject; say which - by: any
+- [ ] B-109 (M3-08) Offline replay: a `robots.txt` answer of 400/401/403 counts as no rules live but is not cached, so a replay misses every URL of that host (one M3-08 verdict differed on Linux); and `fetch.py` stops with an error when every URL is an offline miss instead of writing `unavailable` items. Options: cache those `robots.txt` answers; write the items and exit 0 - by: M4-00
+- [ ] B-110 (M3-08, B-057) [ARCH] IPTC: `minorHumanEdits` was retired on 2024-09-17 and is still `capture_compatible` in `data/c2pa/source-types.json`; the active `composite` ("any of which may or may not be generative AI") is not handled. Decide both (ADR-0017 amendment) - by: M4-00
+- [ ] B-111 (M3-08, M3-01) `data/search-engines.json`: `https://www.bing.com/visualsearch` now redirects to a Microsoft product page; the upload form is at `https://www.bing.com/images` (camera icon). Update the address and its test - by: M3-16
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

@@ -2,7 +2,8 @@
 
 - Status: ready
 - Tags: none
-- Depends on: M3-15
+- Depends on: M3-15, M3-19 (how a hit that names only a page gets its picture; M3-19 may
+  change this task's acceptance criteria)
 - Environment: a local machine with network and Google Chrome, Microsoft Edge or Playwright's
   Chromium. Recording the pages and the `live` tests need the engines, which cloud sessions
   cannot reach. The maintainer runs this task in a local session (`/next-task M3-17`). A cloud

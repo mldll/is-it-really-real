@@ -1,6 +1,6 @@
 # M3-08: [MAINTAINER] Live validation on published out-of-context cases
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [MAINTAINER]
 - Depends on: M3-07, M3-05; the run also waits for M3-12 and M3-13 (maintainer, 2026-11-02)
   and M3-18 (maintainer, 2026-11-03)
@@ -149,22 +149,71 @@ Changing thresholds (a rules change for the next milestone kickoff, with these n
   - Step 1 (smoke test) passes on that `main`. The local helper was saved again from the
     appendix (it gained the `tone` column).
 
+- Run decisions (2026-11-04):
+  - Engine searches by Claude in Chrome in the maintainer's browser, uploading the run's upload
+    copy; Yandex not searched (needs a VPN). For Bing and Lens, whose result views list no
+    picture addresses, each page's picture was picked by hand; from C3 on by ORB feature
+    matching alone, so that genuine copies `match.py` cannot class are still listed (in C1's
+    Lens file and C2 they were picked with `match.py`, which can drop such pages).
+  - API mode skipped: the maintainer's Cloud Vision key did not work; no TinEye key.
+  - The maintainer allowed Claude sessions to process the private V2 video locally (it stays
+    off public access).
+  - Cases whose named copy was not citable were still run to the verdict with engine copies;
+    the named copy's page date was added as `read` evidence where the page states one.
+  - The run's findings are added to the backlog now (B-105 to B-111) rather than at the
+    milestone close, so that M4-00 and M3-19 can read them with their numbers.
+
 ## Outcome
+
+Run on 2026-11-04 by the maintainer with a local Claude session, on `main` at `3d92972`
+(M3-12, M3-13 and M3-18 merged); results in `docs/dev/validation/M3-08-validate-provenance.md`.
+
+- Six cases, Windows: five `OUT_OF_CONTEXT` (through `EARLIER_COPY`) and one `UNVERIFIED`, each
+  checked by eye by the maintainer. Four of the five rest on copies the engines found and the
+  Wayback Machine archived before the claim, not on the copy the fact-check names: those were not archived as
+  image bytes (7 of 9), not fetched (`robots.txt`), or not classed as the same picture.
+- No unrelated picture reached a pixel class; no candidate was `edited`.
+- M3-18's fallbacks carried two cases (area resampling for a small screenshot; the tone map for
+  copies of a darker or washed-out rendering). Its safeguards rejected two genuine named copies
+  in another case (the ORB spread rule; a non-linear rendering).
+- Linux replay: the same verdicts wherever the cache holds the same answers. Feature matching
+  differs between the Windows and Linux builds of OpenCV 4.14.0 (PSNR up to 1.3 dB, one class
+  change).
+- B-070 keyframes: fails. A phone video panning across five scenes gets 4 keyframes (one first,
+  three fill), covering 2 scenes; scene detection never fires on pans.
+- B-057 IPTC: every term is listed under the skill's spelling; `minorHumanEdits` is retired.
+- API mode and step 5 (`LOCAL_EDIT` risk) were not run.
 
 ## Follow-ups
 
-- Runbook review (2026-11-02, first round): all blocking and non-blocking findings were applied
-  to the runbook before merge.
-- Runbook review (2026-11-02, second round, with M3-12 to M3-14 planned): two blocking findings
-  in the M3-13 spec (a copy listed twice must not count as a tie for B-101; the B-100 guard
-  must not depend on the `LOCAL_EDIT` tag, which B-102 can withhold) and the non-blocking ones
-  were applied before merge. Notes for M3-12 (record defaults, evidence-auditor run) are in
-  its PR.
-- After the run (M4-00): decide B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 with
-  the step 2.9 numbers (one ADR); also whether a fetched image cited directly as a file should
-  count with its candidate (M3-13 leaves it apart).
-- Before the run: re-run the `windows` workflow on the `main` that has M3-12, M3-13, M3-18 and
-  the key-fragment test fix, and link it in the runbook (done 2026-11-04, see the runbook's
-  "Windows check").
-- For M4-00, with the run's numbers: the spread rule (`SUPPORT_CELLS`) and the linear tone
-  map, measured on the case above (two genuine copies `different`).
+- Runbook reviews (2026-11-02, two rounds): all findings applied before merge; notes for M3-12
+  are in its PR.
+- Done before the run: the `windows` workflow on the `main` with M3-12, M3-13, M3-18 and the
+  key-fragment test fix ([run 25](https://github.com/mldll/is-it-really-real/actions/runs/41818109094), green).
+- By M3-17: M3-19 [ARCH] (new task). Browser-mode hits from Bing's "pages with this image" and
+  Lens's "exact matches" carry a page address but no picture address, and `fetch.py` downloads
+  only given picture addresses, so such hits cannot be matched (this run picked each page's
+  picture by hand). Decide how a page-only hit gets its picture before the parsers are built.
+- By M3-16 (local machine, browser mode): re-check the facts marked "(snippet)" in
+  `docs/DATA-SOURCES.md` (not re-checked here); B-111 the Bing upload address.
+- By M4-00 (with this run's numbers, one kickoff spec):
+  - B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 (step 2.9 table), and whether a
+    fetched image cited directly as a file counts with its candidate (M3-13 leaves it apart);
+  - thresholds and M3-18's safeguards: the spread rule (`SUPPORT_CELLS`) and the linear tone
+    map on the C3 named copies; engine copies of the same photo classed `different` (results
+    "Thresholds");
+  - B-105 keyframes on pans (B-070 failed); B-106 cross-platform ORB results (with M3-12's
+    Linux margin); B-107 B-101 ties between one picture's http and https addresses; B-109
+    offline replays; B-110 IPTC terms;
+  - the `LOCAL_EDIT` risk (step 5, not run: no edited case with a fetchable original): find a
+    case or decide to measure it on synthetic copies;
+  - API mode (not run: the Cloud Vision key did not work, no TinEye key): decide whether to buy
+    a TinEye key to confirm M3-05's open points (the `x-api-key` header, the field names, an
+    empty multipart body with `image_url`) and re-record both engines' fixtures, or to leave
+    them unverified and say so in `docs/DATA-SOURCES.md`;
+  - M3-11's open check that `validation_status` holds no success codes: none of the M3-08
+    subjects has C2PA, so it needs C2PA files with ingredients.
+- By any (the task that adds tests reading them): commit `irr-runs/recordings/cdx/` as fixtures
+  (`tests/fixtures/http/README.md`, "Recording").
+- By any: M3-02's visible-text limits were not measured on real pages (the run only quoted dates
+  from page text, all found); B-108 `firstseen.py`'s summary wording.
