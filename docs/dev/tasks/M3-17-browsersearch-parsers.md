@@ -1,9 +1,11 @@
 # M3-17: Bing and Google Lens parsers on recorded result pages
 
-- Status: ready
+- Status: blocked
+- Blocked by: M3-21 [ARCH] (neither engine's exact-match view can be read as ADR-0019 section 2
+  specifies; see "Findings of the first recording attempt")
 - Tags: none
 - Depends on: M3-15, M3-19 (ADR-0020: a hit that names only a page is matched through its
-  page's own pictures), M3-20 (`web_common.keep` drops engine-hosted image URLs)
+  page's own pictures), M3-20 (`web_common.keep` drops engine-hosted image URLs), M3-21
 - Environment: a local machine with network and Google Chrome, Microsoft Edge or Playwright's
   Chromium. Recording the pages and the `live` tests need the engines, which cloud sessions
   cannot reach. The maintainer runs this task in a local session (`/next-task M3-17`). A cloud
@@ -93,6 +95,76 @@ In `irr_common/engines/bing_web.py` and `lens_web.py`:
 ## Out of scope
 
 Other engines; `SKILL.md` (M6-01).
+
+## Findings of the first recording attempt (2026-11-04)
+
+A local session (Windows 11, Chrome 156.0.8078.80, Playwright 1.64.0, visible window) ran the
+ADR-0019 flow by hand with Playwright on two `images.nasa.gov` pictures (AS17-148-22727 "The
+Blue Marble", iss035e014466), with the maintainer solving the verification challenges. No parser
+was written: the result views this spec names cannot be read, and the maintainer decided on
+2026-11-04 to settle that in M3-21 [ARCH] first. The saved pages and the exploration script are
+kept on the maintainer's machine in `validation-media/M3-17/` (git-ignored; they hold session
+values and, on Google's verification page, the machine's IP address).
+
+### What blocks the parsers
+
+1. **Bing "Pages with this image" sits behind a verification page.** In 4 of 4 automated runs,
+   clicking the tab (`...&vsa=3`) led to `...&vsa=3&ajf=60`, a Cloudflare Turnstile page
+   ("One last step", `<div class="captcha">`). After the maintainer solved it, Bing showed a plain
+   web search for its own caption of the picture (`q=Earth From Space`: sen.com, earthsky.org,
+   ...) without the visual-search tabs, not the pages with this image. Opening the Overview URL
+   again after that also redirected (`rdr=1`) to the text search. A parser must never read that
+   page as results.
+2. **Bing's default view is "Overview",** whose grid is visual matches (`FORM=VSMAGC`), not the
+   same picture. It loads without a challenge. Each tile is an `<a m="{...}">` whose JSON holds
+   the page (`purl`), the site (`dm`), the title (`t`) and, inside `url`, the picture's own
+   address (`mediaurl=`): 40 tiles on the Blue Marble page.
+3. **Lens "Exact matches" names no page.** Every result is `<a href="/goto?url=<token>">` with a
+   title, a date, the picture's size and the site's name; the page holds no destination address
+   in any form. A token resolves without cookies (`GET https://www.google.com/goto?url=...` gave
+   302 to `ria.ru/...`), but Google's robots.txt has `Disallow: /goto?`. M3-08, run by hand in a
+   person's browser, reported page addresses in this view; whether a person's own profile gets
+   direct links was not checked.
+4. **Lens's default view ("All") mixes visually similar pictures.** It loads after the same
+   challenge. Each tile carries `data-im`, a JSON array with Google's thumbnail, the picture's
+   own address and size, and under key `2003` the page address and title: 20 tiles in rendered
+   attributes on the Blue Marble page, more in script data.
+
+### Facts for the parsers, whatever M3-21 decides
+
+1. **Lens file input.** The page's first `input[type=file]` belongs to the search box's
+   attachment ("AI mode"): setting the file there uploads it to
+   `lensfrontend-pa.clients6.google.com/v1/crupload` and no search opens. The Lens dialog's input
+   is `input[type=file][name=encoded_image]` (the third). `BrowserSession.set_file` needs a
+   selector per adapter (for example a `FILE_INPUT` constant); "the page's first
+   `input[type=file]`" (ADR-0019 section 4, step 2) is wrong for Lens.
+2. **Lens address and language.** `https://lens.google.com/` redirects to
+   `https://www.google.com/?olud` (the Lens dialog over the Google home page). The interface
+   follows the network's location (Ukrainian on the maintainer's network, `hl=uk`): "Exact
+   matches" is "Точна відповідність", "All" is "Усі", "Visual matches" is "Візуальні збіги".
+3. **Google verification.** In 3 of 3 runs the search went to
+   `https://www.google.com/sorry/index?continue=...` (reCAPTCHA, "unusual traffic") right after
+   the upload. That page shows the machine's IP address and the time, so a committed fixture of it
+   must be synthetic or have them removed.
+4. **Bing address and views.** `https://www.bing.com/visualsearch` redirects to
+   `https://explore.microsoft.com/en-us/bing/visual-search/`; its file input posts to
+   `https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIVSP...` (a top-level
+   `POST`), which redirects to `https://www.bing.com/search?q=<caption>&bcid=...&FORM=SBIVSP`.
+   The views are links `a > div.vs_tab` ("Overview" `vsa=1`, "Visual Matches" `vsa=2`, "Pages
+   with this image" `vsa=3`); the active one has `aria-current="page"`.
+5. **Bing and the persistent profile.** In 3 of 3 runs, a second upload from a profile that had
+   already searched once ended on `https://www.bing.com/images?FORM=SBIVSP` (the Images home page,
+   no results); a fresh profile worked in 6 of 6 runs. One upload from
+   `https://www.bing.com/images` (`#sb_fileinput`, posting to `/images/kblob`), also from a used
+   profile, opened no result page either. This bears on ADR-0019 section 3 (a persistent profile
+   by default).
+6. **Page sizes.** Bing Overview about 1.1 MB, Lens "All" about 4.1 MB (thumbnails as `data:`
+   URIs), Lens "Exact matches" about 1.7 MB: the Lens default view is close to the 5 MiB
+   `MAX_PAGE_BYTES` above which nothing is saved.
+7. **Flow.** M3-15's follow-up for Lens `page_state` (`unknown` unless the matches view is
+   active) cannot work with `run_search` as written: it clicks `MATCHES_VIEW` only when the state
+   is `results`. A state for "a results page in another view" (or an equivalent) is needed for
+   any view click.
 
 ## Decisions
 
