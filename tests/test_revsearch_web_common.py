@@ -4,7 +4,7 @@
 import base64
 
 import pytest
-from irr_common.engines import Hit
+from irr_common.engines import Hit, bing_web, lens_web
 from irr_common.engines.web_common import collect, keep, resolve, unwrap_redirect
 
 
@@ -95,3 +95,33 @@ def test_collect_gathers_elements_text_and_children_and_skips_scripts() -> None:
     assert first.text == "First bold"
     assert [c.tag for c in first.children] == ["a", "img"]
     assert found[-1].text == "outside"
+
+
+# --- ADR-0020 section 4 (M3-20, AC12): engine thumbnails are not image URLs ------------------
+
+
+@pytest.mark.parametrize(
+    ("thumbnail", "own"),
+    [
+        ("https://tse1.mm.bing.net/th?id=OIP.abc&pid=Api", bing_web.OWN_DOMAINS),
+        (
+            "https://encrypted-tbn0.gstatic.com/images?q=tbn:abc",
+            lens_web.OWN_DOMAINS,
+        ),
+    ],
+    ids=["bing", "lens"],
+)
+def test_keep_turns_an_engine_thumbnail_into_a_page_only_hit(
+    thumbnail: str, own: frozenset[str]
+) -> None:
+    hits = [
+        hit("https://news-a.org/flood", thumbnail, "A"),
+        hit("https://site-b.net/p", "https://img.site-b.net/b.jpg", "B"),  # another domain: kept
+        hit(None, thumbnail),  # neither URL left: dropped
+        hit("https://news-a.org/flood", None, "A again"),  # equal after cleaning: dropped
+    ]
+    kept = keep(hits, own, limit=10)
+    assert [(h.page_url, h.image_url) for h in kept] == [
+        ("https://news-a.org/flood", None),
+        ("https://site-b.net/p", "https://img.site-b.net/b.jpg"),
+    ]

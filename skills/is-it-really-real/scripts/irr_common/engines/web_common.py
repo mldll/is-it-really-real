@@ -87,15 +87,26 @@ def resolve(base_url: str, href: str) -> str:
 
 
 def keep(hits: list[Hit], own_domains: frozenset[str], limit: int) -> list[Hit]:
-    """`hits` with redirect links unwrapped, results whose page is on one of the engine's own
-    registrable domains dropped, duplicates of (page URL, image URL) dropped, page order kept,
-    at most `limit`."""
+    """`hits` with redirect links unwrapped, cleaned and deduplicated, page order kept, at most
+    `limit`.
+
+    A result whose page is on one of the engine's own registrable domains is dropped. An image
+    URL on one of them (the engine's thumbnail) becomes null and the hit keeps its page URL
+    (ADR-0020 section 4): a thumbnail is small, hosted under the engine and never archived as
+    the page's picture, so it could give no `EARLIER_COPY`, and with it the page's own pictures
+    would not be fetched. A hit left with neither URL is dropped. Duplicates of (page URL,
+    image URL) are dropped after cleaning.
+    """
     kept: list[Hit] = []
     seen: set[tuple[str | None, str | None]] = set()
     for hit in hits:
         page = unwrap_redirect(hit.page_url) if hit.page_url else None
         image = unwrap_redirect(hit.image_url) if hit.image_url else None
         if page is not None and _registrable(page) in own_domains:
+            continue
+        if image is not None and _registrable(image) in own_domains:
+            image = None
+        if page is None and image is None:
             continue
         if (page, image) in seen:
             continue

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from irr_common.envelope import InputRef
 from irr_common.fetch_model import CandidateRef
 
-MAX_MATCH_CANDIDATES = 200  # candidates compared per call (task M3-03)
+MAX_MATCH_CANDIDATES = 400  # rows compared per call (M3-03; 400 since ADR-0020 section 2)
 
 MatchClass = Literal[
     "identical",
@@ -108,6 +108,25 @@ class MatchCandidate(BaseModel):
     alignment: Alignment | None
     local_difference: LocalDifference | None
     flat: bool
+    page_image_index: int | None = None  # a page picture's position in its page's image_urls
+
+
+PageReason = Literal["no_image_urls", "not_requested", "below_floor", "not_fetched"]
+
+
+class PageWithoutPicture(BaseModel):
+    """A page-only candidate of one fetch output that has no compared row (ADR-0020 section 2),
+    with the first reason that applies: the page names no picture (`no_image_urls`), none was
+    requested (`not_requested`), its pictures were under the size floor (`below_floor`), or none
+    was fetched as an image (`not_fetched`). It says the page was not compared, not that it
+    does not show the picture."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    candidate: CandidateRef
+    fetch: InputRef
+    page_url: str
+    reason: PageReason
 
 
 class MatchResult(BaseModel):
@@ -120,3 +139,7 @@ class MatchResult(BaseModel):
     candidates: Annotated[list[MatchCandidate], Field(max_length=MAX_MATCH_CANDIDATES)]
     thresholds: dict[str, float]
     tools: dict[str, str]
+    # Sorted by fetch path, then by the candidate ID's number (ADR-0020 section 2).
+    pages_without_picture: Annotated[
+        list[PageWithoutPicture], Field(max_length=MAX_MATCH_CANDIDATES)
+    ] = []

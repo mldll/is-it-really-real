@@ -1,6 +1,6 @@
 # M3-20: `fetch.py` downloads the pictures of page-only candidates; `match.py` lists pages without a picture (ADR-0020)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M3-19 (ADR-0020, accepted 2026-11-04)
 - Environment: any (offline tests only; cloud sessions can run it)
@@ -211,6 +211,71 @@ Deduplication by (page URL, image URL) uses the cleaned values. The docstring sa
 
 ## Decisions
 
+- **Item order.** Phase-2 items join the phase-1 items and the whole list keeps the existing
+  sort (requested URL, candidate ID), with `page_image_index` as the last key (null first), so
+  `FetchResult`'s "sorted by requested URL and candidate" holds and replays give the same
+  order. The rounds decide only which pictures are requested and in what order (the network
+  log shows the rounds).
+- **`run_fetch(page_pictures=None)`** is the function's default: no second phase and no
+  `page-pictures=` line in the default output name, which is exactly the earlier behaviour for
+  `--url` calls and for callers that build requests themselves (tests, the `ooc-0001`
+  recordings generator). `fetch.py --candidates` passes `--page-pictures` (default 4) and
+  records it in `params`.
+- **The decoded size** is carried out of `Fetcher._image` in a private `_size` field that
+  `Fetcher.fetch` pops into `Fetcher.sizes` (by URL), so it never reaches the item. Downloaded
+  bytes per URL are kept in `Fetcher.downloaded`; the budget counts only URLs fetched (not
+  reused) in the second phase, as the spec says.
+- **The byte budget counts every body read**, not only kept ones: an error body by its length,
+  and a body over the size limit without a declared length by the limit (it was read that far
+  before it was refused). Without this, 200 hostile picture URLs could transfer 200 x 25 MiB
+  (review finding).
+- **`Request.image`** marks a candidate's own image URL (`candidate_requests`), so a candidate
+  that names only an image URL is never page-only in `fetch.py`, also when that URL answers
+  with HTML (review finding). `match.py` keeps the existing `_page_urls` rule (a page item with
+  `found_on` null), which such an HTML answer satisfies: that candidate can then appear in
+  `pages_without_picture`, consistent with the origins `_page_urls` and `_candidate_page` give
+  (Follow-ups).
+- **The summary's page-only count** counts candidates that got page pictures or the budget note;
+  a page-only candidate whose page names no picture (or only `.svg`/`.ico`) is counted by
+  `match.py` in `pages_without_picture` instead.
+- **`--page-pictures` is range-checked only for `--candidates` calls**; `--url` ignores it.
+- **`match.py` exits 2** when more than 400 pages without a picture are listed (the model's
+  limit), as it does for more than 400 rows.
+- **A `too_small` item** keeps `final_url`, `status`, `content_type` and `kind` `image`; its
+  `body`, `sha1_base32`, statements and notes are emptied.
+- **`match.py` reuse** caches `None` for an undecodable body too, so a second row with the same
+  undecodable bytes is not decoded again; `run_match(reuse=False)` exists for the equality test.
+- **`candidate_sources`** gains an optional `missing` list it fills with
+  `pages_without_picture` per fetch output (each output once), so the fetch envelopes are read
+  once; the list is sorted in `run_match`.
+- **Tests** for `fetch.py` and `match.py` live in a new `tests/test_page_pictures.py` (one module
+  for ADR-0020) rather than in `tests/test_fetch.py` and `tests/test_match.py`; AC7 and AC13 are
+  in `tests/test_provenance_end_to_end.py` (its `Copy` gains `page_only` and `inline`), AC12 in
+  `tests/test_revsearch_web_common.py` and `tests/test_browsersearch.py`. The group of AC7 is
+  read from `board.py rank --json`, where the two items form one `schema:irr.match/1` group.
+- **`claim.sh` could not claim this task** (exit 1, "not an unchecked task"): under
+  `set -o pipefail`, `grep -q` exits at the first match and `git show` dies of SIGPIPE (141),
+  now that `PLAN.md` is 43 KB. The claim was made with a patched copy; the fix is a separate
+  `fix/claim-sigpipe` PR.
+
 ## Outcome
 
+`fetch.py --candidates` fetches up to `--page-pictures K` (default 4) of the pictures a
+page-only candidate's page names, in rounds across pages, with the size floor (`too_small`), the
+per-page (2K), per-call (200 items) and byte (200 MiB) budgets and the budget note.
+`irr.fetch/1` gains `too_small`, `page_image_index`, the note and `MAX_ITEMS` 300. `match.py`
+reports every page picture as a row with `page_image_index`, lists `pages_without_picture`
+with a reason, and compares each body once per call; `irr.match/1` gains both fields and
+`MAX_MATCH_CANDIDATES` 400. `web_common.keep` turns engine thumbnails into page-only hits. No
+evidence rule changed: page pictures resolve to their page's origin and count once per group.
+
 ## Follow-ups
+
+- An image-only candidate whose image URL answers with HTML counts as having a page in
+  `match.py` (`_page_urls`) and `irr_common/gates/fetch.py` (`_candidate_page`), and can be
+  listed in `pages_without_picture`; tagging the request role in `irr.fetch/1` would settle it
+  for both (with B-096, M4-00).
+- AC11 checks an old `irr.fetch/1` record by model validation only; `firstseen.py` was run on a
+  rewritten old `irr.match/1` record whose fetch record has the new field.
+- AC5 relies on page pictures sharing `Fetcher.fetch` for the throttle, size limit and cache; no
+  page-picture-specific test of each.
