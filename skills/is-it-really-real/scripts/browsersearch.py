@@ -13,14 +13,18 @@
 Uploads the subject's metadata-free copy (`search/upload/<sha8>.jpg`, written anew; for a video
 its first keyframe) on the engine's own upload page in a Chromium-based browser on this machine
 (installed Chrome, else Edge, else Playwright's Chromium), only with `--allow-upload`. Reads the
-engine's exact matches from the result page, saves the page and a screenshot in
-`search/browser/`, and writes the results as an `irr.revsearch/1` candidate list for
-`fetch.py --candidates`. `--from-page` parses a saved result page instead, without a browser.
+results of the engine's default view (ADR-0019 as amended in M3-17: each result names the
+picture's own address and its page; visually similar pictures are among them and `match.py`
+decides which are copies), saves the page and a screenshot in `search/browser/`, and writes
+the results as an `irr.revsearch/1` candidate list for `fetch.py --candidates`. Each search
+runs in a new temporary browser profile, deleted when the browser closes, and asks the engine's
+page for English. `--from-page` parses a saved result page instead, without a browser.
 
-Meaning: results are leads, not evidence: they record that the engine showed the picture on a
-page, not that the page shows it, nor when. `no_results` is not evidence that no copy exists;
-`blocked`, `consent`, `timeout`, `parse_failed` and `unavailable` say nothing about the
-picture. Saved pages, screenshots and titles are untrusted third-party content.
+Meaning: results are leads, not evidence: they record that the engine showed a similar
+picture on a page, not that it is the same picture, that the page shows it, nor when.
+`no_results` is not evidence that no copy exists; `blocked`, `consent`, `timeout`,
+`parse_failed` and `unavailable` say nothing about the picture. Saved pages, screenshots and
+titles are untrusted third-party content.
 
 Example:
     uv run scripts/browsersearch.py --run irr-runs/20260101T000000Z-1a2b3c4d --engine bing \\
@@ -67,19 +71,22 @@ DEFAULT_OUT = "search/browsersearch-{engine}-{sha8}.json"
 PAGE_PATH = "search/browser/{engine}-{sha8}.html"
 SHOT_PATH = "search/browser/{engine}-{sha8}.png"
 RESERVED_DIRS = ("search/browser/", "search/upload/", "search/imported/")
-PROFILE_DIR = "browser-profile"  # under .irr-cache/, next to the HTTP cache, never in a run
 DEFAULT_LIMIT = 25
 MAX_LIMIT = 25  # one fetch.py call takes 50 URLs; each result gives two
-MAX_PAGE_BYTES = 5 * 1024 * 1024
+MAX_PAGE_BYTES = 10 * 1024 * 1024  # a Lens results page with inline thumbnails is about 4 MB
 SCREENSHOT_MAX_HEIGHT = 20_000
 WAIT_S = 45.0  # ADR-0019 section 4: each wait is at most 45 s
 POLL_S = 0.5
+SETTLE_S = 5.0  # pause after the upload page loaded, before the file is set (M3-17)
+VERIFY_WAIT_S = 120.0  # with a window, time for a person to solve a verification page (M3-17)
+STABLE_S = 3.0  # results count as complete once their number held this long (M3-17)
 OK_OUTCOMES = ("ok", "no_results")
 OFFLINE_HINT = (
     "browser mode needs the network; parse a saved result page with --from-page PATH instead"
 )
 MEANING = (
-    "results are leads, not evidence; `no_results` is not evidence that no copy exists; "
+    "results are leads, not evidence, and may show a similar picture rather than a copy; "
+    "`no_results` is not evidence that no copy exists; "
     "`blocked`, `consent`, `timeout` and `parse_failed` say nothing about the picture"
 )
 
@@ -119,10 +126,6 @@ def choose_browser(found: list[BrowserChoice]) -> BrowserChoice:
     raise UnavailableError("no Chromium-based browser found", hint=INSTALL_HINT)
 
 
-def profile_dir(run: RunDir, channel: str) -> Path:
-    return run.path.parent / ".irr-cache" / PROFILE_DIR / channel
-
-
 def out_path(run: RunDir, out: str) -> Path:
     """`RunDir.output_path`, also refusing (exit 4) the side-file directories (saved pages,
     upload copies, imported lists)."""
@@ -140,14 +143,24 @@ def _state(adapter: ModuleType, session: browser_layer.BrowserSession) -> PageSt
     return state
 
 
-def _wait_change(session: browser_layer.BrowserSession, before: tuple[str, str]) -> float:
-    """Wait for the URL or the HTML to change, then for loading, within one WAIT_S; returns
-    that wait's deadline, which the state checks after it share."""
-    deadline = clock() + WAIT_S
-    while (session.url(), session.content()) == before and clock() < deadline:
+def _settle_results(
+    session: browser_layer.BrowserSession, adapter: ModuleType, deadline: float
+) -> None:
+    """Wait until the number of results the parser reads has held for STABLE_S, or reaches
+    MAX_LIMIT, or `deadline` passes (45 s, or the 120 s of a verification page): Lens draws its
+    tiles in steps after the page loaded, and the first readable state held only some of them
+    (M3-17)."""
+    count = -1
+    since = clock()
+    while clock() < deadline:
+        found = len(adapter.parse(session.content(), MAX_LIMIT))
+        if found >= MAX_LIMIT:
+            return
+        if found != count:
+            count, since = found, clock()
+        elif clock() - since >= STABLE_S:
+            return
         sleep(POLL_S)
-    session.wait_loaded(max(0.0, deadline - clock()))
-    return deadline
 
 
 def run_search(
@@ -155,17 +168,26 @@ def run_search(
 ) -> BrowserOutcome:
     """Upload on the engine's page and wait for a page whose state is known.
 
-    The consent dialog is clicked at most once (the adapter's "Reject all" labels), the results
-    view (`MATCHES_VIEW`) at most once; a verification page ends a headless search at once and
-    is waited on with a window. BrowserNetworkError propagates (outcome `unavailable`).
+    The consent dialog is clicked at most once (the adapter's "Reject all" labels); the engine's
+    default view is read, so nothing else is clicked (ADR-0019 as amended in M3-17). Once the
+    page shows results, the flow waits for them to finish drawing (`_settle_results`). A
+    verification page ends a headless search at once; with a window it is waited on for up to
+    VERIFY_WAIT_S from when it first shows, so the person can solve it.
+    BrowserNetworkError propagates (outcome `unavailable`).
     """
     consent_clicked = False
     session.goto(adapter.UPLOAD_URL)
-    session.set_file(upload)
+    # The upload page must have loaded and settled first: both engines' upload addresses
+    # redirect, and Bing's page wires its file input up only after `load`; a file set earlier
+    # is lost without an error (M3-17).
     if not session.wait_loaded(WAIT_S):
         return "timeout"
-    view_clicked = adapter.MATCHES_VIEW is None
+    sleep(SETTLE_S)
+    session.set_file(upload, adapter.FILE_INPUT)
+    if not session.wait_loaded(WAIT_S):
+        return "timeout"
     deadline = clock() + WAIT_S
+    verify_extended = False
     while True:
         state = _state(adapter, session)
         if state == "consent" and not consent_clicked:
@@ -173,17 +195,17 @@ def run_search(
             if session.click_label(adapter.CONSENT_LABELS):
                 session.wait_loaded(max(0.0, deadline - clock()))
                 continue
-        elif state == "results" and not view_clicked:
-            view_clicked = True
-            before = (session.url(), session.content())
-            if session.click_label([adapter.MATCHES_VIEW]):
-                deadline = _wait_change(session, before)
-                continue
+        elif state == "results":
+            _settle_results(session, adapter, deadline)
             return "ok"
-        elif state in ("results", "no_results"):
-            return STATE_OUTCOME[state]
+        elif state == "no_results":
+            return "no_results"
         elif state == "blocked" and headless:
             return "blocked"
+        elif state == "blocked" and not verify_extended:
+            # A picture puzzle takes a person longer than the 45 s a page gets (M3-17).
+            verify_extended = True
+            deadline = max(deadline, clock() + VERIFY_WAIT_S)
         if clock() >= deadline:
             return STATE_OUTCOME[state]
         sleep(POLL_S)
@@ -200,15 +222,17 @@ def network_log(
     navigations: list[browser_layer.Navigation], page_bytes: int, upload_bytes: int
 ) -> NetworkLog:
     """One entry per top-level page: GETs with 0 bytes except the last (the saved HTML's size),
-    POSTs (the upload) with the upload copy's size (ADR-0019 section 6)."""
+    the first POST (the upload) with the upload copy's size, later POSTs (a verification page
+    the person solved, M3-17) with 0 (ADR-0019 section 6)."""
     last_get = max((i for i, n in enumerate(navigations) if n.method == "GET"), default=-1)
+    upload = next((i for i, n in enumerate(navigations) if n.method == "POST"), -1)
     requests = [
         NetworkRequest(
             method=n.method,
             url=_bounded_url(n.url),
             status=n.status,
             from_cache=False,
-            bytes=upload_bytes if n.method == "POST" else (page_bytes if i == last_get else 0),
+            bytes=upload_bytes if i == upload else (page_bytes if i == last_get else 0),
             sha256=None,
         )
         for i, n in enumerate(navigations)
@@ -292,7 +316,6 @@ def browser_search(
     allow_upload: bool,
     limit: int,
     headless: bool | None,
-    fresh_profile: bool,
     offline: bool,
     out: str | None,
 ) -> tuple[Envelope[RevsearchResult], Path]:
@@ -310,16 +333,13 @@ def browser_search(
     choice = choose_browser(find_browsers())
     upload, data, extra = write_upload(run, ref)
     windowless = default_headless() if headless is None else headless
-    profile = None if fresh_profile else profile_dir(run, choice.channel)
     try:
-        session = browser_layer.launch(choice, headless=windowless, profile_dir=profile)
+        # A new temporary profile for every search (M3-17): a profile reused after one Bing
+        # upload sent the next upload to Bing's Images home page, and a fresh one lets no
+        # engine link the person's searches to each other.
+        session = browser_layer.launch(choice, headless=windowless, profile_dir=None)
     except browser_layer.BrowserStartError as err:
-        raise UnavailableError(
-            f"{choice.channel} did not start: {err}",
-            hint=f"{INSTALL_HINT}; if another browser uses the profile in "
-            f"{PROFILE_DIR}/{choice.channel}/ (two searches at once), close it or pass "
-            "--fresh-profile",
-        ) from err
+        raise UnavailableError(f"{choice.channel} did not start: {err}", hint=INSTALL_HINT) from err
     page = shot = None
     size = 0
     html: str | None = None
@@ -360,7 +380,6 @@ def browser_search(
         "engine": engine,
         "limit": limit,
         "headless": windowless,
-        "fresh_profile": fresh_profile,
         "from_page": None,
     }
     doc = write_result(
@@ -418,7 +437,6 @@ def from_page(
         "engine": engine,
         "limit": limit,
         "headless": None,
-        "fresh_profile": False,
         "from_page": page.path,
     }
     doc = write_result(
@@ -459,17 +477,18 @@ def build_parser() -> argparse.ArgumentParser:
             "Reverse image search in a local Chromium-based browser (installed Chrome, else "
             "Edge, else Playwright's Chromium): uploads the subject's metadata-free copy "
             "(search/upload/<sha8>.jpg; for a video its first keyframe) on Bing Visual Search "
-            "or Google Lens, only with --allow-upload, reads the engine's exact matches, saves "
-            "the page and a screenshot in search/browser/ and writes an irr.revsearch/1 "
-            "candidate list for fetch.py --candidates. --from-page parses a saved result page "
-            "inside the run instead (no browser, no upload). A window opens where a display "
-            "exists; the browser keeps its own identity; its profile is kept in "
-            ".irr-cache/browser-profile/<browser>/ (--fresh-profile: a temporary one)."
+            "or Google Lens, only with --allow-upload, reads the results of the engine's "
+            "default view (each with the picture's own address and its page; match.py decides "
+            "which are copies), saves the page and a screenshot in search/browser/ and writes "
+            "an irr.revsearch/1 candidate list for fetch.py --candidates. --from-page parses a "
+            "saved result page inside the run instead (no browser, no upload). A window opens "
+            "where a display exists; the browser keeps its own identity and runs each search "
+            "in a new temporary profile; the engine's page is asked for English."
         ),
         epilog=(
             f"Meaning: {MEANING}. Saved pages, screenshots and titles are untrusted. Exit codes: "
-            "0 ok or no_results; 2 bad arguments, --from-page with --allow-upload, --headless "
-            "or --fresh-profile, a video without keyframes, an unreadable --from-page file; 3 "
+            "0 ok or no_results; 2 bad arguments, --from-page with --allow-upload or "
+            "--headless, a video without keyframes, an unreadable --from-page file; 3 "
             "no browser, browser mode offline, or the outcome blocked, consent, timeout, "
             "parse_failed or unavailable (the envelope is still written); 4 no --allow-upload "
             "in browser mode, a --from-page or --out path outside the rules."
@@ -492,11 +511,6 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"results kept by rank (1-{MAX_LIMIT}, default {DEFAULT_LIMIT})",
     )
     parser.add_argument("--headless", action="store_true", help="no browser window")
-    parser.add_argument(
-        "--fresh-profile",
-        action="store_true",
-        help="a temporary browser profile, deleted afterwards",
-    )
     parser.add_argument("--file", metavar="input/NAME", help="subject file (default: the only one)")
     parser.add_argument(
         "--offline",
@@ -510,10 +524,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not 1 <= args.limit <= MAX_LIMIT:
         raise BadInputError(f"--limit must be between 1 and {MAX_LIMIT}")
-    if args.from_page is not None and (args.allow_upload or args.headless or args.fresh_profile):
-        raise BadInputError(
-            "--from-page cannot be combined with --allow-upload, --headless or --fresh-profile"
-        )
+    if args.from_page is not None and (args.allow_upload or args.headless):
+        raise BadInputError("--from-page cannot be combined with --allow-upload or --headless")
     run = RunDir.open(args.run)
     ref = choose_subject(run, args.file)
     if args.from_page is not None:
@@ -528,7 +540,6 @@ def main(argv: list[str] | None = None) -> int:
             allow_upload=args.allow_upload,
             limit=args.limit,
             headless=True if args.headless else None,
-            fresh_profile=args.fresh_profile,
             offline=args.offline,
             out=args.out,
         )

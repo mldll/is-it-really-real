@@ -80,8 +80,8 @@ class FakeSession:
         self._show(0)
         return self.screens[0].status
 
-    def set_file(self, path: Path) -> None:
-        self.calls.append(("set_file", path))
+    def set_file(self, path: Path, selector: str) -> None:
+        self.calls.append(("set_file", (path, selector)))
         self.uploaded = path.read_bytes()
         if self.fail == "set_file":
             raise BrowserNetworkError("net::ERR_CONNECTION_RESET")
@@ -171,15 +171,19 @@ def harness(
     h = Harness(RunDir.open(target))
     monkeypatch.setitem(browsersearch.ADAPTERS, "bing", fake_web)
     monkeypatch.setitem(browsersearch.ADAPTERS, "google-lens", fake_web)
-    monkeypatch.setattr(fake_web, "MATCHES_VIEW", None)
     monkeypatch.setattr(browsersearch, "find_browsers", lambda: list(h.browsers))
     monkeypatch.setattr(browser_layer, "launch", h.launch)
     monkeypatch.setattr(browsersearch, "WAIT_S", 0.2)
     monkeypatch.setattr(browsersearch, "POLL_S", 0.01)
+    monkeypatch.setattr(browsersearch, "SETTLE_S", 0.0)
+    monkeypatch.setattr(browsersearch, "STABLE_S", 0.03)
+    monkeypatch.setattr(browsersearch, "VERIFY_WAIT_S", 0.4)
     real_sleep = browsersearch.sleep
 
     def sleep(seconds: float) -> None:
         h.sleeps.append(seconds)
+        if h.session is not None:
+            h.session.calls.append(("sleep", seconds))  # so tests can check the order
         real_sleep(seconds)
 
     monkeypatch.setattr(browsersearch, "sleep", sleep)
@@ -325,13 +329,13 @@ def test_outcomes_and_exit_codes_each_with_an_envelope(
     if outcome == "consent":
         assert session.count("click_label") == 1  # one click, then the dialog stayed
     if outcome == "blocked" and flags:
-        assert harness.sleeps == []  # headless: ends at once
+        assert harness.sleeps == [0.0]  # headless: only the settle pause, then ends at once
     if outcome == "blocked" and not flags:
-        assert harness.sleeps  # visible: waited for the person
+        assert len(harness.sleeps) > 1  # visible: waited for the person
 
 
-def test_html_over_5_mib_is_not_saved_and_is_parse_failed(harness: Harness, capsys: Any) -> None:
-    big = Screen(page("results", HITS, filler="x" * (5 * 1024 * 1024)), "https://s.example.com/r")
+def test_html_over_10_mib_is_not_saved_and_is_parse_failed(harness: Harness, capsys: Any) -> None:
+    big = Screen(page("results", HITS, filler="x" * (10 * 1024 * 1024)), "https://s.example.com/r")
     harness.play(UPLOAD, big)
     code, _, _ = search(harness, capsys)
     assert code == ExitCode.UNAVAILABLE
@@ -365,73 +369,134 @@ def test_one_consent_click_then_results_is_ok(harness: Harness, capsys: Any) -> 
     assert clicks == [fake_web.CONSENT_LABELS]
 
 
-# --- AC5: results view -----------------------------------------------------------------------
+# --- AC5: the default view (M3-17) ----------------------------------------------------------
 
 
-def test_the_matches_view_is_clicked_once_and_its_page_is_read(
-    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(fake_web, "MATCHES_VIEW", "Exact matches")
-    first = results(hits=HITS[:1], buttons=("Exact matches",))
-    exact = Screen(page("results", HITS[3:]), "https://search.example.com/results?tab=exact")
-    session = harness.play(UPLOAD, first, exact)
-    code, _, err = search(harness, capsys)
-    assert code == 0, err
-    clicks = [args for call, args in session.calls if call == "click_label"]
-    assert clicks == [("Exact matches",)]
-    assert [c.page_url for c in result(harness).candidates] == ["https://site-c.com/p"]
-
-
-@dataclass
-class LaggingSession(FakeSession):
-    """After a click the old page stays for `lag` more reads, as a page drawn by script."""
-
-    lag: int = 0
-    old: str | None = None
-
-    def click_label(self, labels: Sequence[str]) -> bool:
-        before = self.content()
-        clicked = super().click_label(labels)
-        if clicked:
-            self.old, self.lag = before, 3
-        return clicked
-
-    def content(self) -> str:
-        if self.lag and self.old is not None:
-            self.lag -= 1
-            return self.old
-        return super().content()
-
-
-def test_the_flow_waits_for_the_clicked_view_to_change(
-    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(fake_web, "MATCHES_VIEW", "Exact matches")
-    first = results(hits=HITS[:1], buttons=("Exact matches",))
-    exact = Screen(page("results", HITS[3:]), "https://search.example.com/results?id=1")
-    harness.session = LaggingSession([UPLOAD, first, exact])
-    code, _, err = search(harness, capsys)
-    assert code == 0, err
-    assert harness.sleeps  # waited for the change
-    assert [c.page_url for c in result(harness).candidates] == ["https://site-c.com/p"]
-
-
-def test_without_the_view_label_the_page_as_shown_is_used(
-    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(fake_web, "MATCHES_VIEW", "Exact matches")
-    session = harness.play(UPLOAD, results(hits=HITS[:1]))
-    code, _, err = search(harness, capsys)
-    assert code == 0, err
-    assert session.count("click_label") == 1
-    assert [c.page_url for c in result(harness).candidates] == ["https://news-a.org/flood"]
-
-
-def test_with_no_matches_view_nothing_is_clicked(harness: Harness, capsys: Any) -> None:
-    session = harness.play(UPLOAD, results(buttons=("Exact matches",)))
+def test_nothing_but_consent_is_ever_clicked(harness: Harness, capsys: Any) -> None:
+    session = harness.play(UPLOAD, results(buttons=("Exact matches", "Pages with this image")))
     code, _, err = search(harness, capsys)
     assert code == 0, err
     assert session.count("click_label") == 0
+
+
+def test_the_file_goes_to_the_engines_input_after_the_upload_page_loaded(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fake_web, "FILE_INPUT", "input[name=encoded_image]")
+    monkeypatch.setattr(browsersearch, "SETTLE_S", 0.05)
+    session = harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert session.calls[1:3] == [("wait_loaded", browsersearch.WAIT_S), ("sleep", 0.05)]
+    assert [call for call, _ in session.calls][:4] == ["goto", "wait_loaded", "sleep", "set_file"]
+    selectors = [args[1] for call, args in session.calls if call == "set_file"]
+    assert selectors == ["input[name=encoded_image]"]
+
+
+def test_an_upload_page_that_does_not_load_is_timeout_without_upload(
+    harness: Harness, capsys: Any
+) -> None:
+    session = harness.play(UPLOAD, results(), loaded=False)
+    code, _, _ = search(harness, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert result(harness).browser.outcome == "timeout"  # type: ignore[union-attr]
+    assert session.count("set_file") == 0
+
+
+@dataclass
+class GrowingSession(FakeSession):
+    """The results page shows one more hit on each read, as Lens draws its tiles in steps."""
+
+    reads: int = 0
+
+    def content(self) -> str:
+        html = super().content()
+        if self.index == len(self.screens) - 1:
+            self.reads += 1
+            return page("results", HITS[: min(self.reads, len(HITS))])
+        return html
+
+
+def test_results_are_read_once_they_stop_growing(harness: Harness, capsys: Any) -> None:
+    harness.session = GrowingSession([UPLOAD, results()])
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    pages = [c.page_url for c in result(harness).candidates]
+    assert pages == ["https://news-a.org/flood", "https://blog-b.net/post", "https://site-c.com/p"]
+
+
+def test_results_reaching_the_limit_are_read_at_once(harness: Harness, capsys: Any) -> None:
+    many = [(f"https://site-{i}.org/p", None, f"T{i}") for i in range(30)]
+    harness.play(UPLOAD, results(hits=many))
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert harness.sleeps == [0.0]  # only the settle pause before the upload: no re-reading
+    assert len(result(harness).candidates) == 25
+
+
+@dataclass
+class FlickeringSession(FakeSession):
+    """The results page alternates between one and two hits on every read, so its count never
+    holds."""
+
+    reads: int = 0
+
+    def content(self) -> str:
+        html = super().content()
+        if self.index == len(self.screens) - 1:
+            self.reads += 1
+            return page("results", HITS[: 1 + self.reads % 2])
+        return html
+
+
+def test_results_that_never_settle_are_read_at_the_deadline(harness: Harness, capsys: Any) -> None:
+    session = FlickeringSession([UPLOAD, results()])
+    harness.session = session
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert result(harness).browser.outcome == "ok"  # type: ignore[union-attr]
+    assert session.reads > 5  # re-read until the 0.2 s deadline, then used the page as shown
+
+
+@dataclass
+class SolvedLaterSession(FakeSession):
+    """The verification page stays for `wait_reads` reads, then the results page shows."""
+
+    wait_reads: int = 0
+
+    def content(self) -> str:
+        html = super().content()
+        if html == BLOCKED.html and self.wait_reads > 0:
+            self.wait_reads -= 1
+            if self.wait_reads == 0:
+                self._show((self.index or 0) + 1)
+        return html
+
+
+def test_a_person_gets_longer_than_one_wait_to_solve_a_verification_page(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = iter(range(10_000))  # each reading of the clock is one second later
+    monkeypatch.setattr(browsersearch, "clock", lambda: float(next(clock)))
+    monkeypatch.setattr(browsersearch, "WAIT_S", 45.0)
+    monkeypatch.setattr(browsersearch, "VERIFY_WAIT_S", 120.0)
+    harness.session = SolvedLaterSession([UPLOAD, BLOCKED, results()], wait_reads=60)
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    assert result(harness).browser.outcome == "ok"  # type: ignore[union-attr]
+
+
+def test_a_verification_page_not_solved_in_time_is_blocked(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = iter(range(10_000))
+    monkeypatch.setattr(browsersearch, "clock", lambda: float(next(clock)))
+    monkeypatch.setattr(browsersearch, "WAIT_S", 45.0)
+    monkeypatch.setattr(browsersearch, "VERIFY_WAIT_S", 120.0)
+    harness.session = SolvedLaterSession([UPLOAD, BLOCKED, results()], wait_reads=200)
+    code, _, _ = search(harness, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert result(harness).browser.outcome == "blocked"  # type: ignore[union-attr]
 
 
 # --- AC6, AC7: saved files and network -------------------------------------------------------
@@ -481,25 +546,37 @@ def test_no_post_entry_when_the_browser_does_not_report_it(harness: Harness, cap
     assert [r["method"] for r in output(harness)["network"]["requests"]] == ["GET", "GET"]
 
 
+def test_only_the_upload_post_counts_the_upload_bytes() -> None:
+    """A solved verification page is a second POST (M3-17: Google's `/sorry/index`); it sent no
+    copy of the picture."""
+    navs = [
+        Navigation("GET", "https://www.google.com/?olud&hl=en", 200),
+        Navigation("POST", "https://lens.google.com/v3/upload", 303),
+        Navigation("GET", "https://www.google.com/sorry/index?continue=x", 429),
+        Navigation("POST", "https://www.google.com/sorry/index", 302),
+        Navigation("GET", "https://www.google.com/search?vsrid=1", 200),
+    ]
+    log = browsersearch.network_log(navs, page_bytes=900, upload_bytes=4321)
+    assert [(r.method, r.bytes) for r in log.requests] == [
+        ("GET", 0), ("POST", 4321), ("GET", 0), ("POST", 0), ("GET", 900),
+    ]  # fmt: skip
+
+
 # --- AC8: profile ----------------------------------------------------------------------------
 
 
-def test_the_profile_is_kept_next_to_the_cache(harness: Harness, capsys: Any) -> None:
+def test_every_search_uses_a_temporary_profile(harness: Harness, capsys: Any) -> None:
     harness.play(UPLOAD, results())
     code, _, err = search(harness, capsys)
     assert code == 0, err
-    expected = harness.run.path.parent / ".irr-cache" / "browser-profile" / "chrome"
-    assert harness.launches[0]["profile_dir"] == expected
-    assert output(harness)["params"]["fresh_profile"] is False
-
-
-def test_a_fresh_profile_leaves_no_profile_folder(harness: Harness, capsys: Any) -> None:
-    harness.play(UPLOAD, results())
-    code, _, err = search(harness, capsys, "--fresh-profile")
-    assert code == 0, err
     assert harness.launches[0]["profile_dir"] is None
     assert not (harness.run.path.parent / ".irr-cache" / "browser-profile").exists()
-    assert output(harness)["params"]["fresh_profile"] is True
+    assert "fresh_profile" not in output(harness)["params"]
+
+
+def test_fresh_profile_is_no_longer_an_option(harness: Harness, capsys: Any) -> None:
+    code, _, _ = search(harness, capsys, "--fresh-profile")
+    assert code == ExitCode.BAD_INPUT
 
 
 # --- AC9: candidates -------------------------------------------------------------------------
@@ -694,7 +771,7 @@ def test_a_missing_from_page_file_is_exit_2(harness: Harness, capsys: Any) -> No
     assert code == ExitCode.BAD_INPUT
 
 
-@pytest.mark.parametrize("flag", ["--allow-upload", "--headless", "--fresh-profile"])
+@pytest.mark.parametrize("flag", ["--allow-upload", "--headless"])
 def test_from_page_with_a_browser_flag_is_exit_2(harness: Harness, capsys: Any, flag: str) -> None:
     rel = saved_page(harness, page("results", HITS))
     code, _, _ = from_page(harness, capsys, rel, flag)
@@ -757,7 +834,8 @@ def test_help_says_what_results_do_not_mean(capsys: Any) -> None:
         browsersearch.build_parser().parse_args(["--help"])
     text = " ".join(capsys.readouterr().out.split())
     assert (
-        "results are leads, not evidence; `no_results` is not evidence that no copy exists; "
+        "results are leads, not evidence, and may show a similar picture rather than a copy; "
+        "`no_results` is not evidence that no copy exists; "
         "`blocked`, `consent`, `timeout` and `parse_failed` say nothing about the picture"
     ) in text
     assert "--allow-upload" in text
@@ -787,7 +865,7 @@ def test_the_guard_stops_a_real_launch_from_main(
     monkeypatch.setattr(browsersearch, "find_browsers", lambda: found)
     with pytest.raises(AssertionError, match="real browser"):
         browsersearch.main(["--run", str(target), "--engine", "bing", "--allow-upload",
-                            "--headless", "--fresh-profile"])  # fmt: skip
+                            "--headless"])  # fmt: skip
 
 
 def test_the_guard_also_stops_playwright_itself() -> None:
