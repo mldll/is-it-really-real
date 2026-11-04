@@ -155,8 +155,31 @@ No test starts a real browser except those marked `live`:
 - **Fake adapter.** `tests/fixtures/fake_web.py` has the interface of an engine adapter
   (`bing_web.py`, `lens_web.py`): `page_state` reads `<meta name="fake-state">` and `parse` reads
   `<a class="hit">` links through `engines/web_common.py`; `page(...)` writes such pages. Tests
-  put it in `browsersearch.ADAPTERS` for both engines. The real parsers are tested on trimmed
-  recorded pages from M3-17.
+  put it in `browsersearch.ADAPTERS` for both engines. The flow's waits (`WAIT_S`, `POLL_S`,
+  `SETTLE_S`, `STABLE_S`, `VERIFY_WAIT_S`) and `clock` are module attributes the tests shorten
+  or replace.
+- **Real parsers on recorded pages.** `tests/test_revsearch_web_parsers.py` reads the trimmed
+  result pages in `tests/fixtures/browser/<engine>/` (README there: pictures, licences, dates,
+  browser, parser versions) and small synthetic pages for edge cases. The expected first results
+  of each recorded page are written from its screenshot. A test checks every fixture: at most
+  200 KiB, no script but the named Lens results block, no `on*=` attributes, no session or
+  tracking parameters, no IP address and no location derived from it (Google's footer). Two `live` tests run one real search per engine
+  (`uv run pytest -m live tests/test_revsearch_web_parsers.py`, a visible window; solve a
+  verification page if one shows).
+
+**Recording pages again** when a live search ends `parse_failed` (the engine changed its page):
+
+1. Create a run with a public-domain picture (`board.py init --run irr-runs/<id> --subject
+   PICTURE --context x`) and run `browsersearch.py --run irr-runs/<id> --engine ENGINE
+   --allow-upload` on a machine with a display; solve a verification page if one shows. The
+   page is saved in `search/browser/<engine>-<sha8>.html`, with a screenshot.
+2. Change the parser until it reads the saved page, and bump its version (`PARSER`).
+3. Trim it: `uv run python scripts/dev/trim_result_page.py ENGINE SAVED.html
+   tests/fixtures/browser/ENGINE/results-NAME.html` (writes nothing unless the trimmed page
+   gives the same state and hits and stays within 200 KiB). Read the result for anything that
+   names the machine, the network or the person before committing it.
+4. Write the expected first results in the test from the screenshot, and update the fixtures
+   README.
 - **Fake Playwright.** `tests/test_browser_session.py` replaces `sync_playwright` (over the
   guard, one test at a time) with an object that records the launch options and raises
   Playwright errors on demand, so the real `launch` and session code run without a browser:

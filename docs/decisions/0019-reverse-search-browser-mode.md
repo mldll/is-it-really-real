@@ -3,6 +3,11 @@
 - Status: accepted
 - Approved: maintainer, 2026-11-03 (M3-14 review)
 - Amended by: ADR-0020 (2026-11-04, section 5: no engine thumbnail as an image URL)
+- Amended: 2026-11-05 (M3-17, decided by the maintainer in the M3-17 session after the first
+  recordings): the engines' default views are read instead of their exact-match views; every
+  search uses a temporary profile; the engine's page is asked for English; the upload input is
+  named per engine; saved pages up to 10 MiB; a person gets up to 120 s for a verification page
+  (sections 1-6, "M3-17 amendment" below)
 - Date: 2026-11-03
 - Supersedes: ADR-0014 decision 2 (no browser automation)
 - Amends: ADR-0014 decision 1 (manual mode stays available but is no longer the default)
@@ -47,6 +52,58 @@ Facts and constraints that shape the design (checked 2026-11-02 and 2026-11-03,
 
 ## Decision
 
+### M3-17 amendment (2026-11-05)
+
+The first recordings (M3-17 spec, "Findings of the first recording attempt") showed that an
+automated browser cannot read the views section 2 named:
+
+- Bing's "Pages with this image" showed a verification page every time, and once a person solved
+  it Bing showed a text search for its own caption of the picture instead of the pages.
+- Lens's "Exact matches" links every result to `google.com/goto?url=<token>` and names no page;
+  resolving the tokens would mean up to 25 more automated requests to a path Google's
+  robots.txt disallows (`Disallow: /goto?`).
+
+The maintainer decided (2026-11-05):
+
+1. **The default view is read** (section 2): Bing's "Overview" tiles and Lens's "All" tiles.
+   Each tile names the page and the picture's own address, so most candidates carry a picture
+   that `fetch.py` downloads directly. Visually similar pictures are among them; `match.py`
+   decides which are copies, as for every lead (ADR-0014 decision 5). Nothing but the consent
+   button is clicked: `MATCHES_VIEW` and the view click of section 4 are removed.
+2. **Every search runs in a new temporary profile**, deleted when the browser closes
+   (section 3). A profile reused after one Bing upload sent the next upload to Bing's Images home
+   page (3 of 3 runs; a fresh profile worked 6 of 6), and a temporary profile lets no engine link
+   the person's searches to each other. `--fresh-profile` is removed (section 1); the consent
+   choice is not kept, and the consent click makes it again each time.
+3. **Saved pages up to 10 MiB** (section 4, step 6): a Lens results page with its inline
+   thumbnails was 4.1 MB.
+4. **The engine's page is asked for English through its start address** (`UPLOAD_URL`: Lens
+   `https://www.google.com/?olud&hl=en`, the Lens dialog that `lens.google.com` redirects to,
+   which drops `hl`; Bing `https://www.bing.com/visualsearch?setlang=en`). This is a parameter
+   of the page, not of the browser: its identity (section 3) is unchanged. The parsers recognise
+   pages by their structure, never by their wording, so a page that ignores the parameter is
+   still read; only the consent click depends on a label, and `CONSENT_LABELS` are English. A
+   consent dialog in another language ends `consent`, and the next provider takes over.
+
+Found while recording, and decided in the same session:
+
+- **Upload input per engine** (section 4, step 2): the first `input[type=file]` on Google's page
+  belongs to the search box and opens no Lens search; each adapter names its input
+  (`FILE_INPUT`).
+- **Waiting before the upload**: the upload page must have loaded and then settled for 5 s
+  (`SETTLE_S`) before the file is set. Both start addresses redirect, and Bing's page wires up
+  its input only after `load`; a file set earlier is lost without an error.
+- **Waiting for all results**: once the state is `results`, the flow re-reads the page until
+  the number of results has held for 3 s (`STABLE_S`), reaches 25, or the wait's deadline
+  passes. Lens
+  draws its tiles in steps, and the first readable state held only some of them.
+- **Verification pages** (section 4, step 5): with a visible window, the first time a
+  verification page shows the wait extends to 120 s from that moment (`VERIFY_WAIT_S`): a
+  picture puzzle took a person longer than 45 s. Headless searches still end at once.
+- **No `no_results`** (section 5): every upload, random noise included, got visual matches on
+  both engines, so no markup for "nothing found" is known. A page without readable tiles stays
+  `unknown` and ends `parse_failed` rather than claiming that nothing was found.
+
 ### 1. A new script, `browsersearch.py`
 
 One job: search one engine with the subject's picture in a local browser and write the
@@ -56,7 +113,7 @@ this script only (PEP 723) and the other scripts stay light.
 
 ```
 browsersearch.py --run DIR --engine {bing,google-lens} --allow-upload
-                 [--limit N] [--headless] [--fresh-profile] [--file input/NAME] [--out PATH]
+                 [--limit N] [--headless] [--file input/NAME] [--out PATH]
 browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
                  [--limit N] [--file input/NAME] [--out PATH]
 ```
@@ -72,7 +129,8 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
   then gives `parse_failed`). This is the offline replay used by tests and by the Linux replay
   of validation runbooks, and it needs no `--allow-upload`.
 - **Exclusive flags:** `--from-page` cannot be combined with `--allow-upload`, `--headless` or
-  `--fresh-profile` (exit 2).
+  `--fresh-profile` (exit 2). (M3-17 amendment: `--fresh-profile` is removed; every search
+  uses a temporary profile.)
 - **Offline:** browser mode needs the network. Under `--offline` or `IRR_OFFLINE=1` it exits 3
   before starting a browser, with the hint to use `--from-page`. `--from-page` works offline.
 
@@ -80,9 +138,11 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
 
 - **Included:** `bing` (Bing Visual Search) and `google-lens` (Google Lens). Both accept an
   upload without an account.
-- **What is read:** from each, only the results that show the same picture on a page: Bing's
-  "pages including this image", Lens's "exact matches". Visually similar pictures are not read,
-  as for Cloud Vision in API mode (M3-05).
+- **What is read** (M3-17 amendment): the results of each engine's default view after the
+  upload, Bing's "Overview" and Lens's "All", each with its page and, where the result names it,
+  the picture's own address. Visually similar pictures are among them; `match.py` decides which
+  are copies. (Originally: only Bing's "pages including this image" and Lens's "exact matches",
+  which an automated browser cannot read.)
 - **Not included:**
   - Yandex: parked (I-006); `yandex.com` did not answer from the maintainer's network on
     2026-11-02;
@@ -109,10 +169,10 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
   person can watch what is uploaded and searched.
 - **Identity.** The browser keeps its own user agent and settings: no option changes how it
   identifies itself, and the script sets no proxy (the system's settings apply).
-- **Profile.** A persistent profile per browser in `.irr-cache/browser-profile/<channel>/` (next
-  to the HTTP cache, never inside a run), so a consent choice made once is kept. A persistent
-  profile also lets an engine link the person's searches to each other. `--fresh-profile` uses a
-  temporary profile that is deleted when the browser closes.
+- **Profile** (M3-17 amendment). Every search runs in a new temporary profile, deleted when
+  the browser closes, so no engine can link the person's searches to each other. (Originally a
+  persistent profile in `.irr-cache/browser-profile/<channel>/`, with `--fresh-profile` for a
+  temporary one; a reused profile broke Bing's second upload.)
 - **Downloads.** Downloads are off (`accept_downloads=False`).
 
 ### 4. One search
@@ -121,8 +181,9 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
    (`search/upload/<sha8>.jpg`, metadata-free, `irr_common.media`; for a video, its first
    keyframe, so `intake.py` must have run). A file already at that path is never uploaded as it
    is.
-2. **Upload.** Open the engine's upload page (`UPLOAD_URL`) and set the copy on the page's
-   first `input[type=file]`.
+2. **Upload.** Open the engine's upload page (`UPLOAD_URL`), wait for it to load and then
+   5 s more, and set the copy on the engine's upload input (`FILE_INPUT`; M3-17 amendment:
+   originally the page's first `input[type=file]`, which on Google's page is another one).
 3. **Consent dialog.** On a consent dialog, click the engine's "Reject all" button, found by the
    adapter's fixed labels, once. This declines optional cookies on the person's behalf, the
    choice that shares the least. If the dialog cannot be passed, the outcome is `consent`.
@@ -132,22 +193,21 @@ browsersearch.py --run DIR --engine {bing,google-lens} --from-page PATH
    - **State.** Then check the page's state (section 5) every 500 ms, for at most 45 s, until it
      is not `unknown`. If it stays `unknown`, the outcome is `parse_failed`: a page loaded, but
      the parser does not recognise it.
-   - **Exact matches.** When the adapter names a results view (`MATCHES_VIEW`, the label of
-     Lens's "Exact matches" tab) and the state is `results`, click it once. Then wait for the
-     URL or the HTML to change, and for loading, at most 45 s, before checking the state again.
-     If the label is not on the page (`click_label` returns false), the page as shown is used.
-     This is the only navigation after the upload.
+   - **All results** (M3-17 amendment). Once the state is `results`, re-read the page until
+     the number of results has held for 3 s, reaches 25, or the wait's deadline passes. No view is
+     clicked (originally Lens's "Exact matches" tab, `MATCHES_VIEW`).
    - **What is saved.** In both `timeout` and `parse_failed`, the page and screenshot are saved
      as far as the browser can give them.
 5. **Verification page.** On a verification page (a CAPTCHA, an "unusual traffic" notice), a
    headless search ends at once with the outcome `blocked`. With a visible window the script
-   keeps waiting within the same 45 s, so the person at the machine may solve it. The script
+   keeps waiting, so the person at the machine may solve it: up to 120 s from when it first
+   shows (M3-17 amendment; originally within the same 45 s). The script
    neither solves it nor works around it, and if it is still there at the end the outcome is
    `blocked`.
 6. **Save, parse, close.**
    - Save the result page's rendered HTML (`page.content()`) as
-     `search/browser/<engine>-<sha8>.html`. Above 5 MiB nothing is saved and the outcome is
-     `parse_failed`.
+     `search/browser/<engine>-<sha8>.html`. Above 10 MiB (M3-17 amendment; originally 5 MiB)
+     nothing is saved and the outcome is `parse_failed`.
    - Save a full-page screenshot as `search/browser/<engine>-<sha8>.png`, at most 20,000 px
      tall.
    - Parse the saved HTML (section 5), then close the browser.
@@ -161,16 +221,17 @@ subject.
   `irr_common/engines/lens_web.py`. Each uses the standard library's `html.parser` only and
   imports neither Playwright nor Pillow.
 - **`page_state(html)`** returns `results`, `no_results`, `blocked`, `consent` or `unknown`. It
-  decides from the HTML alone, so a saved page gives the same answer live and on replay. A
-  results page that shows no exact match is `no_results`.
+  decides from the HTML's structure alone, never its wording, so a saved page gives the same
+  answer live and on replay, in any interface language. (M3-17 amendment: the parsers never
+  answer `no_results`, since no engine showed a page without matches; see above.)
 - **`parse(html, limit)`** returns `Hit`s (`irr_common/engines/__init__.py`, as in API mode) in
   page order, deduplicated by (page URL, image URL), at most `limit`.
   - Relative links are resolved against the engine's fixed `BASE_URL`.
   - The engine's own redirect links are unwrapped to their target: Bing `/ck/a` (`u` parameter),
     Google `/url` (`q` or `url` parameter).
   - Results whose page is on one of the engine's own domains (`OWN_DOMAINS`) are dropped.
-- **Constants** per module: `PARSER`, `UPLOAD_URL`, `BASE_URL`, `OWN_DOMAINS`, `CONSENT_LABELS`
-  and `MATCHES_VIEW` (a label, or None).
+- **Constants** per module: `PARSER`, `UPLOAD_URL`, `BASE_URL`, `FILE_INPUT`, `OWN_DOMAINS` and
+  `CONSENT_LABELS` (M3-17 amendment: `FILE_INPUT` added, `MATCHES_VIEW` removed).
 - **Versions.** Each parser has a version string (`bing-web/1`, `lens-web/1`), written to the
   envelope and bumped whenever the parser changes.
 - **`parse_failed`.** A loaded page whose state stays `unknown` (section 4, step 4) gives the
@@ -201,11 +262,13 @@ the schema stays major 1.
 - **Inputs:** the subject, the upload copy (browser mode) or the saved page (`--from-page`), and
   for a video the keyframes record. The fetch, match and firstseen outputs downstream then trace
   to the subject.
-- **`params`:** engine, limit, headless, fresh profile, from page.
+- **`params`:** engine, limit, headless, from page (M3-17 amendment: "fresh profile" removed).
 - **`network`:** one entry per top-level page the browser opened: method `GET`, URL, status
   where the browser reports one, `from_cache` false, and `bytes` the size of the HTML saved for
   the final page (0 for the others). The upload is listed too when the browser reports its
   request: method `POST`, the URL, its status, and `bytes` the size of the upload copy.
+  (M3-17 amendment: only the first `POST` is the upload and carries the upload copy's size;
+  a later one, such as a verification page the person solved, has 0 bytes.)
 
 ### 7. Exit codes
 

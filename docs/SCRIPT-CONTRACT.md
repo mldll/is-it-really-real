@@ -124,8 +124,9 @@ Playwright.
 - Subprocesses: argument lists, `shutil.which`, timeouts, never `shell=True`.
 - No model or LLM API calls.
 - `browsersearch.py` only: the engines' own scripts run inside the browser it drives. The
-  browser is isolated from the run (downloads off, profile in `.irr-cache/browser-profile/`,
-  never inside a run), and nothing it downloads is executed by the skill (ADR-0019 section 8).
+  browser is isolated from the run (downloads off, a temporary profile for each search that is
+  deleted when the browser closes, never inside a run), and nothing it downloads is executed by
+  the skill (ADR-0019 section 8, as amended in M3-17).
 
 ## 10. Tests
 

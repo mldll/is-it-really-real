@@ -18,8 +18,8 @@ PARSER = "fake-web/1"
 UPLOAD_URL = "https://search.example.com/upload"
 BASE_URL = "https://search.example.com/"
 OWN_DOMAINS = frozenset({"example.com"})
+FILE_INPUT = "input[type=file]"
 CONSENT_LABELS: tuple[str, ...] = ("Reject all",)
-MATCHES_VIEW: str | None = None  # tests set "Exact matches"
 
 PageState = Literal["results", "no_results", "blocked", "consent", "unknown"]
 STATES = ("results", "no_results", "blocked", "consent")

@@ -108,8 +108,8 @@ irr-runs/<run-id>/
   EVIDENCE-RULES sections 4 and 7): a hand-written or edited envelope counts for nothing.
 - Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
 - The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete). `browsersearch.py`
-  keeps one browser profile per browser in `.irr-cache/browser-profile/<channel>/` (consent
-  choices; never inside a run; `--fresh-profile` uses a temporary one, ADR-0019 section 3).
+  runs each search in a temporary browser profile that is deleted when the browser closes
+  (ADR-0019 section 3, as amended in M3-17); no profile is kept.
 
 ## Code layout
 
@@ -136,7 +136,7 @@ skills/is-it-really-real/
       revsearch_common.py    # subject choice, metadata-free upload copy, URL normalising, candidates from hits (M3-15)
       browser_find.py        # finds Chrome, Edge or Playwright's Chromium without starting it; stdlib and tools.py (M3-15)
       browser.py             # BrowserSession protocol and its Playwright implementation; the only Playwright import (M3-15)
-      engines/               # reverse search adapters: tineye.py, vision.py through http.py (M3-05); web_common.py, bing_web.py, lens_web.py for browser mode (M3-15; parsers M3-17)
+      engines/               # reverse search adapters: tineye.py, vision.py through http.py (M3-05); web_common.py, bing_web.py, lens_web.py for browser mode (M3-15; parsers on recorded pages M3-17)
       intake_model.py        # intake result models, pydantic only (board loads them via gates) (M2)
       untrusted.py           # strict patterns and bounded untrusted text for file strings (M2-02)
       tools.py               # bounded subprocesses (timeout, output limit, tree kill), install hints (M2-02)
@@ -189,7 +189,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done |
 | `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision) (ADR-0014) | API mode only (opt-in upload) | M3 | done (manual mode M3-01; API mode M3-05) |
-| `browsersearch.py` | Reverse image search in a local Chromium-based browser (Playwright): uploads the metadata-free copy to Bing Visual Search or Google Lens behind `--allow-upload`, saves the result page and a screenshot, writes the exact matches as `irr.revsearch/1` candidates; `--from-page` parses a saved page offline (ADR-0019) | yes, through the browser (opt-in upload) | M3 | core done (M3-15); parsers M3-17 |
+| `browsersearch.py` | Reverse image search in a local Chromium-based browser (Playwright): uploads the metadata-free copy to Bing Visual Search or Google Lens behind `--allow-upload`, saves the result page and a screenshot, writes the results of the engine's default view (page and picture address per result; `match.py` decides which are copies) as `irr.revsearch/1` candidates; `--from-page` parses a saved page offline (ADR-0019 as amended in M3-17) | yes, through the browser (opt-in upload) | M3 | done (M3-15, M3-17) |
 | `fetch.py` | Fetch pages and images safely (robots.txt, limits, no private addresses): raw body, visible text, stated dates, credits, AI statements, image metadata; for a candidate that names only a page, up to `--page-pictures K` (default 4) of the pictures its page names, under a size floor and per-call budgets (`irr.fetch/1`, ADR-0015, ADR-0020) | yes | M3 | done |
 | `match.py` | Compare the subject (or each keyframe) with every fetched candidate image: identical, recompressed, resized, crop, edited (with a difference mask), near_duplicate, different, undecodable; every page picture is a row (`page_image_index`), page-only candidates without a compared row are listed with a reason (`pages_without_picture`), one body compared once per call (`irr.match/1`, ADR-0016, ADR-0020) | no | M3 | done |
 | `firstseen.py` | Date the match candidates with Wayback captures of the exact image bytes (CDX digest; availability API fallback for pages), page captures and declared dates; pick the earliest whole-subject copy with its credits and AI statements (`irr.firstseen/1`, ADR-0016) | yes | M3 | done |

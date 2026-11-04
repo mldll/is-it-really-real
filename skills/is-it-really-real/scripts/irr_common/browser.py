@@ -50,8 +50,9 @@ class BrowserSession(Protocol):
         page cannot be reached."""
         ...
 
-    def set_file(self, path: Path) -> None:
-        """Set `path` on the page's first `input[type=file]`."""
+    def set_file(self, path: Path, selector: str) -> None:
+        """Set `path` on the first element `selector` (CSS) finds: the engine's own upload
+        input (`FILE_INPUT`; on Google's page the first `input[type=file]` is another one)."""
         ...
 
     def click_label(self, labels: Sequence[str]) -> bool:
@@ -127,11 +128,11 @@ class _PlaywrightSession:
             raise BrowserNetworkError(_first_line(err)) from err
         return None if response is None else int(response.status)
 
-    def set_file(self, path: Path) -> None:
+    def set_file(self, path: Path, selector: str) -> None:
         from playwright.sync_api import Error
 
         try:
-            self._page.locator("input[type=file]").first.set_input_files(
+            self._page.locator(selector).first.set_input_files(
                 str(path), timeout=NAVIGATION_TIMEOUT_S * 1000
             )
         except Error as err:

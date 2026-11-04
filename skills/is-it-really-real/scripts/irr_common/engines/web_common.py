@@ -82,8 +82,11 @@ def unwrap_redirect(url: str) -> str:
 
 
 def resolve(base_url: str, href: str) -> str:
-    """`href` made absolute against `base_url` (a relative link on a saved page)."""
-    return urljoin(base_url, href.strip())
+    """`href` made absolute against `base_url` (a relative link on a saved page), with spaces
+    written as `%20`: an engine's embedded data can hold a picture address with literal
+    spaces, which no domain check could read, so an engine-hosted picture would pass `keep`
+    (M3-17)."""
+    return urljoin(base_url, href.strip()).replace(" ", "%20")
 
 
 def keep(hits: list[Hit], own_domains: frozenset[str], limit: int) -> list[Hit]:

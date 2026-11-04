@@ -78,6 +78,7 @@ class FakePage:
     html: str = "<html></html>"
     size: tuple[int, int] = (1280, 900)
     files: list[str] = field(default_factory=list)
+    selectors: list[str] = field(default_factory=list)
     clicked: list[str] = field(default_factory=list)
     shots: list[dict[str, Any]] = field(default_factory=list)
     handlers: dict[str, Callable[[Any], None]] = field(default_factory=dict)
@@ -99,6 +100,7 @@ class FakePage:
         return response
 
     def locator(self, selector: str) -> FakeLocator:
+        self.selectors.append(selector)
         return FakeLocator(self, "file")
 
     def get_by_role(self, role: str, name: str, exact: bool) -> FakeLocator:
@@ -194,7 +196,7 @@ def test_chromium_gets_no_channel(fake: FakePlaywright) -> None:
 
 
 def test_a_temporary_profile_is_deleted_on_close(fake: FakePlaywright) -> None:
-    """AC8: with --fresh-profile no profile folder remains afterwards."""
+    """AC8: a temporary profile (every search since M3-17) leaves no folder afterwards."""
     session = REAL_LAUNCH(CHROME, headless=True, profile_dir=None)
     temp = Path(fake.launches[0][0])
     assert fake.profile_seen == [True]
@@ -243,7 +245,11 @@ def test_navigations_are_main_frame_navigation_responses(
     ("method", "call", "error"),
     [
         ("goto", lambda s: s.goto("https://x.example/"), "net::ERR_NAME_NOT_RESOLVED"),
-        ("set_input_files", lambda s: s.set_file(Path("u.jpg")), "Timeout 45000ms exceeded"),
+        (
+            "set_input_files",
+            lambda s: s.set_file(Path("u.jpg"), "input[type=file]"),
+            "Timeout 45000ms exceeded",
+        ),
         ("click", lambda s: s.click_label(["Reject all"]), "Target page has been closed"),
         ("content", lambda s: s.content(), "Target page, context or browser has been closed"),
         ("evaluate", lambda s: s.screenshot(Path("p.png"), 20000), "Target closed"),
@@ -289,8 +295,9 @@ def test_click_label_clicks_the_first_visible_match(fake: FakePlaywright, sessio
 
 
 def test_set_file_sets_the_upload(fake: FakePlaywright, session: Any, tmp_path: Path) -> None:
-    session.set_file(tmp_path / "u.jpg")
+    session.set_file(tmp_path / "u.jpg", "input[name=encoded_image]")
     assert fake.page.files == [str(tmp_path / "u.jpg")]
+    assert fake.page.selectors == ["input[name=encoded_image]"]
 
 
 @pytest.mark.parametrize(
