@@ -2,15 +2,15 @@
 
 - Status: ready
 - Tags: none
-- Depends on: M3-15, M3-19 (how a hit that names only a page gets its picture; M3-19 may
-  change this task's acceptance criteria)
+- Depends on: M3-15, M3-19 (ADR-0020: a hit that names only a page is matched through its
+  page's own pictures), M3-20 (`web_common.keep` drops engine-hosted image URLs)
 - Environment: a local machine with network and Google Chrome, Microsoft Edge or Playwright's
   Chromium. Recording the pages and the `live` tests need the engines, which cloud sessions
   cannot reach. The maintainer runs this task in a local session (`/next-task M3-17`). A cloud
   session that selects it sets `Status: blocked` and `Blocked by: needs a local machine` and
   stops; the maintainer frees the claim (`docs/dev/WORKFLOW.md`, "Stale claims").
-- Read first: ADR-0019 sections 2, 4 and 5, M3-15's outcome, `irr_common/engines/web_common.py`,
-  `docs/TESTING.md`
+- Read first: ADR-0019 sections 2, 4 and 5, ADR-0020 section 4, M3-15's outcome,
+  `irr_common/engines/web_common.py`, `docs/TESTING.md`
 
 ## Goal
 
@@ -66,7 +66,10 @@ In `irr_common/engines/bing_web.py` and `lens_web.py`:
 
 1. **Parsing.** On each recorded result page, `page_state` is `results`, and `parse` returns the
    page's results in page order:
-   - with page URLs, and image URLs where the page gives them;
+   - with page URLs, and image URLs only where the result names the picture's own address
+     off the engine's domains. An engine thumbnail (Bing `tse*.mm.bing.net`, Lens
+     `encrypted-tbn*.gstatic.com`) is never an image URL, and such a hit is page-only
+     (ADR-0020 section 4). `fetch.py` then fetches the page's own pictures (M3-20);
    - unwrapped from the engine's redirect links;
    - without the engine's own domains;
    - deduplicated and normalised.
@@ -76,7 +79,9 @@ In `irr_common/engines/bing_web.py` and `lens_web.py`:
    the engine showed none) give `no_results`, `blocked` and `consent`. An unrelated HTML page
    gives `unknown`.
 3. **Replay.** `browsersearch.py --from-page` on each recorded result page gives exit 0, outcome
-   `ok`, the parser's version, and the same candidates twice.
+   `ok`, the parser's version, and the same candidates twice. No candidate's `image_url` lies on
+   one of the engine's `OWN_DOMAINS`, and no hit of the page is dropped for having no picture
+   address.
 4. **Fixtures.** No fixture exceeds 200 KiB, and none contains a script other than a
    `<script type="application/json">` results block named in the README, nor a cookie or session
    parameter. A test checks the size, that every `<script` is such a named block, and that

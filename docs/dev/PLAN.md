@@ -52,7 +52,7 @@ Task specs and runbooks: `git show 6b99bd6:docs/dev/tasks/` and
 
 ## M3 Provenance
 
-Specs and decisions: `docs/dev/tasks/M3-00-expand-m3-specs.md`; ADR-0014 to ADR-0019. Tasks are
+Specs and decisions: `docs/dev/tasks/M3-00-expand-m3-specs.md`; ADR-0014 to ADR-0020. Tasks are
 listed in the order they run (IDs stay stable).
 
 - [x] M3-00 [ARCH] Expand M3 specs (engine strategy, upload policy, match thresholds, timeline rules)
@@ -73,6 +73,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
 - [x] M3-15 `browsersearch.py` core: browser layer, flow, outputs, `doctor.py` (ADR-0019; no engine parsers)
 - [ ] M3-19 [ARCH] Pictures for browser-mode hits that name only a page (found in M3-08)
+- [ ] M3-20 `fetch.py` downloads the pictures of page-only candidates; `match.py` lists pages without a picture (ADR-0020)
 - [ ] M3-17 Bing and Google Lens parsers on recorded result pages (local machine)
 - [ ] M3-16 [MAINTAINER] Browser-mode validation on the M3-08 cases
 - [ ] M3-99 Close milestone (harvest decisions and follow-ups, archive specs)
@@ -242,5 +243,6 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-110 (M3-08, B-057) [ARCH] IPTC: `minorHumanEdits` was retired on 2024-09-17 and is still `capture_compatible` in `data/c2pa/source-types.json`; the active `composite` ("any of which may or may not be generative AI") is not handled. Decide both (ADR-0017 amendment) - by: M4-00
 - [ ] B-111 (M3-08, M3-01) `data/search-engines.json`: `https://www.bing.com/visualsearch` now redirects to a Microsoft product page; the upload form is at `https://www.bing.com/images` (camera icon). Update the address and its test - by: M3-16
 - [ ] B-112 (M3-08) [ARCH] An archived copy whose page `fetch.py` could not fetch has no origin, so it cannot be cited (`ORIGIN_UNRESOLVED`, "no derivable origin": EVIDENCE-RULES section 5, a candidate without a fetched page), although `fetch.py` downloaded its picture and the archive matched those bytes: M3-08 C5 stayed `UNVERIFIED` with a digest-matched capture from 2010 (the page answers 403), and C3's earliest copy (2015) could not be cited. The `irr.fetch/1` resolver already falls back to the picture host's domain for an image without a fetched page (ADR-0018). Option: the `irr.match/1` and `irr.firstseen/1` resolvers give such a row the `domain:` of the picture's final URL; decide with B-096 (an unverified page URL must still not lend its site), B-097 (one picture counts once) and the effect on `ORIGIN_TRACED` (credits are read from the page, which is missing) - by: M4-00
+- [ ] B-113 (M3-19) `fetch.py`'s `image_urls` reads only `og:image`, `twitter:image` and `<img src>`: pictures named only in `srcset`, `<picture><source>` or `data-src` (lazy loading), and pictures loaded by script, are never page pictures (ADR-0020) and are missing from B-096's measure. Option: read `srcset` (largest candidate) and `data-src` into `image_urls` after `<img src>`; decide with M3-16's count of hand-picked pictures missed that way - by: M4-00
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.
