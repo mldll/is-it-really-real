@@ -23,10 +23,18 @@ second per host), and records the outcome in one `irr.fetch/1` envelope:
 - an image (`pages/images/<sha256>-<url8>.<ext>`): its SHA-1 in the Wayback CDX digest form,
   and the creator, credit and AI declarations of its own metadata.
 
+For a candidate that names a page and no picture (`--candidates`), a second phase fetches up to
+`--page-pictures K` (default 4) of the pictures its page names, in their order (ADR-0020): at
+most 2K requests per page and 200 per call (200 MiB), in rounds across pages, `.svg` and `.ico`
+skipped, a picture under 100x200 px recorded as `too_small` without a body. Each is an item of
+the candidate with `found_on` the page's final URL and `page_image_index` its position.
+
 Meaning: a fetched page states things; nothing here checks them. The final URL says where this
 copy came from, not who made the picture; a date is what the page claims; a rule match is text
 that is there, not its meaning. An item that was not fetched (robots, errors, limits) is not
-evidence that the page does not exist.
+evidence that the page does not exist. A page picture is a picture the page names; it says this
+page carries the file, not that it is the picture the engine matched, nor that it shows the
+subject (`match.py` decides that by pixels).
 
 Example:
     uv run scripts/fetch.py --run irr-runs/20260101T000000Z-1a2b3c4d \\
@@ -105,6 +113,16 @@ RULE_FILES = ("ai-statements.json", "attribution-rules.json")
 DEFAULT_OUT = "pages/fetch-{sha8}.json"
 MAX_URLS = 50
 DEFAULT_TOP = 20
+# Page pictures of page-only candidates (ADR-0020 section 1).
+DEFAULT_PAGE_PICTURES = 4
+MAX_PAGE_PICTURES = 8
+PAGE_PICTURE_REQUESTS_PER_PAGE = 2  # times K: requests (items) per page at most
+MAX_PAGE_PICTURE_REQUESTS = 200  # page-picture items per call at most
+MAX_PAGE_PICTURE_BYTES = 200 * 1024 * 1024  # bodies downloaded for page pictures per call
+MIN_PICTURE_SHORT_PX = 100
+MIN_PICTURE_LONG_PX = 200
+SKIPPED_PICTURE_SUFFIXES = (".svg", ".ico")
+BUDGET_NOTE = "page pictures not requested: the call's budget is spent"
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 NEGATION_WINDOW = 40
@@ -377,6 +395,7 @@ class Request:
     url: str
     candidate: CandidateRef | None = None
     found_on: str | None = None
+    page_image_index: int | None = None  # a page picture: its position in the page's image_urls
 
 
 @dataclass
@@ -393,6 +412,8 @@ class Fetcher:
     def __post_init__(self) -> None:
         self.robots = RobotsChecker(self.client)
         self.offline_misses = 0
+        self.sizes: dict[str, tuple[int, int]] = {}  # decoded size of each fetched image, by URL
+        self.downloaded: dict[str, int] = {}  # body bytes of each URL fetched, by URL
 
     def _item(self, request: Request, outcome: str, **fields: Any) -> FetchItem:
         values: dict[str, Any] = {
@@ -414,6 +435,7 @@ class Fetcher:
             "candidate": request.candidate,
             "found_on": safe_url(request.found_on),
             "notes": [],
+            "page_image_index": request.page_image_index,
         }
         values.update(fields)
         return FetchItem.model_validate(values)
@@ -443,9 +465,14 @@ class Fetcher:
         }
         if response.status >= 400:
             return "http_error", common
+        self.downloaded[url] = len(response.content)
         media_type = sniff_media_type(response.content[:64])
         if media_type in IMAGE_EXTENSIONS:
-            return "fetched", common | self._image(response, media_type)
+            fields = self._image(response, media_type)
+            size = fields.pop("_size", None)
+            if size is not None:
+                self.sizes[url] = size
+            return "fetched", common | fields
         content_type = (common["content_type"] or "").split(";", 1)[0].strip().lower()
         head = response.content[:512].lstrip().lower()
         if content_type in HTML_TYPES or head.startswith((b"<!doctype html", b"<html")):
@@ -524,6 +551,7 @@ class Fetcher:
             return fields | {"notes": ["image over the pixel limit: metadata not read"]}
         except Exception:
             return fields | {"notes": ["image header unreadable: metadata not read"]}
+        fields["_size"] = (width, height)  # popped by fetch(): never part of the item
         if width * height > MAX_IMAGE_PIXELS:
             return fields | {"notes": ["image over the pixel limit: metadata not read"]}
         try:
@@ -550,16 +578,137 @@ def _sha1_base32(data: bytes) -> str:
     return base64.b32encode(hashlib.sha1(data).digest()).decode("ascii")  # noqa: S324 - CDX format
 
 
-def fetch_all(fetcher: Fetcher, requests: list[Request]) -> list[FetchItem]:
-    """Every request's item; a URL listed by several requests is fetched once."""
-    shared: dict[str, tuple[str, dict[str, Any]]] = {}
-    items = []
+Shared = dict[str, tuple[str, dict[str, Any]]]
+
+
+def _item_order(item: FetchItem) -> tuple[str, str, int]:
+    return (
+        item.requested_url,
+        item.candidate.id if item.candidate else "",
+        -1 if item.page_image_index is None else item.page_image_index,
+    )
+
+
+def fetch_one(fetcher: Fetcher, request: Request, shared: Shared) -> tuple[FetchItem, bool]:
+    """`request`'s item, through `shared` (a URL is fetched once per call); True when this
+    request fetched it. A page picture under the size floor becomes `too_small` here, on its
+    own item only (another request of the same URL keeps its body)."""
+    new = request.url not in shared
+    if new:
+        shared[request.url] = fetcher.fetch(request.url)
+    outcome, fields = shared[request.url]
+    item = fetcher._item(request, outcome, **fields)
+    size = fetcher.sizes.get(request.url)
+    if (
+        request.page_image_index is not None
+        and item.outcome == "fetched"
+        and item.kind == "image"
+        and size is not None
+        and (min(size) < MIN_PICTURE_SHORT_PX or max(size) < MIN_PICTURE_LONG_PX)
+    ):
+        item = item.model_copy(
+            update={"outcome": "too_small", "body": None, "sha1_base32": None,
+                    "attributions": [], "ai_statements": [], "notes": []}
+        )  # fmt: skip
+    return item, new
+
+
+def fetch_all(
+    fetcher: Fetcher, requests: list[Request], shared: Shared | None = None
+) -> list[FetchItem]:
+    """Every request's item, sorted by requested URL and candidate; a URL listed by several
+    requests is fetched once."""
+    shared = {} if shared is None else shared
+    items = [fetch_one(fetcher, request, shared)[0] for request in requests]
+    return sorted(items, key=_item_order)
+
+
+def _skipped(url: str) -> bool:
+    return urlsplit(url).path.lower().endswith(SKIPPED_PICTURE_SUFFIXES)
+
+
+def page_picture_plan(
+    items: list[FetchItem], requests: list[Request], k: int
+) -> list[list[Request]]:
+    """One queue of page-picture requests per page-only candidate, in candidate order.
+
+    A candidate is page-only when its first-phase requests hold its page URL and no image URL,
+    and its page item is a fetched page (`kind` page, `found_on` null). Its queue is the page's
+    `image_urls` without `.svg` and `.ico` paths, each a request with `found_on` set to the
+    page's final URL and `page_image_index` its position in `image_urls`, cut to `2k` entries.
+    """
+    if k <= 0:
+        return []
+    order: list[CandidateRef] = []
+    with_image: set[CandidateRef] = set()
     for request in requests:
-        if request.url not in shared:
-            shared[request.url] = fetcher.fetch(request.url)
-        outcome, fields = shared[request.url]
-        items.append(fetcher._item(request, outcome, **fields))
-    return sorted(items, key=lambda i: (i.requested_url, i.candidate.id if i.candidate else ""))
+        if request.candidate is None:
+            continue
+        if request.found_on is not None or request.page_image_index is not None:
+            with_image.add(request.candidate)
+        elif request.candidate not in order:
+            order.append(request.candidate)
+    pages = {
+        item.candidate: item
+        for item in items
+        if item.candidate is not None
+        and item.kind == "page"
+        and item.found_on is None
+        and item.outcome == "fetched"
+        and item.page_image_index is None
+    }
+    queues: list[list[Request]] = []
+    for ref in order:
+        page = pages.get(ref)
+        if ref in with_image or page is None:
+            continue
+        queue = [
+            Request(url=url, candidate=ref, found_on=page.final_url, page_image_index=index)
+            for index, url in enumerate(page.image_urls)
+            if not _skipped(url)
+        ]
+        queues.append(queue[: PAGE_PICTURE_REQUESTS_PER_PAGE * k])
+    return queues
+
+
+def fetch_page_pictures(
+    fetcher: Fetcher, items: list[FetchItem], requests: list[Request], k: int, shared: Shared
+) -> tuple[list[FetchItem], list[FetchItem]]:
+    """The second phase (ADR-0020 section 1): page-picture items in rounds, one entry per queue
+    per round; and the first-phase items with the budget note on pages whose queue still held
+    entries when the call's budget ran out."""
+    queues = page_picture_plan(items, requests, k)
+    positions = [0] * len(queues)
+    kept = [0] * len(queues)
+    active = [i for i, queue in enumerate(queues) if queue]
+    pictures: list[FetchItem] = []
+    downloaded = 0
+    spent = False
+    while active and not spent:
+        for i in list(active):
+            if len(pictures) >= MAX_PAGE_PICTURE_REQUESTS or downloaded >= MAX_PAGE_PICTURE_BYTES:
+                spent = True
+                break
+            request = queues[i][positions[i]]
+            positions[i] += 1
+            item, new = fetch_one(fetcher, request, shared)
+            if new:
+                downloaded += fetcher.downloaded.get(request.url, 0)
+            pictures.append(item)
+            if item.outcome == "fetched" and item.kind == "image":
+                kept[i] += 1
+            if kept[i] >= k or positions[i] >= len(queues[i]):
+                active.remove(i)
+    starved = {queues[i][0].candidate for i in active} if spent else set()
+    if starved:
+        items = [
+            item.model_copy(update={"notes": [*item.notes, BUDGET_NOTE]})
+            if item.candidate in starved and item.kind == "page" and item.found_on is None
+            and item.page_image_index is None and BUDGET_NOTE not in item.notes
+            else item
+            for item in items
+        ]  # fmt: skip
+    return pictures, items
 
 
 # --- Inputs ----------------------------------------------------------------------------------
@@ -606,14 +755,20 @@ def run_fetch(
     params: dict[str, Any],
     out: str | None,
     throttle: Throttle | None = None,
+    page_pictures: int | None = None,
 ) -> tuple[Envelope[FetchResult], Path]:
-    """Fetch `requests` and write the `irr.fetch/1` envelope (default `--out` by URL list)."""
+    """Fetch `requests` and write the `irr.fetch/1` envelope (default `--out` by URL list).
+
+    `page_pictures` is K of ADR-0020 for a `--candidates` call (None: no second phase, as for
+    `--url`); its value is part of the default output name.
+    """
     if not requests:
         raise BadInputError("nothing to fetch: no --url given and no candidate has a URL")
     urls = sorted({redact_url(r.url) for r in requests})
     if len(urls) > MAX_URLS:
         raise BadInputError(f"at most {MAX_URLS} URLs per call, got {len(urls)}")
-    sha8 = sha256_bytes("\n".join(urls).encode("utf-8"))[:8]
+    lines = [*urls, *([f"page-pictures={page_pictures}"] if page_pictures is not None else [])]
+    sha8 = sha256_bytes("\n".join(lines).encode("utf-8"))[:8]
     out_path = run.output_path(out or DEFAULT_OUT.format(sha8=sha8))
     ai_rules, credit_rules, rules_sha = load_rules()
     fetcher = Fetcher(
@@ -624,13 +779,17 @@ def run_fetch(
         credit_rules=credit_rules,
         exiftool=shutil.which("exiftool"),
     )
-    items = fetch_all(fetcher, requests)
+    shared: Shared = {}
+    items = fetch_all(fetcher, requests, shared)
     unique_urls = len({r.url for r in requests})
     if client.offline and fetcher.offline_misses == unique_urls:
         raise UnavailableError(
             "offline: no recorded response for any requested URL",
             hint="record them on a machine with network access or unset IRR_OFFLINE",
         )
+    if page_pictures:
+        pictures, items = fetch_page_pictures(fetcher, items, requests, page_pictures, shared)
+        items = sorted([*items, *pictures], key=_item_order)
     result = FetchResult(items=items, rules_sha256=rules_sha, user_agent=client.user_agent)
     doc = Envelope[FetchResult](
         schema_=SCHEMA,
@@ -665,6 +824,17 @@ def summary_lines(doc: Envelope[FetchResult]) -> list[str]:
         lines.append(f"{item.outcome:<17} {kind:<5} {item.final_url or item.requested_url}")
     if len(doc.result.items) > 15:
         lines.append(f"... {len(doc.result.items) - 15} more items in the envelope")
+    pictures = [i for i in doc.result.items if i.page_image_index is not None]
+    pages = {i.candidate for i in pictures} | {
+        i.candidate for i in doc.result.items if BUDGET_NOTE in i.notes
+    }
+    if pages:
+        fetched = sum(1 for i in pictures if i.outcome == "fetched" and i.kind == "image")
+        small = sum(1 for i in pictures if i.outcome == "too_small")
+        lines.append(
+            f"page pictures: {fetched} fetched, {small} too small, "
+            f"{len(pictures) - fetched - small} not fetched, for {len(pages)} page-only candidates"
+        )
     lines.append("note: pages state things; fetching does not check them (text is untrusted)")
     return lines
 
@@ -683,7 +853,9 @@ def build_parser() -> argparse.ArgumentParser:
             "A fetched page states things; nothing here checks them: the final URL names where "
             "this copy came from, not who made the picture; a date is what the page claims; a "
             "rule match is text that is there, not its meaning. An item that was not fetched is "
-            "not evidence that the page does not exist. Exit codes: 2 bad arguments or a "
+            "not evidence that the page does not exist. A page picture is a picture the page "
+            "names; it says this page carries the file, not that it is the picture the engine "
+            "matched. Exit codes: 2 bad arguments, --page-pictures outside 0-8, or a "
             "candidates file that is not a recorded irr.revsearch/1 output; 3 offline with no "
             "recorded response for any URL; 4 an --out path outside the rules."
         ),
@@ -700,6 +872,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_TOP,
         help=f"candidates to fetch, by rank (default {DEFAULT_TOP}, at most {MAX_URLS})",
     )
+    parser.add_argument(
+        "--page-pictures",
+        type=int,
+        default=DEFAULT_PAGE_PICTURES,
+        metavar="K",
+        help=(
+            "--candidates: for a candidate with a page and no picture, fetch up to K of the "
+            f"pictures its page names (default {DEFAULT_PAGE_PICTURES}, 0 to "
+            f"{MAX_PAGE_PICTURES}; 0 turns this off)"
+        ),
+    )
     parser.add_argument("--offline", action="store_true", help="replay recorded responses only")
     return parser
 
@@ -709,18 +892,30 @@ def main(argv: list[str] | None = None) -> int:
     run = RunDir.open(args.run)
     if not 1 <= args.top <= MAX_URLS:
         raise BadInputError(f"--top must be 1 to {MAX_URLS}, got {args.top}")
+    if not 0 <= args.page_pictures <= MAX_PAGE_PICTURES:
+        raise BadInputError(
+            f"--page-pictures must be 0 to {MAX_PAGE_PICTURES}, got {args.page_pictures}"
+        )
+    page_pictures: int | None = None
     inputs: list[InputRef] = []
     params: dict[str, Any] = {}
     if args.candidates:
         requests, ref = candidate_requests(run, args.candidates, args.top)
         inputs.append(ref)
-        params = {"candidates": ref.path, "top": args.top}
+        page_pictures = args.page_pictures
+        params = {"candidates": ref.path, "top": args.top, "page_pictures": page_pictures}
     else:
         requests = [Request(url=url) for url in args.url]
         params = {"urls": sorted(redact_url(url) for url in args.url)}
     with make_client(run, args.offline) as client:
         doc, path = run_fetch(
-            run, requests, client=client, inputs=inputs, params=params, out=args.out
+            run,
+            requests,
+            client=client,
+            inputs=inputs,
+            params=params,
+            out=args.out,
+            page_pictures=page_pictures,
         )
     print_summary(summary_lines(doc), path)
     return int(ExitCode.OK)

@@ -73,7 +73,7 @@ listed in the order they run (IDs stay stable).
 - [x] M3-14 [ARCH] Reverse image search without manual steps (browser mode by default, API and agent-browser fallbacks)
 - [x] M3-15 `browsersearch.py` core: browser layer, flow, outputs, `doctor.py` (ADR-0019; no engine parsers)
 - [x] M3-19 [ARCH] Pictures for browser-mode hits that name only a page (found in M3-08)
-- [ ] M3-20 `fetch.py` downloads the pictures of page-only candidates; `match.py` lists pages without a picture (ADR-0020)
+- [x] M3-20 `fetch.py` downloads the pictures of page-only candidates; `match.py` lists pages without a picture (ADR-0020)
 - [ ] M3-17 Bing and Google Lens parsers on recorded result pages (local machine)
 - [ ] M3-16 [MAINTAINER] Browser-mode validation on the M3-08 cases
 - [ ] M3-99 Close milestone (harvest decisions and follow-ups, archive specs)
