@@ -962,7 +962,9 @@ def picture_tables(
                 if ref(i.get("candidate")) == (s["sha"], c["id"])
                 and i.get("page_image_index") == index
             ]
-            outcome = pics[0]["outcome"] if pics else ("not requested" if how == "page-only" else "-")
+            outcome = (
+                pics[0]["outcome"] if pics else ("not requested" if how == "page-only" else "-")
+            )
             cls = own + [r["class"] for r in r_of if r.get("page_image_index") == index]
             print(
                 f"| {s['label']} | {domain(page)} | yes | {c['id']} | {how} | {shown}"
