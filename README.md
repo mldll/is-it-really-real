@@ -58,6 +58,29 @@ Use it on media you are allowed to analyse. The skill does not do face recogniti
 people, and it uploads media to third-party search services only when explicitly allowed.
 Verdicts describe media and its context, never the honesty of a person.
 
+## Reverse image search: what to expect
+
+To find earlier copies of a picture, the skill uploads a copy of it, with all metadata removed,
+to reverse image search services. It does this only after you agree, once per picture.
+
+- **With an API key, nothing appears on screen.** With a Google Cloud Vision key (the first
+  1,000 searches a month are free) or a TinEye key (prepaid), searches run in the background,
+  with no browser window and no verification checks. This is the smoothest way to use it.
+- **Without a key, a browser window opens.** The skill searches Bing, and Google Lens if
+  needed, through their public web pages in a Chromium-based browser on your machine (Chrome,
+  Edge or Chromium), one search per engine. The window shows what is uploaded and searched.
+  Each search uses a fresh temporary browser profile, and optional cookies are declined.
+- **The automation is not hidden.** The browser identifies itself as automated. The project
+  does not use stealth browsers, changed fingerprints, proxies or CAPTCHA-solving services. As a
+  result, an engine may show a verification page. Google Lens usually does: expect a picture
+  puzzle that can take more than one try. You have 2 minutes to solve it in the window;
+  otherwise that engine is skipped and the next one is tried.
+- **If those searches fail,** an agent that has a browser tool of its own can run them in your
+  browser instead and import the results.
+- **If no search can run** (no key, no browser, every engine blocked, and no browser tool), the
+  report says that earlier copies were not looked for, so the result cannot show that the
+  picture is older than claimed.
+
 ## Documentation
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): layers, data flow, scripts
