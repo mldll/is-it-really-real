@@ -1,8 +1,8 @@
 # M3-16: Browser-mode validation on the M3-08 cases
 
-- Status: ready
+- Status: done
 - Prepared by: Claude, 2026-11-05
-- Run by: (maintainer, date, `main` at <commit>)
+- Run by: maintainer with a local Claude session, 2026-11-05 (`main` at `47451e6`)
 - Windows check: `windows` workflow on `main` at `3ce780a` (M3-17 and the ADR-0019 section 9
   amendment merged): [run 26](https://github.com/mldll/is-it-really-real/actions/runs/42025171733),
   green, 2026-11-05.
@@ -412,41 +412,86 @@ page in the maintainer's own browser and fill in the facts table:
 
 ## Results (filled in by the maintainer)
 
+Run on 2026-11-05, 15:49-17:35 UTC, by the maintainer with a local Claude session, on Windows 11
+with Chrome 156.0.8078.80 and `main` at `47451e6`. Claude ran the commands and the helper. The
+maintainer watched the windows, solved the verification pages, and compared the flagged
+pictures with the subjects by eye. By the maintainer's decision during the run, C5 was not run,
+and only C1 to C3 got a headless run (spec, "Decisions"). API mode was not run: no key.
+
+Summary:
+
+- **Bing with a window** gave `ok` in 5 of 5 searches, 15-23 s each, with no verification page
+  and no consent dialog. Its default view holds similar pictures: of 88 fetched candidates,
+  83 are `different`, and only 5 are copies (C2, C3, C6).
+- **Google Lens with a window** gave `ok` in 5 of 5 searches, 53-115 s each, but showed a
+  picture puzzle every time.
+  - Solving took 2 to 5 attempts and about 40 to 100 s.
+  - The maintainer's answers were sometimes rejected although correct (C6: 5 attempts).
+  - One search started 3 minutes after the previous one instead of 5 (C1). The first Lens
+    search of the day (C1) did not differ from the later ones.
+  - Of 86 fetched candidates, 63 are `different` and 23 are copies.
+- **Headless:** Lens was `blocked` at once in 3 of 3. Bing gave `parse_failed` in 2 of 3: a tile
+  variant without page or picture addresses (`istk` keys; finding). Two Bing searches of the
+  same picture shared only 4 of 25 pages (C2).
+- **Against M3-08's manual search:** the named copy was among the browser candidates in 1 of 5
+  cases (C1, Lens rank 1); M3-08's manual search had found it in 3 of these 5.
+  - Rows that could give `EARLIER_COPY`: C1 1 (aljazeera.com, the copy M3-08 cited), C3 1 (a
+    doubtful match, see table 5), C2, C4 and C6 none.
+  - M3-08 reached `OUT_OF_CONTEXT` in all five through copies that browser mode did not return.
+  - Browser mode alone, as it is now, does not stand in for M3-08's manual search.
+- **Page pictures (ADR-0020):**
+  - Browser candidates mostly name their picture (only 4 of the 250 candidates of the visible searches were page-only), so `K` was
+    rarely exercised. The 4 page-only pages gave 16 page pictures, 2 of them copies (C1).
+  - Unrelated page pictures above `different`: 0. `pages_without_picture`: none. No `edited`
+    row from a page picture.
+  - On the M3-08 runs (table 2b), 19 of the 34 hand-picked copies lie within the first 4
+    `image_urls`, 3 more within 8, and 9 at index 8 or later; 2 are only in `srcset` or
+    `data-src` (B-113), and 1 page was not fetched.
+- **`LOCAL_EDIT` risk:** one candidate row (not a page picture) is `edited`: a fact-checker's
+  copy with an added "Fake" label (C2), correctly located by the mask.
+- **Times:** `fetch.py` for both engines 134-269 s (ADR-0020: 180-300 s); `match.py` 11-65 s for
+  32-45 rows (estimate 60-90 s; 38 s for the video); `firstseen.py` 6-46 s.
+- **Linux:** 16 of 16 saved pages replay to identical outcomes and candidates. `doctor.py` reports
+  `chrome 156.0.8078.80` on Windows and `none` in the container.
+- **Facts (step 5):** five of the six "(snippet)" facts are confirmed and updated in
+  `docs/DATA-SOURCES.md`; the Cloud Vision Web Detection price still rests on a snippet. B-111:
+  both Bing addresses land on a Microsoft product page that still carries Bing's upload box.
+
 Table 1, searches (one row per search on Windows; one row per run on Linux):
 
 | Case | Platform | Engine | Window | Time (UTC) | Outcome | Candidates | Named copy among candidates | M3-08 manual: named copy found | M3-08 pages among candidates | Seconds | Challenge (none, checkbox, puzzle; s to solve) | Consent dialog | Pass? | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| C1 | Windows | bing | visible | | | | | no | | | | | | |
-| C1 | Windows | google-lens | visible | | | | | yes (1st) | | | | | | |
-| C1 | Windows | bing | headless | | | | | no | | | | | | |
-| C1 | Windows | google-lens | headless | | | | | yes (1st) | | | | | | |
-| C2 | Windows | bing | visible | | | | | yes | | | | | | |
-| C2 | Windows | google-lens | visible | | | | | yes | | | | | | |
-| C2 | Windows | bing | headless | | | | | yes | | | | | | |
-| C2 | Windows | google-lens | headless | | | | | yes | | | | | | |
-| C3 | Windows | bing | visible | | | | | no | | | | | | |
-| C3 | Windows | google-lens | visible | | | | | no | | | | | | |
-| C3 | Windows | bing | headless | | | | | no | | | | | | |
-| C3 | Windows | google-lens | headless | | | | | no | | | | | | |
-| C4 | Windows | bing | visible | | | | | no (video pages only, no file) | - (no M3-08 file) | | | | | |
-| C4 | Windows | google-lens | visible | | | | | no | | | | | | |
-| C4 | Windows | bing | headless | | | | | no (video pages only, no file) | - (no M3-08 file) | | | | | |
-| C4 | Windows | google-lens | headless | | | | | no | | | | | | |
-| C5 | Windows | bing | visible | | | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
-| C5 | Windows | google-lens | visible | | | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
-| C5 | Windows | bing | headless | | | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
-| C5 | Windows | google-lens | headless | | | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
-| C6 | Windows | bing | visible | | | | | no | | | | | | |
-| C6 | Windows | google-lens | visible | | | | | yes (2nd) | | | | | | |
-| C6 | Windows | bing | headless | | | | | no | | | | | | |
-| C6 | Windows | google-lens | headless | | | | | yes (2nd) | | | | | | |
-| (case) | Windows | vision / tineye (API, step 4) | - | | | | | | - | | - | - | | |
-| C1 | Linux (replay) | both | visible and headless | - | | | - | - | - | - | - | - | | |
-| C2 | Linux (replay) | both | visible and headless | - | | | - | - | - | - | - | - | | |
-| C3 | Linux (replay) | both | visible and headless | - | | | - | - | - | - | - | - | | |
-| C4 | Linux (replay) | both | visible and headless | - | | | - | - | - | - | - | - | | |
-| C5 | Linux (replay) | both | visible and headless | - | | | - | - | - | - | - | - | | |
-| C6 | Linux (replay) | both | visible and headless | - | | | - | - | - | - | - | - | | |
+| C1 | Windows | bing | visible | 15:49:28 | `ok` | 25 (25 with a picture) | no | no | 1 of 9 | 23 | none | no | - | |
+| C1 | Windows | google-lens | visible | 15:52:44 | `ok` | 25 (24 with a picture, 1 page-only) | yes (K1, rank 1, aljazeera.com) | yes (1st) | 5 of 6 | 85 | puzzle, solved at the second try; about 70 | no | - | first Lens search of the day; started 3 min after the Bing search, not 5 |
+| C1 | Windows | bing | headless | 16:04:01 | `parse_failed` | 0 | no | no | 0 of 9 | 58 | none | no | - | **finding:** the upload went through and Bing answered a results page (1.1 MB, the same tabs and about 87 tiles), but its tiles carry no page address (`purl`) and no picture address (`mediaurl`): another tile layout for a headless browser. Saved page kept in the run |
+| C1 | Windows | google-lens | headless | 16:10:01 | `blocked` | 0 | no | yes (1st) | 0 of 6 | 9 | verification page at once (`google.com/sorry/`) | no | - | |
+| C2 | Windows | bing | visible | 16:15:10 | `ok` | 25 (25 with a picture) | no | yes | 0 of 4 | 17 | none | no | - | |
+| C2 | Windows | google-lens | visible | 16:20:28 | `ok` | 25 (25 with a picture) | no | yes | 4 of 7 | 55 | puzzle, 2 attempts, about 40 | no | - | |
+| C2 | Windows | bing | headless | 16:29:31 | `ok` | 25 (22 with a picture, 3 page-only) | no | yes | 0 of 4 | 19 | none | no | - | only 4 of its 25 pages are among the visible search's 25, in another order: Bing's default view varies between searches. The page has the usual tile layout (unlike C1's headless search) |
+| C2 | Windows | google-lens | headless | 16:34:54 | `blocked` | 0 | no | yes | 0 of 7 | 9 | verification page at once (`google.com/sorry/`) | no | - | |
+| C3 | Windows | bing | visible | 16:43:43 | `ok` | 25 (24 with a picture, 1 page-only) | no | no | 0 of 1 | 19 | none | no | - | |
+| C3 | Windows | google-lens | visible | 16:49:03 | `ok` | 25 (25 with a picture) | no | no | 3 of 8 | 53 | puzzle, 2 tries, about 40 | no | - | |
+| C3 | Windows | bing | headless | 17:03:35 | `parse_failed` | 0 | no | no | 0 of 1 | 60 | none | no | - | the same tile variant as C1's headless search (`istk` keys, no `purl` or `mediaurl`) |
+| C3 | Windows | google-lens | headless | 17:09:39 | `blocked` | 0 | no | no | 0 of 8 | 9 | verification page at once (`google.com/sorry/`) | no | - | |
+| C4 | Windows | bing | visible | 17:14:52 | `ok` | 25 (25 with a picture) | no | no (video pages only, no file) | - (no M3-08 file) | 18 | none | no | - | searched with the first keyframe |
+| C4 | Windows | google-lens | visible | 17:20:14 | `ok` | 25 (25 with a picture) | no | no | 1 of 1 | 96 | puzzle, 3 attempts, about 80 | no | - | |
+| C4 | Windows | bing | headless | | not run (maintainer's decision during the run: spec, "Decisions") | | | no (video pages only, no file) | - (no M3-08 file) | | | | | |
+| C4 | Windows | google-lens | headless | | not run (maintainer's decision during the run: spec, "Decisions") | | | no | | | | | | |
+| C5 | Windows | bing | visible | | not run (maintainer's decision during the run: spec, "Decisions") | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
+| C5 | Windows | google-lens | visible | | not run (maintainer's decision during the run: spec, "Decisions") | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
+| C5 | Windows | bing | headless | | not run (maintainer's decision during the run: spec, "Decisions") | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
+| C5 | Windows | google-lens | headless | | not run (maintainer's decision during the run: spec, "Decisions") | | | no (only the fact-check, no file) | - (no M3-08 file) | | | | | |
+| C6 | Windows | bing | visible | 17:27:58 | `ok` | 25 (23 with a picture, 2 page-only) | no | no | 1 of 5 | 15 | none | no | - | |
+| C6 | Windows | google-lens | visible | 17:33:16 | `ok` | 25 (25 with a picture) | no | yes (2nd) | 4 of 9 | 115 | puzzle, 5 attempts, about 100 | no | - | the maintainer's answers looked right from the first attempt but were not accepted: the check seems to reject an automated browser's answers at first, whatever they are; close to the 120 s limit |
+| C6 | Windows | bing | headless | | not run (maintainer's decision during the run: spec, "Decisions") | | | no | | | | | | |
+| C6 | Windows | google-lens | headless | | not run (maintainer's decision during the run: spec, "Decisions") | | | yes (2nd) | | | | | | |
+| - | Windows | vision / tineye (API, step 4) | - | - | not run: neither key is set (`doctor.py`), as in M3-08 | - | - | - | - | - | - | - | - | |
+| C1 | Linux (replay) | both | visible and headless | - | identical in 4 of 4 replays | the same as Windows | - | - | - | - | - | - | yes | including the `parse_failed` and `blocked` pages |
+| C2 | Linux (replay) | both | visible and headless | - | identical in 4 of 4 replays | the same as Windows | - | - | - | - | - | - | yes |  |
+| C3 | Linux (replay) | both | visible and headless | - | identical in 4 of 4 replays | the same as Windows | - | - | - | - | - | - | yes | including the `parse_failed` and `blocked` pages |
+| C4 | Linux (replay) | both | visible and headless | - | identical in 2 of 2 replays | the same as Windows | - | - | - | - | - | - | yes | visible run only |
+| C5 | Linux (replay) | both | visible and headless | - | not run (no Windows run) | - | - | - | - | - | - | - | - | |
+| C6 | Linux (replay) | both | visible and headless | - | identical in 2 of 2 replays | the same as Windows | - | - | - | - | - | - | yes | visible run only |
 
 (Notes: mark the first Lens search of each day. Pass: Windows searches have no pass
 condition, write `-`; a Linux row passes when every replay is `identical` or an expected
@@ -457,19 +502,19 @@ Table 2, page pictures and classes (visible run; Windows; one row per case and p
 
 | Case | Provider | Rows (of them page pictures) | Candidate rows `different` | Page-only candidates (with a row above `different`) | `pages_without_picture` by reason | M3-08 hand-picked pages among candidates | Hand-picked pictures: how reached (names a picture / page picture at index / not listed: where) | Unrelated page pictures above `different` | `edited` page-picture rows (what differs) | Earliest-copy tie (kind) | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| C1 | bing | | | | | | | | | | |
-| C1 | google-lens | | | | | | | | | | |
-| C2 | bing | | | | | | | | | | |
-| C2 | google-lens | | | | | | | | | | |
-| C3 | bing | | | | | | | | | | |
-| C3 | google-lens | | | | | | | | | | |
-| C4 | bing | | | | | - (no M3-08 file) | - | | | | |
-| C4 | google-lens | | | | | | | | | | |
-| C5 | bing | | | | | - (no M3-08 file) | - | | | | |
-| C5 | google-lens | | | | | - (no M3-08 file) | - | | | | |
-| C6 | bing | | | | | | | | | | |
-| C6 | google-lens | | | | | | | | | | |
-| (case) | vision / tineye (API) | | | | | - | - | | | | |
+| C1 | bing | 22 (0) | 22 | 0 | none | 1 of 9 | 1: names a picture (the hand-picked one), index 0, `different` | 0 | none | no | no copy among Bing's default view; 3 of 25 candidates gave no fetched picture |
+| C1 | google-lens | 23 (4) | 13 | 1 (1) | none | 5 of 6 | 5: each names a picture (2 the hand-picked one, 3 another address of the same page), index 0 or 5 | 0 (the 2 page pictures above `different` show the subject's photo, checked by eye) | none | no | 6 candidate rows and 2 page-picture rows `crop` |
+| C2 | bing | 16 (0) | 15 | 0 | none | 0 of 4 | - | 0 | none | no | 1 `crop` copy; 9 of 25 candidates gave no compared picture |
+| C2 | google-lens | 16 (0) | 8 | 0 | none | 4 of 7 | 4: each names a picture; 3 the hand-picked one (indexes 21 and 1; one not listed: `data-src`), 1 another address with no compared row | 0 | none from page pictures; 1 candidate row `edited` (8 %): a fact-checker's copy with an added "Fake" label, checked by eye | no | 6 `crop`, 1 `near_duplicate`, 1 `edited` |
+| C3 | bing | 20 (4) | 13 | 1 (0) | none | 0 of 1 | - | 0 | none | no | 3 candidate rows `crop` (2 turned 180 degrees); the page-only candidate's 4 page pictures (3 more under the floor) all `different` |
+| C3 | google-lens | 19 (0) | 18 | 0 | none | 3 of 8 | 3: each names a picture (1 the hand-picked one, index 16; 2 another address, indexes 3 and 14), all `different` | 0 | none | no | 1 `crop` (turned 180 degrees) |
+| C4 | bing | 18 (0) | 18 | 0 | none | - (no M3-08 file) | - | 0 | none | no | no copy |
+| C4 | google-lens | 18 (0) | 17 | 0 | none | 1 of 1 | 1: names the hand-picked picture, index 0, `different` (as in M3-08) | 0 | none | no | 1 `crop`, not archived |
+| C5 | bing | - | - | - | - | - (no M3-08 file) | - | - | - | - | not run (maintainer's decision during the run: spec, "Decisions") |
+| C5 | google-lens | - | - | - | - | - (no M3-08 file) | - | - | - | - | not run (maintainer's decision during the run: spec, "Decisions") |
+| C6 | bing | 24 (8) | 15 | 2 (0) | none | 1 of 5 | 1: names the hand-picked picture, index 9, `crop` | 0 | none | no | 1 `crop`; the 2 page-only candidates' 8 page pictures all `different` |
+| C6 | google-lens | 14 (0) | 7 | 0 | none | 4 of 9 | 4: each names a picture (1 the hand-picked one, index 2; 3 another address: indexes 2 and 10, and one not listed: `data-src`, `data-srcset`), all `crop` | 0 | none | no | 7 `crop` |
+| - | vision / tineye (API) | - | - | - | - | - | - | - | - | - | not run: no key |
 
 (The earliest-copy tie is per match record, so it is the same in both rows of a case.)
 
@@ -478,67 +523,103 @@ one row per case and engine file):
 
 | Case | Engine file | Hand-picked pictures | Index 0-3 | Index 4-7 | Index 8 or later | Not listed: `srcset` / `data-src` / other attribute / script or JSON / not in HTML | Page not fetched | Notes |
 |---|---|---|---|---|---|---|---|---|
-| C1 | bing | | | | | | | |
-| C1 | google-lens | | | | | | | |
-| C2 | bing | | | | | | | |
-| C2 | google-lens | | | | | | | |
-| C3 | bing | | | | | | | |
-| C3 | google-lens | | | | | | | |
-| C4 | google-lens | | | | | | | |
-| C6 | bing | | | | | | | |
-| C6 | google-lens | | | | | | | |
+| C1 | bing | 9 (4 copies) | 8 (4) | 1 (0) | 0 | 0 | 0 | |
+| C1 | google-lens | 6 (6) | 5 (5) | 1 (1) | 0 | 0 | 0 | |
+| C2 | bing | 4 (3) | 2 (1) | 0 | 2 (2) | 0 | 0 | one at index 0 matched by file name only (autoweek.com, no row class) |
+| C2 | google-lens | 7 (6) | 3 (2) | 1 (1) | 2 (2) | 1 (1): `data-src` | 0 | one by file name only, as in bing |
+| C3 | bing | 1 (1) | 1 (1) | 0 | 0 | 0 | 0 | matched by file name (other URL) |
+| C3 | google-lens | 8 (2) | 2 (0) | 2 (0) | 3 (1) | 0 | 1 (1) | the page-not-fetched copy is dailymail.com (no page item) |
+| C4 | google-lens | 1 (0) | 1 (0) | 0 | 0 | 0 | 0 | |
+| C6 | bing | 5 (4) | 1 (1) | 1 (1) | 2 (2) | 1 (0): `srcset` | 0 | |
+| C6 | google-lens | 9 (8) | 5 (5) | 0 | 2 (2) | 2 (1): `srcset`; `data-src` | 0 | |
+
+(Read 2026-11-05 from the M3-08 Windows runs. Numbers in brackets count only the
+copies, the rows whose class is above `different`. The index is the position in `image_urls`.
+A picture at index 4 or later is still within `K` = 4 when the pictures before it fall under the
+size floor. Totals, all / copies: 50 / 34; index 0-3: 28 / 19; 4-7: 6 / 3; 8 or later: 11 / 9;
+not listed: 4 / 2; page not fetched: 1 / 1.)
 
 Table 3, times per case (Windows, visible run, seconds):
 
 | Case | `fetch.py` bing | `fetch.py` google-lens | `match.py` (rows) | `firstseen.py` | ADR-0020 estimate | M3-08 (`fetch.py` all calls / `firstseen.py`) | Notes |
 |---|---|---|---|---|---|---|---|
-| C1 | | | | | fetch 180-300 (both), match 60-90 | 77 / 56 | |
-| C2 | | | | | fetch 180-300, match 60-90 | 60 / 47 | |
-| C3 | | | | | fetch 180-300, match 60-90 | 114 / 28 | |
-| C4 | | | | | fetch 180-300, match 180-240 (video) | 155 / 12 | |
-| C5 | | | | | fetch 180-300, match 60-90 | 4 / 3 | |
-| C6 | | | | | fetch 180-300, match 60-90 | 90 / 101 | |
+| C1 | 82 | 187 | 23 (45) | 44 | fetch 180-300 (both), match 60-90 | 77 / 56 | fetch 269 s for both engines, within the estimate; match faster |
+| C2 | 70 | 64 | 11 (32) | 25 | fetch 180-300, match 60-90 | 60 / 47 | no page-only candidates, so no page pictures were fetched |
+| C3 | 68 | 70 | 65 (39) | 46 | fetch 180-300, match 60-90 | 114 / 28 | |
+| C4 | 50 | 183 | 38 (36) | 6 | fetch 180-300, match 180-240 (video) | 155 / 12 | match well under the video estimate |
+| C5 | - | - | - | - | fetch 180-300, match 60-90 | 4 / 3 | not run (maintainer's decision during the run: spec, "Decisions") |
+| C6 | 186 | 41 | 33 (38) | 27 | fetch 180-300, match 60-90 | 90 / 101 | |
 
 Table 4, `K` = 8 reruns (step 2.5; only cases where `K` = 4 missed a hand-picked picture):
 
 | Case | Engine | Hand-picked pictures missed at `K` = 4 | Found at `K` = 8 (index) | Rows `K` = 4 / `K` = 8 | `fetch.py` s | `match.py` s | Notes |
 |---|---|---|---|---|---|---|---|
-| - | | | | | | | |
+| - | - | - | - | - | - | - | not needed: no hand-picked picture was `not requested` in any visible run |
 
 Table 5, outcome per case (Windows, visible run):
 
 | Case | Rows that could give `EARLIER_COPY` (count; domains) | M3-08 verdict and the copy it rested on | Browser mode alone would have found that copy? | Notes |
 |---|---|---|---|---|
-| C1 | | `OUT_OF_CONTEXT` (high), aljazeera.com and an engine copy | | |
-| C2 | | `OUT_OF_CONTEXT` (medium), an engine copy archived 2011-01-28 | | |
-| C3 | | `OUT_OF_CONTEXT` (high), engine copies archived 2016-08-16 and 2024-08-25 | | |
-| C4 | | `OUT_OF_CONTEXT` (medium), an imgur.com copy of keyframe 0 archived 2023-05-12 | | |
-| C5 | | `UNVERIFIED` (the archived copy's page answers 403) | | |
-| C6 | | `OUT_OF_CONTEXT` (medium), a globo.com copy archived 2022-10-02 | | |
+| C1 | 1 (aljazeera.com, archived 2021-05-21T17:24:57Z) | `OUT_OF_CONTEXT` (high), aljazeera.com and an engine copy | aljazeera.com yes (another picture address of the same page than M3-08's); M3-08's second site no | Lens only; Bing found no copy |
+| C2 | 0 (the earliest copy was archived 2020-11-12, after the claim) | `OUT_OF_CONTEXT` (medium), an engine copy archived 2011-01-28 | no: that copy is not among the browser candidates | browser mode alone gives no `EARLIER_COPY` here |
+| C3 | 1 (prosoundweb.com, archived 2021-07-26T09:49:42Z; `crop` 31.2 dB with a tone map, gain 0.93) | `OUT_OF_CONTEXT` (high), engine copies archived 2016-08-16 and 2024-08-25 | no: neither of those copies is among the browser candidates | **doubtful match:** by eye the maintainer sees the same object but not clearly the same photo (possibly another frame or rendering; M3-08 saw neighbouring ISS frames for this case). The other 3 copies (mirror.co.uk, strongwell.com, morningagclips.com) are the same photo by eye. Input for M4-00 |
+| C4 | 0 | `OUT_OF_CONTEXT` (medium), an imgur.com copy of keyframe 0 archived 2023-05-12 | no: that copy is not among the browser candidates | |
+| C5 | - | `UNVERIFIED` (the archived copy's page answers 403) | - | not run (maintainer's decision during the run: spec, "Decisions") |
+| C6 | 0 | `OUT_OF_CONTEXT` (medium), a globo.com copy archived 2022-10-02 | no: that copy is not among the browser candidates | two Reddit pictures (`i.redd.it`, `thumbs.redditmedia.com`) are archived before the claim (2023-04-16, 2024-12-06) but came without a fetched page, so they have no derivable origin (as C5 in M3-08); they are also partial crops |
 
 `doctor.py`:
 
 | Platform | `browser` line (channel and version) | `api keys` line | Browser in the envelopes (`browser`, `browser_version`) | Pass? | Notes |
 |---|---|---|---|---|---|
-| Windows | | | | | |
-| Linux (container) | | | - (replay only) | | |
+| Windows | `chrome 156.0.8078.80` | neither key set | `chrome`, `156.0.8078.80` in every live envelope | yes | |
+| Linux (container) | `none: browsersearch.py cannot run` (a warning; exit 0) | neither key set | - (replay only) | yes | Ubuntu 24.04, no network |
 
 Facts (step 5):
 
 | Fact | Where (`docs/DATA-SOURCES.md` row) | Source to open | Confirmed? | Notes |
 |---|---|---|---|---|
-| B-111: `https://www.bing.com/visualsearch` lands on ... | `data/search-engines.json` (manual mode) | the address itself | | |
-| `https://www.bing.com/visualsearch?setlang=en` lands on ... | Bing visual search (browser mode) | the address itself | | |
-| The Internet Archive answers high-volume automated traffic with HTTP 429 since 2026-09 (blog post 2026-09-15) | Wayback Machine | the Internet Archive blog | | |
-| Google sued SerpApi (a Lens scraping service) on 2025-12-19 | Google Lens / Google Images | a news report or the filing | | |
-| Bing Search APIs retired on 2025-08-11 | Bing visual search | <https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement> | | |
-| TinEye API: prepaid, about USD 200 per 5,000 searches | TinEye API | <https://services.tineye.com/developers/tineyeapi/> (pricing) | | |
-| Cloud Vision: first 1,000 units a month free, then USD 3.50 per 1,000 | Google Cloud Vision | <https://cloud.google.com/vision/pricing> | | |
-| Cloud Vision: synchronous requests are not persisted | Google Cloud Vision | <https://cloud.google.com/vision/docs/data-usage> | | |
+| B-111: `https://www.bing.com/visualsearch` lands on `https://explore.microsoft.com/en-us/bing/visual-search/` (3 redirects) | `data/search-engines.json` (manual mode) | the address itself (`curl -L`, 2026-11-05) | yes: a Microsoft product page, as M3-08 saw | the product page carries Bing's own upload box, which posts to `bing.com/images/search` (C1's network log), so a person can still upload there; `https://www.bing.com/images` answers directly (camera icon). B-111 stays open: the manual-mode address names a product page |
+| `https://www.bing.com/visualsearch?setlang=en` lands on the same product page (`setlang` dropped) | Bing visual search (browser mode) | the address itself (`curl -L`, 2026-11-05) | yes | browser mode works through that page's upload box (every visible Bing search here ended `ok`); `setlang=en` has no effect on where the page lands |
+| The Internet Archive answers high-volume automated traffic with HTTP 429 since 2026-09 (blog post 2026-09-15) | Wayback Machine | <https://blog.archive.org/2026/09/15/an-update-on-wayback-machine-access/> | yes | the post, by the Wayback Machine's director, names protections against waves of high-volume automated traffic and a reworded 429 message; news coverage (2026-09-17) reports real users blocked by mistake |
+| Google sued SerpApi (a Lens scraping service) on 2025-12-19 | Google Lens / Google Images | news reports (for example Search Engine Roundtable, IPWatchdog 2025-12-26) | yes | DMCA anti-circumvention ("SearchGuard") and terms-of-service claims; SerpApi moved to dismiss on 2026-02-20; outcome not found |
+| Bing Search APIs retired on 2025-08-11 | Bing visual search | <https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement> | yes | "Bing Search APIs will be retired on August 11, 2025"; replacement named: Grounding with Bing Search (Azure AI Agents) |
+| TinEye API: prepaid, about USD 200 per 5,000 searches | TinEye API | <https://blog.tineye.com/new-image-search-pricing/> (the developer page shows no prices) | yes | 5,000 searches USD 200; 10,000 USD 300; bundles valid two years; credit card only (help pages) |
+| Cloud Vision: first 1,000 units a month free, then USD 3.50 per 1,000 | Google Cloud Vision | <https://cloud.google.com/vision/pricing> | partly | the free first 1,000 units a month are on Google's page; the Web Detection rate of USD 3.50 per 1,000 (units 1,001 to 5,000,000) came only from third-party listings, because the page's table is drawn by script and did not render for the fetch. Keep "(snippet)" on the price until someone reads the table in a browser |
+| Cloud Vision: synchronous requests are not persisted | Google Cloud Vision | <https://cloud.google.com/vision/docs/data-usage> (now redirects to `docs.cloud.google.com`) | yes | "For online (immediate response) operations ... the image data is processed in memory and not persisted to disk"; request metadata (time, size) is logged temporarily |
 
 ## Follow-ups
 
-Issues found and the tasks created for them.
+Issues found, with where each goes (harvested into the backlog at M3-99):
+
+- **Bing tile variant (`istk`).** Bing sometimes answers with tiles that carry neither page nor
+  picture address, which ends `parse_failed`. It was seen in 2 of 3 headless searches (C1, C3),
+  and whether it can also reach a window is not known. The saved pages are in those runs. A
+  fix task should check whether the variant holds the addresses elsewhere (another attribute
+  or a script block), and if so add a parser version with a trimmed fixture - by: any (before
+  M6-01).
+- **Lens checks every visible search** (5 of 5, 40-100 s, up to 5 attempts, correct answers
+  rejected at first). ADR-0019 section 9 already puts Lens last. `SKILL.md` should tell the person
+  to expect a puzzle and that it may take several tries. Whether `VERIFY_WAIT_S` (120 s) should
+  grow is the maintainer's call (C6 needed about 100 s) - by: M6-01.
+- **Browser mode finds far fewer earlier copies than M3-08's manual search** (named copy 1 of
+  5; `EARLIER_COPY` rows 1 clear and 1 doubtful against 5 `OUT_OF_CONTEXT` cases in M3-08). Most
+  default-view candidates are similar pictures (Bing 83 of 88 `different`). Input for the
+  provider order and for how much `SKILL.md` may rely on browser mode alone; API mode with a key
+  was not measured - by: M6-00.
+- **`K` and B-113** (table 2b): with `K` = 4, 19 of 34 hand-picked copies are reached by index;
+  9 sit at index 8 or later and 2 only in `srcset`/`data-src` - by: M4-00 (with B-113).
+- **`LOCAL_EDIT` from a fact-checker's stamped copy** (C2, a "Fake" label, classed `edited`): the
+  general case of ADR-0020 section 3's `og:image` risk, from a candidate row - by: M4-00.
+- **Doubtful `crop` at 31.2 dB with a tone map** (C3, prosoundweb.com): by eye the same object,
+  not clearly the same photo; it would be the only `EARLIER_COPY` row of the case - by: M4-00
+  (thresholds and M3-18's tone fallback).
+- **Picture-only candidates archived early but without a page** (C6: two Reddit pictures
+  archived before the claim, no derivable origin; as C5 in M3-08) - by: M4-00 (archive cost).
+- **Consent dialogs** did not appear on the maintainer's network, so M3-17's synthetic consent
+  fixtures stay unverified - by: any session on an EU network.
+- **B-111** stays open: the manual-mode address should be `https://www.bing.com/images` - by: any.
+- The helper's label for a candidate that names a picture without a compared row was fixed
+  during the run (appendix).
 
 ## Appendix: helper script
 
@@ -843,7 +924,7 @@ def picture_tables(
             if c.get("image_url"):
                 same = "same as hand-picked" if key(c["image_url"]) == key(image) else "another"
                 how = f"names a picture ({same})"
-                own = [r["class"] for r in r_of if r.get("page_image_index") is None]
+                own = [r["class"] for r in r_of if r.get("page_image_index") is None] or ["no row"]
             else:
                 how, own = "page-only", []
             page_items = [
@@ -881,7 +962,9 @@ def picture_tables(
                 if ref(i.get("candidate")) == (s["sha"], c["id"])
                 and i.get("page_image_index") == index
             ]
-            outcome = pics[0]["outcome"] if pics else ("not requested" if not own else "-")
+            outcome = (
+                pics[0]["outcome"] if pics else ("not requested" if how == "page-only" else "-")
+            )
             cls = own + [r["class"] for r in r_of if r.get("page_image_index") == index]
             print(
                 f"| {s['label']} | {domain(page)} | yes | {c['id']} | {how} | {shown}"

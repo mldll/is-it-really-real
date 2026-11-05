@@ -1,7 +1,7 @@
 # M3-16: [MAINTAINER] Browser-mode validation on the M3-08 cases
 
-- Status: awaiting-maintainer (runbook `docs/dev/validation/M3-16-validate-browser-mode.md`,
-  prepared 2026-11-05)
+- Status: done (runbook `docs/dev/validation/M3-16-validate-browser-mode.md`, prepared and run
+  2026-11-05)
 - Tags: [MAINTAINER]
 - Depends on: M3-17, M3-20 (page pictures), M3-08 (its inputs and results files)
 - Read first: ADR-0019 (with the M3-17 amendment and the amended section 9), ADR-0020
@@ -110,6 +110,14 @@ Made while writing the runbook (2026-11-05):
   would give few page-only candidates, and `K` would hardly be exercised. The M3-08 runs fetched
   the page of every hand-picked picture, so its index in `image_urls` can be read from them
   whatever browser mode returns.
+- **Fewer searches than planned (maintainer, 2026-11-05, during the run).**
+  - The headless runs stop after C3. Lens was `blocked` at once in 3 of 3, and Bing gave
+    `parse_failed` in 2 of 3 (one tile variant), so more headless searches would not change the
+    conclusion.
+  - C5 is skipped. M3-08's engines found only the fact-check, and C5 has no Bing or Lens
+    results file to compare with.
+  - C4 and C6 run with a window only. The open question is whether browser mode finds what
+    M3-08's manual search found, and C6's `OUT_OF_CONTEXT` rested on a Bing copy.
 - **Step 5 (B-111 and the "(snippet)" facts of `docs/DATA-SOURCES.md`)** goes beyond the
   deliverables of this spec. It is there because M3-08's follow-ups and B-111 ("by: M3-16")
   point to this task's local browser session.
@@ -123,7 +131,16 @@ Runbook `docs/dev/validation/M3-16-validate-browser-mode.md` prepared 2026-11-05
 - a Linux replay of every saved page, optional API mode, and `doctor.py`;
 - B-111 and the "(snippet)" facts (step 5).
 
-A standard-library helper in its appendix prints the result rows. Results are to be recorded by
-the maintainer.
+A standard-library helper in its appendix prints the result rows.
+
+Run by the maintainer with a local Claude session on 2026-11-05: C1-C4 and C6 with a window, C1-C3
+headless, C5 skipped ("Decisions"); results and summary in the runbook. In short:
+- Bing with a window works without checks but returns mostly similar pictures.
+- Lens with a window shows a picture puzzle every time.
+- Headless Lens is `blocked`, and headless Bing often meets a tile variant the parser cannot read.
+- Browser mode alone found the earlier copy that M3-08's manual search used in 1 of 5 cases.
+- The Linux replay is identical, and five "(snippet)" facts are confirmed in `docs/DATA-SOURCES.md`.
 
 ## Follow-ups
+
+Listed with their targets in the runbook's "Follow-ups" (harvested into the backlog at M3-99).
