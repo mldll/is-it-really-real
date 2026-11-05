@@ -83,9 +83,9 @@ individuals.
 
 - Live provenance runs (M3-08, 2026-11-04, `main` at `3d92972`): six out-of-context cases chosen
   by the maintainer from published fact-checks (C1-C6 below), each run from search to verdict
-  and checked by eye. Engine searches were done by hand in the maintainer's browser (TinEye,
-  Bing, Google Lens; Yandex not reachable without a VPN), uploading the run's metadata-free
-  copy; API mode was not run (the Cloud Vision key did not work, no TinEye key).
+  and checked by eye. Engine searches ran in the maintainer's own browser through Claude in
+  Chrome (TinEye, Bing, Google Lens; Yandex not reachable without a VPN), uploading the run's
+  metadata-free copy, with each page's picture picked by hand; API mode was not run (the Cloud Vision key did not work, no TinEye key).
 - Browser mode (M3-16, 2026-11-05, `main` at `47451e6`): `browsersearch.py` on C1-C4 and C6 with
   a window, C1-C3 also headless (C5 and the other headless runs dropped by the maintainer during
   the run once the outcome was clear); then `fetch.py`, `match.py` and `firstseen.py` on the

@@ -95,8 +95,8 @@ replayed with `browsersearch.py --from-page`.
   needs OpenCV): add a `--help` line per script to the `RUN uv run ...` step.
 - `revsearch.py api --offline` still asks for a key: set a dummy one.
 - Expected offline misses: answers the cache does not keep (4xx other than 404 and 410, 429,
-  5xx), and every URL of a host whose `robots.txt` answered 400, 401 or 403 live (counted as no
-  rules there, not cached; B-109). A replay difference explained by one of these is not a
+  5xx), and every URL of a host whose `robots.txt` answered such an uncached 4xx live (counted as
+  no rules there; B-109). A replay difference explained by one of these is not a
   finding; anything else is.
 
 ## Comparing the platforms

@@ -6,7 +6,7 @@ public URL as `image_url`. The answer lists `results.matches[*].backlinks[*]` wi
 (the page), `url` (the image) and `crawl_date` (`YYYY-MM-DD` or `YYYY-MM-DD hh:mm:ss`, UTC).
 Each backlink is one hit, in crawl-date order (undated last). An answer whose `code` is not
 200 is an engine error and is not cached. The format is checked against
-recordings written from TinEye's documentation; live checks run on a local machine (M3-08).
+recordings written from TinEye's documentation; no live answer has checked it yet (B-129).
 """
 
 import json
