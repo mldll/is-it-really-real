@@ -336,22 +336,23 @@ order gives the same earlier copies as running every engine, with 2 Lens searche
 
 1. **Consent.** Before any search the agent asks the person, once per subject, whether the
    metadata-free copy may be uploaded. The question names the copy (`search/upload/<sha8>.jpg`),
-   the APIs whose keys are present and Bing. It also asks whether the person is at the screen
-   and willing to solve a Google check if step 4 is needed. A "no" to the upload skips steps
-   2-5.
+   the APIs whose keys are present and Bing. In the same question it asks whether the person is
+   at the screen and willing to solve a Google check if step 4 is needed, and whether the agent
+   may search in the person's own browser if step 5 is needed (I-010). This is the only
+   question: nothing is asked during the search. A "no" to the upload skips steps 2-5.
 2. **APIs:** `revsearch.py api` for each engine whose key is in the environment (Google Cloud
    Vision, TinEye). They need no browser and show no challenge.
 3. **Bing in the browser:** `browsersearch.py --engine bing`, when step 2 found no copy (no
    API key, every API ended with an error, or the APIs' candidates hold no copy).
 4. **Google Lens in the browser:** `browsersearch.py --engine google-lens`, when steps 2 and 3
    found no copy (also when Bing ended `blocked`, `parse_failed` or another failure). If the
-   person said in step 1 that they are at the screen, the agent tells them that a Google
-   check may appear in the window and that they have 2 minutes to solve it; otherwise it asks
-   them first.
+   person said in step 1 that they are at the screen, the agent tells them that a Google check
+   may appear in the window and that they have 2 minutes to solve it. Otherwise the search
+   still runs; a check that nobody solves ends it `blocked`.
 5. **The agent's own browser tool,** when steps 2-4 found no copy, whether the engines ended
-   with an error, with `no_results`, or with candidates that hold no copy. The tool searches in
-   the person's own browser and account (I-010), so the agent asks the person first. If the
-   agent has a browser tool of its own:
+   with an error, with `no_results`, or with candidates that hold no copy, and only if the
+   person agreed in step 1: the tool searches in the person's own browser and account (I-010).
+   If the agent has a browser tool of its own:
    - it searches Bing and Google Lens in the person's browser, uploading
      `search/upload/<sha8>.jpg` when the tool can attach a local file, else by URL when the
      subject has a public URL (`revsearch.py links --image-url`);
