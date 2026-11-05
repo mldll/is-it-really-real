@@ -139,4 +139,4 @@ individuals.
 - Not run: API mode, the `LOCAL_EDIT` risk on an edited case with a fetchable original (none
   found), the TinEye fixture (B-129, B-139).
 - Native Windows: offline test suite on the `windows` workflow at milestone close:
-  WINDOWS_RUN_URL.
+  <https://github.com/mldll/is-it-really-real/actions/runs/42126992552> (run 27, green).
