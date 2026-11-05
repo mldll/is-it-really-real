@@ -12,6 +12,10 @@
   APIs first when a key is present, Bing's browser mode next, and Google Lens's browser mode
   only with the person at the screen or when nothing else found a result (section 9); the
   browser stays identifiable as automated
+- Amended: 2026-11-06 (after M3-16, approved by the maintainer): the next provider runs while
+  no copy has been found (a candidate classed above `different`), not only after a provider
+  gave no usable answer; Google Lens runs only when it is needed, also with the person at the
+  screen (section 9)
 - Date: 2026-11-03
 - Supersedes: ADR-0014 decision 2 (no browser automation)
 - Amends: ADR-0014 decision 1 (manual mode stays available but is no longer the default)
@@ -316,24 +320,39 @@ run in the background without a window or a challenge. The order therefore puts 
 and Lens in the browser last. (Originally: browser mode for both engines first, the APIs in
 addition.)
 
+Amended 2026-11-06, after M3-16. A provider used to count as done once it gave a usable
+answer. But Bing's default view answers every upload with about 25 pictures, most of them only
+similar (M3-16: 83 of 88 fetched candidates `different`). So without the person at the screen
+the search stopped at Bing even when it held no copy (M3-16 C1: Bing 0 copies, while Google Lens
+had the earlier copy the fact-check names). With the person at the screen, Lens ran every time,
+and every time it asked for a picture puzzle (5 of 5). The next provider now runs while no copy
+has been found.
+
+**Found a copy.** After each provider, `fetch.py` fetches its candidates. `match.py` then runs
+over every fetch output of the run so far (one match record, B-099), and a copy has been found
+when at least one row is classed `identical`, `recompressed`, `resized`, `crop`, `edited` or
+`near_duplicate`. `firstseen.py` runs once, after the last provider. On M3-16's five cases this
+order gives the same earlier copies as running every engine, with 2 Lens searches instead of 5.
+
 1. **Consent.** Before any search the agent asks the person, once per subject, whether the
    metadata-free copy may be uploaded. The question names the copy (`search/upload/<sha8>.jpg`),
-   the APIs whose keys are present and Bing. It also asks whether the person is at the screen
-   and willing to solve a Google check, which allows step 4 at once. A "no" to the upload skips
-   steps 2-5.
+   the APIs whose keys are present and Bing. In the same question it asks whether the person is
+   at the screen and willing to solve a Google check if step 4 is needed, and whether the agent
+   may search in the person's own browser if step 5 is needed (I-010). This is the only
+   question: nothing is asked during the search. A "no" to the upload skips steps 2-5.
 2. **APIs:** `revsearch.py api` for each engine whose key is in the environment (Google Cloud
    Vision, TinEye). They need no browser and show no challenge.
-3. **Bing in the browser:** `browsersearch.py --engine bing`, when no API key is present, or
-   when step 2 gave no usable answer (every API ended with an error).
-4. **Google Lens in the browser:** `browsersearch.py --engine google-lens`, only
-   - when the person said in step 1 that they are at the screen; the agent then tells them
-     that a Google check may appear in the window and that they have 2 minutes to solve it; or
-   - when steps 2 and 3 found no candidate at all (no usable answer, or only `no_results`); the
-     agent asks the person first, as above.
-5. **The agent's own browser tool,** when steps 2-4 produced no usable answer: every engine
-   ended `blocked`, `consent`, `timeout`, `parse_failed` or `unavailable`, or there is no
-   browser and no key. A `no_results` from any engine is a usable answer and does not trigger
-   this step. If the agent has a browser tool of its own:
+3. **Bing in the browser:** `browsersearch.py --engine bing`, when step 2 found no copy (no
+   API key, every API ended with an error, or the APIs' candidates hold no copy).
+4. **Google Lens in the browser:** `browsersearch.py --engine google-lens`, when steps 2 and 3
+   found no copy (also when Bing ended `blocked`, `parse_failed` or another failure). If the
+   person said in step 1 that they are at the screen, the agent tells them that a Google check
+   may appear in the window and that they have 2 minutes to solve it. Otherwise the search
+   still runs; a check that nobody solves ends it `blocked`.
+5. **The agent's own browser tool,** when steps 2-4 found no copy, whether the engines ended
+   with an error, with `no_results`, or with candidates that hold no copy, and only if the
+   person agreed in step 1: the tool searches in the person's own browser and account (I-010).
+   If the agent has a browser tool of its own:
    - it searches Bing and Google Lens in the person's browser, uploading
      `search/upload/<sha8>.jpg` when the tool can attach a local file, else by URL when the
      subject has a public URL (`revsearch.py links --image-url`);

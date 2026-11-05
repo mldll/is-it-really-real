@@ -61,7 +61,8 @@ Verdicts describe media and its context, never the honesty of a person.
 ## Reverse image search: what to expect
 
 To find earlier copies of a picture, the skill uploads a copy of it, with all metadata removed,
-to reverse image search services. It does this only after you agree, once per picture.
+to reverse image search services. It does this only after you agree: one question per picture,
+before any search, and nothing is asked while the search runs.
 
 - **With an API key, nothing appears on screen.** With a Google Cloud Vision key (the first
   1,000 searches a month are free) or a TinEye key (prepaid), searches run in the background,
@@ -75,8 +76,8 @@ to reverse image search services. It does this only after you agree, once per pi
   result, an engine may show a verification page. Google Lens usually does: expect a picture
   puzzle that can take more than one try. You have 2 minutes to solve it in the window;
   otherwise that engine is skipped and the next one is tried.
-- **If those searches fail,** an agent that has a browser tool of its own can run them in your
-  browser instead and import the results.
+- **If those searches find no copy,** an agent that has a browser tool of its own can run them
+  in your browser instead and import the results, if you allowed it in the same first question.
 - **If no search can run** (no key, no browser, every engine blocked, and no browser tool), the
   report says that earlier copies were not looked for, so the result cannot show that the
   picture is older than claimed.
