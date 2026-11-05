@@ -75,8 +75,8 @@ to reverse image search services. It does this only after you agree, once per pi
   result, an engine may show a verification page. Google Lens usually does: expect a picture
   puzzle that can take more than one try. You have 2 minutes to solve it in the window;
   otherwise that engine is skipped and the next one is tried.
-- **If those searches fail,** an agent that has a browser tool of its own can run them in your
-  browser instead and import the results.
+- **If those searches find no copy,** an agent that has a browser tool of its own can, with
+  your agreement, run them in your browser instead and import the results.
 - **If no search can run** (no key, no browser, every engine blocked, and no browser tool), the
   report says that earlier copies were not looked for, so the result cannot show that the
   picture is older than claimed.
