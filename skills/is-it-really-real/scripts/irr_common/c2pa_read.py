@@ -545,7 +545,8 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
     for data in _assertions(manifest, _ACTION_LABELS):
         # Templates set defaults for actions: by action name, or for every action ("*"). An
         # action without its own type takes its template's (M3-11 audit: an edit typed by its
-        # template is still a generative edit).
+        # template is still a generative edit). A template whose `action` is not a string acts
+        # as a "*" default; that only adds source types, so it can block a tag, never give one.
         defaults: dict[str, str] = {}
         for template in _list(data.get("templates")):
             entry = _mapping(template)

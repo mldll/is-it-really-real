@@ -92,7 +92,8 @@ def credited_copy(media: MediaFixtures) -> tuple[str, Path, str, list[Any]]:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] ADR-0018 decision 4 applies 'a failed lookup is not no capture' to LOCAL_EDIT "
+    reason="[ARCH] B-138: "
+    "ADR-0018 decision 4 applies 'a failed lookup is not no capture' to LOCAL_EDIT "
     "only: ORIGIN_TRACED is still given while a copy whose date would withhold it is "
     "unavailable (an edited variant: the later-edit guard of decision 2 reads only dated edited "
     "candidates; a whole copy: it may be the earliest copy, here one labelled as AI), so a CDX "
@@ -136,7 +137,8 @@ def test_origin_traced_waits_for_every_lookup_that_could_withhold_it(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] ADR-0018 decision 2 withholds ORIGIN_TRACED when the record shows a later "
+    reason="[ARCH] B-138: "
+    "ADR-0018 decision 2 withholds ORIGIN_TRACED when the record shows a later "
     "edit but reuses the LOCAL_EDIT test 'no NEAR_DUP candidate archived earlier': a "
     "near_duplicate (edits undetectable) or a crop that does not cover the subject, copies "
     "that ADR-0016 section 2 says cannot speak for the whole subject, archived before the "
@@ -178,7 +180,8 @@ def test_a_copy_that_cannot_be_the_earliest_does_not_switch_off_the_later_edit_g
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] ADR-0018 decision 3 treats copies archived in the same second as of unknown "
+    reason="[ARCH] B-138: "
+    "ADR-0018 decision 3 treats copies archived in the same second as of unknown "
     "order (no earliest copy), but the LOCAL_EDIT row needs a strictly earlier archived_at to "
     "withhold the tag: an edited variant archived in the same second as the only unedited "
     "copy (both shown side by side on a fact-check page, say) gives LOCAL_EDIT and "
@@ -206,7 +209,8 @@ def test_an_edited_variant_tied_with_a_copy_gives_no_local_edit(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] ADR-0018 decision 1 gives an image fetch item its page's origin only when its "
+    reason="[ARCH] B-138: "
+    "ADR-0018 decision 1 gives an image fetch item its page's origin only when its "
     "own candidate's page was fetched in the same output; the same picture (same URL, same "
     "bytes) listed again without a page (a second imported candidate naming only the image "
     "URL, or a fetch.py --url output) keeps the image host's domain in the irr.match/1 group, "

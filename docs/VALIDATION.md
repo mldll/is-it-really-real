@@ -78,3 +78,65 @@ individuals.
   manifest-less ingredient deltas.
 - Native Windows: offline test suite green on the `windows` workflow at milestone close:
   <https://github.com/mldll/is-it-really-real/actions/runs/41100670895>.
+
+### M3 Provenance (closed 2026-11-05)
+
+- Live provenance runs (M3-08, 2026-11-04, `main` at `3d92972`): six out-of-context cases chosen
+  by the maintainer from published fact-checks (C1-C6 below), each run from search to verdict
+  and checked by eye. Engine searches were done by hand in the maintainer's browser (TinEye,
+  Bing, Google Lens; Yandex not reachable without a VPN), uploading the run's metadata-free
+  copy; API mode was not run (the Cloud Vision key did not work, no TinEye key).
+- Browser mode (M3-16, 2026-11-05, `main` at `47451e6`): `browsersearch.py` on C1-C4 and C6 with
+  a window, C1-C3 also headless (C5 and the other headless runs dropped by the maintainer during
+  the run once the outcome was clear); then `fetch.py`, `match.py` and `firstseen.py` on the
+  visible runs. API mode not run (no key).
+- Platforms: native Windows 11 (Chrome 156.0.8078.80, OpenCV 4.14.0.94); every run replayed
+  offline in an Ubuntu 24.04 container with the Windows HTTP cache as fixtures.
+- Windows check before the runs: `windows` runs 25 and 26 green; at milestone close: see the
+  last bullet.
+
+| Case | Fact-check | Subject | M3-08 verdict (Windows) | Rests on | Browser mode alone (M3-16) |
+|---|---|---|---|---|---|
+| C1 | [Full Fact, 2025-01-21](https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021/) | 918 px screenshot cropped from a 6616 px agency photo | `OUT_OF_CONTEXT` (high) | the named copy, `crop` 32.9 dB through the area-reduced fallback, archived 2021 | named copy found (Lens, rank 1); 1 row for `EARLIER_COPY` |
+| C2 | [Snopes, 2016-10-07](https://www.snopes.com/fact-check/daytona-international-speedway-flooded/) | 474 px crop from a post | `OUT_OF_CONTEXT` (medium) | an engine copy archived 2011 (named copy not fetched: `robots.txt`) | no earlier copy |
+| C3 | [Snopes, 2024-10-10](https://www.snopes.com/fact-check/hurricane-milton-from-space/) | the post's own file | `OUT_OF_CONTEXT` (high) | engine copies archived 2016 and 2024; both NASA named copies `different` (spread rule; a non-linear rendering) | 1 doubtful `crop` (31.2 dB, tone-mapped) |
+| C4 | [Snopes, 2023-12-11](https://www.snopes.com/fact-check/indonesian-volcano-eruption/) | video, 29.9 s, 3 keyframes | `OUT_OF_CONTEXT` (medium) | an engine copy of keyframe 0 archived 2023 | no earlier copy |
+| C5 | [Snopes, 2016-01-05](https://www.snopes.com/fact-check/six-flags-flooding-photo/) | copy turned 90 degrees | `UNVERIFIED` | the named copy is `crop` (`quarter_turns` 1, 51.9 dB) and archived 2010, but its page answers 403, so it has no origin (B-112) | not run |
+| C6 | [Lead Stories, 2025-06-16](https://leadstories.com/hoax-alert/2025/06/fact-check-no-kings-san-francisco-golden-gate-david-attenborough.html) | 373 px crop from a post | `OUT_OF_CONTEXT` (medium) | an engine copy archived 2022 (named copy not archived as image bytes) | no earlier copy |
+
+- Matching: no unrelated picture reached a pixel class, and no candidate was `edited` in M3-08.
+  Genuine named copies classed `different` or below their threshold: 4 of 7 fetched (a
+  watermarked preview, two NASA renderings, a video thumbnail far from every keyframe). M3-18's
+  fallbacks carried C1 and C2; its safeguards rejected C3's named copies (B-134).
+- Archives: 7 of 9 named copies had no digest-matched image capture; four of the five
+  `OUT_OF_CONTEXT` verdicts rest on copies the engines found, not on the copy the fact-check
+  names. Two named copies were not fetchable (`robots.txt`), one archived copy not citable (C5).
+- Browser mode with a window: Bing `ok` in 5 of 5 searches (15-23 s, no checks), but 83 of 88
+  fetched candidates were similar pictures, not copies; Google Lens `ok` in 5 of 5 (53-115 s)
+  after a picture puzzle every time (2-5 attempts). Headless: Lens `blocked` in 3 of 3; Bing
+  `parse_failed` in 2 of 3 on a tile variant without addresses (B-146). Against M3-08's manual
+  search, browser mode found the named copy in 1 of 5 cases (B-148).
+- Page pictures (ADR-0020): only 4 of 250 browser candidates were page-only; 19 of the 34
+  hand-picked copies of M3-08 lie within the first 4 `image_urls`, 9 at index 8 or later and 2
+  only in `srcset`/`data-src` (B-113). One candidate row was `edited`: a fact-checker's copy
+  stamped "Fake", correctly located (B-139).
+- Times on Windows per case (M3-16, visible runs): `fetch.py` 134-269 s for both engines,
+  `match.py` 11-65 s (32-45 rows), `firstseen.py` 6-46 s; within or under ADR-0020's estimates.
+- Linux replay: identical verdicts and candidates wherever the cache held the same answers
+  (16 of 16 saved browser pages identical). Differences: hosts whose `robots.txt` answered
+  400/403 are offline misses because those answers are not cached (C6's verdict, B-109); ORB
+  and RANSAC results differ between the OpenCV builds (PSNR up to 1.3 dB, one class change in
+  C1, B-106).
+- Keyframes on a real pan (B-070): failed. A 35.6 s phone video across five scenes got 4
+  keyframes covering 2 scenes (highest scene score 0.20, under 0.3), identical on both
+  platforms (B-105).
+- IPTC Digital Source Type terms (B-057, read 2026-11-04): every term is listed under the
+  skill's spelling; `minorHumanEdits` was retired on 2024-09-17 and `composite` is not handled
+  (B-110).
+- Services: five "(snippet)" facts confirmed in `docs/DATA-SOURCES.md` (2026-11-05); the Cloud
+  Vision Web Detection price still rests on a snippet (B-132); the manual-mode Bing address now
+  lands on a Microsoft product page (B-111).
+- Not run: API mode, the `LOCAL_EDIT` risk on an edited case with a fetchable original (none
+  found), the TinEye fixture (B-129, B-139).
+- Native Windows: offline test suite on the `windows` workflow at milestone close:
+  WINDOWS_RUN_URL.

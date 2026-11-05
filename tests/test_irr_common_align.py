@@ -353,7 +353,7 @@ def test_the_psnr_floors_live_in_align() -> None:
 # --- Area-reduced comparison (M3-18, Interface 3, AC1) ----------------------------------------
 
 # The AC1 recipe of the M3-18 spec. Without the ECC refinement of the area-reduced comparison,
-# ORB lays it over a few pixels off on the Linux OpenCV build (task spec "Decisions").
+# ORB lays it over a few pixels off on the Linux OpenCV build (M3-18 decisions, archived).
 RESAMPLE_FACTOR = 5.0
 RESAMPLE_BLUR = 3.0
 RESAMPLE_QUALITY = 90

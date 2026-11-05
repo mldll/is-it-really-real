@@ -79,7 +79,25 @@ In a mintty window, start `docker run` through `winpty`.
 
 - exiftool and ffmpeg share `/usr/bin`, so hiding exiftool for a Pillow fallback step hides ffmpeg
   too: pass `--no-keyframes` for videos.
-- Times measured in a container are indicative only.
+- Times measured in a container are indicative only. Envelopes record when a call ended, not
+  how long it took, so runbooks time the commands outside the scripts (`Measure-Command` in
+  PowerShell, `time` in bash; M3-16).
+
+### Replaying a run that used the network (M3-08, M3-16)
+
+The Linux run of a networked validation replays the Windows run's HTTP cache instead of going
+online again, so both platforms see the same web answers (a second live run would compare two
+moments of changing pages and archives): copy `irr-runs/.irr-cache/` next to the container's
+runs and set `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES` to it. Saved browser result pages are
+replayed with `browsersearch.py --from-page`.
+
+- The image must warm up every script the runbook runs, not only the three above (`match.py`
+  needs OpenCV): add a `--help` line per script to the `RUN uv run ...` step.
+- `revsearch.py api --offline` still asks for a key: set a dummy one.
+- Expected offline misses: answers the cache does not keep (4xx other than 404 and 410, 429,
+  5xx), and every URL of a host whose `robots.txt` answered 400, 401 or 403 live (counted as no
+  rules there, not cached; B-109). A replay difference explained by one of these is not a
+  finding; anything else is.
 
 ## Comparing the platforms
 
@@ -89,7 +107,9 @@ records, and `keyframes.json` for a video. These differences are expected:
 - `created_at`, the run ID, and the versions in `tools.exiftool`, `tools.ffmpeg` and
   `metadata.exiftool_version`;
 - keyframe bytes and hashes, and the `keyframes.json` hash in `inputs` (ffmpeg builds differ);
-- raw `metadata.tags` that only one exiftool version reads or names (seen on Pixel files in M2-08).
+- raw `metadata.tags` that only one exiftool version reads or names (seen on Pixel files in M2-08);
+- for `match.py`, inliers, residual rotation and PSNR of `similarity` copies (OpenCV's Windows and
+  Linux builds differ, B-106); a class change is still recorded as a finding for B-106.
 
 Anything else is a finding. A difference in a field a gate reads is always a finding.
 

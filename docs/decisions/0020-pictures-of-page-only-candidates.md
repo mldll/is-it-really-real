@@ -17,7 +17,7 @@ candidate names, and for a page it records the page's picture addresses (`image_
 them. A candidate that names a page and no picture therefore never reaches `match.py`, and so
 never gives `NEAR_DUP`, `EARLIER_COPY`, `ORIGIN_TRACED` or `ORIGIN_AI`.
 
-M3-08 (2026-11-04, six cases, `docs/dev/validation/M3-08-validate-provenance.md`) showed that
+M3-08 (2026-11-04, six cases; `docs/VALIDATION.md`, M3) showed that
 this is the normal case for browser mode (ADR-0019):
 
 - Bing's "pages with this image" lists page addresses (behind `/ck/a` redirects), sizes and
