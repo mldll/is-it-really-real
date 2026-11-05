@@ -1,10 +1,11 @@
 # M3-16: [MAINTAINER] Browser-mode validation on the M3-08 cases
 
-- Status: outline (the runbook is written when M3-17 is done)
+- Status: ready (M3-17 is done; the runbook is written when this task is taken)
 - Tags: [MAINTAINER]
 - Depends on: M3-17, M3-20 (page pictures), M3-08 (its inputs and results files)
-- Read first: ADR-0019, ADR-0020 (sections 3 and 5 list what this run measures),
-  `docs/dev/validation/README.md`, the M3-08 runbook and results
+- Read first: ADR-0019 (with the M3-17 amendment and the amended section 9), ADR-0020
+  (sections 3 and 5 list what this run measures), `docs/dev/validation/README.md`, the M3-08
+  runbook and results, M3-17 "Findings" and "Follow-ups"
 
 ## Goal
 
@@ -25,6 +26,20 @@ Claude writes the runbook `docs/dev/validation/M3-16-validate-browser-mode.md` (
    Record the outcome, the number of candidates, the time per search, and whether the copy the
    fact-check names is among the candidates. Compare with the engines' manual results files of
    M3-08 (the same engines).
+
+   Challenges (ADR-0019 section 9 as amended after M3-17), per search:
+   - whether a verification page appeared (Bing, Google), and whether solving it was a checkbox
+     or a picture puzzle and how long it took;
+   - the searches spaced as a person would use the skill (one case at a time, at least a few
+     minutes apart, the first Lens search of the day noted), not back to back as in M3-17;
+   - whether a consent dialog appeared (none did on the maintainer's network in M3-17), and if
+     one did, a saved page of it for the parser tests.
+
+   Default views (M3-17): how many candidates `match.py` classes `different` (similar pictures,
+   not copies), per engine, against API mode where a key is present.
+
+   API mode where a key is present (`revsearch.py api --engine vision`, and `tineye`): the
+   same columns, so the amended order (APIs first) rests on what each provider finds.
 
    Page pictures (ADR-0020), per case and engine:
    - the page-only candidates, and how many of them got at least one row above `different`;
@@ -51,7 +66,8 @@ Claude writes the runbook `docs/dev/validation/M3-16-validate-browser-mode.md` (
 
 1. The runbook lists exact commands for both platforms, what to check, and a results table with
    a `Platform` column: case, engine, visible or headless, outcome, candidates, named copy found,
-   seconds. A second table holds the page-picture numbers of deliverable 1.
+   seconds, challenge (none, checkbox, puzzle; seconds to solve). A second table holds the
+   page-picture numbers of deliverable 1.
 2. The `windows` workflow run on `main` is green and linked in the runbook.
 
 ## Out of scope

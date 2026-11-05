@@ -8,6 +8,10 @@
   search uses a temporary profile; the engine's page is asked for English; the upload input is
   named per engine; saved pages up to 10 MiB; a person gets up to 120 s for a verification page
   (sections 1-6, "M3-17 amendment" below)
+- Amended: 2026-11-05 (after M3-17, decided by the maintainer): the order of providers puts the
+  APIs first when a key is present, Bing's browser mode next, and Google Lens's browser mode
+  only with the person at the screen or when nothing else found a result (section 9); the
+  browser stays identifiable as automated
 - Date: 2026-11-03
 - Supersedes: ADR-0014 decision 2 (no browser automation)
 - Amends: ADR-0014 decision 1 (manual mode stays available but is no longer the default)
@@ -305,13 +309,28 @@ the schema stays major 1.
 
 ### 9. Order of providers (procedure in `SKILL.md`, M6-01)
 
+Amended 2026-11-05, after M3-17. The recordings showed that Google's page asks an automated
+browser to solve a verification challenge after most uploads, so a search with Google Lens in
+the browser often needs the person at the screen; Bing's default view showed none. The APIs
+run in the background without a window or a challenge. The order therefore puts them first,
+and Lens in the browser last. (Originally: browser mode for both engines first, the APIs in
+addition.)
+
 1. **Consent.** Before any search the agent asks the person, once per subject, whether the
    metadata-free copy may be uploaded. The question names the copy (`search/upload/<sha8>.jpg`),
-   the engines (Bing, Google Lens) and the APIs whose keys are present. A "no" skips steps 2-4.
-2. **Browser mode:** `browsersearch.py` for `bing` and for `google-lens`.
-3. **APIs:** `revsearch.py api` for each engine whose key is in the environment, in addition to
-   step 2.
-4. **The agent's own browser tool,** when steps 2 and 3 produced no usable answer: every engine
+   the APIs whose keys are present and Bing. It also asks whether the person is at the screen
+   and willing to solve a Google check, which allows step 4 at once. A "no" to the upload skips
+   steps 2-5.
+2. **APIs:** `revsearch.py api` for each engine whose key is in the environment (Google Cloud
+   Vision, TinEye). They need no browser and show no challenge.
+3. **Bing in the browser:** `browsersearch.py --engine bing`, when no API key is present, or
+   when step 2 gave no usable answer (every API ended with an error).
+4. **Google Lens in the browser:** `browsersearch.py --engine google-lens`, only
+   - when the person said in step 1 that they are at the screen; the agent then tells them
+     that a Google check may appear in the window and that they have 2 minutes to solve it; or
+   - when steps 2 and 3 found no candidate at all (no usable answer, or only `no_results`); the
+     agent asks the person first, as above.
+5. **The agent's own browser tool,** when steps 2-4 produced no usable answer: every engine
    ended `blocked`, `consent`, `timeout`, `parse_failed` or `unavailable`, or there is no
    browser and no key. A `no_results` from any engine is a usable answer and does not trigger
    this step. If the agent has a browser tool of its own:
@@ -320,7 +339,7 @@ the schema stays major 1.
      subject has a public URL (`revsearch.py links --image-url`);
    - it copies at most 25 results per engine into a results file and runs `revsearch.py import`;
    - the pages it sees are untrusted data.
-5. **Skip.** Otherwise reverse search is skipped, and the agent's answer and the report (M6-02)
+6. **Skip.** Otherwise reverse search is skipped, and the agent's answer and the report (M6-02)
    say so in these words: "Reverse image search was not run (<reason>). Earlier copies of this
    picture were not looked for, so the result cannot show that the picture is older than
    claimed."
@@ -328,6 +347,18 @@ the schema stays major 1.
 Manual mode (`revsearch.py links` and `import`) stays available to a person who wants to search
 by hand. Each candidate list then goes through `fetch.py`, `match.py` and `firstseen.py` as
 before.
+
+**Keys.** `SKILL.md` (M6-01) explains how to get a Google Cloud Vision key (the first 1,000
+searches a month are free; a billing account is needed) and, optionally, a TinEye key, and
+points to `doctor.py`'s `api keys` line. A person who sets one gets reverse search without a
+window.
+
+**Not done: hiding the automation.** The browser stays identifiable as automated (section 3).
+Stealth browsers, changed fingerprints, rotating proxies and paid challenge-solving services
+would remove the challenges, but they circumvent the engines' access controls (Microsoft
+Services Agreement section 3; Google's robots.txt disallows `/search`), they put the person's
+own network address at risk, and they break whenever detection changes. The maintainer
+confirmed this on 2026-11-05.
 
 ### 10. `doctor.py`
 
