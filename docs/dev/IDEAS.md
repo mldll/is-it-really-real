@@ -10,12 +10,14 @@ and may never be built.
   case, a decision in a milestone kickoff).
 - Milestone kickoff tasks (`Mx-00`) read the ideas whose trigger names their milestone or
   their subject. An idea that is taken up becomes a task or backlog item; mark it
-  `Status: taken up in <task>`. An idea that is rejected for good is marked
-  `Status: rejected (<reason>)`, not deleted, so it is not proposed again.
+  `Status: taken up in <task>`. An idea that is rejected for good moves to "Rejected" at the
+  end, marked `Status: rejected (<who>, <date>: <reason>)`, and is not deleted, so it is not
+  proposed again without new facts.
 - Adding an idea needs no approval; building one follows the normal task workflow (an `[ARCH]`
   decision if it changes architecture, rules or scope).
 
-Format: `## I-<NNN> <title>` with the fields below.
+Format: `## I-<NNN> <title>` with the fields below (`### I-<NNN>` under "Rejected"). IDs
+are never reused.
 
 ## I-001 Alias table for platform and service names
 
@@ -52,7 +54,7 @@ it (EVIDENCE-RULES sections 8.1 and 8.2), and it can raise any confidence.
 **Proposal.** A closed table in `skills/is-it-really-real/data/` mapping aliases to one
 canonical name, e.g. platforms `x` <- `twitter`; `youtube` <- `yt`; `telegram` <- `tg`, and
 services `open-meteo` <- `openmeteo`. `normalize_origin` replaces an alias by its canonical
-name; unknown names are either accepted with a `check` warning or refused (to decide).
+name; unknown names are either accepted with a `check` warning or rejected (to decide).
 
 **Why parked.**
 
@@ -153,27 +155,6 @@ whatever the line holds.
 
 **Trigger.** Ledger or envelope errors reach an agent from untrusted runs.
 
-## I-006 Yandex Cloud Search API for reverse image search
-
-- Status: parked
-- Origin: M3-00 (ADR-0014 decision 3)
-
-**Problem.** API mode offers TinEye and Google Cloud Vision. Yandex finds copies on Russian- and
-Ukrainian-language sites that the two others index poorly.
-
-**Use case.** A photo from the war in Ukraine recycled on Telegram channels and Russian news
-sites; manual search on Yandex finds it, the two APIs do not.
-
-**Proposal.** A third engine adapter for the official `searchByImage` method of the Yandex Cloud
-Search API (service account, API key, billing account; about USD 7.50 per 1,000 searches),
-behind `--allow-upload` like the others.
-
-**Why parked.** It needs a billing account in a jurisdiction Yandex Cloud serves, and returns no
-dates; manual Yandex links already cover the use case.
-
-**Trigger.** M3-08 or M6-05 cases where only Yandex found the earlier copy, and a maintainer or
-contributor who can hold a Yandex Cloud account.
-
 ## I-007 Engine crawl dates or declared page dates as gate times
 
 - Status: parked
@@ -216,19 +197,110 @@ needs an account, and is rate limited; nothing in the verdict needs it.
 
 **Trigger.** M6 report design asks for durable links, or users ask for it.
 
-## I-009 Baidu in browser mode
+## Rejected
 
-- Status: parked
+Ideas the maintainer decided against, with the reason and the data behind it. They are not
+proposed again unless the facts in "Why rejected" change.
+
+### I-006 Yandex Cloud Search API for reverse image search
+
+- Status: rejected (maintainer, 2026-11-05: Yandex is out of scope for the foreseeable future)
+- Origin: M3-00 (ADR-0014 decision 3)
+
+**Problem.** API mode offers TinEye and Google Cloud Vision. Yandex finds copies on Russian- and
+Ukrainian-language sites that the two others index poorly.
+
+**Proposal.** A third engine adapter for the official `searchByImage` method of the Yandex Cloud
+Search API (service account, API key, billing account; about USD 7.50 per 1,000 searches),
+behind `--allow-upload` like the others.
+
+**Why rejected.** Out of scope. 
+It also needs a billing account in a jurisdiction Yandex Cloud serves, returns no dates, and `yandex.com` did not answer
+from the maintainer's network (M3-08, 2026-11-02). Manual Yandex links stay available in
+`revsearch.py links`.
+
+### I-009 Baidu in browser mode
+
+- Status: rejected (maintainer, 2026-11-05, after a test in the M3-16 session: no
+  verification checks, but no evidence)
 - Origin: M3-14 (ADR-0019 section 2)
 
 **Problem.** Browser mode searches Bing and Google Lens. Baidu indexes Chinese-language pages that
-both cover poorly.
-
-**Use case.** A picture recycled on Chinese-language news sites or social platforms, where the
-earlier copy is only on such pages.
+both cover poorly, and Google Lens shows a verification puzzle in most automated searches
+(M3-16: 5 of 5).
 
 **Proposal.** A third adapter and parser (`irr_common/engines/baidu_web.py`) for Baidu's image
-search page, built like the Bing and Google Lens ones (M3-15, M3-17).
+search (`graph.baidu.com/pcpage`), built like the Bing and Google Lens ones, possibly headless.
 
-**Trigger.** A validation or user case where the earlier copy is found only on Chinese-language
-pages.
+**What was tested** (2026-11-05, three M3-08 cases, seven uploads of the metadata-free copy):
+- The browser was unchanged, as `browsersearch.py` uses it: installed Chrome, temporary profile,
+  nothing that hides the automation.
+- Baidu showed no verification check in 7 of 7 uploads, with a window or headless, and
+  answered within 2-3 s.
+- On two cases its results visibly hold the same photo; on the third it found nothing.
+
+**Why rejected: no evidence comes out of it.** None of Baidu's results reached `match.py` as a
+comparable copy:
+- Every picture address it gives is its own proxy (`graph.baidu.com`), which ADR-0020 section 4
+  drops as an engine thumbnail.
+- Its result pages are on Baidu's own domains, rejected by `robots.txt` (zhihu.com, 163.com),
+  gone (404), or load their pictures by script.
+
+In the order of ADR-0019 section 9, an engine that always answers but yields no copy would also
+end the search before an engine that finds copies.
+
+Other costs:
+- uploads go to a service under Chinese law whose terms claim rights in what users provide;
+- its results arrive in background requests, which the saved-page replay does not cover.
+
+**Would change if** the earlier copy of a real case is only on Chinese-language pages, and a
+rule is accepted that lets engine-hosted thumbnails lead to the pages that carry a picture
+(an exception to ADR-0020 section 4).
+
+### I-010 The agent's own browser tool as the default reverse-search provider
+
+- Status: rejected (maintainer, 2026-11-05, M3-16 session); the agent's browser tool stays the
+  fallback of ADR-0019 section 9, step 5
+- Origin: M3-16 (Lens puzzles in every visible search; browser mode found far fewer earlier
+  copies than M3-08's searches)
+
+**Problem.** `browsersearch.py` reads the engines' default views, which hold mostly similar
+pictures (M3-16: Bing 83 of 88 fetched candidates `different`). Google Lens shows a picture
+puzzle in most searches.
+
+**Proposal.** Where the agent has a browser tool of its own (for example Claude in Chrome, in
+the user's real Chrome), it would search the engines before `browsersearch.py`, which would
+become the fallback for agents without such a tool. The agent copies the result pages' links
+into a results file for `revsearch.py import`, and `fetch.py`'s page pictures (ADR-0020) spare
+it from picking pictures by hand.
+
+**What is known.**
+- M3-08 was searched this way, with Claude in Chrome in the maintainer's Chrome. It reached
+  `OUT_OF_CONTEXT` in 5 of 6 cases, against one clear earlier copy in 5 cases for browser mode
+  alone (M3-16).
+- In the user's real browser the agent can use the exact-match views that an automated
+  browser cannot read (Bing "Pages with this image", Lens "Exact matches").
+- No verification puzzle was recorded in M3-08, but nobody counted them. The user's real
+  profile lowers the engines' suspicion but does not rule out a check, and the agent must not
+  solve one.
+
+**The costs:**
+
+| | Agent browser | `browsersearch.py` |
+|---|---|---|
+| Puzzles | likely rare (the user's real profile) | Lens almost always |
+| Result quality | high (exact-match views, the agent follows links) | low (similar-picture views) |
+| Speed | slow: each step is a screenshot and a model turn, minutes per engine | 15-115 s per engine |
+| Tokens | high (screenshots of result pages) | about none |
+| Prompt injection | the agent reads third-party pages directly (untrusted text in its context, `CLAUDE.md` rule 6) | the parser reads them; the agent sees only the envelope |
+| Privacy | the search is tied to the user's Google account and history | a temporary profile; no linking between searches |
+| Reproducibility | the results file is imported, but nothing saves the result page for replay | the saved page replays to the same candidates |
+| Availability | only with a connected browser tool that can upload a local file (Claude in Chrome yes; many agents no) | any machine with Chrome, Edge or Chromium |
+
+**Why rejected.** The costs above (speed, tokens, prompt injection, linking searches to the
+user's account, no replay, availability limited to some agents) outweigh the better results for a
+default.
+
+**Would change if** a measured run (puzzles, minutes, tokens, copies, `EARLIER_COPY` rows on
+the M3-08 cases) shows the agent browser far ahead while those costs stay contained, for example
+with the agent reading only links and never page text.
