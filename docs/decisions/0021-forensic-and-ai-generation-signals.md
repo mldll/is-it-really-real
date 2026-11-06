@@ -1,6 +1,10 @@
 # 0021. Forensic signals are capped detector evidence of the subject; open generator watermarks are an unsigned AI declaration
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-11-06 (M4-00 review, in the maintainer's session): sections 1, 2,
+  4-6 and 8 as proposed; section 3 with forensic evidence for `H:manipulated` only (option 2 of
+  three); section 7 with local plugins only and their evidence for `H:ai_generated` only (both
+  amended below)
 - Date: 2026-11-06
 - Task: M4-00 (implemented by M4-01 to M4-05 and M4-07)
 - Stand: ADR-0004 (gated verdicts), ADR-0007 (gate items), ADR-0011 (declared families and
@@ -105,13 +109,22 @@ recompression, resizing or cropping usually destroy it, so its absence means not
 ### 3. No gate tags from forensics
 
 `irr.forensics/1` registers no predicate. Forensic evidence adds at most ln 3 per group and ln 5
-together to one target and direction and never satisfies a gate, so it can:
+together to one target and direction and never satisfies a gate.
+
+**Forensic evidence only supports `H:manipulated`.** An item of family `ela`, `noise`,
+`jpeg-dq` or `copy-move`, or a `detector` item citing `irr.forensics/1` or a map under
+`forensics/maps/`, must have target `H:manipulated` and direction `supports`; any other target
+or direction is refused at add time (exit 2; `check`: `DETECTOR_TARGET`). So forensics can:
 
 - support `H:manipulated` next to a gate item (`LOCAL_EDIT`, `C2PA_AI_EDIT`), never alone;
-- contradict `H:authentic` and so withhold `AUTHENTIC_CAPTURE` from a borderline score (the safe
-  direction: the verdict falls to `UNVERIFIED`);
 - point the agent at regions to crop and look at (`observed` items, cap 3) and feed the evidence
-  image of M6-03.
+  image of M6-03;
+
+and it cannot contradict `H:authentic`. A false positive of a method with high false-positive
+rates (ELA on a high-contrast edge of a genuine signed photo) therefore cannot take a correct
+`AUTHENTIC` away. Considered and not taken: forensics in any direction (a weak false positive
+withholds `AUTHENTIC` from signed or traced evidence), and a copy-move gate now (a photo of
+identical windows would become `MANIPULATED`).
 
 A copy-move gate is parked (`docs/dev/IDEAS.md` I-011) until M4-06 has measured false
 positives on real photos.
@@ -156,7 +169,7 @@ A video subject is analysed through its keyframes with `noise` and `copy-move`; 
 - A missing match is reported as checked, with the decoded bits and their bit errors; the
   summary says that an absent watermark is not evidence of a real photo.
 
-### 7. Detector plugins: off by default, local, capped (M4-05)
+### 7. Detector plugins: off by default, local only, capped (M4-05)
 
 - No detector is bundled or downloaded by the skill. `aigen.py --detector MANIFEST` runs a
   plugin the person installed and described in a manifest file (`irr.detector-plugin/1`: name,
@@ -164,9 +177,17 @@ A video subject is analysed through its keyframes with `noise` and `copy-move`; 
   sha256). It runs through `irr_common.tools` (argument list, no shell, timeout, output limit)
   on a metadata-free PNG copy of the picture, and must print one JSON object with a `score` in
   [0, 1] and an optional `label`. Anything else is that detector's `failed` status.
-- A manifest with `network: true` (the plugin sends the picture to a service) needs
-  `--allow-upload` (exit 4 without it). The skill cannot see what a command does, so the flag
-  is the person's declaration; `SKILL.md` (M6-01) tells the agent never to write a manifest.
+- **Local plugins only.** The manifest's `network` field must be `false`; `true` is refused
+  (exit 2), and `aigen.py` has no `--allow-upload`. The plugin guide states that a plugin must
+  not use the network; the skill cannot see what a command does, so this is the person's
+  declaration. `SKILL.md` (M6-01) tells the agent never to write a manifest. Online detection
+  services (an upload to a third party, traffic outside `irr_common.http` that cannot be
+  replayed, per-image fees and keys) are parked as `docs/dev/IDEAS.md` I-014.
+- **Plugin evidence only supports `H:ai_generated`.** An item of family `ai-detector:*`, or
+  citing `irr.detectors/1` or a copy under `aigen/plugin-input/`, must have target
+  `H:ai_generated` and direction `supports` (exit 2 otherwise; `check`: `DETECTOR_TARGET`). A
+  detector's false "real" can then never help a false `AUTHENTIC`, and its false "AI" adds at
+  most ln 3 toward a verdict that needs a gate.
 - Results are written to `irr.detectors/1` (`aigen/detectors-<sha8>.json`), `detector`
   evidence of family `ai-detector:<name>` (cap 3, aggregate ln 5), never a gate. The manifest's
   sha256 and the plugin's reported version are recorded.

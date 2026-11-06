@@ -164,7 +164,8 @@ OpenCV runs with `cv2.setNumThreads(1)`; no randomness is used.
 10. Board: a `detector` item citing `/result/pictures/0/methods/ela` with family `ela` is
     accepted with origin `subject` (derived), yields no tags and no warning; as `computed`, as
     `observed`, and as a `read` item quoting a string of the record (`not_applicable`, a
-    reason) it is refused (detector-only schema, M4-07); two such items (`ela`, `noise`) for one target and direction count as one group.
+    reason) it is refused (detector-only schema, M4-07), and as a `detector` item for any
+    target or direction other than supporting `H:manipulated` (`DETECTOR_TARGET`, M4-07); two such items (`ela`, `noise`) for one target and direction count as one group.
 11. `board.py` does not import OpenCV, numpy or Pillow (the existing `sys.modules` check covers
     `gates/forensics.py`).
 12. stdout summary at most 25 lines; it states "regions are places to look at, not evidence of

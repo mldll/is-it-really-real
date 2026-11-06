@@ -34,6 +34,13 @@ register their declarations and predicate.
   - **Detector-only schemas** (ADR-0021 section 2): a production schema with declared detector
     families and no `computed` families can be cited only by `detector` items; any other kind
     is refused at add time (exit 2) and reported by `check` as `DETECTOR_ONLY`.
+  - **Detector targets** (ADR-0021 sections 3 and 7, maintainer 2026-11-06): an item of family
+    `ela`, `noise`, `jpeg-dq` or `copy-move`, or a `detector` item citing `irr.forensics/1` or a
+    file under `forensics/maps/`, must have target `H:manipulated` and direction `supports`; an
+    item of family `ai-detector:*`, or citing `irr.detectors/1` or a file under
+    `aigen/plugin-input/`, must have target `H:ai_generated` and direction `supports`. Any other
+    target or direction is refused at add time (exit 2) and reported by `check` as
+    `DETECTOR_TARGET`.
   - `READ_REFUSED_SCHEMAS` gains `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1` (the
     names are fixed here, before the schemas exist).
   - `all_registered_schemas()`: every schema with any registration (predicates, families,
@@ -61,12 +68,16 @@ register their declarations and predicate.
   `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1`, the last counting in the
   `irr.aigen/1` group, in the "Declared origins" and "Grouping" paragraphs, written here before
   the schemas exist; detector-only schemas; the sentence "the agent names the origin" for a
-  `read` item quoting a schema without either no longer applies to production schemas), 9 (`FAMILY_UNDECLARED` for detector items,
-  the new violation `DETECTOR_ONLY`),
+  `read` item quoting a schema without either no longer applies to production schemas), 9
+  (`FAMILY_UNDECLARED` for detector items, the new violations `DETECTOR_ONLY` and
+  `DETECTOR_TARGET`), section 4 again (the detector targets),
   10 (I1, I11 and I15 name `WATERMARK_AI`; I13 names the B-094 refusal and the three new
   `read`-refused schemas; I14 names the subject files;
   new **I16**: an item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or
-  citing a detector-only schema, is never anything but `detector`).
+  citing a detector-only schema, is never anything but `detector`; new **I17**: an item of a
+  forensic family supports `H:manipulated` and an item of family `ai-detector:*` supports
+  `H:ai_generated`, never another target or direction, so neither can contradict
+  `H:authentic` or support it).
 - `docs/BOARD-WALKTHROUGH.md`: no worked case changes (none uses the new tag); one line under
   the `META_AI` case says that `WATERMARK_AI` counts the same.
 - Tests: `tests/test_board_evidence.py`, `tests/test_board_rules.py`, `tests/test_board_check.py`
@@ -130,7 +141,15 @@ and `family.startswith(p[:-1])` and `len(family) > len(p) - 1`.
     refused combinations (then `FAMILY_UNDECLARED`, `DETECTOR_ONLY`, `READ_NOT_FETCHED`, or
     `ORIGIN_MISMATCH` for a `detector` item with a typed origin on one of the subject paths, as
     the rules say).
-12. `evidence-auditor` run on the change; every successful attack becomes a test or a backlog
+12. Detector targets: an `ela` item contradicting `H:authentic`, supporting `H:authentic`, or
+    targeting a claim is refused; supporting `H:manipulated` it is accepted. An
+    `ai-detector:x` item supporting `H:authentic` or contradicting `H:ai_generated` is refused;
+    supporting `H:ai_generated` accepted. The same for `detector` items citing a map under
+    `forensics/maps/` or a copy under `aigen/plugin-input/`. A board holding such an item from
+    before the rule gets `DETECTOR_TARGET`. Worked case: a signed capture for `H:authentic`
+    (strength 20) with supported context claims stays `AUTHENTIC` whatever forensic items the
+    board holds (I17).
+13. `evidence-auditor` run on the change; every successful attack becomes a test or a backlog
     item.
 
 ## Out of scope

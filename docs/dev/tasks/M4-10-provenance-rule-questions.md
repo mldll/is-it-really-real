@@ -1,6 +1,6 @@
 # M4-10: [ARCH] Provenance rule questions carried over from M3
 
-- Status: ready
+- Status: done
 - Tags: [ARCH]
 - Depends on: M4-00 (independent of the M4 forensic tasks)
 - Read first: `docs/decisions/0015-fetched-files-and-derived-origins.md`,
@@ -88,6 +88,23 @@ Implementing any of it.
 
 ## Decisions
 
+- Decided by the maintainer on 2026-11-06 in the maintainer's session, in six rounds (origins;
+  archives and merges; pictures and pages; the earliest copy and edits; video; matching), each
+  item shown with a use case (today, proposed, alternative). Every item as recommended; B-134
+  with the measured option (a reason field now, two loosenings measured in M4-06). Recorded in
+  ADR-0023 (`accepted`), which supersedes the leanings above.
+- Changes against the leanings: B-100 is closed by a verdict-time board check (not only
+  documented); B-099 by a board rule over the run's ledger plus `match.py`'s default; B-134 adds
+  `unmatched_reason` and a measurement instead of "unchanged"; B-137's mirrored earliest copy
+  gives no `ORIGIN_TRACED` but keeps `EARLIER_COPY`.
+- Three implementation tasks instead of two: M4-11 (origins and merges), M4-13 (earliest copy
+  and edit tags, after M4-11, whose row fields it reads), M4-12 (matching and keyframes).
+
 ## Outcome
+
+- ADR-0023 accepted; specs M4-11, M4-12 and M4-13 `ready`; 23 backlog items pointed at them
+  (B-130 and B-136 are documentation only, inside M4-11/ADR-0023 and M4-12).
+- M4-06 gains the B-134 measurement, the B-105 pan-video re-check and the B-106 count.
+- No implementation in this task.
 
 ## Follow-ups
