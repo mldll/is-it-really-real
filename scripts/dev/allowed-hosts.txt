@@ -1,0 +1,14 @@
+# Hosts the `irr-dev` cloud environment must allow (docs/dev/DEV-SETUP.md, section 1).
+# One host per line, as entered under the environment's allowed domains; `#` starts a comment.
+# A line ending in `# no-probe` is listed but not probed by check_network.sh (known to fail
+# from cloud sessions although allowed, or a wildcard).
+web.archive.org  # no-probe: resets connections from cloud addresses after the proxy allows it
+archive.org
+archive-api.open-meteo.com
+api.open-meteo.com
+factchecktools.googleapis.com
+huggingface.co
+cdn-lfs.huggingface.co
+*.hf.co  # no-probe: wildcard
+cv.iptc.org
+iptc.org

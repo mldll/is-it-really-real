@@ -46,7 +46,7 @@ the maintainer chooses one; its name, version and licence are recorded). Measure
    per rule (margin to `max_bit_errors`).
 4. Run times per method on the maintainer's machine for a 12 Mpx photo and a 1080p keyframe.
 5. B-110 follow-through: on any real file declaring one of the composite or retired source
-   types, which tag intake gives (the IPTC terms themselves are confirmed in M4-08's review).
+   types, which tag intake gives (the IPTC terms themselves were read in M4-00, ADR-0022).
 6. B-140: if a real C2PA file with ingredients is among the inputs, whether the SDK puts success
    codes in an ingredient manifest's `validation_status` next to `validation_results`.
 7. Linux replay in the container (as M2-08, M3-08): statuses and region ranks equal to Windows,

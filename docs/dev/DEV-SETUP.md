@@ -9,7 +9,8 @@ machine.
 Create a cloud environment named `irr-dev` (environment selector at claude.ai/code → add or edit
 environment).
 
-**Network access:** `Custom`, including the default (Trusted) allowlist, plus:
+**Network access:** `Limited` (in older apps `Custom`), with "Allow package managers" ticked
+(the default list), plus every host of `scripts/dev/allowed-hosts.txt` under Allowed domains:
 
 ```
 web.archive.org
@@ -20,7 +21,18 @@ factchecktools.googleapis.com
 huggingface.co
 cdn-lfs.huggingface.co
 *.hf.co
+cv.iptc.org
+iptc.org
 ```
+
+`cv.iptc.org` and `iptc.org` serve the IPTC Digital Source Type vocabulary that the C2PA source
+types follow (`data/c2pa/source-types.json`, ADR-0022); they were added on 2026-11-06 (M4-00).
+`scripts/dev/allowed-hosts.txt` is the list of record: a task that needs a new host adds it
+there and here in the same PR, and tells the maintainer and contributors to add it to their own
+`irr-dev` environments (each person's environment is their own). In every cloud session the
+session-start hook runs `scripts/dev/check_network.sh`, which prints one `NOTE` naming any listed
+host the environment refuses (a CONNECT answered 403 by the proxy); hosts marked `# no-probe` in
+the file are not probed.
 
 Known limitation: `web.archive.org` resets connections from the cloud environment's addresses
 (during the TLS handshake, after the proxy has allowed it), although it is on the allowlist.

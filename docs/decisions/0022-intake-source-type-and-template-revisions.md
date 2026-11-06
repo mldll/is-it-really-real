@@ -10,14 +10,18 @@
 
 **IPTC terms (B-110).** M3-08 read the IPTC Digital Source Type vocabulary on 2026-11-04
 (`docs/VALIDATION.md`, M3): every term the skill uses is listed under its spelling, but
-`minorHumanEdits` was retired on 2024-09-17 and `composite` is not handled. Search snippets of
-<https://cv.iptc.org/newscodes/digitalsourcetype/> read on 2026-11-06 (the host does not answer
-from cloud sessions) add: the successor of `minorHumanEdits` is `humanEdits`; `composite` is
-"mix or composite of several elements, any of which may or may not be generative AI";
-`compositeCapture` covers composites of captures of real life only, and `compositeSynthetic`
-composites with at least one generative AI element. The maintainer re-reads them from a local
-machine while reviewing M4-08's PR, which waits for the maintainer anyway (it changes
-`docs/EVIDENCE-RULES.md`), so the data change merges only after that reading.
+`minorHumanEdits` was retired on 2024-09-17 and `composite` is not handled. The vocabulary
+(<https://cv.iptc.org/newscodes/digitalsourcetype/>, CC BY 4.0, read from the cloud session on
+2026-11-06 after `cv.iptc.org` was allowed) defines:
+
+| Term | Definition (IPTC, en-GB) | Retired |
+|---|---|---|
+| `minorHumanEdits` | "Minor augmentation or correction by a human, such as a digitally-retouched photo used in a magazine"; note: "Retired. Use "humanEdits" instead." | 2024-09-17 |
+| `humanEdits` | "Augmentation, correction or enhancement by one or more humans using non-generative tools" | no |
+| `composite` | "Mix or composite of several elements, any of which may or may not be generative AI" | no |
+| `compositeCapture` | "Mix or composite of several elements that are all captures of real life" | no |
+| `compositeSynthetic` | "Mix or composite of several elements, at least one of which is Generative AI" | no |
+| `compositeWithTrainedAlgorithmicMedia` | "Edited using Generative AI": "Augmentation, correction or enhancement using a Generative AI model, such as with inpainting or outpainting operations" | no |
 
 Today `data/c2pa/source-types.json` keeps `minorHumanEdits` in `capture_compatible` (ADR-0017
 section 1), so a trusted capture whose manifest also declares it still gives `C2PA_CAPTURE`. Its
@@ -43,10 +47,8 @@ source type. In C2PA 2.x an action template's `action` is a required string (an 
    captures, or one that may or may not involve AI, is not evidence of AI).
    `compositeSynthetic` joins `ai_involved` (not `ai_generated`): on the provenance chain of a
    trusted store it is a generative edit and gives `C2PA_AI_EDIT`, as
-   `compositeWithTrainedAlgorithmicMedia` does; it never gives `C2PA_AI`. If the maintainer's
-   reading of the vocabulary during M4-08's review shows a definition that does not require
-   generative AI, it goes to `known_other` instead (a one-line data change in that PR before it
-   merges). `known_other` also lists the retired `minorHumanEdits` and its successor
+   `compositeWithTrainedAlgorithmicMedia` does; it never gives `C2PA_AI` (its definition
+   requires at least one generative AI element). `known_other` also lists the retired `minorHumanEdits` and its successor
    `humanEdits` (both block capture, no AI tag), so every term that blocks capture without an AI
    tag is named in one place.
 3. **A template whose `action` is not a string is refused.** It is counted in the summary's

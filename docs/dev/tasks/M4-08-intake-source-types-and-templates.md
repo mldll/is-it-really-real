@@ -58,19 +58,15 @@ tags.
 6. Every existing intake gate test passes unchanged except those this ADR changes, each listed
    in "Decisions" with the reason.
 7. `evidence-auditor` run; the PR stays open for the maintainer (EVIDENCE-RULES change).
-8. Before the merge, the maintainer reads the IPTC Digital Source Type page from a local machine
-   (cloud sessions cannot reach `cv.iptc.org`) and confirms in the PR the definitions and dates
-   of `minorHumanEdits`, `humanEdits`, `composite`, `compositeCapture` and `compositeSynthetic`;
-   the PR body lists them for that check. A `compositeSynthetic` definition that does not
-   require generative AI moves it to `known_other` in the same PR (ADR-0022 decision 2); a
-   reading that `minorHumanEdits` is not retired, or that its successor is not `humanEdits`,
-   keeps it in `capture_compatible` and the PR goes back to the maintainer as an amendment of
-   ADR-0022 decision 1.
+8. The `notes` of `known_other` quote the IPTC definitions recorded in ADR-0022's context
+   table (read 2026-11-06); `source` in `source-types.json` names the vocabulary URL and that
+   date. The M4-08 session re-reads the page (`cv.iptc.org` is on the `irr-dev` allow list) and
+   stops for the maintainer if a definition differs from the table.
 
 ## Out of scope
 
-Reading the IPTC page from the cloud session (it does not answer; the maintainer does it,
-criterion 8), the interim trust list (B-087), other C2PA reader questions
+Other IPTC terms (`virtualRecording`, `screenCapture`, film and print scans: they block capture
+as today and stay unlisted), the interim trust list (B-087), other C2PA reader questions
 (B-086, B-140).
 
 ## Decisions
