@@ -85,7 +85,7 @@ irr-runs/<run-id>/
   match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
   timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
   forensics/                 # forensics-<sha8>.json (irr.forensics/1), maps/<sha8>/<picture sha8>-<method>.png (M4)
-  aigen/                     # aigen-<sha8>.json (irr.aigen/1), plugin-input/<picture sha8>.png (metadata-free copies for detector plugins) (M4)
+  aigen/                     # aigen-<sha8>.json (irr.aigen/1), detectors-<sha8>.json (irr.detectors/1, only with a plugin), plugin-input/<picture sha8>.png (metadata-free copies for detector plugins) (M4)
   context/                   # weather.json, sun.json
   factcheck/                 # factcheck.json
   report/                    # verdict.json (board.py verdict), report.md, report.json, evidence.jpg

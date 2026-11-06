@@ -45,17 +45,20 @@ recompression, resizing or cropping usually destroy it, so its absence means not
 
 ## Decision
 
-### 1. Two schemas that measure only the subject
+### 1. Three schemas that measure only the subject
 
-- `forensics.py` writes `irr.forensics/1`; `aigen.py` writes `irr.aigen/1`. Both measure the
-  subject (or a video subject's keyframes) and nothing outside it, so both **declare origin
-  `subject`** (`register_origin`), each counting in its own group (`schema:irr.forensics/1`,
-  `schema:irr.aigen/1`). Everything one schema measures counts once per target and direction
-  (EVIDENCE-RULES section 5): the four forensic methods of one record are one group, the
-  watermark checks and detector plugins of one record another. The detector cap applies across
-  both.
+- `forensics.py` writes `irr.forensics/1`; `aigen.py` writes `irr.aigen/1` (watermark checks)
+  and, only when a detector plugin is named, `irr.detectors/1` (plugin results, a separate
+  envelope so no plugin score can be cited under the `computed` family `watermark`). All three
+  measure the subject (or a video subject's keyframes) and nothing outside it, so all **declare
+  origin `subject`** (`register_origin`); `irr.forensics/1` counts in its own group,
+  `irr.detectors/1` in the group of `irr.aigen/1` (`group="irr.aigen/1"`). Everything one group
+  measures counts once per target and direction (EVIDENCE-RULES section 5): the four forensic
+  methods of one record are one group, the watermark checks and detector plugins of one subject
+  another. The detector cap applies across both.
 - **B-094 closed by rule:** every production schema declares an origin or registers an origin
-  resolver (a test over `registered_schemas()`), and a `read` item quoting a recorded output of
+  resolver (a repository test over every schema with any registration, predicates, families,
+  origins or resolvers, and over the `SCHEMA` constants of the skill's scripts), and a `read` item quoting a recorded output of
   a production schema with neither is refused (`READ_NOT_FETCHED`). No schema is affected
   today; the rule stops a future one from lending a typed `domain:` origin to a quote.
 
@@ -69,9 +72,14 @@ recompression, resizing or cropping usually destroy it, so its absence means not
   (refused at add time, `FAMILY_UNDECLARED` in `check`); a production schema without detector
   families cannot be cited as `detector`. `irr.forensics/1` declares `ela`, `noise`, `jpeg-dq`,
   `copy-move` and no `computed` families; `irr.aigen/1` declares `computed` family `watermark`
-  and detector families `ai-detector:<name>` (any name). A `detector` item citing a file that is
-  not a production envelope (a tool the agent ran itself) is unchanged: family required, origin
-  typed by the agent.
+  and no detector families; `irr.detectors/1` declares detector families `ai-detector:<name>`
+  (any name) and no `computed` families, so a plugin score can only be `detector` evidence.
+- A `detector` item citing a file that is not a production envelope (a tool the agent ran
+  itself) keeps an agent-typed origin, except for files the run holds about the subject itself:
+  a subject file under `input/`, a map under `forensics/maps/`, a plugin copy under
+  `aigen/plugin-input/`, a keyframe PNG or thumbnail under `intake/`. A `detector` item citing
+  one of those carries the derived origin `subject`, so the agent cannot add one group per typed
+  origin from them (`observed` and `inferred` items keep `agent`).
 - Consequence: no forensic measurement can be filed as `computed` (cap 20, outside the detector
   cap), closing B-039.
 
@@ -140,8 +148,9 @@ A video subject is analysed through its keyframes with `noise` and `copy-move`; 
 - A manifest with `network: true` (the plugin sends the picture to a service) needs
   `--allow-upload` (exit 4 without it). The skill cannot see what a command does, so the flag
   is the person's declaration; `SKILL.md` (M6-01) tells the agent never to write a manifest.
-- Results are `detector` evidence of family `ai-detector:<name>` (cap 3, aggregate ln 5), never
-  a gate. The manifest's sha256 and the plugin's reported version are recorded.
+- Results are written to `irr.detectors/1` (`aigen/detectors-<sha8>.json`), `detector`
+  evidence of family `ai-detector:<name>` (cap 3, aggregate ln 5), never a gate. The manifest's
+  sha256 and the plugin's reported version are recorded.
 
 ### 8. No re-run at verdict time (ADR-0011 decision 7)
 
@@ -163,8 +172,8 @@ the maps (M6-00 decides, with B-046).
 - Pixel results depend on decoder and encoder builds (libjpeg in Pillow, OpenCV): tool versions
   are recorded; tests assert statuses, region ranks and rounded values, never bytes (as for
   `match.py`, B-106).
-- The rules change in sections 3, 4, 7, 8.1, 8.3 and 10 of `docs/EVIDENCE-RULES.md` (M4-07; the
-  PR waits for the maintainer).
+- The rules change in sections 3, 4, 5, 7, 8.1, 8.3, 9 and 10 of `docs/EVIDENCE-RULES.md`
+  (M4-07; the PR waits for the maintainer).
 
 ## Alternatives considered
 

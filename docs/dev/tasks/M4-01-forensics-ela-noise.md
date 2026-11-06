@@ -114,10 +114,15 @@ edge blocks out. All three are provisional and measured in M4-06.
 40 Mpx, `summary.scale` < 1, regions mapped back to full-size pixels):
 1. Luminance `L` = Pillow `convert("L")` (ITU-R 601 integer weights); residual
    `r = L - medianBlur(L, 3)` (int16).
-2. Low-gradient pixels: Sobel magnitude (3x3) at most the picture's median magnitude, and
-   `5 < L < 250` (clipped pixels left out).
+2. Low-gradient pixels: the Sobel magnitude (3x3) of a Gaussian-blurred copy of `L` (sigma 2,
+   so the gradient follows the scene, not the noise being measured) at most the median of that
+   magnitude **within the pixel's own 32 px block**, and `5 < L < 250` (clipped pixels left
+   out). A per-block median keeps about half of every block whatever its noise level; a
+   picture-wide threshold would drop nearly every pixel of a noisier area (M4-00 review: with
+   Sobel on the unblurred `L`, a patch at sigma 8 in a sigma-2 picture keeps about 4 % of its
+   pixels).
 3. Per 32 px block with at least 256 such pixels: `sigma = 1.4826 * median(|r|)`, floored at
-   0.25; other blocks are undefined.
+   0.25; other blocks (mostly clipped) are undefined.
 4. `z = (ln sigma - median) / (1.4826 * MAD + 0.05)` over the defined blocks; regions with
    `z_min` 3, `min_blocks` 4, in both directions (`high`: noisier than the rest, `low`:
    smoother).
@@ -133,9 +138,12 @@ OpenCV runs with `cv2.setNumThreads(1)`; no randomness is used.
 
 ## Acceptance criteria
 
-1. A synthetic JPEG (quality 75, seeded texture) with a 128x96 px patch pasted from the
-   uncompressed source and saved once at 75: `ela` ranks a region overlapping the patch
-   (IoU >= 0.5) first; the same picture without the patch has no region.
+1. A synthetic picture (seeded texture) whose background was saved at quality 60, with a
+   128x96 px patch pasted from the uncompressed source, then saved at 95 (so the patch was
+   compressed once, the background twice with a coarser first step): `ela` ranks a region
+   overlapping the patch (IoU >= 0.5) first; the same picture without the patch has no region.
+   The qualities are a starting point: if the method shows no contrast on them, the test
+   records the pair that does and "Decisions" says why.
 2. A synthetic picture with noise sigma 2 and a 160x160 px patch at sigma 8: `noise` ranks a
    `high` region overlapping the patch first; a patch blurred to sigma below 0.5 gives a `low`
    region; the unpatched picture has no region.

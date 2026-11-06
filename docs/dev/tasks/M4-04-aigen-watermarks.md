@@ -13,26 +13,30 @@
 `aigen.py` writes one `irr.aigen/1` record per subject that checks each picture for the open
 `dwtDct` watermarks that public generators' reference code embeds (Stable Diffusion v1, SDXL
 through Diffusers, FLUX), with the decoded bits and their distance to each known payload. A
-match is the gate tag `WATERMARK_AI`, which counts like `META_AI` (M4-07). The same record
-later holds detector plugin results (M4-05).
+match is the gate tag `WATERMARK_AI`, which counts like `META_AI` (M4-07). Detector plugin
+results (M4-05) go to a separate `irr.detectors/1` envelope, so no plugin score can be cited
+under this schema's `computed` family `watermark` (ADR-0021 sections 1-2).
 
 ## Deliverables
 
 - `scripts/aigen.py` (PEP 723 header as `forensics.py`), `irr_common/aigen_model.py` (pydantic
-  only; the predicate loads it), `irr_common/watermark.py` (numpy and OpenCV: the decoder and,
-  for tests, the encoder).
+  only; the predicate loads it), `irr_common/watermark.py` (numpy and OpenCV: the decoder only).
+  The port of the encoder used by tests lives in `tests/` (`tests/watermark_encoder.py`), never
+  in the skill folder.
 - `skills/is-it-really-real/data/ai-watermarks.json` (`irr.ai-watermarks/1`): one rule per
   payload with `id`, `generator`, `method` (`dwtDct`), `payload` (bit string, MSB first),
   `max_bit_errors`, `source` (URL and the date it was read), and the licence of the source code;
   `data/README.md` row.
 - `irr_common/gates/aigen.py`: `register_origin(SCHEMA, "subject")`, `register_families(SCHEMA,
-  ("watermark",))`, `register_detector_families(SCHEMA, ("ai-detector:*",))`, predicate.
+  ("watermark",))`, no detector families, predicate.
 - Reference fixtures `tests/fixtures/watermarks/` (synthetic seeded pictures of 256-512 px,
   each payload embedded by `invisible-watermark` 0.2.0, plus a JPEG quality-90 copy of each) and
   the recording script `tests/fixtures/watermarks/record.py`, run once in a separate virtual
-  environment (`invisible-watermark==0.2.0` without `torch`, `PyWavelets`,
-  `opencv-python-headless`); the README states the command, versions and date. Under 1 MiB in
-  total.
+  environment (`invisible-watermark==0.2.0` installed with `--no-deps`, plus `PyWavelets` and
+  `opencv-python-headless`). The package's `__init__.py` imports `rivaGan.py`, which imports
+  `torch` at module level, so the script loads `imwatermark/maxDct.py` by file path
+  (`importlib.util.spec_from_file_location`) instead of importing the package. The README states
+  the command, versions and date. Under 1 MiB in total.
 - `docs/ARCHITECTURE.md` (inventory row, run directory `aigen/`, code layout),
   `docs/DATA-SOURCES.md` (the sources, already listed by M4-00; versions confirmed).
 - Tests `tests/test_aigen.py`, `tests/test_irr_common_watermark.py`, `tests/test_gates_aigen.py`.
@@ -71,8 +75,7 @@ Result (`AigenResult`):
      "watermarks": [
        {"rule": "sdxl-diffusers", "generator": "Stable Diffusion XL (Diffusers)", "status": "ok",
         "bits": 48, "decoded": "b3ec907bb19e", "bit_errors": 0, "max_bit_errors": 2, "matched": true}
-     ],
-     "detectors": []}
+     ]}
   ],
   "tools": {"numpy": "...", "opencv": "4.14.0", "pillow": "...",
             "watermark_rules_sha256": "..."}
@@ -118,6 +121,11 @@ Detector plugins (M4-05), learned watermarks (TrustMark, Stable Signature, Synth
 re-reading intake metadata.
 
 ## Decisions
+
+- To check during implementation: whether older Diffusers SDXL releases called the encoder on
+  RGB arrays without the RGB-to-BGR flip the current `watermark.py` does (the payload would then
+  be found only with red and blue swapped). If so, the decoder also reads the picture with the
+  two channels swapped and the record says which order matched.
 
 ## Outcome
 

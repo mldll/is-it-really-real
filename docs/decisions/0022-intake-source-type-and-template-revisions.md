@@ -15,8 +15,9 @@
 from cloud sessions) add: the successor of `minorHumanEdits` is `humanEdits`; `composite` is
 "mix or composite of several elements, any of which may or may not be generative AI";
 `compositeCapture` covers composites of captures of real life only, and `compositeSynthetic`
-composites with at least one generative AI element. These are re-read from a local machine in
-M4-06 before the change merges.
+composites with at least one generative AI element. The maintainer re-reads them from a local
+machine while reviewing M4-08's PR, which waits for the maintainer anyway (it changes
+`docs/EVIDENCE-RULES.md`), so the data change merges only after that reading.
 
 Today `data/c2pa/source-types.json` keeps `minorHumanEdits` in `capture_compatible` (ADR-0017
 section 1), so a trusted capture whose manifest also declares it still gives `C2PA_CAPTURE`. Its
@@ -42,9 +43,12 @@ source type. In C2PA 2.x an action template's `action` is a required string (an 
    captures, or one that may or may not involve AI, is not evidence of AI).
    `compositeSynthetic` joins `ai_involved` (not `ai_generated`): on the provenance chain of a
    trusted store it is a generative edit and gives `C2PA_AI_EDIT`, as
-   `compositeWithTrainedAlgorithmicMedia` does; it never gives `C2PA_AI`. If M4-06's reading
-   of the vocabulary shows a definition that does not require generative AI, it goes to
-   `known_other` instead (a one-line data change in M4-08's PR before it merges).
+   `compositeWithTrainedAlgorithmicMedia` does; it never gives `C2PA_AI`. If the maintainer's
+   reading of the vocabulary during M4-08's review shows a definition that does not require
+   generative AI, it goes to `known_other` instead (a one-line data change in that PR before it
+   merges). `known_other` also lists the retired `minorHumanEdits` and its successor
+   `humanEdits` (both block capture, no AI tag), so every term that blocks capture without an AI
+   tag is named in one place.
 3. **A template whose `action` is not a string is refused.** It is counted in the summary's
    `dropped` and sets no default; its source type still goes into the store's source types (so
    it still blocks `C2PA_CAPTURE` when not capture-compatible). A summary with `dropped` above

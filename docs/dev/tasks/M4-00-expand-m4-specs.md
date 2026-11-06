@@ -16,12 +16,13 @@ uses are re-verified.
 
 ## Deliverables
 
-- ADRs (`proposed`): 0021 forensic and AI-generation signals (kinds, families, origins, no
-  forensic gates, `WATERMARK_AI`, detector plugins, no re-run at verdict), 0022 intake source
+- ADRs (`proposed`): 0021 forensic and AI-generation signals (three schemas, kinds, families,
+  origins, no forensic gates, `WATERMARK_AI`, detector plugins in their own envelope, no re-run
+  at verdict), 0022 intake source
   types and action templates (amends ADR-0017).
 - Specs: M4-01 to M4-10 (M4-07, M4-08, M4-09, M4-10 new), this spec.
-- `docs/dev/PLAN.md`: new tasks and their order, M4-04 renamed, 31 backlog items ticked with
-  pointers.
+- `docs/dev/PLAN.md`: new tasks and their order, M4-04 renamed, 30 backlog items ticked with
+  pointers, B-129 retargeted.
 - `docs/dev/IDEAS.md`: I-003 noted (its M4-00 trigger), I-011 to I-013 new.
 - `docs/DATA-SOURCES.md`: watermark sources, OpenCV use, detector plugins, "no web service in
   M4"; `docs/ARCHITECTURE.md`: inventory rows and run directory; `docs/decisions/README.md`.
@@ -41,7 +42,7 @@ uses are re-verified.
 | 7 | M4-08 Intake source types and templates | independent; EVIDENCE-RULES PR |
 | 8 | M4-09 `fetch.py` replay and page pictures | independent; M3 follow-ups |
 | 9 | M4-10 [ARCH] Provenance rule questions from M3 | decision task; creates M4-11 and M4-12; can run in parallel with 1-8 |
-| 10 | M4-06 [MAINTAINER] validation | needs every M4 script and M4-08 (it re-reads the IPTC terms) |
+| 10 | M4-06 [MAINTAINER] validation | needs every M4 script and M4-08 (it measures the M4-08 tags on real files) |
 
 M4-07 and M4-08 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maintainer.
 
@@ -57,7 +58,7 @@ M4-07 and M4-08 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maint
 | B-140 C2PA ingredient status | checked on real files in the validation | M4-06 |
 | B-109 robots answers in replays | 4xx `robots.txt` answers cached; all-miss offline run keeps exit 3 | M4-09 |
 | B-113 `srcset`, `data-src` | read after `<img src>`; `K` stays 4 | M4-09 |
-| B-129 TinEye key | a budget question (question 12 below) | none |
+| B-129 TinEye key | a budget question (question 12 below); retargeted `by: any`, a bought key becomes a task | none |
 | B-088, B-089, B-090, B-091, B-093, B-096, B-098, B-099, B-100, B-105, B-106, B-107, B-112, B-127, B-130, B-133, B-134, B-135, B-136, B-137, B-138, B-139, B-151 | provenance and matching rule questions from M3: one decision task with leanings; implementation tasks M4-11, M4-12 follow from it | M4-10 |
 
 ### Ideas
@@ -81,7 +82,28 @@ M4-07 and M4-08 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maint
 - PyWavelets 1.10.0 requires Python >= 3.12, so the port uses its own Haar transform.
 - IPTC Digital Source Type: `cv.iptc.org` and `iptc.org` do not answer from the cloud session;
   facts from search snippets (successor `humanEdits`, `composite`, `compositeCapture`,
-  `compositeSynthetic`) are marked and re-read in M4-06.
+  `compositeSynthetic`) are marked; the maintainer re-reads them while reviewing M4-08's PR,
+  which waits for the maintainer and merges only after that reading.
+
+### Review before the PR
+
+The `reviewer` subagent found four blocking issues in the first draft; all were fixed:
+the IPTC re-read was planned in M4-06, which runs after the M4-08 change it was to gate (now the
+maintainer's check in M4-08's review, criterion 8); a plugin score could be cited as `computed`
+under `irr.aigen/1`'s family `watermark` (cap 20, outside the detector cap), so plugin results
+now go to their own envelope `irr.detectors/1` with no `computed` family, counted in the
+`irr.aigen/1` group; the noise method's picture-wide gradient threshold dropped nearly every
+pixel of a noisier area (now the gradient of a blurred copy against the block's own median);
+copy-move's source and target had no defined orientation (now `scale >= 1`, else box order).
+Non-blocking findings applied: the B-094 repository test covers every registered schema and the
+scripts' schema constants; test registrations outside `irr.test/*` are cleaned up; the missing
+EVIDENCE-RULES sections (3, 5, I13, I14) and the affected property tests are listed in M4-07; a
+`detector` item citing the run's own subject files (subject, maps, plugin copies, keyframes,
+thumbnails) derives origin `subject`; the recording script loads `maxDct.py` by path (the
+package imports `torch`); the watermark encoder stays in `tests/`; a channel-order check for
+older Diffusers releases; M4-09 resolves `srcset` as `fetch.py` resolves `src` (no `<base>`);
+`known_other` aligned; the Windows timeout kill described as it is (B-072); a different-quality
+ELA fixture; B-129 retargeted `by: any` instead of ticked.
 
 ### Questions for the maintainer
 
@@ -102,8 +124,8 @@ M4-07 and M4-08 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maint
 6. **ADR-0021 s7:** detector plugins as local commands in a manifest the person writes,
    `network: true` behind `--allow-upload`, nothing bundled.
 7. **ADR-0022 s1:** `minorHumanEdits` no longer keeps `C2PA_CAPTURE`.
-8. **ADR-0022 s2:** `compositeSynthetic` gives `C2PA_AI_EDIT` (subject to M4-06's reading of the
-   definition); `composite`, `compositeCapture` block capture with no AI tag.
+8. **ADR-0022 s2:** `compositeSynthetic` gives `C2PA_AI_EDIT` (subject to the maintainer's
+   reading of the definition in M4-08's review); `composite`, `compositeCapture` block capture with no AI tag.
 9. **ADR-0022 s3:** a malformed action template withholds tags (B-153).
 10. **M4-10:** the 23 provenance questions from M3 are decided in a separate [ARCH] task, not
     in this kickoff (the leanings in its spec are a first reading).

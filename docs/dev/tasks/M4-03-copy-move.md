@@ -36,9 +36,13 @@ an area-reduced copy (`summary.scale`), boxes reported in full-size stored pixel
    Drop pairs whose keypoints lie within 32 px of each other (analysed scale), and keep each
    unordered pair once (sorted by keypoint index).
 3. Clustering: repeatedly fit `cv2.estimateAffinePartial2D` (RANSAC, reprojection threshold
-   3 px, 2000 iterations, confidence 0.995) on the remaining pairs, oriented so that the source
-   is the keypoint with the smaller index; accept a transform with at least 8 inliers, scale in
+   3 px, 2000 iterations, confidence 0.995) on the remaining pairs, each pair first ordered by
+   keypoint index; accept a transform with at least 8 inliers, scale in
    [0.5, 2], translation at least 32 px; remove its inliers; at most 5 transforms.
+   **Canonical orientation** of an accepted transform: if its scale is below 1, it is inverted
+   (source and target swap), so `scale >= 1`; at a scale within 0.01 of 1, the source is the
+   area whose box centre comes first in (`y`, `x`) order. The method cannot tell which area is
+   the original; "source" and "target" only name the two ends of the transform.
 4. Verification: warp the source box onto the target box with the transform and compute the
    zero-mean normalised correlation of the grey levels inside the inliers' convex hull;
    `verified` when it is at least 0.8.
@@ -57,10 +61,13 @@ copied without being seen.
 
 ## Acceptance criteria
 
-1. A seeded textured picture with a 120x120 px block copied 200 px to the right: one
-   `verified` pair whose target box overlaps the copy (IoU >= 0.5) and source box the original.
-2. The copy scaled 1.2 and turned 15 degrees: a pair is found, `scale` within 0.05 of 1.2 and
-   `rotation_deg` within 2 degrees of 15.
+1. A seeded textured picture with a 120x120 px block copied 200 px to the right (same row):
+   one `verified` pair; by the canonical orientation its source box overlaps the original
+   (IoU >= 0.5) and its target box the copy.
+2. The copy scaled 1.2 and turned 15 degrees: a pair is found with `scale` within 0.05 of 1.2
+   (the canonical orientation never reports the inverse 0.83) and `rotation_deg` within 2
+   degrees of 15 (counter-clockwise positive in image coordinates; the test fixes the sign
+   convention once), its target box on the copy.
 3. The same picture without the copy: no pair.
 4. A picture of a repeated tile pattern: pairs may be found; the test records the count and
    asserts only that the result is deterministic (the false positive is documented, not

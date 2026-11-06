@@ -22,7 +22,9 @@ ones it names today, so `fetch.py --page-pictures K` and B-096's measure see the
   with status 400-499 is cached for `ttl_s` (today only 404 and 410 are). Only `robots.py`
   passes it.
 - `irr_common/robots.py`: passes `cache_client_errors=True`; docstring states why.
-- `irr_common/visible_text.py`: `image_urls` order becomes `og:image`, `twitter:image`,
+- `irr_common/visible_text.py` (collects the addresses) and `fetch.py` (`page_image_urls`,
+  which resolves them against the response's final URL and drops duplicates): `image_urls`
+  order becomes `og:image`, `twitter:image`,
   `<img src>` (document order, as now), then the largest candidate of each `srcset` (on `<img>`
   and `<picture><source>`, by `w` descriptor, else `x`, else the first; document order), then
   `data-src`, `data-lazy-src` and `data-original` on `<img>`; duplicates after URL resolution
@@ -53,8 +55,9 @@ run no longer reaches that state.
 4. A page with `<img src=a>`, `<img srcset="b 480w, c 1200w">`, `<picture><source
    srcset="d 2x, e 1x"></picture>` and `<img data-src=f>`: `image_urls` is `[a, c, d, f]` after
    `og:image` and `twitter:image`; a URL already listed keeps its first position.
-5. Relative URLs in `srcset` and `data-src` resolve against the page's final URL (and `<base>`,
-   as `src` does); `javascript:` and `data:` URLs are dropped as they are for `src`.
+5. Relative URLs in `srcset` and `data-src` resolve against the page's final URL exactly as
+   `src` does today (`fetch.py` `page_image_urls`; `<base>` is not read, for `src` either);
+   `javascript:` and `data:` URLs are dropped as they are for `src`.
 6. Existing fetch fixtures give the same `image_urls` where the page has no `srcset` or
    `data-*` pictures (regression).
 7. `cases/ooc-0001` replays unchanged (`scripts/dev/run_case.py`).
