@@ -21,12 +21,12 @@ threshold or safeguard changes.
 
 - `match.py`, `match_model.py`, `irr_common/align.py`:
   - **B-134:** every row of class `different` gets `unmatched_reason`: `not_aligned`,
-    `pixels_differ`, `region_too_large`, `safeguard_rejected` (a fallback reached a class that
-    the spread rule or the tone fit refused) or `no_keyframe_near` (video: the candidate's best
+    `pixels_differ`, `region_too_large`, `safeguard_rejected` (a fallback reached a class that the
+    spread rule or the tone fit refused) or `no_keyframe_near` (video: the candidate's best
     perceptual-hash distance to every keyframe is above the near-duplicate limits); other classes
     `null`. When several apply, the first in this order wins: `no_keyframe_near`, `not_aligned`,
-    `safeguard_rejected`, `region_too_large`, `pixels_differ`. The stdout summary and `--help` say "`different`: not confirmed as the same photo
-    (reason)".
+    `safeguard_rejected`, `region_too_large`, `pixels_differ`. The stdout summary and `--help` say
+    "`different`: not confirmed as the same photo (reason)".
   - **B-135:** for a candidate whose relation scale is below 0.75, a whole class from the
     area-reduced comparison is preferred over a plain `edited`.
   - **B-106:** `near_threshold: true` when the deciding PSNR lies within 1.5 dB of the class's
@@ -35,11 +35,12 @@ threshold or safeguard changes.
     flagged; `different` and `near_duplicate` rows are always false. The board reads neither
     field.
 - `keyframes.py`: **B-105** maximum-gap fill: after scene and first frames are planned, while two
-  consecutive planned times lie more than `MAX_GAP_S = 5.0` apart, a fill frame at the middle of
-  the gap is added (reason `fill`), until no gap exceeds it or `max_frames` candidates are
-  planned; the video's duration bounds the last gap (the gap from the last planned frame to the
-  end counts, so a video with only frame 0 planned is filled along its whole length); the existing 25/50/75 % fill is replaced by it; deduplication by perceptual hash runs
-  after, as today. `params` records `max_gap_s`.
+  consecutive planned times lie more than `MAX_GAP_S = 5.0` apart, a fill frame at the middle of the
+  gap is added (reason `fill`), until no gap exceeds it or `max_frames` candidates are planned; the
+  video's duration bounds the last gap (the gap from the last planned frame to the end counts, so a
+  video with only frame 0 planned is filled along its whole length); the existing 25/50/75 % fill is
+  replaced by it; deduplication by perceptual hash runs after, as today. `params` records
+  `max_gap_s`.
 - `scripts/dev/match_variants.py` (developer tooling, not in the skill): compares pairs of
   pictures with today's rules and with two variants for M4-06 (B-134): (a) the spread rule
   counting only grid cells where the subject's overlap has detail (at least `SUPPORT_CELL_INLIERS`

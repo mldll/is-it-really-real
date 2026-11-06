@@ -26,7 +26,8 @@ xfails of the M3 audits pass.
   - **B-099:** an item's `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` from an `irr.firstseen/1`
     record satisfies a gate only when the record's `irr.match/1` input lists, among its inputs,
     every `irr.fetch/1` output recorded in the run (latest ledger line per path) that holds at
-    least one candidate item (a `fetch.py --url` output without candidates does not count).
+    least one fetched image item (`kind: image`, outcome `fetched`; an output with page items
+    only, such as a `fetch.py --url` fetch of a claim's news page, does not count).
     Otherwise the
     tags count for the conflict check only, the verdict lists them as "timeline does not cover
     every fetch output of the run", and `check` warns `PARTIAL_TIMELINE`.
@@ -83,8 +84,9 @@ match record's `inputs` with the latest ledger line of every recorded `irr.fetch
    for `H:authentic`, time and place claims supported, and an uncited `near_duplicate` row of
    the same record archived in 2019 (a class that cannot be the earliest copy) against a 2026
    claim: `UNVERIFIED` with the note; the same row archived 23 h before `start`: `AUTHENTIC`.
-4. B-099 scope: a later `fetch.py --url` output of a claim's news page (no candidate items)
-   leaves the record covering the run.
+4. B-099 scope: a later `fetch.py --url` output of a claim's news page (page items only) leaves
+   the record covering the run; a `fetch.py --url` output of an image (an earlier copy fetched
+   outside any candidate list) makes it partial.
 5. B-107: the M3-08 C2 http/https pair is one copy listed twice: the earliest copy exists.
 6. B-139: an `edited` page picture archived before every unedited copy gives no `LOCAL_EDIT`;
    the same picture named directly as an image URL still does.

@@ -4,7 +4,8 @@
 - Approved: maintainer, 2026-11-02 (M3-08 review; options as recommended)
 - Date: 2026-11-02
 - Amends: ADR-0015 section 3 (origin of a fetched image), ADR-0016 sections 2 and 3
-- Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (decisions 1-4 extended: one picture counts once however fetched, failed lookups, ties)
+- Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (decisions 1-4
+  extended: one picture counts once however fetched, failed lookups, ties)
 
 ## Context
 

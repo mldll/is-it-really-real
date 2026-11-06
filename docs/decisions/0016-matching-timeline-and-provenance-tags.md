@@ -9,7 +9,8 @@
   refinement, the trimmed tone fit, clipped pixels as bounds and the inlier spread rules approved
   by the maintainer during M3-18 after two evidence audits): area-reduced and
   tone-mapped comparisons in section 1, step 2
-- Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (sections 1-3: unmatched reasons, the earliest copy, the edit tags)
+- Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (sections 1-3:
+  unmatched reasons, the earliest copy, the edit tags)
 
 ## Context
 

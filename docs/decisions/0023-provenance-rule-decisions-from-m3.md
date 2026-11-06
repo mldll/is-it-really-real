@@ -31,8 +31,9 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
 2. **A page that repeats the requester's words (B-089).** A `read` quote that occurs in the query
    string or fragment of the fetch item's requested or final URL (percent-decoded, `+` read as a
    space, compared after quote normalisation) is refused (exit 2; `check`: `READ_NOT_FETCHED`);
-   so is a quote that contains such a query or fragment of at least 8 letters or digits (the
-   echo quoted together with the page's own words around it).
+   so is a quote that contains one of the URL's query parameter values (after decoding), or its
+   fragment, of at least 8 letters or digits (the echo quoted together with the page's own words
+   around it).
    Paths are not checked: news URLs often repeat their headline, which may be quoted. Remaining
    gap, stated: a page that answers 200 for a missing path and repeats the path (a real 404
    keeps no text, outcome `http_error`).
@@ -61,21 +62,21 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
 
 ### 2. Pictures and their pages
 
-1. **Which page lends its origin to a picture (B-096).** A candidate's picture takes the origin
-   of the candidate's fetched page only when at least one holds: the candidate came from a
-   search engine (an `irr.revsearch/1` candidate of API mode, or of browser mode with a
-   recorded live search, `browser` not null; a record parsed from a saved page with
-   `--from-page`, which any file in the run can feed, counts as an import),
-   the page's `image_urls` lists the picture's URL (requested or final, after redirects), or the
-   picture's final URL has the page's registrable domain. `fetch.py`, which reads the candidate
-   records, writes the basis on each image item (`page_origin_basis`: `engine`, `listed`,
-   `same_domain` or null), and `match.py` and `firstseen.py` copy it to their rows, because a
-   resolver or predicate sees only the cited file. Otherwise the row takes the origin of the
-   picture's own host (decision 2.3), `firstseen.py` reads no page credit for it, and it gives
-   no `ORIGIN_TRACED`. Remaining gap, stated: `ORIGIN_AI` is still read from such a page's
-   statements (it needs outside corroboration and only lowers to `CONFLICT` against a capture). M3-08 measured the cost of a plain "the page must list it" rule: 2 to 7 genuine copies
-   per case (among them C1's named copy, whose page lists only resized variants) and no
-   unrelated picture; engine candidates keep their page origin.
+1. **Which page lends its origin to a picture (B-096).** A candidate's picture takes the origin of
+   the candidate's fetched page only when at least one holds: the candidate came from a search
+   engine (an `irr.revsearch/1` candidate of API mode, or of browser mode from a live search,
+   `browser.browser` not null and `params.from_page` null; a record parsed from a saved page with
+   `--from-page`, which any file in the run can feed, counts as an import), the page's `image_urls`
+   lists the picture's URL (requested or final, after redirects), or the picture's final URL has the
+   page's registrable domain. `fetch.py`, which reads the candidate records, writes the basis on
+   each image item (`page_origin_basis`: `engine`, `listed`, `same_domain` or null), and `match.py`
+   and `firstseen.py` copy it to their rows, because a resolver or predicate sees only the cited
+   file. Otherwise the row takes the origin of the picture's own host (decision 2.3), `firstseen.py`
+   reads no page credit for it, and it gives no `ORIGIN_TRACED`. Remaining gap, stated: `ORIGIN_AI`
+   is still read from such a page's statements (it needs outside corroboration and only lowers to
+   `CONFLICT` against a capture). M3-08 measured the cost of a plain "the page must list it" rule: 2
+   to 7 genuine copies per case (among them C1's named copy, whose page lists only resized variants)
+   and no unrelated picture; engine candidates keep their page origin.
 2. **Request role (B-151).** Each `irr.fetch/1` item records whether it was requested as the
    candidate's page or as its image (`requested_as`, additive); only an item requested as the
    page is the candidate's page, in `match.py` and in the resolvers.
@@ -91,8 +92,9 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
 1. **The record covers the whole run (B-099).** `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT`
    from an `irr.firstseen/1` record satisfy a gate only when its `irr.match/1` record lists among
    its inputs every `irr.fetch/1` output recorded in the run (latest ledger line per path) that
-   holds at least one candidate item (an item with a candidate reference; a `fetch.py --url`
-   fetch of, say, a claim's news page does not count); else
+   holds at least one fetched image item (`kind: image`, outcome `fetched`), since `match.py`
+   compares every such item, also one fetched with `fetch.py --url`; an output with page items
+   only (a claim's news page, say) does not count; else
    the item keeps its tags for the conflict check, the verdict lists them as not counting, and
    `check` warns `PARTIAL_TIMELINE`. This is a board rule over the run's ledger, outside the
    predicates (which see only the cited file, I9), applied by `check` and `verdict`, which have
