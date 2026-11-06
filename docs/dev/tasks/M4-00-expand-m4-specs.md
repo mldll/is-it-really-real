@@ -38,7 +38,7 @@ uses are re-verified.
 | 3 | M4-02 JPEG double compression | adds a method to M4-01's record |
 | 4 | M4-03 Copy-move | adds a method; independent of M4-02 |
 | 5 | M4-04 `aigen.py`: open watermarks | needs M4-07's rule rows and M4-01's picture handling |
-| 6 | M4-05 Detector plugins | extends `aigen.py`'s record |
+| 6 | M4-05 Detector plugins | adds the `irr.detectors/1` envelope to `aigen.py` |
 | 7 | M4-08 Intake source types and templates | independent; EVIDENCE-RULES PR |
 | 8 | M4-09 `fetch.py` replay and page pictures | independent; M3 follow-ups |
 | 9 | M4-10 [ARCH] Provenance rule questions from M3 | decision task; creates M4-11 and M4-12; can run in parallel with 1-8 |
@@ -104,6 +104,20 @@ package imports `torch`); the watermark encoder stays in `tests/`; a channel-ord
 older Diffusers releases; M4-09 resolves `srcset` as `fetch.py` resolves `src` (no `<base>`);
 `known_other` aligned; the Windows timeout kill described as it is (B-072); a different-quality
 ELA fixture; B-129 retargeted `by: any` instead of ticked.
+
+A second pass found two more blocking issues, both fixed: a `read` item could still quote a
+string of a forensic or plugin record (a plugin's label) and join its group as non-detector
+evidence at strength 10, outside the detector cap; detector-only schemas
+(`irr.forensics/1`, `irr.detectors/1`) can now be cited only by `detector` items, and the three
+M4 schemas are refused as `read` sources (ADR-0021 section 2, M4-07). Copy-move's tie-break at
+scale 1 compared sub-pixel box centres; it now follows the sign of the translation's larger
+component. Non-blocking ones applied: side files about the subject take the group label of the
+schema that wrote them (a map counts in its record's group; `search/upload/` added; stated as a
+consistency rule, not a cap); the derived-origin step's place in section 5; the M4 schemas'
+declared origins and shared group written into section 5 by M4-07; old boards'
+`ORIGIN_MISMATCH`; M4-05's `--out`, summary line and schema-name exception; stale wording in
+M4-05, M4-00 and ARCHITECTURE; copy-move's near-1 scale; a fallback in M4-08 for a
+`minorHumanEdits` reading that differs; the ELA control on the same quality pair.
 
 ### Questions for the maintainer
 

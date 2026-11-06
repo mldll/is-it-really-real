@@ -74,12 +74,31 @@ recompression, resizing or cropping usually destroy it, so its absence means not
   `copy-move` and no `computed` families; `irr.aigen/1` declares `computed` family `watermark`
   and no detector families; `irr.detectors/1` declares detector families `ai-detector:<name>`
   (any name) and no `computed` families, so a plugin score can only be `detector` evidence.
-- A `detector` item citing a file that is not a production envelope (a tool the agent ran
-  itself) keeps an agent-typed origin, except for files the run holds about the subject itself:
-  a subject file under `input/`, a map under `forensics/maps/`, a plugin copy under
-  `aigen/plugin-input/`, a keyframe PNG or thumbnail under `intake/`. A `detector` item citing
-  one of those carries the derived origin `subject`, so the agent cannot add one group per typed
-  origin from them (`observed` and `inferred` items keep `agent`).
+- **Detector-only schemas.** A production schema that declares detector families and no
+  `computed` families (`irr.forensics/1`, `irr.detectors/1`) can be cited only by `detector`
+  items: `computed`, `read`, `observed` and `inferred` items citing it are refused at add time
+  (exit 2) and reported by `check` (`DETECTOR_ONLY`). Otherwise a `read` item quoting a string of
+  such a record (a plugin's untrusted label, a status) would join the record's group as
+  non-detector evidence at strength 10, which the detector cap does not reduce (invariant I3).
+  `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1` are also added to the schemas whose
+  recorded outputs a `read` item may not quote (EVIDENCE-RULES section 4, I13): their strings are
+  statuses, rule names and plugin text, not facts stated by a source.
+- **Side files about the subject.** A `detector` item citing a file that is not a production
+  envelope (a tool the agent ran itself) keeps an agent-typed origin and its family label,
+  except for files the run holds about the subject itself, which carry the derived origin
+  `subject` and the group label of the schema that wrote them (EVIDENCE-RULES section 5, a new
+  derived-origin step 4 for `detector` items only, before the `agent` step):
+
+  | Path | Group label |
+  |---|---|
+  | `input/` (subject files), `intake/thumbs/`, `intake/keyframes/`, `search/upload/` | `schema:irr.intake/1` |
+  | `forensics/maps/` | `schema:irr.forensics/1` |
+  | `aigen/plugin-input/` | `schema:irr.aigen/1` |
+
+  So a map counts in its record's group, not as a second measurement, and the agent cannot add
+  one group per typed origin from these files. This is a consistency rule, not a cap: a copy of
+  such a file placed elsewhere in the run escapes it, and is still bounded by the detector cap
+  (ln 5). `observed` and `inferred` items keep `agent`.
 - Consequence: no forensic measurement can be filed as `computed` (cap 20, outside the detector
   cap), closing B-039.
 

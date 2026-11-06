@@ -39,9 +39,11 @@ an area-reduced copy (`summary.scale`), boxes reported in full-size stored pixel
    3 px, 2000 iterations, confidence 0.995) on the remaining pairs, each pair first ordered by
    keypoint index; accept a transform with at least 8 inliers, scale in
    [0.5, 2], translation at least 32 px; remove its inliers; at most 5 transforms.
-   **Canonical orientation** of an accepted transform: if its scale is below 1, it is inverted
-   (source and target swap), so `scale >= 1`; at a scale within 0.01 of 1, the source is the
-   area whose box centre comes first in (`y`, `x`) order. The method cannot tell which area is
+   **Canonical orientation** of an accepted transform: if its scale is below 0.99, it is
+   inverted (source and target swap), so `scale >= 0.99`; at a scale in [0.99, 1.01] the
+   orientation is chosen so that the larger component (by magnitude) of the translation from
+   source to target is positive (the target lies right of or below the source along the main
+   direction of the move; a tie between the components goes to `x`). The method cannot tell which area is
    the original; "source" and "target" only name the two ends of the transform.
 4. Verification: warp the source box onto the target box with the transform and compute the
    zero-mean normalised correlation of the grey levels inside the inliers' convex hull;
@@ -62,8 +64,8 @@ copied without being seen.
 ## Acceptance criteria
 
 1. A seeded textured picture with a 120x120 px block copied 200 px to the right (same row):
-   one `verified` pair; by the canonical orientation its source box overlaps the original
-   (IoU >= 0.5) and its target box the copy.
+   one `verified` pair; by the canonical orientation (translation `x` about +200) its source box
+   overlaps the original (IoU >= 0.5) and its target box the copy.
 2. The copy scaled 1.2 and turned 15 degrees: a pair is found with `scale` within 0.05 of 1.2
    (the canonical orientation never reports the inverse 0.83) and `rotation_deg` within 2
    degrees of 15 (counter-clockwise positive in image coordinates; the test fixes the sign

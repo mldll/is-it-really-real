@@ -19,7 +19,13 @@ downloaded.
 
 - `aigen.py --detector MANIFEST` (repeatable) and `--allow-upload`: with at least one
   `--detector`, `aigen.py` writes `aigen/detectors-<sha8>.json` (`irr.detectors/1`) next to its
-  `irr.aigen/1` record; without one it writes no such file.
+  `irr.aigen/1` record; without one it writes no such file. `--out` names the `irr.aigen/1`
+  record only; the detectors record always goes to `aigen/detectors-<sha8>.json` (an existing
+  one is replaced, as any re-run output). The stdout summary ends with `-> <aigen record>`, and
+  the line before it names the detectors record. The schema name departs from
+  SCRIPT-CONTRACT section 4's `irr.<script>/<major>`, as `browsersearch.py`'s
+  `irr.revsearch/1` does; the contract's section 4 gains one sentence naming both
+  exceptions.
 - `irr_common/gates/detectors.py`: `register_origin("irr.detectors/1", "subject",
   group="irr.aigen/1")`, `register_families(SCHEMA, ())`, `register_detector_families(SCHEMA,
   ("ai-detector:*",))`, no predicate; added to `irr_common/gates/__init__.py`.
@@ -94,7 +100,9 @@ command not found; 4 `network: true` without `--allow-upload`.
    `detector` item citing the plugin's input copy under `aigen/plugin-input/` takes origin
    `subject`, not a typed one; two plugins' items plus a forensic item for
    `H:ai_generated` never exceed ln 5 together and never give `AI_GENERATED` (I2).
-7. A plugin result never yields a tag (the predicate ignores `detectors`).
+7. No item citing an `irr.detectors/1` record carries a tag (the schema registers no
+   predicate); `read`, `observed` and `inferred` items citing it are refused (detector-only
+   schema, M4-07).
 8. Windows: the plugin is run through `sys.executable` in tests on the `windows` workflow path
    (no shebang reliance).
 

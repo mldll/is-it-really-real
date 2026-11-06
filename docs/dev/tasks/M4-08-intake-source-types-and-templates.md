@@ -62,7 +62,10 @@ tags.
    (cloud sessions cannot reach `cv.iptc.org`) and confirms in the PR the definitions and dates
    of `minorHumanEdits`, `humanEdits`, `composite`, `compositeCapture` and `compositeSynthetic`;
    the PR body lists them for that check. A `compositeSynthetic` definition that does not
-   require generative AI moves it to `known_other` in the same PR (ADR-0022 decision 2).
+   require generative AI moves it to `known_other` in the same PR (ADR-0022 decision 2); a
+   reading that `minorHumanEdits` is not retired, or that its successor is not `humanEdits`,
+   keeps it in `capture_compatible` and the PR goes back to the maintainer as an amendment of
+   ADR-0022 decision 1.
 
 ## Out of scope
 

@@ -31,13 +31,22 @@ register their declarations and predicate.
     `detector`. Items citing files that are not envelopes are unchanged.
   - B-094: a `read` item quoting a recorded output of a production schema that declares neither
     an origin nor a resolver is refused (`READ_NOT_FETCHED`, message names the schema).
+  - **Detector-only schemas** (ADR-0021 section 2): a production schema with declared detector
+    families and no `computed` families can be cited only by `detector` items; any other kind
+    is refused at add time (exit 2) and reported by `check` as `DETECTOR_ONLY`.
+  - `READ_REFUSED_SCHEMAS` gains `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1` (the
+    names are fixed here, before the schemas exist).
   - `all_registered_schemas()`: every schema with any registration (predicates, families,
     detector families, origin, resolver, merge links), for the repository test below.
-- `irr_common/board_evidence.py` (origins): a `detector` item citing a file that is not an
-  envelope but lies under `input/` (a subject file), `forensics/maps/`, `aigen/plugin-input/`,
-  `intake/thumbs/` or `intake/keyframes/` carries the derived origin `subject` (ADR-0021
-  section 2): filled in when `--origin` is left out, a different given origin refused
-  (`ORIGIN_MISMATCH` in `check`). `observed` and `inferred` items keep `agent`.
+- `irr_common/board_evidence.py` (origins) and `board_rules.py` (labels): a `detector` item
+  citing a file that is not an envelope but lies under one of the paths of ADR-0021 section 2's
+  table carries the derived origin `subject` and that row's group label: `input/`,
+  `intake/thumbs/`, `intake/keyframes/` and `search/upload/` → `schema:irr.intake/1`;
+  `forensics/maps/` → `schema:irr.forensics/1`; `aigen/plugin-input/` → `schema:irr.aigen/1`.
+  The origin is filled in when `--origin` is left out, a different given origin is refused
+  (`ORIGIN_MISMATCH` in `check`). It is a new derived-origin step 4 in EVIDENCE-RULES section 5
+  (detector items only), before the `agent` step, which becomes 5; `observed` and `inferred`
+  items keep `agent`. The paths are compared case-insensitively on the run-relative path.
 - `irr_common/board_rules.py`: `WATERMARK_AI` added wherever `META_AI` is a member: the
   `AI_GENERATED` gate with outside corroboration (8.1 step 2: the corroborating item's canonical
   origin differs from that of every item carrying `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`), the
@@ -48,13 +57,16 @@ register their declarations and predicate.
   families are `detector`), section 7 (`register_detector_families`; table rows for
   `WATERMARK_AI`, M4, produced from `irr.aigen/1` at `/result/pictures/<i>/watermarks/<j>`; the
   forensic schema has no tags), 8.1 steps 1-2, 8.3 step 0 (the list of tags a predicate error can
-  hide), section 5 (the derived origin `subject` for detector items on the run's own subject
-  files; the sentence "the agent names the origin" for a `read` item quoting a schema without
-  either no longer applies to production schemas), 9 (`FAMILY_UNDECLARED` for detector items),
-  10 (I1, I11 and I15 name `WATERMARK_AI`; I13 names the B-094 refusal; I14 names the subject
-  files;
-  new **I16**: an item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*` is
-  never anything but `detector`).
+  hide), section 5 (the new derived-origin step 4 and its group labels; the declared origins of
+  `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1`, the last counting in the
+  `irr.aigen/1` group, in the "Declared origins" and "Grouping" paragraphs, written here before
+  the schemas exist; detector-only schemas; the sentence "the agent names the origin" for a
+  `read` item quoting a schema without either no longer applies to production schemas), 9 (`FAMILY_UNDECLARED` for detector items,
+  the new violation `DETECTOR_ONLY`),
+  10 (I1, I11 and I15 name `WATERMARK_AI`; I13 names the B-094 refusal and the three new
+  `read`-refused schemas; I14 names the subject files;
+  new **I16**: an item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or
+  citing a detector-only schema, is never anything but `detector`).
 - `docs/BOARD-WALKTHROUGH.md`: no worked case changes (none uses the new tag); one line under
   the `META_AI` case says that `WATERMARK_AI` counts the same.
 - Tests: `tests/test_board_evidence.py`, `tests/test_board_rules.py`, `tests/test_board_check.py`
@@ -105,11 +117,20 @@ and `family.startswith(p[:-1])` and `len(family) > len(p) - 1`.
    default profile); I3 and I4 unchanged.
 9. A `detector` item citing `input/<subject>`, a file under `forensics/maps/` or
    `aigen/plugin-input/` (created in the test) with `--origin domain:example.com` is refused;
-   without `--origin` it gets `subject`; two such items for one target and direction with
-   different families count as two groups of origin `subject`, never as more origins.
-10. Boards written before this task load and `check` unchanged unless they hold one of the
-   refused combinations (then `FAMILY_UNDECLARED` / `READ_NOT_FETCHED`, as the rules say).
-11. `evidence-auditor` run on the change; every successful attack becomes a test or a backlog
+   without `--origin` it gets `subject`. A `detector` item on a map and one citing a recorded
+   test record registered as `irr.forensics/1` (fixture registration, cleaned up as in
+   criterion 4) for one target and direction count as **one** group; a map plus a subject file
+   count in two groups (`irr.forensics/1`, `irr.intake/1`), both of origin `subject`.
+10. A schema registered in a test with detector families and no `computed` families: `read`
+    (quoting a string of its record), `observed` and `inferred` items citing it are refused
+    (`DETECTOR_ONLY` in `check` when the registration changes under a board); a `read` item
+    quoting a recorded output of a schema named `irr.forensics/1`, `irr.aigen/1` or
+    `irr.detectors/1` is refused (`READ_NOT_FETCHED`).
+11. Boards written before this task load and `check` unchanged unless they hold one of the
+    refused combinations (then `FAMILY_UNDECLARED`, `DETECTOR_ONLY`, `READ_NOT_FETCHED`, or
+    `ORIGIN_MISMATCH` for a `detector` item with a typed origin on one of the subject paths, as
+    the rules say).
+12. `evidence-auditor` run on the change; every successful attack becomes a test or a backlog
     item.
 
 ## Out of scope

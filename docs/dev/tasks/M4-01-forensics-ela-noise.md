@@ -143,7 +143,8 @@ OpenCV runs with `cv2.setNumThreads(1)`; no randomness is used.
    compressed once, the background twice with a coarser first step): `ela` ranks a region
    overlapping the patch (IoU >= 0.5) first; the same picture without the patch has no region.
    The qualities are a starting point: if the method shows no contrast on them, the test
-   records the pair that does and "Decisions" says why.
+   records the pair that does and "Decisions" says why; the no-patch control then uses that
+   same pair and must still give no region.
 2. A synthetic picture with noise sigma 2 and a 160x160 px patch at sigma 8: `noise` ranks a
    `high` region overlapping the patch first; a patch blurred to sigma below 0.5 gives a `low`
    region; the unpatched picture has no region.
@@ -161,8 +162,9 @@ OpenCV runs with `cv2.setNumThreads(1)`; no randomness is used.
 9. Exit 2 for a missing, unrecorded or other-subject `intake/intake.json`; exit 3 with OpenCV
    hidden (as `match.py`'s test does).
 10. Board: a `detector` item citing `/result/pictures/0/methods/ela` with family `ela` is
-    accepted with origin `subject` (derived), yields no tags and no warning; as `computed` it is
-    refused; two such items (`ela`, `noise`) for one target and direction count as one group.
+    accepted with origin `subject` (derived), yields no tags and no warning; as `computed`, as
+    `observed`, and as a `read` item quoting a string of the record (`not_applicable`, a
+    reason) it is refused (detector-only schema, M4-07); two such items (`ela`, `noise`) for one target and direction count as one group.
 11. `board.py` does not import OpenCV, numpy or Pillow (the existing `sys.modules` check covers
     `gates/forensics.py`).
 12. stdout summary at most 25 lines; it states "regions are places to look at, not evidence of
