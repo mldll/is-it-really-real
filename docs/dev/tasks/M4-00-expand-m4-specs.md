@@ -1,6 +1,6 @@
 # M4-00: [ARCH] Expand M4 specs (methods, families, calibration plan)
 
-- Status: in-progress
+- Status: awaiting-maintainer
 - Tags: [ARCH]
 - Depends on: M3-99
 - Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/EVIDENCE-RULES.md`,
@@ -152,4 +152,20 @@ M4-05, M4-00 and ARCHITECTURE; copy-move's near-1 scale; a fallback in M4-08 for
 
 ## Outcome
 
+- ADRs 0021 and 0022 proposed; specs M4-01 to M4-10 `ready` (M4-07 to M4-10 new); PLAN order and
+  M4-04 renamed; 31 backlog items placed or decided (B-129 by the maintainer); ideas I-011 to
+  I-013; DATA-SOURCES, ARCHITECTURE and the ADR index updated.
+- Two `reviewer` passes: six blocking findings in total, all fixed ("Review before the PR").
+- Also in this PR, at the maintainer's request (2026-11-06): `cv.iptc.org` and `iptc.org` on the
+  `irr-dev` allow list, the IPTC terms read from the source (ADR-0022 context); the host list of
+  record `scripts/dev/allowed-hosts.txt` with `scripts/dev/check_network.sh`, run by the
+  session-start hook in cloud sessions (tests `tests/test_check_network.py`), and DEV-SETUP
+  section 1; `finish-task` no longer carries `disable-model-invocation`, so `/next-task` can run
+  it again (`next-task` keeps it).
+- Waiting for the maintainer's answers to questions 1-11; no M4 implementation starts before.
+
 ## Follow-ups
+
+- `cdn-lfs.huggingface.co` (on the allow list) answers the proxy with 502 from the cloud session
+  (upstream failure, not a refusal); check whether Hugging Face still serves files from it before
+  M4 needs a model download (none planned: ADR-0021 bundles no model).
