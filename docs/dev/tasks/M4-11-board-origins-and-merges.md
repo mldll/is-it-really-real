@@ -17,7 +17,7 @@ The board derives origins and accepts merges as ADR-0023 sections 1-2 decide: th
 items stay the agent's, a page cannot lend its domain to the agent's query or to a picture it
 does not show, an archive copy counts as its publisher, redirect hubs merge nothing, frames and
 areas that differ are not linked, one picture counts once however it was fetched, and a picture
-whose page could not be fetched still has an origin. Ten strict xfails of the M3 audits pass.
+whose page could not be fetched still has an origin. Nine strict xfails of the M3 audits pass.
 
 ## Deliverables
 
@@ -25,16 +25,17 @@ whose page could not be fetched still has an origin. Ten strict xfails of the M3
   - **B-088:** `observed` and `inferred` items always derive `agent` (the fetched-file step no
     longer applies to them).
   - **B-089:** a `read` quote that occurs in the query string or fragment of the citing fetch
-    item's requested or final URL is refused (`READ_NOT_FETCHED`, message "the quote is part of
-    the URL that was requested"); the URL part is percent-decoded, `+` read as a space, then
-    normalised as quotes are (`textnorm`).
+    item's requested or final URL, or that contains such a query or fragment of at least 8
+    letters or digits, is refused (`READ_NOT_FETCHED`, message "the quote is part of the URL
+    that was requested"); the URL part is percent-decoded, `+` read as a space, then normalised
+    as quotes are (`textnorm`).
   - **B-133, B-138 d:** a fetched image file cited directly (`pages/images/...`) takes the
     origin and group label of the fetch image item that lists it; an image fetch item (and its
     file) whose body sha256 equals that of a candidate's picture with a page origin, in any
     recorded fetch output of the run, takes that candidate's origin and the `irr.match/1` group.
   - **B-091:** merge intake and `check` refuse a fetch redirect as a merge link when its
-    requested registrable domain has more than one final registrable domain across the run's
-    recorded `irr.fetch/1` outputs (`MERGE_UNSUPPORTED`, message names the hub and its final
+    requested registrable domain redirects to more than one other registrable domain across the
+    run's recorded `irr.fetch/1` outputs (items that stay on the requested domain do not count) (`MERGE_UNSUPPORTED`, message names the hub and its final
     domains).
 - `irr_common/origin.py`: **B-090** `domain_origin` of a Wayback capture URL
   (`http(s)://web.archive.org/web/<timestamp of 1-14 digits>[a-z_]*/<URL>`, the archived URL
@@ -46,18 +47,31 @@ whose page could not be fetched still has an origin. Ten strict xfails of the M3
 - `fetch.py`, `fetch_model.py`: **B-151** each item records `requested_as: "page" | "image" |
   null` (null for `--url` items and records written before this task); `match.py` and the
   `irr.fetch/1` resolver take a candidate's page only from an item with `requested_as: "page"`.
-- `match.py`, `match_model.py`: each row records `page_origin_basis: "engine" | "listed" |
-  "same_domain" | null` (**B-096**: why the row may carry its page's origin; null when none
-  applies or there is no fetched page) and `image_final_url` (the picture's final URL, for
-  **B-112**).
+- `fetch.py`, `fetch_model.py`: each image item of a candidate records `page_origin_basis:
+  "engine" | "listed" | "same_domain" | null` (**B-096**: why it may carry its page's origin;
+  null when none applies or the page was not fetched). `engine` means the candidate comes from an
+  `irr.revsearch/1` record of mode `api`, or of mode `browser` with `browser` not null (a live
+  search); a record parsed from a saved page (`browsersearch.py --from-page`, `browser` null)
+  counts as an import.
+- `match.py`, `match_model.py`: each row copies `page_origin_basis` from its image item and
+  records `image_final_url` (the picture's final URL, for **B-112**).
+- `firstseen.py`, `firstseen_model.py`: each candidate and the earliest copy copy
+  `page_origin_basis`, `image_final_url`, `keyframe`, `mirrored` (from the row's alignment) and
+  `page_image_index` from the match row (M4-13's predicate reads them); credits of the page
+  (`attributions` from the page) are read only for a row with a non-null `page_origin_basis`.
+- `irr_common/gates/firstseen.py`: **B-096, B-112** no `ORIGIN_TRACED` from an earliest copy
+  whose `page_origin_basis` is null or that has no fetched page, whatever the picture's own
+  metadata credits (in this task, not M4-13, so that a page-less earliest copy is never citable
+  for `ORIGIN_TRACED`).
 - `irr_common/gates/match.py`, `irr_common/gates/firstseen.py`, `irr_common/gates/fetch.py`
-  resolvers: a row (or image item) carries the page's origin only with a non-null
-  `page_origin_basis`; otherwise, and for a candidate without a fetched page, `domain:` of
+  resolvers (all three read `page_origin_basis` from the cited record): a row or image item
+  carries the page's origin only with a non-null `page_origin_basis`; otherwise, and for a candidate without a fetched page, `domain:` of
   `image_final_url` (**B-096, B-112**). **B-098:** `irr.match/1` merge links join only
   candidates of the same `keyframe`, and two `crop` candidates only when their overlap boxes
   intersect.
 - `docs/EVIDENCE-RULES.md` sections 4 (B-089), 5 (derived origins: B-088, B-090, B-096, B-112,
-  B-133; merges: B-091, B-098), 7 (B-093), 9, 10 (I14 extended; the invariants named by the
+  B-133; merges: B-091, B-098; one sentence for B-130: copies on two sites dated by one archive
+  are two origins), 7 (B-093; the `ORIGIN_TRACED` row for B-096/B-112), 9 (the hub message), 10 (I14 extended; the invariants named by the
   xfails); `docs/ARCHITECTURE.md` (resolver notes). The PR stays open for the maintainer.
 - Tests: the strict xfails below become passing tests; new unit tests per bullet.
 
@@ -72,12 +86,18 @@ checks: `engine` (the candidate's `irr.revsearch/1` record is in API or browser 
 
 ## Acceptance criteria
 
-1. Strict xfails pass: `test_observed_items_on_pages_of_many_sites_count_once_per_site` (B-088),
+1. These strict xfails lose their marker. Each is rewritten to the decided expectation where
+   it asserted another one or asserts today's behaviour as a setup step (for example
+   `item.origin == "domain:..."` before the attack); the attack and the final verdict assertion
+   stay: `test_observed_items_on_pages_of_many_sites_count_once_per_site` (B-088),
    `test_a_search_page_echoing_the_agents_query_corroborates_meta_ai` (B-089),
    `test_a_page_and_its_archive_copy_are_two_independent_origins` (B-090),
    `test_a_redirect_hub_merges_two_independent_sites` (B-091),
    `test_adding_after_the_upstream_rerun_hides_the_predicate_error` (B-093),
-   `test_an_image_not_on_its_page_gets_no_page_origin` (B-096),
+   `test_an_image_not_on_its_page_gets_no_page_origin` (B-096: the item is accepted with the
+   picture host's origin, not refused),
+   `test_the_earliest_copy_carries_no_credit_of_a_page_without_the_image` (B-096: `attributions`
+   empty),
    `test_near_dups_of_different_keyframes_do_not_link` (B-098),
    `test_one_picture_counts_once_however_it_was_fetched` (both parameters; B-133, B-138 d).
 2. B-089: a quote found only in the page path (a headline slug) is accepted; one found in the
@@ -92,14 +112,21 @@ checks: `engine` (the candidate's `irr.revsearch/1` record is in API or browser 
    imported one gets the host origin unless listed or same-domain; M3-08-like fixtures for each
    basis.
 6. B-112: a candidate whose page answered 403 gets `domain:` of the picture's final URL in its
-   match and firstseen rows, and an `EARLIER_COPY` item on it is accepted.
-7. B-151: an image URL that answers HTML is not the candidate's page.
-8. B-098: two `crop` candidates whose overlap boxes do not intersect are not linked; two that
+   match and firstseen rows, and an `EARLIER_COPY` item on it is accepted; as the earliest copy,
+   with a creator in the picture's own IPTC fields, it gives no `ORIGIN_TRACED`.
+7. B-133: a file under `pages/images/` cited directly by a `detector` item gets the candidate's
+   origin and the `irr.match/1` group, and counts once beside a `computed` item on the
+   candidate's match row (one group, not two).
+8. B-096 basis: a `browsersearch.py --from-page` record of a page written into the run by hand,
+   pairing a page with an unrelated picture, gives that picture its host's origin (basis null),
+   not the page's.
+9. B-151: an image URL that answers HTML is not the candidate's page.
+10. B-098: two `crop` candidates whose overlap boxes do not intersect are not linked; two that
    do are.
-9. Boards written before this task: items whose derived origin changes get `ORIGIN_MISMATCH`
+11. Boards written before this task: items whose derived origin changes get `ORIGIN_MISMATCH`
    in `check` (stated in the PR; the remedy is a new run).
-10. `cases/ooc-0001` still replays to its expected verdict.
-11. `evidence-auditor` run; successful attacks become tests or backlog items.
+12. `cases/ooc-0001` still replays to its expected verdict.
+13. `evidence-auditor` run; successful attacks become tests or backlog items.
 
 ## Out of scope
 

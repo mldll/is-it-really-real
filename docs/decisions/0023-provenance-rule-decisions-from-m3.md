@@ -30,7 +30,9 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    applies to them. Three observations citing pages of three sites are one group of the agent's.
 2. **A page that repeats the requester's words (B-089).** A `read` quote that occurs in the query
    string or fragment of the fetch item's requested or final URL (percent-decoded, `+` read as a
-   space, compared after quote normalisation) is refused (exit 2; `check`: `READ_NOT_FETCHED`).
+   space, compared after quote normalisation) is refused (exit 2; `check`: `READ_NOT_FETCHED`);
+   so is a quote that contains such a query or fragment of at least 8 letters or digits (the
+   echo quoted together with the page's own words around it).
    Paths are not checked: news URLs often repeat their headline, which may be quoted. Remaining
    gap, stated: a page that answers 200 for a missing path and repeats the path (a real 404
    keeps no text, outcome `http_error`).
@@ -48,7 +50,8 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    published the picture; the archive only dates it.
 7. **Redirect hubs (B-091).** A fetch item's redirect (requested URL on one registrable domain,
    final URL on another) is not a merge link when the requested domain redirects to more than
-   one final domain among all `irr.fetch/1` outputs recorded in the run (a link shortener, an
+   one other final domain among all `irr.fetch/1` outputs recorded in the run (fetch items
+   whose final URL stays on the requested domain do not count) (a link shortener, an
    aggregator, an open redirect). Checked at merge time and by `check`; a merge that becomes a
    hub merge after a later fetch is `MERGE_UNSUPPORTED`, and the remedy is a new run (there is
    no command that removes a merge).
@@ -60,11 +63,17 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
 
 1. **Which page lends its origin to a picture (B-096).** A candidate's picture takes the origin
    of the candidate's fetched page only when at least one holds: the candidate came from a
-   search engine (an `irr.revsearch/1` candidate of API or browser mode, not an imported list),
+   search engine (an `irr.revsearch/1` candidate of API mode, or of browser mode with a
+   recorded live search, `browser` not null; a record parsed from a saved page with
+   `--from-page`, which any file in the run can feed, counts as an import),
    the page's `image_urls` lists the picture's URL (requested or final, after redirects), or the
-   picture's final URL has the page's registrable domain. Otherwise the row takes the origin of
-   the picture's own host (decision 2.3) and gives no `ORIGIN_TRACED` (credits are read from the
-   page). M3-08 measured the cost of a plain "the page must list it" rule: 2 to 7 genuine copies
+   picture's final URL has the page's registrable domain. `fetch.py`, which reads the candidate
+   records, writes the basis on each image item (`page_origin_basis`: `engine`, `listed`,
+   `same_domain` or null), and `match.py` and `firstseen.py` copy it to their rows, because a
+   resolver or predicate sees only the cited file. Otherwise the row takes the origin of the
+   picture's own host (decision 2.3), `firstseen.py` reads no page credit for it, and it gives
+   no `ORIGIN_TRACED`. Remaining gap, stated: `ORIGIN_AI` is still read from such a page's
+   statements (it needs outside corroboration and only lowers to `CONFLICT` against a capture). M3-08 measured the cost of a plain "the page must list it" rule: 2 to 7 genuine copies
    per case (among them C1's named copy, whose page lists only resized variants) and no
    unrelated picture; engine candidates keep their page origin.
 2. **Request role (B-151).** Each `irr.fetch/1` item records whether it was requested as the
@@ -80,11 +89,14 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
 ### 3. The earliest copy and the edit tags
 
 1. **The record covers the whole run (B-099).** `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT`
-   from an `irr.firstseen/1` record satisfy a gate only when its `irr.match/1` record lists every
-   `irr.fetch/1` output recorded in the run (latest ledger line per path) among its inputs; else
+   from an `irr.firstseen/1` record satisfy a gate only when its `irr.match/1` record lists among
+   its inputs every `irr.fetch/1` output recorded in the run (latest ledger line per path) that
+   holds at least one candidate item (an item with a candidate reference; a `fetch.py --url`
+   fetch of, say, a claim's news page does not count); else
    the item keeps its tags for the conflict check, the verdict lists them as not counting, and
    `check` warns `PARTIAL_TIMELINE`. This is a board rule over the run's ledger, outside the
-   predicates (which see only the cited file, I9). `match.py` without `--fetch` uses every
+   predicates (which see only the cited file, I9), applied by `check` and `verdict`, which have
+   the run. `match.py` without `--fetch` uses every
    recorded fetch output. `EARLIER_COPY` and `NEAR_DUP` are unaffected: a subset can hide an
    earlier copy, never invent one. M3-08: leaving one fetch output out removed the earliest copy
    in C1, C3 and C4 and replaced it with a 2026 copy in C6.
@@ -162,10 +174,14 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
   and every lookup answered; a partial or flaky run gives `UNVERIFIED` until `match.py` and
   `firstseen.py` are re-run.
 - `AUTHENTIC` for a video subject needs a signed capture.
-- Schemas: `irr.fetch/1` gains `requested_as`, `irr.match/1` gains `unmatched_reason` and
-  `near_threshold`, all additive (major versions unchanged). `keyframes.py` gives more frames for
+- Schemas, all additive (major versions unchanged): `irr.fetch/1` items gain `requested_as` and
+  (image items) `page_origin_basis`; `irr.match/1` rows gain `page_origin_basis`,
+  `image_final_url`, `unmatched_reason` and `near_threshold`; `irr.firstseen/1` candidates and
+  the earliest copy gain `keyframe`, `mirrored`, `page_image_index`, `page_origin_basis` and
+  `image_final_url`, copied from the match rows, so that the predicates and resolvers, which see
+  only the cited record, can apply sections 2 and 3. `keyframes.py` gives more frames for
   long shots without cuts.
-- `docs/EVIDENCE-RULES.md` sections 3, 4, 5, 7, 8 and 10 change in M4-11 and M4-13 (PRs wait
+- `docs/EVIDENCE-RULES.md` sections 3, 4, 5, 7, 8, 9 and 10 change in M4-11 and M4-13 (PRs wait
   for the maintainer's check that the text matches this ADR); the strict xfails named in those
   specs become passing tests.
 

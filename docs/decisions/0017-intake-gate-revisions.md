@@ -4,6 +4,7 @@
 - Approved: maintainer, 2026-10-30 (M3-00 review, all decisions as proposed)
 - Date: 2026-10-30
 - Amends: ADR-0013 sections 1-4
+- Amended by: [ADR-0022](0022-intake-source-type-and-template-revisions.md), 2026-11-06 (section 1: `capture_compatible` without `minorHumanEdits`)
 
 ## Context
 

@@ -4,6 +4,7 @@
 - Approved: maintainer, 2026-10-27, with the amendments in sections 2 and 3 (generative edits)
 - Amended by: [ADR-0017](0017-intake-gate-revisions.md) (sections 1-4: capture-compatible types, clean stores, agreeing times, `C2PA_AI_EDIT`; `Invalid` also covers an expired certificate without a time stamp)
 - Date: 2026-10-27
+- Amended by: [ADR-0022](0022-intake-source-type-and-template-revisions.md), 2026-11-06 (section 2: source-type sets, malformed action templates)
 
 ## Context
 

@@ -20,10 +20,14 @@ xfails of the M3 audits pass.
 
 ## Deliverables
 
-- `irr_common/board_rules.py` (board rules over the run, outside the predicates):
+- Board rules over the run, outside the predicates (I9): `irr_common/board_rules.py` takes their
+  inputs as arguments, computed by `board_check` and `verdict`, which hold the run (the ledger and
+  the cited records):
   - **B-099:** an item's `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` from an `irr.firstseen/1`
     record satisfies a gate only when the record's `irr.match/1` input lists, among its inputs,
-    every `irr.fetch/1` output recorded in the run (latest ledger line per path). Otherwise the
+    every `irr.fetch/1` output recorded in the run (latest ledger line per path) that holds at
+    least one candidate item (a `fetch.py --url` output without candidates does not count).
+    Otherwise the
     tags count for the conflict check only, the verdict lists them as "timeline does not cover
     every fetch output of the run", and `check` warns `PARTIAL_TIMELINE`.
   - **B-100:** final verdict step 5 (`AUTHENTIC`) is withheld when an `irr.firstseen/1` record
@@ -44,10 +48,8 @@ xfails of the M3 audits pass.
     `LOCAL_EDIT`.
   - **B-139:** no `LOCAL_EDIT` from a candidate with a `page_image_index`.
   - **B-127:** no `ORIGIN_TRACED` when the record's subject is a video (its candidates carry a
-    `keyframe`); `EARLIER_COPY` and `ORIGIN_AI` unchanged.
+    `keyframe`, recorded by `firstseen.py` since M4-11); `EARLIER_COPY` and `ORIGIN_AI` unchanged.
   - **B-137 (first part):** no `ORIGIN_TRACED` when the earliest copy is `mirrored`.
-  - **B-096, B-112:** no `ORIGIN_TRACED` from an earliest copy whose row has no
-    `page_origin_basis` (M4-11) or no fetched page.
 - `docs/EVIDENCE-RULES.md` sections 7 (`LOCAL_EDIT`, `ORIGIN_TRACED`, `EARLIER_COPY` rows), 8.0
   or 8.1 (the B-099 coverage rule), 8.3 step 5 (B-100), 9 (`PARTIAL_TIMELINE`), 10 (new
   invariants: a partial timeline never satisfies `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT`;
@@ -62,8 +64,14 @@ match record's `inputs` with the latest ledger line of every recorded `irr.fetch
 
 ## Acceptance criteria
 
-1. Strict xfails pass: `test_the_earliest_copy_does_not_depend_on_which_fetch_outputs_the_agent_passes`
-   (B-099), `test_the_earliest_copy_carries_no_credit_of_a_page_without_the_image` (B-096),
+1. These strict xfails lose their marker, each rewritten to the decided expectation where it
+   asserted another one or asserts today's behaviour as a setup step (the attack and the final
+   verdict assertion stay):
+   `test_the_earliest_copy_does_not_depend_on_which_fetch_outputs_the_agent_passes` (B-099:
+   `--fetch` still narrows the record, so the test asserts that an item citing the partial
+   record gets no counting `ORIGIN_TRACED`, warning `PARTIAL_TIMELINE`, instead of a different
+   earliest copy),
+   `test_citing_the_earliest_copy_cannot_leave_out_what_its_record_shows[EARLIER_COPY]` (B-100),
    `test_origin_traced_waits_for_every_lookup_that_could_withhold_it` (both parameters),
    `test_a_copy_that_cannot_be_the_earliest_does_not_switch_off_the_later_edit_guard` (both),
    `test_an_edited_variant_tied_with_a_copy_gives_no_local_edit` (B-138),
@@ -71,17 +79,20 @@ match record's `inputs` with the latest ledger line of every recorded `irr.fetch
 2. B-099: a record built from all fetch outputs gives `ORIGIN_TRACED` as before; adding a
    fetch output afterwards makes the same item not count (`PARTIAL_TIMELINE`) until `match.py`
    and `firstseen.py` are re-run; `EARLIER_COPY` from the partial record still counts.
-3. B-100: an attributed earliest copy cited for `H:authentic`, time and place claims supported,
-   and an uncited 2019 `recompressed` row in the same record against a 2026 claim: `UNVERIFIED`
-   with the note; the row archived 23 h before `start`: `AUTHENTIC`.
-4. B-107: the M3-08 C2 http/https pair is one copy listed twice: the earliest copy exists.
-5. B-139: an `edited` page picture archived before every unedited copy gives no `LOCAL_EDIT`;
+3. B-100: an attributed earliest copy (archived within 24 h of the time claim's `start`) cited
+   for `H:authentic`, time and place claims supported, and an uncited `near_duplicate` row of
+   the same record archived in 2019 (a class that cannot be the earliest copy) against a 2026
+   claim: `UNVERIFIED` with the note; the same row archived 23 h before `start`: `AUTHENTIC`.
+4. B-099 scope: a later `fetch.py --url` output of a claim's news page (no candidate items)
+   leaves the record covering the run.
+5. B-107: the M3-08 C2 http/https pair is one copy listed twice: the earliest copy exists.
+6. B-139: an `edited` page picture archived before every unedited copy gives no `LOCAL_EDIT`;
    the same picture named directly as an image URL still does.
-6. B-127: a video subject's earliest copy with a credit gives no `ORIGIN_TRACED`; its
+7. B-127: a video subject's earliest copy with a credit gives no `ORIGIN_TRACED`; its
    `EARLIER_COPY` row against a time claim still gives `OUT_OF_CONTEXT`.
-7. The tie test between `firstseen.py` and the predicate passes with the new URL comparison.
-8. `cases/ooc-0001` still replays to its expected verdict.
-9. `evidence-auditor` run; successful attacks become tests or backlog items.
+8. The tie test between `firstseen.py` and the predicate passes with the new URL comparison.
+9. `cases/ooc-0001` still replays to its expected verdict.
+10. `evidence-auditor` run; successful attacks become tests or backlog items.
 
 ## Out of scope
 

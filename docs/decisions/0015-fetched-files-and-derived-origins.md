@@ -6,6 +6,7 @@
 - Amended by: [ADR-0018](0018-provenance-rule-fixes.md), 2026-11-02 (M3-13; section 3: an image
   fetch item of a candidate whose page was fetched takes the page's origin; `irr.fetch/1` counts
   in the `irr.match/1` group)
+- Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (sections 3-5: the agent's own items, archived pages, redirect hubs, pictures and their pages)
 
 ## Context
 

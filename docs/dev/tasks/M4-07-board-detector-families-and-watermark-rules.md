@@ -88,8 +88,12 @@ register their declarations and predicate.
 - Existing tests that sample `detector` items citing production schemas change with the rule:
   `tests/test_gates_intake.py` (around line 843) and `tests/test_gates_firstseen.py` (around
   line 295) draw kinds that include `detector`; they keep their property for the other kinds
-  and gain a case that the `detector` item is refused. Each changed test is listed in
-  "Decisions" with the reason.
+  and gain a case that the `detector` item is refused. Tests that add `ela` (or other forensic
+  family) items to claims or other targets change with the detector-target rule:
+  `tests/test_board_gates.py` (around line 416), `tests/test_board_traced_outputs.py` (around
+  lines 246 and 493), `tests/test_board_fetched_files.py` (around line 303) and
+  `tests/adversarial/test_board_m3_09_attacks.py` (around line 419). Each changed test is listed
+  in "Decisions" with the reason.
 
 ## Interface
 

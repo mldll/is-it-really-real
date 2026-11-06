@@ -100,6 +100,18 @@ Implementing any of it.
 - Three implementation tasks instead of two: M4-11 (origins and merges), M4-13 (earliest copy
   and edit tags, after M4-11, whose row fields it reads), M4-12 (matching and keyframes).
 
+- Refinements from the `reviewer` pass on this PR, within the decisions' intent (stated in
+  ADR-0023 and the specs): the B-096 `engine` basis excludes `browsersearch.py --from-page`
+  records (any file in the run can feed them) and is written by `fetch.py`, which reads the
+  candidate records, then copied into match and firstseen rows (resolvers and predicates see only
+  the cited record); the page-less `ORIGIN_TRACED` guard (B-096, B-112) lands in M4-11 with the
+  origins, so that no task leaves it open; B-099 counts only fetch outputs that hold candidate
+  items (a `fetch.py --url` fetch of a claim's page does not make every timeline partial);
+  B-089 also refuses a quote that contains the echoed query; B-091 counts only cross-domain
+  redirects; the strict xfails are rewritten to the decided expectation where they asserted
+  another one. Stated remaining gap: `ORIGIN_AI` is still read from a page that does not list
+  the picture (B-096 withholds only credits).
+
 ## Outcome
 
 - ADR-0023 accepted; specs M4-11, M4-12 and M4-13 `ready`; 23 backlog items pointed at them
