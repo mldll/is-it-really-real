@@ -1,0 +1,172 @@
+# M4-01: `forensics.py`: error level analysis and noise residual
+
+- Status: ready
+- Tags: none
+- Depends on: M4-07
+- Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 1-5, 8),
+  `docs/SCRIPT-CONTRACT.md`, `docs/ARCHITECTURE.md` (run directory, `irr_common` import
+  allowlist), `match.py` and `irr_common/align.py` (OpenCV use, one thread, tool versions),
+  `irr_common/media.py`, `irr_common/intake_model.py` (`IntakeFile`, `JpegFingerprint`,
+  `KeyframesResult`), `.claude/skills/new-script/`
+
+## Goal
+
+`forensics.py` writes one `irr.forensics/1` record per subject with two methods: error level
+analysis (`ela`) on JPEG files and the noise residual (`noise`) on every picture, each with
+whole-picture statistics, at most 10 ranked regions and a map PNG. The record is citable as
+`detector` evidence of origin `subject` and never yields a gate tag. M4-02 and M4-03 add two
+methods to the same record.
+
+## Deliverables
+
+- `scripts/forensics.py` (PEP 723: numpy, opencv-python-headless==4.14.0.94, pillow, pydantic,
+  and the dependencies of the `irr_common` modules it imports) with `--help` stating what a
+  region does and does not mean.
+- `irr_common/forensics_model.py` (pydantic only): the result models below.
+- `irr_common/forensics.py`: pure functions per method on numpy arrays (no file I/O), the
+  region extraction shared by all methods (`ranked_regions`).
+- `irr_common/media.py`: `open_image_stored(path)`: the guarded decode of `open_image` without
+  applying EXIF orientation (ELA and later JPEG methods need the stored 8 px grid).
+- `irr_common/gates/forensics.py`: `register_origin("irr.forensics/1", "subject")`,
+  `register_families(SCHEMA, ())`, `register_detector_families(SCHEMA, ("ela", "noise",
+  "jpeg-dq", "copy-move"))`; no predicate. Added to `irr_common/gates/__init__.py`.
+- `docs/ARCHITECTURE.md`: script inventory row (status), run directory (`forensics/`), code
+  layout (`forensics_model.py`, `forensics.py`), import allowlist (OpenCV in
+  `irr_common/forensics.py` too; `board.py` must not import it).
+- `docs/DATA-SOURCES.md`: OpenCV row names `forensics.py` (already listed), Pillow's JPEG encoder
+  (libjpeg-turbo build) as a source of last-digit differences.
+- Tests `tests/test_forensics.py`, `tests/test_irr_common_forensics.py` and fixture builders in
+  `tests/fixtures/forensics_fixtures.py` (synthetic pictures generated from fixed seeds; no
+  committed media).
+
+## Interface
+
+```
+forensics.py --run DIR [--file input/NAME] [--method ela|noise ...] [--out PATH]
+```
+
+- Reads `intake/intake.json`, which must be a recorded `irr.intake/1` output of this run whose
+  `files` list the subject (path and sha256; exit 2 otherwise), and for a video subject the
+  record's `irr.keyframes/1` output (recorded, traced; exit 2 otherwise). `--method` is
+  repeatable; default every method this version implements. Envelope `inputs`: the subject
+  file, `intake/intake.json`, and the keyframes record for a video.
+- Output `forensics/forensics-<sha8>.json` (sha8 of the subject); maps
+  `forensics/maps/<sha8>/<picture sha8>-<method>.png`, named with their sha256 in the record. An
+  `--out` under `forensics/maps/` is refused (exit 4).
+- Exit codes: 2 missing or unrecorded intake record, a subject not in it, changed subject or
+  keyframe file, unknown method; 3 OpenCV missing; 4 `--out` rules; 0 also when every method is
+  `not_applicable`.
+
+Result (`ForensicsResult`):
+
+```json
+{
+  "subject": {"path": "input/x.jpg", "sha256": "..."},
+  "pictures": [
+    {
+      "path": "input/x.jpg", "sha256": "...", "keyframe": null,
+      "width": 4000, "height": 3000, "coordinates": "stored",
+      "methods": {
+        "ela": {
+          "status": "ok", "reason": null,
+          "params": {"quality": 90, "subsampling": "4:2:0", "block": 16, "z_min": 6.0, "min_blocks": 4},
+          "summary": {"block_median": 3.1, "block_mad": 0.9, "flagged_fraction": 0.004, "scale": 1.0},
+          "regions": [{"rank": 1, "x": 1024, "y": 304, "width": 416, "height": 96,
+                       "score": 9.31, "area_fraction": 0.0033, "direction": "high"}],
+          "map": {"path": "forensics/maps/1a2b3c4d/1a2b3c4d-ela.png", "sha256": "..."}
+        },
+        "noise": {"status": "ok", "...": "..."}
+      }
+    }
+  ],
+  "tools": {"numpy": "...", "opencv": "4.14.0", "pillow": "...", "libjpeg": "..."}
+}
+```
+
+`pictures` holds the subject image, or each keyframe of a video subject in keyframe order
+(`keyframe` its index, `path` the PNG). The agent cites `/result/pictures/<i>/methods/<name>`
+as kind `detector`, family `ela` / `noise` (`jpeg-dq` and `copy-move` later), origin `subject`.
+`methods` keys use `_` (`jpeg_dq`, `copy_move`); families use `-`. Numbers are rounded to 4
+significant digits in `result` (determinism across builds is asserted on rounded values).
+Coordinates are in stored pixels (`coordinates: "stored"`, before EXIF orientation), so a
+region lines up with the 8 px JPEG grid; intake's orientation lets M6 map them.
+
+**Regions** (`ranked_regions(z, block, sign, z_min, min_blocks)`): 4-connected components of
+blocks with `z >= z_min` (or `<= -z_min` for `direction: "low"`), at least `min_blocks` blocks;
+score = mean |z| of the component; bounding box in pixels; ranked by score, then area, then
+`y`, `x`; at most 10. Partial blocks at the right and bottom edges are left out.
+
+**`ela`** (applies to a picture whose intake record has `jpeg.is_jpeg` true and at most 40 Mpx;
+else `not_applicable` with `not a JPEG` / `over 40 Mpx`):
+1. Decode the stored pixels as RGB (`open_image_stored`); re-encode with Pillow JPEG
+   `quality=90`, `subsampling=2` (4:2:0), no `optimize`, no EXIF/ICC; decode again.
+2. Per pixel: the largest absolute channel difference; per 16 px block: the mean.
+3. `z = (block - median) / (1.4826 * MAD + 0.5)` over the picture's blocks; regions with
+   `z_min` 6, `min_blocks` 4, direction `high` only.
+4. Map: one grey pixel per block, `clip(z, 0, 12) * 255 / 12`, 8-bit PNG.
+
+Rationale: quality 90 is the common ELA setting and lies above most social-media qualities;
+the robust z-score compares a block with the rest of the same picture, so an image re-saved
+many times (uniform error) gives no region; z 6 and 4 blocks (a 32x32 px area) keep isolated
+edge blocks out. All three are provisional and measured in M4-06.
+
+**`noise`** (applies to every decodable picture; above 40 Mpx on an area-reduced copy to at most
+40 Mpx, `summary.scale` < 1, regions mapped back to full-size pixels):
+1. Luminance `L` = Pillow `convert("L")` (ITU-R 601 integer weights); residual
+   `r = L - medianBlur(L, 3)` (int16).
+2. Low-gradient pixels: Sobel magnitude (3x3) at most the picture's median magnitude, and
+   `5 < L < 250` (clipped pixels left out).
+3. Per 32 px block with at least 256 such pixels: `sigma = 1.4826 * median(|r|)`, floored at
+   0.25; other blocks are undefined.
+4. `z = (ln sigma - median) / (1.4826 * MAD + 0.05)` over the defined blocks; regions with
+   `z_min` 3, `min_blocks` 4, in both directions (`high`: noisier than the rest, `low`:
+   smoother).
+5. Map: an 8-bit grey PNG with alpha, `128 + clip(z, -6, 6) * 127 / 6`, alpha 0 for undefined
+   blocks.
+
+Rationale: a pasted or regenerated area often carries another noise level than its
+surroundings; the median filter residual on low-gradient pixels measures sensor and compression
+noise rather than texture; the log makes "twice as noisy" and "half as noisy" symmetric.
+Provisional; measured in M4-06.
+
+OpenCV runs with `cv2.setNumThreads(1)`; no randomness is used.
+
+## Acceptance criteria
+
+1. A synthetic JPEG (quality 75, seeded texture) with a 128x96 px patch pasted from the
+   uncompressed source and saved once at 75: `ela` ranks a region overlapping the patch
+   (IoU >= 0.5) first; the same picture without the patch has no region.
+2. A synthetic picture with noise sigma 2 and a 160x160 px patch at sigma 8: `noise` ranks a
+   `high` region overlapping the patch first; a patch blurred to sigma below 0.5 gives a `low`
+   region; the unpatched picture has no region.
+3. A PNG subject: `ela` is `not_applicable` (`not a JPEG`), `noise` is `ok`.
+4. A video subject (synthetic, through `intake.py` and `keyframes.py`): one picture per
+   keyframe, `ela` `not_applicable`, `noise` `ok`; a changed keyframe PNG is exit 2.
+5. A picture over 40 Mpx (generated lazily, or the limit patched down in the test): `ela`
+   `not_applicable`, `noise` on a reduced copy with `scale` < 1 and regions in full-size
+   pixels.
+6. EXIF orientation 6 on a JPEG: regions are reported in stored pixels, `coordinates: "stored"`.
+7. Determinism: two runs give byte-identical `result` on one machine; tests compare region
+   boxes and rounded scores, never map bytes across platforms.
+8. Envelope: schema `irr.forensics/1`, `inputs` as above, maps not in the output ledger, each
+   map's sha256 in the record; `--out forensics/maps/x.json` exit 4.
+9. Exit 2 for a missing, unrecorded or other-subject `intake/intake.json`; exit 3 with OpenCV
+   hidden (as `match.py`'s test does).
+10. Board: a `detector` item citing `/result/pictures/0/methods/ela` with family `ela` is
+    accepted with origin `subject` (derived), yields no tags and no warning; as `computed` it is
+    refused; two such items (`ela`, `noise`) for one target and direction count as one group.
+11. `board.py` does not import OpenCV, numpy or Pillow (the existing `sys.modules` check covers
+    `gates/forensics.py`).
+12. stdout summary at most 25 lines; it states "regions are places to look at, not evidence of
+    manipulation on their own".
+
+## Out of scope
+
+`jpeg_dq` (M4-02), `copy_move` (M4-03), any gate tag, evidence images (M6-03), real-photo
+thresholds (M4-06).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups

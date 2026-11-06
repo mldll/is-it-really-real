@@ -1,0 +1,116 @@
+# M4-00: [ARCH] Expand M4 specs (methods, families, calibration plan)
+
+- Status: in-progress
+- Tags: [ARCH]
+- Depends on: M3-99
+- Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/EVIDENCE-RULES.md`,
+  `docs/DATA-SOURCES.md`, `docs/VALIDATION.md` (M2, M3), `docs/dev/PLAN.md` (backlog),
+  `docs/dev/IDEAS.md`, `docs/research/verification-landscape.md`
+
+## Goal
+
+Every M4 task has a `ready` spec with exact interfaces and testable criteria; decisions that
+change architecture, evidence rules, privacy or scope are written as ADRs for the maintainer to
+approve; every backlog item targeted at M4-00 or an M4 task is placed in a task; the sources M4
+uses are re-verified.
+
+## Deliverables
+
+- ADRs (`proposed`): 0021 forensic and AI-generation signals (kinds, families, origins, no
+  forensic gates, `WATERMARK_AI`, detector plugins, no re-run at verdict), 0022 intake source
+  types and action templates (amends ADR-0017).
+- Specs: M4-01 to M4-10 (M4-07, M4-08, M4-09, M4-10 new), this spec.
+- `docs/dev/PLAN.md`: new tasks and their order, M4-04 renamed, 31 backlog items ticked with
+  pointers.
+- `docs/dev/IDEAS.md`: I-003 noted (its M4-00 trigger), I-011 to I-013 new.
+- `docs/DATA-SOURCES.md`: watermark sources, OpenCV use, detector plugins, "no web service in
+  M4"; `docs/ARCHITECTURE.md`: inventory rows and run directory; `docs/decisions/README.md`.
+
+## Decisions
+
+### Task list and order
+
+| Order | Task | Why there |
+|---|---|---|
+| 1 | M4-07 Board: detector families, declared origins, `WATERMARK_AI` rules | rules before predicates (as M3-10 before M3-06); `forensics.py` registers detector families; EVIDENCE-RULES PR |
+| 2 | M4-01 `forensics.py`: ELA, noise | schema, picture list, regions, maps that M4-02 to M4-04 reuse |
+| 3 | M4-02 JPEG double compression | adds a method to M4-01's record |
+| 4 | M4-03 Copy-move | adds a method; independent of M4-02 |
+| 5 | M4-04 `aigen.py`: open watermarks | needs M4-07's rule rows and M4-01's picture handling |
+| 6 | M4-05 Detector plugins | extends `aigen.py`'s record |
+| 7 | M4-08 Intake source types and templates | independent; EVIDENCE-RULES PR |
+| 8 | M4-09 `fetch.py` replay and page pictures | independent; M3 follow-ups |
+| 9 | M4-10 [ARCH] Provenance rule questions from M3 | decision task; creates M4-11 and M4-12; can run in parallel with 1-8 |
+| 10 | M4-06 [MAINTAINER] validation | needs every M4 script and M4-08 (it re-reads the IPTC terms) |
+
+M4-07 and M4-08 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maintainer.
+
+### Backlog items placed
+
+| Item | Decision | Task |
+|---|---|---|
+| B-039 forensic families as `computed` | `ela`, `noise`, `jpeg-dq`, `copy-move` are detector families (kind `detector` only); schemas declare detector families | M4-07 (ADR-0021 s2) |
+| B-094 `read` of a schema without origin or resolver | every production schema declares one (repository test); such a `read` is refused | M4-07 (ADR-0021 s1) |
+| ADR-0011 decision 7 for `forensics` | no re-run of `forensics.py` or `aigen.py` at `verdict` | ADR-0021 s8 |
+| B-110 IPTC terms | `minorHumanEdits` leaves `capture_compatible`; `compositeSynthetic` is a generative edit; `composite`, `compositeCapture` block capture without an AI tag; source-type table hashed | M4-08 (ADR-0022) |
+| B-153 malformed action template | refused (`dropped`), no default | M4-08 (ADR-0022 s3) |
+| B-140 C2PA ingredient status | checked on real files in the validation | M4-06 |
+| B-109 robots answers in replays | 4xx `robots.txt` answers cached; all-miss offline run keeps exit 3 | M4-09 |
+| B-113 `srcset`, `data-src` | read after `<img src>`; `K` stays 4 | M4-09 |
+| B-129 TinEye key | a budget question (question 12 below) | none |
+| B-088, B-089, B-090, B-091, B-093, B-096, B-098, B-099, B-100, B-105, B-106, B-107, B-112, B-127, B-130, B-133, B-134, B-135, B-136, B-137, B-138, B-139, B-151 | provenance and matching rule questions from M3: one decision task with leanings; implementation tasks M4-11, M4-12 follow from it | M4-10 |
+
+### Ideas
+
+- I-003: already taken up in M3-11; its M4-00 trigger adds nothing (ADR-0021 adds no forensic
+  gate, ADR-0022 adds `compositeSynthetic`).
+- No other idea names M4 or forensics as its trigger (I-001, I-002, I-004, I-005, I-007, I-008
+  stay as they are).
+- New: I-011 a forensic `MANIPULATED` gate (trigger: M4-06's false-positive rates), I-012 a
+  bundled open AI detector, I-013 learned watermark decoders.
+
+### Sources re-verified (2026-11-06)
+
+- M4 uses no web service; every M4 script runs offline.
+- `invisible-watermark` on PyPI: latest 0.2.0 (2023-07-06), MIT, requires `torch` and
+  `opencv-python`; its `dwtDct` decoder read from the wheel (`imwatermark/maxDct.py`).
+- Payloads read from the reference sources on GitHub: SD v1 `StableDiffusionV1`, SDXL
+  (Diffusers) `0xb3ec907bb19e`, FLUX 46 bits (the 48-bit constant loses two leading zeros to
+  `bin()`). The Stability-AI `stablediffusion` (SD 2.x) script was not found at its `main`
+  path; SD 2.x is left out until its payload is read from the source.
+- PyWavelets 1.10.0 requires Python >= 3.12, so the port uses its own Haar transform.
+- IPTC Digital Source Type: `cv.iptc.org` and `iptc.org` do not answer from the cloud session;
+  facts from search snippets (successor `humanEdits`, `composite`, `compositeCapture`,
+  `compositeSynthetic`) are marked and re-read in M4-06.
+
+### Questions for the maintainer
+
+1. **ADR-0021 s3:** no forensic gate in M4: forensic evidence is `detector` only (cap 3, ln 5
+   together), so it can support a manipulation shown by `LOCAL_EDIT`/`C2PA_AI_EDIT` or withhold
+   `AUTHENTIC_CAPTURE`, never decide (copy-move gate parked, I-011).
+2. **ADR-0021 s2:** forensic families can only be `detector`; schemas declare detector families,
+   and a production schema without them cannot be cited as `detector` (closes B-039).
+3. **ADR-0021 s1:** the four forensic methods of one record count as one group (schema label,
+   origin `subject`), not one group per method.
+4. **ADR-0021 s5:** the methods and provisional thresholds of M4-01 to M4-03 (ELA quality 90,
+   z 6; noise z 3; ghosts at 50-95, depth 0.1; copy-move g2NN 0.5, 8 inliers, correlation 0.8),
+   all measured in M4-06.
+5. **ADR-0021 s6:** `aigen.py` reads open generator watermarks (SD v1, SDXL, FLUX) and gives
+   `WATERMARK_AI`, counted exactly as `META_AI` (outside corroboration, conflict pairs); the
+   original "metadata/C2PA" part of `aigen.py` is dropped as intake's job. Alternative: matches
+   as `detector` items without a tag.
+6. **ADR-0021 s7:** detector plugins as local commands in a manifest the person writes,
+   `network: true` behind `--allow-upload`, nothing bundled.
+7. **ADR-0022 s1:** `minorHumanEdits` no longer keeps `C2PA_CAPTURE`.
+8. **ADR-0022 s2:** `compositeSynthetic` gives `C2PA_AI_EDIT` (subject to M4-06's reading of the
+   definition); `composite`, `compositeCapture` block capture with no AI tag.
+9. **ADR-0022 s3:** a malformed action template withholds tags (B-153).
+10. **M4-10:** the 23 provenance questions from M3 are decided in a separate [ARCH] task, not
+    in this kickoff (the leanings in its spec are a first reading).
+11. **M4-09:** `K` stays 4; `srcset` and `data-src` pictures come after `<img src>`.
+12. **B-129:** buy a TinEye key (USD 200 per 5,000 searches) to re-record the API fixtures, or
+    leave API mode unverified as `docs/DATA-SOURCES.md` states (proposed).
+
+## Outcome
+
+## Follow-ups

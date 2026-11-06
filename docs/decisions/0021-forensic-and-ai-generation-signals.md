@@ -1,0 +1,188 @@
+# 0021. Forensic signals are capped detector evidence of the subject; open generator watermarks are an unsigned AI declaration
+
+- Status: proposed
+- Date: 2026-11-06
+- Task: M4-00 (implemented by M4-01 to M4-05 and M4-07)
+- Stand: ADR-0004 (gated verdicts), ADR-0007 (gate items), ADR-0011 (declared families and
+  origins, decision 7), ADR-0013 sections 7-8 (`META_AI` corroboration, one skill version per
+  run), EVIDENCE-RULES sections 3-8
+- Backlog: B-039, B-094; ADR-0011 decision 7 for `forensics`
+
+## Context
+
+M4 adds pixel forensics (`forensics.py`: error level analysis, noise residual, JPEG double
+compression, copy-move) and AI-generation signals (`aigen.py`), plus an optional interface for
+third-party AI-image detectors. Three facts frame the design:
+
+- **Forensic methods have high false-positive rates on ordinary photos.** Error level analysis
+  lights up edges, text and saturated areas; noise levels change with exposure and denoising;
+  every re-shared photo is double-compressed; repeated structures (windows, tiles, crowds) look
+  like copy-move. Their value is pointing at regions worth a closer look, not deciding.
+- **AI-image detectors are unreliable on real news photos.** NewsGuard (May 2026) found five
+  leading tools labelled authentic conflict photos as AI-generated 13.33 % of the time, one tool
+  40 % (`docs/research/verification-landscape.md`, section 1). EVIDENCE-RULES section 4 already
+  caps `detector` items at 3 each and ln 5 together per target and direction, and invariant I2
+  says detector-only evidence never gives `AI_GENERATED` or `MANIPULATED`.
+- **Intake already reads every AI declaration in the file's metadata and C2PA store**
+  (`C2PA_AI`, `C2PA_AI_EDIT`, `META_AI`, M2 and M3). The `aigen.py` line of the original plan
+  ("AI signals from metadata/C2PA") predates that; a second script reading the same metadata
+  would add nothing and, by ADR-0013 section 7, could not corroborate it.
+
+What the file itself can still say, deterministically and offline, beyond intake: an invisible
+watermark that a public generator's reference code embeds with an open algorithm. The
+`invisible-watermark` package (MIT, <https://github.com/ShieldMnt/invisible-watermark>, method
+`dwtDct`) is used with fixed payloads by the Stable Diffusion v1 reference script (the bytes
+`StableDiffusionV1`, <https://github.com/CompVis/stable-diffusion/blob/main/scripts/txt2img.py>),
+by Hugging Face Diffusers for SDXL (a 48-bit message,
+<https://github.com/huggingface/diffusers/blob/main/src/diffusers/pipelines/stable_diffusion_xl/watermark.py>)
+and by the FLUX reference code (a 48-bit constant whose two leading zeros `bin()` drops, so 46
+bits are embedded, <https://github.com/black-forest-labs/flux/blob/main/src/flux/util.py>), all
+read on 2026-11-06. The decoder needs only a colour conversion, a one-level Haar transform and
+a per-block maximum, so it ports to numpy and OpenCV without the package (which requires `torch`
+and `opencv-python`, which clashes with `opencv-python-headless`). Anyone can embed the same
+payload in a real photo with the open encoder, as anyone can write AI metadata; and
+recompression, resizing or cropping usually destroy it, so its absence means nothing.
+
+## Decision
+
+### 1. Two schemas that measure only the subject
+
+- `forensics.py` writes `irr.forensics/1`; `aigen.py` writes `irr.aigen/1`. Both measure the
+  subject (or a video subject's keyframes) and nothing outside it, so both **declare origin
+  `subject`** (`register_origin`), each counting in its own group (`schema:irr.forensics/1`,
+  `schema:irr.aigen/1`). Everything one schema measures counts once per target and direction
+  (EVIDENCE-RULES section 5): the four forensic methods of one record are one group, the
+  watermark checks and detector plugins of one record another. The detector cap applies across
+  both.
+- **B-094 closed by rule:** every production schema declares an origin or registers an origin
+  resolver (a test over `registered_schemas()`), and a `read` item quoting a recorded output of
+  a production schema with neither is refused (`READ_NOT_FETCHED`). No schema is affected
+  today; the rule stops a future one from lending a typed `domain:` origin to a quote.
+
+### 2. Forensic families are detector families (B-039)
+
+- The families `ela`, `noise`, `jpeg-dq` and `copy-move`, like `ai-detector:<name>` already,
+  require kind `detector` wherever they are used (also on `irr.test/*` schemas): refused at add
+  time as another kind (exit 2).
+- New registration `register_detector_families(schema, families)`. A `detector` item citing an
+  envelope of a production schema must name one of the detector families that schema declares
+  (refused at add time, `FAMILY_UNDECLARED` in `check`); a production schema without detector
+  families cannot be cited as `detector`. `irr.forensics/1` declares `ela`, `noise`, `jpeg-dq`,
+  `copy-move` and no `computed` families; `irr.aigen/1` declares `computed` family `watermark`
+  and detector families `ai-detector:<name>` (any name). A `detector` item citing a file that is
+  not a production envelope (a tool the agent ran itself) is unchanged: family required, origin
+  typed by the agent.
+- Consequence: no forensic measurement can be filed as `computed` (cap 20, outside the detector
+  cap), closing B-039.
+
+### 3. No gate tags from forensics
+
+`irr.forensics/1` registers no predicate. Forensic evidence adds at most ln 3 per group and ln 5
+together to one target and direction and never satisfies a gate, so it can:
+
+- support `H:manipulated` next to a gate item (`LOCAL_EDIT`, `C2PA_AI_EDIT`), never alone;
+- contradict `H:authentic` and so withhold `AUTHENTIC_CAPTURE` from a borderline score (the safe
+  direction: the verdict falls to `UNVERIFIED`);
+- point the agent at regions to crop and look at (`observed` items, cap 3) and feed the evidence
+  image of M6-03.
+
+A copy-move gate is parked (`docs/dev/IDEAS.md` I-011) until M4-06 has measured false
+positives on real photos.
+
+### 4. Results rank regions; they do not judge
+
+Each method reports `status` (`ok`, `not_applicable` with a reason, `failed` with a message),
+whole-picture statistics, at most 10 **ranked regions** (bounding box in subject pixels, score,
+area fraction) and a map or mask PNG next to the envelope. No result field says "manipulated",
+"fake" or "AI". `--help` and the stdout summary say what a high score does not mean. Thresholds
+that select regions are provisional, written in the task specs with their rationale, and
+measured in M4-06.
+
+### 5. Methods (M4-01 to M4-03)
+
+| Method | Applies to | Measures | Known false positives |
+|---|---|---|---|
+| `ela` | JPEG subject files | difference to one re-save at a fixed quality, per 16 px block, robust z-score against the picture | edges, text, saturated areas; uniform on pictures re-saved many times |
+| `noise` | every picture, also keyframes | local noise level of a high-pass residual on low-gradient pixels, per 32 px block, robust z-score of its logarithm | exposure and focus changes, denoised or smooth areas (sky) |
+| `jpeg-dq` | JPEG subject files with a luminance quantisation table | global: periodicity of the quantised DCT coefficient histograms (double compression with a different first quality); local: JPEG ghosts (Farid 2009) at qualities 50-95 | global: every re-shared photo; local: smooth areas, small regions |
+| `copy-move` | every picture, also keyframes | SIFT keypoints matched within the picture (g2NN, Amerini et al. 2011), clustered by RANSAC affine transforms, verified by correlation | repeated objects and textures, symmetric scenes; misses textureless clones |
+
+A video subject is analysed through its keyframes with `noise` and `copy-move`; `ela` and
+`jpeg-dq` are `not_applicable` there (keyframes are decoded frames stored as PNG).
+
+### 6. Open generator watermarks give `WATERMARK_AI` (M4-04, M4-07)
+
+- `aigen.py` decodes the `dwtDct` watermark of the U channel with the parameters of
+  `invisible-watermark` 0.2.0 and compares the decoded bits with each payload of
+  `data/ai-watermarks.json` (SD v1 136 bits, SDXL 48 bits, FLUX 46 bits; each rule names its
+  source and the maximum bit errors, provisionally 2 for the 46- and 48-bit payloads and 4 for
+  the 136-bit one). The table's sha256 is recorded (`tools.watermark_rules_sha256`); a record
+  made with another table gives no tags (ADR-0013 section 8).
+- A match gives the tag **`WATERMARK_AI`** on a `computed` item of family `watermark` citing
+  `/result/pictures/<i>/watermarks/<j>`. It counts exactly like `META_AI`, an unsigned declaration
+  in the file:
+  - it decides `AI_GENERATED` only with a supporting gate item of an outside origin that differs
+    from every item carrying `META_AI`, `ORIGIN_AI` or `WATERMARK_AI` (8.1 step 2; its origin
+    is `subject`, so intake cannot corroborate it, nor it intake);
+  - it forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1);
+  - a predicate error on it holds the verdict (8.3 step 0), and invariant I15 names it.
+- A missing match is reported as checked, with the decoded bits and their bit errors; the
+  summary says that an absent watermark is not evidence of a real photo.
+
+### 7. Detector plugins: off by default, local, capped (M4-05)
+
+- No detector is bundled or downloaded by the skill. `aigen.py --detector MANIFEST` runs a
+  plugin the person installed and described in a manifest file (`irr.detector-plugin/1`: name,
+  version, argument list with an `{image}` placeholder, timeout, `network` flag, optional model
+  sha256). It runs through `irr_common.tools` (argument list, no shell, timeout, output limit)
+  on a metadata-free PNG copy of the picture, and must print one JSON object with a `score` in
+  [0, 1] and an optional `label`. Anything else is that detector's `failed` status.
+- A manifest with `network: true` (the plugin sends the picture to a service) needs
+  `--allow-upload` (exit 4 without it). The skill cannot see what a command does, so the flag
+  is the person's declaration; `SKILL.md` (M6-01) tells the agent never to write a manifest.
+- Results are `detector` evidence of family `ai-detector:<name>` (cap 3, aggregate ln 5), never
+  a gate. The manifest's sha256 and the plugin's reported version are recorded.
+
+### 8. No re-run at verdict time (ADR-0011 decision 7)
+
+`board.py verdict` re-runs neither `forensics.py` nor `aigen.py`. Forensics gives no tags; the
+watermark predicate reads the recorded result like every other predicate. `report.py` may show
+the maps (M6-00 decides, with B-046).
+
+## Consequences
+
+- Forensics cannot move a verdict on its own, by construction; a run that only has forensic and
+  detector evidence stays `UNVERIFIED` (I1, I2).
+- The four forensic methods of one record count once per target and direction; a second
+  `forensics.py` record of the same subject is the same group (`schema:` label, origin
+  `subject`).
+- An SD, SDXL or FLUX picture saved without recompression can reach `AI_GENERATED` with one
+  outside source (the generator's page, a fact-check), like a PNG with generation parameters.
+  A real photo with a forged payload gives `WATERMARK_AI`, which a signed capture or a traced
+  origin turns into `CONFLICT`, never into `AI_GENERATED` alone.
+- Pixel results depend on decoder and encoder builds (libjpeg in Pillow, OpenCV): tool versions
+  are recorded; tests assert statuses, region ranks and rounded values, never bytes (as for
+  `match.py`, B-106).
+- The rules change in sections 3, 4, 7, 8.1, 8.3 and 10 of `docs/EVIDENCE-RULES.md` (M4-07; the
+  PR waits for the maintainer).
+
+## Alternatives considered
+
+- **File forensics as `computed`.** Rejected: cap 20 for methods whose false positives are the
+  norm; B-039.
+- **One group per forensic method** (label = family, not schema). More weight for agreeing
+  methods, but they read the same compression history and are not independent; the schema rule
+  of ADR-0011 decision 5 is kept.
+- **A copy-move or local-ghost gate for `MANIPULATED`.** Parked (I-011): no measured
+  false-positive rate yet.
+- **`aigen.py` re-reading intake's metadata and C2PA.** Rejected: duplicates intake and, by
+  ADR-0013 section 7, corroborates nothing.
+- **Watermark matches as `detector` items without a tag.** Possible and smaller, but an exact
+  48-bit payload is a declaration like metadata, not a statistical guess; treating it as
+  `META_AI` keeps one rule for unsigned declarations.
+- **Reuse `META_AI` for watermarks** (as `NEAR_DUP` comes from two schemas). Fewer rule edits,
+  but the report would call a watermark "metadata".
+- **The `invisible-watermark` package as a dependency.** Rejected: `torch` and `opencv-python`;
+  parity is tested on reference images it produced (M4-04).
+- **Learned watermark decoders** (TrustMark, Stable Signature, Video Seal) and bundled open
+  detectors: need model downloads; parked (I-012, I-013).

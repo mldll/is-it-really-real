@@ -102,7 +102,9 @@ M3-00 designs `EARLIER_COPY` and its tolerance.
 
 - Status: taken up in M3-11, placed by M3-00 (backlog B-049; direction approved by the maintainer on
   2026-10-27: tag `C2PA_AI_EDIT`, a `MANIPULATED` gate, ADR-0013 section 2); M2-08 found a
-  real signed composite (B-049)
+  real signed composite (B-049). M4-00 (its other trigger): nothing further; ADR-0021 adds no
+  forensic manipulation gate (I-011), and ADR-0022 adds `compositeSynthetic` to the generative
+  edits
 - Origin: M2-00 (ADR-0013, section 2)
 
 **Problem.** A trusted C2PA manifest declaring `compositeWithTrainedAlgorithmicMedia` (for
@@ -196,6 +198,74 @@ capture each fetched page (account keys from the environment), and records the c
 needs an account, and is rate limited; nothing in the verdict needs it.
 
 **Trigger.** M6 report design asks for durable links, or users ask for it.
+
+## I-011 A forensic gate for `MANIPULATED` (copy-move, JPEG ghosts)
+
+- Status: parked
+- Origin: M4-00 (ADR-0021 section 3)
+
+**Problem.** `MANIPULATED` needs `LOCAL_EDIT` (an archived unedited original) or
+`C2PA_AI_EDIT` (a signed generative edit). A clone-stamped or spliced photo with no earlier copy
+online and no manifest stays `UNVERIFIED`, whatever `forensics.py` shows, because forensic
+evidence is `detector` kind (cap 3, aggregate ln 5) and never a gate.
+
+**Use case.** A protest photo with a crowd duplicated by clone-stamping; `copy_move` finds a
+verified pair (80 inliers, correlation 0.97) and no original exists anywhere.
+
+**Proposal.** A tag `COPY_MOVE` from `irr.forensics/1` for a verified pair above measured
+limits (inliers, correlation, area, a distance that excludes repeated textures), accepted by
+8.1 step 3 like `LOCAL_EDIT`, possibly only together with a second, independent forensic
+reading of the same area; and block-based matching for textureless clones, which keypoints miss.
+
+**Why parked.** No false-positive rate on real photos yet: repeated objects (windows, tiles,
+crowds, text) give verified pairs on genuine photos, and a false `MANIPULATED` is a strong,
+public claim.
+
+**Trigger.** M4-06 measures copy-move and ghost regions on real originals; a false-positive rate
+near zero at a useful detection rate on the maintainer's edited set brings this back.
+
+## I-012 A bundled open AI-image detector
+
+- Status: parked
+- Origin: M4-00 (ADR-0021 section 7)
+
+**Problem.** The detector plugin interface (M4-05) runs only detectors the person installs, so
+most runs have no AI-detector evidence at all.
+
+**Use case.** A person without any detector checks a viral picture with no metadata, no
+watermark and no earlier copy.
+
+**Proposal.** Bundle (or download on first use) one open-weights detector with a published
+false-positive rate, run on CPU, as a default plugin.
+
+**Why parked.** Model downloads and `torch`-class dependencies in an otherwise small skill;
+detectors are unreliable on real news photos (13-40 % false positives, research section 1) and
+their evidence is capped at 3 anyway; choosing one would read as an endorsement.
+
+**Trigger.** M4-06 (or later validation) measures an open detector with a false-positive rate
+under 5 % on the maintainer's real set, or users ask for one.
+
+## I-013 Learned watermark decoders (TrustMark, Stable Signature, Video Seal)
+
+- Status: parked
+- Origin: M4-00 (ADR-0021 section 6)
+
+**Problem.** `aigen.py` reads only the `dwtDct` watermark of open reference code. Generators
+increasingly embed learned watermarks that survive recompression, and some publish decoders
+(Adobe TrustMark, MIT; Meta's Stable Signature and Video Seal research code). SynthID has no
+public offline decoder.
+
+**Use case.** An image from a service that embeds TrustMark next to a C2PA manifest that a
+platform stripped.
+
+**Proposal.** One `aigen.py` rule per open decoder, with a model file of recorded sha256, giving
+`WATERMARK_AI` like the `dwtDct` rules.
+
+**Why parked.** Each needs a model download and an inference runtime (ONNX or `torch`), and the
+false-positive behaviour of each decoder on real photos is unknown.
+
+**Trigger.** A real case where a learned watermark would have been the only AI signal, or a
+decoder that runs without a model download.
 
 ## Rejected
 

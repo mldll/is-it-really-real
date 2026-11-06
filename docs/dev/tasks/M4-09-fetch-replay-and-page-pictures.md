@@ -1,0 +1,71 @@
+# M4-09: `fetch.py`: robots answers in the replay cache, lazy-loaded page pictures
+
+- Status: ready
+- Tags: none
+- Depends on: M4-00
+- Read first: `irr_common/robots.py`, `irr_common/http.py` (`_request`, what is cached),
+  `irr_common/visible_text.py` (page facts, `image_urls`), `fetch.py`,
+  `docs/decisions/0020-pictures-of-page-only-candidates.md` (sections 1-3), backlog B-109, B-113,
+  `docs/VALIDATION.md` (M3: Linux replay, page pictures)
+
+## Goal
+
+A run recorded on one machine replays to the same items on another (B-109): a `robots.txt`
+answer of 400-499 means "no rules" (RFC 9309) and is now cached like the answers that are, so
+an offline replay no longer misses every URL of that host. And pictures that a page names only
+in `srcset`, `<picture><source srcset>` or `data-src` become page pictures (B-113), after the
+ones it names today, so `fetch.py --page-pictures K` and B-096's measure see them.
+
+## Deliverables
+
+- `irr_common/http.py`: `get(..., cache_client_errors: bool = False)`; when true, any answer
+  with status 400-499 is cached for `ttl_s` (today only 404 and 410 are). Only `robots.py`
+  passes it.
+- `irr_common/robots.py`: passes `cache_client_errors=True`; docstring states why.
+- `irr_common/visible_text.py`: `image_urls` order becomes `og:image`, `twitter:image`,
+  `<img src>` (document order, as now), then the largest candidate of each `srcset` (on `<img>`
+  and `<picture><source>`, by `w` descriptor, else `x`, else the first; document order), then
+  `data-src`, `data-lazy-src` and `data-original` on `<img>`; duplicates after URL resolution
+  dropped (first position wins); at most 50, as now.
+- `fetch_model.py`: no change of shape (`image_urls` stays a list of URLs).
+- Tests: `tests/test_irr_common_http.py`, `tests/test_irr_common_robots.py`,
+  `tests/test_irr_common_visible_text.py`, `tests/test_fetch.py`.
+
+## Interface
+
+`K` (`--page-pictures`, default 4) stays as ADR-0020 set it. M3-16 counted 19 of 34 hand-picked
+copies within the first 4 `image_urls`, 3 more within 8, 9 at index 8 or later and 2 only in
+`srcset`/`data-src` (B-113): doubling `K` doubles the picture fetches for 3 more copies, and the
+2 lazy-loaded ones come after the `<img src>` list, so they are reached through a larger
+`--page-pictures` that the agent chooses for a page it has looked at, not by default.
+
+Offline with every URL a miss, `fetch.py` keeps exit 3 (`docs/SCRIPT-CONTRACT.md` section 6: an
+offline miss is a dependency failure); with the robots answers cached, a replay of a recorded
+run no longer reaches that state.
+
+## Acceptance criteria
+
+1. A recorded `robots.txt` answer of 403 (and 400, 401, 429): live, "no rules" as before; the
+   answer is in the cache; offline, the host's URLs are fetched from the cache (no miss).
+2. 404 and 410 behave as before; 5xx and network errors are not cached and still mean "disallow
+   all".
+3. Other callers of `get` cache 4xx answers as before (only 404, 410).
+4. A page with `<img src=a>`, `<img srcset="b 480w, c 1200w">`, `<picture><source
+   srcset="d 2x, e 1x"></picture>` and `<img data-src=f>`: `image_urls` is `[a, c, d, f]` after
+   `og:image` and `twitter:image`; a URL already listed keeps its first position.
+5. Relative URLs in `srcset` and `data-src` resolve against the page's final URL (and `<base>`,
+   as `src` does); `javascript:` and `data:` URLs are dropped as they are for `src`.
+6. Existing fetch fixtures give the same `image_urls` where the page has no `srcset` or
+   `data-*` pictures (regression).
+7. `cases/ooc-0001` replays unchanged (`scripts/dev/run_case.py`).
+
+## Out of scope
+
+Pictures loaded by script, CSS backgrounds, changing `K`, `fetch.py`'s exit code for an all-miss
+offline run.
+
+## Decisions
+
+## Outcome
+
+## Follow-ups
