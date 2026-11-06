@@ -8,6 +8,11 @@ if [[ "${CLAUDE_CODE_REMOTE:-}" == "true" ]]; then
   if ! uv sync --frozen --quiet >/dev/null 2>&1; then
     echo "WARNING: 'uv sync --frozen' failed. Check network access for PyPI (docs/dev/DEV-SETUP.md)."
   fi
+  # Hosts the environment must allow (scripts/dev/allowed-hosts.txt); prints a NOTE naming any
+  # host the proxy refuses, so a contributor's environment that lacks one says so at once.
+  if [[ -f scripts/dev/check_network.sh ]]; then
+    timeout 20 bash scripts/dev/check_network.sh 2>/dev/null
+  fi
 fi
 
 missing=()
