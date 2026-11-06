@@ -57,7 +57,7 @@ re-encoded without metadata, never the subject file; manual mode only prints sea
 | Model | Used by | Purpose | Notes |
 |---|---|---|---|
 | CLIP or DINOv2 image embeddings | `match.py` (optional re-ranking) | semantic similarity for heavily edited copies | Hugging Face download; not required for core matching |
-| AI-image detectors | `aigen.py --detector` plugins (M4-05, optional) | AI-generation signal | none bundled or downloaded by the skill (ADR-0021 section 7): a plugin is a local command the person installs and describes in an `irr.detector-plugin/1` manifest; its output is `detector` kind (`ai-detector:<name>`, cap 3, aggregate ln 5); a plugin that sends the picture to a service is declared `network: true` and needs `--allow-upload`; false-positive rates of a plugin the maintainer picks are measured in M4-06; parked: a bundled detector (`docs/dev/IDEAS.md` I-012) |
+| AI-image detectors | `aigen.py --detector` plugins (M4-05, optional) | AI-generation signal | none bundled or downloaded by the skill (ADR-0021 section 7): a plugin is a local command the person installs and describes in an `irr.detector-plugin/1` manifest; **local only**: the manifest's `network` must be `false` (online detection services are parked, `docs/dev/IDEAS.md` I-014); its output is `detector` kind (`ai-detector:<name>`, cap 3, aggregate ln 5) that only supports `H:ai_generated`; false-positive rates of a plugin the maintainer picks are measured in M4-06; parked: a bundled detector (I-012) |
 
 Model domains for cloud sessions: `huggingface.co`, `cdn-lfs.huggingface.co`, `*.hf.co`.
 

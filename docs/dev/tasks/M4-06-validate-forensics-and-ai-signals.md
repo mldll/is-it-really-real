@@ -2,7 +2,7 @@
 
 - Status: ready
 - Tags: [MAINTAINER]
-- Depends on: M4-01, M4-02, M4-03, M4-04, M4-05, M4-08
+- Depends on: M4-01, M4-02, M4-03, M4-04, M4-05, M4-08, M4-12
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md`,
   `docs/decisions/0022-intake-source-type-and-template-revisions.md`,
   `docs/dev/validation/README.md` (inputs, containers, privacy), `docs/VALIDATION.md` (M2, M3)
@@ -51,6 +51,21 @@ the maintainer chooses one; its name, version and licence are recorded). Measure
    codes in an ingredient manifest's `validation_status` next to `validation_results`.
 7. Linux replay in the container (as M2-08, M3-08): statuses and region ranks equal to Windows,
    rounded scores within the documented variance.
+8. **B-134, two match loosenings (ADR-0023 section 4.1).** On the M3-08 and M3-16 cases'
+   files (the named and engine copies kept on the maintainer's machine) plus look-alike pairs
+   the maintainer collects (neighbouring frames of one ISS time-lapse, two photos of similar
+   skies, fog or dusk scenes of different places), M4-12's measurement switches report for each
+   pair: (a) the spread rule counting only grid cells where the subject has detail, (b) a
+   monotone non-linear tone curve instead of the linear map. Results table: per pair, the class
+   today, with (a), with (b), and whether it is the same photo by the fact-check or by eye.
+   Each loosening is adopted (a task with a spec before M4-99) only if no look-alike or
+   neighbouring frame reaches a pixel class with it; otherwise `docs/dev/IDEAS.md` I-015 stays
+   parked with the numbers.
+9. **B-105, keyframes on the pan video** (the M3-08 35.6 s phone video, five scenes): number of
+   keyframes and scenes covered with M4-12's maximum-gap fill (expected about 8 frames over all
+   five scenes, against 4 frames over 2 before).
+10. **B-106 flag:** how many rows cited in the M3-08 replays carry `near_threshold: true`, and
+    whether any verdict differed between Windows and Linux among the unflagged ones.
 
 ## Acceptance criteria
 
@@ -58,7 +73,7 @@ the maintainer chooses one; its name, version and licence are recorded). Measure
    per measurement above, and the `windows` workflow run linked.
 2. The maintainer's results are recorded in the runbook and the spec (`docs/dev/WORKFLOW.md`,
    "Real-data validation"), each threshold kept or changed with the numbers behind it.
-3. A threshold change is a task with a spec before M4-99; I-011 (copy-move gate) is decided to
+3. A threshold change, or an adopted B-134 loosening, is a task with a spec before M4-99; I-011 (copy-move gate) is decided to
    stay parked, be taken up or be rejected with these numbers.
 
 ## Out of scope

@@ -47,5 +47,6 @@ Each with the reason it was not chosen.
 | [0018](0018-provenance-rule-fixes.md) | Provenance rule fixes from the M3 audits: one picture counts once, no earliest copy on a tie, edits wait for every lookup | accepted |
 | [0019](0019-reverse-search-browser-mode.md) | Reverse image search in a local browser by default, official APIs in addition, the agent's browser tool as fallback | accepted |
 | [0020](0020-pictures-of-page-only-candidates.md) | A candidate that names only a page is compared through the pictures its page lists | accepted |
-| [0021](0021-forensic-and-ai-generation-signals.md) | Forensic signals are capped detector evidence of the subject; open generator watermarks are an unsigned AI declaration | proposed |
-| [0022](0022-intake-source-type-and-template-revisions.md) | Intake: retired and composite source types, malformed action templates | proposed |
+| [0021](0021-forensic-and-ai-generation-signals.md) | Forensic signals are capped detector evidence of the subject; open generator watermarks are an unsigned AI declaration | accepted |
+| [0022](0022-intake-source-type-and-template-revisions.md) | Intake: retired and composite source types, malformed action templates | accepted |
+| [0023](0023-provenance-rule-decisions-from-m3.md) | Provenance rules after M3: the agent's own items, archives, redirect hubs, pictures without a page, the earliest copy and matching | accepted |

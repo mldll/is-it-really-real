@@ -5,8 +5,7 @@
 - Depends on: M4-04
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (section 7),
   `irr_common/tools.py` (bounded subprocesses), `irr_common/media.py`
-  (`reencode_without_metadata`), `docs/SCRIPT-CONTRACT.md` (sections 3, 6, 9), ADR-0014 decision 4
-  (upload policy)
+  (`reencode_without_metadata`), `docs/SCRIPT-CONTRACT.md` (sections 3, 6, 8, 9)
 
 ## Goal
 
@@ -17,7 +16,8 @@ downloaded.
 
 ## Deliverables
 
-- `aigen.py --detector MANIFEST` (repeatable) and `--allow-upload`: with at least one
+- `aigen.py --detector MANIFEST` (repeatable; no `--allow-upload`: local plugins only, ADR-0021
+  section 7 as approved on 2026-11-06): with at least one
   `--detector`, `aigen.py` writes `aigen/detectors-<sha8>.json` (`irr.detectors/1`) next to its
   `irr.aigen/1` record; without one it writes no such file. `--out` names the `irr.aigen/1`
   record only; the detectors record always goes to `aigen/detectors-<sha8>.json` (an existing
@@ -61,8 +61,11 @@ Manifest (`irr.detector-plugin/1`, JSON, at most 64 KiB):
 - `name`: lowercase letters, digits and `-`, at most 40; the family is `ai-detector:<name>`.
 - `argv`: at least one element, exactly one `{image}` placeholder (a whole element); the first
   element is resolved with `shutil.which` unless it is an absolute path; no shell.
-- `timeout_s`: 1-600. `network`: required boolean. `model_sha256`: optional, recorded as given.
-- A manifest with `network: true` needs `--allow-upload` (exit 4 without it).
+- `timeout_s`: 1-600. `network`: required, must be `false` (`true` is refused, exit 2: online
+  detection services are parked, `docs/dev/IDEAS.md` I-014). `model_sha256`: optional, recorded
+  as given.
+- The plugin guide (`references/detector-plugins.md`) states that a plugin runs locally and must
+  not use the network; the skill cannot check what a command does.
 
 Run, per picture: write a metadata-free PNG copy to `aigen/plugin-input/<picture sha8>.png`
 (side file, named with its sha256 in the record), run the plugin with
@@ -81,7 +84,7 @@ family `ai-detector:<name>`. Envelope `inputs`: the subject file, `intake/intake
 keyframes record for a video, and each manifest file (path and sha256).
 
 Exit codes: 2 unreadable or invalid manifest, two manifests with one name; 3 the plugin's
-command not found; 4 `network: true` without `--allow-upload`.
+command not found. A manifest with `network: true` is exit 2.
 
 ## Acceptance criteria
 
@@ -91,15 +94,17 @@ command not found; 4 `network: true` without `--allow-upload`.
    EXIF, XMP or ICC data and its sha256 is recorded.
 3. `bad_output.py` (text, a score of 1.5, NaN, two JSON objects, a timeout, exit 1): `failed`
    with a reason each; the record is still written, exit 0.
-4. `network: true` without `--allow-upload`: exit 4, nothing run; with it: runs.
+4. `network: true`: exit 2, nothing run; `aigen.py --allow-upload` is an unknown argument
+   (exit 2).
 5. Manifest errors (no `{image}`, two placeholders, bad name, `timeout_s` 0, unknown fields,
    over 64 KiB): exit 2.
 6. Board: a `detector` item with family `ai-detector:example-detector` citing the result is
    accepted with origin `subject`; as `computed` refused, also with family `watermark` (the
    cap bypass the M4-00 review found: `irr.detectors/1` declares no `computed` family); a
    `detector` item citing the plugin's input copy under `aigen/plugin-input/` takes origin
-   `subject`, not a typed one; two plugins' items plus a forensic item for
-   `H:ai_generated` never exceed ln 5 together and never give `AI_GENERATED` (I2).
+   `subject`, not a typed one; three plugins' items supporting `H:ai_generated` never exceed
+   ln 5 together and never give `AI_GENERATED` (I2); a plugin item supporting `H:authentic` or
+   contradicting `H:ai_generated` is refused (`DETECTOR_TARGET`, M4-07).
 7. No item citing an `irr.detectors/1` record carries a tag (the schema registers no
    predicate); `read`, `observed` and `inferred` items citing it are refused (detector-only
    schema, M4-07).

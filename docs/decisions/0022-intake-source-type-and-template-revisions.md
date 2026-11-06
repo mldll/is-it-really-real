@@ -1,6 +1,7 @@
 # 0022. Intake: retired and composite source types, malformed action templates
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-11-06 (M4-00 review: decisions 1-3 as proposed)
 - Date: 2026-11-06
 - Task: M4-00 (implemented by M4-08)
 - Amends: ADR-0017 section 1 (`capture_compatible`), ADR-0013 section 2 (source-type sets)

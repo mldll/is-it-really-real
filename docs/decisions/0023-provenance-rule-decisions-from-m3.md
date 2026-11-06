@@ -1,0 +1,206 @@
+# 0023. Provenance rules after M3: the agent's own items, archives, redirect hubs, pictures without a page, the earliest copy and matching
+
+- Status: accepted
+- Approved: maintainer, 2026-11-06 (M4-10, decided item by item in the maintainer's session;
+  every item as recommended, B-134 with the measured option)
+- Date: 2026-11-06
+- Task: M4-10 (implemented by M4-11, M4-12 and M4-13)
+- Amends: ADR-0015 sections 3-5 (derived origins, merges), ADR-0016 sections 1-3 (classes, the
+  earliest copy, the provenance tags), ADR-0018 decisions 1-4, ADR-0020 section 3 (the
+  `LOCAL_EDIT` risk of page pictures)
+- Backlog: B-088, B-089, B-090, B-091, B-093, B-096, B-098, B-099, B-100, B-105, B-106, B-107,
+  B-112, B-127, B-130, B-133, B-134, B-135, B-136, B-137, B-138, B-139, B-151
+
+## Context
+
+M3 left 23 rule and measurement questions, most of them strict xfails of the adversarial suite,
+for decision with the numbers of M3-08 and M3-16 (`docs/VALIDATION.md`, M3; the runbooks are at
+`git show ed1fba2:docs/dev/validation/`). M4-00 placed them in M4-10 with first leanings; the
+maintainer decided them on 2026-11-06 with one use case per item (today, proposed, alternative).
+The common thread: the agent's choices (what it fetches, imports, passes to a script or cites)
+must not create independence, an earliest copy or an edit that the files do not show, and a
+missing lookup or a doubtful match must lower a verdict, never raise one.
+
+## Decision
+
+### 1. Origins and independence
+
+1. **The agent's own items (B-088).** `observed` and `inferred` items always carry `agent`,
+   whatever file they cite: the derived-origin step "a fetched file gives its domain" no longer
+   applies to them. Three observations citing pages of three sites are one group of the agent's.
+2. **A page that repeats the requester's words (B-089).** A `read` quote that occurs in the query
+   string or fragment of the fetch item's requested or final URL (percent-decoded, `+` read as a
+   space, compared after quote normalisation) is refused (exit 2; `check`: `READ_NOT_FETCHED`);
+   so is a quote that contains one of the URL's query parameter values (after decoding), or its
+   fragment, of at least 8 letters or digits (the echo quoted together with the page's own words
+   around it).
+   Paths are not checked: news URLs often repeat their headline, which may be quoted. Remaining
+   gap, stated: a page that answers 200 for a missing path and repeats the path (a real 404
+   keeps no text, outcome `http_error`).
+3. **A fetched picture cited directly (B-133).** A fetched image file (`pages/images/...`)
+   cited directly takes the origin and the group label (`irr.match/1` group) of the fetch image
+   item that lists it, so one picture counts once (completing ADR-0018 decision 1).
+4. **The same bytes fetched again (B-138 d).** An image fetch item whose body sha256 equals that
+   of a candidate's picture with a page origin takes that candidate's origin and group, also
+   when it was listed again without a page (a second imported candidate, `fetch.py --url`).
+5. **An archived page (B-090).** A fetched page whose final URL is a Wayback Machine capture
+   (`https://web.archive.org/web/<timestamp>[suffix]/<original URL>`) derives `domain:` of the
+   original URL: the archive recorded the publisher's page, it did not publish it. The
+   archive's own pages (help, search, calendars) stay `domain:archive.org`.
+6. **Copies on two sites dated by one archive (B-130).** Unchanged: two origins. The sites
+   published the picture; the archive only dates it.
+7. **Redirect hubs (B-091).** A fetch item's redirect (requested URL on one registrable domain,
+   final URL on another) is not a merge link when the requested domain redirects to more than
+   one other final domain among all `irr.fetch/1` outputs recorded in the run (fetch items
+   whose final URL stays on the requested domain do not count) (a link shortener, an
+   aggregator, an open redirect). Checked at merge time and by `check`; a merge that becomes a
+   hub merge after a later fetch is `MERGE_UNSUPPORTED`, and the remedy is a new run (there is
+   no command that removes a merge).
+8. **Merges between different frames or areas (B-098).** `irr.match/1` merge links join only
+   candidates of the same keyframe, and two `crop` candidates only when their overlap boxes on
+   the subject intersect.
+
+### 2. Pictures and their pages
+
+1. **Which page lends its origin to a picture (B-096).** A candidate's picture takes the origin of
+   the candidate's fetched page only when at least one holds: the candidate came from a search
+   engine (an `irr.revsearch/1` candidate of API mode, or of browser mode from a live search,
+   `browser.browser` not null and `params.from_page` null; a record parsed from a saved page with
+   `--from-page`, which any file in the run can feed, counts as an import), the page's `image_urls`
+   lists the picture's URL (requested or final, after redirects), or the picture's final URL has the
+   page's registrable domain. `fetch.py`, which reads the candidate records, writes the basis on
+   each image item (`page_origin_basis`: `engine`, `listed`, `same_domain` or null), and `match.py`
+   and `firstseen.py` copy it to their rows, because a resolver or predicate sees only the cited
+   file. Otherwise the row takes the origin of the picture's own host (decision 2.3), `firstseen.py`
+   reads no page credit for it, and it gives no `ORIGIN_TRACED`. Remaining gap, stated: `ORIGIN_AI`
+   is still read from such a page's statements (it needs outside corroboration and only lowers to
+   `CONFLICT` against a capture). M3-08 measured the cost of a plain "the page must list it" rule: 2
+   to 7 genuine copies per case (among them C1's named copy, whose page lists only resized variants)
+   and no unrelated picture; engine candidates keep their page origin.
+2. **Request role (B-151).** Each `irr.fetch/1` item records whether it was requested as the
+   candidate's page or as its image (`requested_as`, additive); only an item requested as the
+   page is the candidate's page, in `match.py` and in the resolvers.
+3. **A picture whose page was not fetched (B-112).** `irr.match/1` and `irr.firstseen/1` rows of
+   a candidate without a fetched page (page refused by `robots.txt`, answered 4xx, not named)
+   take `domain:` of the picture's final URL, as `irr.fetch/1` already does (ADR-0018). Such a
+   row may give `NEAR_DUP` and `EARLIER_COPY`; as the earliest copy it never gives
+   `ORIGIN_TRACED`, whatever the picture's own metadata credits. M3-08 C5 (a 2010 capture of the
+   exact bytes behind a page answering 403) becomes citable.
+
+### 3. The earliest copy and the edit tags
+
+1. **The record covers the whole run (B-099).** `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT`
+   from an `irr.firstseen/1` record satisfy a gate only when its `irr.match/1` record lists among
+   its inputs every `irr.fetch/1` output recorded in the run (latest ledger line per path) that
+   holds at least one fetched image item (`kind: image`, outcome `fetched`), since `match.py`
+   compares every such item, also one fetched with `fetch.py --url`; an output with page items
+   only (a claim's news page, say) does not count; else
+   the item keeps its tags for the conflict check, the verdict lists them as not counting, and
+   `check` warns `PARTIAL_TIMELINE`. This is a board rule over the run's ledger, outside the
+   predicates (which see only the cited file, I9), applied by `check` and `verdict`, which have
+   the run. `match.py` without `--fetch` uses every
+   recorded fetch output. `EARLIER_COPY` and `NEAR_DUP` are unaffected: a subset can hide an
+   earlier copy, never invent one. M3-08: leaving one fetch output out removed the earliest copy
+   in C1, C3 and C4 and replaced it with a 2026 copy in C6.
+2. **No earliest copy from a failed lookup (B-138 a).** No `ORIGIN_TRACED` while any `edited`
+   or whole-subject candidate of the record is `unavailable` (its lookup failed), as `LOCAL_EDIT`
+   already waits (ADR-0018 decision 4).
+3. **The later-edit guard (B-138 b).** No `ORIGIN_TRACED` when an `edited` candidate was
+   archived no later than the earliest copy, whatever other candidates show (replaces "no
+   `NEAR_DUP` candidate archived earlier" in ADR-0018 decision 2 for `ORIGIN_TRACED`).
+4. **Same-second ties (B-138 c).** A `NEAR_DUP`-class candidate archived no later than (`<=`)
+   the edited variant withholds `LOCAL_EDIT`.
+5. **Ties for the earliest copy.** Unchanged: copies that differ and tie give no earliest copy
+   (ADR-0018 decision 3; alternative "AI wins" not taken).
+6. **http and https (B-107).** Page and image URLs are compared for ties after normalising the
+   scheme (`http` = `https`) and dropping default ports; M3-08 C2's tie disappears.
+7. **Page pictures give no `LOCAL_EDIT` (B-139).** A row with a `page_image_index` (a picture
+   `fetch.py` took from a page's own list, often an `og:image` social card with a logo or a
+   "Fake" stamp, M3-16 C2) never gives `LOCAL_EDIT`. Cost: a real edit found only as a page
+   picture gives no tag. Remaining risk, stated: a stamped copy named directly by an engine or an
+   import.
+8. **A cited timeline that shows an earlier copy (B-100, `EARLIER_COPY` part).** The final
+   verdict `AUTHENTIC` is withheld (verdict `UNVERIFIED`, integrity reported as a secondary
+   finding) when any `irr.firstseen/1` record cited by an item of the board holds a
+   `NEAR_DUP`-class candidate with an `archived_at` more than 24 hours before the `start` of a
+   time claim of the board; the note names the record, the candidate and the claim ("cite it
+   against C<n>"). A verdict-time board check: it adds no evidence and only lowers a verdict.
+9. **Video subjects (B-127).** A candidate matching one keyframe may give `EARLIER_COPY` (that
+   footage existed earlier). For a video subject no earliest copy gives `ORIGIN_TRACED` (a still's
+   credit names who published the still, not the video); `ORIGIN_AI` is kept. A video made later
+   from an old still is then reported `OUT_OF_CONTEXT`, not `MANIPULATED`.
+10. **Mirrored copies (B-137, first part).** A candidate with `mirrored: true` is never the
+    earliest copy for `ORIGIN_TRACED`; it still gives `NEAR_DUP` and `EARLIER_COPY`.
+
+### 4. Matching and keyframes
+
+1. **Rows without a pixel class say why (B-134).** The limits and the safeguards of ADR-0016
+   section 1 and M3-18 stay. Every row classed `different` gets `unmatched_reason`:
+   `not_aligned` (no allowed transform), `pixels_differ` (aligned, PSNR under the limits),
+   `region_too_large` (aligned, the difference covers more than 50 %), `safeguard_rejected` (a
+   fallback reached a class but the spread rule or the tone fit refused it) or
+   `no_keyframe_near` (video: no keyframe close to the candidate). `different` means "not
+   confirmed as the same photo", and the report says so. Two loosenings are measured in M4-06
+   on the M3-08 and M3-16 files plus look-alike pairs (neighbouring ISS frames, similar skies,
+   fog): (a) a spread rule that counts only grid cells where the subject has detail (M3-08 C3's
+   nasa.gov copy failed by one cell over black space), (b) a monotone non-linear tone curve
+   instead of the linear map (C3's other NASA rendering). Each is adopted only if no look-alike
+   or neighbouring frame passes it; otherwise it stays parked (`docs/dev/IDEAS.md` I-015).
+2. **A pure reduction is not an edit (B-135).** For a candidate reduced below scale 0.75, a
+   whole class from the area-reduced comparison is preferred over a plain `edited`.
+3. **Near a limit (B-106).** A row whose class was decided within 1.5 dB of its PSNR limit, or
+   within 0.2 percentage points of the 0.5 % region minimum, gets `near_threshold: true`; the
+   board does not read it, the report shows it. Windows and Linux OpenCV builds differ by up to
+   1.3 dB (M3-08), documented in `docs/DATA-SOURCES.md`. M4-12 counts how many rows cited in
+   M3-08 would carry the flag; "no gate tags from such rows" is the alternative kept for that
+   count.
+4. **Accepted limits (B-136).** Clustered inliers on tone-changed copies, edits hidden in clipped
+   highlights, the contrast-1.3 margin, a centre watermark with corner logos, a wide patterned
+   border: accepted and listed in `docs/VALIDATION.md`; revisited with M6-05.
+5. **Mirror and low-contrast questions (B-137, other parts).** A symmetric picture's mirror
+   classed `edited`, and low-contrast pictures of different scenes reaching 30 dB, stay strict
+   xfails; trigger: a real case.
+6. **Keyframes across pans (B-105).** `keyframes.py` adds maximum-gap fill: while two
+   consecutive keyframes (scene, first or fill) lie more than 5 s apart, a frame at the middle
+   of the gap is added, up to `--max-frames`; the perceptual-hash deduplication runs after. The
+   M3-08 pan video (35.6 s, 5 scenes, 4 keyframes covering 2) would get about 8 frames.
+
+## Consequences
+
+- Imported result lists lose the page origin for pictures their pages do not list; engine
+  candidates are unaffected. Some genuine copies of M3-08 (imported by hand) would carry their
+  host's origin: `EARLIER_COPY` stays, `ORIGIN_TRACED` from them is lost.
+- Archived copies whose page could not be fetched become citable for `EARLIER_COPY` (M3-08 C5
+  would reach `OUT_OF_CONTEXT`).
+- The provenance tags that rest on "the earliest copy" need a timeline built from the whole run
+  and every lookup answered; a partial or flaky run gives `UNVERIFIED` until `match.py` and
+  `firstseen.py` are re-run.
+- `AUTHENTIC` for a video subject needs a signed capture.
+- Schemas, all additive (major versions unchanged): `irr.fetch/1` items gain `requested_as` and
+  (image items) `page_origin_basis`; `irr.match/1` rows gain `page_origin_basis`,
+  `image_final_url`, `unmatched_reason` and `near_threshold`; `irr.firstseen/1` candidates and
+  the earliest copy gain `keyframe`, `mirrored`, `page_image_index`, `page_origin_basis` and
+  `image_final_url`, copied from the match rows, so that the predicates and resolvers, which see
+  only the cited record, can apply sections 2 and 3. `keyframes.py` gives more frames for
+  long shots without cuts.
+- `docs/EVIDENCE-RULES.md` sections 3, 4, 5, 7, 8, 9 and 10 change in M4-11 and M4-13 (PRs wait
+  for the maintainer's check that the text matches this ADR); the strict xfails named in those
+  specs become passing tests.
+
+## Alternatives considered
+
+Each was shown to the maintainer with its use case:
+
+- B-089: also refuse quotes found in the URL path (blocks quoting headlines).
+- B-091: one-step merges, each origin mapped to at most one other (arbitrary for aggregators).
+- B-096: "the page must list the picture" for every candidate (loses about a third of genuine
+  copies in M3-08).
+- B-099: `match.py` always reads every fetch output, without a board rule (a record made before
+  a later fetch would still count).
+- B-100: only document the limit and rely on `SKILL.md`.
+- B-105: a cumulative-change trigger (better targeted; needs every frame's scene score and a new
+  threshold).
+- B-106: no gate tags from rows near a limit (kept for M4-12's count).
+- B-134: keep the limits without a reason field; or loosen the spread rule and the tone map now
+  (risks a neighbouring frame giving a false `EARLIER_COPY`, as M3-16 C3's doubtful match).
+- B-138: "AI wins" a tie for the earliest copy.

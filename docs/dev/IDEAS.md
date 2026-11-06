@@ -267,6 +267,52 @@ false-positive behaviour of each decoder on real photos is unknown.
 **Trigger.** A real case where a learned watermark would have been the only AI signal, or a
 decoder that runs without a model download.
 
+## I-014 Online AI-image detection services as detector plugins
+
+- Status: parked (maintainer, 2026-11-06, M4-00 review: local plugins only in M4)
+- Origin: M4-00 (ADR-0021 section 7)
+
+**Problem.** `aigen.py --detector` runs only local plugins (`network: false`). A person who pays
+for a commercial detection service cannot record its opinion through the skill.
+
+**Use case.** A newsroom with a subscription to a detection API wants its score next to the
+skill's own evidence for a viral picture.
+
+**Proposal.** Allow a manifest with `network: true`, behind `aigen.py --allow-upload`, sending
+only a metadata-free copy, with the service's host on the cloud allow list and its key as a
+network secret, as reverse-search API mode does (ADR-0014).
+
+**Why parked.** The evidence would be `detector` kind supporting only `H:ai_generated` (cap 3,
+never a gate), so its value is a hint; the costs are an upload to a third party, traffic outside
+`irr_common.http` (no cache, no request log, no offline replay), per-image fees and keys, and
+detectors' measured false positives on real news photos (13-40 %, research section 1).
+
+**Trigger.** A detection service measured on the M4-06 set (or later validation) with a
+false-positive rate under 5 % on real photos, or users asking for it.
+
+## I-015 Looser match safeguards: detail-only grid cells, a non-linear tone curve
+
+- Status: parked; measured in M4-06 (ADR-0023 section 4.1)
+- Origin: M4-10 (B-134)
+
+**Problem.** `match.py` rejected genuine copies in M3-08: NASA's copy of C3 reached `crop` at
+31.2 dB through the tone map but its matching points lay in 3 of the 4 required grid cells
+(black space has no detail); NASA's other rendering uses a non-linear tone curve with 8.8 %
+clipped pixels, which a linear map cannot fit (12.5 dB).
+
+**Use case.** A recycled space or night photo whose only archived copy is a re-rendering by its
+publisher.
+
+**Proposal.** (a) Count only grid cells where the subject's overlap has detail in the spread
+rule; (b) fit a monotone non-linear tone curve instead of the linear map.
+
+**Why parked.** Both loosenings also help look-alikes: neighbouring frames of one ISS time-lapse
+reached about 22.5 dB in M3-08, and M3-16 C3's doubtful `crop` (31.2 dB, tone-mapped) may be one.
+A false `EARLIER_COPY` gives a false `OUT_OF_CONTEXT`; a missed copy gives `UNVERIFIED`.
+
+**Trigger.** M4-06's measurement (`scripts/dev/match_variants.py`, M4-12): a loosening is taken
+up only if no look-alike or neighbouring frame reaches a pixel class with it.
+
 ## Rejected
 
 Ideas the maintainer decided against, with the reason and the data behind it. They are not

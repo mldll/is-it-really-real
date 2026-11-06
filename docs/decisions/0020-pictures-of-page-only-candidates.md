@@ -8,6 +8,8 @@
 - Amends: ADR-0019 section 5 (what a parser may give as a hit's image URL)
 - Stand: ADR-0014 decision 6 (fetching policy), ADR-0016 sections 1-3, ADR-0018 (one picture
   counts once; ties), EVIDENCE-RULES section 5 (no rule changes)
+- Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (section 3: page
+  pictures give no `LOCAL_EDIT`)
 
 ## Context
 

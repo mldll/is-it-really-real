@@ -1,6 +1,6 @@
 # M4-00: [ARCH] Expand M4 specs (methods, families, calibration plan)
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M3-99
 - Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/EVIDENCE-RULES.md`,
@@ -122,7 +122,24 @@ declared origins and shared group written into section 5 by M4-07; old boards'
 M4-05, M4-00 and ARCHITECTURE; copy-move's near-1 scale; a fallback in M4-08 for a
 `minorHumanEdits` reading that differs; the ELA control on the same quality pair.
 
-### Questions for the maintainer
+### Maintainer's answers (2026-11-06)
+
+Approved in the maintainer's session after PR #90, question by question with use cases:
+
+- 1-3 (forensics): option 2 of three: no forensic gate, detector only, one group per record,
+  and forensic evidence only supports `H:manipulated` (ADR-0021 section 3 amended; M4-07).
+- 4: thresholds provisional until M4-06 (kept).
+- 5: `WATERMARK_AI` as proposed.
+- 6: local detector plugins only (online services parked, I-014), and plugin evidence only
+  supports `H:ai_generated` (ADR-0021 section 7 amended; M4-05, M4-07).
+- 7-9: ADR-0022 as proposed.
+- 10: the 23 provenance questions decided in M4-10 the same day (ADR-0023).
+- 11: `K` stays 4.
+- 12: B-129, API mode stays unverified.
+
+ADR-0021 and ADR-0022 `accepted`.
+
+### Questions for the maintainer (as asked)
 
 1. **ADR-0021 s3:** no forensic gate in M4: forensic evidence is `detector` only (cap 3, ln 5
    together), so it can support a manipulation shown by `LOCAL_EDIT`/`C2PA_AI_EDIT` or withhold
@@ -162,7 +179,7 @@ M4-05, M4-00 and ARCHITECTURE; copy-move's near-1 scale; a fallback in M4-08 for
   session-start hook in cloud sessions (tests `tests/test_check_network.py`), and DEV-SETUP
   section 1; `finish-task` no longer carries `disable-model-invocation`, so `/next-task` can run
   it again (`next-task` keeps it).
-- Waiting for the maintainer's answers to questions 1-11; no M4 implementation starts before.
+- The maintainer answered every question on 2026-11-06 ("Maintainer's answers"); recorded with ADR-0023 in M4-10's PR.
 
 ## Follow-ups
 
