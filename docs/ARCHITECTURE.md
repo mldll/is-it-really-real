@@ -69,7 +69,8 @@ flowchart LR
 
 ## Run directory
 
-Every run writes into one directory; nothing is written elsewhere except the cache.
+Every run writes into one directory; nothing is written elsewhere except the cache and the
+temporary browser profile of `browsersearch.py` (deleted when the browser closes).
 
 ```
 irr-runs/<run-id>/
@@ -107,7 +108,18 @@ irr-runs/<run-id>/
   accepts `computed` evidence and takes gate tags only from such traced outputs (M2-11,
   EVIDENCE-RULES sections 4 and 7): a hand-written or edited envelope counts for nothing.
 - Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
-- The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete). `browsersearch.py`
+- Side files are not outputs: the upload copy (`search/upload/`), imported result lists
+  (`search/imported/`), saved result pages and screenshots (`search/browser/`), fetched bodies
+  and visible text (`pages/`), thumbnails, keyframe PNGs and difference masks are named in the
+  envelope that wrote them (with their sha256 where its schema records one), not in the output
+  ledger. Each script refuses an `--out` into its own side-file folders: `revsearch.py` and
+  `browsersearch.py` the three `search/` folders, `match.py` `match/diffs/`, `intake.py`
+  `intake/thumbs/` and `intake/keyframes/` (not yet a `RunDir.output_path` rule, B-154).
+- The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete). Cache entries and
+  recorded fixtures (`IRR_HTTP_FIXTURES`, read offline) are trusted like live answers: an online
+  cache hit records `wayback: cdx`, a replay `offline`, and no gate reads that field, so both
+  give tags as a live answer would; forging them is outside the threat model, as forging ledger
+  lines is (ADR-0011). `browsersearch.py`
   runs each search in a temporary browser profile that is deleted when the browser closes
   (ADR-0019 section 3, as amended in M3-17); no profile is kept.
 

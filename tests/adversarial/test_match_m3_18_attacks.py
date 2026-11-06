@@ -238,7 +238,7 @@ def test_a_pure_reduction_is_never_edited_where_it_was_not(
 
 @pytest.mark.xfail(
     strict=False,
-    reason="[ARCH] question for M4-00: a pure resampled copy can show one aliasing region and "
+    reason="[ARCH] B-135, for M4-00: a pure resampled copy can show one aliasing region and "
     "is `edited` (margin 0.04 points above `MIN_REGION`, so another OpenCV build may not flag "
     "it); option: prefer a whole class from the area-reduced comparison over a plain `edited`",
 )

@@ -192,9 +192,10 @@ def test_a_pure_mirror_archived_first_does_not_make_the_subject_manipulated(
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="[ARCH] question for the maintainer (ADR-0016 section 1 as amended, M3-12 spec "
-    "'Decisions'): the amendment says an orientation change never gives `edited` by itself, but "
-    "the spec keeps every pair that lays over as it is unchanged, so the retries never run for "
+    reason="[ARCH] B-137: "
+    "question for the maintainer (ADR-0016 section 1 as amended, M3-12 "
+    "decisions): the amendment says an orientation change never gives `edited` by itself, but "
+    "M3-12 keeps every pair that lays over as it is unchanged, so the retries never run for "
     "it; a picture symmetric left to right with one detail on the middle line (a sign on a "
     "facade) and its pure mirror differ in that detail only, which lays over as one local "
     "difference: `edited`, and LOCAL_EDIT once that copy is archived first. Pixels cannot tell "
@@ -221,7 +222,8 @@ def test_a_pure_mirror_of_a_symmetric_facade_is_not_edited(tmp_path: Path, capsy
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="[ARCH] question for the maintainer (ADR-0016 sections 1-2 as amended, EVIDENCE-RULES "
+    reason="[ARCH] B-137: "
+    "question for the maintainer (ADR-0016 sections 1-2 as amended, EVIDENCE-RULES "
     "section 7 ORIGIN_TRACED, 8.1 step 4): a mirrored copy is classed as its upright copy "
     "(`recompressed`), so it is a whole-subject earliest copy; a subject that is a credited "
     "photo flipped left to right (text and handedness reversed, a common way to dodge reverse "
@@ -267,7 +269,8 @@ def test_a_mirrored_subject_is_not_authentic_through_its_credited_original(
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="[ARCH] question for the maintainer (ADR-0016 section 1 thresholds, measured in "
+    reason="[ARCH] B-137: "
+    "question for the maintainer (ADR-0016 section 1 thresholds, measured in "
     "M3-08): PSNR >= 30 dB does not prove one picture in low-contrast pictures (fog, smoke, "
     "dusk); two different scenes at 10 % contrast over the same bright gradient are already "
     "`recompressed` upright (about 33 dB), and the M3-12 mirrored retry runs for every "
@@ -404,7 +407,7 @@ def test_a_turned_or_mirrored_crop_never_covers_the_subject(
 
 @pytest.mark.xfail(
     strict=False,
-    reason="M3-12 follow-up (for M4-00 with the M3-08 margins): on Linux CI (OpenCV 4.14.0.94 "
+    reason="B-106 (M3-12, for M4-00 with the M3-08 margins): on Linux CI (OpenCV 4.14.0.94 "
     "manylinux build) the 1-degree crop turned 180 degrees and re-encoded at quality 92 flags "
     "one region of 0.59 % of the overlap, just above MIN_REGION (0.5 %), so this pure turn "
     "would be `edited`; on native Windows it flags none. Not strict: it passes where the "

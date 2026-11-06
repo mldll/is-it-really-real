@@ -80,7 +80,16 @@ Windows as a runtime: the skill's scripts run on native Windows (Claude Code wit
 and `uv`; [ADR 0006](../decisions/0006-windows-runtime-support.md)), while development tooling
 (`verify.sh`, hooks) stays Linux/WSL2. Skill users on Windows install the tools with
 `winget install --id OliverBetz.ExifTool -e`, `winget install --id Gyan.FFmpeg -e` and
-`winget install --id astral-sh.uv -e`; `doctor.py` prints these hints on Windows.
+`winget install --id astral-sh.uv -e`; `doctor.py` prints these hints on Windows. In Git
+Bash, an argument such as `--pointer /result/...` is rewritten into a Windows path: use
+PowerShell, or set `MSYS_NO_PATHCONV=1` (M3-08).
+
+Pinned libraries with a reason (M3): OpenCV is `opencv-python-headless==4.14.0.94`, because
+4.12.0.88 caps numpy below 2.3 and would downgrade numpy; its ORB and RANSAC results differ in
+the Windows and Linux builds of one release (M3-08: PSNR up to 1.3 dB, one class change;
+B-106), which is why `match.py`'s classes rely on margins. Playwright is `==1.64.0` in `browsersearch.py`'s header,
+`pyproject.toml` and `browser_find.PLAYWRIGHT_VERSION`; a test keeps the three equal and checks
+that no other script header carries the pin.
 
 Real-data validation: real inputs stay in the git-ignored `validation-media/<task-id>/`, and the
 Linux run for private inputs uses a local container, so that step also needs Docker

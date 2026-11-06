@@ -62,7 +62,8 @@ Facts and constraints that shape the design (checked 2026-11-02 and 2026-11-03,
 
 ### M3-17 amendment (2026-11-05)
 
-The first recordings (M3-17 spec, "Findings of the first recording attempt") showed that an
+The first recordings (M3-17 spec, "Findings of the first recording attempt", archived: `git show
+ed1fba2:docs/dev/tasks/M3-17-browsersearch-parsers.md`) showed that an
 automated browser cannot read the views section 2 named:
 
 - Bing's "Pages with this image" showed a verification page every time, and once a person solved

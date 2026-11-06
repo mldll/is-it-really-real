@@ -99,7 +99,7 @@ OPENCV_HINT = (
     "opencv-python-headless==4.14.0.94)"
 )
 
-# Hash thresholds of ADR-0016 section 1 (provisional; measured on real copies in M3-08). The
+# Hash thresholds of ADR-0016 section 1 (provisional; M3-08 numbers: docs/VALIDATION.md, B-134). The
 # PSNR floors of the pixel classes are in `irr_common.align` (`PSNR_SAME_DB`, `PSNR_CROP_DB`).
 PHASH_MAX = 8  # ADR-0016 s1: `near_duplicate`
 DHASH_MAX = 10  # ADR-0016 s1: `near_duplicate`

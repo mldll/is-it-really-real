@@ -22,7 +22,8 @@
    `edited`, and change the pixels compared, not the geometry.
 
 Results are deterministic for one OpenCV build (fixed RNG seed, one thread); other builds can
-differ in the last digits, which is why classes rely on margins, not exact values. A result
+differ (M3-08: PSNR up to 1.3 dB and one class change between the Windows and Linux builds of
+OpenCV 4.14.0, B-106), which is why classes rely on margins, not exact values. A result
 says how two pictures relate pixel by pixel, not which one is older, nor which one was changed.
 OpenCV and numpy only; `board.py` never imports this module.
 """
@@ -39,7 +40,7 @@ from numpy.typing import NDArray
 # converted to typed numpy arrays where they are used.
 _cv: Any = cv2
 
-# Thresholds of ADR-0016 section 1 (provisional; measured on real copies in M3-08).
+# Thresholds of ADR-0016 section 1 (provisional; M3-08 numbers in docs/VALIDATION.md, B-134).
 ASPECT_TOLERANCE = 0.01  # ADR-0016 s1: `scaled` when aspect ratios differ by at most 1 %
 MAX_ROTATION_DEG = 2.0  # ADR-0016 s1: similarity transforms rotate by at most 2 degrees
 MIN_OVERLAP = 0.20  # ADR-0016 s1: the smaller covers at least 20 % of the larger's area
@@ -55,7 +56,7 @@ MIN_REGION = 0.005  # ADR-0016 s1: a local difference covers at least 0.5 % of t
 MAX_REGION = 0.50  # ADR-0016 s1: ... and at most 50 %; above, the pair is not aligned
 RESAMPLE_SIGMA = 1.2  # M3-03: Gaussian smoothing of both pictures before a similarity warp
 FEATURE_SIDE = 1600  # features are found on copies reduced to this longer side (speed)
-# Class floors of ADR-0016 section 1 (provisional; measured on real copies in M3-08).
+# Class floors of ADR-0016 section 1 (provisional; M3-08 numbers in docs/VALIDATION.md, B-134).
 PSNR_SAME_DB = 30.0  # ADR-0016 s1: `recompressed` and `resized`
 PSNR_CROP_DB = 28.0  # ADR-0016 s1: `crop` and `edited` (over the unflagged blocks)
 # Fallbacks of the comparison (M3-18, ADR-0016 section 1 as amended on 2026-11-03).
