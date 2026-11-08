@@ -239,4 +239,34 @@ caps or thresholds.
 
 ## Outcome
 
+The board enforces the M4 rules before the M4 schemas exist:
+- detector families (`ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:*`) are `detector`
+  evidence only;
+- schemas declare detector families (`register_detector_families`), and detector-only schemas
+  are cited only by `detector` items;
+- detector output supports only its own hypothesis, with family and file judged separately;
+- `detector` items on files about the subject derive origin `subject` and their schema's group;
+- `read` cannot quote a production schema without an origin or resolver (B-094) nor the M4
+  records;
+- `WATERMARK_AI` counts exactly like `META_AI`.
+
+`docs/EVIDENCE-RULES.md` sections 3, 4, 5, 7, 8.1, 8.3, 9 and 10 state the rules (I16, I17 new).
+
+AC13: the evidence-auditor ran (`tests/adversarial/test_board_m4_07_attacks.py`, 16 cases).
+- It found that a forensic map cited with an AI-detector family (and a plugin copy with a forensic
+  family) was accepted for the other hypothesis, and passed `check` on an older board; the
+  review fix closes all three (they pass now).
+- It found one rule gap, which needs a maintainer decision (strict xfail, B-156).
+- Everything else held: path case, family spellings, BOM copies of a detector-only record,
+  copies of a forensics record, B-094 on older boards, `WATERMARK_AI` corroboration and
+  conflicts on weak items.
+
 ## Follow-ups
+
+- B-156 [ARCH] (strict xfail): a `detector` item of a non-detector family on the subject file
+  or on a copied map, or an `observed` item on a map, can still contradict `H:authentic`; two
+  such items take `AUTHENTIC` from a signed capture. For the maintainer, by M4-01.
+- ADR-0021 section 7 says an item of any kind citing `irr.detectors/1` or a copy under
+  `aigen/plugin-input/` has the AI-detector target; EVIDENCE-RULES and the code bind `detector`
+  items only (an `observed` item on the plugin copy is the subject, so harmless). Align the
+  ADR wording or the rule (with B-156).
