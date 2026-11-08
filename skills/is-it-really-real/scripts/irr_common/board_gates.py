@@ -83,7 +83,7 @@ __all__ = [
     "declared_origin",
     "detector_family_declared",
     "detector_only",
-    "detector_target",
+    "detector_targets",
     "evaluate_gate_bytes",
     "evaluate_gates",
     "forget_schema_for_tests",
@@ -99,6 +99,7 @@ __all__ = [
     "register_origin_resolver",
     "registered_schemas",
     "resolve_origin",
+    "restore_schema_for_tests",
     "strict_gates_for_tests",
     "subject_side_group",
     "thaw",
@@ -137,7 +138,9 @@ SUBJECT_SIDE_PATHS: tuple[tuple[str, str], ...] = (
 # ADR-0021 sections 3 and 7: where detector output may point (target, direction).
 FORENSIC_TARGET = "H:manipulated"
 AI_DETECTOR_TARGET = "H:ai_generated"
-_DETECTOR_FAMILY_RE = r"^(?:[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*:\*)$"
+# A detector family entry: a family in canonical spelling (`FAMILY_RE`), or the prefix entry
+# `ai-detector:*` (every AI detector name; the only family form with a `:`).
+_DETECTOR_PREFIX_ENTRIES = frozenset({AI_DETECTOR_PREFIX + "*"})
 
 
 @dataclass(frozen=True)
@@ -257,15 +260,17 @@ def register_detector_families(schema: str, families: Iterable[str]) -> None:
     """Declare the detector families output schema `schema` measures (ADR-0021 section 2).
 
     A `detector` item citing an envelope of a production schema must name one of them
-    (EVIDENCE-RULES section 3); an entry ending in `:*` (`ai-detector:*`) admits every family
-    with that prefix and a non-empty name. A schema with detector families and no `computed`
-    families is detector-only (`detector_only`). A new declaration replaces the previous one.
-    Raises ValueError for a schema that is not an `irr` schema name or a malformed family.
+    (EVIDENCE-RULES section 3). An entry is a family in canonical spelling (also one
+    `ai-detector:<name>`) or `ai-detector:*`, which admits every AI detector name. A schema
+    with detector families and no `computed` families is detector-only (`detector_only`). A
+    new declaration replaces the previous one. Raises ValueError for a schema that is not an
+    `irr` schema name or a malformed family.
     """
     _check_schema(schema)
     declared = frozenset(families)
     for family in sorted(declared):
-        if len(family) > FAMILY_MAX or not re.fullmatch(_DETECTOR_FAMILY_RE, family):
+        canonical = len(family) <= FAMILY_MAX and re.fullmatch(FAMILY_RE, family)
+        if not canonical and family not in _DETECTOR_PREFIX_ENTRIES:
             raise ValueError(f"invalid detector family {family!r} for {schema}")
     _DETECTOR_FAMILIES[schema] = declared
 
@@ -313,24 +318,28 @@ def subject_side_group(path: str) -> str | None:
     return None
 
 
-def detector_target(kind: str, family: str | None, schema: str | None, path: str) -> str | None:
-    """The only target (always supported) an item may have when it carries detector output
-    (ADR-0021 sections 3 and 7): `H:manipulated` for a forensic family, or a `detector` item
-    citing `irr.forensics/1` or a file under `forensics/maps/`; `H:ai_generated` for an
-    `ai-detector:*` family, or a `detector` item citing `irr.detectors/1` or a file under
-    `aigen/plugin-input/`. None for any other item."""
-    folded = path.casefold()
+def detector_targets(
+    kind: str, family: str | None, schema: str | None, path: str
+) -> frozenset[str]:
+    """The targets (always supported) an item carrying detector output must have, by each rule
+    that applies (ADR-0021 sections 3 and 7): `H:manipulated` for a forensic family, or for a
+    `detector` item citing `irr.forensics/1` or a file under `forensics/maps/`; `H:ai_generated`
+    for an `ai-detector:*` family, or for a `detector` item citing `irr.detectors/1` or a file
+    under `aigen/plugin-input/`. Family and file are judged separately: an item they place on
+    two different hypotheses gets both, and no target can satisfy it. Empty for any other item.
+    """
+    required: set[str] = set()
     if family in DETECTOR_FAMILIES:
-        return FORENSIC_TARGET
-    if family is not None and family.startswith(AI_DETECTOR_PREFIX):
-        return AI_DETECTOR_TARGET
-    if kind != "detector":
-        return None
-    if schema == FORENSICS_SCHEMA or folded.startswith("forensics/maps/"):
-        return FORENSIC_TARGET
-    if schema == DETECTORS_SCHEMA or folded.startswith("aigen/plugin-input/"):
-        return AI_DETECTOR_TARGET
-    return None
+        required.add(FORENSIC_TARGET)
+    elif family is not None and family.startswith(AI_DETECTOR_PREFIX):
+        required.add(AI_DETECTOR_TARGET)
+    if kind == "detector":
+        folded = path.casefold()
+        if schema == FORENSICS_SCHEMA or folded.startswith("forensics/maps/"):
+            required.add(FORENSIC_TARGET)
+        if schema == DETECTORS_SCHEMA or folded.startswith("aigen/plugin-input/"):
+            required.add(AI_DETECTOR_TARGET)
+    return frozenset(required)
 
 
 def register_origin(schema: str, origin: str, *, group: str | None = None) -> None:
@@ -420,11 +429,25 @@ def all_registered_schemas() -> list[str]:
     return sorted({schema for registry in registries for schema in registry})
 
 
-def forget_schema_for_tests(schema: str) -> None:
-    """Remove every registration of `schema` (tests only): for a test that registers a
-    production-like schema (`clear_gates_for_tests` removes only `irr.test/*`)."""
-    for registry in (_REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS):
+_ALL_REGISTRIES: tuple[dict[str, Any], ...] = (
+    _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS
+)  # fmt: skip
+
+
+def forget_schema_for_tests(schema: str) -> list[Any]:
+    """Remove every registration of `schema` (tests only), for a test that registers a
+    production-like schema (`clear_gates_for_tests` removes only `irr.test/*`). Returns what was
+    registered, for `restore_schema_for_tests`, so a production registration survives the test."""
+    importlib.import_module("irr_common.gates")
+    return [registry.pop(schema, None) for registry in _ALL_REGISTRIES]
+
+
+def restore_schema_for_tests(schema: str, saved: list[Any]) -> None:
+    """Put back the registrations `forget_schema_for_tests` returned (tests only)."""
+    for registry, value in zip(_ALL_REGISTRIES, saved, strict=True):
         registry.pop(schema, None)
+        if value is not None:
+            registry[schema] = value
 
 
 def read_citable(schema: str) -> bool:

@@ -30,7 +30,7 @@ from irr_common.board_gates import (
     declared_origin,
     detector_family_declared,
     detector_only,
-    detector_target,
+    detector_targets,
     evaluate_gate_bytes,
     has_origin_resolver,
     merge_links,
@@ -473,7 +473,8 @@ def check_detector_rules(
     3. a `detector` item citing an envelope names a detector family its schema declares (a
        production schema without any cannot be cited as `detector`; an undeclared test schema
        accepts any);
-    4. detector output supports only its own hypothesis (`board_gates.detector_target`).
+    4. detector output supports only its own hypothesis (`board_gates.detector_targets`; an
+       item whose family and file name two hypotheses supports neither).
 
     Raises DetectorRuleError. Passing says the item is filed as the rules require, not that the
     detector is right.
@@ -502,12 +503,21 @@ def check_detector_rules(
                 else f"outputs of {schema} cannot be cited as detector evidence",
                 violation="FAMILY_UNDECLARED",
             )
-    required = detector_target(kind, family, schema, canonical)
-    if required is not None and (target != required or direction != "supports"):
+    required = detector_targets(kind, family, schema, canonical)
+    if len(required) > 1:
         raise DetectorRuleError(
-            f"detector output ({family or canonical}) can only support {required}, not "
+            f"family {family} and {canonical} place this detector output on two hypotheses "
+            f"({', '.join(sorted(required))}); it can support neither",
+            hint="cite a forensic map with a forensic family, a plugin copy with "
+            "ai-detector:<name>",
+            violation="DETECTOR_TARGET",
+        )
+    if required and (target not in required or direction != "supports"):
+        (only,) = required
+        raise DetectorRuleError(
+            f"detector output ({family or canonical}) can only support {only}, not "
             f"{direction} {target}",
-            hint=f"use --target {required} --direction supports; an absent signal is never "
+            hint=f"use --target {only} --direction supports; an absent signal is never "
             "evidence for another target",
             violation="DETECTOR_TARGET",
         )

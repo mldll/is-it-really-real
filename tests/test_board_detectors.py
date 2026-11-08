@@ -38,6 +38,8 @@ from irr_common.board_gates import (
     register_families,
     register_gate,
     register_origin,
+    register_origin_resolver,
+    restore_schema_for_tests,
 )
 from irr_common.board_model import Evidence
 from irr_common.board_rules import derive_verdict, score_targets
@@ -64,14 +66,20 @@ def tags_from_file(ctx: GateContext) -> frozenset[GateTag]:
     )
 
 
+STAND_INS = (FIXTURE, DETECTOR_ONLY, "irr.forensics/1", "irr.detectors/1")
+
+
 @pytest.fixture(autouse=True)
 def registry() -> Iterator[None]:
+    """Test registrations of production-like names are removed afterwards, and whatever was
+    registered under them before (a production registration, once M4-01 adds one) is put back."""
     clear_gates_for_tests()
     register_gate(TEST_SCHEMA, tags_from_file)
+    saved = {schema: forget_schema_for_tests(schema) for schema in STAND_INS}
     yield
     clear_gates_for_tests()
-    for schema in (FIXTURE, DETECTOR_ONLY, "irr.forensics/1", "irr.detectors/1"):
-        forget_schema_for_tests(schema)
+    for schema, registrations in saved.items():
+        restore_schema_for_tests(schema, registrations)
 
 
 def cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
@@ -217,6 +225,11 @@ def test_detector_family_registration_checks_spelling() -> None:
         register_detector_families(FIXTURE, ["ELA"])
     with pytest.raises(ValueError, match="invalid detector family"):
         register_detector_families(FIXTURE, ["ai-detector:*x"])
+    with pytest.raises(ValueError, match="invalid detector family"):
+        register_detector_families(FIXTURE, ["noise:*"])  # no family can match that prefix
+    register_detector_families(FIXTURE, ["ai-detector:hive"])  # an exact AI detector name
+    assert detector_family_declared(frozenset({"ai-detector:hive"}), "ai-detector:hive")
+    assert not detector_family_declared(frozenset({"ai-detector:hive"}), "ai-detector:other")
 
 
 # --- AC4: B-094 ------------------------------------------------------------------------------
@@ -228,9 +241,11 @@ def schemas_without_origin() -> list[str]:
 
     Excluded: `irr.test/*`; the board's own schemas (never evidence); `irr.doctor/1`, whose
     envelope is printed, never written into a run (`run_id` null), so it can never be cited."""
-    named = set()
+    named: set[str] = set()
     for script in sorted(SCRIPTS_DIR.glob("*.py")):
-        named |= set(re.findall(r'^SCHEMA = "(irr\.[a-z0-9-]+/[0-9]+)"', script.read_text(), re.M))
+        text = script.read_text(encoding="utf-8")
+        named |= set(re.findall(r'^[A-Z_]*SCHEMA = "(irr\.[a-z0-9-]+/[0-9]+)"', text, re.M))
+    assert {"irr.intake/1", "irr.fetch/1", "irr.match/1"} <= named  # the scan still reads scripts
     return sorted(
         schema
         for schema in named | set(all_registered_schemas())
@@ -513,6 +528,51 @@ def test_detector_items_on_maps_and_plugin_copies_have_a_fixed_target(
     assert add(run, file=rel, target=allowed, origin=None).origin == "subject"
 
 
+@pytest.mark.parametrize(
+    ("rel", "family", "target"),
+    [("forensics/maps/ela.png", "ai-detector:x", "H:ai_generated"),
+     ("forensics/maps/ela.png", "ai-detector:x", "H:manipulated"),
+     ("aigen/plugin-input/s.png", "ela", "H:manipulated"),
+     ("aigen/plugin-input/s.png", "ela", "H:ai_generated")],
+)  # fmt: skip
+def test_a_family_and_a_file_naming_two_hypotheses_support_neither(
+    run: RunDir, rel: str, family: str, target: str
+) -> None:
+    """Review finding: family and file are judged separately, so a forensic map cited with an
+    AI-detector family (or a plugin copy with a forensic family) counts for no target."""
+    side_file(run, rel)
+    err = refused(run, file=rel, family=family, target=target, origin=None)
+    assert isinstance(err, DetectorRuleError)
+    assert err.violation == "DETECTOR_TARGET"
+    assert "two hypotheses" in err.message
+
+
+def test_subject_paths_compare_case_insensitively(run: RunDir) -> None:
+    rel = side_file(run, "FORENSICS/Maps/x.png")
+    err = refused(run, file=rel, target="C1", origin=None)
+    assert isinstance(err, DetectorRuleError)
+    assert err.violation == "DETECTOR_TARGET"
+    assert add(run, file=rel, target="H:manipulated", origin=None).origin == "subject"
+    upload = side_file(run, "Search/Upload/abc.jpg")
+    assert add(run, file=upload, origin=None).origin == "subject"
+
+
+def test_a_resolver_still_decides_the_origin_of_a_detector_item(run: RunDir) -> None:
+    """Review finding: with the M3 attack tests now refusing detector items on production
+    schemas first, this keeps `ORIGIN_UNRESOLVED` covered for `detector` items: a test schema
+    with a resolver and no detector-family declaration."""
+    resolver_schema = "irr.test/7"
+    register_origin_resolver(resolver_schema, lambda doc, obj, ptr: "domain:example.org"
+                             if ptr == "/result/items/0" else None)  # fmt: skip
+    write_test_output(run, "out/r.json", {"items": [{"url": "x"}]}, schema=resolver_schema)
+    err = refused(run, file="out/r.json", pointer="/result", origin="domain:example.org")
+    assert isinstance(err, OriginRuleError)
+    assert err.violation == "ORIGIN_UNRESOLVED"
+    assert add(run, file="out/r.json", pointer="/result/items/0", origin=None).origin == (
+        "domain:example.org"
+    )
+
+
 def test_an_older_board_with_a_forensic_item_for_another_target_gets_detector_target(
     run: RunDir,
 ) -> None:
@@ -557,9 +617,11 @@ TARGETS = ("C1", "H:authentic", "H:manipulated", "H:ai_generated")
     target=st.sampled_from(TARGETS),
     direction=st.sampled_from(["supports", "contradicts"]),
     schema=st.sampled_from([None, TEST_SCHEMA, DETECTOR_ONLY]),
-)
+    path=st.sampled_from(["out/a.json", "forensics/maps/e.png", "aigen/plugin-input/s.png",
+                          "Forensics/MAPS/e.png", "input/subject.jpg"]),
+)  # fmt: skip
 def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
-    kind: str, family: str | None, target: str, direction: str, schema: str | None
+    kind: str, family: str | None, target: str, direction: str, schema: str | None, path: str
 ) -> None:
     """I16: an item of a detector family, or citing a detector-only schema, is never anything
     but `detector`. I17: an item of a forensic family supports `H:manipulated`, an item of an
@@ -567,7 +629,7 @@ def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
     register_detector_families(DETECTOR_ONLY, ["pixel-stats", "match", *FORENSIC, "ai-detector:*"])
     try:
         check_detector_rules(kind=kind, family=family, target=target, direction=direction,
-                             schema=schema, canonical="out/a.json")  # fmt: skip
+                             schema=schema, canonical=path)  # fmt: skip
     except DetectorRuleError:
         return
     finally:
@@ -577,4 +639,9 @@ def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
     if family in FORENSIC:
         assert (target, direction) == ("H:manipulated", "supports")
     if (family or "").startswith("ai-detector:"):
+        assert (target, direction) == ("H:ai_generated", "supports")
+    folded = path.casefold()
+    if kind == "detector" and folded.startswith("forensics/maps/"):
+        assert (target, direction) == ("H:manipulated", "supports")
+    if kind == "detector" and folded.startswith("aigen/plugin-input/"):
         assert (target, direction) == ("H:ai_generated", "supports")

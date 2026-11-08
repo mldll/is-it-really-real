@@ -50,7 +50,7 @@ from irr_common.board_gates import (
     GateContext,
     GateTag,
     clear_gates_for_tests,
-    detector_target,
+    detector_targets,
     register_gate,
     register_origin,
     register_origin_resolver,
@@ -273,8 +273,8 @@ def cited_file(
 def detector_place(family: str | None) -> tuple[str, Direction] | None:
     """The only (target, direction) an item of a detector family may have (ADR-0021 sections 3
     and 7): generated items keep to it, as intake would refuse anything else."""
-    target = detector_target("detector", family, None, "")
-    return None if target is None else (target, "supports")
+    targets = detector_targets("detector", family, None, "")
+    return None if not targets else (min(targets), "supports")
 
 
 def make_item(

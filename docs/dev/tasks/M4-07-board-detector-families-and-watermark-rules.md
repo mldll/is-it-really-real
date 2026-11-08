@@ -176,11 +176,30 @@ caps or thresholds.
 - **Detector-only** applies to any schema with a registered detector family and no registered
   `computed` family, `irr.test/*` included when a test registers one (a test schema without
   registrations stays open).
-- **`forget_schema_for_tests(schema)`** removes every registration of one schema, for tests that
-  register production-like names (`irr.fixture/<n>`, `irr.forensics/1`); `clear_gates_for_tests`
-  removes only `irr.test/*`, as before.
+- **`forget_schema_for_tests(schema)`** removes every registration of one schema and returns
+  it, and `restore_schema_for_tests` puts it back, for tests that register production-like names
+  (`irr.fixture/<n>`, `irr.forensics/1`): once M4-01 registers `irr.forensics/1`, the tests'
+  stand-in registrations no longer delete the production one (review finding).
+  `clear_gates_for_tests` removes only `irr.test/*`, as before.
+- **Detector targets judge the family and the cited file separately**
+  (`board_gates.detector_targets` returns every target a rule requires): an `ai-detector:*`
+  item on a forensic map, or a forensic family on a plugin copy, can support neither hypothesis
+  (review finding: the first version returned on the family and let a map count as AI evidence).
+- **Detector family entries** are families in canonical spelling (also an exact
+  `ai-detector:<name>`) or the one prefix entry `ai-detector:*`; `noise:*` and the like are
+  refused, since no family can match them (review finding).
+- **Order of refusals:** the detector rules run before the origin rules, so once M4-01
+  registers `irr.forensics/1` as detector-only, a `read` item quoting it is `DETECTOR_ONLY`, not
+  `READ_NOT_FETCHED` (both refuse; AC10's `READ_NOT_FETCHED` holds while the schema has no
+  registration, as tested).
+- **AC11 side effect:** a `detector` item of an older board citing a file under `input/` (or
+  another subject path) with origin `subject` raises no violation, but its group label changes
+  from its family to `schema:irr.intake/1`, so it now shares a group with intake's `computed`
+  items and the target's score can change. This follows the new grouping rule.
 - **The repository test** (`tests/test_board_detectors.py`, `schemas_without_origin`) covers
-  every schema in `all_registered_schemas()` and every top-level script's `SCHEMA`, excluding
+  every schema in `all_registered_schemas()` and every `*SCHEMA = "irr..."` constant of a
+  top-level script (it asserts that the scan finds `irr.intake/1`, `irr.fetch/1` and
+  `irr.match/1`, so it cannot pass by reading nothing), excluding
   `irr.test/*`, the board's own schemas (never evidence) and `irr.doctor/1`: `doctor.py`
   prints its envelope and writes no file (`run_id` null), so it can never be a recorded output
   of a run. Today nothing else lacks an origin or resolver.

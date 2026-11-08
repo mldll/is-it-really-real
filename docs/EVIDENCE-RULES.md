@@ -44,7 +44,7 @@ never "Why did X happen on 2026-03-01?" (false-premise framing).
 | `pointer` | if JSON | RFC 6901 JSON pointer into `file` when the evidence refers to one object in a JSON output; must resolve |
 | `quote` | if `read` | verbatim text, at least 8 letters or digits after normalisation (section 4), that must occur in `file` |
 | `origin` | yes | normalised origin key (section 5); derived by the board where the rules fix it (section 5: a declared origin, a resolved origin, a fetched file's domain, `subject` for a `detector` item on a file about the subject, `agent` for `observed` and `inferred`), and then filled in when the agent gives none; a given origin must equal it |
-| `family` | if `detector` or `computed` | method family, e.g. `c2pa`, `exif`, `match`, `wayback`, `weather`, `watermark`, `ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:<name>`; for `computed`, one of the families the cited schema declares (section 7). The **detector families** `ela`, `noise`, `jpeg-dq`, `copy-move` and `ai-detector:<name>` are detector output: only kind `detector` may name them, whatever the cited file (section 4). A `detector` item citing an envelope names one of the detector families its schema declares (section 7) |
+| `family` | if `detector` or `computed` | method family, e.g. `c2pa`, `exif`, `match`, `wayback`, `weather`, `watermark`, `ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:<name>`; for `computed`, one of the families the cited schema declares (section 7). The **detector families** `ela`, `noise`, `jpeg-dq`, `copy-move` and `ai-detector:<name>` are detector output: only kind `detector` may name them, whatever the cited file (section 4). A `detector` item citing an envelope of a production schema names one of the detector families that schema declares; an `irr.test/*` schema without a declaration accepts any (section 7) |
 | `why` | yes | at most 500 characters, plain statement of what the evidence shows |
 | `gate_tags` | auto | computed from `file` + `pointer` by registered predicates (section 7) |
 | `predicate_error_at_add` | auto | whether a predicate failed on the item when it was added (8.3 step 0); false on boards written before M3-09 |
@@ -90,8 +90,10 @@ filed as `computed` (cap 20, outside the detector cap).
 hypothesis. An item of a forensic family, or a `detector` item citing `irr.forensics/1` or a
 file under `forensics/maps/`, must have target `H:manipulated` and direction `supports`; an item
 of an `ai-detector:*` family, or a `detector` item citing `irr.detectors/1` or a file under
-`aigen/plugin-input/`, must have target `H:ai_generated` and direction `supports`. Any other
-target or direction is refused at add time (exit 2) and reported by `check`
+`aigen/plugin-input/`, must have target `H:ai_generated` and direction `supports`. The family
+and the cited file are judged separately: an item they place on both hypotheses (an
+`ai-detector:*` family on a forensic map, a forensic family on a plugin copy) can support
+neither. Any other target or direction is refused at add time (exit 2) and reported by `check`
 (`DETECTOR_TARGET`): an absent signal is never evidence for another target, so no detector can
 contradict `H:authentic` or support it.
 
@@ -269,8 +271,8 @@ one tag and lose the tag that conflicts with it; the item has a **predicate erro
 Next to its predicates, each output schema declares the method families it measures
 (`register_families`); a `computed` item must name one, and a schema without declared families
 cannot be cited as `computed`. It also declares the detector families it measures
-(`register_detector_families`; an entry ending in `:*`, as `ai-detector:*`, admits every family
-with that prefix and a non-empty name): a `detector` item citing an envelope of a production
+(`register_detector_families`; an entry is a family in canonical spelling, also one
+`ai-detector:<name>`, or `ai-detector:*`, which admits every AI detector name): a `detector` item citing an envelope of a production
 schema must name one (refused at add time, `FAMILY_UNDECLARED` in `check`), and a production
 schema without detector families cannot be cited as `detector`. Test schemas (`irr.test/*`)
 without a declaration accept any family, detector family and origin. The forensic schema
