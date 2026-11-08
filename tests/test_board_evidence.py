@@ -196,7 +196,7 @@ def test_each_kind_is_added_with_ids_hashes_and_caps(
                 "--origin": "service:some-detector",
                 "--quote": None,
                 "--target": "H:manipulated",
-                "--direction": "contradicts",
+                "--direction": "supports",  # M4-07: detector output only supports its hypothesis
             },
             1.5,
             None,
@@ -322,7 +322,13 @@ def test_ai_detector_family_needs_kind_detector(run: RunDir, kind: str) -> None:
     _, result = add_evidence(
         load_board(run),
         run,
-        spec(kind="detector", family="AI-Detector:Hive.v2", quote=None, strength=2.0),
+        spec(
+            kind="detector",
+            family="AI-Detector:Hive.v2",
+            quote=None,
+            strength=2.0,
+            target="H:ai_generated",
+        ),
     )
     assert result.evidence.family == "ai-detector:hive.v2"
 

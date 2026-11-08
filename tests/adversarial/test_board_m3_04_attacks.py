@@ -36,6 +36,7 @@ import pytest
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
     ComputedSourceError,
+    DetectorRuleError,
     EvidenceSpec,
     OriginRuleError,
     add_evidence,
@@ -360,8 +361,10 @@ def test_one_candidate_through_match_and_firstseen_counts_once(env: Env) -> None
     add(env.run, file=env.timeline, pointer="/result/earliest", strength=20.0)
     add(env.run, kind="observed", family=None, strength=3.0, file=env.timeline,
         pointer="/result/earliest")  # fmt: skip
-    add(env.run, kind="detector", family="ela", strength=3.0, file=env.timeline,
-        pointer=env.at("a.jpg"))  # fmt: skip
+    # M4-07: a detector item cannot cite irr.firstseen/1 (it declares no detector families).
+    with pytest.raises(DetectorRuleError):
+        add(env.run, kind="detector", family="pixel-stats", strength=3.0, file=env.timeline,
+            pointer=env.at("a.jpg"))  # fmt: skip
     assert violations(env.run) == []
     groups = score_targets(load_board(env.run))["C1"].groups
     assert len(groups) == 1
@@ -403,11 +406,15 @@ def test_unresolved_firstseen_pointers_are_refused(env: Env, kind: str, where: s
     }
     family = {"computed": "firstseen", "detector": "ela", "observed": None}[kind]
     strength = {"computed": 20.0, "detector": 3.0, "observed": 3.0}[kind]
-    with pytest.raises((OriginRuleError, ComputedSourceError)) as caught:
+    with pytest.raises((OriginRuleError, ComputedSourceError, DetectorRuleError)) as caught:
         add_evidence(load_board(env.run), env.run,
                      spec(kind=kind, family=family, strength=strength, file=env.timeline,
                           pointer=pointers[where], origin="domain:site-a.com"))  # fmt: skip
-    if where != "out_of_range":
+    if kind == "detector":
+        # M4-07: the schema declares no detector families, so the item is refused first.
+        assert isinstance(caught.value, DetectorRuleError)
+        assert caught.value.violation == "FAMILY_UNDECLARED", caught.value.message
+    elif where != "out_of_range":
         assert isinstance(caught.value, OriginRuleError)
         assert caught.value.violation == "ORIGIN_UNRESOLVED", caught.value.message
     assert load_board(env.run).evidence == []

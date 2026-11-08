@@ -413,7 +413,7 @@ def test_context_carries_target_and_claim_value(run: RunDir) -> None:
         return frozenset()
 
     register_gate(TEST_SCHEMA, record)
-    add(run, target="C2", direction="supports", kind="detector", family="ela")
+    add(run, target="C2", direction="supports", kind="detector", family="pixel-stats")
     add(run, target="C1")
     add(run, target="H:authentic", direction="supports")
     on_c2, on_c1, on_hypothesis = seen

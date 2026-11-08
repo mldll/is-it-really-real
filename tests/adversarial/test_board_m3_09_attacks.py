@@ -30,6 +30,7 @@ from typing import Any
 import pytest
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
+    DetectorRuleError,
     EvidenceSpec,
     MergeSourceError,
     OriginRuleError,
@@ -365,8 +366,8 @@ def test_typed_outside_origin_on_a_fetched_page_is_refused(run: RunDir) -> None:
     rel = record_fetched_text(run, "https://x.com/someone/status/1", PAGE)
     refused(run, "ORIGIN_MISMATCH", file=rel, origin="account:x/someone")
     refused(run, "ORIGIN_MISMATCH", file=rel, origin="domain:twitter.com")
-    refused(run, "ORIGIN_MISMATCH", file=rel, kind="detector", quote=None, family="ela",
-            origin="service:hive")  # fmt: skip
+    refused(run, "ORIGIN_MISMATCH", file=rel, kind="detector", quote=None,
+            family="pixel-stats", origin="service:hive")  # fmt: skip
 
 
 def test_aliases_of_a_fetched_file_are_refused_or_canonical(run: RunDir) -> None:
@@ -415,8 +416,13 @@ def test_a_copy_of_a_fetch_output_cannot_carry_a_typed_origin(run: RunDir, bom: 
     copy.write_bytes(bom + (run.path / fetch).read_bytes())
     refused(run, "ORIGIN_UNRESOLVED", file="notes/fetch.txt", kind="observed", quote=None,
             strength=2.0, origin="agent")  # fmt: skip
-    refused(run, "ORIGIN_UNRESOLVED", file="notes/fetch.txt", kind="detector", quote=None,
-            strength=2.0, family="ela", origin="domain:example.org")  # fmt: skip
+    # M4-07: irr.fetch/1 declares no detector families, so a detector item citing even a copy
+    # of it is refused before its origin is looked at.
+    with pytest.raises(DetectorRuleError) as caught:
+        add_evidence(load_board(run), run,
+                     spec(file="notes/fetch.txt", kind="detector", quote=None, strength=2.0,
+                          family="pixel-stats", origin="domain:example.org"))  # fmt: skip
+    assert caught.value.violation == "FAMILY_UNDECLARED"
 
 
 def test_a_fetch_item_resolves_only_at_an_item_pointer(run: RunDir) -> None:

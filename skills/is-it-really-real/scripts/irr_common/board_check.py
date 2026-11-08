@@ -27,9 +27,11 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from irr_common.board_evidence import (
     CitedFileError,
     ComputedSourceError,
+    DetectorRuleError,
     OriginRuleError,
     check_board_output,
     check_computed_source,
+    check_detector_rules,
     check_item_origin,
     check_merge_source,
     check_pointer,
@@ -75,6 +77,8 @@ ViolationCode = Literal[
     "READ_NOT_FETCHED",
     "ORIGIN_UNRESOLVED",
     "GATES_CHANGED",
+    "DETECTOR_ONLY",
+    "DETECTOR_TARGET",
 ]
 WarningCode = Literal[
     "CLAIM_UNTESTED",
@@ -103,7 +107,11 @@ class CheckIssue(BaseModel):
     origins), `READ_NOT_FETCHED` (a `read` item cites neither a fetched `.txt` nor an allowed
     recorded output), `ORIGIN_UNRESOLVED` (the cited object or fetched file gives no origin),
     `GATES_CHANGED` (a merge file reached through a link is `FILE_OUTSIDE_RUN` without an evidence
-    ID). Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`, `INTEGRITY_CONFLICT`,
+    ID), `DETECTOR_ONLY` (another kind cites a detector-only schema), `DETECTOR_TARGET`
+    (detector output for another target or direction; ADR-0021); `FAMILY_UNDECLARED` also
+    reports a detector family on another kind and a `detector` item naming an undeclared
+    detector family. Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`,
+    `INTEGRITY_CONFLICT`,
     `STRENGTH_CLAMPED`, `PREDICATE_ERROR` (the item's gate tags are unknown: the verdict is
     `UNVERIFIED`, ADR-0012; also an item that had a predicate error when added and whose cited
     output no longer traces, ADR-0015 section 7), `UNTRACED_ENVELOPE` (an envelope of a schema with
@@ -216,6 +224,17 @@ def _check_evidence(
         check_board_output(schema, canonical)
     except BadInputError as err:
         issues.append(_violation("BOARD_OUTPUT_CITED", eid, err.message))
+    try:
+        check_detector_rules(
+            kind=item.kind,
+            family=item.family,
+            target=item.target,
+            direction=item.direction,
+            schema=schema,
+            canonical=canonical,
+        )
+    except DetectorRuleError as err:
+        issues.append(_violation(err.violation, eid, err.message))
     try:
         expected = required_origin(
             run,

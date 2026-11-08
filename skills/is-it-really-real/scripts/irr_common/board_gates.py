@@ -50,7 +50,16 @@ from types import MappingProxyType
 from typing import Any
 
 from irr_common import outputs
-from irr_common.board_model import FAMILY_MAX, FAMILY_RE, Board, ClaimValue, Evidence, GateTag
+from irr_common.board_model import (
+    AI_DETECTOR_PREFIX,
+    DETECTOR_FAMILIES,
+    FAMILY_MAX,
+    FAMILY_RE,
+    Board,
+    ClaimValue,
+    Evidence,
+    GateTag,
+)
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import SCHEMA_RE, parse_any_envelope
 from irr_common.jsonpointer import PointerError, resolve_pointer
@@ -59,22 +68,30 @@ from irr_common.rundir import RunDir
 
 __all__ = [
     "READ_REFUSED_SCHEMAS",
+    "SUBJECT_SIDE_PATHS",
     "TEST_SCHEMA_PREFIX",
     "GateContext",
     "GateEvaluation",
     "GatePredicate",
     "GatePredicateError",
     "GateTag",
+    "all_registered_schemas",
     "clear_gates_for_tests",
     "compute_gate_tags",
+    "declared_detector_families",
     "declared_families",
     "declared_origin",
+    "detector_family_declared",
+    "detector_only",
+    "detector_target",
     "evaluate_gate_bytes",
     "evaluate_gates",
+    "forget_schema_for_tests",
     "has_origin_resolver",
     "merge_links",
     "origin_group",
     "read_citable",
+    "register_detector_families",
     "register_families",
     "register_gate",
     "register_merge_links",
@@ -83,6 +100,7 @@ __all__ = [
     "registered_schemas",
     "resolve_origin",
     "strict_gates_for_tests",
+    "subject_side_group",
     "thaw",
     "untraced_reason",
 ]
@@ -90,9 +108,36 @@ __all__ = [
 TEST_SCHEMA_PREFIX = "irr.test/"
 # ADR-0015 section 2: their strings are URLs the agent chose, engine reports or page excerpts,
 # so a quote of them would give an agent-chosen string an outside origin.
+# ADR-0021 section 2: the forensic, watermark and plugin records hold statuses, rule names and
+# plugin text, not facts stated by a source (the names are fixed before the schemas exist).
 READ_REFUSED_SCHEMAS = frozenset(
-    {"irr.revsearch/1", "irr.fetch/1", "irr.match/1", "irr.firstseen/1"}
+    {
+        "irr.revsearch/1",
+        "irr.fetch/1",
+        "irr.match/1",
+        "irr.firstseen/1",
+        "irr.forensics/1",
+        "irr.aigen/1",
+        "irr.detectors/1",
+    }
 )
+FORENSICS_SCHEMA = "irr.forensics/1"
+DETECTORS_SCHEMA = "irr.detectors/1"
+# ADR-0021 section 2: files the run holds about the subject itself, by run-relative directory
+# (compared case-insensitively), and the group their `detector` items count in. Their derived
+# origin is `subject` (EVIDENCE-RULES section 5, derived-origin step 4).
+SUBJECT_SIDE_PATHS: tuple[tuple[str, str], ...] = (
+    ("input/", "irr.intake/1"),
+    ("intake/thumbs/", "irr.intake/1"),
+    ("intake/keyframes/", "irr.intake/1"),
+    ("search/upload/", "irr.intake/1"),
+    ("forensics/maps/", "irr.forensics/1"),
+    ("aigen/plugin-input/", "irr.aigen/1"),
+)
+# ADR-0021 sections 3 and 7: where detector output may point (target, direction).
+FORENSIC_TARGET = "H:manipulated"
+AI_DETECTOR_TARGET = "H:ai_generated"
+_DETECTOR_FAMILY_RE = r"^(?:[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*:\*)$"
 
 
 @dataclass(frozen=True)
@@ -150,6 +195,7 @@ class GatePredicateError(TypeError):
 
 _REGISTRY: dict[str, list[GatePredicate]] = {}
 _FAMILIES: dict[str, frozenset[str]] = {}
+_DETECTOR_FAMILIES: dict[str, frozenset[str]] = {}
 # schema -> (origin its evidence must carry, schema whose group it counts in)
 _ORIGINS: dict[str, tuple[str, str]] = {}
 # schema -> (resolver, schema whose group its items count in)
@@ -205,6 +251,86 @@ def declared_families(schema: str) -> frozenset[str] | None:
     if schema in _FAMILIES:
         return _FAMILIES[schema]
     return None if schema.startswith(TEST_SCHEMA_PREFIX) else frozenset()
+
+
+def register_detector_families(schema: str, families: Iterable[str]) -> None:
+    """Declare the detector families output schema `schema` measures (ADR-0021 section 2).
+
+    A `detector` item citing an envelope of a production schema must name one of them
+    (EVIDENCE-RULES section 3); an entry ending in `:*` (`ai-detector:*`) admits every family
+    with that prefix and a non-empty name. A schema with detector families and no `computed`
+    families is detector-only (`detector_only`). A new declaration replaces the previous one.
+    Raises ValueError for a schema that is not an `irr` schema name or a malformed family.
+    """
+    _check_schema(schema)
+    declared = frozenset(families)
+    for family in sorted(declared):
+        if len(family) > FAMILY_MAX or not re.fullmatch(_DETECTOR_FAMILY_RE, family):
+            raise ValueError(f"invalid detector family {family!r} for {schema}")
+    _DETECTOR_FAMILIES[schema] = declared
+
+
+def declared_detector_families(schema: str) -> frozenset[str] | None:
+    """The detector families declared for `schema`; None means any (test schemas only).
+
+    A production schema without a declaration has none, so it cannot be cited as `detector`.
+    """
+    importlib.import_module("irr_common.gates")
+    if schema in _DETECTOR_FAMILIES:
+        return _DETECTOR_FAMILIES[schema]
+    return None if schema.startswith(TEST_SCHEMA_PREFIX) else frozenset()
+
+
+def detector_family_declared(declared: frozenset[str] | None, family: str | None) -> bool:
+    """Whether `family` is one of `declared` (None: any): listed, or matching a `<prefix>:*`
+    entry with a non-empty name after the prefix."""
+    if declared is None:
+        return True
+    if family is None:
+        return False
+    if family in declared:
+        return True
+    return any(
+        p.endswith(":*") and family.startswith(p[:-1]) and len(family) > len(p) - 1
+        for p in declared
+    )
+
+
+def detector_only(schema: str) -> bool:
+    """Whether `schema` declares detector families and no `computed` families: it can be cited
+    only by `detector` items (ADR-0021 section 2, `DETECTOR_ONLY`)."""
+    importlib.import_module("irr_common.gates")
+    return bool(_DETECTOR_FAMILIES.get(schema)) and not _FAMILIES.get(schema)
+
+
+def subject_side_group(path: str) -> str | None:
+    """The group (a schema name) of a run file about the subject itself (`SUBJECT_SIDE_PATHS`),
+    or None. `path` is run-relative; directories compare case-insensitively."""
+    folded = path.casefold()
+    for prefix, group in SUBJECT_SIDE_PATHS:
+        if folded.startswith(prefix):
+            return group
+    return None
+
+
+def detector_target(kind: str, family: str | None, schema: str | None, path: str) -> str | None:
+    """The only target (always supported) an item may have when it carries detector output
+    (ADR-0021 sections 3 and 7): `H:manipulated` for a forensic family, or a `detector` item
+    citing `irr.forensics/1` or a file under `forensics/maps/`; `H:ai_generated` for an
+    `ai-detector:*` family, or a `detector` item citing `irr.detectors/1` or a file under
+    `aigen/plugin-input/`. None for any other item."""
+    folded = path.casefold()
+    if family in DETECTOR_FAMILIES:
+        return FORENSIC_TARGET
+    if family is not None and family.startswith(AI_DETECTOR_PREFIX):
+        return AI_DETECTOR_TARGET
+    if kind != "detector":
+        return None
+    if schema == FORENSICS_SCHEMA or folded.startswith("forensics/maps/"):
+        return FORENSIC_TARGET
+    if schema == DETECTORS_SCHEMA or folded.startswith("aigen/plugin-input/"):
+        return AI_DETECTOR_TARGET
+    return None
 
 
 def register_origin(schema: str, origin: str, *, group: str | None = None) -> None:
@@ -283,6 +409,24 @@ def has_origin_resolver(schema: str) -> bool:
     return schema in _RESOLVERS
 
 
+def all_registered_schemas() -> list[str]:
+    """Every schema with any registration (predicates, families, detector families, origin,
+    resolver, merge links), production modules loaded, sorted (for the B-094 repository test:
+    each production schema has a declared origin or a resolver)."""
+    importlib.import_module("irr_common.gates")
+    registries: tuple[Mapping[str, Any], ...] = (
+        _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS
+    )  # fmt: skip
+    return sorted({schema for registry in registries for schema in registry})
+
+
+def forget_schema_for_tests(schema: str) -> None:
+    """Remove every registration of `schema` (tests only): for a test that registers a
+    production-like schema (`clear_gates_for_tests` removes only `irr.test/*`)."""
+    for registry in (_REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS):
+        registry.pop(schema, None)
+
+
 def read_citable(schema: str) -> bool:
     """Whether a `read` item may quote a recorded output of `schema` (ADR-0015 section 2): not
     the board's own schemas, nor `READ_REFUSED_SCHEMAS`."""
@@ -351,8 +495,8 @@ def merge_links(
 
 
 def clear_gates_for_tests() -> None:
-    """Remove every predicate, family, origin, resolver and merge linker declared for a test
-    schema (`irr.test/<n>`).
+    """Remove every predicate, family, detector family, origin, resolver and merge linker
+    declared for a test schema (`irr.test/<n>`).
 
     Tests only. Production declarations stay registered, so tests that clean up do not disturb
     others.
@@ -360,6 +504,7 @@ def clear_gates_for_tests() -> None:
     registries: tuple[dict[str, Any], ...] = (
         _REGISTRY,
         _FAMILIES,
+        _DETECTOR_FAMILIES,
         _ORIGINS,
         _RESOLVERS,
         _MERGE_LINKS,
