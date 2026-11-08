@@ -50,6 +50,7 @@ from irr_common.board_gates import (
     GateContext,
     GateTag,
     clear_gates_for_tests,
+    detector_targets,
     register_gate,
     register_origin,
     register_origin_resolver,
@@ -117,9 +118,19 @@ C = GateTag
 CONTRA_TAGS = frozenset({C.EARLIER_COPY, C.CONTEXT_CONTRA, C.FACTCHECK_MATCH})
 # 8.1 step 1: the tags the conflict check reads on items of every kind, wherever they are.
 CONFLICT_TAGS = frozenset(
-    {C.C2PA_CAPTURE, C.ORIGIN_TRACED, C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.LOCAL_EDIT}
+    {
+        C.C2PA_CAPTURE,
+        C.ORIGIN_TRACED,
+        C.C2PA_AI,
+        C.ORIGIN_AI,
+        C.META_AI,
+        C.WATERMARK_AI,
+        C.LOCAL_EDIT,
+    }
 )
-AI_TAGS = frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI})
+AI_TAGS = frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI})
+# 8.1 step 2: the AI tags that decide only with an outside corroboration (ADR-0021 section 6).
+CORROBORATED_TAGS = frozenset({C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI})
 OUTSIDE = ("domain:", "account:", "service:")
 
 
@@ -132,7 +143,7 @@ def shows_conflict(shown: frozenset[GateTag]) -> bool:
 
 # Section 8: the tags a supporting gate item for each hypothesis can satisfy a gate with.
 SUPPORT_GATES: Mapping[str, frozenset[GateTag]] = {
-    "H:ai_generated": frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI}),
+    "H:ai_generated": frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI}),
     "H:manipulated": frozenset({C.LOCAL_EDIT, C.C2PA_AI_EDIT}),  # C2PA_AI_EDIT: ADR-0017
     "H:authentic": frozenset({C.C2PA_CAPTURE, C.ORIGIN_TRACED}),
 }
@@ -259,6 +270,13 @@ def cited_file(
     return path, None, envelope({"n": number, "tags": shown, "text": QUOTE})
 
 
+def detector_place(family: str | None) -> tuple[str, Direction] | None:
+    """The only (target, direction) an item of a detector family may have (ADR-0021 sections 3
+    and 7): generated items keep to it, as intake would refuse anything else."""
+    targets = detector_targets("detector", family, None, "")
+    return None if not targets else (min(targets), "supports")
+
+
 def make_item(
     number: int,
     target: str,
@@ -274,6 +292,9 @@ def make_item(
 ) -> Cited:
     if family is None and kind in ("computed", "detector"):
         family = "match"
+    place = detector_place(family)
+    if place is not None:
+        target, direction = place
     if form == "subject":
         origin = "subject"  # the schema's declared origin (section 5)
     elif form == "text":  # a fetched page: its origin is derived from the final URL (ADR-0015)
@@ -501,6 +522,9 @@ def recast(cited: Cited, number: int | None = None, **fields: Any) -> Cited:
     data.update(fields)
     if number is not None:
         data["id"] = f"E{number}"
+    place = detector_place(data["family"])
+    if place is not None:
+        data["target"], data["direction"] = place
     if data["kind"] != "read":
         data["quote"] = None
     elif data["quote"] is None:
@@ -1336,7 +1360,9 @@ def test_I9_tags_depend_only_on_file_pointer_and_target_claim(
         direction=data.draw(DIRECTIONS),
         strength=data.draw(STRENGTHS[kind]),
         origin=data.draw(ANY_ORIGIN),
-        family=data.draw(FAMILIES[kind]),
+        # A detector family fixes the target (ADR-0021), and tags may depend on the target:
+        # vary the family only among those that leave it where it is.
+        family=data.draw(FAMILIES[kind].filter(lambda f: detector_place(f) is None)),
         why=data.draw(st.text(alphabet="abc XYZ.,!", min_size=1, max_size=40).filter(str.strip)),
     )
     target = cited.evidence.target
@@ -1448,16 +1474,16 @@ def test_I11_tags_off_gate_items_satisfy_no_gate(scenario: Scenario) -> None:
     assert outcome(derive_verdict(board, only_gates)) == outcome(derive_verdict(board, tags))
 
 
-# --- I15: ORIGIN_AI and META_AI decide AI_GENERATED only with an outside corroboration ------
+# --- I15: ORIGIN_AI, META_AI and WATERMARK_AI need an outside corroboration ----------------
 
 
 @EXAMPLES
 @given(scenarios())
 def test_I15_corroborated_tags_need_an_outside_corroboration(scenario: Scenario) -> None:
-    """I15 (ADR-0016 section 3, ADR-0015 section 6): AI_GENERATED rests on C2PA_AI on a
-    supporting gate item for H:ai_generated, or on ORIGIN_AI or META_AI corroborated by a
-    supporting gate item whose counted origin is outside (domain:, account:, service:) and
-    differs from that of every ORIGIN_AI and META_AI item."""
+    """I15 (ADR-0016 section 3, ADR-0015 section 6, ADR-0021 section 6): AI_GENERATED rests on
+    C2PA_AI on a supporting gate item for H:ai_generated, or on ORIGIN_AI, META_AI or
+    WATERMARK_AI corroborated by a supporting gate item whose counted origin is outside
+    (domain:, account:, service:) and differs from that of every item carrying one of them."""
     board = scenario.board()
     tags = recomputed_tags(board, scenario.items)
     report = derive_verdict(board, tags)
@@ -1474,11 +1500,10 @@ def test_I15_corroborated_tags_need_an_outside_corroboration(scenario: Scenario)
     ]
     if any(C.C2PA_AI in tags[e.id] for e in gate):
         return
-    weak = [e for e in gate if tags[e.id] & {C.ORIGIN_AI, C.META_AI}]
-    # Every item carrying ORIGIN_AI or META_AI excludes its origin, gate item or not.
-    weak_origins = {
-        canon[e.origin] for e in board.evidence if tags[e.id] & {C.ORIGIN_AI, C.META_AI}
-    }
+    weak = [e for e in gate if tags[e.id] & CORROBORATED_TAGS]
+    # Every item carrying ORIGIN_AI, META_AI or WATERMARK_AI excludes its origin, gate item or
+    # not.
+    weak_origins = {canon[e.origin] for e in board.evidence if tags[e.id] & CORROBORATED_TAGS}
     assert weak, report.deciding_gates
     assert any(
         canon[e.origin] not in weak_origins and canon[e.origin].startswith(OUTSIDE) for e in gate

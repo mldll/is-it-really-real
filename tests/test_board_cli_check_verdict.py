@@ -597,7 +597,7 @@ def test_weak_only_counts_strength_one_as_weak(
     add_read(run, capsys, target="C1", strength=1)
     add_read(run, capsys, target="C2", strength=2)  # a gate item: not weak
     add(run, capsys, target="H:ai_generated", direction="supports", kind="detector",
-        family="ela", strength=3, file="crops/c1.png")  # fmt: skip
+        family="ai-detector:x", strength=3, file="crops/c1.png")  # fmt: skip
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == 0
     weak = [i["message"] for i in issues(out)["WEAK_ONLY"]]
@@ -770,7 +770,7 @@ def test_scenario_weak_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     add(run, capsys, target="H:authentic", direction="supports", kind="observed", strength=3,
         file="crops/c1.png", origin="agent")  # fmt: skip
     add(run, capsys, target="H:authentic", direction="supports", kind="detector", strength=3,
-        family="ela", file="intake/i.json")  # fmt: skip
+        family="pixel-stats", file="intake/i.json")  # fmt: skip
     add(run, capsys, target="C1", direction="supports", kind="inferred", strength=2,
         file="crops/c1.png", origin="agent")  # fmt: skip
     code, out, _ = cli(["check", "--run", str(run.path)], capsys)

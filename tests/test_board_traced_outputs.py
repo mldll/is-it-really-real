@@ -243,7 +243,7 @@ def test_a_production_schema_without_declared_families_cannot_be_cited_as_comput
 ) -> None:
     write_test_output(run, "out/f.json", {}, schema="irr.forensics/1")
     with pytest.raises(BadInputError, match="declares no families"):
-        add(run, file="out/f.json", family="ela")
+        add(run, file="out/f.json", family="pixel-stats")
 
 
 def test_declared_families_api() -> None:
@@ -490,10 +490,10 @@ def test_computed_and_detector_of_one_family_are_one_group_without_declared_orig
     whatever file either cites (reviewer finding: ln 20 + ln 3 under a per-file key)."""
     write_test_output(run, "out/a.json", {"tags": []})
     write_test_output(run, "out/d.json", {"tags": []})
-    add(run, family="ela")
-    add(run, kind="detector", strength=3.0, family="ela", file="out/d.json")
+    add(run, family="pixel-stats")
+    add(run, kind="detector", strength=3.0, family="pixel-stats", file="out/d.json")
     score = score_targets(load_board(run))["C1"]
-    assert [g.family_or_kind for g in score.groups] == ["ela"]
+    assert [g.family_or_kind for g in score.groups] == ["pixel-stats"]
     assert math.isclose(score.score, math.log(20.0))
 
 

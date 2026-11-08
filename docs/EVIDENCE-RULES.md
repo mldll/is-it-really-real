@@ -43,8 +43,8 @@ never "Why did X happen on 2026-03-01?" (false-premise framing).
 | `cited_schema` | auto | schema of the cited file when it is an `irr` envelope (of any run, under any file name, with or without a UTF-8 BOM), else none; a cited file over 16 MiB that starts like JSON is refused (exit 4); recorded when added, re-checked by `check`; decides the item's group and declared origin (section 5) |
 | `pointer` | if JSON | RFC 6901 JSON pointer into `file` when the evidence refers to one object in a JSON output; must resolve |
 | `quote` | if `read` | verbatim text, at least 8 letters or digits after normalisation (section 4), that must occur in `file` |
-| `origin` | yes | normalised origin key (section 5); derived by the board where the rules fix it (section 5: a declared origin, a resolved origin, a fetched file's domain, `agent` for `observed` and `inferred`), and then filled in when the agent gives none; a given origin must equal it |
-| `family` | if `detector` or `computed` | method family, e.g. `c2pa`, `exif`, `match`, `wayback`, `weather`, `ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:<name>`; for `computed`, one of the families the cited schema declares (section 7) |
+| `origin` | yes | normalised origin key (section 5); derived by the board where the rules fix it (section 5: a declared origin, a resolved origin, a fetched file's domain, `subject` for a `detector` item on a file about the subject, `agent` for `observed` and `inferred`), and then filled in when the agent gives none; a given origin must equal it |
+| `family` | if `detector` or `computed` | method family, e.g. `c2pa`, `exif`, `match`, `wayback`, `weather`, `watermark`, `ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:<name>`; for `computed`, one of the families the cited schema declares (section 7). The **detector families** `ela`, `noise`, `jpeg-dq`, `copy-move` and `ai-detector:<name>` are detector output: only kind `detector` may name them, whatever the cited file (section 4). A `detector` item citing an envelope of a production schema names one of the detector families that schema declares; an `irr.test/*` schema without a declaration accepts any (section 7) |
 | `why` | yes | at most 500 characters, plain statement of what the evidence shows |
 | `gate_tags` | auto | computed from `file` + `pointer` by registered predicates (section 7) |
 | `predicate_error_at_add` | auto | whether a predicate failed on the item when it was added (8.3 step 0); false on boards written before M3-09 |
@@ -56,7 +56,12 @@ that is not a finite number >= 1.0, a `computed` item that does not cite a trace
 (section 5), an item of any kind whose origin is not the one the rules derive (section 5), an
 item citing an object of a schema with an origin resolver at a pointer the resolver does not
 resolve (section 5), a `read` item that cites neither a fetched `.txt` nor an allowed recorded
-output (section 4), an item of any kind citing one of the board's own outputs (section 4).
+output (section 4), or that quotes a recorded output of a production schema declaring neither an
+origin nor a resolver (B-094, section 5), an item of any kind citing one of the board's own
+outputs (section 4), a detector family on another kind than `detector` (section 4), a `detector`
+item naming a detector family its cited schema does not declare (section 7), an item of another
+kind citing a detector-only schema (section 5), detector output for another target or direction
+than its own (section 4).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
 kept as `strength_requested`.
@@ -73,6 +78,24 @@ kept as `strength_requested`.
 
 Additional cap: the **sum of contributions of all `detector` items to one target** is at most
 ln(5) in each direction.
+
+**Detector families** (ADR-0021 section 2, B-039): the forensic families `ela`, `noise`,
+`jpeg-dq` and `copy-move`, like `ai-detector:<name>`, are detector output wherever they are used,
+also on `irr.test/*` schemas and on files that are not envelopes: an item of another kind
+naming one is refused at add time (exit 2, `family <f> is detector output: use --kind
+detector`) and reported by `check` (`FAMILY_UNDECLARED`). So no forensic measurement can be
+filed as `computed` (cap 20, outside the detector cap).
+
+**Detector targets** (ADR-0021 sections 3 and 7): detector output supports only its own
+hypothesis. An item of a forensic family, or a `detector` item citing `irr.forensics/1` or a
+file under `forensics/maps/`, must have target `H:manipulated` and direction `supports`; an item
+of an `ai-detector:*` family, or a `detector` item citing `irr.detectors/1` or a file under
+`aigen/plugin-input/`, must have target `H:ai_generated` and direction `supports`. The family
+and the cited file are judged separately: an item they place on both hypotheses (an
+`ai-detector:*` family on a forensic map, a forensic family on a plugin copy) can support
+neither. Any other target or direction is refused at add time (exit 2) and reported by `check`
+(`DETECTOR_TARGET`): an absent signal is never evidence for another target, so no detector can
+contradict `H:authentic` or support it.
 
 A `computed` item cites a **traced output** (ADR-0011): an `irr` output envelope of this run that
 a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`, latest line for
@@ -91,7 +114,10 @@ A `read` item cites one of (ADR-0015 section 2):
   the file's current sha256 (`result.items[*].text` or `body`); or
 - a **recorded output** (`.json`) of this run, quoted inside one string value of its `result`,
   except the board's own schemas and `irr.revsearch/1`, `irr.fetch/1`, `irr.match/1` and
-  `irr.firstseen/1`: their strings are URLs the agent chose, engine reports or excerpts of pages.
+  `irr.firstseen/1` (their strings are URLs the agent chose, engine reports or excerpts of
+  pages), and `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1` (statuses, rule names and
+  plugin text, not facts stated by a source; ADR-0021 section 2). A production schema that
+  declares neither an origin nor a resolver cannot be quoted either (B-094, section 5).
 
 Anything else is refused at add time (exit 2) and reported by `check` as `READ_NOT_FETCHED`: a
 `.txt` the agent wrote, an edited or wrapped copy of an output, a page saved by hand. A text the
@@ -136,10 +162,27 @@ value.
      fetch item that lists it (`ORIGIN_UNRESOLVED` without a registrable domain). Social
      platforms count as one origin per registrable domain (`domain:x.com`), never per account;
      a page from the Wayback Machine is `domain:archive.org`;
-  4. for `observed` and `inferred` items, `agent`.
+  4. for a `detector` item citing a file that is not an envelope but lies under one of these
+     run directories (compared case-insensitively on the run-relative path), a file the run
+     holds about the subject itself, `subject` (ADR-0021 section 2):
 
-  Otherwise (a `read` item quoting a recorded output of a schema without either, a `detector`
-  item on a file without a derived origin) the agent names the origin.
+     | Path | Group label |
+     |---|---|
+     | `input/` (subject files), `intake/thumbs/`, `intake/keyframes/`, `search/upload/` | `schema:irr.intake/1` |
+     | `forensics/maps/` | `schema:irr.forensics/1` |
+     | `aigen/plugin-input/` | `schema:irr.aigen/1` |
+
+     So a map counts in its record's group, not as a second measurement. This is a consistency
+     rule, not a cap: a copy of such a file placed elsewhere in the run escapes it and is still
+     bounded by the detector cap (ln 5);
+  5. for `observed` and `inferred` items, `agent`.
+
+  Otherwise (a `read` item quoting a recorded output of an `irr.test/*` schema without either, a
+  `detector` item on another file without a derived origin) the agent names the origin. A `read`
+  item quoting a recorded output of a production schema that declares neither an origin nor a
+  resolver is refused (`READ_NOT_FETCHED`, B-094): every production schema declares one (a
+  repository test checks every registered schema and every script's `SCHEMA`; the board's own
+  schemas and `irr.doctor/1`, which is never written into a run, are not evidence).
 - `board.py origins merge --into A --from B --file F --pointer P --why ...` declares that B
   copies A. It must cite one object of a recorded output of this run whose registered **merge
   links** include the pair `{A, B}` (`register_merge_links`, ADR-0015 section 5): an
@@ -153,9 +196,20 @@ value.
   evidence carries (`register_origin`; ADR-0011: `subject` for `irr.intake/1` and
   `irr.keyframes/1`, registered in `irr_common/gates/`; `irr.keyframes/1` counts in the
   `irr.intake/1` group and declares no families, so only intake records can be cited as
-  `computed`, with family `c2pa`, `metadata` or `jpeg`). An
+  `computed`, with family `c2pa`, `metadata` or `jpeg`). The M4 schemas, registered by their
+  tasks (ADR-0021 section 1): `irr.forensics/1` declares `subject` in its own group, detector
+  families `ela`, `noise`, `jpeg-dq`, `copy-move` and no `computed` families; `irr.aigen/1`
+  declares `subject`, `computed` family `watermark` and no detector families; `irr.detectors/1`
+  declares `subject` in the `irr.aigen/1` group, detector families `ai-detector:*` (any name) and
+  no `computed` families. An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
+- **Detector-only schemas** (ADR-0021 section 2): a schema that declares detector families and
+  no `computed` families (`irr.forensics/1`, `irr.detectors/1`) can be cited only by `detector`
+  items; `computed`, `read`, `observed` and `inferred` items citing it are refused at add time
+  (exit 2) and reported by `check` (`DETECTOR_ONLY`). Otherwise a `read` item quoting a string of
+  such a record would join the record's group as non-detector evidence at strength 10, which the
+  detector cap does not reduce (invariant I3).
 - **Grouping:** items with the same `(target, direction, counted origin, label)` form one
   group, where the counted origin is the canonical origin (after merges) of a supporting item
   and the item's own origin of a contradicting one. Only the group's **maximum** strength
@@ -166,7 +220,10 @@ value.
     ADR-0018): everything
     measured on the subject by one schema, or about one source by schemas of one group, counts
     once per target, direction and origin, however and wherever it is cited (ADR-0011
-    decision 5, ADR-0015 section 3, B-065);
+    decision 5, ADR-0015 section 3, B-065); also a `detector` item on a file about the subject
+    (derived-origin step 4), with that path's group (`irr.forensics/1` and `irr.detectors/1`
+    count in their own and the `irr.aigen/1` group, so the four forensic methods of one record
+    are one group, and the watermark checks and detector plugins of one subject another);
   - otherwise the family for `computed` and `detector` items and the kind for `read`,
     `observed` and `inferred` items: one origin counts once per method.
 
@@ -213,8 +270,14 @@ one tag and lose the tag that conflicts with it; the item has a **predicate erro
 
 Next to its predicates, each output schema declares the method families it measures
 (`register_families`); a `computed` item must name one, and a schema without declared families
-cannot be cited as `computed`. Test schemas (`irr.test/*`) without a declaration accept any
-family and origin.
+cannot be cited as `computed`. It also declares the detector families it measures
+(`register_detector_families`; an entry is a family in canonical spelling, also one
+`ai-detector:<name>`, or `ai-detector:*`, which admits every AI detector name): a `detector` item citing an envelope of a production
+schema must name one (refused at add time, `FAMILY_UNDECLARED` in `check`), and a production
+schema without detector families cannot be cited as `detector`. Test schemas (`irr.test/*`)
+without a declaration accept any family, detector family and origin. The forensic schema
+`irr.forensics/1` produces no gate tags (ADR-0021 section 3): its methods count only as capped
+`detector` evidence for `H:manipulated`.
 
 A tag records what the cited file shows. Whether it counts for a status is decided by section 8:
 only tags on **gate items** satisfy a gate (section 8.0).
@@ -230,6 +293,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag | M3 |
 | `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; no `ORIGIN_AI` rule matched on it; and the record shows no later edit (an `edited` candidate with an `archived_at` and no `NEAR_DUP` candidate archived earlier, read from the record whatever the lookups' status; ADR-0018) | M3 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
+| `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
 
@@ -293,10 +357,10 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
 
    | Capture side | Against |
    |---|---|
-   | `C2PA_CAPTURE` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `LOCAL_EDIT` |
-   | `ORIGIN_TRACED` | `C2PA_AI`, `ORIGIN_AI`, `META_AI` |
+   | `C2PA_CAPTURE` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `LOCAL_EDIT` |
+   | `ORIGIN_TRACED` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI` |
 
-   Unsigned AI metadata does not override a signed capture, an attributed earliest copy does
+   Unsigned AI metadata or an unsigned watermark does not override a signed capture, an attributed earliest copy does
    not override an AI tag, and an archived edited variant does not silently make a signed
    capture `MANIPULATED`: each pair stops the verdict, and the note names every pair shown
    (`conflict: <capture tag> (E<n>) and <tag> (E<m>) are shown by the cited evidence; <why>, so
@@ -304,16 +368,17 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
    - `C2PA_AI`, or
-   - `META_AI` or `ORIGIN_AI`, plus at least one other supporting gate item for
+   - `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, plus at least one other supporting gate item for
      `H:ai_generated` from an outside source, origin `domain:`, `account:` or `service:`
      (never `agent` or `subject`), whose canonical origin differs from that of every item
-     carrying `META_AI` or `ORIGIN_AI`, of any kind, target, direction or strength (ADR-0013
-     section 7, ADR-0015 section 6, ADR-0016
-     section 3). Another group of the same origin is not enough: all intake evidence has
+     carrying `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, of any kind, target, direction or
+     strength (ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3, ADR-0021 section 6).
+     Another group of the same origin is not enough: all intake and watermark evidence has
      origin `subject`, so a second reading of the file (a `read` item quoting `intake.json`,
-     another family) cannot corroborate it, nor can the agent's own note, nor the page the
-     `ORIGIN_AI` statement was read from; a fetched page or an output about another outside
-     source can. A phrase on a page can be negated or quoted, and rules cannot read context.
+     another family, the watermark of the same picture) cannot corroborate it, nor can the
+     agent's own note, nor the page the `ORIGIN_AI` statement was read from; a fetched page or
+     an output about another outside source can. A phrase on a page can be negated or quoted,
+     a watermark copied, and rules cannot read context.
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT` or `C2PA_AI_EDIT` (ADR-0017 section 4).
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -334,8 +399,8 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
 
 0. **Predicate error** on any evidence item (section 7, warning `PREDICATE_ERROR`) →
    `UNVERIFIED` with confidence `none`, whatever the statuses (ADR-0012). The item's tags are
-   unknown, and a lost `META_AI`, `ORIGIN_AI`, `LOCAL_EDIT`, `C2PA_AI_EDIT` or `EARLIER_COPY`
-   could let a
+   unknown, and a lost `META_AI`, `ORIGIN_AI`, `WATERMARK_AI`, `LOCAL_EDIT`, `C2PA_AI_EDIT` or
+   `EARLIER_COPY` could let a
    stronger verdict through. Integrity and claim statuses are still derived from the tags that
    were computed; the statuses that hold and the verdict they would give are secondary
    findings, and the report carries one note per affected item:
@@ -377,10 +442,16 @@ resolves; `read` quote no longer found; a `computed` item citing a file that is 
 envelope (`COMPUTED_NOT_OUTPUT`), or not a traced output (`OUTPUT_UNTRACED`: an envelope of
 another run, its ledger line is gone or names other bytes, its inputs no longer reach the
 subject, the ledger cannot be read, or it is one of the board's own outputs), or naming a
-family its schema no longer declares (`FAMILY_UNDECLARED`); `computed` items naming two
+family its schema no longer declares (`FAMILY_UNDECLARED`); a detector family on another kind
+than `detector`, or a `detector` item naming a detector family its cited schema does not (or no
+longer) declare (`FAMILY_UNDECLARED`, sections 4 and 7); an item of another kind citing a
+detector-only schema (`DETECTOR_ONLY`, section 5); detector output for another target or
+direction than its own (`DETECTOR_TARGET`, section 4); `computed` items naming two
 families for one output (`FAMILY_SPLIT`); a `read` item citing neither a fetched `.txt` nor an
-allowed recorded output (`READ_NOT_FETCHED`, section 4); an item whose origin is not the one the
-rules derive, declared, resolved, of a fetched file or `agent` (`ORIGIN_MISMATCH`, section 5);
+allowed recorded output, or quoting a production schema without a declared origin or resolver
+(`READ_NOT_FETCHED`, sections 4 and 5); an item whose origin is not the one the
+rules derive, declared, resolved, of a fetched file, `subject` for a `detector` item on a file
+about the subject, or `agent` (`ORIGIN_MISMATCH`, section 5);
 an item citing a schema with an origin resolver at a pointer it does not resolve, or a fetched
 file without a registrable domain (`ORIGIN_UNRESOLVED`); an item citing one of the board's own outputs
 (`BOARD_OUTPUT_CITED`); a stored cited schema that differs from the cited file's
@@ -418,8 +489,8 @@ since every such board is reachable through the CLI by not adding the item or me
 ## 10. Invariants (must be covered by tests)
 
 - **I1** Only `observed`, `inferred` and `detector` evidence can never produce a verdict other
-  than `UNVERIFIED`; its tags can still give integrity `CONFLICT` through either conflict pair
-  (8.1 step 1).
+  than `UNVERIFIED`; its tags (`WATERMARK_AI` among them) can still give integrity `CONFLICT`
+  through either conflict pair (8.1 step 1).
 - **I2** Detector-only evidence never produces `AI_GENERATED` or `MANIPULATED`.
 - **I3** Adding items to an existing group (same target, direction, counted origin and label,
   section 5) never increases that target's score beyond the group's maximum: items of one
@@ -445,13 +516,23 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength 1, or
   by items for another target or direction, never satisfy a gate (section 8.0); they count only
   for the conflict check, which reads every item for both pairs (`C2PA_CAPTURE` and
-  `ORIGIN_TRACED` against the AI tags, `C2PA_CAPTURE` against `LOCAL_EDIT`; 8.0, exception).
+  `ORIGIN_TRACED` against the AI tags `C2PA_AI`, `ORIGIN_AI`, `META_AI` and `WATERMARK_AI`,
+  `C2PA_CAPTURE` against `LOCAL_EDIT`; 8.0, exception).
 - **I12** A board with a predicate error on any item yields `UNVERIFIED` (8.3 step 0).
 - **I13** A `read` item that is accepted (and passes `check`) cites a fetched `.txt` or a
   recorded output of this run whose schema is neither the board's own nor `irr.revsearch/1`,
-  `irr.fetch/1`, `irr.match/1` or `irr.firstseen/1` (section 4).
-- **I14** An item citing a fetched file, or an object of a schema with an origin resolver,
-  carries the derived origin (section 5); a typed origin that differs is refused.
-- **I15** Without `C2PA_AI` on a supporting gate item, `ORIGIN_AI` or `META_AI` without a
-  supporting gate item of an outside canonical origin that no item carrying `ORIGIN_AI` or
-  `META_AI` has never yields `AI_GENERATED` (8.1 step 2).
+  `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1` or
+  `irr.detectors/1`, and is not a production schema without a declared origin or resolver
+  (section 4, B-094).
+- **I14** An item citing a fetched file, or an object of a schema with an origin resolver, and a
+  `detector` item citing a file about the subject (`input/`, `intake/thumbs/`,
+  `intake/keyframes/`, `search/upload/`, `forensics/maps/`, `aigen/plugin-input/`), carries the
+  derived origin (section 5); a typed origin that differs is refused.
+- **I15** Without `C2PA_AI` on a supporting gate item, `ORIGIN_AI`, `META_AI` or `WATERMARK_AI`
+  without a supporting gate item of an outside canonical origin that no item carrying one of
+  them has never yields `AI_GENERATED` (8.1 step 2).
+- **I16** An item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or citing
+  a detector-only schema, is never anything but `detector` (sections 4 and 5).
+- **I17** An item of a forensic family supports `H:manipulated` and an item of family
+  `ai-detector:*` supports `H:ai_generated`, never another target or direction, so neither can
+  contradict `H:authentic` or support it (section 4).

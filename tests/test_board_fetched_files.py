@@ -300,7 +300,7 @@ def test_observed_and_detector_items_citing_a_fetched_file_carry_its_origin(run:
     refused(run, "ORIGIN_MISMATCH", file=rel, kind="inferred", quote=None, strength=2.0,
             origin="agent")  # fmt: skip
     refused(run, "ORIGIN_MISMATCH", file=rel, kind="detector", quote=None, strength=2.0,
-            family="ela", origin="service:x")  # fmt: skip
+            family="pixel-stats", origin="service:x")  # fmt: skip
 
 
 # --- AC4: resolver schemas --------------------------------------------------------------------

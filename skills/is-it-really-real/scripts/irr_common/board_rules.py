@@ -23,7 +23,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from irr_common.board_gates import origin_group
+from irr_common.board_gates import origin_group, subject_side_group
 from irr_common.board_model import (
     HYPOTHESIS_IDS,
     Board,
@@ -155,7 +155,10 @@ def group_label(item: Evidence) -> str:
     - An item of any kind citing an envelope whose schema declares an origin (a schema that
       measures the subject, `board_gates.origin_group`) is labelled `schema:<group>`, whatever
       its kind, family, pointer or file: a `computed` and a `read` item on one `intake.json`,
-      or two intake outputs at two paths, are one group (ADR-0011 decision 5).
+      or two intake outputs at two paths, are one group (ADR-0011 decision 5). A `detector`
+      item citing a file that is not an envelope under one of the subject paths
+      (`board_gates.SUBJECT_SIDE_PATHS`) is labelled with that path's schema group: a map counts
+      in its record's group (ADR-0021 section 2).
     - Any other `computed` or `detector` item is labelled by its method family, so one origin
       counts once per method (walkthrough Q4), and a `computed` and a `detector` item of one
       family are one group. One output cannot count once per invented family: `computed` items
@@ -169,6 +172,8 @@ def group_label(item: Evidence) -> str:
     existing groups. It says which items are not independent, not what they show.
     """
     group = origin_group(item.cited_schema) if item.cited_schema is not None else None
+    if group is None and item.cited_schema is None and item.kind == "detector":
+        group = subject_side_group(item.file)  # a file about the subject (ADR-0021 section 2)
     if group is not None:
         return f"schema:{group}"
     if item.kind in FAMILY_KINDS and item.family is not None:
@@ -373,15 +378,16 @@ Confidence = Literal["high", "medium", "none"]
 # Section 8.0: only items of these kinds can satisfy a gate (the conflict check reads every kind).
 GATE_KINDS: frozenset[EvidenceKind] = frozenset({"computed", "read"})
 _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_MATCH)
-# 8.1 step 2: C2PA_AI decides alone; META_AI and ORIGIN_AI need an outside corroboration
-# (ADR-0013 section 7, ADR-0016 section 3): a phrase on a page or unsigned metadata can be
-# negated, quoted or wrong, and rules cannot read context.
+# 8.1 step 2: C2PA_AI decides alone; META_AI, ORIGIN_AI and WATERMARK_AI need an outside
+# corroboration (ADR-0013 section 7, ADR-0016 section 3, ADR-0021 section 6): a phrase on a page,
+# unsigned metadata or an unsigned watermark can be negated, quoted, copied or wrong, and rules
+# cannot read context.
 _AI_STRONG_TAGS = (GateTag.C2PA_AI,)
-_AI_CORROBORATED_TAGS = (GateTag.META_AI, GateTag.ORIGIN_AI)
+_AI_CORROBORATED_TAGS = (GateTag.META_AI, GateTag.ORIGIN_AI, GateTag.WATERMARK_AI)
 # 8.1 step 2: origins of outside sources, the only ones that corroborate (ADR-0015 section 6).
 _OUTSIDE = ("domain:", "account:", "service:")
 # 8.1 step 1: tags that conflict with C2PA_CAPTURE and ORIGIN_TRACED (ADR-0008, ADR-0016 s4).
-_CONFLICT_AI_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI, GateTag.META_AI)
+_CONFLICT_AI_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI, GateTag.META_AI, GateTag.WATERMARK_AI)
 # 8.1 step 1: the conflict pairs (capture side, tags against it, why both cannot hold).
 _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
     (
@@ -416,6 +422,7 @@ _GATE_PLACES: dict[GateTag, str] = {
     GateTag.C2PA_AI: "supporting H:ai_generated",
     GateTag.ORIGIN_AI: "supporting H:ai_generated",
     GateTag.META_AI: "supporting H:ai_generated",
+    GateTag.WATERMARK_AI: "supporting H:ai_generated",
     GateTag.LOCAL_EDIT: "supporting H:manipulated",
     GateTag.C2PA_AI_EDIT: "supporting H:manipulated",
     GateTag.ORIGIN_TRACED: "supporting H:authentic",
@@ -435,10 +442,10 @@ class GateUse(BaseModel):
 
     `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
     strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
-    `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by `META_AI`
-    and `ORIGIN_AI` only: the other supporting gate items for `H:ai_generated` from an outside
-    source whose canonical origin differs from that of every item carrying `META_AI` or
-    `ORIGIN_AI` (8.1 step 2). A gate use says which
+    `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by
+    `META_AI`, `ORIGIN_AI` and `WATERMARK_AI` only: the other supporting gate items for
+    `H:ai_generated` from an outside source whose canonical origin differs from that of every item
+    carrying one of them (8.1 step 2). A gate use says which
     files the rules relied on, not that they are right.
     """
 
@@ -599,7 +606,8 @@ def _below(status: str, view: _View, target: str) -> str:
 
 def _conflict(view: _View) -> tuple[bool, str]:
     """8.1 step 1: a conflict pair (`_CONFLICT_PAIRS`: C2PA_CAPTURE or ORIGIN_TRACED with
-    C2PA_AI, ORIGIN_AI or META_AI; C2PA_CAPTURE with LOCAL_EDIT) on any items, whatever their
+    C2PA_AI, ORIGIN_AI, META_AI or WATERMARK_AI; C2PA_CAPTURE with LOCAL_EDIT) on any items,
+    whatever their
     kind, target, direction and strength (8.0, exception; ADR-0013 section 6, ADR-0016 section
     4): tags come from the cited files, so the kind the agent chose never hides a conflict. The
     note names every pair that holds."""
@@ -624,13 +632,13 @@ def _ai_generated(view: _View) -> _Check:
     target = "H:ai_generated"
     items = view.gate_items(target, "supports")
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
-    # Corroboration (ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3): META_AI and
-    # ORIGIN_AI each need a supporting gate item from an outside source (`domain:`, `account:`
-    # or `service:`) whose canonical origin differs from that of every META_AI and ORIGIN_AI
-    # item; the subject, the agent's own notes or a second reading of the same source never
-    # count.
+    # Corroboration (ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3, ADR-0021
+    # section 6): META_AI, ORIGIN_AI and WATERMARK_AI each need a supporting gate item from an
+    # outside source (`domain:`, `account:` or `service:`) whose canonical origin differs from
+    # that of every item carrying one of them; the subject, the agent's own notes or a second
+    # reading of the same source never count.
     weak = {tag: view.carrying(items, tag) for tag in _AI_CORROBORATED_TAGS}
-    # The excluded origins are those of every item carrying META_AI or ORIGIN_AI, of any kind,
+    # The excluded origins are those of every item carrying one of them, of any kind,
     # target, direction or strength: citing the AI-statement page weakly must not let that page
     # corroborate itself (M3-10 audit).
     carriers_anywhere = [
@@ -649,9 +657,10 @@ def _ai_generated(view: _View) -> _Check:
     if not uses:
         text = (
             "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
-            "1) for H:ai_generated carrying C2PA_AI, or carrying META_AI or ORIGIN_AI with "
-            "another supporting gate item from an outside source (domain:, account: or service:) "
-            "whose canonical origin no META_AI or ORIGIN_AI item has"
+            "1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or "
+            "WATERMARK_AI with another supporting gate item from an outside source (domain:, "
+            "account: or service:) whose canonical origin no META_AI, ORIGIN_AI or WATERMARK_AI "
+            "item has"
         )
         for tag, carriers in weak.items():
             if carriers:
@@ -754,8 +763,9 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     satisfy it (or a C2PA tag) and |score| >= 2T (`ratio`, the deciding likelihood ratio,
     at least 100 or at most 1/100), else `medium`.
 
-    The items that satisfy a `META_AI` or `ORIGIN_AI` gate include its corroborating items, from
-    outside canonical origins no item carrying `META_AI` or `ORIGIN_AI` has (8.1 step 2).
+    The items that satisfy a `META_AI`, `ORIGIN_AI` or `WATERMARK_AI` gate include its
+    corroborating items, from outside canonical origins no item carrying one of them has (8.1
+    step 2).
     """
     ids = {i for use in uses for i in (*use.evidence_ids, *use.corroborated_by)}
     origins = view.origins(e for e in view.evidence if e.id in ids)
@@ -855,8 +865,8 @@ def _missing(
     if conflict:
         notes.append(
             "missing: every verdict needs the conflict resolved: C2PA_CAPTURE and ORIGIN_TRACED "
-            "cannot hold together with C2PA_AI, ORIGIN_AI or META_AI, nor C2PA_CAPTURE with "
-            "LOCAL_EDIT; check which cited file is wrong"
+            "cannot hold together with C2PA_AI, ORIGIN_AI, META_AI or WATERMARK_AI, nor "
+            "C2PA_CAPTURE with LOCAL_EDIT; check which cited file is wrong"
         )
     claims = list(view.claims.values())
     # Relevant scores as exact likelihood ratios (the order of ratios is the order of scores).

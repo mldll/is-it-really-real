@@ -24,19 +24,25 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from irr_common.board_gates import (
+    TEST_SCHEMA_PREFIX,
+    declared_detector_families,
     declared_families,
     declared_origin,
+    detector_family_declared,
+    detector_only,
+    detector_targets,
     evaluate_gate_bytes,
     has_origin_resolver,
     merge_links,
     origin_group,
     read_citable,
     resolve_origin,
+    subject_side_group,
     untraced_reason,
 )
 from irr_common.board_model import (
-    AI_DETECTOR_PREFIX,
     BOARD_FILE,
+    DETECTOR_FAMILIES,
     FAMILY_MAX,
     FAMILY_RE,
     HYPOTHESIS_IDS,
@@ -51,6 +57,7 @@ from irr_common.board_model import (
     OriginMerge,
     format_validation_error,
     is_blank,
+    is_detector_family,
     next_id,
 )
 from irr_common.board_rules import canonical_origins
@@ -68,6 +75,7 @@ __all__ = [
     "AddResult",
     "CitedFileError",
     "ComputedSourceError",
+    "DetectorRuleError",
     "EvidenceSpec",
     "MergeSourceError",
     "OriginRuleError",
@@ -76,6 +84,7 @@ __all__ = [
     "check_board_output",
     "check_computed_source",
     "check_declared_origin",
+    "check_detector_rules",
     "check_item_origin",
     "check_merge_source",
     "check_one_family",
@@ -429,6 +438,91 @@ def check_declared_origin(schema: str | None, origin: str, canonical: str) -> No
         )
 
 
+DetectorViolation = Literal["FAMILY_UNDECLARED", "DETECTOR_ONLY", "DETECTOR_TARGET"]
+
+
+class DetectorRuleError(BadInputError):
+    """An item breaks a detector rule of ADR-0021 section 2 (exit 2 at add time).
+
+    `violation` is the `board.py check` code for the same condition: `FAMILY_UNDECLARED` (a
+    detector family on another kind, or a `detector` item naming a family the cited schema does
+    not declare), `DETECTOR_ONLY` (another kind citing a detector-only schema) or
+    `DETECTOR_TARGET` (detector output for another target or direction than the one allowed).
+    """
+
+    def __init__(self, message: str, hint: str | None = None, *, violation: DetectorViolation):
+        super().__init__(message, hint)
+        self.violation = violation
+
+
+def check_detector_rules(
+    *,
+    kind: str,
+    family: str | None,
+    target: str,
+    direction: str,
+    schema: str | None,
+    canonical: str,
+) -> None:
+    """ADR-0021 sections 2, 3 and 7 (EVIDENCE-RULES sections 3-5), in this order:
+
+    1. a detector family (`ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:<name>`) only on
+       kind `detector`, whatever the cited file;
+    2. a detector-only schema (detector families, no `computed` families) only by `detector`
+       items;
+    3. a `detector` item citing an envelope names a detector family its schema declares (a
+       production schema without any cannot be cited as `detector`; an undeclared test schema
+       accepts any);
+    4. detector output supports only its own hypothesis (`board_gates.detector_targets`; an
+       item whose family and file name two hypotheses supports neither).
+
+    Raises DetectorRuleError. Passing says the item is filed as the rules require, not that the
+    detector is right.
+    """
+    if is_detector_family(family) and kind != "detector":
+        raise DetectorRuleError(
+            f"family {family} is detector output: use --kind detector",
+            hint="forensic and AI-detector families are capped as detector evidence",
+            violation="FAMILY_UNDECLARED",
+        )
+    if schema is not None and kind != "detector" and detector_only(schema):
+        raise DetectorRuleError(
+            f"{canonical} ({schema}) holds detector output only: cite it as --kind detector",
+            hint="its strings are statuses and detector text, not facts stated by a source",
+            violation="DETECTOR_ONLY",
+        )
+    if kind == "detector" and schema is not None:
+        declared = declared_detector_families(schema)
+        if not detector_family_declared(declared, family):
+            listed = ", ".join(sorted(declared or ()))
+            raise DetectorRuleError(
+                f"family {family} is not a detector family {schema} declares"
+                + (f" ({listed})" if listed else "; it declares none"),
+                hint="name the detector family of the measurement"
+                if listed
+                else f"outputs of {schema} cannot be cited as detector evidence",
+                violation="FAMILY_UNDECLARED",
+            )
+    required = detector_targets(kind, family, schema, canonical)
+    if len(required) > 1:
+        raise DetectorRuleError(
+            f"family {family} and {canonical} place this detector output on two hypotheses "
+            f"({', '.join(sorted(required))}); it can support neither",
+            hint="cite a forensic map with a forensic family, a plugin copy with "
+            "ai-detector:<name>",
+            violation="DETECTOR_TARGET",
+        )
+    if required and (target not in required or direction != "supports"):
+        (only,) = required
+        raise DetectorRuleError(
+            f"detector output ({family or canonical}) can only support {only}, not "
+            f"{direction} {target}",
+            hint=f"use --target {only} --direction supports; an absent signal is never "
+            "evidence for another target",
+            violation="DETECTOR_TARGET",
+        )
+
+
 OriginViolation = Literal["READ_NOT_FETCHED", "ORIGIN_UNRESOLVED", "ORIGIN_MISMATCH"]
 
 
@@ -486,7 +580,10 @@ def required_origin(
     resolver, applied to the object at `pointer` of a recorded output of this run (an unrecorded
     envelope, or a pointer it does not resolve, is `ORIGIN_UNRESOLVED`); for a fetched file,
     `domain:` of its fetch item's final URL (`ORIGIN_UNRESOLVED` without a registrable domain);
-    for `observed` and `inferred` items, `agent`. Raises OriginRuleError, or BadInputError for
+    for a `detector` item citing a file that is not an envelope under one of the subject paths
+    (`board_gates.SUBJECT_SIDE_PATHS`), `subject`; for `observed` and `inferred` items, `agent`.
+    A `read` item quoting a production schema with neither a declared origin nor a resolver is
+    `READ_NOT_FETCHED` (B-094). Raises OriginRuleError, or BadInputError for
     malformed fetch outputs. The origin says where the information comes from, not that it is
     true.
     """
@@ -512,6 +609,17 @@ def required_origin(
                 )
                 raise OriginRuleError(
                     f"read evidence cannot quote {canonical}: {what}",
+                    hint="quote a fetched page's .txt, or cite a measurement as computed",
+                    violation="READ_NOT_FETCHED",
+                )
+            if (
+                not schema.startswith(TEST_SCHEMA_PREFIX)
+                and declared_origin(schema) is None
+                and not has_origin_resolver(schema)
+            ):  # B-094: a quote may not borrow a typed origin from an output without one
+                raise OriginRuleError(
+                    f"read evidence cannot quote {canonical}: {schema} declares no origin and "
+                    "no origin resolver",
                     hint="quote a fetched page's .txt, or cite a measurement as computed",
                     violation="READ_NOT_FETCHED",
                 )
@@ -546,6 +654,8 @@ def required_origin(
                 violation="ORIGIN_UNRESOLVED",
             )
         return origin
+    if kind == "detector" and schema is None and subject_side_group(canonical) is not None:
+        return "subject"  # step 4: a file the run holds about the subject (ADR-0021 section 2)
     if kind in ("observed", "inferred"):
         return "agent"
     return None
@@ -678,8 +788,11 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     Checks, in order: target (an existing claim or an integrity hypothesis), `why` (1-500
     characters, not blank), strength (finite, >= 1; above the kind's cap it is clamped and the
     requested value kept), family (required for `detector` and `computed`; canonical spelling),
-    an `ai-detector:*` family only with kind `detector`, origin (`normalize_origin`, or derived
-    when not given), file (`resolve_cited_file`, read once by `read_cited_file`), the `read`
+    a detector family (`ela`, `noise`, `jpeg-dq`, `copy-move`, `ai-detector:*`) only with kind
+    `detector`, origin (`normalize_origin`, or derived
+    when not given), file (`resolve_cited_file`, read once by `read_cited_file`), the detector
+    rules (`check_detector_rules`: detector-only schemas, declared detector families, detector
+    targets), the `read`
     rule and the required origin (`required_origin`: a declared, resolved or fetched-file origin,
     or `agent` for the agent's own items; a typed origin must equal it), a `computed` item cites
     a traced output of this run with a declared family (`check_computed_source`), pointer
@@ -702,8 +815,12 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         raise BadInputError(
             f"{spec.kind} evidence needs --family", hint="e.g. match, exif, ela, c2pa, wayback"
         )
-    if family is not None and family.startswith(AI_DETECTOR_PREFIX) and spec.kind != "detector":
-        raise BadInputError(f"family {family} is detector output: use --kind detector")
+    if is_detector_family(family) and spec.kind != "detector":
+        raise BadInputError(
+            f"family {family} is detector output: use --kind detector",
+            hint=f"{', '.join(sorted(DETECTOR_FAMILIES))} and ai-detector:<name> are detector "
+            "families",
+        )
     typed_origin = normalize_origin(spec.origin) if spec.origin is not None else None
     if spec.pointer is not None:
         try:
@@ -719,6 +836,14 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     cited_schema = envelope_schema(data, canonical) if data is not None else None
     check_board_output(cited_schema, canonical)
+    check_detector_rules(
+        kind=spec.kind,
+        family=family,
+        target=spec.target,
+        direction=spec.direction,
+        schema=cited_schema,
+        canonical=canonical,
+    )
     expected = required_origin(
         run,
         kind=spec.kind,

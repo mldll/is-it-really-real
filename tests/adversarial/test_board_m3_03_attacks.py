@@ -28,6 +28,7 @@ import pytest
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
     ComputedSourceError,
+    DetectorRuleError,
     EvidenceSpec,
     MergeSourceError,
     OriginRuleError,
@@ -264,11 +265,15 @@ def test_unresolved_pointers_are_refused_for_every_kind(env: Env, kind: str, whe
     }
     family = {"computed": "match", "detector": "ela", "observed": None}[kind]
     strength = {"computed": 20.0, "detector": 3.0, "observed": 3.0}[kind]
-    with pytest.raises((OriginRuleError, ComputedSourceError)) as caught:
+    with pytest.raises((OriginRuleError, ComputedSourceError, DetectorRuleError)) as caught:
         add_evidence(load_board(env.run), env.run,
                      spec(kind=kind, family=family, strength=strength, file=env.record,
                           pointer=pointers[where], origin="domain:site-a.com"))  # fmt: skip
-    if where != "out_of_range":
+    if kind == "detector":
+        # M4-07: the schema declares no detector families, so the item is refused first.
+        assert isinstance(caught.value, DetectorRuleError)
+        assert caught.value.violation == "FAMILY_UNDECLARED", caught.value.message
+    elif where != "out_of_range":
         assert isinstance(caught.value, OriginRuleError)
         assert caught.value.violation == "ORIGIN_UNRESOLVED", caught.value.message
     assert load_board(env.run).evidence == []

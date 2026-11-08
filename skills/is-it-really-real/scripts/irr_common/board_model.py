@@ -63,6 +63,9 @@ FAMILY_MAX = 100
 # One spelling per method family, as for origins: grouping (section 5) keys on it. Words of
 # [a-z0-9] joined by single hyphens; only AI detectors carry a `:<name>` (which may hold dots).
 AI_DETECTOR_PREFIX = "ai-detector:"
+# Forensic method families (ADR-0021 section 2, B-039): like `ai-detector:<name>`, detector
+# output whatever the cited file, so only kind `detector` may name them (EVIDENCE-RULES 3-4).
+DETECTOR_FAMILIES = frozenset({"ela", "noise", "jpeg-dq", "copy-move"})
 FAMILY_RE = r"^(?:[a-z0-9]+(?:-[a-z0-9]+)*|ai-detector:[a-z0-9]+(?:[.-][a-z0-9]+)*)$"
 BOARD_FILE = "board.json"
 # Maximum strength per evidence kind (EVIDENCE-RULES section 4).
@@ -92,6 +95,7 @@ class GateTag(StrEnum):
     EARLIER_COPY = "EARLIER_COPY"
     ORIGIN_TRACED = "ORIGIN_TRACED"
     ORIGIN_AI = "ORIGIN_AI"
+    WATERMARK_AI = "WATERMARK_AI"  # an open generator watermark (ADR-0021 section 6, M4-04)
     CONTEXT_CONTRA = "CONTEXT_CONTRA"
     FACTCHECK_MATCH = "FACTCHECK_MATCH"
 
@@ -104,6 +108,14 @@ Strength = Annotated[float, Field(strict=True, ge=1.0, allow_inf_nan=False)]
 Latitude = Annotated[float, Field(strict=True, ge=-90.0, le=90.0, allow_inf_nan=False)]
 Longitude = Annotated[float, Field(strict=True, ge=-180.0, le=180.0, allow_inf_nan=False)]
 Radius = Annotated[float, Field(strict=True, gt=0.0, allow_inf_nan=False)]
+
+
+def is_detector_family(family: str | None) -> bool:
+    """Whether `family` names detector output: a forensic family (`DETECTOR_FAMILIES`) or an
+    AI detector (`ai-detector:<name>`)."""
+    return family is not None and (
+        family in DETECTOR_FAMILIES or family.startswith(AI_DETECTOR_PREFIX)
+    )
 
 
 def _visible(text: str) -> str:
