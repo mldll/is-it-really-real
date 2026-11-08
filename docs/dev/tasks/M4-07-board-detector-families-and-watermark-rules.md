@@ -1,6 +1,6 @@
 # M4-07: Board: detector families, declared origins for every schema, `WATERMARK_AI` rules
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-00 (ADR-0021 accepted)
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 1, 2, 6),
@@ -162,6 +162,61 @@ The schemas and predicates themselves (M4-01, M4-04), detector plugins (M4-05), 
 caps or thresholds.
 
 ## Decisions
+
+- **`DETECTOR_FAMILIES` and `is_detector_family` live in `irr_common/board_model.py`**, next to
+  `AI_DETECTOR_PREFIX` (where that constant already is), and `board_evidence.py` and
+  `board_gates.py` import them. The `Evidence` model keeps refusing only `ai-detector:*` on
+  another kind, so a board written before this task with a forensic family on another kind
+  still loads; `check` reports it as `FAMILY_UNDECLARED` (as the spec's AC11 codes allow).
+- **One function, `board_evidence.check_detector_rules`**, applies the detector rules in a
+  fixed order (kind, detector-only, declared detector family, target) at add time and in
+  `check`, raising `DetectorRuleError` with the `check` code. At add time it runs right after
+  the board-output check, so a detector item on a production schema without detector families
+  is `FAMILY_UNDECLARED` before its origin is looked at.
+- **Detector-only** applies to any schema with a registered detector family and no registered
+  `computed` family, `irr.test/*` included when a test registers one (a test schema without
+  registrations stays open).
+- **`forget_schema_for_tests(schema)`** removes every registration of one schema, for tests that
+  register production-like names (`irr.fixture/<n>`, `irr.forensics/1`); `clear_gates_for_tests`
+  removes only `irr.test/*`, as before.
+- **The repository test** (`tests/test_board_detectors.py`, `schemas_without_origin`) covers
+  every schema in `all_registered_schemas()` and every top-level script's `SCHEMA`, excluding
+  `irr.test/*`, the board's own schemas (never evidence) and `irr.doctor/1`: `doctor.py`
+  prints its envelope and writes no file (`run_id` null), so it can never be a recorded output
+  of a run. Today nothing else lacks an origin or resolver.
+- **Derived-origin step 4** applies only to files that are not envelopes; a cited envelope
+  under one of the paths (`intake/keyframes/<sha8>/keyframes.json`) keeps its schema's origin.
+- **New tests** are in `tests/test_board_detectors.py` (AC1-AC12, I16 and I17 as one property
+  test over `check_detector_rules`, the repository test) rather than spread over
+  `test_board_evidence.py`, `test_board_rules.py` and `test_board_check.py`.
+- **Changed existing tests**, each because the item it filed is now refused:
+  - `tests/test_board_evidence.py`: the `ela` item of AC1 contradicted `H:manipulated`, now it
+    supports it; the accepted `ai-detector:hive.v2` item of
+    `test_ai_detector_family_needs_kind_detector` targeted `C1`, now `H:ai_generated`.
+  - `tests/test_board_cli_check_verdict.py`: an `ela` detector item for `H:ai_generated` is now
+    `ai-detector:x`; an `ela` detector item for `H:authentic` is now family `pixel-stats` (the
+    tests check weak-only warnings, not forensic families).
+  - `tests/test_board_gates.py` (I9 context test), `tests/test_board_fetched_files.py`
+    (`ORIGIN_MISMATCH` of a detector item), `tests/test_board_traced_outputs.py` (computed on
+    an undeclared production schema; computed and detector of one family in one group),
+    `tests/adversarial/test_board_m3_09_attacks.py` (typed origin on a fetched page): family
+    `ela` is now `pixel-stats`, a non-detector family, so each test keeps checking what it was
+    written for.
+  - `tests/adversarial/test_board_m3_09_attacks.py` (copy of a fetch output),
+    `tests/adversarial/test_board_m3_03_attacks.py` and `test_board_m3_04_attacks.py`
+    (unresolved pointers for every kind; one candidate counts once): a `detector` item citing
+    `irr.fetch/1`, `irr.match/1` or `irr.firstseen/1` is now refused as `FAMILY_UNDECLARED`
+    before its origin, and the tests assert that refusal for the `detector` kind.
+  - `tests/test_board_invariants.py`: the generator keeps detector-family items on their only
+    target and direction (as intake would); `WATERMARK_AI` joins the test's conflict, AI and
+    support-gate sets (I1, I2, I11) and I15's corroborated tags; I9 draws only families that do
+    not fix the target, since the target can change tags.
+  - `tests/test_gates_intake.py` and `tests/test_gates_firstseen.py` need no change: their I9
+    properties build items with the model and evaluate tags only; the matching refusal (a
+    `detector` item citing `irr.intake/1`, `irr.match/1` or `irr.firstseen/1`) is
+    `test_a_detector_item_citing_a_production_record_without_detector_families_is_refused`.
+- **`docs/BOARD-WALKTHROUGH.md`**: the output blocks were regenerated because three notes now
+  name `WATERMARK_AI`; no worked case, score or verdict changed.
 
 ## Outcome
 

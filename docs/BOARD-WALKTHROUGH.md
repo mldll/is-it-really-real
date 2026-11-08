@@ -455,7 +455,8 @@ warning INTEGRITY_CONFLICT: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are sho
 
 **Why:** `C2PA_CAPTURE` and `META_AI` on `computed` items are a conflict (EVIDENCE-RULES 8.1
 step 1), which stops every verdict whatever the scores; the capture is still reported as a
-secondary finding.
+secondary finding. An open generator watermark (`WATERMARK_AI`, M4-07, ADR-0021 section 6)
+counts the same as `META_AI`: the same conflict pairs and the same outside corroboration.
 
 ## Scenario 6: Tampering
 
