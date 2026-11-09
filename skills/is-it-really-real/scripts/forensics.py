@@ -221,7 +221,8 @@ def params(fx: Any, method: MethodName) -> dict[str, ParamValue]:
 
 def _not_measured(status: str, reason: str, used: dict[str, ParamValue]) -> MethodResult:
     return MethodResult.model_validate(
-        {"status": status, "reason": reason[:REASON_MAX], "params": used, "summary": None,
+        {"status": status, "reason": " ".join(reason.split())[:REASON_MAX] or status,
+         "params": used, "summary": None,
          "regions": [], "map": None}
     )  # fmt: skip
 
@@ -274,15 +275,22 @@ def measure(
 def analyse(
     run: RunDir, fx: Any, subject: InputRef, source: Source, methods: Sequence[MethodName]
 ) -> ForensicPicture:
-    """Every method in `methods` on one picture (decoded as stored, as RGB)."""
+    """Every method in `methods` on one picture (decoded as stored, as RGB). Without memory for
+    the RGB pixels every method is `failed`; the other pictures still run."""
     image = open_image_stored(run.resolve_inside(source.ref.path))
-    rgb = np.ascontiguousarray(np.asarray(image.convert("RGB"), dtype=np.uint8))
     results: dict[MethodName, MethodResult] = {}
-    for method in methods:
-        map_rel = MAP_PATH.format(
-            sha8=subject.sha256[:8], picture=source.ref.sha256[:8], method=method
-        )
-        results[method] = measure(run, fx, method, source, rgb, map_rel)
+    try:
+        rgb = np.ascontiguousarray(np.asarray(image.convert("RGB"), dtype=np.uint8))
+    except MemoryError as err:
+        results = {
+            m: _not_measured("failed", f"MemoryError: {err}", params(fx, m)) for m in methods
+        }
+    else:
+        for method in methods:
+            map_rel = MAP_PATH.format(
+                sha8=subject.sha256[:8], picture=source.ref.sha256[:8], method=method
+            )
+            results[method] = measure(run, fx, method, source, rgb, map_rel)
     return ForensicPicture(
         path=source.ref.path,
         sha256=source.ref.sha256,

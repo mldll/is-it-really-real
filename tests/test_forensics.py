@@ -13,8 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import board
+import cv2
 import forensics
 import intake
+import numpy as np
 import pytest
 from irr_common import forensics as fx
 from irr_common.board_check import check_board
@@ -555,3 +557,60 @@ def test_copying_the_record_elsewhere_keeps_its_rules(recorded: tuple[RunDir, st
     err = refused(run, file="crops/copy.json", target="H:authentic", direction="contradicts",
                   origin="agent")  # fmt: skip
     assert isinstance(err, DetectorRuleError)
+
+
+# --- Review follow-ups: failed methods and keyframe records ---------------------------------
+
+
+def test_a_method_error_is_failed_on_one_line_and_the_others_still_run(
+    ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(rgb: Any, limit: int) -> Any:
+        raise cv2.error("OpenCV(4.14.0) error:\n  line two\n  line three")
+
+    monkeypatch.setattr(fx, "ela", broken)
+    path, out = run_forensics(ela_run, capsys)
+    ela = method(result_of(path), "ela")
+    assert ela.status == "failed"
+    assert ela.reason is not None
+    assert "\n" not in ela.reason
+    assert ela.reason.startswith("error: OpenCV(4.14.0) error: line two line three")
+    assert method(result_of(path), "noise").status == "ok"
+    assert len(out.rstrip("\n").splitlines()) <= 25
+    assert "ela failed (error: OpenCV" in out
+
+
+def test_no_memory_for_the_pixels_fails_every_method(
+    ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_memory(*args: Any, **kwargs: Any) -> Any:
+        raise MemoryError("unable to allocate")
+
+    monkeypatch.setattr(np, "ascontiguousarray", no_memory)
+    path, _ = run_forensics(ela_run, capsys)
+    monkeypatch.undo()
+    result = result_of(path)
+    assert [m.status for m in result.pictures[0].methods.values()] == ["failed", "failed"]
+    assert method(result, "noise").reason == "MemoryError: unable to allocate"
+
+
+@requires_tool("ffmpeg", "ffprobe")
+@pytest.mark.parametrize("change", ["untraced", "no_frames"])
+def test_a_keyframes_record_that_does_not_fit_the_subject_is_exit_2(
+    tmp_path: Path, media: MediaFixtures, capsys: Any, change: str
+) -> None:
+    assert media.video is not None
+    run = make_run(tmp_path, media.video, capsys)
+    intake_doc = json.loads((run.path / "intake/intake.json").read_text("utf-8"))
+    rel = IntakeResult.model_validate(intake_doc["result"]).files[0].keyframes
+    assert rel is not None
+    doc = json.loads((run.path / rel).read_text("utf-8"))
+    if change == "untraced":  # recorded, but its inputs do not list the subject
+        write_test_output(run, rel, doc["result"], inputs=[], schema="irr.keyframes/1")
+        expected = "does not trace to input/video.mp4"
+    else:
+        write_test_output(run, rel, {**doc["result"], "frames": []}, schema="irr.keyframes/1")
+        expected = "lists no keyframes"
+    code, _, err = cli(forensics.main, ["--run", str(run.path)], capsys)
+    assert code == 2
+    assert expected in err

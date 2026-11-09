@@ -212,6 +212,9 @@ thresholds (M4-06).
   recorded for the subject (`IntakeFile.keyframes`); a video measured with `--no-keyframes` is
   exit 2. `--method` uses argparse choices (exit 2 for others); `selected` also refuses unknown
   names for callers of `run_forensics`.
+- **Failures stay one picture's.** A `failed` reason is collapsed to one line (OpenCV messages
+  span several), so the stdout summary keeps its line count; no memory for one picture's RGB
+  pixels fails every method of that picture, not the run (reviewer findings).
 - **Tool versions.** `tools.libjpeg` is `libjpeg-turbo <version>` when Pillow reports it, else
   `libjpeg <version>`.
 - **Tests were written alongside a prototype** that checked the spec's parameters on the
@@ -228,3 +231,10 @@ thresholds (M4-06).
   four such blocks form a region. The fixtures have MAD 0 and all blocks on one step. M4-06
   should count false `noise` regions from this; a finer estimator (an interpolated median or
   the mean of |r|) is the likely remedy.
+- (B-154, any) `--out` may name an input the script reads (`intake/intake.json`, the keyframes
+  record) and overwrite it, as for `match.py`; a `RunDir.output_path` rule for inputs belongs
+  with B-154.
+- (any) Inputs are hashed and then opened again (the intake and keyframes records, keyframe
+  PNGs), so a file changed in between is not seen; the same pattern as the other scripts.
+- (M5-00) `tests/test_board_traced_outputs.py` uses `irr.context/1` as a production schema
+  without registrations; M5 registers it, so the test then needs another unregistered name.

@@ -185,10 +185,10 @@ connection layer, in `http.py` for address pinning), plus tldextract in
 `origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, Pillow in `metadata.py`,
 c2pa-python in `c2pa_read.py`, OpenCV with numpy in `align.py`, which only `match.py` imports,
 and OpenCV with numpy and Pillow in `forensics.py`, which only `forensics.py` (the script)
-imports (`tests/test_irr_common_imports.py`), so every script can import it with a small PEP 723 header.
-Modules that `board.py` loads, directly or through gate predicates, stay free of OpenCV, numpy,
-Pillow and the C2PA SDK (`gates/forensics.py` imports `board_gates` only): `hashing.py` hashes files only, `intake_model.py` imports pydantic and the
-pydantic-only `envelope.py` and `untrusted.py`, and `c2pa_trust.py` (the only reader of the
+imports (`tests/test_irr_common_imports.py`), so every script can import it with a small
+PEP 723 header. Modules that `board.py` loads, directly or through gate predicates, stay free of
+OpenCV, numpy, Pillow and the C2PA SDK (`gates/forensics.py` imports `board_gates` only):
+`hashing.py` hashes files only, `intake_model.py` imports pydantic and the pydantic-only `envelope.py` and `untrusted.py`, and `c2pa_trust.py` (the only reader of the
 bundled trust lists, also used by the predicates to compare trust-list hashes) uses the standard
 library only. `jpegfp.py` parses JPEG bytes with the standard library and the intake models
 only (no Pillow).

@@ -18,7 +18,10 @@ Summary keys (rounded by the caller):
 - `noise`: `sigma_median` (median noise sigma of the defined blocks), `log_mad` (MAD of their
   ln sigma), `defined_fraction` (blocks with enough low-gradient unclipped pixels),
   `flagged_fraction` (defined blocks with |z| >= `NOISE_Z_MIN`), `scale` (below 1 when the
-  picture was area-reduced to at most `MAX_PIXELS`).
+  picture was area-reduced to at most `MAX_PIXELS`: the nominal linear ratio
+  sqrt(MAX_PIXELS / pixels); the reduced size is floored, and regions are mapped back with the
+  ratio of the actual sizes). Without any defined block, `sigma_median` and `log_mad` are
+  absent.
 
 Results are deterministic for one build of OpenCV, numpy and Pillow (one OpenCV thread, no
 randomness); other builds, in particular another libjpeg in Pillow, can change the last digits.
