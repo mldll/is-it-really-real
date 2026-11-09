@@ -1,6 +1,6 @@
 # M4-02: JPEG double-compression analysis (`jpeg_dq`)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-01
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 3-5),
@@ -141,6 +141,14 @@ a number for the report, any gate.
   `ela` and `noise` take 0.6 s each. Slightly over the 3 s target: a follow-up.
 
 ## Outcome
+
+`forensics.py` runs `jpeg_dq` by default: the global reading
+(`dct_histogram_periodicity`, `JpegDqSummary.periodic`) and JPEG ghosts (`jpeg_ghosts`,
+regions `differs`, map `<picture sha8>-jpeg_dq.png`) in `irr_common/forensics.py`, with
+`mask_regions` as the shared region step; models `DctFrequency` and `JpegDqSummary`; the
+luminance plane from `media.open_jpeg_luma`. No deviation from the spec's numbers; the ghost
+parameters give false regions on most synthetic backgrounds (Decisions), so AC2-3 use one
+background where the mechanism shows. 12 Mpx: 3.1 s (target 3 s, follow-up).
 
 ## Follow-ups
 
