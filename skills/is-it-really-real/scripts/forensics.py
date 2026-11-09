@@ -19,25 +19,24 @@ methods on its stored pixels (before EXIF orientation):
 - `noise` (every picture; above 40 Mpx on an area-reduced copy): the noise level of a median
   filter residual on low-gradient pixels, per 32 px block, as a robust z-score of its
   logarithm; regions of |z| >= 3, `high` (noisier than the rest) or `low` (smoother).
-- `jpeg_dq` (JPEG files with an 8-bit luminance table, at most 40 Mpx): globally, how periodic
-  the histograms of the luminance DCT coefficients are (`periodic`: compressed at least twice
-  with different tables); locally, JPEG ghosts: per 16 px block the re-save quality (55-85)
-  at which the block's difference has a local minimum; regions where it differs from the
-  picture's dominant ghost (`differs`).
+- `jpeg_dq` (JPEG files with an 8-bit luminance table, at most 40 Mpx): how periodic the
+  histograms of the luminance DCT coefficients are (`periodic`: compressed at least twice with
+  different tables). It gives no regions: the local reading of its spec, JPEG ghosts, is
+  switched off (ADR-0021 as amended on 2026-11-09: on real photos it marked areas of most
+  untouched pictures and found a pasted area in about half of the cases it is meant for).
 
-Each method reports a status, whole-picture statistics, at most 10 ranked regions (in stored
-pixels) and a map PNG under `forensics/maps/<sha8>/`. The record is `detector` evidence of
-origin `subject` (families `ela`, `noise`, `jpeg-dq`) that can only support `H:manipulated`,
-and never yields a gate tag.
+Each method reports a status and whole-picture statistics; `ela` and `noise` also at most 10
+ranked regions (in stored pixels) and a map PNG under `forensics/maps/<sha8>/`. The record is
+`detector` evidence of origin `subject` (families `ela`, `noise`, `jpeg-dq`) that can only
+support `H:manipulated`, and never yields a gate tag.
 
 Meaning: a region is a place where the picture differs from the rest of itself by that
 method's measure: a place to look at, not evidence of manipulation on its own. ELA lights up
 edges, text and saturated areas, and is flat on pictures re-saved many times; noise levels
 change with exposure, focus and denoising. `periodic` means compressed at least twice, which
-nearly every shared photo is; a ghost region is an area whose compression history differs from
-the rest; with the provisional parameters they also appear on plainly twice-saved textured
-pictures (M4-02), so a ghost region is a weak pointer until M4-06 has measured it. No region
-does not mean the picture is unedited.
+nearly every shared photo is; it points at no area, and `periodic` false does not mean the
+file was saved once (a second save at a lower quality, or a resize, leaves little
+periodicity). No region does not mean the picture is unedited.
 Thresholds are provisional (measured in M4-06).
 
 Example:
@@ -102,7 +101,7 @@ REASON_MAX = 300
 NOTE = "regions are places to look at, not evidence of manipulation on their own"
 PERIODIC_NOTE = (
     "jpeg_dq periodic means compressed at least twice, which nearly every shared photo is; "
-    "ghost regions are places to look at"
+    "not periodic does not mean saved once"
 )
 
 
@@ -244,13 +243,6 @@ def params(fx: Any, method: MethodName) -> dict[str, ParamValue]:
             "max_value": fx.DQ_MAX_VALUE,
             "min_nonzero": fx.DQ_MIN_NONZERO,
             "periodic_min": fx.DQ_PERIODIC,
-            "qualities": list(fx.GHOST_QUALITIES),
-            "subsampling": "4:2:0",
-            "block": fx.GHOST_BLOCK,
-            "depth_min": fx.GHOST_DEPTH,
-            "ghost_below": fx.GHOST_BELOW,
-            "flat_std": fx.GHOST_FLAT_STD,
-            "min_blocks": fx.GHOST_MIN_BLOCKS,
             "max_pixels": fx.MAX_PIXELS,
         }
     return {
@@ -311,7 +303,11 @@ def measure(
                     "failed", "the file's luminance table differs from intake's record", used
                 )
             luma = np.ascontiguousarray(np.asarray(plane.luma, dtype=np.uint8))
-            result = fx.jpeg_dq(luma, source.luma_table, rgb, MAX_REGIONS)
+            reading = fx.jpeg_dq(luma, source.luma_table)
+            return MethodResult(  # no regions, no map (ADR-0021 as amended)
+                status="ok", reason=None, params=used, summary=jpeg_dq_summary(reading),
+                regions=[], map=None,
+            )  # fmt: skip
     except fx.TooSmallError:
         return _not_measured("not_applicable", "smaller than one block", used)
     except (MemoryError, fx.cv2.error) as err:
@@ -330,31 +326,26 @@ def measure(
         status="ok",
         reason=None,
         params=used,
-        summary=jpeg_dq_summary(result.summary)
-        if method == "jpeg_dq"
-        else {key: sig4(value) for key, value in sorted(result.summary.items())},
+        summary={key: sig4(value) for key, value in sorted(result.summary.items())},
         regions=regions,
         map=InputRef(path=run.relative(path), sha256=sha256_bytes(result.map_png)),
     )
 
 
-def jpeg_dq_summary(raw: dict[str, Any]) -> JpegDqSummary:
-    """The rounded `JpegDqSummary` of `irr_common.forensics.jpeg_dq`'s summary."""
-    periodicity = raw["periodicity"]
+def jpeg_dq_summary(reading: Any) -> JpegDqSummary:
+    """The rounded `JpegDqSummary` of an `irr_common.forensics.Periodicity`."""
+    periodicity = reading.periodicity
     return JpegDqSummary(
         frequencies=[
             DctFrequency(
                 zigzag=f.zigzag, step=f.step, period=f.period,
                 score=None if f.score is None else sig4(f.score),
             )
-            for f in raw["frequencies"]
+            for f in reading.frequencies
         ],
         periodicity=None if periodicity is None else sig4(periodicity),
-        periodic=raw["periodic"],
-        blocks=raw["blocks"],
-        dominant_ghost=raw["dominant_ghost"],
-        ghost_defined_fraction=sig4(raw["ghost_defined_fraction"]),
-        ghost_flagged_fraction=sig4(raw["ghost_flagged_fraction"]),
+        periodic=reading.periodic,
+        blocks=reading.blocks,
     )  # fmt: skip
 
 
@@ -457,7 +448,7 @@ def _method_text(name: str, result: MethodResult) -> str:
         return f"{name} {result.status} ({result.reason})"
     if isinstance(result.summary, JpegDqSummary):
         reading = "compressed at least twice" if result.summary.periodic else "not periodic"
-        name = f"{name} ({reading})"
+        return f"{name} ok, {reading}"
     if not result.regions:
         return f"{name} ok, no region"
     top = result.regions[0]
@@ -497,10 +488,10 @@ def build_parser() -> argparse.ArgumentParser:
             "area-reduced above 40 Mpx: noise level of a median filter residual on low-gradient "
             "pixels per 32 px block, robust z-score of its logarithm, regions of |z| >= 3, high "
             "or low) and jpeg_dq (JPEG files with an 8-bit luminance table, at most 40 Mpx: "
-            "periodicity of the luminance DCT coefficient histograms, and JPEG ghosts, the "
-            "re-save quality 55-85 at which each 16 px block differs least; regions where it "
-            "differs from the picture's dominant ghost). Each method gives a status, "
-            "whole-picture statistics, at most 10 ranked regions and a map PNG under "
+            "periodicity of the luminance DCT coefficient histograms; no regions, because its "
+            "local reading, JPEG ghosts, is switched off: on real photos it marked areas of "
+            "most untouched pictures). Each method gives a status and whole-picture "
+            "statistics; ela and noise also at most 10 ranked regions and a map PNG under "
             "forensics/maps/. Writes "
             "forensics/forensics-<sha8>.json (irr.forensics/1): detector evidence of origin "
             "subject (families ela, noise, jpeg-dq) that can only support H:manipulated; never "
@@ -511,8 +502,8 @@ def build_parser() -> argparse.ArgumentParser:
             "itself by that method's measure. ELA lights up edges, text and saturated areas, "
             "and is flat on pictures re-saved many times; noise levels change with exposure, "
             "focus and denoising. jpeg_dq periodic means compressed at least twice, which nearly "
-            "every shared photo is; ghost regions are places to look at, and with the "
-            "provisional parameters they also appear on plainly twice-saved textured pictures. "
+            "every shared photo is, and points at no area; not periodic does not mean saved "
+            "once (a second save at a lower quality, or a resize, leaves little periodicity). "
             "A region does not say the area was edited, and no region does not say the "
             "picture is unedited. Thresholds are provisional. Exit "
             "codes: 2 a missing or unrecorded intake record, a subject it does not list, "

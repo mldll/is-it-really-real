@@ -221,8 +221,9 @@ reading of the same area; and block-based matching for textureless clones, which
 crowds, text) give verified pairs on genuine photos, and a false `MANIPULATED` is a strong,
 public claim.
 
-**Trigger.** M4-06 measures copy-move and ghost regions on real originals; a false-positive rate
-near zero at a useful detection rate on the maintainer's edited set brings this back.
+**Trigger.** M4-06 measures copy-move regions on real originals (JPEG ghost regions are
+switched off, I-016); a false-positive rate near zero at a useful detection rate on the
+maintainer's edited set brings this back.
 
 ## I-012 A bundled open AI-image detector
 
@@ -312,6 +313,38 @@ A false `EARLIER_COPY` gives a false `OUT_OF_CONTEXT`; a missed copy gives `UNVE
 
 **Trigger.** M4-06's measurement (`scripts/dev/match_variants.py`, M4-12): a loosening is taken
 up only if no look-alike or neighbouring frame reaches a pixel class with it.
+
+## I-016 JPEG ghost regions, redesigned
+
+- Status: parked (maintainer, 2026-11-09: ghost regions switched off after M4-02;
+  ADR-0021, amendment of 2026-11-09)
+- Origin: M4-02 (the local reading of `jpeg_dq`)
+
+**Problem.** A splice saved once more keeps the background's earlier compression in its JPEG
+"ghost" (Farid 2009: re-saving at the earlier quality changes those blocks least), while the
+pasted area lacks it. `jpeg_dq` no longer points at such areas: the specified per-block rule
+marked areas of most untouched pictures and found the pasted area in about half the cases.
+
+**Use case.** A photo shared as a high-quality JPEG with an object pasted in, whose background
+had been saved at a low quality before, and no original anywhere: a ghost map would show the
+agent where to crop and look.
+
+**Proposal.** The candidate measured in the amendment (`scripts/dev/ghost_variants.py`, which
+documents each step): per 16 px block the relative dip of the re-save difference at each
+quality 55-85; the picture's ghost quality is the one with the largest median dip; no region
+at all when that median is at most 0.1; flagged blocks are those whose 3x3-smoothed dip is
+below half the median, in components of at least 4 blocks.
+
+**Why parked.** On 16 public real test photos it gave almost no false region on originals and
+re-shares, but in the case ghosts are meant for (saved at 60, then 90) it still flagged other
+areas on 12 of 16 photos and found the pasted area on 7-8 of 16; resizing, which social
+platforms apply, removes the signal entirely. The test photos are small (0.1-0.8 Mpx) and of
+unknown history, so real phone photos may behave differently.
+
+**Trigger.** M4-06 runs `scripts/dev/ghost_variants.py` on the maintainer's set: ghost regions
+come back (as this candidate, never the M4-02 rule) only with false regions on at most 10 % of
+real originals and re-shares and the edit inside a top-3 region on most edited photos that were
+not resized.
 
 ## Rejected
 

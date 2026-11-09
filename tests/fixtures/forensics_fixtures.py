@@ -146,10 +146,12 @@ def overlaps(a: Box, b: Box) -> bool:
     return iou(a, b) > 0
 
 
-# M4-02 (`jpeg_dq`). AC1: the spec's qualities. AC2-3: a background saved at 60, then at 90,
-# with (or without) a 128x128 patch from the uncompressed source; on the 16 px grid. The ghost
-# fixture uses the finer texture amplitude 8: with the spec's ghost parameters, stronger
-# textures give false ghost regions on the plain picture (M4-02 Decisions).
+# M4-02 (`jpeg_dq`): pictures saved at fixed qualities. `ghost_jpeg` is the former AC2 splice
+# (a background saved at 60, then at 90, with a 128x128 patch from the uncompressed source):
+# since JPEG ghosts were switched off (ADR-0021 amendment of 2026-11-09) it checks that
+# `jpeg_dq` gives no region, and it feeds `scripts/dev/ghost_variants.py`'s tests. Amplitude 8
+# is the background on which the ghost of the first save is clear (on stronger textures it is
+# not readable at all).
 DQ_SIZE = (1024, 768)
 DQ_SEED = 3
 GHOST_AMPLITUDE = 8.0

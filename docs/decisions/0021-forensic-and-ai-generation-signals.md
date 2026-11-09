@@ -5,6 +5,8 @@
   4-6 and 8 as proposed; section 3 with forensic evidence for `H:manipulated` only (option 2 of
   three); section 7 with local plugins only and their evidence for `H:ai_generated` only (both
   amended below)
+- Amended: maintainer, 2026-11-09 (after M4-02): section 5, `jpeg-dq` keeps its global reading
+  only; its local reading, JPEG ghosts, is switched off (see "Amendment of 2026-11-09" below)
 - Date: 2026-11-06
 - Task: M4-00 (implemented by M4-01 to M4-05 and M4-07)
 - Stand: ADR-0004 (gated verdicts), ADR-0007 (gate items), ADR-0011 (declared families and
@@ -144,7 +146,7 @@ measured in M4-06.
 |---|---|---|---|
 | `ela` | JPEG subject files | difference to one re-save at a fixed quality, per 16 px block, robust z-score against the picture | edges, text, saturated areas; uniform on pictures re-saved many times |
 | `noise` | every picture, also keyframes | local noise level of a high-pass residual on low-gradient pixels, per 32 px block, robust z-score of its logarithm | exposure and focus changes, denoised or smooth areas (sky) |
-| `jpeg-dq` | JPEG subject files with a luminance quantisation table | global: periodicity of the quantised DCT coefficient histograms (double compression with a different first quality); local: JPEG ghosts (Farid 2009) at qualities 50-95 | global: every re-shared photo; local: smooth areas, small regions |
+| `jpeg-dq` | JPEG subject files with a luminance quantisation table | periodicity of the quantised DCT coefficient histograms (double compression with a different first quality); no regions. The local reading, JPEG ghosts (Farid 2009), is switched off (amendment of 2026-11-09) | every re-shared photo (it points at no area); misses a second save at a lower quality and resized copies, so "not periodic" does not mean saved once |
 | `copy-move` | every picture, also keyframes | SIFT keypoints matched within the picture (g2NN, Amerini et al. 2011), clustered by RANSAC affine transforms, verified by correlation | repeated objects and textures, symmetric scenes; misses textureless clones |
 
 A video subject is analysed through its keyframes with `noise` and `copy-move`; `ela` and
@@ -197,6 +199,50 @@ A video subject is analysed through its keyframes with `noise` and `copy-move`; 
 `board.py verdict` re-runs neither `forensics.py` nor `aigen.py`. Forensics gives no tags; the
 watermark predicate reads the recorded result like every other predicate. `report.py` may show
 the maps (M6-00 decides, with B-046).
+
+### Amendment of 2026-11-09: JPEG ghosts switched off
+
+**Decision (maintainer, after M4-02).** `jpeg_dq` reports only its global reading
+(`periodic`, per-position periods and scores). It gives no regions and no map. The JPEG-ghost
+code of M4-02 is removed; its candidate redesign is parked as `docs/dev/IDEAS.md` I-016, with
+`scripts/dev/ghost_variants.py` to measure it in M4-06. The schema stays `irr.forensics/1`:
+the method's `summary` lost three ghost fields one day after M4-02, before any release, any
+regression case or any reader of them; ghost records exist only in test runs.
+
+**Why.** Ghost regions pointed the agent at the wrong areas far more often than at edited ones,
+so they defeated their only purpose (section 4: places to look at, and the evidence image of
+M6-03). Measured after M4-02 merged:
+
+- 13 synthetic backgrounds, saved at 60 then 90 (the case ghosts are designed for): with the
+  specified rule (local minimum of the normalised curve, depth 0.1, 16 px blocks) the plain
+  picture had 20-94 false regions on 11 of 13, and the pasted 128 px patch was found on 2 of
+  13. On 6 of 13 the background blocks showed no ghost at all after the second save, and on
+  2 more barely any (strong textures, clipped pixels, sharp shapes).
+- 16 public real test photos (from the scikit-image, SciPy and OpenCV test sets, 0.1-0.8 Mpx;
+  not committed), each as a camera-like original, re-shared at 75, saved at 60 then 90, spliced
+  between 60 and 90 (a 96 px patch from itself or from another photo), and spliced then
+  resized to 75 % and saved at 85:
+
+  | Case (16 photos each) | Specified rule | Redesign (I-016) |
+  |---|---|---|
+  | original: photos with a false region | 11 (122 regions) | 1 (4 regions) |
+  | re-shared at 75: photos with a false region | 15 (224 regions) | 1 (1 region) |
+  | saved at 60 then 90: photos with a false region | 14 (112 regions) | 12 (58 regions) |
+  | spliced between 60 and 90: patch found (IoU >= 0.5) | 9 | 7-8 |
+  | spliced: photos with other regions too | 14 (97-99 regions) | 12 (48 regions) |
+  | spliced, then resized and saved at 85: patch found | 0 | 0 (no region at all) |
+
+The redesign removes most false regions where no ghost is readable, but in the case ghosts
+exist for it still flags other areas on 12 of 16 photos (about one region in seven is the
+pasted area), and resizing, which social platforms apply, removes the signal entirely. The
+global reading kept its value: periodic for all 16 photos saved at 60 then 90, for 2 of 16
+camera-like originals (test JPEGs of unknown history), for 9 of 16 re-shares at a lower
+quality and 1 of 16 resized copies.
+
+**Consequences.** `jpeg-dq` evidence can still support `H:manipulated` like any forensic family
+(sections 2-3); it says only that the file was compressed at least twice. Ghost regions come
+back only through I-016, if M4-06 measures a tolerable false-region rate on the maintainer's
+real set; until then copy-move, ELA and noise are the methods that point at areas.
 
 ## Consequences
 

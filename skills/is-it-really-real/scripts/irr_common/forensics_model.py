@@ -22,19 +22,16 @@ MethodStatus = Literal["ok", "not_applicable", "failed"]
 NotApplicableReason = Literal[
     "not a JPEG", "no luminance table", "over 40 Mpx", "smaller than one block"
 ]
-# `high`/`low`: z-score methods; `differs`: a JPEG ghost other than the picture's dominant one.
-Direction = Literal["high", "low", "differs"]
+Direction = Literal["high", "low"]  # z-score methods: above or below the rest of the picture
 ParamValue = int | float | str | list[int]
 
 
 class Region(BaseModel):
     """One ranked region: a 4-connected component of blocks whose robust z-score is at least
-    `z_min` (`direction: "high"`) or at most `-z_min` (`"low"`), or (`jpeg_dq`, `"differs"`)
-    of blocks whose JPEG ghost quality differs from the picture's dominant one, with at least
-    `min_blocks` blocks. `x`, `y`, `width`, `height` bound its blocks in stored pixels (before
-    EXIF orientation; full-size pixels also when the method ran on a reduced copy), `score` is
-    the mean |z| of its blocks (for `jpeg_dq` the mean ghost depth, `irr_common.forensics`),
-    `area_fraction` its blocks' share of the picture's whole blocks.
+    `z_min` (`direction: "high"`) or at most `-z_min` (`"low"`), with at least `min_blocks`
+    blocks. `x`, `y`, `width`, `height` bound its blocks in stored pixels (before EXIF
+    orientation; full-size pixels also when the method ran on a reduced copy), `score` is the
+    mean |z| of its blocks, `area_fraction` its blocks' share of the picture's whole blocks.
     Rank 1 has the highest score (then the larger area, then the smaller `y`, `x`). A region
     says the block statistics differ from the rest of the same picture there, not why: edges,
     text, exposure, focus and denoising give regions on genuine photos too."""
@@ -75,16 +72,15 @@ class DctFrequency(BaseModel):
 
 
 class JpegDqSummary(BaseModel):
-    """Whole-picture readings of `jpeg_dq`.
-
-    Global (informational): `frequencies` per AC position, `periodicity` the median score of
+    """The `jpeg_dq` reading: `frequencies` per AC position, `periodicity` the median score of
     the defined positions (None without any), `periodic` whether it reaches the provisional
-    threshold, `blocks` the 8x8 blocks read. `periodic` means "compressed at least twice with
-    different tables", which nearly every shared photo is; it does not point at any area.
-    Local (JPEG ghosts): `dominant_ghost` the most frequent ghost quality of the defined 16 px
-    blocks (None: most blocks show no ghost), `ghost_defined_fraction` the share of blocks that
-    are not flat, `ghost_flagged_fraction` the share of defined blocks whose ghost differs from
-    the dominant one. Regions come from the local reading only.
+    threshold, `blocks` the 8x8 blocks read.
+
+    `periodic` True means "compressed at least twice with different tables", which nearly every
+    shared photo is; it points at no area. False does not mean the file was saved once: a
+    second save at a lower quality, or a resize, leaves little periodicity. The method has no
+    local reading and gives no regions: JPEG ghosts, the local reading of the M4-02 spec, were
+    switched off (ADR-0021 as amended on 2026-11-09; docs/dev/IDEAS.md I-016).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -93,22 +89,19 @@ class JpegDqSummary(BaseModel):
     periodicity: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
     periodic: bool
     blocks: Annotated[int, Field(strict=True, ge=0)]
-    dominant_ghost: Annotated[int, Field(strict=True, ge=1, le=100)] | None
-    ghost_defined_fraction: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
-    ghost_flagged_fraction: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
 class MethodResult(BaseModel):
     """One method on one picture.
 
-    `status` is `ok` (measured: `summary`, `regions` and `map` are set, `regions` possibly
-    empty), `not_applicable` (`reason` says why; nothing was measured) or `failed` (`reason`
-    holds the error; nothing usable was measured). `params` are the fixed parameters the method
-    ran with (provisional, measured in M4-06). `summary` holds whole-picture statistics, rounded
-    to 4 significant digits: numbers by key for `ela` and `noise` (keys listed in
-    `irr_common.forensics`), a `JpegDqSummary` for `jpeg_dq`. `map` is
-    the PNG next to the envelope (one pixel per block). No region means no block stood out by
-    this measure, not that the picture is unedited.
+    `status` is `ok` (measured: `summary` is set, `regions` possibly empty, and `map` for every
+    method with regions, that is all but `jpeg_dq`), `not_applicable` (`reason` says why;
+    nothing was measured) or `failed` (`reason` holds the error; nothing usable was measured).
+    `params` are the fixed parameters the method ran with (provisional, measured in M4-06).
+    `summary` holds whole-picture statistics, rounded to 4 significant digits: numbers by key
+    for `ela` and `noise` (keys listed in `irr_common.forensics`), a `JpegDqSummary` for
+    `jpeg_dq`. `map` is the PNG next to the envelope (one pixel per block). No region means no
+    block stood out by this measure, not that the picture is unedited.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -123,8 +116,10 @@ class MethodResult(BaseModel):
     @model_validator(mode="after")
     def _fields_by_status(self) -> "MethodResult":
         measured = self.status == "ok"
-        if measured != (self.summary is not None and self.map is not None):
-            raise ValueError("summary and map are set exactly when the status is ok")
+        if measured != (self.summary is not None):
+            raise ValueError("summary is set exactly when the status is ok")
+        if not measured and self.map is not None:
+            raise ValueError("only an ok method has a map")
         if (self.reason is None) != measured:
             raise ValueError("reason is set exactly when the status is not ok")
         if not measured and self.regions:
@@ -156,6 +151,10 @@ class ForensicPicture(BaseModel):
                 continue
             if (name == "jpeg_dq") != isinstance(result.summary, JpegDqSummary):
                 raise ValueError(f"{name}: wrong summary type")
+            if name == "jpeg_dq" and (result.regions or result.map is not None):
+                raise ValueError("jpeg_dq gives no regions and no map (ADR-0021 as amended)")
+            if name != "jpeg_dq" and result.map is None:
+                raise ValueError(f"{name}: an ok method with regions has a map")
         return self
 
 

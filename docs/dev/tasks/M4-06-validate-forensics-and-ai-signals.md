@@ -39,8 +39,15 @@ the maintainer chooses one; its name, version and licence are recorded). Measure
    region (the false-positive rate of the provisional thresholds); for edited photos, whether
    the edit overlaps a top-3 region; the threshold that would give at most 10 % false positives
    on real originals, and what it does to the edited set.
-2. `jpeg_dq` global: fraction of re-shared photos with `periodic` true (expected: most) and of
-   camera originals (expected: few).
+2. `jpeg_dq` (global reading only since the ADR-0021 amendment of 2026-11-09): fraction of
+   re-shared photos with `periodic` true (after M4-02's public-photo check: high after a save
+   at a higher quality, low after a lower quality or a resize) and of camera originals
+   (expected: few).
+2a. **I-016, JPEG ghost regions (parked).** `uv run python scripts/dev/ghost_variants.py
+   validation-media/M4-06/<group>/*.jpg --json ghosts-<group>.json` for the originals, the
+   re-shared and the edited photos: fraction of originals and of re-shared photos with at least
+   one region, and for edited photos whether the edit lies in a top-3 region. Ghost regions
+   return to `forensics.py` only on the trigger written in I-016.
 3. Watermarks: matches on real photos (expected: none; any match is a blocking finding), on
    SDXL and FLUX outputs before and after re-sharing, the smallest `bit_errors` on real photos
    per rule (margin to `max_bit_errors`).
