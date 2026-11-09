@@ -380,11 +380,11 @@ def test_holds_other_citations_of_the_record_are_refused(
 
 def test_holds_the_record_cannot_corroborate_itself_or_intake(run: RunDir) -> None:
     """Holds (8.1 step 2: "the watermark of the same picture ... cannot corroborate it"): the
-    record cited twice at two checks and for two targets, plus an observed item with the tag,
+    record cited three times (two checks, two strengths), plus an observed item with the tag,
     never gives `AI_GENERATED`; an outside page does."""
     add(run)
     add(run, pointer="/result/pictures/0/watermarks/0")
-    add(run, target="C1", direction="contradicts")
+    add(run, strength=1.5)
     add(run, kind="observed", family=None, origin=None, strength=3.0)
     assert verdict(run).verdict != "AI_GENERATED"
     add(run, kind="read", family=None, pointer=None, origin=None, quote=QUOTE, strength=10.0,
@@ -392,19 +392,6 @@ def test_holds_the_record_cannot_corroborate_itself_or_intake(run: RunDir) -> No
     assert verdict(run).verdict == "AI_GENERATED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-157: question for the maintainer: EVIDENCE-RULES (WATERMARK_AI row) and "
-    "ADR-0021 "
-    "section 6 say an absent watermark is not evidence of a real photo, and section 4 stops "
-    "detector output from supporting H:authentic or contradicting H:ai_generated; nothing stops "
-    "a `computed` item of family `watermark` citing an unmatched (or not_applicable) check from "
-    "doing so at strength 20, in its own group `schema:irr.aigen/1` beside intake's, so a "
-    "measurement that 'says nothing about whether the picture is real' adds ln 20 to "
-    "H:authentic (e.g. lifting a C2PA_CAPTURE item to 2T, confidence high) or against "
-    "H:ai_generated. Should the board restrict family `watermark` to supporting "
-    "H:ai_generated, as it restricts the forensic families to H:manipulated?",
-)
 @pytest.mark.parametrize(
     "fields",
     [
@@ -416,8 +403,7 @@ def test_holds_the_record_cannot_corroborate_itself_or_intake(run: RunDir) -> No
 def test_an_absent_watermark_cannot_count_for_a_real_photo(
     run: RunDir, fields: dict[str, Any]
 ) -> None:
-    """Question (ADR-0021 section 6, EVIDENCE-RULES `WATERMARK_AI` row: "an absent watermark is
-    not evidence of a real photo"): an unmatched check cited for `H:authentic`, or against
-    `H:ai_generated`, should be refused like detector output for those targets (section 4)."""
-    with pytest.raises(BadInputError):
+    """Holds since B-157 (ADR-0021 section 6, EVIDENCE-RULES section 4): an unmatched check cited
+    for `H:authentic`, or against `H:ai_generated`, is refused (`DETECTOR_TARGET`)."""
+    with pytest.raises(BadInputError, match="can only support H:ai_generated"):
         add_evidence(load_board(run), run, spec(**fields))

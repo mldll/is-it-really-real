@@ -199,8 +199,8 @@ matters: on smooth content the scheme loses bits (moving a block's largest coeff
 a neighbour the largest), so round-trip tests use textured pictures at sizes that decode exactly.
 
 Reference pictures encoded by the package itself live in `tests/fixtures/watermarks/` with a
-`manifest.json`, recorded once by `record.py` in a separate environment (README there). Until
-they are recorded, the tests that read them are skipped with the reason.
+`manifest.json`, recorded once by `record.py` in a separate environment (README there; recorded
+2026-11-09). The port's encoder gives the same pixels as the package's.
 
 ## Windows
 

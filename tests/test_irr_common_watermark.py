@@ -1,9 +1,9 @@
 """Tests for the `dwtDct` decoder port `irr_common/watermark.py` (task M4-04).
 
 The port's decoder is checked against the test-only port of the encoder
-(`tests/watermark_encoder.py`) on textured seeded pictures, and, once they are recorded, against
+(`tests/watermark_encoder.py`) on textured seeded pictures, and against
 reference pictures encoded by `invisible-watermark` 0.2.0 itself
-(`tests/fixtures/watermarks/`, `record.py`; AC1-AC3).
+(`tests/fixtures/watermarks/`, recorded by `record.py` on 2026-11-09; AC1-AC3).
 """
 
 import io
@@ -26,11 +26,6 @@ MANIFEST = FIXTURES / "manifest.json"
 # (rule, seed, width, height) that the port decodes with 0 bit errors (record.py uses them).
 PORT_PICTURES = (("sd-v1", 7, 384, 384), ("sdxl-diffusers", 1, 256, 256), ("flux", 1, 256, 256))
 RULES = {rule.id: rule for rule in load_rules().rules}
-needs_reference = pytest.mark.skipif(
-    not MANIFEST.is_file(),
-    reason="reference fixtures not recorded yet: run tests/fixtures/watermarks/record.py "
-    "(M4-04, needs the maintainer: it runs invisible-watermark 0.2.0 code)",
-)
 
 
 def bgr_of(rgb: np.ndarray) -> np.ndarray:
@@ -183,7 +178,6 @@ def manifest() -> list[dict[str, object]]:
     return pictures
 
 
-@needs_reference
 def test_each_reference_png_decodes_to_its_own_payload() -> None:
     for entry in manifest():
         name = entry.get("file")
@@ -203,7 +197,6 @@ def test_each_reference_png_decodes_to_its_own_payload() -> None:
                 assert wm.bit_errors(other_bits, payload(other)) > RULES[other].max_bit_errors
 
 
-@needs_reference
 def test_each_reference_jpeg_decodes_as_the_reference_reads_it() -> None:
     """AC2: the bits the reference decoder reads from each quality-90 copy; their bit errors are
     recorded in the spec's Decisions, and whether they match follows from the rule table."""
@@ -218,14 +211,14 @@ def test_each_reference_jpeg_decodes_as_the_reference_reads_it() -> None:
         assert "".join(map(str, bits)) == entry["reference_bits"], name
         errors = wm.bit_errors(bits, payload(rule))
         assert errors == JPEG_Q90_BIT_ERRORS.get(rule), (name, errors)
+        assert errors > RULES[rule].max_bit_errors, name
 
 
-# AC2: bit errors of each reference JPEG (quality 90), filled in when the fixtures are recorded
-# (spec Decisions); a value above the rule's max_bit_errors means no match.
-JPEG_Q90_BIT_ERRORS: dict[str, int] = {}
+# AC2: bit errors of each reference JPEG (quality 90), recorded with the fixtures on 2026-11-09
+# (spec Decisions): chance level, far above every max_bit_errors, so no JPEG copy matches.
+JPEG_Q90_BIT_ERRORS = {"flux": 27, "sd-v1": 81, "sdxl-diffusers": 30}
 
 
-@needs_reference
 def test_the_port_encoder_and_the_reference_agree() -> None:
     for entry in manifest():
         if entry.get("file") is not None or entry.get("input") == "float32":
@@ -242,9 +235,11 @@ def test_the_port_encoder_and_the_reference_agree() -> None:
         assert entry["port_equals_reference"] is True, rule
 
 
-def test_the_reference_fixtures_stay_under_1_mib() -> None:
+def test_the_reference_fixtures_stay_under_1_25_mib() -> None:
+    """The maintainer's budget (raised from 1 MiB on 2026-11-09: textured pictures that decode
+    exactly do not compress)."""
     total = sum(p.stat().st_size for p in FIXTURES.glob("*") if p.suffix in (".png", ".jpg"))
-    assert total < 1024 * 1024
+    assert total < 1.25 * 1024 * 1024
 
 
 def test_cv2_converts_as_the_reference_expects() -> None:

@@ -345,8 +345,9 @@ def test_holds_a_weak_watermark_page_cannot_corroborate_itself(run: RunDir) -> N
     write_test_output(run, "out/w2.json", {"tags": ["WATERMARK_AI"]})
     add(run, kind="computed", family="watermark", strength=20.0, target="H:ai_generated",
         file="out/w.json", origin="subject")  # fmt: skip
-    add(run, kind="computed", family="watermark", strength=1.0, target="C1",
-        direction="contradicts", file="out/w2.json", origin="domain:example.org")  # fmt: skip
+    # A watermark item only supports H:ai_generated (B-157), so the weak carrier does too.
+    add(run, kind="computed", family="watermark", strength=1.0, target="H:ai_generated",
+        file="out/w2.json", origin="domain:example.org")  # fmt: skip
     add(run, kind="read", quote=QUOTE, strength=10.0, target="H:ai_generated",
         file=record_fetched_text(run, "https://news.example.org/p", PAGE))  # fmt: skip
     assert verdict(run).verdict != "AI_GENERATED"

@@ -90,7 +90,10 @@ filed as `computed` (cap 20, outside the detector cap).
 hypothesis. An item of a forensic family, or a `detector` item citing `irr.forensics/1` or a
 file under `forensics/maps/`, must have target `H:manipulated` and direction `supports`; an item
 of an `ai-detector:*` family, or a `detector` item citing `irr.detectors/1` or a file under
-`aigen/plugin-input/`, must have target `H:ai_generated` and direction `supports`. The family
+`aigen/plugin-input/`, must have target `H:ai_generated` and direction `supports`. So must an
+item of family `watermark`, of any kind (`computed` on `irr.aigen/1`): a check shows a known
+payload or nothing, and nothing is not evidence of a real photo (ADR-0021 section 6; B-157,
+decided by the maintainer on 2026-11-09). The family
 and the cited file are judged separately: an item they place on both hypotheses (an
 `ai-detector:*` family on a forensic map, a forensic family on a plugin copy) can support
 neither. Any other target or direction is refused at add time (exit 2) and reported by `check`
@@ -293,7 +296,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag | M3 |
 | `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; no `ORIGIN_AI` rule matched on it; and the record shows no later edit (an `edited` candidate with an `archived_at` and no `NEAR_DUP` candidate archived earlier, read from the record whatever the lookups' status; ADR-0018) | M3 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
-| `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6) | M4 |
+| `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
 
@@ -534,5 +537,5 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I16** An item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or citing
   a detector-only schema, is never anything but `detector` (sections 4 and 5).
 - **I17** An item of a forensic family supports `H:manipulated` and an item of family
-  `ai-detector:*` supports `H:ai_generated`, never another target or direction, so neither can
-  contradict `H:authentic` or support it (section 4).
+  `ai-detector:*` or `watermark` supports `H:ai_generated`, never another target or direction,
+  so none can contradict `H:authentic` or support it (section 4).

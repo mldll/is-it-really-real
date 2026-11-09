@@ -1,11 +1,6 @@
 # M4-04: `aigen.py`: open generator watermarks (`WATERMARK_AI`)
 
-- Status: blocked
-- Blocked by: the reference fixtures (AC1-AC3). Recording them runs `invisible-watermark` 0.2.0
-  code (`tests/fixtures/watermarks/record.py` loads its `maxDct.py`); the cloud session was not
-  permitted to execute downloaded package code. The maintainer runs `record.py` locally (commands
-  in `tests/fixtures/watermarks/README.md`) or allows a session to, and decides the size budget
-  (Decisions).
+- Status: done
 - Tags: none
 - Depends on: M4-07, M4-01 (shared picture list and `open_image_stored`)
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 1, 2, 6, 8),
@@ -145,17 +140,23 @@ re-reading intake metadata.
   smallest sizes whose port-encoded PNG decodes with 0 bit errors: SD v1 384x384 (seed 7; seeds
   1-6 lose 2-9 bits at 336-384 px), SDXL 256x256 (seed 1), FLUX 256x256 (seed 1). Less texture
   (8-20) loses SD v1 bits at every seed tried.
-- **Size budget (for the maintainer).** By the port's pictures, the fixtures come to about
-  1.15 MB (SD v1 PNG 406 KB, three 256 px PNGs of about 181 KB each, three JPEGs of about
-  55-95 KB). That is over the spec's 1 MiB, because textured noise does not compress. Options:
-  allow about 1.25 MiB (the test `test_the_reference_fixtures_stay_under_1_mib` then changes), or
-  drop `sdxl-diffusers-rgb.png` from the recorded set (the RGB-order path stays tested on port
-  pictures). The test keeps the spec's 1 MiB until the maintainer decides.
-- **AC2, JPEG quality 90 (provisional, from the port).** A q90 copy of each port-encoded picture
-  decodes with 88/136 (SD v1, 512 px), 32/48 (SDXL, 384 px) and 32/48 (FLUX, 320x288) bit errors, which is chance
-  level. JPEG at q90 removes the `dwtDct` payload, so no JPEG copy matches. The recorded values
-  replace these once the reference fixtures exist (`test_each_reference_jpeg_decodes_as_the_reference_reads_it`
-  asserts the reference decoder's bits). `max_bit_errors` stays provisional (M4-06).
+- **Size budget (maintainer, 2026-11-09).** The textured pictures that decode exactly do not
+  compress, so the fixtures take 1,122,911 bytes (1.07 MiB). The maintainer raised the budget to
+  1.25 MiB. `sdxl-diffusers-rgb.png` stays in the set.
+- **Reference recording (2026-11-09, the maintainer's approval).** `record.py` ran with
+  `invisible-watermark` 0.2.0 (wheel sha256 `644311be...2d992f8b`, `maxDct.py` read before
+  running: numpy, OpenCV and PyWavelets only), PyWavelets 1.8.0, OpenCV 4.14.0, numpy 2.5.4 and
+  Pillow 13.0.0, in a separate virtual environment. The port's encoder gives the same pixels as
+  the reference for all three pictures (`port_equals_reference`), and every PNG decodes with 0 bit
+  errors (AC1, AC3).
+- **AC2, JPEG quality 90 (recorded).** The reference JPEGs decode with 81/136 (SD v1), 30/48
+  (SDXL) and 27/46 (FLUX) bit errors. That is chance level: JPEG at q90 removes the `dwtDct`
+  payload, so no JPEG copy matches. `max_bit_errors` stays provisional (M4-06).
+- **Float input (recorded, for M4-06).** Encoded from float32 arrays, as Diffusers and the FLUX
+  reference code do, then rounded to 8 bits, the 256 px pictures decode with 7/48 (SDXL) and
+  5/46 (FLUX) bit errors, above the limit 2. Real SDXL and FLUX outputs can therefore miss a
+  match at the provisional limits; M4-06 measures them on real pictures before setting
+  `max_bit_errors`.
 - **AC4, smallest bit errors on unwatermarked pictures** (seeds 1-8 at 320x288 and 512x512,
   texture 2 and 30, both channel orders, plus every image fixture of the suite): flux 15, sd-v1
   55, sdxl-diffusers 13. All are far above the limits (2, 4, 2).
@@ -171,7 +172,9 @@ re-reading intake metadata.
   the distance from the installed table and accepts only keyframes in
   `intake/keyframes/<subject sha8>/` with their `keyframes.json` among the inputs. The tests are in
   `tests/adversarial/test_gates_aigen_m4_04_attacks.py`. Its question, whether an unmatched check
-  may support `H:authentic`, is B-157 [ARCH].
+  may support `H:authentic`, became B-157 [ARCH]. The maintainer decided it on 2026-11-09: an item
+  of family `watermark` (any kind) only supports `H:ai_generated` (`DETECTOR_TARGET`,
+  EVIDENCE-RULES section 4 and I17; `board_gates.detector_targets`).
 - **Float input (reviewer finding, for M4-06).** Diffusers (SDXL) and the FLUX reference code
   pass float32 arrays of 0-255 to the encoder. For float input OpenCV's `COLOR_BGR2YUV` uses a
   U offset of 0.5 instead of 128, and nothing is truncated, so a real output saved as 8-bit
@@ -195,16 +198,16 @@ re-reading intake metadata.
 
 ## Outcome
 
-Implemented, except the reference recording: `aigen.py`, the decoder `irr_common/watermark.py`,
+Implemented: `aigen.py`, the decoder `irr_common/watermark.py`,
 `irr_common/aigen_model.py`, `irr_common/pictures.py`, the predicate `irr_common/gates/aigen.py`,
 the rule table `data/ai-watermarks.json`, the test encoder port and `record.py`. AC4-AC10 are
-tested on port-encoded pictures. AC1-AC3 have tests that skip until `manifest.json` exists.
+tested on port-encoded pictures, and AC1-AC3 on the reference fixtures recorded with the package
+itself. B-157 is done in this task: family `watermark` only supports `H:ai_generated`.
 
 ## Follow-ups
 
-- Record the reference fixtures (maintainer), fill AC2's recorded JPEG bit errors, and settle the
-  size budget (Decisions).
-- B-157 [ARCH]: limit family `watermark` to supporting `H:ai_generated`.
+- M4-06: real SDXL and FLUX outputs (float32 encoding drifts 5-7 bits at 256 px) against the
+  provisional `max_bit_errors`.
 - `aigen.py` tests for a video subject (keyframes) and its exit-2 cases (missing or changed
   keyframes, several subject files without `--file`), as `test_forensics.py` has them.
 - AC4 covers the JPEG and PNG fixtures of `MediaFixtures` and the seeded pictures. Extend it to
