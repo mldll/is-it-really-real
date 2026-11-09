@@ -13,7 +13,8 @@ is an attack that failed ("holds").
 
 Boards are built through the library API (`add_evidence`, `check_board`, `derive_verdict`), as
 `board.py` does. `irr.test/1` declares nothing; production-like schemas (`irr.fixture/<n>`,
-`irr.forensics/1`) are registered in a test and removed with `forget_schema_for_tests`.
+`irr.forensics/1`) are registered in a test and removed with `forget_schema_for_tests`; the
+production registrations are put back afterwards.
 """
 
 import hashlib
@@ -35,6 +36,7 @@ from irr_common.board_gates import (
     GateTag,
     clear_gates_for_tests,
     forget_schema_for_tests,
+    restore_schema_for_tests,
     register_detector_families,
     register_gate,
     register_origin,
@@ -66,12 +68,16 @@ def tags_from_file(ctx: GateContext) -> frozenset[GateTag]:
 
 @pytest.fixture(autouse=True)
 def registry() -> Iterator[None]:
+    """Stand-in registrations are removed afterwards and the production ones (`irr.forensics/1`
+    since M4-01) are put back, so later test modules see them."""
     clear_gates_for_tests()
     register_gate(TEST_SCHEMA, tags_from_file)
+    stand_ins = (FIXTURE, DETECTOR_ONLY, "irr.forensics/1", "irr.detectors/1")
+    saved = {schema: forget_schema_for_tests(schema) for schema in stand_ins}
     yield
     clear_gates_for_tests()
-    for schema in (FIXTURE, DETECTOR_ONLY, "irr.forensics/1", "irr.detectors/1"):
-        forget_schema_for_tests(schema)
+    for schema, registrations in saved.items():
+        restore_schema_for_tests(schema, registrations)
 
 
 def cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
