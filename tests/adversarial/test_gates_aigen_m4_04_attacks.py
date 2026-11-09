@@ -407,3 +407,98 @@ def test_an_absent_watermark_cannot_count_for_a_real_photo(
     for `H:authentic`, or against `H:ai_generated`, is refused (`DETECTOR_TARGET`)."""
     with pytest.raises(BadInputError, match="can only support H:ai_generated"):
         add_evidence(load_board(run), run, spec(**fields))
+
+
+# --- B-157: the `watermark` family only supports H:ai_generated ------------------------------
+
+ABSENT = "/result/pictures/0/watermarks/0"  # the unmatched FLUX check of the fixture record
+
+
+@pytest.mark.parametrize("kind", ["observed", "inferred"])
+@pytest.mark.parametrize("family", [None, "invisible-watermark", "metadata"])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"target": "H:authentic"},
+        {"target": "H:ai_generated", "direction": "contradicts"},
+        {"target": "C1"},
+    ],
+)  # fmt: skip
+def test_holds_an_absent_watermark_cited_without_the_family_is_refused(
+    run: RunDir, kind: str, family: str | None, fields: dict[str, Any]
+) -> None:
+    """Holds (EVIDENCE-RULES section 4, B-157, I17; ADR-0021 section 6): any item citing
+    `irr.aigen/1`, whatever its kind and family, only supports `H:ai_generated`, so an unmatched
+    check cited as `observed` or `inferred` with no family or another family is refused for
+    `H:authentic`, against `H:ai_generated` and for a claim."""
+    with pytest.raises(BadInputError, match="can only support H:ai_generated"):
+        add_evidence(
+            load_board(run),
+            run,
+            spec(kind=kind, family=family, origin=None, strength=2.0, pointer=ABSENT, **fields),
+        )
+
+
+def test_holds_an_absent_watermark_cannot_lower_a_corroborated_ai_verdict(run: RunDir) -> None:
+    """Holds (B-157, I17, ADR-0021 section 6): with a matched check and an outside page,
+    `AI_GENERATED` is `high`; `observed` items citing the unmatched check of the same record
+    against `H:ai_generated` or for `H:authentic` are refused, so the verdict stays."""
+    add(run)
+    add(run, kind="read", family=None, pointer=None, origin=None, quote=QUOTE, strength=10.0,
+        file=record_fetched_text(run, "https://news.example.org/p", PAGE))  # fmt: skip
+    before = verdict(run)
+    assert (before.verdict, before.confidence) == ("AI_GENERATED", "high")
+    for fields in ({"direction": "contradicts"}, {"target": "H:authentic"}):
+        with pytest.raises(BadInputError, match="can only support H:ai_generated"):
+            add(run, kind="observed", family=None, origin=None, strength=3.0, pointer=ABSENT,
+                **fields)  # fmt: skip
+    after = verdict(run)
+    assert (after.verdict, after.confidence) == ("AI_GENERATED", "high")
+
+
+@pytest.mark.parametrize(
+    "family", ["Watermark", " watermark ", chr(0xFF57) + "atermark", "WATERMARK"]
+)
+@pytest.mark.parametrize("target", ["H:authentic", "C1"])
+def test_holds_watermark_spellings_are_refused_for_another_target(
+    run: RunDir, family: str, target: str
+) -> None:
+    """Holds (B-157, section 3: one canonical family spelling): case, whitespace and
+    full-width variants of `watermark` are canonicalised before the rule and refused
+    (`DETECTOR_TARGET`); `watermark:x`, `watermarks` and invisible characters are refused as
+    families."""
+    with pytest.raises(BadInputError, match="can only support H:ai_generated"):
+        add_evidence(load_board(run), run, spec(family=family, target=target, pointer=ABSENT))
+    for bad in ("watermark:x", "watermarks", "watermark​"):
+        with pytest.raises(BadInputError):
+            add_evidence(load_board(run), run, spec(family=bad, target="H:authentic"))
+
+
+@pytest.mark.parametrize("kind", ["observed", "inferred", "detector"])
+def test_holds_the_watermark_family_on_another_kind_is_refused(run: RunDir, kind: str) -> None:
+    """Holds (B-157, "of any kind"): an `observed` or `inferred` item of family `watermark` for
+    `H:authentic` is refused; a `detector` item citing the record is refused (no detector
+    families declared)."""
+    with pytest.raises(BadInputError):
+        add_evidence(load_board(run), run, spec(kind=kind, origin=None, strength=2.0,
+                                                pointer=ABSENT, target="H:authentic"))  # fmt: skip
+
+
+@pytest.mark.parametrize("family", ["watermark", "Watermark", "watermark\n"])
+def test_holds_an_older_board_with_a_watermark_for_a_real_photo_fails_check(
+    run: RunDir, family: str
+) -> None:
+    """Holds (B-157: "reported by `check` (`DETECTOR_TARGET`)"): a board written before the rule,
+    with a `computed` watermark item for `H:authentic`, is reported by `check`; a stored
+    family in another spelling does not load."""
+    add(run, pointer=ABSENT)
+    path = run.path / "board.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["result"]["evidence"][0].update(target="H:authentic", family=family)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    if family != "watermark":
+        with pytest.raises(BadInputError):
+            load_board(run)
+        return
+    result, _ = check_board(load_board(run), run)
+    assert "DETECTOR_TARGET" in {i.code for i in result.issues if i.level == "violation"}

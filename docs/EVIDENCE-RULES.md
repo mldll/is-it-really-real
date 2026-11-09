@@ -91,7 +91,8 @@ hypothesis. An item of a forensic family, or a `detector` item citing `irr.foren
 file under `forensics/maps/`, must have target `H:manipulated` and direction `supports`; an item
 of an `ai-detector:*` family, or a `detector` item citing `irr.detectors/1` or a file under
 `aigen/plugin-input/`, must have target `H:ai_generated` and direction `supports`. So must an
-item of family `watermark`, of any kind (`computed` on `irr.aigen/1`): a check shows a known
+item of family `watermark`, and any item citing `irr.aigen/1`, of any kind (`computed`,
+`observed`, `inferred`): a check shows a known
 payload or nothing, and nothing is not evidence of a real photo (ADR-0021 section 6; B-157,
 decided by the maintainer on 2026-11-09). The family
 and the cited file are judged separately: an item they place on both hypotheses (an
@@ -537,5 +538,5 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I16** An item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or citing
   a detector-only schema, is never anything but `detector` (sections 4 and 5).
 - **I17** An item of a forensic family supports `H:manipulated` and an item of family
-  `ai-detector:*` or `watermark` supports `H:ai_generated`, never another target or direction,
-  so none can contradict `H:authentic` or support it (section 4).
+  `ai-detector:*` or `watermark`, or citing `irr.aigen/1`, supports `H:ai_generated`, never
+  another target or direction, so none can contradict `H:authentic` or support it (section 4).

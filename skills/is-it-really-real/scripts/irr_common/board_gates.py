@@ -141,6 +141,7 @@ AI_DETECTOR_TARGET = "H:ai_generated"
 # The open watermark family of `irr.aigen/1`: a check shows a payload or nothing, and nothing is
 # not evidence of a real photo (ADR-0021 section 6; B-157), so it only supports H:ai_generated.
 WATERMARK_FAMILY = "watermark"
+AIGEN_SCHEMA = "irr.aigen/1"  # its watermark checks, cited by any kind, take the same target
 # A detector family entry: a family in canonical spelling (`FAMILY_RE`), or the prefix entry
 # `ai-detector:*` (every AI detector name; the only family form with a `:`).
 _DETECTOR_PREFIX_ENTRIES = frozenset({AI_DETECTOR_PREFIX + "*"})
@@ -327,8 +328,9 @@ def detector_targets(
     """The targets (always supported) an item carrying detector output must have, by each rule
     that applies (ADR-0021 sections 3 and 7): `H:manipulated` for a forensic family, or for a
     `detector` item citing `irr.forensics/1` or a file under `forensics/maps/`; `H:ai_generated`
-    for an `ai-detector:*` family or the `watermark` family (any kind, B-157), or for a `detector`
-    item citing `irr.detectors/1` or a file under `aigen/plugin-input/`. Family and file are
+    for an `ai-detector:*` family or the `watermark` family, or any item citing `irr.aigen/1`
+    (any kind, B-157), or for a `detector` item citing `irr.detectors/1` or a file under
+    `aigen/plugin-input/`. Family and file are
     judged separately: an item they place on two different hypotheses gets both, and no target
     can satisfy it. Empty for any other item.
     """
@@ -338,6 +340,8 @@ def detector_targets(
     elif family == WATERMARK_FAMILY or (
         family is not None and family.startswith(AI_DETECTOR_PREFIX)
     ):
+        required.add(AI_DETECTOR_TARGET)
+    if schema == AIGEN_SCHEMA:
         required.add(AI_DETECTOR_TARGET)
     if kind == "detector":
         folded = path.casefold()

@@ -174,7 +174,11 @@ re-reading intake metadata.
   `tests/adversarial/test_gates_aigen_m4_04_attacks.py`. Its question, whether an unmatched check
   may support `H:authentic`, became B-157 [ARCH]. The maintainer decided it on 2026-11-09: an item
   of family `watermark` (any kind) only supports `H:ai_generated` (`DETECTOR_TARGET`,
-  EVIDENCE-RULES section 4 and I17; `board_gates.detector_targets`).
+  EVIDENCE-RULES section 4 and I17; `board_gates.detector_targets`). A second auditor pass found
+  that `observed` and `inferred` items citing the record without the family got past it, so the
+  rule also covers any item citing `irr.aigen/1`. A side effect: an `observed` item naming the
+  family `watermark` for a visible stock-agency watermark is refused for a claim; the agent
+  records it without that family.
 - **Float input (reviewer finding, for M4-06).** Diffusers (SDXL) and the FLUX reference code
   pass float32 arrays of 0-255 to the encoder. For float input OpenCV's `COLOR_BGR2YUV` uses a
   U offset of 0.5 instead of 128, and nothing is truncated, so a real output saved as 8-bit

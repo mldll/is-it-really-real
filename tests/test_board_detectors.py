@@ -440,8 +440,10 @@ def test_check_reports_detector_only_when_a_registration_changes(run: RunDir) ->
 @pytest.mark.parametrize("schema", ["irr.forensics/1", "irr.aigen/1", "irr.detectors/1"])
 def test_read_never_quotes_the_m4_records(run: RunDir, schema: str) -> None:
     write_test_output(run, "out/m.json", {"status": "a quoted string here"}, schema=schema)
+    # target H:ai_generated: the only one an irr.aigen/1 citation may have (B-157), so the
+    # refusal shown is the read rule's
     err = refused(run, kind="read", file="out/m.json", quote="a quoted string here",
-                  strength=5.0, origin="subject")  # fmt: skip
+                  strength=5.0, origin="subject", target="H:ai_generated")  # fmt: skip
     assert isinstance(err, OriginRuleError)
     assert err.violation == "READ_NOT_FETCHED"
     assert schema in board_gates.READ_REFUSED_SCHEMAS
