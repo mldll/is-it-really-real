@@ -120,8 +120,11 @@ a number for the report, any gate.
   Pillow's frame header must also give table 0 to the first component, and Pillow's table
   must equal intake's (converted from zigzag to natural order with `jpegfp.ZIGZAG`;
   `test_the_luminance_table_is_read_in_natural_order`), else `no luminance table` or, for a
-  differing table, `failed`. A CMYK or YCCK JPEG has no luminance plane:
-  `media.open_jpeg_luma` returns None and the method is `no luminance table`.
+  differing table, `failed`. A CMYK or YCCK JPEG, and one coded as R, G, B planes (Adobe
+  transform 0, or components named R, G, B; reviewer finding: its `draft("YCbCr")` decode
+  fails), has no luminance plane: `media.open_jpeg_luma` returns None and the method is
+  `no luminance table`. A luminance plane that does not decode is `failed`; the other methods
+  still run.
 - **Decoding.** `media.open_jpeg_luma` decodes with `draft("YCbCr", size)` (the plane before
   colour conversion) under the same pixel guard as `open_image`; a greyscale JPEG gives its
   only plane.
@@ -145,6 +148,11 @@ a number for the report, any gate.
   most synthetic backgrounds (Decisions); measure on real photos and revisit the depth
   minimum, the normalisation (the curve's range is dominated by quality 50) or a minimum
   region size before the ghost regions are trusted for pointing.
+- (M4-06) The AC2-3 tests rest on one seeded background (seed 3, amplitude 8; seeds 4 and 5
+  give one false region on the plain picture), so another libjpeg build could flip them; once
+  M4-06 has settled the ghost parameters, assert a margin over several seeds instead.
+- (M4-99) ADR-0021 section 5, "known false positives" of `jpeg-dq`, lists smooth areas and
+  small regions; add plainly twice-saved textured pictures (Decisions).
 - (any) `jpeg_dq` takes 3.1 s on a 12 Mpx picture here, slightly over the 3 s target; the ten
   Pillow round trips dominate (2.0 s). Options: decode with `draft` to skip work, or fewer
   qualities once M4-06 shows which ones matter.

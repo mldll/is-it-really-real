@@ -36,6 +36,7 @@ from irr_common.forensics_model import ForensicsResult, JpegDqSummary, MethodRes
 from irr_common.hashing import sha256_file
 from irr_common.intake_model import IntakeResult
 from irr_common.jpegfp import ZIGZAG
+from irr_common.media import open_jpeg_luma
 from irr_common.outputs import read_ledger
 from irr_common.rundir import RunDir
 from PIL import Image
@@ -802,3 +803,56 @@ def test_help_and_summary_say_what_periodic_means(ela_run: RunDir, capsys: Any) 
     ) in out
     assert any(line.startswith("image: ") and "jpeg_dq (" in line for line in out.splitlines())
     assert len(out.rstrip("\n").splitlines()) <= 25
+
+
+def test_an_rgb_coded_jpeg_has_no_luminance_table_and_the_other_methods_run(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """Review finding: an Adobe transform 0 JPEG (R, G, B planes) has no luminance plane."""
+
+    def rgb_coded(path: Path) -> Path:
+        Image.fromarray(ff.texture(ff.DQ_SEED, (256, 192))).save(
+            path, "JPEG", quality=80, keep_rgb=True
+        )
+        return path
+
+    run = jpeg_run(tmp_path, capsys, "rgb.jpg", rgb_coded)
+    result = result_of(run_forensics(run, capsys)[0])
+    dq = method(result, "jpeg_dq")
+    assert (dq.status, dq.reason) == ("not_applicable", "no luminance table")
+    assert method(result, "ela").status == "ok"
+    assert method(result, "noise").status == "ok"
+
+
+def test_a_luminance_plane_that_does_not_decode_is_failed(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = jpeg_run(tmp_path, capsys, "dq.jpg", lambda p: ff.dq_jpeg(p, (85,)))
+
+    def broken(path: Path) -> Any:
+        raise BadInputError("cannot decode JPEG dq.jpg: OSError: broken data stream")
+
+    monkeypatch.setattr(forensics, "open_jpeg_luma", broken)
+    result = dq_of(run, capsys)
+    assert (result.status, result.reason) == (
+        "failed", "cannot decode JPEG dq.jpg: OSError: broken data stream"
+    )  # fmt: skip
+
+
+def test_a_table_that_differs_from_intakes_record_is_failed(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = jpeg_run(tmp_path, capsys, "dq.jpg", lambda p: ff.dq_jpeg(p, (85,)))
+    real = open_jpeg_luma
+
+    def other_table(path: Path) -> Any:
+        plane = real(path)
+        assert plane is not None
+        changed = (plane.tables[0][0] + 1, *plane.tables[0][1:])
+        return plane._replace(tables={**plane.tables, 0: changed})
+
+    monkeypatch.setattr(forensics, "open_jpeg_luma", other_table)
+    result = dq_of(run, capsys)
+    assert (result.status, result.reason) == (
+        "failed", "the file's luminance table differs from intake's record"
+    )  # fmt: skip

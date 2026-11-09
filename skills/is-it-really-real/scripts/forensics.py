@@ -21,7 +21,7 @@ methods on its stored pixels (before EXIF orientation):
   logarithm; regions of |z| >= 3, `high` (noisier than the rest) or `low` (smoother).
 - `jpeg_dq` (JPEG files with an 8-bit luminance table, at most 40 Mpx): globally, how periodic
   the histograms of the luminance DCT coefficients are (`periodic`: compressed at least twice
-  with different tables); locally, JPEG ghosts: per 16 px block the re-save quality (50-85)
+  with different tables); locally, JPEG ghosts: per 16 px block the re-save quality (55-85)
   at which the block's difference has a local minimum; regions where it differs from the
   picture's dominant ghost (`differs`).
 
@@ -35,8 +35,9 @@ method's measure: a place to look at, not evidence of manipulation on its own. E
 edges, text and saturated areas, and is flat on pictures re-saved many times; noise levels
 change with exposure, focus and denoising. `periodic` means compressed at least twice, which
 nearly every shared photo is; a ghost region is an area whose compression history differs from
-the rest, also in smooth or small areas of genuine photos. No region does not mean the picture
-is unedited.
+the rest; with the provisional parameters they also appear on plainly twice-saved textured
+pictures (M4-02), so a ghost region is a weak pointer until M4-06 has measured it. No region
+does not mean the picture is unedited.
 Thresholds are provisional (measured in M4-06).
 
 Example:
@@ -299,7 +300,10 @@ def measure(
         elif method == "noise":
             result = fx.noise(rgb, MAX_REGIONS, fx.MAX_PIXELS)
         else:
-            plane = open_jpeg_luma(run.resolve_inside(source.ref.path))
+            try:
+                plane = open_jpeg_luma(run.resolve_inside(source.ref.path))
+            except BadInputError as err:  # the picture decoded; its luminance plane did not
+                return _not_measured("failed", err.message, used)
             if plane is None or plane.table_id != 0:
                 return _not_measured("not_applicable", "no luminance table", used)
             if plane.tables.get(0) != source.luma_table:
@@ -494,7 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
             "pixels per 32 px block, robust z-score of its logarithm, regions of |z| >= 3, high "
             "or low) and jpeg_dq (JPEG files with an 8-bit luminance table, at most 40 Mpx: "
             "periodicity of the luminance DCT coefficient histograms, and JPEG ghosts, the "
-            "re-save quality 50-85 at which each 16 px block differs least; regions where it "
+            "re-save quality 55-85 at which each 16 px block differs least; regions where it "
             "differs from the picture's dominant ghost). Each method gives a status, "
             "whole-picture statistics, at most 10 ranked regions and a map PNG under "
             "forensics/maps/. Writes "
@@ -507,9 +511,10 @@ def build_parser() -> argparse.ArgumentParser:
             "itself by that method's measure. ELA lights up edges, text and saturated areas, "
             "and is flat on pictures re-saved many times; noise levels change with exposure, "
             "focus and denoising. jpeg_dq periodic means compressed at least twice, which nearly "
-            "every shared photo is; ghost regions are places to look at (smooth and small areas "
-            "give them on genuine photos too). A region does not say the area was edited, and "
-            "no region does not say the picture is unedited. Thresholds are provisional. Exit "
+            "every shared photo is; ghost regions are places to look at, and with the "
+            "provisional parameters they also appear on plainly twice-saved textured pictures. "
+            "A region does not say the area was edited, and no region does not say the "
+            "picture is unedited. Thresholds are provisional. Exit "
             "codes: 2 a missing or unrecorded intake record, a subject it does not list, "
             "missing or changed keyframes, an unknown method; 3 OpenCV not installed; 4 an "
             "--out path outside the rules or under forensics/maps/."

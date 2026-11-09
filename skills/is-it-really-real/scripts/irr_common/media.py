@@ -214,7 +214,8 @@ class JpegLuma(NamedTuple):
 def open_jpeg_luma(path: Path) -> JpegLuma | None:
     """The first component of the JPEG at `path` as the decoder produced it (Pillow
     `draft("YCbCr")`: no colour conversion, no EXIF orientation), or None when the file's
-    colour space has no luminance plane (CMYK, YCCK). Same guard and errors as `open_image`
+    colour space has no luminance plane (CMYK, YCCK, or RGB coded without a colour transform:
+    Adobe transform 0 or components named R, G, B). Same guard and errors as `open_image`
     (exit 4 above the pixel limit, exit 2 for a file that is not a decodable JPEG).
 
     The plane is what the last compression's coefficients decode to; it is fit for reading the
@@ -231,7 +232,7 @@ def open_jpeg_luma(path: Path) -> JpegLuma | None:
                         f"(limit {MAX_IMAGE_PIXELS})",
                         hint="the size limit guards against decompression bombs",
                     )
-                if img.mode not in ("L", "RGB", "YCbCr"):
+                if img.mode not in ("L", "RGB", "YCbCr") or _rgb_coded(img):
                     return None
                 img.draft("YCbCr", img.size)
                 img.load()
@@ -245,6 +246,14 @@ def open_jpeg_luma(path: Path) -> JpegLuma | None:
     except _DECODE_ERRORS as err:
         raise BadInputError(f"cannot decode JPEG {path.name}: {type(err).__name__}: {err}") from err
     return JpegLuma(luma, table_id, tables)
+
+
+def _rgb_coded(img: Image.Image) -> bool:
+    """Whether a JPEG stores R, G, B planes instead of a luminance and two chroma planes."""
+    if img.info.get("adobe_transform") == 0 and img.mode == "RGB":
+        return True
+    ids = [int(layer[0]) for layer in getattr(img, "layer", None) or []]
+    return ids == [ord("R"), ord("G"), ord("B")]
 
 
 def image_info(path: Path) -> ImageInfo:
