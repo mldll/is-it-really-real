@@ -36,10 +36,10 @@ from irr_common.board_gates import (
     GateTag,
     clear_gates_for_tests,
     forget_schema_for_tests,
-    restore_schema_for_tests,
     register_detector_families,
     register_gate,
     register_origin,
+    restore_schema_for_tests,
 )
 from irr_common.board_model import Evidence
 from irr_common.board_rules import derive_verdict
