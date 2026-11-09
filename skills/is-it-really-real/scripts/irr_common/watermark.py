@@ -7,8 +7,9 @@ FLUX reference code use with fixed payloads. The package itself is not a depende
 `torch` and `opencv-python`); `tests/fixtures/watermarks/` holds pictures it encoded, and the
 tests check this port against them.
 
-1. The stored pixels as BGR `uint8`, converted with `cv2.COLOR_BGR2YUV`, cropped to multiples
-   of 4 px.
+1. The stored pixels as BGR `uint8` (the caller decodes them with Pillow; the reference reads
+   files with `cv2.imread`, which can differ on 16-bit PNGs and between JPEG decoders),
+   converted with `cv2.COLOR_BGR2YUV`, cropped to multiples of 4 px.
 2. Channel 1 (U) only: the approximation band `LL` of a one-level Haar transform over 2x2 pixel
    blocks, computed exactly as PyWavelets does (along rows, then columns, `sqrt(1/2)` weights).
 3. The 4x4 blocks of `LL` in row-major order; block `n` votes for bit `n % L` with the

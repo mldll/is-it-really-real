@@ -172,6 +172,23 @@ re-reading intake metadata.
   `intake/keyframes/<subject sha8>/` with their `keyframes.json` among the inputs. The tests are in
   `tests/adversarial/test_gates_aigen_m4_04_attacks.py`. Its question, whether an unmatched check
   may support `H:authentic`, is B-157 [ARCH].
+- **Float input (reviewer finding, for M4-06).** Diffusers (SDXL) and the FLUX reference code
+  pass float32 arrays of 0-255 to the encoder. For float input OpenCV's `COLOR_BGR2YUV` uses a
+  U offset of 0.5 instead of 128, and nothing is truncated, so a real output saved as 8-bit
+  pixels decodes with some errors. A port simulation at 512 px gave 0, 0 and 4 bit errors (SDXL)
+  and 2, 1 and 2 (FLUX). The uint8 path gave 0 in every case. `record.py` records the reference
+  decoder's bits for a float32 encode of both rules (`"input": "float32"` entries). Real outputs
+  can therefore exceed `max_bit_errors` 2; M4-06 measures this on real pictures.
+- **Both channel orders for every rule.** The second reading is needed only for SDXL from
+  Diffusers 0.19-0.27, but it is applied to all rules for simplicity. On random bits, a chance
+  match at limit 2 of 48 bits is about 1176 / 2^48 per order, so doubling it is negligible. A
+  per-rule `orders` field is left for M4-06 if real data says otherwise.
+- **Channel-order source.** Diffusers `src/diffusers/pipelines/stable_diffusion_xl/watermark.py`:
+  releases 0.19.0-0.27.x pass the pipeline's RGB array to `encode(..., "dwtDct")` as it is, and
+  0.28.0 and later flip it to BGR first (read on 2026-11-09 from the release tags on GitHub).
+- **Pixel reading.** The decoder decodes files with Pillow, while the reference reads them with
+  `cv2.imread`. They can differ on 16-bit PNGs and between JPEG decoders, which is noted in
+  `watermark.py`. The fixtures are 8-bit PNG and baseline JPEG.
 - **The reference package is never imported by the project or the tests.** `record.py` loads
   `imwatermark/maxDct.py` by file path in a separate environment and writes `manifest.json`;
   the tests compare against the manifest only.
@@ -188,4 +205,8 @@ tested on port-encoded pictures. AC1-AC3 have tests that skip until `manifest.js
 - Record the reference fixtures (maintainer), fill AC2's recorded JPEG bit errors, and settle the
   size budget (Decisions).
 - B-157 [ARCH]: limit family `watermark` to supporting `H:ai_generated`.
+- `aigen.py` tests for a video subject (keyframes) and its exit-2 cases (missing or changed
+  keyframes, several subject files without `--file`), as `test_forensics.py` has them.
+- AC4 covers the JPEG and PNG fixtures of `MediaFixtures` and the seeded pictures. Extend it to
+  the forensics fixtures and other formats.
 - Move `forensics.py`'s subject-picture helpers to `irr_common/pictures.py` (one copy).

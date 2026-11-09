@@ -197,6 +197,10 @@ def test_each_reference_png_decodes_to_its_own_payload() -> None:
         assert bits is not None
         assert wm.bit_errors(bits, payload(rule)) == 0, name
         assert "".join(map(str, bits)) == entry["reference_bits"], name
+        for other in PAYLOADS:  # and only its own rule matches
+            other_bits = decode(stored, other)
+            if other != rule and other_bits is not None:
+                assert wm.bit_errors(other_bits, payload(other)) > RULES[other].max_bit_errors
 
 
 @needs_reference
@@ -212,12 +216,19 @@ def test_each_reference_jpeg_decodes_as_the_reference_reads_it() -> None:
         bits = decode(stored, rule)
         assert bits is not None
         assert "".join(map(str, bits)) == entry["reference_bits"], name
+        errors = wm.bit_errors(bits, payload(rule))
+        assert errors == JPEG_Q90_BIT_ERRORS.get(rule), (name, errors)
+
+
+# AC2: bit errors of each reference JPEG (quality 90), filled in when the fixtures are recorded
+# (spec Decisions); a value above the rule's max_bit_errors means no match.
+JPEG_Q90_BIT_ERRORS: dict[str, int] = {}
 
 
 @needs_reference
 def test_the_port_encoder_and_the_reference_agree() -> None:
     for entry in manifest():
-        if entry.get("file") is not None:
+        if entry.get("file") is not None or entry.get("input") == "float32":
             continue
         rule = str(entry["rule"])
         size = entry["size"]
@@ -228,6 +239,7 @@ def test_the_port_encoder_and_the_reference_agree() -> None:
         bits = decode(encoded, rule)
         assert bits is not None
         assert "".join(map(str, bits)) == entry["reference_bits_of_port"], rule
+        assert entry["port_equals_reference"] is True, rule
 
 
 def test_the_reference_fixtures_stay_under_1_mib() -> None:
@@ -239,4 +251,4 @@ def test_cv2_converts_as_the_reference_expects() -> None:
     """The decoder relies on OpenCV's BGR-to-YUV conversion, as the reference does."""
     pixel = np.array([[[10, 200, 30]]], dtype=np.uint8)
     yuv = cv2.cvtColor(pixel, cv2.COLOR_BGR2YUV)
-    assert yuv.shape == (1, 1, 3)
+    assert yuv[0, 0, 1] == 70  # U of an 8-bit picture: offset 128 (a float picture: 0.5)

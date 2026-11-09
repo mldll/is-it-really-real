@@ -37,5 +37,6 @@ unzip dl/invisible_watermark-0.2.0-py3-none-any.whl -d dl/iw
 refenv/bin/python tests/fixtures/watermarks/record.py --maxdct dl/iw/imwatermark/maxDct.py
 ```
 
-Then record the JPEG bit errors in the task spec's Decisions (AC2) and commit the pictures and
+Then record the JPEG bit errors in the task spec's Decisions and in `JPEG_Q90_BIT_ERRORS` of
+`tests/test_irr_common_watermark.py` (AC2; the test fails until they are filled in) and commit the pictures and
 the manifest with the date and versions it states.

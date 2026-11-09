@@ -112,6 +112,16 @@ def main() -> int:
                 "reference_bits": reference_bits(embed_cls, stored_bgr(jpeg), len(bits)),
             }
         )
+        if rule in ("sdxl-diffusers", "flux"):
+            # Diffusers and the FLUX reference code pass float32 arrays (0-255) to the encoder:
+            # OpenCV then converts with a U offset of 0.5, not 128, and nothing is truncated.
+            floated = embed_cls(watermarks=bits, wmLen=len(bits)).encode(bgr.astype(np.float32))
+            as_saved = np.clip(np.rint(floated), 0, 255).astype(np.uint8)
+            entries.append({
+                "file": None, "rule": rule, "input": "float32", "seed": seed,
+                "size": [width, height], "order": "bgr",
+                "reference_bits": reference_bits(embed_cls, as_saved, len(bits)),
+            })  # fmt: skip
         entries.append({
             "file": None, "rule": rule, "seed": seed, "size": [width, height], "order": "bgr",
             "port_equals_reference": bool(np.array_equal(ported, reference)),
