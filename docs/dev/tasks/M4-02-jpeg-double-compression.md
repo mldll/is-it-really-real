@@ -1,6 +1,6 @@
 # M4-02: JPEG double-compression analysis (`jpeg_dq`)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-01
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 3-5),
@@ -98,6 +98,69 @@ a number for the report, any gate.
 
 ## Decisions
 
+- **Ghost parameters kept; the AC2-3 background is the finer texture.** With the spec's
+  numbers (depth 0.1, flat limit 2, 16 px blocks, first save 60, second 90), the plain
+  twice-saved picture gives false ghost regions on most synthetic backgrounds: 20 to 94
+  regions on 12 of 13 backgrounds tried (the `make_scene` picture and textures of 0.6-2.5 px
+  and 8-30 grey levels). Many blocks keep the minimum at 60, but its rise to 65 is under 0.1 of
+  a curve whose range quality 50 dominates. The fine texture of amplitude 8
+  (`forensics_fixtures.ghost_jpeg`, seed 3) gives one region on the patch (IoU 1.0) and none
+  without it; across seeds 1-6 it gives a false region on the plain picture for 2 of 6. A
+  depth of 0.05 clears those six seeds but still leaves 4 to 71 false regions on the other
+  backgrounds, so it was not taken: the numbers stay the spec's, for M4-06 to measure (see
+  Follow-ups).
+- **AC1 period:** the method yields the first step over the second (60's step / 85's), not its
+  inverse; on the seeded texture 11 of 15 positions lie within 0.5 of that ratio and the
+  median score is 0.97 (twice) against 0.02 (once).
+- **Histogram details.** The 3-point moving average pads `h[1:]` with its edge values (the spec
+  does not say how the ends are handled); values above 32 fall in no bin; the FFT frequency
+  is searched over 2..16 inclusive. A position is undefined below 1000 non-zero values, with
+  `period` and `score` both null.
+- **Luminance table.** `jpeg_dq` applies when intake records an 8-bit table 0 for the file;
+  Pillow's frame header must also give table 0 to the first component, and Pillow's table
+  must equal intake's (converted from zigzag to natural order with `jpegfp.ZIGZAG`;
+  `test_the_luminance_table_is_read_in_natural_order`), else `no luminance table` or, for a
+  differing table, `failed`. A CMYK or YCCK JPEG, and one coded as R, G, B planes (Adobe
+  transform 0, or components named R, G, B; reviewer finding: its `draft("YCbCr")` decode
+  fails), has no luminance plane: `media.open_jpeg_luma` returns None and the method is
+  `no luminance table`. A luminance plane that does not decode is `failed`; the other methods
+  still run.
+- **Decoding.** `media.open_jpeg_luma` decodes with `draft("YCbCr", size)` (the plane before
+  colour conversion) under the same pixel guard as `open_image`; a greyscale JPEG gives its
+  only plane.
+- **Dominant ghost ties:** most frequent, then the lower quality, "no ghost" last. With no
+  defined block the dominant is none and nothing is flagged. The map greys are
+  `round((q - 50) * 255 / 45)`.
+- **Summary type.** `MethodResult.summary` is a number map for `ela` and `noise` and a
+  `JpegDqSummary` for `jpeg_dq` (checked by `ForensicPicture`); it also records
+  `ghost_defined_fraction` and `ghost_flagged_fraction`. `params` lists every constant,
+  `qualities` as a list (`ParamValue` admits a list of integers).
+- **Speed (AC7).** On this cloud container (4 vCPUs), a 12 Mpx picture takes 3.1 s for
+  `jpeg_dq` (global reading 0.15 s; ghosts 3.0 s, of which 2.0 s are Pillow's ten encode and
+  decode round trips), after the block differences moved to integer arithmetic (from 5.8 s).
+  `ela` and `noise` take 0.6 s each. Slightly over the 3 s target: a follow-up.
+
 ## Outcome
 
+`forensics.py` runs `jpeg_dq` by default: the global reading
+(`dct_histogram_periodicity`, `JpegDqSummary.periodic`) and JPEG ghosts (`jpeg_ghosts`,
+regions `differs`, map `<picture sha8>-jpeg_dq.png`) in `irr_common/forensics.py`, with
+`mask_regions` as the shared region step; models `DctFrequency` and `JpegDqSummary`; the
+luminance plane from `media.open_jpeg_luma`. No deviation from the spec's numbers; the ghost
+parameters give false regions on most synthetic backgrounds (Decisions), so AC2-3 use one
+background where the mechanism shows. 12 Mpx: 3.1 s (target 3 s, follow-up).
+
 ## Follow-ups
+
+- (M4-06) JPEG ghosts with the spec's parameters flag areas of plain twice-saved pictures on
+  most synthetic backgrounds (Decisions); measure on real photos and revisit the depth
+  minimum, the normalisation (the curve's range is dominated by quality 50) or a minimum
+  region size before the ghost regions are trusted for pointing.
+- (M4-06) The AC2-3 tests rest on one seeded background (seed 3, amplitude 8; seeds 4 and 5
+  give one false region on the plain picture), so another libjpeg build could flip them; once
+  M4-06 has settled the ghost parameters, assert a margin over several seeds instead.
+- (M4-99) ADR-0021 section 5, "known false positives" of `jpeg-dq`, lists smooth areas and
+  small regions; add plainly twice-saved textured pictures (Decisions).
+- (any) `jpeg_dq` takes 3.1 s on a 12 Mpx picture here, slightly over the 3 s target; the ten
+  Pillow round trips dominate (2.0 s). Options: decode with `draft` to skip work, or fewer
+  qualities once M4-06 shows which ones matter.

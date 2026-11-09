@@ -201,6 +201,61 @@ def open_image_stored(path: Path) -> Image.Image:
     return _decode(path, orient=False).image
 
 
+class JpegLuma(NamedTuple):
+    """The luminance plane of a JPEG as decoded without colour conversion (stored orientation),
+    the quantisation table id of its first component (None when Pillow gives none) and its
+    tables by id in natural (row-major) order, as Pillow reads them."""
+
+    luma: Image.Image  # mode L
+    table_id: int | None
+    tables: dict[int, tuple[int, ...]]
+
+
+def open_jpeg_luma(path: Path) -> JpegLuma | None:
+    """The first component of the JPEG at `path` as the decoder produced it (Pillow
+    `draft("YCbCr")`: no colour conversion, no EXIF orientation), or None when the file's
+    colour space has no luminance plane (CMYK, YCCK, or RGB coded without a colour transform:
+    Adobe transform 0 or components named R, G, B). Same guard and errors as `open_image`
+    (exit 4 above the pixel limit, exit 2 for a file that is not a decodable JPEG).
+
+    The plane is what the last compression's coefficients decode to; it is fit for reading the
+    DCT of that compression, not for looking at.
+    """
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(path, formats=["JPEG"]) as img:
+                width, height = img.size
+                if width * height > MAX_IMAGE_PIXELS:
+                    raise RefusedError(
+                        f"image too large: {width}x{height} = {width * height} pixels "
+                        f"(limit {MAX_IMAGE_PIXELS})",
+                        hint="the size limit guards against decompression bombs",
+                    )
+                if img.mode not in ("L", "RGB", "YCbCr") or _rgb_coded(img):
+                    return None
+                img.draft("YCbCr", img.size)
+                img.load()
+                luma = img.getchannel(0) if img.mode != "L" else img.copy()
+                layers = getattr(img, "layer", None) or []
+                table_id = int(layers[0][3]) if layers else None
+                quantization = getattr(img, "quantization", None) or {}
+                tables = {int(k): tuple(int(v) for v in t) for k, t in quantization.items()}
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as err:
+        raise RefusedError(f"image too large: {path.name}: {err}") from err
+    except _DECODE_ERRORS as err:
+        raise BadInputError(f"cannot decode JPEG {path.name}: {type(err).__name__}: {err}") from err
+    return JpegLuma(luma, table_id, tables)
+
+
+def _rgb_coded(img: Image.Image) -> bool:
+    """Whether a JPEG stores R, G, B planes instead of a luminance and two chroma planes."""
+    if img.info.get("adobe_transform") == 0 and img.mode == "RGB":
+        return True
+    ids = [int(layer[0]) for layer in getattr(img, "layer", None) or []]
+    return ids == [ord("R"), ord("G"), ord("B")]
+
+
 def image_info(path: Path) -> ImageInfo:
     """Size, mode, format, orientation, frame count and perceptual hashes of an image file.
 

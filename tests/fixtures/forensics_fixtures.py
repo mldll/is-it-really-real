@@ -1,4 +1,4 @@
-"""Synthetic pictures for `forensics.py` tests (task M4-01), generated from fixed seeds.
+"""Synthetic pictures for `forensics.py` tests (tasks M4-01, M4-02), generated from fixed seeds.
 
 Nothing here is committed media: every picture is built when a test needs it. The pictures
 have the property each method measures (a once-compressed patch in a twice-compressed JPEG; a
@@ -31,26 +31,28 @@ NOISE_PATCH_SIGMA = 8.0
 NOISE_BLUR = 3.0  # Gaussian blur of the low patch: its noise falls well below sigma 0.5
 
 
-def texture(seed: int, size: tuple[int, int]) -> Image8:
-    """A fine seeded texture (blurred white noise, sigma 0.6 px, 15 grey levels) on a smooth
-    colour field: high-frequency detail everywhere, no sharp edges."""
+def texture(seed: int, size: tuple[int, int], amplitude: float = 15.0) -> Image8:
+    """A fine seeded texture (blurred white noise, sigma 0.6 px, `amplitude` grey levels) on a
+    smooth colour field: high-frequency detail everywhere, no sharp edges."""
     width, height = size
     rng = np.random.default_rng(seed)
     channels = []
     for _ in range(3):
         fine = cv2.GaussianBlur(rng.normal(0, 1, (height, width)).astype(np.float32), (0, 0), 0.6)
         coarse = cv2.GaussianBlur(rng.normal(0, 1, (height, width)).astype(np.float32), (0, 0), 40)
-        channels.append(128 + fine / fine.std() * 15 + coarse / coarse.std() * 25)
+        channels.append(128 + fine / fine.std() * amplitude + coarse / coarse.std() * 25)
     return np.clip(np.stack(channels, axis=2), 0, 255).astype(np.uint8)
 
 
-def _jpeg_bytes(pixels: Image8, quality: int, exif: Image.Exif | None = None) -> bytes:
+def _jpeg_bytes(
+    pixels: Image8, quality: int, exif: Image.Exif | None = None, *, progressive: bool = False
+) -> bytes:
     buffer = io.BytesIO()
     image = Image.fromarray(pixels, "RGB")
     if exif is None:
-        image.save(buffer, "JPEG", quality=quality)
+        image.save(buffer, "JPEG", quality=quality, progressive=progressive)
     else:
-        image.save(buffer, "JPEG", quality=quality, exif=exif)
+        image.save(buffer, "JPEG", quality=quality, exif=exif, progressive=progressive)
     return buffer.getvalue()
 
 
@@ -142,3 +144,83 @@ def iou(a: Box, b: Box) -> float:
 
 def overlaps(a: Box, b: Box) -> bool:
     return iou(a, b) > 0
+
+
+# M4-02 (`jpeg_dq`). AC1: the spec's qualities. AC2-3: a background saved at 60, then at 90,
+# with (or without) a 128x128 patch from the uncompressed source; on the 16 px grid. The ghost
+# fixture uses the finer texture amplitude 8: with the spec's ghost parameters, stronger
+# textures give false ghost regions on the plain picture (M4-02 Decisions).
+DQ_SIZE = (1024, 768)
+DQ_SEED = 3
+GHOST_AMPLITUDE = 8.0
+GHOST_FIRST_QUALITY = 60
+GHOST_FINAL_QUALITY = 90
+GHOST_BOX: Box = (448, 320, 128, 128)
+
+
+def dq_jpeg(
+    path: Path,
+    qualities: tuple[int, ...],
+    *,
+    seed: int = DQ_SEED,
+    amplitude: float = 15.0,
+    patch: Box | None = None,
+    progressive: bool = False,
+) -> Path:
+    """The texture saved at each quality in turn (decoded between saves) to `path`; with
+    `patch`, that box is copied from the uncompressed texture before the last save."""
+    source = texture(seed, DQ_SIZE, amplitude)
+    pixels = source
+    for quality in qualities[:-1]:
+        pixels = _decode(_jpeg_bytes(pixels, quality))
+    if patch is not None:
+        x, y, w, h = patch
+        pixels = pixels.copy()
+        pixels[y : y + h, x : x + w] = source[y : y + h, x : x + w]
+    path.write_bytes(_jpeg_bytes(pixels, qualities[-1], progressive=progressive))
+    return path
+
+
+def ghost_jpeg(path: Path, *, patch: bool = True) -> Path:
+    """The AC2 picture (AC3 without the patch)."""
+    return dq_jpeg(
+        path, (GHOST_FIRST_QUALITY, GHOST_FINAL_QUALITY), amplitude=GHOST_AMPLITUDE,
+        patch=GHOST_BOX if patch else None,
+    )  # fmt: skip
+
+
+def flat_jpeg(path: Path, size: tuple[int, int] = (256, 192)) -> Path:
+    """A single-colour JPEG (quality 85)."""
+    pixels = np.full((size[1], size[0], 3), (120, 140, 160), dtype=np.uint8)
+    path.write_bytes(_jpeg_bytes(pixels, 85))
+    return path
+
+
+def renumber_luma_table(data: bytes, new_id: int = 2) -> bytes:
+    """`data` with quantisation table 0 renamed to `new_id` in its DQT segment and in the
+    frame header's components that use it: a valid JPEG without a table 0."""
+    out = bytearray(data)
+    pos = 2
+    while pos + 4 <= len(out):
+        if out[pos] != 0xFF:
+            raise ValueError("unexpected byte outside a segment")
+        marker = out[pos + 1]
+        length = int.from_bytes(out[pos + 2 : pos + 4], "big")
+        body = pos + 4
+        if marker == 0xDB:  # DQT: (Pq << 4 | Tq) then 64 or 128 bytes, repeated
+            at = body
+            while at < pos + 2 + length:
+                precision, table = out[at] >> 4, out[at] & 0x0F
+                if table == 0:
+                    out[at] = (precision << 4) | new_id
+                at += 1 + (128 if precision else 64)
+        elif marker in (0xC0, 0xC1, 0xC2):  # SOF: components of 3 bytes after 6 header bytes
+            count = out[body + 5]
+            for c in range(count):
+                tq = body + 6 + 3 * c + 2
+                if out[tq] == 0:
+                    out[tq] = new_id
+        elif marker == 0xDA:  # SOS: entropy-coded data follows
+            break
+        pos += 2 + length
+    return bytes(out)

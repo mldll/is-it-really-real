@@ -9,8 +9,9 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import board
 import cv2
@@ -31,11 +32,14 @@ from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError, run_main
 from irr_common.envelope import read_envelope
-from irr_common.forensics_model import ForensicsResult, MethodResult
+from irr_common.forensics_model import ForensicsResult, JpegDqSummary, MethodResult
 from irr_common.hashing import sha256_file
 from irr_common.intake_model import IntakeResult
+from irr_common.jpegfp import ZIGZAG
+from irr_common.media import open_jpeg_luma
 from irr_common.outputs import read_ledger
 from irr_common.rundir import RunDir
+from PIL import Image
 
 from tests.conftest import SCRIPTS_DIR, requires_tool, write_test_output
 from tests.fixtures import forensics_fixtures as ff
@@ -180,6 +184,8 @@ def test_a_video_is_measured_on_every_keyframe(
         assert picture.methods["ela"].status == "not_applicable"
         assert picture.methods["ela"].reason == "not a JPEG"
         assert picture.methods["noise"].status == "ok"
+        assert picture.methods["jpeg_dq"].status == "not_applicable"
+        assert picture.methods["jpeg_dq"].reason == "not a JPEG"
     assert doc["inputs"][2] == {"path": record.keyframes, "sha256": sha256_file(
         run.path / record.keyframes)}  # fmt: skip
 
@@ -216,7 +222,7 @@ def test_a_picture_over_the_limit_has_no_ela_and_noise_on_a_reduced_copy(
     ela = method(result, "ela")
     assert (ela.status, ela.reason) == ("not_applicable", "over 40 Mpx")
     noise = method(result, "noise")
-    assert noise.summary is not None
+    assert isinstance(noise.summary, dict)
     assert noise.summary["scale"] < 1
     assert noise.params["max_pixels"] == 300_000
     first = noise.regions[0]
@@ -263,10 +269,20 @@ def test_numbers_are_rounded_to_4_significant_digits(ela_run: RunDir, capsys: An
     result = result_of(run_forensics(ela_run, capsys)[0])
     for picture in result.pictures:
         for m in picture.methods.values():
-            values = [
-                *(m.summary or {}).values(),
-                *(v for r in m.regions for v in (r.score, r.area_fraction)),
-            ]
+            summary = m.summary
+            if isinstance(summary, JpegDqSummary):
+                numbers = [
+                    summary.periodicity or 0.0,
+                    summary.ghost_defined_fraction,
+                    summary.ghost_flagged_fraction,
+                    *(f.score for f in summary.frequencies if f.score is not None),
+                ]
+                assert all(
+                    f.period is None or round(f.period, 1) == f.period for f in summary.frequencies
+                )
+            else:
+                numbers = list((summary or {}).values())
+            values = [*numbers, *(v for r in m.regions for v in (r.score, r.area_fraction))]
             assert all(float(f"{v:.4g}") == v for v in values)  # fmt: skip
 
 
@@ -281,13 +297,13 @@ def test_envelope_inputs_and_maps(ela_run: RunDir, capsys: Any) -> None:
     assert path == ela_run.path / f"forensics/forensics-{subject.sha256[:8]}.json"
     assert [ref.path for ref in doc.inputs] == [subject.path, "intake/intake.json"]
     assert doc.inputs[1].sha256 == sha256_file(ela_run.path / "intake/intake.json")
-    assert doc.params == {"file": subject.path, "methods": ["ela", "noise"]}
+    assert doc.params == {"file": subject.path, "methods": ["ela", "noise", "jpeg_dq"]}
     result = doc.result
     assert result.subject == subject
     assert set(result.tools) == {"libjpeg", "numpy", "opencv", "pillow"}
     ledger = {record.path for record in read_ledger(ela_run)}
     assert "forensics/forensics-" + subject.sha256[:8] + ".json" in ledger
-    for name in ("ela", "noise"):
+    for name in ("ela", "noise", "jpeg_dq"):
         map_ref = method(result, name).map
         assert map_ref is not None
         sha8 = subject.sha256[:8]
@@ -363,7 +379,9 @@ def test_a_changed_subject_is_exit_2(ela_run: RunDir, capsys: Any) -> None:
 
 
 def test_an_unknown_method_is_exit_2(ela_run: RunDir, capsys: Any) -> None:
-    code, _, err = cli(forensics.main, ["--run", str(ela_run.path), "--method", "jpeg_dq"], capsys)
+    code, _, err = cli(
+        forensics.main, ["--run", str(ela_run.path), "--method", "copy_move"], capsys
+    )
     assert code == 2
     assert "invalid choice" in err
     with pytest.raises(BadInputError, match="unknown method"):
@@ -590,7 +608,7 @@ def test_no_memory_for_the_pixels_fails_every_method(
     path, _ = run_forensics(ela_run, capsys)
     monkeypatch.undo()
     result = result_of(path)
-    assert [m.status for m in result.pictures[0].methods.values()] == ["failed", "failed"]
+    assert [m.status for m in result.pictures[0].methods.values()] == ["failed"] * 3
     assert method(result, "noise").reason == "MemoryError: unable to allocate"
 
 
@@ -614,3 +632,227 @@ def test_a_keyframes_record_that_does_not_fit_the_subject_is_exit_2(
     code, _, err = cli(forensics.main, ["--run", str(run.path)], capsys)
     assert code == 2
     assert expected in err
+
+
+# --- M4-02: jpeg_dq --------------------------------------------------------------------------
+
+
+def jpeg_run(tmp_path: Path, capsys: Any, name: str, build: Callable[[Path], Path]) -> RunDir:
+    (tmp_path / "src").mkdir(exist_ok=True)
+    return make_run(tmp_path, build(tmp_path / "src" / name), capsys)
+
+
+def dq_of(run: RunDir, capsys: Any) -> MethodResult:
+    return method(result_of(run_forensics(run, capsys, "--method", "jpeg_dq")[0]), "jpeg_dq")
+
+
+def natural_table(path: Path) -> tuple[int, ...]:
+    """Pillow's table 0 of the JPEG at `path` (natural order)."""
+    with Image.open(path) as image:
+        tables: dict[int, Any] = cast(Any, image).quantization  # Pillow: natural order
+        return tuple(int(v) for v in tables[0])
+
+
+def dq_summary(result: MethodResult) -> JpegDqSummary:
+    assert result.status == "ok", result.reason
+    assert isinstance(result.summary, JpegDqSummary)
+    return result.summary
+
+
+@pytest.mark.parametrize(("qualities", "periodic"), [((85,), False), ((60, 85), True)])
+def test_periodic_says_whether_the_file_was_compressed_twice(
+    tmp_path: Path, capsys: Any, qualities: tuple[int, ...], periodic: bool
+) -> None:
+    """AC1 through the script (the period check is in `test_irr_common_forensics.py`)."""
+    run = jpeg_run(tmp_path, capsys, "dq.jpg", lambda p: ff.dq_jpeg(p, qualities))
+    summary = dq_summary(dq_of(run, capsys))
+    assert summary.periodic is periodic
+    assert [f.zigzag for f in summary.frequencies] == list(range(1, 16))
+    assert summary.blocks == 128 * 96
+
+
+def test_the_period_matches_the_ratio_of_the_two_steps(tmp_path: Path, capsys: Any) -> None:
+    run = jpeg_run(tmp_path, capsys, "dq.jpg", lambda p: ff.dq_jpeg(p, (60, 85)))
+    summary = dq_summary(dq_of(run, capsys))
+    steps = natural_table(ff.dq_jpeg(tmp_path / "first.jpg", (60,)))
+    defined = [f for f in summary.frequencies if f.period is not None]
+    close = [
+        f for f in defined
+        if f.period is not None and abs(f.period - steps[ZIGZAG[f.zigzag]] / f.step) <= 0.5
+    ]  # fmt: skip
+    assert len(close) * 2 >= len(defined) >= 8
+
+
+def test_the_luminance_table_is_read_in_natural_order(tmp_path: Path, capsys: Any) -> None:
+    """Intake stores the table in zigzag order; `luminance_table` must give Pillow's order."""
+    run = jpeg_run(tmp_path, capsys, "dq.jpg", lambda p: ff.dq_jpeg(p, (85,)))
+    doc = json.loads((run.path / "intake/intake.json").read_text("utf-8"))
+    record = IntakeResult.model_validate(doc["result"]).files[0]
+    pillow = natural_table(run.path / record.path)
+    assert forensics.luminance_table(record) == pillow
+    summary = dq_summary(dq_of(run, capsys))
+    assert summary.frequencies[1].step == pillow[8]  # zigzag 2 is natural 8
+
+
+def test_ghosts_rank_the_pasted_patch_first(tmp_path: Path, capsys: Any) -> None:
+    """AC2."""
+    run = jpeg_run(tmp_path, capsys, "ghost.jpg", ff.ghost_jpeg)
+    result = dq_of(run, capsys)
+    summary = dq_summary(result)
+    assert summary.dominant_ghost == 60
+    assert summary.periodic
+    first = result.regions[0]
+    assert first.direction == "differs"
+    assert ff.iou(box(first), ff.GHOST_BOX) >= 0.5
+    assert result.params["qualities"] == list(range(50, 100, 5))
+    assert result.map is not None
+    assert result.map.path.endswith("-jpeg_dq.png")
+
+
+def test_ghosts_of_the_plain_picture_give_no_region(tmp_path: Path, capsys: Any) -> None:
+    """AC3."""
+    run = jpeg_run(tmp_path, capsys, "plain.jpg", lambda p: ff.ghost_jpeg(p, patch=False))
+    result = dq_of(run, capsys)
+    assert dq_summary(result).dominant_ghost == 60
+    assert result.regions == []
+
+
+def test_a_flat_jpeg_has_every_block_undefined(tmp_path: Path, capsys: Any) -> None:
+    """AC4."""
+    run = jpeg_run(tmp_path, capsys, "flat.jpg", ff.flat_jpeg)
+    result = dq_of(run, capsys)
+    summary = dq_summary(result)
+    assert (summary.ghost_defined_fraction, summary.dominant_ghost, result.regions) == (
+        0.0, None, []
+    )  # fmt: skip
+    assert summary.periodicity is None
+    assert not summary.periodic
+
+
+def test_a_png_and_a_jpeg_without_table_0_are_not_applicable(tmp_path: Path, capsys: Any) -> None:
+    """AC5 (keyframes: `test_a_video_is_measured_on_every_keyframe`)."""
+    run = make_run(tmp_path, png_subject(tmp_path, "none"), capsys)
+    result = dq_of(run, capsys)
+    assert (result.status, result.reason) == ("not_applicable", "not a JPEG")
+
+    def renumbered(path: Path) -> Path:
+        ff.dq_jpeg(path, (85,))
+        path.write_bytes(ff.renumber_luma_table(path.read_bytes()))
+        return path
+
+    other = tmp_path / "other"
+    other.mkdir()
+    run = jpeg_run(other, capsys, "t2.jpg", renumbered)
+    doc = json.loads((run.path / "intake/intake.json").read_text("utf-8"))
+    jpeg = IntakeResult.model_validate(doc["result"]).files[0].jpeg
+    assert jpeg is not None
+    assert sorted(t.id for t in jpeg.quant_tables) == [1, 2]
+    result = dq_of(run, capsys)
+    assert (result.status, result.reason) == ("not_applicable", "no luminance table")
+    ela = method(result_of(run_forensics(run, capsys, "--method", "ela")[0]), "ela")
+    assert ela.status == "ok"  # the picture itself decodes
+
+
+@pytest.mark.parametrize("qualities", [(85,), (60, 85)])
+def test_a_progressive_twin_gives_the_same_reading(
+    tmp_path: Path, capsys: Any, qualities: tuple[int, ...]
+) -> None:
+    """AC6."""
+    readings = []
+    for progressive in (False, True):
+        target = tmp_path / ("p" if progressive else "b")
+        target.mkdir()
+        run = jpeg_run(target, capsys, "t.jpg", partial(ff.dq_jpeg, qualities=qualities,
+                                                        progressive=progressive))  # fmt: skip
+        doc = json.loads((run.path / "intake/intake.json").read_text("utf-8"))
+        jpeg = IntakeResult.model_validate(doc["result"]).files[0].jpeg
+        assert jpeg is not None
+        assert jpeg.sof == ("SOF2" if progressive else "SOF0")
+        readings.append(dq_summary(dq_of(run, capsys)))
+    assert readings[0].periodic == readings[1].periodic == (len(qualities) == 2)
+    assert readings[0].frequencies == readings[1].frequencies
+
+
+def test_jpeg_dq_items_are_accepted_and_grouped_with_the_other_methods(
+    recorded: tuple[RunDir, str],
+) -> None:
+    """AC8."""
+    run, rel = recorded
+    add(run, file=rel)
+    item = add(run, file=rel, family="jpeg-dq", pointer="/result/pictures/0/methods/jpeg_dq")
+    assert (item.kind, item.family, item.origin, item.gate_tags) == (
+        "detector", "jpeg-dq", "subject", []
+    )  # fmt: skip
+    groups = score_targets(load_board(run))["H:manipulated"].groups
+    assert [(g.family_or_kind, g.evidence_ids) for g in groups] == [
+        ("schema:irr.forensics/1", ["E1", "E2"])
+    ]
+
+
+def test_help_and_summary_say_what_periodic_means(ela_run: RunDir, capsys: Any) -> None:
+    """AC9."""
+    with pytest.raises(SystemExit):
+        forensics.main(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "periodic means compressed at least twice, which nearly every shared photo is" in text
+    assert "ghost regions are places to look at" in text
+    _, out = run_forensics(ela_run, capsys)
+    assert (
+        "note: jpeg_dq periodic means compressed at least twice, which nearly every shared "
+        "photo is; ghost regions are places to look at"
+    ) in out
+    assert any(line.startswith("image: ") and "jpeg_dq (" in line for line in out.splitlines())
+    assert len(out.rstrip("\n").splitlines()) <= 25
+
+
+def test_an_rgb_coded_jpeg_has_no_luminance_table_and_the_other_methods_run(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """Review finding: an Adobe transform 0 JPEG (R, G, B planes) has no luminance plane."""
+
+    def rgb_coded(path: Path) -> Path:
+        Image.fromarray(ff.texture(ff.DQ_SEED, (256, 192))).save(
+            path, "JPEG", quality=80, keep_rgb=True
+        )
+        return path
+
+    run = jpeg_run(tmp_path, capsys, "rgb.jpg", rgb_coded)
+    result = result_of(run_forensics(run, capsys)[0])
+    dq = method(result, "jpeg_dq")
+    assert (dq.status, dq.reason) == ("not_applicable", "no luminance table")
+    assert method(result, "ela").status == "ok"
+    assert method(result, "noise").status == "ok"
+
+
+def test_a_luminance_plane_that_does_not_decode_is_failed(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = jpeg_run(tmp_path, capsys, "dq.jpg", lambda p: ff.dq_jpeg(p, (85,)))
+
+    def broken(path: Path) -> Any:
+        raise BadInputError("cannot decode JPEG dq.jpg: OSError: broken data stream")
+
+    monkeypatch.setattr(forensics, "open_jpeg_luma", broken)
+    result = dq_of(run, capsys)
+    assert (result.status, result.reason) == (
+        "failed", "cannot decode JPEG dq.jpg: OSError: broken data stream"
+    )  # fmt: skip
+
+
+def test_a_table_that_differs_from_intakes_record_is_failed(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = jpeg_run(tmp_path, capsys, "dq.jpg", lambda p: ff.dq_jpeg(p, (85,)))
+    real = open_jpeg_luma
+
+    def other_table(path: Path) -> Any:
+        plane = real(path)
+        assert plane is not None
+        changed = (plane.tables[0][0] + 1, *plane.tables[0][1:])
+        return plane._replace(tables={**plane.tables, 0: changed})
+
+    monkeypatch.setattr(forensics, "open_jpeg_luma", other_table)
+    result = dq_of(run, capsys)
+    assert (result.status, result.reason) == (
+        "failed", "the file's luminance table differs from intake's record"
+    )  # fmt: skip

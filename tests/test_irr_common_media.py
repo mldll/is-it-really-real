@@ -19,6 +19,7 @@ from irr_common.media import (
     make_thumbnail,
     open_image,
     open_image_stored,
+    open_jpeg_luma,
     sniff_media_type,
 )
 from irr_common.perceptual import dhash, phash
@@ -535,3 +536,47 @@ def test_inspect_image_gives_the_info_and_the_oriented_pixels(media: MediaFixtur
     info, pixels = inspect_image(media.camera)
     assert info == image_info(media.camera)
     assert pixels.size == (info.width, info.height)
+
+
+# --- open_jpeg_luma (M4-02) ------------------------------------------------------------------
+
+
+def test_open_jpeg_luma_gives_the_unconverted_luminance_plane(tmp_path: Path) -> None:
+    path = tmp_path / "rotated.jpg"
+    scene(6, (320, 240)).save(path, "JPEG", quality=80, exif=orientation_exif(6))
+    plane = open_jpeg_luma(path)
+    assert plane is not None
+    assert (plane.luma.mode, plane.luma.size, plane.table_id) == ("L", (320, 240), 0)
+    with Image.open(path) as image:
+        assert plane.tables == {k: tuple(v) for k, v in image.quantization.items()}  # type: ignore[attr-defined]
+        converted = np.asarray(image.convert("YCbCr"))[..., 0].astype(int)
+    # The RGB round trip of `convert` clips saturated colours; the decoder's own plane does not.
+    assert np.abs(converted - np.asarray(plane.luma, dtype=int)).mean() < 1.0
+
+
+def test_open_jpeg_luma_of_grey_cmyk_and_rgb_coded_files(tmp_path: Path) -> None:
+    grey = tmp_path / "grey.jpg"
+    scene(1).convert("L").save(grey, "JPEG", quality=80)
+    plane = open_jpeg_luma(grey)
+    assert plane is not None
+    assert (plane.luma.mode, plane.table_id) == ("L", 0)
+    cmyk = tmp_path / "cmyk.jpg"
+    scene(1).convert("CMYK").save(cmyk, "JPEG", quality=80)
+    assert open_jpeg_luma(cmyk) is None
+    rgb = tmp_path / "rgb.jpg"
+    scene(1).convert("RGB").save(rgb, "JPEG", quality=80, keep_rgb=True)
+    assert open_jpeg_luma(rgb) is None
+
+
+def test_open_jpeg_luma_refuses_what_open_image_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "big.jpg"
+    scene(1, (200, 100)).save(path, "JPEG")
+    monkeypatch.setattr(media, "MAX_IMAGE_PIXELS", 10_000)
+    with pytest.raises(RefusedError):
+        open_jpeg_luma(path)
+    (tmp_path / "png.jpg").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
+    monkeypatch.setattr(media, "MAX_IMAGE_PIXELS", 200_000_000)
+    with pytest.raises(BadInputError):
+        open_jpeg_luma(tmp_path / "png.jpg")
