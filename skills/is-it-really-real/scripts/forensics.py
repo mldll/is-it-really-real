@@ -5,6 +5,7 @@
 #     "opencv-python-headless==4.14.0.94",
 #     "pillow>=10.3",
 #     "pydantic>=2.7",
+#     "tldextract==5.4.0",
 # ]
 # ///
 """Pixel forensics of the subject: error level analysis and noise residual (task M4-01;

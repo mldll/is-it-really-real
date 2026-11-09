@@ -70,13 +70,14 @@ STAND_INS = (FIXTURE, DETECTOR_ONLY, "irr.forensics/1", "irr.detectors/1")
 
 
 @pytest.fixture(autouse=True)
-def registry() -> Iterator[None]:
+def registry() -> Iterator[dict[str, list[Any]]]:
     """Test registrations of production-like names are removed afterwards, and whatever was
-    registered under them before (a production registration, once M4-01 adds one) is put back."""
+    registered under them before (the production registration of `irr.forensics/1`, M4-01) is
+    put back. Yields what was saved, for tests that need the production registrations."""
     clear_gates_for_tests()
     register_gate(TEST_SCHEMA, tags_from_file)
     saved = {schema: forget_schema_for_tests(schema) for schema in STAND_INS}
-    yield
+    yield saved
     clear_gates_for_tests()
     for schema, registrations in saved.items():
         restore_schema_for_tests(schema, registrations)
@@ -257,11 +258,23 @@ def schemas_without_origin() -> list[str]:
     )
 
 
-def test_every_production_schema_declares_an_origin_or_a_resolver() -> None:
+def production(saved: dict[str, list[Any]]) -> None:
+    """Put back the production registrations the `registry` fixture removed for this test."""
+    for schema, registrations in saved.items():
+        restore_schema_for_tests(schema, registrations)
+
+
+def test_every_production_schema_declares_an_origin_or_a_resolver(
+    registry: dict[str, list[Any]],
+) -> None:
+    production(registry)
     assert schemas_without_origin() == []
 
 
-def test_a_read_item_cannot_quote_a_schema_without_origin_or_resolver(run: RunDir) -> None:
+def test_a_read_item_cannot_quote_a_schema_without_origin_or_resolver(
+    run: RunDir, registry: dict[str, list[Any]]
+) -> None:
+    production(registry)
     register_gate(FIXTURE, tags_from_file)
     write_test_output(run, "out/x.json", {"text": "a quoted string here"}, schema=FIXTURE)
     err = refused(run, kind="read", file="out/x.json", quote="a quoted string here",
