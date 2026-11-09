@@ -346,6 +346,47 @@ come back (as this candidate, never the M4-02 rule) only with false regions on a
 real originals and re-shares and the edit inside a top-3 region on most edited photos that were
 not resized.
 
+## I-017 Faster `copy_move` on videos
+
+- Status: parked (maintainer, 2026-11-09: worker processes and reuse of earlier results were
+  built instead, `fix/forensics-parallel-reuse`)
+- Origin: M4-03 (run time of `copy_move` on a video's keyframes)
+
+**Problem.** `copy_move` costs about 3.5 s per 1920x1080 keyframe on one thread: SIFT keeps
+8000 keypoints (1.6 s) and matches them all against each other (1.9 s; the matching grows
+with the square of the keypoint count, the picture size matters little: a 960x540 frame still
+took 2 s). With at most 40 keyframes from intake that is about 2.5 minutes per video on one
+core; worker processes (`--jobs`, at most 4 by default) bring it to well under a minute
+(measured: 8 frames, 20.7 s with one worker, 5.7 s with four), and a second run of the same
+run reuses every result.
+
+**Use case.** A long video with many scene changes on a laptop with two cores, or an agent that
+runs `forensics.py` once per keyframe it looks at, for whom one minute per run is still too
+slow.
+
+**Proposal.** Three further steps, in order of how little they change:
+
+1. **Pick the keyframes.** A `--keyframe N` option (repeatable), and `SKILL.md` telling the
+   agent to run `copy_move` on the frames it looks at; copy-move evidence about an area is only
+   useful together with an `observed` item on that area. Results stay the same; fewer pictures
+   are measured.
+2. **Exact matching in numpy.** Chunked squared distances with a partial sort instead of
+   OpenCV's brute-force matcher (measured at 8000 keypoints: 0.5 s instead of 1.9 s), or only
+   the upper triangle of the self-match. The neighbours are the same in principle, but equal
+   distances can come out in another order and BLAS builds round differently, so a few pairs
+   can change at the margin (the class of B-106); the tests' tolerances need checking.
+3. **Fewer keypoints on keyframes** (for example 4000: about 1.1 s per 1080p frame instead of
+   3.5 s). Decoded video frames have less fine detail than photos. This is a threshold change:
+   fewer inliers per copy, so small copies can fall under the 8-inlier minimum.
+
+**Why parked.** Worker processes and reuse remove most of the waiting without changing any
+result; the remaining steps change what the method sees (2, 3) or what the agent is told (1),
+and the real cost on the maintainer's videos is not measured yet.
+
+**Trigger.** M4-06 or M6-05 measures `forensics.py` on real videos taking more than about a
+minute with the default workers, or M6-01 decides how the agent chooses frames to look at
+(step 1). Step 3 needs the M4-06 measurement of copy-move on real keyframes first.
+
 ## Rejected
 
 Ideas the maintainer decided against, with the reason and the data behind it. They are not

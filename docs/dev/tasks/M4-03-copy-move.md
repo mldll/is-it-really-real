@@ -169,10 +169,11 @@ centroid shift (see Decisions; both documented in the docstrings).
 - (M4-06) Keypoint bounding boxes are inset from the copied area by the descriptor radius
   (the AC1 boxes are 101x102 px for a 120 px block); the evidence image (M6-03) may want them
   grown by the keypoints' sizes.
-- (M4-06, M6-01) Run time on videos: at about 2-3 s per keyframe and up to 400 keyframes
-  (`intake_model.MAX_KEYFRAMES`), `copy_move` alone can take 13-20 minutes on one video;
-  measure on real videos and decide whether `SKILL.md` tells the agent to use `--method`, or
-  the method samples keyframes.
+- (done after the merge, `fix/forensics-parallel-reuse`) Run time on videos: intake keeps at
+  most 40 keyframes (`keyframes.DEFAULT_MAX_FRAMES`; 400 is only the schema's limit), about
+  3.5 s each at 1920x1080 on one thread. Keyframes are now measured in worker processes
+  (`--jobs`) and results of earlier records of the run are reused; further steps are parked as
+  `docs/dev/IDEAS.md` I-017.
 - (any) Untested paths: the ranking of several pairs (verified first), a pair below the
   correlation threshold, and the 32 px pair drop and minimum-translation rejection on their
   own; the model does not check the ranking order or the orientation rule its docstring states
