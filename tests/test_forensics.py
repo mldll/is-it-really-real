@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from concurrent.futures.process import BrokenProcessPool
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -30,8 +31,8 @@ from irr_common.board_gates import declared_detector_families, declared_origin, 
 from irr_common.board_model import Evidence
 from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
-from irr_common.cli import BadInputError, run_main
-from irr_common.envelope import read_envelope
+from irr_common.cli import BadInputError, UnavailableError, run_main
+from irr_common.envelope import InputRef, read_envelope
 from irr_common.forensics_model import (
     CopyMoveSummary,
     ForensicsResult,
@@ -270,7 +271,7 @@ def test_regions_are_in_stored_pixels_under_exif_orientation_6(
 def test_two_runs_give_the_same_result(ela_run: RunDir, capsys: Any) -> None:
     first_path, _ = run_forensics(ela_run, capsys)
     first = json.loads(first_path.read_text("utf-8"))["result"]
-    second_path, _ = run_forensics(ela_run, capsys)
+    second_path, _ = run_forensics(ela_run, capsys, "--no-reuse")  # measured again
     assert first_path == second_path
     assert json.loads(second_path.read_text("utf-8"))["result"] == first
 
@@ -313,7 +314,8 @@ def test_envelope_inputs_and_maps(ela_run: RunDir, capsys: Any) -> None:
     assert doc.params == {"file": subject.path, "methods": ["ela", "noise", "jpeg_dq", "copy_move"]}
     result = doc.result
     assert result.subject == subject
-    assert set(result.tools) == {"libjpeg", "numpy", "opencv", "pillow"}
+    assert set(result.tools) == {"forensics_code", "libjpeg", "numpy", "opencv", "pillow"}
+    assert result.tools["forensics_code"] == forensics.code_hash()
     ledger = {record.path for record in read_ledger(ela_run)}
     assert "forensics/forensics-" + subject.sha256[:8] + ".json" in ledger
     assert method(result, "jpeg_dq").map is None  # no regions, no map (ADR-0021 as amended)
@@ -1008,7 +1010,7 @@ def test_copy_move_results_repeat(copied_run: RunDir, capsys: Any) -> None:
     with IoU and rounded numbers only)."""
     first_path, _ = run_forensics(copied_run, capsys, "--method", "copy_move")
     first = json.loads(first_path.read_text("utf-8"))["result"]
-    second_path, _ = run_forensics(copied_run, capsys, "--method", "copy_move")
+    second_path, _ = run_forensics(copied_run, capsys, "--method", "copy_move", "--no-reuse")
     assert json.loads(second_path.read_text("utf-8"))["result"] == first
 
 
@@ -1084,3 +1086,197 @@ def test_help_states_the_limits_of_copy_move(capsys: Any) -> None:
     assert "repeated objects and textures (windows, tiles, crowds, text)" in text
     assert "areas without texture (sky, walls) are copied without being seen" in text
     assert "families ela, noise, jpeg-dq, copy-move" in text
+
+
+# --- Worker processes and reuse of earlier results (fix after M4-03) --------------------------
+
+
+def counting(monkeypatch: pytest.MonkeyPatch, name: str) -> list[int]:
+    """Counts the calls of `irr_common.forensics.<name>` in this process."""
+    calls: list[int] = []
+    real = getattr(fx, name)
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(fx, name, counted)
+    return calls
+
+
+def result_json(path: Path) -> Any:
+    return json.loads(path.read_text("utf-8"))["result"]
+
+
+def test_a_second_run_reuses_every_result_and_writes_the_same_result(
+    ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, out = run_forensics(ela_run, capsys)
+    assert "reused" not in out
+    expected = result_json(first)
+    calls = {name: counting(monkeypatch, name) for name in ("ela", "noise", "copy_move_pairs")}
+    second, out = run_forensics(ela_run, capsys)
+    assert result_json(second) == expected
+    assert {name: len(c) for name, c in calls.items()} == {"ela": 0, "noise": 0,
+                                                            "copy_move_pairs": 0}  # fmt: skip
+    assert "reused 4 of 4 method results from earlier records of this run" in out
+    third, out = run_forensics(ela_run, capsys, "--no-reuse")
+    assert result_json(third) == expected
+    assert [len(c) for c in calls.values()] == [1, 1, 1]
+    assert "reused" not in out
+
+
+def test_results_of_another_record_and_method_set_are_reused(
+    copied_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record written with `--method copy_move --out` elsewhere gives its result to a later
+    run of every method; the others are measured. The result equals a fresh measurement."""
+    run_forensics(copied_run, capsys, "--method", "copy_move", "--out", "notes/cm.json")
+    calls = counting(monkeypatch, "copy_move_pairs")
+    path, out = run_forensics(copied_run, capsys)
+    assert calls == []
+    assert "reused 1 of 4 method results" in out
+    fresh, _ = run_forensics(copied_run, capsys, "--no-reuse", "--out", "notes/fresh.json")
+    assert result_json(path) == result_json(fresh)
+
+
+def test_a_failed_result_is_measured_again(
+    ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(rgb: Any, limit: int) -> Any:
+        raise cv2.error("OpenCV(4.14.0) error: broken")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fx, "ela", broken)
+        first, _ = run_forensics(ela_run, capsys)
+    assert method(result_of(first), "ela").status == "failed"
+    second, out = run_forensics(ela_run, capsys)
+    assert method(result_of(second), "ela").status == "ok"
+    assert "reused 3 of 4 method results" in out
+
+
+def test_other_parameters_code_libraries_or_a_changed_map_are_not_reused(
+    ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, _ = run_forensics(ela_run, capsys)
+    result = result_of(first)
+    noise_map = method(result, "noise").map
+    assert noise_map is not None
+    (ela_run.path / noise_map.path).write_bytes(b"changed")
+    with monkeypatch.context() as patch:
+        patch.setattr(fx, "ELA_Z_MIN", 7.0)  # other params for ela
+        _, out = run_forensics(ela_run, capsys)
+    assert "reused 2 of 4 method results" in out  # jpeg_dq and copy_move only
+    with monkeypatch.context() as patch:
+        patch.setattr(forensics, "code_hash", lambda: "0" * 16)
+        _, out = run_forensics(ela_run, capsys)
+    assert "reused" not in out
+    with monkeypatch.context() as patch:
+        real = forensics.tools
+        patch.setattr(forensics, "tools", lambda f: {**real(f), "opencv": "4.99.0"})
+        _, out = run_forensics(ela_run, capsys)
+    assert "reused" not in out
+
+
+def test_a_changed_or_unrecorded_record_is_not_reused(
+    ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, _ = run_forensics(ela_run, capsys)
+    doc = json.loads(first.read_text("utf-8"))
+    doc["result"]["pictures"][0]["methods"]["noise"]["summary"]["sigma_median"] = 99.0
+    first.write_text(json.dumps(doc), "utf-8")  # no longer the recorded bytes
+    copy = ela_run.path / "notes" / "copy.json"
+    copy.parent.mkdir()
+    shutil.copyfile(first, copy)  # never recorded
+    calls = counting(monkeypatch, "noise")
+    second, out = run_forensics(ela_run, capsys, "--out", "notes/second.json")
+    assert calls == [1]
+    assert "reused" not in out
+    assert method(result_of(second), "noise").summary != {"sigma_median": 99.0}
+
+
+@pytest.mark.parametrize("jobs", ["0", "33", "x"])
+def test_jobs_out_of_range_is_exit_2(ela_run: RunDir, capsys: Any, jobs: str) -> None:
+    code, _, _ = cli(forensics.main, ["--run", str(ela_run.path), "--jobs", jobs], capsys)
+    assert code == 2
+
+
+def test_the_default_number_of_workers_is_the_cpus_up_to_four(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert 1 <= forensics.default_jobs() <= 4
+    monkeypatch.setattr(forensics, "available_cpus", lambda: 64)
+    assert forensics.default_jobs() == 4
+    monkeypatch.setattr(forensics, "available_cpus", lambda: 1)
+    assert forensics.default_jobs() == 1
+
+
+@requires_tool("ffmpeg", "ffprobe")
+def test_keyframes_in_worker_processes_give_the_same_result(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    assert media.video is not None
+    run = make_run(tmp_path, media.video, capsys)
+    one, _ = run_forensics(run, capsys, "--jobs", "1", "--out", "notes/one.json")
+    two, out = run_forensics(run, capsys, "--jobs", "2", "--no-reuse", "--out", "notes/two.json")
+    assert len(result_of(one).pictures) >= 2
+    assert result_json(two) == result_json(one)
+    assert "reused" not in out
+
+
+@requires_tool("ffmpeg", "ffprobe")
+def test_the_script_runs_keyframes_in_workers_from_the_command_line(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """The workers are spawned processes that import the script as `__mp_main__`: run it as a
+    script, as `uv run scripts/forensics.py` does."""
+    assert media.video is not None
+    run = make_run(tmp_path, media.video, capsys)
+    one, _ = run_forensics(run, capsys, "--jobs", "1", "--out", "notes/one.json")
+    done = subprocess.run(  # noqa: S603 - fixed argument list
+        [sys.executable, str(SCRIPTS_DIR / "forensics.py"), "--run", str(run.path), "--jobs",
+         "2", "--no-reuse", "--out", "notes/cli.json"],
+        capture_output=True, text=True, check=False, timeout=300,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert result_json(run.path / "notes/cli.json") == result_json(one)
+
+
+def test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint(
+    ela_run: RunDir, capsys: Any
+) -> None:
+    notes = ela_run.path / "notes"
+    notes.mkdir()
+    sources = []
+    for name in ("a.png", "b.png"):
+        (notes / name).write_bytes(b"not a picture " + name.encode())
+        ref = InputRef(path=f"notes/{name}", sha256=sha256_file(notes / name))
+        sources.append(forensics.Source(ref, 0, False))
+    subject = load_board(ela_run).subject.files[0]
+    fxm = forensics._load_forensics()
+    with pytest.raises(BadInputError) as caught:
+        forensics.analyse_all(ela_run, fxm, subject, sources, ["noise"], {}, 2)
+    assert "notes/a.png" in caught.value.message
+
+
+def test_a_stopped_worker_is_exit_3(
+    ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Stopped:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> "Stopped":
+            raise BrokenProcessPool("a child process terminated abruptly")
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+    monkeypatch.setattr(forensics, "ProcessPoolExecutor", Stopped)
+    subject = load_board(ela_run).subject.files[0]
+    sources = [forensics.Source(subject, i, True) for i in range(2)]
+    with pytest.raises(UnavailableError, match="worker process stopped") as caught:
+        forensics.analyse_all(ela_run, forensics._load_forensics(), subject, sources,
+                              ["noise"], {}, 2)  # fmt: skip
+    assert caught.value.hint is not None
+    assert "--jobs 1" in caught.value.hint

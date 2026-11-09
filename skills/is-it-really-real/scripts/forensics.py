@@ -30,6 +30,12 @@ methods on its stored pixels (before EXIF orientation):
   correlation (>= 0.8): pairs of areas that match each other (moved, possibly scaled or
   turned), each with its source and target box, transform, inliers and correlation.
 
+A video's keyframes are measured in up to `--jobs` worker processes (default: the available
+CPUs, at most 4), and method results that earlier records of the same run already hold for the
+same picture, code (`tools.forensics_code`), libraries and parameters are reused instead of
+measured again (`--no-reuse` turns this off). Neither changes the result: each worker runs
+OpenCV on one thread, and a reused result is the one a new measurement would give.
+
 Each method reports a status and whole-picture statistics; `ela` and `noise` also at most 10
 ranked regions (in stored pixels) and a map PNG under `forensics/maps/<sha8>/`; `copy_move` two
 region rows per pair (source and target) and a mask PNG there. The record is `detector`
@@ -53,8 +59,13 @@ Example:
 """
 
 import argparse
+import hashlib
 import importlib.metadata
+import multiprocessing
+import os
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -65,13 +76,14 @@ from irr_common import envelope
 from irr_common.cli import (
     BadInputError,
     ExitCode,
+    IrrError,
     RefusedError,
     UnavailableError,
     add_run_arguments,
     print_summary,
     run_main,
 )
-from irr_common.envelope import Envelope, InputRef, read_envelope
+from irr_common.envelope import Envelope, InputRef, parse_any_envelope, read_envelope
 from irr_common.forensics_model import (
     MAX_REGIONS,
     METHOD_ORDER,
@@ -93,7 +105,7 @@ from irr_common.intake_model import IntakeFile, IntakeResult, KeyframesResult
 from irr_common.jpegfp import ZIGZAG
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.media import open_image_stored, open_jpeg_luma
-from irr_common.outputs import recorded_output, traces_to_subject
+from irr_common.outputs import latest_records, recorded_output, traces_to_subject
 from irr_common.rundir import RunDir
 from PIL import features
 
@@ -111,6 +123,12 @@ OPENCV_HINT = (
 )
 INTAKE_HINT = "run intake.py first: forensics.py reads its record of the subject"
 REASON_MAX = 300
+DEFAULT_JOBS_CAP = 4  # worker processes by default: the available CPUs, at most 4 (memory)
+MAX_JOBS = 32
+# The files whose code computes a result: their hash (`tools.forensics_code`) is part of what a
+# result is reused under, so a changed method is measured again even at the same version.
+CODE_FILES = ("forensics.py", "irr_common/forensics.py", "irr_common/forensics_model.py",
+              "irr_common/media.py", "irr_common/jpegfp.py")  # fmt: skip
 NOTE = "regions are places to look at, not evidence of manipulation on their own"
 PAIR_NOTE = (
     "a copy_move pair says two areas match, not which is the original or that either was "
@@ -467,10 +485,209 @@ def analyse(
     )
 
 
+# --- Reuse and worker processes -------------------------------------------------------------
+
+PictureKey = tuple[str, str]  # picture path, sha256
+
+
+@dataclass(frozen=True)
+class Prior:
+    """What earlier records of this run measured on one picture: its stored size and the
+    reusable method results."""
+
+    width: int
+    height: int
+    methods: dict[MethodName, MethodResult]
+
+
+def _map_unchanged(run: RunDir, ref: InputRef | None) -> bool:
+    if ref is None:
+        return True
+    try:
+        path = run.resolve_inside(ref.path)
+    except IrrError:
+        return False
+    return path.is_file() and sha256_file(path) == ref.sha256
+
+
+def reusable(
+    run: RunDir, fx: Any, subject: InputRef, now: dict[str, str]
+) -> dict[PictureKey, Prior]:
+    """Method results of earlier `irr.forensics/1` records of this run that a new measurement
+    would repeat exactly, by picture (path and sha256).
+
+    A record counts only when it is the latest ledger record of its path and still has the
+    recorded bytes, belongs to this run and subject, was written by the same skill version with
+    the same `tools` (library builds and `forensics_code`, the hash of the code that computes a
+    result), and validates. Of its results, those with status `ok` or `not_applicable` whose
+    `params` equal the current ones are reused, an `ok` one only while its map is unchanged;
+    `failed` results are always measured again. Records are read in path order and the first
+    match wins (equal inputs give equal results, so the order only matters for which file is
+    read). Reuse saves time; it never changes a result."""
+    found: dict[PictureKey, Prior] = {}
+    current = {m: params(fx, m) for m in METHOD_ORDER}
+    for rel, record in sorted(latest_records(run).items()):
+        if record.schema_ != SCHEMA:
+            continue
+        try:
+            data = run.resolve_inside(rel).read_bytes()
+            if sha256_bytes(data) != record.sha256:
+                continue
+            doc = Envelope[ForensicsResult].model_validate(parse_any_envelope(data, rel))
+        except (IrrError, OSError, ValueError):
+            continue
+        result = doc.result
+        if (doc.run_id, doc.tool_version, result.subject, result.tools) != (
+            run.run_id, irr_common.__version__, subject, now
+        ):  # fmt: skip
+            continue
+        for picture in result.pictures:
+            prior = found.setdefault(
+                (picture.path, picture.sha256), Prior(picture.width, picture.height, {})
+            )
+            for name, method in picture.methods.items():
+                if name in prior.methods or method.status == "failed":
+                    continue
+                if method.params == current[name] and _map_unchanged(run, method.map):
+                    prior.methods[name] = method
+    return found
+
+
+def available_cpus() -> int:
+    """CPUs this process may use (the affinity mask where the platform has one)."""
+    counter = getattr(os, "process_cpu_count", None)  # Python 3.13+
+    if counter is not None:
+        return int(counter() or 1)
+    affinity = getattr(os, "sched_getaffinity", None)  # not on Windows or macOS
+    if affinity is not None:
+        return len(affinity(0))
+    return os.cpu_count() or 1
+
+
+def default_jobs() -> int:
+    return max(1, min(DEFAULT_JOBS_CAP, available_cpus()))
+
+
+def _worker_init() -> None:
+    _load_forensics()  # one OpenCV thread in every worker
+
+
+def _analyse_job(
+    run_path: str, subject: InputRef, source: Source, methods: tuple[MethodName, ...]
+) -> ForensicPicture | tuple[str, str, str | None]:
+    """`analyse` in a worker process; a script error comes back as (class, message, hint),
+    which an exception raised in a worker does not keep."""
+    try:
+        return analyse(RunDir.open(Path(run_path)), _load_forensics(), subject, source, methods)
+    except IrrError as err:
+        return (type(err).__name__, err.message, err.hint)
+
+
+_ERRORS: dict[str, type[IrrError]] = {
+    "BadInputError": BadInputError, "UnavailableError": UnavailableError,
+    "RefusedError": RefusedError,
+}  # fmt: skip
+
+
+def _in_workers(
+    run: RunDir, subject: InputRef, jobs: list[tuple[Source, tuple[MethodName, ...]]], workers: int
+) -> list[ForensicPicture]:
+    """The jobs in `workers` spawned processes (the same start method on every platform; each
+    worker runs OpenCV on one thread), results in job order."""
+    context = multiprocessing.get_context("spawn")
+    try:
+        with ProcessPoolExecutor(workers, mp_context=context, initializer=_worker_init) as pool:
+            done = list(pool.map(_analyse_job, [str(run.path)] * len(jobs),
+                                 [subject] * len(jobs), *zip(*jobs, strict=True)))  # fmt: skip
+    except BrokenProcessPool as err:
+        raise UnavailableError(
+            f"a forensics worker process stopped: {err}",
+            hint="a worker may have run out of memory; run again with --jobs 1",
+        ) from err
+    pictures: list[ForensicPicture] = []
+    for item in done:
+        if isinstance(item, tuple):
+            name, message, hint = item
+            raise _ERRORS.get(name, IrrError)(message, hint)
+        pictures.append(item)
+    return pictures
+
+
+def _merged(
+    methods: Sequence[MethodName], fresh: ForensicPicture | None, known: Prior | None
+) -> tuple[tuple[int, int], dict[MethodName, MethodResult], int]:
+    """One picture's size and results in `methods` order, measured ones first, and how many
+    were reused."""
+    sizes = [(p.width, p.height) for p in (fresh, known) if p is not None]
+    results: dict[MethodName, MethodResult] = {}
+    reused = 0
+    for m in methods:
+        if fresh is not None and m in fresh.methods:
+            results[m] = fresh.methods[m]
+        elif known is not None and m in known.methods:
+            results[m] = known.methods[m]
+            reused += 1
+        else:  # a bug: analyse_all measures every method it does not know
+            raise RuntimeError(f"no result for {m}")
+    return sizes[0], results, reused
+
+
+def analyse_all(
+    run: RunDir,
+    fx: Any,
+    subject: InputRef,
+    sources: list[Source],
+    methods: Sequence[MethodName],
+    prior: dict[PictureKey, Prior],
+    workers: int,
+) -> tuple[list[ForensicPicture], int]:
+    """Every picture with every method in `methods`, in source order, and the number of method
+    results reused from `prior`. Missing results are measured in this process, or in up to
+    `workers` worker processes when at least two pictures need measuring; the result is the
+    same either way."""
+    jobs: list[tuple[Source, tuple[MethodName, ...]]] = []
+    for source in sources:
+        known = prior.get((source.ref.path, source.ref.sha256))
+        missing = tuple(m for m in methods if known is None or m not in known.methods)
+        if missing:
+            jobs.append((source, missing))
+    if workers > 1 and len(jobs) > 1:
+        measured = _in_workers(run, subject, jobs, min(workers, len(jobs)))
+    else:
+        measured = [analyse(run, fx, subject, source, missing) for source, missing in jobs]
+    by_key = {(p.path, p.sha256): p for p in measured}
+    pictures: list[ForensicPicture] = []
+    reused = 0
+    for source in sources:
+        key = (source.ref.path, source.ref.sha256)
+        size, results, count = _merged(methods, by_key.get(key), prior.get(key))
+        reused += count
+        pictures.append(
+            ForensicPicture(
+                path=source.ref.path, sha256=source.ref.sha256, keyframe=source.keyframe,
+                width=size[0], height=size[1], coordinates="stored", methods=results,
+            )
+        )  # fmt: skip
+    return pictures, reused
+
+
+def code_hash() -> str:
+    """The first 16 hex digits of the sha256 over `CODE_FILES` (newlines normalised to LF, so
+    a Windows checkout with CRLF gives the same hash). It names the code that computed a
+    record; it says nothing about the record's content."""
+    digest = hashlib.sha256()
+    scripts = Path(__file__).resolve().parent
+    for name in CODE_FILES:
+        data = (scripts / name).read_bytes().replace(b"\r\n", b"\n")
+        digest.update(name.encode() + b"\0" + data + b"\0")
+    return digest.hexdigest()[:16]
+
+
 def tools(fx: Any) -> dict[str, str]:
     turbo = features.version("libjpeg_turbo")
     libjpeg = f"libjpeg-turbo {turbo}" if turbo else f"libjpeg {features.version('jpg')}"
     return {
+        "forensics_code": code_hash(),
         "numpy": np.__version__,
         "opencv": str(fx.cv2.__version__),
         "pillow": importlib.metadata.version("pillow"),
@@ -503,15 +720,25 @@ def run_forensics(
     file: str | None,
     methods: Sequence[str] | None,
     out: str | None,
-) -> tuple[Envelope[ForensicsResult], Path]:
+    jobs: int | None = None,
+    reuse: bool = True,
+) -> tuple[Envelope[ForensicsResult], Path, int]:
+    """Measures the subject and writes the record; also returns how many method results were
+    reused from earlier records of the run (`reusable`). `jobs` (default `default_jobs()`) and
+    `reuse` change the time taken, never the result."""
     chosen = selected(methods)
+    workers = default_jobs() if jobs is None else jobs
+    if not 1 <= workers <= MAX_JOBS:
+        raise BadInputError(f"--jobs must be 1 to {MAX_JOBS}, got {workers}")
     fx = _load_forensics()
     ref = choose_subject(run, file)
     path = out_path(run, out, ref)
     record, intake_ref = intake_record(run, ref)
     sources, extra = picture_sources(run, ref, record)
-    pictures = [analyse(run, fx, ref, source, chosen) for source in sources]
-    result = ForensicsResult(subject=ref, pictures=pictures, tools=tools(fx))
+    now = tools(fx)
+    prior = reusable(run, fx, ref, now) if reuse else {}
+    pictures, reused = analyse_all(run, fx, ref, sources, chosen, prior, workers)
+    result = ForensicsResult(subject=ref, pictures=pictures, tools=now)
     doc = Envelope[ForensicsResult](
         schema_=SCHEMA,
         tool=TOOL,
@@ -523,7 +750,7 @@ def run_forensics(
         result=result,
     )
     run.write_output(path, doc)
-    return doc, path
+    return doc, path, reused
 
 
 # --- CLI -------------------------------------------------------------------------------------
@@ -556,9 +783,15 @@ def _method_text(name: str, result: MethodResult) -> str:
     )
 
 
-def summary_lines(doc: Envelope[ForensicsResult]) -> list[str]:
+def summary_lines(doc: Envelope[ForensicsResult], reused: int = 0) -> list[str]:
     result = doc.result
     lines = [f"subject: {result.subject.path}, {len(result.pictures)} picture(s)"]
+    if reused:
+        total = sum(len(p.methods) for p in result.pictures)
+        lines.append(
+            f"reused {reused} of {total} method results from earlier records of this run "
+            "(same code, libraries and parameters; --no-reuse measures again)"
+        )
     for picture in result.pictures[:MAX_PICTURE_LINES]:
         label = "image" if picture.keyframe is None else f"keyframe {picture.keyframe}"
         parts = [_method_text(name, m) for name, m in picture.methods.items()]
@@ -621,8 +854,12 @@ def build_parser() -> argparse.ArgumentParser:
             "A region does not say the area was edited, and no region does not say the "
             "picture is unedited. Thresholds are provisional. Exit "
             "codes: 2 a missing or unrecorded intake record, a subject it does not list, "
-            "missing or changed keyframes, an unknown method; 3 OpenCV not installed; 4 an "
-            "--out path outside the rules or under forensics/maps/."
+            "missing or changed keyframes, an unknown method, --jobs out of range; 3 OpenCV "
+            "not installed, or a worker process stopped (out of memory: use --jobs 1); 4 an "
+            "--out path outside the rules or under forensics/maps/. A video's keyframes are "
+            "measured in parallel worker processes (--jobs), and results that earlier records "
+            "of this run already hold for the same code, libraries and parameters are reused "
+            "(--no-reuse measures again); neither changes the result."
         ),
     )
     add_run_arguments(parser, out_default=None)
@@ -633,14 +870,35 @@ def build_parser() -> argparse.ArgumentParser:
         choices=METHOD_ORDER,
         help="a method to run (repeatable; default: every method)",
     )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            f"worker processes for a video's keyframes (1 to {MAX_JOBS}; default: the "
+            f"available CPUs, at most {DEFAULT_JOBS_CAP}); the result does not depend on it"
+        ),
+    )
+    parser.add_argument(
+        "--no-reuse",
+        action="store_true",
+        help=(
+            "measure every picture again instead of reusing results of earlier records of "
+            "this run made with the same code, libraries and parameters"
+        ),
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     run = RunDir.open(args.run)
-    doc, path = run_forensics(run, file=args.file, methods=args.method, out=args.out)
-    print_summary(summary_lines(doc), path)
+    doc, path, reused = run_forensics(
+        run, file=args.file, methods=args.method, out=args.out, jobs=args.jobs,
+        reuse=not args.no_reuse,
+    )  # fmt: skip
+    print_summary(summary_lines(doc, reused), path)
     return int(ExitCode.OK)
 
 
