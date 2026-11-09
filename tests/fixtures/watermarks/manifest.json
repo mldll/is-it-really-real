@@ -1,0 +1,113 @@
+{
+  "versions": {
+    "invisible-watermark": "0.2.0",
+    "PyWavelets": "1.8.0",
+    "opencv": "4.14.0",
+    "numpy": "2.5.4",
+    "pillow": "13.0.0"
+  },
+  "pictures": [
+    {
+      "file": "sd-v1.png",
+      "rule": "sd-v1",
+      "order": "bgr",
+      "reference_bits": "0101001101110100011000010110001001101100011001010100010001101001011001100110011001110101011100110110100101101111011011100101011000110001"
+    },
+    {
+      "file": "sd-v1-q90.jpg",
+      "rule": "sd-v1",
+      "order": "bgr",
+      "reference_bits": "0000101000000000001100000000100000000101000100000000000110000000000110011000110000000000000010000000010000000000000000010010000000000100"
+    },
+    {
+      "file": null,
+      "rule": "sd-v1",
+      "seed": 7,
+      "size": [
+        384,
+        384
+      ],
+      "order": "bgr",
+      "port_equals_reference": true,
+      "reference_bits_of_port": "0101001101110100011000010110001001101100011001010100010001101001011001100110011001110101011100110110100101101111011011100101011000110001"
+    },
+    {
+      "file": "sdxl-diffusers.png",
+      "rule": "sdxl-diffusers",
+      "order": "bgr",
+      "reference_bits": "101100111110110010010000011110111011000110011110"
+    },
+    {
+      "file": "sdxl-diffusers-rgb.png",
+      "rule": "sdxl-diffusers",
+      "order": "rgb",
+      "reference_bits": "101100111110110010010000011110111011000110011110"
+    },
+    {
+      "file": "sdxl-diffusers-q90.jpg",
+      "rule": "sdxl-diffusers",
+      "order": "bgr",
+      "reference_bits": "100000000001000000001001000001000000000000000000"
+    },
+    {
+      "file": null,
+      "rule": "sdxl-diffusers",
+      "input": "float32",
+      "seed": 1,
+      "size": [
+        256,
+        256
+      ],
+      "order": "bgr",
+      "reference_bits": "101101111110110010010100111111111111001110011111"
+    },
+    {
+      "file": null,
+      "rule": "sdxl-diffusers",
+      "seed": 1,
+      "size": [
+        256,
+        256
+      ],
+      "order": "bgr",
+      "port_equals_reference": true,
+      "reference_bits_of_port": "101100111110110010010000011110111011000110011110"
+    },
+    {
+      "file": "flux.png",
+      "rule": "flux",
+      "order": "bgr",
+      "reference_bits": "1010101111111010000111100111001111010100101110"
+    },
+    {
+      "file": "flux-q90.jpg",
+      "rule": "flux",
+      "order": "bgr",
+      "reference_bits": "0000000001001000000010001000000000000011100000"
+    },
+    {
+      "file": null,
+      "rule": "flux",
+      "input": "float32",
+      "seed": 1,
+      "size": [
+        256,
+        256
+      ],
+      "order": "bgr",
+      "reference_bits": "1010111111111110010111100111001111011100101111"
+    },
+    {
+      "file": null,
+      "rule": "flux",
+      "seed": 1,
+      "size": [
+        256,
+        256
+      ],
+      "order": "bgr",
+      "port_equals_reference": true,
+      "reference_bits_of_port": "1010101111111010000111100111001111010100101110"
+    }
+  ]
+}

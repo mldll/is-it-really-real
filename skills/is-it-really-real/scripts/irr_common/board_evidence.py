@@ -473,8 +473,9 @@ def check_detector_rules(
     3. a `detector` item citing an envelope names a detector family its schema declares (a
        production schema without any cannot be cited as `detector`; an undeclared test schema
        accepts any);
-    4. detector output supports only its own hypothesis (`board_gates.detector_targets`; an
-       item whose family and file name two hypotheses supports neither).
+    4. detector output, and the `watermark` family, supports only its own hypothesis
+       (`board_gates.detector_targets`; an item whose family and file name two hypotheses
+       supports neither).
 
     Raises DetectorRuleError. Passing says the item is filed as the rules require, not that the
     detector is right.
@@ -515,7 +516,8 @@ def check_detector_rules(
     if required and (target not in required or direction != "supports"):
         (only,) = required
         raise DetectorRuleError(
-            f"detector output ({family or canonical}) can only support {only}, not "
+            f"{'watermark checks' if family == 'watermark' else 'detector output'} "
+            f"({family or canonical}) can only support {only}, not "
             f"{direction} {target}",
             hint=f"use --target {only} --direction supports; an absent signal is never "
             "evidence for another target",
