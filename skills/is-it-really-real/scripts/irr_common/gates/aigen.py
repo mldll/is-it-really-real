@@ -9,9 +9,14 @@ count there too, M4-05). It declares the `computed` family `watermark` and no de
 after validating the whole result as `AigenResult` (a record that does not validate is a
 predicate error, ADR-0012). `WATERMARK_AI` when the check's `status` is `ok` and `matched` is
 true, the record's subject is a subject input of the envelope (path and sha256 among its
-`inputs`, under `input/`) and the picture is that subject or one of its keyframes, and the
-record was measured with the installed rule table (`tools.watermark_rules_sha256`; a skill
-update under a run gives `GATES_CHANGED`). Any other pointer, or none, yields nothing.
+`inputs`, under `input/`) and the picture is that subject or one of its keyframes (a
+`kf-NNNN.png` in `intake/keyframes/<subject sha8>/`, whose `keyframes.json` is among the
+inputs), and the record was measured with the installed rule table
+(`tools.watermark_rules_sha256`; a skill update under a run gives `GATES_CHANGED`). The check
+must also agree with that table: its rule exists there with the same length and
+`max_bit_errors`, and `bit_errors` is the distance of `decoded` to the payload (recomputed, no
+pixels needed). The model already ties `matched` to `bit_errors <= max_bit_errors`. Any other
+pointer, or none, yields nothing.
 
 `WATERMARK_AI` counts exactly like `META_AI` (EVIDENCE-RULES 8.1): a payload anyone can embed
 in any picture, so it decides `AI_GENERATED` only with an outside corroboration, and it
@@ -23,7 +28,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from irr_common.aigen_model import SCHEMA, AigenResult, rules_sha256
+from irr_common.aigen_model import SCHEMA, AigenResult, WatermarkCheck, load_rules, rules_sha256
 from irr_common.board_gates import GateContext, register_families, register_gate, register_origin
 from irr_common.board_model import GateTag
 
@@ -39,6 +44,40 @@ def _thaw(value: Any) -> Any:
     if isinstance(value, tuple):
         return [_thaw(item) for item in value]
     return value
+
+
+def _bits_of(decoded: str, length: int) -> str | None:
+    """The `length` bits of left-padded hex `decoded`, or None when a padding bit is set."""
+    padded = "".join(f"{int(digit, 16):04b}" for digit in decoded)
+    pad = len(padded) - length
+    return None if pad < 0 or "1" in padded[:pad] else padded[pad:]
+
+
+def _agrees_with_table(check: WatermarkCheck) -> bool:
+    """The check names a rule of the installed table with its length and limit, and its
+    `bit_errors` is the Hamming distance of `decoded` to that rule's payload."""
+    rule = next((r for r in load_rules().rules if r.id == check.rule), None)
+    if rule is None or check.decoded is None:
+        return False
+    if (check.bits, check.max_bit_errors) != (len(rule.payload), rule.max_bit_errors):
+        return False
+    bits = _bits_of(check.decoded, check.bits)
+    if bits is None:
+        return False
+    return sum(a != b for a, b in zip(bits, rule.payload, strict=True)) == check.bit_errors
+
+
+def _keyframe_of(path: str, subject_sha256: str, inputs: Any) -> bool:
+    """A keyframe PNG of the subject: in `intake/keyframes/<subject sha8>/`, whose
+    `keyframes.json` is among the envelope's inputs."""
+    folder = f"intake/keyframes/{subject_sha256[:8]}/"
+    record = folder + "keyframes.json"
+    name = path.removeprefix(folder)
+    return (
+        path.startswith(folder)
+        and re.fullmatch(r"kf-[0-9]{4}\.png", name) is not None
+        and any(ref["path"] == record for ref in inputs)
+    )
 
 
 def watermark_tags(ctx: GateContext) -> frozenset[GateTag]:
@@ -63,10 +102,10 @@ def watermark_tags(ctx: GateContext) -> frozenset[GateTag]:
     if picture.keyframe is None:
         own = (picture.path, picture.sha256) == (subject.path, subject.sha256)
     else:
-        own = True  # a keyframe of the subject: the record lists it under the subject
+        own = _keyframe_of(picture.path, subject.sha256, inputs)
     if not own or result.tools.watermark_rules_sha256 != rules_sha256():
         return frozenset()
-    if check.status == "ok" and check.matched:
+    if check.status == "ok" and check.matched and _agrees_with_table(check):
         return frozenset({GateTag.WATERMARK_AI})
     return frozenset()
 

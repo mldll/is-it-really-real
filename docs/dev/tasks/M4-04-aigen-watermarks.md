@@ -164,6 +164,14 @@ re-reading intake metadata.
 - **`irr_common/pictures.py`** holds the subject-picture helpers (`choose_subject`,
   `intake_record`, `subject_pictures`) with the same rules as `forensics.py`. They are copied,
   not moved, so as not to touch `forensics.py` in this task (follow-up).
+- **Evidence-auditor (AC11).** Five forged-record attacks gave `WATERMARK_AI` (a keyframe label
+  on another file; `matched` against the numbers; `ok` without decoded bits; a wider limit or
+  an unknown rule; `decoded` far from the payload). They are fixed: the model ties `matched` to
+  `bit_errors <= max_bit_errors` and requires decoded data for `ok`, and the predicate recomputes
+  the distance from the installed table and accepts only keyframes in
+  `intake/keyframes/<subject sha8>/` with their `keyframes.json` among the inputs. The tests are in
+  `tests/adversarial/test_gates_aigen_m4_04_attacks.py`. Its question, whether an unmatched check
+  may support `H:authentic`, is B-157 [ARCH].
 - **The reference package is never imported by the project or the tests.** `record.py` loads
   `imwatermark/maxDct.py` by file path in a separate environment and writes `manifest.json`;
   the tests compare against the manifest only.
@@ -179,4 +187,5 @@ tested on port-encoded pictures. AC1-AC3 have tests that skip until `manifest.js
 
 - Record the reference fixtures (maintainer), fill AC2's recorded JPEG bit errors, and settle the
   size budget (Decisions).
+- B-157 [ARCH]: limit family `watermark` to supporting `H:ai_generated`.
 - Move `forensics.py`'s subject-picture helpers to `irr_common/pictures.py` (one copy).

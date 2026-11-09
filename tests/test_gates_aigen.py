@@ -5,6 +5,7 @@ Records are written as recorded test envelopes (`tests/gate_records.py`) whose i
 board's subject, and evaluated as `board.py check` does.
 """
 
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -13,12 +14,18 @@ from typing import Any
 import pytest
 from irr_common import aigen_model
 from irr_common.aigen_model import SCHEMA, rules_sha256
-from irr_common.board_gates import declared_detector_families, declared_origin
-from irr_common.board_model import GateTag
+from irr_common.board_gates import (
+    GateEvaluation,
+    declared_detector_families,
+    declared_origin,
+    evaluate_gate_bytes,
+)
+from irr_common.board_model import Evidence, GateTag
+from irr_common.board_store import load_board
 from irr_common.gates import aigen as gate
 from irr_common.rundir import RunDir
 
-from tests.conftest import SCRIPTS_DIR
+from tests.conftest import SCRIPTS_DIR, write_test_output
 from tests.gate_records import SUBJECT, evaluate, make_run
 
 POINTER = "/result/pictures/0/watermarks/1"
@@ -85,11 +92,77 @@ def test_a_matched_check_in_rgb_order_is_watermark_ai(run: RunDir) -> None:
     }
 
 
-def test_a_matched_check_on_a_keyframe_is_watermark_ai(run: RunDir) -> None:
-    frame = picture(path="keyframes/k-0001.png", sha256="c" * 64, keyframe=1)
-    assert tags(run, record(picture(), frame), "/result/pictures/1/watermarks/1") == {
+def keyframe_tags(run: RunDir, frame_path: str, *, listed: bool = True) -> frozenset[Any]:
+    folder = f"intake/keyframes/{SUBJECT.sha256[:8]}/"
+    kf_ref = write_test_output(run, folder + "keyframes.json", {"frames": []},
+                               schema="irr.keyframes/1")  # fmt: skip
+    rel = "out/kf.json"
+    frame = picture(path=frame_path, sha256="c" * 64, keyframe=0)
+    write_test_output(run, rel, record(frame), schema=SCHEMA,
+                      inputs=[SUBJECT, kf_ref] if listed else [SUBJECT])  # fmt: skip
+    found = evaluate_file(run, rel, POINTER)
+    assert found.warnings == (), found.warnings
+    return found.tags
+
+
+def evaluate_file(run: RunDir, rel: str, pointer: str) -> GateEvaluation:
+    data = (run.path / rel).read_bytes()
+    item = Evidence.model_validate(
+        {
+            "id": "E1", "target": "H:ai_generated", "direction": "supports", "kind": "computed",
+            "strength": 20.0, "file": rel, "file_sha256": hashlib.sha256(data).hexdigest(),
+            "cited_schema": SCHEMA, "pointer": pointer, "origin": "subject",
+            "family": "watermark", "why": "A watermark record.",
+        }
+    )  # fmt: skip
+    return evaluate_gate_bytes(data, item, load_board(run), run)
+
+
+def test_a_matched_check_on_a_keyframe_of_the_subject_is_watermark_ai(run: RunDir) -> None:
+    path = f"intake/keyframes/{SUBJECT.sha256[:8]}/kf-0000.png"
+    assert keyframe_tags(run, path) == {GateTag.WATERMARK_AI}
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["input/other.png", "intake/keyframes/00000000/kf-0000.png", "fetched/kf-0000.png",
+     f"intake/keyframes/{SUBJECT.sha256[:8]}/other.png"],
+)  # fmt: skip
+def test_a_keyframe_label_on_another_file_is_nothing(run: RunDir, path: str) -> None:
+    assert keyframe_tags(run, path) == NONE
+
+
+def test_a_keyframe_without_its_keyframes_record_among_the_inputs_is_nothing(
+    run: RunDir,
+) -> None:
+    path = f"intake/keyframes/{SUBJECT.sha256[:8]}/kf-0000.png"
+    assert keyframe_tags(run, path, listed=False) == NONE
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"rule": "made-up"},
+        {"max_bit_errors": 24, "bit_errors": 15, "decoded": "b3ec907bb19e"},
+        {"bits": 44, "decoded": "3ec907bb19e"},
+        {"decoded": "000000000000"},
+        {"decoded": "b3ec907bb19f", "bit_errors": 0},
+    ],
+)
+def test_a_check_that_disagrees_with_the_table_is_nothing(
+    run: RunDir, fields: dict[str, Any]
+) -> None:
+    assert tags(run, record(picture(unmatched_flux(), check(**fields)))) == NONE
+
+
+def test_flux_padding_bits_must_be_zero(run: RunDir) -> None:
+    flux = check("flux", generator="FLUX", bits=46, decoded="2afe879cf52e", bit_errors=0,
+                 max_bit_errors=2)  # fmt: skip
+    assert tags(run, record(picture(flux, check())), "/result/pictures/0/watermarks/0") == {
         GateTag.WATERMARK_AI
     }
+    padded = {**flux, "decoded": "eafe879cf52e"}
+    assert tags(run, record(picture(padded, check())), "/result/pictures/0/watermarks/0") == NONE
 
 
 def test_an_unmatched_check_is_nothing(run: RunDir) -> None:
@@ -141,6 +214,22 @@ def test_the_installed_hash_is_read_from_the_table_at_call_time(
         {"pictures": [picture(check(decoded="XYZ"))]},
         {"pictures": [picture(check(order="grb"))]},
         {"subject": {"path": SUBJECT.path}},
+        {"pictures": [picture(check(bit_errors=30))]},
+        {"pictures": [picture(check(decoded=None, bit_errors=None, order=None))]},
+        {
+            "pictures": [
+                picture(
+                    check(
+                        status="not_applicable",
+                        reason="too small",
+                        decoded=None,
+                        bit_errors=None,
+                        order=None,
+                    )
+                )
+            ]
+        },
+        {"pictures": [picture(check(decoded="b3ec907bb19"))]},
         {"extra": 1},
     ],
 )

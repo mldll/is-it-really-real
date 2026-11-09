@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex
 
@@ -109,6 +109,30 @@ class WatermarkCheck(BaseModel):
     max_bit_errors: Annotated[int, Field(ge=0)]
     order: Literal["bgr", "rgb"] | None
     matched: bool
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "WatermarkCheck":
+        """`ok` carries the decoded bits (one hex digit per started nibble), their bit errors
+        (at most `bits`) and the order, and `matched` says exactly `bit_errors <=
+        max_bit_errors`; `not_applicable` carries none of them and never matches."""
+        if self.status == "ok":
+            if self.reason is not None or self.decoded is None or self.bit_errors is None:
+                raise ValueError("an ok check carries decoded bits and bit errors, no reason")
+            if self.order is None or len(self.decoded) != -(-self.bits // 4):
+                raise ValueError("an ok check carries its order and one hex digit per nibble")
+            if self.bit_errors > self.bits:
+                raise ValueError("bit_errors exceeds bits")
+            if self.matched != (self.bit_errors <= self.max_bit_errors):
+                raise ValueError("matched must say bit_errors <= max_bit_errors")
+        elif (self.reason, self.decoded, self.bit_errors, self.order, self.matched) != (
+            "too small",
+            None,
+            None,
+            None,
+            False,
+        ):
+            raise ValueError("a not_applicable check is too small and carries no decoded bits")
+        return self
 
 
 class AigenPicture(BaseModel):
