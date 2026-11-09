@@ -9,7 +9,8 @@ only. The result models in `irr_common.intake_model` import pydantic and the pyd
 modules `envelope` and `untrusted` (M2-01 criterion 9, M2-02), so the board can load them
 through gate predicates without Pillow. The JPEG fingerprint parser `irr_common.jpegfp` (M2-04)
 imports the standard library and the intake models only. Playwright added by M3-15, in
-`irr_common.browser` only (ADR-0019 section 3).
+`irr_common.browser` only (ADR-0019 section 3). OpenCV, numpy and Pillow in `irr_common.forensics`
+(M4-01), whose models `irr_common.forensics_model` import pydantic only.
 """
 
 import ast
@@ -29,9 +30,16 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "c2pa_read.py": {"c2pa"},
     "http.py": {"httpcore"},
     "align.py": {"cv2", "numpy"},  # match.py only; board.py never loads it
+    "forensics.py": {"cv2", "numpy", "PIL"},  # forensics.py only; board.py never loads it
     "browser.py": {"playwright"},  # browsersearch.py only, imported inside launch (M3-15)
 }
-PYDANTIC_ONLY = ("intake_model.py", "untrusted.py", "match_model.py", "firstseen_model.py")
+PYDANTIC_ONLY = (
+    "intake_model.py",
+    "untrusted.py",
+    "match_model.py",
+    "firstseen_model.py",
+    "forensics_model.py",
+)
 STDLIB_ONLY = ("jpegfp.py",)  # besides irr_common itself (its models)
 
 

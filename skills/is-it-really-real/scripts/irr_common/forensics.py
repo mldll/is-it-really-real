@@ -1,0 +1,365 @@
+"""Pixel forensics on numpy arrays: error level analysis and noise residual (M4-01, ADR-0021).
+
+Pure functions on decoded pixels (no file I/O; the JPEG re-save of ELA and the map PNGs are
+encoded in memory with Pillow). `forensics.py` decodes the subject's stored pixels and writes
+the record; `board.py` never imports this module (it needs OpenCV, numpy and Pillow).
+
+Both methods compare blocks of one picture with the rest of the same picture by a robust
+z-score (median and MAD of the picture's blocks), and `ranked_regions` turns the blocks beyond
+a threshold into ranked regions. A region says that a block statistic stands out there, not
+why: edges, text and saturated areas raise ELA; exposure, focus, denoising and smooth areas
+(sky) change the noise level of genuine photos. Thresholds are provisional (ADR-0021
+section 4, measured in M4-06).
+
+Summary keys (rounded by the caller):
+
+- `ela`: `block_median`, `block_mad` (of the 16 px block means of the largest absolute channel
+  difference to the re-save), `flagged_fraction` (blocks with z >= `ELA_Z_MIN`), `scale` (1.0).
+- `noise`: `sigma_median` (median noise sigma of the defined blocks), `log_mad` (MAD of their
+  ln sigma), `defined_fraction` (blocks with enough low-gradient unclipped pixels),
+  `flagged_fraction` (defined blocks with |z| >= `NOISE_Z_MIN`), `scale` (below 1 when the
+  picture was area-reduced to at most `MAX_PIXELS`: the nominal linear ratio
+  sqrt(MAX_PIXELS / pixels); the reduced size is floored, and regions are mapped back with the
+  ratio of the actual sizes). Without any defined block, `sigma_median` and `log_mad` are
+  absent.
+
+Results are deterministic for one build of OpenCV, numpy and Pillow (one OpenCV thread, no
+randomness); other builds, in particular another libjpeg in Pillow, can change the last digits.
+"""
+
+import io
+import math
+import warnings
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+from PIL import Image
+
+_cv: Any = cv2  # OpenCV's stubs type results loosely; results are converted where used
+
+MAD_SCALE = 1.4826  # MAD -> standard deviation of a normal distribution
+MAX_PIXELS = 40_000_000  # ELA above this is not applicable; noise runs on a reduced copy
+
+# ELA (M4-01 spec; provisional, M4-06).
+ELA_QUALITY = 90
+ELA_SUBSAMPLING = 2  # Pillow's code for 4:2:0
+ELA_BLOCK = 16
+ELA_Z_MIN = 6.0
+ELA_MIN_BLOCKS = 4
+ELA_MAD_FLOOR = 0.5  # added to 1.4826 * MAD in the z denominator (grey levels)
+ELA_MAP_Z = 12.0  # map: clip(z, 0, 12) * 255 / 12
+
+# Noise residual (M4-01 spec; provisional, M4-06).
+NOISE_BLOCK = 32
+NOISE_Z_MIN = 3.0
+NOISE_MIN_BLOCKS = 4
+NOISE_MEDIAN_KERNEL = 3
+NOISE_BLUR_SIGMA = 2.0  # the gradient is taken on a blurred copy, so it follows the scene
+NOISE_MIN_PIXELS = 256  # low-gradient unclipped pixels a block needs to be defined
+NOISE_SIGMA_FLOOR = 0.25
+NOISE_MAD_FLOOR = 0.05  # added to 1.4826 * MAD of ln sigma in the z denominator
+NOISE_CLIP_LOW = 5  # pixels with L <= 5 or L >= 250 are left out (clipped)
+NOISE_CLIP_HIGH = 250
+NOISE_MAP_Z = 6.0  # map: 128 + clip(z, -6, 6) * 127 / 6
+
+_BAND_BLOCKS = 8  # block rows processed at once (bounds memory on large pictures)
+_NOISE_MARGIN = 16  # rows of context above and below a band (blur radius 8 + Sobel 1)
+
+Direction = Literal["high", "low"]
+Floats = NDArray[np.float64]
+Bytes8 = NDArray[np.uint8]
+
+
+class TooSmallError(ValueError):
+    """The picture has no whole block for the method."""
+
+
+@dataclass(frozen=True)
+class RegionBox:
+    """A region before ranking: bounding box of its blocks in pixels, its score (mean |z|),
+    its number of blocks and direction."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+    score: float
+    blocks: int
+    direction: Direction
+
+
+@dataclass(frozen=True)
+class Measure:
+    """One method's outcome on one picture: `summary` (unrounded), ranked `regions` (at most
+    `limit`), the share of the whole-block grid each region covers (`fractions`), and the map
+    PNG bytes."""
+
+    summary: dict[str, float]
+    regions: list[RegionBox]
+    fractions: list[float]
+    map_png: bytes
+
+
+def configure() -> None:
+    """One OpenCV thread, so results do not depend on scheduling."""
+    _cv.setNumThreads(1)
+
+
+# --- Shared ----------------------------------------------------------------------------------
+
+
+def robust_z(
+    values: Floats, defined: NDArray[np.bool_], mad_floor: float
+) -> tuple[Floats, float, float]:
+    """`(v - median) / (1.4826 * MAD + mad_floor)` over the defined values (NaN elsewhere),
+    with the median and MAD. Raises ValueError when no value is defined."""
+    if not defined.any():
+        raise ValueError("no defined block")
+    used = values[defined]
+    median = float(np.median(used))
+    mad = float(np.median(np.abs(used - median)))
+    z = np.full(values.shape, np.nan, dtype=np.float64)
+    z[defined] = (values[defined] - median) / (MAD_SCALE * mad + mad_floor)
+    return z, median, mad
+
+
+def ranked_regions(
+    z: Floats, block: int, sign: int, z_min: float, min_blocks: int
+) -> list[RegionBox]:
+    """The 4-connected components of blocks with `z >= z_min` (`sign` 1, direction `high`) or
+    `z <= -z_min` (`sign` -1, `low`) that have at least `min_blocks` blocks, ranked by score
+    (mean |z|), then block count, then `y`, then `x`. Boxes are in pixels of the block grid
+    (`block` px per block; NaN blocks never count). All components are returned; the caller
+    keeps the first ten (`top_regions`)."""
+    if sign not in (1, -1):
+        raise ValueError(f"sign must be 1 or -1, got {sign}")
+    with np.errstate(invalid="ignore"):
+        mask = (z * sign >= z_min) & ~np.isnan(z)
+    if not mask.any():
+        return []
+    count, labels, stats, _ = _cv.connectedComponentsWithStats(
+        mask.astype(np.uint8), connectivity=4
+    )
+    labels = np.asarray(labels)
+    found: list[RegionBox] = []
+    for label in range(1, int(count)):
+        left, top, width, height, area = (int(v) for v in np.asarray(stats)[label])
+        if area < min_blocks:
+            continue
+        score = float(np.abs(z[labels == label]).mean())
+        direction: Direction = "high" if sign == 1 else "low"
+        found.append(
+            RegionBox(left * block, top * block, width * block, height * block, score, area,
+                      direction)
+        )  # fmt: skip
+    return sorted(found, key=_rank_key)
+
+
+def _rank_key(region: RegionBox) -> tuple[float, int, int, int, str]:
+    return (-region.score, -region.blocks, region.y, region.x, region.direction)
+
+
+def top_regions(regions: list[RegionBox], limit: int) -> list[RegionBox]:
+    """The first `limit` regions of both directions in rank order."""
+    return sorted(regions, key=_rank_key)[:limit]
+
+
+def png_bytes(pixels: Bytes8, mode: str) -> bytes:
+    """PNG bytes of an 8-bit `L` or `LA` array (deterministic for one Pillow build)."""
+    buffer = io.BytesIO()
+    Image.fromarray(pixels, mode).save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def _block_rows(height: int, block: int) -> range:
+    """First pixel rows of bands of `_BAND_BLOCKS` whole block rows."""
+    return range(0, (height // block) * block, _BAND_BLOCKS * block)
+
+
+# --- ELA -------------------------------------------------------------------------------------
+
+
+def jpeg_roundtrip(rgb: Bytes8, quality: int = ELA_QUALITY) -> Bytes8:
+    """`rgb` saved once as JPEG (Pillow, 4:2:0, no `optimize`, no EXIF or ICC) and decoded."""
+    buffer = io.BytesIO()
+    Image.fromarray(rgb, "RGB").save(buffer, "JPEG", quality=quality, subsampling=ELA_SUBSAMPLING)
+    buffer.seek(0)
+    with Image.open(buffer) as again:
+        return np.asarray(again.convert("RGB"), dtype=np.uint8)
+
+
+def ela_blocks(rgb: Bytes8, resaved: Bytes8, block: int = ELA_BLOCK) -> Floats:
+    """Per `block` px block (partial edge blocks left out): the mean over its pixels of the
+    largest absolute channel difference between `rgb` and `resaved`."""
+    height, width = rgb.shape[:2]
+    rows, cols = height // block, width // block
+    out = np.zeros((rows, cols), dtype=np.float64)
+    for top in _block_rows(height, block):
+        bottom = min(top + _BAND_BLOCKS * block, rows * block)
+        a = rgb[top:bottom, : cols * block].astype(np.int16)
+        b = resaved[top:bottom, : cols * block].astype(np.int16)
+        diff = np.abs(a - b).max(axis=2).astype(np.float64)
+        n = (bottom - top) // block
+        out[top // block : top // block + n] = diff.reshape(n, block, cols, block).mean(axis=(1, 3))
+    return out
+
+
+def ela(rgb: Bytes8, limit: int) -> Measure:
+    """Error level analysis of stored RGB pixels of a JPEG (ADR-0021 section 5): one re-save at
+    quality 90, block means of the largest channel difference, robust z against the picture's
+    blocks, regions of z >= 6 with at least 4 blocks (direction `high` only). Raises
+    TooSmallError for a picture smaller than one block."""
+    height, width = rgb.shape[:2]
+    if height < ELA_BLOCK or width < ELA_BLOCK:
+        raise TooSmallError("smaller than one block")
+    values = ela_blocks(rgb, jpeg_roundtrip(rgb))
+    defined = np.ones(values.shape, dtype=bool)
+    z, median, mad = robust_z(values, defined, ELA_MAD_FLOOR)
+    found = ranked_regions(z, ELA_BLOCK, 1, ELA_Z_MIN, ELA_MIN_BLOCKS)
+    regions = top_regions(found, limit)
+    total = values.size
+    grey = np.round(np.clip(z, 0.0, ELA_MAP_Z) * 255.0 / ELA_MAP_Z).astype(np.uint8)
+    return Measure(
+        summary={
+            "block_median": median,
+            "block_mad": mad,
+            "flagged_fraction": float((z >= ELA_Z_MIN).sum()) / total,
+            "scale": 1.0,
+        },
+        regions=regions,
+        fractions=[r.blocks / total for r in regions],
+        map_png=png_bytes(grey, "L"),
+    )
+
+
+# --- Noise residual --------------------------------------------------------------------------
+
+
+def luminance(rgb: Bytes8) -> Bytes8:
+    """Pillow's `convert("L")` (ITU-R 601 integer weights) of RGB pixels."""
+    return np.asarray(Image.fromarray(rgb, "RGB").convert("L"), dtype=np.uint8)
+
+
+def reduce_to(rgb: Bytes8, max_pixels: int) -> tuple[Bytes8, float]:
+    """`rgb` area-reduced to at most `max_pixels` pixels (unchanged when it fits) and the
+    linear scale used."""
+    height, width = rgb.shape[:2]
+    if height * width <= max_pixels:
+        return rgb, 1.0
+    scale = math.sqrt(max_pixels / (height * width))
+    size = (max(1, math.floor(width * scale)), max(1, math.floor(height * scale)))
+    while size[0] * size[1] > max_pixels:  # floating-point rounding at the limit
+        size = (size[0] - 1, size[1])
+    reduced = np.asarray(_cv.resize(rgb, size, interpolation=_cv.INTER_AREA), dtype=np.uint8)
+    return reduced, scale
+
+
+def noise_sigmas(grey: Bytes8, block: int = NOISE_BLOCK) -> tuple[Floats, NDArray[np.bool_]]:
+    """Per `block` px block: the noise sigma (1.4826 * median |L - median3(L)|, floored at
+    0.25) over its low-gradient unclipped pixels, and whether the block is defined (at least
+    256 such pixels). Low-gradient: the Sobel magnitude of a Gaussian-blurred copy (sigma 2) at
+    most the median of that magnitude within the block. Partial edge blocks are left out."""
+    height, width = grey.shape
+    rows, cols = height // block, width // block
+    sigmas = np.zeros((rows, cols), dtype=np.float64)
+    defined = np.zeros((rows, cols), dtype=bool)
+    for top in _block_rows(height, block):
+        bottom = min(top + _BAND_BLOCKS * block, rows * block)
+        lo, hi = max(0, top - _NOISE_MARGIN), min(height, bottom + _NOISE_MARGIN)
+        band = np.ascontiguousarray(grey[lo:hi])
+        residual = band.astype(np.int16) - np.asarray(
+            _cv.medianBlur(band, NOISE_MEDIAN_KERNEL), dtype=np.int16
+        )
+        blurred = _cv.GaussianBlur(band.astype(np.float32), (0, 0), NOISE_BLUR_SIGMA)
+        dx = _cv.Sobel(blurred, _cv.CV_32F, 1, 0, ksize=3)
+        dy = _cv.Sobel(blurred, _cv.CV_32F, 0, 1, ksize=3)
+        magnitude = np.asarray(_cv.magnitude(dx, dy), dtype=np.float32)
+        n = (bottom - top) // block
+        crop = slice(top - lo, bottom - lo)
+
+        def blocks(a: NDArray[Any], n: int = n, crop: slice = crop) -> NDArray[Any]:
+            return (
+                a[crop, : cols * block]
+                .reshape(n, block, cols, block)
+                .transpose(0, 2, 1, 3)
+                .reshape(n, cols, block * block)
+            )
+
+        mag = blocks(magnitude)
+        lum = blocks(band)
+        res = np.abs(blocks(residual)).astype(np.float64)
+        keep = (mag <= np.median(mag, axis=2, keepdims=True)) & (lum > NOISE_CLIP_LOW)
+        keep &= lum < NOISE_CLIP_HIGH
+        counts = keep.sum(axis=2)
+        masked = np.where(keep, res, np.nan)
+        with warnings.catch_warnings():  # an undefined block may have no kept pixel
+            warnings.simplefilter("ignore", RuntimeWarning)
+            med = np.nanmedian(masked, axis=2)
+        ok = counts >= NOISE_MIN_PIXELS
+        first = top // block
+        defined[first : first + n] = ok
+        sigmas[first : first + n] = np.where(
+            ok, np.maximum(NOISE_SIGMA_FLOOR, MAD_SCALE * np.nan_to_num(med)), 0.0
+        )
+    return sigmas, defined
+
+
+def noise(rgb: Bytes8, limit: int, max_pixels: int = MAX_PIXELS) -> Measure:
+    """Noise residual of RGB pixels (ADR-0021 section 5): per 32 px block the noise sigma of
+    low-gradient unclipped pixels, robust z of ln sigma against the defined blocks, regions
+    with |z| >= 3 and at least 4 blocks in both directions (`high`: noisier than the rest,
+    `low`: smoother). Above `max_pixels` it runs on an area-reduced copy (`scale` < 1) and the
+    regions are mapped back to full-size pixels. Raises TooSmallError for a picture smaller
+    than one block."""
+    height, width = rgb.shape[:2]
+    reduced, scale = reduce_to(rgb, max_pixels)
+    r_height, r_width = reduced.shape[:2]
+    if r_height < NOISE_BLOCK or r_width < NOISE_BLOCK:
+        raise TooSmallError("smaller than one block")
+    sigmas, defined = noise_sigmas(luminance(reduced))
+    total = sigmas.size
+    alpha = np.where(defined, 255, 0).astype(np.uint8)
+    if not defined.any():
+        grey = np.full(sigmas.shape, 128, dtype=np.uint8)
+        return Measure(
+            summary={"defined_fraction": 0.0, "flagged_fraction": 0.0, "scale": scale},
+            regions=[],
+            fractions=[],
+            map_png=png_bytes(np.dstack([grey, alpha]), "LA"),
+        )
+    logs = np.log(np.where(defined, sigmas, 1.0))
+    z, median, mad = robust_z(logs, defined, NOISE_MAD_FLOOR)
+    found = ranked_regions(z, NOISE_BLOCK, 1, NOISE_Z_MIN, NOISE_MIN_BLOCKS)
+    found += ranked_regions(z, NOISE_BLOCK, -1, NOISE_Z_MIN, NOISE_MIN_BLOCKS)
+    regions = top_regions(found, limit)
+    fractions = [r.blocks / total for r in regions]
+    if scale < 1.0:
+        regions = [_full_size(r, (r_width, r_height), (width, height)) for r in regions]
+    with np.errstate(invalid="ignore"):
+        flagged = int((np.abs(z) >= NOISE_Z_MIN).sum())
+    shown = np.nan_to_num(np.clip(z, -NOISE_MAP_Z, NOISE_MAP_Z))
+    grey = np.round(128.0 + shown * 127.0 / NOISE_MAP_Z).astype(np.uint8)
+    return Measure(
+        summary={
+            "sigma_median": math.exp(median),
+            "log_mad": mad,
+            "defined_fraction": float(defined.sum()) / total,
+            "flagged_fraction": flagged / int(defined.sum()),
+            "scale": scale,
+        },
+        regions=regions,
+        fractions=fractions,
+        map_png=png_bytes(np.dstack([grey, alpha]), "LA"),
+    )
+
+
+def _full_size(region: RegionBox, reduced: tuple[int, int], full: tuple[int, int]) -> RegionBox:
+    """`region` (pixels of the reduced copy) in full-size pixels, rounded outward."""
+    fx, fy = full[0] / reduced[0], full[1] / reduced[1]
+    x0, y0 = math.floor(region.x * fx), math.floor(region.y * fy)
+    x1 = min(full[0], math.ceil((region.x + region.width) * fx))
+    y1 = min(full[1], math.ceil((region.y + region.height) * fy))
+    return RegionBox(x0, y0, x1 - x0, y1 - y0, region.score, region.blocks, region.direction)

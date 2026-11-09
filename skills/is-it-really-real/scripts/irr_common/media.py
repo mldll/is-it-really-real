@@ -118,8 +118,9 @@ class _Decoded(NamedTuple):
     orientation: int
 
 
-def _decode(path: Path) -> _Decoded:
-    """Decode frame 0 of `path` with the pixel guard and apply its EXIF orientation."""
+def _decode(path: Path, *, orient: bool = True) -> _Decoded:
+    """Decode frame 0 of `path` with the pixel guard and, with `orient`, apply its EXIF
+    orientation."""
     formats = [name for name in DECODE_FORMATS if name in _registered_formats()]
     try:
         with warnings.catch_warnings():
@@ -141,7 +142,7 @@ def _decode(path: Path) -> _Decoded:
                 if mode not in PIXEL_MODES | _MODES_VIA_RGB:
                     raise BadInputError(f"unsupported pixel mode {mode!r}: {path.name}")
                 orientation = img.getexif().get(ExifTags.Base.Orientation, 1)
-                image = ImageOps.exif_transpose(img)
+                image = ImageOps.exif_transpose(img) if orient else img.copy()
                 if mode in _MODES_VIA_RGB:
                     image = image.convert("RGB")
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as err:
@@ -188,6 +189,16 @@ def open_image(path: Path) -> Image.Image:
     image is detached from the file. Later frames of an animation are not read.
     """
     return _decode(path).image
+
+
+def open_image_stored(path: Path) -> Image.Image:
+    """Decode frame 0 of the image at `path` as stored, without applying EXIF orientation.
+
+    The same guarded decode and errors as `open_image`. Pixel forensics need the stored pixel
+    grid (a JPEG's 8 px blocks lie on it); coordinates in it differ from the displayed picture
+    when the file's orientation is not 1 (`ImageInfo.orientation` says how to map them).
+    """
+    return _decode(path, orient=False).image
 
 
 def image_info(path: Path) -> ImageInfo:

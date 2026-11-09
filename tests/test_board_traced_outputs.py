@@ -241,7 +241,9 @@ def test_a_family_the_schema_does_not_declare_is_refused(run: RunDir) -> None:
 def test_a_production_schema_without_declared_families_cannot_be_cited_as_computed(
     run: RunDir,
 ) -> None:
-    write_test_output(run, "out/f.json", {}, schema="irr.forensics/1")
+    # irr.forensics/1 served here until M4-01 registered it (detector-only since then); the
+    # weather check of M5 has no registration yet.
+    write_test_output(run, "out/f.json", {}, schema="irr.context/1")
     with pytest.raises(BadInputError, match="declares no families"):
         add(run, file="out/f.json", family="pixel-stats")
 
