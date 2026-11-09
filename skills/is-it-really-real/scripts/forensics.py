@@ -8,8 +8,8 @@
 #     "tldextract==5.4.0",
 # ]
 # ///
-"""Pixel forensics of the subject: error level analysis, noise residual and JPEG double
-compression (tasks M4-01, M4-02; ADR-0021 sections 1-5).
+"""Pixel forensics of the subject: error level analysis, noise residual, JPEG double
+compression and copy-move (tasks M4-01 to M4-03; ADR-0021 sections 1-5).
 
 Every picture of the subject (the image, or each keyframe of a video) is measured by fixed
 methods on its stored pixels (before EXIF orientation):
@@ -24,10 +24,16 @@ methods on its stored pixels (before EXIF orientation):
   different tables). It gives no regions: the local reading of its spec, JPEG ghosts, is
   switched off (ADR-0021 as amended on 2026-11-09: on real photos it marked areas of most
   untouched pictures and found a pasted area in about half of the cases it is meant for).
+- `copy_move` (every picture; longer side above 2048 px on an area-reduced copy): SIFT
+  keypoints matched against the picture itself (g2NN, ratio 0.5), clustered by RANSAC
+  similarity transforms (at least 8 inliers, at most 5 transforms) and verified by
+  correlation (>= 0.8): pairs of areas that match each other (moved, possibly scaled or
+  turned), each with its source and target box, transform, inliers and correlation.
 
 Each method reports a status and whole-picture statistics; `ela` and `noise` also at most 10
-ranked regions (in stored pixels) and a map PNG under `forensics/maps/<sha8>/`. The record is
-`detector` evidence of origin `subject` (families `ela`, `noise`, `jpeg-dq`) that can only
+ranked regions (in stored pixels) and a map PNG under `forensics/maps/<sha8>/`; `copy_move` two
+region rows per pair (source and target) and a mask PNG there. The record is `detector`
+evidence of origin `subject` (families `ela`, `noise`, `jpeg-dq`, `copy-move`) that can only
 support `H:manipulated`, and never yields a gate tag.
 
 Meaning: a region is a place where the picture differs from the rest of itself by that
@@ -36,7 +42,10 @@ edges, text and saturated areas, and is flat on pictures re-saved many times; no
 change with exposure, focus and denoising. `periodic` means compressed at least twice, which
 nearly every shared photo is; it points at no area, and `periodic` false does not mean the
 file was saved once (a second save at a lower quality, or a resize, often leaves
-little periodicity). No region does not mean the picture is unedited.
+little periodicity). A copy-move pair says two areas match, not which one is the original or
+that either was copied: repeated objects and textures (windows, tiles, crowds, text) and
+symmetric scenes give pairs that are not edits, and areas without texture (sky, walls) are
+copied without being seen. No region does not mean the picture is unedited.
 Thresholds are provisional (measured in M4-06).
 
 Example:
@@ -66,12 +75,16 @@ from irr_common.envelope import Envelope, InputRef, read_envelope
 from irr_common.forensics_model import (
     MAX_REGIONS,
     METHOD_ORDER,
+    CopyMovePair,
+    CopyMoveSummary,
     DctFrequency,
+    Direction,
     ForensicPicture,
     ForensicsResult,
     JpegDqSummary,
     MethodName,
     MethodResult,
+    PairBox,
     ParamValue,
     Region,
 )
@@ -99,6 +112,10 @@ OPENCV_HINT = (
 INTAKE_HINT = "run intake.py first: forensics.py reads its record of the subject"
 REASON_MAX = 300
 NOTE = "regions are places to look at, not evidence of manipulation on their own"
+PAIR_NOTE = (
+    "a copy_move pair says two areas match, not which is the original or that either was "
+    "copied: repeated objects and textures (windows, tiles, crowds, text) match too"
+)
 PERIODIC_NOTE = (
     "jpeg_dq periodic means compressed at least twice, which nearly every shared photo is; "
     "not periodic does not mean saved once"
@@ -237,6 +254,24 @@ def params(fx: Any, method: MethodName) -> dict[str, ParamValue]:
             "mad_floor": fx.ELA_MAD_FLOOR,
             "max_pixels": fx.MAX_PIXELS,
         }
+    if method == "copy_move":
+        return {
+            "features": fx.CM_FEATURES,
+            "neighbours": fx.CM_NEIGHBOURS,
+            "ratio": fx.CM_RATIO,
+            "min_distance": fx.CM_MIN_DISTANCE,
+            "reprojection_px": fx.CM_REPROJ_PX,
+            "iterations": fx.CM_ITERATIONS,
+            "confidence": fx.CM_CONFIDENCE,
+            "min_inliers": fx.CM_MIN_INLIERS,
+            "scale_min": fx.CM_SCALE_MIN,
+            "scale_max": fx.CM_SCALE_MAX,
+            "min_translation": fx.CM_MIN_TRANSLATION,
+            "max_transforms": fx.CM_MAX_TRANSFORMS,
+            "correlation_min": fx.CM_CORRELATION_MIN,
+            "max_side": fx.CM_MAX_SIDE,
+            "rng_seed": fx.CM_RNG_SEED,
+        }
     if method == "jpeg_dq":
         return {
             "positions": fx.DQ_POSITIONS,
@@ -287,6 +322,13 @@ def measure(
         if height * width > fx.MAX_PIXELS:
             return _not_measured("not_applicable", "over 40 Mpx", used)
     try:
+        if method == "copy_move":
+            reading = fx.copy_move_pairs(fx.luminance(rgb))
+            return MethodResult(
+                status="ok", reason=None, params=used, summary=copy_move_summary(reading),
+                regions=copy_move_regions(reading, width, height),
+                map=write_map(run, map_rel, reading.mask_png),
+            )  # fmt: skip
         if method == "ela":
             result = fx.ela(rgb, MAX_REGIONS)
         elif method == "noise":
@@ -312,9 +354,7 @@ def measure(
         return _not_measured("not_applicable", "smaller than one block", used)
     except (MemoryError, fx.cv2.error) as err:
         return _not_measured("failed", f"{type(err).__name__}: {err}", used)
-    path = run.output_path(map_rel)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(path, result.map_png)
+    map_ref = write_map(run, map_rel, result.map_png)
     regions = [
         Region(
             rank=n, x=r.x, y=r.y, width=r.width, height=r.height, score=sig4(r.score),
@@ -328,8 +368,56 @@ def measure(
         params=used,
         summary={key: sig4(value) for key, value in sorted(result.summary.items())},
         regions=regions,
-        map=InputRef(path=run.relative(path), sha256=sha256_bytes(result.map_png)),
+        map=map_ref,
     )
+
+
+def write_map(run: RunDir, map_rel: str, png: bytes) -> InputRef:
+    """Writes a method's map or mask PNG at run-relative `map_rel` (not a recorded output)."""
+    path = run.output_path(map_rel)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(path, png)
+    return InputRef(path=run.relative(path), sha256=sha256_bytes(png))
+
+
+def _pair_box(box: Any) -> PairBox:
+    return PairBox(x=box.x, y=box.y, width=box.width, height=box.height)
+
+
+def copy_move_summary(reading: Any) -> CopyMoveSummary:
+    """The rounded `CopyMoveSummary` of an `irr_common.forensics.CopyMoveReading`."""
+    return CopyMoveSummary(
+        pairs=[
+            CopyMovePair(
+                rank=n, source=_pair_box(p.source), target=_pair_box(p.target),
+                inliers=p.inliers, scale=sig4(p.scale), rotation_deg=sig4(p.rotation_deg),
+                translation=(sig4(p.translation[0]), sig4(p.translation[1])),
+                correlation=sig4(p.correlation), verified=p.verified,
+            )
+            for n, p in enumerate(reading.pairs, 1)
+        ],
+        keypoints=reading.keypoints,
+        matches=reading.matches,
+        scale=sig4(reading.scale),
+    )  # fmt: skip
+
+
+def copy_move_regions(reading: Any, width: int, height: int) -> list[Region]:
+    """Two region rows per pair (source, then target) with the pair's rank; score = inliers,
+    area fraction = the box's share of the picture's pixels."""
+    rows: list[Region] = []
+    for n, pair in enumerate(reading.pairs, 1):
+        ends: tuple[tuple[Direction, Any], ...] = (("source", pair.source), ("target", pair.target))
+        for direction, box in ends:
+            rows.append(
+                Region(
+                    rank=n, x=box.x, y=box.y, width=box.width, height=box.height,
+                    score=float(pair.inliers),
+                    area_fraction=sig4(box.width * box.height / (width * height)),
+                    direction=direction,
+                )
+            )  # fmt: skip
+    return rows
 
 
 def jpeg_dq_summary(reading: Any) -> JpegDqSummary:
@@ -449,6 +537,16 @@ def _method_text(name: str, result: MethodResult) -> str:
     if isinstance(result.summary, JpegDqSummary):
         reading = "compressed at least twice" if result.summary.periodic else "not periodic"
         return f"{name} ok, {reading}"
+    if isinstance(result.summary, CopyMoveSummary):
+        if not result.summary.pairs:
+            return f"{name} ok, no pair"
+        pair = result.summary.pairs[0]
+        check = "verified" if pair.verified else "not verified"
+        a, b = pair.source, pair.target
+        return (
+            f"{name} ok, {len(result.summary.pairs)} pair(s), top {check} {pair.inliers} "
+            f"inliers {a.x},{a.y} {a.width}x{a.height} ~ {b.x},{b.y} {b.width}x{b.height}"
+        )
     if not result.regions:
         return f"{name} ok, no region"
     top = result.regions[0]
@@ -473,6 +571,12 @@ def summary_lines(doc: Envelope[ForensicsResult]) -> list[str]:
         isinstance(m.summary, JpegDqSummary) for p in result.pictures for m in p.methods.values()
     ):
         lines.append(f"note: {PERIODIC_NOTE}")
+    if any(
+        isinstance(m.summary, CopyMoveSummary) and m.summary.pairs
+        for p in result.pictures
+        for m in p.methods.values()
+    ):
+        lines.append(f"note: {PAIR_NOTE}")
     lines.append(f"note: {NOTE}; coordinates are stored pixels (before EXIF orientation)")
     return lines
 
@@ -490,12 +594,17 @@ def build_parser() -> argparse.ArgumentParser:
             "or low) and jpeg_dq (JPEG files with an 8-bit luminance table, at most 40 Mpx: "
             "periodicity of the luminance DCT coefficient histograms; no regions, because its "
             "local reading, JPEG ghosts, is switched off: on real photos it marked areas of "
-            "most untouched pictures). Each method gives a status and whole-picture "
-            "statistics; ela and noise also at most 10 ranked regions and a map PNG under "
-            "forensics/maps/. Writes "
+            "most untouched pictures) and copy_move (every picture, area-reduced when the "
+            "longer side exceeds 2048 px: SIFT keypoints matched within the picture, g2NN "
+            "ratio 0.5, RANSAC similarity transforms with at least 8 inliers, at most 5, "
+            "verified by correlation >= 0.8: pairs of areas that match each other, moved and "
+            "possibly scaled or turned, each with a source and target box). Each method gives "
+            "a status and whole-picture statistics; ela and noise also at most 10 ranked "
+            "regions and a map PNG under forensics/maps/, copy_move two regions per pair and a "
+            "mask PNG there. Writes "
             "forensics/forensics-<sha8>.json (irr.forensics/1): detector evidence of origin "
-            "subject (families ela, noise, jpeg-dq) that can only support H:manipulated; never "
-            "a gate."
+            "subject (families ela, noise, jpeg-dq, copy-move) that can only support "
+            "H:manipulated; never a gate."
         ),
         epilog=(
             f"Meaning: {NOTE}. A region is a place where the picture differs from the rest of "
@@ -504,7 +613,11 @@ def build_parser() -> argparse.ArgumentParser:
             "focus and denoising. jpeg_dq periodic means compressed at least twice, which nearly "
             "every shared photo is, and points at no area; not periodic does not mean saved "
             "once (a second save at a lower quality, or a resize, often leaves little "
-            "periodicity). "
+            "periodicity). A copy_move pair says two areas match, not which one is the original "
+            "or that either was copied ('source' and 'target' only name the two ends of the "
+            "transform): repeated objects and textures (windows, tiles, crowds, text) and "
+            "symmetric scenes give pairs that are not edits, and areas without texture (sky, "
+            "walls) are copied without being seen. "
             "A region does not say the area was edited, and no region does not say the "
             "picture is unedited. Thresholds are provisional. Exit "
             "codes: 2 a missing or unrecorded intake record, a subject it does not list, "

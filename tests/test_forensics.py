@@ -32,7 +32,12 @@ from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError, run_main
 from irr_common.envelope import read_envelope
-from irr_common.forensics_model import ForensicsResult, JpegDqSummary, MethodResult
+from irr_common.forensics_model import (
+    CopyMoveSummary,
+    ForensicsResult,
+    JpegDqSummary,
+    MethodResult,
+)
 from irr_common.hashing import sha256_file
 from irr_common.intake_model import IntakeResult
 from irr_common.jpegfp import ZIGZAG
@@ -186,6 +191,11 @@ def test_a_video_is_measured_on_every_keyframe(
         assert picture.methods["noise"].status == "ok"
         assert picture.methods["jpeg_dq"].status == "not_applicable"
         assert picture.methods["jpeg_dq"].reason == "not a JPEG"
+        copy_move = picture.methods["copy_move"]  # M4-03 AC7: copy-move per keyframe
+        assert copy_move.status == "ok"
+        assert isinstance(copy_move.summary, CopyMoveSummary)
+        assert copy_move.map is not None
+        assert copy_move.map.path.endswith(f"{picture.sha256[:8]}-copy_move.png")
     assert doc["inputs"][2] == {"path": record.keyframes, "sha256": sha256_file(
         run.path / record.keyframes)}  # fmt: skip
 
@@ -278,6 +288,11 @@ def test_numbers_are_rounded_to_4_significant_digits(ela_run: RunDir, capsys: An
                 assert all(
                     f.period is None or round(f.period, 1) == f.period for f in summary.frequencies
                 )
+            elif isinstance(summary, CopyMoveSummary):
+                numbers = [summary.scale]
+                for pair in summary.pairs:
+                    numbers += [pair.scale, pair.rotation_deg, *pair.translation]
+                    numbers.append(pair.correlation)
             else:
                 numbers = list((summary or {}).values())
             values = [*numbers, *(v for r in m.regions for v in (r.score, r.area_fraction))]
@@ -295,14 +310,14 @@ def test_envelope_inputs_and_maps(ela_run: RunDir, capsys: Any) -> None:
     assert path == ela_run.path / f"forensics/forensics-{subject.sha256[:8]}.json"
     assert [ref.path for ref in doc.inputs] == [subject.path, "intake/intake.json"]
     assert doc.inputs[1].sha256 == sha256_file(ela_run.path / "intake/intake.json")
-    assert doc.params == {"file": subject.path, "methods": ["ela", "noise", "jpeg_dq"]}
+    assert doc.params == {"file": subject.path, "methods": ["ela", "noise", "jpeg_dq", "copy_move"]}
     result = doc.result
     assert result.subject == subject
     assert set(result.tools) == {"libjpeg", "numpy", "opencv", "pillow"}
     ledger = {record.path for record in read_ledger(ela_run)}
     assert "forensics/forensics-" + subject.sha256[:8] + ".json" in ledger
     assert method(result, "jpeg_dq").map is None  # no regions, no map (ADR-0021 as amended)
-    for name in ("ela", "noise"):
+    for name in ("ela", "noise", "copy_move"):
         map_ref = method(result, name).map
         assert map_ref is not None
         sha8 = subject.sha256[:8]
@@ -378,13 +393,11 @@ def test_a_changed_subject_is_exit_2(ela_run: RunDir, capsys: Any) -> None:
 
 
 def test_an_unknown_method_is_exit_2(ela_run: RunDir, capsys: Any) -> None:
-    code, _, err = cli(
-        forensics.main, ["--run", str(ela_run.path), "--method", "copy_move"], capsys
-    )
+    code, _, err = cli(forensics.main, ["--run", str(ela_run.path), "--method", "ghosts"], capsys)
     assert code == 2
     assert "invalid choice" in err
     with pytest.raises(BadInputError, match="unknown method"):
-        forensics.selected(["ela", "copy_move"])
+        forensics.selected(["ela", "ghosts"])
 
 
 def test_missing_opencv_is_exit_3(
@@ -607,7 +620,7 @@ def test_no_memory_for_the_pixels_fails_every_method(
     path, _ = run_forensics(ela_run, capsys)
     monkeypatch.undo()
     result = result_of(path)
-    assert [m.status for m in result.pictures[0].methods.values()] == ["failed"] * 3
+    assert [m.status for m in result.pictures[0].methods.values()] == ["failed"] * 4
     assert method(result, "noise").reason == "MemoryError: unable to allocate"
 
 
@@ -709,7 +722,7 @@ def test_a_spliced_picture_gets_no_jpeg_dq_region_or_map(tmp_path: Path, capsys:
                          "periodic_min": 0.15, "max_pixels": 40_000_000}  # fmt: skip
     sha8 = load_board(run).subject.files[0].sha256[:8]
     assert sorted(p.name for p in (run.path / "forensics/maps" / sha8).iterdir()) == [
-        f"{sha8}-ela.png", f"{sha8}-noise.png"
+        f"{sha8}-copy_move.png", f"{sha8}-ela.png", f"{sha8}-noise.png"
     ]  # fmt: skip
 
 
@@ -885,3 +898,189 @@ def test_a_table_that_differs_from_intakes_record_is_failed(
     assert (result.status, result.reason) == (
         "failed", "the file's luminance table differs from intake's record"
     )  # fmt: skip
+
+
+# --- M4-03: copy_move ------------------------------------------------------------------------
+
+
+def copy_run(tmp_path: Path, capsys: Any, pixels: Any, name: str = "copied.png") -> RunDir:
+    (tmp_path / "src").mkdir(exist_ok=True)
+    return make_run(tmp_path, ff.save_png(pixels, tmp_path / "src" / name), capsys)
+
+
+def cm_summary(result: MethodResult) -> CopyMoveSummary:
+    assert isinstance(result.summary, CopyMoveSummary)
+    return result.summary
+
+
+def pair_box(found: Any) -> ff.Box:
+    return (found.x, found.y, found.width, found.height)
+
+
+@pytest.fixture
+def copied_run(tmp_path: Path, capsys: Any) -> RunDir:
+    return copy_run(tmp_path, capsys, ff.copied_pixels())
+
+
+def test_copy_move_reports_the_moved_block_as_one_verified_pair(
+    copied_run: RunDir, capsys: Any
+) -> None:
+    """AC1: a 120 px block copied 200 px to the right: one verified pair, source on the
+    original, target on the copy (translation x about +200 by the canonical orientation)."""
+    path, out = run_forensics(copied_run, capsys, "--method", "copy_move")
+    result = result_of(path)
+    cm = method(result, "copy_move")
+    assert cm.status == "ok"
+    summary = cm_summary(cm)
+    assert len(summary.pairs) == 1
+    pair = summary.pairs[0]
+    assert (pair.rank, pair.verified) == (1, True)
+    assert pair.translation[0] == pytest.approx(200, abs=1)
+    assert pair.translation[1] == pytest.approx(0, abs=1)
+    assert pair.scale == pytest.approx(1, abs=0.01)
+    assert ff.iou(pair_box(pair.source), ff.CM_SOURCE) >= 0.5
+    assert ff.iou(pair_box(pair.target), ff.CM_TARGET) >= 0.5
+    assert [(r.rank, r.direction, box(r), r.score) for r in cm.regions] == [
+        (1, "source", pair_box(pair.source), float(pair.inliers)),
+        (1, "target", pair_box(pair.target), float(pair.inliers)),
+    ]
+    assert cm.regions[0].area_fraction == pytest.approx(
+        pair.source.width * pair.source.height / (1024 * 768), rel=1e-3
+    )
+    assert cm.params == {
+        "features": 8000, "neighbours": 10, "ratio": 0.5, "min_distance": 32.0,
+        "reprojection_px": 3.0, "iterations": 2000, "confidence": 0.995, "min_inliers": 8,
+        "scale_min": 0.5, "scale_max": 2.0, "min_translation": 32.0, "max_transforms": 5,
+        "correlation_min": 0.8, "max_side": 2048, "rng_seed": 0,
+    }  # fmt: skip
+    assert cm.map is not None
+    assert sha256_file(copied_run.path / cm.map.path) == cm.map.sha256
+    with Image.open(copied_run.path / cm.map.path) as mask:
+        assert (mask.mode, mask.size) == ("L", (1024, 768))
+    assert "image: copy_move ok, 1 pair(s), top verified" in out
+    assert "a copy_move pair says two areas match, not which is the original" in out
+
+
+def test_copy_move_without_the_copy_has_no_pair(tmp_path: Path, capsys: Any) -> None:
+    """AC3."""
+    run = copy_run(tmp_path, capsys, ff.copied_pixels(target=None), "plain.png")
+    path, out = run_forensics(run, capsys, "--method", "copy_move")
+    cm = method(result_of(path), "copy_move")
+    assert (cm.status, cm_summary(cm).pairs, cm.regions) == ("ok", [], [])
+    assert "copy_move ok, no pair" in out
+    assert "a copy_move pair says" not in out
+
+
+def test_copy_move_of_a_flat_picture_is_ok_without_a_pair(tmp_path: Path, capsys: Any) -> None:
+    """AC5: SIFT finds too few keypoints on a flat picture; the status is still ok."""
+    (tmp_path / "src").mkdir()
+    run = make_run(tmp_path, ff.flat_jpeg(tmp_path / "src" / "flat.jpg"), capsys)
+    cm = method(result_of(run_forensics(run, capsys)[0]), "copy_move")
+    summary = cm_summary(cm)
+    assert (cm.status, summary.pairs, summary.matches, cm.regions) == ("ok", [], 0, [])
+    assert summary.keypoints < 8
+    assert cm.map is not None
+
+
+def test_copy_move_on_a_large_picture_gives_full_size_boxes(tmp_path: Path, capsys: Any) -> None:
+    """AC6: a 4000x3000 picture is analysed at a scale below 1; boxes and the translation are
+    full-size pixels, the mask is at analysed scale."""
+    pixels, source, target = ff.large_copied_pixels()
+    (tmp_path / "src").mkdir()
+    run = make_run(tmp_path, ff.save_jpeg(pixels, tmp_path / "src" / "large.jpg", 95), capsys)
+    result = result_of(run_forensics(run, capsys, "--method", "copy_move")[0])
+    assert (result.pictures[0].width, result.pictures[0].height) == (4000, 3000)
+    cm = method(result, "copy_move")
+    summary = cm_summary(cm)
+    assert summary.scale == pytest.approx(0.512)
+    assert summary.pairs
+    pair = summary.pairs[0]
+    assert ff.iou(pair_box(pair.source), source) >= 0.5
+    assert ff.iou(pair_box(pair.target), target) >= 0.5
+    assert pair.translation[0] == pytest.approx(480, abs=6)
+    assert cm.map is not None
+    with Image.open(run.path / cm.map.path) as mask:
+        assert mask.size == (2048, 1536)
+
+
+def test_copy_move_results_repeat(copied_run: RunDir, capsys: Any) -> None:
+    """AC8: byte-identical `result` on one machine (other builds: B-106; tests compare boxes
+    with IoU and rounded numbers only)."""
+    first_path, _ = run_forensics(copied_run, capsys, "--method", "copy_move")
+    first = json.loads(first_path.read_text("utf-8"))["result"]
+    second_path, _ = run_forensics(copied_run, capsys, "--method", "copy_move")
+    assert json.loads(second_path.read_text("utf-8"))["result"] == first
+
+
+def test_copy_move_items_are_accepted_without_tags_in_the_records_group(
+    copied_run: RunDir, capsys: Any
+) -> None:
+    """AC9: a `detector` item of family `copy-move` citing the method is accepted with origin
+    `subject` and no gate tag, and counts in the record's one group."""
+    path, _ = run_forensics(copied_run, capsys)
+    rel = copied_run.relative(path)
+    item = add(copied_run, file=rel, family="copy-move",
+               pointer="/result/pictures/0/methods/copy_move")  # fmt: skip
+    assert (item.kind, item.family, item.origin, item.gate_tags) == (
+        "detector", "copy-move", "subject", []
+    )  # fmt: skip
+    add(copied_run, file=rel)  # ela
+    cm = method(result_of(path), "copy_move")
+    assert cm.map is not None
+    add(copied_run, file=cm.map.path, pointer=None, family="copy-move")
+    result, _ = check_board(load_board(copied_run), copied_run)
+    assert result.violations == []
+    groups = score_targets(load_board(copied_run))["H:manipulated"].groups
+    assert [(g.origin, g.family_or_kind, g.evidence_ids) for g in groups] == [
+        ("subject", "schema:irr.forensics/1", ["E1", "E2", "E3"])
+    ]
+    pointer = "/result/pictures/0/methods/copy_move"
+    err = refused(copied_run, file=rel, family="copy-move", target="H:authentic",
+                  direction="contradicts", pointer=pointer)  # fmt: skip
+    assert isinstance(err, DetectorRuleError)
+    assert err.violation == "DETECTOR_TARGET"
+
+
+@pytest.mark.parametrize(
+    "change", ["swap_rows", "drop_target", "other_score", "pair_rank", "inverse_scale",
+               "pair_direction_on_noise", "copy_move_without_map"],
+)  # fmt: skip
+def test_copy_move_records_outside_their_shape_do_not_validate(
+    copied_run: RunDir, capsys: Any, change: str
+) -> None:
+    path, _ = run_forensics(copied_run, capsys, "--method", "copy_move", "--method", "noise")
+    doc = json.loads(path.read_text("utf-8"))
+    methods = doc["result"]["pictures"][0]["methods"]
+    cm = methods["copy_move"]
+    expected = "copy_move: regions are each pair's source and target boxes"
+    if change == "swap_rows":
+        cm["regions"].reverse()
+    elif change == "drop_target":
+        cm["regions"].pop()
+    elif change == "other_score":
+        cm["regions"][1]["score"] += 1
+    elif change == "pair_rank":
+        cm["summary"]["pairs"][0]["rank"] = 2
+        expected = "pairs are ranked 1, 2"
+    elif change == "inverse_scale":
+        cm["summary"]["pairs"][0]["scale"] = 0.8333
+        expected = "greater than or equal to 0.99"
+    elif change == "pair_direction_on_noise":
+        methods["noise"]["regions"] = [{**cm["regions"][0], "rank": 1}]
+        expected = "noise: regions are ranked 1, 2, ... high or low"
+    else:
+        cm["map"] = None
+        expected = "copy_move: an ok method of this kind has a map"
+    with pytest.raises(ValueError, match=expected):
+        ForensicsResult.model_validate(doc["result"])
+    ForensicsResult.model_validate(json.loads(path.read_text("utf-8"))["result"])
+
+
+def test_help_states_the_limits_of_copy_move(capsys: Any) -> None:
+    with pytest.raises(SystemExit):
+        forensics.main(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "copy_move (every picture" in text
+    assert "repeated objects and textures (windows, tiles, crowds, text)" in text
+    assert "areas without texture (sky, walls) are copied without being seen" in text
+    assert "families ela, noise, jpeg-dq, copy-move" in text

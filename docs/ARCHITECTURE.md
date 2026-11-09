@@ -84,7 +84,7 @@ irr-runs/<run-id>/
   pages/                     # fetch-<sha8>.json (irr.fetch/1), <sha256>-<url8>.html (raw), .txt (visible text), images/<sha256>-<url8>.<ext>
   match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
   timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
-  forensics/                 # forensics-<sha8>.json (irr.forensics/1), maps/<sha8>/<picture sha8>-<method>.png (one pixel per block; M4-01)
+  forensics/                 # forensics-<sha8>.json (irr.forensics/1), maps/<sha8>/<picture sha8>-<method>.png (one pixel per block, M4-01; `copy_move`: a mask at analysed scale, M4-03)
   aigen/                     # aigen-<sha8>.json (irr.aigen/1), detectors-<sha8>.json (irr.detectors/1, only with a plugin), plugin-input/<picture sha8>.png (metadata-free copies for detector plugins) (M4)
   context/                   # weather.json, sun.json
   factcheck/                 # factcheck.json
@@ -142,8 +142,8 @@ skills/is-it-really-real/
       hashing.py             # sha256 of files and bytes                        (M0-03)
       perceptual.py          # pHash, dHash, Hamming distance, is_flat (numpy, Pillow) (M2-01, M3-03)
       align.py               # ORB/RANSAC alignment, block differences, PSNR, masks (OpenCV, numpy; match.py only) (M3-03)
-      forensics.py           # ELA and noise residual (M4-01), DCT histogram periodicity (M4-02) on arrays, ranked regions, map PNGs (OpenCV, numpy, Pillow; forensics.py only)
-      forensics_model.py     # forensics result models, pydantic only (M4-01)
+      forensics.py           # ELA and noise residual (M4-01), DCT histogram periodicity (M4-02), copy-move by SIFT, g2NN and RANSAC (M4-03) on arrays, ranked regions, map and mask PNGs (OpenCV, numpy, Pillow; forensics.py only)
+      forensics_model.py     # forensics result models, pydantic only (M4-01; copy-move pairs M4-03)
       match_model.py         # match result models, pydantic only (board loads them) (M3-03)
       firstseen_model.py     # firstseen result models, pydantic only (board loads them) (M3-04)
       wayback.py             # Wayback CDX and availability queries through http.py (M3-04)
@@ -210,7 +210,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `fetch.py` | Fetch pages and images safely (robots.txt, limits, no private addresses): raw body, visible text, stated dates, credits, AI statements, image metadata; for a candidate that names only a page, up to `--page-pictures K` (default 4) of the pictures its page names, under a size floor and per-call budgets (`irr.fetch/1`, ADR-0015, ADR-0020) | yes | M3 | done |
 | `match.py` | Compare the subject (or each keyframe) with every fetched candidate image: identical, recompressed, resized, crop, edited (with a difference mask), near_duplicate, different, undecodable; every page picture is a row (`page_image_index`), page-only candidates without a compared row are listed with a reason (`pages_without_picture`), one body compared once per call (`irr.match/1`, ADR-0016, ADR-0020) | no | M3 | done |
 | `firstseen.py` | Date the match candidates with Wayback captures of the exact image bytes (CDX digest; availability API fallback for pages), page captures and declared dates; pick the earliest whole-subject copy with its credits and AI statements (`irr.firstseen/1`, ADR-0016) | yes | M3 | done |
-| `forensics.py` | Error level analysis, noise residual, JPEG double compression (histogram periodicity), copy-move (SIFT, g2NN, RANSAC) on the subject's stored pixels or its keyframes: ranked regions and maps, `detector` evidence of origin `subject` that only supports `H:manipulated`, no gate tags (`irr.forensics/1`, ADR-0021) | no | M4 | in progress (`ela`, `noise` M4-01; `jpeg_dq` M4-02, global reading only: JPEG ghosts switched off, ADR-0021 amendment of 2026-11-09; `copy_move` M4-03) |
+| `forensics.py` | Error level analysis, noise residual, JPEG double compression (histogram periodicity), copy-move (SIFT, g2NN, RANSAC) on the subject's stored pixels or its keyframes: ranked regions and maps, `detector` evidence of origin `subject` that only supports `H:manipulated`, no gate tags (`irr.forensics/1`, ADR-0021) | no | M4 | in progress (`ela`, `noise` M4-01; `jpeg_dq` M4-02, global reading only: JPEG ghosts switched off, ADR-0021 amendment of 2026-11-09; `copy_move` M4-03, two region rows per pair and a mask) |
 | `aigen.py` | Open generator watermarks (`dwtDct` payloads of SD v1, SDXL, FLUX; tag `WATERMARK_AI`) and optional local detector plugins the person installs (`detector`, capped, for `H:ai_generated` only); metadata and C2PA AI declarations stay in `intake.py` (`irr.aigen/1`; plugin results in `irr.detectors/1`, ADR-0021) | no (plugins are local, ADR-0021 section 7) | M4 | planned (M4-04, M4-05) |
 | `context.py` | Historical weather and sun position checks for claimed time/place | yes | M5 | planned |
 | `factcheck.py` | Look up existing fact-checks; build fact-checker search links | yes | M5 | planned |

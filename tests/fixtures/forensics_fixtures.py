@@ -226,3 +226,102 @@ def renumber_luma_table(data: bytes, new_id: int = 2) -> bytes:
             break
         pos += 2 + length
     return bytes(out)
+
+
+# M4-03 (`copy_move`): a coarser texture than `texture`. SIFT needs blob-like structure at a few
+# scales to find enough keypoints inside a 120 px block (the fine texture above gives about 20
+# there, most of them cut by the block's edge); this one gives the 8000 keypoints SIFT keeps.
+CM_SIZE = (1024, 768)
+CM_SEED = 11
+CM_SOURCE: Box = (400, 300, 120, 120)
+CM_TARGET: Box = (600, 300, 120, 120)  # AC1: 200 px to the right, same row
+CM_SCALE = 1.2
+CM_ROTATION = 15.0  # degrees, counter-clockwise as displayed (cv2.getRotationMatrix2D's sign)
+CM_TURNED_SOURCE: Box = (300, 300, 120, 120)
+CM_TURNED_CENTRE = (720.0, 380.0)  # where the centre of the scaled and turned copy lands
+CM_TILE = 256  # 4 x 3 tiles: a few repeats, as of windows on a facade
+
+
+def blob_texture(
+    seed: int, size: tuple[int, int], sigmas: tuple[float, ...] = (1.5, 3.0, 6.0)
+) -> Image8:
+    """A seeded colour texture: the sum of white noise blurred at each of `sigmas`, 40 grey
+    levels of spread per channel, no smooth areas and no repeated structure."""
+    width, height = size
+    rng = np.random.default_rng(seed)
+    channels = []
+    for _ in range(3):
+        acc = np.zeros((height, width), dtype=np.float32)
+        for sigma in sigmas:
+            layer = cv2.GaussianBlur(
+                rng.normal(0, 1, (height, width)).astype(np.float32), (0, 0), sigma
+            )
+            acc += layer / layer.std()
+        channels.append(128 + acc / acc.std() * 40)
+    return np.clip(np.stack(channels, axis=2), 0, 255).astype(np.uint8)
+
+
+def copied_pixels(
+    seed: int = CM_SEED, *, source: Box = CM_SOURCE, target: Box | None = CM_TARGET
+) -> Image8:
+    """`blob_texture` with the `source` block copied unchanged onto `target` (none: no copy)."""
+    pixels = blob_texture(seed, CM_SIZE)
+    if target is not None:
+        sx, sy, w, h = source
+        tx, ty = target[:2]
+        pixels[ty : ty + h, tx : tx + w] = pixels[sy : sy + h, sx : sx + w]
+    return pixels
+
+
+def turned_matrix() -> NDArray[np.float64]:
+    """The 2x3 matrix that scales `CM_TURNED_SOURCE` by `CM_SCALE`, turns it by `CM_ROTATION`
+    about its centre and moves that centre to `CM_TURNED_CENTRE`."""
+    x, y, w, h = CM_TURNED_SOURCE
+    centre = (x + w / 2, y + h / 2)
+    matrix = np.asarray(cv2.getRotationMatrix2D(centre, CM_ROTATION, CM_SCALE), dtype=np.float64)
+    matrix[:, 2] += np.asarray(CM_TURNED_CENTRE) - np.asarray(centre)
+    return matrix
+
+
+def turned_pixels(seed: int = CM_SEED) -> tuple[Image8, Box]:
+    """`blob_texture` with `CM_TURNED_SOURCE` scaled, turned and pasted at `CM_TURNED_CENTRE`
+    (bilinear), and the bounding box of the pasted area."""
+    pixels = blob_texture(seed, CM_SIZE)
+    width, height = CM_SIZE
+    matrix = turned_matrix()
+    warped = cv2.warpAffine(pixels, matrix, (width, height), flags=cv2.INTER_LINEAR)
+    block = np.zeros((height, width), dtype=np.uint8)
+    x, y, w, h = CM_TURNED_SOURCE
+    block[y : y + h, x : x + w] = 255
+    area = cv2.warpAffine(block, matrix, (width, height), flags=cv2.INTER_NEAREST) > 0
+    out = pixels.copy()
+    out[area] = warped[area]
+    ys, xs = np.nonzero(area)
+    x0, y0, x1, y1 = int(np.min(xs)), int(np.min(ys)), int(np.max(xs)), int(np.max(ys))
+    return out, (x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+
+
+def tiled_pixels(seed: int = CM_SEED, size: tuple[int, int] = CM_SIZE) -> Image8:
+    """A `CM_TILE` px tile of `blob_texture` repeated over the picture, with Gaussian noise
+    (sigma 2) and one save at quality 90: the known false positive of copy-move (repeated
+    structure that is not an edit). Exact tiles give no pair at all: every keypoint then has
+    several neighbours at distance 0, and g2NN keeps none of them (0 / 0 is not below 0.5)."""
+    width, height = size
+    tile = blob_texture(seed, (CM_TILE, CM_TILE))
+    reps = (height // CM_TILE + 1, width // CM_TILE + 1, 1)
+    tiled = np.tile(tile, reps)[:height, :width].astype(np.float64)
+    noisy = tiled + np.random.default_rng(seed + 1).normal(0, 2, tiled.shape)
+    return _decode(_jpeg_bytes(np.clip(np.round(noisy), 0, 255).astype(np.uint8), 90))
+
+
+def large_copied_pixels(seed: int = CM_SEED) -> tuple[Image8, Box, Box]:
+    """A 4000x3000 picture (a 2000x1500 `blob_texture` enlarged twice) with a 240 px block
+    copied 480 px to the right, and the source and target boxes in its pixels."""
+    small = blob_texture(seed, (2000, 1500))
+    pixels = np.asarray(cv2.resize(small, (4000, 3000), interpolation=cv2.INTER_LINEAR))
+    source: Box = (1600, 1200, 240, 240)
+    target: Box = (2080, 1200, 240, 240)
+    sx, sy, w, h = source
+    tx, ty = target[:2]
+    pixels[ty : ty + h, tx : tx + w] = pixels[sy : sy + h, sx : sx + w]
+    return np.ascontiguousarray(pixels), source, target

@@ -1,4 +1,5 @@
-"""Tests for `irr_common.forensics`: regions, ELA and the noise residual on arrays (task M4-01).
+"""Tests for `irr_common.forensics`: regions, ELA and the noise residual (task M4-01), JPEG double
+compression (M4-02) and copy-move (M4-03) on arrays.
 
 The script-level acceptance criteria are in `tests/test_forensics.py`; these tests check the
 pure functions on synthetic pictures (`tests/fixtures/forensics_fixtures.py`).
@@ -321,3 +322,138 @@ def test_jpeg_dq_of_a_flat_or_tiny_plane(tmp_path: Path) -> None:
 def test_jpeg_dq_is_deterministic(tmp_path: Path) -> None:
     luma, table = luma_and_table(ff.ghost_jpeg(tmp_path / "g.jpg").read_bytes())
     assert fx.jpeg_dq(luma, table) == fx.jpeg_dq(luma, table)
+
+
+# --- copy_move (M4-03) -----------------------------------------------------------------------
+
+
+def grey(pixels: np.ndarray) -> np.ndarray:
+    return fx.luminance(pixels)
+
+
+def cm_box(found: Any) -> ff.Box:
+    return (found.x, found.y, found.width, found.height)
+
+
+@pytest.fixture(scope="module")
+def copied_reading() -> fx.CopyMoveReading:
+    fx.configure()
+    return fx.copy_move_pairs(grey(ff.copied_pixels()))
+
+
+def test_copy_move_finds_the_moved_block_in_canonical_orientation(
+    copied_reading: fx.CopyMoveReading,
+) -> None:
+    reading = copied_reading
+    assert len(reading.pairs) == 1
+    pair = reading.pairs[0]
+    assert pair.verified
+    assert pair.correlation >= 0.99  # an exact copy
+    assert pair.inliers >= fx.CM_MIN_INLIERS
+    assert pair.scale == pytest.approx(1.0, abs=0.01)
+    assert pair.rotation_deg == pytest.approx(0.0, abs=0.5)
+    assert pair.translation[0] == pytest.approx(200.0, abs=1.0)  # target right of source
+    assert pair.translation[1] == pytest.approx(0.0, abs=1.0)
+    assert ff.iou(cm_box(pair.source), ff.CM_SOURCE) >= 0.5
+    assert ff.iou(cm_box(pair.target), ff.CM_TARGET) >= 0.5
+    assert reading.scale == 1.0
+
+
+def test_copy_move_orientation_does_not_depend_on_which_copy_is_left() -> None:
+    """A block copied to the left gives the same pair as one copied to the right of it: the
+    method cannot tell the original, so the left area is always the source (translation x
+    positive)."""
+    left = fx.copy_move_pairs(grey(ff.copied_pixels(source=ff.CM_TARGET, target=ff.CM_SOURCE)))
+    assert len(left.pairs) == 1
+    pair = left.pairs[0]
+    assert pair.translation[0] == pytest.approx(200.0, abs=1.0)
+    assert ff.iou(cm_box(pair.source), ff.CM_SOURCE) >= 0.5
+    assert ff.iou(cm_box(pair.target), ff.CM_TARGET) >= 0.5
+
+
+def test_copy_move_finds_a_scaled_and_turned_copy() -> None:
+    """Rotation is counter-clockwise positive as displayed (y down), the sign of
+    `cv2.getRotationMatrix2D`; the scale is never reported as its inverse."""
+    pixels, pasted = ff.turned_pixels()
+    reading = fx.copy_move_pairs(grey(pixels))
+    assert reading.pairs
+    pair = reading.pairs[0]
+    assert pair.scale == pytest.approx(ff.CM_SCALE, abs=0.05)
+    assert pair.rotation_deg == pytest.approx(ff.CM_ROTATION, abs=2.0)
+    assert pair.verified
+    assert ff.overlaps(cm_box(pair.target), pasted)
+    assert ff.iou(cm_box(pair.target), pasted) >= 0.3
+    assert ff.overlaps(cm_box(pair.source), ff.CM_TURNED_SOURCE)
+    assert not ff.overlaps(cm_box(pair.source), pasted)
+
+
+def test_copy_move_of_the_picture_without_the_copy_has_no_pair() -> None:
+    reading = fx.copy_move_pairs(grey(ff.copied_pixels(target=None)))
+    assert reading.pairs == []
+    assert reading.keypoints > 1000
+
+
+def test_copy_move_of_a_flat_picture_has_no_pair() -> None:
+    reading = fx.copy_move_pairs(np.full((192, 256), 130, dtype=np.uint8))
+    assert (reading.pairs, reading.keypoints, reading.matches) == ([], 0, 0)
+    mask = decoded(reading.mask_png)
+    assert mask.shape[:2] == (192, 256)
+    assert int(mask.max()) == 0
+
+
+def test_copy_move_of_tiny_pictures_has_no_pair() -> None:
+    for shape in [(1, 1), (3, 40), (40, 3)]:
+        assert fx.copy_move_pairs(np.full(shape, 9, dtype=np.uint8)).pairs == []
+
+
+def test_copy_move_mask_is_255_inside_the_hulls_of_the_inliers(
+    copied_reading: fx.CopyMoveReading,
+) -> None:
+    reading = copied_reading
+    with Image.open(io.BytesIO(reading.mask_png)) as image:
+        assert image.mode == "L"
+        mask = np.asarray(image)
+    assert mask.shape == (768, 1024)
+    assert set(np.unique(mask).tolist()) == {0, 255}
+    for area in (ff.CM_SOURCE, ff.CM_TARGET):
+        x, y, w, h = area
+        assert mask[y : y + h, x : x + w].mean() > 255 * 0.3
+    assert mask[:, :350].max() == 0  # nothing left of the source block
+    pair = reading.pairs[0]
+    for found in (pair.source, pair.target):
+        inside = mask[found.y : found.y + found.height, found.x : found.x + found.width]
+        assert inside.max() == 255
+
+
+def test_copy_move_on_a_large_picture_reports_full_size_pixels() -> None:
+    pixels, source, target = ff.large_copied_pixels()
+    reading = fx.copy_move_pairs(grey(pixels))
+    assert reading.scale == pytest.approx(2048 / 4000)
+    assert reading.pairs
+    pair = reading.pairs[0]
+    assert ff.iou(cm_box(pair.source), source) >= 0.5
+    assert ff.iou(cm_box(pair.target), target) >= 0.5
+    assert pair.translation[0] == pytest.approx(480.0, abs=6.0)  # full-size pixels
+    with Image.open(io.BytesIO(reading.mask_png)) as image:
+        assert image.size == (2048, 1536)  # the analysed scale
+
+
+def test_copy_move_of_a_tiled_picture_is_deterministic() -> None:
+    """The known false positive: a repeated tile gives pairs that are not edits. Measured on
+    this fixture (OpenCV 4.14.0, Linux): 5 pairs, every one verified, translations of whole
+    tiles. The test asserts only that the result repeats."""
+    pixels = grey(ff.tiled_pixels())
+    first = fx.copy_move_pairs(pixels)
+    assert fx.copy_move_pairs(pixels) == first
+
+
+def test_copy_move_is_deterministic(copied_reading: fx.CopyMoveReading) -> None:
+    assert fx.copy_move_pairs(grey(ff.copied_pixels())) == copied_reading
+
+
+def test_g2nn_keeps_distances_while_the_ratio_is_below_the_threshold() -> None:
+    assert fx.g2nn([(0.0, 7), (10.0, 3), (15.0, 4)]) == [7]  # 0/10 < 0.5, 10/15 is not
+    assert fx.g2nn([(1.0, 7), (3.0, 3), (7.0, 4), (8.0, 5)]) == [7, 3]
+    assert fx.g2nn([(5.0, 7), (6.0, 3)]) == []
+    assert fx.g2nn([(0.0, 7), (0.0, 3), (9.0, 4)]) == []  # 0 / 0 is not below 0.5
+    assert fx.g2nn([(1.0, 7)]) == []  # no next distance to compare with
