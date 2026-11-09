@@ -1,6 +1,6 @@
 # M4-03: Copy-move detection (`copy_move`)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-01
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 3-5),
@@ -91,6 +91,93 @@ ADR-0021 amendment of 2026-11-09), any gate.
 
 ## Decisions
 
+- **Review fixes.** A RANSAC fit whose refinement leaves fewer than 8 candidate pairs ends the
+  walk (an empty set would otherwise raise in OpenCV and fail the method); `CopyMovePair.inliers`
+  is at least 8.
+
+- **One copy, one transform.** Step 3 orders each pair by keypoint index before RANSAC, so the
+  pairs of one copy come in both orders (A -> B and B -> A), and the second half would come back
+  as a second, inverse transform (the same copy twice after canonical orientation). After
+  RANSAC accepts a transform, every remaining pair that fits it in either order (3 px) joins its
+  candidates, swapped where needed; the transform is fitted again (same RANSAC settings, seed 0)
+  on the oriented candidates, and its inliers are those within 3 px of the refit. All
+  candidates are removed from the remaining pairs whether or not the transform is accepted; a
+  transform outside the scale range or below 32 px of shift does not count towards the 5, and
+  the walk stops when RANSAC finds fewer than 8 inliers.
+- **Canonical orientation by inversion.** A transform with scale below 0.99 is replaced by its
+  exact inverse (`cv2.invertAffineTransform`), so `scale >= 0.99` holds without a second fit.
+  At a scale in [0.99, 1.01] the orientation follows the **centroid shift of the inliers**
+  (target minus source), which is exactly antisymmetric under swapping the ends; the matrix's
+  own translation is not (it depends on the rotation about the image origin), so near a
+  diagonal both orders could have a positive larger component.
+- **`translation`** is that centroid shift in full-size pixels (what "moved by" means to a
+  reader and to the evidence image of M6-03), not the matrix's translation column; `rotation_deg`
+  is `atan2(-m10, m00)` in degrees, counter-clockwise positive as displayed, the sign of
+  `cv2.getRotationMatrix2D` (the AC2 test pastes with that function at +15 and reads +15). The
+  32 px minimum translation is checked on the same shift at analysed scale.
+- **g2NN details.** The keypoint itself is removed from its 10 neighbours by index (not by
+  dropping the first neighbour: an exact copy has distance 0 too, and its order against the
+  keypoint itself is not defined). A ratio is "below 0.5" as `d_i < 0.5 * d_(i+1)`, so 0 / 0
+  fails; the last neighbour has no next distance and is never kept.
+- **Verification.** The whole analysed picture is warped by the transform (bilinear, constant
+  border) and compared with itself inside the target inliers' convex hull, where the warp has
+  source pixels (a warped mask of ones). Correlation is 0.0 when undefined (fewer than 2 pixels
+  or no variance); `verified` is decided before rounding.
+- **Ranking ties** after `verified`, inliers and correlation go to the source's `y`, `x`, then
+  the target's.
+- **Regions.** Two rows per pair (source, then target) with the pair's rank and `score` = the
+  pair's inliers (exact, not rounded); `area_fraction` is the box's share of the picture's
+  pixels. `MethodResult` now accepts repeated ranks (each rank equals the previous or the next
+  integer); `ForensicPicture` checks per method that `copy_move` regions are exactly the pairs'
+  boxes and that the other methods keep strictly consecutive ranks with `high` / `low` only.
+- **Reduction.** Above a 2048 px longer side the grey picture is area-reduced (`INTER_AREA`) to
+  a longer side of 2048 (sizes rounded); `summary.scale` is the nominal `2048 / longer side`,
+  boxes are mapped back with the ratio of the actual sizes and rounded outward, the mask stays
+  at analysed scale. Grey levels are Pillow's `convert("L")` (`luminance`), as for `noise`.
+- **Fixtures.** The fine texture of M4-01 gives about 20 SIFT keypoints inside a 120 px block,
+  most cut by its edge (5 g2NN pairs on the AC1 copy). The copy-move fixtures use a coarser
+  seeded texture (white noise blurred at 1.5, 3 and 6 px, summed), on which SIFT keeps its 8000
+  keypoints: AC1 gives one pair of 104 inliers, correlation 1.0; AC2 65 inliers, scale 1.2,
+  15.01 degrees, correlation 0.999; the 4000x3000 picture (saved at quality 95) 19 inliers.
+- **AC4 tiles.** The tiled fixture is a 256 px tile repeated 4 x 3 times with Gaussian noise
+  (sigma 2) and one save at quality 90: 5 pairs, all verified (correlation 0.998), each a shift
+  of whole tiles (OpenCV 4.14.0, Linux). Exact tiles give no pair at all (every keypoint has
+  several neighbours at distance 0, and g2NN keeps none); 64 and 128 px tiles give none either.
+  The test asserts only that the reading repeats.
+- **Run time.** SIFT with 8000 keypoints and the 8000 x 8000 brute-force match take about 2 s
+  per picture at 1024x768 and about 3 s at the 2048 px analysed size (one thread).
+- **Default on, every picture.** `copy_move` has no `not_applicable` status: a flat or tiny
+  picture is `ok` with no pair (fewer than 2 keypoints skip the matching) and an empty mask.
+
 ## Outcome
 
+`forensics.py` gains `copy_move` (family `copy-move`, default on, every picture and keyframe):
+`irr_common/forensics.py` `copy_move_pairs` (SIFT, g2NN, RANSAC similarity clustering,
+correlation check, mask PNG), models `CopyMovePair` / `CopyMoveSummary` / `PairBox` in
+`irr_common/forensics_model.py`, two region rows per pair. Thresholds as specified. Deviation:
+pairs that fit an accepted transform in the other keypoint order join it and the transform is
+refitted, so one copy gives one pair; orientation at scale ~1 and `translation` use the inliers'
+centroid shift (see Decisions; both documented in the docstrings).
+
 ## Follow-ups
+
+- (M4-06) g2NN as specified keeps neighbours only while each ratio is below 0.5 starting at
+  `d_1 / d_2`, so an area stamped twice or more (three or more similar instances) gives
+  `d_1 ~ d_2` and no match at all; only a single copy is found. Amerini et al. intend the walk
+  to stop at the jump between the copies and the rest. M4-06 should check clone-stamped
+  photos; a change of the rule needs a spec.
+- (M4-06) Keypoint bounding boxes are inset from the copied area by the descriptor radius
+  (the AC1 boxes are 101x102 px for a 120 px block); the evidence image (M6-03) may want them
+  grown by the keypoints' sizes.
+- (M4-06, M6-01) Run time on videos: at about 2-3 s per keyframe and up to 400 keyframes
+  (`intake_model.MAX_KEYFRAMES`), `copy_move` alone can take 13-20 minutes on one video;
+  measure on real videos and decide whether `SKILL.md` tells the agent to use `--method`, or
+  the method samples keyframes.
+- (any) Untested paths: the ranking of several pairs (verified first), a pair below the
+  correlation threshold, and the 32 px pair drop and minimum-translation rejection on their
+  own; the model does not check the ranking order or the orientation rule its docstring states
+  (reviewer, non-blocking).
+- (M4-06) The tiled-pattern test asserts only determinism, so the documented false positive
+  (5 pairs on this fixture) could vanish on another build without a test noticing (B-106).
+- (M4-99) ADR-0021 section 5 says "RANSAC affine transforms"; the method fits similarity
+  transforms (`estimateAffinePartial2D`). Align the wording at milestone close.

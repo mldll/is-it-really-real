@@ -1,5 +1,5 @@
 """Pixel forensics on numpy arrays: error level analysis and noise residual (M4-01), JPEG
-double compression (M4-02); ADR-0021.
+double compression (M4-02), copy-move (M4-03); ADR-0021.
 
 Pure functions on decoded pixels (no file I/O; the JPEG re-save of ELA and the map PNGs are
 encoded in memory with Pillow). `forensics.py` decodes the subject's stored pixels and writes
@@ -18,6 +18,10 @@ Summary keys (rounded by the caller):
   difference to the re-save), `flagged_fraction` (blocks with z >= `ELA_Z_MIN`), `scale` (1.0).
 - `jpeg_dq`: a structured summary (`forensics_model.JpegDqSummary`), the global reading only;
   no regions and no map (JPEG ghosts switched off, ADR-0021 as amended).
+- `copy_move`: a structured summary (`forensics_model.CopyMoveSummary`, from
+  `copy_move_pairs`): pairs of areas that match each other under one similarity transform,
+  `keypoints`, `matches`, `scale`; its regions are the pairs' two boxes and its map is a mask.
+  A pair says two areas match, not which one is the original or that either was copied.
 - `noise`: `sigma_median` (median noise sigma of the defined blocks), `log_mad` (MAD of their
   ln sigma), `defined_fraction` (blocks with enough low-gradient unclipped pixels),
   `flagged_fraction` (defined blocks with |z| >= `NOISE_Z_MIN`), `scale` (below 1 when the
@@ -26,11 +30,13 @@ Summary keys (rounded by the caller):
   ratio of the actual sizes). Without any defined block, `sigma_median` and `log_mad` are
   absent.
 
-Results are deterministic for one build of OpenCV, numpy and Pillow (one OpenCV thread, no
-randomness); other builds, in particular another libjpeg in Pillow, can change the last digits.
+Results are deterministic for one build of OpenCV, numpy and Pillow (one OpenCV thread; the
+only randomness, copy-move's RANSAC, is seeded before every fit); other builds, in particular
+another libjpeg in Pillow or another OpenCV (SIFT, RANSAC: B-106), can change the last digits.
 """
 
 import io
+import itertools
 import math
 import warnings
 from dataclasses import dataclass
@@ -504,3 +510,284 @@ def jpeg_dq(luma: Bytes8, table: tuple[int, ...]) -> Periodicity:
     if luma.shape[0] < 8 or luma.shape[1] < 8:
         raise TooSmallError("smaller than one block")
     return dct_histogram_periodicity(luma, table)
+
+
+# --- Copy-move (M4-03) -----------------------------------------------------------------------
+
+CM_FEATURES = 8000  # SIFT keeps the 8000 strongest keypoints
+CM_NEIGHBOURS = 10  # k nearest descriptors (the keypoint itself among them)
+CM_RATIO = 0.5  # g2NN: keep d_i while d_i / d_(i+1) < 0.5 (Amerini et al. 2011)
+CM_MIN_DISTANCE = 32.0  # px at analysed scale: closer keypoint pairs are dropped
+CM_REPROJ_PX = 3.0
+CM_ITERATIONS = 2000
+CM_CONFIDENCE = 0.995
+CM_MIN_INLIERS = 8
+CM_SCALE_MIN = 0.5
+CM_SCALE_MAX = 2.0
+CM_MIN_TRANSLATION = 32.0  # px at analysed scale, between the inliers' centroids
+CM_MAX_TRANSFORMS = 5
+CM_CORRELATION_MIN = 0.8
+CM_MAX_SIDE = 2048  # longer side above this: analysed on an area-reduced copy
+CM_UNIT_BAND = 0.01  # scale in [0.99, 1.01]: oriented by the move, not by the scale
+CM_RNG_SEED = 0
+
+
+@dataclass(frozen=True)
+class PixelBox:
+    """A bounding box in full-size stored pixels."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class CopyMoveMatch:
+    """One accepted transform between two areas of one picture, unrounded.
+
+    `source` and `target` bound the inliers' keypoints of each end (full-size pixels);
+    `target ~ scale * R(rotation_deg) * source + t`, with `scale >= 0.99` by the canonical
+    orientation, `rotation_deg` counter-clockwise positive as displayed (y down) and
+    `translation` the shift of the inliers' centroid from source to target (full-size pixels).
+    `correlation` is the zero-mean normalised correlation of the warped source with the target
+    inside the target inliers' convex hull; `verified` when it is at least 0.8. The method
+    cannot tell which area is the original: "source" and "target" only name the two ends."""
+
+    source: PixelBox
+    target: PixelBox
+    inliers: int
+    scale: float
+    rotation_deg: float
+    translation: tuple[float, float]
+    correlation: float
+    verified: bool
+
+
+@dataclass(frozen=True)
+class CopyMoveReading:
+    """The `copy_move` reading of one picture: ranked pairs (at most 5), the number of SIFT
+    keypoints and of g2NN keypoint pairs kept, the analysed `scale` (below 1 on a reduced
+    copy) and the mask PNG at analysed scale (255 inside the inliers' convex hulls)."""
+
+    pairs: list[CopyMoveMatch]
+    keypoints: int
+    matches: int
+    scale: float
+    mask_png: bytes
+
+
+def reduce_side(grey: Bytes8, max_side: int = CM_MAX_SIDE) -> tuple[Bytes8, float]:
+    """`grey` area-reduced so its longer side is at most `max_side` (unchanged when it fits),
+    and the nominal linear scale `max_side / longer side`."""
+    height, width = grey.shape
+    longer = max(height, width)
+    if longer <= max_side:
+        return grey, 1.0
+    scale = max_side / longer
+    size = (
+        max(1, min(max_side, round(width * scale))),
+        max(1, min(max_side, round(height * scale))),
+    )
+    return np.asarray(_cv.resize(grey, size, interpolation=_cv.INTER_AREA), dtype=np.uint8), scale
+
+
+def g2nn(neighbours: list[tuple[float, int]]) -> list[int]:
+    """The generalised 2NN test (Amerini et al. 2011) on one keypoint's other neighbours,
+    sorted by distance: walk `d_1 <= d_2 <= ...` and keep neighbour i while
+    `d_i < CM_RATIO * d_(i+1)`; stop at the first ratio that fails (0 / 0 included). The last
+    neighbour has no next distance and is never kept."""
+    kept: list[int] = []
+    for (distance, index), (following, _) in itertools.pairwise(neighbours):
+        if not distance < CM_RATIO * following:
+            break
+        kept.append(index)
+    return kept
+
+
+def _keypoint_pairs(image: Bytes8) -> tuple[Floats, NDArray[np.int64], int]:
+    """SIFT keypoint positions, the g2NN pairs `(a, b)` with `a < b` at least
+    `CM_MIN_DISTANCE` apart (each unordered pair once, sorted), and the keypoint count."""
+    _cv.setNumThreads(1)
+    _cv.setRNGSeed(CM_RNG_SEED)
+    sift = _cv.SIFT_create(nfeatures=CM_FEATURES)
+    keypoints, descriptors = sift.detectAndCompute(image, None)
+    empty = np.zeros((0, 2), dtype=np.int64)
+    points = np.array([k.pt for k in keypoints], dtype=np.float64).reshape(-1, 2)
+    if descriptors is None or len(keypoints) < 2:
+        return points, empty, len(keypoints)
+    descriptors = np.asarray(descriptors, dtype=np.float32)
+    k = min(CM_NEIGHBOURS, len(keypoints))
+    rows = _cv.BFMatcher(_cv.NORM_L2).knnMatch(descriptors, descriptors, k=k)
+    found: set[tuple[int, int]] = set()
+    for a, row in enumerate(rows):
+        others = sorted((float(m.distance), int(m.trainIdx)) for m in row if m.trainIdx != a)
+        for b in g2nn(others):
+            if math.dist(points[a], points[b]) >= CM_MIN_DISTANCE:
+                found.add((min(a, b), max(a, b)))
+    pairs = np.array(sorted(found), dtype=np.int64).reshape(-1, 2)
+    return points, pairs, len(keypoints)
+
+
+def _apply_affine(matrix: Floats, points: Floats) -> Floats:
+    return points @ matrix[:, :2].T + matrix[:, 2]
+
+
+def _fit(src: Floats, dst: Floats) -> tuple[Floats, NDArray[np.bool_]] | None:
+    """RANSAC similarity `src -> dst` (seeded) and its inlier mask, or None."""
+    _cv.setRNGSeed(CM_RNG_SEED)
+    matrix, mask = _cv.estimateAffinePartial2D(
+        src, dst, method=_cv.RANSAC, ransacReprojThreshold=CM_REPROJ_PX,
+        maxIters=CM_ITERATIONS, confidence=CM_CONFIDENCE,
+    )  # fmt: skip
+    if matrix is None or mask is None:
+        return None
+    return np.asarray(matrix, dtype=np.float64), np.asarray(mask, dtype=bool).ravel()
+
+
+def _scale_of(matrix: Floats) -> float:
+    return math.hypot(float(matrix[0, 0]), float(matrix[1, 0]))
+
+
+def _rotation_of(matrix: Floats) -> float:
+    """Degrees, counter-clockwise positive as displayed (y down): `cv2.getRotationMatrix2D`'s
+    sign convention."""
+    return math.degrees(math.atan2(-float(matrix[1, 0]), float(matrix[0, 0])))
+
+
+def _canonical(src: Floats, dst: Floats, matrix: Floats) -> tuple[Floats, Floats, Floats]:
+    """The two ends and their transform in canonical orientation (M4-03 spec, step 3): a
+    transform with scale below 0.99 is inverted (the ends swap), so `scale >= 0.99`; at a scale
+    in [0.99, 1.01] the ends are ordered so the larger component (by magnitude) of the centroid
+    shift from source to target is positive (a tie goes to x)."""
+    scale = _scale_of(matrix)
+    swap = scale < 1.0 - CM_UNIT_BAND
+    if not swap and scale <= 1.0 + CM_UNIT_BAND:
+        shift = dst.mean(axis=0) - src.mean(axis=0)
+        main = 0 if abs(shift[0]) >= abs(shift[1]) else 1
+        swap = bool(shift[main] < 0)
+    if not swap:
+        return src, dst, matrix
+    inverse = np.asarray(_cv.invertAffineTransform(matrix), dtype=np.float64)
+    return dst, src, inverse
+
+
+def _hull_mask(points: Floats, shape: tuple[int, int]) -> Bytes8:
+    """255 inside the convex hull of `points` (pixel centres rounded), 0 elsewhere."""
+    mask = np.zeros(shape, dtype=np.uint8)
+    hull = _cv.convexHull(np.round(points).astype(np.int32).reshape(-1, 1, 2))
+    _cv.fillConvexPoly(mask, hull, 255)
+    return mask
+
+
+def _correlation(image: Bytes8, matrix: Floats, target: Floats) -> float:
+    """Zero-mean normalised correlation of `image` warped by `matrix` (source onto target)
+    with `image` itself, inside the target points' convex hull where the warp has source
+    pixels; 0.0 when undefined (fewer than two pixels, or no variance)."""
+    height, width = image.shape
+    hull = _hull_mask(target, (height, width)) > 0
+    warped = _cv.warpAffine(image.astype(np.float32), matrix, (width, height),
+                            flags=_cv.INTER_LINEAR, borderMode=_cv.BORDER_CONSTANT)  # fmt: skip
+    valid = _cv.warpAffine(np.ones((height, width), np.float32), matrix, (width, height),
+                           flags=_cv.INTER_NEAREST, borderMode=_cv.BORDER_CONSTANT)  # fmt: skip
+    inside = hull & (np.asarray(valid) > 0.5)
+    if int(inside.sum()) < 2:
+        return 0.0
+    a = np.asarray(warped, dtype=np.float64)[inside]
+    b = image.astype(np.float64)[inside]
+    a -= a.mean()
+    b -= b.mean()
+    denominator = math.sqrt(float((a * a).sum()) * float((b * b).sum()))
+    return float((a * b).sum()) / denominator if denominator > 0 else 0.0
+
+
+def _full_box(points: Floats, factor: tuple[float, float], full: tuple[int, int]) -> PixelBox:
+    """The bounding box of `points` (analysed pixels) in full-size pixels, rounded outward."""
+    low, high = np.min(points, axis=0), np.max(points, axis=0)
+    x0 = math.floor(float(low[0]) * factor[0])
+    y0 = math.floor(float(low[1]) * factor[1])
+    x1 = min(full[0], math.ceil(float(high[0]) * factor[0]))
+    y1 = min(full[1], math.ceil(float(high[1]) * factor[1]))
+    x0, y0 = max(0, min(x0, full[0] - 1)), max(0, min(y0, full[1] - 1))
+    return PixelBox(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+
+
+def _transforms(points: Floats, pairs: NDArray[np.int64]) -> list[tuple[Floats, Floats, Floats]]:
+    """The accepted transforms as `(source points, target points, matrix)` of their inliers,
+    in canonical orientation.
+
+    Step 3 of the spec: RANSAC on the remaining pairs, each ordered by keypoint index. A pair
+    whose keypoints fit the transform in the other order is the same copy seen from its other
+    end, so it joins the inliers swapped and the transform is fitted again on all of them;
+    without this one copy could come back as a second, inverse transform. A transform with at
+    least 8 inliers, scale in [0.5, 2] and a centroid shift of at least 32 px is accepted; its
+    candidate pairs are removed either way, and the walk stops below 8 inliers or after 5
+    accepted transforms."""
+    remaining = pairs
+    accepted: list[tuple[Floats, Floats, Floats]] = []
+    while len(remaining) >= CM_MIN_INLIERS and len(accepted) < CM_MAX_TRANSFORMS:
+        src, dst = points[remaining[:, 0]], points[remaining[:, 1]]
+        first = _fit(src, dst)
+        if first is None or int(first[1].sum()) < CM_MIN_INLIERS:
+            break
+        matrix = first[0]
+        forward = np.linalg.norm(_apply_affine(matrix, src) - dst, axis=1) <= CM_REPROJ_PX
+        backward = np.linalg.norm(_apply_affine(matrix, dst) - src, axis=1) <= CM_REPROJ_PX
+        candidate = forward | backward
+        if int(candidate.sum()) < CM_MIN_INLIERS:  # RANSAC's refinement moved off its inliers
+            break
+        swap = backward & ~forward
+        o_src = np.where(swap[:, None], dst, src)[candidate]
+        o_dst = np.where(swap[:, None], src, dst)[candidate]
+        remaining = remaining[~candidate]
+        refit = _fit(o_src, o_dst)
+        if refit is None:
+            continue
+        keep = np.linalg.norm(_apply_affine(refit[0], o_src) - o_dst, axis=1) <= CM_REPROJ_PX
+        if int(keep.sum()) < CM_MIN_INLIERS:
+            continue
+        a, b, oriented = _canonical(o_src[keep], o_dst[keep], refit[0])
+        scale = _scale_of(oriented)
+        shift = float(np.linalg.norm(b.mean(axis=0) - a.mean(axis=0)))
+        if CM_SCALE_MIN <= scale <= CM_SCALE_MAX and shift >= CM_MIN_TRANSLATION:
+            accepted.append((a, b, oriented))
+    return accepted
+
+
+def copy_move_pairs(grey: Bytes8) -> CopyMoveReading:
+    """Copy-move detection on grey levels (ADR-0021 section 5, M4-03): pairs of areas of one
+    picture that are copies of each other (moved, possibly scaled or turned).
+
+    SIFT keypoints (8000) matched against the picture itself (g2NN, ratio 0.5, pairs at least
+    32 px apart), clustered by RANSAC similarity transforms (3 px, at least 8 inliers, scale in
+    [0.5, 2], at least 32 px apart, at most 5), each verified by correlation (>= 0.8). A
+    picture whose longer side exceeds 2048 px is analysed on an area-reduced copy; boxes and
+    translations are given in full-size pixels, the mask at analysed scale.
+
+    A pair says two areas match each other, not that one was copied: repeated objects and
+    textures (windows, tiles, crowds, text) and symmetric scenes give pairs on genuine photos.
+    No pair does not say the picture is unedited: areas without texture (sky, walls) are copied
+    without being seen."""
+    height, width = grey.shape
+    image, scale = reduce_side(np.ascontiguousarray(grey))
+    a_height, a_width = image.shape
+    factor = (width / a_width, height / a_height)
+    points, pairs, keypoints = _keypoint_pairs(image)
+    mask = np.zeros((a_height, a_width), dtype=np.uint8)
+    found: list[CopyMoveMatch] = []
+    for src, dst, matrix in _transforms(points, pairs):
+        correlation = _correlation(image, matrix, dst)
+        shift = (dst.mean(axis=0) - src.mean(axis=0)) * np.asarray(factor)
+        found.append(
+            CopyMoveMatch(
+                source=_full_box(src, factor, (width, height)),
+                target=_full_box(dst, factor, (width, height)),
+                inliers=len(src), scale=_scale_of(matrix), rotation_deg=_rotation_of(matrix),
+                translation=(float(shift[0]), float(shift[1])), correlation=correlation,
+                verified=correlation >= CM_CORRELATION_MIN,
+            )
+        )  # fmt: skip
+        mask |= _hull_mask(src, mask.shape) | _hull_mask(dst, mask.shape)
+    found.sort(key=lambda p: (not p.verified, -p.inliers, -p.correlation, p.source.y,
+                              p.source.x, p.target.y, p.target.x))  # fmt: skip
+    return CopyMoveReading(found, keypoints, len(pairs), scale, png_bytes(mask, "L"))

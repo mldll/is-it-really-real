@@ -1,4 +1,5 @@
-"""Result models of `forensics.py` (`irr.forensics/1`, task M4-01; ADR-0021 sections 1-5).
+"""Result models of `forensics.py` (`irr.forensics/1`, tasks M4-01 to M4-03; ADR-0021 sections
+1-5).
 
 Pydantic and the pydantic-only `irr_common.envelope` only. A forensic record measures the
 subject (or each keyframe of a video subject) and nothing outside it. Each method reports a
@@ -7,6 +8,7 @@ a place where the picture differs from the rest of itself by that method's measu
 look at, not evidence of manipulation on its own. No field says "manipulated", "fake" or "AI".
 """
 
+import itertools
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,27 +16,40 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex
 
 MAX_REGIONS = 10  # ADR-0021 section 4: at most 10 ranked regions per method
-# Method names as `methods` keys (`_`); board families use `-` (`jpeg-dq`; `copy-move` later).
-MethodName = Literal["ela", "noise", "jpeg_dq"]
-METHOD_ORDER: tuple[MethodName, ...] = ("ela", "noise", "jpeg_dq")
-FAMILY_OF_METHOD: dict[str, str] = {"ela": "ela", "noise": "noise", "jpeg_dq": "jpeg-dq"}
+MAX_PAIRS = 5  # copy_move: at most 5 transforms, two region rows each
+# Method names as `methods` keys (`_`); board families use `-` (`jpeg-dq`, `copy-move`).
+MethodName = Literal["ela", "noise", "jpeg_dq", "copy_move"]
+METHOD_ORDER: tuple[MethodName, ...] = ("ela", "noise", "jpeg_dq", "copy_move")
+FAMILY_OF_METHOD: dict[str, str] = {
+    "ela": "ela", "noise": "noise", "jpeg_dq": "jpeg-dq", "copy_move": "copy-move"
+}  # fmt: skip
 MethodStatus = Literal["ok", "not_applicable", "failed"]
 NotApplicableReason = Literal[
     "not a JPEG", "no luminance table", "over 40 Mpx", "smaller than one block"
 ]
-Direction = Literal["high", "low"]  # z-score methods: above or below the rest of the picture
+# z-score methods: above or below the rest of the picture; copy_move: an end of a pair
+Direction = Literal["high", "low", "source", "target"]
 ParamValue = int | float | str | list[int]
 
 
 class Region(BaseModel):
-    """One ranked region: a 4-connected component of blocks whose robust z-score is at least
+    """One ranked region.
+
+    `ela` and `noise`: a 4-connected component of blocks whose robust z-score is at least
     `z_min` (`direction: "high"`) or at most `-z_min` (`"low"`), with at least `min_blocks`
-    blocks. `x`, `y`, `width`, `height` bound its blocks in stored pixels (before EXIF
-    orientation; full-size pixels also when the method ran on a reduced copy), `score` is the
-    mean |z| of its blocks, `area_fraction` its blocks' share of the picture's whole blocks.
-    Rank 1 has the highest score (then the larger area, then the smaller `y`, `x`). A region
-    says the block statistics differ from the rest of the same picture there, not why: edges,
-    text, exposure, focus and denoising give regions on genuine photos too."""
+    blocks; `score` is the mean |z| of its blocks, `area_fraction` its blocks' share of the
+    picture's whole blocks. Rank 1 has the highest score (then the larger area, then the
+    smaller `y`, `x`). Such a region says the block statistics differ from the rest of the
+    same picture there, not why: edges, text, exposure, focus and denoising give regions on
+    genuine photos too.
+
+    `copy_move`: one end of a pair (`direction: "source"` or `"target"`; two rows per pair with
+    the pair's rank, source first); `score` is the pair's inliers, `area_fraction` the box's
+    share of the picture's pixels. It says the two areas match each other, not which one is
+    the original or that either was copied: repeated objects and textures match too.
+
+    `x`, `y`, `width`, `height` are in stored pixels (before EXIF orientation; full-size pixels
+    also when the method ran on a reduced copy)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -91,6 +106,72 @@ class JpegDqSummary(BaseModel):
     blocks: Annotated[int, Field(strict=True, ge=0)]
 
 
+class PairBox(BaseModel):
+    """A bounding box in full-size stored pixels."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    x: Annotated[int, Field(strict=True, ge=0)]
+    y: Annotated[int, Field(strict=True, ge=0)]
+    width: Annotated[int, Field(strict=True, ge=1)]
+    height: Annotated[int, Field(strict=True, ge=1)]
+
+
+class CopyMovePair(BaseModel):
+    """Two areas of one picture that match under one similarity transform (`copy_move`).
+
+    `source` and `target` bound the inliers' keypoints of each end, in full-size stored pixels;
+    `target ~ scale * R(rotation_deg) * source + t`. By the canonical orientation `scale` is at
+    least 0.99, and at a scale in [0.99, 1.01] the larger component of `translation` is
+    positive (the target lies right of or below the source along the main direction of the
+    move). `rotation_deg` is counter-clockwise positive as displayed (y down); `translation` is
+    the shift of the inliers' centroid from source to target (full-size pixels). `correlation`
+    is the zero-mean normalised correlation of the warped source with the target inside the
+    target inliers' convex hull, `verified` whether it reached 0.8 (before rounding). Numbers
+    are rounded to 4 significant digits.
+
+    The method cannot tell which area is the original: "source" and "target" only name the two
+    ends of the transform. A pair says two areas match, not that one was copied: repeated
+    objects and textures (windows, tiles, crowds, text) and symmetric scenes give verified pairs
+    on genuine photos."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rank: Annotated[int, Field(strict=True, ge=1, le=MAX_PAIRS)]
+    source: PairBox
+    target: PairBox
+    inliers: Annotated[int, Field(strict=True, ge=8)]  # the method's minimum (M4-03)
+    scale: Annotated[float, Field(ge=0.99, le=2, allow_inf_nan=False)]
+    rotation_deg: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+    translation: tuple[
+        Annotated[float, Field(allow_inf_nan=False)], Annotated[float, Field(allow_inf_nan=False)]
+    ]
+    correlation: Annotated[float, Field(ge=-1, le=1, allow_inf_nan=False)]
+    verified: bool
+
+
+class CopyMoveSummary(BaseModel):
+    """The `copy_move` reading: `pairs` ranked by `verified`, then inliers, then correlation;
+    `keypoints` SIFT found, `matches` the g2NN keypoint pairs kept (at least 32 px apart),
+    `scale` the analysed scale (below 1 when the longer side exceeded 2048 px and the picture
+    was area-reduced). No pair does not say the picture is unedited: areas without texture
+    (sky, walls) are copied without being seen, and a picture with few keypoints (a flat one)
+    has none."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    pairs: Annotated[list[CopyMovePair], Field(max_length=MAX_PAIRS)]
+    keypoints: Annotated[int, Field(strict=True, ge=0)]
+    matches: Annotated[int, Field(strict=True, ge=0)]
+    scale: Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
+
+    @model_validator(mode="after")
+    def _ranked(self) -> "CopyMoveSummary":
+        if [p.rank for p in self.pairs] != list(range(1, len(self.pairs) + 1)):
+            raise ValueError("pairs are ranked 1, 2, ... in order")
+        return self
+
+
 class MethodResult(BaseModel):
     """One method on one picture.
 
@@ -100,8 +181,10 @@ class MethodResult(BaseModel):
     `params` are the fixed parameters the method ran with (provisional, measured in M4-06).
     `summary` holds whole-picture statistics, rounded to 4 significant digits: numbers by key
     for `ela` and `noise` (keys listed in `irr_common.forensics`), a `JpegDqSummary` for
-    `jpeg_dq`. `map` is the PNG next to the envelope (one pixel per block). No region means no
-    block stood out by this measure, not that the picture is unedited.
+    `jpeg_dq`, a `CopyMoveSummary` for `copy_move`. `map` is the PNG next to the envelope (one
+    pixel per block; for `copy_move` the mask at analysed scale, 255 inside the inliers' convex
+    hulls). No region means nothing stood out by this measure, not that the picture is
+    unedited.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -109,7 +192,12 @@ class MethodResult(BaseModel):
     status: MethodStatus
     reason: Annotated[str, Field(min_length=1, max_length=300)] | None
     params: dict[str, ParamValue]
-    summary: dict[str, Annotated[float, Field(allow_inf_nan=False)]] | JpegDqSummary | None
+    summary: (
+        dict[str, Annotated[float, Field(allow_inf_nan=False)]]
+        | JpegDqSummary
+        | CopyMoveSummary
+        | None
+    )
     regions: Annotated[list[Region], Field(max_length=MAX_REGIONS)]
     map: InputRef | None
 
@@ -124,9 +212,27 @@ class MethodResult(BaseModel):
             raise ValueError("reason is set exactly when the status is not ok")
         if not measured and self.regions:
             raise ValueError("only an ok method has regions")
-        if [r.rank for r in self.regions] != list(range(1, len(self.regions) + 1)):
+        ranks = [r.rank for r in self.regions]
+        if any(a not in (b, b + 1) for b, a in itertools.pairwise(ranks)) or (
+            ranks and ranks[0] != 1
+        ):
             raise ValueError("regions are ranked 1, 2, ... in order")
         return self
+
+
+def _check_pair_regions(summary: CopyMoveSummary, regions: list[Region]) -> None:
+    """`copy_move` regions are the pairs' boxes: source then target, with the pair's rank and
+    its inliers as score."""
+    expected = [
+        (pair.rank, direction, box.x, box.y, box.width, box.height, float(pair.inliers))
+        for pair in summary.pairs
+        for direction, box in (("source", pair.source), ("target", pair.target))
+    ]
+    found = [(r.rank, r.direction, r.x, r.y, r.width, r.height, r.score) for r in regions]
+    if found != expected:
+        raise ValueError(
+            "copy_move: regions are each pair's source and target boxes, in rank order"
+        )
 
 
 class ForensicPicture(BaseModel):
@@ -151,6 +257,14 @@ class ForensicPicture(BaseModel):
                 continue
             if (name == "jpeg_dq") != isinstance(result.summary, JpegDqSummary):
                 raise ValueError(f"{name}: wrong summary type")
+            if (name == "copy_move") != isinstance(result.summary, CopyMoveSummary):
+                raise ValueError(f"{name}: wrong summary type")
+            if isinstance(result.summary, CopyMoveSummary):
+                _check_pair_regions(result.summary, result.regions)
+            elif any(r.direction in ("source", "target") for r in result.regions) or [
+                r.rank for r in result.regions
+            ] != list(range(1, len(result.regions) + 1)):
+                raise ValueError(f"{name}: regions are ranked 1, 2, ... high or low")
             if name == "jpeg_dq" and (result.regions or result.map is not None):
                 raise ValueError("jpeg_dq gives no regions and no map (ADR-0021 as amended)")
             if name != "jpeg_dq" and result.map is None:
