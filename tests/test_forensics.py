@@ -273,8 +273,6 @@ def test_numbers_are_rounded_to_4_significant_digits(ela_run: RunDir, capsys: An
             if isinstance(summary, JpegDqSummary):
                 numbers = [
                     summary.periodicity or 0.0,
-                    summary.ghost_defined_fraction,
-                    summary.ghost_flagged_fraction,
                     *(f.score for f in summary.frequencies if f.score is not None),
                 ]
                 assert all(
@@ -303,7 +301,8 @@ def test_envelope_inputs_and_maps(ela_run: RunDir, capsys: Any) -> None:
     assert set(result.tools) == {"libjpeg", "numpy", "opencv", "pillow"}
     ledger = {record.path for record in read_ledger(ela_run)}
     assert "forensics/forensics-" + subject.sha256[:8] + ".json" in ledger
-    for name in ("ela", "noise", "jpeg_dq"):
+    assert method(result, "jpeg_dq").map is None  # no regions, no map (ADR-0021 as amended)
+    for name in ("ela", "noise"):
         map_ref = method(result, name).map
         assert map_ref is not None
         sha8 = subject.sha256[:8]
@@ -694,39 +693,68 @@ def test_the_luminance_table_is_read_in_natural_order(tmp_path: Path, capsys: An
     assert summary.frequencies[1].step == pillow[8]  # zigzag 2 is natural 8
 
 
-def test_ghosts_rank_the_pasted_patch_first(tmp_path: Path, capsys: Any) -> None:
-    """AC2."""
+def test_a_spliced_picture_gets_no_jpeg_dq_region_or_map(tmp_path: Path, capsys: Any) -> None:
+    """JPEG ghosts are switched off (ADR-0021 as amended on 2026-11-09). The picture of the
+    former AC2 (a patch pasted between a save at 60 and one at 90) is read as periodic only;
+    ELA and noise still give their regions and maps."""
     run = jpeg_run(tmp_path, capsys, "ghost.jpg", ff.ghost_jpeg)
-    result = dq_of(run, capsys)
-    summary = dq_summary(result)
-    assert summary.dominant_ghost == 60
+    path, _ = run_forensics(run, capsys)
+    result = result_of(path)
+    dq = method(result, "jpeg_dq")
+    summary = dq_summary(dq)
     assert summary.periodic
-    first = result.regions[0]
-    assert first.direction == "differs"
-    assert ff.iou(box(first), ff.GHOST_BOX) >= 0.5
-    assert result.params["qualities"] == list(range(50, 100, 5))
-    assert result.map is not None
-    assert result.map.path.endswith("-jpeg_dq.png")
+    assert (dq.regions, dq.map) == ([], None)
+    assert set(summary.model_dump()) == {"frequencies", "periodicity", "periodic", "blocks"}
+    assert dq.params == {"positions": 15, "max_value": 32, "min_nonzero": 1000,
+                         "periodic_min": 0.15, "max_pixels": 40_000_000}  # fmt: skip
+    sha8 = load_board(run).subject.files[0].sha256[:8]
+    assert sorted(p.name for p in (run.path / "forensics/maps" / sha8).iterdir()) == [
+        f"{sha8}-ela.png", f"{sha8}-noise.png"
+    ]  # fmt: skip
 
 
-def test_ghosts_of_the_plain_picture_give_no_region(tmp_path: Path, capsys: Any) -> None:
-    """AC3."""
-    run = jpeg_run(tmp_path, capsys, "plain.jpg", lambda p: ff.ghost_jpeg(p, patch=False))
-    result = dq_of(run, capsys)
-    assert dq_summary(result).dominant_ghost == 60
-    assert result.regions == []
+def test_a_record_with_jpeg_dq_regions_or_a_map_does_not_validate(
+    ela_run: RunDir, capsys: Any
+) -> None:
+    path, _ = run_forensics(ela_run, capsys)
+    doc = json.loads(path.read_text("utf-8"))
+    ela_map = doc["result"]["pictures"][0]["methods"]["ela"]["map"]
+    doc["result"]["pictures"][0]["methods"]["jpeg_dq"]["map"] = ela_map
+    with pytest.raises(ValueError, match="jpeg_dq gives no regions and no map"):
+        ForensicsResult.model_validate(doc["result"])
 
 
-def test_a_flat_jpeg_has_every_block_undefined(tmp_path: Path, capsys: Any) -> None:
-    """AC4."""
+@pytest.mark.parametrize("change", ["dq_regions", "ela_without_map", "differs"])
+def test_records_outside_the_amended_shape_do_not_validate(
+    ela_run: RunDir, capsys: Any, change: str
+) -> None:
+    """A record of the M4-02 shape (ghost regions) and an ok region method without a map are
+    refused (ADR-0021 amendment of 2026-11-09)."""
+    path, _ = run_forensics(ela_run, capsys)
+    doc = json.loads(path.read_text("utf-8"))
+    methods = doc["result"]["pictures"][0]["methods"]
+    region = {"rank": 1, "x": 0, "y": 0, "width": 16, "height": 16, "score": 1.0,
+              "area_fraction": 0.001, "direction": "high"}  # fmt: skip
+    if change == "dq_regions":
+        methods["jpeg_dq"]["regions"] = [region]
+        expected = "jpeg_dq gives no regions and no map"
+    elif change == "ela_without_map":
+        methods["ela"]["map"] = None
+        expected = "ela: an ok method of this kind has a map"
+    else:
+        methods["ela"]["regions"] = [{**region, "direction": "differs"}]
+        expected = "direction"
+    with pytest.raises(ValueError, match=expected):
+        ForensicsResult.model_validate(doc["result"])
+
+
+def test_a_flat_jpeg_is_not_periodic(tmp_path: Path, capsys: Any) -> None:
     run = jpeg_run(tmp_path, capsys, "flat.jpg", ff.flat_jpeg)
     result = dq_of(run, capsys)
     summary = dq_summary(result)
-    assert (summary.ghost_defined_fraction, summary.dominant_ghost, result.regions) == (
-        0.0, None, []
+    assert (summary.periodicity, summary.periodic, result.regions, result.map) == (
+        None, False, [], None
     )  # fmt: skip
-    assert summary.periodicity is None
-    assert not summary.periodic
 
 
 def test_a_png_and_a_jpeg_without_table_0_are_not_applicable(tmp_path: Path, capsys: Any) -> None:
@@ -795,13 +823,14 @@ def test_help_and_summary_say_what_periodic_means(ela_run: RunDir, capsys: Any) 
         forensics.main(["--help"])
     text = " ".join(capsys.readouterr().out.split())
     assert "periodic means compressed at least twice, which nearly every shared photo is" in text
-    assert "ghost regions are places to look at" in text
+    assert "not periodic does not mean saved once" in text
+    assert "JPEG ghosts, is switched off" in text
     _, out = run_forensics(ela_run, capsys)
     assert (
         "note: jpeg_dq periodic means compressed at least twice, which nearly every shared "
-        "photo is; ghost regions are places to look at"
+        "photo is; not periodic does not mean saved once"
     ) in out
-    assert any(line.startswith("image: ") and "jpeg_dq (" in line for line in out.splitlines())
+    assert any(line.startswith("image: ") and "jpeg_dq ok, " in line for line in out.splitlines())
     assert len(out.rstrip("\n").splitlines()) <= 25
 
 

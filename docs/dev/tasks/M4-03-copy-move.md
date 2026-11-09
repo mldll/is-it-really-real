@@ -86,7 +86,8 @@ copied without being seen.
 ## Out of scope
 
 Block-based copy-move (flat areas; `docs/dev/IDEAS.md` I-011 names it with the gate question),
-splicing from another picture (ELA, noise and ghosts cover it in part), any gate.
+splicing from another picture (ELA and noise cover it in part; JPEG ghosts are switched off,
+ADR-0021 amendment of 2026-11-09), any gate.
 
 ## Decisions
 

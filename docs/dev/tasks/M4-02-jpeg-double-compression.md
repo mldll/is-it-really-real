@@ -101,7 +101,8 @@ a number for the report, any gate.
 - **Ghost parameters kept; the AC2-3 background is the finer texture.** With the spec's
   numbers (depth 0.1, flat limit 2, 16 px blocks, first save 60, second 90), the plain
   twice-saved picture gives false ghost regions on most synthetic backgrounds: 20 to 94
-  regions on 12 of 13 backgrounds tried (the `make_scene` picture and textures of 0.6-2.5 px
+  regions on 11 of 13 backgrounds tried (first written as 12 of 13, a miscount of the same
+  run: two backgrounds had no region) (the `make_scene` picture and textures of 0.6-2.5 px
   and 8-30 grey levels). Many blocks keep the minimum at 60, but its rise to 65 is under 0.1 of
   a curve whose range quality 50 dominates. The fine texture of amplitude 8
   (`forensics_fixtures.ghost_jpeg`, seed 3) gives one region on the patch (IoU 1.0) and none
@@ -150,17 +151,28 @@ luminance plane from `media.open_jpeg_luma`. No deviation from the spec's number
 parameters give false regions on most synthetic backgrounds (Decisions), so AC2-3 use one
 background where the mechanism shows. 12 Mpx: 3.1 s (target 3 s, follow-up).
 
+## After the merge: JPEG ghosts switched off (maintainer, 2026-11-09)
+
+The maintainer asked for a real-photo check of the local reading after this task merged
+(PR #94). On 16 public real test photos the specified ghost rule marked areas of 11 of 16
+untouched originals and 15 of 16 re-shares, and found the pasted area in 9 of 16 splices made
+for it, with other regions on 14 of those 16; a redesign (I-016) removed most false regions
+but still flagged other areas on 12 of 16 photos saved at 60 then 90. The maintainer chose to
+switch ghost regions off: `jpeg_dq` keeps the global reading only (no regions, no map; the
+ghost parameters, `JpegDqSummary.dominant_ghost` and the two ghost fractions are gone), on
+branch `fix/jpeg-ghosts-off`. The full numbers and the reasons are in ADR-0021's "Amendment of
+2026-11-09"; the redesign and its trigger are `docs/dev/IDEAS.md` I-016, measured with
+`scripts/dev/ghost_variants.py` in M4-06. This makes AC2 and AC3 (ghost regions) and the
+ghost decisions above historical, and changes AC4 (no ghost blocks to be undefined: a flat
+JPEG is simply not periodic) and AC9's wording (no ghost regions to describe); their tests were
+rewritten. `jpeg_dq` now needs one whole 8x8 block (before: one 16 px block), so a JPEG of
+8-15 px is measured instead of `not_applicable`. AC7's speed follow-up is resolved (the global reading takes
+about 0.15 s on 12 Mpx).
+
 ## Follow-ups
 
-- (M4-06) JPEG ghosts with the spec's parameters flag areas of plain twice-saved pictures on
-  most synthetic backgrounds (Decisions); measure on real photos and revisit the depth
-  minimum, the normalisation (the curve's range is dominated by quality 50) or a minimum
-  region size before the ghost regions are trusted for pointing.
-- (M4-06) The AC2-3 tests rest on one seeded background (seed 3, amplitude 8; seeds 4 and 5
-  give one false region on the plain picture), so another libjpeg build could flip them; once
-  M4-06 has settled the ghost parameters, assert a margin over several seeds instead.
-- (M4-99) ADR-0021 section 5, "known false positives" of `jpeg-dq`, lists smooth areas and
-  small regions; add plainly twice-saved textured pictures (Decisions).
-- (any) `jpeg_dq` takes 3.1 s on a 12 Mpx picture here, slightly over the 3 s target; the ten
-  Pillow round trips dominate (2.0 s). Options: decode with `draft` to skip work, or fewer
-  qualities once M4-06 shows which ones matter.
+- (done 2026-11-09) JPEG ghost regions: measured on real photos and switched off (section
+  above); the redesign is I-016.
+- (obsolete 2026-11-09) The AC2-3 ghost tests are gone with the ghost regions.
+- (done 2026-11-09) ADR-0021 section 5 updated by its amendment.
+- (resolved 2026-11-09) Speed: without ghosts `jpeg_dq` takes about 0.15 s on 12 Mpx.

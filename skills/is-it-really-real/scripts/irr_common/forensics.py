@@ -16,7 +16,8 @@ Summary keys (rounded by the caller):
 
 - `ela`: `block_median`, `block_mad` (of the 16 px block means of the largest absolute channel
   difference to the re-save), `flagged_fraction` (blocks with z >= `ELA_Z_MIN`), `scale` (1.0).
-- `jpeg_dq`: a structured summary (`forensics_model.JpegDqSummary`; `jpeg_dq` documents it).
+- `jpeg_dq`: a structured summary (`forensics_model.JpegDqSummary`), the global reading only;
+  no regions and no map (JPEG ghosts switched off, ADR-0021 as amended).
 - `noise`: `sigma_median` (median noise sigma of the defined blocks), `log_mad` (MAD of their
   ln sigma), `defined_fraction` (blocks with enough low-gradient unclipped pixels),
   `flagged_fraction` (defined blocks with |z| >= `NOISE_Z_MIN`), `scale` (below 1 when the
@@ -72,7 +73,7 @@ NOISE_MAP_Z = 6.0  # map: 128 + clip(z, -6, 6) * 127 / 6
 _BAND_BLOCKS = 8  # block rows processed at once (bounds memory on large pictures)
 _NOISE_MARGIN = 16  # rows of context above and below a band (blur radius 8 + Sobel 1)
 
-Direction = Literal["high", "low", "differs"]
+Direction = Literal["high", "low"]
 Floats = NDArray[np.float64]
 Bytes8 = NDArray[np.uint8]
 
@@ -84,7 +85,7 @@ class TooSmallError(ValueError):
 @dataclass(frozen=True)
 class RegionBox:
     """A region before ranking: bounding box of its blocks in pixels, its score (the mean of
-    the method's block scores: |z|, or the ghost depth), its number of blocks and direction."""
+    the method's block scores, e.g. |z|), its number of blocks and direction."""
 
     x: int
     y: int
@@ -387,13 +388,10 @@ DQ_POSITIONS = 15  # the first 15 AC positions in zigzag order
 DQ_MAX_VALUE = 32  # histogram of |d| for d = 0..32
 DQ_MIN_NONZERO = 1000  # blocks with a non-zero value a position needs to be defined
 DQ_PERIODIC = 0.15  # `periodic` when the median score reaches this (provisional)
-GHOST_QUALITIES = tuple(range(50, 100, 5))  # re-saves at 50, 55, ..., 95
-GHOST_BLOCK = 16
-GHOST_DEPTH = 0.1  # smallest rise to both neighbours on the normalised curve
-GHOST_BELOW = 90  # a ghost lies at a quality below this
-GHOST_FLAT_STD = 2.0  # blocks with a luminance standard deviation below this are undefined
-GHOST_MIN_BLOCKS = 4
-NO_GHOST = 0  # ghost quality grid value for "no ghost"
+# The local reading of the M4-02 spec (JPEG ghosts) is switched off (ADR-0021 as amended on
+# 2026-11-09): on real photos it marked areas of most untouched pictures and found a pasted area
+# in about half of the cases it is meant for. Its candidate redesign is parked as
+# docs/dev/IDEAS.md I-016 (`scripts/dev/ghost_variants.py` measures it).
 
 
 def dct8() -> Floats:
@@ -496,112 +494,13 @@ def dct_histogram_periodicity(
     return Periodicity(found, float(np.median(scores)) if scores else None, blocks)
 
 
-@dataclass(frozen=True)
-class Ghosts:
-    """The local reading per 16 px block: ghost quality (`NO_GHOST` when none), its depth,
-    whether the block is defined, and the dominant ghost quality (`NO_GHOST`: none)."""
-
-    quality: NDArray[np.int64]
-    depth: Floats
-    defined: NDArray[np.bool_]
-    dominant: int
-
-
-def ghost_curves(rgb: Bytes8, block: int = GHOST_BLOCK) -> Floats:
-    """Per block and quality of `GHOST_QUALITIES`: the mean over the block's pixels of the
-    mean squared channel difference between `rgb` and its re-save at that quality (Pillow,
-    4:2:0, no `optimize`). Shape (rows, cols, qualities)."""
-    height, width = rgb.shape[:2]
-    rows, cols = height // block, width // block
-    curves = np.zeros((rows, cols, len(GHOST_QUALITIES)), dtype=np.float64)
-    for q, quality in enumerate(GHOST_QUALITIES):
-        resaved = jpeg_roundtrip(rgb, quality)
-        for top in _block_rows(height, block):
-            bottom = min(top + _BAND_BLOCKS * block, rows * block)
-            n = (bottom - top) // block
-            # Integer sums (exact): squared channel differences summed per block, then one
-            # division by the pixels and channels counted.
-            diff = rgb[top:bottom, : cols * block].astype(np.int16)
-            diff -= resaved[top:bottom, : cols * block]
-            wide = diff.astype(np.int32)
-            wide *= wide
-            squared = wide[..., 0] + wide[..., 1] + wide[..., 2]
-            sums = squared.reshape(n, block, cols, block).sum(axis=3).sum(axis=1)
-            first = top // block
-            curves[first : first + n, :, q] = sums / (3.0 * block * block)
-    return curves
-
-
-def jpeg_ghosts(rgb: Bytes8) -> Ghosts:
-    """The local reading of `jpeg_dq` (JPEG ghosts, Farid 2009). Each block's curve over the
-    re-save qualities is normalised to [0, 1]; a ghost is a local minimum at a quality below 90
-    whose smaller rise to its two neighbours is at least 0.1, and the block's ghost is the
-    lowest such quality. Flat curves and blocks with a luminance standard deviation below 2
-    are undefined. The dominant ghost is the most frequent value (no ghost included) among the
-    defined blocks; ties go to the lower quality, no ghost last."""
-    curves = ghost_curves(rgb)
-    low = curves.min(axis=2, keepdims=True)
-    span = curves.max(axis=2, keepdims=True) - low
-    varying = span[..., 0] > 0
-    normal = np.where(span > 0, (curves - low) / np.where(span > 0, span, 1.0), 0.0)
-    rows, cols = curves.shape[:2]
-    quality = np.full((rows, cols), NO_GHOST, dtype=np.int64)
-    depth = np.zeros((rows, cols), dtype=np.float64)
-    for k in range(1, len(GHOST_QUALITIES) - 1):
-        if GHOST_QUALITIES[k] >= GHOST_BELOW:
-            break
-        rise = np.minimum(normal[..., k - 1] - normal[..., k], normal[..., k + 1] - normal[..., k])
-        hit = (rise >= GHOST_DEPTH) & (quality == NO_GHOST)
-        quality[hit] = GHOST_QUALITIES[k]
-        depth[hit] = rise[hit]
-    grey = luminance(rgb)[: rows * GHOST_BLOCK, : cols * GHOST_BLOCK].astype(np.float64)
-    spread = grey.reshape(rows, GHOST_BLOCK, cols, GHOST_BLOCK).std(axis=(1, 3))
-    defined = varying & (spread >= GHOST_FLAT_STD)
-    dominant = NO_GHOST
-    if defined.any():
-        values, counts = np.unique(quality[defined], return_counts=True)
-        # most frequent first; then the lower quality; no ghost (0) last
-        order = sorted(zip(values.tolist(), counts.tolist(), strict=True),
-                       key=lambda vc: (-vc[1], vc[0] == NO_GHOST, vc[0]))  # fmt: skip
-        dominant = int(order[0][0])
-    return Ghosts(quality, depth, defined, dominant)
-
-
-def jpeg_dq(luma: Bytes8, table: tuple[int, ...], rgb: Bytes8, limit: int) -> Measure:
-    """Both readings of `jpeg_dq` on one JPEG (ADR-0021 section 5). `summary` holds the global
-    reading (`periodicity`, `periodic`, `blocks`, `frequencies` as `Frequency` items) and the
-    local one (`dominant_ghost`, None for no ghost; `ghost_defined_fraction`;
-    `ghost_flagged_fraction`). Regions: components of at least 4 defined blocks whose ghost
-    differs from the dominant one (`direction: "differs"`), scored by the mean ghost depth,
-    where a block without a ghost in a picture whose dominant ghost exists counts 1.0. Raises
-    TooSmallError for a picture without a whole 16 px block."""
-    height, width = rgb.shape[:2]
-    if height < GHOST_BLOCK or width < GHOST_BLOCK:
+def jpeg_dq(luma: Bytes8, table: tuple[int, ...]) -> Periodicity:
+    """The `jpeg_dq` reading of one JPEG (ADR-0021 section 5, as amended): the periodicity of
+    its luminance DCT coefficient histograms (`dct_histogram_periodicity`). It gives no regions
+    and no map: it says whether the file was compressed at least twice with different tables,
+    nothing about where. `periodic` False does not mean the file was saved once: a second save
+    at a lower quality, or a resize, often leaves little periodicity. Raises TooSmallError for a
+    plane without a whole 8x8 block."""
+    if luma.shape[0] < 8 or luma.shape[1] < 8:
         raise TooSmallError("smaller than one block")
-    reading = dct_histogram_periodicity(luma, table)
-    ghosts = jpeg_ghosts(rgb)
-    flagged = ghosts.defined & (ghosts.quality != ghosts.dominant)
-    scores = np.where(ghosts.quality == NO_GHOST, 1.0, ghosts.depth)
-    found = mask_regions(flagged, scores, GHOST_BLOCK, GHOST_MIN_BLOCKS, "differs")
-    regions = top_regions(found, limit)
-    total = ghosts.quality.size
-    defined = int(ghosts.defined.sum())
-    shown = ghosts.defined & (ghosts.quality != NO_GHOST)
-    span = GHOST_QUALITIES[-1] - GHOST_QUALITIES[0]
-    grey = np.where(shown, np.round((ghosts.quality - GHOST_QUALITIES[0]) * 255.0 / span), 0)
-    alpha = np.where(shown, 255, 0)
-    pixels = np.dstack([grey.astype(np.uint8), alpha.astype(np.uint8)])
-    return Measure(
-        summary={
-            "frequencies": reading.frequencies,
-            "periodicity": reading.periodicity,
-            "periodic": reading.periodic,
-            "blocks": reading.blocks,
-            "dominant_ghost": None if ghosts.dominant == NO_GHOST else ghosts.dominant,
-            "ghost_defined_fraction": defined / total,
-            "ghost_flagged_fraction": int(flagged.sum()) / defined if defined else 0.0,
-        },
-        regions=regions,
-        fractions=[r.blocks / total for r in regions],
-        map_png=png_bytes(pixels, "LA"),
-    )
+    return dct_histogram_periodicity(luma, table)

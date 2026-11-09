@@ -255,10 +255,10 @@ def test_mask_regions_scores_by_the_given_array() -> None:
     scores = np.zeros((4, 8))
     scores[0:2, 0:2] = 0.4
     scores[2:4, 5:8] = 1.0
-    found = fx.mask_regions(mask, scores, 16, 4, "differs")
+    found = fx.mask_regions(mask, scores, 16, 4, "high")
     assert [(box(r), r.score, r.blocks, r.direction) for r in found] == [
-        ((80, 32, 48, 32), 1.0, 6, "differs"),
-        ((0, 0, 32, 32), 0.4, 4, "differs"),
+        ((80, 32, 48, 32), 1.0, 6, "high"),
+        ((0, 0, 32, 32), 0.4, 4, "high"),
     ]
 
 
@@ -299,55 +299,25 @@ def test_positions_with_few_non_zero_values_are_undefined() -> None:
     assert (reading.periodicity, reading.periodic) == (None, False)
 
 
-def test_ghosts_find_the_patch_without_the_backgrounds_history(tmp_path: Path) -> None:
-    rgb = decoded(ff.ghost_jpeg(tmp_path / "g.jpg").read_bytes())
-    ghosts = fx.jpeg_ghosts(rgb)
-    assert ghosts.dominant == 60
-    x, y, w, h = ff.GHOST_BOX
-    inside = ghosts.quality[y // 16 : (y + h) // 16, x // 16 : (x + w) // 16]
-    assert (inside != 60).mean() > 0.9
-
-
-def test_jpeg_dq_regions_and_map(tmp_path: Path) -> None:
+def test_jpeg_dq_gives_only_the_global_reading(tmp_path: Path) -> None:
+    """JPEG ghosts are switched off (ADR-0021 as amended on 2026-11-09): a spliced picture,
+    the case ghosts were meant for, gets the periodicity reading and nothing local."""
     data = ff.ghost_jpeg(tmp_path / "g.jpg").read_bytes()
-    luma, table = luma_and_table(data)
-    measure = fx.jpeg_dq(luma, table, decoded(data), 10)
-    assert measure.regions[0].direction == "differs"
-    assert ff.iou(box(measure.regions[0]), ff.GHOST_BOX) >= 0.5
-    assert measure.summary["dominant_ghost"] == 60
-    with Image.open(io.BytesIO(measure.map_png)) as image:
-        assert (image.mode, image.size) == ("LA", (64, 48))
-        pixels = np.asarray(image)
-    ghosts = fx.jpeg_ghosts(decoded(data))
-    row, col = np.argwhere(ghosts.defined & (ghosts.quality == 60))[0]
-    assert tuple(pixels[row, col]) == (round(10 * 255 / 45), 255)  # quality 60
-    row, col = np.argwhere(ghosts.quality == fx.NO_GHOST)[0]
-    assert pixels[row, col, 1] == 0
-    x, y, _, _ = ff.GHOST_BOX
-    assert pixels[y // 16 + 2, x // 16 + 2, 1] == 0  # no ghost inside the patch
+    reading = fx.jpeg_dq(*luma_and_table(data))
+    assert isinstance(reading, fx.Periodicity)
+    assert reading.periodic
+    assert not hasattr(fx, "jpeg_ghosts")
+    assert not hasattr(fx, "GHOST_QUALITIES")
 
 
-def test_jpeg_dq_without_the_patch_has_no_region(tmp_path: Path) -> None:
-    data = ff.ghost_jpeg(tmp_path / "g.jpg", patch=False).read_bytes()
-    luma, table = luma_and_table(data)
-    measure = fx.jpeg_dq(luma, table, decoded(data), 10)
-    assert measure.regions == []
-    assert measure.summary["dominant_ghost"] == 60
-
-
-def test_flat_blocks_are_undefined(tmp_path: Path) -> None:
-    data = ff.flat_jpeg(tmp_path / "flat.jpg").read_bytes()
-    luma, table = luma_and_table(data)
-    measure = fx.jpeg_dq(luma, table, decoded(data), 10)
-    assert measure.regions == []
-    assert measure.summary["ghost_defined_fraction"] == 0.0
-    assert measure.summary["dominant_ghost"] is None
+def test_jpeg_dq_of_a_flat_or_tiny_plane(tmp_path: Path) -> None:
+    luma, table = luma_and_table(ff.flat_jpeg(tmp_path / "flat.jpg").read_bytes())
+    reading = fx.jpeg_dq(luma, table)
+    assert (reading.periodicity, reading.periodic) == (None, False)
     with pytest.raises(fx.TooSmallError):
-        fx.jpeg_dq(luma[:8, :8], table, decoded(data)[:15, :15], 10)
+        fx.jpeg_dq(luma[:7, :64], table)
 
 
 def test_jpeg_dq_is_deterministic(tmp_path: Path) -> None:
-    data = ff.ghost_jpeg(tmp_path / "g.jpg").read_bytes()
-    luma, table = luma_and_table(data)
-    rgb = decoded(data)
-    assert fx.jpeg_dq(luma, table, rgb, 10) == fx.jpeg_dq(luma, table, rgb, 10)
+    luma, table = luma_and_table(ff.ghost_jpeg(tmp_path / "g.jpg").read_bytes())
+    assert fx.jpeg_dq(luma, table) == fx.jpeg_dq(luma, table)

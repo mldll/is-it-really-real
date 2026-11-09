@@ -108,6 +108,9 @@ Production code never registers `irr.test/*` predicates (`tests/test_board_gates
 The board walkthrough demo `scripts/dev/board_demo.py` is developer tooling, not production
 code: it registers stand-in predicates for `irr.test/1` in its own process, and
 `tests/test_board_demo.py` checks that `docs/BOARD-WALKTHROUGH.md` still matches its output.
+`scripts/dev/ghost_variants.py` is developer tooling too: it measures the parked JPEG-ghost
+redesign (`docs/dev/IDEAS.md` I-016) on given photos for M4-06; `tests/test_ghost_variants.py`
+runs it on the synthetic fixtures. Nothing in `skills/` imports it.
 `tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
 other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a
 warning, so tests of real predicates fail fast; this covers the production `irr.intake/1`
