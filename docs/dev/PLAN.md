@@ -69,7 +69,7 @@ Task specs and runbooks: `git show ed1fba2:docs/dev/tasks/` and
 
 - [x] M4-00 [ARCH] Expand M4 specs (methods, families, calibration plan)
 - [x] M4-07 Board: detector families, declared origins for every schema, `WATERMARK_AI` rules
-- [ ] M4-01 `forensics.py`: error level analysis and noise residual
+- [x] M4-01 `forensics.py`: error level analysis and noise residual
 - [ ] M4-02 JPEG double-compression analysis
 - [ ] M4-03 Copy-move detection
 - [ ] M4-04 `aigen.py`: open generator watermarks (`WATERMARK_AI`)

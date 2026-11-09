@@ -1,6 +1,6 @@
 # M4-01: `forensics.py`: error level analysis and noise residual
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-07
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 1-5, 8),
@@ -222,6 +222,15 @@ thresholds (M4-06).
   (script and board) or `tests/test_irr_common_forensics.py` (functions).
 
 ## Outcome
+
+`forensics.py` writes `irr.forensics/1` (`forensics/forensics-<sha8>.json`, maps under
+`forensics/maps/<sha8>/`) with `ela` and `noise` on the subject's stored pixels or each keyframe;
+the methods and `ranked_regions` live in `irr_common/forensics.py`, the models in
+`irr_common/forensics_model.py`, the stored-pixel decode in `irr_common/media.py`
+(`open_image_stored`), the board declarations in `irr_common/gates/forensics.py`. No deviation
+from the spec's methods or thresholds; the AC1 quality pair is the spec's (see Decisions). The
+test fixtures of `test_board_detectors.py` and the M4-07 attacks now restore the production
+registration of `irr.forensics/1` after each test.
 
 ## Follow-ups
 
