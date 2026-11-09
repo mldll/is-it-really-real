@@ -734,6 +734,8 @@ def _transforms(points: Floats, pairs: NDArray[np.int64]) -> list[tuple[Floats, 
         forward = np.linalg.norm(_apply_affine(matrix, src) - dst, axis=1) <= CM_REPROJ_PX
         backward = np.linalg.norm(_apply_affine(matrix, dst) - src, axis=1) <= CM_REPROJ_PX
         candidate = forward | backward
+        if int(candidate.sum()) < CM_MIN_INLIERS:  # RANSAC's refinement moved off its inliers
+            break
         swap = backward & ~forward
         o_src = np.where(swap[:, None], dst, src)[candidate]
         o_dst = np.where(swap[:, None], src, dst)[candidate]

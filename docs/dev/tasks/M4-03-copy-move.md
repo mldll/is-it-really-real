@@ -1,6 +1,6 @@
 # M4-03: Copy-move detection (`copy_move`)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-01
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 3-5),
@@ -91,6 +91,10 @@ ADR-0021 amendment of 2026-11-09), any gate.
 
 ## Decisions
 
+- **Review fixes.** A RANSAC fit whose refinement leaves fewer than 8 candidate pairs ends the
+  walk (an empty set would otherwise raise in OpenCV and fail the method); `CopyMovePair.inliers`
+  is at least 8.
+
 - **One copy, one transform.** Step 3 orders each pair by keypoint index before RANSAC, so the
   pairs of one copy come in both orders (A -> B and B -> A), and the second half would come back
   as a second, inverse transform (the same copy twice after canonical orientation). After
@@ -147,6 +151,14 @@ ADR-0021 amendment of 2026-11-09), any gate.
 
 ## Outcome
 
+`forensics.py` gains `copy_move` (family `copy-move`, default on, every picture and keyframe):
+`irr_common/forensics.py` `copy_move_pairs` (SIFT, g2NN, RANSAC similarity clustering,
+correlation check, mask PNG), models `CopyMovePair` / `CopyMoveSummary` / `PairBox` in
+`irr_common/forensics_model.py`, two region rows per pair. Thresholds as specified. Deviation:
+pairs that fit an accepted transform in the other keypoint order join it and the transform is
+refitted, so one copy gives one pair; orientation at scale ~1 and `translation` use the inliers'
+centroid shift (see Decisions; both documented in the docstrings).
+
 ## Follow-ups
 
 - (M4-06) g2NN as specified keeps neighbours only while each ratio is below 0.5 starting at
@@ -157,3 +169,15 @@ ADR-0021 amendment of 2026-11-09), any gate.
 - (M4-06) Keypoint bounding boxes are inset from the copied area by the descriptor radius
   (the AC1 boxes are 101x102 px for a 120 px block); the evidence image (M6-03) may want them
   grown by the keypoints' sizes.
+- (M4-06, M6-01) Run time on videos: at about 2-3 s per keyframe and up to 400 keyframes
+  (`intake_model.MAX_KEYFRAMES`), `copy_move` alone can take 13-20 minutes on one video;
+  measure on real videos and decide whether `SKILL.md` tells the agent to use `--method`, or
+  the method samples keyframes.
+- (any) Untested paths: the ranking of several pairs (verified first), a pair below the
+  correlation threshold, and the 32 px pair drop and minimum-translation rejection on their
+  own; the model does not check the ranking order or the orientation rule its docstring states
+  (reviewer, non-blocking).
+- (M4-06) The tiled-pattern test asserts only determinism, so the documented false positive
+  (5 pairs on this fixture) could vanish on another build without a test noticing (B-106).
+- (M4-99) ADR-0021 section 5 says "RANSAC affine transforms"; the method fits similarity
+  transforms (`estimateAffinePartial2D`). Align the wording at milestone close.

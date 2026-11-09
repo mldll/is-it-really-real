@@ -457,3 +457,26 @@ def test_g2nn_keeps_distances_while_the_ratio_is_below_the_threshold() -> None:
     assert fx.g2nn([(5.0, 7), (6.0, 3)]) == []
     assert fx.g2nn([(0.0, 7), (0.0, 3), (9.0, 4)]) == []  # 0 / 0 is not below 0.5
     assert fx.g2nn([(1.0, 7)]) == []  # no next distance to compare with
+
+
+def test_canonical_orientation_inverts_a_reduction_and_orders_a_move() -> None:
+    src = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]])
+    shrink = np.array([[0.5, 0.0, 100.0], [0.0, 0.5, 0.0]])
+    a, b, matrix = fx._canonical(src, src * 0.5 + np.array([100.0, 0.0]), shrink)
+    assert fx._scale_of(matrix) == pytest.approx(2.0)
+    assert np.array_equal(b, src)  # the ends swap with the inversion
+    left = np.array([[0.0, 0.0, -50.0], [0.0, 0.0, 0.0]]) + np.eye(2, 3)
+    a, b, matrix = fx._canonical(src, src + np.array([-50.0, 0.0]), left)
+    assert np.array_equal(a, src + np.array([-50.0, 0.0]))
+    assert matrix[0, 2] == pytest.approx(50.0)
+    up = np.eye(2, 3) + np.array([[0.0, 0.0, 10.0], [0.0, 0.0, -40.0]])
+    a, b, _ = fx._canonical(src, src + np.array([10.0, -40.0]), up)  # y is the main direction
+    assert float((b - a).mean(axis=0)[1]) == pytest.approx(40.0)
+
+
+def test_correlation_is_zero_when_undefined() -> None:
+    flat = np.full((64, 64), 77, dtype=np.uint8)
+    shift = np.array([[1.0, 0.0, 20.0], [0.0, 1.0, 0.0]])
+    target = np.array([[30.0, 10.0], [50.0, 10.0], [40.0, 40.0]])
+    assert fx._correlation(flat, shift, target) == 0.0  # no variance
+    assert fx._correlation(flat, shift, np.array([[5.0, 5.0]])) == 0.0  # fewer than 2 pixels

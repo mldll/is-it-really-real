@@ -140,7 +140,7 @@ class CopyMovePair(BaseModel):
     rank: Annotated[int, Field(strict=True, ge=1, le=MAX_PAIRS)]
     source: PairBox
     target: PairBox
-    inliers: Annotated[int, Field(strict=True, ge=1)]
+    inliers: Annotated[int, Field(strict=True, ge=8)]  # the method's minimum (M4-03)
     scale: Annotated[float, Field(ge=0.99, le=2, allow_inf_nan=False)]
     rotation_deg: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
     translation: tuple[
