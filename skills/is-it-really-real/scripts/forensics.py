@@ -8,8 +8,8 @@
 #     "tldextract==5.4.0",
 # ]
 # ///
-"""Pixel forensics of the subject: error level analysis and noise residual (task M4-01;
-ADR-0021 sections 1-5).
+"""Pixel forensics of the subject: error level analysis, noise residual and JPEG double
+compression (tasks M4-01, M4-02; ADR-0021 sections 1-5).
 
 Every picture of the subject (the image, or each keyframe of a video) is measured by fixed
 methods on its stored pixels (before EXIF orientation):
@@ -19,16 +19,24 @@ methods on its stored pixels (before EXIF orientation):
 - `noise` (every picture; above 40 Mpx on an area-reduced copy): the noise level of a median
   filter residual on low-gradient pixels, per 32 px block, as a robust z-score of its
   logarithm; regions of |z| >= 3, `high` (noisier than the rest) or `low` (smoother).
+- `jpeg_dq` (JPEG files with an 8-bit luminance table, at most 40 Mpx): globally, how periodic
+  the histograms of the luminance DCT coefficients are (`periodic`: compressed at least twice
+  with different tables); locally, JPEG ghosts: per 16 px block the re-save quality (50-85)
+  at which the block's difference has a local minimum; regions where it differs from the
+  picture's dominant ghost (`differs`).
 
 Each method reports a status, whole-picture statistics, at most 10 ranked regions (in stored
 pixels) and a map PNG under `forensics/maps/<sha8>/`. The record is `detector` evidence of
-origin `subject` (families `ela`, `noise`) that can only support `H:manipulated`, and never
-yields a gate tag.
+origin `subject` (families `ela`, `noise`, `jpeg-dq`) that can only support `H:manipulated`,
+and never yields a gate tag.
 
 Meaning: a region is a place where the picture differs from the rest of itself by that
 method's measure: a place to look at, not evidence of manipulation on its own. ELA lights up
 edges, text and saturated areas, and is flat on pictures re-saved many times; noise levels
-change with exposure, focus and denoising. No region does not mean the picture is unedited.
+change with exposure, focus and denoising. `periodic` means compressed at least twice, which
+nearly every shared photo is; a ghost region is an area whose compression history differs from
+the rest, also in smooth or small areas of genuine photos. No region does not mean the picture
+is unedited.
 Thresholds are provisional (measured in M4-06).
 
 Example:
@@ -58,8 +66,10 @@ from irr_common.envelope import Envelope, InputRef, read_envelope
 from irr_common.forensics_model import (
     MAX_REGIONS,
     METHOD_ORDER,
+    DctFrequency,
     ForensicPicture,
     ForensicsResult,
+    JpegDqSummary,
     MethodName,
     MethodResult,
     ParamValue,
@@ -67,8 +77,9 @@ from irr_common.forensics_model import (
 )
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.intake_model import IntakeFile, IntakeResult, KeyframesResult
+from irr_common.jpegfp import ZIGZAG
 from irr_common.jsonio import atomic_write_bytes
-from irr_common.media import open_image_stored
+from irr_common.media import open_image_stored, open_jpeg_luma
 from irr_common.outputs import recorded_output, traces_to_subject
 from irr_common.rundir import RunDir
 from PIL import features
@@ -88,6 +99,10 @@ OPENCV_HINT = (
 INTAKE_HINT = "run intake.py first: forensics.py reads its record of the subject"
 REASON_MAX = 300
 NOTE = "regions are places to look at, not evidence of manipulation on their own"
+PERIODIC_NOTE = (
+    "jpeg_dq periodic means compressed at least twice, which nearly every shared photo is; "
+    "ghost regions are places to look at"
+)
 
 
 # --- Inputs ---------------------------------------------------------------------------------
@@ -154,6 +169,24 @@ class Source:
     ref: InputRef
     keyframe: int | None
     is_jpeg: bool
+    luma_table: tuple[int, ...] | None = None  # intake's 8-bit table 0, natural order
+
+
+def luminance_table(record: IntakeFile) -> tuple[int, ...] | None:
+    """Intake's 8-bit quantisation table 0 (the luminance table) in natural order, or None.
+
+    Intake stores the 64 entries in zigzag order as the DQT segment does (`QuantTable.values`);
+    `ZIGZAG[k]` is the natural index of zigzag index k.
+    """
+    if record.jpeg is None or not record.jpeg.is_jpeg:
+        return None
+    table = next((t for t in record.jpeg.quant_tables if t.id == 0), None)
+    if table is None or table.precision != 0:
+        return None
+    natural = [0] * 64
+    for k, value in enumerate(table.values):
+        natural[ZIGZAG[k]] = value
+    return tuple(natural)
 
 
 def picture_sources(
@@ -166,7 +199,7 @@ def picture_sources(
     """
     if not record.media_type.startswith("video/"):
         is_jpeg = record.jpeg is not None and record.jpeg.is_jpeg
-        return [Source(ref, None, is_jpeg)], []
+        return [Source(ref, None, is_jpeg, luminance_table(record))], []
     hint = "run intake.py without --no-keyframes: it extracts the keyframes of a video subject"
     if record.keyframes is None:
         raise BadInputError(f"{INTAKE_PATH} lists no keyframes of {ref.path}", hint=hint)
@@ -204,6 +237,21 @@ def params(fx: Any, method: MethodName) -> dict[str, ParamValue]:
             "mad_floor": fx.ELA_MAD_FLOOR,
             "max_pixels": fx.MAX_PIXELS,
         }
+    if method == "jpeg_dq":
+        return {
+            "positions": fx.DQ_POSITIONS,
+            "max_value": fx.DQ_MAX_VALUE,
+            "min_nonzero": fx.DQ_MIN_NONZERO,
+            "periodic_min": fx.DQ_PERIODIC,
+            "qualities": list(fx.GHOST_QUALITIES),
+            "subsampling": "4:2:0",
+            "block": fx.GHOST_BLOCK,
+            "depth_min": fx.GHOST_DEPTH,
+            "ghost_below": fx.GHOST_BELOW,
+            "flat_std": fx.GHOST_FLAT_STD,
+            "min_blocks": fx.GHOST_MIN_BLOCKS,
+            "max_pixels": fx.MAX_PIXELS,
+        }
     return {
         "block": fx.NOISE_BLOCK,
         "z_min": fx.NOISE_Z_MIN,
@@ -238,16 +286,28 @@ def measure(
     """One method on one picture; writes its map PNG at `map_rel` when the status is ok."""
     used = params(fx, method)
     height, width = rgb.shape[:2]
-    if method == "ela":
+    if method in ("ela", "jpeg_dq"):
         if not source.is_jpeg:
             return _not_measured("not_applicable", "not a JPEG", used)
+        if method == "jpeg_dq" and source.luma_table is None:
+            return _not_measured("not_applicable", "no luminance table", used)
         if height * width > fx.MAX_PIXELS:
             return _not_measured("not_applicable", "over 40 Mpx", used)
     try:
         if method == "ela":
             result = fx.ela(rgb, MAX_REGIONS)
-        else:
+        elif method == "noise":
             result = fx.noise(rgb, MAX_REGIONS, fx.MAX_PIXELS)
+        else:
+            plane = open_jpeg_luma(run.resolve_inside(source.ref.path))
+            if plane is None or plane.table_id != 0:
+                return _not_measured("not_applicable", "no luminance table", used)
+            if plane.tables.get(0) != source.luma_table:
+                return _not_measured(
+                    "failed", "the file's luminance table differs from intake's record", used
+                )
+            luma = np.ascontiguousarray(np.asarray(plane.luma, dtype=np.uint8))
+            result = fx.jpeg_dq(luma, source.luma_table, rgb, MAX_REGIONS)
     except fx.TooSmallError:
         return _not_measured("not_applicable", "smaller than one block", used)
     except (MemoryError, fx.cv2.error) as err:
@@ -266,10 +326,32 @@ def measure(
         status="ok",
         reason=None,
         params=used,
-        summary={key: sig4(value) for key, value in sorted(result.summary.items())},
+        summary=jpeg_dq_summary(result.summary)
+        if method == "jpeg_dq"
+        else {key: sig4(value) for key, value in sorted(result.summary.items())},
         regions=regions,
         map=InputRef(path=run.relative(path), sha256=sha256_bytes(result.map_png)),
     )
+
+
+def jpeg_dq_summary(raw: dict[str, Any]) -> JpegDqSummary:
+    """The rounded `JpegDqSummary` of `irr_common.forensics.jpeg_dq`'s summary."""
+    periodicity = raw["periodicity"]
+    return JpegDqSummary(
+        frequencies=[
+            DctFrequency(
+                zigzag=f.zigzag, step=f.step, period=f.period,
+                score=None if f.score is None else sig4(f.score),
+            )
+            for f in raw["frequencies"]
+        ],
+        periodicity=None if periodicity is None else sig4(periodicity),
+        periodic=raw["periodic"],
+        blocks=raw["blocks"],
+        dominant_ghost=raw["dominant_ghost"],
+        ghost_defined_fraction=sig4(raw["ghost_defined_fraction"]),
+        ghost_flagged_fraction=sig4(raw["ghost_flagged_fraction"]),
+    )  # fmt: skip
 
 
 def analyse(
@@ -369,6 +451,9 @@ MAX_PICTURE_LINES = 10
 def _method_text(name: str, result: MethodResult) -> str:
     if result.status != "ok":
         return f"{name} {result.status} ({result.reason})"
+    if isinstance(result.summary, JpegDqSummary):
+        reading = "compressed at least twice" if result.summary.periodic else "not periodic"
+        name = f"{name} ({reading})"
     if not result.regions:
         return f"{name} ok, no region"
     top = result.regions[0]
@@ -389,6 +474,10 @@ def summary_lines(doc: Envelope[ForensicsResult]) -> list[str]:
         lines.append(
             f"... {len(result.pictures) - MAX_PICTURE_LINES} more pictures in the envelope"
         )
+    if any(
+        isinstance(m.summary, JpegDqSummary) for p in result.pictures for m in p.methods.values()
+    ):
+        lines.append(f"note: {PERIODIC_NOTE}")
     lines.append(f"note: {NOTE}; coordinates are stored pixels (before EXIF orientation)")
     return lines
 
@@ -403,20 +492,27 @@ def build_parser() -> argparse.ArgumentParser:
             "robust z-score against the picture, regions of z >= 6) and noise (every picture, "
             "area-reduced above 40 Mpx: noise level of a median filter residual on low-gradient "
             "pixels per 32 px block, robust z-score of its logarithm, regions of |z| >= 3, high "
-            "or low). Each method gives a status, whole-picture statistics, at most 10 ranked "
-            "regions and a map PNG under forensics/maps/. Writes "
+            "or low) and jpeg_dq (JPEG files with an 8-bit luminance table, at most 40 Mpx: "
+            "periodicity of the luminance DCT coefficient histograms, and JPEG ghosts, the "
+            "re-save quality 50-85 at which each 16 px block differs least; regions where it "
+            "differs from the picture's dominant ghost). Each method gives a status, "
+            "whole-picture statistics, at most 10 ranked regions and a map PNG under "
+            "forensics/maps/. Writes "
             "forensics/forensics-<sha8>.json (irr.forensics/1): detector evidence of origin "
-            "subject (families ela, noise) that can only support H:manipulated; never a gate."
+            "subject (families ela, noise, jpeg-dq) that can only support H:manipulated; never "
+            "a gate."
         ),
         epilog=(
             f"Meaning: {NOTE}. A region is a place where the picture differs from the rest of "
             "itself by that method's measure. ELA lights up edges, text and saturated areas, "
             "and is flat on pictures re-saved many times; noise levels change with exposure, "
-            "focus and denoising. A region does not say the area was edited, and no region "
-            "does not say the picture is unedited. Thresholds are provisional. Exit codes: 2 a "
-            "missing or unrecorded intake record, a subject it does not list, missing or "
-            "changed keyframes, an unknown method; 3 OpenCV not installed; 4 an --out path "
-            "outside the rules or under forensics/maps/."
+            "focus and denoising. jpeg_dq periodic means compressed at least twice, which nearly "
+            "every shared photo is; ghost regions are places to look at (smooth and small areas "
+            "give them on genuine photos too). A region does not say the area was edited, and "
+            "no region does not say the picture is unedited. Thresholds are provisional. Exit "
+            "codes: 2 a missing or unrecorded intake record, a subject it does not list, "
+            "missing or changed keyframes, an unknown method; 3 OpenCV not installed; 4 an "
+            "--out path outside the rules or under forensics/maps/."
         ),
     )
     add_run_arguments(parser, out_default=None)
