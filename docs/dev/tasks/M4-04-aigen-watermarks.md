@@ -1,6 +1,11 @@
 # M4-04: `aigen.py`: open generator watermarks (`WATERMARK_AI`)
 
-- Status: ready
+- Status: blocked
+- Blocked by: the reference fixtures (AC1-AC3). Recording them runs `invisible-watermark` 0.2.0
+  code (`tests/fixtures/watermarks/record.py` loads its `maxDct.py`); the cloud session was not
+  permitted to execute downloaded package code. The maintainer runs `record.py` locally (commands
+  in `tests/fixtures/watermarks/README.md`) or allows a session to, and decides the size budget
+  (Decisions).
 - Tags: none
 - Depends on: M4-07, M4-01 (shared picture list and `open_image_stored`)
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (sections 1, 2, 6, 8),
@@ -122,11 +127,56 @@ re-reading intake metadata.
 
 ## Decisions
 
-- To check during implementation: whether older Diffusers SDXL releases called the encoder on
-  RGB arrays without the RGB-to-BGR flip the current `watermark.py` does (the payload would then
-  be found only with red and blue swapped). If so, the decoder also reads the picture with the
-  two channels swapped and the record says which order matched.
+- **Channel order (checked).** Diffusers 0.19.0-0.27.x called the encoder on the RGB array
+  without the RGB-to-BGR flip; 0.28.0 and later flip it, as the current `watermark.py` does. So
+  pictures from those releases carry the SDXL payload only with red and blue swapped. The
+  decoder reads each picture in both orders (one vote pass each) and keeps, per rule, the order
+  with fewer bit errors, `bgr` on a tie; `WatermarkCheck.order` records it. The predicate does
+  not look at `order`.
+- **Port details.** The decoder computes the Haar approximation band exactly as PyWavelets does
+  (along rows, then columns, `sqrt(1/2)` weights), so the votes are bit-identical, not just close
+  to `(a+b+c+d)/2`. The test-only encoder copies the reference's quirks: the U channel is written
+  back through numpy's float-to-uint8 cast, and the inverse transform receives the horizontal and
+  vertical detail bands swapped (`pywt.idwt2((ca1, (v1, h1, d1)))`).
+- **Seeded pictures need texture.** A block votes with its largest approximation value. On
+  smooth content, moving that value can make a neighbour the largest, so the scheme loses bits
+  on smooth pictures (the port and, by construction, the reference). `seeded_picture` adds
+  Gaussian texture (sigma 30 grey levels) to gradients and soft shapes. Fixture pictures are the
+  smallest sizes whose port-encoded PNG decodes with 0 bit errors: SD v1 384x384 (seed 7; seeds
+  1-6 lose 2-9 bits at 336-384 px), SDXL 256x256 (seed 1), FLUX 256x256 (seed 1). Less texture
+  (8-20) loses SD v1 bits at every seed tried.
+- **Size budget (for the maintainer).** By the port's pictures, the fixtures come to about
+  1.15 MB (SD v1 PNG 406 KB, three 256 px PNGs of about 181 KB each, three JPEGs of about
+  55-95 KB). That is over the spec's 1 MiB, because textured noise does not compress. Options:
+  allow about 1.25 MiB (the test `test_the_reference_fixtures_stay_under_1_mib` then changes), or
+  drop `sdxl-diffusers-rgb.png` from the recorded set (the RGB-order path stays tested on port
+  pictures). The test keeps the spec's 1 MiB until the maintainer decides.
+- **AC2, JPEG quality 90 (provisional, from the port).** A q90 copy of each port-encoded picture
+  decodes with 88/136 (SD v1, 512 px), 32/48 (SDXL, 384 px) and 32/48 (FLUX, 320x288) bit errors, which is chance
+  level. JPEG at q90 removes the `dwtDct` payload, so no JPEG copy matches. The recorded values
+  replace these once the reference fixtures exist (`test_each_reference_jpeg_decodes_as_the_reference_reads_it`
+  asserts the reference decoder's bits). `max_bit_errors` stays provisional (M4-06).
+- **AC4, smallest bit errors on unwatermarked pictures** (seeds 1-8 at 320x288 and 512x512,
+  texture 2 and 30, both channel orders, plus every image fixture of the suite): flux 15, sd-v1
+  55, sdxl-diffusers 13. All are far above the limits (2, 4, 2).
+- **Too small** is per rule: a picture with fewer than `8 * L` blocks of `LL` gives
+  `not_applicable` for that rule only (a 256 px picture: SDXL and FLUX checked, SD v1 not).
+- **`irr_common/pictures.py`** holds the subject-picture helpers (`choose_subject`,
+  `intake_record`, `subject_pictures`) with the same rules as `forensics.py`. They are copied,
+  not moved, so as not to touch `forensics.py` in this task (follow-up).
+- **The reference package is never imported by the project or the tests.** `record.py` loads
+  `imwatermark/maxDct.py` by file path in a separate environment and writes `manifest.json`;
+  the tests compare against the manifest only.
 
 ## Outcome
 
+Implemented, except the reference recording: `aigen.py`, the decoder `irr_common/watermark.py`,
+`irr_common/aigen_model.py`, `irr_common/pictures.py`, the predicate `irr_common/gates/aigen.py`,
+the rule table `data/ai-watermarks.json`, the test encoder port and `record.py`. AC4-AC10 are
+tested on port-encoded pictures. AC1-AC3 have tests that skip until `manifest.json` exists.
+
 ## Follow-ups
+
+- Record the reference fixtures (maintainer), fill AC2's recorded JPEG bit errors, and settle the
+  size budget (Decisions).
+- Move `forensics.py`'s subject-picture helpers to `irr_common/pictures.py` (one copy).

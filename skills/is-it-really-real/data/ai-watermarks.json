@@ -1,0 +1,46 @@
+{
+  "schema": "irr.ai-watermarks/1",
+  "version": 1,
+  "checked": "2026-11-09: payloads read from the source file named in each rule; decoder parameters from invisible-watermark 0.2.0 imwatermark/maxDct.py (MIT); max_bit_errors provisional (ADR-0021 section 6, measured in M4-06)",
+  "rules": [
+    {
+      "id": "flux",
+      "generator": "FLUX (Black Forest Labs reference code)",
+      "method": "dwtDct",
+      "payload": "1010101111111010000111100111001111010100101110",
+      "max_bit_errors": 2,
+      "source": {
+        "url": "https://github.com/black-forest-labs/flux/blob/main/src/flux/util.py",
+        "read": "2026-11-09",
+        "note": "WATERMARK_MESSAGE = 0b001010101111111010000111100111001111010100101110; bin() drops the two leading zeros, so 46 bits are embedded"
+      },
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "sd-v1",
+      "generator": "Stable Diffusion v1 (CompVis reference script)",
+      "method": "dwtDct",
+      "payload": "0101001101110100011000010110001001101100011001010100010001101001011001100110011001110101011100110110100101101111011011100101011000110001",
+      "max_bit_errors": 4,
+      "source": {
+        "url": "https://github.com/CompVis/stable-diffusion/blob/main/scripts/txt2img.py",
+        "read": "2026-11-09",
+        "note": "set_watermark('bytes', 'StableDiffusionV1'.encode('utf-8')): 17 bytes, 136 bits, MSB first"
+      },
+      "licence": "CreativeML Open RAIL-M (repository licence); the payload is a fact, not code"
+    },
+    {
+      "id": "sdxl-diffusers",
+      "generator": "Stable Diffusion XL (Hugging Face Diffusers)",
+      "method": "dwtDct",
+      "payload": "101100111110110010010000011110111011000110011110",
+      "max_bit_errors": 2,
+      "source": {
+        "url": "https://github.com/huggingface/diffusers/blob/main/src/diffusers/pipelines/stable_diffusion_xl/watermark.py",
+        "read": "2026-11-09",
+        "note": "WATERMARK_MESSAGE = 0b101100111110110010010000011110111011000110011110 (0xb3ec907bb19e, 48 bits), copied from Stability-AI generative-models; releases 0.19.0-0.27.x encoded RGB arrays without the RGB-to-BGR flip that 0.28.0 added"
+      },
+      "licence": "Apache-2.0"
+    }
+  ]
+}

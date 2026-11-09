@@ -4,11 +4,21 @@ Importing this package imports every predicate module, and each module registers
 predicates, families and origin with `irr_common.board_gates` when imported. `board_gates`
 imports this package before it evaluates any evidence. Modules are added by the milestones that
 create their schemas: `intake` and `keyframes` (M2-07), `revsearch` (M3-01), `fetch`
-(M3-02), `match` (M3-03), `firstseen` (M3-04), `forensics` (M4-01); later M4 tasks and M5-04
+(M3-02), `match` (M3-03), `firstseen` (M3-04), `forensics` (M4-01), `aigen`
+(M4-04); later M4 tasks and M5-04
 add theirs.
 Test-only predicates (`irr.test/1`) never live here.
 """
 
-from irr_common.gates import fetch, firstseen, forensics, intake, keyframes, match, revsearch
+from irr_common.gates import (
+    aigen,
+    fetch,
+    firstseen,
+    forensics,
+    intake,
+    keyframes,
+    match,
+    revsearch,
+)
 
-__all__ = ["fetch", "firstseen", "forensics", "intake", "keyframes", "match", "revsearch"]
+__all__ = ["aigen", "fetch", "firstseen", "forensics", "intake", "keyframes", "match", "revsearch"]

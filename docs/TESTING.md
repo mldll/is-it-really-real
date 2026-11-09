@@ -188,6 +188,20 @@ No test starts a real browser except those marked `live`:
   Playwright errors on demand, so the real `launch` and session code run without a browser:
   error translation, the temporary profile's deletion, screenshot caps.
 
+## Watermark fixtures (`aigen.py`, M4-04)
+
+`tests/watermark_encoder.py` is a test-only port of the `dwtDct` encoder of
+`invisible-watermark` 0.2.0 (with its quirks: the U channel written back through a float-to-uint8
+cast, the detail bands swapped in the inverse transform) and `seeded_picture`, a photo-like
+picture (gradients, soft shapes, Gaussian texture) that is the same for one seed on every
+platform. The decoder in the skill folder is checked against this port both ways. Texture
+matters: on smooth content the scheme loses bits (moving a block's largest coefficient can make
+a neighbour the largest), so round-trip tests use textured pictures at sizes that decode exactly.
+
+Reference pictures encoded by the package itself live in `tests/fixtures/watermarks/` with a
+`manifest.json`, recorded once by `record.py` in a separate environment (README there). Until
+they are recorded, the tests that read them are skipped with the reason.
+
 ## Windows
 
 The skill's scripts must run on native Windows

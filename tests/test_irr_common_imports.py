@@ -31,6 +31,7 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "http.py": {"httpcore"},
     "align.py": {"cv2", "numpy"},  # match.py only; board.py never loads it
     "forensics.py": {"cv2", "numpy", "PIL"},  # forensics.py only; board.py never loads it
+    "watermark.py": {"cv2", "numpy"},  # aigen.py only; board.py never loads it
     "browser.py": {"playwright"},  # browsersearch.py only, imported inside launch (M3-15)
 }
 PYDANTIC_ONLY = (

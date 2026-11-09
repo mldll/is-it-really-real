@@ -85,7 +85,7 @@ irr-runs/<run-id>/
   match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
   timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
   forensics/                 # forensics-<sha8>.json (irr.forensics/1), maps/<sha8>/<picture sha8>-<method>.png (one pixel per block, M4-01; `copy_move`: a mask at analysed scale, M4-03)
-  aigen/                     # aigen-<sha8>.json (irr.aigen/1), detectors-<sha8>.json (irr.detectors/1, only with a plugin), plugin-input/<picture sha8>.png (metadata-free copies for detector plugins) (M4)
+  aigen/                     # aigen-<sha8>.json (irr.aigen/1, M4-04), detectors-<sha8>.json (irr.detectors/1, only with a plugin), plugin-input/<picture sha8>.png (metadata-free copies for detector plugins) (M4)
   context/                   # weather.json, sun.json
   factcheck/                 # factcheck.json
   report/                    # verdict.json (board.py verdict), report.md, report.json, evidence.jpg
@@ -115,7 +115,7 @@ irr-runs/<run-id>/
   envelope that wrote them (with their sha256 where its schema records one), not in the output
   ledger. Each script refuses an `--out` into its own side-file folders: `revsearch.py` and
   `browsersearch.py` the three `search/` folders, `match.py` `match/diffs/`, `forensics.py`
-  `forensics/maps/`, `intake.py`
+  `forensics/maps/`, `aigen.py` `aigen/plugin-input/`, `intake.py`
   `intake/thumbs/` and `intake/keyframes/` (not yet a `RunDir.output_path` rule, B-154).
 - The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete). Cache entries and
   recorded fixtures (`IRR_HTTP_FIXTURES`, read offline) are trusted like live answers: an online
@@ -144,6 +144,9 @@ skills/is-it-really-real/
       align.py               # ORB/RANSAC alignment, block differences, PSNR, masks (OpenCV, numpy; match.py only) (M3-03)
       forensics.py           # ELA and noise residual (M4-01), DCT histogram periodicity (M4-02), copy-move by SIFT, g2NN and RANSAC (M4-03) on arrays, ranked regions, map and mask PNGs (OpenCV, numpy, Pillow; forensics.py only)
       forensics_model.py     # forensics result models, pydantic only (M4-01; copy-move pairs M4-03)
+      pictures.py            # the subject's pictures (the image or its recorded keyframes) from intake's record, for aigen.py (M4-04)
+      watermark.py           # dwtDct decoder, a port of invisible-watermark 0.2.0 (OpenCV, numpy; aigen.py only) (M4-04)
+      aigen_model.py         # aigen result models and the watermark rule table loader, pydantic only (M4-04)
       match_model.py         # match result models, pydantic only (board loads them) (M3-03)
       firstseen_model.py     # firstseen result models, pydantic only (board loads them) (M3-04)
       wayback.py             # Wayback CDX and availability queries through http.py (M3-04)
@@ -172,7 +175,7 @@ skills/is-it-really-real/
       textnorm.py            # quote normalisation and quote-in-file checks     (M1-02, M3-09)
       jsonpointer.py         # RFC 6901 JSON pointer resolution                 (M1-02)
       board_gates.py         # gate predicates, families, origins, origin resolvers and merge links per schema; tags from traced outputs (M1-03, M2-11, M3-09)
-      gates/                 # production gate predicates and schema declarations, one module per schema: intake.py, keyframes.py (M2-07), revsearch.py (M3-01), fetch.py (M3-02), match.py (M3-03, NEAR_DUP M3-06), firstseen.py (M3-04; NEAR_DUP, EARLIER_COPY, LOCAL_EDIT, ORIGIN_TRACED, ORIGIN_AI M3-06); origin resolvers and merge links (M3-09); forensics.py (M4-01: origin and detector families only, no predicate); M5
+      gates/                 # production gate predicates and schema declarations, one module per schema: intake.py, keyframes.py (M2-07), revsearch.py (M3-01), fetch.py (M3-02), match.py (M3-03, NEAR_DUP M3-06), firstseen.py (M3-04; NEAR_DUP, EARLIER_COPY, LOCAL_EDIT, ORIGIN_TRACED, ORIGIN_AI M3-06); origin resolvers and merge links (M3-09); forensics.py (M4-01: origin and detector families only, no predicate); aigen.py (M4-04: WATERMARK_AI, family watermark); M5
       board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05); predicate errors give UNVERIFIED (M2-12); merges for supporting items only (M3-09)
       board_check.py         # check: cited files, pointers, quotes, traced outputs, recomputed gate tags, predicate errors, read sources, derived origins, merge links (M1-06, M2-11, M2-12, M3-09)
 ```
@@ -185,9 +188,9 @@ connection layer, in `http.py` for address pinning), plus tldextract in
 `origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, Pillow in `metadata.py`,
 c2pa-python in `c2pa_read.py`, OpenCV with numpy in `align.py`, which only `match.py` imports,
 and OpenCV with numpy and Pillow in `forensics.py`, which only `forensics.py` (the script)
-imports (`tests/test_irr_common_imports.py`), so every script can import it with a small
+imports, and OpenCV with numpy in `watermark.py`, which only `aigen.py` imports (`tests/test_irr_common_imports.py`), so every script can import it with a small
 PEP 723 header. Modules that `board.py` loads, directly or through gate predicates, stay free of
-OpenCV, numpy, Pillow and the C2PA SDK (`gates/forensics.py` imports `board_gates` only):
+OpenCV, numpy, Pillow and the C2PA SDK (`gates/forensics.py` imports `board_gates` only; `gates/aigen.py` the pydantic-only `aigen_model.py`):
 `hashing.py` hashes files only, `intake_model.py` imports pydantic and the pydantic-only `envelope.py` and `untrusted.py`, and `c2pa_trust.py` (the only reader of the
 bundled trust lists, also used by the predicates to compare trust-list hashes) uses the standard
 library only. `jpegfp.py` parses JPEG bytes with the standard library and the intake models
@@ -211,7 +214,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `match.py` | Compare the subject (or each keyframe) with every fetched candidate image: identical, recompressed, resized, crop, edited (with a difference mask), near_duplicate, different, undecodable; every page picture is a row (`page_image_index`), page-only candidates without a compared row are listed with a reason (`pages_without_picture`), one body compared once per call (`irr.match/1`, ADR-0016, ADR-0020) | no | M3 | done |
 | `firstseen.py` | Date the match candidates with Wayback captures of the exact image bytes (CDX digest; availability API fallback for pages), page captures and declared dates; pick the earliest whole-subject copy with its credits and AI statements (`irr.firstseen/1`, ADR-0016) | yes | M3 | done |
 | `forensics.py` | Error level analysis, noise residual, JPEG double compression (histogram periodicity), copy-move (SIFT, g2NN, RANSAC) on the subject's stored pixels or its keyframes: ranked regions and maps, `detector` evidence of origin `subject` that only supports `H:manipulated`, no gate tags (`irr.forensics/1`, ADR-0021) | no | M4 | in progress (`ela`, `noise` M4-01; `jpeg_dq` M4-02, global reading only: JPEG ghosts switched off, ADR-0021 amendment of 2026-11-09; `copy_move` M4-03, two region rows per pair and a mask) |
-| `aigen.py` | Open generator watermarks (`dwtDct` payloads of SD v1, SDXL, FLUX; tag `WATERMARK_AI`) and optional local detector plugins the person installs (`detector`, capped, for `H:ai_generated` only); metadata and C2PA AI declarations stay in `intake.py` (`irr.aigen/1`; plugin results in `irr.detectors/1`, ADR-0021) | no (plugins are local, ADR-0021 section 7) | M4 | planned (M4-04, M4-05) |
+| `aigen.py` | Open generator watermarks (`dwtDct` payloads of SD v1, SDXL, FLUX; tag `WATERMARK_AI`) and optional local detector plugins the person installs (`detector`, capped, for `H:ai_generated` only); metadata and C2PA AI declarations stay in `intake.py` (`irr.aigen/1`; plugin results in `irr.detectors/1`, ADR-0021) | no (plugins are local, ADR-0021 section 7) | M4 | in progress (watermarks M4-04, reference fixtures pending; plugins M4-05) |
 | `context.py` | Historical weather and sun position checks for claimed time/place | yes | M5 | planned |
 | `factcheck.py` | Look up existing fact-checks; build fact-checker search links | yes | M5 | planned |
 | `report.py` | Render report.md/report.json from the board | no | M6 | planned |
