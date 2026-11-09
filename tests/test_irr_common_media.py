@@ -18,6 +18,7 @@ from irr_common.media import (
     image_info,
     make_thumbnail,
     open_image,
+    open_image_stored,
     sniff_media_type,
 )
 from irr_common.perceptual import dhash, phash
@@ -180,6 +181,21 @@ def test_orientation_6_in_a_jpeg(tmp_path: Path) -> None:
     assert (info.width, info.height, info.orientation) == (240, 320, 6)
 
 
+def test_open_image_stored_does_not_apply_the_orientation(tmp_path: Path) -> None:
+    """M4-01: forensics reads the stored pixel grid; `open_image` shows the oriented picture."""
+    path = tmp_path / "rotated.jpg"
+    scene(6, (320, 240)).save(path, "JPEG", quality=90, exif=orientation_exif(6))
+    stored = open_image_stored(path)
+    assert stored.size == (320, 240)
+    oriented = open_image(path)
+    assert oriented.size == (240, 320)
+    assert np.array_equal(
+        np.asarray(stored.transpose(Image.Transpose.ROTATE_270)), np.asarray(oriented)
+    )
+    with pytest.raises(BadInputError):
+        open_image_stored(tmp_path / "missing.jpg")
+
+
 @pytest.mark.parametrize("value", [0, 9, 300])
 def test_invalid_orientation_is_not_applied(tmp_path: Path, value: int) -> None:
     path = tmp_path / "odd.jpg"
@@ -255,7 +271,7 @@ def test_image_over_the_pixel_limit_is_refused_before_decoding(
         raise AssertionError("decoded before the pixel check")
 
     monkeypatch.setattr(ImageFile.ImageFile, "load", no_decoding)
-    for call in (open_image, image_info):
+    for call in (open_image, open_image_stored, image_info):
         with pytest.raises(RefusedError) as caught:
             call(path)
         assert caught.value.code == ExitCode.REFUSED
@@ -340,7 +356,7 @@ def test_open_image_leaves_no_file_open(media: MediaFixtures, tmp_path: Path, ki
     else:
         frames[0].save(path, kind.upper(), save_all=True, append_images=frames[1:])
     before = open_fds()
-    for call in (open_image, image_info):
+    for call in (open_image, open_image_stored, image_info):
         try:
             call(path)
         except BadInputError:

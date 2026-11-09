@@ -178,6 +178,53 @@ thresholds (M4-06).
 
 ## Decisions
 
+- **AC1 qualities kept (60, then 95).** The pair shows contrast on a fine seeded texture
+  (blurred white noise, sigma 0.6 px, 15 grey levels, on a smooth colour field;
+  `tests/fixtures/forensics_fixtures.py`): every block of the 128x96 patch has z >= 8.8, and the
+  same picture without the patch has a largest z of 2.1, so no region. The procedural scene of
+  `make_fixtures.make_scene` (flat areas with sharp shapes) was not used: its median ELA block
+  is 0.09 grey levels and its edges reach z 25 with and without the patch, the false positive
+  ADR-0021 section 5 lists for edges.
+- **Region numbers.** `area_fraction` is the component's blocks over the picture's whole blocks
+  (the bounding box's share for a rectangular region; on a reduced copy, of the reduced grid).
+  `noise` ranks its `high` and `low` regions together and keeps 10 in all. Ties after score and
+  block count go to the smaller `y`, then `x`.
+- **Statuses.** `not_applicable` reasons are `not a JPEG`, `over 40 Mpx` and `smaller than one
+  block` (no whole 16 px block for `ela`, no whole 32 px block for `noise` after any reduction).
+  A picture whose blocks are all undefined for `noise` (clipped) is `ok` with
+  `defined_fraction` 0, no region and a fully transparent map. `failed` (reason: the error,
+  at most 300 characters) is an OpenCV error or a MemoryError inside one method; the other
+  methods still run.
+- **Recorded parameters.** `params` lists every constant a method used (also `mad_floor`,
+  `max_pixels`, and for `noise` the median kernel, blur sigma, minimum pixels, sigma floor and
+  clip levels), so a record states the numbers it was made with. Summary keys: `ela`
+  `block_median`, `block_mad`, `flagged_fraction`, `scale`; `noise` `sigma_median`, `log_mad`,
+  `defined_fraction`, `flagged_fraction`, `scale` (docstring of `irr_common/forensics.py`).
+- **Low-gradient median per block** is taken over all pixels of the block (clipped ones
+  included); the clip test then removes clipped pixels from the kept set.
+- **Pillow in `irr_common/forensics.py`.** The ELA re-save and the map PNGs are encoded there in
+  memory, so its import allowlist is OpenCV, numpy and Pillow; only `forensics.py` imports it.
+- **Bands.** Both methods process 8 block rows at a time (`noise` with 16 rows of context above
+  and below, more than the blur and Sobel radii) to bound memory on 40 Mpx pictures; a test
+  checks that bands give the same block sigmas as one pass.
+- **Inputs.** The subject is `--file` or the board's only subject file (as `match.py`). An
+  intake record of another run is exit 2. For a video, the keyframes record is the path intake
+  recorded for the subject (`IntakeFile.keyframes`); a video measured with `--no-keyframes` is
+  exit 2. `--method` uses argparse choices (exit 2 for others); `selected` also refuses unknown
+  names for callers of `run_forensics`.
+- **Tool versions.** `tools.libjpeg` is `libjpeg-turbo <version>` when Pillow reports it, else
+  `libjpeg <version>`.
+- **Tests were written alongside a prototype** that checked the spec's parameters on the
+  fixtures before the code was final; each criterion has a test in `tests/test_forensics.py`
+  (script and board) or `tests/test_irr_common_forensics.py` (functions).
+
 ## Outcome
 
 ## Follow-ups
+
+- (M4-06) The noise sigma is quantised: the residual is an integer, so `median(|r|)` moves in
+  steps of 0.5 and sigma in steps of 0.74. On a photo whose noise lies near a step, neighbouring
+  blocks differ by ln 1.5 = 0.41 while the MAD of ln sigma can be 0, so z = 0.41 / 0.05 = 8 and
+  four such blocks form a region. The fixtures have MAD 0 and all blocks on one step. M4-06
+  should count false `noise` regions from this; a finer estimator (an interpolated median or
+  the mean of |r|) is the likely remedy.
