@@ -31,7 +31,7 @@ from irr_common.board_gates import declared_detector_families, declared_origin, 
 from irr_common.board_model import Evidence
 from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
-from irr_common.cli import BadInputError, UnavailableError, run_main
+from irr_common.cli import BadInputError, ExitCode, IrrError, UnavailableError, run_main
 from irr_common.envelope import InputRef, read_envelope
 from irr_common.forensics_model import (
     CopyMoveSummary,
@@ -314,7 +314,8 @@ def test_envelope_inputs_and_maps(ela_run: RunDir, capsys: Any) -> None:
     assert doc.params == {"file": subject.path, "methods": ["ela", "noise", "jpeg_dq", "copy_move"]}
     result = doc.result
     assert result.subject == subject
-    assert set(result.tools) == {"forensics_code", "libjpeg", "numpy", "opencv", "pillow"}
+    assert set(result.tools) == {"forensics_code", "libjpeg", "numpy", "opencv", "pillow",
+                                 "platform", "python"}  # fmt: skip
     assert result.tools["forensics_code"] == forensics.code_hash()
     ledger = {record.path for record in read_ledger(ela_run)}
     assert "forensics/forensics-" + subject.sha256[:8] + ".json" in ledger
@@ -1242,21 +1243,108 @@ def test_the_script_runs_keyframes_in_workers_from_the_command_line(
     assert result_json(run.path / "notes/cli.json") == result_json(one)
 
 
-def test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint(
-    ela_run: RunDir, capsys: Any
-) -> None:
-    notes = ela_run.path / "notes"
-    notes.mkdir()
+def _two_sources(run: RunDir, names: tuple[str, str], data: bytes | None = None) -> list[Any]:
+    notes = run.path / "notes"
+    notes.mkdir(exist_ok=True)
     sources = []
-    for name in ("a.png", "b.png"):
-        (notes / name).write_bytes(b"not a picture " + name.encode())
-        ref = InputRef(path=f"notes/{name}", sha256=sha256_file(notes / name))
-        sources.append(forensics.Source(ref, 0, False))
+    for i, name in enumerate(names):
+        path = notes / name
+        if data is None:
+            ff.save_png(ff.noise_pixels(seed=i), path)
+        else:
+            path.write_bytes(data + name.encode())
+        ref = InputRef(path=f"notes/{name}", sha256=sha256_file(path))
+        sources.append(forensics.Source(ref, i, False))
+    return sources
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint(
+    ela_run: RunDir, workers: int
+) -> None:
+    """The exit code, message and hint of a script error do not depend on `--jobs` (review
+    finding: a subclass such as PathOutsideRunError, exit 4, was rebuilt as exit 70)."""
     subject = load_board(ela_run).subject.files[0]
     fxm = forensics._load_forensics()
-    with pytest.raises(BadInputError) as caught:
-        forensics.analyse_all(ela_run, fxm, subject, sources, ["noise"], {}, 2)
+    sources = _two_sources(ela_run, ("a.png", "b.png"), b"not a picture ")
+    with pytest.raises(BadInputError if workers == 1 else IrrError) as caught:
+        forensics.analyse_all(ela_run, fxm, subject, sources, ["noise"], {}, workers)
+    assert caught.value.code == ExitCode.BAD_INPUT
     assert "notes/a.png" in caught.value.message
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_a_refusal_in_a_worker_is_exit_4_like_in_one_process(
+    ela_run: RunDir, tmp_path: Path
+) -> None:
+    subject = load_board(ela_run).subject.files[0]
+    fxm = forensics._load_forensics()
+    sources = _two_sources(ela_run, ("a.png", "b.png"))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    maps = ela_run.path / "forensics" / "maps"
+    maps.mkdir(parents=True)
+    (maps / subject.sha256[:8]).symlink_to(outside, target_is_directory=True)
+    found = []
+    for workers in (1, 2):
+        with pytest.raises(IrrError) as caught:
+            forensics.analyse_all(ela_run, fxm, subject, sources, ["noise"], {}, workers)
+        found.append((caught.value.code, caught.value.message, caught.value.hint))
+    assert found[0] == found[1]
+    assert found[0][0] == ExitCode.REFUSED
+
+
+def test_the_same_picture_twice_is_measured_once(
+    ela_run: RunDir, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    subject = load_board(ela_run).subject.files[0]
+    source = _two_sources(ela_run, ("a.png", "b.png"))[0]
+    calls = counting(monkeypatch, "noise")
+    pictures, _ = forensics.analyse_all(
+        ela_run, forensics._load_forensics(), subject, [source, source], ["noise"], {}, 1
+    )
+    assert calls == [1]
+    assert pictures[0] == pictures[1]
+
+
+def test_a_not_applicable_result_is_reused(tmp_path: Path, capsys: Any) -> None:
+    run = make_run(tmp_path, png_subject(tmp_path, "none"), capsys)
+    first, _ = run_forensics(run, capsys, "--method", "ela")
+    assert method(result_of(first), "ela").status == "not_applicable"
+    second, out = run_forensics(run, capsys, "--method", "ela")
+    assert "reused 1 of 1 method results" in out
+    assert result_json(second) == result_json(first)
+
+
+@pytest.mark.parametrize("field", ["run_id", "tool_version", "subject"])
+def test_a_record_of_another_run_version_or_subject_is_not_reused(
+    ela_run: RunDir, capsys: Any, field: str
+) -> None:
+    first, _ = run_forensics(ela_run, capsys, "--out", "notes/first.json")
+    doc = read_envelope(first, ForensicsResult)
+    if field == "run_id":
+        doc = doc.model_copy(update={"run_id": "20250101T000000Z-0000000b"})
+    elif field == "tool_version":
+        doc = doc.model_copy(update={"tool_version": "0.0.0"})
+    else:
+        other = InputRef(path="input/other.jpg", sha256="0" * 64)
+        doc = doc.model_copy(update={"result": doc.result.model_copy(update={"subject": other})})
+    ela_run.write_output(first, doc)  # recorded, but not reusable
+    _, out = run_forensics(ela_run, capsys, "--out", "notes/second.json")
+    assert "reused" not in out
+
+
+@requires_tool("ffmpeg", "ffprobe")
+def test_a_second_video_run_with_workers_reuses_every_keyframe(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    assert media.video is not None
+    run = make_run(tmp_path, media.video, capsys)
+    first, _ = run_forensics(run, capsys, "--jobs", "2")
+    count = len(result_of(first).pictures)
+    second, out = run_forensics(run, capsys, "--jobs", "2")
+    assert f"reused {4 * count} of {4 * count} method results" in out
+    assert result_json(second) == result_json(first)
 
 
 def test_a_stopped_worker_is_exit_3(
@@ -1274,7 +1362,7 @@ def test_a_stopped_worker_is_exit_3(
 
     monkeypatch.setattr(forensics, "ProcessPoolExecutor", Stopped)
     subject = load_board(ela_run).subject.files[0]
-    sources = [forensics.Source(subject, i, True) for i in range(2)]
+    sources = _two_sources(ela_run, ("a.png", "b.png"))
     with pytest.raises(UnavailableError, match="worker process stopped") as caught:
         forensics.analyse_all(ela_run, forensics._load_forensics(), subject, sources,
                               ["noise"], {}, 2)  # fmt: skip

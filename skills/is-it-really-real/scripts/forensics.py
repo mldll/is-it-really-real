@@ -63,6 +63,8 @@ import hashlib
 import importlib.metadata
 import multiprocessing
 import os
+import platform
+import sys
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
@@ -105,7 +107,12 @@ from irr_common.intake_model import IntakeFile, IntakeResult, KeyframesResult
 from irr_common.jpegfp import ZIGZAG
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.media import open_image_stored, open_jpeg_luma
-from irr_common.outputs import latest_records, recorded_output, traces_to_subject
+from irr_common.outputs import (
+    _read_envelope_bytes,
+    latest_records,
+    recorded_output,
+    traces_to_subject,
+)
 from irr_common.rundir import RunDir
 from PIL import features
 
@@ -127,6 +134,8 @@ DEFAULT_JOBS_CAP = 4  # worker processes by default: the available CPUs, at most
 MAX_JOBS = 32
 # The files whose code computes a result: their hash (`tools.forensics_code`) is part of what a
 # result is reused under, so a changed method is measured again even at the same version.
+# Left out on purpose: shared modules that only describe or route data (`intake_model`,
+# `envelope`, `outputs`, `rundir`, `hashing`), whose changes cannot change a measurement.
 CODE_FILES = ("forensics.py", "irr_common/forensics.py", "irr_common/forensics_model.py",
               "irr_common/media.py", "irr_common/jpegfp.py")  # fmt: skip
 NOTE = "regions are places to look at, not evidence of manipulation on their own"
@@ -523,18 +532,21 @@ def reusable(
     `params` equal the current ones are reused, an `ok` one only while its map is unchanged;
     `failed` results are always measured again. Records are read in path order and the first
     match wins (equal inputs give equal results, so the order only matters for which file is
-    read). Reuse saves time; it never changes a result."""
+    read). Records are read like a traced envelope (no link, one hard link, at most
+    `MAX_TEXT_BYTES`). Reuse trusts the ledger exactly as far as the board does (ADR-0011): a
+    forged ledger line with a record copying `tools` would lend its results to the new record,
+    as it would lend them to the board directly. Reuse saves time; it never changes a result."""
     found: dict[PictureKey, Prior] = {}
     current = {m: params(fx, m) for m in METHOD_ORDER}
     for rel, record in sorted(latest_records(run).items()):
         if record.schema_ != SCHEMA:
             continue
+        data = _read_envelope_bytes(run, rel)
+        if data is None or sha256_bytes(data) != record.sha256:
+            continue
         try:
-            data = run.resolve_inside(rel).read_bytes()
-            if sha256_bytes(data) != record.sha256:
-                continue
             doc = Envelope[ForensicsResult].model_validate(parse_any_envelope(data, rel))
-        except (IrrError, OSError, ValueError):
+        except (IrrError, ValueError):
             continue
         result = doc.result
         if (doc.run_id, doc.tool_version, result.subject, result.tools) != (
@@ -574,26 +586,23 @@ def _worker_init() -> None:
 
 def _analyse_job(
     run_path: str, subject: InputRef, source: Source, methods: tuple[MethodName, ...]
-) -> ForensicPicture | tuple[str, str, str | None]:
-    """`analyse` in a worker process; a script error comes back as (class, message, hint),
-    which an exception raised in a worker does not keep."""
+) -> ForensicPicture | tuple[int, str, str | None]:
+    """`analyse` in a worker process; a script error comes back as (exit code, message, hint),
+    which an exception raised in a worker does not keep (its class and `code` are lost)."""
     try:
         return analyse(RunDir.open(Path(run_path)), _load_forensics(), subject, source, methods)
     except IrrError as err:
-        return (type(err).__name__, err.message, err.hint)
-
-
-_ERRORS: dict[str, type[IrrError]] = {
-    "BadInputError": BadInputError, "UnavailableError": UnavailableError,
-    "RefusedError": RefusedError,
-}  # fmt: skip
+        return (int(err.code), err.message, err.hint)
 
 
 def _in_workers(
     run: RunDir, subject: InputRef, jobs: list[tuple[Source, tuple[MethodName, ...]]], workers: int
 ) -> list[ForensicPicture]:
     """The jobs in `workers` spawned processes (the same start method on every platform; each
-    worker runs OpenCV on one thread), results in job order."""
+    worker runs OpenCV on one thread), results in job order. A script error in a worker is
+    raised with its exit code and hint once every job has run (so maps of later pictures may
+    have been written, which the one-process path would not have reached; the record is the
+    same: none)."""
     context = multiprocessing.get_context("spawn")
     try:
         with ProcessPoolExecutor(workers, mp_context=context, initializer=_worker_init) as pool:
@@ -607,8 +616,8 @@ def _in_workers(
     pictures: list[ForensicPicture] = []
     for item in done:
         if isinstance(item, tuple):
-            name, message, hint = item
-            raise _ERRORS.get(name, IrrError)(message, hint)
+            code, message, hint = item
+            raise IrrError(message, hint, code=ExitCode(code))
         pictures.append(item)
     return pictures
 
@@ -646,10 +655,13 @@ def analyse_all(
     `workers` worker processes when at least two pictures need measuring; the result is the
     same either way."""
     jobs: list[tuple[Source, tuple[MethodName, ...]]] = []
+    queued: set[PictureKey] = set()
     for source in sources:
-        known = prior.get((source.ref.path, source.ref.sha256))
+        key = (source.ref.path, source.ref.sha256)
+        known = prior.get(key)
         missing = tuple(m for m in methods if known is None or m not in known.methods)
-        if missing:
+        if missing and key not in queued:  # the same picture twice is measured once
+            queued.add(key)
             jobs.append((source, missing))
     if workers > 1 and len(jobs) > 1:
         measured = _in_workers(run, subject, jobs, min(workers, len(jobs)))
@@ -688,6 +700,8 @@ def tools(fx: Any) -> dict[str, str]:
     libjpeg = f"libjpeg-turbo {turbo}" if turbo else f"libjpeg {features.version('jpg')}"
     return {
         "forensics_code": code_hash(),
+        "platform": f"{sys.platform} {platform.machine()}",
+        "python": platform.python_version(),
         "numpy": np.__version__,
         "opencv": str(fx.cv2.__version__),
         "pillow": importlib.metadata.version("pillow"),
