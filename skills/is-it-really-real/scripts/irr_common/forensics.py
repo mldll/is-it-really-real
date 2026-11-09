@@ -499,7 +499,7 @@ def jpeg_dq(luma: Bytes8, table: tuple[int, ...]) -> Periodicity:
     its luminance DCT coefficient histograms (`dct_histogram_periodicity`). It gives no regions
     and no map: it says whether the file was compressed at least twice with different tables,
     nothing about where. `periodic` False does not mean the file was saved once: a second save
-    at a lower quality, or a resize, leaves little periodicity. Raises TooSmallError for a
+    at a lower quality, or a resize, often leaves little periodicity. Raises TooSmallError for a
     plane without a whole 8x8 block."""
     if luma.shape[0] < 8 or luma.shape[1] < 8:
         raise TooSmallError("smaller than one block")

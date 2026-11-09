@@ -724,6 +724,30 @@ def test_a_record_with_jpeg_dq_regions_or_a_map_does_not_validate(
         ForensicsResult.model_validate(doc["result"])
 
 
+@pytest.mark.parametrize("change", ["dq_regions", "ela_without_map", "differs"])
+def test_records_outside_the_amended_shape_do_not_validate(
+    ela_run: RunDir, capsys: Any, change: str
+) -> None:
+    """A record of the M4-02 shape (ghost regions) and an ok region method without a map are
+    refused (ADR-0021 amendment of 2026-11-09)."""
+    path, _ = run_forensics(ela_run, capsys)
+    doc = json.loads(path.read_text("utf-8"))
+    methods = doc["result"]["pictures"][0]["methods"]
+    region = {"rank": 1, "x": 0, "y": 0, "width": 16, "height": 16, "score": 1.0,
+              "area_fraction": 0.001, "direction": "high"}  # fmt: skip
+    if change == "dq_regions":
+        methods["jpeg_dq"]["regions"] = [region]
+        expected = "jpeg_dq gives no regions and no map"
+    elif change == "ela_without_map":
+        methods["ela"]["map"] = None
+        expected = "ela: an ok method of this kind has a map"
+    else:
+        methods["ela"]["regions"] = [{**region, "direction": "differs"}]
+        expected = "direction"
+    with pytest.raises(ValueError, match=expected):
+        ForensicsResult.model_validate(doc["result"])
+
+
 def test_a_flat_jpeg_is_not_periodic(tmp_path: Path, capsys: Any) -> None:
     run = jpeg_run(tmp_path, capsys, "flat.jpg", ff.flat_jpeg)
     result = dq_of(run, capsys)

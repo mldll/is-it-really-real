@@ -44,7 +44,7 @@ the maintainer chooses one; its name, version and licence are recorded). Measure
    at a higher quality, low after a lower quality or a resize) and of camera originals
    (expected: few).
 2a. **I-016, JPEG ghost regions (parked).** `uv run python scripts/dev/ghost_variants.py
-   validation-media/M4-06/<group>/*.jpg --json ghosts-<group>.json` for the originals, the
+   validation-media/M4-06/<group>/*.jpg --json validation-media/M4-06/ghosts-<group>.json` for the originals, the
    re-shared and the edited photos: fraction of originals and of re-shared photos with at least
    one region, and for edited photos whether the edit lies in a top-3 region. Ghost regions
    return to `forensics.py` only on the trigger written in I-016.

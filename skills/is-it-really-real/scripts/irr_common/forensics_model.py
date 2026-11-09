@@ -78,8 +78,8 @@ class JpegDqSummary(BaseModel):
 
     `periodic` True means "compressed at least twice with different tables", which nearly every
     shared photo is; it points at no area. False does not mean the file was saved once: a
-    second save at a lower quality, or a resize, leaves little periodicity. The method has no
-    local reading and gives no regions: JPEG ghosts, the local reading of the M4-02 spec, were
+    second save at a lower quality, or a resize, often leaves little periodicity. The method has
+    no local reading and gives no regions: JPEG ghosts, the local reading of the M4-02 spec, were
     switched off (ADR-0021 as amended on 2026-11-09; docs/dev/IDEAS.md I-016).
     """
 
@@ -154,7 +154,7 @@ class ForensicPicture(BaseModel):
             if name == "jpeg_dq" and (result.regions or result.map is not None):
                 raise ValueError("jpeg_dq gives no regions and no map (ADR-0021 as amended)")
             if name != "jpeg_dq" and result.map is None:
-                raise ValueError(f"{name}: an ok method with regions has a map")
+                raise ValueError(f"{name}: an ok method of this kind has a map")
         return self
 
 

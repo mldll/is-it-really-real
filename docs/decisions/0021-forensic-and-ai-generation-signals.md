@@ -135,7 +135,8 @@ positives on real photos.
 
 Each method reports `status` (`ok`, `not_applicable` with a reason, `failed` with a message),
 whole-picture statistics, at most 10 **ranked regions** (bounding box in subject pixels, score,
-area fraction) and a map or mask PNG next to the envelope. No result field says "manipulated",
+area fraction) and a map or mask PNG next to the envelope (`jpeg_dq` has neither since the
+amendment of 2026-11-09 below). No result field says "manipulated",
 "fake" or "AI". `--help` and the stdout summary say what a high score does not mean. Thresholds
 that select regions are provisional, written in the task specs with their rationale, and
 measured in M4-06.
@@ -205,9 +206,16 @@ the maps (M6-00 decides, with B-046).
 **Decision (maintainer, after M4-02).** `jpeg_dq` reports only its global reading
 (`periodic`, per-position periods and scores). It gives no regions and no map. The JPEG-ghost
 code of M4-02 is removed; its candidate redesign is parked as `docs/dev/IDEAS.md` I-016, with
-`scripts/dev/ghost_variants.py` to measure it in M4-06. The schema stays `irr.forensics/1`:
-the method's `summary` lost three ghost fields one day after M4-02, before any release, any
-regression case or any reader of them; ghost records exist only in test runs.
+`scripts/dev/ghost_variants.py` to measure it in M4-06.
+
+**Schema: a deliberate exception to SCRIPT-CONTRACT section 4.** The change breaks `result`:
+`JpegDqSummary` loses `dominant_ghost`, `ghost_defined_fraction` and `ghost_flagged_fraction`,
+`jpeg_dq` loses its regions, its map and its ghost `params`, and the region direction
+`differs` is gone, so an `irr.forensics/1` record written between M4-02 and this amendment no
+longer validates. The schema nevertheless stays `irr.forensics/1`: such records existed for one
+day, before any release (skill version 0.0.1), in test runs only; no regression case holds
+one, and nothing reads them through the model (the board only declares the schema). A bump
+would change the board's declarations and `docs/EVIDENCE-RULES.md` for no reader.
 
 **Why.** Ghost regions pointed the agent at the wrong areas far more often than at edited ones,
 so they defeated their only purpose (section 4: places to look at, and the evidence image of

@@ -35,8 +35,8 @@ method's measure: a place to look at, not evidence of manipulation on its own. E
 edges, text and saturated areas, and is flat on pictures re-saved many times; noise levels
 change with exposure, focus and denoising. `periodic` means compressed at least twice, which
 nearly every shared photo is; it points at no area, and `periodic` false does not mean the
-file was saved once (a second save at a lower quality, or a resize, leaves little
-periodicity). No region does not mean the picture is unedited.
+file was saved once (a second save at a lower quality, or a resize, often leaves
+little periodicity). No region does not mean the picture is unedited.
 Thresholds are provisional (measured in M4-06).
 
 Example:
@@ -503,7 +503,8 @@ def build_parser() -> argparse.ArgumentParser:
             "and is flat on pictures re-saved many times; noise levels change with exposure, "
             "focus and denoising. jpeg_dq periodic means compressed at least twice, which nearly "
             "every shared photo is, and points at no area; not periodic does not mean saved "
-            "once (a second save at a lower quality, or a resize, leaves little periodicity). "
+            "once (a second save at a lower quality, or a resize, often leaves little "
+            "periodicity). "
             "A region does not say the area was edited, and no region does not say the "
             "picture is unedited. Thresholds are provisional. Exit "
             "codes: 2 a missing or unrecorded intake record, a subject it does not list, "

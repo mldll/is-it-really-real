@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
         with open_image_stored(path) as image:
             rgb = np.ascontiguousarray(np.asarray(image.convert("RGB"), dtype=np.uint8))
         result = candidate(rgb)
-        results[path.name] = result
+        results[path.as_posix()] = result  # the path as given: equal names stay apart
         ghost = result["ghost"] or "none"
         print(f"{path.name}: ghost {ghost}, {len(result['regions'])} region(s)")
     if args.json:

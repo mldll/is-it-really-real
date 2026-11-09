@@ -101,7 +101,8 @@ a number for the report, any gate.
 - **Ghost parameters kept; the AC2-3 background is the finer texture.** With the spec's
   numbers (depth 0.1, flat limit 2, 16 px blocks, first save 60, second 90), the plain
   twice-saved picture gives false ghost regions on most synthetic backgrounds: 20 to 94
-  regions on 12 of 13 backgrounds tried (the `make_scene` picture and textures of 0.6-2.5 px
+  regions on 11 of 13 backgrounds tried (first written as 12 of 13, a miscount of the same
+  run: two backgrounds had no region) (the `make_scene` picture and textures of 0.6-2.5 px
   and 8-30 grey levels). Many blocks keep the minimum at 60, but its rise to 65 is under 0.1 of
   a curve whose range quality 50 dominates. The fine texture of amplitude 8
   (`forensics_fixtures.ghost_jpeg`, seed 3) gives one region on the patch (IoU 1.0) and none
@@ -162,7 +163,10 @@ ghost parameters, `JpegDqSummary.dominant_ghost` and the two ghost fractions are
 branch `fix/jpeg-ghosts-off`. The full numbers and the reasons are in ADR-0021's "Amendment of
 2026-11-09"; the redesign and its trigger are `docs/dev/IDEAS.md` I-016, measured with
 `scripts/dev/ghost_variants.py` in M4-06. This makes AC2 and AC3 (ghost regions) and the
-ghost decisions above historical; AC7's speed follow-up is resolved (the global reading takes
+ghost decisions above historical, and changes AC4 (no ghost blocks to be undefined: a flat
+JPEG is simply not periodic) and AC9's wording (no ghost regions to describe); their tests were
+rewritten. `jpeg_dq` now needs one whole 8x8 block (before: one 16 px block), so a JPEG of
+8-15 px is measured instead of `not_applicable`. AC7's speed follow-up is resolved (the global reading takes
 about 0.15 s on 12 Mpx).
 
 ## Follow-ups
