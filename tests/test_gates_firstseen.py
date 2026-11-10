@@ -158,10 +158,12 @@ def test_an_undated_edited_candidate_is_no_local_edit(run: RunDir) -> None:
     assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
 
 
-def test_an_equal_archive_time_is_not_earlier(run: RunDir) -> None:
+def test_an_equal_archive_time_withholds_local_edit(run: RunDir) -> None:
+    """ADR-0023 section 3.4 (B-138 c, M4-13): a copy archived in the same second as the edited
+    variant has no known order, so it withholds LOCAL_EDIT (it gave the tag until M4-13)."""
     rec = record(candidate("M1", "edited", "2015-01-01T00:00:00Z"),
                  candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
-    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == {C.LOCAL_EDIT}
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
 
 
 # --- AC4: ORIGIN_TRACED / ORIGIN_AI ---------------------------------------------------------------
@@ -384,6 +386,6 @@ def test_a_malformed_firstseen_record_holds_the_verdict(tmp_path: Path) -> None:
     assert added.evidence.predicate_error_at_add
     result, tags = check_board(board, run)
     assert result.predicate_errors == {"E2"}
-    report = derive_verdict(board, tags, result.predicate_errors)
+    report = derive_verdict(board, tags, result.predicate_errors, result.run_facts)
     assert (report.verdict, report.confidence) == ("UNVERIFIED", "none")
     assert any("OUT_OF_CONTEXT" in s for s in report.secondary_findings)

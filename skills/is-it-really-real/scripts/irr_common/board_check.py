@@ -12,7 +12,11 @@ was added, e.g. by a skill update during the run) are the violation `GATES_CHANG
 predicate that fails on an item is the warning `PREDICATE_ERROR`; `CheckResult.predicate_errors`
 names those items, and `derive_verdict` answers `UNVERIFIED` while there is one (ADR-0012).
 Origin merges get the file checks too. Warnings (exit 0) point at boards that cannot reach a
-verdict.
+verdict. Two rules over the run that no predicate sees (I9; ADR-0023 sections 3.1 and 3.8) are
+computed here, where the run is held: an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT`
+comes from an `irr.firstseen/1` record that does not cover every fetch output of the run is the
+warning `PARTIAL_TIMELINE` (B-099), and the dated near-duplicate copies of every cited record are
+collected (B-100); `CheckResult.run_facts` passes both to `derive_verdict`.
 
 A board without violations cites files that are unchanged and still meet the intake rules. It
 says nothing about whether the evidence is right; the verdict follows from the rules
@@ -22,7 +26,7 @@ says nothing about whether the evidence is right; the verdict follows from the r
 from collections.abc import Mapping
 from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from irr_common.board_evidence import (
     CitedFileError,
@@ -45,8 +49,18 @@ from irr_common.board_evidence import (
 )
 from irr_common.board_gates import evaluate_gate_bytes
 from irr_common.board_model import HYPOTHESIS_IDS, Board, Evidence, GateTag, OriginMerge
-from irr_common.board_rules import GATE_KINDS, derive_verdict
+from irr_common.board_rules import (
+    GATE_KINDS,
+    TIMELINE_TAGS,
+    RunFacts,
+    TimelineCopy,
+    derive_verdict,
+)
 from irr_common.cli import BadInputError, RefusedError
+from irr_common.envelope import InputRef, parse_any_envelope
+from irr_common.firstseen_model import FirstseenResult
+from irr_common.match_model import NEAR_DUP_CLASSES
+from irr_common.outputs import uncovered_fetch_outputs
 from irr_common.rundir import RunDir
 
 __all__ = [
@@ -88,11 +102,13 @@ WarningCode = Literal[
     "STRENGTH_CLAMPED",
     "PREDICATE_ERROR",
     "UNTRACED_ENVELOPE",
+    "PARTIAL_TIMELINE",
 ]
 VIOLATION_CODES: frozenset[str] = frozenset(get_args(ViolationCode))
 WARNING_CODES: frozenset[str] = frozenset(get_args(WarningCode))
 # Claims that make the claimed context testable: AUTHENTIC needs one (EVIDENCE-RULES 8.3, ADR-0008).
 _CONTEXT_KINDS = frozenset({"time", "place", "event"})
+FIRSTSEEN_SCHEMA = "irr.firstseen/1"
 
 
 class CheckIssue(BaseModel):
@@ -115,8 +131,11 @@ class CheckIssue(BaseModel):
     `STRENGTH_CLAMPED`, `PREDICATE_ERROR` (the item's gate tags are unknown: the verdict is
     `UNVERIFIED`, ADR-0012; also an item that had a predicate error when added and whose cited
     output no longer traces, ADR-0015 section 7), `UNTRACED_ENVELOPE` (an envelope of a schema with
-    predicates that is not a traced output of this run: no gate tags, known to be none). Messages
-    may quote board fields (paths, origins).
+    predicates that is not a traced output of this run: no gate tags, known to be none),
+    `PARTIAL_TIMELINE` (the item's `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` comes from an
+    `irr.firstseen/1` record whose match record does not list every fetch output of the run
+    with a fetched image: they count for the conflict check only, B-099). Messages may quote
+    board fields (paths, origins).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -142,6 +161,8 @@ class CheckResult(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     issues: list[CheckIssue]
+    # B-100: the dated near-duplicate copies of every cited irr.firstseen/1 record (additive).
+    timeline_copies: list[TimelineCopy] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -160,6 +181,17 @@ class CheckResult(BaseModel):
             for i in self.issues
             if i.code == "PREDICATE_ERROR" and i.evidence_id is not None
         )
+
+    @property
+    def run_facts(self) -> RunFacts:
+        """The run facts `derive_verdict` takes (ADR-0023 section 3): the items with a
+        `PARTIAL_TIMELINE` warning and the cited timelines' dated copies."""
+        partial = frozenset(
+            i.evidence_id
+            for i in self.issues
+            if i.code == "PARTIAL_TIMELINE" and i.evidence_id is not None
+        )
+        return RunFacts(partial_timelines=partial, timeline_copies=tuple(self.timeline_copies))
 
 
 def _violation(code: ViolationCode, evidence_id: str | None, message: str) -> CheckIssue:
@@ -181,11 +213,12 @@ def _tags_text(tags: frozenset[GateTag]) -> str:
 
 def _check_evidence(
     item: Evidence, board: Board, run: RunDir
-) -> tuple[list[CheckIssue], frozenset[GateTag]]:
-    """The file rules for one item, and its tags recomputed from the verified bytes.
+) -> tuple[list[CheckIssue], frozenset[GateTag], list[TimelineCopy]]:
+    """The file rules for one item, its tags recomputed from the verified bytes, and, for a
+    cited `irr.firstseen/1` record, its dated near-duplicate copies (B-100).
 
-    The tags are empty when the file is missing, outside the run or changed: then nothing
-    about its content can be trusted.
+    The tags and copies are empty when the file is missing, outside the run or changed: then
+    nothing about its content can be trusted.
     """
     eid = item.id
     try:
@@ -194,22 +227,28 @@ def _check_evidence(
         sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     except CitedFileError as err:
         code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "FILE_MISSING"
-        return [_violation(code, eid, err.message)], frozenset()
+        return [_violation(code, eid, err.message)], frozenset(), []
     except RefusedError as err:  # over the size limit: intake checked it, so it grew since
-        return [_violation("FILE_CHANGED", eid, f"{item.file} changed: {err.message}")], frozenset()
+        message = f"{item.file} changed: {err.message}"
+        return [_violation("FILE_CHANGED", eid, message)], frozenset(), []
     except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
-        return [_violation("FILE_MISSING", eid, err.message)], frozenset()
+        return [_violation("FILE_MISSING", eid, err.message)], frozenset(), []
     if sha256 != item.file_sha256:
-        return [
-            _violation(
-                "FILE_CHANGED",
-                eid,
-                f"{item.file} changed since it was cited (sha256 {sha256[:12]}, recorded "
-                f"{item.file_sha256[:12]})",
-            )
-        ], frozenset()
+        return (
+            [
+                _violation(
+                    "FILE_CHANGED",
+                    eid,
+                    f"{item.file} changed since it was cited (sha256 {sha256[:12]}, recorded "
+                    f"{item.file_sha256[:12]})",
+                )
+            ],
+            frozenset(),
+            [],
+        )
     issues: list[CheckIssue] = []
     gate_tags: frozenset[GateTag] = frozenset()
+    copies: list[TimelineCopy] = []
     schema = envelope_schema(data, canonical) if data is not None else None
     if schema != item.cited_schema:  # only a hand edit of board.json: the bytes are unchanged
         issues.append(
@@ -281,6 +320,12 @@ def _check_evidence(
                     "start a new run",
                 )
             )
+        if schema == FIRSTSEEN_SCHEMA and (timeline := _timeline(data, canonical)) is not None:
+            inputs, result = timeline
+            copies = _timeline_copies(canonical, result)
+            partial = _partial_timeline(item, run, inputs, gate_tags)
+            if partial is not None:
+                issues.append(partial)
     stored = frozenset(item.gate_tags)
     if stored != gate_tags:
         issues.append(
@@ -293,7 +338,53 @@ def _check_evidence(
                 "start a new run",
             )
         )
-    return issues, gate_tags
+    return issues, gate_tags, copies
+
+
+def _timeline(data: bytes, canonical: str) -> tuple[list[InputRef], FirstseenResult] | None:
+    """The inputs and result of an `irr.firstseen/1` envelope, or None when it does not parse
+    (the predicate then reports the error)."""
+    try:
+        doc = parse_any_envelope(data, canonical)
+        if doc["schema"] != FIRSTSEEN_SCHEMA:
+            return None
+        inputs = [InputRef.model_validate(i) for i in doc["inputs"]]
+        return inputs, FirstseenResult.model_validate(doc["result"])
+    except (BadInputError, ValidationError, KeyError, TypeError):
+        return None
+
+
+def _timeline_copies(canonical: str, result: FirstseenResult) -> list[TimelineCopy]:
+    return [
+        TimelineCopy(file=canonical, candidate=c.id, archived_at=c.archived_at)
+        for c in result.candidates
+        if c.cls in NEAR_DUP_CLASSES and c.archived_at is not None
+    ]
+
+
+def _partial_timeline(
+    item: Evidence, run: RunDir, inputs: list[InputRef], tags: frozenset[GateTag]
+) -> CheckIssue | None:
+    """B-099: the `PARTIAL_TIMELINE` warning for an item whose timeline tags come from a record
+    that does not cover every fetch output of the run, else None."""
+    shown = tags & TIMELINE_TAGS
+    if not shown:
+        return None
+    try:
+        missing = uncovered_fetch_outputs(run, inputs)
+    except (BadInputError, RefusedError) as err:  # a malformed ledger: coverage unknown
+        missing = [f"(ledger unreadable: {err.message})"]
+    if not missing:
+        return None
+    more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+    return _warning(
+        "PARTIAL_TIMELINE",
+        item.id,
+        f"{item.id}: {item.file} does not cover every fetch output of the run "
+        f"({', '.join(missing[:3])}{more} not compared by its match record); its "
+        f"{_tags_text(shown)} count only for the conflict check: run match.py without --fetch, "
+        "then firstseen.py, and cite the new record",
+    )
 
 
 def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssue]:
@@ -329,7 +420,9 @@ def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssu
     return []
 
 
-def _board_warnings(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> list[CheckIssue]:
+def _board_warnings(
+    board: Board, tags: Mapping[str, frozenset[GateTag]], facts: RunFacts
+) -> list[CheckIssue]:
     issues: list[CheckIssue] = []
     if not any(c.kind in _CONTEXT_KINDS for c in board.claims):
         issues.append(
@@ -370,7 +463,7 @@ def _board_warnings(board: Board, tags: Mapping[str, frozenset[GateTag]]) -> lis
                     f"the cap of {item.kind} evidence",
                 )
             )
-    report = derive_verdict(board, tags)
+    report = derive_verdict(board, tags, facts=facts)
     if report.integrity == "CONFLICT":
         note = next(n for n in report.notes if n.startswith("conflict: "))
         issues.append(_warning("INTEGRITY_CONFLICT", None, note))
@@ -383,12 +476,14 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     Returns the issues and every item's gate tags recomputed from the bytes that were checked
     (empty for an item whose file is missing, outside the run or changed). These tags, never
     the stored ones, are what `derive_verdict` may use, and only when there is no violation,
-    together with `CheckResult.predicate_errors` (the items whose tags are unknown).
+    together with `CheckResult.predicate_errors` (the items whose tags are unknown) and
+    `CheckResult.run_facts` (partial timelines and cited timeline copies, ADR-0023 section 3).
     Cited files are read, never written; the result depends only on the board, the files and
     the registered predicates.
     """
     issues: list[CheckIssue] = []
     tags: dict[str, frozenset[GateTag]] = {}
+    copies: set[TimelineCopy] = set()
     known = {c.id for c in board.claims}
     for item in board.evidence:
         if item.target.startswith("C") and item.target not in known:
@@ -397,11 +492,15 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                     "TARGET_UNKNOWN", item.id, f"target {item.target} is not a claim on the board"
                 )
             )
-        item_issues, tags[item.id] = _check_evidence(item, board, run)
+        item_issues, tags[item.id], item_copies = _check_evidence(item, board, run)
         issues.extend(item_issues)
+        copies.update(item_copies)
     for eid, message in family_splits(board).items():
         issues.append(_violation("FAMILY_SPLIT", eid, message))
     for number, merge in enumerate(board.merges, start=1):
         issues.extend(_check_merge(number, merge, run))
-    issues.extend(_board_warnings(board, tags))
-    return CheckResult(issues=sorted(issues, key=_sort_key)), tags
+    ordered = sorted(copies, key=lambda c: (c.file, int(c.candidate[1:])))
+    partial = CheckResult(issues=issues).run_facts.partial_timelines
+    facts = RunFacts(partial_timelines=partial, timeline_copies=tuple(ordered))
+    issues.extend(_board_warnings(board, tags, facts))
+    return CheckResult(issues=sorted(issues, key=_sort_key), timeline_copies=ordered), tags

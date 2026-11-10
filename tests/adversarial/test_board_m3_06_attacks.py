@@ -129,7 +129,7 @@ def verdict(run: RunDir) -> VerdictReport:
     board = load_board(run)
     result, tags = check_board(board, run)
     assert not result.violations, [i.message for i in result.violations]
-    return derive_verdict(board, tags, result.predicate_errors)
+    return derive_verdict(board, tags, result.predicate_errors, result.run_facts)
 
 
 def tags_at(run: RunDir, rel: str, pointer: str, target: str = "C1") -> frozenset[GateTag]:
@@ -290,18 +290,7 @@ def test_time_tags_need_a_found_capture(
 # --- Former [ARCH] questions (B-100 to B-102, ADR-0018) ----------------------------------------
 
 
-B100_EARLIER_COPY = pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-100 (EARLIER_COPY part, decided in M4-00): a predicate does not see the "
-    "board's time claims (I9), so ORIGIN_TRACED at /result/earliest cannot be withheld when the "
-    "same record shows an EARLIER_COPY before a claimed time; the LOCAL_EDIT part is fixed "
-    "(ADR-0018)",
-)
-
-
-@pytest.mark.parametrize(
-    "shown", ["LOCAL_EDIT", pytest.param("EARLIER_COPY", marks=B100_EARLIER_COPY)]
-)
+@pytest.mark.parametrize("shown", ["LOCAL_EDIT", "EARLIER_COPY"])
 def test_citing_the_earliest_copy_cannot_leave_out_what_its_record_shows(
     tmp_path: Path, media: MediaFixtures, shown: str
 ) -> None:
@@ -326,7 +315,8 @@ def test_citing_the_earliest_copy_cannot_leave_out_what_its_record_shows(
     _, rel, doc = timeline(run, copies, FakeArchive(), times)
     assert GateTag(shown) in tags_at(run, rel, at(doc, hidden), target)  # the record shows it
     earliest_tags = tags_at(run, rel, "/result/earliest", "H:authentic")
-    # ADR-0018: a record that shows a later edit gives no ORIGIN_TRACED
+    # ADR-0018: a record that shows a later edit gives no ORIGIN_TRACED; an EARLIER_COPY row
+    # does not touch the predicate (I9): the board withholds AUTHENTIC (B-100, M4-13)
     assert earliest_tags == (frozenset() if shown == "LOCAL_EDIT" else {C.ORIGIN_TRACED})
     add(run, target="H:authentic", file=rel, pointer="/result/earliest")
     support_context(run, "C1")

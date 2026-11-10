@@ -17,7 +17,8 @@ is `unavailable` (not "no capture"). The page's declared publication date and th
 statements of its page and image fetch items are carried along. The earliest copy is the
 candidate with the smallest `archived_at` among copies that show the whole subject; when copies
 that differ (page, image URL or statements) tie for it, there is none (ADR-0018, B-101), while
-one copy listed twice keeps its lowest ID.
+one copy listed twice keeps its lowest ID; URLs that differ only in `http`/`https` or a default
+port are one copy (ADR-0023 section 3.6, B-107).
 
 Meaning: `archived_at` is when an archive first stored those exact bytes, not when the picture
 was taken or first published; the earliest copy is the earliest one in the archive, not
@@ -50,6 +51,7 @@ from irr_common.firstseen_model import (
     Earliest,
     FirstseenResult,
     TimelineCandidate,
+    tie_url,
 )
 from irr_common.hashing import sha256_file
 from irr_common.http import HttpClient, Throttle
@@ -116,8 +118,12 @@ def load_fetches(run: RunDir, match: Envelope[MatchResult]) -> dict[InputRef, Fe
     return fetches
 
 
-def rules_sha256(fetches: dict[InputRef, FetchResult]) -> str:
-    values = sorted({result.rules_sha256 for result in fetches.values()})
+def rules_sha256(fetches: dict[InputRef, FetchResult], used: set[InputRef] | None = None) -> str:
+    """The one statement-rules hash of the fetch outputs the candidates come from (`used`;
+    all of `fetches` when no candidate does). Outputs that only list pages, which `match.py`
+    reads by default since M4-13, give no candidate statements, so their hash is not compared."""
+    chosen = [r for ref, r in fetches.items() if not used or ref in used]
+    values = sorted({result.rules_sha256 for result in chosen})
     if len(values) != 1:
         raise BadInputError(
             f"the fetch outputs were made with {len(values)} different rule files "
@@ -307,8 +313,10 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
 
 
 def _copy_key(c: TimelineCandidate) -> tuple[object, ...]:
-    """What makes two candidates archived at the same time different copies."""
-    return (c.page_url, c.image_url, c.attributions, c.ai_statements)
+    """What makes two candidates archived at the same time different copies: page and image
+    URL (scheme, `http` = `https` and default ports normalised, `tie_url`, B-107) and the
+    statements."""
+    return (tie_url(c.page_url), tie_url(c.image_url), c.attributions, c.ai_statements)
 
 
 def tie(candidates: Sequence[TimelineCandidate]) -> bool:
@@ -341,7 +349,7 @@ def run_firstseen(
     doc, match_ref = load_match(run, match)
     out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
     fetches = load_fetches(run, doc)
-    rules = rules_sha256(fetches)
+    rules = rules_sha256(fetches, {c.fetch for c in doc.result.candidates})
     dated = [c for c in doc.result.candidates if c.cls not in UNDATED_CLASSES]
     if len(dated) > MAX_TIMELINE_CANDIDATES:
         raise BadInputError(

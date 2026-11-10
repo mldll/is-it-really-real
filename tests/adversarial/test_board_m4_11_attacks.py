@@ -128,7 +128,7 @@ def verdict(run: RunDir) -> VerdictReport:
     board = load_board(run)
     result, tags = check_board(board, run)
     assert not result.violations, [i.message for i in result.violations]
-    return derive_verdict(board, tags, result.predicate_errors)
+    return derive_verdict(board, tags, result.predicate_errors, result.run_facts)
 
 
 def meta_ai(run: RunDir, strength: float) -> None:

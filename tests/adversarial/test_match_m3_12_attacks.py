@@ -219,19 +219,6 @@ def test_a_pure_mirror_of_a_symmetric_facade_is_not_edited(tmp_path: Path, capsy
 # --- A mirrored copy as the earliest copy ------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] B-137: "
-    "question for the maintainer (ADR-0016 sections 1-2 as amended, EVIDENCE-RULES "
-    "section 7 ORIGIN_TRACED, 8.1 step 4): a mirrored copy is classed as its upright copy "
-    "(`recompressed`), so it is a whole-subject earliest copy; a subject that is a credited "
-    "photo flipped left to right (text and handedness reversed, a common way to dodge reverse "
-    "search) then gets ORIGIN_TRACED from the unflipped original and AUTHENTIC, and the verdict "
-    "never says the subject is a mirror image (the predicates do not read `mirrored`). "
-    "Options: a mirrored candidate is NEAR_DUP (EARLIER_COPY, withholding LOCAL_EDIT) but never "
-    "the earliest copy that ORIGIN_TRACED speaks about, or the verdict notes the orientation",
-)
 def test_a_mirrored_subject_is_not_authentic_through_its_credited_original(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:

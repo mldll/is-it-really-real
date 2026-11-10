@@ -9,22 +9,31 @@ record and its firstseen record is one measurement (B-065). Origin resolver: a c
 picture's own host; ADR-0023 sections 2.1 and 2.3); any other pointer resolves to None, so an
 item citing it there is refused.
 
-Predicate (ADR-0016 section 3, EVIDENCE-RULES section 7), on a record whose `rules_sha256` is
-that of the installed statement rules (`data/ai-statements.json`, `data/attribution-rules.json`;
-another value gives no tags, and a skill update under a run is then `GATES_CHANGED`):
+Predicate (ADR-0016 section 3, ADR-0023 section 3, EVIDENCE-RULES section 7), on a record whose
+`rules_sha256` is that of the installed statement rules (`data/ai-statements.json`,
+`data/attribution-rules.json`; another value gives no tags, and a skill update under a run is
+then `GATES_CHANGED`):
 
 - at `/result/candidates/<i>`: `NEAR_DUP` for a near-duplicate class; `EARLIER_COPY` for such a
   candidate whose `archived_at` is before the target time claim's `start` minus 24 hours (only
   a time claim with a value: any other target gets none, B-043); `LOCAL_EDIT` for an `edited`
-  candidate with an `archived_at` when no near-duplicate candidate of the record has an earlier
-  one and none is `unavailable` (a failed lookup is not "no capture"; ADR-0018, B-102);
+  candidate with an `archived_at` and no `page_image_index` (a page picture is often a stamped
+  social card, B-139) when no near-duplicate candidate of the record was archived at the same
+  time or earlier (a same-second tie has no order, B-138 c) and none is `unavailable` (a failed
+  lookup is not "no capture"; ADR-0018, B-102);
 - at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
   `ORIGIN_TRACED` when it has attributions, a fetched page with a non-null `page_origin_basis`
   (never from a page-less copy or one whose page may not stand for it, whatever the picture's
-  own metadata credits; ADR-0023, B-096, B-112), and the record shows no later edit (an `edited`
-  candidate archived before every near-duplicate one, read from the record, so a failed lookup
-  cannot hide it; ADR-0018, B-100). A tie between different copies leaves no earliest copy
-  (ADR-0018, B-101).
+  own metadata credits; ADR-0023, B-096, B-112), it is not `mirrored` (B-137), the record's
+  subject is not a video (no candidate carries a `keyframe`: a still's credit does not name who
+  published the video, B-127), no `edited` candidate was archived at the same time as the
+  earliest copy or earlier (B-138 b), and no `edited` or whole-subject candidate is
+  `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a). A tie
+  between different copies leaves no earliest copy (ADR-0018, B-101); URLs are compared for ties
+  as `firstseen_model.tie_url` spells them (B-107).
+
+Whether the record covers the whole run (B-099) and whether it shows a copy older than a time
+claim (B-100) are board rules over the run, not predicates (`board_timeline`, I9).
 
 Any other pointer gives none. A record that does not validate is a predicate error (ADR-0012).
 A tag says what the archive and the copies' own statements show, not who made the picture.
@@ -33,7 +42,7 @@ A tag says what the archive and the copies' own statements show, not who made th
 import hashlib
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -47,7 +56,13 @@ from irr_common.board_gates import (
     thaw,
 )
 from irr_common.board_model import TimeValue
-from irr_common.firstseen_model import EARLIEST_CLASSES, FirstseenResult, TimelineCandidate
+from irr_common.firstseen_model import (
+    EARLIER_COPY_MARGIN,
+    EARLIEST_CLASSES,
+    FirstseenResult,
+    TimelineCandidate,
+    tie_url,
+)
 from irr_common.gates.match import row_origin
 from irr_common.match_model import NEAR_DUP_CLASSES
 
@@ -56,7 +71,6 @@ GROUP = "irr.match/1"
 # fetch.py records the sha256 of these files, concatenated in this order (`fetch.RULE_FILES`).
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 RULE_FILES = ("ai-statements.json", "attribution-rules.json")
-EARLIER_COPY_MARGIN = timedelta(hours=24)  # ADR-0016 section 3 (walkthrough Q8)
 _POINTER = re.compile(r"^/result/(?:candidates/(?:0|[1-9][0-9]*)|earliest)$")
 _CANDIDATE = re.compile(r"^/result/candidates/(0|[1-9][0-9]*)$")
 
@@ -104,21 +118,46 @@ def _candidate_tags(
             and claim.start - _utc(candidate.archived_at) > EARLIER_COPY_MARGIN
         ):
             tags.add(GateTag.EARLIER_COPY)
-    elif _shows_later_edit(result, candidate) and not any(
-        c.cls in NEAR_DUP_CLASSES and c.archive_status == "unavailable" for c in result.candidates
+    elif (
+        candidate.page_image_index is None  # B-139: a page picture gives no LOCAL_EDIT
+        and _shows_later_edit(result, candidate)
+        and not any(
+            c.cls in NEAR_DUP_CLASSES and c.archive_status == "unavailable"
+            for c in result.candidates
+        )
     ):
         tags.add(GateTag.LOCAL_EDIT)
     return frozenset(tags)
 
 
 def _shows_later_edit(result: FirstseenResult, candidate: TimelineCandidate) -> bool:
-    """`candidate` is an edited variant archived before every near-duplicate copy of the
-    record that has an `archived_at`: the record says the subject is the later, edited picture."""
+    """`candidate` is an edited variant archived strictly before every near-duplicate copy of
+    the record that has an `archived_at` (a copy archived in the same second withholds it,
+    B-138 c): the record says the subject is the later, edited picture."""
     if candidate.cls != "edited" or candidate.archived_at is None:
         return False
     edited_at = _utc(candidate.archived_at)
     return not any(
-        c.cls in NEAR_DUP_CLASSES and c.archived_at is not None and _utc(c.archived_at) < edited_at
+        c.cls in NEAR_DUP_CLASSES and c.archived_at is not None and _utc(c.archived_at) <= edited_at
+        for c in result.candidates
+    )
+
+
+def _whole(c: TimelineCandidate) -> bool:
+    """A candidate that shows the whole subject (ADR-0016 section 2): it could be the earliest
+    copy."""
+    return c.cls in EARLIEST_CLASSES and (c.cls != "crop" or c.covers_subject)
+
+
+def _withholds_origin_traced(result: FirstseenResult, earliest_at: str) -> bool:
+    """ADR-0023 sections 3.2, 3.3 and 3.9: an `edited` candidate archived no later than the
+    earliest copy (B-138 b), an `edited` or whole-subject candidate whose lookup failed (B-138
+    a), or a video subject (a candidate with a `keyframe`, B-127)."""
+    first = _utc(earliest_at)
+    return any(
+        (c.cls == "edited" and c.archived_at is not None and _utc(c.archived_at) <= first)
+        or ((c.cls == "edited" or _whole(c)) and c.archive_status == "unavailable")
+        or c.keyframe is not None
         for c in result.candidates
     )
 
@@ -126,13 +165,7 @@ def _shows_later_edit(result: FirstseenResult, candidate: TimelineCandidate) -> 
 def _expected_earliest(result: FirstseenResult) -> TimelineCandidate | None:
     """The earliest copy ADR-0016 section 2 defines, recomputed from the record's candidates:
     None when copies that differ tie for it (ADR-0018, B-101; `firstseen.earliest`)."""
-    eligible = [
-        c
-        for c in result.candidates
-        if c.archived_at is not None
-        and c.cls in EARLIEST_CLASSES
-        and (c.cls != "crop" or c.covers_subject)
-    ]
+    eligible = [c for c in result.candidates if c.archived_at is not None and _whole(c)]
     if not eligible:
         return None
     first = min(eligible, key=lambda c: (c.archived_at or "", int(c.id[1:])))
@@ -143,8 +176,9 @@ def _expected_earliest(result: FirstseenResult) -> TimelineCandidate | None:
 
 
 def _copy_key(c: TimelineCandidate) -> tuple[object, ...]:
-    """What makes two tied candidates different copies (equal: one copy listed twice)."""
-    return (c.page_url, c.image_url, c.attributions, c.ai_statements)
+    """What makes two tied candidates different copies (equal: one copy listed twice); URLs as
+    `tie_url` spells them (B-107)."""
+    return (tie_url(c.page_url), tie_url(c.image_url), c.attributions, c.ai_statements)
 
 
 def _check_earliest(result: FirstseenResult) -> None:
@@ -196,7 +230,8 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         earliest.attributions
         and earliest.page_url is not None
         and earliest.page_origin_basis is not None  # B-096, B-112
-        and not any(_shows_later_edit(result, c) for c in result.candidates)
+        and earliest.mirrored is not True  # B-137
+        and not _withholds_origin_traced(result, earliest.archived_at)  # B-138 a, b; B-127
     ):
         return frozenset({GateTag.ORIGIN_TRACED})
     return frozenset()

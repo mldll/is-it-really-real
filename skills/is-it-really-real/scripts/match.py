@@ -10,8 +10,9 @@
 # ///
 """Compare the subject with fetched candidate images (task M3-03; ADR-0016 section 1).
 
-Every image item of the given `irr.fetch/1` outputs is compared with the subject (a still
-image, or each keyframe of a video) in three fixed steps: geometry (same size, scaled, or a
+Every image item of the given `irr.fetch/1` outputs (default: every one recorded in the run,
+sorted by path; ADR-0023 section 3.1) is compared with the subject (a still image, or each
+keyframe of a video) in three fixed steps: geometry (same size, scaled, or a
 similarity transform found with ORB and RANSAC), a block comparison of the aligned overlap, and
 the first class of ADR-0016's table that applies: `identical`, `recompressed`, `resized`,
 `crop`, `edited`, `near_duplicate`, `different` (`undecodable` for a body that is not a
@@ -80,7 +81,7 @@ from irr_common.match_model import (
     PageWithoutPicture,
 )
 from irr_common.media import open_image, sniff_media_type
-from irr_common.outputs import FETCH_SCHEMA, recorded_output
+from irr_common.outputs import FETCH_SCHEMA, latest_records, recorded_output
 from irr_common.perceptual import dhash, hamming, is_flat, phash
 from irr_common.rundir import RunDir
 from PIL import Image
@@ -541,10 +542,22 @@ def out_path(run: RunDir, out: str | None, ref: InputRef) -> Path:
     return path
 
 
+def every_fetch_output(run: RunDir) -> list[str]:
+    """Every recorded `irr.fetch/1` output of the run (latest ledger line per path), sorted by
+    path: the default of `--fetch` (ADR-0023 section 3.1, B-099). A timeline built from fewer
+    outputs gives no counting `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` on the board."""
+    found = sorted(r.path for r in latest_records(run).values() if r.schema_ == FETCH_SCHEMA)
+    if not found:
+        raise BadInputError(
+            "this run has no recorded irr.fetch/1 output", hint="run fetch.py first"
+        )
+    return found
+
+
 def run_match(
     run: RunDir,
     *,
-    fetches: Sequence[str],
+    fetches: Sequence[str] | None,
     file: str | None,
     out: str | None,
     reuse: bool = True,
@@ -556,6 +569,8 @@ def run_match(
         run, INTAKE_PATH, INTAKE_SCHEMA, "run intake.py first: match.py lists its record"
     )
     pictures, extra = subject_pictures(run, align, ref)
+    if fetches is None:
+        fetches = every_fetch_output(run)
     missing: list[PageWithoutPicture] = []
     sources, fetch_refs = candidate_sources(run, fetches, missing)
     cache: dict[str, Outcome | None] | None = {} if reuse else None
@@ -626,7 +641,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="match.py",
         description=(
             "Compare the subject (an image, or each keyframe of a video) with every fetched "
-            "image of the given irr.fetch/1 outputs and classify each pair by fixed rules "
+            "image of the given irr.fetch/1 outputs (default: every one recorded in the run) "
+            "and classify each pair by fixed rules "
             "(ADR-0016): identical (same file), recompressed (same size, same pixels within "
             "30 dB PSNR), resized (same aspect ratio), crop (a similarity transform, rotation "
             "up to 2 degrees, at least 20 % overlap), edited (aligned, one region of 0.5-50 % "
@@ -655,18 +671,21 @@ def build_parser() -> argparse.ArgumentParser:
             "matched (a row with page_image_index); pages_without_picture lists page-only "
             "candidates that were not compared, which says nothing about whether the page shows "
             "the picture. Exit codes: 2 a --fetch file that is "
-            "not a recorded irr.fetch/1 output of this run, a missing intake record or "
-            "keyframes, a changed fetched file; 3 OpenCV not installed; 4 an --out path outside "
-            "the rules or under match/diffs/."
+            "not a recorded irr.fetch/1 output of this run, no recorded fetch output at all, a "
+            "missing intake record or keyframes, a changed fetched file; 3 OpenCV not "
+            "installed; 4 an --out path outside the rules or under match/diffs/."
         ),
     )
     add_run_arguments(parser, out_default=None)
     parser.add_argument(
         "--fetch",
         action="append",
-        required=True,
         metavar="PATH",
-        help="a recorded irr.fetch/1 output of this run (repeatable)",
+        help=(
+            "a recorded irr.fetch/1 output of this run (repeatable); default: every recorded "
+            "one, sorted by path. A record made from fewer outputs is a partial timeline: the "
+            "board does not count ORIGIN_TRACED, ORIGIN_AI or LOCAL_EDIT from it"
+        ),
     )
     parser.add_argument("--file", metavar="input/NAME", help="subject file (default: the only one)")
     return parser

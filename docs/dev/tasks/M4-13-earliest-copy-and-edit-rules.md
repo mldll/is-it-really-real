@@ -1,6 +1,6 @@
 # M4-13: Board: the earliest copy and the edit tags after M3 (ADR-0023 section 3)
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M4-11
 - Read first: `docs/decisions/0023-provenance-rule-decisions-from-m3.md` (sections 2.3, 3),
@@ -102,6 +102,62 @@ Origins and merges (M4-11), matching (M4-12), B-137's other two parts (strict xf
 
 ## Decisions
 
+- **How the run facts reach the verdict.** `board_check` computes them and `CheckResult` carries
+  them: the `PARTIAL_TIMELINE` warnings (with evidence IDs, like `PREDICATE_ERROR`) and a new
+  additive field `timeline_copies` (the dated `NEAR_DUP`-class candidates of every cited
+  `irr.firstseen/1` record, also in `check --json`). `CheckResult.run_facts` turns both into a
+  `board_rules.RunFacts`, the new fourth argument of `derive_verdict` (default: none), so
+  `board_rules` stays pure. Pipeline test helpers that pass `predicate_errors` now pass
+  `run_facts` too.
+- **Partial timelines in `board_rules`.** `_View.tags_of` (gates) drops `ORIGIN_TRACED`,
+  `ORIGIN_AI` and `LOCAL_EDIT` of a partial item; `shown_tags_of` keeps every tag for the
+  conflict check and for the origins excluded from AI corroboration (a partial `ORIGIN_AI` page
+  still cannot corroborate itself). The `not counted:` note names the record and the remedy.
+  `PARTIAL_TIMELINE` is raised only for an item that carries one of the three tags; an item with
+  `EARLIER_COPY` or `NEAR_DUP` only gets no warning.
+- **Which fetch outputs must be covered** (`outputs.uncovered_fetch_outputs`): those
+  `recorded_fetch_results` returns (latest ledger line, current bytes, this run, a valid result)
+  that hold an image item with outcome `fetched` **and a body**, exactly what `match.py`
+  compares; requiring an item without a body would make a record partial forever. An output that
+  changed since it was recorded lists nothing (as for derived origins); `match.py` refuses it
+  anyway. With no such output in the run the rule holds trivially (a record written without a
+  match input, as in the predicate unit tests, then covers it). A malformed ledger counts as not
+  covered.
+- **B-100 note.** One `missing:` note per time claim with a value, naming the earliest
+  qualifying copy (by `archived_at`, file, candidate number); it is part of what `AUTHENTIC`
+  misses, so it appears among the `missing:` notes of the `UNVERIFIED` verdict. Every cited
+  record counts, whatever the citing item's kind (it only lowers a verdict); the margin is
+  `EARLIER_COPY`'s, moved to `firstseen_model.EARLIER_COPY_MARGIN` for both.
+- **B-107 helper shared.** `firstseen_model.tie_url` is used by `firstseen.py` and the
+  predicate, so they cannot disagree on the spelling; a URL whose port does not parse is
+  compared as written. Only scheme and default port are normalised (host case and paths are
+  not), as decided.
+- **B-127, B-137 on old records.** A record written before M4-11 has `keyframe` and `mirrored`
+  null; null is read as "still image" and "upright" (such records also lack
+  `page_origin_basis`, so they give no `ORIGIN_TRACED` anyway).
+- **B-138 a scope.** "Whole-subject candidate" is a candidate that could be the earliest copy
+  (`identical`, `recompressed`, `resized`, `crop` covering the subject); an `unavailable`
+  `near_duplicate`, partial crop or `different` row does not withhold `ORIGIN_TRACED`.
+- **`firstseen.py` rules check.** With `match.py` reading every fetch output, page-only outputs
+  (a claim's news page) become match inputs; `firstseen.py` now compares the statement-rules
+  hash only across the fetch outputs its candidates come from (all when there is none), since
+  page-only outputs give no candidate statements.
+- **`test_an_equal_archive_time_is_not_earlier`** (M3-06) asserted the tie rule ADR-0023 section
+  3.4 reverses; renamed `test_an_equal_archive_time_withholds_local_edit` with the decided
+  expectation.
+
 ## Outcome
 
 ## Follow-ups
+
+- (reviewer) The B-099 coverage rule requires a fetched image item **with a body**, which ADR-0023
+  section 3.1 does not say (Decisions); the maintainer's check of the EVIDENCE-RULES 8.0 text
+  should confirm it. It changes nothing while `fetch.py` writes a body for every `fetched` item.
+- (reviewer) `uncovered_fetch_outputs` skips fetch outputs whose bytes changed after they were
+  recorded (or no longer validate), so editing a run file can make a partial timeline count as
+  covering again; `match.py` then refuses the run. Editing run files is a separate threat
+  (I5 covers cited files only); candidate backlog line - by: any.
+- (reviewer) Test helpers that call `derive_verdict(board, tags)` without `run_facts` (e.g.
+  `tests/test_board_detectors.py`, `tests/test_aigen.py`, the M4-04 and M4-07 attack files) do
+  not model the `verdict` path for B-099/B-100; a firstseen board added there later would skip
+  both rules. A shared `verdict_of(run)` helper in `tests/conftest.py` would close it - by: any.

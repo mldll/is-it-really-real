@@ -7,7 +7,10 @@ origin, else family-or-kind, `group_keys`), each group counts once with its maxi
 detector output shares the aggregate cap (`score_targets`, and exactly as `likelihood_ratios`).
 `derive_verdict` turns the ratios and the gate tags of gate items (section 8.0) into the integrity
 status, claim statuses, verdict and confidence; while any item has a predicate error (its tags are
-unknown) the verdict is `UNVERIFIED` (8.3 step 0, ADR-0012).
+unknown) the verdict is `UNVERIFIED` (8.3 step 0, ADR-0012). Two rules read facts of the run that
+no predicate sees (I9; ADR-0023 sections 3.1 and 3.8): `check` computes them and passes them in
+as `RunFacts` (a timeline that does not cover every fetch output of the run, B-099; the dated
+copies of every cited timeline, B-100).
 
 Every function here is pure and depends only on the board's content and the origins declared
 per schema (`board_gates.origin_group`), never on the order of its lists (invariant I4). The
@@ -17,7 +20,8 @@ is `board.py check`'s job, and a score computed from a board with violations mea
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from fractions import Fraction
 from typing import Annotated, Literal
 
@@ -32,19 +36,24 @@ from irr_common.board_model import (
     Evidence,
     EvidenceKind,
     GateTag,
+    TimeValue,
 )
+from irr_common.firstseen_model import EARLIER_COPY_MARGIN, RFC3339_UTC
 
 __all__ = [
     "DETECTOR_AGGREGATE_CAP",
     "GATE_KINDS",
+    "TIMELINE_TAGS",
     "ClaimStatus",
     "Confidence",
     "GateUse",
     "GroupContribution",
     "IntegrityStatus",
     "RankResult",
+    "RunFacts",
     "T",
     "TargetScore",
+    "TimelineCopy",
     "Verdict",
     "VerdictReport",
     "canonical_origins",
@@ -440,6 +449,38 @@ _T_TEXT = f"{T:.3f}"
 # ratio >= 100 or <= 1/100. Compared exactly (`likelihood_ratios`).
 _TEN = Fraction(10)
 _HUNDRED = Fraction(100)
+# ADR-0023 section 3.1 (B-099): the tags that rest on "the earliest copy" of a timeline; they
+# satisfy a gate only from a timeline that covers every fetch output of the run.
+TIMELINE_TAGS = frozenset({GateTag.ORIGIN_TRACED, GateTag.ORIGIN_AI, GateTag.LOCAL_EDIT})
+
+
+class TimelineCopy(BaseModel):
+    """One dated copy of a cited `irr.firstseen/1` record (B-100): candidate `candidate` of
+    `file`, of a `NEAR_DUP` class, archived at `archived_at` (RFC 3339 UTC). It says the archive
+    held those bytes then, not that anyone cited the copy."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: str
+    candidate: str
+    archived_at: Annotated[str, Field(pattern=RFC3339_UTC)]
+
+
+@dataclass(frozen=True)
+class RunFacts:
+    """What the verdict needs from the run beyond the board and the gate tags, computed by
+    `board_check.check_board` (`CheckResult.run_facts`), which holds the run's ledger and the
+    cited files (ADR-0023 section 3).
+
+    `partial_timelines`: IDs of items citing a timeline that does not cover every fetch output
+    of the run (warning `PARTIAL_TIMELINE`); their `ORIGIN_TRACED`, `ORIGIN_AI` and
+    `LOCAL_EDIT` count for the conflict check only (B-099). `timeline_copies`: the dated
+    `NEAR_DUP`-class candidates of every `irr.firstseen/1` record cited by an item of the board
+    (B-100). The default is a run without either.
+    """
+
+    partial_timelines: frozenset[str] = frozenset()
+    timeline_copies: tuple[TimelineCopy, ...] = field(default=())
 
 
 class GateUse(BaseModel):
@@ -528,6 +569,7 @@ class _View:
     scores: Mapping[str, float]
     ratios: Mapping[str, Fraction]
     claims: Mapping[str, Claim]
+    partial: frozenset[str] = frozenset()
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -535,8 +577,18 @@ class _View:
     def ratio(self, target: str) -> Fraction:
         return self.ratios.get(target, Fraction(1))
 
-    def tags_of(self, item: Evidence) -> frozenset[GateTag]:
+    def shown_tags_of(self, item: Evidence) -> frozenset[GateTag]:
+        """Every tag the item's cited file shows: what the conflict check reads (8.0)."""
         return self.tags.get(item.id, frozenset())
+
+    def tags_of(self, item: Evidence) -> frozenset[GateTag]:
+        """The tags that may satisfy a gate: those shown, less the timeline tags of an item
+        citing a partial timeline (B-099)."""
+        shown = self.shown_tags_of(item)
+        return shown - TIMELINE_TAGS if item.id in self.partial else shown
+
+    def showing(self, items: Iterable[Evidence], tag: GateTag) -> list[Evidence]:
+        return [e for e in items if tag in self.shown_tags_of(e)]
 
     def gate_items(self, target: str, direction: Direction) -> list[Evidence]:
         """Section 8.0: the `computed` or `read` items for `target` in `direction` with a
@@ -618,8 +670,8 @@ def _conflict(view: _View) -> tuple[bool, str]:
     note names every pair that holds."""
     parts: list[str] = []
     for capture_tag, against, reason in _CONFLICT_PAIRS:
-        capture = view.carrying(view.evidence, capture_tag)
-        other = [(tag, c) for tag in against if (c := view.carrying(view.evidence, tag))]
+        capture = view.showing(view.evidence, capture_tag)
+        other = [(tag, c) for tag in against if (c := view.showing(view.evidence, tag))]
         if not capture or not other:
             continue
         shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in other)
@@ -647,7 +699,7 @@ def _ai_generated(view: _View) -> _Check:
     # target, direction or strength: citing the AI-statement page weakly must not let that page
     # corroborate itself (M3-10 audit).
     carriers_anywhere = [
-        e for e in view.evidence if view.tags_of(e) & frozenset(_AI_CORROBORATED_TAGS)
+        e for e in view.evidence if view.shown_tags_of(e) & frozenset(_AI_CORROBORATED_TAGS)
     ]
     weak_origins = {view.canon.get(e.origin, e.origin) for e in carriers_anywhere}
     others = [
@@ -781,15 +833,16 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
 
 def _not_counted(view: _View) -> list[str]:
     """`not counted:` notes for tags that cannot satisfy a gate where they are (section 8.0):
-    on a weak kind, at strength 1, for a target not on the board, or at a target or direction
-    where the tag decides nothing.
+    on a weak kind, at strength 1, for a target not on the board, at a target or direction
+    where the tag decides nothing, or (`ORIGIN_TRACED`, `ORIGIN_AI`, `LOCAL_EDIT`) from a
+    timeline that does not cover every fetch output of the run (B-099).
 
     Items with the same tag, target, direction and reason share one note. NEAR_DUP gets none:
     no gate uses it anywhere (it feeds the predicates of other tags).
     """
     groups: dict[str, list[str]] = {}
     for item in view.evidence:
-        for tag in sorted(view.tags_of(item)):
+        for tag in sorted(view.shown_tags_of(item)):
             place = _GATE_PLACES.get(tag)
             if place is None:
                 continue
@@ -817,6 +870,12 @@ def _not_counted(view: _View) -> list[str]:
             elif not counts:
                 extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
                 reason = f"{where}; {tag} counts only on items {place}{extra}"
+            elif tag not in view.tags_of(item):  # B-099: a partial timeline
+                extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
+                reason = (
+                    f"{where} from {item.file}, a timeline that does not cover every fetch output "
+                    f"of the run{extra}; run match.py (without --fetch) and firstseen.py again"
+                )
             else:
                 continue
             groups.setdefault(reason, []).append(item.id)
@@ -841,6 +900,35 @@ def _counts_at(tag: GateTag, item: Evidence, claims: Mapping[str, Claim]) -> boo
     return claim is not None and tag == GateTag.C2PA_CAPTURE and claim.kind in _C2PA_CLAIM_KINDS
 
 
+def _utc(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def _earlier_copies_shown(view: _View, copies: Iterable[TimelineCopy]) -> list[str]:
+    """B-100 (ADR-0023 section 3.8): for each time claim with a value, the earliest copy of a
+    cited timeline archived more than 24 hours before the claim's `start` (`EARLIER_COPY`'s
+    margin), as a `missing:` note that withholds `AUTHENTIC`; empty when none is. Whether any
+    item cites that copy against the claim does not matter: the cited timeline shows it."""
+    notes: list[str] = []
+    ordered = sorted(copies, key=lambda c: (c.archived_at, c.file, int(c.candidate[1:])))
+    for claim in view.claims.values():
+        if claim.kind != "time" or not isinstance(claim.value, TimeValue):
+            continue
+        start = claim.value.start
+        # Written as a difference: `start - 24 h` overflows for a claim in year 1.
+        older = next(
+            (c for c in ordered if start - _utc(c.archived_at) > EARLIER_COPY_MARGIN), None
+        )
+        if older is not None:
+            notes.append(
+                "missing: AUTHENTIC needs no cited timeline showing a copy archived more than 24 "
+                f"hours before a time claim: the cited timeline {older.file} shows candidate "
+                f"{older.candidate} archived {older.archived_at}, before {claim.id}; cite it "
+                f"against {claim.id}"
+            )
+    return notes
+
+
 def _missing(
     view: _View,
     conflict: bool,
@@ -850,6 +938,7 @@ def _missing(
     authentic: _Check,
     contradicted: Mapping[str, _Check],
     supported: Mapping[str, _Check],
+    earlier: Sequence[str] = (),
 ) -> list[str]:
     """`missing:` notes for an `UNVERIFIED` verdict: what the closest verdicts lack.
 
@@ -859,7 +948,8 @@ def _missing(
     (`AUTHENTIC`). The verdicts with the highest relevant score (all of them on a tie) report
     every condition they miss, in precedence order. Predicate errors (`errors`, the items whose
     gate tags are unknown), a conflict, and a board without a time, place or event claim, are
-    always reported as missing. The list is never empty.
+    always reported as missing. `earlier` are the B-100 notes (`_earlier_copies_shown`), part of
+    what `AUTHENTIC` misses. The list is never empty.
     """
     notes: list[str] = []
     if errors:
@@ -895,7 +985,7 @@ def _missing(
     else:
         candidates.append((None, ["missing: OUT_OF_CONTEXT needs a claim to contradict"]))
     required = [c for c in claims if c.kind in _AUTHENTIC_CLAIM_KINDS]
-    authentic_missing = list(authentic.missing)
+    authentic_missing = [*authentic.missing, *earlier]
     for claim in required:
         if supported[claim.id].missing:
             authentic_missing.append(
@@ -927,6 +1017,7 @@ def derive_verdict(
     board: Board,
     tags: Mapping[str, frozenset[GateTag]],
     predicate_errors: frozenset[str] = frozenset(),
+    facts: RunFacts = RunFacts(),  # noqa: B008 - frozen, never mutated
 ) -> VerdictReport:
     """Derive integrity, claim statuses, verdict, confidence and justification (section 8).
 
@@ -944,6 +1035,14 @@ def derive_verdict(
     (`board.py check` does, and a verdict of a board with violations means nothing) and gives
     the same report for the same board, tags and errors, whatever the order of the board's
     lists.
+
+    `facts` are the run facts `check` computed (`CheckResult.run_facts`, ADR-0023 section 3):
+    the `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT` of an item in `facts.partial_timelines`
+    count for the conflict check only, with a `not counted:` note (B-099); and step 5
+    (`AUTHENTIC`) is withheld while a copy in `facts.timeline_copies` was archived more than 24
+    hours before the `start` of a time claim with a value: the verdict is `UNVERIFIED`, the
+    integrity status a secondary finding, and a `missing:` note names the record, the candidate
+    and the claim (B-100). Both only remove or lower a verdict.
     """
     target_scores = score_targets(board)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
@@ -954,6 +1053,7 @@ def derive_verdict(
         scores={t: s.score for t, s in target_scores.items()},
         ratios=likelihood_ratios(board),
         claims={c.id: c for c in claims},
+        partial=facts.partial_timelines,
     )
     conflict, conflict_note = _conflict(view)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)
@@ -979,6 +1079,7 @@ def derive_verdict(
             statuses[claim.id] = "UNVERIFIED"
     required = [c for c in claims if c.kind in _AUTHENTIC_CLAIM_KINDS]
     contradicted_ids = [c.id for c in claims if statuses[c.id] == "CONTRADICTED"]
+    earlier = _earlier_copies_shown(view, facts.timeline_copies)
 
     verdict: Verdict = "UNVERIFIED"
     confidence: Confidence = "none"
@@ -1004,6 +1105,7 @@ def derive_verdict(
         integrity == "AUTHENTIC_CAPTURE"
         and required  # without a context claim the context was never tested (ADR-0008)
         and all(statuses[c.id] == "SUPPORTED" for c in required)
+        and not earlier  # B-100: a cited timeline shows a copy older than a time claim
     ):
         verdict = "AUTHENTIC"
         deciding = list(authentic.uses)
@@ -1047,7 +1149,9 @@ def derive_verdict(
     notes.extend(_not_counted(view))
     if verdict == "UNVERIFIED":
         notes.extend(
-            _missing(view, conflict, errors, ai, manipulated, authentic, contradicted, supported)
+            _missing(
+                view, conflict, errors, ai, manipulated, authentic, contradicted, supported, earlier
+            )
         )
     return VerdictReport(
         verdict=verdict,

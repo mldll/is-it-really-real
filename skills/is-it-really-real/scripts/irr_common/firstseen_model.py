@@ -7,7 +7,9 @@ those bytes existed then. It is not when the picture was taken or first publishe
 candidate without it was not shown to be new.
 """
 
+from datetime import timedelta
 from typing import Annotated, Literal
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -20,6 +22,32 @@ ArchiveStatus = Literal["found", "none", "digest_mismatch", "unavailable"]
 # ADR-0016 section 2: the classes whose copies show the whole subject (`crop` only with
 # `covers_subject`); only these can be the earliest copy.
 EARLIEST_CLASSES: frozenset[str] = frozenset({"identical", "recompressed", "resized", "crop"})
+# ADR-0016 section 3 (walkthrough Q8): an archived copy is earlier than a time claim only when
+# archived more than this before the claim's `start` (`EARLIER_COPY`, and the B-100 board rule).
+EARLIER_COPY_MARGIN = timedelta(hours=24)
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def tie_url(url: str | None) -> str | None:
+    """`url` as the tie rule compares it (ADR-0023 section 3.6, B-107): the scheme lower-cased,
+    `http` read as `https`, a default port (80 for http, 443 for https) dropped; the rest
+    unchanged. `firstseen.py` and the `irr.firstseen/1` predicate both use it, so they agree on
+    which candidates are one copy listed twice. Two URLs equal here may still serve different
+    bytes; only the tie rule reads it."""
+    if url is None:
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:  # a malformed port or host: compared as written
+        return url
+    scheme = parts.scheme.lower()
+    netloc = parts.netloc
+    if port is not None and _DEFAULT_PORTS.get(scheme) == port:
+        netloc = netloc.rsplit(":", 1)[0]
+    if scheme == "http":
+        scheme = "https"
+    return urlunsplit((scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
 class TimelineCandidate(BaseModel):
