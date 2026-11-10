@@ -13,8 +13,9 @@ words are in the file, not that they are true or that the file is trustworthy.
 
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
+from urllib.parse import parse_qsl, unquote_plus, urlsplit
 
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import parse_json_bytes
@@ -26,6 +27,7 @@ __all__ = [
     "QUOTE_FILE_SUFFIXES",
     "check_quote_suffix",
     "normalize_text",
+    "quote_echoes_url",
     "quote_in_bytes",
     "quote_in_file",
     "quote_letters",
@@ -128,6 +130,41 @@ def _contains_words(haystack: str, needle: str) -> bool:
         if before_ok and after_ok:
             return True
         start = haystack.find(needle, start + 1)
+    return False
+
+
+def _url_parts(url: str) -> tuple[list[str], list[str]]:
+    """The query string and fragment of `url` as whole parts, and its query parameter values
+    and fragment as values: percent-decoded, `+` read as a space, normalised as quotes are."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return [], []
+    whole = [
+        normalize_text(unquote_plus(parts.query)),
+        normalize_text(unquote_plus(parts.fragment)),
+    ]
+    values = [normalize_text(value) for _, value in parse_qsl(parts.query, keep_blank_values=True)]
+    values.append(whole[1])
+    return [w for w in whole if w], [v for v in values if v]
+
+
+def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
+    """True when a `read` quote repeats what the requester put in a URL (ADR-0023 section 1.2,
+    B-089): the quote occurs in the query string or fragment of one of `urls`, or it contains
+    one of their query parameter values, or a fragment, of at least 8 letters or digits (an echo
+    quoted with the page's own words around it). Paths are not checked: news URLs repeat their
+    headline, which may be quoted. True says the words may be the requester's own, not that the
+    page did not also state them."""
+    needle = normalize_text(quote)
+    if not needle:
+        return False
+    for url in urls:
+        whole, values = _url_parts(url)
+        if any(needle in part for part in whole):
+            return True
+        if any(quote_letters(value) >= 8 and value in needle for value in values):
+            return True
     return False
 
 

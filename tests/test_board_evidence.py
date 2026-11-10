@@ -272,8 +272,10 @@ def test_family_and_file_path_are_stored_normalised(run: RunDir) -> None:
 
 def test_quote_on_another_kind_is_verified_too(run: RunDir) -> None:
     with pytest.raises(BadInputError):
-        add_evidence(load_board(run), run, spec(kind="inferred", quote="not in the file at all"))
-    _, result = add_evidence(load_board(run), run, spec(kind="inferred", strength=1.0))
+        add_evidence(load_board(run), run, spec(kind="inferred", quote="not in the file at all",
+                                                origin="agent"))  # fmt: skip
+    _, result = add_evidence(load_board(run), run, spec(kind="inferred", strength=1.0,
+                                                        origin="agent"))  # fmt: skip
     assert result.evidence.quote == QUOTE
 
 

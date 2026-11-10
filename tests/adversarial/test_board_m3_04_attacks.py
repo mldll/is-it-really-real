@@ -354,7 +354,8 @@ def test_firstseen_items_take_the_candidates_page_origin(env: Env) -> None:
 def test_one_candidate_through_match_and_firstseen_counts_once(env: Env) -> None:
     """Holds (section 5 grouping, B-065, ADR-0016 section 5): the same candidate cited on its
     match record, on its firstseen candidate entry and as the earliest copy, in every kind, is
-    one group (`schema:irr.match/1`, one origin): only the maximum counts."""
+    one group (`schema:irr.match/1`, one origin): only the maximum counts. An `observed` item on
+    it is the agent's own group (B-088), never a second site."""
     m = match_index(env.run, env.record, "a.jpg")
     add(env.run, file=env.record, pointer=f"/result/candidates/{m}", family="match")
     add(env.run, file=env.timeline, pointer=env.at("a.jpg"), strength=20.0)
@@ -367,8 +368,8 @@ def test_one_candidate_through_match_and_firstseen_counts_once(env: Env) -> None
             pointer=env.at("a.jpg"))  # fmt: skip
     assert violations(env.run) == []
     groups = score_targets(load_board(env.run))["C1"].groups
-    assert len(groups) == 1
-    assert score(env.run) == pytest.approx(math.log(20.0))
+    assert sorted(g.origin for g in groups) == ["agent", "domain:site-a.com"]
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
 
 
 def test_two_firstseen_records_of_one_match_count_once(env: Env) -> None:
@@ -414,6 +415,9 @@ def test_unresolved_firstseen_pointers_are_refused(env: Env, kind: str, where: s
         # M4-07: the schema declares no detector families, so the item is refused first.
         assert isinstance(caught.value, DetectorRuleError)
         assert caught.value.violation == "FAMILY_UNDECLARED", caught.value.message
+    elif kind == "observed":  # B-088: the agent's own item carries agent at any pointer
+        assert isinstance(caught.value, OriginRuleError)
+        assert caught.value.violation == "ORIGIN_MISMATCH", caught.value.message
     elif where != "out_of_range":
         assert isinstance(caught.value, OriginRuleError)
         assert caught.value.violation == "ORIGIN_UNRESOLVED", caught.value.message
@@ -458,12 +462,12 @@ def test_a_copied_or_edited_firstseen_record_gives_no_origin(env: Env) -> None:
     copy, or the record edited to name another page) resolves to nothing."""
     data = (env.run.path / env.timeline).read_bytes()
     (env.run.path / "timeline" / "copy.json").write_bytes(data)
-    refused(env.run, "ORIGIN_UNRESOLVED", kind="observed", family=None, strength=3.0,
+    refused(env.run, "ORIGIN_UNRESOLVED", kind="computed", family="wayback", strength=20.0,
             file="timeline/copy.json", pointer="/result/earliest")  # fmt: skip
     edited = data.replace(b"www.site-a.com/story", b"www.bbc.co.uk/story")
     assert edited != data
     (env.run.path / env.timeline).write_bytes(edited)
-    refused(env.run, "ORIGIN_UNRESOLVED", kind="observed", family=None, strength=3.0,
+    refused(env.run, "ORIGIN_UNRESOLVED", kind="computed", family="wayback", strength=20.0,
             file=env.timeline, pointer="/result/earliest", origin="domain:bbc.co.uk")  # fmt: skip
 
 
@@ -687,8 +691,8 @@ def test_the_earliest_copy_carries_its_own_pages_statements_only(
 
 def test_a_firstseen_candidate_and_its_fetch_item_count_once(env: Env) -> None:
     """Holds since ADR-0018 (B-097; section 5 grouping, B-065): b.jpg cited as `computed` on
-    its firstseen entry and as `observed` on the page item it came from is one group (fetch
-    items count in the `irr.match/1` group), so only ln 20 counts."""
+    its firstseen entry and as `observed` on the page item it came from: the site counts once
+    (ln 20); the observed item is the agent's own group (B-088, ln 3)."""
     add(env.run, file=env.timeline, pointer=env.at("b.jpg"), strength=20.0)
     items = json.loads((env.run.path / env.fetch).read_text(encoding="utf-8"))["result"]["items"]
     index = next(i for i, it in enumerate(items)
@@ -696,7 +700,7 @@ def test_a_firstseen_candidate_and_its_fetch_item_count_once(env: Env) -> None:
     add(env.run, kind="observed", family=None, strength=3.0, file=env.fetch,
         pointer=f"/result/items/{index}")  # fmt: skip
     assert violations(env.run) == []
-    assert score(env.run) == pytest.approx(math.log(20.0))
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
 
 
 @pytest.mark.xfail(

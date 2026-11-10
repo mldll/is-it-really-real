@@ -430,7 +430,7 @@ def test_check_reports_detector_only_when_a_registration_changes(run: RunDir) ->
     register_origin(DETECTOR_ONLY, "subject")
     register_families(DETECTOR_ONLY, ["watermark"])
     write_test_output(run, "out/d.json", {"label": "x"}, schema=DETECTOR_ONLY)
-    add(run, kind="observed", file="out/d.json", strength=2.0)
+    add(run, kind="observed", file="out/d.json", strength=2.0, origin="agent")  # B-088
     assert codes(run) == {}
     register_families(DETECTOR_ONLY, [])
     register_detector_families(DETECTOR_ONLY, ["ai-detector:*"])

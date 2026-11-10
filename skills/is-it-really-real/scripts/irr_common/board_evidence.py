@@ -18,6 +18,7 @@ import os
 import re
 import stat
 import unicodedata
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -65,9 +66,21 @@ from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
 from irr_common.origin import domain_origin, normalize_origin
-from irr_common.outputs import BOARD_SCHEMA_PREFIXES, fetched_file, recorded_output
+from irr_common.outputs import (
+    BOARD_SCHEMA_PREFIXES,
+    FETCH_SCHEMA,
+    fetched_file,
+    recorded_output,
+    redirect_finals,
+)
 from irr_common.rundir import PathOutsideRunError, RunDir
-from irr_common.textnorm import MAX_TEXT_BYTES, check_quote_suffix, quote_in_bytes, quote_letters
+from irr_common.textnorm import (
+    MAX_TEXT_BYTES,
+    check_quote_suffix,
+    quote_echoes_url,
+    quote_in_bytes,
+    quote_letters,
+)
 
 __all__ = [
     "KIND_CAPS",
@@ -572,18 +585,22 @@ def required_origin(
     data: bytes | None,
     schema: str | None,
     pointer: str | None,
+    quote: str | None = None,
 ) -> str | None:
     """The origin an item citing this file must carry, or None when the agent chooses it
     (ADR-0015 sections 2-4; EVIDENCE-RULES sections 3 and 5).
 
     First the `read` rule: a `read` item cites a fetched `.txt` (`outputs.fetched_file`) or a
     recorded `.json` output of this run whose schema `board_gates.read_citable` allows, else
-    `READ_NOT_FETCHED`. Then, in this order: a schema's declared origin; a schema's origin
-    resolver, applied to the object at `pointer` of a recorded output of this run (an unrecorded
-    envelope, or a pointer it does not resolve, is `ORIGIN_UNRESOLVED`); for a fetched file,
-    `domain:` of its fetch item's final URL (`ORIGIN_UNRESOLVED` without a registrable domain);
-    for a `detector` item citing a file that is not an envelope under one of the subject paths
-    (`board_gates.SUBJECT_SIDE_PATHS`), `subject`; for `observed` and `inferred` items, `agent`.
+    `READ_NOT_FETCHED`; a `quote` that echoes the fetch item's requested or final URL
+    (`textnorm.quote_echoes_url`, B-089) is `READ_NOT_FETCHED` too. Then, in this order: `agent`
+    for `observed` and `inferred` items, whatever they cite (B-088, ADR-0023 section 1.1); a
+    schema's declared origin; a schema's origin resolver, applied to the object at `pointer` of a
+    recorded output of this run (an unrecorded envelope, or a pointer it does not resolve, is
+    `ORIGIN_UNRESOLVED`); for a fetched file, `domain:` of its fetch item's final URL
+    (`ORIGIN_UNRESOLVED` without a registrable domain; a Wayback capture gives the archived
+    URL's domain, B-090); for a `detector` item citing a file that is not an envelope under one
+    of the subject paths (`board_gates.SUBJECT_SIDE_PATHS`), `subject`.
     A `read` item quoting a production schema with neither a declared origin nor a resolver is
     `READ_NOT_FETCHED` (B-094). Raises OriginRuleError, or BadInputError for
     malformed fetch outputs. The origin says where the information comes from, not that it is
@@ -598,6 +615,18 @@ def required_origin(
                 "recorded irr.fetch/1 output of this run",
                 hint="fetch the page with fetch.py and quote its .txt; a text that was not "
                 "fetched can be cited as inferred",
+                violation="READ_NOT_FETCHED",
+            )
+        if (
+            fetched is not None
+            and quote is not None
+            and quote_echoes_url(quote, (*fetched.requested_urls, fetched.final_url))
+        ):  # B-089: the requester's own words echoed by the page (ADR-0023 section 1.2)
+            raise OriginRuleError(
+                f"read evidence cannot quote {canonical}: the quote is part of the URL that was "
+                "requested",
+                hint="a page that repeats its query or fragment (a search or error page) gives "
+                "the requester's words, not the site's; quote what the page itself states",
                 violation="READ_NOT_FETCHED",
             )
         if suffix == ".json":
@@ -629,6 +658,8 @@ def required_origin(
             raise OriginRuleError(
                 f"read evidence cannot quote {canonical}", violation="READ_NOT_FETCHED"
             )
+    if kind in ("observed", "inferred"):
+        return "agent"  # B-088: the agent's own items, whatever file they cite (ADR-0023 1.1)
     declared = declared_origin(schema) if schema is not None else None
     if declared is not None:
         return declared
@@ -658,8 +689,6 @@ def required_origin(
         return origin
     if kind == "detector" and schema is None and subject_side_group(canonical) is not None:
         return "subject"  # step 4: a file the run holds about the subject (ADR-0021 section 2)
-    if kind in ("observed", "inferred"):
-        return "agent"
     return None
 
 
@@ -718,6 +747,27 @@ def check_merge_source(
             f"{canonical} at {pointer} ({schema}) does not link {from_} and {into}",
             hint="cite a fetch item whose requested URL is on one origin and whose final URL "
             "is on the other",
+        )
+    if schema == FETCH_SCHEMA:
+        _check_not_a_hub(run, document, pointer)
+
+
+def _check_not_a_hub(run: RunDir, document: Mapping[str, object], pointer: str) -> None:
+    """B-091 (ADR-0023 section 1.7): a fetch redirect links nothing when its requested domain
+    redirects to more than one other registrable domain across the run's recorded `irr.fetch/1`
+    outputs (a link shortener, an aggregator, an open redirect). Raises MergeSourceError."""
+    item = resolve_pointer(document, pointer)
+    requested = domain_origin(item.get("requested_url")) if isinstance(item, Mapping) else None
+    if requested is None:
+        return
+    finals = redirect_finals(run, requested)
+    if len(finals) > 1:
+        names = ", ".join(sorted(finals)[:5])
+        raise MergeSourceError(
+            f"{requested} is a redirect hub: it redirects to {len(finals)} sites ({names}); its "
+            "redirects merge nothing",
+            hint="a link shortener or aggregator serves many sites; keep their origins apart "
+            "(an earlier merge through it needs a new run)",
         )
 
 
@@ -854,6 +904,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         data=data,
         schema=cited_schema,
         pointer=spec.pointer,
+        quote=spec.quote,
     )
     origin = typed_origin if typed_origin is not None else expected
     if origin is None:

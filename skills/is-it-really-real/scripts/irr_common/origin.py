@@ -27,7 +27,14 @@ import tldextract
 
 from irr_common.cli import BadInputError
 
-__all__ = ["ORIGIN_FORMS", "check_origin", "domain_origin", "extractor", "normalize_origin"]
+__all__ = [
+    "ORIGIN_FORMS",
+    "archived_url",
+    "check_origin",
+    "domain_origin",
+    "extractor",
+    "normalize_origin",
+]
 
 ORIGIN_FORMS = (
     "subject",
@@ -164,17 +171,34 @@ def check_origin(value: str) -> str:
     return value
 
 
+# A Wayback Machine capture: /web/<timestamp of 1-14 digits><suffix such as id_ or im_>/<URL>.
+_WAYBACK_RE = re.compile(
+    r"^https?://web\.archive\.org/web/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE
+)
+
+
+def archived_url(url: str) -> str | None:
+    """The original URL of a Wayback Machine capture URL (with or without its scheme), or None
+    for any other URL, the archive's own pages (help, search, calendars) included."""
+    found = _WAYBACK_RE.match(url)
+    return None if found is None else found.group("archived")
+
+
 def domain_origin(url: object) -> str | None:
     """The origin `domain:<registrable domain>` of a recorded URL, or None when `url` is not a
     string or has no registrable domain (an IP address, a local name, a bare public suffix).
 
     Used for origins the board derives from recorded final URLs (ADR-0015 section 3). The key
-    names the site that served a copy, not the original author: a page from the Wayback Machine
-    is `domain:archive.org`, and two accounts on one platform are one origin.
+    names the site that published a copy, not the original author: a Wayback Machine capture
+    (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`) is the archived URL's domain, since
+    the archive recorded the publisher's page and did not publish it (B-090, ADR-0023 section
+    1.5); the archive's own pages stay `domain:archive.org`. Two accounts on one platform are one
+    origin.
     """
     if not isinstance(url, str) or not url:
         return None
+    archived = archived_url(url)
     try:
-        return f"domain:{_registrable_domain(url)}"
+        return f"domain:{_registrable_domain(archived if archived is not None else url)}"
     except ValueError:
         return None

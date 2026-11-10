@@ -273,6 +273,9 @@ def test_unresolved_pointers_are_refused_for_every_kind(env: Env, kind: str, whe
         # M4-07: the schema declares no detector families, so the item is refused first.
         assert isinstance(caught.value, DetectorRuleError)
         assert caught.value.violation == "FAMILY_UNDECLARED", caught.value.message
+    elif kind == "observed":  # B-088: the agent's own item carries agent at any pointer
+        assert isinstance(caught.value, OriginRuleError)
+        assert caught.value.violation == "ORIGIN_MISMATCH", caught.value.message
     elif where != "out_of_range":
         assert isinstance(caught.value, OriginRuleError)
         assert caught.value.violation == "ORIGIN_UNRESOLVED", caught.value.message
@@ -323,12 +326,12 @@ def test_a_copied_or_edited_match_record_gives_no_origin(env: Env) -> None:
     under another name, or the record edited to name another page) resolves to nothing."""
     data = (env.run.path / env.record).read_bytes()
     (env.run.path / "match" / "copy.json").write_bytes(data)
-    refused(env.run, "ORIGIN_UNRESOLVED", kind="observed", family=None, strength=3.0,
+    refused(env.run, "ORIGIN_UNRESOLVED", kind="computed", family="match", strength=20.0,
             file="match/copy.json", pointer=env.at("a.jpg"))  # fmt: skip
     edited = data.replace(b"www.site-a.com/story", b"www.bbc.co.uk/story")
     assert edited != data
     (env.run.path / env.record).write_bytes(edited)
-    refused(env.run, "ORIGIN_UNRESOLVED", kind="observed", family=None, strength=3.0,
+    refused(env.run, "ORIGIN_UNRESOLVED", kind="computed", family="match", strength=20.0,
             file=env.record, pointer=env.at("a.jpg"), origin="domain:bbc.co.uk")  # fmt: skip
 
 
@@ -410,17 +413,18 @@ def test_a_copied_match_record_cannot_carry_a_merge(env: Env) -> None:
 
 
 def test_one_site_counts_once_in_the_match_group(env: Env) -> None:
-    """Holds (section 5 grouping, I3): items on one candidate in two match records, and an
-    `observed` item on it, form one group (`schema:irr.match/1`, one origin)."""
+    """Holds (section 5 grouping, I3): items on one candidate in two match records form one
+    group (`schema:irr.match/1`, one origin); an `observed` item on it is the agent's own
+    (B-088), one more group of origin `agent`, never a second site."""
     second = run_match(env.run, env.fetch, out="match/again.json")
     add(env.run, file=env.record, pointer=env.at("a.jpg"), strength=8.0)
     add(env.run, file=second, pointer=pointer_of(env.run, second, "a.jpg"), strength=20.0)
     add(env.run, kind="observed", family=None, strength=3.0, file=env.record,
         pointer=env.at("a.jpg"))  # fmt: skip
     assert violations(env.run) == []
-    assert score(env.run) == pytest.approx(math.log(20.0))
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
     groups = score_targets(load_board(env.run))["C1"].groups
-    assert len(groups) == 1
+    assert sorted(g.origin for g in groups) == ["agent", "domain:site-a.com"]
 
 
 def test_merged_sites_count_once(env: Env) -> None:
@@ -437,8 +441,8 @@ def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> No
     """Holds since ADR-0018 (B-097; section 5 grouping, B-065: one candidate cited through
     several schemas counts once): the candidate a.jpg is cited as `computed` on its match record
     and as `observed` on the fetch item it came from (its image item, which now takes its page's
-    origin, or its page item). Fetch items count in the `irr.match/1` group, so the two items
-    are one group and only the stronger counts."""
+    origin, or its page item). Since B-088 the observed item carries `agent`, so the site's
+    origin still counts once (the candidate's), next to the agent's own group."""
     add(env.run, file=env.record, pointer=env.at("a.jpg"), strength=20.0)
     items = json.loads((env.run.path / env.fetch).read_text(encoding="utf-8"))["result"]["items"]
     index = next(
@@ -449,7 +453,9 @@ def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> No
     add(env.run, kind="observed", family=None, strength=3.0, file=env.fetch,
         pointer=f"/result/items/{index}")  # fmt: skip
     assert violations(env.run) == []
-    assert score(env.run) == pytest.approx(math.log(20.0))
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
+    groups = score_targets(load_board(env.run))["C1"].groups
+    assert sorted(g.origin for g in groups) == ["agent", "domain:site-a.com"]
 
 
 def test_a_fetched_image_takes_its_candidates_page_origin_only_from_that_page() -> None:

@@ -43,7 +43,7 @@ not that the claim or hypothesis holds: statuses also need the scores (section 8
 import hashlib
 import importlib
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -654,19 +654,32 @@ def evaluate_gate_bytes(
     predicates = _predicates(schema)
     if not predicates or not _in_result(evidence.pointer):
         return _NO_TAGS
+    untraced: str | None = None
     if document["run_id"] != board.run_id:
-        return GateEvaluation(
-            frozenset(),
-            notes=(f"{evidence.id}: {file} is the output of another run; no gate tags",),
+        untraced = f"{evidence.id}: {file} is the output of another run; no gate tags"
+    elif untraced_reason(run, board, file, hashlib.sha256(data).hexdigest(), schema) is not None:
+        untraced = (
+            f"{evidence.id}: {file} is not a recorded output of this run that traces to the "
+            "subject; no gate tags"
         )
-    if untraced_reason(run, board, file, hashlib.sha256(data).hexdigest(), schema) is not None:
-        return GateEvaluation(
-            frozenset(),
-            notes=(
-                f"{evidence.id}: {file} is not a recorded output of this run that traces to the "
-                "subject; no gate tags",
-            ),
-        )
+    evaluation = _run_predicates(data, document, schema, predicates, evidence, board)
+    if untraced is None:
+        return evaluation
+    # B-093 (ADR-0023): the predicates still run on an untraced envelope, only to detect a
+    # failure; its tags stay empty, so a re-run upstream cannot hide a predicate error.
+    return GateEvaluation(frozenset(), evaluation.warnings, notes=(untraced,))
+
+
+def _run_predicates(
+    data: bytes,
+    document: Mapping[str, Any],
+    schema: str,
+    predicates: Sequence[GatePredicate],
+    evidence: Evidence,
+    board: Board,
+) -> GateEvaluation:
+    """The tags of `predicates` on `document` at the item's pointer, or a warning per failure."""
+    file = evidence.file
     try:
         target_object = (
             document["result"]
