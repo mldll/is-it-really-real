@@ -20,7 +20,7 @@ from urllib.parse import parse_qsl, unquote_plus, urlsplit
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import parse_json_bytes
 from irr_common.jsonpointer import PointerError, resolve_pointer
-from irr_common.untrusted import INVISIBLE_CHARS
+from irr_common.untrusted import INVISIBLE_CHARS, strip_invisible
 
 __all__ = [
     "MAX_TEXT_BYTES",
@@ -135,16 +135,19 @@ def _contains_words(haystack: str, needle: str) -> bool:
 
 def _url_parts(url: str) -> tuple[list[str], list[str]]:
     """The query string and fragment of `url` as whole parts, and its query parameter values
-    and fragment as values: percent-decoded, `+` read as a space, normalised as quotes are."""
+    and fragment as values: percent-decoded, `+` read as a space, invisible characters removed
+    (as `fetch.py` removes them from a page's text, so one hidden inside a query word cannot hide
+    the echo), normalised as quotes are."""
     try:
         parts = urlsplit(url)
     except ValueError:
         return [], []
-    whole = [
-        normalize_text(unquote_plus(parts.query)),
-        normalize_text(unquote_plus(parts.fragment)),
-    ]
-    values = [normalize_text(value) for _, value in parse_qsl(parts.query, keep_blank_values=True)]
+
+    def clean(text: str) -> str:
+        return normalize_text(strip_invisible(unquote_plus(text)))
+
+    whole = [clean(parts.query), clean(parts.fragment)]
+    values = [clean(value) for _, value in parse_qsl(parts.query, keep_blank_values=True)]
     values.append(whole[1])
     return [w for w in whole if w], [v for v in values if v]
 

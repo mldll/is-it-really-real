@@ -171,17 +171,40 @@ def check_origin(value: str) -> str:
     return value
 
 
-# A Wayback Machine capture: /web/<timestamp of 1-14 digits><suffix such as id_ or im_>/<URL>.
-_WAYBACK_RE = re.compile(
-    r"^https?://web\.archive\.org/web/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE
-)
+# A Wayback Machine capture path: /web/<timestamp of 1-14 digits><suffix such as id_>/<URL>.
+_WAYBACK_PATH_RE = re.compile(r"^/web/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE)
+_WAYBACK_HOST = "web.archive.org"
+_MAX_NESTING = 8
+
+
+def _capture(url: str) -> str | None:
+    """The archived URL of one capture URL (any user info, port or trailing dot on the host;
+    an archived URL without a scheme is read as https), or None."""
+    try:
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+        host = (parts.hostname or "").rstrip(".").lower()
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or host != _WAYBACK_HOST:
+        return None
+    rest = parts.path + (f"?{parts.query}" if parts.query else "")
+    found = _WAYBACK_PATH_RE.match(rest)
+    return None if found is None else found.group("archived")
 
 
 def archived_url(url: str) -> str | None:
-    """The original URL of a Wayback Machine capture URL (with or without its scheme), or None
-    for any other URL, the archive's own pages (help, search, calendars) included."""
-    found = _WAYBACK_RE.match(url)
-    return None if found is None else found.group("archived")
+    """The original URL of a Wayback Machine capture URL, or None for any other URL, the
+    archive's own pages (help, search, calendars) included. A capture of a capture is unwrapped;
+    the archived URL may lack its scheme."""
+    if "://" not in url:
+        return None
+    found = None
+    for _ in range(_MAX_NESTING):
+        inner = _capture(url)
+        if inner is None:
+            break
+        found = url = inner
+    return found
 
 
 def domain_origin(url: object) -> str | None:

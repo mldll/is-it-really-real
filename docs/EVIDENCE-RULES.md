@@ -132,7 +132,8 @@ A quote of a fetched page that repeats the requester's own words is refused too
 B-089): the quote occurs in the query string or fragment of the fetch item's requested or final
 URL, or it contains one of their query parameter values, or a fragment, of at least 8 letters or
 digits (an echo quoted with the page's own words around it). The URL part is percent-decoded,
-`+` read as a space, then normalised as quotes are. Paths are not checked: news URLs repeat
+`+` read as a space, stripped of invisible characters (as a page's text is), then normalised as
+quotes are. Paths are not checked: news URLs repeat
 their headline, which may be quoted. Remaining gap, stated: a page that answers 200 for a
 missing path and repeats the path.
 
@@ -197,7 +198,9 @@ value.
      platforms count as one origin per registrable domain (`domain:x.com`), never per account.
      A Wayback Machine capture (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`) is the
      archived URL's domain: the archive recorded the publisher's page, it did not publish it
-     (ADR-0023 section 1.5, B-090); the archive's own pages stay `domain:archive.org`. Copies on
+     (ADR-0023 section 1.5, B-090; any user info, port or trailing dot on the archive's host,
+     and a capture of a capture, read the same); the archive's own pages stay
+     `domain:archive.org`. Copies on
      two sites dated by one archive are two origins (B-130). A fetched picture
      (`pages/images/...`) whose bytes are a candidate's picture with a page origin in any
      recorded fetch output of the run takes that page origin, so one picture counts once

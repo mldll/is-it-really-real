@@ -196,6 +196,14 @@ The earliest-copy and edit tags (M4-13), matching and keyframes (M4-12), B-092.
 - **Redirect fixtures**: the scoring fixture redirected `c.com` to two sites, a hub under B-091;
   it now chains `b -> a`, `c -> b`, `a -> c`. The invariant generator drops merges whose
   requested domain would redirect to two sites.
+- **Evidence-auditor (AC13).** Two attacks succeeded and are fixed: an invisible character
+  percent-encoded inside a query word hid the echo (the URL parts now drop invisible
+  characters, as `fetch.py` drops them from a page's text), and Wayback captures spelled with
+  user info, a trailing dot on the host, or a capture of a capture were not read as the archived
+  site (`origin.archived_url` now parses the host and unwraps nested captures). Five questions
+  became strict xfails in `tests/adversarial/test_board_m4_11_attacks.py` and backlog items
+  B-158 to B-162 [ARCH] (partial echoes, echoes outside the recorded query, other web
+  archives, one open redirect, `same_domain` on shared hosts).
 - **AC11**: an older board's items whose derived origin changed (an `observed` item with a
   page's domain, a Wayback copy as `archive.org`, a row of a candidate without a basis) are
   `ORIGIN_MISMATCH` in `check`; the remedy is a new run (stated in the PR).
@@ -213,6 +221,7 @@ merge links need one keyframe and intersecting crops (B-098). The nine strict xf
 
 ## Follow-ups
 
+- B-158 to B-162 [ARCH] (evidence-auditor questions, backlog).
 - M4-13 reads `keyframe`, `mirrored` and `page_image_index` from firstseen records (copied here).
 - B-089's remaining gap (a page answering 200 for a missing path that repeats the path) and
   B-096's (`ORIGIN_AI` still read from a page without a basis) stay as stated in ADR-0023.
