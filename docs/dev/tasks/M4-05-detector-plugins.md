@@ -1,6 +1,6 @@
 # M4-05: Optional detector plugin interface (capped, off by default)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-04
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (section 7),
@@ -149,6 +149,15 @@ calibrating plugin scores (M4-06 measures one plugin if the maintainer picks one
   item takes `subject`. The test checks both.
 
 ## Outcome
+
+`aigen.py --detector MANIFEST` (repeatable, at most 8) runs local plugins described in
+`irr.detector-plugin/1` manifests on metadata-free PNG copies (`irr_common/media.py`
+`png_without_metadata`) and writes `aigen/detectors-<sha8>.json` (`irr.detectors/1`); the runner is
+`irr_common/detectors.py`, the models are in `irr_common/aigen_model.py`, the board declarations in
+`irr_common/gates/detectors.py`, the plugin guide in `references/detector-plugins.md`. Deviation:
+manifests are copied into the run (`aigen/plugin-input/manifest-<sha8>.json`) so the record's
+inputs are run-relative; tests in `tests/test_detectors.py` and
+`tests/adversarial/test_detectors_m4_05_attacks.py` (the evidence audit: holds).
 
 ## Follow-ups
 

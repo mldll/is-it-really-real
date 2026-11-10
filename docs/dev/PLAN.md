@@ -73,7 +73,7 @@ Task specs and runbooks: `git show ed1fba2:docs/dev/tasks/` and
 - [x] M4-02 JPEG double-compression analysis
 - [x] M4-03 Copy-move detection
 - [x] M4-04 `aigen.py`: open generator watermarks (`WATERMARK_AI`)
-- [ ] M4-05 Optional detector plugin interface (capped, off by default)
+- [x] M4-05 Optional detector plugin interface (capped, off by default)
 - [ ] M4-08 Intake: retired and composite source types, malformed action templates
 - [ ] M4-09 `fetch.py`: robots answers in the replay cache, lazy-loaded page pictures
 - [x] M4-10 [ARCH] Provenance rule questions carried over from M3
