@@ -1,6 +1,6 @@
 # M4-08: Intake: retired and composite source types, malformed action templates
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M4-00 (ADR-0022 accepted)
 - Read first: `docs/decisions/0022-intake-source-type-and-template-revisions.md`,
@@ -122,6 +122,13 @@ as today and stay unlisted), the interim trust list (B-087), other C2PA reader q
     predicate now requires); no test body changed for it.
 
 ## Outcome
+
+`data/c2pa/source-types.json` version 2 (ADR-0022 sets, `known_other` with IPTC-quoted `notes`);
+`c2pa_trust` reads it per file state and gives its hash (`source_types_sha256`,
+`source_type_snapshot`); `c2pa_read._actions` refuses templates without a string `action` and,
+beyond the spec (audit), malformed `actions`/`templates` containers; `intake.py` records
+`tools.source_types_sha256` and names `known_other` terms in `intake.md`; the intake predicate
+gives no tags without the installed hash. Rules in EVIDENCE-RULES section 7 and `data/c2pa/README.md`.
 
 ## Follow-ups
 
