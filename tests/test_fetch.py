@@ -708,3 +708,16 @@ def test_page_image_urls_order_and_cap() -> None:
     ]
     assert len(urls) == MAX_IMAGE_URLS == 50
     assert more is True
+
+
+def test_base_href_is_not_read_for_any_picture_address(run: RunDir, tmp_path: Path) -> None:
+    body = '<img src="s.jpg"><img srcset="w.jpg 2x"><img data-src="d.jpg">'
+    site = Site(
+        {"https://example.org/a/p": html(body, '<base href="https://other.example.net/x/">')}
+    )
+    result, _ = do_fetch(run, site.client(tmp_path), ["https://example.org/a/p"])
+    assert item_for(result, "https://example.org/a/p").image_urls == [
+        "https://example.org/a/s.jpg",
+        "https://example.org/a/w.jpg",
+        "https://example.org/a/d.jpg",
+    ]

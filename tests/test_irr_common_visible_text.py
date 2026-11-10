@@ -163,6 +163,8 @@ def test_srcset_and_lazy_pictures_are_collected_after_src() -> None:
         ("a 1e1x, b 2x", "a"),
         ("a " + "9" * 5000 + "w, b 2w", "b"),  # an overlong width is invalid, not an error
         ("a 1e999x, b 2x", "b"),
+        ("a +1x, b 0.5x", "b"),  # no leading + (HTML valid floating-point number)
+        ("a 1.x, b 0.5x", "b"),  # no trailing .
         ("a (min-width: 2px, x) 3x, b 2x", "b"),  # a comma inside parentheses does not split
     ],
 )
@@ -186,3 +188,12 @@ def test_lazy_attributes_in_their_order_per_image() -> None:
 def test_source_srcset_in_nested_picture_markup() -> None:
     page = '<picture><div><source srcset="p 1x, q 3x"></div></picture><source srcset="r">'
     assert parse_page(page).srcset_images == ["q"]
+
+
+def test_a_long_non_matching_descriptor_is_parsed_quickly() -> None:
+    import time
+
+    hostile = ", ".join(f"a{i} " + "9" * 40_000 + "!x" for i in range(5)) + ", b 2x"
+    start = time.monotonic()
+    assert parse_page(f'<img srcset="{hostile}">').srcset_images == ["b"]
+    assert time.monotonic() - start < 2.0

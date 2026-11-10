@@ -347,7 +347,8 @@ class HttpClient:
         410, and returns a 429 that persists after the retries instead of raising
         UnavailableError (so it is cached too). It is for a caller to whom any 4xx answer is a
         final answer (`robots.txt`, RFC 9309 section 2.3.1.3); a 4xx answer still proves only
-        what the server sent at that time.
+        what the server sent at that time. The flag is not part of the cache key: a later plain
+        `get` of the same URL within `ttl_s` gets the cached 4xx answer too.
         """
         if params:
             url = str(httpx.URL(url).copy_merge_params(dict(params)))

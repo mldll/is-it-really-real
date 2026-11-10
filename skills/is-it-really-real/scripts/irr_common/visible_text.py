@@ -76,7 +76,9 @@ MAX_JSONLD_CHARS = 200_000
 LAZY_ATTRS = ("data-src", "data-lazy-src", "data-original")
 _SRCSET_SPACE = " \t\n\r\f"
 _WIDTH = re.compile(r"^[0-9]{1,15}$")  # bounded: int() refuses very long digit strings
-_DENSITY = re.compile(r"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
+# The HTML "valid floating-point number"; unambiguous, so a long non-match fails in linear time.
+_DENSITY = re.compile(r"^-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
+MAX_DESCRIPTOR_CHARS = 32  # longer descriptors are invalid without being matched
 _ZERO = re.compile(r"^[+-]?0*(?:\.0*)?(?:px|em|rem|pt|%|vw|vh)?$")
 
 
@@ -147,6 +149,8 @@ def _descriptors(tokens: list[str]) -> tuple[int | None, float | None] | None:
     density: float | None = None
     height = False
     for token in tokens:
+        if len(token) > MAX_DESCRIPTOR_CHARS:
+            return None
         number, kind = token[:-1], token[-1:]
         if kind == "w" and width is None and density is None and _WIDTH.match(number):
             width = int(number)

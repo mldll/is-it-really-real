@@ -82,7 +82,13 @@ offline run.
   it), descriptors run to the next comma outside parentheses, and a candidate with an
   unknown, repeated, non-positive or conflicting descriptor (or `h` without `w`) is dropped
   rather than read as `1x`. Widths over 15 digits are invalid (Python's `int` refuses very
-  long digit strings). `<source srcset>` counts only inside an open `<picture>`.
+  long digit strings). `x` values follow the HTML "valid floating-point number" (no leading
+  `+`, no trailing `.`) with an unambiguous pattern, and a descriptor over 32 characters is
+  invalid without being matched: the reviewer measured 26 s for one 40,000-digit descriptor
+  under the first, ambiguous pattern (quadratic backtracking on an untrusted page).
+  `<source srcset>` counts only inside an open `<picture>`.
+- **Cache key.** `cache_client_errors` is not part of the cache key: a plain `get` of a
+  `robots.txt` URL within 24 h of a robots check gets its cached 4xx too (stated in `get`).
 
 ## Outcome
 
