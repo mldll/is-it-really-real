@@ -118,6 +118,33 @@ calibrating plugin scores (M4-06 measures one plugin if the maintainer picks one
 
 ## Decisions
 
+- **Manifest copies in the run.** A manifest usually lives outside the run, and `InputRef`
+  paths are run-relative, so each manifest's bytes are copied to
+  `aigen/plugin-input/manifest-<sha8>.json` and the record's `inputs` and `params.detectors`
+  name the copies (as `revsearch.py` copies an imported result list). The manifest's own path is
+  not recorded (it may hold a home directory name). Under `aigen/plugin-input/`, `--out` cannot
+  overwrite them, and a `detector` item citing one takes origin `subject` and target
+  `H:ai_generated`, like the picture copies.
+- **The picture copy** is decoded as displayed (`open_image`, EXIF orientation applied), RGB at
+  full size, transparency on white, as `reencode_without_metadata` does; a detector is trained
+  on upright pictures. `png_without_metadata` uses PNG compression level 6, no metadata chunks.
+- **Limits not in the spec:** at most 8 `--detector` manifests (exit 2; SCRIPT-CONTRACT
+  section 9); `argv` 2-64 elements of 1-4096 characters without NUL, `{image}` not the program;
+  manifest `version` 1-40 of `[A-Za-z0-9._+-]` starting with a letter or digit; `network` must
+  be the JSON boolean (`0` is refused); `timeout_s` a whole number (strict).
+- **Plugin output:** the object may hold only `score`, `label` and `version` (another key is
+  "another shape", `failed`); `version` has the same 40-character bound as `label`; both are
+  stored as untrusted text with hidden characters removed (empty afterwards: not stored). A
+  failure reason never quotes what the plugin printed. A program that cannot start after it was
+  found (`OSError`) is `failed` ("could not start"), not exit 3.
+- **Order of checks:** all manifests (exit 2), then all programs (exit 3), before OpenCV, the
+  subject and anything is written. `--out` may not name `aigen/detectors-<sha8>.json` (exit 4).
+- **Writing order:** the `irr.aigen/1` record first (unchanged, `params` still only `file`),
+  then the copies, the plugin runs and the `irr.detectors/1` record.
+- **AC6, typed origin on the copy:** the board (M4-07) refuses a typed origin on a file under
+  `aigen/plugin-input/` (`ORIGIN_MISMATCH`) rather than replacing it; without `--origin` the
+  item takes `subject`. The test checks both.
+
 ## Outcome
 
 ## Follow-ups

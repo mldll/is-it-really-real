@@ -61,6 +61,10 @@ definition, `write_output` and the board store for `board.json` to call it).
 ```
 
 - `schema` is `irr.<script>/<major>`. Bump the major version on breaking changes to `result`.
+  Two scripts write a schema named after what it holds rather than after themselves:
+  `browsersearch.py` writes `irr.revsearch/1` (the candidate list `fetch.py` reads), and
+  `aigen.py` also writes `irr.detectors/1` (detector plugin results, a separate envelope so no
+  plugin score can be cited as `computed`, ADR-0021 section 7).
 - `result` is a pydantic model defined next to the script logic. Its JSON schema can be exported
   for tests.
 - `network.requests` lists every request: method, URL, status, from_cache, bytes, sha256 of body

@@ -1,11 +1,17 @@
-"""Result models of `aigen.py` (`irr.aigen/1`, task M4-04; ADR-0021 sections 1, 2 and 6) and the
-watermark rule table (`data/ai-watermarks.json`, `irr.ai-watermarks/1`).
+"""Result models of `aigen.py` (`irr.aigen/1`, task M4-04; ADR-0021 sections 1, 2 and 6), the
+watermark rule table (`data/ai-watermarks.json`, `irr.ai-watermarks/1`), and the detector plugin
+manifest (`irr.detector-plugin/1`) and results (`irr.detectors/1`, task M4-05; ADR-0021 section 7).
 
 Pydantic and `irr_common.envelope` only, so `board.py` loads them through the predicate without
 numpy, OpenCV or Pillow. A watermark check records the bits the U channel carries by the open
 `dwtDct` rule and their distance to one known payload: a match says the picture carries that
 payload (anyone can embed it in any picture with the open encoder); no match says nothing about
 whether the picture is real, since recompression, resizing and most generators leave none.
+
+A detector plugin's score is what a program the person installed printed for a metadata-free
+copy of the picture: its own reading, uncalibrated by the skill, of how likely the picture is
+generated. It is capped `detector` evidence for `H:ai_generated` only; a low score says nothing
+about whether the picture is real.
 """
 
 import hashlib
@@ -13,11 +19,13 @@ import json
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex
+from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex, UntrustedText
 
 SCHEMA = "irr.aigen/1"
+DETECTORS_SCHEMA = "irr.detectors/1"
+PLUGIN_SCHEMA = "irr.detector-plugin/1"
 RULES_SCHEMA = "irr.ai-watermarks/1"
 RULES_PATH = Path(__file__).resolve().parents[2] / "data" / "ai-watermarks.json"
 MAX_PICTURES = 64  # a video's keyframes at most (keyframes.py caps them lower)
@@ -27,6 +35,10 @@ BITS = r"^[01]{8,256}$"
 NOTE = (
     "no watermark found says nothing about whether the picture is real: recompression, "
     "resizing and most generators leave none"
+)
+DETECTOR_NOTE = (
+    "a plugin score is capped detector evidence (family ai-detector:<name>) for H:ai_generated "
+    "only, never a gate; a low score says nothing about whether the picture is real"
 )
 
 
@@ -166,3 +178,137 @@ class AigenResult(BaseModel):
     subject: InputRef
     pictures: Annotated[list[AigenPicture], Field(min_length=1, max_length=MAX_PICTURES)]
     tools: AigenTools
+
+
+# --- detector plugins (M4-05) ----------------------------------------------------------------
+
+IMAGE_PLACEHOLDER = "{image}"
+DETECTOR_NAME = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
+DETECTOR_NAME_MAX = 40
+PLUGIN_VERSION = r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$"
+MAX_DETECTORS = 8
+MAX_ARGV = 64
+MAX_ARG_CHARS = 4096
+MAX_TIMEOUT_S = 600
+LABEL_MAX = 40  # characters of a plugin's `label` and `version`
+REASON_MAX = 200
+AI_DETECTOR_PREFIX = "ai-detector:"
+
+
+class DetectorPlugin(BaseModel):
+    """A detector plugin manifest (`irr.detector-plugin/1`), written by the person who installed
+    the detector (`references/detector-plugins.md`), never by the agent.
+
+    `argv` is the command, run without a shell, with exactly one element `{image}` (replaced by
+    the path of the picture's metadata-free PNG copy); its first element is the program. `network`
+    must be `false`: online detectors are not supported (ADR-0021 section 7). A valid manifest
+    says what the person declares the command does; the skill cannot check that it stays local.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_: Literal["irr.detector-plugin/1"] = Field(alias="schema")
+    name: Annotated[str, Field(max_length=DETECTOR_NAME_MAX, pattern=DETECTOR_NAME)]
+    version: Annotated[str, Field(pattern=PLUGIN_VERSION)]
+    argv: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=MAX_ARG_CHARS)]],
+        Field(min_length=2, max_length=MAX_ARGV),
+    ]
+    timeout_s: Annotated[int, Field(strict=True, ge=1, le=MAX_TIMEOUT_S)]
+    network: Literal[False]
+    model_sha256: Sha256Hex | None = None
+
+    @field_validator("network", mode="before")
+    @classmethod
+    def _a_boolean(cls, value: object) -> object:
+        """`network` is the JSON boolean false: `0` or `"false"` is not a declaration."""
+        if not isinstance(value, bool):
+            raise ValueError("network must be the boolean false")
+        return value
+
+    @model_validator(mode="after")
+    def _one_image(self) -> "DetectorPlugin":
+        """Exactly one whole `{image}` element, not the program; no other element mentions it
+        and none holds a NUL character."""
+        if self.argv.count(IMAGE_PLACEHOLDER) != 1 or self.argv[0] == IMAGE_PLACEHOLDER:
+            raise ValueError("argv needs exactly one whole element {image}, after the program")
+        if any(IMAGE_PLACEHOLDER in a and a != IMAGE_PLACEHOLDER for a in self.argv):
+            raise ValueError("{image} must be a whole element of argv")
+        if any("\x00" in a for a in self.argv):
+            raise ValueError("argv elements may not contain NUL characters")
+        return self
+
+    @property
+    def family(self) -> str:
+        """The board family of this plugin's evidence, `ai-detector:<name>`."""
+        return AI_DETECTOR_PREFIX + self.name
+
+
+class DetectorResult(BaseModel):
+    """One plugin run on one picture.
+
+    `status` `ok`: the plugin exited 0 and printed one JSON object with `score` in [0, 1], its
+    own uncalibrated reading of how likely the picture is generated; `label` and
+    `reported_version` are what it printed (untrusted, hidden characters removed). `failed`:
+    it did not (`reason` says why: an exit code, a timeout, output of another shape); no score.
+    `manifest_sha256`, `plugin_version` (from the manifest), `model_sha256` (as the manifest
+    gives it) and `network` (always false) say which plugin ran; `input` is the PNG copy it read.
+    A score is not a probability the skill has checked, and a low one says nothing about
+    whether the picture is real.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: Annotated[str, Field(max_length=DETECTOR_NAME_MAX, pattern=DETECTOR_NAME)]
+    family: str
+    manifest_sha256: Sha256Hex
+    plugin_version: Annotated[str, Field(pattern=PLUGIN_VERSION)]
+    reported_version: UntrustedText | None
+    model_sha256: Sha256Hex | None
+    network: Literal[False]
+    status: Literal["ok", "failed"]
+    reason: Annotated[str, Field(min_length=1, max_length=REASON_MAX)] | None
+    score: Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False)] | None
+    label: UntrustedText | None
+    input: InputRef
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "DetectorResult":
+        """The family is `ai-detector:<name>`; `ok` has a score and no reason, `failed` a
+        reason and no score, label or reported version; plugin text is bounded."""
+        if self.family != AI_DETECTOR_PREFIX + self.name:
+            raise ValueError("family must be ai-detector:<name>")
+        if self.status == "ok":
+            if self.score is None or self.reason is not None:
+                raise ValueError("an ok result carries a score and no reason")
+        elif (self.score, self.label, self.reported_version) != (None, None, None) or (
+            self.reason is None
+        ):
+            raise ValueError("a failed result carries a reason and nothing the plugin printed")
+        for text in (self.label, self.reported_version):
+            if text is not None and len(text.text) > LABEL_MAX:
+                raise ValueError(f"plugin text is limited to {LABEL_MAX} characters")
+        return self
+
+
+class DetectorsPicture(BaseModel):
+    """One picture of the subject (the image, or keyframe `keyframe` of a video) and each
+    plugin's result on it, in the order the plugins were named."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: RunRelativePath
+    sha256: Sha256Hex
+    keyframe: Annotated[int, Field(ge=0)] | None
+    detectors: Annotated[list[DetectorResult], Field(min_length=1, max_length=MAX_DETECTORS)]
+
+
+class DetectorsResult(BaseModel):
+    """Every picture of one subject file run through the named detector plugins
+    (`irr.detectors/1`). Cited at `/result/pictures/<i>/detectors/<j>` as `detector` evidence
+    of family `ai-detector:<name>` for `H:ai_generated` only (cap 3, aggregate ln 5)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    subject: InputRef
+    pictures: Annotated[list[DetectorsPicture], Field(min_length=1, max_length=MAX_PICTURES)]
