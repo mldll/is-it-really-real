@@ -320,7 +320,9 @@ anywhere in the store it blocks `C2PA_CAPTURE`. A signed EXIF `DateTimeOriginal`
 disagrees with `OffsetTimeOriginal` is not a signed capture time. An action template sets the
 type of the actions it names (or of every action, `*`) that carry none of their own; a template
 whose `action` is not a string is refused: intake counts it in `dropped` and it sets no default,
-while its type still enters the store's source types (ADR-0022 section 3).
+while its type still enters the store's source types (ADR-0022 section 3). An actions assertion
+whose data is not an object, or whose `actions` or `templates` is present but not an array, is
+refused the same way (counted in `dropped`, never read as empty).
 
 - The predicate tags only a whole subject-file record, cited at `/result/files/<i>`, and
   computes the four tags from it together; any other pointer yields none. A record that does

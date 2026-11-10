@@ -111,8 +111,8 @@ def load_source_types() -> dict[str, frozenset[str]]:
     store may hold for `C2PA_CAPTURE`) and `known_other` (informational: terms that block
     capture and give no AI tag, named with their meaning in `intake.md`; disjoint from the
     other sets). A missing or malformed file is a broken install (RuntimeError, exit 70). The
-    file is re-read when its modification time or size changes, so the sets always match
-    `source_types_sha256()` (a rewrite keeping both within one process is not seen). Membership
+    file is re-read when its modification time or size changes (a rewrite keeping both within
+    one process is not seen); `source_type_snapshot()` gives the sets with their hash. Membership
     says which words a signer used, not that the declaration is true.
     """
     return dict(_installed_table().sets)
@@ -125,6 +125,16 @@ def load_source_type_notes() -> dict[str, str]:
     `source-types.json` names it and says what a signer declared, not what was done.
     """
     return dict(_installed_table().notes)
+
+
+def source_type_snapshot() -> tuple[str, dict[str, frozenset[str]]]:
+    """`source_types_sha256()` and `load_source_types()` from one read of the table.
+
+    A reader that compares a recorded hash and then applies the sets takes both from here, so
+    a table replaced between the two steps cannot pair one table's hash with another's sets.
+    """
+    table = _installed_table()
+    return table.sha256, dict(table.sets)
 
 
 def source_types_sha256() -> str:

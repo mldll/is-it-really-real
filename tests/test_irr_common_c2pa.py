@@ -1057,3 +1057,27 @@ def test_signed_capture_with_retired_or_composite_types_keeps_them_in_source_typ
     assert result.validation_state == "Trusted"
     assert result.dropped == 0
     assert result.source_types == sorted([CAPTURE, *terms])
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"actions": [{"action": "c2pa.created"}], "templates": {"action": "*"}},
+        {"actions": {"action": "c2pa.created", "digitalSourceType": CAPTURE}},
+        {"actions": [{"action": "c2pa.created"}], "templates": "c2pa.edited"},
+        "not an object",
+        None,
+    ],
+    ids=["templates-object", "actions-object", "templates-text", "data-text", "data-null"],
+)
+def test_an_actions_assertion_with_a_malformed_container_is_dropped(data: object) -> None:
+    """M4-08 audit: a container that is present but not an array (or data that is not an
+    object) is refused, not read as empty, so the types it may hold cannot go unseen."""
+    assertion = {"label": "c2pa.actions.v2", "data": data}
+    assert _crafted({"urn:c2pa:active": {"assertions": [assertion]}}, []).dropped == 1
+
+
+def test_null_containers_read_as_absent() -> None:
+    data = {"actions": [{"action": "c2pa.created"}], "templates": None}
+    assertion = {"label": "c2pa.actions.v2", "data": data}
+    assert _crafted({"urn:c2pa:active": {"assertions": [assertion]}}, []).dropped == 0

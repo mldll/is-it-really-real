@@ -497,13 +497,16 @@ def _summary(
     )
 
 
-def _assertions(manifest: Json, labels: frozenset[str]) -> list[Json]:
-    """Data of the assertions whose label, without an instance suffix (`__1`), is in `labels`."""
-    found: list[Json] = []
+def _assertions(manifest: Json, labels: frozenset[str], *, raw: bool = False) -> list[Any]:
+    """Data of the assertions whose label, without an instance suffix (`__1`), is in `labels`.
+
+    Data that is not an object reads as `{}`, or is returned as it is with `raw`."""
+    found: list[Any] = []
     for assertion in _list(manifest.get("assertions")):
         label = _mapping(assertion).get("label")
         if isinstance(label, str) and label.split("__", 1)[0] in labels:
-            found.append(_mapping(_mapping(assertion).get("data")))
+            data = _mapping(assertion).get("data")
+            found.append(data if raw else _mapping(data))
     return found
 
 
@@ -542,7 +545,16 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
     """Actions of every actions assertion; their source types (and those of action templates,
     which set defaults for actions) also go into `source_types`."""
     actions: list[C2paAction] = []
-    for data in _assertions(manifest, _ACTION_LABELS):
+    for data in _assertions(manifest, _ACTION_LABELS, raw=True):
+        # An actions assertion whose data is not an object, or whose `actions` or `templates`
+        # is present but not an array, is refused (`dropped`): read as empty, it would hide the
+        # source types it declares from the capture check (M4-08 audit).
+        if not isinstance(data, Mapping):
+            cuts.dropped += 1
+            continue
+        for field in ("actions", "templates"):
+            if data.get(field) is not None and not isinstance(data[field], list):
+                cuts.dropped += 1
         # Templates set defaults for actions: by action name, or for every action ("*"). An
         # action without its own type takes its template's (M3-11 audit: an edit typed by its
         # template is still a generative edit). A template whose `action` is not a string (C2PA

@@ -101,6 +101,16 @@ as today and stay unlisted), the interim trust list (B-087), other C2PA reader q
 - **`intake.md`:** one row per `known_other` type of the store, "C2PA source type `<term>`" with
   the IPTC meaning and "(IPTC; not a plain capture, not an AI declaration)"; the Tools list adds
   the table hash.
+- **Evidence-auditor findings (M4-08 audit, `tests/adversarial/test_board_m4_08_attacks.py`):**
+  - Fixed (in scope, withhold-only): an actions assertion whose `templates` or `actions` is
+    present but not an array, or whose data is not an object, was read as empty and could hide
+    `minorHumanEdits` or `compositeSynthetic` beside a trusted capture (`C2PA_CAPTURE` kept). It
+    now counts in `dropped`. A `null` container reads as absent (it holds nothing).
+  - Fixed: the predicate read the table hash and the sets in two reads, so a table replaced
+    between them paired one table's hash with the other's sets. `c2pa_trust.source_type_snapshot`
+    gives both from one read.
+  - Not fixed, a rule question: conflicting templates for one action are resolved by order
+    (B-158, strict xfail).
 - **Existing tests changed (AC6), each by ADR-0022:**
   - `test_gates_intake.py::test_capture_needs_only_capture_compatible_types`: row `minor`
     `{C2PA_CAPTURE}` to none (decision 1); row `synthetic` none to `{C2PA_AI_EDIT}` (decision 2).

@@ -233,8 +233,9 @@ def _has_parent(c2pa: C2paResult, summary: C2paManifestSummary) -> bool:
     )
 
 
-def _tags(record: IntakeFile, ctx: GateContext) -> frozenset[GateTag]:
-    types = c2pa_trust.load_source_types()
+def _tags(
+    record: IntakeFile, ctx: GateContext, types: Mapping[str, frozenset[str]]
+) -> frozenset[GateTag]:
     ai_generated, ai_involved, capture, compatible = (
         types["ai_generated"],
         types["ai_involved"],
@@ -316,14 +317,16 @@ def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
     ) or not record.path.startswith("input/"):
         return frozenset()
     trust = installed_trust_sha256()
+    # The hash and the sets come from one read of the table (M4-08 audit).
+    types_sha256, types = c2pa_trust.source_type_snapshot()
     if (
         tools.trust_list_sha256 != trust
         or record.c2pa.trust_list_sha256 != trust
         or tools.ai_rules_sha256 != installed_ai_rules_sha256()
-        or tools.source_types_sha256 != installed_source_types_sha256()
+        or tools.source_types_sha256 != types_sha256
     ):
         return frozenset()
-    return _tags(record, ctx)
+    return _tags(record, ctx, types)
 
 
 register_gate(SCHEMA, intake_tags)
