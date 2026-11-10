@@ -2,7 +2,11 @@
 
 Standard library only (`html.parser`), so no HTML library joins the skill. One pass collects
 the visible text and the facts `fetch.py` records: the title, `<meta>` values, JSON-LD blocks,
-`<time datetime>` values and image URLs.
+`<time datetime>` values and image URLs. Image URLs come in three lists, each in document order
+and as written (not resolved): `<img src>`; the largest candidate of each `srcset` on `<img>` and
+on a `<source>` inside `<picture>` (`largest_srcset_candidate`); and the lazy-loading attributes
+`data-src`, `data-lazy-src` and `data-original` on `<img>`, in that order per element (M4-09).
+Pictures a script or a stylesheet loads are not seen.
 
 Hidden content is dropped: the elements `head`, `script`, `style`, `noscript`, `template`,
 `svg`, `iframe` and `object`, comments, and any element with the `hidden` attribute,
@@ -69,6 +73,10 @@ VOID_TAGS = frozenset(
 )  # fmt: skip
 MAX_COLLECTED = 200  # meta values, JSON-LD blocks, times and images kept per page
 MAX_JSONLD_CHARS = 200_000
+LAZY_ATTRS = ("data-src", "data-lazy-src", "data-original")
+_SRCSET_SPACE = " \t\n\r\f"
+_WIDTH = re.compile(r"^[0-9]{1,15}$")  # bounded: int() refuses very long digit strings
+_DENSITY = re.compile(r"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
 _ZERO = re.compile(r"^[+-]?0*(?:\.0*)?(?:px|em|rem|pt|%|vw|vh)?$")
 
 
@@ -84,6 +92,94 @@ class PageFacts:
     jsonld: list[str] = field(default_factory=list)
     times: list[str] = field(default_factory=list)
     images: list[str] = field(default_factory=list)  # src values as written, not resolved
+    srcset_images: list[str] = field(default_factory=list)  # largest srcset candidate each
+    lazy_images: list[str] = field(default_factory=list)  # data-src, data-lazy-src, ...
+
+
+def _srcset_candidates(value: str) -> list[tuple[str, int | None, float | None]]:
+    """`(url, width, density)` of each valid candidate, by the HTML srcset parsing rules.
+
+    A URL is a run of non-space characters (it may contain commas; trailing commas end it).
+    Descriptors run to the next comma outside parentheses. A candidate with an unknown,
+    repeated, non-positive or conflicting (`w` with `x`) descriptor is dropped.
+    """
+    found: list[tuple[str, int | None, float | None]] = []
+    pos, end = 0, len(value)
+    while True:
+        while pos < end and (value[pos] in _SRCSET_SPACE or value[pos] == ","):
+            pos += 1
+        if pos >= end:
+            return found
+        start = pos
+        while pos < end and value[pos] not in _SRCSET_SPACE:
+            pos += 1
+        url = value[start:pos]
+        descriptors: list[str] = []
+        if url.endswith(","):
+            url = url.rstrip(",")
+        else:
+            token_start, depth = pos, 0
+            while pos < end:
+                char = value[pos]
+                if depth == 0 and (char == "," or char in _SRCSET_SPACE):
+                    if pos > token_start:
+                        descriptors.append(value[token_start:pos])
+                    token_start = pos + 1
+                    if char == ",":
+                        break
+                elif char == "(":
+                    depth += 1
+                elif char == ")" and depth:
+                    depth -= 1
+                pos += 1
+            else:
+                if pos > token_start:
+                    descriptors.append(value[token_start:pos])
+            pos += 1
+        candidate = _descriptors(descriptors)
+        if url and candidate is not None:
+            found.append((url, *candidate))
+
+
+def _descriptors(tokens: list[str]) -> tuple[int | None, float | None] | None:
+    """`(width, density)` from a candidate's descriptors, or None when they are invalid."""
+    width: int | None = None
+    density: float | None = None
+    height = False
+    for token in tokens:
+        number, kind = token[:-1], token[-1:]
+        if kind == "w" and width is None and density is None and _WIDTH.match(number):
+            width = int(number)
+            if width <= 0:
+                return None
+        elif kind == "x" and width is None and density is None and _DENSITY.match(number):
+            density = float(number)
+            if not density > 0 or density == float("inf"):
+                return None
+        elif kind == "h" and not height and _WIDTH.match(number) and int(number) > 0:
+            height = True
+        else:
+            return None
+    if height and width is None:
+        return None  # `h` is allowed only next to `w`
+    return width, density
+
+
+def largest_srcset_candidate(value: str) -> str | None:
+    """The URL of the largest valid candidate in a `srcset` value, as written; None if none.
+
+    Largest by `w` descriptor when any candidate has one, else by `x` (a candidate without
+    either counts as `1x`), so a list without descriptors gives its first URL; a tie keeps the
+    first. The largest candidate is the one most likely to be the full picture; it says
+    nothing about which candidate a browser would load.
+    """
+    candidates = _srcset_candidates(value)
+    if not candidates:
+        return None
+    widths = [(w, url) for url, w, _ in candidates if w is not None]
+    if widths:
+        return max(widths, key=lambda pair: pair[0])[1]
+    return max(candidates, key=lambda c: 1.0 if c[2] is None else c[2])[0]
 
 
 def _style_hides(style: str) -> bool:
@@ -133,6 +229,11 @@ class _Parser(HTMLParser):
                 self.facts.jsonld.append("".join(self._jsonld)[:MAX_JSONLD_CHARS])
             self._jsonld = None
 
+    def _srcset(self, values: dict[str, str | None]) -> None:
+        largest = largest_srcset_candidate(values.get("srcset") or "")
+        if largest is not None and len(self.facts.srcset_images) < MAX_COLLECTED:
+            self.facts.srcset_images.append(largest)
+
     def _imply_end_tags(self, tag: str) -> None:
         """Close what a browser closes before `tag` opens (see the module docstring)."""
         # Only an innermost head ends: content of a `template` or `noscript` in it stays hidden.
@@ -161,6 +262,13 @@ class _Parser(HTMLParser):
             src = values.get("src")
             if src and len(facts.images) < MAX_COLLECTED:
                 facts.images.append(src)
+            self._srcset(values)
+            for name in LAZY_ATTRS:
+                lazy = (values.get(name) or "").strip()
+                if lazy and len(facts.lazy_images) < MAX_COLLECTED:
+                    facts.lazy_images.append(lazy)
+        elif tag == "source" and any(name == "picture" for name, _ in self._stack):
+            self._srcset(values)
         self._imply_end_tags(tag)
         if tag in BLOCK_TAGS:
             self._parts.append("\n")

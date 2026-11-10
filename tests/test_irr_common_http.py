@@ -1041,3 +1041,79 @@ def test_a_corrupt_compressed_body_is_unavailable(tmp_path: Path) -> None:
     client = make_client(tmp_path, server.transport)
     with pytest.raises(UnavailableError):
         client.get("https://example.org/a")
+
+
+# --- M4-09: client errors cached only when the caller asks ----------------------------------
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 418, 451])
+def test_other_4xx_answers_are_not_cached_by_default(
+    tmp_path: Path, clock: Clock, status: int
+) -> None:
+    server = Server(httpx.Response(status), httpx.Response(status))
+    client = make_client(tmp_path, server.transport)
+    assert client.get("https://example.org/x").status == status
+    assert client.get("https://example.org/x").from_cache is False
+    assert len(server.requests) == 2
+    assert not any((tmp_path / "cache").glob("*.json"))
+
+
+@pytest.mark.parametrize("status", [404, 410])
+@pytest.mark.parametrize("flag", [False, True])
+def test_404_and_410_are_cached_with_or_without_the_flag(
+    tmp_path: Path, clock: Clock, status: int, flag: bool
+) -> None:
+    server = Server(httpx.Response(status))
+    client = make_client(tmp_path, server.transport)
+    client.get("https://example.org/x", cache_client_errors=flag)
+    again = client.get("https://example.org/x", cache_client_errors=flag)
+    assert (again.status, again.from_cache) == (status, True)
+    assert len(server.requests) == 1
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 418, 451])
+def test_cache_client_errors_caches_every_4xx_for_ttl(
+    tmp_path: Path, clock: Clock, status: int
+) -> None:
+    server = Server(httpx.Response(status, content=b"no"), httpx.Response(status))
+    client = make_client(tmp_path, server.transport)
+    client.get("https://example.org/x", ttl_s=60, cache_client_errors=True)
+    again = client.get("https://example.org/x", ttl_s=60, cache_client_errors=True)
+    assert (again.status, again.from_cache, again.content) == (status, True, b"no")
+    offline = make_client(tmp_path, failing_transport(), offline=True)
+    assert offline.get("https://example.org/x").status == status
+    clock.now = T0 + timedelta(seconds=61)
+    assert (
+        client.get("https://example.org/x", ttl_s=60, cache_client_errors=True).from_cache is False
+    )
+    assert len(server.requests) == 2
+
+
+def test_cache_client_errors_caches_a_persistent_429_after_the_retries(
+    tmp_path: Path, clock: Clock
+) -> None:
+    sleeps = Sleeps()
+    server = Server(httpx.Response(429), httpx.Response(429, headers={"retry-after": "3"}))
+    client = make_client(tmp_path, server.transport, sleep=sleeps, max_retries=1)
+    first = client.get("https://example.org/x", cache_client_errors=True)
+    assert (first.status, first.from_cache) == (429, False)
+    assert sleeps.calls == [1.0]  # retried as before; the last answer is returned, not raised
+    again = client.get("https://example.org/x", cache_client_errors=True)
+    assert (again.status, again.from_cache) == (429, True)
+    assert len(server.requests) == 2
+
+
+def test_a_persistent_429_still_fails_without_the_flag(tmp_path: Path, clock: Clock) -> None:
+    server = Server(httpx.Response(429), httpx.Response(429))
+    client = make_client(tmp_path, server.transport, max_retries=1)
+    with pytest.raises(UnavailableError, match="429"):
+        client.get("https://example.org/x")
+    assert not any((tmp_path / "cache").glob("*.json"))
+
+
+def test_cache_client_errors_never_caches_5xx(tmp_path: Path, clock: Clock) -> None:
+    server = Server(httpx.Response(503), httpx.Response(503))
+    client = make_client(tmp_path, server.transport, max_retries=1)
+    with pytest.raises(UnavailableError, match="503"):
+        client.get("https://example.org/x", cache_client_errors=True)
+    assert not any((tmp_path / "cache").glob("*.json"))

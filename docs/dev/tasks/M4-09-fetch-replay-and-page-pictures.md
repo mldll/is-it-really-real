@@ -69,6 +69,21 @@ offline run.
 
 ## Decisions
 
+- **429 under `cache_client_errors`.** AC1 lists 429 with the answers that mean "no rules", as
+  RFC 9309 section 2.3.1.3 and the `robots.py` docstring do, but `HttpClient` retried a 429 and
+  then raised UnavailableError, so a persistent 429 on `robots.txt` was "disallow all" and
+  uncached. With `cache_client_errors=True` a 429 is still retried (backoff, `Retry-After`)
+  and the last answer is returned and cached instead of raised. Other callers keep raising.
+- **Where the addresses live.** `PageFacts` keeps `images` (`<img src>`) and gains
+  `srcset_images` and `lazy_images`, each in document order and as written; `page_image_urls`
+  joins them in the spec's order. Lazy attributes are read per element in the order
+  `data-src`, `data-lazy-src`, `data-original`, all of them (not only the first present).
+- **`srcset` parsing.** The HTML parsing rules: a URL may contain commas (trailing ones end
+  it), descriptors run to the next comma outside parentheses, and a candidate with an
+  unknown, repeated, non-positive or conflicting descriptor (or `h` without `w`) is dropped
+  rather than read as `1x`. Widths over 15 digits are invalid (Python's `int` refuses very
+  long digit strings). `<source srcset>` counts only inside an open `<picture>`.
+
 ## Outcome
 
 ## Follow-ups

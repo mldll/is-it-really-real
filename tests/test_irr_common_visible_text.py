@@ -125,3 +125,64 @@ def test_hidden_text_stays_hidden_in_tricky_markup(page: str) -> None:
 
 def test_an_empty_svg_does_not_hide_what_follows() -> None:
     assert visible_text("<p>a<svg/>VISIBLE</p>") == "aVISIBLE"
+
+
+# --- M4-09: lazy-loaded page pictures --------------------------------------------------------
+
+
+def test_srcset_and_lazy_pictures_are_collected_after_src() -> None:
+    page = (
+        '<img src="a"><img srcset="b 480w, c 1200w">'
+        '<picture><source srcset="d 2x, e 1x"><img src="a"></picture>'
+        '<img data-src="f">'
+    )
+    facts = parse_page(page)
+    assert facts.images == ["a", "a"]
+    assert facts.srcset_images == ["c", "d"]
+    assert facts.lazy_images == ["f"]
+
+
+@pytest.mark.parametrize(
+    ("srcset", "largest"),
+    [
+        ("b 480w, c 1200w, d 800w", "c"),
+        ("d 2x, e 1x", "d"),
+        ("one, two 1.5x", "two"),  # no descriptor counts as 1x
+        ("first, second", "first"),
+        ("only", "only"),
+        ("a 100w, b 3x", "a"),  # w is preferred over x
+        ("a 10w, b 10w", "a"),  # a tie keeps the first
+        ("/i.jpg?w=1,2 300w, /j.jpg 200w", "/i.jpg?w=1,2"),  # a comma inside a URL
+        ("/x,y.jpg,", "/x,y.jpg"),  # trailing commas end the URL
+        ("  ,, a 1x ,b 2x", "b"),
+        ("a 0w, b 5w", "b"),  # a zero or malformed descriptor is ignored
+        ("a junk, b 2x", "b"),  # a candidate with an unknown descriptor is dropped
+        ("a 2x 3x, b 1.5x", "b"),
+        ("a 100h, b 50w 20h", "b"),  # h only next to w
+        ("a 1x,b 2x", "b"),
+        ("a 1e1x, b 2x", "a"),
+        ("a " + "9" * 5000 + "w, b 2w", "b"),  # an overlong width is invalid, not an error
+        ("a 1e999x, b 2x", "b"),
+        ("a (min-width: 2px, x) 3x, b 2x", "b"),  # a comma inside parentheses does not split
+    ],
+)
+def test_the_largest_srcset_candidate(srcset: str, largest: str) -> None:
+    assert parse_page(f'<img srcset="{srcset}">').srcset_images == [largest]
+
+
+def test_empty_srcset_and_source_outside_picture_give_nothing() -> None:
+    page = '<img srcset=" , "><video><source srcset="v 2x" src="w"></video><source srcset="z">'
+    assert parse_page(page).srcset_images == []
+
+
+def test_lazy_attributes_in_their_order_per_image() -> None:
+    page = (
+        '<img data-original="c" data-src="a" data-lazy-src="b">'
+        '<img data-lazy-src="d"><div data-src="nope"></div><img data-src="  ">'
+    )
+    assert parse_page(page).lazy_images == ["a", "b", "c", "d"]
+
+
+def test_source_srcset_in_nested_picture_markup() -> None:
+    page = '<picture><div><source srcset="p 1x, q 3x"></div></picture><source srcset="r">'
+    assert parse_page(page).srcset_images == ["q"]

@@ -267,17 +267,19 @@ class HttpClient:
     """Cached, offline-replayable HTTP client. One instance per script run.
 
     Online: cache (within `ttl_s`), else a live request whose response is cached (2xx/3xx,
-    404, 410) and, with `record_dir`, written as a fixture. Offline (`offline=True` or
-    IRR_OFFLINE=1): fixtures, then cache regardless of age, else OfflineMissError; no socket
-    is opened and no host is resolved. A successful response proves only what the server sent.
+    404, 410; with `get(..., cache_client_errors=True)` every 4xx) and, with `record_dir`,
+    written as a fixture. Offline (`offline=True` or IRR_OFFLINE=1): fixtures, then cache
+    regardless of age, else OfflineMissError; no socket is opened and no host is resolved. A
+    successful response proves only what the server sent.
 
-    Other 4xx responses are returned but not cached. Transport errors, 429 and 5xx are retried
-    up to `max_retries` times (backoff 1 s, 2 s, ...; a `Retry-After` in seconds or as an HTTP
-    date replaces the backoff, capped at MAX_RETRY_AFTER_S); persistent 429/5xx and transport
-    failures raise UnavailableError. `timeout_s` applies per operation (connect, read, ...);
-    `deadline_s` bounds the whole call, redirects, retries and body included
-    (DeadlineExceededError, exit 3), checked between operations and between body chunks (a host
-    lookup itself cannot be interrupted).
+    Other 4xx responses are returned but not cached (unless `cache_client_errors`, see `get`).
+    Transport errors, 429 and 5xx are retried up to `max_retries` times (backoff 1 s, 2 s, ...;
+    a `Retry-After` in seconds or as an HTTP date replaces the backoff, capped at
+    MAX_RETRY_AFTER_S); persistent 429/5xx and transport failures raise UnavailableError (a
+    persistent 429 is returned instead under `cache_client_errors`). `timeout_s` applies per
+    operation (connect, read, ...); `deadline_s` bounds the whole call, redirects, retries and
+    body included (DeadlineExceededError, exit 3), checked between operations and between body
+    chunks (a host lookup itself cannot be interrupted).
     """
 
     def __init__(
@@ -337,11 +339,21 @@ class HttpClient:
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
         ttl_s: int | None = 7 * 86400,
+        cache_client_errors: bool = False,
     ) -> HttpResponse:
-        """GET `url` (with `params` merged into its query). `ttl_s=None` never expires."""
+        """GET `url` (with `params` merged into its query). `ttl_s=None` never expires.
+
+        `cache_client_errors=True` caches every 400-499 answer for `ttl_s`, not only 404 and
+        410, and returns a 429 that persists after the retries instead of raising
+        UnavailableError (so it is cached too). It is for a caller to whom any 4xx answer is a
+        final answer (`robots.txt`, RFC 9309 section 2.3.1.3); a 4xx answer still proves only
+        what the server sent at that time.
+        """
         if params:
             url = str(httpx.URL(url).copy_merge_params(dict(params)))
-        return self._request("GET", url, b"", headers, ttl_s)
+        return self._request(
+            "GET", url, b"", headers, ttl_s, cache_client_errors=cache_client_errors
+        )
 
     def post_json(
         self,
@@ -418,6 +430,8 @@ class HttpClient:
         headers: Mapping[str, str] | None,
         ttl_s: int | None,
         cacheable: Callable[[bytes], bool] | None = None,
+        *,
+        cache_client_errors: bool = False,
     ) -> HttpResponse:
         self._check_url(url, resolve=False)
         key = cache_key(method, url, body)
@@ -435,10 +449,15 @@ class HttpClient:
         hit = _read_entry(self.cache_dir, key, ttl_s)
         if hit is not None:
             return self._logged(method, hit)
-        entry, content = self._live(method, url, body, headers or {}, key)
-        if (entry.status < 400 or entry.status in (404, 410)) and (
-            cacheable is None or cacheable(content)
-        ):
+        entry, content = self._live(
+            method, url, body, headers or {}, key, return_429=cache_client_errors
+        )
+        client_error = 400 <= entry.status < 500
+        if (
+            entry.status < 400
+            or entry.status in (404, 410)
+            or (cache_client_errors and client_error)
+        ) and (cacheable is None or cacheable(content)):
             _write_entry(self.cache_dir, entry, content)
         if self.record_dir is not None:
             _write_entry(self.record_dir, entry, content)
@@ -458,7 +477,14 @@ class HttpClient:
         return response
 
     def _live(
-        self, method: str, url: str, body: bytes, headers: Mapping[str, str], key: str
+        self,
+        method: str,
+        url: str,
+        body: bytes,
+        headers: Mapping[str, str],
+        key: str,
+        *,
+        return_429: bool = False,
     ) -> tuple[_Entry, bytes]:
         redacted = redact_url(url)
         deadline = self._clock() + self.deadline_s
@@ -492,12 +518,12 @@ class HttpClient:
                     f" after {attempt + 1} attempt(s)",
                     hint="check network access (docs/dev/DEV-SETUP.md) or run with --offline",
                 )
-            if status == 429 or status >= 500:
-                if attempt < self.max_retries:
-                    wait = _retry_after_s(resp_headers.get("retry-after"))
-                    self._sleep(wait if wait is not None else float(2**attempt))
-                    attempt += 1
-                    continue
+            if (status == 429 or status >= 500) and attempt < self.max_retries:
+                wait = _retry_after_s(resp_headers.get("retry-after"))
+                self._sleep(wait if wait is not None else float(2**attempt))
+                attempt += 1
+                continue
+            if status >= 500 or (status == 429 and not return_429):
                 self._log.requests.append(
                     NetworkRequest(
                         method=method,
