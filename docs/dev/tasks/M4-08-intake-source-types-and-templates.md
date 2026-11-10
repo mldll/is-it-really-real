@@ -109,8 +109,12 @@ as today and stay unlisted), the interim trust list (B-087), other C2PA reader q
   - Fixed: the predicate read the table hash and the sets in two reads, so a table replaced
     between them paired one table's hash with the other's sets. `c2pa_trust.source_type_snapshot`
     gives both from one read.
-  - Not fixed, a rule question: conflicting templates for one action are resolved by order
-    (B-158, strict xfail).
+  - Conflicting templates for one action were resolved by order (first wins). Raised as B-158;
+    on 2026-11-10 the maintainer asked for a better option than the current behaviour if one
+    existed. Implemented: templates giving one name (or `*`) different types set no default and
+    count in `dropped` (order-independent, withhold-only). The container refusal was extended
+    to `assertions` (not an array) and to assertions that are not objects or have no string
+    label, which hid a component's types. Recorded in ADR-0022 "Implementation notes".
 - **Existing tests changed (AC6), each by ADR-0022:**
   - `test_gates_intake.py::test_capture_needs_only_capture_compatible_types`: row `minor`
     `{C2PA_CAPTURE}` to none (decision 1); row `synthetic` none to `{C2PA_AI_EDIT}` (decision 2).

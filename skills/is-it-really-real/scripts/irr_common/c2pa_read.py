@@ -545,10 +545,19 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
     """Actions of every actions assertion; their source types (and those of action templates,
     which set defaults for actions) also go into `source_types`."""
     actions: list[C2paAction] = []
+    # A structure that may hold actions but cannot be read is refused (`dropped`), never read as
+    # empty, which would hide the source types it declares from the capture check (M4-08
+    # audit): an `assertions` value that is not an array, an assertion that is not an object or
+    # has no string label, an actions assertion whose data is not an object, and an `actions`
+    # or `templates` value that is present but not an array.
+    assertions = manifest.get("assertions")
+    if assertions is not None and not isinstance(assertions, list):
+        cuts.dropped += 1
+    cuts.dropped += sum(
+        not isinstance(item, Mapping) or not isinstance(item.get("label"), str)
+        for item in _list(assertions)
+    )
     for data in _assertions(manifest, _ACTION_LABELS, raw=True):
-        # An actions assertion whose data is not an object, or whose `actions` or `templates`
-        # is present but not an array, is refused (`dropped`): read as empty, it would hide the
-        # source types it declares from the capture check (M4-08 audit).
         if not isinstance(data, Mapping):
             cuts.dropped += 1
             continue
@@ -560,8 +569,10 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
         # template is still a generative edit). A template whose `action` is not a string (C2PA
         # 2.x requires an action name or "*") is refused: it counts in `dropped` and sets no
         # default, so it can only withhold tags; its source type still enters `source_types`,
-        # where it blocks capture (ADR-0022 section 3, B-153).
-        defaults: dict[str, str] = {}
+        # where it blocks capture (ADR-0022 section 3, B-153). Templates that give one name (or
+        # "*") different types conflict: the name gets no default and the conflict counts in
+        # `dropped`, so the result does not depend on their order (B-158).
+        named: dict[str, set[str]] = {}
         for template in _list(data.get("templates")):
             entry = _mapping(template)
             kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(entry))
@@ -571,7 +582,13 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
             if not isinstance(name, str):
                 cuts.dropped += 1
             elif kind is not None:
-                defaults.setdefault(name, kind)
+                named.setdefault(name, set()).add(kind)
+        defaults: dict[str, str] = {}
+        for name, kinds in sorted(named.items()):
+            if len(kinds) == 1:
+                defaults[name] = next(iter(kinds))
+            else:
+                cuts.dropped += 1
         for entry in _list(data.get("actions")):
             item = _mapping(entry)
             # Every action's source type counts, also of actions refused or past the limit.

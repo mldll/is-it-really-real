@@ -160,27 +160,103 @@ def duplicate_templates(first: str, second: str) -> dict[str, Any]:
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "[ARCH] question, outside M4-08: two templates naming one action with different types "
-        "are resolved by order (first wins, pre-existing `setdefault`); EVIDENCE-RULES section "
-        "7 does not say which applies. Should conflicting templates be refused (`dropped`)?"
-    ),
-)
 @pytest.mark.parametrize("dst", [AI, SYNTHETIC, COMPOSITE])
-def test_out_of_scope_the_order_of_conflicting_templates_decides_the_edit_tag(
+def test_conflicting_templates_give_the_same_tags_in_either_order(
     table_run: RunDir, dst: str
 ) -> None:
-    """EVIDENCE-RULES section 7: "An action template sets the type of the actions it names
-    ... that carry none of their own". Two signed templates name `c2pa.edited`, one with a
-    generative type and one with `digitalCapture`. Generative first: the edit is typed
-    generative and the store gets `C2PA_AI_EDIT` (a `MANIPULATED` gate). Capture first: the
-    edit is typed `digitalCapture`, the generative type stays only in `source_types` and the
-    store gets no tag. The same signed declarations give different gates by their order."""
-    generative_first = all_tags(table_run, raw(duplicate_templates(dst, CAPTURE)))
-    capture_first = all_tags(table_run, raw(duplicate_templates(CAPTURE, dst)))
-    assert generative_first == capture_first
+    """EVIDENCE-RULES section 7 (B-158): two signed templates name `c2pa.edited`, one with a
+    generative type and one with `digitalCapture` (c2pa 0.91 signs this; the store reads
+    `Trusted`). Before B-158 the first template won: generative first gave `C2PA_AI_EDIT`,
+    capture first gave no tag. Templates that give one name different types now conflict:
+    the name gets no default and the summary counts the conflict in `dropped`, so neither
+    order gives a C2PA tag."""
+    generative_first = raw(duplicate_templates(dst, CAPTURE))
+    capture_first = raw(duplicate_templates(CAPTURE, dst))
+    assert generative_first["dropped"] == capture_first["dropped"] == 1
+    assert all_tags(table_run, generative_first) == all_tags(table_run, capture_first) == set()
+
+
+@pytest.mark.parametrize("name", ["c2pa.edited", "*"])
+def test_conflicting_star_or_named_templates_set_no_default(table_run: RunDir, name: str) -> None:
+    data = {
+        "templates": [
+            {"action": name, "digitalSourceType": AI},
+            {"action": name, "digitalSourceType": CAPTURE},
+        ],
+        "actions": [{"action": "c2pa.created"}, {"action": "c2pa.edited"}],
+    }
+    found = raw(data)
+    assert found["dropped"] == 1
+    assert [a["digital_source_type"] for a in found["active"]["actions"]] == [None, None]
+    assert all_tags(table_run, found) == set()
+
+
+def test_repeated_templates_with_one_type_still_set_the_default(table_run: RunDir) -> None:
+    """Holds: the same name with the same type twice is no conflict."""
+    template = {"action": "*", "digitalSourceType": AI}
+    found = raw({"templates": [template, template], "actions": [{"action": "c2pa.created"}]})
+    assert found["dropped"] == 0
+    assert all_tags(table_run, found) == {C.C2PA_AI}
+
+
+def component_capture(component: dict[str, Any]) -> dict[str, Any]:
+    """A raw `Trusted` capture whose `componentOf` ingredient carries the manifest
+    `component` (its assertions as given), summarised by intake."""
+    store_ = {
+        "active_manifest": "urn:c2pa:active",
+        "manifests": {
+            "urn:c2pa:active": {
+                "assertions": [
+                    {"label": "c2pa.actions.v2", "data": {"actions": [CREATED_CAPTURE]}}
+                ],
+                "ingredients": [
+                    {
+                        "relationship": "componentOf",
+                        "active_manifest": "urn:c2pa:part",
+                        "label": "c2pa.ingredient.v3",
+                    }
+                ],
+            },
+            "urn:c2pa:part": component,
+        },
+        "validation_results": {"activeManifest": {"failure": []}, "ingredientDeltas": []},
+    }
+    common = {"sdk_version": "0.91.0", "trust_list_sha256": gate.installed_trust_sha256()}
+    found = c2pa_read._summarise(store_, "Trusted", True, None, c2pa_read._Cuts(), common)
+    return found.model_dump(mode="json")
+
+
+HIDDEN_EDIT = {"actions": [{"action": "c2pa.edited", "digitalSourceType": MINOR}]}
+
+
+def test_a_readable_component_with_a_retired_term_blocks_the_capture(table_run: RunDir) -> None:
+    """The control for the next test: the same component, readable, blocks `C2PA_CAPTURE`."""
+    found = component_capture({"assertions": [{"label": "c2pa.actions.v2", "data": HIDDEN_EDIT}]})
+    assert found["dropped"] == 0
+    assert MINOR in found["source_types"]
+    assert all_tags(table_run, found) == set()
+
+
+@pytest.mark.parametrize(
+    "component",
+    [
+        {"assertions": {"label": "c2pa.actions.v2", "data": HIDDEN_EDIT}},
+        {"assertions": [{"label": 5, "data": HIDDEN_EDIT}]},
+        {"assertions": [{"data": HIDDEN_EDIT}]},
+        {"assertions": ["c2pa.actions.v2"]},
+    ],
+    ids=["assertions-object", "label-int", "label-missing", "assertion-text"],
+)
+def test_unreadable_assertions_do_not_leave_the_capture(
+    table_run: RunDir, component: dict[str, Any]
+) -> None:
+    """EVIDENCE-RULES section 7 (M4-08 audit, extended): an `assertions` value that is not an
+    array, or an assertion that is not an object or has no string label, was skipped without
+    `dropped`, hiding the source types a component declared beside a trusted capture. It is
+    now refused, so no C2PA tag follows."""
+    found = component_capture(component)
+    assert found["dropped"] >= 1
+    assert C.C2PA_CAPTURE not in all_tags(table_run, found)
 
 
 def test_the_table_hash_and_the_sets_come_from_one_read(
