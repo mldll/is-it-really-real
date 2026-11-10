@@ -560,7 +560,10 @@ def test_computed_item_on_a_subject_output_with_another_origin_is_refused(run: R
 def test_the_origin_rule_holds_for_an_unrecorded_envelope_too(run: RunDir) -> None:
     hand_written(run, "intake/intake.json", {"tags": [], "note": NOTE}, schema=SUBJECT_SCHEMA)
     with pytest.raises(BadInputError, match="must carry origin subject"):
-        add(run, **ai_items(kind="observed", strength=2.0, quote=NOTE, origin="agent"))
+        add(run, **ai_items(kind="detector", family="pixel-stats", strength=2.0, quote=NOTE,
+                            origin="agent"))  # fmt: skip
+    with pytest.raises(BadInputError, match="must carry origin agent"):  # B-088
+        add(run, **ai_items(kind="observed", strength=2.0, quote=NOTE, origin="subject"))
 
 
 def test_a_hand_edited_origin_is_origin_mismatch(run: RunDir) -> None:

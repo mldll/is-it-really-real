@@ -148,13 +148,6 @@ def meta_ai(run: RunDir, strength: float) -> None:
 # --- Attacks that succeed --------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-088: "
-    "ADR-0015 section 4 says all of the agent's own evidence on one target and "
-    "direction forms one group per kind, but section 5 step 3 gives an observed item citing a "
-    "fetched page that page's domain: one observation per fetched site is one group per site",
-)
 def test_observed_items_on_pages_of_many_sites_count_once_per_site(run: RunDir) -> None:
     """ADR-0015 section 4 (B-030): `observed` and `inferred` items carry `agent`, so "all of the
     agent's own evidence on one target and direction forms one group per kind"; I1/I3 spirit.
@@ -173,7 +166,7 @@ def test_observed_items_on_pages_of_many_sites_count_once_per_site(run: RunDir) 
         rel = record_fetched_text(run, f"https://{site}/gallery", f"Gallery of {site}.\n")
         item = add(run, target="H:ai_generated", kind="observed", file=rel, quote=None,
                    strength=3.0, why="The hands in the picture look rendered.")  # fmt: skip
-        assert item.origin == f"domain:{site}"
+        assert item.origin == "agent"  # B-088 (ADR-0023 section 1.1)
     observed = [
         g for g in score_targets(load_board(run))["H:ai_generated"].groups if g.kind == "observed"
     ]
@@ -181,13 +174,6 @@ def test_observed_items_on_pages_of_many_sites_count_once_per_site(run: RunDir) 
     assert len(observed) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-089: "
-    "a page that reflects the requested URL (a search or 404 page) gives an "
-    "agent-chosen string the page's domain; a rule could refuse quotes found in the fetch "
-    "item's requested or final URL",
-)
 def test_a_search_page_echoing_the_agents_query_corroborates_meta_ai(run: RunDir) -> None:
     """ADR-0015 section 2 ("a quote of them would give an agent-chosen string an outside
     origin") and section 6 / 8.1 step 2 (`META_AI` needs an outside source).
@@ -203,18 +189,11 @@ def test_a_search_page_echoing_the_agents_query_corroborates_meta_ai(run: RunDir
     url = f"https://www.news-site.com/search?q={query}"
     text = f"Search. No results for “{AI_QUOTE}”. Try another search.\n"
     rel = record_fetched_text(run, url, text)
-    item = add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=10.0)
-    assert item.origin == "domain:news-site.com"
+    with pytest.raises(OriginRuleError, match="part of the URL that was requested"):  # B-089
+        add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=10.0)
     assert verdict(run).verdict != "AI_GENERATED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-090: "
-    "ADR-0015 section 3 makes a Wayback copy domain:archive.org, so one "
-    "publisher's statement and its archive copy are two origins; the copy does not redirect, so "
-    "no merge can join them either",
-)
 def test_a_page_and_its_archive_copy_are_two_independent_origins(run: RunDir) -> None:
     """Section 1 ("items sharing an origin are not independent") and 8.2 (`SUPPORTED` needs
     supporting gate items from two distinct canonical origins).
@@ -229,19 +208,12 @@ def test_a_page_and_its_archive_copy_are_two_independent_origins(run: RunDir) ->
     add(run, file=record_fetched_text(run, original, PAGE), strength=10.0)
     copy_url = f"https://web.archive.org/web/20260302000000/{original}"
     copy, fetch = record_fetch(run, copy_url, "Wayback Machine. " + PAGE)
-    add(run, file=copy, strength=10.0)
+    assert add(run, file=copy, strength=10.0).origin == "domain:a-news.com"  # B-090
     with pytest.raises(MergeSourceError):
         merge(run, "domain:a-news.com", "domain:archive.org", fetch, "/result/items/0")
     assert verdict(run).claims["C1"] != "SUPPORTED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-091: "
-    "merges are transitive and a redirect links its two domains, so a hub that "
-    "redirects to many sites (a link shortener, an open redirect) joins sites that never "
-    "redirect to each other",
-)
 def test_a_redirect_hub_merges_two_independent_sites(run: RunDir) -> None:
     """ADR-0015 section 5 / EVIDENCE-RULES section 5 (a merge cites one object that links its
     two origins; B-029: two independent origins must not be merged) and 8.1 step 4
@@ -263,11 +235,16 @@ def test_a_redirect_hub_merges_two_independent_sites(run: RunDir) -> None:
         rel, _ = record_fetch(run, f"https://{site}/ai", AI_PAGE)
         add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=4.0)
     assert verdict(run).verdict == "UNVERIFIED"
-    for site, link in (("a-site.com", "https://t.co/aaa"), ("b-site.com", "https://t.co/bbb")):
-        _, fetch = record_fetch(run, f"https://{site}/ai", f"redirected {site}\n",
-                                rel=f"pages/r-{site}.txt", requested_url=link)  # fmt: skip
-        merge(run, "domain:t.co", f"domain:{site}", fetch, "/result/items/0")
-    assert verdict(run).verdict != "AUTHENTIC"
+    _, first = record_fetch(run, "https://a-site.com/ai", "redirected a-site.com\n",
+                            rel="pages/r-a.txt", requested_url="https://t.co/aaa")  # fmt: skip
+    merge(run, "domain:t.co", "domain:a-site.com", first, "/result/items/0")
+    _, second = record_fetch(run, "https://b-site.com/ai", "redirected b-site.com\n",
+                             rel="pages/r-b.txt", requested_url="https://t.co/bbb")  # fmt: skip
+    with pytest.raises(MergeSourceError, match="redirect hub"):  # B-091
+        merge(run, "domain:t.co", "domain:b-site.com", second, "/result/items/0")
+    result, tags = check_board(load_board(run), run)
+    assert [i.code for i in result.violations] == ["MERGE_UNSUPPORTED"]  # the earlier merge
+    assert derive_verdict(load_board(run), tags, result.predicate_errors).verdict != "AUTHENTIC"
 
 
 def test_a_quote_of_invisible_hangul_fillers_meets_the_letter_minimum(run: RunDir) -> None:
@@ -306,13 +283,6 @@ def test_a_superscript_letter_exponent_matches_a_plain_letter(run: RunDir) -> No
         add_evidence(load_board(run), run, spec(file=rel, quote="grew to 2n cases"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-093: "
-    "predicate_error_at_add records only what was seen at add time: an item added "
-    "after the upstream re-run never sees the predicate error, so B-063 still holds if the agent "
-    "re-runs first; untraced envelopes of schemas with predicates could be evaluated for errors",
-)
 def test_adding_after_the_upstream_rerun_hides_the_predicate_error(run: RunDir) -> None:
     """8.3 step 0 / I12 and ADR-0015 section 7 (B-063): a predicate error must not turn into
     "tags known to be none" because an upstream output was re-run.
@@ -406,16 +376,15 @@ def test_a_fetched_page_with_an_added_bom_is_not_fetched(run: RunDir) -> None:
 
 @pytest.mark.parametrize("bom", [b"", b"\xef\xbb\xbf"])
 def test_a_copy_of_a_fetch_output_cannot_carry_a_typed_origin(run: RunDir, bom: bytes) -> None:
-    """Section 5 step 2: an envelope of a schema with a resolver that is not a recorded output
-    of this run is `ORIGIN_UNRESOLVED` for any kind; a copy saved as `.txt` (with or without a
-    BOM) keeps its schema, so an observed or detector item cannot type an origin on it.
-    Holds."""
+    """Section 5: a copy of a fetch output saved as `.txt` (with or without a BOM) keeps its
+    schema, so an observed item cannot type an outside origin on it (it carries `agent`, B-088)
+    and a detector item is refused. Holds."""
     _, fetch = record_fetch(run, "https://example.org/a", PAGE)
     copy = run.path / "notes" / "fetch.txt"
     copy.parent.mkdir()
     copy.write_bytes(bom + (run.path / fetch).read_bytes())
-    refused(run, "ORIGIN_UNRESOLVED", file="notes/fetch.txt", kind="observed", quote=None,
-            strength=2.0, origin="agent")  # fmt: skip
+    refused(run, "ORIGIN_MISMATCH", file="notes/fetch.txt", kind="observed", quote=None,
+            strength=2.0, origin="domain:example.org")  # fmt: skip
     # M4-07: irr.fetch/1 declares no detector families, so a detector item citing even a copy
     # of it is refused before its origin is looked at.
     with pytest.raises(DetectorRuleError) as caught:
@@ -426,8 +395,8 @@ def test_a_copy_of_a_fetch_output_cannot_carry_a_typed_origin(run: RunDir, bom: 
 
 
 def test_a_fetch_item_resolves_only_at_an_item_pointer(run: RunDir) -> None:
-    """Section 5 step 2: an item citing a fetch output at `/result`, a field of an item, or
-    `/params` is refused (`ORIGIN_UNRESOLVED`); `read` never quotes it
+    """Section 5: an observed item citing a fetch output at any pointer carries `agent` (B-088)
+    and cannot type the site's origin (`ORIGIN_MISMATCH`); `read` never quotes it
     (`READ_NOT_FETCHED`). Holds."""
     _, fetch = record_fetch(run, "https://example.org/a", PAGE)
     for pointer in (None, "/result", "/result/items/0/final_url", "/params", "/result/items/00"):
@@ -436,8 +405,8 @@ def test_a_fetch_item_resolves_only_at_an_item_pointer(run: RunDir) -> None:
                 add_evidence(load_board(run), run, spec(file=fetch, kind="observed", quote=None,
                                                         strength=2.0, pointer=pointer))  # fmt: skip
             continue
-        refused(run, "ORIGIN_UNRESOLVED", file=fetch, kind="observed", quote=None, strength=2.0,
-                pointer=pointer)  # fmt: skip
+        refused(run, "ORIGIN_MISMATCH", file=fetch, kind="observed", quote=None, strength=2.0,
+                pointer=pointer, origin="domain:example.org")  # fmt: skip
     refused(run, "READ_NOT_FETCHED", file=fetch, pointer="/result/items/0", quote="example.org/a",
             origin="domain:example.org")  # fmt: skip
 

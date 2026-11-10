@@ -190,9 +190,10 @@ def test_upstream_rerun_turns_a_predicate_error_into_an_untraced_note(
     _, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     messages = [i["message"] for i in json.loads(out)["result"]["issues"]
                 if i["code"] == "PREDICATE_ERROR"]  # fmt: skip
-    assert messages == [
-        "E2: predicate error when added; the cited output no longer traces: start a new run"
-    ]
+    # B-093 (ADR-0023): the predicate still runs on the untraced output, so its own failure is
+    # reported; the stored flag's message is no longer needed.
+    assert len(messages) == 1
+    assert "raised KeyError" in messages[0]
     assert any("gate tags unknown" in n for n in report.notes), report.notes
 
 

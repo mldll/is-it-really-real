@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from irr_common.fetch_model import MAX_STATEMENTS, PageDate, Statement
+from irr_common.fetch_model import MAX_STATEMENTS, PageDate, PageOriginBasis, Statement
 from irr_common.match_model import MatchClass
 
 MAX_TIMELINE_CANDIDATES = 100  # candidates dated per call (task M3-04)
@@ -31,7 +31,13 @@ class TimelineCandidate(BaseModel):
     `unavailable` (the archive could not be asked; not the same as no capture).
     `page_first_archived_at` and `declared_published_at` are shown, never gate inputs: a page can
     change and states its own date. `attributions` and `ai_statements` are those of the page's
-    and the image's fetch items (untrusted excerpts).
+    and the image's fetch items (untrusted excerpts); the page's credits only with a non-null
+    `page_origin_basis` (ADR-0023 section 2.1, B-096).
+
+    Copied from the match row (ADR-0023, M4-11; null in records written before, read as
+    unknown): `page_origin_basis`, `image_final_url` (the picture's final URL, the row's origin
+    without a page basis, B-112), `keyframe`, `mirrored` (from the row's alignment) and
+    `page_image_index`.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -47,6 +53,11 @@ class TimelineCandidate(BaseModel):
     declared_published_at: PageDate | None
     attributions: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
     ai_statements: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
+    page_origin_basis: PageOriginBasis | None = None
+    image_final_url: str | None = None
+    keyframe: int | None = None
+    mirrored: bool | None = None
+    page_image_index: int | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":
@@ -58,8 +69,8 @@ class TimelineCandidate(BaseModel):
 
 class Earliest(BaseModel):
     """The earliest archived copy that shows the whole subject (ADR-0016 section 2), with what
-    its page and image state about credit and AI generation. Earliest in the archive, not
-    necessarily the original."""
+    its page and image state about credit and AI generation, and the fields copied from its
+    match row (as `TimelineCandidate`). Earliest in the archive, not necessarily the original."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -69,6 +80,11 @@ class Earliest(BaseModel):
     image_url: str
     attributions: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
     ai_statements: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
+    page_origin_basis: PageOriginBasis | None = None
+    image_final_url: str | None = None
+    keyframe: int | None = None
+    mirrored: bool | None = None
+    page_image_index: int | None = None
 
 
 class FirstseenResult(BaseModel):

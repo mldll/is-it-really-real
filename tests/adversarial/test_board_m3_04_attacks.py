@@ -41,7 +41,7 @@ from irr_common.board_evidence import (
     OriginRuleError,
     add_evidence,
 )
-from irr_common.board_model import Board, Evidence, Subject, add_claim
+from irr_common.board_model import Board, Evidence, GateTag, Subject, TimeValue, add_claim
 from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
@@ -51,6 +51,7 @@ from irr_common.fetch_model import (
     FetchedFile,
     FetchItem,
     FetchResult,
+    PageOriginBasis,
     Statement,
 )
 from irr_common.http import HttpClient, Throttle
@@ -93,6 +94,7 @@ def image_item(
     *,
     url: str | None = None,
     found_on: str | None = None,
+    basis: PageOriginBasis | None = "engine",
 ) -> FetchItem:
     rel = f"pages/images/{name}"
     target = run.path / rel
@@ -107,6 +109,8 @@ def image_item(
         text=None, text_truncated=False, sha1_base32=digest_of(data), title=None, dates=[],
         attributions=[], ai_statements=[], image_urls=[], candidate=candidate,
         found_on=found_on, notes=[],
+        requested_as=None if candidate is None else "image",
+        page_origin_basis=None if candidate is None else basis,
     )  # fmt: skip
 
 
@@ -125,6 +129,7 @@ def page_item(
         sha1_base32=None, title=None, dates=[], attributions=attributions or [],
         ai_statements=ai_statements or [], image_urls=image_urls or [], candidate=candidate,
         found_on=found_on, notes=[],
+        requested_as="page" if found_on is None else "image",
     )  # fmt: skip
 
 
@@ -354,7 +359,8 @@ def test_firstseen_items_take_the_candidates_page_origin(env: Env) -> None:
 def test_one_candidate_through_match_and_firstseen_counts_once(env: Env) -> None:
     """Holds (section 5 grouping, B-065, ADR-0016 section 5): the same candidate cited on its
     match record, on its firstseen candidate entry and as the earliest copy, in every kind, is
-    one group (`schema:irr.match/1`, one origin): only the maximum counts."""
+    one group (`schema:irr.match/1`, one origin): only the maximum counts. An `observed` item on
+    it is the agent's own group (B-088), never a second site."""
     m = match_index(env.run, env.record, "a.jpg")
     add(env.run, file=env.record, pointer=f"/result/candidates/{m}", family="match")
     add(env.run, file=env.timeline, pointer=env.at("a.jpg"), strength=20.0)
@@ -367,8 +373,8 @@ def test_one_candidate_through_match_and_firstseen_counts_once(env: Env) -> None
             pointer=env.at("a.jpg"))  # fmt: skip
     assert violations(env.run) == []
     groups = score_targets(load_board(env.run))["C1"].groups
-    assert len(groups) == 1
-    assert score(env.run) == pytest.approx(math.log(20.0))
+    assert sorted(g.origin for g in groups) == ["agent", "domain:site-a.com"]
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
 
 
 def test_two_firstseen_records_of_one_match_count_once(env: Env) -> None:
@@ -388,12 +394,12 @@ def test_two_firstseen_records_of_one_match_count_once(env: Env) -> None:
 @pytest.mark.parametrize("kind", ["computed", "observed", "detector"])
 @pytest.mark.parametrize(
     "where",
-    ["result", "earliest_field", "pageless", "out_of_range", "no_pointer", "list", "rules"],
+    ["result", "earliest_field", "out_of_range", "no_pointer", "list", "rules"],
 )
 def test_unresolved_firstseen_pointers_are_refused(env: Env, kind: str, where: str) -> None:
     """Holds (section 5 step 2, section 3): an item of any kind on a firstseen record at a
     pointer the resolver does not resolve is refused: the whole result, a field of the earliest
-    copy, a candidate without a fetched page (`found_on` only), an index past the end, no
+    copy, an index past the end, no
     pointer, the candidate list, another field of the result."""
     pointers = {
         "result": "/result",
@@ -414,6 +420,9 @@ def test_unresolved_firstseen_pointers_are_refused(env: Env, kind: str, where: s
         # M4-07: the schema declares no detector families, so the item is refused first.
         assert isinstance(caught.value, DetectorRuleError)
         assert caught.value.violation == "FAMILY_UNDECLARED", caught.value.message
+    elif kind == "observed":  # B-088: the agent's own item carries agent at any pointer
+        assert isinstance(caught.value, OriginRuleError)
+        assert caught.value.violation == "ORIGIN_MISMATCH", caught.value.message
     elif where != "out_of_range":
         assert isinstance(caught.value, OriginRuleError)
         assert caught.value.violation == "ORIGIN_UNRESOLVED", caught.value.message
@@ -458,12 +467,12 @@ def test_a_copied_or_edited_firstseen_record_gives_no_origin(env: Env) -> None:
     copy, or the record edited to name another page) resolves to nothing."""
     data = (env.run.path / env.timeline).read_bytes()
     (env.run.path / "timeline" / "copy.json").write_bytes(data)
-    refused(env.run, "ORIGIN_UNRESOLVED", kind="observed", family=None, strength=3.0,
+    refused(env.run, "ORIGIN_UNRESOLVED", kind="computed", family="wayback", strength=20.0,
             file="timeline/copy.json", pointer="/result/earliest")  # fmt: skip
     edited = data.replace(b"www.site-a.com/story", b"www.bbc.co.uk/story")
     assert edited != data
     (env.run.path / env.timeline).write_bytes(edited)
-    refused(env.run, "ORIGIN_UNRESOLVED", kind="observed", family=None, strength=3.0,
+    refused(env.run, "ORIGIN_UNRESOLVED", kind="computed", family="wayback", strength=20.0,
             file=env.timeline, pointer="/result/earliest", origin="domain:bbc.co.uk")  # fmt: skip
 
 
@@ -623,10 +632,13 @@ def test_the_earliest_copy_is_never_an_ineligible_class(env: Env) -> None:
     assert earliest["ai_statements"] == []
 
 
-def test_a_pageless_earliest_copy_gives_no_origin(tmp_path: Path, media: MediaFixtures) -> None:
-    """Holds (section 5 step 2): when the earliest copy has no fetched page (its page URL was only
-    typed, `found_on`), `/result/earliest` resolves nothing, so the agent cannot give it the
-    typed page's origin (or any other)."""
+def test_a_pageless_earliest_copy_carries_its_pictures_host(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Holds since M4-11 (ADR-0023 section 2.3, B-112): when the earliest copy has no fetched
+    page (its page URL was only typed, `found_on`), `/result/earliest` carries `domain:` of the
+    picture's final URL, so the agent cannot give it the typed page's origin (or site A's); it
+    gives no `ORIGIN_TRACED`."""
     run = make_run(tmp_path, media.camera)
     items = [
         page_item(ref(1), SITE_A, attributions=[CREDIT_A]),
@@ -641,9 +653,11 @@ def test_a_pageless_earliest_copy_gives_no_origin(tmp_path: Path, media: MediaFi
     timeline, doc = run_firstseen(run, record, archive)
     earliest = doc["result"]["earliest"]
     assert (earliest["image_url"], earliest["page_url"]) == (cdn("p.jpg"), None)
-    for origin in ("domain:typed-page.com", "domain:site-a.com", None):
-        refused(run, "ORIGIN_UNRESOLVED", file=timeline, pointer="/result/earliest",
+    for origin in ("domain:typed-page.com", "domain:site-a.com"):
+        refused(run, "ORIGIN_MISMATCH", file=timeline, pointer="/result/earliest",
                 origin=origin)  # fmt: skip
+    item = add(run, file=timeline, pointer="/result/earliest", target="H:authentic")
+    assert (item.origin, item.gate_tags) == ("domain:example.org", [])
 
 
 def test_the_earliest_copy_carries_its_own_pages_statements_only(
@@ -687,8 +701,8 @@ def test_the_earliest_copy_carries_its_own_pages_statements_only(
 
 def test_a_firstseen_candidate_and_its_fetch_item_count_once(env: Env) -> None:
     """Holds since ADR-0018 (B-097; section 5 grouping, B-065): b.jpg cited as `computed` on
-    its firstseen entry and as `observed` on the page item it came from is one group (fetch
-    items count in the `irr.match/1` group), so only ln 20 counts."""
+    its firstseen entry and as `observed` on the page item it came from: the site counts once
+    (ln 20); the observed item is the agent's own group (B-088, ln 3)."""
     add(env.run, file=env.timeline, pointer=env.at("b.jpg"), strength=20.0)
     items = json.loads((env.run.path / env.fetch).read_text(encoding="utf-8"))["result"]["items"]
     index = next(i for i, it in enumerate(items)
@@ -696,24 +710,17 @@ def test_a_firstseen_candidate_and_its_fetch_item_count_once(env: Env) -> None:
     add(env.run, kind="observed", family=None, strength=3.0, file=env.fetch,
         pointer=f"/result/items/{index}")  # fmt: skip
     assert violations(env.run) == []
-    assert score(env.run) == pytest.approx(math.log(20.0))
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-096 extends to the earliest copy's statements: "
-    "an imported candidate joins any fetched page (typed by the agent) to any image by the "
-    "candidate key, so the earliest copy carries the credit of a page whose image_urls do not "
-    "list the image; ORIGIN_TRACED (M3-06) would then credit that page's author for the subject",
-)
 def test_the_earliest_copy_carries_no_credit_of_a_page_without_the_image(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
     """Attack (ADR-0016 section 3: ORIGIN_TRACED reads a creator or credit of the earliest copy
     from *its* page): the agent imports the pair (a photographer's page, which shows only
     `portfolio.example/img/other.jpg`; a copy of the subject on `uploads.attacker.example`,
-    archived once). The copy is the earliest, carries the photographer's credit and the page's
-    origin."""
+    archived once). Since M4-11 (ADR-0023 section 2.1, B-096) the copy is still the earliest but
+    carries neither the photographer's credit nor the page's origin."""
     run = make_run(tmp_path, media.camera)
     page = "https://portfolio.example/work/1"
     upload = "https://uploads.attacker.example/fake.jpg"
@@ -724,7 +731,9 @@ def test_the_earliest_copy_carries_no_credit_of_a_page_without_the_image(
             attributions=[CREDIT_A],
             image_urls=["https://portfolio.example/img/other.jpg"],
         ),
-        image_item(run, media.camera, "fake.jpg", ref(1), url=upload, found_on=page),
+        image_item(
+            run, media.camera, "fake.jpg", ref(1), url=upload, found_on=page, basis=None
+        ),  # an import the page does not list (B-096)
     ]
     record = run_match(run, fetch_output(run, items, "pages/fetch-1.json"))
     archive = FakeArchive(captures={upload: [("20260301000000", "200",
@@ -769,3 +778,53 @@ def test_the_earliest_copy_does_not_depend_on_which_fetch_outputs_the_agent_pass
     assert only_a["result"]["earliest"]["page_url"] != SITE_A, (
         "the agent's choice of fetch outputs made site A the earliest copy"
     )
+
+
+# --- M4-11: a picture whose page was not fetched (ADR-0023 section 2.3, B-112) -----------------
+
+
+@pytest.mark.parametrize("page_state", ["403", "unlisted"])
+def test_a_picture_without_a_page_basis_is_citable_but_never_traced(
+    tmp_path: Path, media: MediaFixtures, page_state: str
+) -> None:
+    """AC6 (B-112, B-096): the candidate's page answered 403, or was fetched but is an imported
+    pairing that does not list the picture (basis null). Its match and firstseen rows carry the
+    picture host's origin, an `EARLIER_COPY` item on it is accepted, and as the earliest copy
+    with a creator in the picture's own metadata it gives no `ORIGIN_TRACED`; no page credit is
+    read."""
+    run = make_run(tmp_path, media.camera)
+    board = load_board(run)
+    time = TimeValue.model_validate({"start": "2026-03-01T00:00:00Z",
+                                     "end": "2026-03-01T23:59:59Z"})  # fmt: skip
+    board, _ = add_claim(board, "time", "Taken on 1 March 2026.", time)
+    save_board(run, board, expected_revision=board.revision)
+    upload = "https://img.photo-host.net/a.jpg"
+    page = "https://portfolio.example.com/work/1"
+    image = image_item(run, media.recompressed, "a.jpg", ref(1), url=upload, found_on=page,
+                       basis=None)  # fmt: skip
+    image = image.model_copy(update={"attributions": [CREDIT_A]})  # the picture's own IPTC
+    items = [image]
+    if page_state == "403":
+        items.append(page_item(ref(1), page).model_copy(
+            update={"outcome": "http_error", "status": 403, "final_url": None}))  # fmt: skip
+    else:
+        items.append(page_item(ref(1), page, attributions=[CREDIT_B]))  # never read (no basis)
+    from irr_common.gates.firstseen import installed_rules_sha256
+
+    result = FetchResult(items=items, rules_sha256=installed_rules_sha256(), user_agent="test")
+    write_test_output(run, "pages/fetch-1.json", result.model_dump(mode="json"), inputs=[],
+                      schema="irr.fetch/1")  # fmt: skip
+    record = run_match(run, "pages/fetch-1.json")
+    (row,) = json.loads((run.path / record).read_text(encoding="utf-8"))["result"]["candidates"]
+    assert (row["page_origin_basis"], row["image_final_url"]) == (None, upload)
+    archive = FakeArchive(captures={upload: [("20100101000000", "200",
+                                              body_digest(run, "a.jpg"))]})  # fmt: skip
+    timeline, doc = run_firstseen(run, record, archive)
+    earliest = doc["result"]["earliest"]
+    assert earliest["image_url"] == upload
+    assert earliest["attributions"] == [CREDIT_A.model_dump(mode="json")]  # its own IPTC only
+    copy = add(run, file=timeline, pointer="/result/candidates/0", target="C2",
+               direction="contradicts")  # fmt: skip
+    assert (copy.origin, GateTag.EARLIER_COPY in copy.gate_tags) == ("domain:photo-host.net", True)
+    traced = add(run, file=timeline, pointer="/result/earliest", target="H:authentic")
+    assert traced.gate_tags == []

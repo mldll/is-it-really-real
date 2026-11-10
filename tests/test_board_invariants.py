@@ -79,7 +79,7 @@ from irr_common.board_rules import (
 from irr_common.board_store import save_board
 from irr_common.cli import BadInputError
 from irr_common.envelope import InputRef, UntrustedText
-from irr_common.origin import normalize_origin
+from irr_common.origin import domain_origin, normalize_origin
 from irr_common.rundir import RunDir
 from irr_common.textnorm import normalize_text, quote_letters
 from pydantic import ValidationError
@@ -295,12 +295,12 @@ def make_item(
     place = detector_place(family)
     if place is not None:
         target, direction = place
-    if form == "subject":
+    if kind in ("observed", "inferred"):
+        origin = "agent"  # the agent's own items, whatever they cite (B-088, ADR-0023 1.1)
+    elif form == "subject":
         origin = "subject"  # the schema's declared origin (section 5)
     elif form == "text":  # a fetched page: its origin is derived from the final URL (ADR-0015)
         origin = origin if origin.startswith("domain:") else "domain:a.com"
-    elif kind in ("observed", "inferred"):
-        origin = "agent"  # the agent's own items (ADR-0015 section 4)
     if kind == "read" and form == "other-run":
         form = "untraced"  # read cites only recorded outputs of this run (ADR-0015 section 2)
     path, pointer, data = cited_file(number, form, tags, decoy)
@@ -471,6 +471,12 @@ def scenarios(draw: st.DrawFn, *, max_noise: int = 6) -> Scenario:
     for row in draw(st.lists(ITEM_ROWS, max_size=max_noise)):
         items.append(random_item(row, len(items) + 1, targets))
     pairs = draw(MERGE_PAIRS)
+    # A requested domain that redirects to two sites is a redirect hub whose redirects merge
+    # nothing (B-091); keep one redirect target per requested domain.
+    finals: dict[str, set[str]] = {}
+    for a, b in pairs:
+        finals.setdefault(b, set()).add(a)
+    pairs = [(a, b) for a, b in pairs if len(finals[b]) == 1]
     merge_files = tuple(redirect_envelope(a, b, n) for n, (a, b) in enumerate(pairs, start=1))
     merges = tuple(
         OriginMerge.model_validate(
@@ -1094,7 +1100,7 @@ def cite(run: RunDir, form: CitedForm, url: str) -> tuple[str, str | None, str |
         if form == "edited-fetched":
             (run.path / rel).write_text(PAGE_TEXT + "edited\n", encoding="utf-8")
             return rel, None, None
-        return rel, None, normalize_origin(f"domain:{url}")
+        return rel, None, domain_origin(url)  # a Wayback capture: the archived site (B-090)
     rel = f"out/i{n}.json"
     if form == "unrecorded":
         (run.path / "out").mkdir(exist_ok=True)
@@ -1184,12 +1190,16 @@ def test_I14_items_citing_fetched_files_or_resolver_schemas_carry_the_derived_or
     origin_run: tuple[RunDir, Board], source_resolver: None, form: CitedForm,
     kind: EvidenceKind, url: str, typed: str | None,
 ) -> None:  # fmt: skip
-    """I14: an item of any kind citing a fetched file, or an object of a schema with an origin
-    resolver, is stored with the derived origin (`domain:` of the fetch item's final URL, or
-    the resolver's result); a typed origin is accepted only when it equals it."""
+    """I14: an item of any kind but `observed` and `inferred` citing a fetched file, or an object
+    of a schema with an origin resolver, is stored with the derived origin (`domain:` of the
+    fetch item's final URL, of the archived URL for a Wayback capture, or the resolver's result);
+    the agent's own items carry `agent` (B-088); a typed origin is accepted only when it equals
+    it."""
     run, board = origin_run
     rel, pointer, derived = cite(run, form, url)
     assert derived is not None
+    if kind in ("observed", "inferred"):
+        derived = "agent"  # B-088: the agent's own items, whatever they cite
     if form == "fetched" and kind == "computed":
         return  # a page is not a measurement: computed is refused for its own reasons
     family = "match" if kind in ("computed", "detector") else None

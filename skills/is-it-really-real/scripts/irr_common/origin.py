@@ -27,7 +27,14 @@ import tldextract
 
 from irr_common.cli import BadInputError
 
-__all__ = ["ORIGIN_FORMS", "check_origin", "domain_origin", "extractor", "normalize_origin"]
+__all__ = [
+    "ORIGIN_FORMS",
+    "archived_url",
+    "check_origin",
+    "domain_origin",
+    "extractor",
+    "normalize_origin",
+]
 
 ORIGIN_FORMS = (
     "subject",
@@ -164,17 +171,57 @@ def check_origin(value: str) -> str:
     return value
 
 
+# A Wayback Machine capture path: /web/<timestamp of 1-14 digits><suffix such as id_>/<URL>.
+_WAYBACK_PATH_RE = re.compile(r"^/web/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE)
+_WAYBACK_HOST = "web.archive.org"
+_MAX_NESTING = 8
+
+
+def _capture(url: str) -> str | None:
+    """The archived URL of one capture URL (any user info, port or trailing dot on the host;
+    an archived URL without a scheme is read as https), or None."""
+    try:
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+        host = (parts.hostname or "").rstrip(".").lower()
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or host != _WAYBACK_HOST:
+        return None
+    rest = parts.path + (f"?{parts.query}" if parts.query else "")
+    found = _WAYBACK_PATH_RE.match(rest)
+    return None if found is None else found.group("archived")
+
+
+def archived_url(url: str) -> str | None:
+    """The original URL of a Wayback Machine capture URL, or None for any other URL, the
+    archive's own pages (help, search, calendars) included. A capture of a capture is unwrapped;
+    the archived URL may lack its scheme."""
+    if "://" not in url:
+        return None
+    found = None
+    for _ in range(_MAX_NESTING):
+        inner = _capture(url)
+        if inner is None:
+            break
+        found = url = inner
+    return found
+
+
 def domain_origin(url: object) -> str | None:
     """The origin `domain:<registrable domain>` of a recorded URL, or None when `url` is not a
     string or has no registrable domain (an IP address, a local name, a bare public suffix).
 
     Used for origins the board derives from recorded final URLs (ADR-0015 section 3). The key
-    names the site that served a copy, not the original author: a page from the Wayback Machine
-    is `domain:archive.org`, and two accounts on one platform are one origin.
+    names the site that published a copy, not the original author: a Wayback Machine capture
+    (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`) is the archived URL's domain, since
+    the archive recorded the publisher's page and did not publish it (B-090, ADR-0023 section
+    1.5); the archive's own pages stay `domain:archive.org`. Two accounts on one platform are one
+    origin.
     """
     if not isinstance(url, str) or not url:
         return None
+    archived = archived_url(url)
     try:
-        return f"domain:{_registrable_domain(url)}"
+        return f"domain:{_registrable_domain(archived if archived is not None else url)}"
     except ValueError:
         return None

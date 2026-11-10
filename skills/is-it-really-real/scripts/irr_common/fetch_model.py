@@ -41,6 +41,8 @@ DateSource = Literal[
     "time_element",
     "http_last_modified",
 ]
+RequestedAs = Literal["page", "image"]
+PageOriginBasis = Literal["engine", "listed", "same_domain"]
 # Fixed messages fetch.py may attach to an item; never text from the page.
 FetchNote = Literal[
     "visible text cut at 1,000,000 characters",
@@ -111,6 +113,17 @@ class FetchItem(BaseModel):
     item: the item is a page picture (ADR-0020), a picture the page names. It says this page
     carries the file, not that it is the picture the engine matched. It is null for a URL the
     candidate names, and for every item written before ADR-0020.
+
+    `requested_as` says what the URL was requested as (ADR-0023 section 2.2, B-151): `page` for
+    the candidate's page, `image` for its picture or a page picture, null for a `--url` item and
+    for every item written before M4-11. Only an item requested as the page is the candidate's
+    page, whatever the server answered. `page_origin_basis` says why an image item of a
+    candidate may carry its fetched page's origin (ADR-0023 section 2.1, B-096): `engine` (the
+    candidate comes from a search engine), `listed` (the page's `image_urls` lists the picture's
+    requested or final URL) or `same_domain` (the picture's final URL has the page's registrable
+    domain); null when none applies, when the page was not fetched, for pages, and for items
+    written before M4-11. A basis says the page may stand for the picture, not that the page
+    published it first.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -134,6 +147,8 @@ class FetchItem(BaseModel):
     found_on: str | None
     notes: list[FetchNote]
     page_image_index: Annotated[int, Field(ge=0, lt=MAX_IMAGE_URLS)] | None = None
+    requested_as: RequestedAs | None = None
+    page_origin_basis: PageOriginBasis | None = None
 
 
 class FetchResult(BaseModel):

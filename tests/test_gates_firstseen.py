@@ -41,14 +41,16 @@ def candidate(cid: str, cls: str, archived_at: str | None, **fields: Any) -> dic
         "id": cid, "class": cls, "covers_subject": True, "page_url": "https://a-site.com/p",
         "image_url": f"https://a-site.com/{cid}.jpg", "archived_at": archived_at,
         "archive_status": "found" if archived_at else "none", "page_first_archived_at": None,
-        "declared_published_at": None, "attributions": [], "ai_statements": [], **fields,
+        "declared_published_at": None, "attributions": [], "ai_statements": [],
+        "page_origin_basis": "engine", **fields,
     }  # fmt: skip
 
 
 def earliest(**fields: Any) -> dict[str, Any]:
     return {"candidate": "M1", "archived_at": "2020-01-01T00:00:00Z",
             "page_url": "https://a-site.com/p", "image_url": "https://a-site.com/M1.jpg",
-            "attributions": [], "ai_statements": [], **fields}  # fmt: skip
+            "attributions": [], "ai_statements": [], "page_origin_basis": "engine",
+            **fields}  # fmt: skip
 
 
 def record(
@@ -181,6 +183,25 @@ def test_the_earliest_copy_gives_origin_tags(
     rec = record(candidate("M1", "identical", "2020-01-01T00:00:00Z", **fields),
                  top=earliest(**fields))  # fmt: skip
     assert tags_at(run, rec, "/result/earliest", "H:authentic") == expected
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"page_url": None, "page_origin_basis": None},  # no fetched page (B-112)
+        {"page_origin_basis": None},  # a page that may not stand for the picture (B-096)
+    ],
+    ids=["no-page", "no-basis"],
+)
+def test_an_earliest_copy_without_a_page_basis_gives_no_origin_traced(
+    run: RunDir, fields: dict[str, Any]
+) -> None:
+    """AC6 (ADR-0023 sections 2.1 and 2.3): a credit in the picture's own metadata gives no
+    `ORIGIN_TRACED` when the earliest copy has no fetched page or no page origin basis."""
+    rec = record(candidate("M1", "identical", "2020-01-01T00:00:00Z", attributions=[CREDIT],
+                           **fields),
+                 top=earliest(attributions=[CREDIT], **fields))  # fmt: skip
+    assert tags_at(run, rec, "/result/earliest", "H:authentic") == frozenset()
 
 
 def test_no_earliest_copy_gives_no_origin_tag(run: RunDir) -> None:

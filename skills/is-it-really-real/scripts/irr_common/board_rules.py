@@ -63,6 +63,7 @@ T = math.log(10)
 DETECTOR_AGGREGATE_CAP = math.log(5)
 # Kinds whose items carry a method family that separates groups (section 3 requires it).
 FAMILY_KINDS: frozenset[str] = frozenset({"computed", "detector"})
+FETCHED_IMAGES = "pages/images/"  # fetch.py writes fetched pictures here (M3-02)
 # Tie-break when items of different kinds share a group's maximum. In a tie the weight lies in
 # the non-detector part (`_split`), so a non-detector kind names the group; among those the
 # weaker kind (by cap), so `kind` never overstates what a group rests on.
@@ -158,7 +159,9 @@ def group_label(item: Evidence) -> str:
       or two intake outputs at two paths, are one group (ADR-0011 decision 5). A `detector`
       item citing a file that is not an envelope under one of the subject paths
       (`board_gates.SUBJECT_SIDE_PATHS`) is labelled with that path's schema group: a map counts
-      in its record's group (ADR-0021 section 2).
+      in its record's group (ADR-0021 section 2). A `detector` item citing a fetched picture
+      (`pages/images/`) counts in the `irr.match/1` group, with its candidate's match row
+      (ADR-0023 section 1.3, B-133).
     - Any other `computed` or `detector` item is labelled by its method family, so one origin
       counts once per method (walkthrough Q4), and a `computed` and a `detector` item of one
       family are one group. One output cannot count once per invented family: `computed` items
@@ -174,6 +177,8 @@ def group_label(item: Evidence) -> str:
     group = origin_group(item.cited_schema) if item.cited_schema is not None else None
     if group is None and item.cited_schema is None and item.kind == "detector":
         group = subject_side_group(item.file)  # a file about the subject (ADR-0021 section 2)
+        if group is None and item.file.casefold().startswith(FETCHED_IMAGES):
+            group = "irr.match/1"  # a fetched picture counts with its match row (B-133)
     if group is not None:
         return f"schema:{group}"
     if item.kind in FAMILY_KINDS and item.family is not None:

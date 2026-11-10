@@ -86,6 +86,8 @@ from irr_common.fetch_model import (
     FetchNote,
     FetchResult,
     PageDate,
+    PageOriginBasis,
+    RequestedAs,
     Statement,
 )
 from irr_common.hashing import sha256_bytes, sha256_file
@@ -99,6 +101,7 @@ from irr_common.http import (
 )
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text
 from irr_common.media import MAX_IMAGE_PIXELS, sniff_media_type
+from irr_common.origin import domain_origin
 from irr_common.outputs import recorded_output
 from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
@@ -408,6 +411,8 @@ class Request:
     found_on: str | None = None
     page_image_index: int | None = None  # a page picture: its position in the page's image_urls
     image: bool = False  # requested as the candidate's own image URL (candidate_requests)
+    requested_as: RequestedAs | None = None  # page, image (B-151); None for --url
+    engine: bool = False  # the candidate comes from a search engine (B-096 basis `engine`)
 
 
 @dataclass
@@ -448,6 +453,7 @@ class Fetcher:
             "found_on": safe_url(request.found_on),
             "notes": [],
             "page_image_index": request.page_image_index,
+            "requested_as": request.requested_as,
         }
         values.update(fields)
         return FetchItem.model_validate(values)
@@ -666,10 +672,9 @@ def page_picture_plan(
         item.candidate: item
         for item in items
         if item.candidate is not None
+        and item.requested_as == "page"  # B-151: an image URL answering HTML is not the page
         and item.kind == "page"
-        and item.found_on is None
         and item.outcome == "fetched"
-        and item.page_image_index is None
     }
     queues: list[list[Request]] = []
     for ref in order:
@@ -677,7 +682,13 @@ def page_picture_plan(
         if ref in with_image or page is None:
             continue
         queue = [
-            Request(url=url, candidate=ref, found_on=page.final_url, page_image_index=index)
+            Request(
+                url=url,
+                candidate=ref,
+                found_on=page.final_url,
+                page_image_index=index,
+                requested_as="image",
+            )
             for index, url in enumerate(page.image_urls)
             if not _skipped(url)
         ]
@@ -741,18 +752,74 @@ def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], 
             hint="pass a file written by revsearch.py in this run",
         )
     doc = read_envelope(path, RevsearchResult)
+    engine = from_engine(doc)
     requests: list[Request] = []
     for candidate in sorted(doc.result.candidates, key=lambda c: c.rank)[:top]:
         ref = CandidateRef(revsearch_sha256=sha, id=candidate.id)
         if candidate.page_url:
-            requests.append(Request(url=candidate.page_url, candidate=ref))
+            requests.append(
+                Request(url=candidate.page_url, candidate=ref, requested_as="page", engine=engine)
+            )
         if candidate.image_url:
             requests.append(
                 Request(
-                    url=candidate.image_url, candidate=ref, found_on=candidate.page_url, image=True
+                    url=candidate.image_url,
+                    candidate=ref,
+                    found_on=candidate.page_url,
+                    image=True,
+                    requested_as="image",
+                    engine=engine,
                 )
             )
     return requests, InputRef(path=rel, sha256=sha)
+
+
+def from_engine(doc: Envelope[RevsearchResult]) -> bool:
+    """Whether a revsearch record's candidates come from a search engine (ADR-0023 section
+    2.1): API mode, or browser mode from a live search (a browser ran and no `--from-page`). A
+    record parsed from a saved page, which any file in the run can feed, counts as an import."""
+    result = doc.result
+    if result.mode == "api":
+        return True
+    return (
+        result.mode == "browser"
+        and result.browser is not None
+        and result.browser.browser is not None
+        and doc.params.get("from_page") is None
+    )
+
+
+def page_origin_bases(items: list[FetchItem], requests: list[Request]) -> list[FetchItem]:
+    """`items` with `page_origin_basis` on each fetched image item of a candidate whose page was
+    fetched (ADR-0023 section 2.1, B-096), checked in order: `engine`, `listed` (the page's
+    `image_urls` holds the picture's requested or final URL), `same_domain` (the picture's final
+    URL has the page's registrable domain); null when none applies."""
+    engines = {r.candidate for r in requests if r.candidate is not None and r.engine}
+    pages = {
+        item.candidate: item
+        for item in items
+        if item.candidate is not None
+        and item.requested_as == "page"
+        and item.kind == "page"
+        and item.outcome == "fetched"
+        and item.final_url is not None
+    }
+    out: list[FetchItem] = []
+    for item in items:
+        page = pages.get(item.candidate) if item.candidate is not None else None
+        basis: PageOriginBasis | None = None
+        if page is not None and item.kind == "image" and item.requested_as == "image":
+            listed = {item.requested_url, item.final_url} & set(page.image_urls)
+            if item.candidate in engines:
+                basis = "engine"
+            elif listed:
+                basis = "listed"
+            elif (host := domain_origin(item.final_url)) is not None and host == domain_origin(
+                page.final_url
+            ):
+                basis = "same_domain"
+        out.append(item.model_copy(update={"page_origin_basis": basis}) if basis else item)
+    return out
 
 
 def make_client(run: RunDir, offline: bool) -> HttpClient:
@@ -806,6 +873,7 @@ def run_fetch(
     if page_pictures:
         pictures, items = fetch_page_pictures(fetcher, items, requests, page_pictures, shared)
         items = sorted([*items, *pictures], key=_item_order)
+    items = page_origin_bases(items, requests)
     result = FetchResult(items=items, rules_sha256=rules_sha, user_agent=client.user_agent)
     doc = Envelope[FetchResult](
         schema_=SCHEMA,

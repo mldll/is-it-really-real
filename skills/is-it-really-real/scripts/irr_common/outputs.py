@@ -33,6 +33,7 @@ from irr_common.envelope import (
 from irr_common.textnorm import MAX_TEXT_BYTES
 
 if TYPE_CHECKING:  # rundir imports this module for write_output
+    from irr_common.fetch_model import FetchResult
     from irr_common.rundir import RunDir
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "latest_records",
     "ledger_file",
     "read_ledger",
+    "recorded_fetch_results",
     "recorded_output",
     "traces_to_subject",
 ]
@@ -283,22 +285,16 @@ class FetchedFileRef(BaseModel):
     fetch_sha256: Sha256Hex
     pointer: str
     final_url: str
+    requested_urls: tuple[str, ...] = ()  # of every item listing the file (B-089)
 
 
-def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None:
-    """The fetch item listing the file at run-relative `path` with bytes `sha256`, or None when
-    no recorded `irr.fetch/1` output of this run lists it (ADR-0015 section 1).
-
-    Only the latest ledger line of each path counts, with the output's current bytes, its
-    schema, this run's ID and a result that validates as `FetchResult` (anything else lists
-    nothing). An item lists a file as its `body` or `text`, by path and sha256, and only with a
-    final URL. File names include the final URL (M3-02), so every item listing one file shares
-    its final URL; items listing it with different final URLs make the fetch outputs malformed:
-    BadInputError (exit 2). A malformed ledger raises as `read_ledger` does.
-    """
+def recorded_fetch_results(run: "RunDir") -> list[tuple[OutputRecord, "FetchResult"]]:
+    """Every recorded `irr.fetch/1` output of this run (latest ledger line per path, current
+    bytes, this run's ID, a result that validates), with its parsed result, in path order.
+    Outputs that do not meet this are skipped: they list nothing."""
     from irr_common.fetch_model import FetchResult  # pydantic only; kept out of every script
 
-    matches: list[FetchedFileRef] = []
+    found: list[tuple[OutputRecord, FetchResult]] = []
     for record in sorted(latest_records(run).values(), key=lambda r: r.path):
         if record.schema_ != FETCH_SCHEMA:
             continue
@@ -312,6 +308,23 @@ def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None
             continue
         if doc["schema"] != FETCH_SCHEMA or doc["run_id"] != run.run_id:
             continue
+        found.append((record, result))
+    return found
+
+
+def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None:
+    """The fetch item listing the file at run-relative `path` with bytes `sha256`, or None when
+    no recorded `irr.fetch/1` output of this run lists it (ADR-0015 section 1).
+
+    Only the latest ledger line of each path counts, with the output's current bytes, its
+    schema, this run's ID and a result that validates as `FetchResult` (anything else lists
+    nothing). An item lists a file as its `body` or `text`, by path and sha256, and only with a
+    final URL. File names include the final URL (M3-02), so every item listing one file shares
+    its final URL; items listing it with different final URLs make the fetch outputs malformed:
+    BadInputError (exit 2). A malformed ledger raises as `read_ledger` does.
+    """
+    matches: list[FetchedFileRef] = []
+    for record, result in recorded_fetch_results(run):
         for index, item in enumerate(result.items):
             for listed in (item.body, item.text):
                 if listed is None or listed.path != path or listed.sha256 != sha256:
@@ -323,6 +336,7 @@ def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None
                             fetch_sha256=record.sha256,
                             pointer=f"/result/items/{index}",
                             final_url=item.final_url,
+                            requested_urls=(item.requested_url,),
                         )
                     )
     if len({m.final_url for m in matches}) > 1:
@@ -331,4 +345,7 @@ def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None
             f"({', '.join(sorted({m.final_url for m in matches})[:3])}): malformed fetch outputs",
             hint="fetch.py names files after their final URL; start a new run",
         )
-    return matches[0] if matches else None
+    if not matches:
+        return None
+    requested = tuple(sorted({m.requested_urls[0] for m in matches}))
+    return matches[0].model_copy(update={"requested_urls": requested})

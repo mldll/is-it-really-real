@@ -160,7 +160,7 @@ def join(candidate: MatchCandidate, result: FetchResult) -> Joined:
                 item
                 for item in result.items
                 if item.kind == "page"
-                and item.found_on is None  # requested as the candidate's page (M3-03)
+                and item.requested_as == "page"  # requested as the candidate's page (B-151)
                 and item.outcome == "fetched"
                 and item.final_url is not None
                 and item.candidate == candidate.candidate
@@ -255,8 +255,16 @@ def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
         archive_status=status,
         page_first_archived_at=archive.page(c.page_url),
         declared_published_at=declared_published(joined.page),
-        attributions=_statements(page.attributions if page else [], joined.image.attributions),
+        # B-096: the page's credits only when the page may stand for the picture
+        attributions=_statements(
+            page.attributions if page and c.page_origin_basis else [], joined.image.attributions
+        ),
         ai_statements=_statements(page.ai_statements if page else [], joined.image.ai_statements),
+        page_origin_basis=c.page_origin_basis if page else None,
+        image_final_url=c.image_final_url,
+        keyframe=c.keyframe,
+        mirrored=c.alignment.mirrored if c.alignment is not None else False,
+        page_image_index=c.page_image_index,
     )
 
 
@@ -290,6 +298,11 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
         image_url=first.image_url,
         attributions=first.attributions,
         ai_statements=first.ai_statements,
+        page_origin_basis=first.page_origin_basis,
+        image_final_url=first.image_final_url,
+        keyframe=first.keyframe,
+        mirrored=first.mirrored,
+        page_image_index=first.page_image_index,
     )
 
 

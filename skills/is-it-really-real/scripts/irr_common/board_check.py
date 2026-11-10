@@ -244,6 +244,7 @@ def _check_evidence(
             data=data,
             schema=schema,
             pointer=item.pointer,
+            quote=item.quote,
         )
         check_item_origin(expected, item.origin, canonical, item.kind)
     except OriginRuleError as err:

@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from irr_common.envelope import InputRef
-from irr_common.fetch_model import CandidateRef
+from irr_common.fetch_model import CandidateRef, PageOriginBasis
 
 MAX_MATCH_CANDIDATES = 400  # rows compared per call (M3-03; 400 since ADR-0020 section 2)
 
@@ -69,6 +69,10 @@ class Alignment(BaseModel):
     mirrored: bool = False
     tone_gain: float = 1.0
     tone_offset: float = 0.0
+    # Where the candidate lies on the subject (x, y, w, h, subject pixels; M4-11, B-098): two
+    # crops showing areas that do not intersect are not one picture's copies. None in records
+    # written before M4-11.
+    overlap_box: tuple[int, int, int, int] | None = None
 
 
 class LocalDifference(BaseModel):
@@ -91,6 +95,11 @@ class MatchCandidate(BaseModel):
     same `irr.fetch/1` envelope), None when its page was not fetched; it is never a URL typed in
     an import list. `keyframe` is the index of the keyframe that gave the class (video
     subjects). `phash_distance` is None when either picture is flat.
+
+    `page_origin_basis` is copied from the image's fetch item (ADR-0023 section 2.1, B-096): why
+    the row may carry its page's origin; with null, or without a fetched page, the row carries
+    the origin of `image_final_url`, the picture's final URL (section 2.3, B-112). Both are null
+    in records written before M4-11 (`image_final_url` then falls back to `image_url`).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -109,6 +118,8 @@ class MatchCandidate(BaseModel):
     local_difference: LocalDifference | None
     flat: bool
     page_image_index: int | None = None  # a page picture's position in its page's image_urls
+    page_origin_basis: PageOriginBasis | None = None
+    image_final_url: str | None = None
 
 
 PageReason = Literal["no_image_urls", "not_requested", "below_floor", "not_fetched"]

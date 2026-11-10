@@ -139,7 +139,7 @@ skills/is-it-really-real/
       jsonio.py              # canonical JSON and atomic file writes            (M0-03)
       envelope.py            # output envelope model, read/write, utc_now()     (M0-03)
       rundir.py              # run directory creation, path guards, write_output (M0-03, M2-10)
-      outputs.py             # output ledger: records, lookup, tracing to the subject (M2-10); fetched files (M3-09)
+      outputs.py             # output ledger: records, lookup, tracing to the subject (M2-10); fetched files (M3-09); every recorded fetch output (M4-11)
       hashing.py             # sha256 of files and bytes                        (M0-03)
       perceptual.py          # pHash, dHash, Hamming distance, is_flat (numpy, Pillow) (M2-01, M3-03)
       align.py               # ORB/RANSAC alignment, block differences, PSNR, masks (OpenCV, numpy; match.py only) (M3-03)
@@ -149,7 +149,7 @@ skills/is-it-really-real/
       watermark.py           # dwtDct decoder, a port of invisible-watermark 0.2.0 (OpenCV, numpy; aigen.py only) (M4-04)
       aigen_model.py         # aigen result models and the watermark rule table loader (M4-04), detector plugin manifest and irr.detectors/1 models (M4-05), pydantic only
       detectors.py           # detector plugins: manifest loading, metadata-free PNG copies, bounded runs, output parsing (aigen.py only) (M4-05)
-      match_model.py         # match result models, pydantic only (board loads them) (M3-03)
+      match_model.py         # match result models, pydantic only (board loads them) (M3-03); page_origin_basis, image_final_url, alignment.overlap_box (M4-11)
       firstseen_model.py     # firstseen result models, pydantic only (board loads them) (M3-04)
       wayback.py             # Wayback CDX and availability queries through http.py (M3-04)
       media.py               # media type sniffing, guarded image decoding (oriented or stored; a JPEG's luminance plane without colour conversion), thumbnails, metadata-free copies (M2-01, M3-01, M4-01, M4-02)
@@ -169,16 +169,16 @@ skills/is-it-really-real/
       http.py                # cached HTTP client with offline replay, deadline, address pinning, bounded decoding, per-host pacing, multipart uploads (M0-04, M3-02, M3-04, M3-05)
       robots.py              # robots.txt rules (RFC 9309) for fetched URLs      (M3-02)
       visible_text.py        # visible text and page facts of HTML, stdlib parser (M3-02)
-      fetch_model.py         # fetch result models, pydantic only (board loads them) (M3-02)
+      fetch_model.py         # fetch result models, pydantic only (board loads them) (M3-02); requested_as, page_origin_basis (M4-11)
       board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
       board_store.py         # board.json load/save with revision check; subject file lookup (M1-01, M2-05)
-      board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes, traced outputs, read sources, derived origins, merge links (M1-02, M1-04, M2-11, M3-09)
-      origin.py              # canonical origin keys (offline tldextract); domain_origin of recorded URLs (M1-02, M3-09)
-      textnorm.py            # quote normalisation and quote-in-file checks     (M1-02, M3-09)
+      board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes, traced outputs, read sources, derived origins (the agent's own items, URL echoes, a fetched picture counted once), merge links, redirect hubs (M1-02, M1-04, M2-11, M3-09, M4-11)
+      origin.py              # canonical origin keys (offline tldextract); domain_origin of recorded URLs, a Wayback capture as its archived site (M1-02, M3-09, M4-11)
+      textnorm.py            # quote normalisation and quote-in-file checks     (M1-02, M3-09); URL echoes of a quote (M4-11)
       jsonpointer.py         # RFC 6901 JSON pointer resolution                 (M1-02)
-      board_gates.py         # gate predicates, families, origins, origin resolvers and merge links per schema; tags from traced outputs (M1-03, M2-11, M3-09)
-      gates/                 # production gate predicates and schema declarations, one module per schema: intake.py, keyframes.py (M2-07), revsearch.py (M3-01), fetch.py (M3-02), match.py (M3-03, NEAR_DUP M3-06), firstseen.py (M3-04; NEAR_DUP, EARLIER_COPY, LOCAL_EDIT, ORIGIN_TRACED, ORIGIN_AI M3-06); origin resolvers and merge links (M3-09); forensics.py (M4-01: origin and detector families only, no predicate); aigen.py (M4-04: WATERMARK_AI, family watermark); detectors.py (M4-05: origin subject in the irr.aigen/1 group, detector families ai-detector:*, no predicate); M5
-      board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05); predicate errors give UNVERIFIED (M2-12); merges for supporting items only (M3-09)
+      board_gates.py         # gate predicates, families, origins, origin resolvers and merge links per schema; tags from traced outputs, predicates also run on untraced ones to detect failures (M1-03, M2-11, M3-09, M4-11)
+      gates/                 # production gate predicates and schema declarations, one module per schema: intake.py, keyframes.py (M2-07), revsearch.py (M3-01), fetch.py (M3-02), match.py (M3-03, NEAR_DUP M3-06), firstseen.py (M3-04; NEAR_DUP, EARLIER_COPY, LOCAL_EDIT, ORIGIN_TRACED, ORIGIN_AI M3-06); origin resolvers and merge links (M3-09; M4-11: match and firstseen rows carry their page's origin only with a `page_origin_basis`, else the picture's host, `gates.match.row_origin`; merge links by keyframe and intersecting crops); forensics.py (M4-01: origin and detector families only, no predicate); aigen.py (M4-04: WATERMARK_AI, family watermark); detectors.py (M4-05: origin subject in the irr.aigen/1 group, detector families ai-detector:*, no predicate); M5
+      board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05); predicate errors give UNVERIFIED (M2-12); merges for supporting items only (M3-09); a detector item on a fetched picture counts in the irr.match/1 group (M4-11)
       board_check.py         # check: cited files, pointers, quotes, traced outputs, recomputed gate tags, predicate errors, read sources, derived origins, merge links (M1-06, M2-11, M2-12, M3-09)
 ```
 
