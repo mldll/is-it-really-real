@@ -322,7 +322,7 @@ type of the actions it names (or of every action, `*`) that carry none of their 
 whose `action` is not a string is refused: intake counts it in `dropped` and it sets no default,
 while its type still enters the store's source types (ADR-0022 section 3). Templates of one
 actions assertion that give one name (or `*`) different types conflict: that name gets no
-default and the conflict counts in `dropped`, whatever their order (B-158). A structure that may
+default (not the `*` one either) and the conflict counts in `dropped`, whatever their order (B-158). A structure that may
 hold actions but cannot be read is refused the same way (counted in `dropped`, never read as
 empty): an `assertions` value that is not an array, an assertion that is not an object or has no
 string label, actions data that is not an object, and an `actions` or `templates` value that is

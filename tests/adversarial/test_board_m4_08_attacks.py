@@ -646,3 +646,150 @@ def test_holds_a_changed_table_is_seen_even_with_the_same_size(
     table.write_bytes(swapped)
     os.utime(table, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     assert evaluate(table_run, doc).tags == NONE
+
+
+# --- Second audit of B-158 and the unreadable-structure refusal ---------------------------------
+
+
+def two_assertions(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """A raw `Trusted` store whose active manifest holds the actions assertions `first` and
+    `second` (labels `c2pa.actions` and `c2pa.actions.v2`), summarised by intake."""
+    store_ = {
+        "active_manifest": "urn:c2pa:active",
+        "manifests": {
+            "urn:c2pa:active": {
+                "assertions": [
+                    {"label": "c2pa.actions", "data": first},
+                    {"label": "c2pa.actions.v2", "data": second},
+                ],
+            }
+        },
+        "validation_results": {"activeManifest": {"failure": []}, "ingredientDeltas": []},
+    }
+    common = {"sdk_version": "0.91.0", "trust_list_sha256": gate.installed_trust_sha256()}
+    found = c2pa_read._summarise(store_, "Trusted", True, None, c2pa_read._Cuts(), common)
+    return found.model_dump(mode="json")
+
+
+def test_a_conflicting_name_does_not_fall_back_to_the_star_template(table_run: RunDir) -> None:
+    """EVIDENCE-RULES section 7 (B-158): templates that give one name different types conflict
+    and "that name gets no default"; ADR-0022 implementation notes: refusing the conflict "can
+    only withhold tags" (preferring one type "would create a tag from an ambiguous
+    declaration"). A named template wins over `*`, so `c2pa.created` here is typed only by
+    its two named templates, which conflict (AI-generated, `digitalCapture`).
+
+    `_actions` looks up `defaults.get(name, defaults.get("*"))`: the conflicting name has no
+    entry, so the untyped `c2pa.created` takes the `*` type (AI-generated). The ambiguity is
+    resolved for the AI side and the visible AI creation in the partly refused summary gives
+    `META_AI` (with `*` = `digitalCapture` it would be typed capture instead). Without the
+    capture template the same store gives `C2PA_AI`; without the AI template it gives none.
+    The shape is the B-158 store (which c2pa 0.91 signs) plus a `*` template."""
+    templates = [
+        {"action": "c2pa.created", "digitalSourceType": AI},
+        {"action": "c2pa.created", "digitalSourceType": CAPTURE},
+        {"action": "*", "digitalSourceType": AI},
+    ]
+    found = raw({"templates": templates, "actions": [{"action": "c2pa.created"}]})
+    assert found["dropped"] == 1
+    assert found["active"]["actions"][0]["digital_source_type"] is None
+    assert all_tags(table_run, found) == set()
+
+
+@pytest.mark.parametrize("order", ["generative-first", "capture-first"])
+def test_holds_templates_conflict_only_within_one_actions_assertion(
+    table_run: RunDir, order: str
+) -> None:
+    """Holds. EVIDENCE-RULES section 7: templates conflict only "of one actions assertion";
+    each assertion's templates type its own actions. A generative template for `c2pa.edited`
+    in one assertion and a capture template for it in the other give the same result in
+    either assertion order: the edit typed generative gives `C2PA_AI_EDIT`, the capture is
+    blocked by the generative type, nothing is refused."""
+    generative = {
+        "templates": [{"action": "c2pa.edited", "digitalSourceType": SYNTHETIC}],
+        "actions": [CREATED_CAPTURE, {"action": "c2pa.edited"}],
+    }
+    capture = {
+        "templates": [{"action": "c2pa.edited", "digitalSourceType": CAPTURE}],
+        "actions": [{"action": "c2pa.edited"}],
+    }
+    pair = (generative, capture) if order == "generative-first" else (capture, generative)
+    found = two_assertions(*pair)
+    assert found["dropped"] == 0
+    assert all_tags(table_run, found) == {C.C2PA_AI_EDIT}
+
+
+def test_holds_spellings_of_one_type_are_no_conflict_and_cases_are(table_run: RunDir) -> None:
+    """Holds. EVIDENCE-RULES section 7: types are compared in one spelling (`https`, a trailing
+    slash, a bare term and the host's case fold); three spellings of the AI-generated type are
+    one type (no conflict, `C2PA_AI`). The term's case does not fold, so a differently cased
+    term is another type: a conflict, `dropped`, no tag."""
+    spellings = [
+        AI,
+        "trainedAlgorithmicMedia",
+        "HTTPS://CV.IPTC.ORG/newscodes/digitalsourcetype/trainedAlgorithmicMedia/",
+    ]
+    same = [{"action": "c2pa.created", "digitalSourceType": s} for s in spellings]
+    found = raw({"templates": same, "actions": [{"action": "c2pa.created"}]})
+    assert found["dropped"] == 0
+    assert all_tags(table_run, found) == {C.C2PA_AI}
+    cased = [*same, {"action": "c2pa.created", "digitalSourceType": "TrainedAlgorithmicMedia"}]
+    found = raw({"templates": cased, "actions": [{"action": "c2pa.created"}]})
+    assert found["dropped"] == 1
+    assert all_tags(table_run, found) == set()
+
+
+@pytest.mark.parametrize("bad", [5, "", " " + AI, ["x"]], ids=["int", "empty", "space", "list"])
+@pytest.mark.parametrize("dst", [AI, CAPTURE, SYNTHETIC])
+def test_holds_a_malformed_template_type_hides_no_conflict_from_the_c2pa_tags(
+    table_run: RunDir, bad: object, dst: str
+) -> None:
+    """Holds. A second template for the same name whose type is malformed is refused by the
+    type pattern (`dropped`), so the summary gets no C2PA tag in either order; the readable
+    template still types the action, so an AI-generated creation is `META_AI` at most (the
+    same as a refused template beside a visible AI creation)."""
+    good = {"action": "c2pa.created", "digitalSourceType": dst}
+    broken = {"action": "c2pa.created", "digitalSourceType": bad}
+    results = []
+    for templates in ([good, broken], [broken, good]):
+        found = raw({"templates": templates, "actions": [{"action": "c2pa.created"}]})
+        assert found["dropped"] >= 1
+        results.append(all_tags(table_run, found))
+    assert results[0] == results[1] <= {C.META_AI}
+
+
+@pytest.mark.parametrize("relationship", ["parentOf", "componentOf", "inputTo"])
+def test_holds_a_template_conflict_in_an_ingredient_withholds_every_c2pa_tag(
+    table_run: RunDir, relationship: str
+) -> None:
+    """Holds. EVIDENCE-RULES section 7: a conflict in an ingredient manifest's templates counts
+    in the store's `dropped`, so neither the active capture nor the ingredient's generative
+    edit gives a C2PA tag, whatever the ingredient's relationship."""
+    part = {
+        "templates": [
+            {"action": "c2pa.edited", "digitalSourceType": SYNTHETIC},
+            {"action": "c2pa.edited", "digitalSourceType": CAPTURE},
+        ],
+        "actions": [CREATED_CAPTURE, {"action": "c2pa.edited"}],
+    }
+    ingredients = [{"relationship": relationship, "label": "p", "active_manifest": "urn:c2pa:p"}]
+    extra = {"urn:c2pa:p": {"assertions": [{"label": "c2pa.actions.v2", "data": part}]}}
+    found = raw({"actions": [CREATED_CAPTURE]}, ingredients, extra)
+    assert found["dropped"] == 1
+    assert all_tags(table_run, found) == set()
+
+
+@pytest.mark.parametrize(
+    "assertions",
+    [None, [None], [{"label": "c2pa.actions.v2"}], [{"label": "c2pa.actions.v2", "data": None}]],
+    ids=["assertions-null", "item-null", "data-missing", "data-null"],
+)
+def test_holds_null_assertions_read_as_absent_and_null_items_are_refused(
+    table_run: RunDir, assertions: object
+) -> None:
+    """Holds. ADR-0022 implementation notes: a `null` container reads as absent (a component
+    without assertions hides nothing), while a `null` assertion or actions data is refused;
+    neither leaves a C2PA tag that the store's other declarations withhold."""
+    found = component_capture({"assertions": assertions})
+    assert found["dropped"] == (0 if assertions is None else 1)
+    expected = {C.C2PA_CAPTURE} if assertions is None else set()
+    assert all_tags(table_run, found) == expected

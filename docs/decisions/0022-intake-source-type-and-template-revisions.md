@@ -61,7 +61,8 @@ source type. In C2PA 2.x an action template's `action` is a required string (an 
 ### Implementation notes (M4-08, approved by the maintainer on 2026-11-10)
 
 - **Conflicting templates (B-158).** Templates of one actions assertion that give one action
-  name (or `*`) different source types set no default for that name, and the conflict counts in
+  name (or `*`) different source types set no default for that name (it does not fall back to
+  `*`), and the conflict counts in
   `dropped`. Before, the first template won, so the same signed declarations gave
   `C2PA_AI_EDIT` or no tag by their order (c2pa 0.91 signs both orders). Refusing the conflict
   makes the result order-independent and, like decision 3, can only withhold tags. Rejected:

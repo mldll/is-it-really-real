@@ -570,8 +570,9 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
         # 2.x requires an action name or "*") is refused: it counts in `dropped` and sets no
         # default, so it can only withhold tags; its source type still enters `source_types`,
         # where it blocks capture (ADR-0022 section 3, B-153). Templates that give one name (or
-        # "*") different types conflict: the name gets no default and the conflict counts in
-        # `dropped`, so the result does not depend on their order (B-158).
+        # "*") different types conflict: the name gets no default (not even the "*" one) and
+        # the conflict counts in `dropped`, so the result does not depend on their order
+        # (B-158).
         named: dict[str, set[str]] = {}
         for template in _list(data.get("templates")):
             entry = _mapping(template)
@@ -583,21 +584,18 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
                 cuts.dropped += 1
             elif kind is not None:
                 named.setdefault(name, set()).add(kind)
-        defaults: dict[str, str] = {}
+        defaults: dict[str, str | None] = {}
         for name, kinds in sorted(named.items()):
-            if len(kinds) == 1:
-                defaults[name] = next(iter(kinds))
-            else:
-                cuts.dropped += 1
+            defaults[name] = next(iter(kinds)) if len(kinds) == 1 else None
+            cuts.dropped += len(kinds) > 1
         for entry in _list(data.get("actions")):
             item = _mapping(entry)
             # Every action's source type counts, also of actions refused or past the limit.
             kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(item))
             if kind is None and item.get("digitalSourceType") is None:
                 action_name = item.get("action")
-                kind = defaults.get(
-                    action_name if isinstance(action_name, str) else "", defaults.get("*")
-                )
+                key = action_name if isinstance(action_name, str) else ""
+                kind = defaults[key] if key in defaults else defaults.get("*")
             if kind is not None:
                 source_types.add(kind)
             if len(actions) == MAX_ACTIONS:
