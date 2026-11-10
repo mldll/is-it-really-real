@@ -207,27 +207,17 @@ def test_an_edited_variant_tied_with_a_copy_gives_no_local_edit(
     assert verdict(run).verdict != "MANIPULATED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-138: "
-    "ADR-0018 decision 1 gives an image fetch item its page's origin only when its "
-    "own candidate's page was fetched in the same output; the same picture (same URL, same "
-    "bytes) listed again without a page (a second imported candidate naming only the image "
-    "URL, or a fetch.py --url output) keeps the image host's domain in the irr.match/1 group, "
-    "so the candidate's match row and that fetch item count as two sources (B-097 again); "
-    "extends the M4-00 question on fetched image files (ADR-0018 consequences); option: an "
-    "image item takes the page origin of every candidate whose fetched image has its bytes",
-)
 @pytest.mark.parametrize("listed", ["second-candidate", "url-fetch"])
 def test_one_picture_counts_once_however_it_was_fetched(
     tmp_path: Path, media: MediaFixtures, listed: str
 ) -> None:
     """Section 5 grouping with ADR-0018 decision 1 ("one picture counts once"; "an agent cannot
-    double a source by citing the fetch item beside the match row"). a.jpg is fetched as
-    candidate K1 with its page on site A; the same bytes from the same URL are listed again as
-    candidate K2 of the same output (an imported entry naming the image URL only), or by a
-    `fetch.py --url` call (no candidate). The match row of K1 (`domain:site-a.com`) and the
-    second image item (`domain:example.org`) are two groups: ln 20 + ln 3."""
+    double a source by citing the fetch item beside the match row") and ADR-0023 sections
+    1.3-1.4 (B-133, B-138 d). a.jpg is fetched as candidate K1 with its page on site A; the same
+    bytes from the same URL are listed again as candidate K2 of the same output (an imported
+    entry naming the image URL only), or by a `fetch.py --url` call (no candidate). Since M4-11
+    the fetched file cited directly by a `detector` item takes K1's page origin and the
+    `irr.match/1` group, so it counts once beside K1's match row: ln 20 alone."""
     run = make_run(tmp_path, media.camera, [("event", None)])
     items = [page_item(ref(1), SITE_A),
              image_item(run, media.recompressed, "a.jpg", ref(1), found_on=SITE_A)]  # fmt: skip
@@ -243,13 +233,15 @@ def test_one_picture_counts_once_however_it_was_fetched(
     rows = json.loads((run.path / match_rel).read_text(encoding="utf-8"))["result"]["candidates"]
     row = next(i for i, c in enumerate(rows) if c["page_url"] == SITE_A)
     assert rows[row]["class"] == "recompressed"
-    add(run, file=match_rel, pointer=f"/result/candidates/{row}", family="match")
-    second = add(run, kind="observed", family=None, strength=3.0, file=cited,
-                 pointer=f"/result/items/{index}")  # fmt: skip
-    assert second.origin == "domain:example.org"
+    add(run, file=match_rel, pointer=f"/result/candidates/{row}", family="match",
+        target="H:manipulated")  # fmt: skip
+    listed_items = json.loads((run.path / cited).read_text(encoding="utf-8"))["result"]["items"]
+    second = add(run, kind="detector", family="ela", strength=3.0, target="H:manipulated",
+                 file=listed_items[index]["body"]["path"])  # fmt: skip
+    assert second.origin == "domain:site-a.com"
     result, _ = check_board(load_board(run), run)
     assert not result.violations, [i.message for i in result.violations]
-    assert score_targets(load_board(run))["C1"].score == pytest.approx(math.log(20.0))
+    assert score_targets(load_board(run))["H:manipulated"].score == pytest.approx(math.log(20.0))
 
 
 # --- Holds ------------------------------------------------------------------------------------

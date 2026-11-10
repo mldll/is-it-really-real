@@ -183,14 +183,15 @@ def candidate(cid: str, cls: str, archived_at: str | None, **fields: Any) -> dic
         "id": cid, "class": cls, "covers_subject": True, "page_url": "https://a-site.com/p",
         "image_url": f"https://a-site.com/{cid}.jpg", "archived_at": archived_at,
         "archive_status": "found" if archived_at else "none", "page_first_archived_at": None,
-        "declared_published_at": None, "attributions": [], "ai_statements": [], **fields,
+        "declared_published_at": None, "attributions": [], "ai_statements": [],
+        "page_origin_basis": "engine", **fields,  # an engine candidate (B-096, M4-11)
     }  # fmt: skip
 
 
 def earliest(cid: str = "M1", archived_at: str = "2020-01-01T00:00:00Z", **fields: Any) -> Any:
     return {"candidate": cid, "archived_at": archived_at, "page_url": "https://a-site.com/p",
             "image_url": f"https://a-site.com/{cid}.jpg", "attributions": [CREDIT],
-            "ai_statements": [], **fields}  # fmt: skip
+            "ai_statements": [], "page_origin_basis": "engine", **fields}  # fmt: skip
 
 
 def record(*candidates: dict[str, Any], top: dict[str, Any] | None) -> dict[str, Any]:

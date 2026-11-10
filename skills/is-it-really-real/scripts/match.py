@@ -200,15 +200,15 @@ class Source:
 def _page_urls(result: FetchResult) -> dict[CandidateRef, str]:
     """Final URLs of the fetched page items, by candidate (first item wins).
 
-    Only an item requested as the candidate's page counts: fetch.py records `found_on` (the
-    candidate's page URL) on the item it requested as the candidate's image URL, so a server that
-    answers that request with HTML gives a `page` item that is not the candidate's page.
+    Only an item requested as the candidate's page (`requested_as: page`, B-151) counts: a
+    server that answers the candidate's image URL with HTML gives a `page` item that is not the
+    candidate's page, and items written before M4-11 name no page.
     """
     pages: dict[CandidateRef, str] = {}
     for item in result.items:
         if (
             item.kind == "page"
-            and item.found_on is None
+            and item.requested_as == "page"
             and item.outcome == "fetched"
             and item.candidate is not None
             and item.final_url is not None
@@ -269,8 +269,8 @@ def pages_without_picture(result: FetchResult, ref: InputRef) -> list[PageWithou
     page_items = {
         item.candidate: item
         for item in result.items
-        if item.candidate is not None and item.kind == "page" and item.found_on is None
-        and item.outcome == "fetched" and item.page_image_index is None
+        if item.candidate is not None and item.kind == "page" and item.requested_as == "page"
+        and item.outcome == "fetched"
     }  # fmt: skip
     found: list[PageWithoutPicture] = []
     for candidate in sorted(pages, key=_candidate_number):
@@ -311,6 +311,7 @@ class Outcome:
     flat: bool
     geometry: Any  # align.Geometry | None
     comparison: Any  # align.Comparison | None
+    box: tuple[int, int, int, int] | None = None  # the overlap on the subject (x, y, w, h)
 
 
 def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: Any) -> Outcome:
@@ -330,7 +331,33 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
     if cls is None:
         close = p_dist is not None and p_dist <= PHASH_MAX and d_dist <= DHASH_MAX
         cls = "near_duplicate" if close and not flat else "different"
-    return Outcome(cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp)
+    box = overlap_box(geo, picture.grey.shape, grey.shape) if geo is not None else None
+    return Outcome(cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box)
+
+
+def overlap_box(
+    geo: Any, subject_shape: tuple[int, ...], candidate_shape: tuple[int, ...]
+) -> tuple[int, int, int, int] | None:
+    """Where the candidate lies on the subject (x, y, w, h in subject pixels): the whole
+    subject for `same_size` and `scaled`, else the candidate's corners mapped by the geometry's
+    matrix (the candidate turned and mirrored back first) and clipped to the subject; None when
+    nothing of it lies on the subject. It says which area two crops show (B-098), not that the
+    pixels agree there."""
+    s_h, s_w = int(subject_shape[0]), int(subject_shape[1])
+    if geo.relation in ("same_size", "scaled"):
+        return (0, 0, s_w, s_h)
+    c_h, c_w = int(candidate_shape[0]), int(candidate_shape[1])
+    if geo.quarter_turns % 2:
+        c_w, c_h = c_h, c_w
+    corners = np.array([[0, 0, 1], [c_w, 0, 1], [0, c_h, 1], [c_w, c_h, 1]], dtype=np.float64)
+    mapped = corners @ np.asarray(geo.matrix, dtype=np.float64).T
+    x0 = max(0, math.floor(float(np.min(mapped[:, 0]))))
+    y0 = max(0, math.floor(float(np.min(mapped[:, 1]))))
+    x1 = min(s_w, math.ceil(float(np.max(mapped[:, 0]))))
+    y1 = min(s_h, math.ceil(float(np.max(mapped[:, 1]))))
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return (x0, y0, x1 - x0, y1 - y0)
 
 
 def best(outcomes: Sequence[Outcome]) -> Outcome:
@@ -359,6 +386,7 @@ def alignment(outcome: Outcome) -> Alignment | None:
         mirrored=geo.mirrored,
         tone_gain=round(cmp.tone_gain, 3),
         tone_offset=round(cmp.tone_offset, 1) + 0.0,  # no negative zero
+        overlap_box=outcome.box,
     )
 
 
@@ -408,6 +436,9 @@ def compare_candidate(
         "page_url": source.page_url,
         "image_url": source.item.final_url or source.item.requested_url,
         "page_image_index": source.item.page_image_index,
+        # B-096, B-112: why the page may stand for the picture, and the picture's own host
+        "page_origin_basis": source.item.page_origin_basis if source.page_url else None,
+        "image_final_url": source.item.final_url,
     }
     if reuse is not None and body.sha256 in reuse:
         cached = reuse[body.sha256]

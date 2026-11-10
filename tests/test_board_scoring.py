@@ -606,14 +606,15 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     )
     assert code == 0, err
     # Fetch items that redirected across sites: the objects an origin merge cites (ADR-0015).
-    for into, from_ in (("a", "b"), ("b", "c"), ("a", "c")):
+    # Each requested domain redirects to one other site only, so none is a hub (B-091).
+    for into, from_ in (("a", "b"), ("b", "c"), ("c", "a")):
         record_fetch(
             run,
             f"https://{into}.com/story",
             f"{from_}.com serves the {into}.com story\n",
             rel=f"pages/{from_}-to-{into}.txt",
             requested_url=f"https://{from_}.com/story",
-            fetch_rel=f"fetch/{into}{from_}.json",
+            fetch_rel=f"fetch/{''.join(sorted(into + from_))}.json",
         )
     return run
 

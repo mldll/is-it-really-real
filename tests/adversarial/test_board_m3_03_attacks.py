@@ -40,7 +40,13 @@ from irr_common.board_model import Board, Evidence, Subject, add_claim
 from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.envelope import UntrustedText
-from irr_common.fetch_model import CandidateRef, FetchedFile, FetchItem, FetchResult
+from irr_common.fetch_model import (
+    CandidateRef,
+    FetchedFile,
+    FetchItem,
+    FetchResult,
+    PageOriginBasis,
+)
 from irr_common.gates import fetch as fetch_gate
 from irr_common.rundir import RunDir
 
@@ -69,6 +75,7 @@ def image_item(
     *,
     url: str | None = None,
     found_on: str | None = None,
+    basis: PageOriginBasis | None = "engine",
 ) -> FetchItem:
     """`source` copied into the run as a fetched image, described as fetch.py would."""
     rel = f"pages/images/{name}"
@@ -84,6 +91,8 @@ def image_item(
         text=None, text_truncated=False, sha1_base32=None, title=None, dates=[],
         attributions=[], ai_statements=[], image_urls=[], candidate=candidate,
         found_on=found_on, notes=[],
+        requested_as=None if candidate is None else "image",
+        page_origin_basis=None if candidate is None else basis,
     )  # fmt: skip
 
 
@@ -101,6 +110,7 @@ def page_item(
         body=None, text=None, text_truncated=False, sha1_base32=None, title=None, dates=[],
         attributions=[], ai_statements=[], image_urls=image_urls or [], candidate=candidate,
         found_on=found_on, notes=[],
+        requested_as="page" if found_on is None else "image",
     )  # fmt: skip
 
 
@@ -247,13 +257,14 @@ def test_candidate_origin_is_derived_from_its_fetched_page(env: Env) -> None:
 @pytest.mark.parametrize("kind", ["computed", "observed", "detector"])
 @pytest.mark.parametrize(
     "where",
-    ["result", "field", "typed_page", "http_error_page", "no_pointer", "subject", "out_of_range"],
+    ["result", "field", "no_pointer", "subject", "out_of_range"],
 )
 def test_unresolved_pointers_are_refused_for_every_kind(env: Env, kind: str, where: str) -> None:
     """Holds (section 5 step 2, section 3): an item of any kind at a pointer the resolver does not
-    resolve is refused (`ORIGIN_UNRESOLVED`): the whole result, a field inside a candidate, a
-    candidate whose page was only typed (`found_on`) or not fetched (HTTP 404), no pointer,
-    the subject object, a candidate index past the end (pointer must resolve)."""
+    resolve is refused (`ORIGIN_UNRESOLVED`): the whole result, a field inside a candidate, no
+    pointer, the subject object, a candidate index past the end (pointer must resolve). A
+    candidate whose page was only typed or not fetched resolves to its picture's host since
+    M4-11 (`test_a_pageless_candidate_carries_its_pictures_host`)."""
     pointers = {
         "result": "/result",
         "field": env.at("a.jpg") + "/page_url",
@@ -291,18 +302,31 @@ def test_a_typed_found_on_url_is_never_the_page(env: Env) -> None:
     assert by_name["a.jpg"]["page_url"] == SITE_A
 
 
-def test_an_image_with_its_page_in_another_fetch_envelope_is_refused(
+@pytest.mark.parametrize("where", ["typed_page", "http_error_page"])
+def test_a_pageless_candidate_carries_its_pictures_host(env: Env, where: str) -> None:
+    """Holds since M4-11 (ADR-0023 section 2.3, B-112): a candidate whose page was only typed or
+    not fetched (HTTP 404) carries `domain:` of its picture's final URL, never a page's."""
+    pointer = env.at({"typed_page": "c.jpg", "http_error_page": "n.jpg"}[where])
+    assert add(env.run, file=env.record, pointer=pointer).origin == "domain:example.org"
+    refused(env.run, "ORIGIN_MISMATCH", file=env.record, pointer=pointer,
+            origin="domain:typed-page.com")  # fmt: skip
+
+
+def test_an_image_with_its_page_in_another_fetch_envelope_gets_its_hosts_origin(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
     """Holds (ADR-0015 section 3: joined within one `irr.fetch/1` envelope): a page fetched in
-    one envelope never gives an origin to an image of the same candidate in another."""
+    one envelope never gives an origin to an image of the same candidate in another; the image
+    carries its host's origin (ADR-0023 section 2.3, B-112)."""
     run = make_run(tmp_path, media.camera)
     pages = fetch_output(run, [page_item(ref(1), SITE_A)], "pages/fetch-p.json")
     images = fetch_output(
         run, [image_item(run, media.recompressed, "a.jpg", ref(1))], "pages/fetch-i.json"
     )
     record = run_match(run, pages, images)
-    refused(run, "ORIGIN_UNRESOLVED", file=record, pointer="/result/candidates/0")
+    assert add(run, file=record, pointer="/result/candidates/0").origin == "domain:example.org"
+    refused(run, "ORIGIN_MISMATCH", file=record, pointer="/result/candidates/0",
+            origin="domain:site-a.com")  # fmt: skip
 
 
 def test_computed_items_name_the_match_family_only(env: Env) -> None:
@@ -364,14 +388,14 @@ def test_two_near_dup_sites_of_one_record_merge(env: Env) -> None:
         "domain:diff-site.net",  # different candidate
         "domain:typed-page.com",  # NEAR_DUP, page only typed
         "domain:err-site.com",  # NEAR_DUP, page not fetched (404)
-        "domain:cdn.example.org",  # the images' host
         "domain:unrelated.com",
     ],
 )
 def test_merges_need_two_near_dup_sites(env: Env, other: str) -> None:
     """Holds (ADR-0015 section 5): a merge needs both origins to carry a `NEAR_DUP` candidate
-    with a fetched page in the cited record; an `edited` or `different` candidate, a typed or
-    unfetched page, or the image host links nothing."""
+    in the cited record; an `edited` or `different` candidate, a typed or unfetched page, or an
+    unrelated site links nothing. (Since M4-11 a page-less `NEAR_DUP` candidate carries its
+    picture's host, B-112, so the images' host does link with site A: both serve a copy.)"""
     with pytest.raises(MergeSourceError):
         merge(env.run, "domain:site-a.com", other, env.record, "/result")
 
@@ -459,20 +483,25 @@ def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> No
 
 
 def test_a_fetched_image_takes_its_candidates_page_origin_only_from_that_page() -> None:
-    """ADR-0018 (B-097): an image item of a candidate has the origin of the candidate's own page,
-    found as match.py finds it (`_page_urls`); otherwise it keeps the image host's domain."""
+    """ADR-0018 (B-097): an image item of a candidate has the origin of the candidate's own page
+    (requested as the page, B-151), found as match.py finds it (`_page_urls`), when it has a
+    page origin basis (B-096); otherwise it keeps the image host's domain."""
     cand = {"revsearch_sha256": "0" * 64, "id": "K1"}
-    image = {"kind": "image", "final_url": "https://cdn.example.org/a.jpg", "candidate": cand}
-    page: dict[str, object] = {"kind": "page", "found_on": None, "outcome": "fetched",
+    image = {"kind": "image", "final_url": "https://cdn.example.org/a.jpg", "candidate": cand,
+             "requested_as": "image", "page_origin_basis": "engine"}  # fmt: skip
+    page: dict[str, object] = {"kind": "page", "requested_as": "page", "outcome": "fetched",
             "final_url": "https://www.site-a.com/story", "candidate": cand}  # fmt: skip
 
-    def origin(*items: dict[str, object]) -> str | None:
-        doc = {"result": {"items": [*items, image]}}
-        return fetch_gate.final_origin(doc, image, f"/result/items/{len(items)}")
+    def origin(*items: dict[str, object], basis: str | None = "engine") -> str | None:
+        own = {**image, "page_origin_basis": basis}
+        doc = {"result": {"items": [*items, own]}}
+        return fetch_gate.final_origin(doc, own, f"/result/items/{len(items)}")
 
     assert origin(page) == "domain:site-a.com"
+    assert origin(page, basis=None) == "domain:example.org"  # no basis (B-096)
     assert origin() == "domain:example.org"  # no page fetched
-    assert origin({**page, "found_on": "https://www.site-a.com/story"}) == "domain:example.org"
+    assert origin({**page, "requested_as": "image"}) == "domain:example.org"  # B-151
+    assert origin({**page, "requested_as": None}) == "domain:example.org"  # an older record
     assert origin({**page, "outcome": "http_error", "final_url": None}) == "domain:example.org"
     other: dict[str, object] = {**page, "candidate": {"revsearch_sha256": "0" * 64, "id": "K2"}}
     assert origin(other) == "domain:example.org"  # another candidate's page
@@ -481,21 +510,15 @@ def test_a_fetched_image_takes_its_candidates_page_origin_only_from_that_page() 
 # --- Pages and images joined wrongly -------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-096: "
-    "ADR-0015 section 3 joins a candidate's image and page by the candidate key "
-    "only; for an imported list the agent types both URLs, so any image (e.g. the subject "
-    "re-uploaded to a host the agent controls) gets the origin of any fetched page, even one "
-    "whose image_urls do not list it; the maintainer decides whether the page must list the "
-    "image's URL (fetch items record image_urls)",
-)
 def test_an_image_not_on_its_page_gets_no_page_origin(tmp_path: Path, media: MediaFixtures) -> None:
     """Attack (ADR-0015 section 3: the page URL is never a URL typed in an import list; an
     agent-typed origin must not count as an independent source): an imported candidate pairs
     the page `bbc.co.uk/news/1` (fetched; it shows `bbc.co.uk/img/real.jpg` only) with an image
     on `uploads.attacker.example`, a copy of the subject. The match record gives that copy the
-    origin `domain:bbc.co.uk` as an `identical` copy, and two such imports merge two sites."""
+    origin `domain:bbc.co.uk` as an `identical` copy, and two such imports merge two sites.
+    Since M4-11 (ADR-0023 section 2.1, B-096) the image item has no page origin basis (an
+    import, not listed, another domain), so the row is accepted with the picture host's origin,
+    never the page's."""
     run = make_run(tmp_path, media.camera)
     page = "https://www.bbc.co.uk/news/1"
     items = [
@@ -505,14 +528,19 @@ def test_an_image_not_on_its_page_gets_no_page_origin(tmp_path: Path, media: Med
             media.camera,
             "fake.jpg",
             ref(1),
-            url="https://uploads.attacker.example/fake.jpg",
+            url="https://uploads.attacker-host.com/fake.jpg",
             found_on=page,
+            basis=None,  # what fetch.py computes for this pairing (B-096)
         ),
     ]
     record = run_match(run, fetch_output(run, items, "pages/fetch-1.json"))
     (candidate,) = candidates(run, record)
     assert candidate["class"] == "identical"
-    refused(run, "ORIGIN_UNRESOLVED", file=record, pointer="/result/candidates/0")
+    assert candidate["page_origin_basis"] is None
+    item = add(run, file=record, pointer="/result/candidates/0")
+    assert item.origin == "domain:attacker-host.com"
+    refused(run, "ORIGIN_MISMATCH", file=record, pointer="/result/candidates/0",
+            origin="domain:bbc.co.uk")  # fmt: skip
 
 
 def test_a_page_requested_as_the_image_url_is_not_the_candidates_page(
@@ -537,16 +565,10 @@ def test_a_page_requested_as_the_image_url_is_not_the_candidates_page(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-098: "
-    "ADR-0015 section 5 links any two NEAR_DUP candidates of one record; for a "
-    "video subject two candidates may match different keyframes, so the sites do not carry a "
-    "copy of the same picture; the maintainer decides whether a link needs the same keyframe",
-)
 def test_near_dups_of_different_keyframes_do_not_link() -> None:
     """Attack (ADR-0015 section 5: both sites carry copies of the same picture): site A carries
-    keyframe 0 of the subject video, site B keyframe 7; the record links them."""
+    keyframe 0 of the subject video, site B keyframe 7; since M4-11 (ADR-0023 section 1.8,
+    B-098) the record does not link them."""
     doc = {
         "result": {
             "candidates": [

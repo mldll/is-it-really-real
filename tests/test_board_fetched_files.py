@@ -661,3 +661,138 @@ def test_board_quotes_follow_the_letter_minimum(run: RunDir, quote: str, accepte
     else:
         with pytest.raises(BadInputError, match="quote"):
             add_evidence(load_board(run), run, spec(file=rel, quote=quote))
+
+
+# --- M4-11 (ADR-0023 section 1): URL echoes, archives, redirect hubs, older boards ------------
+
+ECHO = "the flood photo was made by a generator"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://news.example.org/search?q=the+flood+photo+was+made+by+a+generator",
+        "https://news.example.org/search?q=the%20flood%20photo%20was%20made%20by%20a%20generator",
+        "https://news.example.org/a#the flood photo was made by a generator",
+        "https://news.example.org/a?x=1&q=THE+FLOOD+PHOTO+WAS+MADE+BY+A+GENERATOR",
+    ],
+)
+def test_a_quote_in_the_requested_query_or_fragment_is_refused(run: RunDir, url: str) -> None:
+    """AC2, B-089 (ADR-0023 section 1.2): the page echoes the requester's words."""
+    rel = record_fetched_text(run, url, f"No results for {ECHO}. Try again.\n")
+    message = refused(run, "READ_NOT_FETCHED", file=rel, quote=ECHO)
+    assert "part of the URL that was requested" in message
+
+
+def test_a_quote_in_the_requested_but_not_the_final_url_is_refused(run: RunDir) -> None:
+    requested = "https://news.example.org/s?q=" + ECHO.replace(" ", "+")
+    rel, _ = record_fetch(run, "https://news.example.org/results", f"Results: {ECHO}.\n",
+                          requested_url=requested)  # fmt: skip
+    refused(run, "READ_NOT_FETCHED", file=rel, quote=ECHO)
+
+
+def test_a_quote_found_only_in_the_path_is_accepted(run: RunDir) -> None:
+    """AC2: news URLs repeat their headline (a slug), which may be quoted."""
+    url = "https://news.example.org/2026/the-flood-photo-was-made-by-a-generator"
+    rel = record_fetched_text(run, url, f"Headline: {ECHO}, the agency said.\n")
+    assert add(run, file=rel, quote=ECHO).origin == "domain:example.org"
+
+
+def test_a_quote_holding_an_echoed_value_of_8_or_more_is_refused(run: RunDir) -> None:
+    """AC2: an echoed query value quoted with the page's own words around it."""
+    url = "https://news.example.org/search?q=floodgenerator2026"
+    rel = record_fetched_text(run, url, "Results for floodgenerator2026 in our archive.\n")
+    refused(
+        run, "READ_NOT_FETCHED", file=rel, quote="Results for floodgenerator2026 in our archive"
+    )
+
+
+def test_a_quote_holding_only_a_short_echoed_value_is_accepted(run: RunDir) -> None:
+    """AC2: a value under 8 letters or digits (`lang=en`) is no echo."""
+    url = "https://news.example.org/story?lang=en&page=2"
+    rel = record_fetched_text(run, url, f"Residents said {QUOTE} in en and 2 parts.\n")
+    assert add(run, file=rel, quote=f"Residents said {QUOTE} in en").origin == (
+        "domain:example.org"
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "origin"),
+    [
+        (
+            "https://web.archive.org/web/20260302000000/https://www.a-news.com/x",
+            "domain:a-news.com",
+        ),
+        ("https://web.archive.org/web/20260302000000id_/http://a-news.com/x", "domain:a-news.com"),
+        ("http://web.archive.org/web/2026im_/a-news.com/x", "domain:a-news.com"),
+        ("https://web.archive.org/web/*/a-news.com*", "domain:archive.org"),
+        ("https://archive.org/details/x", "domain:archive.org"),
+        ("https://web.archive.org/save/https://a-news.com/x", "domain:archive.org"),
+    ],
+)
+def test_a_wayback_capture_is_the_archived_sites_origin(url: str, origin: str) -> None:
+    """AC3, B-090 (ADR-0023 section 1.5)."""
+    from irr_common.origin import domain_origin
+
+    assert domain_origin(url) == origin
+
+
+def test_one_redirect_links_and_a_second_site_makes_the_requested_domain_a_hub(
+    run: RunDir,
+) -> None:
+    """AC4, B-091 (ADR-0023 section 1.7): one `t.co` redirect links; a second to another site
+    refuses both, and the earlier merge becomes `MERGE_UNSUPPORTED`."""
+    _, first = record_fetch(run, "https://a-site.com/p", PAGE, rel="pages/a.txt",
+                            requested_url="https://t.co/aaa")  # fmt: skip
+    merge(run, "domain:t.co", "domain:a-site.com", first, "/result/items/0")
+    assert "MERGE_UNSUPPORTED" not in codes(run)
+    # a fetch that stays on t.co does not count
+    record_fetch(run, "https://t.co/about", PAGE, rel="pages/t.txt")
+    assert "MERGE_UNSUPPORTED" not in codes(run)
+    _, second = record_fetch(run, "https://b-site.com/p", PAGE, rel="pages/b.txt",
+                             requested_url="https://t.co/bbb")  # fmt: skip
+    with pytest.raises(MergeSourceError, match="redirect hub"):
+        merge(run, "domain:t.co", "domain:b-site.com", second, "/result/items/0")
+    assert "MERGE_UNSUPPORTED" in codes(run)
+
+
+def test_an_older_boards_items_whose_derived_origin_changed_are_origin_mismatch(
+    run: RunDir,
+) -> None:
+    """AC11: a board written before M4-11 stored an observed item on a fetched page with the
+    page's domain, and a read item on a Wayback copy with `domain:archive.org`; `check` reports
+    both as `ORIGIN_MISMATCH` (the remedy is a new run)."""
+    page = record_fetched_text(run, "https://a-site.com/p", PAGE)
+    copy = record_fetched_text(
+        run, "https://web.archive.org/web/2020/https://a-news.com/x", PAGE, rel="pages/w.txt"
+    )
+    add(run, file=page, kind="observed", quote=None, strength=2.0)
+    add(run, file=copy)
+    board = load_board(run)
+    old = [
+        board.evidence[0].model_copy(update={"origin": "domain:a-site.com"}),
+        board.evidence[1].model_copy(update={"origin": "domain:archive.org"}),
+    ]
+    save_board(run, board.model_copy(update={"evidence": old}), expected_revision=board.revision)
+    assert codes(run)["ORIGIN_MISMATCH"] == ["E1", "E2"]
+
+
+def test_predicates_still_run_on_an_untraced_envelope(run: RunDir) -> None:
+    """B-093 (ADR-0023): an envelope that does not trace gives no tags, but a failing predicate
+    on it is a predicate error, not "tags known to be none"."""
+
+    def boom(ctx: GateContext) -> frozenset[GateTag]:
+        if "boom" in ctx.target_object:
+            raise KeyError("x")
+        return frozenset({GateTag.C2PA_CAPTURE})
+
+    register_gate(TEST_SCHEMA, boom)
+    write_test_output(run, "out/ok.json", {"note": QUOTE}, inputs=[])
+    write_test_output(run, "out/bad.json", {"boom": 1, "note": QUOTE}, inputs=[])
+    ok = add(run, file="out/ok.json", origin="domain:example.org", target="H:authentic")
+    assert (ok.gate_tags, ok.predicate_error_at_add) == ([], False)
+    bad = add(run, file="out/bad.json", origin="domain:example.org", target="H:authentic")
+    assert (bad.gate_tags, bad.predicate_error_at_add) == ([], True)
+    found = codes(run)
+    assert found["UNTRACED_ENVELOPE"] == ["E1", "E2"]
+    assert found["PREDICATE_ERROR"] == ["E2"]

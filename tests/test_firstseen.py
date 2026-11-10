@@ -103,6 +103,8 @@ def build(
                 candidate=ref,
                 found_on=copy.page_url,
                 ai_statements=[AI_TEXT] if copy.id == "M1" else [],
+                requested_as="image",  # as fetch.py writes it since M4-11
+                page_origin_basis="engine" if copy.page_url is not None else None,
             )
         )
         if copy.page_url is not None:
@@ -126,6 +128,7 @@ def build(
                     candidate=ref,
                     dates=dates,
                     attributions=[CREDIT] if copy.id == "M1" else [],
+                    requested_as="page",
                 )
             )
         candidates.append({"copy": copy, "ref": ref, "body": body, "envelope": n % len(rules)})
@@ -163,6 +166,8 @@ def build(
                 "alignment": alignment if entry.cls == "crop" else None,
                 "local_difference": None,
                 "flat": False,
+                "page_origin_basis": "engine" if entry.page_url is not None else None,
+                "image_final_url": entry.image_url,
             }
         )
     match_result = {"subject": subject_ref.model_dump(), "candidates": match_candidates,
@@ -405,7 +410,8 @@ def test_the_output_traces_to_the_subject_through_the_match(
     assert origin_group("irr.firstseen/1") == "irr.match/1"
     assert resolve_origin("irr.firstseen/1", doc, "/result/earliest") == "domain:site-a.com"
     m6 = next(i for i, c in enumerate(doc["result"]["candidates"]) if c["id"] == "M6")
-    assert resolve_origin("irr.firstseen/1", doc, f"/result/candidates/{m6}") is None  # no page
+    # no page: the picture's host (ADR-0023 section 2.3, B-112)
+    assert resolve_origin("irr.firstseen/1", doc, f"/result/candidates/{m6}") == "domain:f-site.net"
     assert resolve_origin("irr.firstseen/1", doc, "/result") is None
 
 

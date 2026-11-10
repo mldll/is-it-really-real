@@ -471,6 +471,12 @@ def scenarios(draw: st.DrawFn, *, max_noise: int = 6) -> Scenario:
     for row in draw(st.lists(ITEM_ROWS, max_size=max_noise)):
         items.append(random_item(row, len(items) + 1, targets))
     pairs = draw(MERGE_PAIRS)
+    # A requested domain that redirects to two sites is a redirect hub whose redirects merge
+    # nothing (B-091); keep one redirect target per requested domain.
+    finals: dict[str, set[str]] = {}
+    for a, b in pairs:
+        finals.setdefault(b, set()).add(a)
+    pairs = [(a, b) for a, b in pairs if len(finals[b]) == 1]
     merge_files = tuple(redirect_envelope(a, b, n) for n, (a, b) in enumerate(pairs, start=1))
     merges = tuple(
         OriginMerge.model_validate(

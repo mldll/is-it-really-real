@@ -4,9 +4,10 @@
 A firstseen record dates the candidates of a match record, so `computed` items cite it with
 family `firstseen`. It counts in the `irr.match/1` group: one candidate cited through its match
 record and its firstseen record is one measurement (B-065). Origin resolver: a candidate at
-`/result/candidates/<i>`, or the earliest copy at `/result/earliest`, has the origin `domain:`
-of its `page_url` (the final URL of its page fetch item); a candidate without a fetched page,
-and any other pointer, resolve to None, so an item citing it there is refused.
+`/result/candidates/<i>`, or the earliest copy at `/result/earliest`, has the origin of its row
+(`gates.match.row_origin`: its page's domain with a non-null `page_origin_basis`, else the
+picture's own host; ADR-0023 sections 2.1 and 2.3); any other pointer resolves to None, so an
+item citing it there is refused.
 
 Predicate (ADR-0016 section 3, EVIDENCE-RULES section 7), on a record whose `rules_sha256` is
 that of the installed statement rules (`data/ai-statements.json`, `data/attribution-rules.json`;
@@ -18,7 +19,9 @@ another value gives no tags, and a skill update under a run is then `GATES_CHANG
   candidate with an `archived_at` when no near-duplicate candidate of the record has an earlier
   one and none is `unavailable` (a failed lookup is not "no capture"; ADR-0018, B-102);
 - at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
-  `ORIGIN_TRACED` when it has attributions and the record shows no later edit (an `edited`
+  `ORIGIN_TRACED` when it has attributions, a fetched page with a non-null `page_origin_basis`
+  (never from a page-less copy or one whose page may not stand for it, whatever the picture's
+  own metadata credits; ADR-0023, B-096, B-112), and the record shows no later edit (an `edited`
   candidate archived before every near-duplicate one, read from the record, so a failed lookup
   cannot hide it; ADR-0018, B-100). A tie between different copies leaves no earliest copy
   (ADR-0018, B-101).
@@ -45,8 +48,8 @@ from irr_common.board_gates import (
 )
 from irr_common.board_model import TimeValue
 from irr_common.firstseen_model import EARLIEST_CLASSES, FirstseenResult, TimelineCandidate
+from irr_common.gates.match import row_origin
 from irr_common.match_model import NEAR_DUP_CLASSES
-from irr_common.origin import domain_origin
 
 SCHEMA = "irr.firstseen/1"
 GROUP = "irr.match/1"
@@ -78,10 +81,10 @@ def installed_rules_sha256() -> str:
 
 
 def page_origin(document: Mapping[str, Any], target: Any, pointer: str | None) -> str | None:
-    """`domain:` of the page of the candidate (or earliest copy) at `pointer`, or None."""
+    """The origin of the candidate (or earliest copy) at `pointer` (`row_origin`), or None."""
     if pointer is None or not _POINTER.fullmatch(pointer) or not isinstance(target, Mapping):
         return None
-    return domain_origin(target.get("page_url"))
+    return row_origin(target)
 
 
 def _utc(value: str) -> datetime:
@@ -160,6 +163,11 @@ def _check_earliest(result: FirstseenResult) -> None:
         or earliest.image_url != expected.image_url
         or earliest.attributions != expected.attributions
         or earliest.ai_statements != expected.ai_statements
+        or earliest.page_origin_basis != expected.page_origin_basis
+        or earliest.image_final_url != expected.image_final_url
+        or earliest.keyframe != expected.keyframe
+        or earliest.mirrored != expected.mirrored
+        or earliest.page_image_index != expected.page_image_index
     ):
         raise ValueError("the earliest copy does not match the record's candidates")
 
@@ -184,7 +192,12 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         return frozenset()
     if earliest.ai_statements:
         return frozenset({GateTag.ORIGIN_AI})
-    if earliest.attributions and not any(_shows_later_edit(result, c) for c in result.candidates):
+    if (
+        earliest.attributions
+        and earliest.page_url is not None
+        and earliest.page_origin_basis is not None  # B-096, B-112
+        and not any(_shows_later_edit(result, c) for c in result.candidates)
+    ):
         return frozenset({GateTag.ORIGIN_TRACED})
     return frozenset()
 

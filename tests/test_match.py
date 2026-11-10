@@ -20,7 +20,13 @@ from irr_common.board_gates import (
     resolve_origin,
 )
 from irr_common.cli import RefusedError, run_main
-from irr_common.fetch_model import CandidateRef, FetchedFile, FetchItem, FetchResult
+from irr_common.fetch_model import (
+    CandidateRef,
+    FetchedFile,
+    FetchItem,
+    FetchResult,
+    PageOriginBasis,
+)
 from irr_common.hashing import sha256_file
 from irr_common.match_model import Alignment, MatchCandidate, MatchResult
 from irr_common.media import open_image
@@ -69,6 +75,7 @@ def image_item(
     name: str | None = None,
     candidate: CandidateRef | None = None,
     url: str | None = None,
+    basis: PageOriginBasis | None = "engine",
 ) -> FetchItem:
     """Copy `source` into the run as a fetched image and describe it as fetch.py would."""
     rel = f"pages/images/{name or source.name}"
@@ -84,6 +91,8 @@ def image_item(
         text=None, text_truncated=False, sha1_base32=None, title=None, dates=[],
         attributions=[], ai_statements=[], image_urls=[], candidate=candidate,
         found_on=None, notes=[],
+        requested_as=None if candidate is None else "image",
+        page_origin_basis=None if candidate is None else basis,
     )  # fmt: skip
 
 
@@ -93,6 +102,7 @@ def page_item(candidate: CandidateRef, url: str) -> FetchItem:
         content_type="text/html", kind="page", body=None, text=None, text_truncated=False,
         sha1_base32=None, title=None, dates=[], attributions=[], ai_statements=[],
         image_urls=[], candidate=candidate, found_on=None, notes=[],
+        requested_as="page",
     )  # fmt: skip
 
 
@@ -653,14 +663,19 @@ def test_a_refused_out_is_exit_4(
 # --- AC10, AC11: pages, resolver and merge links ------------------------------------------------
 
 
-def test_a_candidate_without_a_fetched_page_resolves_to_nothing(
+def test_a_candidate_without_a_fetched_page_resolves_to_its_pictures_host(
     classes: tuple[RunDir, MatchResult],
 ) -> None:
+    """ADR-0023 section 2.3 (B-112): `domain:` of the picture's final URL."""
     run, result = classes
     path = next(run.path.glob("match/match-*.json"))
     doc = json.loads(path.read_text(encoding="utf-8"))
     assert all(c.page_url is None for c in result.candidates)
-    assert resolve_origin("irr.match/1", doc, "/result/candidates/0") is None
+    assert (
+        result.candidates[0].image_final_url
+        == "https://cdn.example.org/" + (result.candidates[0].image.path.rsplit("/", 1)[1])
+    )
+    assert resolve_origin("irr.match/1", doc, "/result/candidates/0") == "domain:example.org"
 
 
 @pytest.mark.parametrize("envelopes", [1, 2])

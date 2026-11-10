@@ -51,7 +51,6 @@ __all__ = [
     "read_ledger",
     "recorded_fetch_results",
     "recorded_output",
-    "redirect_finals",
     "traces_to_subject",
 ]
 
@@ -311,24 +310,6 @@ def recorded_fetch_results(run: "RunDir") -> list[tuple[OutputRecord, "FetchResu
             continue
         found.append((record, result))
     return found
-
-
-def redirect_finals(run: "RunDir", requested_domain: str) -> frozenset[str]:
-    """The `domain:` origins that fetch items requested on `requested_domain` were redirected to
-    (final URL on another registrable domain), across the run's recorded `irr.fetch/1` outputs.
-    More than one makes the requested domain a redirect hub (a link shortener, an aggregator,
-    an open redirect; B-091, ADR-0023 section 1.7), whose redirects link nothing."""
-    from irr_common.origin import domain_origin
-
-    finals: set[str] = set()
-    for _, result in recorded_fetch_results(run):
-        for item in result.items:
-            if domain_origin(item.requested_url) != requested_domain:
-                continue
-            final = domain_origin(item.final_url)
-            if final is not None and final != requested_domain:
-                finals.add(final)
-    return frozenset(finals)
 
 
 def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None:
