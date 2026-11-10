@@ -19,7 +19,9 @@ second per host), and records the outcome in one `irr.fetch/1` envelope:
 - a page: the raw HTML (`pages/<sha256>-<url8>.html`), its visible text (`.txt`, hidden
   elements and invisible characters removed: the file a `read` quote cites), the title, the
   dates the page and the server state, credits, AI statements found by the rules of
-  `data/ai-statements.json` and `data/attribution-rules.json`, and the image URLs it shows;
+  `data/ai-statements.json` and `data/attribution-rules.json`, and the image URLs it names
+  (`og:image`, `twitter:image`, `<img src>`, then `srcset` and `data-src`; not those a script
+  loads);
 - an image (`pages/images/<sha256>-<url8>.<ext>`): its SHA-1 in the Wayback CDX digest form,
   and the creator, credit and AI declarations of its own metadata.
 
@@ -314,8 +316,17 @@ def _statement(rule: str, value: str) -> Statement:
 
 
 def page_image_urls(facts: PageFacts, base: str) -> tuple[list[str], bool]:
-    """Absolute http(s) image URLs the page names (og:image, twitter:image, img src), in order."""
-    raw = [v for k, v in facts.metas if k in ("og:image", "twitter:image")] + facts.images
+    """Absolute http(s) image URLs the page names, in order, and whether more than the cap.
+
+    Order: `og:image`, `twitter:image`, `<img src>`, the largest `srcset` candidates, then
+    `data-src`, `data-lazy-src` and `data-original` (`irr_common.visible_text`). Each value is
+    resolved against `base` (the response's final URL; `<base>` is not read), its fragment
+    dropped; non-http(s) URLs (`javascript:`, `data:`) are dropped and a repeated URL keeps its
+    first position; at most MAX_IMAGE_URLS are kept. A URL here is one the page names, not a
+    picture it shows.
+    """
+    metas = [v for k, v in facts.metas if k in ("og:image", "twitter:image")]
+    raw = metas + facts.images + facts.srcset_images + facts.lazy_images
     seen: list[str] = []
     for value in raw:
         url = safe_url(urljoin(base, value.strip()).split("#", 1)[0])

@@ -1,6 +1,6 @@
 # M4-09: `fetch.py`: robots answers in the replay cache, lazy-loaded page pictures
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-00
 - Read first: `irr_common/robots.py`, `irr_common/http.py` (`_request`, what is cached),
@@ -69,6 +69,43 @@ offline run.
 
 ## Decisions
 
+- **429 under `cache_client_errors`.** AC1 lists 429 with the answers that mean "no rules", as
+  RFC 9309 section 2.3.1.3 and the `robots.py` docstring do, but `HttpClient` retried a 429 and
+  then raised UnavailableError, so a persistent 429 on `robots.txt` was "disallow all" and
+  uncached. With `cache_client_errors=True` a 429 is still retried (backoff, `Retry-After`)
+  and the last answer is returned and cached instead of raised. Other callers keep raising.
+  The maintainer chose this reading on 2026-11-10 (option A of three: A, 429 is "no rules"
+  cached 24 h, per RFC 9309; B, 429 is "disallow all" uncached, as before and as Google
+  reads it; C, 429 is "disallow all" cached for 1 h so replays match), accepting that a host
+  answering 429 is not asked again for 24 h.
+- **Where the addresses live.** `PageFacts` keeps `images` (`<img src>`) and gains
+  `srcset_images` and `lazy_images`, each in document order and as written; `page_image_urls`
+  joins them in the spec's order. Lazy attributes are read per element in the order
+  `data-src`, `data-lazy-src`, `data-original`, all of them (not only the first present).
+- **`srcset` parsing.** The HTML parsing rules: a URL may contain commas (trailing ones end
+  it), descriptors run to the next comma outside parentheses, and a candidate with an
+  unknown, repeated, non-positive or conflicting descriptor (or `h` without `w`) is dropped
+  rather than read as `1x`. Widths over 15 digits are invalid (Python's `int` refuses very
+  long digit strings). `x` values follow the HTML "valid floating-point number" (no leading
+  `+`, no trailing `.`) with an unambiguous pattern, and a descriptor over 32 characters is
+  invalid without being matched: the reviewer measured 26 s for one 40,000-digit descriptor
+  under the first, ambiguous pattern (quadratic backtracking on an untrusted page).
+  `<source srcset>` counts only inside an open `<picture>`.
+- **Cache key.** `cache_client_errors` is not part of the cache key: a plain `get` of a
+  `robots.txt` URL within 24 h of a robots check gets its cached 4xx too (stated in `get`).
+
 ## Outcome
 
+- `irr_common/http.py`: `get(..., cache_client_errors=False)`; when true every 4xx answer is
+  cached for `ttl_s` and a persistent 429 is returned (after the usual retries) and cached
+  instead of raised. `irr_common/robots.py` is the only caller that passes it.
+- `irr_common/visible_text.py`: `PageFacts.srcset_images` (largest candidate per `srcset`, HTML
+  parsing rules, linear time) and `lazy_images`; `fetch.py` `page_image_urls` joins them after
+  `<img src>`. `K` unchanged. ADR-0020 (Updated line), `docs/DATA-SOURCES.md` updated.
+- Deviation: a persistent 429 on `robots.txt` was "disallow all" before; it is now "no rules"
+  as AC1 states (maintainer's choice, see Decisions).
+
 ## Follow-ups
+
+- None blocking. Reviewer notes taken: the density pattern, the `<base>` test and the cache-key
+  note in `get` are in this PR.

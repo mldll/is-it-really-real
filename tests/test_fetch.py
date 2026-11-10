@@ -21,12 +21,13 @@ import httpx
 import pytest
 import revsearch
 from irr_common.cli import run_main
-from irr_common.fetch_model import FetchItem, FetchResult
+from irr_common.fetch_model import MAX_IMAGE_URLS, FetchItem, FetchResult
 from irr_common.hashing import sha256_file
 from irr_common.http import HttpClient, Throttle
 from irr_common.outputs import recorded_output
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
+from irr_common.visible_text import PageFacts
 from PIL import Image
 
 from tests.conftest import SCRIPTS_DIR
@@ -636,3 +637,87 @@ def test_a_meta_utf16_declaration_is_read_as_utf8() -> None:
     text, guessed = fetch.decode_page(page, "text/html")
     assert "caf\u00e9" in text
     assert guessed is False
+
+
+# --- M4-09: robots answers replay, lazy-loaded page pictures --------------------------------
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 429])
+def test_a_4xx_robots_answer_replays_offline_from_the_cache(
+    run: RunDir, tmp_path: Path, status: int
+) -> None:
+    site = Site(
+        {
+            "https://example.org/robots.txt": httpx.Response(status),
+            "https://example.org/a": html("<p>A page.</p>"),
+        }
+    )
+    live, _ = do_fetch(run, site.client(tmp_path, max_retries=0), ["https://example.org/a"])
+    assert item_for(live, "https://example.org/a").outcome == "fetched"
+    replay, _ = do_fetch(
+        run, site.client(tmp_path, offline=True), ["https://example.org/a"], out="pages/r.json"
+    )
+    assert item_for(replay, "https://example.org/a").outcome == "fetched"
+    assert site.requests == ["https://example.org/robots.txt", "https://example.org/a"]
+
+
+LAZY_PAGE = (
+    '<img src="a.jpg"><img srcset="b.jpg 480w, c.jpg 1200w">'
+    '<picture><source srcset="d.jpg 2x, e.jpg 1x"><img src="a.jpg"></picture>'
+    '<img data-src="f.jpg"><img srcset="/img/og.jpg 2x"><img data-lazy-src="c.jpg#x">'
+    '<img data-src="javascript:alert(1)"><img srcset="data:image/png;base64,AAAA 2x">'
+    '<img data-original="../up/g.jpg">'
+)
+
+
+def test_srcset_and_data_src_pictures_follow_img_src(run: RunDir, tmp_path: Path) -> None:
+    site = Site(
+        {
+            "https://old.example.org/p": httpx.Response(
+                301, headers={"location": "https://news.example.org/s/story"}
+            ),
+            "https://news.example.org/s/story": html(
+                LAZY_PAGE,
+                '<meta property="og:image" content="/img/og.jpg">'
+                '<meta name="twitter:image" content="https://cdn.example.org/t.jpg">',
+            ),
+        }
+    )
+    result, _ = do_fetch(run, site.client(tmp_path), ["https://old.example.org/p"])
+    base = "https://news.example.org/s/"
+    assert item_for(result, "https://old.example.org/p").image_urls == [
+        "https://news.example.org/img/og.jpg",
+        "https://cdn.example.org/t.jpg",
+        base + "a.jpg",
+        base + "c.jpg",
+        base + "d.jpg",
+        base + "f.jpg",
+        "https://news.example.org/up/g.jpg",
+    ]
+
+
+def test_page_image_urls_order_and_cap() -> None:
+    facts = PageFacts(
+        images=[f"s{i}.jpg" for i in range(30)],
+        srcset_images=[f"w{i}.jpg" for i in range(30)],
+        lazy_images=["s0.jpg", "z.jpg"],
+    )
+    urls, more = fetch.page_image_urls(facts, "https://example.org/")
+    assert urls[:31] == [f"https://example.org/s{i}.jpg" for i in range(30)] + [
+        "https://example.org/w0.jpg"
+    ]
+    assert len(urls) == MAX_IMAGE_URLS == 50
+    assert more is True
+
+
+def test_base_href_is_not_read_for_any_picture_address(run: RunDir, tmp_path: Path) -> None:
+    body = '<img src="s.jpg"><img srcset="w.jpg 2x"><img data-src="d.jpg">'
+    site = Site(
+        {"https://example.org/a/p": html(body, '<base href="https://other.example.net/x/">')}
+    )
+    result, _ = do_fetch(run, site.client(tmp_path), ["https://example.org/a/p"])
+    assert item_for(result, "https://example.org/a/p").image_urls == [
+        "https://example.org/a/s.jpg",
+        "https://example.org/a/w.jpg",
+        "https://example.org/a/d.jpg",
+    ]
