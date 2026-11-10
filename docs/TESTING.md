@@ -202,6 +202,12 @@ Reference pictures encoded by the package itself live in `tests/fixtures/waterma
 `manifest.json`, recorded once by `record.py` in a separate environment (README there; recorded
 2026-11-09). The port's encoder gives the same pixels as the package's.
 
+Detector plugins (M4-05) are tested with two tiny standard-library plugins in
+`tests/fixtures/detectors/`: `fixed_score.py` (a fixed score, exit 1 unless it was given a
+PNG) and `bad_output.py` (one misbehaviour per mode: text, an out-of-range score, `NaN`, two
+objects, a timeout, exit 1, too much output and more). The helpers there write manifests that
+name `sys.executable` as the program, so the same tests run on Windows without a shebang.
+
 ## Windows
 
 The skill's scripts must run on native Windows

@@ -284,6 +284,20 @@ def detector_lines(doc: Envelope[DetectorsResult], path: Path) -> list[str]:
     return lines
 
 
+SUMMARY_BUDGET = 24  # lines before `-> <aigen record>` (SCRIPT-CONTRACT section 5)
+
+
+def fit_summary(watermark: list[str], detectors: list[str]) -> list[str]:
+    """The watermark lines and then the detector lines in `SUMMARY_BUDGET` lines: when they do
+    not fit, the first watermark lines are kept with a `...` line, and every detector line
+    (ending with the one naming the detectors record) is kept."""
+    if len(watermark) + len(detectors) <= SUMMARY_BUDGET:
+        return [*watermark, *detectors]
+    keep = max(SUMMARY_BUDGET - len(detectors) - 1, 0)
+    hidden = len(watermark) - keep
+    return [*watermark[:keep], f"... ({hidden} more watermark lines)", *detectors]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aigen.py",
@@ -334,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     written = run_aigen(run, file=args.file, out=args.out, detectors=args.detector)
     lines = summary_lines(written.doc)
     if written.detectors is not None:
-        lines += detector_lines(*written.detectors)
+        lines = fit_summary(lines, detector_lines(*written.detectors))
     print_summary(lines, written.path)
     return int(ExitCode.OK)
 

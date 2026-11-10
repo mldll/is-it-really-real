@@ -56,8 +56,8 @@ refused.
 | `schema` | `irr.detector-plugin/1` |
 | `name` | lowercase letters, digits and single `-` between them, at most 40 characters; the evidence family is `ai-detector:<name>` |
 | `version` | the plugin's version: 1-40 letters, digits, `.`, `_`, `+` or `-`, starting with a letter or digit |
-| `argv` | the command as a list (run without a shell), 2-64 non-empty elements; exactly one element is exactly `{image}` (not part of a longer argument, not the first element); the first element is the program: an absolute path, or a name found on `PATH` |
-| `timeout_s` | whole seconds, 1-600 |
+| `argv` | the command as a list (run without a shell), 2-64 non-empty elements; exactly one element is exactly `{image}` (not part of a longer argument, not the first element); the first element is the program: an absolute path (recommended), or a name found on `PATH` (a relative path such as `./run.py` depends on the folder `aigen.py` is started from) |
+| `timeout_s` | whole seconds, 1-600, per picture: a video runs each plugin on every keyframe, so a slow plugin on a long video takes that many times as long |
 | `network` | required, and must be `false` |
 | `model_sha256` | optional: the sha256 of the model weights, recorded as given (the skill does not check it) |
 

@@ -128,6 +128,9 @@ calibrating plugin scores (M4-06 measures one plugin if the maintainer picks one
 - **The picture copy** is decoded as displayed (`open_image`, EXIF orientation applied), RGB at
   full size, transparency on white, as `reencode_without_metadata` does; a detector is trained
   on upright pictures. `png_without_metadata` uses PNG compression level 6, no metadata chunks.
+- **Manifest `name`:** the spec's "lowercase letters, digits and `-`" is read as words joined
+  by single hyphens (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, as rule ids are): no leading, trailing or
+  doubled `-`; the family `ai-detector:<name>` then always matches the board's `FAMILY_RE`.
 - **Limits not in the spec:** at most 8 `--detector` manifests (exit 2; SCRIPT-CONTRACT
   section 9); `argv` 2-64 elements of 1-4096 characters without NUL, `{image}` not the program;
   manifest `version` 1-40 of `[A-Za-z0-9._+-]` starting with a letter or digit; `network` must
@@ -148,3 +151,14 @@ calibrating plugin scores (M4-06 measures one plugin if the maintainer picks one
 ## Outcome
 
 ## Follow-ups
+
+Non-blocking findings of the review, not done here:
+
+- The plugin inherits the whole environment, including service API keys (`IRR_*_API_KEY`); a
+  minimal environment for plugins would lower what a plugin could leak. A plugin can also
+  rewrite the shared PNG copy that the next plugin reads (its sha256 is taken before any plugin
+  runs); one copy per plugin, or re-hashing after each run, would show it - by: any.
+- `--out aigen/detectors-<another subject's sha8>.json` is not refused (only the current
+  subject's name is) - by: any (with B-154, `--out` rules in `RunDir.output_path`).
+- No overall deadline over all plugins and keyframes (64 keyframes x 8 plugins x 600 s at
+  most); the guide states the per-picture timeout - by: M4-06 if real plugins prove slow.

@@ -16,7 +16,8 @@ from typing import Any
 import aigen
 import pytest
 from irr_common import detectors as detectors_module
-from irr_common import media, tools
+from irr_common import media as irr_media
+from irr_common import tools
 from irr_common.aigen_model import DETECTORS_SCHEMA, DetectorPlugin, DetectorsResult
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
@@ -455,24 +456,24 @@ def test_load_manifest_raises_bad_input(tmp_path: Path) -> None:
         detectors_module.load_manifest(write_manifest(tmp_path, {**GOOD, "network": True}))
 
 
-# --- media.png_without_metadata --------------------------------------------------------------
+# --- irr_media.png_without_metadata --------------------------------------------------------------
 
 
 def test_png_without_metadata_is_lossless_and_bare() -> None:
     image = Image.fromarray(seeded_picture(5, 64, 48), "RGB")
     image.info["icc_profile"] = b"profile"
-    data = media.png_without_metadata(image)
+    data = irr_media.png_without_metadata(image)
     with Image.open(io.BytesIO(data)) as png:
         assert png.format == "PNG"
         assert png.size == (64, 48)
         assert png.convert("RGB").tobytes() == image.tobytes()
         assert "icc_profile" not in png.info
-    assert media.png_without_metadata(image) == data  # deterministic
+    assert irr_media.png_without_metadata(image) == data  # deterministic
 
 
 def test_png_without_metadata_composites_transparency_on_white() -> None:
     image = Image.new("RGBA", (4, 4), (10, 20, 30, 0))
-    with Image.open(io.BytesIO(media.png_without_metadata(image))) as png:
+    with Image.open(io.BytesIO(irr_media.png_without_metadata(image))) as png:
         assert png.mode == "RGB"
         assert png.getpixel((0, 0)) == (255, 255, 255)
 
@@ -527,8 +528,13 @@ def test_a_detector_item_citing_the_result_is_accepted_with_origin_subject(
 
 @pytest.mark.parametrize("family", ["ai-detector:example-detector", "watermark"])
 def test_a_computed_item_citing_the_record_is_refused(plugin_run: RunDir, family: str) -> None:
-    refused(plugin_run, kind="computed", strength=20.0, file=record(plugin_run),
-            pointer=pointer(2), family=family)  # fmt: skip
+    err = refused(plugin_run, kind="computed", strength=20.0, file=record(plugin_run),
+                  pointer=pointer(2), family=family)  # fmt: skip
+    if family == "watermark":  # the cap bypass of the M4-00 review: refused as detector-only
+        assert isinstance(err, DetectorRuleError)
+        assert err.violation == "DETECTOR_ONLY"
+    else:
+        assert "use --kind detector" in err.message
 
 
 def test_a_detector_item_of_another_family_is_refused(plugin_run: RunDir) -> None:
@@ -575,7 +581,9 @@ def test_other_kinds_citing_the_record_are_refused(plugin_run: RunDir, kind: str
                               "strength": 2.0}  # fmt: skip
     if kind == "read":
         fields.update(quote="likely-ai", origin="domain:example.org")
-    refused(plugin_run, **fields)
+    err = refused(plugin_run, **fields)
+    assert isinstance(err, DetectorRuleError)
+    assert err.violation == "DETECTOR_ONLY"
 
 
 # --- AC8: no shebang -------------------------------------------------------------------------
@@ -586,3 +594,48 @@ def test_fixture_manifests_run_the_plugins_through_sys_executable(tmp_path: Path
         argv = json.loads(path.read_text("utf-8"))["argv"]
         assert argv[0] == sys.executable
         assert argv[1].endswith(".py")
+
+
+# --- review follow-ups -----------------------------------------------------------------------
+
+
+def test_the_plugin_copy_is_oriented_as_displayed(tmp_path: Path, capsys: Any) -> None:
+    path = tmp_path / "src" / "turned.jpg"
+    path.parent.mkdir(parents=True)
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: shown turned 90 degrees clockwise
+    Image.fromarray(seeded_picture(6, 256, 128), "RGB").save(path, "JPEG", exif=exif)
+    run = make_run(tmp_path, path, capsys)
+    code, _, err = run_aigen(run, capsys, *detector_args(plugins.fixed_score(tmp_path / "p")))
+    assert code == 0, err
+    [found] = result_of(detectors_record(run)).pictures[0].detectors
+    with Image.open(run.path / found.input.path) as png:
+        assert png.size == (128, 256)
+
+
+def test_an_invalid_manifest_is_reported_before_a_missing_program(
+    tmp_path: Path, run: RunDir, capsys: Any
+) -> None:
+    missing = write_manifest(tmp_path / "p", {**GOOD, "argv": ["irr-no-such-program", "{image}"]})
+    invalid = write_manifest(tmp_path / "q", {**GOOD, "name": "Bad"})
+    code, _, _ = run_aigen(run, capsys, *detector_args(missing, invalid))
+    assert code == 2
+
+
+def test_a_bad_manifest_is_exit_2_even_without_opencv(
+    tmp_path: Path, run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    bad = write_manifest(tmp_path / "p", {**GOOD, "timeout_s": 0})
+    code, _, _ = run_aigen(run, capsys, *detector_args(bad))
+    assert code == 2
+
+
+def test_the_summary_keeps_every_detector_line_when_it_is_long() -> None:
+    watermark = [f"keyframe {n}: ..." for n in range(12)] + ["more", "a match", "note"]
+    detector = [f"detector d{n} ok 0.5" for n in range(8)] + ["note", "detectors record: x"]
+    lines = aigen.fit_summary(watermark, detector)
+    assert len(lines) == aigen.SUMMARY_BUDGET
+    assert lines[-len(detector) :] == detector
+    assert lines[-len(detector) - 1] == "... (2 more watermark lines)"
+    assert aigen.fit_summary(["a"], ["b"]) == ["a", "b"]
