@@ -210,6 +210,7 @@ def result(*files: dict[str, Any], tools: dict[str, Any] | None = None) -> dict[
         "c2pa_sdk": "0.91.0",
         "trust_list_sha256": gate.installed_trust_sha256(),
         "ai_rules_sha256": gate.installed_ai_rules_sha256(),
+        "source_types_sha256": gate.installed_source_types_sha256(),
     }
     return {"files": list(files), "tools": {**default, **(tools or {})}}
 
@@ -1208,10 +1209,12 @@ SYNTHETIC = ST + "compositeSynthetic"
 @pytest.mark.parametrize(
     ("extra_type", "expected"),
     [
-        (MINOR_EDITS, {C.C2PA_CAPTURE}),
+        # ADR-0022 (M4-08): the retired `minorHumanEdits` blocks capture (was C2PA_CAPTURE),
+        # and `compositeSynthetic` on the chain is a generative edit (was no tag).
+        (MINOR_EDITS, NONE),
         (COMPUTATIONAL, {C.C2PA_CAPTURE}),
         (HUMAN_EDITS, NONE),
-        (SYNTHETIC, NONE),
+        (SYNTHETIC, {C.C2PA_AI_EDIT}),
         (ST + "algorithmicMedia", NONE),
         ("https://example.org/vocab/other", NONE),
     ],
@@ -1341,3 +1344,176 @@ def test_recorded_failures_of_a_manifest_less_ingredient_are_kept() -> None:
     store_ = summarised([("c2pa.created", CAPTURE)], ingredients=[ingredient])
     assert store_["active"]["ingredient_failure_codes"] == ["assertion.dataHash.mismatch"]
     assert "assertion.dataHash.mismatch" in store_["failure_codes"]
+
+
+# --- M4-08: ADR-0022 (retired and composite source types, malformed templates, table hash) ----
+
+COMPOSITE_ANY = ST + "composite"
+COMPOSITE_CAPTURE = ST + "compositeCapture"
+
+
+def test_ac1_a_capture_with_a_minor_human_edits_action_gets_no_capture(table_run: RunDir) -> None:
+    c2pa = capture_store(act("c2pa.color_adjustments", dst=MINOR_EDITS))
+    assert tags(table_run, record(c2pa)) == NONE
+    assert tags(table_run, record(capture_store())) == {C.C2PA_CAPTURE}
+
+
+def test_ac2_composite_synthetic_on_the_chain_is_a_generative_edit_never_c2pa_ai(
+    table_run: RunDir,
+) -> None:
+    root = manifest("urn:r", act(dst=CAPTURE), relationship="parentOf", parent="urn:a")
+    chain = store("Trusted", manifest("urn:a", act("c2pa.edited", dst=SYNTHETIC)), [root])
+    assert tags(table_run, record(chain)) == {C.C2PA_AI_EDIT}
+    assert tags(table_run, record(chain), TIME_CLAIM) == {C.C2PA_AI_EDIT}
+    # A `c2pa.created` typed compositeSynthetic is a composite (an edit), not an AI generation.
+    created = store("Trusted", manifest("urn:a", act(dst=SYNTHETIC)))
+    assert tags(table_run, record(created)) == {C.C2PA_AI_EDIT}
+    assert tags(table_run, record(store("Valid", manifest("urn:a", act(dst=SYNTHETIC))))) == NONE
+
+
+@pytest.mark.parametrize("term", [COMPOSITE_ANY, COMPOSITE_CAPTURE, HUMAN_EDITS, MINOR_EDITS])
+def test_ac3_known_other_terms_block_capture_and_give_no_ai_tag(
+    table_run: RunDir, term: str
+) -> None:
+    edited = capture_store(act("c2pa.edited", dst=term))
+    assert tags(table_run, record(edited)) == NONE
+    assert tags(table_run, record(edited), TIME_CLAIM) == NONE
+    created = store("Trusted", manifest("urn:a", act(dst=term, when=WHEN_INSIDE)))
+    assert tags(table_run, record(created)) == NONE
+    untrusted = store("Valid", manifest("urn:a", act(dst=term)))
+    assert tags(table_run, record(untrusted)) == NONE
+
+
+def templated(template: dict[str, Any]) -> dict[str, Any]:
+    """A raw `Trusted` store whose actions assertion holds one untyped `c2pa.created` and
+    `template`, summarised by intake (the SDK refuses to sign such a template, so it is raw)."""
+    data = {"templates": [template], "actions": [{"action": "c2pa.created"}]}
+    raw = {
+        "active_manifest": "urn:c2pa:active",
+        "manifests": {
+            "urn:c2pa:active": {"assertions": [{"label": "c2pa.actions.v2", "data": data}]}
+        },
+        "validation_results": {"activeManifest": {"failure": []}, "ingredientDeltas": []},
+    }
+    common = {"sdk_version": "0.91.0", "trust_list_sha256": gate.installed_trust_sha256()}
+    found = c2pa_read._summarise(raw, "Trusted", True, None, c2pa_read._Cuts(), common)
+    return found.model_dump(mode="json")
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        {"action": 7, "digitalSourceType": AI},
+        {"digitalSourceType": AI},
+        {"action": None, "digitalSourceType": AI},
+        {"action": ["c2pa.created"], "digitalSourceType": AI},
+        {"action": 7, "digitalSourceType": COMPOSITE},
+    ],
+    ids=["int", "missing", "null", "list", "int-composite"],
+)
+def test_ac4_a_template_without_a_string_action_withholds_every_tag(
+    table_run: RunDir, template: dict[str, Any]
+) -> None:
+    found = templated(template)
+    assert found["dropped"] >= 1
+    assert found["active"]["actions"] == [act()]  # the action stays untyped
+    assert template["digitalSourceType"] in found["source_types"]
+    for target in ("H:authentic", "H:ai_generated", "H:manipulated", TIME_CLAIM):
+        assert tags(table_run, record(found), target) == NONE
+
+
+def test_ac4_a_star_template_still_types_the_action_and_gives_c2pa_ai(table_run: RunDir) -> None:
+    found = templated({"action": "*", "digitalSourceType": AI})
+    assert found["dropped"] == 0
+    assert found["active"]["actions"] == [act(dst=AI)]
+    assert tags(table_run, record(found)) == {C.C2PA_AI}
+
+
+def test_ac4_a_template_without_action_or_type_is_still_refused() -> None:
+    """A template's `action` is required in C2PA 2.x, whatever else it sets."""
+    found = templated({"softwareAgent": "x"})
+    assert found["dropped"] == 1
+    assert found["active"]["actions"] == [act()]
+
+
+@pytest.mark.parametrize("value", [None, "e" * 64], ids=["missing", "other"])
+def test_ac5_a_record_made_with_another_source_type_table_gets_no_tags(
+    table_run: RunDir, value: str | None
+) -> None:
+    doc = result(record(ai_store()), tools={"source_types_sha256": value})
+    if value is None:
+        del doc["tools"]["source_types_sha256"]
+    found = evaluate(table_run, doc)
+    assert (found.tags, found.warnings) == (NONE, ())
+    assert evaluate(table_run, result(record(ai_store()))).tags == {C.C2PA_AI}
+
+
+def test_ac5_changing_the_source_type_table_after_adding_gives_gates_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    table = tmp_path / "source-types.json"
+    table.write_bytes(c2pa_trust.SOURCE_TYPES.read_bytes())
+    monkeypatch.setattr(c2pa_trust, "SOURCE_TYPES", table)
+    run = cli_run(tmp_path, capsys)
+    write_test_output(run, "intake/intake.json", result(record(ai_store())), schema=SCHEMA)
+    add_item(run, capsys, "H:ai_generated")
+    assert load_board(run).evidence[0].gate_tags == [C.C2PA_AI]
+    table.write_bytes(table.read_bytes() + b"\n")
+    code, out = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 1
+    [changed] = [i for i in json.loads(out)["result"]["issues"] if i["code"] == "GATES_CHANGED"]
+    assert "start a new run" in changed["message"]
+
+
+def signed_capture_run(
+    media: MediaFixtures,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    ca: SigningCa,
+    *extra: dict[str, Any],
+) -> RunDir:
+    """A trusted signed capture (time inside C1) whose actions assertion also holds `extra`,
+    with intake run on it."""
+    created = {"action": "c2pa.created", "digitalSourceType": CAPTURE, "when": CAPTURE_WHEN}
+    signed_file = sign(
+        media.camera,
+        tmp_path / "capture.jpg",
+        ca,
+        [actions(created, *extra), {"label": "stds.exif", "data": CAPTURE_EXIF}],
+    )
+    run = init_run(tmp_path, capsys, signed_file, [("time", CAPTURE_TIME_CLAIM)])
+    trust(monkeypatch, ca)
+    run_intake(run, capsys)
+    return run
+
+
+@pytest.mark.parametrize(
+    ("term", "expected"),
+    [
+        (MINOR_EDITS, None),
+        (COMPOSITE_ANY, None),
+        (COMPOSITE_CAPTURE, None),
+        (SYNTHETIC, "gates C2PA_AI_EDIT"),
+    ],
+    ids=["minor-human-edits", "composite", "composite-capture", "composite-synthetic"],
+)
+def test_ac1_to_ac3_on_a_signed_capture(
+    media: MediaFixtures,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    ca: SigningCa,
+    term: str,
+    expected: str | None,
+) -> None:
+    edit = {"action": "c2pa.edited", "digitalSourceType": term}
+    run = signed_capture_run(media, tmp_path, capsys, monkeypatch, ca, edit)
+    [stored] = json.loads((run.path / "intake/intake.json").read_text("utf-8"))["result"]["files"]
+    assert stored["c2pa"]["validation_state"] == "Trusted"
+    assert term in stored["c2pa"]["source_types"]
+    added = add_item(run, capsys, "H:authentic")
+    assert ("gates" not in added) if expected is None else (expected in added)
+    assert "C2PA_CAPTURE" not in added
+    assert "C2PA_CAPTURE" not in add_item(run, capsys, "C1")
+    assert verdict(run, capsys)["verdict"] != "AUTHENTIC"

@@ -1,15 +1,16 @@
 {
   "schema": "irr.c2pa-source-types/1",
-  "version": 1,
+  "version": 2,
   "source": {
-    "decision": "docs/decisions/0013-c2pa-and-metadata-gates.md, section 2; docs/decisions/0017-intake-gate-revisions.md, section 1 (capture_compatible)",
-    "vocabulary": "IPTC Digital Source Type, http://cv.iptc.org/newscodes/digitalsourcetype/"
+    "decision": "docs/decisions/0013-c2pa-and-metadata-gates.md, section 2; docs/decisions/0017-intake-gate-revisions.md, section 1 (capture_compatible); docs/decisions/0022-intake-source-type-and-template-revisions.md (minorHumanEdits retired, compositeSynthetic, known_other)",
+    "vocabulary": "IPTC Digital Source Type, http://cv.iptc.org/newscodes/digitalsourcetype/ (CC BY 4.0), read 2026-11-06 (ADR-0022), re-read 2026-11-10 (M4-08, definitions unchanged)"
   },
   "sets": {
     "ai_generated": [
       "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
     ],
     "ai_involved": [
+      "http://cv.iptc.org/newscodes/digitalsourcetype/compositeSynthetic",
       "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia",
       "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
     ],
@@ -19,8 +20,19 @@
     ],
     "capture_compatible": [
       "http://cv.iptc.org/newscodes/digitalsourcetype/computationalCapture",
-      "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture",
+      "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture"
+    ],
+    "known_other": [
+      "http://cv.iptc.org/newscodes/digitalsourcetype/composite",
+      "http://cv.iptc.org/newscodes/digitalsourcetype/compositeCapture",
+      "http://cv.iptc.org/newscodes/digitalsourcetype/humanEdits",
       "http://cv.iptc.org/newscodes/digitalsourcetype/minorHumanEdits"
     ]
+  },
+  "notes": {
+    "http://cv.iptc.org/newscodes/digitalsourcetype/composite": "Mix or composite of several elements, any of which may or may not be generative AI",
+    "http://cv.iptc.org/newscodes/digitalsourcetype/compositeCapture": "Mix or composite of several elements that are all captures of real life",
+    "http://cv.iptc.org/newscodes/digitalsourcetype/humanEdits": "Augmentation, correction or enhancement by one or more humans using non-generative tools",
+    "http://cv.iptc.org/newscodes/digitalsourcetype/minorHumanEdits": "Minor augmentation or correction by a human, such as a digitally-retouched photo used in a magazine (retired by IPTC on 2024-09-17: use humanEdits instead)"
   }
 }

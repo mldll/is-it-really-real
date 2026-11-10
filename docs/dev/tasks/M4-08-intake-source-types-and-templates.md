@@ -1,6 +1,6 @@
 # M4-08: Intake: retired and composite source types, malformed action templates
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M4-00 (ADR-0022 accepted)
 - Read first: `docs/decisions/0022-intake-source-type-and-template-revisions.md`,
@@ -70,6 +70,46 @@ as today and stay unlisted), the interim trust list (B-087), other C2PA reader q
 (B-086, B-140).
 
 ## Decisions
+
+- **IPTC re-read (AC8).** `cv.iptc.org/newscodes/digitalsourcetype/?format=json` was re-read on
+  2026-11-10: the definitions of `minorHumanEdits` (retired 2024-09-17, note "Retired. Use
+  *humanEdits* instead."), `humanEdits`, `composite`, `compositeCapture`, `compositeSynthetic`
+  and `compositeWithTrainedAlgorithmicMedia` are word for word those of ADR-0022's table; no
+  stop. `source.vocabulary` names both dates.
+- **`notes` layout.** A top-level `notes` map (full URI to text) next to `sets`; its keys must be
+  exactly `known_other`, and `known_other` must be disjoint from `ai_generated`, `ai_involved`
+  and `capture_compatible`, else the table is a broken install (exit 70). Each note is the IPTC
+  definition verbatim; the `minorHumanEdits` note adds "(retired by IPTC on 2024-09-17: use
+  humanEdits instead)".
+- **Hash and reload.** `source_types_sha256` is the sha256 of the file's bytes (as
+  `ai_rules_sha256`). `c2pa_trust` parses the table once per (path, mtime, size) instead of once
+  per process, so the sets in use always match the hash, and a test can replace
+  `c2pa_trust.SOURCE_TYPES`.
+- **`tools.source_types_sha256` is optional in the model** (`None` default): `ToolVersions` is
+  `extra="forbid"`, and a required field would make every pre-M4-08 record a predicate error
+  instead of "no tags" (AC5). `intake.py` always writes it.
+- **Every template without a string `action` is refused,** also one without a source type (it
+  can set other defaults; C2PA 2.x requires the field). This can only withhold tags.
+- **Malformed templates are tested on raw SDK JSON** (`c2pa_read._summarise`), as the M3-11
+  attacks do: c2pa 0.91 refuses to sign a template whose `action` is an integer or missing
+  ("expected a string", "missing field `action`"), and also refuses an untyped `c2pa.created`
+  typed only by a `*` template (`assertion.action.malformed`). AC1-AC3 also run end to end on
+  signed fixtures (generated CA).
+- **`compositeSynthetic` on a `c2pa.created`** gives `C2PA_AI_EDIT` (an AI-involved type that is
+  not AI-generated, on any action), as `compositeWithTrainedAlgorithmicMedia` already did; never
+  `C2PA_AI` or `META_AI`.
+- **`intake.md`:** one row per `known_other` type of the store, "C2PA source type `<term>`" with
+  the IPTC meaning and "(IPTC; not a plain capture, not an AI declaration)"; the Tools list adds
+  the table hash.
+- **Existing tests changed (AC6), each by ADR-0022:**
+  - `test_gates_intake.py::test_capture_needs_only_capture_compatible_types`: row `minor`
+    `{C2PA_CAPTURE}` to none (decision 1); row `synthetic` none to `{C2PA_AI_EDIT}` (decision 2).
+  - `test_irr_common_c2pa.py::test_source_type_sets_follow_adr_0013` renamed
+    `..._adr_0013_0017_and_0022`: the new sets, `version` 2 and `source`.
+  - `test_intake.py::test_source_type_sets_load_from_the_bundled_file`: `ai_involved` gains
+    `compositeSynthetic`; `test_tool_hashes_match_the_bundled_files` also checks the new hash.
+  - Helper `test_gates_intake.py::result` writes `tools.source_types_sha256` (the hash the
+    predicate now requires); no test body changed for it.
 
 ## Outcome
 

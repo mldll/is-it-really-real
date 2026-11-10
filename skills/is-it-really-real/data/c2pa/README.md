@@ -10,7 +10,7 @@ and never fetched at run time: a refresh is a skill release, and it changes the
 |---|---|---|
 | `C2PA-TRUST-LIST.pem` | `b3949271a07b007e92ef1d18050b55388f5e0d2686a16fd864176c48421af8ae` | C2PA Trust List, <https://github.com/c2pa-org/conformance-public/blob/295f13bf4d8f483046f13a32a808a7ca3b1742f9/trust-list/C2PA-TRUST-LIST.pem> (32 certificates) |
 | `C2PA-TSA-TRUST-LIST.pem` | `7182cb227c02701be0eebd67ab635fca7f85431c32796fb53b267c657cd2c675` | C2PA TSA Trust List, <https://github.com/c2pa-org/conformance-public/blob/295f13bf4d8f483046f13a32a808a7ca3b1742f9/trust-list/C2PA-TSA-TRUST-LIST.pem> (23 certificates) |
-| `source-types.json` | (project data) | The source-type sets of ADR-0013 section 2, as IPTC Digital Source Type URIs (<http://cv.iptc.org/newscodes/digitalsourcetype/>) |
+| `source-types.json` | (project data, hashed as `source_types_sha256`) | The source-type sets of ADR-0013 section 2, ADR-0017 section 1 and ADR-0022, as IPTC Digital Source Type URIs (<http://cv.iptc.org/newscodes/digitalsourcetype/>), with the IPTC meaning of the `known_other` terms |
 
 Snapshot: commit `295f13bf4d8f483046f13a32a808a7ca3b1742f9` of `c2pa-org/conformance-public`
 (committed 2026-10-28), downloaded 2026-10-28. The files are unchanged byte for byte.
@@ -21,7 +21,9 @@ The C2PA Trust List and the C2PA TSA Trust List are published by the Coalition f
 Provenance and Authenticity (C2PA) in `c2pa-org/conformance-public` under the Creative Commons
 Attribution 4.0 International licence (CC BY 4.0,
 <https://creativecommons.org/licenses/by/4.0/>). They are redistributed here unmodified.
-`source-types.json` is project data (MIT); the IPTC NewsCodes URIs are used as identifiers.
+`source-types.json` is project data (MIT); the IPTC NewsCodes URIs are used as identifiers, and
+its `notes` quote the IPTC definitions of the `known_other` terms (IPTC Digital Source Type
+vocabulary, CC BY 4.0, <http://cv.iptc.org/newscodes/digitalsourcetype/>, © IPTC).
 
 ## How the lists are used
 
@@ -40,6 +42,26 @@ Attribution 4.0 International licence (CC BY 4.0,
   SDK keeps anchor sets in hash-set order, so the named list would vary between runs.
 - OCSP is off: a listed signer whose certificate was revoked after this snapshot stays trusted
   until the lists are refreshed.
+
+## Source-type sets
+
+`source-types.json` (version 2, ADR-0022) holds five sets of full IPTC URIs:
+
+- `ai_generated`: `trainedAlgorithmicMedia` (a `c2pa.created` with it can give `C2PA_AI`);
+- `ai_involved`: that plus the generative edits `compositeWithTrainedAlgorithmicMedia` and
+  `compositeSynthetic` (on the provenance chain they give `C2PA_AI_EDIT`, never `C2PA_AI`);
+- `capture` and `capture_compatible`: `digitalCapture`, `computationalCapture` (every source
+  type of a store must be capture-compatible for `C2PA_CAPTURE`);
+- `known_other`: `composite`, `compositeCapture`, `humanEdits` and the retired
+  `minorHumanEdits` (retired by IPTC on 2024-09-17 in favour of `humanEdits`), informational.
+  They block `C2PA_CAPTURE` and give no AI tag, as every unlisted type does; `notes` gives each
+  one's IPTC definition, which `intake.md` shows. No gate reads the set or the notes.
+
+Intake records the sha256 of the file's bytes as `tools.source_types_sha256`; the intake
+predicate gives no tags from a record whose value is missing or differs from the installed
+file, so a change to the sets under a run is `GATES_CHANGED`. The IPTC definitions were read on
+2026-11-06 (ADR-0022) and re-read on 2026-11-10 (M4-08, unchanged); a refresh re-reads the
+vocabulary and is a skill release.
 
 ## Interim trust list: not bundled
 

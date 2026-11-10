@@ -545,16 +545,21 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
     for data in _assertions(manifest, _ACTION_LABELS):
         # Templates set defaults for actions: by action name, or for every action ("*"). An
         # action without its own type takes its template's (M3-11 audit: an edit typed by its
-        # template is still a generative edit). A template whose `action` is not a string acts
-        # as a "*" default and types every action without its own type (B-153).
+        # template is still a generative edit). A template whose `action` is not a string (C2PA
+        # 2.x requires an action name or "*") is refused: it counts in `dropped` and sets no
+        # default, so it can only withhold tags; its source type still enters `source_types`,
+        # where it blocks capture (ADR-0022 section 3, B-153).
         defaults: dict[str, str] = {}
         for template in _list(data.get("templates")):
             entry = _mapping(template)
             kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(entry))
             if kind is not None:
                 source_types.add(kind)
-                name = entry.get("action")
-                defaults.setdefault(name if isinstance(name, str) else "*", kind)
+            name = entry.get("action")
+            if not isinstance(name, str):
+                cuts.dropped += 1
+            elif kind is not None:
+                defaults.setdefault(name, kind)
         for entry in _list(data.get("actions")):
             item = _mapping(entry)
             # Every action's source type counts, also of actions refused or past the limit.

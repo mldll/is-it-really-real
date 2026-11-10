@@ -334,6 +334,7 @@ def run_intake(
             c2pa_sdk=c2pa_read.sdk_version(),
             trust_list_sha256=c2pa_trust.trust_anchors_sha256(),
             ai_rules_sha256=metadata.ai_rules_sha256(),
+            source_types_sha256=c2pa_trust.source_types_sha256(),
         ),
     )
     doc = Envelope[IntakeResult](
@@ -395,6 +396,20 @@ def _signer(manifest: C2paManifestSummary) -> str:
     return ", ".join(parts) or "not stated"
 
 
+def _known_other_rows(c2pa: C2paResult) -> list[tuple[str, str]]:
+    """One row per `known_other` source type of the store (ADR-0022): its IPTC meaning. These
+    terms block `C2PA_CAPTURE` and give no AI tag; the row says what the signer declared."""
+    notes = c2pa_trust.load_source_type_notes()
+    return [
+        (
+            f"C2PA source type {code(uri.rsplit('/', 1)[-1])}",
+            f"{notes[uri]} (IPTC; not a plain capture, not an AI declaration)",
+        )
+        for uri in c2pa.source_types
+        if uri in notes
+    ]
+
+
 def _c2pa_rows(c2pa: C2paResult) -> list[tuple[str, str]]:
     if not c2pa.present:
         return [("C2PA", "no manifest store (proves nothing: most files have none)")]
@@ -408,6 +423,7 @@ def _c2pa_rows(c2pa: C2paResult) -> list[tuple[str, str]]:
         if c2pa.active.claim_generator is not None:
             rows.append(("C2PA claim generator", code(c2pa.active.claim_generator.text)))
     rows.append(("C2PA source types", _codes(c2pa.source_types)))
+    rows += _known_other_rows(c2pa)
     if generative_edit(c2pa):
         _, chain = provenance_chain(c2pa)
         where = (
@@ -546,6 +562,7 @@ def render_markdown(result: IntakeResult, envelope_path: str) -> str:
         f"- C2PA SDK: {tools.c2pa_sdk}",
         f"- trust list sha256: {tools.trust_list_sha256}",
         f"- AI metadata rules sha256: {tools.ai_rules_sha256}",
+        f"- C2PA source-type table sha256: {tools.source_types_sha256 or 'not recorded'}",
     ]
     return "\n".join(lines) + "\n"
 
