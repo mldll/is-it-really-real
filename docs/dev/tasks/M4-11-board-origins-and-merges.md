@@ -175,7 +175,10 @@ The earliest-copy and edit tags (M4-13), matching and keyframes (M4-12), B-092.
   any recorded fetch output of the run; with several such sites, the smallest origin. A
   `detector` item citing `pages/images/...` counts in the `irr.match/1` group
   (`board_rules.group_label`). The M3-13 xfail now cites the file with a `detector` item (family
-  `ela`, `H:manipulated`), since an `observed` item is the agent's (B-088).
+  `ela`, `H:manipulated`), since an `observed` item is the agent's (B-088). The fetch-item half
+  (`board_evidence._same_picture_origin`) is defensive: since B-088 only `observed` and
+  `inferred` items may cite an `irr.fetch/1` output, so no item reaches it today; it keeps the
+  rule if a kind that derives its origin there is ever allowed.
 - **B-096**: a page item counts only with `requested_as: page`; `page_origin_basis` is computed
   after both fetch phases (`fetch.page_origin_bases`) and only for image items requested as
   images. `match.py` copies it only when the row has a page. The test helpers that build fetch
@@ -188,7 +191,9 @@ The earliest-copy and edit tags (M4-13), matching and keyframes (M4-12), B-092.
   `match.py` now writes `alignment.overlap_box` (x, y, w, h, subject pixels; the whole subject
   for `same_size` and `scaled`, else the candidate's corners mapped and clipped). A crop
   without a box (records written before M4-11) links nothing.
-- **B-112**: a page-less row carries the picture's host (`image_final_url`, else `image_url`),
+- **B-112**: a page-less row carries the picture's host (`image_final_url`, else `image_url`,
+  which `match.py` already wrote as the fetch item's final URL, so records written before M4-11
+  read as the Interface says),
   so the M3-03 and M3-04 tests that expected `ORIGIN_UNRESOLVED` for page-less candidates now
   expect that origin, and the merge test no longer lists the images' host as unlinked (two
   sites serving one copy link). `firstseen.py` copies `mirrored` as false for a row without an
@@ -202,7 +207,7 @@ The earliest-copy and edit tags (M4-13), matching and keyframes (M4-12), B-092.
   user info, a trailing dot on the host, or a capture of a capture were not read as the archived
   site (`origin.archived_url` now parses the host and unwraps nested captures). Five questions
   became strict xfails in `tests/adversarial/test_board_m4_11_attacks.py` and backlog items
-  B-158 to B-162 [ARCH] (partial echoes, echoes outside the recorded query, other web
+  B-159 to B-163 [ARCH] (partial echoes, echoes outside the recorded query, other web
   archives, one open redirect, `same_domain` on shared hosts).
 - **AC11**: an older board's items whose derived origin changed (an `observed` item with a
   page's domain, a Wayback copy as `archive.org`, a row of a candidate without a basis) are
@@ -221,7 +226,7 @@ merge links need one keyframe and intersecting crops (B-098). The nine strict xf
 
 ## Follow-ups
 
-- B-158 to B-162 [ARCH] (evidence-auditor questions, backlog).
+- B-159 to B-163 [ARCH] (evidence-auditor questions, backlog).
 - M4-13 reads `keyframe`, `mirrored` and `page_image_index` from firstseen records (copied here).
 - B-089's remaining gap (a page answering 200 for a missing path that repeats the path) and
   B-096's (`ORIGIN_AI` still read from a page without a basis) stay as stated in ADR-0023.

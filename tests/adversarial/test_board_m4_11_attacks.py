@@ -189,7 +189,7 @@ def test_an_invisible_character_in_the_query_hides_the_echo(run: RunDir, invisib
 )
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] B-158 (B-089): "
+    reason="[ARCH] B-159 (B-089): "
     "section 4 refuses a quote that contains a whole query value; a quote "
     "that takes most of the echoed value plus the page's words, or a value the server splits "
     "on ';' (parse_qsl splits on '&' only), is accepted as the site's words",
@@ -236,7 +236,7 @@ def test_a_quote_around_a_partial_echo_corroborates_meta_ai(
 )
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] B-159 (B-089): "
+    reason="[ARCH] B-160 (B-089): "
     "only the query and fragment of the recorded requested and final URLs "
     "are checked; a search route in the path, a ';' path parameter, or a query carried only by "
     "an intermediate redirect (fetch.py records no redirect chain) echoes the agent's words",
@@ -309,7 +309,7 @@ def test_a_wayback_capture_spelled_otherwise_is_a_second_origin(run: RunDir, cop
 )
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] B-160 (B-090): "
+    reason="[ARCH] B-161 (B-090): "
     "only Wayback Machine captures count as the archived site; a copy on "
     "archive.today, Archive-It or Ghostarchive is a second origin for one publisher's page",
 )
@@ -327,7 +327,7 @@ def test_another_web_archive_copy_is_a_second_origin(run: RunDir, copy_url: str)
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] B-161 (B-091): a redirect hub needs two targets in the run; one fetch through a "
+    reason="[ARCH] B-162 (B-091): a redirect hub needs two targets in the run; one fetch through a "
     "site's own open redirect merges that site with any other",
 )
 def test_one_open_redirect_merges_two_independent_sites(run: RunDir) -> None:
@@ -396,7 +396,7 @@ def fetch_item(**fields: Any) -> FetchItem:
 )
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] B-162 (B-096): the `same_domain` basis lets an imported page on a shared host "
+    reason="[ARCH] B-163 (B-096): the `same_domain` basis lets an imported page on a shared host "
     "(Wikimedia, github.io, wordpress.com) lend its origin and its credits to an unrelated "
     "picture on the same registrable domain, so firstseen reads the page's author as the "
     "picture's and ORIGIN_TRACED follows",

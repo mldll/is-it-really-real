@@ -808,7 +808,7 @@ def test_a_picture_without_a_page_basis_is_citable_but_never_traced(
         items.append(page_item(ref(1), page).model_copy(
             update={"outcome": "http_error", "status": 403, "final_url": None}))  # fmt: skip
     else:
-        items.append(page_item(ref(1), page, attributions=[CREDIT_A]))
+        items.append(page_item(ref(1), page, attributions=[CREDIT_B]))  # never read (no basis)
     from irr_common.gates.firstseen import installed_rules_sha256
 
     result = FetchResult(items=items, rules_sha256=installed_rules_sha256(), user_agent="test")

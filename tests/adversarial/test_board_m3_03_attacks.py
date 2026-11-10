@@ -569,12 +569,15 @@ def test_near_dups_of_different_keyframes_do_not_link() -> None:
     """Attack (ADR-0015 section 5: both sites carry copies of the same picture): site A carries
     keyframe 0 of the subject video, site B keyframe 7; since M4-11 (ADR-0023 section 1.8,
     B-098) the record does not link them."""
-    doc = {
-        "result": {
-            "candidates": [
-                {"class": "recompressed", "keyframe": 0, "page_url": "https://site-a.com/1"},
-                {"class": "recompressed", "keyframe": 7, "page_url": "https://site-b.org/1"},
-            ]
-        }
-    }
-    assert merge_links("irr.match/1", doc, "/result") == frozenset()
+
+    def rows(frame_b: int) -> dict[str, Any]:
+        def row(site: str, frame: int) -> dict[str, Any]:
+            return {"class": "recompressed", "keyframe": frame,
+                    "page_url": f"https://{site}/1", "page_origin_basis": "engine",
+                    "image_url": f"https://{site}/a.jpg"}  # fmt: skip
+
+        return {"result": {"candidates": [row("site-a.com", 0), row("site-b.org", frame_b)]}}
+
+    assert merge_links("irr.match/1", rows(7), "/result") == frozenset()
+    linked = frozenset({frozenset({"domain:site-a.com", "domain:site-b.org"})})
+    assert merge_links("irr.match/1", rows(0), "/result") == linked  # same keyframe: linked
