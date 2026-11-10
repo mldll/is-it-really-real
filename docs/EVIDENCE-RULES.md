@@ -127,6 +127,15 @@ Anything else is refused at add time (exit 2) and reported by `check` as `READ_N
 `.txt` the agent wrote, an edited or wrapped copy of an output, a page saved by hand. A text the
 agent relies on without a fetch can be cited as `inferred`.
 
+A quote of a fetched page that repeats the requester's own words is refused too
+(`READ_NOT_FETCHED`, "the quote is part of the URL that was requested"; ADR-0023 section 1.2,
+B-089): the quote occurs in the query string or fragment of the fetch item's requested or final
+URL, or it contains one of their query parameter values, or a fragment, of at least 8 letters or
+digits (an echo quoted with the page's own words around it). The URL part is percent-decoded,
+`+` read as a space, then normalised as quotes are. Paths are not checked: news URLs repeat
+their headline, which may be quoted. Remaining gap, stated: a page that answers 200 for a
+missing path and repeats the path.
+
 Quote normalisation for `read`: Unicode NFKC except for characters of category `No`
 (superscripts, subscripts, vulgar fractions, circled digits, kept as they are, so "10²" does
 not match "102"), case-folding, all whitespace runs collapsed to one space, straight/curly
@@ -151,21 +160,48 @@ value.
 - **Derived origins** (ADR-0015 sections 3-4): where the rules fix an item's origin, the board
   derives it, `board.py evidence add` fills it in when `--origin` is left out, and a given origin
   must equal it (else refused at add time, `ORIGIN_MISMATCH` in `check`). In this order:
+  0. for `observed` and `inferred` items, `agent`, whatever file they cite (ADR-0023 section
+     1.1, B-088): three observations citing pages of three sites are one group of the agent's;
   1. a schema's **declared origin** (below);
   2. a schema's **origin resolver** (`register_origin_resolver`): the object at the item's
      pointer of a recorded output of this run gives the origin (`irr.fetch/1`: `domain:` of the
      fetch item's final URL at `/result/items/<i>`, and for an image item of a candidate whose
-     own page item in the same output was fetched, of that page's final URL (ADR-0018); `irr.revsearch/1`: `service:<engine>` of a
-     candidate at `/result/candidates/<i>`, `agent` for an imported list; `irr.match/1` and
-     `irr.firstseen/1` from M3-03 and M3-04). An item of **any kind** at a pointer the resolver
-     does not resolve (the whole result, a field inside an object, a candidate without a
-     fetched page), or citing an envelope of such a schema that is not a recorded output of
-     this run, is refused (`ORIGIN_UNRESOLVED`): an agent-typed origin there would count as an
-     independent source;
+     own page item in the same output (requested as the page, `requested_as: page`, B-151) was
+     fetched, of that page's final URL when the image item has a `page_origin_basis`
+     (ADR-0018; ADR-0023 section 2.1, B-096); an image item whose bytes are a candidate's
+     picture with a page origin in any recorded fetch output of the run takes that origin
+     (B-138 d); `irr.revsearch/1`: `service:<engine>` of a candidate at
+     `/result/candidates/<i>`, `agent` for an imported list; `irr.match/1` and
+     `irr.firstseen/1`: a candidate, or the earliest copy, carries `domain:` of its page with a
+     non-null `page_origin_basis`, else of the picture's final URL (`image_final_url`; ADR-0023
+     sections 2.1 and 2.3, B-096, B-112). An item at a pointer the resolver does not resolve
+     (the whole result, a field inside an object), or citing an envelope of such a schema that
+     is not a recorded output of this run, is refused (`ORIGIN_UNRESOLVED`): an agent-typed
+     origin there would count as an independent source.
+
+     **Which page lends its origin to a picture** (ADR-0023 section 2.1, B-096): `fetch.py`,
+     which reads the candidate records, writes on each image item of a candidate why it may
+     carry its page's origin (`page_origin_basis`), checked in this order: `engine` (the
+     candidate comes from an `irr.revsearch/1` record of mode `api`, or of mode `browser` from a
+     live search: `browser.browser` not null and `params.from_page` null; a record parsed from a
+     saved page counts as an import), `listed` (the page's `image_urls` holds the picture's
+     requested or final URL), `same_domain` (the picture's final URL has the page's registrable
+     domain); null otherwise. `match.py` and `firstseen.py` copy it to their rows, because a
+     resolver sees only the cited file. Only an item requested as the candidate's page is its
+     page (B-151): an image URL that answers HTML is not. A picture whose page was not fetched
+     (refused by `robots.txt`, 4xx, only typed) carries its own host's origin and may give
+     `NEAR_DUP` and `EARLIER_COPY` (B-112). Records written before M4-11 lack the fields: their
+     rows carry the picture's host;
   3. for a **fetched file** (section 4), `domain:<registrable domain>` of the final URL of the
      fetch item that lists it (`ORIGIN_UNRESOLVED` without a registrable domain). Social
-     platforms count as one origin per registrable domain (`domain:x.com`), never per account;
-     a page from the Wayback Machine is `domain:archive.org`;
+     platforms count as one origin per registrable domain (`domain:x.com`), never per account.
+     A Wayback Machine capture (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`) is the
+     archived URL's domain: the archive recorded the publisher's page, it did not publish it
+     (ADR-0023 section 1.5, B-090); the archive's own pages stay `domain:archive.org`. Copies on
+     two sites dated by one archive are two origins (B-130). A fetched picture
+     (`pages/images/...`) whose bytes are a candidate's picture with a page origin in any
+     recorded fetch output of the run takes that page origin, so one picture counts once
+     however it was fetched or cited (ADR-0023 sections 1.3-1.4, B-133, B-138 d);
   4. for a `detector` item citing a file that is not an envelope but lies under one of these
      run directories (compared case-insensitively on the run-relative path), a file the run
      holds about the subject itself, `subject` (ADR-0021 section 2):
@@ -178,8 +214,7 @@ value.
 
      So a map counts in its record's group, not as a second measurement. This is a consistency
      rule, not a cap: a copy of such a file placed elsewhere in the run escapes it and is still
-     bounded by the detector cap (ln 5);
-  5. for `observed` and `inferred` items, `agent`.
+     bounded by the detector cap (ln 5).
 
   Otherwise (a `read` item quoting a recorded output of an `irr.test/*` schema without either, a
   `detector` item on another file without a derived origin) the agent names the origin. A `read`
@@ -191,7 +226,14 @@ value.
   copies A. It must cite one object of a recorded output of this run whose registered **merge
   links** include the pair `{A, B}` (`register_merge_links`, ADR-0015 section 5): an
   `irr.fetch/1` item whose requested URL is on one origin and whose final URL on the other (one
-  site serves the other's page), or two `NEAR_DUP` candidates of one `irr.match/1` record (M3-03).
+  site serves the other's page), or two `NEAR_DUP` candidates of one `irr.match/1` record (M3-03)
+  of the same keyframe, two `crop` candidates only when their overlap boxes on the subject
+  intersect (ADR-0023 section 1.8, B-098). A redirect is not a link when its requested
+  registrable domain redirects to more than one other registrable domain across the run's
+  recorded `irr.fetch/1` outputs (fetch items that stay on the requested domain do not count):
+  a link shortener, an aggregator or an open redirect (ADR-0023 section 1.7, B-091). This is
+  checked at merge time and by `check`, so a merge that becomes a hub merge after a later fetch
+  is `MERGE_UNSUPPORTED` (the remedy is a new run: no command removes a merge).
   `subject` and `agent` are never merged. Anything else is refused at add time (exit 2) and
   reported by `check` (`MERGE_UNSUPPORTED`). Merges are transitive (union-find) and apply to
   **supporting items only**: contradicting items keep their own origins, so a merge can reduce
@@ -227,7 +269,9 @@ value.
     decision 5, ADR-0015 section 3, B-065); also a `detector` item on a file about the subject
     (derived-origin step 4), with that path's group (`irr.forensics/1` and `irr.detectors/1`
     count in their own and the `irr.aigen/1` group, so the four forensic methods of one record
-    are one group, and the watermark checks and detector plugins of one subject another);
+    are one group, and the watermark checks and detector plugins of one subject another); also
+    a `detector` item citing a fetched picture (`pages/images/`), in the `irr.match/1` group,
+    with its candidate's match row (ADR-0023 section 1.3, B-133);
   - otherwise the family for `computed` and `detector` items and the kind for `read`,
     `observed` and `inferred` items: one origin counts once per method.
 
@@ -261,7 +305,10 @@ returns a set of tags. It never sees `why`, `family`, `origin`, `strength`, `dir
 `kind`, nor the target claim's text or kind, nor the board's other claims and items. Only a
 traced output (section 4) yields tags, whatever the kind of the item citing it; another file
 yields none (an untraced envelope of a schema with predicates gets the warning
-`UNTRACED_ENVELOPE`, section 9), and unknown schemas produce none. The agent cannot set tags.
+`UNTRACED_ENVELOPE`, section 9), and unknown schemas produce none. The predicates still run on an
+untraced envelope of a schema with predicates, only to detect a failure: a failure there is a
+predicate error (8.3 step 0) and the tags stay empty, so re-running an upstream script cannot
+turn unknown tags into none (ADR-0023, B-093). The agent cannot set tags.
 
 Only the envelope's result is a measurement: a pointer that is not absent, `/result` or under
 `/result/` (for example `""`, the whole envelope, `/params` or `/inputs/0`) yields no tags and no
@@ -295,7 +342,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class) | M3 |
 | `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at`, no candidate of a `NEAR_DUP` class has an earlier `archived_at`, and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag) | M3 |
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag | M3 |
-| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; no `ORIGIN_AI` rule matched on it; and the record shows no later edit (an `edited` candidate with an `archived_at` and no `NEAR_DUP` candidate archived earlier, read from the record whatever the lookups' status; ADR-0018) | M3 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with a non-null `page_origin_basis` (never from a page-less copy, or one whose page may not stand for the picture, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with a basis; ADR-0023 sections 2.1 and 2.3, B-096, B-112); no `ORIGIN_AI` rule matched on it; and the record shows no later edit (an `edited` candidate with an `archived_at` and no `NEAR_DUP` candidate archived earlier, read from the record whatever the lookups' status; ADR-0018) | M3 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
@@ -467,7 +514,9 @@ detector-only schema (`DETECTOR_ONLY`, section 5); detector output for another t
 direction than its own (`DETECTOR_TARGET`, section 4); `computed` items naming two
 families for one output (`FAMILY_SPLIT`); a `read` item citing neither a fetched `.txt` nor an
 allowed recorded output, or quoting a production schema without a declared origin or resolver
-(`READ_NOT_FETCHED`, sections 4 and 5); an item whose origin is not the one the
+(`READ_NOT_FETCHED`, sections 4 and 5), or quoting the requester's words echoed from the fetch
+item's URL ("the quote is part of the URL that was requested", B-089); an item whose origin is
+not the one the
 rules derive, declared, resolved, of a fetched file, `subject` for a `detector` item on a file
 about the subject, or `agent` (`ORIGIN_MISMATCH`, section 5);
 an item citing a schema with an origin resolver at a pointer it does not resolve, or a fetched
@@ -475,7 +524,9 @@ file without a registrable domain (`ORIGIN_UNRESOLVED`); an item citing one of t
 (`BOARD_OUTPUT_CITED`); a stored cited schema that differs from the cited file's
 (`SCHEMA_CHANGED`, a hand edit of `board.json`); evidence target not on the board; origin merge
 citing a missing or changed file, or an object that does not link its two origins, or naming
-`subject` or `agent` (`MERGE_UNSUPPORTED`; also a merge from before merges had a pointer);
+`subject` or `agent`, or a fetch redirect from a redirect hub ("<domain> is a redirect hub: it
+redirects to <n> sites (<domains>); its redirects merge nothing", B-091) (`MERGE_UNSUPPORTED`;
+also a merge from before merges had a pointer);
 stored gate tags that differ from the tags recomputed from the
 cited file (`GATES_CHANGED`, ADR-0009).
 
@@ -542,10 +593,18 @@ since every such board is reachable through the CLI by not adding the item or me
   `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1` or
   `irr.detectors/1`, and is not a production schema without a declared origin or resolver
   (section 4, B-094).
-- **I14** An item citing a fetched file, or an object of a schema with an origin resolver, and a
+- **I14** An `observed` or `inferred` item carries `agent`, whatever it cites (B-088). Any other
+  item citing a fetched file, or an object of a schema with an origin resolver, and a
   `detector` item citing a file about the subject (`input/`, `intake/thumbs/`,
   `intake/keyframes/`, `search/upload/`, `forensics/maps/`, `aigen/plugin-input/`), carries the
-  derived origin (section 5); a typed origin that differs is refused.
+  derived origin (section 5): a Wayback capture's is the archived site's (B-090), a fetched
+  picture's or a fetch image item's is its candidate's page origin wherever its bytes were
+  listed (B-133, B-138 d), and a match or firstseen row's is its page's only with a page origin
+  basis, else its picture's host (B-096, B-112); a typed origin that differs is refused.
+- **I14a** (M4-11) A quote echoed from the fetch item's query or fragment is never `read`
+  evidence (B-089); a redirect from a redirect hub merges nothing (B-091); near-duplicates of two
+  keyframes, or two crops whose areas do not intersect, are not linked (B-098); a failing
+  predicate on an untraced envelope is a predicate error (B-093).
 - **I15** Without `C2PA_AI` on a supporting gate item, `ORIGIN_AI`, `META_AI` or `WATERMARK_AI`
   without a supporting gate item of an outside canonical origin that no item carrying one of
   them has never yields `AI_GENERATED` (8.1 step 2).

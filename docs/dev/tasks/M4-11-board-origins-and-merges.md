@@ -1,6 +1,6 @@
 # M4-11: Board: origins and merges after M3 (ADR-0023 sections 1-2)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-10
 - Read first: `docs/decisions/0023-provenance-rule-decisions-from-m3.md` (sections 1, 2),
@@ -147,6 +147,72 @@ The earliest-copy and edit tags (M4-13), matching and keyframes (M4-12), B-092.
 
 ## Decisions
 
+- **B-088 comes first.** `observed` and `inferred` items carry `agent` before any declared origin
+  or resolver is looked at, so an observation citing an intake record or a match row is the
+  agent's too (ADR-0023 says "whatever file they cite"). Tests that used an `observed` item to
+  show that one candidate or one site counts once now show the site's group once and the agent's
+  observation as its own group (`test_board_m3_03_attacks.py`, `test_board_m3_04_attacks.py`:
+  `test_one_site_counts_once_in_the_match_group`, `test_one_candidate_counts_in_one_group_only`,
+  `test_one_candidate_through_match_and_firstseen_counts_once`,
+  `test_a_firstseen_candidate_and_its_fetch_item_count_once`). Tests that needed an item whose
+  origin is derived from a record now use `computed` or `detector` items (the copied-record and
+  unresolved-pointer tests). A fetch output can now be cited only by the agent's own items:
+  `computed` and `detector` items are refused there (no families) and `read` never quotes it.
+- **B-089** compares after the quote normalisation (`textnorm.normalize_text`) and by substring,
+  without word boundaries, which errs on refusing. The requested URLs of every fetch item listing
+  the file are checked (`FetchedFileRef.requested_urls`), not only the first.
+- **B-090** reads any capture path `web/<1-14 digits><letters or _>/<URL>`; `/save/`, `/web/*/`
+  calendars and other `archive.org` pages stay `domain:archive.org`.
+- **B-091** lives in `check_merge_source` (merge intake and `check` call it) and reads every
+  recorded fetch output of the run (`outputs.recorded_fetch_results`). The domain helpers
+  (`redirect_finals`, `picture_page_origin`) sit in `board_evidence.py`, not `outputs.py`, so
+  scripts that import `outputs` do not need `tldextract`.
+- **B-093** runs the predicates on envelopes of another run as well as on untraced envelopes of
+  this run: both are "not a traced output". `check` then reports the predicate's own failure
+  (the M2-12 test now asserts that message, not the stored-flag message).
+- **B-133, B-138 d**: one rule, by body sha256, for a fetched picture cited directly and for a
+  fetch image item: the page origin of a candidate's picture with a basis and a fetched page, in
+  any recorded fetch output of the run; with several such sites, the smallest origin. A
+  `detector` item citing `pages/images/...` counts in the `irr.match/1` group
+  (`board_rules.group_label`). The M3-13 xfail now cites the file with a `detector` item (family
+  `ela`, `H:manipulated`), since an `observed` item is the agent's (B-088).
+- **B-096**: a page item counts only with `requested_as: page`; `page_origin_basis` is computed
+  after both fetch phases (`fetch.page_origin_bases`) and only for image items requested as
+  images. `match.py` copies it only when the row has a page. The test helpers that build fetch
+  items "as fetch.py would" (`tests/test_match.py`, the M3-03 and M3-04 attack files,
+  `tests/test_firstseen.py`, `test_gates_firstseen.py`, the M3-06 attack file) now write
+  `requested_as` and give candidate images `page_origin_basis: engine` (an engine candidate),
+  so the tests that relied on a page's origin or credits keep their meaning; the import cases
+  pass `basis=None`.
+- **B-098** needs a box of the candidate on the subject, which `Alignment` did not record:
+  `match.py` now writes `alignment.overlap_box` (x, y, w, h, subject pixels; the whole subject
+  for `same_size` and `scaled`, else the candidate's corners mapped and clipped). A crop
+  without a box (records written before M4-11) links nothing.
+- **B-112**: a page-less row carries the picture's host (`image_final_url`, else `image_url`),
+  so the M3-03 and M3-04 tests that expected `ORIGIN_UNRESOLVED` for page-less candidates now
+  expect that origin, and the merge test no longer lists the images' host as unlinked (two
+  sites serving one copy link). `firstseen.py` copies `mirrored` as false for a row without an
+  alignment (`identical`).
+- **Redirect fixtures**: the scoring fixture redirected `c.com` to two sites, a hub under B-091;
+  it now chains `b -> a`, `c -> b`, `a -> c`. The invariant generator drops merges whose
+  requested domain would redirect to two sites.
+- **AC11**: an older board's items whose derived origin changed (an `observed` item with a
+  page's domain, a Wayback copy as `archive.org`, a row of a candidate without a basis) are
+  `ORIGIN_MISMATCH` in `check`; the remedy is a new run (stated in the PR).
+
 ## Outcome
 
+Board: `observed`/`inferred` items carry `agent` (B-088); `read` quotes echoed from the fetch
+URL's query or fragment are refused (B-089); Wayback captures are the archived site (B-090);
+redirect hubs merge nothing (B-091); predicates run on untraced envelopes to detect failures
+(B-093); a fetched picture counts once by its bytes (B-133, B-138 d). Records: `irr.fetch/1`
+items record `requested_as` and `page_origin_basis`; `irr.match/1` rows `page_origin_basis`,
+`image_final_url` and `alignment.overlap_box`; `irr.firstseen/1` rows and the earliest copy the
+copied fields (B-096, B-112, B-151). Resolvers and the firstseen predicate apply the basis; match
+merge links need one keyframe and intersecting crops (B-098). The nine strict xfails pass.
+
 ## Follow-ups
+
+- M4-13 reads `keyframe`, `mirrored` and `page_image_index` from firstseen records (copied here).
+- B-089's remaining gap (a page answering 200 for a missing path that repeats the path) and
+  B-096's (`ORIGIN_AI` still read from a page without a basis) stay as stated in ADR-0023.

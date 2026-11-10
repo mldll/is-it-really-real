@@ -236,10 +236,10 @@ def test_a_redirect_hub_merges_two_independent_sites(run: RunDir) -> None:
         add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=4.0)
     assert verdict(run).verdict == "UNVERIFIED"
     _, first = record_fetch(run, "https://a-site.com/ai", "redirected a-site.com\n",
-                            rel="pages/r-a-site.com.txt", requested_url="https://t.co/aaa")  # fmt: skip
+                            rel="pages/r-a.txt", requested_url="https://t.co/aaa")  # fmt: skip
     merge(run, "domain:t.co", "domain:a-site.com", first, "/result/items/0")
     _, second = record_fetch(run, "https://b-site.com/ai", "redirected b-site.com\n",
-                             rel="pages/r-b-site.com.txt", requested_url="https://t.co/bbb")  # fmt: skip
+                             rel="pages/r-b.txt", requested_url="https://t.co/bbb")  # fmt: skip
     with pytest.raises(MergeSourceError, match="redirect hub"):  # B-091
         merge(run, "domain:t.co", "domain:b-site.com", second, "/result/items/0")
     result, tags = check_board(load_board(run), run)

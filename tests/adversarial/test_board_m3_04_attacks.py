@@ -41,7 +41,7 @@ from irr_common.board_evidence import (
     OriginRuleError,
     add_evidence,
 )
-from irr_common.board_model import Board, Evidence, Subject, add_claim
+from irr_common.board_model import Board, Evidence, GateTag, Subject, TimeValue, add_claim
 from irr_common.board_rules import score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
@@ -733,7 +733,7 @@ def test_the_earliest_copy_carries_no_credit_of_a_page_without_the_image(
         ),
         image_item(
             run, media.camera, "fake.jpg", ref(1), url=upload, found_on=page, basis=None
-        ),  # an import the page does not list (B-096)  # fmt: skip
+        ),  # an import the page does not list (B-096)
     ]
     record = run_match(run, fetch_output(run, items, "pages/fetch-1.json"))
     archive = FakeArchive(captures={upload: [("20260301000000", "200",
@@ -778,3 +778,53 @@ def test_the_earliest_copy_does_not_depend_on_which_fetch_outputs_the_agent_pass
     assert only_a["result"]["earliest"]["page_url"] != SITE_A, (
         "the agent's choice of fetch outputs made site A the earliest copy"
     )
+
+
+# --- M4-11: a picture whose page was not fetched (ADR-0023 section 2.3, B-112) -----------------
+
+
+@pytest.mark.parametrize("page_state", ["403", "unlisted"])
+def test_a_picture_without_a_page_basis_is_citable_but_never_traced(
+    tmp_path: Path, media: MediaFixtures, page_state: str
+) -> None:
+    """AC6 (B-112, B-096): the candidate's page answered 403, or was fetched but is an imported
+    pairing that does not list the picture (basis null). Its match and firstseen rows carry the
+    picture host's origin, an `EARLIER_COPY` item on it is accepted, and as the earliest copy
+    with a creator in the picture's own metadata it gives no `ORIGIN_TRACED`; no page credit is
+    read."""
+    run = make_run(tmp_path, media.camera)
+    board = load_board(run)
+    time = TimeValue.model_validate({"start": "2026-03-01T00:00:00Z",
+                                     "end": "2026-03-01T23:59:59Z"})  # fmt: skip
+    board, _ = add_claim(board, "time", "Taken on 1 March 2026.", time)
+    save_board(run, board, expected_revision=board.revision)
+    upload = "https://img.photo-host.net/a.jpg"
+    page = "https://portfolio.example.com/work/1"
+    image = image_item(run, media.recompressed, "a.jpg", ref(1), url=upload, found_on=page,
+                       basis=None)  # fmt: skip
+    image = image.model_copy(update={"attributions": [CREDIT_A]})  # the picture's own IPTC
+    items = [image]
+    if page_state == "403":
+        items.append(page_item(ref(1), page).model_copy(
+            update={"outcome": "http_error", "status": 403, "final_url": None}))  # fmt: skip
+    else:
+        items.append(page_item(ref(1), page, attributions=[CREDIT_A]))
+    from irr_common.gates.firstseen import installed_rules_sha256
+
+    result = FetchResult(items=items, rules_sha256=installed_rules_sha256(), user_agent="test")
+    write_test_output(run, "pages/fetch-1.json", result.model_dump(mode="json"), inputs=[],
+                      schema="irr.fetch/1")  # fmt: skip
+    record = run_match(run, "pages/fetch-1.json")
+    (row,) = json.loads((run.path / record).read_text(encoding="utf-8"))["result"]["candidates"]
+    assert (row["page_origin_basis"], row["image_final_url"]) == (None, upload)
+    archive = FakeArchive(captures={upload: [("20100101000000", "200",
+                                              body_digest(run, "a.jpg"))]})  # fmt: skip
+    timeline, doc = run_firstseen(run, record, archive)
+    earliest = doc["result"]["earliest"]
+    assert earliest["image_url"] == upload
+    assert earliest["attributions"] == [CREDIT_A.model_dump(mode="json")]  # its own IPTC only
+    copy = add(run, file=timeline, pointer="/result/candidates/0", target="C2",
+               direction="contradicts")  # fmt: skip
+    assert (copy.origin, GateTag.EARLIER_COPY in copy.gate_tags) == ("domain:photo-host.net", True)
+    traced = add(run, file=timeline, pointer="/result/earliest", target="H:authentic")
+    assert traced.gate_tags == []
