@@ -320,12 +320,25 @@ def _check_evidence(
                     "start a new run",
                 )
             )
-        if schema == FIRSTSEEN_SCHEMA and (timeline := _timeline(data, canonical)) is not None:
-            inputs, result = timeline
-            copies = _timeline_copies(canonical, result)
-            partial = _partial_timeline(item, run, inputs, gate_tags)
-            if partial is not None:
-                issues.append(partial)
+        if schema == FIRSTSEEN_SCHEMA:
+            timeline = _timeline(data, canonical)
+            if timeline is not None:
+                inputs, result = timeline
+                copies = _timeline_copies(canonical, result)
+                partial = _partial_timeline(item, run, inputs, gate_tags)
+                if partial is not None:
+                    issues.append(partial)
+            elif not gates.warnings:
+                # B-100 reads every cited record's copies, whatever the pointer: unknown copies
+                # are a predicate error (ADR-0012), never "none".
+                issues.append(
+                    _warning(
+                        "PREDICATE_ERROR",
+                        eid,
+                        f"{eid}: {item.file} is an irr.firstseen/1 record that does not "
+                        "validate: its dated copies are unknown (EVIDENCE-RULES 8.3 step 5)",
+                    )
+                )
     stored = frozenset(item.gate_tags)
     if stored != gate_tags:
         issues.append(

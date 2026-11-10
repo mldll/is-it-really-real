@@ -288,12 +288,15 @@ def test_ties_compare_urls_after_scheme_and_port_normalisation(
         ("https://a.com:443/x", "https://a.com/x"),
         ("https://a.com:80/x", "https://a.com:80/x"),
         ("http://a.com:443/x", "https://a.com:443/x"),
-        ("http://a.com:bad/x", "http://a.com:bad/x"),
+        ("http://a.com:bad/x", "https://a.com:bad/x"),
+        ("http://[::1]:80/x", "https://[::1]/x"),
+        ("http://u@a.com:80/x?", "https://u@a.com/x?"),
+        ("https://a.com:4430/x", "https://a.com:4430/x"),
         (None, None),
     ],
 )
 def test_tie_url(url: str | None, spelled: str | None) -> None:
-    """B-107: the spelling the tie rule compares; a malformed port is compared as written."""
+    """B-107: the spelling the tie rule compares: scheme and an exact default port only."""
     assert tie_url(url) == spelled
 
 

@@ -38,7 +38,7 @@ from irr_common.board_model import (
     GateTag,
     TimeValue,
 )
-from irr_common.firstseen_model import EARLIER_COPY_MARGIN, RFC3339_UTC
+from irr_common.firstseen_model import EARLIER_COPY_MARGIN, UtcTimestamp
 
 __all__ = [
     "DETECTOR_AGGREGATE_CAP",
@@ -463,7 +463,7 @@ class TimelineCopy(BaseModel):
 
     file: str
     candidate: str
-    archived_at: Annotated[str, Field(pattern=RFC3339_UTC)]
+    archived_at: UtcTimestamp
 
 
 @dataclass(frozen=True)

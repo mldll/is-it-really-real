@@ -142,6 +142,15 @@ Origins and merges (M4-11), matching (M4-12), B-137's other two parts (strict xf
   (a claim's news page) become match inputs; `firstseen.py` now compares the statement-rules
   hash only across the fetch outputs its candidates come from (all when there is none), since
   page-only outputs give no candidate statements.
+- **Audit fixes (evidence-auditor, `tests/adversarial/test_board_m4_13_attacks.py`).**
+  Coverage fails closed: every latest `irr.fetch/1` ledger line is read directly (a hard link
+  no longer hides it), and one that is missing, changed or malformed must be listed with its
+  ledger bytes (`outputs._required_fetch_output`); an intact output of another run is not
+  required (`match.py` refuses it). A cited `irr.firstseen/1` record that does not validate is a
+  `PREDICATE_ERROR` at any pointer or none (its B-100 copies are unknown). `irr.firstseen/1`
+  timestamps must be real calendar times (`firstseen_model.UtcTimestamp`; `2009-02-30` crashed
+  `check` before). `tie_url` works on the string, with no URL parser, so an empty `?` or `#`, a
+  tab or a newline is kept (only scheme and an exact default port change).
 - **`test_an_equal_archive_time_is_not_earlier`** (M3-06) asserted the tie rule ADR-0023 section
   3.4 reverses; renamed `test_an_equal_archive_time_withholds_local_edit` with the decided
   expectation.
@@ -149,6 +158,24 @@ Origins and merges (M4-11), matching (M4-12), B-137's other two parts (strict xf
 ## Outcome
 
 ## Follow-ups
+
+- [ARCH] (audit) A fetch output re-written to the same path after the older copy went offline
+  (`fetch.py` with the same URL list once the picture answers 404) no longer holds a fetched
+  image, so a subset timeline covers the run again, although `pages/images/` still holds the
+  picture; should coverage read every fetch path ever recorded, or every fetched image file?
+  Strict xfail `test_destroying_the_older_fetch_output_makes_a_subset_timeline_count
+  [refetched-offline]` - by: M4-99 (maintainer decision).
+- [ARCH] (audit) B-100 reads only dated copies and B-138 a waits only for `edited` or
+  whole-subject candidates: a `near_duplicate` or partial crop whose lookup failed may be older
+  than the claim, yet the timeline gives a counting `ORIGIN_TRACED` and `AUTHENTIC`; should an
+  `unavailable` `NEAR_DUP`-class candidate of a cited timeline withhold `AUTHENTIC` while the
+  board has a time claim with a value? Strict xfail
+  `test_a_failed_lookup_of_a_near_duplicate_hides_an_older_copy_from_b100` - by: M4-99
+  (maintainer decision).
+- (audit) Usability: a run needing more than `MAX_MATCH_CANDIDATES` (or
+  `MAX_TIMELINE_CANDIDATES`) must split `match.py` calls, and every split timeline is then
+  partial for good; `match.py` without `--fetch` exits 2 as soon as one recorded fetch output
+  changed. Revisit with real M6 runs - by: M6-00.
 
 - (reviewer) The B-099 coverage rule requires a fetched image item **with a body**, which ADR-0023
   section 3.1 does not say (Decisions); the maintainer's check of the EVIDENCE-RULES 8.0 text

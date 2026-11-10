@@ -420,10 +420,12 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
 **A timeline covers the run (B-099, ADR-0023 section 3.1).** `ORIGIN_TRACED`, `ORIGIN_AI` and
 `LOCAL_EDIT` from an `irr.firstseen/1` record satisfy a gate only when an `irr.match/1` record
 among its inputs (latest ledger line, same bytes) lists among its own inputs, by path and
-sha256, every `irr.fetch/1` output recorded in the run (latest ledger line per path, current
-bytes) that holds at least one fetched image item (`kind: image`, outcome `fetched`, with a
-body: what `match.py` compares, also one fetched with `fetch.py --url`); an output with page
-items only (a claim's news page, say) need not be listed. Otherwise the item keeps its tags for
+sha256, every `irr.fetch/1` output recorded in the run (latest ledger line per path) that
+holds at least one fetched image item (`kind: image`, outcome `fetched`, with a body: what
+`match.py` compares, also one fetched with `fetch.py --url`), or that cannot be read as
+recorded (missing, changed, reached through a link, malformed: what it held is unknown, so it
+must be listed with the bytes of its ledger line); an output with page items only (a claim's
+news page, say), or an intact one of another run, need not be listed. Otherwise the item keeps its tags for
 the conflict check, `check` warns `PARTIAL_TIMELINE` (section 9), and the verdict lists them as
 `not counted:` "from <file>, a timeline that does not cover every fetch output of the run".
 A record made before a later fetch, or from a `--fetch` subset, stops counting until `match.py`
@@ -508,7 +510,9 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    secondary finding, and a note names the record, the candidate and the claim (`missing:
    AUTHENTIC needs no cited timeline showing a copy archived more than 24 hours before a time
    claim: the cited timeline <file> shows candidate <id> archived <time>, before C<n>; cite it
-   against C<n>`; one per claim, the earliest such copy). A verdict-time board check (ADR-0023
+   against C<n>`; one per claim, the earliest such copy). A cited `irr.firstseen/1` record that
+   does not validate, at any pointer or none, is a predicate error (step 0): its copies are
+   unknown, never none. A verdict-time board check (ADR-0023
    section 3.8, B-100): it adds no evidence and only lowers a verdict; cited against the claim,
    the copy gives `OUT_OF_CONTEXT` (step 4).
 6. Otherwise `UNVERIFIED`.
