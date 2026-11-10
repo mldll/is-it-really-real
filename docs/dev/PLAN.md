@@ -75,7 +75,7 @@ Task specs and runbooks: `git show ed1fba2:docs/dev/tasks/` and
 - [x] M4-04 `aigen.py`: open generator watermarks (`WATERMARK_AI`)
 - [x] M4-05 Optional detector plugin interface (capped, off by default)
 - [x] M4-08 Intake: retired and composite source types, malformed action templates
-- [ ] M4-09 `fetch.py`: robots answers in the replay cache, lazy-loaded page pictures
+- [x] M4-09 `fetch.py`: robots answers in the replay cache, lazy-loaded page pictures
 - [x] M4-10 [ARCH] Provenance rule questions carried over from M3
 - [ ] M4-11 Board: origins and merges after M3 (ADR-0023 sections 1-2)
 - [ ] M4-13 Board: the earliest copy and the edit tags after M3 (ADR-0023 section 3)

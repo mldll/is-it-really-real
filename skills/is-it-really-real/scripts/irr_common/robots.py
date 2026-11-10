@@ -3,10 +3,14 @@
 `fetch.py` asks before every URL. The rules of the group for the product token
 `is-it-really-real` apply, else those of the `*` group; the longest matching `allow` or
 `disallow` path wins, and `allow` wins a tie. Paths may use `*` (any characters) and a final `$`
-(end of the path). How the file was answered decides when it cannot be read: a 4xx answer means
-"no rules" (everything allowed), a 5xx answer or a network failure means "unreachable" and
-everything is disallowed. Answers are cached for 24 hours by `irr_common.http` and once per
-host for the life of a checker.
+(end of the path). How the file was answered decides when it cannot be read: any 4xx answer
+(429 included, after the client's retries) means "no rules" (everything allowed; RFC 9309
+section 2.3.1.3), a 5xx answer or a network failure means "unreachable" and everything is
+disallowed. Answers are cached for 24 hours by `irr_common.http` and once per host for the life
+of a checker. Every 4xx answer is cached (`cache_client_errors=True`), not only 404 and 410 as
+for other callers: it is a final answer here, and a run recorded on one machine must replay on
+another, where an uncached 403 would make every URL of that host an offline miss (B-109, M4-09).
+5xx answers and network failures are not cached, so offline they stay unknown.
 
 Obeying `robots.txt` is a courtesy the skill keeps; it is not an access permission and does not
 make a page's content reliable.
@@ -117,7 +121,7 @@ class RobotsChecker:
             return cached
         robots_url = urlunsplit((parts.scheme.lower(), parts.netloc.lower(), "/robots.txt", "", ""))
         try:
-            response = self._client.get(robots_url, ttl_s=TTL_S)
+            response = self._client.get(robots_url, ttl_s=TTL_S, cache_client_errors=True)
         except (OfflineMissError, BlockedAddressError, BadInputError):
             raise  # unknown offline; a refused address is the page's refusal, not robots'
         except (UnavailableError, RefusedError):

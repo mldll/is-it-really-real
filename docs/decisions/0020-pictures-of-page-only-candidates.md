@@ -10,6 +10,9 @@
   counts once; ties), EVIDENCE-RULES section 5 (no rule changes)
 - Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (section 3: page
   pictures give no `LOCAL_EDIT`)
+- Updated: 2026-11-10 (M4-09, M4-00 decision 11): `image_urls` also lists, after `<img src>`,
+  the largest candidate of each `srcset` (on `<img>` and `<picture><source>`), then `data-src`,
+  `data-lazy-src` and `data-original` on `<img>` (B-113); `K` stays 4
 
 ## Context
 
@@ -57,7 +60,8 @@ times larger 0.72 s (the area-reduced fallback with its ECC refinement).
   that names an image URL is fetched as today, also when that fetch fails. URLs given with
   `--url` have no candidate and get no page pictures.
 - **Which pictures.** The page item's own `image_urls`, in their order (`og:image`,
-  `twitter:image`, then `<img src>`). URLs whose path ends in `.svg` or `.ico` (any case) are
+  `twitter:image`, then `<img src>`; since M4-09 followed by the largest `srcset` candidates and
+  the `data-src`, `data-lazy-src` and `data-original` values). URLs whose path ends in `.svg` or `.ico` (any case) are
   skipped without a request: `match.py` cannot compare them. Only the candidate's own page is
   read; pages reached through a page picture are never read for pictures.
 - **How many.** At most `K` pictures per page that pass the size floor (`--page-pictures K`,
@@ -200,7 +204,8 @@ Per engine, a browser search gives at most 25 hits, so one `fetch.py --top 25` c
   first `2K` addresses is missed. Its page is then listed in `pages_without_picture` (reason
   `no_image_urls` or `below_floor`) or has only `different` rows. Reading `srcset` and
   `data-src` into `image_urls` is follow-up B-113 (decided with M3-16's numbers, since it also
-  changes B-096's measure).
+  changes B-096's measure; done in M4-09: they come after `<img src>`, so they are reached
+  through a larger `--page-pictures` the agent chooses for a page, not by default).
 - More unrelated pictures are compared (about three per page). M3-08 had no unrelated picture
   above `different`. M3-16 counts unrelated page pictures above `different`, and M4-00 revisits
   the thresholds if any appear.
