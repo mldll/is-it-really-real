@@ -314,7 +314,8 @@ type outside the capture-compatible set, known or not, blocks `C2PA_CAPTURE`. Th
 chain runs from the active manifest through `parentOf` ingredients, at most 16 manifests;
 `componentOf` and `inputTo` ingredients are not on it. A generative edit is an action with an
 AI-involved type that is not AI-generated (`compositeWithTrainedAlgorithmicMedia`,
-`compositeSynthetic`), or an action other than `c2pa.created` with an AI-generated type; on the chain it gives `C2PA_AI_EDIT`, and
+`compositeSynthetic`), or an action other than `c2pa.created` with an AI-generated type; on the
+chain it gives `C2PA_AI_EDIT`, and
 anywhere in the store it blocks `C2PA_CAPTURE`. A signed EXIF `DateTimeOriginal` whose own zone
 disagrees with `OffsetTimeOriginal` is not a signed capture time. An action template sets the
 type of the actions it names (or of every action, `*`) that carry none of their own; a template

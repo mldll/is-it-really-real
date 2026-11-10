@@ -114,3 +114,11 @@ as today and stay unlisted), the interim trust list (B-087), other C2PA reader q
 ## Outcome
 
 ## Follow-ups
+
+- (reviewer, non-blocking) `c2pa_read._actions` accepts a template with `action: ""` as a named
+  default; only actions whose own `action` is not a string (refused anyway) could take it, and
+  their type only enters `source_types` (blocks capture). Harmless; treating an empty string as
+  malformed would be stricter.
+- (reviewer, non-blocking) `c2pa_trust._table` caches by (path, mtime, size): a same-size rewrite
+  keeping the modification time is not seen within one process (stated in the docstring;
+  CLI processes are short-lived).

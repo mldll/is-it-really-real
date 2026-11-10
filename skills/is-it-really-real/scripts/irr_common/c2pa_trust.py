@@ -110,10 +110,10 @@ def load_source_types() -> dict[str, frozenset[str]]:
     `compositeWithTrainedAlgorithmicMedia`), `capture`, `capture_compatible` (the only types a
     store may hold for `C2PA_CAPTURE`) and `known_other` (informational: terms that block
     capture and give no AI tag, named with their meaning in `intake.md`; disjoint from the
-    other sets). A missing or
-    malformed file is a broken install (RuntimeError, exit 70). The file is re-read when it
-    changes, so the sets always match `source_types_sha256()`. Membership says which words a
-    signer used, not that the declaration is true.
+    other sets). A missing or malformed file is a broken install (RuntimeError, exit 70). The
+    file is re-read when its modification time or size changes, so the sets always match
+    `source_types_sha256()` (a rewrite keeping both within one process is not seen). Membership
+    says which words a signer used, not that the declaration is true.
     """
     return dict(_installed_table().sets)
 

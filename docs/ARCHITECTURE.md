@@ -162,7 +162,7 @@ skills/is-it-really-real/
       untrusted.py           # strict patterns and bounded untrusted text for file strings (M2-02)
       tools.py               # bounded subprocesses (timeout, output limit, tree kill), install hints (M2-02)
       metadata.py            # EXIF/XMP/IPTC/PNG/QuickTime via exiftool or Pillow; AI declarations (M2-02)
-      c2pa_trust.py          # bundled C2PA trust anchors and their sha256, source-type sets; stdlib only (M2-03, M2-06)
+      c2pa_trust.py          # bundled C2PA trust anchors and their sha256, source-type sets, their notes and sha256; stdlib only (M2-03, M2-06, M4-08)
       c2pa_read.py           # C2PA manifest store read and validated offline (c2pa-python) (M2-03)
       jpegfp.py              # JPEG segments, quantisation tables, IJG quality, hints; stdlib only (M2-04)
       cli.py                 # argument helpers, exit codes, summaries          (M0-03)

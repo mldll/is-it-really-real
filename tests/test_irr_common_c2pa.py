@@ -534,6 +534,8 @@ def test_known_other_notes_quote_the_iptc_definitions() -> None:
     assert sorted(notes) == sorted(SOURCE_TYPE + term for term in IPTC_DEFINITIONS)
     for term, definition in IPTC_DEFINITIONS.items():
         assert notes[SOURCE_TYPE + term].startswith(definition)
+        if term != "minorHumanEdits":
+            assert notes[SOURCE_TYPE + term] == definition
     assert "retired" in notes[SOURCE_TYPE + "minorHumanEdits"]
     assert "2024-09-17" in notes[SOURCE_TYPE + "minorHumanEdits"]
 

@@ -179,9 +179,10 @@ def generative_edit(c2pa: C2paResult) -> bool:
     """True when a manifest in the store records a generative edit (ADR-0013 section 2).
 
     Either form counts: an action with an AI-involved source type that is not AI-generated
-    (`compositeWithTrainedAlgorithmicMedia`), or an action other than `c2pa.created` with an
-    AI-generated one (`trainedAlgorithmicMedia`). Any manifest of the store, whatever its
-    validation state: the record says what was signed, not by whom it can be trusted.
+    (`compositeWithTrainedAlgorithmicMedia`, `compositeSynthetic`), or an action other than
+    `c2pa.created` with an AI-generated one (`trainedAlgorithmicMedia`). Any manifest of the
+    store, whatever its validation state: the record says what was signed, not by whom it can
+    be trusted.
     `intake.json` stores the signed actions, not this flag. The `C2PA_AI_EDIT` gate tag
     (`irr_common.gates.intake`) derives the edit the same way but also needs a trusted, whole
     store and a healthy chain; this flag alone is not that tag.
