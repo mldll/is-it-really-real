@@ -436,7 +436,7 @@ def test_holds_plugin_and_watermark_items_share_one_group_whatever_the_order(
         subject = save_png(seeded_picture(3, 256, 192), tmp_path / order / "src" / "flood.png")
         run = make_run(tmp_path / order, subject, capsys)
         run_plugins(run, tmp_path / order, capsys)
-        steps = [
+        steps: list[dict[str, Any]] = [
             {"kind": "computed", "family": "watermark", "strength": 2.0, "origin": None,
              "file": aigen_record(run), "pointer": "/result/pictures/0/watermarks/0"},
             {"file": detectors_record(run), "pointer": pointer(0)},
@@ -497,3 +497,94 @@ def test_holds_a_rerun_with_a_lower_score_fails_check(
     assert before != after
     result, _ = check_board(load_board(prun), prun)
     assert [i for i in result.issues if i.level == "violation"]
+
+
+# --- hand-edited boards ----------------------------------------------------------------------
+
+
+def violations(run: RunDir) -> dict[str, list[str | None]]:
+    result, _ = check_board(load_board(run), run)
+    found: dict[str, list[str | None]] = {}
+    for issue in result.issues:
+        if issue.level == "violation":
+            found.setdefault(issue.code, []).append(issue.evidence_id)
+    return found
+
+
+def stored_item(run: RunDir, rel: str, **fields: Any) -> None:
+    """Append an item to board.json by hand, past the checks of `add_evidence`."""
+    current = load_board(run)
+    values: dict[str, Any] = {
+        "id": f"E{len(current.evidence) + 1}", "target": "H:ai_generated",
+        "direction": "supports", "kind": "detector", "strength": 3.0, "file": rel,
+        "file_sha256": hashlib.sha256((run.path / rel).read_bytes()).hexdigest(),
+        "origin": "subject", "family": "ai-detector:alpha", "why": "x",
+        "cited_schema": "irr.detectors/1" if rel.startswith("aigen/detectors-") else None,
+        "pointer": pointer(0) if rel.startswith("aigen/detectors-") else None,
+    }  # fmt: skip
+    values.update(fields)
+    item = Evidence.model_validate(values)
+    updated = current.model_copy(update={"evidence": [*current.evidence, item]})
+    save_board(run, updated, expected_revision=current.revision)
+
+
+@pytest.mark.parametrize(
+    ("which", "fields", "code"),
+    [
+        ("record", {"origin": "domain:example.org"}, "ORIGIN_MISMATCH"),
+        ("record", {"target": "H:authentic"}, "DETECTOR_TARGET"),
+        ("record", {"direction": "contradicts"}, "DETECTOR_TARGET"),
+        ("record", {"kind": "observed", "family": None, "origin": "agent"}, "DETECTOR_ONLY"),
+        ("record", {"kind": "inferred", "family": None, "origin": "agent", "strength": 2.0},
+         "DETECTOR_ONLY"),
+        ("record", {"kind": "computed", "family": "watermark", "strength": 20.0},
+         "DETECTOR_ONLY"),
+        ("record", {"kind": "detector", "family": "ela", "target": "H:manipulated"},
+         "FAMILY_UNDECLARED"),
+        ("record", {"cited_schema": None, "origin": "domain:example.org"}, "SCHEMA_CHANGED"),
+        ("picture", {"origin": "domain:example.org"}, "ORIGIN_MISMATCH"),
+        ("picture", {"target": "H:authentic", "family": "metadata"}, "DETECTOR_TARGET"),
+        ("manifest", {"origin": "service:alpha"}, "ORIGIN_MISMATCH"),
+        ("manifest", {"target": "H:authentic"}, "DETECTOR_TARGET"),
+    ],
+)  # fmt: skip
+def test_holds_check_reports_a_hand_written_plugin_item(
+    prun: RunDir, which: str, fields: dict[str, Any], code: str
+) -> None:
+    """Holds (section 9: `ORIGIN_MISMATCH`, `DETECTOR_TARGET`, `DETECTOR_ONLY`,
+    `FAMILY_UNDECLARED`, `SCHEMA_CHANGED`): an item `add` refuses, written into `board.json` by
+    hand, is a `check` violation, so `verdict` refuses the board."""
+    file = {"record": detectors_record(prun), "picture": picture_copy(prun),
+            "manifest": manifest_copies(prun)[0]}[which]  # fmt: skip
+    stored_item(prun, file, **fields)
+    assert code in violations(prun), violations(prun)
+
+
+# --- video ------------------------------------------------------------------------------------
+
+
+def test_holds_plugins_on_every_keyframe_stay_under_ln5(
+    tmp_path: Path, capsys: Any, media: Any
+) -> None:
+    """Holds (section 4 detector cap, section 5 groups): for a video, plugin items on each
+    keyframe's result, each keyframe file (`intake/keyframes/`, the `irr.intake/1` group), each
+    picture copy and the subject file are two groups of origin `subject` at most, and all
+    detector items together stay at or under ln 5; no `AI_GENERATED`."""
+    if media.video is None:
+        pytest.skip("ffmpeg is not installed")
+    run = make_run(tmp_path, media.video, capsys)
+    run_plugins(run, tmp_path, capsys)
+    record = detectors_record(run)
+    doc = json.loads((run.path / record).read_text("utf-8"))
+    for i, picture in enumerate(doc["result"]["pictures"]):
+        for j, name in enumerate(NAMES):
+            add(run, file=record, pointer=pointer(j, i), family=f"ai-detector:{name}")
+        add(run, file=picture["path"], family="ai-detector:alpha")
+        add(run, file=picture["detectors"][0]["input"]["path"], family="ai-detector:beta")
+    add(run, file=subject_file(run), family="ai-detector:alpha")
+    board = load_board(run)
+    labels = {key[2:] for key in group_keys(board).values()}
+    assert labels == {("subject", SUBJECT_GROUP), ("subject", "schema:irr.intake/1")}
+    assert ai_ratio(run) <= 5
+    verdict, _ = checked(run)
+    assert verdict.verdict == "UNVERIFIED"

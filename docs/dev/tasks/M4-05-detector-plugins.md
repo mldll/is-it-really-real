@@ -160,5 +160,16 @@ Non-blocking findings of the review, not done here:
   runs); one copy per plugin, or re-hashing after each run, would show it - by: any.
 - `--out aigen/detectors-<another subject's sha8>.json` is not refused (only the current
   subject's name is) - by: any (with B-154, `--out` rules in `RunDir.output_path`).
+- [ARCH] Evidence audit: `observed` and `inferred` items citing a file under
+  `aigen/plugin-input/` (a picture copy or a manifest copy) are accepted for any target (origin
+  `agent`, cap 3 or 2, never gates; the same items may already cite `input/`). Decide whether
+  B-157's target rule for `irr.aigen/1` extends to that directory - by: M4-99 (backlog).
+- Evidence audit: one plugin reading can count in two `subject` groups, through the record
+  (`irr.aigen/1` group) and through `input/<subject>` cited with `ai-detector:<name>`
+  (`irr.intake/1` group, EVIDENCE-RULES section 5 table): ln 5 at most, within the cap - by: any.
+- Evidence audit: a `detector` item may name another plugin's family than the result at its
+  pointer, or cite a `failed` result; same group and score, but the stored family can misname
+  the plugin. A board check that the family matches the result's `family` and its `status` is
+  `ok` would need a predicate-like reader for `irr.detectors/1` - by: M6-00.
 - No overall deadline over all plugins and keyframes (64 keyframes x 8 plugins x 600 s at
   most); the guide states the per-picture timeout - by: M4-06 if real plugins prove slow.
