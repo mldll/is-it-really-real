@@ -12,11 +12,11 @@ from typing import Any
 import board
 import intake
 import pytest
-from irr_common import c2pa_trust
+from irr_common import c2pa_read, c2pa_trust
 from irr_common.board_store import load_board
 from irr_common.cli import BadInputError, run_main
 from irr_common.envelope import InputRef
-from irr_common.intake_model import IntakeResult
+from irr_common.intake_model import C2paResult, IntakeResult
 from irr_common.outputs import latest_records
 from irr_common.rundir import RunDir
 from PIL import Image, PngImagePlugin
@@ -734,13 +734,22 @@ def test_tool_hashes_match_the_bundled_files(
     assert tools.trust_list_sha256 == c2pa_trust.anchors_sha256(*texts)
     assert tools.trust_list_sha256 == intake_result(run).files[0].c2pa.trust_list_sha256
     assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", tools.c2pa_sdk)
+    table = SKILL_DIR / "data" / "c2pa" / "source-types.json"
+    assert tools.source_types_sha256 == hashlib.sha256(table.read_bytes()).hexdigest()
+    md = (run.path / "intake/intake.md").read_text(encoding="utf-8")
+    assert f"- C2PA source-type table sha256: {tools.source_types_sha256}" in md
 
 
 def test_source_type_sets_load_from_the_bundled_file() -> None:
     sets = c2pa_trust.load_source_types()
     assert sets["ai_generated"] == {AI}
-    assert sets["ai_involved"] == {AI, AI_COMPOSITE}
+    assert sets["ai_involved"] == {
+        AI,
+        AI_COMPOSITE,
+        "http://cv.iptc.org/newscodes/digitalsourcetype/compositeSynthetic",
+    }
     assert CAPTURE in sets["capture"]
+    assert sets["known_other"].isdisjoint(sets["capture_compatible"] | sets["ai_involved"])
 
 
 @requires_tool("exiftool", "ffmpeg", "ffprobe")
@@ -768,3 +777,90 @@ def test_intake_md_shows_the_quicktime_creation_time(
     md = (run.path / "intake/intake.md").read_text(encoding="utf-8")
     assert "QuickTime creation time (UTC, unsigned)" in md
     assert "2024-05-17T12:32:10Z" in md
+
+
+# --- M4-08: known_other terms are named with their meaning (ADR-0022 section 2) -------------
+
+ST = "http://cv.iptc.org/newscodes/digitalsourcetype/"
+
+
+@needs_exiftool
+@pytest.mark.parametrize(
+    ("term", "meaning"),
+    [
+        ("composite", "any of which may or may not be generative AI"),
+        ("compositeCapture", "that are all captures of real life"),
+        ("minorHumanEdits", "retired by IPTC on 2024-09-17"),
+        ("humanEdits", "using non-generative tools"),
+    ],
+)
+def test_intake_md_names_a_known_other_term_and_its_meaning(
+    media: MediaFixtures,
+    tmp_path: Path,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    ca: SigningCa,
+    term: str,
+    meaning: str,
+) -> None:
+    entries = (
+        {"action": "c2pa.created", "digitalSourceType": CAPTURE},
+        {"action": "c2pa.edited", "digitalSourceType": ST + term},
+    )
+    signed = sign(media.camera, tmp_path / "signed.jpg", ca, [actions(*entries)])
+    run = make_run(tmp_path, [signed], capsys)
+    trust(monkeypatch, ca)
+    assert run_intake(run, capsys)[0] == 0
+    c2pa = intake_result(run).files[0].c2pa
+    assert c2pa.validation_state == "Trusted"
+    md = (run.path / "intake/intake.md").read_text(encoding="utf-8")
+    [row] = [line for line in md.splitlines() if line.startswith(f"| C2PA source type `{term}` |")]
+    assert meaning in row
+    assert "not a plain capture, not an AI declaration" in row
+    assert "edited using generative AI" not in md
+    assert intake.generative_edit(c2pa) is False
+
+
+@needs_exiftool
+def test_intake_md_names_no_known_other_term_for_a_plain_capture(
+    media: MediaFixtures,
+    tmp_path: Path,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    ca: SigningCa,
+) -> None:
+    created = {"action": "c2pa.created", "digitalSourceType": CAPTURE}
+    signed = sign(media.camera, tmp_path / "signed.jpg", ca, [actions(created)])
+    run = make_run(tmp_path, [signed], capsys)
+    trust(monkeypatch, ca)
+    assert run_intake(run, capsys)[0] == 0
+    md = (run.path / "intake/intake.md").read_text(encoding="utf-8")
+    assert "| C2PA source type `" not in md
+
+
+def test_composite_synthetic_counts_as_a_generative_edit_in_intake() -> None:
+    common = {"sdk_version": "0.91.0", "trust_list_sha256": "0" * 64}
+    raw = {
+        "active_manifest": "urn:c2pa:active",
+        "manifests": {
+            "urn:c2pa:active": {
+                "assertions": [
+                    {
+                        "label": "c2pa.actions.v2",
+                        "data": {
+                            "actions": [
+                                {
+                                    "action": "c2pa.edited",
+                                    "digitalSourceType": ST + "compositeSynthetic",
+                                }
+                            ]
+                        },
+                    }
+                ]
+            }
+        },
+        "validation_results": {"activeManifest": {"failure": []}, "ingredientDeltas": []},
+    }
+    found = c2pa_read._summarise(raw, "Trusted", True, None, c2pa_read._Cuts(), common)
+    assert isinstance(found, C2paResult)
+    assert intake.generative_edit(found) is True

@@ -600,9 +600,11 @@ class ToolVersions(BaseModel):
 
     `exiftool` is None when exiftool was not on PATH (metadata then came from Pillow);
     `ffmpeg` is None when no keyframes were extracted. `trust_list_sha256` is the hash of the
-    C2PA trust anchors `read_c2pa` used, `ai_rules_sha256` that of `data/ai-metadata.json`. The
-    gate predicates (M2-07) yield no tags from a record made with other lists or rules than the
-    installed ones. Versions say which build produced the record, nothing about the file.
+    C2PA trust anchors `read_c2pa` used, `ai_rules_sha256` that of `data/ai-metadata.json`, and
+    `source_types_sha256` that of `data/c2pa/source-types.json` (ADR-0022; None only in records
+    made before M4-08, which give no tags). The gate predicates (M2-07) yield no tags from a
+    record made with other lists, rules or source-type sets than the installed ones. Versions
+    say which build produced the record, nothing about the file.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -612,6 +614,7 @@ class ToolVersions(BaseModel):
     c2pa_sdk: Annotated[str, Field(pattern=C2PA_SDK_VERSION_RE)]
     trust_list_sha256: Sha256Hex
     ai_rules_sha256: Sha256Hex
+    source_types_sha256: Sha256Hex | None = None
 
 
 class IntakeFile(BaseModel):

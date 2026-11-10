@@ -497,13 +497,16 @@ def _summary(
     )
 
 
-def _assertions(manifest: Json, labels: frozenset[str]) -> list[Json]:
-    """Data of the assertions whose label, without an instance suffix (`__1`), is in `labels`."""
-    found: list[Json] = []
+def _assertions(manifest: Json, labels: frozenset[str], *, raw: bool = False) -> list[Any]:
+    """Data of the assertions whose label, without an instance suffix (`__1`), is in `labels`.
+
+    Data that is not an object reads as `{}`, or is returned as it is with `raw`."""
+    found: list[Any] = []
     for assertion in _list(manifest.get("assertions")):
         label = _mapping(assertion).get("label")
         if isinstance(label, str) and label.split("__", 1)[0] in labels:
-            found.append(_mapping(_mapping(assertion).get("data")))
+            data = _mapping(assertion).get("data")
+            found.append(data if raw else _mapping(data))
     return found
 
 
@@ -542,28 +545,57 @@ def _actions(cuts: _Cuts, manifest: Json, source_types: set[str]) -> list[C2paAc
     """Actions of every actions assertion; their source types (and those of action templates,
     which set defaults for actions) also go into `source_types`."""
     actions: list[C2paAction] = []
-    for data in _assertions(manifest, _ACTION_LABELS):
+    # A structure that may hold actions but cannot be read is refused (`dropped`), never read as
+    # empty, which would hide the source types it declares from the capture check (M4-08
+    # audit): an `assertions` value that is not an array, an assertion that is not an object or
+    # has no string label, an actions assertion whose data is not an object, and an `actions`
+    # or `templates` value that is present but not an array.
+    assertions = manifest.get("assertions")
+    if assertions is not None and not isinstance(assertions, list):
+        cuts.dropped += 1
+    cuts.dropped += sum(
+        not isinstance(item, Mapping) or not isinstance(item.get("label"), str)
+        for item in _list(assertions)
+    )
+    for data in _assertions(manifest, _ACTION_LABELS, raw=True):
+        if not isinstance(data, Mapping):
+            cuts.dropped += 1
+            continue
+        for field in ("actions", "templates"):
+            if data.get(field) is not None and not isinstance(data[field], list):
+                cuts.dropped += 1
         # Templates set defaults for actions: by action name, or for every action ("*"). An
         # action without its own type takes its template's (M3-11 audit: an edit typed by its
-        # template is still a generative edit). A template whose `action` is not a string acts
-        # as a "*" default and types every action without its own type (B-153).
-        defaults: dict[str, str] = {}
+        # template is still a generative edit). A template whose `action` is not a string (C2PA
+        # 2.x requires an action name or "*") is refused: it counts in `dropped` and sets no
+        # default, so it can only withhold tags; its source type still enters `source_types`,
+        # where it blocks capture (ADR-0022 section 3, B-153). Templates that give one name (or
+        # "*") different types conflict: the name gets no default (not even the "*" one) and
+        # the conflict counts in `dropped`, so the result does not depend on their order
+        # (B-158).
+        named: dict[str, set[str]] = {}
         for template in _list(data.get("templates")):
             entry = _mapping(template)
             kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(entry))
             if kind is not None:
                 source_types.add(kind)
-                name = entry.get("action")
-                defaults.setdefault(name if isinstance(name, str) else "*", kind)
+            name = entry.get("action")
+            if not isinstance(name, str):
+                cuts.dropped += 1
+            elif kind is not None:
+                named.setdefault(name, set()).add(kind)
+        defaults: dict[str, str | None] = {}
+        for name, kinds in sorted(named.items()):
+            defaults[name] = next(iter(kinds)) if len(kinds) == 1 else None
+            cuts.dropped += len(kinds) > 1
         for entry in _list(data.get("actions")):
             item = _mapping(entry)
             # Every action's source type counts, also of actions refused or past the limit.
             kind = cuts.pattern(SOURCE_TYPE_RE, _source_type(item))
             if kind is None and item.get("digitalSourceType") is None:
                 action_name = item.get("action")
-                kind = defaults.get(
-                    action_name if isinstance(action_name, str) else "", defaults.get("*")
-                )
+                key = action_name if isinstance(action_name, str) else ""
+                kind = defaults[key] if key in defaults else defaults.get("*")
             if kind is not None:
                 source_types.add(kind)
             if len(actions) == MAX_ACTIONS:

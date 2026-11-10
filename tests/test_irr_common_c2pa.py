@@ -495,17 +495,94 @@ def test_readme_hashes_match_the_bundled_files() -> None:
         assert hashlib.sha256((DATA_DIR / name).read_bytes()).hexdigest() == digest
 
 
-def test_source_type_sets_follow_adr_0013() -> None:
+# ADR-0022 context table: the IPTC definitions (en-GB) read 2026-11-06, re-read 2026-11-10.
+IPTC_DEFINITIONS = {
+    "composite": (
+        "Mix or composite of several elements, any of which may or may not be generative AI"
+    ),
+    "compositeCapture": "Mix or composite of several elements that are all captures of real life",
+    "humanEdits": (
+        "Augmentation, correction or enhancement by one or more humans using non-generative tools"
+    ),
+    "minorHumanEdits": (
+        "Minor augmentation or correction by a human, such as a digitally-retouched photo used"
+        " in a magazine"
+    ),
+}
+
+
+def test_source_type_sets_follow_adr_0013_0017_and_0022() -> None:
     data = json.loads((DATA_DIR / "source-types.json").read_text(encoding="utf-8"))
     assert data["schema"] == "irr.c2pa-source-types/1"
+    assert data["version"] == 2
+    assert "0022" in data["source"]["decision"]
+    assert "http://cv.iptc.org/newscodes/digitalsourcetype/" in data["source"]["vocabulary"]
+    assert "2026-11-06" in data["source"]["vocabulary"]
+    synthetic = SOURCE_TYPE + "compositeSynthetic"
     assert data["sets"] == {
         "ai_generated": [AI],
-        "ai_involved": sorted([AI, AI_COMPOSITE]),
+        "ai_involved": sorted([AI, AI_COMPOSITE, synthetic]),
         "capture": sorted([CAPTURE, SOURCE_TYPE + "computationalCapture"]),
-        "capture_compatible": sorted(
-            [CAPTURE, SOURCE_TYPE + "computationalCapture", SOURCE_TYPE + "minorHumanEdits"]
-        ),
+        "capture_compatible": sorted([CAPTURE, SOURCE_TYPE + "computationalCapture"]),
+        "known_other": sorted(SOURCE_TYPE + term for term in IPTC_DEFINITIONS),
     }
+
+
+def test_known_other_notes_quote_the_iptc_definitions() -> None:
+    """AC8: each note starts with the IPTC definition recorded in ADR-0022."""
+    notes = c2pa_trust.load_source_type_notes()
+    assert sorted(notes) == sorted(SOURCE_TYPE + term for term in IPTC_DEFINITIONS)
+    for term, definition in IPTC_DEFINITIONS.items():
+        assert notes[SOURCE_TYPE + term].startswith(definition)
+        if term != "minorHumanEdits":
+            assert notes[SOURCE_TYPE + term] == definition
+    assert "retired" in notes[SOURCE_TYPE + "minorHumanEdits"]
+    assert "2024-09-17" in notes[SOURCE_TYPE + "minorHumanEdits"]
+
+
+def test_source_types_hash_is_the_sha256_of_the_installed_table() -> None:
+    table = DATA_DIR / "source-types.json"
+    assert c2pa_trust.source_types_sha256() == hashlib.sha256(table.read_bytes()).hexdigest()
+
+
+def test_a_changed_table_is_reread_with_its_new_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    table = tmp_path / "source-types.json"
+    data = json.loads((DATA_DIR / "source-types.json").read_text(encoding="utf-8"))
+    table.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(c2pa_trust, "SOURCE_TYPES", table)
+    before = c2pa_trust.source_types_sha256()
+    data["sets"]["capture_compatible"].append(SOURCE_TYPE + "screenCapture")
+    table.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    assert c2pa_trust.source_types_sha256() != before
+    assert SOURCE_TYPE + "screenCapture" in c2pa_trust.load_source_types()["capture_compatible"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["overlap", "missing-note", "extra-note", "empty-note", "no-notes"],
+)
+def test_a_malformed_table_is_a_broken_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    data = json.loads((DATA_DIR / "source-types.json").read_text(encoding="utf-8"))
+    composite = SOURCE_TYPE + "composite"
+    if change == "overlap":
+        data["sets"]["capture_compatible"].append(composite)
+    elif change == "missing-note":
+        del data["notes"][composite]
+    elif change == "extra-note":
+        data["notes"][CAPTURE] = "a capture"
+    elif change == "empty-note":
+        data["notes"][composite] = ""
+    else:
+        del data["notes"]
+    table = tmp_path / "source-types.json"
+    table.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(c2pa_trust, "SOURCE_TYPES", table)
+    with pytest.raises(RuntimeError, match="broken skill install"):
+        c2pa_trust.load_source_types()
 
 
 def test_trust_anchor_hash_covers_both_lists() -> None:
@@ -909,3 +986,98 @@ def test_a_clean_delta_that_no_plain_ingredient_takes_stays_dropped(
         [_delta(uri_parent, uri_ingredient)],
     )
     assert result.dropped == 1
+
+
+# --- M4-08: action templates whose `action` is not a string (ADR-0022 section 3) -----------
+
+
+def _templated(*templates: object, created: dict[str, object] | None = None) -> C2paResult:
+    data = {
+        "templates": list(templates),
+        "actions": [created if created is not None else {"action": "c2pa.created"}],
+    }
+    assertion = {"label": "c2pa.actions.v2", "data": data}
+    return _crafted({"urn:c2pa:active": {"assertions": [assertion]}}, [])
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        {"action": 7, "digitalSourceType": AI},
+        {"digitalSourceType": AI},
+        {"action": {"name": "*"}, "digitalSourceType": AI},
+    ],
+    ids=["int", "missing", "object"],
+)
+def test_a_template_without_a_string_action_is_dropped_and_sets_no_default(
+    template: dict[str, object],
+) -> None:
+    result = _templated(template)
+    assert result.dropped == 1
+    assert result.active is not None
+    assert [a.digital_source_type for a in result.active.actions] == [None]
+    assert result.source_types == [AI]  # still blocks capture
+
+
+def test_a_star_and_a_named_template_still_set_defaults() -> None:
+    star = _templated({"action": "*", "digitalSourceType": AI})
+    assert star.dropped == 0
+    assert star.active is not None
+    assert star.active.actions[0].digital_source_type == AI
+    named = _templated(
+        {"action": "c2pa.edited", "digitalSourceType": CAPTURE},
+        {"action": 7, "digitalSourceType": AI},
+        created={"action": "c2pa.edited"},
+    )
+    assert named.dropped == 1
+    assert named.active is not None
+    assert named.active.actions[0].digital_source_type == CAPTURE
+    assert named.source_types == sorted([AI, CAPTURE])
+
+
+def test_a_malformed_template_does_not_override_a_later_star_template() -> None:
+    result = _templated(
+        {"action": 7, "digitalSourceType": AI}, {"action": "*", "digitalSourceType": CAPTURE}
+    )
+    assert result.active is not None
+    assert result.active.actions[0].digital_source_type == CAPTURE
+    assert result.dropped == 1
+
+
+def test_signed_capture_with_retired_or_composite_types_keeps_them_in_source_types(
+    signed: Signed, tmp_path: Path, media: MediaFixtures
+) -> None:
+    """The signing SDK accepts every IPTC term; the reader keeps each one as signed."""
+    terms = [SOURCE_TYPE + t for t in ("minorHumanEdits", "composite", "compositeSynthetic")]
+    entries = [{"action": "c2pa.created", "digitalSourceType": CAPTURE}] + [
+        {"action": "c2pa.edited", "digitalSourceType": term} for term in terms
+    ]
+    path = sign(media.camera, tmp_path / "terms.jpg", signed.trusted, [actions(*entries)])
+    result = trusted_read(path, signed)
+    assert result.validation_state == "Trusted"
+    assert result.dropped == 0
+    assert result.source_types == sorted([CAPTURE, *terms])
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"actions": [{"action": "c2pa.created"}], "templates": {"action": "*"}},
+        {"actions": {"action": "c2pa.created", "digitalSourceType": CAPTURE}},
+        {"actions": [{"action": "c2pa.created"}], "templates": "c2pa.edited"},
+        "not an object",
+        None,
+    ],
+    ids=["templates-object", "actions-object", "templates-text", "data-text", "data-null"],
+)
+def test_an_actions_assertion_with_a_malformed_container_is_dropped(data: object) -> None:
+    """M4-08 audit: a container that is present but not an array (or data that is not an
+    object) is refused, not read as empty, so the types it may hold cannot go unseen."""
+    assertion = {"label": "c2pa.actions.v2", "data": data}
+    assert _crafted({"urn:c2pa:active": {"assertions": [assertion]}}, []).dropped == 1
+
+
+def test_null_containers_read_as_absent() -> None:
+    data = {"actions": [{"action": "c2pa.created"}], "templates": None}
+    assertion = {"label": "c2pa.actions.v2", "data": data}
+    assert _crafted({"urn:c2pa:active": {"assertions": [assertion]}}, []).dropped == 0

@@ -9,10 +9,11 @@ pointer, or none, yields no tags and no warning. A record that does not validate
 
 Before any tag, the record must name a subject file of the envelope (its path and sha256 among
 the envelope's `inputs`, under `input/`), and the trust anchors and AI-metadata rules it was
-measured with (`tools.trust_list_sha256`, `tools.ai_rules_sha256`) must be the installed ones:
-a skill update under a run, or an intake run against other anchors, changes the recomputed
-tags (`GATES_CHANGED`, ADR-0013 section 8). The source-type sets are read from the installed
-`data/c2pa/source-types.json` at evaluation time, so a change to them changes the tags too.
+measured with (`tools.trust_list_sha256`, `tools.ai_rules_sha256`) and the source-type table
+it was made with (`tools.source_types_sha256`, ADR-0022; missing in records made before M4-08)
+must be the installed ones: a skill update under a run, or an intake run against other anchors,
+changes the recomputed tags (`GATES_CHANGED`, ADR-0013 section 8). The source-type sets are
+read from the installed `data/c2pa/source-types.json` at evaluation time.
 
 The conditions (EVIDENCE-RULES section 7):
 
@@ -21,13 +22,15 @@ The conditions (EVIDENCE-RULES section 7):
   root has a `c2pa.created` action with an AI-generated source type.
 - `C2PA_CAPTURE`: a `Trusted` store whose active manifest has a `c2pa.created` action with a
   capture source type, in which every source type (any action or template of any manifest) is
-  capture-compatible (`capture_compatible`: `digitalCapture`, `computationalCapture`,
-  `minorHumanEdits`), the active manifest has no `parentOf` ingredient, and no manifest has
+  capture-compatible (`capture_compatible`: `digitalCapture`, `computationalCapture`; the
+  retired `minorHumanEdits` and the composites outside `ai_involved` block it, ADR-0022), the
+  active manifest has no `parentOf` ingredient, and no manifest has
   failure codes or recorded failures of manifest-less ingredients (ADR-0017 sections 1-2); for a
   claim target the signed time or place must also match the claim's value.
 - `C2PA_AI_EDIT`: a `Trusted` store whose `parentOf` chain is complete or open, with a manifest
   on the chain that records a generative edit (an action with an AI-involved type that is not
-  AI-generated, or an action other than `c2pa.created` with an AI-generated type), and no
+  AI-generated, such as `compositeWithTrainedAlgorithmicMedia` or `compositeSynthetic`, or an
+  action other than `c2pa.created` with an AI-generated type), and no
   failures on the manifests from the active one down to it (ADR-0017 section 4).
 - `META_AI`: an AI declaration in the file's own metadata, or an AI-generated `c2pa.created`
   action in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own
@@ -74,6 +77,7 @@ __all__ = [
     "MAX_CHAIN",
     "SCHEMA",
     "installed_ai_rules_sha256",
+    "installed_source_types_sha256",
     "installed_trust_sha256",
     "intake_tags",
 ]
@@ -121,6 +125,12 @@ def installed_trust_sha256() -> str:
     only way to change the anchors, M2-03) changes this value as it changes `read_c2pa`'s.
     """
     return _anchors_sha256(c2pa_trust.load_trust_anchors(), c2pa_trust.load_tsa_anchors())
+
+
+def installed_source_types_sha256() -> str:
+    """`c2pa_trust.source_types_sha256()`: the hash of the installed source-type table, which
+    intake records as `tools.source_types_sha256` (ADR-0022). A broken install raises."""
+    return c2pa_trust.source_types_sha256()
 
 
 def _thaw(value: Any) -> Any:
@@ -223,8 +233,9 @@ def _has_parent(c2pa: C2paResult, summary: C2paManifestSummary) -> bool:
     )
 
 
-def _tags(record: IntakeFile, ctx: GateContext) -> frozenset[GateTag]:
-    types = c2pa_trust.load_source_types()
+def _tags(
+    record: IntakeFile, ctx: GateContext, types: Mapping[str, frozenset[str]]
+) -> frozenset[GateTag]:
     ai_generated, ai_involved, capture, compatible = (
         types["ai_generated"],
         types["ai_involved"],
@@ -290,8 +301,9 @@ def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
     """The gate tags of one subject file's intake record (see the module docstring).
 
     Empty for a pointer other than `/result/files/<i>`, a record of a file that is not a
-    subject input of the envelope, or a record measured with other trust anchors or AI rules
-    than the installed ones. Raises (a predicate error, ADR-0012) when the record or the
+    subject input of the envelope, or a record measured with other trust anchors, AI rules or
+    source-type table than the installed ones (a record without `tools.source_types_sha256`
+    included). Raises (a predicate error, ADR-0012) when the record or the
     envelope's `tools` do not validate. An empty set says the record shows none of the four,
     not that the file is a genuine capture or free of AI.
     """
@@ -305,13 +317,16 @@ def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
     ) or not record.path.startswith("input/"):
         return frozenset()
     trust = installed_trust_sha256()
+    # The hash and the sets come from one read of the table (M4-08 audit).
+    types_sha256, types = c2pa_trust.source_type_snapshot()
     if (
         tools.trust_list_sha256 != trust
         or record.c2pa.trust_list_sha256 != trust
         or tools.ai_rules_sha256 != installed_ai_rules_sha256()
+        or tools.source_types_sha256 != types_sha256
     ):
         return frozenset()
-    return _tags(record, ctx)
+    return _tags(record, ctx, types)
 
 
 register_gate(SCHEMA, intake_tags)

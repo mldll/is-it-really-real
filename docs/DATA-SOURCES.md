@@ -25,7 +25,7 @@ packages pinned by version (Windows), [ADR 0010](decisions/0010-ci-system-tools-
 
 ## Web services (media mode)
 
-M4 (forensics and AI signals) uses no web service: every M4 script runs offline (M4-00, 2026-11-06). The IPTC Digital Source Type vocabulary (<https://cv.iptc.org/newscodes/digitalsourcetype/>, CC BY 4.0) is read by people and sessions, never by code; `cv.iptc.org` and `iptc.org` are on the `irr-dev` allow list since 2026-11-06 (`docs/dev/DEV-SETUP.md`), and ADR-0022 quotes the definitions read that day.
+M4 (forensics and AI signals) uses no web service: every M4 script runs offline (M4-00, 2026-11-06). The IPTC Digital Source Type vocabulary (<https://cv.iptc.org/newscodes/digitalsourcetype/>, CC BY 4.0) is read by people and sessions, never by code; `cv.iptc.org` and `iptc.org` are on the `irr-dev` allow list since 2026-11-06 (`docs/dev/DEV-SETUP.md`), and ADR-0022 quotes the definitions read that day; `data/c2pa/source-types.json` ships those of the `known_other` terms in its `notes` (CC BY 4.0, attributed in `data/c2pa/README.md`; re-read 2026-11-10, M4-08).
 
 Re-checked on 2026-10-30 for M3 (ADR-0014). Several primary pages could not be opened from the
 cloud session; such facts were marked (snippet). M3-16 (2026-11-05) re-checked them from a local

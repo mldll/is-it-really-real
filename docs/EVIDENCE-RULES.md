@@ -301,27 +301,41 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
 
-**Intake tags** (ADR-0013 sections 1-5, ADR-0017, `irr_common/gates/intake.py`). The
+**Intake tags** (ADR-0013 sections 1-5, ADR-0017, ADR-0022, `irr_common/gates/intake.py`). The
 source-type sets are those of `data/c2pa/source-types.json`: AI-generated
-`trainedAlgorithmicMedia`; AI-involved that plus `compositeWithTrainedAlgorithmicMedia`; capture
-`digitalCapture` and `computationalCapture`; capture-compatible those two plus
-`minorHumanEdits`. Source types are compared in one spelling (`http://cv.iptc.org/newscodes/
+`trainedAlgorithmicMedia`; AI-involved that plus `compositeWithTrainedAlgorithmicMedia` and
+`compositeSynthetic`; capture `digitalCapture` and `computationalCapture`; capture-compatible
+the same two (the retired `minorHumanEdits` is not, ADR-0022). The informational set
+`known_other` (`composite`, `compositeCapture`, `humanEdits`, `minorHumanEdits`) names terms
+that block `C2PA_CAPTURE` and give no AI tag; `intake.md` shows each with its IPTC meaning, and
+no gate reads the set. Source types are compared in one spelling (`http://cv.iptc.org/newscodes/
 digitalsourcetype/<term>`; intake normalises `https`, a trailing slash and a bare term); any
 type outside the capture-compatible set, known or not, blocks `C2PA_CAPTURE`. The provenance
 chain runs from the active manifest through `parentOf` ingredients, at most 16 manifests;
 `componentOf` and `inputTo` ingredients are not on it. A generative edit is an action with an
-AI-involved type that is not AI-generated (`compositeWithTrainedAlgorithmicMedia`), or an action
-other than `c2pa.created` with an AI-generated type; on the chain it gives `C2PA_AI_EDIT`, and
+AI-involved type that is not AI-generated (`compositeWithTrainedAlgorithmicMedia`,
+`compositeSynthetic`), or an action other than `c2pa.created` with an AI-generated type; on the
+chain it gives `C2PA_AI_EDIT`, and
 anywhere in the store it blocks `C2PA_CAPTURE`. A signed EXIF `DateTimeOriginal` whose own zone
-disagrees with `OffsetTimeOriginal` is not a signed capture time.
+disagrees with `OffsetTimeOriginal` is not a signed capture time. An action template sets the
+type of the actions it names (or of every action, `*`) that carry none of their own; a template
+whose `action` is not a string is refused: intake counts it in `dropped` and it sets no default,
+while its type still enters the store's source types (ADR-0022 section 3). Templates of one
+actions assertion that give one name (or `*`) different types conflict: that name gets no
+default (not the `*` one either) and the conflict counts in `dropped`, whatever their order (B-158). A structure that may
+hold actions but cannot be read is refused the same way (counted in `dropped`, never read as
+empty): an `assertions` value that is not an array, an assertion that is not an object or has no
+string label, actions data that is not an object, and an `actions` or `templates` value that is
+present but not an array.
 
 - The predicate tags only a whole subject-file record, cited at `/result/files/<i>`, and
   computes the four tags from it together; any other pointer yields none. A record that does
   not validate is a predicate error (section 8.3 step 0).
 - No tags from a record whose file is not a subject input of the envelope (path and sha256
-  among its `inputs`, under `input/`), or that was measured with other trust anchors or AI rules
-  than the installed ones (`tools.trust_list_sha256`, `tools.ai_rules_sha256`; a skill update
-  under a run is then `GATES_CHANGED`, section 9).
+  among its `inputs`, under `input/`), or that was measured with other trust anchors, AI rules
+  or source-type table than the installed ones (`tools.trust_list_sha256`,
+  `tools.ai_rules_sha256`, `tools.source_types_sha256`; a record without the last, made before
+  M4-08, gives none either; a skill update under a run is then `GATES_CHANGED`, section 9).
 - No C2PA tag from a summary intake cut or partly refused (`truncated`, `dropped`), or whose
   chain cannot be walked (more than 16 manifests, a fork or a cycle); its AI-generated
   `c2pa.created` action, if one is visible, is `META_AI`.
