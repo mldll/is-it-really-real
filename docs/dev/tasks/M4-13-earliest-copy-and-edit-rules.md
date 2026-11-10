@@ -1,6 +1,6 @@
 # M4-13: Board: the earliest copy and the edit tags after M3 (ADR-0023 section 3)
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M4-11
 - Read first: `docs/decisions/0023-provenance-rule-decisions-from-m3.md` (sections 2.3, 3),
@@ -156,6 +156,15 @@ Origins and merges (M4-11), matching (M4-12), B-137's other two parts (strict xf
   expectation.
 
 ## Outcome
+
+Board rules over the run in `irr_common/board_check.py` (`PARTIAL_TIMELINE`, cited timeline
+copies, `CheckResult.run_facts`), `irr_common/outputs.py` (`uncovered_fetch_outputs`, fail
+closed) and `irr_common/board_rules.py` (`RunFacts`; partial tags conflict-only; B-100 withholds
+`AUTHENTIC`); predicate guards in `irr_common/gates/firstseen.py`, the shared `tie_url` and real
+timestamps in `irr_common/firstseen_model.py`; `match.py` reads every recorded fetch output by
+default. Tests: `tests/test_board_timeline.py`, `tests/adversarial/test_board_m4_13_attacks.py`;
+the six strict xfails of AC1 pass. Deviation: `firstseen.py` compares the rules hash only across
+its candidates' fetch outputs (Decisions).
 
 ## Follow-ups
 
