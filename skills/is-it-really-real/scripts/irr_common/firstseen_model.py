@@ -7,9 +7,10 @@ those bytes existed then. It is not when the picture was taken or first publishe
 candidate without it was not shown to be new.
 """
 
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from irr_common.fetch_model import MAX_STATEMENTS, PageDate, PageOriginBasis, Statement
 from irr_common.match_model import MatchClass
@@ -20,6 +21,45 @@ ArchiveStatus = Literal["found", "none", "digest_mismatch", "unavailable"]
 # ADR-0016 section 2: the classes whose copies show the whole subject (`crop` only with
 # `covers_subject`); only these can be the earliest copy.
 EARLIEST_CLASSES: frozenset[str] = frozenset({"identical", "recompressed", "resized", "crop"})
+# ADR-0016 section 3 (walkthrough Q8): an archived copy is earlier than a time claim only when
+# archived more than this before the claim's `start` (`EARLIER_COPY`, and the B-100 board rule).
+EARLIER_COPY_MARGIN = timedelta(hours=24)
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def tie_url(url: str | None) -> str | None:
+    """`url` as the tie rule compares it (ADR-0023 section 3.6, B-107): the scheme lower-cased,
+    `http` read as `https`, a default port (`:80` after http, `:443` after https, written
+    exactly so) dropped; every other character unchanged (no URL parser runs, so an empty
+    query, a tab or a newline stays). `firstseen.py` and the `irr.firstseen/1` predicate both
+    use it, so they agree on which candidates are one copy listed twice. Two URLs equal here may
+    still serve different bytes; only the tie rule reads it."""
+    if url is None:
+        return None
+    scheme, sep, rest = url.partition(":")
+    if not sep:
+        return url
+    scheme = scheme.lower()
+    if scheme not in _DEFAULT_PORTS or not rest.startswith("//"):
+        return f"{scheme}:{rest}"
+    end = next((i for i, ch in enumerate(rest[2:], start=2) if ch in "/?#"), len(rest))
+    authority, tail = rest[2:end], rest[end:]
+    default = f":{_DEFAULT_PORTS[scheme]}"
+    host = authority.rsplit("@", 1)[-1]
+    if authority.endswith(default) and (
+        not host.startswith("[") or host[: -len(default)].endswith("]")
+    ):
+        authority = authority[: -len(default)]
+    return f"https://{authority}{tail}"
+
+
+def _real_utc(value: str) -> str:
+    """A timestamp of `RFC3339_UTC` that is also a real calendar time (no 30 February)."""
+    datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")  # ValueError: pydantic reports it
+    return value
+
+
+UtcTimestamp = Annotated[str, Field(pattern=RFC3339_UTC), AfterValidator(_real_utc)]
 
 
 class TimelineCandidate(BaseModel):
@@ -47,9 +87,9 @@ class TimelineCandidate(BaseModel):
     covers_subject: bool  # whole-frame classes: True; crop: from the match alignment
     page_url: str | None
     image_url: str
-    archived_at: Annotated[str, Field(pattern=RFC3339_UTC)] | None
+    archived_at: UtcTimestamp | None
     archive_status: ArchiveStatus
-    page_first_archived_at: Annotated[str, Field(pattern=RFC3339_UTC)] | None
+    page_first_archived_at: UtcTimestamp | None
     declared_published_at: PageDate | None
     attributions: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
     ai_statements: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]
@@ -75,7 +115,7 @@ class Earliest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     candidate: Annotated[str, Field(pattern=r"^M[1-9][0-9]{0,3}$")]
-    archived_at: Annotated[str, Field(pattern=RFC3339_UTC)]
+    archived_at: UtcTimestamp
     page_url: str | None
     image_url: str
     attributions: Annotated[list[Statement], Field(max_length=2 * MAX_STATEMENTS)]

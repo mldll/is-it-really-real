@@ -57,7 +57,7 @@ from irr_common.fetch_model import (
 from irr_common.http import HttpClient, Throttle
 from irr_common.rundir import RunDir
 
-from tests.conftest import write_test_output
+from tests.conftest import record_fetched_text, write_test_output
 from tests.fixtures.make_fixtures import MediaFixtures
 
 RUN_ID = "20260304T050607Z-0123abcd"
@@ -745,39 +745,55 @@ def test_the_earliest_copy_carries_no_credit_of_a_page_without_the_image(
     assert earliest["attributions"] == [], "the credit of a page that does not show the image"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-099: the earliest copy is the earliest among the candidates of the one match "
-    "record the agent passes; match.py takes any subset of the run's fetch outputs, so the "
-    "agent picks which copy is 'earliest' (and so which page's credit or AI label ORIGIN_TRACED "
-    "/ ORIGIN_AI and LOCAL_EDIT read, M3-06); the maintainer decides whether the earliest copy "
-    "(or the predicates) must cover every recorded fetch output of the run",
-)
 def test_the_earliest_copy_does_not_depend_on_which_fetch_outputs_the_agent_passes(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
     """Attack (ADR-0016 section 2: the earliest copy is the smallest `archived_at` among the
     whole-subject copies): the run holds two recorded fetch outputs, site A (a credit, archived
     2019) and site B (an AI label, archived 2015). A match record of site A alone gives a
-    firstseen record whose earliest copy is site A with its credit, and the board accepts an
-    item on it, although the run shows an earlier copy labelled as AI."""
+    firstseen record whose earliest copy is site A with its credit. Since M4-13 (ADR-0023
+    section 3.1, B-099) `--fetch` still narrows the record, but an item citing it gets no
+    counting ORIGIN_TRACED: `check` warns `PARTIAL_TIMELINE`, and the verdict is not
+    AUTHENTIC."""
+    from irr_common.board_rules import derive_verdict
+    from irr_common.gates.firstseen import installed_rules_sha256
+
     run = make_run(tmp_path, media.camera)
-    fa = fetch_output(run, [page_item(ref(1), SITE_A, attributions=[CREDIT_A]),
-                            image_item(run, media.recompressed, "a.jpg", ref(1),
-                                       found_on=SITE_A)], "pages/fetch-a.json")  # fmt: skip
-    fb = fetch_output(run, [page_item(ref(2), SITE_B, ai_statements=[AI_B]),
-                            image_item(run, media.resized, "b.jpg", ref(2),
-                                       found_on=SITE_B)], "pages/fetch-b.json")  # fmt: skip
+    board = load_board(run)
+    board, _ = add_claim(board, "event", "A flood.", None)
+    save_board(run, board, expected_revision=board.revision)
+
+    def recorded(items: list[FetchItem], rel: str) -> str:
+        result = FetchResult(items=items, rules_sha256=installed_rules_sha256(), user_agent="t")
+        write_test_output(run, rel, result.model_dump(mode="json"), inputs=[],
+                          schema="irr.fetch/1")  # fmt: skip
+        return rel
+
+    fa = recorded([page_item(ref(1), SITE_A, attributions=[CREDIT_A]),
+                   image_item(run, media.recompressed, "a.jpg", ref(1), found_on=SITE_A)],
+                  "pages/fetch-a.json")  # fmt: skip
+    fb = recorded([page_item(ref(2), SITE_B, ai_statements=[AI_B]),
+                   image_item(run, media.resized, "b.jpg", ref(2), found_on=SITE_B)],
+                  "pages/fetch-b.json")  # fmt: skip
     archive = FakeArchive(captures={
         cdn("a.jpg"): [("20190101000000", "200", body_digest(run, "a.jpg"))],
         cdn("b.jpg"): [("20150101000000", "200", body_digest(run, "b.jpg"))],
     })  # fmt: skip
     _, both = run_firstseen(run, run_match(run, fa, fb, out="match/both.json"), archive)
     assert both["result"]["earliest"]["page_url"] == SITE_B
-    _, only_a = run_firstseen(run, run_match(run, fa, out="match/a.json"), archive)
-    assert only_a["result"]["earliest"]["page_url"] != SITE_A, (
-        "the agent's choice of fetch outputs made site A the earliest copy"
-    )
+    only_a, doc = run_firstseen(run, run_match(run, fa, out="match/a.json"), archive)
+    assert doc["result"]["earliest"]["page_url"] == SITE_A  # --fetch still narrows the record
+    item = add(run, file=only_a, pointer="/result/earliest", target="H:authentic")
+    assert item.gate_tags == [GateTag.ORIGIN_TRACED]  # shown by the file
+    for site in ("news-one.com", "news-two.org"):
+        page = record_fetched_text(run, f"https://{site}/story", "A flood in the town.\n")
+        add(run, kind="read", family=None, strength=4.0, target="C1", file=page,
+            quote="A flood in the town")  # fmt: skip
+    result, tags = check_board(load_board(run), run)
+    assert not result.violations, [i.message for i in result.violations]
+    assert [i.evidence_id for i in result.warnings if i.code == "PARTIAL_TIMELINE"] == [item.id]
+    report = derive_verdict(load_board(run), tags, result.predicate_errors, result.run_facts)
+    assert report.verdict != "AUTHENTIC"
 
 
 # --- M4-11: a picture whose page was not fetched (ADR-0023 section 2.3, B-112) -----------------

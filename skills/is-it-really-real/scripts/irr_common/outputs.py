@@ -349,3 +349,73 @@ def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None
         return None
     requested = tuple(sorted({m.requested_urls[0] for m in matches}))
     return matches[0].model_copy(update={"requested_urls": requested})
+
+
+MATCH_SCHEMA = "irr.match/1"
+
+
+def _required_fetch_output(run: "RunDir", record: OutputRecord) -> bool:
+    """Whether a recorded `irr.fetch/1` output must be covered by a timeline (B-099): it holds
+    a fetched image item with a body, or it cannot be read as this run's valid fetch output
+    (missing, reached through a link out of the run, changed since recorded, malformed): what
+    it held is then unknown, so it fails closed. An intact output of another run is never
+    required (`match.py` refuses to compare it)."""
+    from irr_common.fetch_model import FetchResult  # pydantic only; kept out of every script
+
+    try:
+        path = run.resolve_inside(record.path)
+        data = path.read_bytes() if path.is_file() else None
+    except (OSError, BadInputError, RefusedError):
+        data = None
+    if data is None or sha256_bytes(data) != record.sha256:
+        return True
+    try:
+        doc = parse_any_envelope(data, record.path)
+        result = FetchResult.model_validate(doc["result"])
+    except (BadInputError, ValidationError):
+        return True
+    if doc["run_id"] != run.run_id:
+        return False
+    return any(
+        item.kind == "image" and item.outcome == "fetched" and item.body is not None
+        for item in result.items
+    )
+
+
+def uncovered_fetch_outputs(run: "RunDir", inputs: Sequence[InputRef]) -> list[str]:
+    """The recorded `irr.fetch/1` outputs that a timeline with these `inputs` does not cover
+    (ADR-0023 section 3.1, B-099), sorted by path; empty when it covers the run.
+
+    Every latest ledger line of schema `irr.fetch/1` is read (links and hard links do not hide
+    it, `_required_fetch_output`); one must be covered when it holds a fetched image item with
+    a body (what `match.py` compares; an output with page items only, such as a claim's news
+    page, need not be) or cannot be read as recorded (fails closed). It is covered when an
+    `irr.match/1` record among `inputs` (latest ledger line, same bytes, reached without links)
+    lists it among its own inputs with the path and sha256 of its latest ledger line. A record
+    made before a later fetch, or from a `--fetch` subset, does not cover the run; this says
+    which outputs the timeline compared, not whether any copy in them is the earliest one.
+    """
+    latest = latest_records(run)
+    required = [
+        record
+        for record in sorted(latest.values(), key=lambda r: r.path)
+        if record.schema_ == FETCH_SCHEMA and _required_fetch_output(run, record)
+    ]
+    if not required:
+        return []
+    listed: set[tuple[str, str]] = set()
+    for ref in inputs:
+        if _recorded(latest, ref.path, ref.sha256, MATCH_SCHEMA) is None:
+            continue
+        data = _read_envelope_bytes(run, ref.path)
+        if data is None or sha256_bytes(data) != ref.sha256:
+            continue
+        try:
+            doc = parse_any_envelope(data, ref.path)
+            match_inputs = [InputRef.model_validate(item) for item in doc["inputs"]]
+        except (BadInputError, ValidationError):
+            continue
+        if doc["schema"] != MATCH_SCHEMA or doc["run_id"] != run.run_id:
+            continue
+        listed.update((item.path, item.sha256) for item in match_inputs)
+    return [r.path for r in required if (r.path, r.sha256) not in listed]

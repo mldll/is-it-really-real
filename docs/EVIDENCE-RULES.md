@@ -343,10 +343,10 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `C2PA_AI_EDIT` | `irr.intake/1` | a `Trusted` store with a whole summary whose `parentOf` chain is complete or open and has a manifest recording a generative edit, with no failures on the manifests from the active one down to it (ADR-0017 section 4) | M3 |
 | `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own failure codes, or anywhere in a `Trusted` store whose summary is cut or partly refused; generative edits never count | M2, M3 |
 | `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class) | M3 |
-| `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at`, no candidate of a `NEAR_DUP` class has an earlier `archived_at`, and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag) | M3 |
-| `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag | M3 |
-| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with a non-null `page_origin_basis` (never from a page-less copy, or one whose page may not stand for the picture, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with a basis; ADR-0023 sections 2.1 and 2.3, B-096, B-112); no `ORIGIN_AI` rule matched on it; and the record shows no later edit (an `edited` candidate with an `archived_at` and no `NEAR_DUP` candidate archived earlier, read from the record whatever the lookups' status; ADR-0018) | M3 |
-| `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) | M3 |
+| `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at` and no `page_image_index` (a picture `fetch.py` took from a page's own list, often a stamped social card, never gives it; ADR-0023 section 3.7, B-139), no candidate of a `NEAR_DUP` class has an `archived_at` at the same time or earlier (copies archived in the same second have no known order; ADR-0023 section 3.4, B-138 c), and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag); it satisfies a gate only from a timeline that covers the run (8.0) | M3, M4 |
+| `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag; a candidate matching one keyframe of a video counts (that footage existed earlier, ADR-0023 section 3.9), and so does a `mirrored` one (section 3.10); it counts from any timeline, also one that does not cover the run (a subset can hide an earlier copy, never invent one); a cited timeline that shows such a copy withholds `AUTHENTIC` even when no item cites it against the claim (8.3 step 5, B-100) | M3, M4 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with a non-null `page_origin_basis` (never from a page-less copy, or one whose page may not stand for the picture, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with a basis; ADR-0023 sections 2.1 and 2.3, B-096, B-112); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`: a still's credit names who published the still, not the video, B-127); no `edited` candidate has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0) | M3, M4 |
+| `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2); kept for a video subject (B-127); it satisfies a gate only from a timeline that covers the run (8.0) | M3, M4 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
 | `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
@@ -417,6 +417,26 @@ Exception: the conflict check (8.1 step 1) considers the tags of every evidence 
 its kind, target, direction and strength. A conflict only stops a verdict, so it is detected
 wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 section 6).
 
+**A timeline covers the run (B-099, ADR-0023 section 3.1).** `ORIGIN_TRACED`, `ORIGIN_AI` and
+`LOCAL_EDIT` from an `irr.firstseen/1` record satisfy a gate only when an `irr.match/1` record
+among its inputs (latest ledger line, same bytes) lists among its own inputs, by path and
+sha256, every `irr.fetch/1` output recorded in the run (latest ledger line per path) that
+holds at least one fetched image item (`kind: image`, outcome `fetched`, with a body: what
+`match.py` compares, also one fetched with `fetch.py --url`), or that cannot be read as
+recorded (missing, changed, reached through a link, malformed: what it held is unknown, so it
+must be listed with the bytes of its ledger line); an output with page items only (a claim's
+news page, say), or an intact one of another run, need not be listed. Otherwise the item keeps its tags for
+the conflict check, `check` warns `PARTIAL_TIMELINE` (section 9), and the verdict lists them as
+`not counted:` "from <file>, a timeline that does not cover every fetch output of the run".
+`fetch.py` never replaces a recorded fetch output (a repeated call writes
+`pages/fetch-<sha8>-2.json`, `-3`, ...; an `--out` onto one is refused), so what an earlier call
+fetched stays required (ADR-0023 amendment 1). A record made before a later fetch, or from a
+`--fetch` subset, stops counting until `match.py`
+(which reads every recorded fetch output by default) and `firstseen.py` are re-run and the new
+record is cited. `NEAR_DUP` and `EARLIER_COPY` are unaffected: a subset can hide an earlier
+copy, never invent one. This is a board rule over the run's ledger, outside the predicates
+(which see only the cited file, I9): `check` computes it and `verdict` applies it.
+
 ### 8.1 Integrity (evaluated in this order; first match wins)
 
 1. **Conflict:** a conflict pair present on any evidence items, of any kind, target,
@@ -486,6 +506,23 @@ wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 
    and every `time`, `place` and `event` claim `SUPPORTED` → `AUTHENTIC`. Without a context
    claim the context was never tested, so the verdict is `UNVERIFIED` and the integrity status
    is reported as a secondary finding (ADR-0008).
+   `AUTHENTIC` is also withheld while any `irr.firstseen/1` record cited by an item of the
+   board (any kind, target, direction or strength) holds a candidate of a `NEAR_DUP` class with
+   an `archived_at` more than 24 hours before the `start` of a time claim of the board with a
+   value (the `EARLIER_COPY` margin): the verdict is `UNVERIFIED`, the integrity status a
+   secondary finding, and a note names the record, the candidate and the claim (`missing:
+   AUTHENTIC needs no cited timeline showing a copy archived more than 24 hours before a time
+   claim: the cited timeline <file> shows candidate <id> archived <time>, before C<n>; cite it
+   against C<n>`; one per claim, the earliest such copy). It is withheld as well while such a
+   record holds a `NEAR_DUP`-class candidate whose archive lookup failed (`archive_status:
+   unavailable`) and the board has a time claim with a value: its date could be such a copy
+   (`... the lookup of candidate <id> in the cited timeline <file> failed, so it may be a copy
+   archived before C<n>; run firstseen.py again and cite the new record`; ADR-0023 amendment 2);
+   `none` and `digest_mismatch` are answers and hold nothing. A cited `irr.firstseen/1` record that
+   does not validate, at any pointer or none, is a predicate error (step 0): its copies are
+   unknown, never none. A verdict-time board check (ADR-0023
+   section 3.8, B-100): it adds no evidence and only lowers a verdict; cited against the claim,
+   the copy gives `OUT_OF_CONTEXT` (step 4).
 6. Otherwise `UNVERIFIED`.
 
 The verdict output always lists every claim status, the integrity status, all target scores,
@@ -538,7 +575,11 @@ board; targets supported only by `observed`, `inferred` or `detector` items; int
 `CONFLICT`; strengths that were clamped; a predicate error on an item (`PREDICATE_ERROR`, section
 7: the verdict is `UNVERIFIED`, 8.3 step 0); an envelope of a schema with predicates that is not
 a traced output of this run (`UNTRACED_ENVELOPE`: no tags, known to be none, so the verdict is
-not held).
+not held); an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` comes from a timeline that
+does not cover every fetch output of the run (`PARTIAL_TIMELINE`, 8.0: the message names the
+outputs its match record did not compare; the tags count for the conflict check only). `check`
+also collects the dated `NEAR_DUP`-class candidates of every cited `irr.firstseen/1` record
+(`timeline_copies` in `check --json`), which `verdict` reads for 8.3 step 5.
 
 A predicate error is a defect of the skill or of an output, not a violation by the board's
 content, so `check` exits 0 and `verdict` writes `report/verdict.json` with `UNVERIFIED` and the
@@ -608,6 +649,16 @@ since every such board is reachable through the CLI by not adding the item or me
   evidence (B-089); a redirect from a redirect hub merges nothing (B-091); near-duplicates of two
   keyframes, or two crops whose areas do not intersect, are not linked (B-098); a failing
   predicate on an untraced envelope is a predicate error (B-093).
+- **I14b** (M4-13) `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT` from a timeline that does not
+  cover every fetch output of the run holding a fetched image never satisfy a gate (they still
+  count for the conflict check; B-099); `AUTHENTIC` is never produced while a cited
+  `irr.firstseen/1` record shows a `NEAR_DUP`-class copy archived more than 24 hours before the
+  `start` of a time claim, or one whose archive lookup failed while the board has a time claim
+  with a value (B-100, ADR-0023 amendment 2); `ORIGIN_TRACED` is never given while an `edited` or
+  whole-subject candidate is `unavailable` or an `edited` candidate was archived no later than
+  the earliest copy, for a video subject, or for a mirrored earliest copy; `LOCAL_EDIT` is never
+  given to a page picture or while a `NEAR_DUP` copy was archived no later than the edited
+  variant (B-138, B-139, B-127, B-137).
 - **I15** Without `C2PA_AI` on a supporting gate item, `ORIGIN_AI`, `META_AI` or `WATERMARK_AI`
   without a supporting gate item of an outside canonical origin that no item carrying one of
   them has never yields `AI_GENERATED` (8.1 step 2).

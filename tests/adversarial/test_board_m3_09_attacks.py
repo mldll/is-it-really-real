@@ -135,7 +135,7 @@ def verdict(run: RunDir) -> VerdictReport:
     board = load_board(run)
     result, tags = check_board(board, run)
     assert not result.violations, [i.message for i in result.violations]
-    return derive_verdict(board, tags, result.predicate_errors)
+    return derive_verdict(board, tags, result.predicate_errors, result.run_facts)
 
 
 def meta_ai(run: RunDir, strength: float) -> None:
@@ -244,7 +244,10 @@ def test_a_redirect_hub_merges_two_independent_sites(run: RunDir) -> None:
         merge(run, "domain:t.co", "domain:b-site.com", second, "/result/items/0")
     result, tags = check_board(load_board(run), run)
     assert [i.code for i in result.violations] == ["MERGE_UNSUPPORTED"]  # the earlier merge
-    assert derive_verdict(load_board(run), tags, result.predicate_errors).verdict != "AUTHENTIC"
+    assert (
+        derive_verdict(load_board(run), tags, result.predicate_errors, result.run_facts).verdict
+        != "AUTHENTIC"
+    )
 
 
 def test_a_quote_of_invisible_hangul_fillers_meets_the_letter_minimum(run: RunDir) -> None:

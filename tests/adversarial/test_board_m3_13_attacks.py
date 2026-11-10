@@ -10,10 +10,13 @@ lowest ID; (4) no `LOCAL_EDIT` while a near-duplicate candidate is `unavailable`
 Each docstring names the rule under attack. A strict `xfail` is an attack the rules as written
 allow but that defeats the stated purpose of an ADR-0018 decision; its reason names it as an
 `[ARCH]` question for the maintainer. Every other test is an attack that failed ("Holds.").
+The three B-138 questions were decided in ADR-0023 section 3 and pass since M4-13, rewritten to
+the decided expectation.
 
-Known and not re-reported: B-096, B-098, B-099, the `EARLIER_COPY` part of B-100, and an image
-file cited directly (`pages/images/...`) keeping the image host's origin and kind label
-(ADR-0018 consequences, decided in M4-00).
+Known and not re-reported: B-096, B-098, B-099 and the `EARLIER_COPY` part of B-100 (decided in
+ADR-0023, fixed in M4-11 and M4-13; `tests/test_board_timeline.py`), and an image file cited
+directly (`pages/images/...`) keeping the image host's origin and kind label (ADR-0018
+consequences, decided in M4-00).
 
 Fetch outputs are recorded as `fetch.py` writes them (with the installed statement-rules hash),
 match records are written by `match.py` and firstseen records by `firstseen.py` against an
@@ -90,16 +93,6 @@ def credited_copy(media: MediaFixtures) -> tuple[str, Path, str, list[Any]]:
 # --- [ARCH] questions (strict xfail) ------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-138: "
-    "ADR-0018 decision 4 applies 'a failed lookup is not no capture' to LOCAL_EDIT "
-    "only: ORIGIN_TRACED is still given while a copy whose date would withhold it is "
-    "unavailable (an edited variant: the later-edit guard of decision 2 reads only dated edited "
-    "candidates; a whole copy: it may be the earliest copy, here one labelled as AI), so a CDX "
-    "outage, a rate limit or an --offline cache miss on that one URL releases AUTHENTIC; "
-    "option: no ORIGIN_TRACED while an edited or a whole-copy candidate is unavailable",
-)
 @pytest.mark.parametrize("hidden", ["edited", "ai-labelled"])
 def test_origin_traced_waits_for_every_lookup_that_could_withhold_it(
     tmp_path: Path, media: MediaFixtures, hidden: str
@@ -129,24 +122,14 @@ def test_origin_traced_waits_for_every_lookup_that_could_withhold_it(
     statuses = {c["image_url"]: c["archive_status"] for c in doc["result"]["candidates"]}
     assert statuses[cdn(name)] == "unavailable"
     assert doc["result"]["wayback"] == "availability_only"
-    assert tags_at(run, rel, "/result/earliest", "H:authentic") == {C.ORIGIN_TRACED}
+    assert doc["result"]["earliest"]["image_url"] == cdn("a.jpg")
+    # B-138 a (ADR-0023 section 3.2): the failed lookup withholds ORIGIN_TRACED
+    assert tags_at(run, rel, "/result/earliest", "H:authentic") == frozenset()
     add(run, target="H:authentic", file=rel, pointer="/result/earliest")
     support_context(run, "C1")
     assert verdict(run).verdict != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-138: "
-    "ADR-0018 decision 2 withholds ORIGIN_TRACED when the record shows a later "
-    "edit but reuses the LOCAL_EDIT test 'no NEAR_DUP candidate archived earlier': a "
-    "near_duplicate (edits undetectable) or a crop that does not cover the subject, copies "
-    "that ADR-0016 section 2 says cannot speak for the whole subject, archived before the "
-    "edited variant switch the guard off, so ORIGIN_TRACED and AUTHENTIC come from an earliest "
-    "copy archived 8 years after the edit; what rightly withholds LOCAL_EDIT releases "
-    "ORIGIN_TRACED; option: no ORIGIN_TRACED when an edited candidate was archived no later "
-    "than the earliest copy",
-)
 @pytest.mark.parametrize("early", ["near_duplicate", "partial-crop"])
 def test_a_copy_that_cannot_be_the_earliest_does_not_switch_off_the_later_edit_guard(
     tmp_path: Path, media: MediaFixtures, early: str
@@ -172,23 +155,13 @@ def test_a_copy_that_cannot_be_the_earliest_does_not_switch_off_the_later_edit_g
         assert (row["class"], row["covers_subject"]) == ("crop", False)
     assert doc["result"]["earliest"]["image_url"] == cdn("a.jpg")  # archived after the edit
     assert C.LOCAL_EDIT not in tags_at(run, rel, at(doc, "e.jpg"), "H:manipulated")
-    assert tags_at(run, rel, "/result/earliest", "H:authentic") == {C.ORIGIN_TRACED}
+    # B-138 b (ADR-0023 section 3.3): an edited variant archived before the earliest copy
+    assert tags_at(run, rel, "/result/earliest", "H:authentic") == frozenset()
     add(run, target="H:authentic", file=rel, pointer="/result/earliest")
     support_context(run, "C1")
     assert verdict(run).verdict != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-138: "
-    "ADR-0018 decision 3 treats copies archived in the same second as of unknown "
-    "order (no earliest copy), but the LOCAL_EDIT row needs a strictly earlier archived_at to "
-    "withhold the tag: an edited variant archived in the same second as the only unedited "
-    "copy (both shown side by side on a fact-check page, say) gives LOCAL_EDIT and "
-    "MANIPULATED, the board settling the tie against the subject; option: a NEAR_DUP copy "
-    "archived no later than the edited variant withholds LOCAL_EDIT (the decision 2 guard "
-    "already counts the tie as a later edit and withholds ORIGIN_TRACED)",
-)
 def test_an_edited_variant_tied_with_a_copy_gives_no_local_edit(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -202,7 +175,8 @@ def test_an_edited_variant_tied_with_a_copy_gives_no_local_edit(
     _, rel, doc = timeline(run, copies, FakeArchive(), {"a.jpg": same, "e.jpg": same})
     assert doc["result"]["earliest"]["image_url"] == cdn("a.jpg")
     assert tags_at(run, rel, "/result/earliest", "H:authentic") == frozenset()
-    assert C.LOCAL_EDIT in tags_at(run, rel, at(doc, "e.jpg"), "H:manipulated")
+    # B-138 c (ADR-0023 section 3.4): a copy archived in the same second withholds LOCAL_EDIT
+    assert C.LOCAL_EDIT not in tags_at(run, rel, at(doc, "e.jpg"), "H:manipulated")
     add(run, target="H:manipulated", file=rel, pointer=at(doc, "e.jpg"))
     assert verdict(run).verdict != "MANIPULATED"
 
@@ -255,8 +229,10 @@ def _random_timeline(rng: random.Random) -> list[TimelineCandidate]:
         cands.append(TimelineCandidate.model_validate(candidate(
             f"M{n}", cls, rng.choice(["2019-01-01T00:00:00Z", "2019-01-01T00:00:01Z", None]),
             covers_subject=cls != "crop" or rng.random() < 0.5,
-            page_url=rng.choice(["https://a-site.com/p", "https://b-site.org/p", None]),
-            image_url=rng.choice(["https://a-site.com/x.jpg", "https://cdn.example/x.jpg"]),
+            page_url=rng.choice(["https://a-site.com/p", "http://a-site.com/p",
+                                 "https://a-site.com:443/p", "https://b-site.org/p", None]),
+            image_url=rng.choice(["https://a-site.com/x.jpg", "http://a-site.com:80/x.jpg",
+                                  "https://cdn.example/x.jpg"]),
             attributions=rng.choice([[], [CREDIT]]), ai_statements=rng.choice([[], [AI]]),
         )))  # fmt: skip
     return sorted(cands, key=lambda c: (c.archived_at or "~", int(c.id[1:])))
@@ -265,10 +241,11 @@ def _random_timeline(rng: random.Random) -> list[TimelineCandidate]:
 def test_firstseen_and_the_predicate_agree_on_every_tie() -> None:
     """Holds. ADR-0018 decision 3 (`firstseen.earliest` and the predicate's recomputation must
     agree, else `/result/earliest` is a predicate error): for 3,000 random timelines (two
-    times, pages, image URLs, credits and AI statements; every class; crops covering or not;
-    copies listed twice), the earliest copy `firstseen.py` would write passes the predicate's
-    check after a JSON round trip, and `tie()` is true exactly when eligible copies exist but
-    no earliest copy is written."""
+    times; pages and image URLs, also in `http` spellings and with default ports, B-107;
+    credits and AI statements; every class; crops covering or not; copies listed twice), the
+    earliest copy `firstseen.py` would write passes the predicate's check after a JSON round
+    trip, and `tie()` is true exactly when eligible copies exist but no earliest copy is
+    written."""
     rng = random.Random(1318)
     ties = 0
     for _ in range(3000):

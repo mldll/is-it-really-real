@@ -369,7 +369,7 @@ def test_a_predicate_error_on_a_watermark_item_holds_the_verdict(run: RunDir) ->
     add(run, kind="computed", family="watermark", strength=20.0, target="H:ai_generated",
         file=tagged(run, "out/w.json", "WATERMARK_AI"))  # fmt: skip
     result, tags = check_board(load_board(run), run)
-    report = derive_verdict(load_board(run), tags, predicate_errors=result.predicate_errors)
+    report = derive_verdict(load_board(run), tags, result.predicate_errors, result.run_facts)
     assert (report.verdict, report.confidence) == ("UNVERIFIED", "none")
     assert any(n.startswith("predicate error: E1") for n in report.notes)
 
