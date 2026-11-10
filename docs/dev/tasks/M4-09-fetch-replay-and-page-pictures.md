@@ -1,6 +1,6 @@
 # M4-09: `fetch.py`: robots answers in the replay cache, lazy-loaded page pictures
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-00
 - Read first: `irr_common/robots.py`, `irr_common/http.py` (`_request`, what is cached),
@@ -96,4 +96,16 @@ offline run.
 
 ## Outcome
 
+- `irr_common/http.py`: `get(..., cache_client_errors=False)`; when true every 4xx answer is
+  cached for `ttl_s` and a persistent 429 is returned (after the usual retries) and cached
+  instead of raised. `irr_common/robots.py` is the only caller that passes it.
+- `irr_common/visible_text.py`: `PageFacts.srcset_images` (largest candidate per `srcset`, HTML
+  parsing rules, linear time) and `lazy_images`; `fetch.py` `page_image_urls` joins them after
+  `<img src>`. `K` unchanged. ADR-0020 (Updated line), `docs/DATA-SOURCES.md` updated.
+- Deviation: a persistent 429 on `robots.txt` was "disallow all" before; it is now "no rules"
+  as AC1 states (maintainer's choice, see Decisions).
+
 ## Follow-ups
+
+- None blocking. Reviewer notes taken: the density pattern, the `<base>` test and the cache-key
+  note in `get` are in this PR.
