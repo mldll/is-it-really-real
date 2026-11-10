@@ -15,8 +15,9 @@ Origin merges get the file checks too. Warnings (exit 0) point at boards that ca
 verdict. Two rules over the run that no predicate sees (I9; ADR-0023 sections 3.1 and 3.8) are
 computed here, where the run is held: an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT`
 comes from an `irr.firstseen/1` record that does not cover every fetch output of the run is the
-warning `PARTIAL_TIMELINE` (B-099), and the dated near-duplicate copies of every cited record are
-collected (B-100); `CheckResult.run_facts` passes both to `derive_verdict`.
+warning `PARTIAL_TIMELINE` (B-099), and the dated (or failed-lookup) near-duplicate copies of
+every cited record are collected (B-100); `CheckResult.run_facts` passes both to
+`derive_verdict`.
 
 A board without violations cites files that are unchanged and still meet the intake rules. It
 says nothing about whether the evidence is right; the verdict follows from the rules
@@ -161,7 +162,7 @@ class CheckResult(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     issues: list[CheckIssue]
-    # B-100: the dated near-duplicate copies of every cited irr.firstseen/1 record (additive).
+    # B-100: the dated or unavailable near-duplicate copies of every cited firstseen record.
     timeline_copies: list[TimelineCopy] = Field(default_factory=list)
 
     @property
@@ -185,7 +186,7 @@ class CheckResult(BaseModel):
     @property
     def run_facts(self) -> RunFacts:
         """The run facts `derive_verdict` takes (ADR-0023 section 3): the items with a
-        `PARTIAL_TIMELINE` warning and the cited timelines' dated copies."""
+        `PARTIAL_TIMELINE` warning and the cited timelines' dated and failed-lookup copies."""
         partial = frozenset(
             i.evidence_id
             for i in self.issues
@@ -215,7 +216,7 @@ def _check_evidence(
     item: Evidence, board: Board, run: RunDir
 ) -> tuple[list[CheckIssue], frozenset[GateTag], list[TimelineCopy]]:
     """The file rules for one item, its tags recomputed from the verified bytes, and, for a
-    cited `irr.firstseen/1` record, its dated near-duplicate copies (B-100).
+    cited `irr.firstseen/1` record, its dated or failed-lookup near-duplicate copies (B-100).
 
     The tags and copies are empty when the file is missing, outside the run or changed: then
     nothing about its content can be trusted.
@@ -336,7 +337,7 @@ def _check_evidence(
                         "PREDICATE_ERROR",
                         eid,
                         f"{eid}: {item.file} is an irr.firstseen/1 record that does not "
-                        "validate: its dated copies are unknown (EVIDENCE-RULES 8.3 step 5)",
+                        "validate: its copies are unknown (EVIDENCE-RULES 8.3 step 5)",
                     )
                 )
     stored = frozenset(item.gate_tags)
@@ -371,7 +372,8 @@ def _timeline_copies(canonical: str, result: FirstseenResult) -> list[TimelineCo
     return [
         TimelineCopy(file=canonical, candidate=c.id, archived_at=c.archived_at)
         for c in result.candidates
-        if c.cls in NEAR_DUP_CLASSES and c.archived_at is not None
+        if c.cls in NEAR_DUP_CLASSES
+        and (c.archived_at is not None or c.archive_status == "unavailable")
     ]
 
 

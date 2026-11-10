@@ -151,6 +151,12 @@ Origins and merges (M4-11), matching (M4-12), B-137's other two parts (strict xf
   timestamps must be real calendar times (`firstseen_model.UtcTimestamp`; `2009-02-30` crashed
   `check` before). `tie_url` works on the string, with no URL parser, so an empty `?` or `#`, a
   tab or a newline is kept (only scheme and an exact default port change).
+- **The audit's two `[ARCH]` questions, decided by the maintainer on 2026-11-10** (ADR-0023
+  "Amendment"): `fetch.py` never replaces a recorded fetch output (`fetch.fetch_out_path`:
+  `-2`, `-3` suffixes, `--out` onto one exit 4); a failed lookup of a `NEAR_DUP`-class row of a
+  cited timeline withholds `AUTHENTIC` beside a time claim with a value (`TimelineCopy` with
+  `archived_at` None, `board_rules._earlier_copies_shown`). The three smaller readings (with a
+  body, fail closed, the `firstseen.py` rules hash) were kept as recommended.
 - **`test_an_equal_archive_time_is_not_earlier`** (M3-06) asserted the tie rule ADR-0023 section
   3.4 reverses; renamed `test_an_equal_archive_time_withholds_local_edit` with the decided
   expectation.
@@ -162,25 +168,14 @@ copies, `CheckResult.run_facts`), `irr_common/outputs.py` (`uncovered_fetch_outp
 closed) and `irr_common/board_rules.py` (`RunFacts`; partial tags conflict-only; B-100 withholds
 `AUTHENTIC`); predicate guards in `irr_common/gates/firstseen.py`, the shared `tie_url` and real
 timestamps in `irr_common/firstseen_model.py`; `match.py` reads every recorded fetch output by
-default. Tests: `tests/test_board_timeline.py`, `tests/adversarial/test_board_m4_13_attacks.py`;
-the six strict xfails of AC1 pass. Deviation: `firstseen.py` compares the rules hash only across
-its candidates' fetch outputs (Decisions).
+default, and `fetch.py` never replaces a recorded fetch output (ADR-0023 amendment). Tests:
+`tests/test_board_timeline.py`, `tests/adversarial/test_board_m4_13_attacks.py`,
+`tests/test_fetch.py`; the six strict xfails of AC1 and the audit's two `[ARCH]` questions
+pass. Deviation: `firstseen.py` compares the rules hash only across its candidates' fetch
+outputs (Decisions).
 
 ## Follow-ups
 
-- [ARCH] (audit) A fetch output re-written to the same path after the older copy went offline
-  (`fetch.py` with the same URL list once the picture answers 404) no longer holds a fetched
-  image, so a subset timeline covers the run again, although `pages/images/` still holds the
-  picture; should coverage read every fetch path ever recorded, or every fetched image file?
-  Strict xfail `test_destroying_the_older_fetch_output_makes_a_subset_timeline_count
-  [refetched-offline]` - by: M4-99 (maintainer decision).
-- [ARCH] (audit) B-100 reads only dated copies and B-138 a waits only for `edited` or
-  whole-subject candidates: a `near_duplicate` or partial crop whose lookup failed may be older
-  than the claim, yet the timeline gives a counting `ORIGIN_TRACED` and `AUTHENTIC`; should an
-  `unavailable` `NEAR_DUP`-class candidate of a cited timeline withhold `AUTHENTIC` while the
-  board has a time claim with a value? Strict xfail
-  `test_a_failed_lookup_of_a_near_duplicate_hides_an_older_copy_from_b100` - by: M4-99
-  (maintainer decision).
 - (audit) Usability: a run needing more than `MAX_MATCH_CANDIDATES` (or
   `MAX_TIMELINE_CANDIDATES`) must split `match.py` calls, and every split timeline is then
   partial for good; `match.py` without `--fetch` exits 2 as soon as one recorded fetch output

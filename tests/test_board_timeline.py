@@ -659,3 +659,70 @@ def test_a_video_earlier_copy_still_gives_out_of_context(gate_run: RunDir) -> No
     assert not result.violations, [i.message for i in result.violations]
     report = derive_verdict(board, found, result.predicate_errors, result.run_facts)
     assert report.verdict == "OUT_OF_CONTEXT"
+
+
+# --- B-100: failed archive lookups (ADR-0023 section 3.8 as amended, M4-13) ----------------------
+
+FAILED = TimelineCopy(file="timeline/t.json", candidate="M2", archived_at=None)
+OLDER = TimelineCopy(file="timeline/t.json", candidate="M3", archived_at="2019-01-01T00:00:00Z")
+LATER = TimelineCopy(file="timeline/t.json", candidate="M4", archived_at="2026-03-01T10:00:00Z")
+TIME_2026 = {"start": "2026-03-01T00:00:00Z", "end": "2026-03-01T23:59:59Z"}
+
+
+@pytest.mark.parametrize(
+    ("claims", "copies", "note"),
+    [
+        ([("time", TIME_2026)], (FAILED,), "the lookup of candidate M2"),
+        ([("time", TIME_2026)], (FAILED, LATER), "the lookup of candidate M2"),
+        ([("time", TIME_2026)], (FAILED, OLDER), "shows candidate M3 archived"),  # date first
+        ([("time", TIME_2026)], (LATER,), None),
+        ([("event", None)], (FAILED,), None),  # no time claim with a value: nothing to contradict
+        ([("time", None)], (FAILED,), None),
+    ],
+    ids=[
+        "failed",
+        "failed-and-later",
+        "failed-and-older",
+        "later-only",
+        "event-only",
+        "time-without-value",
+    ],
+)
+def test_a_failed_lookup_withholds_authentic_only_beside_a_time_claim(
+    claims: list[tuple[str, Any]], copies: tuple[TimelineCopy, ...], note: str | None
+) -> None:
+    """Maintainer decision 2026-11-10 (Q2, Fix A): an `unavailable` `NEAR_DUP`-class row of a
+    cited timeline withholds `AUTHENTIC` while the board has a time claim with a value; a dated
+    older copy is named first; without such a claim nothing is held."""
+    from irr_common.board_rules import _earlier_copies_shown, _View
+
+    board = _board(claims)
+    view = _View(evidence=(), tags={}, canon={}, scores={}, ratios={},
+                 claims={c.id: c for c in board.claims})  # fmt: skip
+    notes = _earlier_copies_shown(view, copies)
+    if note is None:
+        assert notes == []
+    else:
+        assert len(notes) == 1
+        assert note in notes[0]
+
+
+@pytest.mark.parametrize(
+    ("status", "collected"), [("unavailable", True), ("none", False), ("digest_mismatch", False)]
+)
+def test_only_a_failed_lookup_is_collected(gate_run: RunDir, status: str, collected: bool) -> None:
+    """`check` collects undated `NEAR_DUP`-class rows only when their lookup failed: `none` (never
+    archived) and `digest_mismatch` (other bytes archived) are answers, not failures."""
+    from irr_common.board_evidence import EvidenceSpec, add_evidence
+
+    record = rec(cand("M1", "recompressed", T11, attributions=[CREDIT]),
+                 cand("M2", "near_duplicate", None, archive_status=status))  # fmt: skip
+    rel = f"timeline/lookup-{status}.json"
+    write_test_output(gate_run, rel, record, schema=SCHEMA)
+    spec = EvidenceSpec(target="H:authentic", direction="supports", kind="computed",
+                        strength=20.0, file=rel, pointer="/result/earliest", family="firstseen",
+                        why="The credited earliest copy.")  # fmt: skip
+    board, _ = add_evidence(load_board(gate_run), gate_run, spec)
+    result, _ = check_board(board, gate_run)
+    failed = [c for c in result.timeline_copies if c.file == rel and c.archived_at is None]
+    assert bool(failed) == collected

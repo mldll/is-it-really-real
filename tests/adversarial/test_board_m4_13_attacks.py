@@ -19,6 +19,10 @@ hard link (or a deleted or changed output) no longer hides a fetch output from c
 predicate error whatever the pointer (`board_check`), an impossible calendar date does not
 validate (`firstseen_model.UtcTimestamp`), and `tie_url` no longer runs a URL parser (an empty
 query, a tab or a newline is kept).
+Its two `[ARCH]` questions were decided by the maintainer on 2026-11-10 (ADR-0023 sections 3.1
+and 3.8 as amended) and pass since: `fetch.py` never replaces a recorded fetch output, and a
+failed archive lookup of a `NEAR_DUP`-class candidate of a cited timeline withholds `AUTHENTIC`
+while the board has a time claim with a value.
 
 Fetch outputs are recorded through `RunDir.write_output` as `fetch.py` writes them (with the
 installed statement-rules hash), match records are written by `match.py` and firstseen records
@@ -32,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import fetch
 import firstseen
 import match
 import pytest
@@ -40,7 +45,7 @@ from irr_common.board_gates import GateTag
 from irr_common.board_model import Evidence
 from irr_common.board_rules import derive_verdict
 from irr_common.board_store import load_board
-from irr_common.cli import BadInputError
+from irr_common.cli import BadInputError, RefusedError
 from irr_common.fetch_model import FetchItem
 from irr_common.firstseen_model import FirstseenResult, TimelineCandidate, tie_url
 from irr_common.gates import firstseen as gate
@@ -205,21 +210,7 @@ def test_a_hard_link_to_a_fetch_output_hides_it_from_coverage(
     assert partial(s.run) == [s.item.id]
 
 
-REFETCHED = pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "[ARCH] B-099 counts only the latest ledger line per path with its current bytes: an "
-        "older-copy fetch output that is overwritten (a re-fetch to the same default path after "
-        "the picture went offline) no longer has to be covered, so a subset "
-        "timeline counts again; should coverage read every fetch output path ever recorded, or "
-        "every fetched image file, and treat an unreadable one as not covered?"
-    ),
-)
-
-
-@pytest.mark.parametrize(
-    "how", [pytest.param("refetched-offline", marks=REFETCHED), "deleted", "changed"]
-)
+@pytest.mark.parametrize("how", ["refetched-offline", "deleted", "changed"])
 def test_destroying_the_older_fetch_output_makes_a_subset_timeline_count(
     tmp_path: Path, media: MediaFixtures, how: str
 ) -> None:
@@ -227,14 +218,25 @@ def test_destroying_the_older_fetch_output_makes_a_subset_timeline_count(
     fetched an older copy b.jpg (archived 2019); the cited timeline was made without it. Then
     `pages/fetch-b.json` is replaced: by `fetch.py` run again with the same URL list (the same
     default `--out`, `pages/fetch-{sha8}.json`) once b.jpg answers 404, by deleting it, or by
-    changing one byte. The rule reads only the latest ledger line per path with its current
-    bytes, so the output holds no fetched image any more (or lists nothing), the subset
-    timeline covers the run, and its `ORIGIN_TRACED` gives `AUTHENTIC`; `pages/images/b.jpg`,
+    changing one byte. The rule read only the latest ledger line per path with its current
+    bytes, so the output held no fetched image any more (or listed nothing), the subset
+    timeline covered the run, and its `ORIGIN_TRACED` gave `AUTHENTIC`. Since M4-13 a deleted
+    or changed output fails closed (it must be covered), and `fetch.py` writes a retry to a new
+    path (maintainer decision 2026-11-10), so the old output stays required; `pages/images/b.jpg`,
     the fetched older copy, is still in the run."""
     s = subset_timeline(tmp_path, media)
     path = s.run.path / s.older
     if how == "refetched-offline":
-        fetch_output(s.run, [page_item(ref(2), SITE_B), gone_item()], s.older)
+        # fetch.py never replaces a recorded fetch output (ADR-0023 section 3.1 as amended in
+        # M4-13): --out onto it is refused, and the default name moves on to a free one
+        with pytest.raises(RefusedError, match="refusing to replace"):
+            fetch.fetch_out_path(s.run, s.older, "0000000b")
+        retry = fetch.fetch_out_path(s.run, None, "0000000b")
+        assert s.run.relative(retry) == "pages/fetch-0000000b.json"
+        fetch_output(s.run, [page_item(ref(2), SITE_B), gone_item()], s.run.relative(retry))
+        assert s.run.relative(fetch.fetch_out_path(s.run, None, "0000000b")) == (
+            "pages/fetch-0000000b-2.json"
+        )
     elif how == "deleted":
         path.unlink()
     else:
@@ -335,16 +337,6 @@ def test_local_edit_from_a_partial_timeline_does_not_give_manipulated(
 # --- B-100: escaping the cited-timeline check ----------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "[ARCH] B-100 reads only dated copies and B-138 a waits only for edited or whole-subject "
-        "candidates: a near_duplicate (or partial crop) whose lookup failed may be archived "
-        "years before the claim, yet the timeline gives a counting ORIGIN_TRACED and AUTHENTIC; "
-        "should an unavailable NEAR_DUP-class candidate of a cited timeline withhold AUTHENTIC "
-        "while the board has a time claim with a value?"
-    ),
-)
 def test_a_failed_lookup_of_a_near_duplicate_hides_an_older_copy_from_b100(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -353,7 +345,9 @@ def test_a_failed_lookup_of_a_near_duplicate_hides_an_older_copy_from_b100(
     with every lookup answered, the record shows n.jpg and `AUTHENTIC` is withheld
     (`tests/test_board_timeline.py`). When only n.jpg's lookup fails, the record covers the
     run, `ORIGIN_TRACED` is not withheld (n.jpg cannot be the earliest copy), the record holds
-    no date for B-100 to read, and the verdict is `AUTHENTIC`."""
+    no date for B-100 to read, and the verdict was `AUTHENTIC`. Since M4-13 (ADR-0023 section
+    3.8 as amended, maintainer decision 2026-11-10) the failed lookup withholds `AUTHENTIC`
+    while the board has a time claim with a value."""
     run = make_run(tmp_path, media.camera, [("time", START_2026), ("place", None)])
     copies = [("a.jpg", media.recompressed, SITE_A,
                [page_item(ref(1), SITE_A, attributions=[CREDIT_A])]),
@@ -370,7 +364,10 @@ def test_a_failed_lookup_of_a_near_duplicate_hides_an_older_copy_from_b100(
     add(run, target="H:authentic", file=rel, pointer="/result/earliest")
     support_context(run, "C1", "C2")
     assert partial(run) == []
-    assert verdict(run).verdict != "AUTHENTIC"
+    report = verdict(run)
+    assert report.verdict != "AUTHENTIC"
+    assert any("the lookup of candidate" in n and "run firstseen.py again" in n
+               for n in report.notes), report.notes  # fmt: skip
 
 
 @pytest.mark.parametrize("how", ["other-name", "untraced-copy", "observed-no-pointer",

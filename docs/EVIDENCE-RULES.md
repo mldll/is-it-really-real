@@ -428,7 +428,10 @@ must be listed with the bytes of its ledger line); an output with page items onl
 news page, say), or an intact one of another run, need not be listed. Otherwise the item keeps its tags for
 the conflict check, `check` warns `PARTIAL_TIMELINE` (section 9), and the verdict lists them as
 `not counted:` "from <file>, a timeline that does not cover every fetch output of the run".
-A record made before a later fetch, or from a `--fetch` subset, stops counting until `match.py`
+`fetch.py` never replaces a recorded fetch output (a repeated call writes
+`pages/fetch-<sha8>-2.json`, `-3`, ...; an `--out` onto one is refused), so what an earlier call
+fetched stays required (ADR-0023 amendment 1). A record made before a later fetch, or from a
+`--fetch` subset, stops counting until `match.py`
 (which reads every recorded fetch output by default) and `firstseen.py` are re-run and the new
 record is cited. `NEAR_DUP` and `EARLIER_COPY` are unaffected: a subset can hide an earlier
 copy, never invent one. This is a board rule over the run's ledger, outside the predicates
@@ -510,7 +513,12 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    secondary finding, and a note names the record, the candidate and the claim (`missing:
    AUTHENTIC needs no cited timeline showing a copy archived more than 24 hours before a time
    claim: the cited timeline <file> shows candidate <id> archived <time>, before C<n>; cite it
-   against C<n>`; one per claim, the earliest such copy). A cited `irr.firstseen/1` record that
+   against C<n>`; one per claim, the earliest such copy). It is withheld as well while such a
+   record holds a `NEAR_DUP`-class candidate whose archive lookup failed (`archive_status:
+   unavailable`) and the board has a time claim with a value: its date could be such a copy
+   (`... the lookup of candidate <id> in the cited timeline <file> failed, so it may be a copy
+   archived before C<n>; run firstseen.py again and cite the new record`; ADR-0023 amendment 2);
+   `none` and `digest_mismatch` are answers and hold nothing. A cited `irr.firstseen/1` record that
    does not validate, at any pointer or none, is a predicate error (step 0): its copies are
    unknown, never none. A verdict-time board check (ADR-0023
    section 3.8, B-100): it adds no evidence and only lowers a verdict; cited against the claim,
@@ -645,7 +653,8 @@ since every such board is reachable through the CLI by not adding the item or me
   cover every fetch output of the run holding a fetched image never satisfy a gate (they still
   count for the conflict check; B-099); `AUTHENTIC` is never produced while a cited
   `irr.firstseen/1` record shows a `NEAR_DUP`-class copy archived more than 24 hours before the
-  `start` of a time claim (B-100); `ORIGIN_TRACED` is never given while an `edited` or
+  `start` of a time claim, or one whose archive lookup failed while the board has a time claim
+  with a value (B-100, ADR-0023 amendment 2); `ORIGIN_TRACED` is never given while an `edited` or
   whole-subject candidate is `unavailable` or an `edited` candidate was archived no later than
   the earliest copy, for a video subject, or for a mirrored earliest copy; `LOCAL_EDIT` is never
   given to a page picture or while a `NEAR_DUP` copy was archived no later than the edited

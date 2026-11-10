@@ -455,15 +455,18 @@ TIMELINE_TAGS = frozenset({GateTag.ORIGIN_TRACED, GateTag.ORIGIN_AI, GateTag.LOC
 
 
 class TimelineCopy(BaseModel):
-    """One dated copy of a cited `irr.firstseen/1` record (B-100): candidate `candidate` of
-    `file`, of a `NEAR_DUP` class, archived at `archived_at` (RFC 3339 UTC). It says the archive
-    held those bytes then, not that anyone cited the copy."""
+    """One copy of a cited `irr.firstseen/1` record that B-100 reads: candidate `candidate` of
+    `file`, of a `NEAR_DUP` class, archived at `archived_at` (RFC 3339 UTC), or with
+    `archived_at` None when its archive lookup failed (`archive_status: unavailable`; ADR-0023
+    section 3.8 as amended in M4-13). A date says the archive held those bytes then; a failed
+    lookup says nothing about when, which is why it holds `AUTHENTIC`, not that anyone cited
+    the copy."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     file: str
     candidate: str
-    archived_at: UtcTimestamp
+    archived_at: UtcTimestamp | None
 
 
 @dataclass(frozen=True)
@@ -476,7 +479,8 @@ class RunFacts:
     of the run (warning `PARTIAL_TIMELINE`); their `ORIGIN_TRACED`, `ORIGIN_AI` and
     `LOCAL_EDIT` count for the conflict check only (B-099). `timeline_copies`: the dated
     `NEAR_DUP`-class candidates of every `irr.firstseen/1` record cited by an item of the board
-    (B-100). The default is a run without either.
+    (B-100), and those whose archive lookup failed (`archived_at` None). The default is a run
+    without either.
     """
 
     partial_timelines: frozenset[str] = frozenset()
@@ -905,19 +909,28 @@ def _utc(value: str) -> datetime:
 
 
 def _earlier_copies_shown(view: _View, copies: Iterable[TimelineCopy]) -> list[str]:
-    """B-100 (ADR-0023 section 3.8): for each time claim with a value, the earliest copy of a
-    cited timeline archived more than 24 hours before the claim's `start` (`EARLIER_COPY`'s
-    margin), as a `missing:` note that withholds `AUTHENTIC`; empty when none is. Whether any
-    item cites that copy against the claim does not matter: the cited timeline shows it."""
+    """B-100 (ADR-0023 section 3.8, amended in M4-13): for each time claim with a value, a
+    `missing:` note that withholds `AUTHENTIC` naming the earliest copy of a cited timeline
+    archived more than 24 hours before the claim's `start` (`EARLIER_COPY`'s margin), or, when
+    there is none, the first copy whose archive lookup failed (its date could be such a copy:
+    a failed lookup is not "no capture", ADR-0018); empty when neither is. Whether any item
+    cites that copy does not matter: the cited timeline shows it."""
     notes: list[str] = []
-    ordered = sorted(copies, key=lambda c: (c.archived_at, c.file, int(c.candidate[1:])))
+    dated = sorted(
+        (c for c in copies if c.archived_at is not None),
+        key=lambda c: (c.archived_at or "", c.file, int(c.candidate[1:])),
+    )
+    failed = sorted(
+        (c for c in copies if c.archived_at is None),
+        key=lambda c: (c.file, int(c.candidate[1:])),
+    )
     for claim in view.claims.values():
         if claim.kind != "time" or not isinstance(claim.value, TimeValue):
             continue
         start = claim.value.start
         # Written as a difference: `start - 24 h` overflows for a claim in year 1.
         older = next(
-            (c for c in ordered if start - _utc(c.archived_at) > EARLIER_COPY_MARGIN), None
+            (c for c in dated if start - _utc(c.archived_at or "") > EARLIER_COPY_MARGIN), None
         )
         if older is not None:
             notes.append(
@@ -925,6 +938,14 @@ def _earlier_copies_shown(view: _View, copies: Iterable[TimelineCopy]) -> list[s
                 f"hours before a time claim: the cited timeline {older.file} shows candidate "
                 f"{older.candidate} archived {older.archived_at}, before {claim.id}; cite it "
                 f"against {claim.id}"
+            )
+        elif failed:
+            first = failed[0]
+            notes.append(
+                "missing: AUTHENTIC needs every archive lookup of a cited timeline answered while "
+                f"a time claim has a value: the lookup of candidate {first.candidate} in the "
+                f"cited timeline {first.file} failed, so it may be a copy archived before "
+                f"{claim.id}; run firstseen.py again and cite the new record"
             )
     return notes
 
@@ -1040,9 +1061,10 @@ def derive_verdict(
     the `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT` of an item in `facts.partial_timelines`
     count for the conflict check only, with a `not counted:` note (B-099); and step 5
     (`AUTHENTIC`) is withheld while a copy in `facts.timeline_copies` was archived more than 24
-    hours before the `start` of a time claim with a value: the verdict is `UNVERIFIED`, the
-    integrity status a secondary finding, and a `missing:` note names the record, the candidate
-    and the claim (B-100). Both only remove or lower a verdict.
+    hours before the `start` of a time claim with a value, or (with such a claim) its archive
+    lookup failed: the verdict is `UNVERIFIED`, the integrity status a secondary finding, and a
+    `missing:` note names the record, the candidate and the claim (B-100). Both only remove or
+    lower a verdict.
     """
     target_scores = score_targets(board)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))

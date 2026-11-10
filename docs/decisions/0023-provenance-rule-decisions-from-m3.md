@@ -5,6 +5,7 @@
   every item as recommended, B-134 with the measured option)
 - Date: 2026-11-06
 - Task: M4-10 (implemented by M4-11, M4-12 and M4-13)
+- Amended: maintainer, 2026-11-10 (M4-13 audit; sections 3.1 and 3.8, "Amendment" below)
 - Amends: ADR-0015 sections 3-5 (derived origins, merges), ADR-0016 sections 1-3 (classes, the
   earliest copy, the provenance tags), ADR-0018 decisions 1-4, ADR-0020 section 3 (the
   `LOCAL_EDIT` risk of page pictures)
@@ -164,6 +165,40 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    consecutive keyframes (scene, first or fill) lie more than 5 s apart, a frame at the middle
    of the gap is added, up to `--max-frames`; the perceptual-hash deduplication runs after. The
    M3-08 pan video (35.6 s, 5 scenes, 4 keyframes covering 2) would get about 8 frames.
+
+### Amendment (2026-11-10, M4-13)
+
+The M4-13 adversarial audit found two ways around sections 3.1 and 3.8 that the text allowed;
+the maintainer decided both (Fix A of each, as recommended) and kept the three smaller readings
+of section 3.1 below.
+
+1. **A recorded fetch output is never replaced (section 3.1).** Use case: the agent retries
+   `fetch.py` with the same candidate list after some downloads failed; meanwhile the older copy
+   answers 404. The default output name follows the URL list, so the retry overwrote the first
+   output, the older copy's item became `http_error`, and every timeline, also one made honestly
+   without `--fetch`, lost it while its picture stayed in `pages/images/` (`AUTHENTIC` instead of
+   `UNVERIFIED`). Decision: `fetch.py` writes a repeated call to `pages/fetch-<sha8>-2.json`
+   (then `-3`, ...) and refuses an `--out` naming a path the ledger records as a fetch output
+   (exit 4), so the earlier output stays recorded and required. Alternatives not taken: require
+   every fetched picture file to be compared (one dead link makes a run `UNVERIFIED` for good);
+   read every ledger line ever written (the old bytes are gone, so any overwrite poisons the
+   run).
+2. **A failed lookup of a near-duplicate holds `AUTHENTIC` (section 3.8).** Use case: the
+   credited copy is archived after the claimed time; a blurred repost (`near_duplicate`)
+   archived years earlier gets `unavailable` (CDX outage, rate limit, offline cache miss). B-138
+   a waits only for candidates that could be the earliest copy or an edit, and B-100 read only
+   dated copies, so a network failure gave `AUTHENTIC`. Decision: `AUTHENTIC` is also withheld
+   while a cited `irr.firstseen/1` record holds a `NEAR_DUP`-class candidate whose lookup failed
+   and the board has a time claim with a value (a note names the record and the candidate: run
+   `firstseen.py` again). `none` and `digest_mismatch` are answers and do not hold it. Alternative
+   not taken: widen B-138 a to every `NEAR_DUP` class (also blocks event-only boards, and lets a
+   cited timeline with a failed lookup pass beside a signed capture).
+3. **Readings of section 3.1 kept.** An image item must be `fetched` with a body to need
+   covering (what `match.py` compares); a recorded fetch output that cannot be read as recorded
+   (missing, changed, reached through a link, malformed) must be covered (fails closed); an
+   intact output of another run need not be. `firstseen.py` compares the statement-rules hash
+   only across the fetch outputs its candidates come from, since page-only outputs are now
+   `match.py` inputs.
 
 ## Consequences
 

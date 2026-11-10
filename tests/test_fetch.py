@@ -721,3 +721,31 @@ def test_base_href_is_not_read_for_any_picture_address(run: RunDir, tmp_path: Pa
         "https://example.org/a/w.jpg",
         "https://example.org/a/d.jpg",
     ]
+
+
+def test_a_repeated_fetch_never_replaces_a_recorded_fetch_output(
+    run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    """ADR-0023 section 3.1 as amended in M4-13 (maintainer decision 2026-11-10): a retry with
+    the same URL list writes `pages/fetch-<sha8>-2.json`, leaving the first output (and the
+    picture it fetched, now answering 404) recorded for `match.py` and the board; `--out` onto a
+    recorded fetch output is refused (exit 4), also once the file was deleted."""
+    url = "https://img.example.org/old.jpg"
+    first, first_path = do_fetch(run, Site({url: image_response(jpeg())}).client(tmp_path), [url])
+    assert item_for(first, url).outcome == "fetched"
+    assert run.relative(first_path).startswith("pages/fetch-")
+    gone = Site({url: httpx.Response(404, content=b"gone")})
+    second, second_path = do_fetch(run, gone.client(tmp_path / "c2"), [url])
+    assert item_for(second, url).outcome == "http_error"
+    assert run.relative(second_path) == run.relative(first_path).removesuffix(".json") + "-2.json"
+    assert recorded_output(run, run.relative(first_path), sha256_file(first_path),
+                           "irr.fetch/1") is not None  # fmt: skip
+    _, third_path = do_fetch(run, gone.client(tmp_path / "c3"), [url])
+    assert third_path.name.endswith("-3.json")
+    argv = ["--run", str(run.path), "--offline", "--url", url, "--out", run.relative(first_path)]
+    code, _, err = cli(fetch.main, argv, capsys)
+    assert code == 4
+    assert "refusing to replace the recorded fetch output" in err
+    first_path.unlink()
+    code, _, err = cli(fetch.main, argv, capsys)
+    assert code == 4

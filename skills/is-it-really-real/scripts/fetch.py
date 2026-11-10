@@ -38,6 +38,10 @@ evidence that the page does not exist. A page picture is a picture the page name
 page carries the file, not that it is the picture the engine matched, nor that it shows the
 subject (`match.py` decides that by pixels).
 
+A recorded fetch output is never replaced: a call repeated with the same URL list writes
+`pages/fetch-<sha8>-2.json` (then `-3`, ...), so what an earlier call fetched stays in the run for
+`match.py` and the board (ADR-0023 section 3.1 as amended in M4-13).
+
 Example:
     uv run scripts/fetch.py --run irr-runs/20260101T000000Z-1a2b3c4d \\
         --candidates search/revsearch-google-lens-1a2b3c4d.json --top 10
@@ -102,7 +106,7 @@ from irr_common.http import (
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text
 from irr_common.media import MAX_IMAGE_PIXELS, sniff_media_type
 from irr_common.origin import domain_origin
-from irr_common.outputs import recorded_output
+from irr_common.outputs import FETCH_SCHEMA, latest_records, recorded_output
 from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
@@ -829,6 +833,37 @@ def make_client(run: RunDir, offline: bool) -> HttpClient:
     return HttpClient(cache, offline=offline or None, max_bytes=MAX_IMAGE_BYTES)
 
 
+def fetch_out_path(run: RunDir, out: str | None, sha8: str) -> Path:
+    """Where this call writes its envelope; a recorded `irr.fetch/1` output is never replaced
+    (ADR-0023 section 3.1 as amended in M4-13). A retry with the same URL list would otherwise
+    overwrite the earlier output, and an older copy fetched then (now answering 404, say) would
+    drop out of every timeline while its picture stays in the run.
+
+    Default: `pages/fetch-<sha8>.json`, else the first of `pages/fetch-<sha8>-2.json`, `-3`, ...
+    that is neither a file nor a path in the output ledger. An `--out` naming a path the ledger
+    records as an `irr.fetch/1` output (existing or deleted) is refused (RefusedError, exit 4).
+    """
+    latest = latest_records(run)
+    if out is not None:
+        path = run.output_path(out)
+        record = latest.get(run.relative(path))
+        if record is not None and record.schema_ == FETCH_SCHEMA:
+            raise RefusedError(
+                f"refusing to replace the recorded fetch output {run.relative(path)}",
+                hint="write it to a new --out path, or leave --out out for a fresh default name",
+            )
+        return path
+    number = 1
+    while True:
+        name = DEFAULT_OUT.format(sha8=sha8)
+        if number > 1:
+            name = name.removesuffix(".json") + f"-{number}.json"
+        path = run.output_path(name)
+        if not path.exists() and run.relative(path) not in latest:
+            return path
+        number += 1
+
+
 def run_fetch(
     run: RunDir,
     requests: list[Request],
@@ -852,7 +887,7 @@ def run_fetch(
         raise BadInputError(f"at most {MAX_URLS} URLs per call, got {len(urls)}")
     lines = [*urls, *([f"page-pictures={page_pictures}"] if page_pictures is not None else [])]
     sha8 = sha256_bytes("\n".join(lines).encode("utf-8"))[:8]
-    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=sha8))
+    out_path = fetch_out_path(run, out, sha8)
     ai_rules, credit_rules, rules_sha = load_rules()
     fetcher = Fetcher(
         run=run,
@@ -941,7 +976,9 @@ def build_parser() -> argparse.ArgumentParser:
             "names; it says this page carries the file, not that it is the picture the engine "
             "matched. Exit codes: 2 bad arguments, --page-pictures outside 0-8, or a "
             "candidates file that is not a recorded irr.revsearch/1 output; 3 offline with no "
-            "recorded response for any URL; 4 an --out path outside the rules."
+            "recorded response for any URL; 4 an --out path outside the rules or naming a "
+            "recorded fetch output (a recorded fetch output is never replaced: a repeated call "
+            "writes pages/fetch-<sha8>-2.json, -3, ...)."
         ),
     )
     add_run_arguments(parser, out_default=None)
