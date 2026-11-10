@@ -74,6 +74,10 @@ offline run.
   then raised UnavailableError, so a persistent 429 on `robots.txt` was "disallow all" and
   uncached. With `cache_client_errors=True` a 429 is still retried (backoff, `Retry-After`)
   and the last answer is returned and cached instead of raised. Other callers keep raising.
+  The maintainer chose this reading on 2026-11-10 (option A of three: A, 429 is "no rules"
+  cached 24 h, per RFC 9309; B, 429 is "disallow all" uncached, as before and as Google
+  reads it; C, 429 is "disallow all" cached for 1 h so replays match), accepting that a host
+  answering 429 is not asked again for 24 h.
 - **Where the addresses live.** `PageFacts` keeps `images` (`<img src>`) and gains
   `srcset_images` and `lazy_images`, each in document order and as written; `page_image_urls`
   joins them in the spec's order. Lazy attributes are read per element in the order
