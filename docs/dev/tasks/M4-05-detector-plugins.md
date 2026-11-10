@@ -1,6 +1,6 @@
 # M4-05: Optional detector plugin interface (capped, off by default)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-04
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md` (section 7),
@@ -118,6 +118,67 @@ calibrating plugin scores (M4-06 measures one plugin if the maintainer picks one
 
 ## Decisions
 
+- **Manifest copies in the run.** A manifest usually lives outside the run, and `InputRef`
+  paths are run-relative, so each manifest's bytes are copied to
+  `aigen/plugin-input/manifest-<sha8>.json` and the record's `inputs` and `params.detectors`
+  name the copies (as `revsearch.py` copies an imported result list). The manifest's own path is
+  not recorded (it may hold a home directory name). Under `aigen/plugin-input/`, `--out` cannot
+  overwrite them, and a `detector` item citing one takes origin `subject` and target
+  `H:ai_generated`, like the picture copies.
+- **The picture copy** is decoded as displayed (`open_image`, EXIF orientation applied), RGB at
+  full size, transparency on white, as `reencode_without_metadata` does; a detector is trained
+  on upright pictures. `png_without_metadata` uses PNG compression level 6, no metadata chunks.
+- **Manifest `name`:** the spec's "lowercase letters, digits and `-`" is read as words joined
+  by single hyphens (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, as rule ids are): no leading, trailing or
+  doubled `-`; the family `ai-detector:<name>` then always matches the board's `FAMILY_RE`.
+- **Limits not in the spec:** at most 8 `--detector` manifests (exit 2; SCRIPT-CONTRACT
+  section 9); `argv` 2-64 elements of 1-4096 characters without NUL, `{image}` not the program;
+  manifest `version` 1-40 of `[A-Za-z0-9._+-]` starting with a letter or digit; `network` must
+  be the JSON boolean (`0` is refused); `timeout_s` a whole number (strict).
+- **Plugin output:** the object may hold only `score`, `label` and `version` (another key is
+  "another shape", `failed`); `version` has the same 40-character bound as `label`; both are
+  stored as untrusted text with hidden characters removed (empty afterwards: not stored). A
+  failure reason never quotes what the plugin printed. A program that cannot start after it was
+  found (`OSError`) is `failed` ("could not start"), not exit 3.
+- **Order of checks:** all manifests (exit 2), then all programs (exit 3), before OpenCV, the
+  subject and anything is written. `--out` may not name `aigen/detectors-<sha8>.json` (exit 4).
+- **Writing order:** the `irr.aigen/1` record first (unchanged, `params` still only `file`),
+  then the copies, the plugin runs and the `irr.detectors/1` record.
+- **AC6, typed origin on the copy:** the board (M4-07) refuses a typed origin on a file under
+  `aigen/plugin-input/` (`ORIGIN_MISMATCH`) rather than replacing it; without `--origin` the
+  item takes `subject`. The test checks both.
+
 ## Outcome
 
+`aigen.py --detector MANIFEST` (repeatable, at most 8) runs local plugins described in
+`irr.detector-plugin/1` manifests on metadata-free PNG copies (`irr_common/media.py`
+`png_without_metadata`) and writes `aigen/detectors-<sha8>.json` (`irr.detectors/1`); the runner is
+`irr_common/detectors.py`, the models are in `irr_common/aigen_model.py`, the board declarations in
+`irr_common/gates/detectors.py`, the plugin guide in `references/detector-plugins.md`. Deviation:
+manifests are copied into the run (`aigen/plugin-input/manifest-<sha8>.json`) so the record's
+inputs are run-relative; tests in `tests/test_detectors.py` and
+`tests/adversarial/test_detectors_m4_05_attacks.py` (the evidence audit: holds).
+
 ## Follow-ups
+
+Non-blocking findings of the review, not done here:
+
+- The plugin inherits the whole environment, including service API keys (`IRR_*_API_KEY`); a
+  minimal environment for plugins would lower what a plugin could leak. A plugin can also
+  rewrite the shared PNG copy that the next plugin reads (its sha256 is taken before any plugin
+  runs); one copy per plugin, or re-hashing after each run, would show it - by: any.
+- `--out aigen/detectors-<another subject's sha8>.json` is not refused (only the current
+  subject's name is) - by: any (with B-154, `--out` rules in `RunDir.output_path`).
+- [ARCH] Evidence audit: `observed` and `inferred` items citing a file under
+  `aigen/plugin-input/` (a picture copy or a manifest copy) are accepted for any target (origin
+  `agent`, cap 3 or 2, never gates; the same items may already cite `input/`). Decide whether
+  B-157's target rule for `irr.aigen/1` extends to that directory - by: M4-99 (backlog).
+- Evidence audit: one plugin reading can count in two `subject` groups, through the record
+  (`irr.aigen/1` group) and through `input/<subject>` cited with `ai-detector:<name>`
+  (`irr.intake/1` group, EVIDENCE-RULES section 5 table): ln 5 at most, within the cap - by: any.
+- Evidence audit: a `detector` item may name another plugin's family than the result at its
+  pointer, or cite a `failed` result; same group and score, but the stored family can misname
+  the plugin. A board check that the family matches the result's `family` and its `status` is
+  `ok` would need a predicate-like reader for `irr.detectors/1` - by: M6-00.
+- No overall deadline over all plugins and keyframes (64 keyframes x 8 plugins x 600 s at
+  most); the guide states the per-picture timeout - by: M4-06 if real plugins prove slow.

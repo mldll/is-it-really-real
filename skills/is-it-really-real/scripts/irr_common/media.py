@@ -350,3 +350,29 @@ def reencode_without_metadata(
     buffer = io.BytesIO()
     clean.save(buffer, "JPEG", quality=quality)
     return buffer.getvalue()
+
+
+PNG_COMPRESS_LEVEL = 6
+
+
+def png_without_metadata(image: Image.Image) -> bytes:
+    """PNG bytes (RGB, full size) of `image`, with no metadata at all.
+
+    The copy a detector plugin reads (ADR-0021 section 7), the lossless counterpart of
+    `reencode_without_metadata`: the pixels are copied into a new image, so no EXIF, XMP, ICC
+    profile, text chunk or C2PA manifest of the source travels with it, and the PNG holds only
+    its image chunks. Transparent pixels are composited on white; the size is kept.
+    Deterministic for a given image and Pillow build. The copy is what the plugin measured, not
+    the subject: its pixels equal the subject's (as RGB), its bytes do not.
+    """
+    if image.has_transparency_data:
+        rgba = image.convert("RGBA")
+        white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        rgb = Image.alpha_composite(white, rgba).convert("RGB")
+    else:
+        rgb = image.convert("RGB")
+    clean = Image.new("RGB", rgb.size)
+    clean.paste(rgb)
+    buffer = io.BytesIO()
+    clean.save(buffer, "PNG", optimize=False, compress_level=PNG_COMPRESS_LEVEL)
+    return buffer.getvalue()

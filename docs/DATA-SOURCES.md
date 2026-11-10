@@ -52,12 +52,12 @@ requires `--allow-upload` for API mode (also for a URL-only request) and then se
 re-encoded without metadata, never the subject file; manual mode only prints search links
 (ADR-0014). The skill instructs the agent to ask the person before allowing uploads.
 
-## Models (optional, downloaded on first use)
+## Models (optional)
 
 | Model | Used by | Purpose | Notes |
 |---|---|---|---|
 | CLIP or DINOv2 image embeddings | `match.py` (optional re-ranking) | semantic similarity for heavily edited copies | Hugging Face download; not required for core matching |
-| AI-image detectors | `aigen.py --detector` plugins (M4-05, optional) | AI-generation signal | none bundled or downloaded by the skill (ADR-0021 section 7): a plugin is a local command the person installs and describes in an `irr.detector-plugin/1` manifest; **local only**: the manifest's `network` must be `false` (online detection services are parked, `docs/dev/IDEAS.md` I-014); its output is `detector` kind (`ai-detector:<name>`, cap 3, aggregate ln 5) that only supports `H:ai_generated`; false-positive rates of a plugin the maintainer picks are measured in M4-06; parked: a bundled detector (I-012) |
+| AI-image detectors | `aigen.py --detector` plugins (M4-05, optional, off by default) | AI-generation signal | none bundled, downloaded or recommended by the skill (ADR-0021 section 7): a plugin is the person's own local command, installed by them and described in an `irr.detector-plugin/1` manifest (`references/detector-plugins.md`), run on a metadata-free PNG copy of each picture with a timeout and no shell; the skill makes no request for it and cannot see what it does; **local only**: the manifest's `network` must be `false` (online detection services are parked, `docs/dev/IDEAS.md` I-014); its output is `detector` kind (`ai-detector:<name>`, cap 3, aggregate ln 5) that only supports `H:ai_generated`; false-positive rates of a plugin the maintainer picks are measured in M4-06; parked: a bundled detector (I-012) |
 
 Model domains for cloud sessions: `huggingface.co`, `cdn-lfs.huggingface.co`, `*.hf.co`.
 

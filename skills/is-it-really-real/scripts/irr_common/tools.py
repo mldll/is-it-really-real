@@ -1,10 +1,11 @@
-"""Running system tools (exiftool, ffmpeg, ffprobe): bounded subprocesses and install hints.
+"""Running system tools (exiftool, ffmpeg, ffprobe) and detector plugins: bounded subprocesses
+and install hints.
 
 `run_tool` runs an argument list (never a shell) with a timeout and a limit on the output it
 keeps, and kills the process (its whole group on POSIX) when either is exceeded.
 `install_hint` gives the install command for a tool on the current platform (ADR-0006).
-`doctor.py`, `irr_common.metadata` and `keyframes.py` use these helpers, so every tool call has
-the same limits.
+`doctor.py`, `irr_common.metadata`, `keyframes.py` and `irr_common.detectors` (M4-05) use these
+helpers, so every tool call has the same limits.
 
 A successful run means the tool exited and its output fit the limit; it does not mean the
 output is correct or that the tool understood the file.

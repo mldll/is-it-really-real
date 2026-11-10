@@ -30,8 +30,21 @@ anyone can embed the same payload in any picture with the open encoder. No water
 nothing about whether the picture is real: recompression, resizing and most generators leave
 none. Thresholds are provisional (measured in M4-06).
 
+Detector plugins (task M4-05; ADR-0021 section 7), off by default: each `--detector MANIFEST`
+names a detector the person installed (`references/detector-plugins.md`; nothing is bundled or
+downloaded, and a manifest with `network: true` is refused). Every manifest is checked and every
+program found before anything runs; each plugin then runs once per picture on a metadata-free
+PNG copy under `aigen/plugin-input/`, and its score is written to
+`aigen/detectors-<sha8>.json` (`irr.detectors/1`, whatever `--out` says). A plugin that fails
+(exit code, timeout, output of another shape) gets `status: "failed"`; the script still exits
+0. A score is capped `detector` evidence (family `ai-detector:<name>`, cap 3, aggregate ln 5)
+for `H:ai_generated` only, never a gate; a low score says nothing about whether the picture is
+real.
+
 Example:
     uv run scripts/aigen.py --run irr-runs/20260101T000000Z-1a2b3c4d
+    uv run scripts/aigen.py --run irr-runs/20260101T000000Z-1a2b3c4d \
+        --detector ~/detectors/example-detector.json
 """
 
 import argparse
@@ -43,11 +56,14 @@ import irr_common
 import numpy as np
 from irr_common import envelope
 from irr_common.aigen_model import (
+    DETECTOR_NOTE,
+    DETECTORS_SCHEMA,
     NOTE,
     SCHEMA,
     AigenPicture,
     AigenResult,
     AigenTools,
+    DetectorsResult,
     WatermarkCheck,
     WatermarkRule,
     load_rules,
@@ -61,6 +77,7 @@ from irr_common.cli import (
     print_summary,
     run_main,
 )
+from irr_common.detectors import load_plugins, run_detectors, write_manifest_copies
 from irr_common.envelope import Envelope, InputRef
 from irr_common.media import open_image_stored
 from irr_common.pictures import Picture, choose_subject, intake_record, subject_pictures
@@ -68,6 +85,7 @@ from irr_common.rundir import RunDir
 
 TOOL = "aigen"
 DEFAULT_OUT = "aigen/aigen-{sha8}.json"
+DETECTORS_OUT = "aigen/detectors-{sha8}.json"  # always here; --out may not name it
 RESERVED_DIR = "aigen/plugin-input/"  # copies for detector plugins (M4-05); --out may not go there
 OPENCV_HINT = (
     "install OpenCV: `uv run` installs it from the script header; otherwise "
@@ -145,14 +163,31 @@ def tools() -> AigenTools:
 
 def out_path(run: RunDir, out: str | None, ref: InputRef) -> Path:
     path = run.output_path(out or DEFAULT_OUT.format(sha8=ref.sha256[:8]))
-    if run.relative(path).casefold().startswith(RESERVED_DIR):
+    rel = run.relative(path).casefold()
+    if rel.startswith(RESERVED_DIR):
         raise RefusedError(f"--out may not point into {RESERVED_DIR}: {out}")
+    if rel == DETECTORS_OUT.format(sha8=ref.sha256[:8]):
+        raise RefusedError(f"--out may not name the detectors record: {out}")
     return path
 
 
+class Written:
+    """What one `aigen.py` call wrote: the `irr.aigen/1` record and, with detector plugins, the
+    `irr.detectors/1` record."""
+
+    def __init__(
+        self,
+        doc: Envelope[AigenResult],
+        path: Path,
+        detectors: tuple[Envelope[DetectorsResult], Path] | None,
+    ) -> None:
+        self.doc, self.path, self.detectors = doc, path, detectors
+
+
 def run_aigen(
-    run: RunDir, *, file: str | None, out: str | None
-) -> tuple[Envelope[AigenResult], Path]:
+    run: RunDir, *, file: str | None, out: str | None, detectors: list[Path] | None = None
+) -> Written:
+    plugins = load_plugins(detectors or [])  # exit 2 or 3 before anything runs or is written
     wm = _load_watermark()
     ref = choose_subject(run, file)
     path = out_path(run, out, ref)
@@ -172,7 +207,23 @@ def run_aigen(
         result=result,
     )
     run.write_output(path, doc)
-    return doc, path
+    if not plugins:
+        return Written(doc, path, None)
+    manifests = write_manifest_copies(run, plugins)
+    found = run_detectors(run, ref, pictures, plugins)
+    detectors_doc = Envelope[DetectorsResult](
+        schema_=DETECTORS_SCHEMA,
+        tool=TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=[ref, intake_ref, *extra, *manifests],
+        params={"file": ref.path, "detectors": [m.path for m in manifests]},
+        result=found,
+    )
+    detectors_path = run.output_path(DETECTORS_OUT.format(sha8=ref.sha256[:8]))
+    run.write_output(detectors_path, detectors_doc)
+    return Written(doc, path, (detectors_doc, detectors_path))
 
 
 # --- CLI -------------------------------------------------------------------------------------
@@ -206,6 +257,47 @@ def summary_lines(doc: Envelope[AigenResult]) -> list[str]:
     return lines
 
 
+def _score(value: float) -> str:
+    return f"{value:.3g}"
+
+
+def detector_lines(doc: Envelope[DetectorsResult], path: Path) -> list[str]:
+    """One line per plugin (its scores, or its first failure's reason, over all pictures), the
+    note on what a score means, and the line naming the detectors record."""
+    pictures = doc.result.pictures
+    lines = []
+    for j, first in enumerate(pictures[0].detectors):
+        runs = [picture.detectors[j] for picture in pictures]
+        scores = [r.score for r in runs if r.score is not None]
+        failed = [r for r in runs if r.status == "failed"]
+        over = f" on {{}}/{len(runs)} pictures" if len(runs) > 1 else ""
+        parts = []
+        if scores:
+            low, high = min(scores), max(scores)
+            span = _score(low) if low == high else f"{_score(low)}-{_score(high)}"
+            parts.append(f"ok {span}" + over.format(len(scores)))
+        if failed:
+            parts.append(f"failed ({failed[0].reason})" + over.format(len(failed)))
+        lines.append(f"detector {first.name} " + "; ".join(parts))
+    lines.append(f"note: {DETECTOR_NOTE}")
+    lines.append(f"detectors record: {path.as_posix()}")
+    return lines
+
+
+SUMMARY_BUDGET = 24  # lines before `-> <aigen record>` (SCRIPT-CONTRACT section 5)
+
+
+def fit_summary(watermark: list[str], detectors: list[str]) -> list[str]:
+    """The watermark lines and then the detector lines in `SUMMARY_BUDGET` lines: when they do
+    not fit, the first watermark lines are kept with a `...` line, and every detector line
+    (ending with the one naming the detectors record) is kept."""
+    if len(watermark) + len(detectors) <= SUMMARY_BUDGET:
+        return [*watermark, *detectors]
+    keep = max(SUMMARY_BUDGET - len(detectors) - 1, 0)
+    hidden = len(watermark) - keep
+    return [*watermark[:keep], f"... ({hidden} more watermark lines)", *detectors]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aigen.py",
@@ -225,20 +317,39 @@ def build_parser() -> argparse.ArgumentParser:
             "it decides AI_GENERATED only with an outside corroboration. "
             f"{NOTE[0].upper()}{NOTE[1:]}. Limits are provisional. Exit codes: 2 a missing or "
             "unrecorded intake record, a subject it does not list, missing or changed "
-            "keyframes; 3 OpenCV not installed; 4 an --out path outside the rules or under "
-            "aigen/plugin-input/."
+            "keyframes, an invalid or unreadable --detector manifest (also network: true, "
+            "two with one name, more than 8); 3 OpenCV not installed, a detector's command not "
+            "found; 4 an --out path outside the rules, under aigen/plugin-input/ or naming "
+            "the detectors record. "
+            "Detector plugins are off by default: --detector MANIFEST runs a detector the "
+            "person installed (references/detector-plugins.md) on a metadata-free PNG copy of "
+            "each picture and writes its score to aigen/detectors-<sha8>.json "
+            f"(irr.detectors/1). {DETECTOR_NOTE[0].upper()}{DETECTOR_NOTE[1:]}. A plugin that "
+            "fails is recorded as failed; the script still exits 0."
         ),
     )
     add_run_arguments(parser, out_default=None)
     parser.add_argument("--file", metavar="input/NAME", help="subject file (default: the only one)")
+    parser.add_argument(
+        "--detector",
+        metavar="MANIFEST",
+        action="append",
+        type=Path,
+        default=[],
+        help="an irr.detector-plugin/1 manifest of a local detector the person installed "
+        "(repeatable, at most 8; never write one for the person)",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     run = RunDir.open(args.run)
-    doc, path = run_aigen(run, file=args.file, out=args.out)
-    print_summary(summary_lines(doc), path)
+    written = run_aigen(run, file=args.file, out=args.out, detectors=args.detector)
+    lines = summary_lines(written.doc)
+    if written.detectors is not None:
+        lines = fit_summary(lines, detector_lines(*written.detectors))
+    print_summary(lines, written.path)
     return int(ExitCode.OK)
 
 
