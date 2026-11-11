@@ -111,6 +111,10 @@ code: it registers stand-in predicates for `irr.test/1` in its own process, and
 `scripts/dev/ghost_variants.py` is developer tooling too: it measures the parked JPEG-ghost
 redesign (`docs/dev/IDEAS.md` I-016) on given photos for M4-06; `tests/test_ghost_variants.py`
 runs it on the synthetic fixtures. Nothing in `skills/` imports it.
+`scripts/dev/match_variants.py` likewise measures the two parked `match.py` loosenings
+(`docs/dev/IDEAS.md` I-015, ADR-0023 section 4.1) on given picture pairs for M4-06, through the
+`align.Variant` parameters whose defaults are today's rules; `tests/test_match_variants.py`
+checks that its "today" column is `match.py`'s class.
 `tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
 other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a
 warning, so tests of real predicates fail fast; this covers the production `irr.intake/1`

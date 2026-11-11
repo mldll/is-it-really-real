@@ -2,6 +2,7 @@
 
 import hashlib
 import http.server
+import itertools
 import json
 import subprocess
 import threading
@@ -203,9 +204,9 @@ def test_static_video_gets_fill_frames_that_are_dropped_as_duplicates(
     run = make_run(tmp_path, video, capsys)
     calls = _count_extractions(run, "input/static.mp4", capsys)
     result = _result(run)
-    assert calls == 4  # frame 0 and fill frames at 25, 50 and 75 %
+    assert calls == 2  # frame 0 and one fill frame in the middle of the 6 s gap (B-105)
     assert [f.reason for f in result.frames] == ["first"]
-    assert result.dropped_duplicates == 3
+    assert result.dropped_duplicates == 1
     assert result.capped is False
 
 
@@ -220,7 +221,7 @@ def test_black_frames_still_deduplicate(tmp_path: Path, capsys: Any) -> None:
     assert code == 0, err
     result = _result(run)
     assert [f.reason for f in result.frames] == ["first"]
-    assert result.dropped_duplicates == 3
+    assert result.dropped_duplicates == 1
 
 
 @needs_ffmpeg
@@ -240,9 +241,9 @@ def test_slow_fade_keeps_fill_frames(tmp_path: Path, capsys: Any) -> None:
     assert reasons[0] == "first"
     assert "fill" in reasons
     assert "scene" not in reasons
-    assert len(result.frames) + result.dropped_duplicates == 4
+    assert len(result.frames) + result.dropped_duplicates == 2
     fill_times = [f.pts_s for f in result.frames if f.reason == "fill"]
-    assert set(fill_times) <= {1.5, 3.0, 4.5}
+    assert set(fill_times) <= {3.0}
 
 
 @needs_ffmpeg
@@ -254,6 +255,84 @@ def test_short_static_video_gets_no_fill_frames(tmp_path: Path, capsys: Any) -> 
     result = _result(run)
     assert [f.reason for f in result.frames] == ["first"]
     assert result.dropped_duplicates == 0
+
+
+# --- M4-12 AC4: maximum-gap fill (B-105) ----------------------------------------------------
+
+PAN_TILE = (96, 72)  # one area of the panned picture (width, height)
+PAN_AREAS = 5
+PAN_SECONDS = 30
+PAN_FPS = 10
+
+
+def pan_frames() -> tuple[list[Frame], list[float]]:
+    """A wide seeded picture of five distinct areas side by side, panned across over 30 s at
+    10 fps; the window is centred on area i at 3 + 6 i seconds. Returns the frames and those
+    centre times."""
+    w = PAN_TILE[0]
+    wide = np.concatenate([make_scene(500 + 31 * i, PAN_TILE) for i in range(PAN_AREAS)], axis=1)
+    centres = [3.0 + 6.0 * i for i in range(PAN_AREAS)]
+    frames: list[Frame] = []
+    for n in range(PAN_SECONDS * PAN_FPS):
+        t = n / PAN_FPS
+        x = round(min(max(w * (t - 3.0) / 6.0, 0.0), w * (PAN_AREAS - 1)))
+        frames.append(np.ascontiguousarray(wide[:, x : x + w]))
+    return frames, centres
+
+
+@needs_ffmpeg
+def test_a_pan_across_five_areas_is_sampled_in_every_area(tmp_path: Path, capsys: Any) -> None:
+    """AC4: no hard cut, so few or no scene frames; the gap fill puts a keyframe within 3 s of
+    every area's centre, at most `--max-frames` of them."""
+    frames, centres = pan_frames()
+    run = make_run(tmp_path, encode(tmp_path / "pan.mp4", frames, fps=PAN_FPS), capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/pan.mp4")
+    assert code == 0, err
+    result = _result(run)
+    times = [f.pts_s for f in result.frames]
+    assert len(times) <= keyframes.DEFAULT_MAX_FRAMES
+    assert "fill" in [f.reason for f in result.frames]
+    for centre in centres:
+        assert min(abs(t - centre) for t in times) <= 3.0, (centre, times)
+    doc = read_envelope(next(run.path.glob("intake/keyframes/*/keyframes.json")))
+    assert doc["params"]["max_gap_s"] == 5.0
+
+
+@needs_ffmpeg
+def test_a_pan_keeps_at_most_max_frames(tmp_path: Path, capsys: Any) -> None:
+    frames, _ = pan_frames()
+    run = make_run(tmp_path, encode(tmp_path / "pan.mp4", frames, fps=PAN_FPS), capsys)
+    calls = _count_extractions(run, "input/pan.mp4", capsys, "--max-frames", "3")
+    assert calls <= 3 * 3
+    assert len(_result(run).frames) <= 3
+
+
+@needs_ffmpeg
+def test_a_static_minute_keeps_at_most_three_frames(tmp_path: Path, capsys: Any) -> None:
+    """AC4: the fill samples a static 60 s video every 3.75 s; deduplication drops the copies."""
+    video = encode(tmp_path / "still.mp4", [make_scene(9, (64, 48))] * (60 * 5), fps=5)
+    run = make_run(tmp_path, video, capsys)
+    calls = _count_extractions(run, "input/still.mp4", capsys)
+    result = _result(run)
+    assert calls == 16
+    assert len(result.frames) <= 3
+    assert len(result.frames) + result.dropped_duplicates == 16
+
+
+@needs_ffmpeg
+def test_hard_cuts_keep_their_scene_frames_with_the_fill(tmp_path: Path, capsys: Any) -> None:
+    """AC4: three static scenes of 8 s each; the fill frames between the cuts repeat the scene
+    frames and are dropped, the first and both scene frames stay."""
+    scenes = [make_scene(70 + i, (96, 72)) for i in range(3)]
+    frames = [scene for scene in scenes for _ in range(8 * 5)]
+    run = make_run(tmp_path, encode(tmp_path / "cuts.mp4", frames, fps=5), capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/cuts.mp4")
+    assert code == 0, err
+    result = _result(run)
+    assert [f.reason for f in result.frames] == ["first", "scene", "scene"]
+    for frame, boundary in zip(result.frames, (0.0, 8.0, 16.0), strict=True):
+        assert abs(frame.pts_s - boundary) <= 0.2
+    assert result.dropped_duplicates == 3  # fill frames at 4, 12 and 20 s
 
 
 def _result(run: RunDir) -> KeyframesResult:
@@ -463,7 +542,7 @@ def test_envelope_is_recorded_with_the_video_as_input(video_run: RunDir, capsys:
     assert doc["tool"] == "keyframes"
     assert doc["run_id"] == video_run.run_id
     assert doc["inputs"] == [ref.model_dump()]
-    assert doc["params"] == {"dedupe": 4, "max_frames": 10, "scene": 0.25}
+    assert doc["params"] == {"dedupe": 4, "max_frames": 10, "max_gap_s": 5.0, "scene": 0.25}
     assert doc["network"] == {"requests": [], "used": False}
     assert KeyframesResult.model_validate(doc["result"]) == result
     record = latest_records(video_run)[video_run.relative(path)]
@@ -690,29 +769,51 @@ def test_spread_by_time_keeps_first_and_last_and_is_even() -> None:
     assert keyframes.spread_by_time(clustered, 3) == [0, 1, 3]
 
 
-def test_plan_candidates_thins_to_three_times_max_frames_and_adds_fill() -> None:
+def test_plan_candidates_thins_to_three_times_max_frames_and_fills_gaps() -> None:
     times = [i * 0.5 for i in range(50)]
     planned, thinned = keyframes.plan_candidates(times, 25.0, 4)
-    assert len(planned) == 12
+    assert len(planned) == 12  # already more than max_frames: no fill
     assert thinned
     assert planned[0] == keyframes.Candidate(0.0, "first")
     planned, thinned = keyframes.plan_candidates([0.0], 8.0, 40)
-    assert [(c.time_s, c.reason) for c in planned] == [
-        (0.0, "first"),
-        (2.0, "fill"),
-        (4.0, "fill"),
-        (6.0, "fill"),
-    ]
+    assert [(c.time_s, c.reason) for c in planned] == [(0.0, "first"), (4.0, "fill")]
     assert not thinned
     planned, thinned = keyframes.plan_candidates([0.0], 8.0, 1)
-    assert len(planned) == 3
-    assert planned[0].reason == "first"
-    assert thinned
-    assert keyframes.plan_candidates([0.0, 1.0, 2.0], 8.0, 40)[0] == [
+    assert planned == [keyframes.Candidate(0.0, "first")]  # max_frames already planned
+    assert not thinned
+    assert keyframes.plan_candidates([0.0, 1.0, 2.0], 4.0, 40)[0] == [
         keyframes.Candidate(0.0, "first"),
         keyframes.Candidate(1.0, "scene"),
         keyframes.Candidate(2.0, "scene"),
     ]
+
+
+def test_gap_fill_splits_the_widest_gap_until_none_exceeds_five_seconds() -> None:
+    """B-105 (ADR-0023 section 4.6): the gap to the end counts, so a video with only frame 0
+    planned is filled along its whole length; scene frames bound the gaps."""
+    planned, _ = keyframes.plan_candidates([0.0], 30.0, 40)
+    assert [c.time_s for c in planned] == [0.0, 3.75, 7.5, 11.25, 15.0, 18.75, 22.5, 26.25]
+    assert [c.reason for c in planned] == ["first", *["fill"] * 7]
+    planned, _ = keyframes.plan_candidates([0.0, 12.0], 14.0, 40)
+    assert [(c.time_s, c.reason) for c in planned] == [
+        (0.0, "first"), (3.0, "fill"), (6.0, "fill"), (9.0, "fill"), (12.0, "scene"),
+    ]  # fmt: skip
+    planned, _ = keyframes.plan_candidates([0.0], 5.0, 40)
+    assert [c.time_s for c in planned] == [0.0]  # a gap of exactly 5 s is not filled
+    assert len(keyframes.plan_candidates([0.0], 600.0, 40)[0]) == 40  # then the fill stops
+
+
+def test_gap_fill_on_a_long_video_spreads_over_its_length() -> None:
+    planned, _ = keyframes.plan_candidates([0.0], 600.0, 40)
+    times = [c.time_s for c in planned]
+    assert len(times) == 40
+    assert times == sorted(times)
+    edges = [*times, 600.0]
+    assert max(b - a for a, b in itertools.pairwise(edges)) == 18.75
+
+
+def test_the_maximum_gap_is_five_seconds() -> None:
+    assert keyframes.MAX_GAP_S == 5.0
 
 
 def test_parse_scene_output_uses_exact_pts_and_falls_back_to_pts_time() -> None:

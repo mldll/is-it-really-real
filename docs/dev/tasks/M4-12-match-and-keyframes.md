@@ -96,6 +96,58 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
 
 ## Decisions
 
+- **`region_too_large` cannot occur with today's block rule.** A block is flagged only above
+  `3 x median + 8`, so it lies above the median block difference, and at most half the blocks
+  do: the flagged share never exceeds `MAX_REGION` (0.5), and `Comparison.aligned` is false only
+  for an overlap without a valid block. The reason is implemented as the spec defines it (more
+  than 50 % flagged), tested with a constructed comparison, and a property test
+  (`test_the_block_threshold_never_flags_more_than_half`) records the bound. The AC2 "large
+  watermark" fixture (60 % of the frame inverted) gives several regions, so `pixels_differ`
+  (`test_a_large_watermark_has_several_regions_not_one_too_large`). The same bound makes the
+  "more than 50 % flagged" branch of ADR-0016 section 1 (and of `_align_upright`) inert. Whether
+  `region_too_large` should mean something reachable (e.g. the bounding box of several regions)
+  is a question for the maintainer (Follow-ups).
+- An overlap without a whole block to compare gives `not_aligned` (nothing could be laid over and
+  compared); `pixels_differ` also covers several separate regions (aligned, at most half flagged,
+  no single local difference), the only case besides a low PSNR.
+- `safeguard_rejected` is set when the tone-mapped comparison reaches a whole class and either
+  the gain lies outside [0.5, 2.0] ("the tone fit refused") or ORB's support fails ("the spread
+  rule refused"). The out-of-bounds map is computed only to give the reason; its result is never
+  used. The area fallback's dropped refinement is not a safeguard of this kind.
+- Video rows: when every keyframe gives `different`, the row reports the keyframe whose
+  comparison got furthest (its reason latest in the order), so its `keyframe` and `alignment` can
+  differ from before (keyframe 0 by tie-break); classes do not change. `no_keyframe_near` holds
+  when no keyframe is within pHash 8 and dHash 10 (a flat keyframe or candidate has no pHash, so
+  it is never near). A still subject never gets it.
+- `near_threshold` compares the unrounded deciding PSNR with the class floor, the unflagged PSNR
+  with `FALLBACK_PSNR_DB` (28 dB; it adds nothing today since it equals the crop floor and lies
+  2 dB under the others), and one region's area with `MIN_REGION`, all inclusive (`<= 1.5 dB`,
+  `<= 0.002`), symmetric around the limit. `identical` is never marked. The thresholds dict lists
+  `near_psnr_db`, `near_region` and `fallback_psnr_db`.
+- B-135 runs the area-reduced comparison for a plain `edited` only when the relation is a
+  `similarity` below scale 0.75; its `edited` is still never used.
+- Variant (a): the requirement becomes `max(1, min(required, cells with subject detail))` for the
+  outer and the inner grid each; subject detail comes from a separate ORB detection of the
+  subject (`_subject_detail`), only when the variant is on, so today's path is unchanged.
+  Variant (b): pool-adjacent-violators isotonic regression over the 256 candidate levels
+  (unclipped pixels of the valid blocks), interpolated, clipped pixels as bounds as for the
+  linear map; no gain bound; ORB support still required. Its `tone_gain`/`tone_offset` show the
+  linear fit for information only.
+- `match_variants.py` classifies through `match.classify` with an `align` shim whose
+  `align_pair` carries the variant, so its "today" column is `match.py`'s class by construction.
+  The variant (a) fixture is a 30 % textured strip on flat grey, darkened 0.6 (3 cells of
+  detail); its classes are `near_duplicate` today (no pixel class, hashes close) and
+  `recompressed` with (a).
+- Gap fill splits the widest gap first (earliest on a tie), times rounded to 6 decimals; it stops
+  at `max_frames` planned candidates, including scene frames. The old fill (25/50/75 % for fewer
+  than 3 candidates in a video over 3 s) is gone, so a 3-5 s static video gets no fill frame and
+  the M2-05 tests now expect one fill frame for 6 s videos.
+- B-106 count (AC7), from the M3-08 runbook's thresholds and cases tables: of the 5 cited rows
+  with recorded numbers (C1 aljazeera `crop` 32.86 dB, C1's third copy `crop` 29.69 dB, C4's
+  engine copy `resized` 35.6 dB, C5 `crop` 51.85 dB, C6 `crop` 31.76 dB), 1 would carry
+  `near_threshold`: C1's third copy, which is the row that changed class on Linux. C2's tone-
+  fallback crops and C3's engine copies have no recorded PSNR.
+
 ## Outcome
 
 ## Follow-ups

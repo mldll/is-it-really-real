@@ -37,6 +37,22 @@ CLASS_ORDER: tuple[MatchClass, ...] = (
     "different",
     "undecodable",
 )
+# Why a `different` row is not confirmed as the same photo (ADR-0023 section 4.1, B-134), in
+# the order that decides when several apply: the first wins.
+UnmatchedReason = Literal[
+    "no_keyframe_near",
+    "not_aligned",
+    "safeguard_rejected",
+    "region_too_large",
+    "pixels_differ",
+]
+UNMATCHED_ORDER: tuple[UnmatchedReason, ...] = (
+    "no_keyframe_near",
+    "not_aligned",
+    "safeguard_rejected",
+    "region_too_large",
+    "pixels_differ",
+)
 # EVIDENCE-RULES section 7: the classes that count as a near-duplicate of the subject.
 NEAR_DUP_CLASSES: frozenset[str] = frozenset(
     {"identical", "near_duplicate", "resized", "recompressed", "crop"}
@@ -96,6 +112,16 @@ class MatchCandidate(BaseModel):
     an import list. `keyframe` is the index of the keyframe that gave the class (video
     subjects). `phash_distance` is None when either picture is flat.
 
+    `unmatched_reason` (class `different` only) says why the comparison did not confirm the
+    pair: `no_keyframe_near` (video: no keyframe within the near-duplicate hash limits),
+    `not_aligned` (no allowed transform), `safeguard_rejected` (a fallback reached a class the
+    spread rule or the tone fit refused), `region_too_large` (more than 50 % flagged) or
+    `pixels_differ`; it says why this comparison did not confirm the pair, not that the pictures
+    are unrelated. `near_threshold` (pixel classes `recompressed` to `edited` only) says the
+    class was decided within 1.5 dB of its PSNR limit or within 0.2 percentage points of the
+    0.5 % region minimum, where another OpenCV build can decide the other way; it does not say
+    the class is wrong.
+
     `page_origin_basis` is copied from the image's fetch item (ADR-0023 section 2.1, B-096): why
     the row may carry its page's origin; with null, or without a fetched page, the row carries
     the origin of `image_final_url`, the picture's final URL (section 2.3, B-112). Both are null
@@ -120,6 +146,11 @@ class MatchCandidate(BaseModel):
     page_image_index: int | None = None  # a page picture's position in its page's image_urls
     page_origin_basis: PageOriginBasis | None = None
     image_final_url: str | None = None
+    # ADR-0023 sections 4.1 and 4.3 (M4-12): why a `different` row is not confirmed as the same
+    # photo (null for every other class), and whether a pixel class was decided near a limit.
+    # The board reads neither; both are absent (null, false) in records written before M4-12.
+    unmatched_reason: UnmatchedReason | None = None
+    near_threshold: bool = False
 
 
 PageReason = Literal["no_image_urls", "not_requested", "below_floor", "not_fetched"]

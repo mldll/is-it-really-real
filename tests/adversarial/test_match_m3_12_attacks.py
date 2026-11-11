@@ -201,7 +201,8 @@ def test_a_pure_mirror_archived_first_does_not_make_the_subject_manipulated(
     "difference: `edited`, and LOCAL_EDIT once that copy is archived first. Pixels cannot tell "
     "'mirrored' from 'that region edited' here; decide which reading wins (e.g. when a "
     "direct attempt has a local difference, also try the retries and prefer an attempt "
-    "without one, or give no aligned class when two readings disagree)",
+    "without one, or give no aligned class when two readings disagree); "
+    "kept as a strict xfail by ADR-0023 section 4.5, trigger: a real case",
 )
 def test_a_pure_mirror_of_a_symmetric_facade_is_not_edited(tmp_path: Path, capsys: Any) -> None:
     """Attack (ADR-0016 section 1 as amended: an orientation change never gives `edited` by
@@ -264,7 +265,8 @@ def test_a_mirrored_subject_is_not_authentic_through_its_credited_original(
     "same-size or same-aspect candidate without any feature evidence, so the same scenes with "
     "the sun on opposite sides become `recompressed` (mirrored) too, NEAR_DUP and EARLIER_COPY: "
     "OUT_OF_CONTEXT from a different photo. Options: a contrast or texture floor for pixel "
-    "classes, or require ORB inliers before a mirrored (or any) attempt is used",
+    "classes, or require ORB inliers before a mirrored (or any) attempt is used; "
+    "kept as a strict xfail by ADR-0023 section 4.5, trigger: a real case",
 )
 def test_a_different_foggy_scene_with_the_sun_on_the_other_side_is_no_earlier_copy(
     tmp_path: Path, capsys: Any, media: MediaFixtures
@@ -392,14 +394,12 @@ def test_a_turned_or_mirrored_crop_never_covers_the_subject(
     assert cmp.psnr_db >= 28
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="B-106 (M3-12, for M4-00 with the M3-08 margins): on Linux CI (OpenCV 4.14.0.94 "
-    "manylinux build) the 1-degree crop turned 180 degrees and re-encoded at quality 92 flags "
-    "one region of 0.59 % of the overlap, just above MIN_REGION (0.5 %), so this pure turn "
-    "would be `edited`; on native Windows it flags none. Not strict: it passes where the "
-    "margin holds",
-)
+# Parameters whose single region lies near `MIN_REGION`, where OpenCV builds differ: on Linux CI
+# (OpenCV 4.14.0.94 manylinux build) the 1-degree crop turned 180 degrees flags one region of
+# 0.59 % (`edited`), on native Windows none (M3-12, B-106).
+BUILD_VARIANCE = {("crop_rotated", 2, False)}
+
+
 @pytest.mark.parametrize(("quarter_turns", "mirrored"), [(1, False), (2, False), (3, False),
                                                           (0, True), (1, True)])  # fmt: skip
 @pytest.mark.parametrize("which", ["crop", "crop_rotated"])
@@ -407,13 +407,19 @@ def test_a_turned_or_mirrored_crop_has_no_local_difference(
     tmp_path: Path, media: MediaFixtures, quarter_turns: int, mirrored: bool, which: str
 ) -> None:
     """ADR-0016 section 1 as amended: an orientation change is not a local difference. As
-    `match.py` reads it, one region below MIN_REGION is not one either."""
+    `match.py` reads it, one region below MIN_REGION is not one either. On the parameters where
+    OpenCV builds differ (`BUILD_VARIANCE`), a local difference is accepted only when the row is
+    marked `near_threshold` (ADR-0023 section 4.3, B-106: the documented variance)."""
     source = getattr(media, which)
     path = save_jpeg(oriented(decode(source), quarter_turns, mirrored), tmp_path / "k.jpg")
     pair = align.align_pair(grey_of(media.camera), grey_of(path))
     assert pair is not None
     _, cmp = pair
-    assert cmp.regions == 0 or (cmp.regions == 1 and cmp.area < align.MIN_REGION)
+    whole = cmp.regions == 0 or (cmp.regions == 1 and cmp.area < align.MIN_REGION)
+    if (which, quarter_turns, mirrored) in BUILD_VARIANCE and not whole:
+        assert align.near_threshold(*pair), (cmp.regions, cmp.area)
+        return
+    assert whole, (cmp.regions, cmp.area)
 
 
 def test_a_portrait_crop_turned_to_the_subjects_aspect_does_not_cover_it(

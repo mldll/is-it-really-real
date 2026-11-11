@@ -11,16 +11,15 @@ laid over by size alone, ORB must support the geometry.
 
 Each test compares the class with the class before M3-18, computed in the same process with the
 fallbacks switched off (`before`), so the attacks hold on any OpenCV build. A failing test is an
-attack the rules forbid but the code allows; a non-strict `xfail` is a known result kept by the
-amendment, whose reason names it as an `[ARCH]` question for M4-00; a strict `xfail` (raising
+attack the rules forbid but the code allows; a strict `xfail` (raising
 `AssertionError` only; a broken precondition raises `RuntimeError` through `require` and fails
 the test) is a result the rules as written allow but that defeats their stated purpose, its
 reason an `[ARCH]` question for the maintainer; every other test is an attack that failed
 ("Holds.").
 
 Known questions are not re-reported: the M3-12 strict xfails (a mirror of a symmetric facade,
-a mirrored subject traced to its original, a different foggy scene mirrored) and the M3-12
-non-strict xfail of the turned 1-degree crop.
+a mirrored subject traced to its original, a different foggy scene mirrored) and the turned
+1-degree crop near `MIN_REGION` (B-106, marked `near_threshold` since M4-12).
 """
 
 import dataclasses
@@ -236,20 +235,14 @@ def test_a_pure_reduction_is_never_edited_where_it_was_not(
     assert found in (old, *WHOLE), describe(cmp)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="[ARCH] B-135, for M4-00: a pure resampled copy can show one aliasing region and "
-    "is `edited` (margin 0.04 points above `MIN_REGION`, so another OpenCV build may not flag "
-    "it); option: prefer a whole class from the area-reduced comparison over a plain `edited`",
-)
 @pytest.mark.parametrize("quality", [75, 90])
 def test_a_pure_reduction_blurred_and_reduced_three_times_is_not_edited(
     media: MediaFixtures, tmp_path: Path, quality: int
 ) -> None:
-    """Accepted flip side of M3-18 (Interface 2: every pair that gets a pixel class today
-    keeps it): blur 3, factor 3, both files at the same quality. In review it was `edited` on
-    `main` (one region of 0.54 % against `MIN_REGION` 0.5 %) at quality 75 and at 90; the plain
-    comparison is tried first, so it stays `edited`."""
+    """Holds since M4-12 (ADR-0023 section 4.2, B-135): blur 3, factor 3, both files at the
+    same quality. In the M3-18 review it was `edited` on `main` (one aliasing region of 0.54 %
+    against `MIN_REGION` 0.5 %); for a candidate below scale 0.75 a whole class from the
+    area-reduced comparison is now preferred over a plain `edited`."""
     small, big = resampled_pair(media.camera, tmp_path, factor=3.0, blur=3.0, quality=quality)
     found, cmp = pixel_class(small, big)
     assert found != "edited", describe(cmp)

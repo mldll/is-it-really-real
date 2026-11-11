@@ -7,9 +7,12 @@
 Pass 1 asks ffmpeg for the timestamps of frame 0 and of every frame whose scene score is above
 `--scene` (no frame is written). Pass 2 extracts each candidate as a PNG, one ffmpeg call per
 frame, into a temporary directory inside the run. Frames within `--dedupe` pHash bits of an
-earlier kept frame are dropped; at most `--max-frames` are kept, spread evenly by time. A video
-with fewer than 3 candidates that is longer than 3 s also gets frames at 25, 50 and 75 % of its
-duration. The kept PNGs and the `irr.keyframes/1` envelope go to `intake/keyframes/<sha8>/`.
+earlier kept frame are dropped; at most `--max-frames` are kept, spread evenly by time. Fill
+frames close the gaps (ADR-0023 section 4.6): while two consecutive planned frames, or the last
+one and the end of the video, lie more than 5 s apart, a frame in the middle of the widest gap
+is added, up to `--max-frames` planned, so a pan across several scenes without a hard cut is
+sampled along its length. The kept PNGs and the `irr.keyframes/1` envelope go to
+`intake/keyframes/<sha8>/`.
 
 ffprobe and ffmpeg only ever read the subject file itself: the container is sniffed from its
 first bytes (MP4, QuickTime, WebM), the demuxer is forced to match it and the only protocol
@@ -82,9 +85,7 @@ DEFAULT_SCENE = 0.30
 DEFAULT_MAX_FRAMES = 40
 DEFAULT_DEDUPE = 6
 THIN_FACTOR = 3  # pass 2 extracts at most THIN_FACTOR * max_frames frames
-FILL_BELOW = 3  # fewer candidates than this ...
-FILL_MIN_DURATION_S = 3.0  # ... in a video longer than this get fill frames
-FILL_FRACTIONS = (0.25, 0.5, 0.75)
+MAX_GAP_S = 5.0  # ADR-0023 s4.6: fill frames until no gap between planned frames exceeds this
 # Pass 2 seeks this far before a candidate's time, so rounding of the seek position can never
 # skip the candidate frame (frames are much further apart than this).
 SEEK_MARGIN_S = 0.0005
@@ -498,19 +499,42 @@ def plan_candidates(
 ) -> tuple[list[Candidate], bool]:
     """Candidates to extract (time order) and whether any were left out for the limit.
 
-    Scene times are thinned to THIN_FACTOR * max_frames (frame 0 kept); fill frames are added
-    when fewer than FILL_BELOW were found in a video longer than FILL_MIN_DURATION_S, within
-    the same budget.
+    Scene times are thinned to THIN_FACTOR * max_frames (frame 0 kept). Then maximum-gap fill
+    (ADR-0023 section 4.6, B-105): while two consecutive planned times, or the last one and
+    `duration_s`, lie more than MAX_GAP_S apart and fewer than `max_frames` candidates are
+    planned, a fill frame is added in the middle of the widest such gap (the earliest on a tie;
+    times rounded to 6 decimals). Fill frames say where the video was sampled, not that
+    anything changed there; deduplication runs on the extracted frames afterwards.
     """
     budget = THIN_FACTOR * max_frames
     candidates = [Candidate(t, "first" if i == 0 else "scene") for i, t in enumerate(times)]
-    if len(candidates) < FILL_BELOW and duration_s > FILL_MIN_DURATION_S:
-        known = {c.time_s for c in candidates}
-        fill = [round(duration_s * f, 6) for f in FILL_FRACTIONS]
-        candidates += [Candidate(t, "fill") for t in fill if t not in known]
-        candidates.sort(key=lambda c: (c.time_s, c.reason != "first"))
     keep = spread_by_time([c.time_s for c in candidates], budget)
-    return [candidates[i] for i in keep], len(keep) < len(candidates)
+    planned = [candidates[i] for i in keep]
+    thinned = len(keep) < len(candidates)
+    planned += fill_gaps([c.time_s for c in planned], duration_s, max_frames)
+    planned.sort(key=lambda c: (c.time_s, c.reason != "first"))
+    return planned, thinned
+
+
+def fill_gaps(times: list[float], duration_s: float, max_frames: int) -> list[Candidate]:
+    """Fill candidates for the sorted planned `times` (see `plan_candidates`): each in the middle
+    of the widest gap above MAX_GAP_S, the gap from the last time to `duration_s` included,
+    until no gap exceeds it or `max_frames` times are planned."""
+    points = sorted(times)
+    fills: list[Candidate] = []
+    while points and len(points) < max_frames:
+        edges = [*points, max(duration_s, points[-1])]
+        gaps = [(edges[i + 1] - edges[i], -i) for i in range(len(edges) - 1)]
+        width, neg = max(gaps)
+        if width <= MAX_GAP_S:
+            break
+        i = -neg
+        t = round(edges[i] + width / 2, 6)
+        if t <= edges[i]:  # pragma: no cover - a gap above MAX_GAP_S has a distinct middle
+            break
+        points.insert(i + 1, t)
+        fills.append(Candidate(t, "fill"))
+    return fills
 
 
 def dedupe_frames(frames: list[Extracted], distance: int) -> tuple[list[Extracted], int]:
@@ -745,7 +769,7 @@ def extract_keyframes(
         created_at=envelope.utc_now(),
         run_id=run.run_id,
         inputs=[file],
-        params={"scene": scene, "max_frames": max_frames, "dedupe": dedupe},
+        params={"scene": scene, "max_frames": max_frames, "dedupe": dedupe, "max_gap_s": MAX_GAP_S},
         warnings=warnings,
         result=result,
     )
@@ -783,10 +807,11 @@ def build_parser() -> argparse.ArgumentParser:
         prog="keyframes.py",
         description=(
             "Extract a few still frames of a video subject file at scene changes (frame 0, "
-            "frames whose ffmpeg scene score is above --scene, and fill frames at 25/50/75 %% "
-            "of a video with few scene changes), drop near-duplicates by perceptual hash and "
-            "write them as PNGs with an irr.keyframes/1 envelope. Reads MP4, QuickTime and "
-            "WebM files with ffprobe and ffmpeg, which may open only the file itself."
+            "frames whose ffmpeg scene score is above --scene, and fill frames in the middle "
+            "of every gap longer than 5 s, so a pan without a hard cut is sampled too), drop "
+            "near-duplicates by perceptual hash and write them as PNGs with an irr.keyframes/1 "
+            "envelope. Reads MP4, QuickTime and WebM files with ffprobe and ffmpeg, which may "
+            "open only the file itself."
         ),
         epilog=(
             "Keyframes are samples: a scene missing from them was not checked, not found to be "
