@@ -5,6 +5,7 @@ real `intake.py` before `forensics.py` runs, as in a run of the skill.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -1270,7 +1271,8 @@ def test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint(
     with pytest.raises(BadInputError if workers == 1 else IrrError) as caught:
         forensics.analyse_all(ela_run, fxm, subject, sources, ["noise"], {}, workers)
     assert caught.value.code == ExitCode.BAD_INPUT
-    assert "notes/a.png" in caught.value.message
+    # Pillow names the file by its OS path (backslashes, escaped in its repr, on Windows)
+    assert "notes/a.png" in re.sub(r"\\+", "/", caught.value.message)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
