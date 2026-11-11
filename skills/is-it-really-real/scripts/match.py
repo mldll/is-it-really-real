@@ -72,7 +72,6 @@ from irr_common.jsonio import atomic_write_bytes
 from irr_common.match_model import (
     CLASS_ORDER,
     MAX_MATCH_CANDIDATES,
-    UNMATCHED_ORDER,
     Alignment,
     LocalDifference,
     MatchCandidate,
@@ -381,16 +380,22 @@ def overlap_box(
     return (x0, y0, x1 - x0, y1 - y0)
 
 
+# How far a `different` comparison got (higher = closer to a match): a fallback reached a whole
+# class that a safeguard refused, then aligned but the pixels differ, then not laid over at all.
+_CLOSENESS: dict[str, int] = {"not_aligned": 0, "pixels_differ": 1, "safeguard_rejected": 2}
+
+
 def _closeness(outcome: Outcome) -> int:
-    """How far a `different` outcome got: its reason's position in the order (later = closer)."""
-    return UNMATCHED_ORDER.index(outcome.reason) if outcome.reason is not None else 0
+    """How far a `different` outcome got (`_CLOSENESS`; 0 without a reason)."""
+    return _CLOSENESS.get(outcome.reason or "", 0)
 
 
 def best(outcomes: Sequence[Outcome]) -> Outcome:
     """The outcome whose class comes first in ADR-0016's table (earliest keyframe on a tie).
 
     For a video whose every keyframe gives `different`, the keyframe whose comparison got
-    closest (its reason latest in `UNMATCHED_ORDER`) is reported with its reason, and the
+    closest (`_CLOSENESS`: refused by a safeguard, then aligned, then not laid over; the
+    earliest keyframe on a tie) is reported with its reason, and the
     reason is `no_keyframe_near` when no keyframe could be laid over the candidate (every
     keyframe `not_aligned`) and none lies within the near-duplicate hash limits (ADR-0023
     section 4.1 as amended on 2026-11-11, B-134). A keyframe within the hash limits already

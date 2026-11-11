@@ -114,7 +114,8 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
   rule refused"). The out-of-bounds map is computed only to give the reason; its result is never
   used. The area fallback's dropped refinement is not a safeguard of this kind.
 - Video rows: when every keyframe gives `different`, the row reports the keyframe whose
-  comparison got furthest (its reason latest in the order), so its `keyframe` and `alignment` can
+  comparison got furthest (`safeguard_rejected`, then `pixels_differ`, then `not_aligned`; the
+  earliest keyframe on a tie), so its `keyframe` and `alignment` can
   differ from before (keyframe 0 by tie-break); classes do not change. A still subject never
   gets `no_keyframe_near`.
 - `near_threshold` compares the unrounded deciding PSNR with the class floor, the unflagged PSNR

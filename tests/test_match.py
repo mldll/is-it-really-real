@@ -381,7 +381,10 @@ def test_a_video_is_compared_keyframe_by_keyframe(
     last = run.path / frames[-1]["path"]
     copy = tmp_path / "last.jpg"
     Image.open(last).convert("RGB").save(copy, "JPEG", quality=60)
-    items = [image_item(run, copy), image_item(run, media.different, name="other.jpg")]
+    with Image.open(media.different) as img:  # another shape: no keyframe lies over it
+        img.convert("RGB").crop((0, 0, 700, 700)).save(tmp_path / "square.jpg", "JPEG", quality=90)
+    items = [image_item(run, copy), image_item(run, media.different, name="other.jpg"),
+             image_item(run, tmp_path / "square.jpg")]  # fmt: skip
     path = run_match(run, capsys, fetch_output(run, items))
     doc = json.loads(path.read_text(encoding="utf-8"))
     assert run.relative(kf_path) in [i["path"] for i in doc["inputs"]]
@@ -389,8 +392,12 @@ def test_a_video_is_compared_keyframe_by_keyframe(
     assert found["last.jpg"].cls == "recompressed"
     assert found["last.jpg"].keyframe == len(frames) - 1
     assert found["other.jpg"].cls == "different"
-    # B-134: no keyframe lies within the near-duplicate hash limits of the unrelated picture
-    assert found["other.jpg"].unmatched_reason == "no_keyframe_near"
+    # B-134, ADR-0023 amendment of 2026-11-11 (2B): the unrelated picture has the video's aspect
+    # ratio, so keyframes lie over it by size and its pixels differ; the square one lies over
+    # no keyframe
+    assert found["other.jpg"].unmatched_reason == "pixels_differ"
+    assert found["square.jpg"].cls == "different"
+    assert found["square.jpg"].unmatched_reason == "no_keyframe_near"
     assert found["last.jpg"].unmatched_reason is None
 
 
