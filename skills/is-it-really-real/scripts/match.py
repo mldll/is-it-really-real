@@ -48,7 +48,7 @@ import argparse
 import importlib.metadata
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +79,7 @@ from irr_common.match_model import (
     MatchResult,
     PageReason,
     PageWithoutPicture,
+    UnmatchedReason,
 )
 from irr_common.media import open_image, sniff_media_type
 from irr_common.outputs import FETCH_SCHEMA, latest_records, recorded_output
@@ -104,6 +105,8 @@ OPENCV_HINT = (
 # PSNR floors of the pixel classes are in `irr_common.align` (`PSNR_SAME_DB`, `PSNR_CROP_DB`).
 PHASH_MAX = 8  # ADR-0016 s1: `near_duplicate`
 DHASH_MAX = 10  # ADR-0016 s1: `near_duplicate`
+NOT_CONFIRMED = "not confirmed as the same photo"  # what `different` means (ADR-0023 s4.1)
+NEAR_NOTE = "1.5 dB of a PSNR limit or 0.2 points of the 0.5 % region minimum"
 
 
 # --- Inputs ---------------------------------------------------------------------------------
@@ -313,6 +316,17 @@ class Outcome:
     geometry: Any  # align.Geometry | None
     comparison: Any  # align.Comparison | None
     box: tuple[int, int, int, int] | None = None  # the overlap on the subject (x, y, w, h)
+    reason: UnmatchedReason | None = None  # class `different` only (B-134)
+    near_threshold: bool = False  # pixel classes only (B-106)
+
+    @property
+    def hash_close(self) -> bool:
+        """Within the near-duplicate hash limits (a flat picture has no pHash: never)."""
+        return (
+            self.phash_distance is not None
+            and self.phash_distance <= PHASH_MAX
+            and self.dhash_distance <= DHASH_MAX
+        )
 
 
 def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: Any) -> Outcome:
@@ -327,13 +341,18 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
     pair = align.align_pair(picture.grey, grey)
     geo, cmp = pair if pair is not None else (None, None)
     cls: MatchClass | None = None
+    near = False
     if geo is not None and cmp is not None:
         cls = align.pixel_class(geo, cmp)
+        near = cls is not None and bool(align.near_threshold(geo, cmp))
+    reason: UnmatchedReason | None = None
     if cls is None:
         close = p_dist is not None and p_dist <= PHASH_MAX and d_dist <= DHASH_MAX
         cls = "near_duplicate" if close and not flat else "different"
+        if cls == "different":
+            reason = align.unmatched_reason(pair)
     box = overlap_box(geo, picture.grey.shape, grey.shape) if geo is not None else None
-    return Outcome(cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box)
+    return Outcome(cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box, reason, near)
 
 
 def overlap_box(
@@ -361,9 +380,38 @@ def overlap_box(
     return (x0, y0, x1 - x0, y1 - y0)
 
 
+# How far a `different` comparison got (higher = closer to a match): a fallback reached a whole
+# class that a safeguard refused, then aligned but the pixels differ, then not laid over at all.
+_CLOSENESS: dict[str, int] = {"not_aligned": 0, "pixels_differ": 1, "safeguard_rejected": 2}
+
+
+def _closeness(outcome: Outcome) -> int:
+    """How far a `different` outcome got (`_CLOSENESS`; 0 without a reason)."""
+    return _CLOSENESS.get(outcome.reason or "", 0)
+
+
 def best(outcomes: Sequence[Outcome]) -> Outcome:
-    """The outcome whose class comes first in ADR-0016's table (earliest keyframe on a tie)."""
-    return min(outcomes, key=lambda o: (CLASS_ORDER.index(o.cls), o.keyframe or 0))
+    """The outcome whose class comes first in ADR-0016's table (earliest keyframe on a tie).
+
+    For a video whose every keyframe gives `different`, the keyframe whose comparison got
+    closest (`_CLOSENESS`: refused by a safeguard, then aligned, then not laid over; the
+    earliest keyframe on a tie) is reported with its reason, and the
+    reason is `no_keyframe_near` when no keyframe could be laid over the candidate (every
+    keyframe `not_aligned`) and none lies within the near-duplicate hash limits (ADR-0023
+    section 4.1 as amended on 2026-11-11, B-134). A keyframe within the hash limits already
+    makes the row `near_duplicate`, so a `different` row of a video otherwise names why its
+    closest keyframe was not confirmed.
+    """
+    found = min(outcomes, key=lambda o: (CLASS_ORDER.index(o.cls), -_closeness(o), o.keyframe or 0))
+    video = any(o.keyframe is not None for o in outcomes)
+    if (
+        found.cls == "different"
+        and video
+        and all(o.reason == "not_aligned" for o in outcomes)
+        and not any(o.hash_close for o in outcomes)
+    ):
+        return replace(found, reason="no_keyframe_near")
+    return found
 
 
 def _round_db(value: float) -> float | None:
@@ -457,7 +505,7 @@ def compare_candidate(
             alignment=None,
             local_difference=None,
             flat=False,
-        )
+        )  # unmatched_reason null, near_threshold false: never compared
     outcome = cached
     local = None
     if outcome.cls == "edited":
@@ -472,6 +520,8 @@ def compare_candidate(
         alignment=alignment(outcome),
         local_difference=local,
         flat=outcome.flat,
+        unmatched_reason=outcome.reason,
+        near_threshold=outcome.near_threshold,
     )
 
 
@@ -497,9 +547,12 @@ def thresholds(align: Any) -> dict[str, float]:
         "ecc_iterations": float(align.ECC_ITERATIONS),
         "ecc_levels": float(align.ECC_LEVELS),
         "ecc_side": float(align.ECC_SIDE),
+        "fallback_psnr_db": align.FALLBACK_PSNR_DB,
         "flat_energy_ratio": 1e-6,
         "max_region": align.MAX_REGION,
         "max_rotation_deg": align.MAX_ROTATION_DEG,
+        "near_psnr_db": align.NEAR_PSNR_DB,
+        "near_region": align.NEAR_REGION,
         "min_inliers": float(align.MIN_INLIERS),
         "min_overlap": align.MIN_OVERLAP,
         "min_region": align.MIN_REGION,
@@ -619,9 +672,19 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
         where = c.page_url or c.image_url
         extra = f" mask {c.local_difference.mask.path}" if c.local_difference else ""
         index = f" #{c.page_image_index}" if c.page_image_index is not None else ""
-        lines.append(f"{c.id} {c.cls}{index}: {where[:120]}{extra}")
+        label: str = c.cls
+        if c.cls == "different":
+            label = f"different: {NOT_CONFIRMED} ({c.unmatched_reason})"
+        mark = " (near a limit)" if c.near_threshold else ""
+        lines.append(f"{c.id} {label}{mark}{index}: {where[:120]}{extra}")
     if len(result.candidates) > 10:
         lines.append(f"... {len(result.candidates) - 10} more in the envelope")
+    near = sum(1 for c in result.candidates if c.near_threshold)
+    if near:
+        lines.append(
+            f"near a limit: {near} row(s) decided within {NEAR_NOTE}; another OpenCV build can "
+            "decide them the other way"
+        )
     if result.pages_without_picture:
         reasons = ("no_image_urls", "not_requested", "below_floor", "not_fetched")
         by = {r: sum(1 for m in result.pages_without_picture if m.reason == r) for r in reasons}
@@ -647,7 +710,9 @@ def build_parser() -> argparse.ArgumentParser:
             "30 dB PSNR), resized (same aspect ratio), crop (a similarity transform, rotation "
             "up to 2 degrees, at least 20 % overlap), edited (aligned, one region of 0.5-50 % "
             "differs; a mask is written to match/diffs/), near_duplicate (not aligned, but the "
-            "perceptual hashes are close), different, undecodable (the body is not a decodable "
+            "perceptual hashes are close), different (not confirmed as the same photo; "
+            "unmatched_reason says why: no_keyframe_near, not_aligned, safeguard_rejected, "
+            "pixels_differ), undecodable (the body is not a decodable "
             "image). A candidate turned by a quarter turn or mirrored is classed as its upright "
             "copy would be (alignment quarter_turns, mirrored). A pair without a pixel class "
             "is compared again with a much larger candidate reduced by area averaging, and "
@@ -657,9 +722,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "Meaning: a class says how two pictures relate pixel by pixel. edited says the two "
-            "pictures differ in one region, not which one was changed. different does not prove "
-            "the candidate is unrelated (a heavily cropped copy, or one turned by another angle, "
-            "can land there). quarter_turns and mirrored say how a copy lies over the subject, "
+            "pictures differ in one region, not which one was changed. different: not confirmed "
+            "as the same photo (reason); it does not prove the candidate is unrelated (a "
+            "heavily cropped copy, or one turned by another angle, can land there). "
+            "near_threshold true: the class was decided within 1.5 dB of its PSNR limit or 0.2 "
+            "points of the 0.5 % region minimum, where another OpenCV build can decide the "
+            "other way; it does not say the class is wrong, and the board does not read it. "
+            "quarter_turns and mirrored say how a copy lies over the subject, "
             "not which one was turned or mirrored. A pixel class (recompressed, resized, crop, "
             "edited) does not say the copies have the same tones or the same size; tone_gain "
             "and tone_offset say how the candidate's tones were mapped before the comparison. "

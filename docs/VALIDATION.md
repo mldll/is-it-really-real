@@ -138,5 +138,20 @@ individuals.
   lands on a Microsoft product page (B-111).
 - Not run: API mode, the `LOCAL_EDIT` risk on an edited case with a fetchable original (none
   found), the TinEye fixture (B-129, B-139).
+- Accepted limits of matching (ADR-0023 section 4.4, B-136; revisited with M6-05), each a missed
+  copy or a missed edit, never a false copy: a tone-changed copy whose ORB inliers cluster in
+  fewer than 4 cells of the overlap stays unmatched (`safeguard_rejected`); an edit hidden in
+  highlights clipped in a brighter copy is not seen; the contrast-1.3 copy matches with a small
+  margin (3 flagged blocks of 768); a large centre watermark together with corner logos, and a
+  strong wide patterned border, are overlays the ORB support rules do not cover. Since M4-12 a
+  `different` row says why it was not confirmed (`unmatched_reason`) and a row decided near a
+  limit is marked (`near_threshold`; of the M3-08 rows cited with numbers, 1 of 5 would carry it:
+  C1's third copy, `crop` at 29.69 dB through the tone fallback, the row that changed class on
+  Linux). B-135 replaces only an aliasing-sized `edited` (at most 0.7 %), so a change of the
+  finest detail of a much larger copy stays `edited` (ADR-0023 amendment of 2026-11-11).
+- Mirror and low-contrast questions (B-137, other parts): a pure mirror of a picture symmetric
+  left to right classed `edited`, and low-contrast pictures of different scenes reaching 30 dB,
+  stay strict xfails in `tests/adversarial/test_match_m3_12_attacks.py` (ADR-0023 section 4.5;
+  trigger: a real case). Neither was seen in M3-08 or M3-16.
 - Native Windows: offline test suite on the `windows` workflow at milestone close:
   <https://github.com/mldll/is-it-really-real/actions/runs/42126992552> (run 27, green).

@@ -59,6 +59,7 @@ FEATURE_SIDE = 1600  # features are found on copies reduced to this longer side 
 # Class floors of ADR-0016 section 1 (provisional; M3-08 numbers in docs/VALIDATION.md, B-134).
 PSNR_SAME_DB = 30.0  # ADR-0016 s1: `recompressed` and `resized`
 PSNR_CROP_DB = 28.0  # ADR-0016 s1: `crop` and `edited` (over the unflagged blocks)
+FALLBACK_PSNR_DB = 28.0  # below this the cheap relation does not lay the pictures over each other
 # Fallbacks of the comparison (M3-18, ADR-0016 section 1 as amended on 2026-11-03).
 AREA_SCALE_MAX = 0.75  # a similarity candidate is area-reduced when its scale is below this
 TONE_GAIN_MIN = 0.5  # the tone map's gain lies in [0.5, 2.0] (genuine pairs: 0.61-1.02)
@@ -79,10 +80,35 @@ ECC_SIDE = 1024  # ECC runs on copies reduced to this longer side (speed)
 ECC_LEVELS = 3  # ... at 1/4, 1/2 and full scale (coarse to fine: a wider capture range)
 ECC_ITERATIONS = 100  # per level
 ECC_EPS = 1e-6
+# Near a limit (ADR-0023 section 4.3, B-106): a class decided this close to its PSNR limit, or to
+# the region minimum, is marked; OpenCV builds differ by up to 1.3 dB (M3-08). Nothing reads the
+# mark to decide a class or a gate.
+NEAR_PSNR_DB = 1.5
+NEAR_REGION = 0.002  # 0.2 percentage points of the overlap
 
 Relation = Literal["same_size", "scaled", "similarity"]
 PixelClass = Literal["recompressed", "resized", "crop", "edited"]
 Grey = NDArray[np.float32]
+
+
+@dataclass(frozen=True)
+class Variant:
+    """Rule variants for measurement only (ADR-0023 section 4.1, B-134; M4-06 decides whether
+    either is adopted). The defaults are the rules `match.py` uses; `scripts/dev/match_variants.py`
+    sets the others.
+
+    `spread_detail`: the spread rule of `_orb_supports` counts only the grid cells where the
+    subject has detail (at least `SUPPORT_CELL_INLIERS` of its ORB keypoints), so a copy whose
+    overlap is half textureless (black space) is not refused for the cells where no feature can
+    exist. `tone_curve`: the tone-mapped fallback fits a monotone non-decreasing curve
+    (isotonic regression of subject on candidate luminance) instead of one gain and offset, so a
+    rendering with another gamma can be laid over; the gain bounds do not apply to it."""
+
+    spread_detail: bool = False
+    tone_curve: bool = False
+
+
+TODAY = Variant()
 
 _WHOLE_BY_RELATION: dict[str, PixelClass] = {
     "same_size": "recompressed",
@@ -141,6 +167,9 @@ class Comparison:
     origin: tuple[int, int]
     tone_gain: float = 1.0
     tone_offset: float = 0.0
+    # A fallback reached a whole class that a safeguard refused (the gain bounds of the tone fit,
+    # or ORB's support of the geometry): the pair stays unmatched, and this says why (B-134).
+    safeguard_rejected: bool = False
 
     @property
     def blocks(self) -> int:
@@ -266,6 +295,15 @@ def _estimate_points(
     if int(keep.sum()) < MIN_INLIERS:
         return None
     return np.asarray(matrix, dtype=np.float64), dst[keep]
+
+
+def _subject_detail(subject: Grey) -> NDArray[np.float64]:
+    """Positions (subject pixels) of the subject's ORB keypoints, found as `_estimate_points`
+    finds them: where the subject has detail (`Variant.spread_detail`, measurement only)."""
+    _configure()
+    s_img, s_factor = _reduced(subject, FEATURE_SIDE)
+    keypoints = _cv.ORB_create(nfeatures=ORB_FEATURES).detect(s_img, None)
+    return np.array([kp.pt for kp in keypoints], dtype=np.float64).reshape(-1, 2) / s_factor
 
 
 def _rotation_deg(matrix: NDArray[np.float64]) -> float:
@@ -559,7 +597,16 @@ def _area_reduced(subject: Grey, candidate: Grey, geo: Geometry) -> _Overlap | C
 def _tone_map(ov: _Overlap) -> tuple[float, float] | None:
     """Gain and offset of the global linear map of the candidate's tones onto the subject's,
     or None when the candidate is flat or the gain lies outside [`TONE_GAIN_MIN`,
-    `TONE_GAIN_MAX`] (M3-18).
+    `TONE_GAIN_MAX`] (M3-18)."""
+    fit = _tone_fit(ov)
+    if fit is None or not TONE_GAIN_MIN <= fit[0] <= TONE_GAIN_MAX:
+        return None
+    return fit
+
+
+def _tone_fit(ov: _Overlap) -> tuple[float, float] | None:
+    """Gain and offset of `_tone_map` before its gain bounds; None for a flat candidate, or one
+    whose every pixel is clipped (no pixel to fit: M4-12 audit).
 
     The map matches mean and standard deviation over the pixels of the valid blocks, then is
     refitted `TONE_FIT_ROUNDS - 1` times without the pixels it does not explain (residual
@@ -572,6 +619,8 @@ def _tone_map(ov: _Overlap) -> tuple[float, float] | None:
     keep = (b > TONE_CLIP_LOW) & (b < TONE_CLIP_HIGH)
     gain = offset = 0.0
     for round_ in range(TONE_FIT_ROUNDS):
+        if not keep.any():
+            return None
         spread = float(np.std(b[keep]))
         if spread == 0.0:
             return None
@@ -584,9 +633,49 @@ def _tone_map(ov: _Overlap) -> tuple[float, float] | None:
         mad = float(np.median(np.abs(residual - centre)))
         window = min(max(TONE_TRIM * 1.4826 * mad, 1.0), TONE_TRIM_MAX)
         keep &= np.abs(residual - centre) <= window
-    if not TONE_GAIN_MIN <= gain <= TONE_GAIN_MAX:
+    if not (math.isfinite(gain) and math.isfinite(offset)):
         return None
     return gain, offset
+
+
+def _tone_curve(ov: _Overlap) -> NDArray[np.float64] | None:
+    """Variant (b) of ADR-0023 section 4.1 (measurement only, `Variant.tone_curve`): the
+    candidate's 256 luminance levels mapped onto the subject's by a monotone non-decreasing
+    curve, the isotonic regression (pool adjacent violators) of the subject's luminance on the
+    candidate's over the unclipped pixels of the valid blocks; levels without pixels are
+    interpolated. None for a flat candidate. A non-decreasing curve cannot invert a picture."""
+    mask = np.repeat(np.repeat(ov.valid, BLOCK_PX, axis=0), BLOCK_PX, axis=1)
+    a = ov.a[mask].astype(np.float64)
+    b = ov.b[mask].astype(np.float64)
+    keep = (b > TONE_CLIP_LOW) & (b < TONE_CLIP_HIGH)
+    a, b = a[keep], b[keep]
+    if b.size == 0 or float(np.std(b)) == 0.0:
+        return None
+    level = np.clip(np.rint(b), 0, 255).astype(np.int64)
+    counts = np.bincount(level, minlength=256).astype(np.float64)
+    sums = np.bincount(level, weights=a, minlength=256)
+    present = np.nonzero(counts)[0]
+    # Pool adjacent violators over the present levels, weighted by their pixel counts.
+    blocks: list[list[float]] = []  # [mean, weight, number of levels]
+    for lv in present:
+        blocks.append([sums[lv] / counts[lv], counts[lv], 1.0])
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0]:
+            m2, w2, n2 = blocks.pop()
+            m1, w1, n1 = blocks.pop()
+            blocks.append([(m1 * w1 + m2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
+    fitted = np.concatenate([np.full(int(n), m) for m, _, n in blocks])
+    curve = np.interp(np.arange(256, dtype=np.float64), present.astype(np.float64), fitted)
+    return np.asarray(curve, dtype=np.float64)
+
+
+def _curved(ov: _Overlap, curve: NDArray[np.float64]) -> NDArray[np.float64]:
+    """The candidate's pixels mapped by `curve` (linear between levels), clipped pixels as
+    bounds as in `_mapped`."""
+    a = ov.a.astype(np.float64)
+    b = ov.b.astype(np.float64)
+    mapped = np.interp(np.clip(b, 0.0, 255.0), np.arange(256, dtype=np.float64), curve)
+    bound = ((b >= TONE_CLIP_HIGH) & (a > mapped)) | ((b <= TONE_CLIP_LOW) & (a < mapped))
+    return np.where(bound, a, mapped)
 
 
 def _mapped(ov: _Overlap, gain: float, offset: float) -> NDArray[np.float64]:
@@ -601,18 +690,44 @@ def _mapped(ov: _Overlap, gain: float, offset: float) -> NDArray[np.float64]:
     return np.where(bound, a, mapped)
 
 
-def _spread(points: NDArray[np.float64], box: tuple[float, float, float, float]) -> int:
-    """How many cells of the 3x3 grid over `box` (x0, y0, x1, y1) hold at least
-    `SUPPORT_CELL_INLIERS` of `points`."""
+def _cells(
+    points: NDArray[np.float64], box: tuple[float, float, float, float]
+) -> NDArray[np.bool_]:
+    """The cells of the 3x3 grid over `box` (x0, y0, x1, y1) holding at least
+    `SUPPORT_CELL_INLIERS` of `points` (row-major)."""
     x0, y0, x1, y1 = box
     cols = np.floor((points[:, 0] - x0) / max(x1 - x0, 1e-9) * 3).astype(int)
     rows = np.floor((points[:, 1] - y0) / max(y1 - y0, 1e-9) * 3).astype(int)
     inside = (cols >= 0) & (cols < 3) & (rows >= 0) & (rows < 3)
     counts = np.bincount(rows[inside] * 3 + cols[inside], minlength=9)
-    return int((counts >= SUPPORT_CELL_INLIERS).sum())
+    return np.asarray(counts >= SUPPORT_CELL_INLIERS, dtype=bool)
 
 
-def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
+def _spread(points: NDArray[np.float64], box: tuple[float, float, float, float]) -> int:
+    """How many cells of the 3x3 grid over `box` (x0, y0, x1, y1) hold at least
+    `SUPPORT_CELL_INLIERS` of `points`."""
+    return int(_cells(points, box).sum())
+
+
+def _spread_ok(
+    points: NDArray[np.float64],
+    detail: NDArray[np.float64],
+    box: tuple[float, float, float, float],
+    required: int,
+    variant: Variant,
+) -> bool:
+    """`points` spread over at least `required` cells of the grid over `box`. With
+    `variant.spread_detail` (measurement only), only cells where the subject has detail
+    (`detail`, its ORB keypoints) are asked for: the requirement is the smaller of `required`
+    and the number of such cells, and never below 1 (a box without detail is refused)."""
+    found = _spread(points, box)
+    if not variant.spread_detail:
+        return found >= required
+    textured = int(_cells(detail, box).sum())
+    return found >= max(1, min(required, textured))
+
+
+def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TODAY) -> bool:
     """ORB features agree with the geometry over the overlap (M3-18): an ORB transform with
     `MIN_INLIERS` inliers spread over at least `SUPPORT_CELLS` cells of a 3x3 grid of the
     overlap's bounding box (in subject pixels), so one shared patch (a watermark, a logo) is not
@@ -626,6 +741,7 @@ def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
     if found is None:
         return False
     matrix, points = found
+    detail = _subject_detail(subject) if variant.spread_detail else points
     s_h, s_w = subject.shape
     c_h, c_w = candidate.shape
     footprint = _clip(_apply(geo.matrix, _corners(c_w, c_h)), s_w, s_h)
@@ -633,11 +749,12 @@ def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
         return False
     low, high = np.min(footprint, axis=0), np.max(footprint, axis=0)
     box = (float(low[0]), float(low[1]), float(high[0]), float(high[1]))
-    if _spread(points, box) < SUPPORT_CELLS:
+    if not _spread_ok(points, detail, box, SUPPORT_CELLS, variant):
         return False
     x0, y0, x1, y1 = box
     dx, dy = SUPPORT_INNER_BAND * (x1 - x0), SUPPORT_INNER_BAND * (y1 - y0)
-    if _spread(points, (x0 + dx, y0 + dy, x1 - dx, y1 - dy)) < SUPPORT_INNER_CELLS:
+    inner = (x0 + dx, y0 + dy, x1 - dx, y1 - dy)
+    if not _spread_ok(points, detail, inner, SUPPORT_INNER_CELLS, variant):
         return False
     if geo.relation == "similarity":
         return True
@@ -650,15 +767,21 @@ def _orb_supports(subject: Grey, candidate: Grey, geo: Geometry) -> bool:
     )
 
 
-def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
+def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TODAY) -> Comparison:
     """Step 2 of ADR-0016 section 1: block differences of the aligned overlap.
 
     For `scaled`, the larger picture is resampled to the smaller's size (INTER_AREA); for
     `similarity`, the candidate is warped into the subject's pixels and compared inside its
     footprint. The overlap's bounding box is reduced to `REDUCED_SIDE` before blocks are taken.
 
-    This plain comparison is returned when it reaches a pixel class (`pixel_class`) or has no
-    valid block. Otherwise two fallbacks are tried (M3-18), and used only when they reach a
+    This plain comparison is returned when it reaches a whole class or has no valid block. When
+    it reaches `edited` for a `similarity` with `geo.scale < AREA_SCALE_MAX` and its region is
+    no larger than `MIN_REGION + NEAR_REGION` (0.7 %), a whole class of the area-reduced
+    comparison (1. below) is preferred: a pure reduction of a much larger copy can show one
+    small aliasing region (ADR-0023 section 4.2 as amended on 2026-11-11, B-135); a larger
+    region stays `edited`, since a change of the finest detail of the much larger copy is
+    averaged away by the reduction (M4-12 audit). For a
+    pair without a pixel class, two fallbacks are tried (M3-18), and used only when they reach a
     whole class (`recompressed`, `resized`, `crop`), never `edited`:
 
     1. for a `similarity` with `geo.scale < AREA_SCALE_MAX`, the candidate reduced by area
@@ -666,37 +789,103 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry) -> Comparison:
        transform refined to sub-pixel accuracy (`_refine`);
     2. the candidate's tones mapped onto the subject's by one global gain and offset
        (`tone_gain`, `tone_offset`; a trimmed fit, clipped pixels as bounds: `_tone_map`,
-       `_mapped`), on the area-reduced pixels when step 1 applied; used only when ORB also
-       supports the geometry with inliers spread over the overlap (`_orb_supports`), so
-       low-contrast scenes laid over by their gradient, or by one shared watermark, gain
-       nothing.
+       `_mapped`), on the area-reduced pixels when step 1 applied; used only when the gain lies
+       in its bounds and ORB also supports the geometry with inliers spread over the overlap
+       (`_orb_supports`), so low-contrast scenes laid over by their gradient, or by one shared
+       watermark, gain nothing.
 
-    Otherwise the plain comparison is returned. A fallback changes the pixels compared, never
-    the geometry. A whole class through a fallback does not say the copies have the same size
-    or tones; an edit on a much larger or tone-changed copy is not recognised as one.
+    Otherwise the plain comparison is returned, with `safeguard_rejected` set when the tone map
+    reached a whole class that the gain bounds or ORB's support refused (B-134). A fallback
+    changes the pixels compared, never the geometry. A whole class through a fallback does not
+    say the copies have the same size or tones; an edit on a much larger or tone-changed copy is
+    not recognised as one. `variant` is for measurement only (`Variant`); the default is the rule.
     """
     plain_ov = _overlap(subject, candidate, geo, geo.matrix)
     if isinstance(plain_ov, Comparison):
         return plain_ov
     plain = _blocks(plain_ov, plain_ov.b)
-    if pixel_class(geo, plain) is not None:
+    found = pixel_class(geo, plain)
+    if found in _WHOLE:
+        return plain
+    reduce = geo.relation == "similarity" and geo.scale < AREA_SCALE_MAX
+    if found == "edited":
+        if reduce and plain.area <= MIN_REGION + NEAR_REGION:
+            area_ov = _area_reduced(subject, candidate, geo)
+            if isinstance(area_ov, _Overlap):
+                area = _blocks(area_ov, area_ov.b)
+                if pixel_class(geo, area) in _WHOLE:
+                    return area
         return plain
     base = plain_ov
-    if geo.relation == "similarity" and geo.scale < AREA_SCALE_MAX:
+    if reduce:
         area_ov = _area_reduced(subject, candidate, geo)
         if isinstance(area_ov, _Overlap):
             area = _blocks(area_ov, area_ov.b)
             if pixel_class(geo, area) in _WHOLE:
                 return area
             base = area_ov
-    tone = _tone_map(base)
-    if tone is None:
+    if variant.tone_curve:
+        curve = _tone_curve(base)
+        if curve is None:
+            return plain
+        line = _tone_fit(base) or (1.0, 0.0)  # shown only: the curve is what is applied
+        toned = _blocks(base, _curved(base, curve), *line)
+        bounded = True
+    else:
+        fit = _tone_fit(base)
+        if fit is None:
+            return plain
+        gain, offset = fit
+        toned = _blocks(base, _mapped(base, gain, offset), gain, offset)
+        bounded = TONE_GAIN_MIN <= gain <= TONE_GAIN_MAX
+    if pixel_class(geo, toned) not in _WHOLE:
         return plain
-    gain, offset = tone
-    toned = _blocks(base, _mapped(base, gain, offset), gain, offset)
-    if pixel_class(geo, toned) in _WHOLE and _orb_supports(subject, candidate, geo):
+    if bounded and _orb_supports(subject, candidate, geo, variant):
         return toned
-    return plain
+    return replace(plain, safeguard_rejected=True)
+
+
+PixelReason = Literal["not_aligned", "safeguard_rejected", "pixels_differ"]
+
+
+def unmatched_reason(pair: tuple[Geometry, Comparison] | None) -> PixelReason:
+    """Why a pair that `pixel_class` gives no class is not confirmed as the same picture
+    (ADR-0023 section 4.1, B-134, as amended on 2026-11-11), the first that applies: no allowed
+    transform, or an overlap without a whole block to compare (`not_aligned`); a fallback
+    reached a whole class that a safeguard refused (`safeguard_rejected`); else the pixels
+    differ: a PSNR under the floors, or several separate regions (`pixels_differ`). There is no
+    "more than half flagged" reason: a block is flagged only above 3 x the median block
+    difference + 8, so at most half the blocks can be. A reason says why this comparison did not
+    confirm the pair, not that the pictures are unrelated: `match.py` adds `no_keyframe_near`
+    for a video."""
+    if pair is None or not pair[1].valid.any():
+        return "not_aligned"
+    if pair[1].safeguard_rejected:
+        return "safeguard_rejected"
+    return "pixels_differ"
+
+
+def near_threshold(geo: Geometry, cmp: Comparison) -> bool:
+    """True when the pixel class `cmp` reaches was decided near a limit (ADR-0023 section 4.3,
+    B-106): its deciding PSNR (over the overlap for a whole class, over the unflagged blocks for
+    `edited`) within `NEAR_PSNR_DB` of the class's floor, the PSNR of the unflagged blocks within
+    `NEAR_PSNR_DB` of `FALLBACK_PSNR_DB` (the limit for laying the pictures over), or one flagged
+    region within `NEAR_REGION` of `MIN_REGION`. False without a pixel class. Another OpenCV
+    build can decide such a pair the other way (M3-08: up to 1.3 dB); the flag says the class
+    has little margin, not that it is wrong. No class or gate reads it."""
+    cls = pixel_class(geo, cmp)
+    if cls is None:
+        return False
+    if cls == "edited":
+        psnr, floor = cmp.psnr_unflagged_db, PSNR_CROP_DB
+    else:
+        psnr = cmp.psnr_db
+        floor = PSNR_CROP_DB if geo.relation == "similarity" else PSNR_SAME_DB
+    return (
+        abs(psnr - floor) <= NEAR_PSNR_DB
+        or abs(cmp.psnr_unflagged_db - FALLBACK_PSNR_DB) <= NEAR_PSNR_DB
+        or (cmp.regions == 1 and abs(cmp.area - MIN_REGION) <= NEAR_REGION)
+    )
 
 
 def mask_png(comparison: Comparison, subject_size: tuple[int, int]) -> bytes:
@@ -715,15 +904,14 @@ def mask_png(comparison: Comparison, subject_size: tuple[int, int]) -> bytes:
     return bytes(encoded.tobytes())
 
 
-FALLBACK_PSNR_DB = 28.0  # below this the cheap relation does not lay the pictures over each other
-
-
 def _lays_over(pair: tuple[Geometry, Comparison] | None) -> bool:
     """The pair is laid over the subject well enough for an aligned class to be possible."""
     return pair is not None and pair[1].aligned and pair[1].psnr_unflagged_db >= FALLBACK_PSNR_DB
 
 
-def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | None:
+def align_pair(
+    subject: Grey, candidate: Grey, variant: Variant = TODAY
+) -> tuple[Geometry, Comparison] | None:
     """Steps 1 and 2 for one pair: the geometry and its block comparison, or None.
 
     The candidate is first aligned as it is (`_align_upright`). When that does not lay it over
@@ -735,9 +923,9 @@ def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | 
     that lay over, the one with the smallest flagged area wins (then the higher unflagged PSNR,
     then turned before mirrored): a mirror of a nearly symmetric picture can also lay over
     turned by 180 degrees with one region flagged, and that region is the orientation, not an
-    edit (M3-12 audit).
+    edit (M3-12 audit). `variant` is for measurement only (`Variant`).
     """
-    direct = _align_upright(subject, candidate)
+    direct = _align_upright(subject, candidate, variant)
     if _lays_over(direct):
         return direct
     found: list[tuple[Geometry, Comparison]] = []
@@ -747,7 +935,7 @@ def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | 
         if turns is None and not mirrored:
             continue  # the candidate as it is was tried above
         upright = base if turns is None else np.ascontiguousarray(np.rot90(base, -turns))
-        pair = _align_upright(subject, upright)
+        pair = _align_upright(subject, upright, variant)
         if pair is not None and _lays_over(pair):
             geo, cmp = pair
             found.append((replace(geo, quarter_turns=turns or 0, mirrored=mirrored), cmp))
@@ -759,7 +947,9 @@ def align_pair(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | 
     return found[best]
 
 
-def _align_upright(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison] | None:
+def _align_upright(
+    subject: Grey, candidate: Grey, variant: Variant = TODAY
+) -> tuple[Geometry, Comparison] | None:
     """Steps 1 and 2 for a candidate as it is (rotated by at most `MAX_ROTATION_DEG`).
 
     `same_size` and `scaled` are tried first (they need no features). They assume the whole
@@ -771,7 +961,7 @@ def _align_upright(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison
     first = geometry(subject, candidate)
     if first is None:
         return None
-    first_cmp = compare(subject, candidate, first)
+    first_cmp = compare(subject, candidate, first, variant)
     if first.relation == "similarity" or (
         first_cmp.aligned and first_cmp.psnr_unflagged_db >= FALLBACK_PSNR_DB
     ):
@@ -779,7 +969,7 @@ def _align_upright(subject: Grey, candidate: Grey) -> tuple[Geometry, Comparison
     second = _similarity(subject, candidate)
     if second is None:
         return first, first_cmp
-    second_cmp = compare(subject, candidate, second)
+    second_cmp = compare(subject, candidate, second, variant)
     if second_cmp.aligned and second_cmp.psnr_unflagged_db > first_cmp.psnr_unflagged_db:
         return second, second_cmp
     return first, first_cmp

@@ -381,7 +381,10 @@ def test_a_video_is_compared_keyframe_by_keyframe(
     last = run.path / frames[-1]["path"]
     copy = tmp_path / "last.jpg"
     Image.open(last).convert("RGB").save(copy, "JPEG", quality=60)
-    items = [image_item(run, copy), image_item(run, media.different, name="other.jpg")]
+    with Image.open(media.different) as img:  # another shape: no keyframe lies over it
+        img.convert("RGB").crop((0, 0, 700, 700)).save(tmp_path / "square.jpg", "JPEG", quality=90)
+    items = [image_item(run, copy), image_item(run, media.different, name="other.jpg"),
+             image_item(run, tmp_path / "square.jpg")]  # fmt: skip
     path = run_match(run, capsys, fetch_output(run, items))
     doc = json.loads(path.read_text(encoding="utf-8"))
     assert run.relative(kf_path) in [i["path"] for i in doc["inputs"]]
@@ -389,6 +392,43 @@ def test_a_video_is_compared_keyframe_by_keyframe(
     assert found["last.jpg"].cls == "recompressed"
     assert found["last.jpg"].keyframe == len(frames) - 1
     assert found["other.jpg"].cls == "different"
+    # B-134, ADR-0023 amendment of 2026-11-11 (2B): the unrelated picture has the video's aspect
+    # ratio, so keyframes lie over it by size and its pixels differ; the square one lies over
+    # no keyframe
+    assert found["other.jpg"].unmatched_reason == "pixels_differ"
+    assert found["square.jpg"].cls == "different"
+    assert found["square.jpg"].unmatched_reason == "no_keyframe_near"
+    assert found["last.jpg"].unmatched_reason is None
+
+
+def outcome_of(
+    cls: Any, keyframe: int | None, reason: Any = None, phash: int | None = 30, dh: int = 30
+) -> match.Outcome:
+    return match.Outcome(cls, keyframe, phash, dh, False, None, None, None, reason)
+
+
+def test_a_video_row_reports_the_keyframe_that_came_closest() -> None:
+    """B-134, ADR-0023 section 4.1 as amended on 2026-11-11 (2B): for a video whose every
+    keyframe is `different`, the reason latest in the order (the comparison that got furthest)
+    and its keyframe are reported; `no_keyframe_near` only when no keyframe could be laid over
+    the candidate."""
+    mixed = [outcome_of("different", 0, "not_aligned"),
+             outcome_of("different", 1, "pixels_differ"),
+             outcome_of("different", 2, "safeguard_rejected")]  # fmt: skip
+    picked = match.best(mixed)
+    assert (picked.reason, picked.keyframe) == ("safeguard_rejected", 2)
+    picked = match.best(mixed[:2])
+    assert (picked.reason, picked.keyframe) == ("pixels_differ", 1)
+    none = [outcome_of("different", k, "not_aligned") for k in range(3)]
+    picked = match.best(none)
+    assert (picked.reason, picked.keyframe) == ("no_keyframe_near", 0)
+    flat = [outcome_of("different", 0, "not_aligned", phash=None, dh=0)]
+    assert match.best(flat).reason == "no_keyframe_near"  # a flat keyframe has no pHash
+
+
+def test_a_still_subject_never_gets_no_keyframe_near() -> None:
+    picked = match.best([outcome_of("different", None, "not_aligned")])
+    assert picked.reason == "not_aligned"
 
 
 def test_the_best_class_over_keyframes_wins() -> None:
@@ -589,6 +629,68 @@ def camera_geometry(media: MediaFixtures) -> Any:
     return geo, align.compare(grey, grey, geo)
 
 
+def test_reasons_and_marks_of_the_synthetic_copies(classes: tuple[RunDir, MatchResult]) -> None:
+    """B-134, B-106: only `different` rows have a reason, only pixel classes a mark; the
+    synthetic copies lie far from every limit."""
+    _, result = classes
+    found = by_name(result)
+    reasons = {name: c.unmatched_reason for name, c in found.items() if c.cls == "different"}
+    assert reasons == {"different.jpg": "pixels_differ", "flat.png": "pixels_differ"}
+    for c in result.candidates:
+        if c.cls != "different":
+            assert c.unmatched_reason is None, c.id
+        if c.cls in ("different", "near_duplicate", "identical", "undecodable"):
+            assert c.near_threshold is False, c.id
+    assert not any(c.near_threshold for c in result.candidates)
+
+
+def test_rows_near_a_limit_are_marked_and_summarised(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """B-106 AC3 through `match.py`: a copy at about 30.9 dB is marked, one at 32.0 dB not; the
+    summary says why a row is `different` and which rows lie near a limit."""
+    run = make_run(tmp_path, media.camera, capsys)
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    for quality in (5, 6):
+        with Image.open(media.camera) as img:
+            img.convert("RGB").save(pics / f"q{quality}.jpg", "JPEG", quality=quality)
+    items = [image_item(run, pics / "q5.jpg"), image_item(run, pics / "q6.jpg"),
+             image_item(run, media.different, name="other.jpg")]  # fmt: skip
+    argv = ["--run", str(run.path), "--fetch", fetch_output(run, items)]
+    code, out, err = cli(match.main, argv, capsys)
+    assert code == 0, err
+    path = run.path / out.rstrip().rsplit("-> ", 1)[1].removeprefix(run.path.as_posix() + "/")
+    found = by_name(result_of(path))
+    assert (found["q5.jpg"].cls, found["q5.jpg"].near_threshold) == ("recompressed", True)
+    assert (found["q6.jpg"].cls, found["q6.jpg"].near_threshold) == ("recompressed", False)
+    assert "M1 recompressed (near a limit): https://cdn.example.org/q5.jpg" in out
+    assert "M2 recompressed: https://cdn.example.org/q6.jpg" in out
+    assert (
+        "M3 different: not confirmed as the same photo (pixels_differ): "
+        "https://cdn.example.org/other.jpg"
+    ) in out
+    assert "near a limit: 1 row(s)" in out
+
+
+def test_records_written_before_m4_12_validate() -> None:
+    old = {
+        "id": "M1", "image": {"path": "pages/images/a.jpg", "sha256": "a" * 64},
+        "fetch": {"path": "pages/fetch-1.json", "sha256": "b" * 64}, "candidate": None,
+        "page_url": None, "image_url": "https://x.example/a.jpg", "class": "different",
+        "keyframe": None, "phash_distance": 30, "dhash_distance": 30, "alignment": None,
+        "local_difference": None, "flat": False,
+    }  # fmt: skip
+    row = MatchCandidate.model_validate(old)
+    assert (row.unmatched_reason, row.near_threshold) == (None, False)
+
+
+def test_thresholds_list_the_near_limits(classes: tuple[RunDir, MatchResult]) -> None:
+    _, result = classes
+    assert (result.thresholds["near_psnr_db"], result.thresholds["near_region"]) == (1.5, 0.002)
+    assert result.thresholds["fallback_psnr_db"] == 28.0
+
+
 def test_records_written_before_m3_18_validate() -> None:
     old = {
         "relation": "same_size", "scale": 1.0, "rotation_deg": 0.0, "overlap": 1.0,
@@ -629,7 +731,14 @@ def test_help_says_what_a_class_does_not_mean(capsys: Any) -> None:
     assert code == 0
     text = " ".join(out.split())
     assert "edited says the two pictures differ in one region, not which one was changed" in text
-    assert "different does not prove the candidate is unrelated" in text
+    assert "it does not prove the candidate is unrelated" in text
+    # M4-12 (ADR-0023 sections 4.1, 4.3)
+    assert "different: not confirmed as the same photo (reason)" in text
+    assert "region_too_large" not in text  # ADR-0023 section 4.1 as amended on 2026-11-11
+    for reason in ("no_keyframe_near", "not_aligned", "safeguard_rejected", "pixels_differ"):
+        assert reason in text
+    assert "near_threshold true" in text
+    assert "does not say the class is wrong, and the board does not read it" in text
     assert "a mirrored or heavily cropped copy can land there" not in text  # M3-12
     assert "not which one was turned or mirrored" in text
     # M3-18

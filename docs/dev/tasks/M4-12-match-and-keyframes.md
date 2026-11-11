@@ -1,6 +1,6 @@
 # M4-12: `match.py` and `keyframes.py` after M3 (ADR-0023 section 4)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-10
 - Read first: `docs/decisions/0023-provenance-rule-decisions-from-m3.md` (section 4),
@@ -96,6 +96,80 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
 
 ## Decisions
 
+- **Maintainer decisions of 2026-11-11 (ADR-0023 amendment, 1B, 2B, 3B).** (1) B-135 replaces a
+  plain `edited` only when its one region is at most `MIN_REGION + NEAR_REGION` (0.7 %): the
+  evidence audit showed a fine-detail edit on a much larger copy made `crop` otherwise. (2) A
+  video row is `no_keyframe_near` only when every keyframe is `not_aligned`; with the spec's
+  hash-based reading every `different` video row had it, since a hash-close keyframe already
+  gives `near_duplicate`. (3) `region_too_large` is dropped: a block is flagged only above
+  `3 x median + 8`, so at most half the blocks are flagged (property test
+  `test_the_block_threshold_never_flags_more_than_half`); the AC2 "large watermark" fixture
+  (60 % inverted) is several regions, `pixels_differ`. The Interface and AC2 lines above keep
+  the spec as written; the code follows the amendment.
+- An overlap without a whole block to compare gives `not_aligned` (nothing could be laid over and
+  compared); `pixels_differ` also covers several separate regions (aligned, at most half flagged,
+  no single local difference), the only case besides a low PSNR.
+- `safeguard_rejected` is set when the tone-mapped comparison reaches a whole class and either
+  the gain lies outside [0.5, 2.0] ("the tone fit refused") or ORB's support fails ("the spread
+  rule refused"). The out-of-bounds map is computed only to give the reason; its result is never
+  used. The area fallback's dropped refinement is not a safeguard of this kind.
+- Video rows: when every keyframe gives `different`, the row reports the keyframe whose
+  comparison got furthest (`safeguard_rejected`, then `pixels_differ`, then `not_aligned`; the
+  earliest keyframe on a tie), so its `keyframe` and `alignment` can
+  differ from before (keyframe 0 by tie-break); classes do not change. A still subject never
+  gets `no_keyframe_near`.
+- `near_threshold` compares the unrounded deciding PSNR with the class floor, the unflagged PSNR
+  with `FALLBACK_PSNR_DB` (28 dB; it adds nothing today since it equals the crop floor and lies
+  2 dB under the others), and one region's area with `MIN_REGION`, all inclusive (`<= 1.5 dB`,
+  `<= 0.002`), symmetric around the limit. `identical` is never marked. The thresholds dict lists
+  `near_psnr_db`, `near_region` and `fallback_psnr_db`.
+- Evidence audit: a candidate whose every pixel is clipped (a black-and-white copy) gave a NaN
+  tone fit, which reached a "whole class" over NaN blocks and was then reported
+  `safeguard_rejected`; `_tone_fit` now returns None without unclipped pixels or with a
+  non-finite fit (as `_tone_map`'s bounds did before), so the reason is `pixels_differ`. B-135's
+  fine-pattern case led to decision (1) above; its attack tests pass since.
+- B-135 runs the area-reduced comparison for a plain `edited` only when the relation is a
+  `similarity` below scale 0.75 and the region is at most 0.7 %; its `edited` is still never
+  used.
+- Variant (a): the requirement becomes `max(1, min(required, cells with subject detail))` for the
+  outer and the inner grid each; subject detail comes from a separate ORB detection of the
+  subject (`_subject_detail`), only when the variant is on, so today's path is unchanged.
+  Variant (b): pool-adjacent-violators isotonic regression over the 256 candidate levels
+  (unclipped pixels of the valid blocks), interpolated, clipped pixels as bounds as for the
+  linear map; no gain bound; ORB support still required. Its `tone_gain`/`tone_offset` show the
+  linear fit for information only.
+- `match_variants.py` classifies through `match.classify` with an `align` shim whose
+  `align_pair` carries the variant, so its "today" column is `match.py`'s class by construction.
+  The variant (a) fixture is a 30 % textured strip on flat grey, darkened 0.6 (3 cells of
+  detail); its classes are `near_duplicate` today (no pixel class, hashes close) and
+  `recompressed` with (a).
+- Gap fill splits the widest gap first (earliest on a tie), times rounded to 6 decimals; it stops
+  at `max_frames` planned candidates, including scene frames. The old fill (25/50/75 % for fewer
+  than 3 candidates in a video over 3 s) is gone, so a 3-5 s static video gets no fill frame and
+  the M2-05 tests now expect one fill frame for 6 s videos.
+- B-106 count (AC7), from the M3-08 runbook's thresholds and cases tables: of the 5 cited rows
+  with recorded numbers (C1 aljazeera `crop` 32.86 dB, C1's third copy `crop` 29.69 dB, C4's
+  engine copy `resized` 35.6 dB, C5 `crop` 51.85 dB, C6 `crop` 31.76 dB), 1 would carry
+  `near_threshold`: C1's third copy, which is the row that changed class on Linux. C2's tone-
+  fallback crops and C3's engine copies have no recorded PSNR.
+
 ## Outcome
 
+`irr_common/align.py` and `match.py`: `different` rows carry `unmatched_reason` (`no_keyframe_near`,
+`not_aligned`, `safeguard_rejected`, `pixels_differ`) and pixel classes `near_threshold`, both
+additive in `irr.match/1` and unread by the board; B-135 prefers the area-reduced whole class over
+an aliasing-sized plain `edited`; an all-clipped candidate no longer gets a NaN tone fit.
+`keyframes.py` fills gaps over 5 s (`params.max_gap_s`). `scripts/dev/match_variants.py` measures
+the two parked loosenings through `align.Variant`. Deviation from the spec: the maintainer's
+ADR-0023 amendment of 2026-11-11 (1B, 2B, 3B) drops `region_too_large`, narrows B-135 to regions of
+at most 0.7 % and gives `no_keyframe_near` only when no keyframe lies over the candidate.
+
 ## Follow-ups
+
+- `safeguard_rejected` is read from the attempt `align_pair` returns; a safeguard that refused a
+  discarded attempt (the second similarity of `_align_upright`, an orientation retry) shows as
+  `pixels_differ`.
+- `align._tone_map` is now used only by tests (`compare` uses `_tone_fit` and the bounds itself);
+  fold it into `_tone_fit` callers or keep it as the tested definition.
+- `SKILL.md`/references: tell the agent what `unmatched_reason` and `near_threshold` mean
+  ("the report says so / shows it", ADR-0023 sections 4.1, 4.3) - by: M6-01, M6-02.

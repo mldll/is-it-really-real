@@ -384,7 +384,10 @@ def resampled_pair(
 
 
 def plain_compare(
-    subject: align.Grey, candidate: align.Grey, geo: align.Geometry
+    subject: align.Grey,
+    candidate: align.Grey,
+    geo: align.Geometry,
+    variant: align.Variant = align.TODAY,
 ) -> align.Comparison:
     """The comparison without the M3-18 fallbacks, as `compare` was before M3-18."""
     overlap = align._overlap(subject, candidate, geo, geo.matrix)
@@ -706,3 +709,356 @@ def test_the_brighter_copy_still_lays_over_plain(camera: align.Grey, media: Medi
     assert pair is not None
     assert pair[1].tone_gain == 1.0
     assert 33 < pair[1].psnr_db < 36
+
+
+# --- M4-12: why a pair has no pixel class (B-134), near a limit (B-106), B-135 ----------------
+
+
+def with_blocks(
+    regions: int, area: float, psnr: float, unflagged: float, *, rejected: bool = False
+) -> align.Comparison:
+    """A comparison whose overlap has valid blocks (unlike `comparison`, whose grid is empty)."""
+    valid = np.ones((4, 4), dtype=bool)
+    return align.Comparison(
+        np.zeros((4, 4), dtype=bool), valid, regions, area, psnr, unflagged, None, 1.0, (0, 0),
+        safeguard_rejected=rejected,
+    )  # fmt: skip
+
+
+def reason_of(subject: align.Grey, candidate: align.Grey) -> str | None:
+    """The reason `match.py` gives a pair without a pixel class (None: it has one)."""
+    pair = align.align_pair(subject, candidate)
+    if pair is not None and align.pixel_class(*pair) is not None:
+        return None
+    return align.unmatched_reason(pair)
+
+
+def test_unrelated_pictures_of_another_shape_are_not_aligned(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    """B-134 AC2: no allowed transform."""
+    with Image.open(media.different) as img:
+        img.convert("RGB").crop((0, 0, 700, 700)).save(tmp_path / "sq.jpg", "JPEG", quality=90)
+    assert align.align_pair(camera, grey(tmp_path / "sq.jpg")) is None
+    assert reason_of(camera, grey(tmp_path / "sq.jpg")) == "not_aligned"
+
+
+def test_an_overlap_without_a_whole_block_is_not_aligned() -> None:
+    empty = np.zeros((0, 0), dtype=bool)
+    nothing = align.Comparison(empty, empty, 0, 1.0, 0.0, 0.0, None, 1.0, (0, 0))
+    assert align.unmatched_reason((relation("similarity"), nothing)) == "not_aligned"
+
+
+def test_a_heavy_recolour_is_pixels_differ(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    """B-134 AC2: aligned, the PSNR under the floors (the red and blue channels swapped)."""
+    path = changed(media.camera, tmp_path / "swap.jpg", lambda x: x[..., ::-1])
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    assert align.pixel_class(*pair) is None
+    assert pair[1].psnr_db < align.PSNR_CROP_DB
+    assert reason_of(camera, grey(path)) == "pixels_differ"
+
+
+def test_several_regions_are_pixels_differ(camera: align.Grey) -> None:
+    """Two separate pastes: aligned, at most half flagged, but no single local difference."""
+    edited = camera.copy()
+    edited[40:120, 40:160] = 255.0 - edited[40:120, 40:160]
+    edited[600:700, 800:960] = 255.0 - edited[600:700, 800:960]
+    assert reason_of(camera, edited) == "pixels_differ"
+
+
+def test_more_than_half_flagged_is_pixels_differ() -> None:
+    """ADR-0023 section 4.1 as amended on 2026-11-11: there is no "region too large" reason
+    (the bound below); a comparison flagged over more than half, were one possible, would read
+    `pixels_differ`."""
+    geo = relation("same_size")
+    assert align.unmatched_reason((geo, with_blocks(1, 0.6, 12.0, 30.0))) == "pixels_differ"
+    assert align.unmatched_reason((geo, with_blocks(3, 0.5, 12.0, 20.0))) == "pixels_differ"
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_block_threshold_never_flags_more_than_half(seed: int) -> None:
+    """Why there is no "region too large" reason (ADR-0023 section 4.1 as amended): a block is
+    flagged only
+    above 3 x the median block difference + 8, so it lies above the median, and at most half
+    the blocks do. Random overlaps, uniform and heavy-tailed differences, and a large patch."""
+    rng = np.random.default_rng(seed)
+    rows, cols = int(rng.integers(2, 24)), int(rng.integers(2, 32))
+    a = rng.uniform(0, 255, (rows * align.BLOCK_PX, cols * align.BLOCK_PX)).astype(np.float32)
+    b = a + rng.standard_cauchy(a.shape).astype(np.float32) * float(rng.uniform(0, 40))
+    b[: a.shape[0] * 3 // 4, : a.shape[1] * 3 // 4] = 255.0 - a[: a.shape[0] * 3 // 4,
+                                                               : a.shape[1] * 3 // 4]  # fmt: skip
+    valid = np.ones((rows, cols), dtype=bool)
+    ov = align._Overlap(a, np.clip(b, 0, 255), valid, (0, 0), 1.0, (a.shape[1], a.shape[0]))
+    cmp = align._blocks(ov, ov.b)
+    assert cmp.area <= align.MAX_REGION
+    assert cmp.aligned
+
+
+def test_a_large_watermark_has_several_regions_not_one_too_large(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    """A watermark over 60 % of the frame (inverted): the median block lies inside it, so only
+    its strongest parts are flagged, in several regions, and the pair is `pixels_differ`."""
+
+    def mark(x: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        y = x.copy()
+        h, w = y.shape[:2]
+        y[: int(h * 0.6**0.5), : int(w * 0.6**0.5)] = 255 - y[: int(h * 0.6**0.5),
+                                                              : int(w * 0.6**0.5)]  # fmt: skip
+        return y
+
+    path = changed(media.camera, tmp_path / "wm.jpg", mark)
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    assert pair[1].regions > 1
+    assert reason_of(camera, grey(path)) == "pixels_differ"
+
+
+def test_a_tone_changed_copy_with_clustered_inliers_is_safeguard_rejected(
+    media: MediaFixtures, tmp_path: Path
+) -> None:
+    """B-134 AC2: the tone map lays the much larger, darker copy over, the spread rule refuses
+    it (`test_a_much_larger_darker_copy_with_clustered_inliers_stays_unmatched`)."""
+    small, big = resampled_pair(media.camera, tmp_path / "pair")
+    darker = changed(big, tmp_path / "big-times0.6.jpg", TONE_CHANGES["times0.6"])
+    pair = align.align_pair(grey(small), grey(darker))
+    assert pair is not None
+    assert align.pixel_class(*pair) is None
+    assert pair[1].safeguard_rejected
+    assert (pair[1].tone_gain, pair[1].tone_offset) == (1.0, 0.0)  # the plain comparison
+    assert reason_of(grey(small), grey(darker)) == "safeguard_rejected"
+
+
+def test_a_copy_needing_a_gain_above_the_bound_is_safeguard_rejected(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    """The tone fit's gain bound refuses a map (gain about 3.3) that would lay the pair over."""
+    path = changed(media.camera, tmp_path / "times0.3.jpg", lambda x: x * 0.3)
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    assert align.pixel_class(*pair) is None
+    assert reason_of(camera, grey(path)) == "safeguard_rejected"
+
+
+def test_an_unrelated_picture_of_the_same_size_is_not_safeguard_rejected(
+    camera: align.Grey, media: MediaFixtures
+) -> None:
+    assert reason_of(camera, grey(media.different)) == "pixels_differ"
+
+
+def test_only_a_refused_whole_class_marks_a_safeguard(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With ORB's support granted, the same pair is laid over: the mark is the spread rule's."""
+    small, big = resampled_pair(media.camera, tmp_path / "pair")
+    darker = changed(big, tmp_path / "big-times0.6.jpg", TONE_CHANGES["times0.6"])
+    monkeypatch.setattr(align, "_orb_supports", lambda *args: True)
+    pair = align.align_pair(grey(small), grey(darker))
+    assert pair is not None
+    assert align.pixel_class(*pair) == "crop"
+    assert not pair[1].safeguard_rejected
+
+
+@pytest.mark.parametrize(
+    ("name", "psnr", "near"),
+    [("same_size", 30.8, True), ("same_size", 32.0, False), ("scaled", 31.5, True),
+     ("scaled", 31.51, False), ("similarity", 29.4, True), ("similarity", 30.0, False)],
+)  # fmt: skip
+def test_a_whole_class_near_its_psnr_floor_is_marked(
+    name: align.Relation, psnr: float, near: bool
+) -> None:
+    """B-106 AC3: within 1.5 dB of the class's floor (30 dB recompressed and resized, 28 dB
+    crop). The unflagged PSNR is kept well above the 28 dB limit for laying over."""
+    cmp = with_blocks(0, 0.0, psnr, max(psnr, 35.0))
+    assert align.pixel_class(relation(name), cmp) is not None
+    assert align.near_threshold(relation(name), cmp) is near
+
+
+@pytest.mark.parametrize(
+    ("area", "near"), [(0.0062, True), (0.008, False), (0.0039, True), (0.0029, False)]
+)
+def test_a_region_near_the_minimum_is_marked(area: float, near: bool) -> None:
+    """B-106 AC3: one region within 0.2 points of 0.5 %: 0.62 % (`edited`) and 0.39 % (a whole
+    class) are marked, 0.8 % and 0.29 % not."""
+    cmp = with_blocks(1, area, 40.0, 45.0)
+    assert align.pixel_class(relation("same_size"), cmp) is not None
+    assert align.near_threshold(relation("same_size"), cmp) is near
+
+
+def test_an_edit_near_its_unflagged_floor_is_marked() -> None:
+    geo = relation("same_size")
+    assert align.near_threshold(geo, with_blocks(1, 0.02, 15.0, 29.0))
+    assert not align.near_threshold(geo, with_blocks(1, 0.02, 15.0, 29.6))
+
+
+def test_no_pixel_class_is_never_near_a_limit() -> None:
+    geo = relation("same_size")
+    assert not align.near_threshold(geo, with_blocks(0, 0.0, 29.9, 29.9))
+    assert not align.near_threshold(geo, with_blocks(1, 0.0062, 27.9, 27.9))
+
+
+def test_identical_pixels_are_not_near_a_limit(camera: align.Grey) -> None:
+    pair = align.align_pair(camera, camera)
+    assert pair is not None
+    assert not align.near_threshold(*pair)
+
+
+@pytest.mark.parametrize(("quality", "near"), [(5, True), (6, False)])
+def test_a_recompressed_copy_near_30_db_is_marked_on_real_pixels(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path, quality: int, near: bool
+) -> None:
+    """B-106 AC3 on pixels: the camera picture saved at JPEG quality 5 is `recompressed` at
+    about 30.9 dB (marked), at quality 6 at about 32.0 dB (not marked)."""
+    with Image.open(media.camera) as img:
+        img.convert("RGB").save(tmp_path / "q.jpg", "JPEG", quality=quality)
+    pair = align.align_pair(camera, grey(tmp_path / "q.jpg"))
+    assert pair is not None
+    assert align.pixel_class(*pair) == "recompressed", pair[1].psnr_db
+    assert align.near_threshold(*pair) is near, pair[1].psnr_db
+
+
+@pytest.mark.parametrize("quality", [75, 90])
+def test_a_pure_reduction_prefers_the_area_reduced_whole_class(
+    media: MediaFixtures, tmp_path: Path, quality: int
+) -> None:
+    """B-135 (ADR-0023 section 4.2): blur 3, factor 3; the plain comparison can show one
+    aliasing region (`edited`), the area-reduced comparison reaches `crop`, which is preferred
+    for a candidate below scale 0.75."""
+    small, big = resampled_pair(media.camera, tmp_path, factor=3.0, blur=3.0, quality=quality)
+    s, c = grey(small), grey(big)
+    pair = align.align_pair(s, c)
+    assert pair is not None
+    geo, cmp = pair
+    assert geo.scale < align.AREA_SCALE_MAX
+    assert align.pixel_class(geo, cmp) == "crop"
+
+
+@pytest.mark.parametrize(("area", "swapped"), [(0.0054, True), (0.007, True), (0.0071, False)])
+def test_only_an_aliasing_sized_region_is_replaced_by_the_area_reduced_class(
+    media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, area: float,
+    swapped: bool,
+) -> None:  # fmt: skip
+    """ADR-0023 section 4.2 as amended on 2026-11-11 (1B): a plain `edited` of a much larger
+    copy is replaced by the area-reduced whole class only when its one region is at most
+    `MIN_REGION + NEAR_REGION` (0.7 %), the size of an aliasing region; a larger region stays
+    `edited`. The plain comparison is replaced by one with the given region."""
+    small, big = resampled_pair(media.camera, tmp_path, factor=3.0, blur=3.0, quality=90)
+    s, c = grey(small), grey(big)
+    geo = align.geometry(s, c)
+    assert geo is not None
+    assert geo.scale < align.AREA_SCALE_MAX
+    real_blocks, real_area = align._blocks, align._area_reduced
+    calls: list[str] = []
+
+    def blocks(*args: Any) -> align.Comparison:
+        found = real_blocks(*args)
+        if not calls:  # the first call is the plain comparison: make it one region of `area`
+            calls.append("plain")
+            return dataclasses.replace(found, regions=1, area=area, psnr_unflagged_db=40.0)
+        return found
+
+    def area_reduced(*args: Any) -> Any:
+        calls.append("area")
+        return real_area(*args)
+
+    monkeypatch.setattr(align, "_blocks", blocks)
+    monkeypatch.setattr(align, "_area_reduced", area_reduced)
+    cmp = align.compare(s, c, geo)
+    assert align.pixel_class(geo, cmp) == ("crop" if swapped else "edited")
+    assert ("area" in calls) is swapped
+
+
+def test_a_plain_edited_above_the_area_scale_is_kept(
+    camera: align.Grey, media: MediaFixtures
+) -> None:
+    """B-135 applies below scale 0.75 only: the synthetic edited copy (same size) stays
+    `edited`, and the area-reduced comparison is never computed for it."""
+    pair = align.align_pair(camera, grey(media.edited))
+    assert pair is not None
+    assert align.pixel_class(*pair) == "edited"
+
+
+def test_an_edit_on_a_much_larger_copy_stays_edited(media: MediaFixtures, tmp_path: Path) -> None:
+    """B-135 prefers only a whole class: an edit pasted into the much larger copy is still
+    flagged after area reduction, so the plain `edited` stays (or no class)."""
+    small, big = resampled_pair(media.camera, tmp_path)
+    with Image.open(big) as img:
+        px = np.asarray(img.convert("RGB")).copy()
+    px[1200:1800, 1500:2300] = 255 - px[1200:1800, 1500:2300]
+    Image.fromarray(px).save(tmp_path / "big-edited.jpg", "JPEG", quality=90)
+    pair = align.align_pair(grey(small), grey(tmp_path / "big-edited.jpg"))
+    assert pair is not None
+    assert align.pixel_class(*pair) in ("edited", None)
+
+
+def test_variants_default_to_the_rules() -> None:
+    assert align.TODAY == align.Variant() == align.Variant(False, False)
+
+
+def textured_strip(tmp_path: Path) -> tuple[Path, Path]:
+    """A subject whose left 30 % is a seeded scene and the rest flat grey (no detail), and the
+    same picture darkened (times 0.6): the tone map lays it over, ORB's inliers lie in the 3
+    cells of the left column only."""
+    from tests.fixtures.make_fixtures import make_scene
+
+    pixels = np.full((768, 1024, 3), 128, dtype=np.uint8)
+    pixels[:, :307] = make_scene(7, (307, 768))
+    Image.fromarray(pixels).save(tmp_path / "strip.jpg", "JPEG", quality=92)
+    return tmp_path / "strip.jpg", changed(tmp_path / "strip.jpg", tmp_path / "dark.jpg",
+                                           lambda x: x * 0.6)  # fmt: skip
+
+
+def test_variant_a_counts_only_cells_with_detail(tmp_path: Path) -> None:
+    """ADR-0023 section 4.1 (a), measurement only: today's spread rule refuses the strip (3
+    cells, 4 required); counting only cells where the subject has detail, it is laid over."""
+    subject, candidate = textured_strip(tmp_path)
+    s, c = grey(subject), grey(candidate)
+    today = align.align_pair(s, c)
+    assert today is not None
+    assert align.pixel_class(*today) is None
+    assert today[1].safeguard_rejected
+    loose = align.align_pair(s, c, align.Variant(spread_detail=True))
+    assert loose is not None
+    assert align.pixel_class(*loose) == "recompressed"
+
+
+def test_variant_a_still_refuses_a_box_without_detail(camera: align.Grey) -> None:
+    """The variant asks for at least one cell: a box where neither inliers nor detail lie fails."""
+    nowhere = np.zeros((0, 2), dtype=np.float64)
+    box = (0.0, 0.0, 100.0, 100.0)
+    loose = align.Variant(spread_detail=True)
+    assert not align._spread_ok(nowhere, nowhere, box, align.SUPPORT_CELLS, loose)
+    assert not align._spread_ok(nowhere, nowhere, box, align.SUPPORT_CELLS, align.TODAY)
+
+
+def test_variant_b_lays_a_gamma_rendering_over(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    """ADR-0023 section 4.1 (b), measurement only: a gamma-1.8 rendering is not laid over by
+    one gain and offset; a monotone curve lays it over."""
+    path = changed(media.camera, tmp_path / "g18.jpg", lambda x: 255 * (x / 255) ** 1.8)
+    today = align.align_pair(camera, grey(path))
+    assert today is not None
+    assert align.pixel_class(*today) is None
+    curve = align.align_pair(camera, grey(path), align.Variant(tone_curve=True))
+    assert curve is not None
+    assert align.pixel_class(*curve) == "recompressed"
+
+
+def test_variant_b_curve_is_monotone_and_never_inverts(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    path = changed(media.camera, tmp_path / "inv.jpg", lambda x: 255 - x)
+    geo = align.geometry(camera, grey(path))
+    assert geo is not None
+    ov = align._overlap(camera, grey(path), geo, geo.matrix)
+    assert isinstance(ov, align._Overlap)
+    curve = align._tone_curve(ov)
+    assert curve is not None
+    assert curve.shape == (256,)
+    assert bool(np.all(np.diff(curve) >= 0))
+    pair = align.align_pair(camera, grey(path), align.Variant(tone_curve=True))
+    assert pair is None or align.pixel_class(*pair) is None
