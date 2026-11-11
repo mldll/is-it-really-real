@@ -3,14 +3,15 @@
 - Status: ready
 - Prepared by: Claude, 2026-11-11
 - Run by: (maintainer, date, `main` at <commit>)
-- Windows check (pending): `windows` workflow on `main` at `9dbfd31` (M4-12 merged):
-  [run 28](https://github.com/mldll/is-it-really-real/actions/runs/43042973432), red, 2026-11-11:
-  only `test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint` failed (a path separator
-  in the assertion), fixed by #105. On `main` at `e7d7316`:
+- Windows check: `windows` workflow on `main` at `1e1b170` (#105 and #107 merged):
+  [run 32](https://github.com/mldll/is-it-really-real/actions/runs/43072778910), green, 2026-11-11.
+  Before it: [run 28](https://github.com/mldll/is-it-really-real/actions/runs/43042973432) at
+  `9dbfd31` failed only in `test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint` (a
+  path separator in the assertion, fixed by #105); at `e7d7316`,
   [run 29](https://github.com/mldll/is-it-really-real/actions/runs/43053299399) failed once on the
   timing test `test_real_repository_passes_quickly` (2.41 s against 2.0 s), and its re-run and
   [run 30](https://github.com/mldll/is-it-really-real/actions/runs/43062836692) were cancelled at
-  the workflow's 25-minute job timeout. A green run is linked here before the runbook is used.
+  the 25-minute job timeout, which #107 raised to 40 minutes (the jobs take 26-27 minutes).
 
 ## Purpose
 

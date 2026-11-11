@@ -129,11 +129,13 @@ Comparing detectors with each other; publishing per-image results (only rates an
   file without a store instead of failing.
 - **Windows check:** run 28 on `main` failed only in
   `test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint` (Pillow's message holds the
-  Windows path with backslashes); fixed in its own PR before the runbook links a green run.
+  Windows path with backslashes; fixed by #105). Runs 29 and 30 then hit the workflow's
+  25-minute job timeout; the maintainer had it raised to 40 minutes (#107). Run 32 on `main` at
+  `1e1b170` is green and linked in the runbook.
 
 ## Outcome
 
-Runbook `docs/dev/validation/M4-06-validate-forensics-and-ai-signals.md` (Windows check run 28
+Runbook `docs/dev/validation/M4-06-validate-forensics-and-ai-signals.md` (Windows check run 32
 linked), with the two helpers above and `tests/test_forensics_rates.py`. Waiting for the
 maintainer's run and results.
 
