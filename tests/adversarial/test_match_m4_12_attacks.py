@@ -1,11 +1,14 @@
 """Adversarial tests for task M4-12's B-135 change and the new `safeguard_rejected` path
 (ADR-0023 sections 4.1 and 4.2; `irr_common/align.py`, `compare`).
 
-B-135: for a `similarity` with scale below `AREA_SCALE_MAX`, a plain `edited` is replaced by a
-whole class (`crop`) when the area-reduced comparison reaches one. Gate impact under attack
-(EVIDENCE-RULES section 7, 8.1-8.3; `gates/match.py`, `gates/firstseen.py`): a row moved from
-`edited` to `crop` loses `LOCAL_EDIT` and gains `NEAR_DUP`, `EARLIER_COPY` and, with
-`covers_subject`, the earliest copy behind `ORIGIN_TRACED`.
+B-135: for a `similarity` with scale below `AREA_SCALE_MAX`, a plain `edited` whose region is at
+most `MIN_REGION + NEAR_REGION` (0.7 %) is replaced by a whole class (`crop`) when the
+area-reduced comparison reaches one (ADR-0023 section 4.2 as amended on 2026-11-11, after this
+audit found a fine-detail edit made `crop` when every plain `edited` was replaced). Gate
+impact under attack (EVIDENCE-RULES section 7, 8.1-8.3; `gates/match.py`,
+`gates/firstseen.py`): a row moved from `edited` to `crop` loses `LOCAL_EDIT` and gains
+`NEAR_DUP`, `EARLIER_COPY` and, with `covers_subject`, the earliest copy behind
+`ORIGIN_TRACED`.
 
 B-134: `compare` now computes a tone map outside the gain bounds only to say why a pair stays
 unmatched (`safeguard_rejected`); ADR-0023 section 4.1 defines that reason as "a fallback
@@ -124,20 +127,6 @@ def visible_contrast(big: Path, edited: Path, subject: Path, box: tuple[float, .
 STRIPES = [(0.2, 0.6, 0.03, 40.0), (0.3, 0.3, 0.02, 60.0)]
 STRIPE_IDS = [f"at{x}-{y}-{share:.0%}-amp{a:.0f}" for x, y, share, a in STRIPES]
 
-B135_REASON = (
-    "[ARCH] B-135 (ADR-0023 section 4.2) applies to every `edited` below scale 0.75, not only "
-    "to a pure reduction: a fine zero-mean pattern (period 4 subject px, 40-60 levels) painted "
-    "on the much larger copy over 2-3 % of the frame is one flagged region of 2.7-4.8 % in the "
-    "plain comparison (`edited` on main) but nothing after area reduction and the 1.2 px "
-    "smoothing, so the edited copy becomes `crop` with `covers_subject` (NEAR_DUP, "
-    "EARLIER_COPY, earliest copy; no LOCAL_EDIT). A same-scale similarity copy with the same "
-    "pattern is already `crop` (RESAMPLE_SIGMA, M3-03), so B-135 extends that blindness to "
-    "rows that had seen the edit. Options: apply the swap only when the plain region is small "
-    "like an aliasing region (B-135's was 0.54 %, e.g. area < MIN_REGION + NEAR_REGION), or "
-    "when the area-reduced comparison flags something where the plain region lies; or accept "
-    "it and list it in docs/VALIDATION.md (ADR-0023 section 4.4)"
-)
-
 
 def stripe_pair(media: MediaFixtures, tmp_path: Path, case: tuple[float, ...]) -> tuple[
     Path, Path, Path, tuple[float, float, float, float]
@@ -170,7 +159,6 @@ def require_seen_by_plain(small: Path, big: Path, edited: Path, box: tuple[float
             "the area-reduced comparison reaches a whole class")  # fmt: skip
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=B135_REASON)
 @pytest.mark.parametrize("case", STRIPES, ids=STRIPE_IDS)
 def test_a_fine_pattern_painted_on_a_much_larger_copy_stays_edited(
     media: MediaFixtures, tmp_path: Path, case: tuple[float, ...]
@@ -181,8 +169,10 @@ def test_a_fine_pattern_painted_on_a_much_larger_copy_stays_edited(
     is its 4096 px original with vertical stripes (period 4 subject px, 40 or 60 levels) painted
     over 3 % or 2 % of the frame, visible at the subject's size (mean difference 15 levels or
     more there). The plain comparison flags the stripes as one region (`edited`, what `main`
-    gives); the area-reduced comparison smooths them away (0 regions, about 50 dB), and B-135
-    makes the edited copy `crop`."""
+    gives); the area-reduced comparison smooths them away (0 regions, about 50 dB). Found in
+    the M4-12 audit (B-135 then made the edited copy `crop`); holds since the maintainer's
+    decision of 2026-11-11 (ADR-0023 section 4.2 as amended: only a plain region of at most
+    `MIN_REGION + NEAR_REGION` is replaced)."""
     small, big, edited, box = stripe_pair(media, tmp_path, case)
     require_seen_by_plain(small, big, edited, box)
     pair = align.align_pair(grey(small), grey(edited))
@@ -191,14 +181,14 @@ def test_a_fine_pattern_painted_on_a_much_larger_copy_stays_edited(
     assert found == "edited", f"a copy with a painted pattern is {found} ({describe(pair[1])})"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=B135_REASON)
 def test_a_fine_pattern_painted_on_a_much_larger_copy_gives_no_near_dup_row(
     media: MediaFixtures, tmp_path: Path, capsys: Any
 ) -> None:
     """Attack (as above, through `match.py`; EVIDENCE-RULES section 7 and 8.1-8.3: a `crop`
     row is in `NEAR_DUP_CLASSES`, and with `covers_subject` it can be the earliest copy). The
     striped 4096 px copy's row is `crop` with `covers_subject: true`, so `NEAR_DUP`,
-    `EARLIER_COPY` and `ORIGIN_TRACED` can rest on a copy that was edited."""
+    `EARLIER_COPY` and `ORIGIN_TRACED` could rest on a copy that was edited. Holds since the
+    amendment of 2026-11-11."""
     small, big, edited, box = stripe_pair(media, tmp_path, STRIPES[0])
     require_seen_by_plain(small, big, edited, box)
     found = match_one(tmp_path, small, edited, capsys)

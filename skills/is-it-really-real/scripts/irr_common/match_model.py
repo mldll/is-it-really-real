@@ -37,20 +37,19 @@ CLASS_ORDER: tuple[MatchClass, ...] = (
     "different",
     "undecodable",
 )
-# Why a `different` row is not confirmed as the same photo (ADR-0023 section 4.1, B-134), in
+# Why a `different` row is not confirmed as the same photo (ADR-0023 section 4.1 as amended on
+# 2026-11-11, B-134), in
 # the order that decides when several apply: the first wins.
 UnmatchedReason = Literal[
     "no_keyframe_near",
     "not_aligned",
     "safeguard_rejected",
-    "region_too_large",
     "pixels_differ",
 ]
 UNMATCHED_ORDER: tuple[UnmatchedReason, ...] = (
     "no_keyframe_near",
     "not_aligned",
     "safeguard_rejected",
-    "region_too_large",
     "pixels_differ",
 )
 # EVIDENCE-RULES section 7: the classes that count as a near-duplicate of the subject.
@@ -113,14 +112,15 @@ class MatchCandidate(BaseModel):
     subjects). `phash_distance` is None when either picture is flat.
 
     `unmatched_reason` (class `different` only) says why the comparison did not confirm the
-    pair: `no_keyframe_near` (video: no keyframe within the near-duplicate hash limits),
+    pair: `no_keyframe_near` (video: no keyframe could be laid over the candidate),
     `not_aligned` (no allowed transform), `safeguard_rejected` (a fallback reached a class the
-    spread rule or the tone fit refused), `region_too_large` (more than 50 % flagged) or
-    `pixels_differ`; it says why this comparison did not confirm the pair, not that the pictures
-    are unrelated. `near_threshold` (pixel classes `recompressed` to `edited` only) says the
-    class was decided within 1.5 dB of its PSNR limit or within 0.2 percentage points of the
-    0.5 % region minimum, where another OpenCV build can decide the other way; it does not say
-    the class is wrong.
+    spread rule or the tone fit refused) or `pixels_differ` (aligned, the pixels differ: a PSNR
+    under the limits, or several separate regions); for a video, the other reasons are those of
+    the keyframe that came closest (`keyframe`). A reason says why this comparison did not
+    confirm the pair, not that the pictures are unrelated. `near_threshold` (pixel classes
+    `recompressed` to `edited` only) says the class was decided within 1.5 dB of its PSNR limit
+    or within 0.2 percentage points of the 0.5 % region minimum, where another OpenCV build can
+    decide the other way; it does not say the class is wrong.
 
     `page_origin_basis` is copied from the image's fetch item (ADR-0023 section 2.1, B-096): why
     the row may carry its page's origin; with null, or without a fetched page, the row carries

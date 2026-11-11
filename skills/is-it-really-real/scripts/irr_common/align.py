@@ -775,9 +775,12 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TO
     footprint. The overlap's bounding box is reduced to `REDUCED_SIDE` before blocks are taken.
 
     This plain comparison is returned when it reaches a whole class or has no valid block. When
-    it reaches `edited` for a `similarity` with `geo.scale < AREA_SCALE_MAX`, a whole class of
-    the area-reduced comparison (1. below) is preferred: a pure reduction of a much larger copy
-    can show one aliasing region (ADR-0023 section 4.2, B-135); otherwise `edited` stays. For a
+    it reaches `edited` for a `similarity` with `geo.scale < AREA_SCALE_MAX` and its region is
+    no larger than `MIN_REGION + NEAR_REGION` (0.7 %), a whole class of the area-reduced
+    comparison (1. below) is preferred: a pure reduction of a much larger copy can show one
+    small aliasing region (ADR-0023 section 4.2 as amended on 2026-11-11, B-135); a larger
+    region stays `edited`, since a change of the finest detail of the much larger copy is
+    averaged away by the reduction (M4-12 audit). For a
     pair without a pixel class, two fallbacks are tried (M3-18), and used only when they reach a
     whole class (`recompressed`, `resized`, `crop`), never `edited`:
 
@@ -806,7 +809,7 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TO
         return plain
     reduce = geo.relation == "similarity" and geo.scale < AREA_SCALE_MAX
     if found == "edited":
-        if reduce:
+        if reduce and plain.area <= MIN_REGION + NEAR_REGION:
             area_ov = _area_reduced(subject, candidate, geo)
             if isinstance(area_ov, _Overlap):
                 area = _blocks(area_ov, area_ov.b)
@@ -842,26 +845,23 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TO
     return replace(plain, safeguard_rejected=True)
 
 
-PixelReason = Literal["not_aligned", "safeguard_rejected", "region_too_large", "pixels_differ"]
+PixelReason = Literal["not_aligned", "safeguard_rejected", "pixels_differ"]
 
 
 def unmatched_reason(pair: tuple[Geometry, Comparison] | None) -> PixelReason:
     """Why a pair that `pixel_class` gives no class is not confirmed as the same picture
-    (ADR-0023 section 4.1, B-134), the first that applies: no allowed transform, or an overlap
-    without a whole block to compare (`not_aligned`); a fallback reached a whole class that a
-    safeguard refused (`safeguard_rejected`); more than `MAX_REGION` of the overlap flagged
-    (`region_too_large`); else the pixels differ: a PSNR under the floors, or several separate
-    regions (`pixels_differ`). With today's block threshold (3 x the median block difference +
-    8) at most half the blocks can be flagged, so `region_too_large` cannot occur unless that
-    rule changes. A reason says why this comparison did not confirm the pair, not that the
-    pictures are unrelated: `match.py` adds `no_keyframe_near` for a video."""
+    (ADR-0023 section 4.1, B-134, as amended on 2026-11-11), the first that applies: no allowed
+    transform, or an overlap without a whole block to compare (`not_aligned`); a fallback
+    reached a whole class that a safeguard refused (`safeguard_rejected`); else the pixels
+    differ: a PSNR under the floors, or several separate regions (`pixels_differ`). There is no
+    "more than half flagged" reason: a block is flagged only above 3 x the median block
+    difference + 8, so at most half the blocks can be. A reason says why this comparison did not
+    confirm the pair, not that the pictures are unrelated: `match.py` adds `no_keyframe_near`
+    for a video."""
     if pair is None or not pair[1].valid.any():
         return "not_aligned"
-    cmp = pair[1]
-    if cmp.safeguard_rejected:
+    if pair[1].safeguard_rejected:
         return "safeguard_rejected"
-    if not cmp.aligned:
-        return "region_too_large"
     return "pixels_differ"
 
 

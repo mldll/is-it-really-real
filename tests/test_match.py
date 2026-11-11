@@ -401,16 +401,20 @@ def outcome_of(
 
 
 def test_a_video_row_reports_the_keyframe_that_came_closest() -> None:
-    """B-134: for a video whose every keyframe is `different`, the reason latest in the order
-    (the comparison that got furthest) and its keyframe are reported; `no_keyframe_near` when
-    no keyframe is within the hash limits."""
-    far = [outcome_of("different", 0, "not_aligned"), outcome_of("different", 1, "pixels_differ"),
-           outcome_of("different", 2, "safeguard_rejected")]  # fmt: skip
-    picked = match.best(far)
-    assert (picked.reason, picked.keyframe) == ("no_keyframe_near", 1)
-    near = [*far[:2], outcome_of("different", 2, "safeguard_rejected", phash=4, dh=5)]
-    picked = match.best(near)
+    """B-134, ADR-0023 section 4.1 as amended on 2026-11-11 (2B): for a video whose every
+    keyframe is `different`, the reason latest in the order (the comparison that got furthest)
+    and its keyframe are reported; `no_keyframe_near` only when no keyframe could be laid over
+    the candidate."""
+    mixed = [outcome_of("different", 0, "not_aligned"),
+             outcome_of("different", 1, "pixels_differ"),
+             outcome_of("different", 2, "safeguard_rejected")]  # fmt: skip
+    picked = match.best(mixed)
+    assert (picked.reason, picked.keyframe) == ("safeguard_rejected", 2)
+    picked = match.best(mixed[:2])
     assert (picked.reason, picked.keyframe) == ("pixels_differ", 1)
+    none = [outcome_of("different", k, "not_aligned") for k in range(3)]
+    picked = match.best(none)
+    assert (picked.reason, picked.keyframe) == ("no_keyframe_near", 0)
     flat = [outcome_of("different", 0, "not_aligned", phash=None, dh=0)]
     assert match.best(flat).reason == "no_keyframe_near"  # a flat keyframe has no pHash
 
@@ -723,8 +727,8 @@ def test_help_says_what_a_class_does_not_mean(capsys: Any) -> None:
     assert "it does not prove the candidate is unrelated" in text
     # M4-12 (ADR-0023 sections 4.1, 4.3)
     assert "different: not confirmed as the same photo (reason)" in text
-    for reason in ("no_keyframe_near", "not_aligned", "safeguard_rejected", "region_too_large",
-                   "pixels_differ"):  # fmt: skip
+    assert "region_too_large" not in text  # ADR-0023 section 4.1 as amended on 2026-11-11
+    for reason in ("no_keyframe_near", "not_aligned", "safeguard_rejected", "pixels_differ"):
         assert reason in text
     assert "near_threshold true" in text
     assert "does not say the class is wrong, and the board does not read it" in text

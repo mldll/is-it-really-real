@@ -147,8 +147,8 @@ individuals.
   `different` row says why it was not confirmed (`unmatched_reason`) and a row decided near a
   limit is marked (`near_threshold`; of the M3-08 rows cited with numbers, 1 of 5 would carry it:
   C1's third copy, `crop` at 29.69 dB through the tone fallback, the row that changed class on
-  Linux). The block threshold (3 x the median block difference + 8) can flag at most half the
-  blocks, so `region_too_large` does not occur with today's rule.
+  Linux). B-135 replaces only an aliasing-sized `edited` (at most 0.7 %), so a change of the
+  finest detail of a much larger copy stays `edited` (ADR-0023 amendment of 2026-11-11).
 - Mirror and low-contrast questions (B-137, other parts): a pure mirror of a picture symmetric
   left to right classed `edited`, and low-contrast pictures of different scenes reaching 30 dB,
   stay strict xfails in `tests/adversarial/test_match_m3_12_attacks.py` (ADR-0023 section 4.5;

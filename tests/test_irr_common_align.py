@@ -769,16 +769,19 @@ def test_several_regions_are_pixels_differ(camera: align.Grey) -> None:
     assert reason_of(camera, edited) == "pixels_differ"
 
 
-def test_region_too_large_is_reported_for_more_than_half_flagged() -> None:
-    """B-134 AC2, as the rule reads: aligned by a geometry, more than `MAX_REGION` flagged."""
+def test_more_than_half_flagged_is_pixels_differ() -> None:
+    """ADR-0023 section 4.1 as amended on 2026-11-11: there is no "region too large" reason
+    (the bound below); a comparison flagged over more than half, were one possible, would read
+    `pixels_differ`."""
     geo = relation("same_size")
-    assert align.unmatched_reason((geo, with_blocks(1, 0.6, 12.0, 30.0))) == "region_too_large"
+    assert align.unmatched_reason((geo, with_blocks(1, 0.6, 12.0, 30.0))) == "pixels_differ"
     assert align.unmatched_reason((geo, with_blocks(3, 0.5, 12.0, 20.0))) == "pixels_differ"
 
 
 @pytest.mark.parametrize("seed", range(20))
 def test_the_block_threshold_never_flags_more_than_half(seed: int) -> None:
-    """Why no picture reaches `region_too_large` today (M4-12 decision): a block is flagged only
+    """Why there is no "region too large" reason (ADR-0023 section 4.1 as amended): a block is
+    flagged only
     above 3 x the median block difference + 8, so it lies above the median, and at most half
     the blocks do. Random overlaps, uniform and heavy-tailed differences, and a large patch."""
     rng = np.random.default_rng(seed)
@@ -798,8 +801,7 @@ def test_a_large_watermark_has_several_regions_not_one_too_large(
     camera: align.Grey, media: MediaFixtures, tmp_path: Path
 ) -> None:
     """A watermark over 60 % of the frame (inverted): the median block lies inside it, so only
-    its strongest parts are flagged, in several regions, and the pair is `pixels_differ`, not
-    `region_too_large` (see the test above)."""
+    its strongest parts are flagged, in several regions, and the pair is `pixels_differ`."""
 
     def mark(x: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
         y = x.copy()
@@ -932,6 +934,41 @@ def test_a_pure_reduction_prefers_the_area_reduced_whole_class(
     geo, cmp = pair
     assert geo.scale < align.AREA_SCALE_MAX
     assert align.pixel_class(geo, cmp) == "crop"
+
+
+@pytest.mark.parametrize(("area", "swapped"), [(0.0054, True), (0.007, True), (0.0071, False)])
+def test_only_an_aliasing_sized_region_is_replaced_by_the_area_reduced_class(
+    media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, area: float,
+    swapped: bool,
+) -> None:  # fmt: skip
+    """ADR-0023 section 4.2 as amended on 2026-11-11 (1B): a plain `edited` of a much larger
+    copy is replaced by the area-reduced whole class only when its one region is at most
+    `MIN_REGION + NEAR_REGION` (0.7 %), the size of an aliasing region; a larger region stays
+    `edited`. The plain comparison is replaced by one with the given region."""
+    small, big = resampled_pair(media.camera, tmp_path, factor=3.0, blur=3.0, quality=90)
+    s, c = grey(small), grey(big)
+    geo = align.geometry(s, c)
+    assert geo is not None
+    assert geo.scale < align.AREA_SCALE_MAX
+    real_blocks, real_area = align._blocks, align._area_reduced
+    calls: list[str] = []
+
+    def blocks(*args: Any) -> align.Comparison:
+        found = real_blocks(*args)
+        if not calls:  # the first call is the plain comparison: make it one region of `area`
+            calls.append("plain")
+            return dataclasses.replace(found, regions=1, area=area, psnr_unflagged_db=40.0)
+        return found
+
+    def area_reduced(*args: Any) -> Any:
+        calls.append("area")
+        return real_area(*args)
+
+    monkeypatch.setattr(align, "_blocks", blocks)
+    monkeypatch.setattr(align, "_area_reduced", area_reduced)
+    cmp = align.compare(s, c, geo)
+    assert align.pixel_class(geo, cmp) == ("crop" if swapped else "edited")
+    assert ("area" in calls) is swapped
 
 
 def test_a_plain_edited_above_the_area_scale_is_kept(

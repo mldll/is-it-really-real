@@ -200,6 +200,43 @@ of section 3.1 below.
    only across the fetch outputs its candidates come from, since page-only outputs are now
    `match.py` inputs.
 
+### Amendment (2026-11-11, M4-12)
+
+Implementing section 4 and its adversarial audit raised three questions; the maintainer decided
+each as recommended.
+
+1. **B-135 replaces only an aliasing-sized `edited` (section 4.2).** Use case: a small viral
+   copy against its much larger archived original. A pure reduction can leave one aliasing
+   region of about 0.54 %, so the plain comparison gave a false `edited` (a false `LOCAL_EDIT`
+   risk). The audit found the opposite case: a change of only the finest detail (a zero-mean
+   pattern of period 4 subject pixels: smoothing, sharpening, grain or halftone in one area)
+   is one plain region of 2.7-4.8 % and vanishes after area reduction, so replacing every plain
+   `edited` made an edited copy `crop`, giving `NEAR_DUP` and `EARLIER_COPY` instead of
+   `LOCAL_EDIT`. Decision: the area-reduced whole class replaces a plain `edited` only when its
+   one region is at most `MIN_REGION + NEAR_REGION` (0.7 %, the band `near_threshold` marks); a
+   larger region stays `edited`. Alternatives not taken: require the area-reduced comparison to
+   show a trace where the plain region lay (a new, unmeasured threshold); accept the case as a
+   limit. Flip side: an aliasing region above 0.7 % stays `edited`, as before M4-12 (M4-06
+   measures how often).
+2. **`no_keyframe_near` only when no keyframe lies over the candidate (section 4.1).** A
+   keyframe within the near-duplicate hash limits already makes a row `near_duplicate`, so
+   "no keyframe within the hash limits" was true of every `different` row of a video and hid
+   the other reasons. Use case: a thumbnail between keyframes needs more keyframes
+   (`no_keyframe_near`); a recoloured frame that lies over keyframe 3 but is refused by a
+   safeguard is the same frame in another rendering (`safeguard_rejected`, keyframe 3).
+   Decision: a video row is `no_keyframe_near` when every keyframe is `not_aligned` (and none is
+   within the hash limits); otherwise it carries the reason and keyframe of the keyframe whose
+   comparison came closest.
+3. **No `region_too_large` reason (section 4.1).** A block is flagged only above 3 x the median
+   block difference + 8, so it lies above the median and at most half the blocks can be
+   flagged: "more than 50 % flagged" never occurs (nor does section 1's "above 50 % the pair
+   counts as not aligned" of ADR-0016, which no class depended on). Decision: the reason is
+   dropped (no record ever held it); a large overlay reads `pixels_differ` (several regions) or
+   `edited` (one region). The reasons are `no_keyframe_near`, `not_aligned`,
+   `safeguard_rejected`, `pixels_differ`, in that order. Alternatives not taken: a bounding-box
+   or "more than half the blocks differ by 8 levels" definition (neither separates large
+   overlays from separate pastes or heavy recolours).
+
 ## Consequences
 
 - Imported result lists lose the page origin for pictures their pages do not list; engine

@@ -96,17 +96,16 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
 
 ## Decisions
 
-- **`region_too_large` cannot occur with today's block rule.** A block is flagged only above
-  `3 x median + 8`, so it lies above the median block difference, and at most half the blocks
-  do: the flagged share never exceeds `MAX_REGION` (0.5), and `Comparison.aligned` is false only
-  for an overlap without a valid block. The reason is implemented as the spec defines it (more
-  than 50 % flagged), tested with a constructed comparison, and a property test
-  (`test_the_block_threshold_never_flags_more_than_half`) records the bound. The AC2 "large
-  watermark" fixture (60 % of the frame inverted) gives several regions, so `pixels_differ`
-  (`test_a_large_watermark_has_several_regions_not_one_too_large`). The same bound makes the
-  "more than 50 % flagged" branch of ADR-0016 section 1 (and of `_align_upright`) inert. Whether
-  `region_too_large` should mean something reachable (e.g. the bounding box of several regions)
-  is a question for the maintainer (Follow-ups).
+- **Maintainer decisions of 2026-11-11 (ADR-0023 amendment, 1B, 2B, 3B).** (1) B-135 replaces a
+  plain `edited` only when its one region is at most `MIN_REGION + NEAR_REGION` (0.7 %): the
+  evidence audit showed a fine-detail edit on a much larger copy made `crop` otherwise. (2) A
+  video row is `no_keyframe_near` only when every keyframe is `not_aligned`; with the spec's
+  hash-based reading every `different` video row had it, since a hash-close keyframe already
+  gives `near_duplicate`. (3) `region_too_large` is dropped: a block is flagged only above
+  `3 x median + 8`, so at most half the blocks are flagged (property test
+  `test_the_block_threshold_never_flags_more_than_half`); the AC2 "large watermark" fixture
+  (60 % inverted) is several regions, `pixels_differ`. The Interface and AC2 lines above keep
+  the spec as written; the code follows the amendment.
 - An overlap without a whole block to compare gives `not_aligned` (nothing could be laid over and
   compared); `pixels_differ` also covers several separate regions (aligned, at most half flagged,
   no single local difference), the only case besides a low PSNR.
@@ -116,12 +115,8 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
   used. The area fallback's dropped refinement is not a safeguard of this kind.
 - Video rows: when every keyframe gives `different`, the row reports the keyframe whose
   comparison got furthest (its reason latest in the order), so its `keyframe` and `alignment` can
-  differ from before (keyframe 0 by tie-break); classes do not change. `no_keyframe_near` holds
-  when no keyframe is within pHash 8 and dHash 10 (a flat keyframe or candidate has no pHash, so
-  it is never near). A still subject never gets it.
-  Consequence (review): a keyframe within the hash limits already gives `near_duplicate`, which
-  outranks `different`, so with the spec's order every `different` row of a video is
-  `no_keyframe_near`; the other reasons never show for videos (Follow-ups).
+  differ from before (keyframe 0 by tie-break); classes do not change. A still subject never
+  gets `no_keyframe_near`.
 - `near_threshold` compares the unrounded deciding PSNR with the class floor, the unflagged PSNR
   with `FALLBACK_PSNR_DB` (28 dB; it adds nothing today since it equals the crop floor and lies
   2 dB under the others), and one region's area with `MIN_REGION`, all inclusive (`<= 1.5 dB`,
@@ -131,9 +126,10 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
   tone fit, which reached a "whole class" over NaN blocks and was then reported
   `safeguard_rejected`; `_tone_fit` now returns None without unclipped pixels or with a
   non-finite fit (as `_tone_map`'s bounds did before), so the reason is `pixels_differ`. B-135's
-  fine-pattern case is an [ARCH] follow-up (strict xfails).
+  fine-pattern case led to decision (1) above; its attack tests pass since.
 - B-135 runs the area-reduced comparison for a plain `edited` only when the relation is a
-  `similarity` below scale 0.75; its `edited` is still never used.
+  `similarity` below scale 0.75 and the region is at most 0.7 %; its `edited` is still never
+  used.
 - Variant (a): the requirement becomes `max(1, min(required, cells with subject detail))` for the
   outer and the inner grid each; subject detail comes from a separate ORB detection of the
   subject (`_subject_detail`), only when the variant is on, so today's path is unchanged.
@@ -160,21 +156,6 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
 
 ## Follow-ups
 
-- [ARCH] B-135 swaps every plain `edited` below scale 0.75 that the area-reduced comparison
-  calls whole, not only aliasing: a fine zero-mean pattern (period 4 subject px) painted on the
-  much larger copy is `edited` plainly and `crop` after area reduction and smoothing, so an edited
-  copy gives `NEAR_DUP`/`EARLIER_COPY` instead of `LOCAL_EDIT` (strict xfails in
-  `tests/adversarial/test_match_m4_12_attacks.py`; a same-scale similarity copy with the pattern
-  is already `crop` since M3-03). Options: swap only when the plain region is aliasing-sized
-  (below `MIN_REGION + NEAR_REGION`), or when the area-reduced comparison flags something where
-  the plain region lay; or accept and list it under the accepted limits - by: M4-06 or M4-99.
-- [ARCH] `region_too_large` cannot occur with today's block threshold (Decisions); decide whether
-  it keeps its definition (reachable only if the block rule changes) or means something
-  reachable, e.g. several regions whose bounding box covers more than half the overlap. The same
-  bound makes ADR-0016's "more than 50 % flagged counts as not aligned" inert.
-- [ARCH] For a video, every `different` row is `no_keyframe_near` (Decisions); decide whether
-  `no_keyframe_near` should come after the pixel reasons, so a video row can say
-  `safeguard_rejected` or `pixels_differ`.
 - `safeguard_rejected` is read from the attempt `align_pair` returns; a safeguard that refused a
   discarded attempt (the second similarity of `_align_upright`, an orientation retry) shows as
   `pixels_differ`.

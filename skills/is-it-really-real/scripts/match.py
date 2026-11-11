@@ -390,12 +390,21 @@ def best(outcomes: Sequence[Outcome]) -> Outcome:
     """The outcome whose class comes first in ADR-0016's table (earliest keyframe on a tie).
 
     For a video whose every keyframe gives `different`, the keyframe whose comparison got
-    closest (its reason latest in `UNMATCHED_ORDER`) is reported, and the reason is
-    `no_keyframe_near` when no keyframe lies within the near-duplicate hash limits (B-134).
+    closest (its reason latest in `UNMATCHED_ORDER`) is reported with its reason, and the
+    reason is `no_keyframe_near` when no keyframe could be laid over the candidate (every
+    keyframe `not_aligned`) and none lies within the near-duplicate hash limits (ADR-0023
+    section 4.1 as amended on 2026-11-11, B-134). A keyframe within the hash limits already
+    makes the row `near_duplicate`, so a `different` row of a video otherwise names why its
+    closest keyframe was not confirmed.
     """
     found = min(outcomes, key=lambda o: (CLASS_ORDER.index(o.cls), -_closeness(o), o.keyframe or 0))
     video = any(o.keyframe is not None for o in outcomes)
-    if found.cls == "different" and video and not any(o.hash_close for o in outcomes):
+    if (
+        found.cls == "different"
+        and video
+        and all(o.reason == "not_aligned" for o in outcomes)
+        and not any(o.hash_close for o in outcomes)
+    ):
         return replace(found, reason="no_keyframe_near")
     return found
 
@@ -698,7 +707,7 @@ def build_parser() -> argparse.ArgumentParser:
             "differs; a mask is written to match/diffs/), near_duplicate (not aligned, but the "
             "perceptual hashes are close), different (not confirmed as the same photo; "
             "unmatched_reason says why: no_keyframe_near, not_aligned, safeguard_rejected, "
-            "region_too_large, pixels_differ), undecodable (the body is not a decodable "
+            "pixels_differ), undecodable (the body is not a decodable "
             "image). A candidate turned by a quarter turn or mirrored is classed as its upright "
             "copy would be (alignment quarter_turns, mirrored). A pair without a pixel class "
             "is compared again with a much larger candidate reduced by area averaging, and "
