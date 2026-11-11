@@ -119,6 +119,9 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
   differ from before (keyframe 0 by tie-break); classes do not change. `no_keyframe_near` holds
   when no keyframe is within pHash 8 and dHash 10 (a flat keyframe or candidate has no pHash, so
   it is never near). A still subject never gets it.
+  Consequence (review): a keyframe within the hash limits already gives `near_duplicate`, which
+  outranks `different`, so with the spec's order every `different` row of a video is
+  `no_keyframe_near`; the other reasons never show for videos (Follow-ups).
 - `near_threshold` compares the unrounded deciding PSNR with the class floor, the unflagged PSNR
   with `FALLBACK_PSNR_DB` (28 dB; it adds nothing today since it equals the crop floor and lies
   2 dB under the others), and one region's area with `MIN_REGION`, all inclusive (`<= 1.5 dB`,
@@ -151,3 +154,18 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
 ## Outcome
 
 ## Follow-ups
+
+- [ARCH] `region_too_large` cannot occur with today's block threshold (Decisions); decide whether
+  it keeps its definition (reachable only if the block rule changes) or means something
+  reachable, e.g. several regions whose bounding box covers more than half the overlap. The same
+  bound makes ADR-0016's "more than 50 % flagged counts as not aligned" inert.
+- [ARCH] For a video, every `different` row is `no_keyframe_near` (Decisions); decide whether
+  `no_keyframe_near` should come after the pixel reasons, so a video row can say
+  `safeguard_rejected` or `pixels_differ`.
+- `safeguard_rejected` is read from the attempt `align_pair` returns; a safeguard that refused a
+  discarded attempt (the second similarity of `_align_upright`, an orientation retry) shows as
+  `pixels_differ`.
+- `align._tone_map` is now used only by tests (`compare` uses `_tone_fit` and the bounds itself);
+  fold it into `_tone_fit` callers or keep it as the tested definition.
+- `SKILL.md`/references: tell the agent what `unmatched_reason` and `near_threshold` mean
+  ("the report says so / shows it", ADR-0023 sections 4.1, 4.3) - by: M6-01, M6-02.

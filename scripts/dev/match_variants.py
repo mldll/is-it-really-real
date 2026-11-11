@@ -144,7 +144,15 @@ def table(rows: Sequence[Row]) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="match_variants.py", description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(
+        prog="match_variants.py",
+        description=(
+            "Compare picture pairs with match.py's rules today and with the two parked "
+            "loosenings of ADR-0023 section 4.1: (a) spread rule over cells with subject "
+            "detail, (b) a monotone tone curve. Prints one table row per pair; writes nothing."
+        ),
+        epilog="Developer measurement aid for M4-06; its output is not evidence.",
+    )
     parser.add_argument(
         "--pair",
         nargs=2,
