@@ -138,3 +138,12 @@ linked), with the two helpers above and `tests/test_forensics_rates.py`. Waiting
 maintainer's run and results.
 
 ## Follow-ups
+
+- (any) `tests/test_check_inline_deps.py::test_real_repository_passes_quickly` (M0-07 AC4, under
+  2 s by wall clock) took 2.41 s on the Windows runner (run 29, Python 3.11) and 2.57 s in a
+  local Windows gate run under load, against about 1.15 s on an idle machine; a re-run of the
+  job was used for the green check. Consider timing with `time.process_time()` or a budget
+  that names the platform; changing the criterion is the maintainer's call.
+- (M4-06 review, non-blocking, kept) `near` pairs the re-run match rows with the cited ones by
+  candidate id (same `--fetch` list, same order); the runbook asks to note any row whose cited
+  class differs from the new one, which is how a broken pairing would show.
