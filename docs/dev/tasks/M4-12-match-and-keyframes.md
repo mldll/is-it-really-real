@@ -1,6 +1,6 @@
 # M4-12: `match.py` and `keyframes.py` after M3 (ADR-0023 section 4)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M4-10
 - Read first: `docs/decisions/0023-provenance-rule-decisions-from-m3.md` (section 4),
@@ -154,6 +154,15 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
   fallback crops and C3's engine copies have no recorded PSNR.
 
 ## Outcome
+
+`irr_common/align.py` and `match.py`: `different` rows carry `unmatched_reason` (`no_keyframe_near`,
+`not_aligned`, `safeguard_rejected`, `pixels_differ`) and pixel classes `near_threshold`, both
+additive in `irr.match/1` and unread by the board; B-135 prefers the area-reduced whole class over
+an aliasing-sized plain `edited`; an all-clipped candidate no longer gets a NaN tone fit.
+`keyframes.py` fills gaps over 5 s (`params.max_gap_s`). `scripts/dev/match_variants.py` measures
+the two parked loosenings through `align.Variant`. Deviation from the spec: the maintainer's
+ADR-0023 amendment of 2026-11-11 (1B, 2B, 3B) drops `region_too_large`, narrows B-135 to regions of
+at most 0.7 % and gives `no_keyframe_near` only when no keyframe lies over the candidate.
 
 ## Follow-ups
 
