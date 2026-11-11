@@ -115,6 +115,15 @@ runs it on the synthetic fixtures. Nothing in `skills/` imports it.
 (`docs/dev/IDEAS.md` I-015, ADR-0023 section 4.1) on given picture pairs for M4-06, through the
 `align.Variant` parameters whose defaults are today's rules; `tests/test_match_variants.py`
 checks that its "today" column is `match.py`'s class.
+`scripts/dev/forensics_batch.sh` runs `board.py init`, `intake.py`, `forensics.py` and `aigen.py`
+on a labelled set of files (one run each, an `index.tsv` of runs and step times), and
+`scripts/dev/forensics_rates.py` turns those runs into rates: files with a region per group and
+method, edit boxes under top regions, a threshold sweep that recomputes ELA and noise regions,
+watermark bit-error margins and a cross-platform comparison (M4-06; reusable for later
+calibration). `tests/test_forensics_rates.py` checks its counting rules on hand-written records,
+the tables and sweep on a real `forensics.py` run (the sweep reproduces the recorded regions at
+the provisional thresholds), and its C2PA reader on a signed file. Nothing in `skills/` imports
+either.
 `tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
 other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a
 warning, so tests of real predicates fail fast; this covers the production `irr.intake/1`

@@ -1,6 +1,6 @@
 # M4-06: [MAINTAINER] Measure false-positive rates on a mixed real/AI set
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M4-01, M4-02, M4-03, M4-04, M4-05, M4-08, M4-12
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md`,
@@ -89,6 +89,63 @@ Comparing detectors with each other; publishing per-image results (only rates an
 
 ## Decisions
 
+- **Measurement helpers are committed dev tools, not runbook appendices** (unlike M3-08 and
+  M3-16). The rates need the skill's own region code (the sweep recomputes ELA and noise z
+  grids with `irr_common.forensics`), so the helper lives next to `ghost_variants.py` and
+  `match_variants.py`, with tests: `scripts/dev/forensics_batch.sh` (one run per file and an
+  `index.tsv` of runs, exits and times; bash, so the same loop runs in Git Bash and in the
+  container) and `scripts/dev/forensics_rates.py` (`tables`, `sweep`, `ghosts`, `compare`,
+  `pairs`, `rematch`, `near`, `keyframes`, `c2pa`). Documented in `docs/TESTING.md`.
+- **Edit boxes** are sidecars `<stem>.edit.txt` (`x y w h` per line, stored pixels); "an edit
+  under a top-3 region" means a region of rank 1-3 (copy-move: the top 3 pairs, either end)
+  shares a positive area with an edit box.
+- **The 10 % threshold** is reported as the smallest grid value (ELA z_min 6-20, noise z_min
+  3-10, each with `min_blocks` 4 and 8; copy-move minimum inliers 8-64 on verified pairs) that
+  leaves at most 10 % of originals with a region; the decision rule offered to the maintainer
+  (change only when that value keeps at least half the edit hits) is in the runbook.
+- **"Documented variance"** (measurement 7) is read as ADR-0021, "Consequences", and the README's
+  "Comparing the platforms": statuses, region boxes and ranks, `periodic`, copy-move pairs and
+  watermark matches must be equal; rounded numbers may differ and are listed. Video keyframes
+  are paired by position, since their bytes differ by ffmpeg build.
+- **Gate tags for measurement 5** are read with `board.py evidence add` on intake's record
+  (as M2-08); in Git Bash such calls need `MSYS_NO_PATHCONV=1`, because Git Bash rewrites the
+  `/result/...` pointer into a Windows path (found while dry-running the runbook).
+- **Dry run.** Steps 2-7 and the helper commands ran on Windows on a synthetic set (three
+  textured JPEGs, their resized re-saves, the ELA fixture with its edit box, the SDXL, FLUX and
+  SDXL q90 watermark fixtures, an 8 s test video): every step exited 0, the sweep reproduced
+  the records, `WATERMARK_AI` was printed for the SDXL fixture. The container steps (11) were
+  not dry-run: Docker was not running on the preparing machine; they reuse the README's image
+  with the extra warm-up and archive path.
+
+- **Reviewer (blocking, fixed):** `near` read `evidence` from the top of `board.json`, which is
+  an `irr.board/1` envelope with the evidence under `result`, so every case would have shown 0
+  cited rows; the test now starts from a board `board.py init` wrote. Also taken from the review:
+  reverse-search rows are left out of `near` (only `irr.match/1` and `irr.firstseen/1` rows),
+  the cited class is shown next to the re-run class, `compare` reports a method or watermark
+  check present on one platform only, the sweep uses the same denominators as `tables` (files
+  whose record measured the method), `jpeg_dq` rates are split by re-share route, `tables`
+  names the file closest to 12 Mpx for the timing step (so no `intake.md` of a private input
+  needs opening), the ghost step's glob takes `.JPG`/`.jpeg`, and the C2PA reader reports a
+  file without a store instead of failing.
+- **Windows check:** run 28 on `main` failed only in
+  `test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint` (Pillow's message holds the
+  Windows path with backslashes; fixed by #105). Runs 29 and 30 then hit the workflow's
+  25-minute job timeout; the maintainer had it raised to 40 minutes (#107). Run 32 on `main` at
+  `1e1b170` is green and linked in the runbook.
+
 ## Outcome
 
+Runbook `docs/dev/validation/M4-06-validate-forensics-and-ai-signals.md` (Windows check run 32
+linked), with the two helpers above and `tests/test_forensics_rates.py`. Waiting for the
+maintainer's run and results.
+
 ## Follow-ups
+
+- (any) `tests/test_check_inline_deps.py::test_real_repository_passes_quickly` (M0-07 AC4, under
+  2 s by wall clock) took 2.41 s on the Windows runner (run 29, Python 3.11) and 2.57 s in a
+  local Windows gate run under load, against about 1.15 s on an idle machine; a re-run of the
+  job was used for the green check. Consider timing with `time.process_time()` or a budget
+  that names the platform; changing the criterion is the maintainer's call.
+- (M4-06 review, non-blocking, kept) `near` pairs the re-run match rows with the cited ones by
+  candidate id (same `--fetch` list, same order); the runbook asks to note any row whose cited
+  class differs from the new one, which is how a broken pairing would show.
