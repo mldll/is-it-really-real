@@ -127,6 +127,11 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
   2 dB under the others), and one region's area with `MIN_REGION`, all inclusive (`<= 1.5 dB`,
   `<= 0.002`), symmetric around the limit. `identical` is never marked. The thresholds dict lists
   `near_psnr_db`, `near_region` and `fallback_psnr_db`.
+- Evidence audit: a candidate whose every pixel is clipped (a black-and-white copy) gave a NaN
+  tone fit, which reached a "whole class" over NaN blocks and was then reported
+  `safeguard_rejected`; `_tone_fit` now returns None without unclipped pixels or with a
+  non-finite fit (as `_tone_map`'s bounds did before), so the reason is `pixels_differ`. B-135's
+  fine-pattern case is an [ARCH] follow-up (strict xfails).
 - B-135 runs the area-reduced comparison for a plain `edited` only when the relation is a
   `similarity` below scale 0.75; its `edited` is still never used.
 - Variant (a): the requirement becomes `max(1, min(required, cells with subject detail))` for the
@@ -155,6 +160,14 @@ Changing a threshold or safeguard, the two B-137 xfails, the board (M4-11, M4-13
 
 ## Follow-ups
 
+- [ARCH] B-135 swaps every plain `edited` below scale 0.75 that the area-reduced comparison
+  calls whole, not only aliasing: a fine zero-mean pattern (period 4 subject px) painted on the
+  much larger copy is `edited` plainly and `crop` after area reduction and smoothing, so an edited
+  copy gives `NEAR_DUP`/`EARLIER_COPY` instead of `LOCAL_EDIT` (strict xfails in
+  `tests/adversarial/test_match_m4_12_attacks.py`; a same-scale similarity copy with the pattern
+  is already `crop` since M3-03). Options: swap only when the plain region is aliasing-sized
+  (below `MIN_REGION + NEAR_REGION`), or when the area-reduced comparison flags something where
+  the plain region lay; or accept and list it under the accepted limits - by: M4-06 or M4-99.
 - [ARCH] `region_too_large` cannot occur with today's block threshold (Decisions); decide whether
   it keeps its definition (reachable only if the block rule changes) or means something
   reachable, e.g. several regions whose bounding box covers more than half the overlap. The same

@@ -605,7 +605,8 @@ def _tone_map(ov: _Overlap) -> tuple[float, float] | None:
 
 
 def _tone_fit(ov: _Overlap) -> tuple[float, float] | None:
-    """Gain and offset of `_tone_map` before its gain bounds; None for a flat candidate.
+    """Gain and offset of `_tone_map` before its gain bounds; None for a flat candidate, or one
+    whose every pixel is clipped (no pixel to fit: M4-12 audit).
 
     The map matches mean and standard deviation over the pixels of the valid blocks, then is
     refitted `TONE_FIT_ROUNDS - 1` times without the pixels it does not explain (residual
@@ -618,6 +619,8 @@ def _tone_fit(ov: _Overlap) -> tuple[float, float] | None:
     keep = (b > TONE_CLIP_LOW) & (b < TONE_CLIP_HIGH)
     gain = offset = 0.0
     for round_ in range(TONE_FIT_ROUNDS):
+        if not keep.any():
+            return None
         spread = float(np.std(b[keep]))
         if spread == 0.0:
             return None
@@ -630,6 +633,8 @@ def _tone_fit(ov: _Overlap) -> tuple[float, float] | None:
         mad = float(np.median(np.abs(residual - centre)))
         window = min(max(TONE_TRIM * 1.4826 * mad, 1.0), TONE_TRIM_MAX)
         keep &= np.abs(residual - centre) <= window
+    if not (math.isfinite(gain) and math.isfinite(offset)):
+        return None
     return gain, offset
 
 
