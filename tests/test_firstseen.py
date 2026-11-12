@@ -69,8 +69,10 @@ def build(
     copies: Sequence[wf.Copy] = wf.COPIES,
     *,
     rules: Sequence[str] = (RULES,),
+    flagged: Sequence[str] = (),
 ) -> tuple[RunDir, str]:
-    """A run with a subject, fetch outputs for `copies` and a recorded match record of them."""
+    """A run with a subject, fetch outputs for `copies` and a recorded match record of them;
+    the match rows of the ids in `flagged` carry `near_threshold: true`."""
     subject = tmp_path / "subject.jpg"
     subject.write_bytes(b"synthetic subject")
     target = tmp_path / "20260101T000000Z-0000000a"
@@ -168,6 +170,7 @@ def build(
                 "flat": False,
                 "page_origin_basis": "engine" if entry.page_url is not None else None,
                 "image_final_url": entry.image_url,
+                "near_threshold": entry.id in flagged,
             }
         )
     match_result = {"subject": subject_ref.model_dump(), "candidates": match_candidates,
@@ -553,3 +556,19 @@ def test_live_cdx_query_returns_rows(tmp_path: Path) -> None:
         capture = earliest_capture(client, "https://www.example.com/", digest=None)
     assert capture is not None
     assert capture.archived_at < "2005-01-01T00:00:00Z"
+
+
+# --- M4-14: the match row's `near_threshold` reaches the candidates and the earliest copy ------
+
+
+def test_the_near_flag_is_copied_from_the_match_rows(tmp_path: Path, capsys: Any) -> None:
+    """B-106: the firstseen predicates read the flag from this record only, so `firstseen.py`
+    must copy it from each match row, to the candidate and to the earliest copy."""
+    run, match = build(tmp_path, capsys, flagged=("M1",))
+    result = run_offline(run, match)
+    found = by_id(result)
+    assert found["M1"].near_threshold is True
+    assert found["M4"].near_threshold is False
+    assert result.earliest is not None
+    assert result.earliest.candidate == "M1"
+    assert result.earliest.near_threshold is True

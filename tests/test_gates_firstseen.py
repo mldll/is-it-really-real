@@ -389,3 +389,42 @@ def test_a_malformed_firstseen_record_holds_the_verdict(tmp_path: Path) -> None:
     report = derive_verdict(board, tags, result.predicate_errors, result.run_facts)
     assert (report.verdict, report.confidence) == ("UNVERIFIED", "none")
     assert any("OUT_OF_CONTEXT" in s for s in report.secondary_findings)
+
+
+# --- M4-14: a row near a limit gives no tag, and still withholds (B-106) ----------------------
+
+
+def test_a_flagged_copy_gives_neither_near_dup_nor_earlier_copy(run: RunDir) -> None:
+    rec = record(candidate("M1", "crop", "2020-01-01T00:00:00Z", near_threshold=True))
+    assert tags_at(run, rec, "/result/candidates/0") == frozenset()
+
+
+def test_a_flagged_edited_variant_gives_no_local_edit(run: RunDir) -> None:
+    rec = record(
+        candidate("M1", "edited", "2015-01-01T00:00:00Z", near_threshold=True),
+        candidate("M2", "recompressed", "2016-01-01T00:00:00Z"),
+    )
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
+
+
+def test_a_flagged_earlier_copy_still_withholds_local_edit(run: RunDir) -> None:
+    rec = record(
+        candidate("M1", "edited", "2015-01-01T00:00:00Z"),
+        candidate("M2", "crop", "2014-01-01T00:00:00Z", near_threshold=True),
+    )
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
+
+
+@pytest.mark.parametrize("fields", [{"attributions": [CREDIT]}, {"ai_statements": [AI_TEXT]}])
+def test_a_flagged_earliest_copy_gives_no_origin_tag(run: RunDir, fields: dict[str, Any]) -> None:
+    rec = record(
+        candidate("M1", "recompressed", "2020-01-01T00:00:00Z", near_threshold=True, **fields),
+        top=earliest(near_threshold=True, **fields),
+    )
+    assert tags_at(run, rec, "/result/earliest") == frozenset()
+
+
+def test_records_written_before_the_flag_read_as_unflagged(run: RunDir) -> None:
+    rec = record(candidate("M1", "crop", "2020-01-01T00:00:00Z"))
+    assert "near_threshold" not in rec["candidates"][0]
+    assert tags_at(run, rec, "/result/candidates/0") == {C.NEAR_DUP, C.EARLIER_COPY}

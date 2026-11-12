@@ -106,7 +106,10 @@ OPENCV_HINT = (
 PHASH_MAX = 8  # ADR-0016 s1: `near_duplicate`
 DHASH_MAX = 10  # ADR-0016 s1: `near_duplicate`
 NOT_CONFIRMED = "not confirmed as the same photo"  # what `different` means (ADR-0023 s4.1)
-NEAR_NOTE = "1.5 dB of a PSNR limit or 0.2 points of the 0.5 % region minimum"
+NEAR_NOTE = (
+    "1.5 dB of a PSNR limit or 0.2 points of the 0.5 % region minimum, or by the tone-mapped "
+    "fallback (no gate tag)"
+)
 
 
 # --- Inputs ---------------------------------------------------------------------------------
@@ -317,7 +320,7 @@ class Outcome:
     comparison: Any  # align.Comparison | None
     box: tuple[int, int, int, int] | None = None  # the overlap on the subject (x, y, w, h)
     reason: UnmatchedReason | None = None  # class `different` only (B-134)
-    near_threshold: bool = False  # pixel classes only (B-106)
+    near_threshold: bool = False  # see align.near_threshold and match_model (B-106)
 
     @property
     def hash_close(self) -> bool:
@@ -344,13 +347,17 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
     near = False
     if geo is not None and cmp is not None:
         cls = align.pixel_class(geo, cmp)
-        near = cls is not None and bool(align.near_threshold(geo, cmp))
+        near = bool(align.near_threshold(geo, cmp))
     reason: UnmatchedReason | None = None
     if cls is None:
         close = p_dist is not None and p_dist <= PHASH_MAX and d_dist <= DHASH_MAX
         cls = "near_duplicate" if close and not flat else "different"
         if cls == "different":
             reason = align.unmatched_reason(pair)
+        elif cmp is None or not (cmp.tone_near or cmp.fallback == "tone"):
+            near = False  # a hash class does not rest on the pixel comparison ...
+        # ... unless the tone map refused or nearly reached the pair: another build can then
+        # give it a pixel class (M4-14 audit), so the hash class keeps the flag.
     box = overlap_box(geo, picture.grey.shape, grey.shape) if geo is not None else None
     return Outcome(cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box, reason, near)
 
@@ -726,8 +733,9 @@ def build_parser() -> argparse.ArgumentParser:
             "as the same photo (reason); it does not prove the candidate is unrelated (a "
             "heavily cropped copy, or one turned by another angle, can land there). "
             "near_threshold true: the class was decided within 1.5 dB of its PSNR limit or 0.2 "
-            "points of the 0.5 % region minimum, where another OpenCV build can decide the "
-            "other way; it does not say the class is wrong, and the board does not read it. "
+            "points of the 0.5 % region minimum, or by the tone-mapped fallback (decided, "
+            "refused or nearly reached), where another OpenCV build can decide the other way; "
+            "it does not say the class is wrong, and such a row gives no gate tag. "
             "quarter_turns and mirrored say how a copy lies over the subject, "
             "not which one was turned or mirrored. A pixel class (recompressed, resized, crop, "
             "edited) does not say the copies have the same tones or the same size; tone_gain "

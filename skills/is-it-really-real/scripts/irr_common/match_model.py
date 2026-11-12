@@ -118,9 +118,12 @@ class MatchCandidate(BaseModel):
     under the limits, or several separate regions); for a video, the other reasons are those of
     the keyframe that came closest (`keyframe`). A reason says why this comparison did not
     confirm the pair, not that the pictures are unrelated. `near_threshold` (pixel classes
-    `recompressed` to `edited` only) says the class was decided within 1.5 dB of its PSNR limit
-    or within 0.2 percentage points of the 0.5 % region minimum, where another OpenCV build can
-    decide the other way; it does not say the class is wrong.
+    `recompressed` to `edited`, `different`, and a hash-only `near_duplicate` whose pixel
+    comparison the tone map refused or nearly reached) says the class was decided within 1.5 dB
+    of its PSNR limit or within 0.2 percentage points of the 0.5 % region minimum, or by the
+    tone-mapped fallback (decided, refused or nearly reached), where another OpenCV build can
+    decide the other way; it does not say the class is wrong. Such a row gives no gate tag
+    (ADR-0023 section 4.3 as amended on 2026-11-12).
 
     `page_origin_basis` is copied from the image's fetch item (ADR-0023 section 2.1, B-096): why
     the row may carry its page's origin; with null, or without a fetched page, the row carries

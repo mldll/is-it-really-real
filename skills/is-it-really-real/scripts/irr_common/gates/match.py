@@ -17,9 +17,11 @@ instead of a declared origin, in the group `irr.match/1` (`irr.firstseen/1` join
   the sites copied each other's statements; merges join supporting items only.
 
 Predicate (M3-06): `NEAR_DUP` at `/result/candidates/<i>` when the candidate's class is in
-`match_model.NEAR_DUP_CLASSES`. A match record never gives `LOCAL_EDIT`: a local difference
-alone does not say which picture was changed (ADR-0016 section 3; `irr.firstseen/1` does). A
-candidate that does not validate is a predicate error (ADR-0012).
+`match_model.NEAR_DUP_CLASSES` and the row is not `near_threshold` (B-106, ADR-0023 section 4.3
+as amended on 2026-11-12: a class another OpenCV build can decide otherwise gives no tag). A
+match record never gives `LOCAL_EDIT`: a local difference alone does not say which picture was
+changed (ADR-0016 section 3; `irr.firstseen/1` does). A candidate that does not validate is a
+predicate error (ADR-0012).
 """
 
 import itertools
@@ -125,6 +127,8 @@ def match_tags(ctx: GateContext) -> frozenset[GateTag]:
     if ctx.pointer is None or not _CANDIDATE_POINTER.fullmatch(ctx.pointer):
         return frozenset()
     candidate = MatchCandidate.model_validate(thaw(ctx.target_object))
+    if candidate.near_threshold:  # B-106: another OpenCV build can decide the class otherwise
+        return frozenset()
     return frozenset({GateTag.NEAR_DUP}) if candidate.cls in NEAR_DUP_CLASSES else frozenset()
 
 

@@ -76,8 +76,9 @@ class TimelineCandidate(BaseModel):
 
     Copied from the match row (ADR-0023, M4-11; null in records written before, read as
     unknown): `page_origin_basis`, `image_final_url` (the picture's final URL, the row's origin
-    without a page basis, B-112), `keyframe`, `mirrored` (from the row's alignment) and
-    `page_image_index`.
+    without a page basis, B-112), `keyframe`, `mirrored` (from the row's alignment),
+    `page_image_index` and `near_threshold` (B-106: such a row gives no gate tag; null in
+    records written before M4-14, read as not flagged).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -98,6 +99,7 @@ class TimelineCandidate(BaseModel):
     keyframe: int | None = None
     mirrored: bool | None = None
     page_image_index: int | None = None
+    near_threshold: bool | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":
@@ -125,6 +127,7 @@ class Earliest(BaseModel):
     keyframe: int | None = None
     mirrored: bool | None = None
     page_image_index: int | None = None
+    near_threshold: bool | None = None
 
 
 class FirstseenResult(BaseModel):

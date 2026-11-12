@@ -76,3 +76,22 @@ def test_a_malformed_candidate_is_a_predicate_error(run: RunDir) -> None:
 def test_a_match_record_never_gives_local_edit(run: RunDir) -> None:
     found = evaluate(run, SCHEMA, record(candidate("edited")), pointer="/result/candidates/0")
     assert C.LOCAL_EDIT not in found.tags
+
+
+# --- M4-14: a row near a limit gives no tag (B-106, ADR-0023 section 4.3 as amended) ---------
+
+
+@pytest.mark.parametrize("cls", ["recompressed", "resized", "crop"])
+def test_a_flagged_row_gives_no_near_dup(run: RunDir, cls: str) -> None:
+    found = evaluate(
+        run, SCHEMA, record(candidate(cls, near_threshold=True)), pointer="/result/candidates/0"
+    )
+    assert found.warnings == ()
+    assert found.tags == frozenset()
+
+
+def test_an_unflagged_row_still_gives_near_dup(run: RunDir) -> None:
+    found = evaluate(
+        run, SCHEMA, record(candidate("crop", near_threshold=False)), pointer="/result/candidates/0"
+    )
+    assert found.tags == {C.NEAR_DUP}

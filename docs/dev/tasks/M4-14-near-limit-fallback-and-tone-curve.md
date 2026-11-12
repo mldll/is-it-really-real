@@ -1,6 +1,6 @@
 # M4-14: `match.py` and board: fallback rows near a limit give no gate tags; the monotone tone curve
 
-- Status: ready
+- Status: done
 - Tags: none (decisions approved by the maintainer on 2026-11-12, M4-06 decisions A and B)
 - Depends on: M4-06
 - Read first: `docs/dev/validation/M4-06-validate-forensics-and-ai-signals.md` (tables 8 and 10,
@@ -74,6 +74,58 @@ Variant (a) (stays parked, I-015); changing class floors; a deterministic featur
 
 ## Decisions
 
+- **Diagnosis first (as decided).** The BBC copy's flip was not ORB's admission but the toned
+  comparison itself: 29.69 dB with no region on Windows, 30.38 dB with two regions over 0.521 %
+  on Linux (`edited`-sized, which a fallback may not give). With the tone curve, the C3 Earth
+  Observatory copy had ORB support over 6 grid cells on Windows and 3 on Linux (`orb_supports`
+  false). So no margin read on one platform predicts the other: every row the tone map decided,
+  refused or nearly reached is flagged (`Comparison.fallback`, `Comparison.tone_near`), instead of
+  the `NEAR_FALLBACK_DB` band the spec proposed (2.0 dB, either condition). "Nearly reached" is
+  `_toned_near`: PSNR at most 1.5 dB below the floor and flagged blocks at most 0.7 %, both. The
+  spec's `fallback_near` is named `tone_near`. The area-reduced fallback keeps the plain
+  margins (no measured flip).
+- **Flagged rows withhold, never give.** The firstseen predicates keep reading a flagged
+  candidate's class where it withholds (`LOCAL_EDIT` after an earlier copy, `ORIGIN_TRACED`
+  after an `edited` one); the earliest copy is still chosen among all candidates, and a flagged
+  earliest copy gives no `ORIGIN_TRACED` or `ORIGIN_AI` (`ORIGIN_AI` added to the spec's four
+  tags: "no gate tag from flagged rows"). Merge links are unchanged (they only reduce counting).
+  A hash-only `near_duplicate` is flagged only when the tone map refused or nearly reached the
+  pair (evidence-auditor: otherwise the refused pair gave `NEAR_DUP` where the accepted one gave
+  none, and a further copy a stronger tag than a closer one).
+- **The tone curve is not switched on (deviation from decision B, for the maintainer).** With it
+  as the rule, 9 adversarial tests of M3-18 failed: a dodge over more than half the frame, a
+  faint paste under it and a bright object in a sky blown out in a brighter copy become whole
+  classes (the linear map's gain bound and fit refuse them). It also flips the C3 Earth
+  Observatory copy between platforms, and under the B-106 rule every row it decides is flagged,
+  so it could support no verdict. Kept as a measurement switch; ADR-0023 amendment, I-015 and the
+  PR ask the maintainer to confirm. The look-alike collection (AC4) was therefore not needed.
+- Measured on the maintainer's machine with the M4-06 files (Windows; Linux in the container):
+  C1 Getty 28.90 / 28.51 dB and C3 Earth Observatory 33.77 dB / not matched with the curve; the
+  BBC copy 32.94 / 34.46 dB with the curve, 29.69 dB / `different` with the linear map.
+
 ## Outcome
 
+`irr_common/align.py` marks every tone-map decision or refusal (`fallback`, `tone_near`) and
+`near_threshold` covers them; `match.py` writes the flag on every compared row (on a hash-only
+`near_duplicate` only after a tone-map refusal or near miss); `firstseen.py` copies it to its candidates and earliest copy; the `irr.match/1`
+and `irr.firstseen/1` predicates give no tag from a flagged row. Docs: `docs/EVIDENCE-RULES.md`
+("Rows near a limit"), ADR-0023 amendment of 2026-11-12, `docs/DATA-SOURCES.md`,
+`docs/ARCHITECTURE.md`, I-015. Deviation: the tone curve stays a measurement switch (above).
+AC3 and AC4 are replaced by that measurement.
+
 ## Follow-ups
+
+- (M4-99) For `docs/VALIDATION.md`: the B-106 diagnosis numbers above.
+- ([ARCH], maintainer) Evidence-auditor, strict xfails in
+  `tests/adversarial/test_board_m4_14_attacks.py`: the BBC copy is `crop` on Windows and
+  `different` on Linux, flagged on both; as `crop` it is the earliest copy or an earlier
+  near-duplicate and withholds `ORIGIN_TRACED` and `LOCAL_EDIT` from other candidates, as
+  `different` `firstseen.py` does not date it and it withholds nothing. Option: date a flagged
+  `different` row and let it withhold as the class it nearly reached (safe direction; it would
+  also cover B-100's timeline and a video whose flagged keyframe hides an unflagged `edited` one).
+- (backlog, reviewer) The envelope records that a row is flagged, not why (a margin or the tone
+  map): writing `fallback` and `tone_near` out would help audits.
+- (fixed in this task, audit) `_check_earliest` now compares `near_threshold`; a hash class keeps
+  the flag of a tone-refused pair.
+- (any, I-015) A tone curve that keeps the M3-18 safeguards, and a build-independent ORB support
+  check, before (b) is taken up again.

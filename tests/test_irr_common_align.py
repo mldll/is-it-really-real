@@ -1062,3 +1062,82 @@ def test_variant_b_curve_is_monotone_and_never_inverts(
     assert bool(np.all(np.diff(curve) >= 0))
     pair = align.align_pair(camera, grey(path), align.Variant(tone_curve=True))
     assert pair is None or align.pixel_class(*pair) is None
+
+
+# --- M4-14: every pair the tone-mapped fallback decides or refuses is near a limit (B-106) ----
+
+
+@pytest.mark.parametrize("name", list(TONE_CHANGES))
+def test_a_class_through_the_tone_map_is_near_a_limit(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path, name: str
+) -> None:
+    """M4-06: the same pair had ORB support over 6 grid cells on Windows and 3 on Linux, and 0
+    flagged regions against 2: a class the tone map gives can be decided otherwise by another
+    OpenCV build, however wide its PSNR margin."""
+    path = changed(media.camera, tmp_path / f"{name}.jpg", TONE_CHANGES[name])
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    geo, cmp = pair
+    assert cmp.fallback == "tone"
+    assert align.pixel_class(geo, cmp) == "recompressed"
+    assert align.near_threshold(geo, cmp)
+
+
+def test_a_copy_refused_by_a_safeguard_is_near_a_limit(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    path = changed(media.camera, tmp_path / "times0.3.jpg", lambda x: x * 0.3)
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    geo, cmp = pair
+    assert cmp.safeguard_rejected
+    assert cmp.tone_near
+    assert align.pixel_class(geo, cmp) is None
+    assert align.near_threshold(geo, cmp)
+
+
+def test_a_toned_comparison_with_two_small_regions_is_near() -> None:
+    """The Linux side of M4-06's BBC copy: the toned comparison reached 30.4 dB but flagged two
+    regions over 0.521 % of the overlap, so it gave no class; on Windows it gave `crop`."""
+    geo = align.Geometry("similarity", np.eye(2, 3), 1.04, 0.0, 0.79, False, 1085)
+    grid = np.zeros((10, 10), dtype=bool)
+    toned = align.Comparison(grid, ~grid, 2, 0.00521, 30.38, 30.6, (0, 0, 8, 8), 1.0, (0, 0))
+    assert align.pixel_class(geo, toned) is None
+    assert align._toned_near(geo, toned)
+    far = dataclasses.replace(toned, area=0.02)
+    assert not align._toned_near(geo, far)
+
+
+def test_a_plain_class_far_from_its_limits_is_not_near(
+    camera: align.Grey, media: MediaFixtures
+) -> None:
+    pair = align.align_pair(camera, grey(media.resized))
+    assert pair is not None
+    geo, cmp = pair
+    assert cmp.fallback is None
+    assert not cmp.tone_near
+    assert not align.near_threshold(geo, cmp)
+
+
+def test_a_pair_the_tone_map_nearly_reaches_is_near_a_limit(
+    camera: align.Grey, media: MediaFixtures, tmp_path: Path
+) -> None:
+    """The Linux side of M4-06's BBC copy through `compare`: a darker copy with two small pasted
+    patches. The plain comparison gives no class; the tone-mapped one comes close to a whole
+    class but flags the patches, so `compare` returns the plain comparison marked `tone_near`,
+    and the row is near a limit although it has no class."""
+    with Image.open(media.camera) as img:
+        pixels = np.asarray(img.convert("RGB")).astype(np.float64) * 0.75
+    rng = np.random.default_rng(3)
+    for y, x in ((150, 200), (500, 700)):
+        pixels[y : y + 36, x : x + 36] = rng.uniform(0, 255, (36, 36, 3))
+    path = tmp_path / "darker-two-patches.jpg"
+    Image.fromarray(np.clip(np.rint(pixels), 0, 255).astype(np.uint8)).save(path, quality=92)
+    pair = align.align_pair(camera, grey(path))
+    assert pair is not None
+    geo, cmp = pair
+    assert align.pixel_class(geo, cmp) is None
+    assert cmp.fallback is None
+    assert not cmp.safeguard_rejected
+    assert cmp.tone_near
+    assert align.near_threshold(geo, cmp)

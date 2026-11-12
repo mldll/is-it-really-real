@@ -271,6 +271,7 @@ def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
         keyframe=c.keyframe,
         mirrored=c.alignment.mirrored if c.alignment is not None else False,
         page_image_index=c.page_image_index,
+        near_threshold=c.near_threshold,
     )
 
 
@@ -309,6 +310,7 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
         keyframe=first.keyframe,
         mirrored=first.mirrored,
         page_image_index=first.page_image_index,
+        near_threshold=first.near_threshold,
     )
 
 

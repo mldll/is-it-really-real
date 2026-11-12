@@ -14,6 +14,9 @@ Predicate (ADR-0016 section 3, ADR-0023 section 3, EVIDENCE-RULES section 7), on
 `data/attribution-rules.json`; another value gives no tags, and a skill update under a run is
 then `GATES_CHANGED`):
 
+- no tag from a candidate, or an earliest copy, whose match row is `near_threshold` (B-106,
+  ADR-0023 section 4.3 as amended on 2026-11-12: another OpenCV build can decide its class
+  otherwise); such a candidate still withholds the tags below that other candidates withhold;
 - at `/result/candidates/<i>`: `NEAR_DUP` for a near-duplicate class; `EARLIER_COPY` for such a
   candidate whose `archived_at` is before the target time claim's `start` minus 24 hours (only
   a time claim with a value: any other target gets none, B-043); `LOCAL_EDIT` for an `edited`
@@ -109,6 +112,8 @@ def _candidate_tags(
     result: FirstseenResult, candidate: TimelineCandidate, claim: object
 ) -> frozenset[GateTag]:
     tags: set[GateTag] = set()
+    if candidate.near_threshold:  # B-106: no tag from a class another build can decide otherwise
+        return frozenset()
     if candidate.cls in NEAR_DUP_CLASSES:
         tags.add(GateTag.NEAR_DUP)
         if (
@@ -202,6 +207,7 @@ def _check_earliest(result: FirstseenResult) -> None:
         or earliest.keyframe != expected.keyframe
         or earliest.mirrored != expected.mirrored
         or earliest.page_image_index != expected.page_image_index
+        or bool(earliest.near_threshold) != bool(expected.near_threshold)  # B-106 (M4-14 audit)
     ):
         raise ValueError("the earliest copy does not match the record's candidates")
 
@@ -222,7 +228,7 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         return _candidate_tags(result, candidate, ctx.claim_value)
     _check_earliest(result)
     earliest = result.earliest
-    if earliest is None:
+    if earliest is None or earliest.near_threshold:  # B-106, as for the candidates
         return frozenset()
     if earliest.ai_statements:
         return frozenset({GateTag.ORIGIN_AI})
