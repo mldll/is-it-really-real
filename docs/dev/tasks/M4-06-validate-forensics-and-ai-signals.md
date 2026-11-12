@@ -174,8 +174,14 @@ B-106's BBC copy still changes class between platforms unflagged.
   class differs from the new one, which is how a broken pairing would show.
 - (fix PR) `RunDir.resolve_inside`: `Path.resolve()` on Python 3.14 on Windows can return a
   `\\?\`-prefixed path while another process creates the folder; strip it before the check.
-- (fix PR) `forensics_rates.py tables` shows XMP source types as a dict; edit-hit rule with a
-  maximum region share; video `copy_move` time (26-94 s for 16 keyframes, no gain from workers).
+- (fix PR, done) `forensics_rates.py tables` shows XMP source types as a dict; edit-hit rule
+  with a maximum region share (`MAX_HIT_SHARE`, a quarter of the picture).
+- (M4-99, profiled in the fix PR) Video `copy_move` time (26-94 s for 16 keyframes of 1080p):
+  per keyframe SIFT about 1 s and the brute-force 10-NN match of 8,000 descriptors 2-4.7 s on
+  one thread. An exact vectorised k-NN (float64 matrix product) gave the same g2NN pairs on
+  20 of 20 pictures but was not faster on the maintainer's machine (86 s against 72 s), so
+  nothing changed. Faster options change results and need a decision with numbers: fewer
+  features per keyframe (`CM_FEATURES` for keyframes), or an approximate (FLANN) match.
 - (M4-14) B-106 blind spot and B-134 (b), as decided above.
 - (M4-15) Noise estimator and keyframe trigger, as decided above.
 - (M4-99) For `docs/VALIDATION.md`: the rates above, the iPhone 6 `jpeg_dq` caveat, the

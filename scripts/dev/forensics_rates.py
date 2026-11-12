@@ -63,6 +63,7 @@ REAL_GROUPS = ("original", "reshared", "edited", "video")
 METHODS = ("ela", "noise", "jpeg_dq", "copy_move")
 REGION_METHODS = ("ela", "noise", "copy_move")
 TOP = 3  # "the edit overlaps a top-3 region" (M4-06 measurement 1)
+MAX_HIT_SHARE = 0.25  # a region over more of the picture "finds" any edit (M4-06 results)
 FP_TARGET = 0.10  # "at most 10 % false positives on real originals"
 ELA_GRID = (6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 20.0)
 NOISE_GRID = (3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 10.0)
@@ -186,13 +187,28 @@ def region_box(region: Json) -> Box:
     return (int(region["x"]), int(region["y"]), int(region["width"]), int(region["height"]))
 
 
-def top_hits(regions: Iterable[Json], boxes: Sequence[Box], top: int = TOP) -> int | None:
-    """The best rank (at most `top`) of a region overlapping any edit box, or None. Copy-move
-    rows share their pair's rank, so the top 3 pairs count."""
+def hits(region: Box, boxes: Sequence[Box], picture: tuple[int, int] | None) -> bool:
+    """Whether `region` finds an edit: it overlaps an edit box and covers at most
+    `MAX_HIT_SHARE` of the picture (`picture` = width, height; None when unknown, then any
+    overlap counts). A region over most of the picture overlaps every edit without pointing at
+    it (M4-06: a noise region over 75 % of a photo)."""
+    if picture is not None and region[2] * region[3] > MAX_HIT_SHARE * picture[0] * picture[1]:
+        return False
+    return any(overlaps(region, b) for b in boxes)
+
+
+def top_hits(
+    regions: Iterable[Json],
+    boxes: Sequence[Box],
+    picture: tuple[int, int] | None = None,
+    top: int = TOP,
+) -> int | None:
+    """The best rank (at most `top`) of a region that finds an edit box (`hits`), or None.
+    Copy-move rows share their pair's rank, so the top 3 pairs count."""
     ranks = [
         int(r["rank"])
         for r in regions
-        if int(r["rank"]) <= top and any(overlaps(region_box(r), b) for b in boxes)
+        if int(r["rank"]) <= top and hits(region_box(r), boxes, picture)
     ]
     return min(ranks) if ranks else None
 
@@ -222,6 +238,28 @@ def _by_group(rows: Sequence[Row]) -> Iterator[tuple[str, list[Row]]]:
         members = [r for r in rows if r.group == group]
         if members:
             yield group, members
+
+
+def _image_size(path: Path) -> tuple[int, int] | None:
+    """Stored width and height of a picture file, or None when it cannot be read."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            return image.size
+    except (OSError, ValueError):
+        return None
+
+
+def picture_size(row: Row) -> tuple[int, int] | None:
+    """Width and height of the row's (first) picture, from its forensics record or intake."""
+    for p in pictures(forensics_record(row.run)):
+        if isinstance(p.get("width"), int) and isinstance(p.get("height"), int):
+            return (p["width"], p["height"])
+    image = (intake_file(row.run) or {}).get("image") or {}
+    if isinstance(image.get("width"), int) and isinstance(image.get("height"), int):
+        return (image["width"], image["height"])
+    return None
 
 
 def _method_results(row: Row, method: str) -> list[Json]:
@@ -298,7 +336,9 @@ def edited_hits(rows: Sequence[Row]) -> list[str]:
             if boxes is None or not ok:
                 cells.append(None)
                 continue
-            rank = top_hits((reg for r in ok for reg in r.get("regions", [])), boxes)
+            rank = top_hits(
+                (reg for r in ok for reg in r.get("regions", [])), boxes, picture_size(row)
+            )
             count = sum(len(r.get("regions", [])) for r in ok)
             cells.append(f"rank {rank} of {count}" if rank else f"no (of {count})")
         cells.append(
@@ -471,6 +511,10 @@ def failures(rows: Sequence[Row]) -> list[str]:
 
 
 def _short(uri: object) -> str:
+    """The last path segment of a source-type URI; intake records XMP values as `{text,
+    untrusted}`, whose text is the URI."""
+    if isinstance(uri, dict) and "text" in uri:
+        uri = uri["text"]
     return str(uri).rstrip("/").rsplit("/", 1)[-1]
 
 
@@ -650,15 +694,15 @@ def sweep(rows: Sequence[Row]) -> list[str]:
                     found = [bool(regions_at(g, method, z_min, min_blocks))
                              for row, g in grids[group] if _ok(row, method)]  # fmt: skip
                     cells.append(share(sum(found), len(found)))
-                hits = total = 0
+                n_hits = total = 0
                 for row, g in grids["edited"]:
                     boxes = edit_boxes(row)
                     if not boxes or not _ok(row, method):
                         continue
                     total += 1
                     top = regions_at(g, method, z_min, min_blocks)[:TOP]
-                    hits += any(overlaps(r, b) for r in top for b in boxes)
-                cells.append(share(hits, total))
+                    n_hits += any(hits(r, boxes, g.full) for r in top)
+                cells.append(share(n_hits, total))
                 body.append(cells)
         lines += table(("z_min", "min_blocks", "Originals with a region", "Re-shared with a region",
                         "Edited: edit under a top-3 region"), body)  # fmt: skip
@@ -705,18 +749,19 @@ def _inlier_sweep(rows: Sequence[Row]) -> list[str]:
             members = [r for r in rows if r.group == group and _method_results(r, "copy_move")]
             cells.append(share(sum(bool(_verified_pairs(r, min_inliers)) for r in members),
                                len(members)))  # fmt: skip
-        hits = total = 0
+        n_hits = total = 0
         for row in rows:
             boxes = edit_boxes(row) if row.group == "edited" else None
             if not boxes:
                 continue
             total += 1
+            size = picture_size(row)
             pairs = _verified_pairs(row, min_inliers)[:TOP]
-            hits += any(
-                overlaps((int(e["x"]), int(e["y"]), int(e["width"]), int(e["height"])), b)
-                for p in pairs for e in (p["source"], p["target"]) for b in boxes
+            n_hits += any(
+                hits((int(e["x"]), int(e["y"]), int(e["width"]), int(e["height"])), boxes, size)
+                for p in pairs for e in (p["source"], p["target"])
             )  # fmt: skip
-        cells.append(share(hits, total))
+        cells.append(share(n_hits, total))
         body.append(cells)
     return table(("Min inliers", "Originals with a pair", "Re-shared with a pair",
                   "Edited: edit under a top-3 pair"), body)  # fmt: skip
@@ -937,19 +982,20 @@ def ghosts(groups: Sequence[tuple[str, Path]]) -> list[str]:
         files = sorted(results)
         with_ghost = sum(results[f].get("ghost") is not None for f in files)
         with_region = sum(bool(results[f].get("regions")) for f in files)
-        hits = total = 0
+        n_hits = total = 0
         for name in files:
             sidecar = Path(name).with_suffix(".edit.txt")
             if not sidecar.is_file():
                 continue
             boxes = edit_boxes(Row(group, name, Path(), {}, {})) or []
             total += 1
+            size = _image_size(Path(name))
             top = [tuple(int(v) for v in r[:4]) for r in results[name].get("regions", [])[:TOP]]
-            hits += any(overlaps((t[0], t[1], t[2], t[3]), b) for t in top for b in boxes)
+            n_hits += any(hits((t[0], t[1], t[2], t[3]), boxes, size) for t in top)
         regions = sum(len(results[f].get("regions", [])) for f in files)
         out.append((group, len(files), share(with_ghost, len(files)),
                     f"{share(with_region, len(files))}, {regions} region(s)",
-                    share(hits, total) if total else None))  # fmt: skip
+                    share(n_hits, total) if total else None))  # fmt: skip
     header = ("Group", "Files", "With a ghost", "With a region", "Edit under a top-3 region")
     return ["# M4-06 JPEG ghosts (I-016 candidate)", "", *table(header, out), ""]
 
