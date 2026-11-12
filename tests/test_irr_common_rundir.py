@@ -329,3 +329,109 @@ def test_output_path_refuses_input_and_creates_nothing(run: RunDir, tmp_path: Pa
     for bad in (".", "report"):
         with pytest.raises(BadInputError):
             run.output_path(bad)
+
+
+# --- Windows extended-length paths (M4-06: an intermittent exit 4 on a video's keyframe maps) ---
+
+EXTENDED = "\\\\?\\"  # the four characters of a Windows extended-length prefix
+
+
+@pytest.mark.parametrize(
+    ("raw", "plain"),
+    [
+        (r"\\?\C:\runs\x\maps\a.png", r"C:\runs\x\maps\a.png"),
+        (r"\\?\UNC\server\share\runs\a.png", r"\\server\share\runs\a.png"),
+        (r"C:\runs\x\a.png", r"C:\runs\x\a.png"),
+        ("/work/irr-runs/x/a.png", "/work/irr-runs/x/a.png"),
+    ],
+)
+def test_extended_length_prefix_is_removed(raw: str, plain: str) -> None:
+    from irr_common.rundir import without_extended_prefix
+
+    assert without_extended_prefix(raw) == plain
+
+
+def test_resolve_inside_accepts_a_path_resolved_with_the_extended_prefix(
+    run: RunDir, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r"""On Python 3.14 on Windows, `Path.resolve()` of a path whose folder another process is
+    creating at that moment can come back as `\\?\C:\...`; that path is still inside the run
+    (M4-06, the Runway video's `forensics` exit 4)."""
+    real_resolve = Path.resolve
+
+    def prefixed(self: Path, strict: bool = False) -> Path:
+        resolved = real_resolve(self, strict=strict)
+        if resolved.name == "a.png":
+            return type(resolved)(EXTENDED + str(resolved))
+        return resolved
+
+    monkeypatch.setattr(Path, "resolve", prefixed)
+    got = run.resolve_inside("forensics/maps/abcd1234/a.png")
+    assert got == run.path / "forensics" / "maps" / "abcd1234" / "a.png"
+
+
+def test_resolve_inside_still_refuses_a_prefixed_path_outside(
+    run: RunDir, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = (tmp_path / "elsewhere" / "a.png").resolve()
+    real_resolve = Path.resolve
+
+    def prefixed(self: Path, strict: bool = False) -> Path:
+        resolved = real_resolve(self, strict=strict)
+        return type(resolved)(EXTENDED + str(outside)) if resolved.name == "a.png" else resolved
+
+    monkeypatch.setattr(Path, "resolve", prefixed)
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside("forensics/a.png")
+
+
+@windows_only
+def test_a_prefixed_path_with_a_trailing_dot_cannot_pass_a_junction_outside(
+    run: RunDir, tmp_path: Path
+) -> None:
+    r"""Under the extended-length prefix a trailing dot is literal; without it Windows drops the
+    dot. So `<run>\link.\x` must not be checked as the prefix-free path, or a junction `link`
+    pointing outside the run lets a read or write escape (review of the M4-06 fix)."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside", "utf-8")
+    make_junction(run.path / "link", outside)
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside(EXTENDED + str(run.path / "link") + r".\secret.txt")
+    with pytest.raises((PathOutsideRunError, BadInputError)):
+        run.output_path(EXTENDED + str(run.path / "link") + r".\new.json")
+    assert not (outside / "new.json").exists()
+
+
+@windows_only
+@pytest.mark.parametrize("folder", ["input", ".irr"])
+def test_a_prefixed_path_with_a_trailing_dot_cannot_reach_a_refused_folder(
+    run: RunDir, folder: str
+) -> None:
+    r"""`\\?\<run>\input.\x.json` names `input.` literally, which Windows opens as `input`:
+    `output_path` must refuse it like `input/x.json`."""
+    with pytest.raises((RefusedError, BadInputError)):
+        run.output_path(EXTENDED + str(run.path / folder) + r".\x.json")
+
+
+@windows_only
+def test_a_prefix_from_resolve_is_kept_when_the_plain_path_names_another_file(
+    run: RunDir, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r"""The race case combined with a trailing-dot name: for the plain input `link./x.json`,
+    `resolve()` returns `\\?\<run>\link.\x.json`. Without the prefix that string reads as inside
+    the run, but Windows would open `<run>\link\x.json` through the junction outside; the prefix
+    is kept (`os.path.abspath` changes the plain form) and the path refused."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    make_junction(run.path / "link", outside)
+    real_resolve = Path.resolve
+
+    def prefixed(self: Path, strict: bool = False) -> Path:
+        if self.name == "x.json":
+            return type(self)(EXTENDED + str(run.path) + r"\link.\x.json")
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", prefixed)
+    with pytest.raises(PathOutsideRunError):
+        run.resolve_inside("link./x.json")

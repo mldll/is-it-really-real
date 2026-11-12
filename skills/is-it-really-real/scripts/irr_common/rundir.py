@@ -6,6 +6,7 @@ which refuses anything that would end up outside the run, including via symlinks
 """
 
 import contextlib
+import os
 import re
 import shutil
 import stat
@@ -25,6 +26,46 @@ _READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
 
 class PathOutsideRunError(RefusedError):
     """A path resolves outside the run directory (exit 4)."""
+
+
+_EXTENDED = "\\\\?\\"  # Windows extended-length prefix: \\?\
+_EXTENDED_UNC = _EXTENDED + "UNC\\"
+
+
+def without_extended_prefix(path: str) -> str:
+    r"""`path` without a Windows extended-length prefix (`\\?\C:\x` -> `C:\x`,
+    `\\?\UNC\server\share` -> `\\server\share`); any other path unchanged.
+
+    On Python 3.14 on Windows, `Path.resolve()` of a path whose folder another process is
+    creating at that moment can return the prefixed form (M4-06: 12 of 3,200 calls in a
+    4-process stress test), which `Path.is_relative_to` does not match against the plain run
+    path. This only rewrites the string: the plain form can name another file (a trailing dot
+    or space, a device name), so `_resolve` decides when removing the prefix is safe."""
+    if path.startswith(_EXTENDED_UNC):
+        return "\\\\" + path[len(_EXTENDED_UNC) :]
+    if path.startswith(_EXTENDED):
+        return path[len(_EXTENDED) :]
+    return path
+
+
+def _resolve(path: Path) -> Path:
+    r"""`path.resolve()`, without an extended-length prefix that `resolve()` added itself.
+
+    The prefix is removed only when (1) the caller's path did not carry one (`\\?\` or `\\.\`:
+    a path given in that form keeps it and is compared as given, so it never matches the plain
+    run path and is refused), and (2) the plain path names the same file: `os.path.abspath`
+    leaves it unchanged. Under the prefix Windows takes a trailing dot or space, or a device name,
+    literally; without it, it normalises them (`link.` opens `link`, `input.` opens `input`), so
+    a path that changes under `abspath` would be checked as one file and opened as another
+    (review of the M4-06 fix). CPython's `realpath` keeps the prefix by the same test."""
+    resolved = path.resolve()
+    text = str(resolved)
+    plain = without_extended_prefix(text)
+    if plain == text or str(path).startswith(("\\\\?\\", "\\\\.\\")):
+        return resolved
+    if os.path.abspath(plain) != plain:  # noqa: PTH100 - Windows name normalisation, no link following
+        return resolved
+    return type(resolved)(plain)
 
 
 class RunDir:
@@ -51,7 +92,7 @@ class RunDir:
         if not re.fullmatch(RUN_ID_RE, run_id):
             raise BadInputError(f"invalid run ID {run_id!r}", hint="expected YYYYMMDDTHHMMSSZ-hex8")
         root.mkdir(parents=True, exist_ok=True)
-        path = root.resolve() / run_id
+        path = _resolve(root) / run_id
         try:
             path.mkdir()
         except FileExistsError as err:
@@ -65,11 +106,12 @@ class RunDir:
     def open(cls, path: Path) -> "RunDir":
         """Open an existing run directory whose name is a valid run ID.
 
-        Raises BadInputError if it does not exist, is not a directory, or is badly named.
+        Raises BadInputError if it does not exist, is not a directory, or is badly named. A run
+        opened by a `\\\\?\\` path keeps that form, and paths inside it are compared in it.
         """
         if not path.is_dir():
             raise BadInputError(f"run directory does not exist: {path}")
-        resolved = path.resolve()
+        resolved = _resolve(path)
         if not re.fullmatch(RUN_ID_RE, resolved.name):
             raise BadInputError(
                 f"not a run directory (name is not a run ID): {path}",
@@ -101,7 +143,7 @@ class RunDir:
         if not candidate.is_absolute():
             candidate = self.path / candidate
         try:
-            resolved = candidate.resolve()
+            resolved = _resolve(candidate)
         except (OSError, RuntimeError, ValueError) as err:  # symlink loop, NUL byte
             raise BadInputError(f"cannot resolve path {p!r}: {err}") from err
         if not resolved.is_relative_to(self.path):

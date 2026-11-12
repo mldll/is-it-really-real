@@ -462,3 +462,63 @@ def test_ghosts_count_ghosts_regions_and_edit_hits(tmp_path: Path) -> None:
     assert "| edited | 3 | 2/3 (67 %) | 2/3 (67 %), 3 region(s) | 1/2 (50 %) |" in out.read_text(
         "utf-8"
     )
+
+
+def test_a_region_covering_most_of_the_picture_is_not_an_edit_hit(tmp_path: Path) -> None:
+    """M4-06: a noise region over 75 % of the picture "found" the edit under it; a hit needs a
+    region of at most a quarter of the picture (`MAX_HIT_SHARE`)."""
+    edit = (400, 300, 100, 100)
+    noise = [region(1, (0, 0, 1000, 600)), region(2, (420, 320, 64, 64))]
+    giant_only = [region(1, (0, 0, 900, 800))]
+    run1 = fake_run(tmp_path, "E01.jpg", {"noise": ok(noise)})
+    run2 = fake_run(tmp_path, "E02.jpg", {"noise": ok(giant_only)})
+    media = tmp_path / "media"
+    media.mkdir()
+    for name in ("E01", "E02"):
+        (media / f"{name}.edit.txt").write_text("400 300 100 100\n", "utf-8")
+    index = write_index(
+        tmp_path,
+        [
+            ("edited", (media / "E01.jpg").as_posix(), run1),
+            ("edited", (media / "E02.jpg").as_posix(), run2),
+        ],
+    )
+    lines = fr.edited_hits(fr.read_index(index))
+    assert "| rank 2 of 2 |" in lines_with(lines, "| E01.jpg |")[0]
+    assert "| no (of 1) |" in lines_with(lines, "| E02.jpg |")[0]
+    assert edit[2] * edit[3] <= fr.MAX_HIT_SHARE * 1000 * 800  # the edit itself is small
+
+
+def test_a_ghost_region_over_a_quarter_of_the_picture_is_not_an_edit_hit(tmp_path: Path) -> None:
+    """The share is taken from the picture file (200 x 100): a 120 x 60 region (36 %) over the
+    edit is no hit, a 90 x 50 one (22.5 %) is."""
+    media = tmp_path / "edited"
+    media.mkdir()
+    for name in ("E01", "E02"):
+        Image.new("RGB", (200, 100)).save(media / f"{name}.jpg")
+        (media / f"{name}.edit.txt").write_text("50 20 20 20\n", "utf-8")
+    results = {
+        (media / "E01.jpg").as_posix(): {"ghost": 60, "regions": [[0, 0, 120, 60, 0.9]]},
+        (media / "E02.jpg").as_posix(): {"ghost": 60, "regions": [[0, 0, 90, 50, 0.9]]},
+    }
+    path = tmp_path / "ghosts-edited.json"
+    path.write_text(json.dumps(results), "utf-8")
+    out = tmp_path / "ghosts.md"
+    assert fr.main(["ghosts", f"edited={path.as_posix()}", "--out", str(out)]) == 0
+    assert "| 1/2 (50 %) |" in out.read_text("utf-8").splitlines()[-2]
+
+
+def test_xmp_source_types_recorded_as_untrusted_text_print_their_term(tmp_path: Path) -> None:
+    """Intake records each XMP source type as `{text, untrusted}`; the table shows the term."""
+    run = fake_run(tmp_path, "E61.jpg", {"ela": ok()})
+    record = run / "intake" / "intake.json"
+    data = json.loads(record.read_text("utf-8"))
+    uri = "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"
+    data["result"]["files"][0]["metadata"]["xmp_digital_source_types"] = [
+        {"text": uri, "untrusted": True}
+    ]
+    record.write_text(json.dumps(data), "utf-8")
+    rows = fr.read_index(write_index(tmp_path, [("edited", "media/E61.jpg", run)]))
+    line = lines_with(fr.provenance(rows), "| E61.jpg |")[0]
+    assert "| compositeWithTrainedAlgorithmicMedia |" in line
+    assert "untrusted" not in line
