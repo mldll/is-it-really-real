@@ -359,8 +359,10 @@ tone-mapped fallback, where another OpenCV build can decide it otherwise (M4-06)
 withholds every tag the conditions above let other candidates withhold (an earlier
 `NEAR_DUP`-class copy withholds `LOCAL_EDIT`, an `edited` candidate withholds `ORIGIN_TRACED`),
 and merge links are unchanged. A record written before the field existed reads as not flagged.
-Known gap: a flagged row that is `different` on one build is not dated and withholds nothing
-there, while as a copy on another build it withholds (ADR-0023, amendment of 2026-11-12).
+A flagged `different` row (another build can class it as a copy) is dated by `firstseen.py` and
+counts as a copy wherever copies withhold: it can be the earliest copy, it withholds
+`LOCAL_EDIT` as an earlier or unavailable copy, and a cited timeline that shows it before a
+time claim withholds `AUTHENTIC` (8.3 step 5). It never gives a tag (maintainer, 2026-11-13).
 
 **Intake tags** (ADR-0013 sections 1-5, ADR-0017, ADR-0022, `irr_common/gates/intake.py`). The
 source-type sets are those of `data/c2pa/source-types.json`: AI-generated

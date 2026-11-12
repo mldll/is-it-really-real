@@ -59,7 +59,7 @@ from irr_common.board_rules import (
 )
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
-from irr_common.firstseen_model import FirstseenResult
+from irr_common.firstseen_model import FirstseenResult, flagged_different
 from irr_common.match_model import NEAR_DUP_CLASSES
 from irr_common.outputs import uncovered_fetch_outputs
 from irr_common.rundir import RunDir
@@ -372,7 +372,7 @@ def _timeline_copies(canonical: str, result: FirstseenResult) -> list[TimelineCo
     return [
         TimelineCopy(file=canonical, candidate=c.id, archived_at=c.archived_at)
         for c in result.candidates
-        if c.cls in NEAR_DUP_CLASSES
+        if (c.cls in NEAR_DUP_CLASSES or flagged_different(c))  # M4-14: withholds too
         and (c.archived_at is not None or c.archive_status == "unavailable")
     ]
 

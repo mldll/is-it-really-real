@@ -6,8 +6,8 @@
 - Date: 2026-11-06
 - Task: M4-10 (implemented by M4-11, M4-12 and M4-13)
 - Amended: maintainer, 2026-11-10 (M4-13 audit; sections 3.1 and 3.8, "Amendment" below)
-- Amended: maintainer, 2026-11-12 (M4-06 results; section 4.3, implemented by M4-14); section
-  4.1's tone curve kept as a measurement switch by M4-14, awaiting the maintainer's confirmation
+- Amended: maintainer, 2026-11-12 and 2026-11-13 (M4-06 results; sections 4.1 and 4.3,
+  implemented by M4-14)
 - Amends: ADR-0015 sections 3-5 (derived origins, merges), ADR-0016 sections 1-3 (classes, the
   earliest copy, the provenance tags), ADR-0018 decisions 1-4, ADR-0020 section 3 (the
   `LOCAL_EDIT` risk of page pictures)
@@ -259,10 +259,14 @@ decided on 2026-11-12, and M4-14's measurements refined two points.
    (B-138 conditions), and merge links are unchanged. A hash-only `near_duplicate` is flagged
    only when the tone map refused or nearly reached the pair (another build can give it a pixel
    class). Cost: a genuine copy found only through the tone map supports no verdict; the
-   report still shows it, marked "near a limit". Known gap (strict xfail, evidence-auditor): a
-   flagged row whose class differs by build can still withhold on one build and not on the
-   other (as `crop` it withholds `ORIGIN_TRACED` and `LOCAL_EDIT` from other candidates, as
-   `different` it is not dated and withholds nothing); a question for the maintainer.
+   report still shows it, marked "near a limit". A flagged row also withholds on every build
+   (maintainer, 2026-11-13, after the evidence-auditor found the BBC copy withholding as `crop`
+   on Windows and not at all as `different` on Linux): a flagged `different` row is dated by
+   `firstseen.py` and counts as a copy wherever copies withhold: it can be the earliest copy
+   (then no `ORIGIN_TRACED` or `ORIGIN_AI`), an earlier copy withholds `LOCAL_EDIT`, an
+   unavailable one withholds `LOCAL_EDIT` and `ORIGIN_TRACED`, and a cited timeline showing it
+   before a time claim withholds `AUTHENTIC` (section 3.8). Cost: a picture the tone map nearly
+   matched but that is another photo can withhold a correct tag.
 2. **The monotone tone curve stays a measurement switch (section 4.1, B-134 (b)).** The
    maintainer adopted it on the M4-06 numbers (two fact-check copies recovered, no look-alike
    passing), conditional on the B-106 rule above and on look-alike tests. M4-14 found, before
@@ -272,8 +276,8 @@ decided on 2026-11-12, and M4-14's measurements refined two points.
    `EARLIER_COPY` instead of no class or `edited`; (b) it decides the C3 Earth Observatory copy
    differently on Windows and Linux; (c) under item 1 every row it decides is flagged, so it
    could not support a verdict anyway. It stays measured, not used (`docs/dev/IDEAS.md`
-   I-015), until a curve that keeps the M3-18 safeguards is found; the maintainer is asked to
-   confirm this in the M4-14 PR.
+   I-015), until a curve that keeps the M3-18 safeguards is found; confirmed by the maintainer
+   on 2026-11-13.
 
 ## Consequences
 

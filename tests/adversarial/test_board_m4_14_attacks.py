@@ -19,7 +19,6 @@ reason an `[ARCH]` question for the maintainer.
 from pathlib import Path
 from typing import Any
 
-import firstseen
 import pytest
 from irr_common import align
 from irr_common.board_gates import GateTag
@@ -154,9 +153,9 @@ LATER = "2016-01-01T00:00:00Z"
 
 def _origin_records() -> tuple[dict[str, Any], dict[str, Any]]:
     """Build A: the BBC-like copy M1 is a flagged `crop` covering the subject, archived first,
-    so it is the earliest copy (flagged: no tag). Build B: M1 is a flagged `different` row,
-    which `firstseen.py` does not date (`UNDATED_CLASSES`), so the later credited copy M2 is
-    the earliest copy, unflagged."""
+    so it is the earliest copy (flagged: no tag). Build B: M1 is a flagged `different` row;
+    since the maintainer's decision of 2026-11-13 `firstseen.py` dates it and it can be the
+    earliest copy (flagged: no tag), so the later credited copy M2 is not."""
     m2 = candidate("M2", "recompressed", LATER, attributions=[CREDIT])
     a = record(
         candidate("M1", "crop", BBC, near_threshold=True),
@@ -164,30 +163,26 @@ def _origin_records() -> tuple[dict[str, Any], dict[str, Any]]:
         top=earliest(archived_at=BBC, near_threshold=True),
     )
     b = record(
+        candidate("M1", "different", BBC, near_threshold=True),
         m2,
-        top=earliest(candidate="M2", archived_at=LATER, image_url="https://a-site.com/M2.jpg",
-                     attributions=[CREDIT]),
-    )  # fmt: skip
+        top=earliest(archived_at=BBC, near_threshold=True),
+    )
     return a, b
 
 
 def _edit_records() -> tuple[dict[str, Any], dict[str, Any]]:
     """Build A: the flagged `crop` M2 archived before the unflagged `edited` M1 withholds
-    `LOCAL_EDIT` (the M4-14 safe direction). Build B: M2 is a flagged `different` row, not
-    dated, and M1 gives `LOCAL_EDIT`."""
+    `LOCAL_EDIT` (the M4-14 safe direction). Build B: M2 is a flagged `different` row, dated
+    since 2026-11-13, and withholds `LOCAL_EDIT` as a copy would."""
     m1 = candidate("M1", "edited", "2015-01-01T00:00:00Z")
-    return record(m1, candidate("M2", "crop", BBC, near_threshold=True)), record(m1)
+    return (
+        record(m1, candidate("M2", "crop", BBC, near_threshold=True)),
+        record(m1, candidate("M2", "different", BBC, near_threshold=True)),
+    )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] B-106: M4-06's BBC copy is `crop` on Windows and `different` on Linux, "
-    "flagged on both. As `crop` it is the earliest copy (or an earlier near-duplicate) and "
-    "withholds ORIGIN_TRACED / LOCAL_EDIT from the other candidates; as `different` it is not "
-    "dated by firstseen.py and withholds nothing, so the tag still flips with the build. "
-    "Should a flagged `different` row be dated and withhold as the class it nearly reached?",
-)
+# Decided by the maintainer on 2026-11-13 (was a strict [ARCH] xfail): a flagged `different`
+# row is dated and withholds as a copy, so both builds give the same tags.
 @pytest.mark.parametrize(
     ("records", "pointer", "target"),
     [(_origin_records, "/result/earliest", "C1"),
@@ -204,7 +199,6 @@ def test_a_flagged_copy_withholds_the_same_tags_on_either_build(
     choose the earliest copy among all dated candidates, flagged or not, so on one build the
     flagged copy blocks the tag; but on the other build the same pair is a flagged `different`
     row, which never reaches the firstseen record, and the later copy gives the tag."""
-    require("different" in firstseen.UNDATED_CLASSES, "firstseen.py does not date `different`")
     a, b = records()
     assert firstseen_tags(run, a, pointer, target) == firstseen_tags(run, b, pointer, target)
 
@@ -273,3 +267,139 @@ def test_a_null_flag_in_a_match_row_is_refused(run: RunDir) -> None:
     found = evaluate(run, "irr.match/1", rec, pointer="/result/candidates/0")
     assert found.warnings
     assert found.tags == frozenset()
+
+
+# --- 4. The maintainer's decision of 2026-11-13: a flagged `different` row is dated -----------
+#
+# `firstseen.py` dates a `different` row with `near_threshold: true`; it may be the earliest
+# copy (`firstseen_model.may_be_earliest`) and withholds `LOCAL_EDIT` as a copy (`_copy_like`);
+# B-100 counts it (`board_check._timeline_copies`).
+
+
+def flagged_different(cid: str, archived_at: str | None, **fields: Any) -> dict[str, Any]:
+    fields.setdefault("covers_subject", False)
+    return candidate(cid, "different", archived_at, near_threshold=True, **fields)
+
+
+AI_COPY: dict[str, Any] = {"ai_statements": [AI_TEXT]}
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="[ARCH] B-106 / 2026-11-13: a flagged `different` row (which may be an unrelated "
+    "picture) archived before an AI-labelled copy becomes the earliest copy and gives no tag, so "
+    "the AI-labelled copy's ORIGIN_AI is lost (likewise an earlier flagged row withholds "
+    "LOCAL_EDIT). Both are conflict tags against C2PA_CAPTURE / ORIGIN_TRACED (8.1 step 1): "
+    "losing them can lift a conflict and let AUTHENTIC through, so 'gives no tag' is not the "
+    "safe reading for them. Should a flagged earliest copy pass ORIGIN_AI (and a flagged earlier "
+    "copy pass LOCAL_EDIT) to the conflict check, or withhold every verdict instead?",
+)
+@pytest.mark.parametrize(
+    ("rec", "pointer", "target", "tag"),
+    [
+        (record(flagged_different("M1", BBC),
+                candidate("M2", "recompressed", LATER, **AI_COPY),
+                top=earliest(archived_at=BBC, near_threshold=True)),
+         "/result/earliest", "C1", C.ORIGIN_AI),
+        (record(candidate("M1", "edited", "2015-01-01T00:00:00Z"), flagged_different("M2", BBC)),
+         "/result/candidates/0", "H:manipulated", C.LOCAL_EDIT),
+    ],
+    ids=["origin_ai", "local_edit"],
+)  # fmt: skip
+def test_a_flagged_different_row_does_not_lift_a_conflict_tag(
+    run: RunDir, rec: dict[str, Any], pointer: str, target: str, tag: GateTag
+) -> None:
+    """Invariant ("Rows near a limit": flagged rows withhold, never give; 8.1 step 1: a conflict
+    pair withholds every verdict). Before 2026-11-13 the flagged `different` row was not dated:
+    the AI-labelled copy M2 was the earliest copy (`ORIGIN_AI`), or the `edited` candidate M1
+    showed a later edit (`LOCAL_EDIT`). Now the flagged row is the earliest copy, or an earlier
+    copy, and the tag is gone: a board whose subject carries `C2PA_CAPTURE` loses the conflict
+    that withheld `AUTHENTIC`. A row whose class another build may decide thus decides whether a
+    conflict holds. The same holds for a flagged `crop` since M4-14; the decision extends it to
+    rows that may show another picture."""
+    assert tag in firstseen_tags(run, rec, pointer, target)
+
+
+def test_a_flagged_different_row_gives_no_tag_of_its_own(run: RunDir) -> None:
+    """Holds. A flagged `different` row archived long before the time claim gives neither
+    `NEAR_DUP` nor `EARLIER_COPY`; as the earliest copy, with a credit or an AI statement and a
+    page basis, it gives neither `ORIGIN_TRACED` nor `ORIGIN_AI`."""
+    for fields in ({"attributions": [CREDIT]}, AI_COPY):
+        rec = record(flagged_different("M1", BBC, **fields),
+                     top=earliest(archived_at=BBC, near_threshold=True, **fields))  # fmt: skip
+        assert firstseen_tags(run, rec, "/result/candidates/0", "C1") == frozenset()
+        assert firstseen_tags(run, rec, "/result/earliest", "C1") == frozenset()
+
+
+def test_a_flagged_different_row_cannot_stand_in_unflagged_for_the_earliest_copy(
+    run: RunDir,
+) -> None:
+    """Holds. `_check_earliest` refuses an earliest copy that names the flagged `different` row
+    without its flag (a predicate error, no tag)."""
+    rec = record(flagged_different("M1", BBC, attributions=[CREDIT]),
+                 top=earliest(archived_at=BBC, attributions=[CREDIT]))  # fmt: skip
+    found = evaluate(run, "irr.firstseen/1", rec, pointer="/result/earliest", family="firstseen")
+    assert found.warnings
+    assert found.tags == frozenset()
+
+
+def test_a_tie_with_a_flagged_different_row_leaves_no_earliest_copy(run: RunDir) -> None:
+    """Holds. A flagged `different` row archived in the same second as a credited copy is a
+    different copy (other image URL): the tie leaves no earliest copy, so no `ORIGIN_TRACED`, and
+    a record naming the credited copy as earliest is refused."""
+    cands = (flagged_different("M1", BBC),
+             candidate("M2", "recompressed", BBC, attributions=[CREDIT]))  # fmt: skip
+    assert firstseen_tags(run, record(*cands), "/result/earliest", "C1") == frozenset()
+    named = record(*cands, top=earliest(candidate="M2", archived_at=BBC,
+                   image_url="https://a-site.com/M2.jpg", attributions=[CREDIT]))  # fmt: skip
+    found = evaluate(run, "irr.firstseen/1", named, pointer="/result/earliest", family="firstseen")
+    assert found.warnings
+    assert found.tags == frozenset()
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [flagged_different("M1", BBC), candidate("M2", "recompressed", LATER)],
+        [flagged_different("M1", LATER), candidate("M2", "crop", BBC, covers_subject=False)],
+        [candidate("M1", "different", BBC), candidate("M2", "resized", LATER)],
+        [candidate("M1", "different", BBC, near_threshold=None), flagged_different("M2", LATER)],
+        [flagged_different("M1", BBC), flagged_different("M2", BBC)],
+        [flagged_different("M1", None, archive_status="unavailable"),
+         candidate("M2", "identical", LATER)],
+    ],
+)  # fmt: skip
+def test_the_tool_and_the_predicate_choose_the_same_earliest_copy(
+    rows: list[dict[str, Any]],
+) -> None:
+    """Holds. `firstseen.earliest` and the predicate's `_expected_earliest` agree with flagged,
+    unflagged and null-flagged `different` rows, an uncovered crop, ties and failed lookups."""
+    import firstseen as tool
+    from irr_common.firstseen_model import FirstseenResult, TimelineCandidate
+    from irr_common.gates import firstseen as gate
+
+    cands = [TimelineCandidate.model_validate(r) for r in rows]
+    mine = tool.earliest(cands)
+    top = mine.model_dump(mode="json") if mine is not None else None
+    result = FirstseenResult.model_validate(record(*rows, top=top))
+    expected = gate._expected_earliest(result)
+    assert (mine.candidate if mine else None) == (expected.id if expected else None)
+    gate._check_earliest(result)  # raises when they disagree
+
+
+def test_b100_counts_flagged_different_rows_only() -> None:
+    """Holds (safe direction). B-100's copies gain a flagged `different` row, dated or with a
+    failed lookup (more withholding of `AUTHENTIC`), never an unflagged or null-flagged one."""
+    from irr_common.board_check import _timeline_copies
+    from irr_common.firstseen_model import FirstseenResult
+
+    rec = record(
+        flagged_different("M1", BBC),
+        flagged_different("M2", None, archive_status="unavailable"),
+        candidate("M3", "different", BBC),
+        candidate("M4", "different", BBC, near_threshold=None),
+        flagged_different("M5", None),  # archive_status "none": no capture, not counted
+    )
+    copies = _timeline_copies("timeline/f.json", FirstseenResult.model_validate(rec))
+    assert sorted(c.candidate for c in copies) == ["M1", "M2"]

@@ -61,9 +61,10 @@ from irr_common.board_gates import (
 from irr_common.board_model import TimeValue
 from irr_common.firstseen_model import (
     EARLIER_COPY_MARGIN,
-    EARLIEST_CLASSES,
     FirstseenResult,
     TimelineCandidate,
+    flagged_different,
+    may_be_earliest,
     tie_url,
 )
 from irr_common.gates.match import row_origin
@@ -126,10 +127,7 @@ def _candidate_tags(
     elif (
         candidate.page_image_index is None  # B-139: a page picture gives no LOCAL_EDIT
         and _shows_later_edit(result, candidate)
-        and not any(
-            c.cls in NEAR_DUP_CLASSES and c.archive_status == "unavailable"
-            for c in result.candidates
-        )
+        and not any(_copy_like(c) and c.archive_status == "unavailable" for c in result.candidates)
     ):
         tags.add(GateTag.LOCAL_EDIT)
     return frozenset(tags)
@@ -143,15 +141,20 @@ def _shows_later_edit(result: FirstseenResult, candidate: TimelineCandidate) -> 
         return False
     edited_at = _utc(candidate.archived_at)
     return not any(
-        c.cls in NEAR_DUP_CLASSES and c.archived_at is not None and _utc(c.archived_at) <= edited_at
+        _copy_like(c) and c.archived_at is not None and _utc(c.archived_at) <= edited_at
         for c in result.candidates
     )
 
 
 def _whole(c: TimelineCandidate) -> bool:
-    """A candidate that shows the whole subject (ADR-0016 section 2): it could be the earliest
-    copy."""
-    return c.cls in EARLIEST_CLASSES and (c.cls != "crop" or c.covers_subject)
+    """A candidate that could be the earliest copy (`firstseen_model.may_be_earliest`)."""
+    return may_be_earliest(c)
+
+
+def _copy_like(c: TimelineCandidate) -> bool:
+    """A near-duplicate-class candidate, or a flagged `different` row (it withholds as a copy,
+    M4-14)."""
+    return c.cls in NEAR_DUP_CLASSES or flagged_different(c)
 
 
 def _withholds_origin_traced(result: FirstseenResult, earliest_at: str) -> bool:

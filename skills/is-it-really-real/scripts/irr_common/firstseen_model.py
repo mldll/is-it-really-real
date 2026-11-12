@@ -21,6 +21,25 @@ ArchiveStatus = Literal["found", "none", "digest_mismatch", "unavailable"]
 # ADR-0016 section 2: the classes whose copies show the whole subject (`crop` only with
 # `covers_subject`); only these can be the earliest copy.
 EARLIEST_CLASSES: frozenset[str] = frozenset({"identical", "recompressed", "resized", "crop"})
+
+
+def flagged_different(c: "TimelineCandidate") -> bool:
+    """A `different` row flagged `near_threshold`: the tone map refused or nearly reached it, so
+    another OpenCV build can class it as a copy (ADR-0023 section 4.3 as amended on 2026-11-12,
+    decided by the maintainer on 2026-11-13). Such a row is dated and withholds as a copy would;
+    it never gives a tag (it is flagged)."""
+    return c.cls == "different" and bool(c.near_threshold)
+
+
+def may_be_earliest(c: "TimelineCandidate") -> bool:
+    """A candidate that can be the earliest copy: one that shows the whole subject (ADR-0016
+    section 2: `crop` only with `covers_subject`), or a flagged `different` row (taken as whole,
+    the safe reading: as the earliest copy it is flagged and gives no tag)."""
+    if flagged_different(c):
+        return True
+    return c.cls in EARLIEST_CLASSES and (c.cls != "crop" or c.covers_subject)
+
+
 # ADR-0016 section 3 (walkthrough Q8): an archived copy is earlier than a time claim only when
 # archived more than this before the claim's `start` (`EARLIER_COPY`, and the B-100 board rule).
 EARLIER_COPY_MARGIN = timedelta(hours=24)

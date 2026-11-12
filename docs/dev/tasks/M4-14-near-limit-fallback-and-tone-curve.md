@@ -97,8 +97,8 @@ Variant (a) (stays parked, I-015); changing class floors; a deterministic featur
   faint paste under it and a bright object in a sky blown out in a brighter copy become whole
   classes (the linear map's gain bound and fit refuse them). It also flips the C3 Earth
   Observatory copy between platforms, and under the B-106 rule every row it decides is flagged,
-  so it could support no verdict. Kept as a measurement switch; ADR-0023 amendment, I-015 and the
-  PR ask the maintainer to confirm. The look-alike collection (AC4) was therefore not needed.
+  so it could support no verdict. Kept as a measurement switch; confirmed by the maintainer on
+  2026-11-13 (PR #110). The look-alike collection (AC4) was therefore not needed.
 - Measured on the maintainer's machine with the M4-06 files (Windows; Linux in the container):
   C1 Getty 28.90 / 28.51 dB and C3 Earth Observatory 33.77 dB / not matched with the curve; the
   BBC copy 32.94 / 34.46 dB with the curve, 29.69 dB / `different` with the linear map.
@@ -116,13 +116,23 @@ AC3 and AC4 are replaced by that measurement.
 ## Follow-ups
 
 - (M4-99) For `docs/VALIDATION.md`: the B-106 diagnosis numbers above.
-- ([ARCH], maintainer) Evidence-auditor, strict xfails in
+- (decided 2026-11-13, done in this task) Evidence-auditor, formerly strict xfails in
   `tests/adversarial/test_board_m4_14_attacks.py`: the BBC copy is `crop` on Windows and
   `different` on Linux, flagged on both; as `crop` it is the earliest copy or an earlier
   near-duplicate and withholds `ORIGIN_TRACED` and `LOCAL_EDIT` from other candidates, as
   `different` `firstseen.py` does not date it and it withholds nothing. Option: date a flagged
-  `different` row and let it withhold as the class it nearly reached (safe direction; it would
-  also cover B-100's timeline and a video whose flagged keyframe hides an unflagged `edited` one).
+  `different` row and let it withhold as the class it nearly reached. The maintainer chose it:
+  `firstseen_model.flagged_different` and `may_be_earliest`, used by `firstseen.py` (dating, the
+  earliest copy), the firstseen predicates (`LOCAL_EDIT`, B-138 a) and B-100's timeline check
+  (`board_check._timeline_copies`).
+- ([ARCH], maintainer; strict xfail `test_a_flagged_different_row_does_not_lift_a_conflict_tag`)
+  Evidence-auditor on the 2026-11-13 rule: a flagged row that withholds also withholds the
+  conflict tags `ORIGIN_AI` (it becomes the earliest copy before an AI-labelled one) and
+  `LOCAL_EDIT` (an earlier flagged copy before an `edited` one). Both form conflict pairs with
+  `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1), so a flagged row can lift a conflict that
+  withheld every verdict, and `AUTHENTIC` can follow. Applies to flagged `crop` rows since M4-14
+  too. Option (recommended): when a flagged row is the reason `ORIGIN_AI` or `LOCAL_EDIT` is
+  withheld, the board withholds every verdict, as a conflict pair would.
 - (backlog, reviewer) The envelope records that a row is flagged, not why (a margin or the tone
   map): writing `fallback` and `tone_near` out would help audits.
 - (fixed in this task, audit) `_check_earliest` now compares `near_threshold`; a hash class keeps

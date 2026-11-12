@@ -572,3 +572,16 @@ def test_the_near_flag_is_copied_from_the_match_rows(tmp_path: Path, capsys: Any
     assert result.earliest is not None
     assert result.earliest.candidate == "M1"
     assert result.earliest.near_threshold is True
+
+
+def test_a_flagged_different_row_is_dated(tmp_path: Path, capsys: Any) -> None:
+    """Decided by the maintainer on 2026-11-13 (M4-14): a `different` row flagged
+    `near_threshold` is dated and kept in the timeline, where it withholds as a copy; an
+    unflagged `different` row is still left out."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    plain = by_id(run_offline(*build(tmp_path / "a", capsys)))
+    assert "M7" not in plain  # `different`, unflagged
+    flagged = by_id(run_offline(*build(tmp_path / "b", capsys, flagged=("M7",))))
+    assert flagged["M7"].cls == "different"
+    assert flagged["M7"].near_threshold is True

@@ -45,12 +45,12 @@ from irr_common.cli import BadInputError, ExitCode, add_run_arguments, print_sum
 from irr_common.envelope import Envelope, InputRef, read_envelope
 from irr_common.fetch_model import FetchItem, FetchResult, PageDate, Statement
 from irr_common.firstseen_model import (
-    EARLIEST_CLASSES,
     MAX_TIMELINE_CANDIDATES,
     ArchiveStatus,
     Earliest,
     FirstseenResult,
     TimelineCandidate,
+    may_be_earliest,
     tie_url,
 )
 from irr_common.hashing import sha256_file
@@ -284,13 +284,7 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
     (`identical`, `recompressed`, `resized`, `crop` covering the subject). None when copies
     that differ tie for it (ADR-0018, B-101): which of them is first would follow the import
     order. One copy listed twice (same page, image URL and statements) keeps its lowest ID."""
-    eligible = [
-        c
-        for c in candidates
-        if c.archived_at is not None
-        and c.cls in EARLIEST_CLASSES
-        and (c.cls != "crop" or c.covers_subject)
-    ]
+    eligible = [c for c in candidates if c.archived_at is not None and may_be_earliest(c)]
     if not eligible:
         return None
     first = min(eligible, key=lambda c: (c.archived_at or "", _number(c.id)))
@@ -323,13 +317,7 @@ def _copy_key(c: TimelineCandidate) -> tuple[object, ...]:
 
 def tie(candidates: Sequence[TimelineCandidate]) -> bool:
     """Whether different copies tie for the earliest copy (`earliest` then gives None)."""
-    eligible = [
-        c
-        for c in candidates
-        if c.archived_at is not None
-        and c.cls in EARLIEST_CLASSES
-        and (c.cls != "crop" or c.covers_subject)
-    ]
+    eligible = [c for c in candidates if c.archived_at is not None and may_be_earliest(c)]
     if not eligible:
         return False
     return earliest(candidates) is None
@@ -352,7 +340,12 @@ def run_firstseen(
     out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
     fetches = load_fetches(run, doc)
     rules = rules_sha256(fetches, {c.fetch for c in doc.result.candidates})
-    dated = [c for c in doc.result.candidates if c.cls not in UNDATED_CLASSES]
+    # A flagged `different` row is dated too: it withholds as a copy (M4-14).
+    dated = [
+        c
+        for c in doc.result.candidates
+        if c.cls not in UNDATED_CLASSES or (c.cls == "different" and c.near_threshold)
+    ]
     if len(dated) > MAX_TIMELINE_CANDIDATES:
         raise BadInputError(
             f"{len(dated)} candidates to date; at most {MAX_TIMELINE_CANDIDATES} per call",
