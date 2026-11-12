@@ -1,8 +1,9 @@
 # M4-06: False-positive rates of forensics and AI signals on a real mixed set
 
-- Status: ready
+- Status: done
 - Prepared by: Claude, 2026-11-11
-- Run by: (maintainer, date, `main` at <commit>)
+- Run by: the maintainer with a local Claude session, 2026-11-12, `main` at `89c20c6` (Windows 11;
+  Linux container Ubuntu 24.04); decisions by the maintainer on 2026-11-12
 - Windows check: `windows` workflow on `main` at `1e1b170` (#105 and #107 merged):
   [run 32](https://github.com/mldll/is-it-really-real/actions/runs/43072778910), green, 2026-11-11.
   Before it: [run 28](https://github.com/mldll/is-it-really-real/actions/runs/43042973432) at
@@ -379,54 +380,54 @@ Inputs (by kind, no names):
 
 | Group | Count | Kinds and sources | Notes |
 |---|---|---|---|
-| original | | | |
-| reshared | | | |
-| edited | | | |
-| ai | | | |
-| video | | | |
-| lookalike | | | |
+| original | 43 | VISION phones, 6 makes (24: Huawei, Apple iPhone 6, Xiaomi, OnePlus, Samsung, Sony); camera Nikon D7500 (2, Commons); night phone shots (2, Commons: Motorola, Samsung); maintainer's phones: Xiaomi (1), POCOPHONE F1 daylight (6) and indoor flash (5); Pixel 10 with C2PA (1); a screenshot (1); a scanned print (1) | All JPEG, no HEIC |
+| reshared | 46 | VISION's own WhatsApp (12) and Facebook (12) copies; the maintainer's 11 photos sent through Telegram (11) and WhatsApp (11) | 34 messaging, 12 social |
+| edited | 15 | 14 with an edit box: phone AI erase (1); scripted clone, splice and label on the maintainer's photos (4) and on VISION photos (6); hand clone-stamp retouches by Commons editors, boxes against the Commons originals (3); 1 Pixel 10 Pro generative edit (C2PA, no box) | E61 is 50 Mpx: `ela` and `jpeg_dq` not applicable (over 40 Mpx) |
+| ai | 45 | SDXL base (2) and SDXL-Turbo (10) through Diffusers 0.32.2 with invisible-watermark 0.2.0, the Turbo ones also after WhatsApp (10); FLUX fine-tune through Forge (9, no watermark embedder) and the same 9 through the FLUX reference save path (watermark, JPEG q95); SD 1.5 through Forge (1); hosted: Google (C2PA), OpenAI (C2PA), a Google screenshot; Aura Flow PNG with its workflow (1) | FLUX reference model not run: its save path (model-independent) was applied to the Forge outputs |
+| video | 6 | VISION phone 1080p (1) with its WhatsApp and YouTube copies (2); maintainer's phone 1080p (1); Sora (1), Runway Gen-3 (1) | 72 keyframes in all |
+| lookalike | 15 | 6 neighbouring ISS frames (Commons), 9 phone photos of grey sea and sky, night fog, mist and a dark misty lamp (Commons), plus 6 flat VISION walls; 16 pairs | Used in step 8 |
 
-Detector plugin (optional): name, version, licence, model sha256: -
+Detector plugin (optional): name, version, licence, model sha256: - (none installed)
 
 ### Table 1: files with at least one region (provisional thresholds)
 
 | Method | Platform | Originals | Re-shared | Edited: edit under a top-3 region | AI files | Videos | Main causes on real files (by eye) |
 |---|---|---|---|---|---|---|---|
-| `ela` (z 6, 4 blocks) | Windows | | | | | - | |
-| `noise` (z 3, 4 blocks) | Windows | | | | | | |
-| `copy_move` (any pair) | Windows | | | | | | |
-| `copy_move` (verified pair) | Windows | | | | | | |
-| `noise` regions with `log_mad` 0 | Windows | | | | | | |
+| `ela` (z 6, 4 blocks) | Windows | 1/43 (2 %) | 0/46 (0 %) | 1/14 (the label) | 0/20 JPEGs | - | The screenshot: logo, UI boxes and pasted thumbnails |
+| `noise` (z 3, 4 blocks) | Windows | 36/43 (84 %) | 37/46 (80 %) | 4/14 (two of them by a region covering 46 % and 75 % of the picture) | 30/45 (67 %) | 5/6 (83 %) | The quantised sigma (row below); the regions lie on dark areas (a black TV screen, a bag), text, metal grilles and foliage |
+| `copy_move` (any pair) | Windows | 6/43 (14 %) | 4/46 (9 %) | 6/14 | 1/45 (2 %) | 1/6 (17 %, Sora, unverified) | Repeated real patterns: printed wallpaper, repeated words on signs, a screenshot's text |
+| `copy_move` (verified pair) | Windows | 3/43 (7 %) | 3/46 (7 %) | 6/15 with a verified pair; the hand clone E08 found inside its box (225 inliers) | 1/45 (2 %) | 0/6 | The same three scenes in the originals and their re-shares (wallpaper print, sign text, screenshot) |
+| `noise` regions with `log_mad` 0 | Windows | 343/343 regions; 36 of the 38 pictures with `log_mad` 0 have a region | 234/248; 33 of 35 | 101/105; 12 of 12 | 167/167; 30 of 30 | 85/88; 11 of 14 keyframes | The median of integer residuals takes few values (sigma = 1.483 x 0, 0.5, 1, 1.5, 2), so most blocks share one sigma, `log_mad` is 0 and floored at 0.05: one step is \|z\| 8.1 (x1.5) or 13.9 (x2), and a block at the sigma floor is 35.6 (565 regions score exactly 35.6) |
 
 ### Table 1b: thresholds (from the sweep)
 
 | Method | Provisional | Smallest value with <= 10 % originals | Originals / re-shared / edit hits at that value | Decision (keep / change, why) |
 |---|---|---|---|---|
-| `ela` z_min (min_blocks 4) | 6 | | | |
-| `ela` z_min (min_blocks 8) | 6 | | | |
-| `noise` z_min (min_blocks 4) | 3 | | | |
-| `noise` z_min (min_blocks 8) | 3 | | | |
-| `copy_move` min inliers (verified) | 8 | | | |
-| I-011 copy-move gate | parked | | | stay parked / take up / reject |
+| `ela` z_min (min_blocks 4) | 6 | 6 | 1/43 / 0/46 / 1/14 (the edit hit is gone from z_min 11) | keep: 2 % of originals at every value |
+| `ela` z_min (min_blocks 8) | 6 | 6 | 1/43 / 0/46 / 1/14 (gone from z_min 9) | keep |
+| `noise` z_min (min_blocks 4) | 3 | none in the grid (3-10) | 36/43 at every value; at 10: 36/43 / 33/46 / 3/14 | change the estimator, not the threshold: the quantised sigma (table 1) makes every grid value fail; a continuous estimator, re-measured on this set (task M4-15) |
+| `noise` z_min (min_blocks 8) | 3 | none in the grid (3-10) | 35/43 at every value; at 10: 35/43 / 31/46 / 3/14 | as above |
+| `copy_move` min inliers (verified) | 8 | 8 (7 % already); 0 % first at 32 | at 8: 3/43 / 3/46 / 5/14; at 32: 0/43 / 0/46 / 3/14 | keep 8: 7 % of originals, within 10 % |
+| I-011 copy-move gate | parked | 32 inliers for 0 % of originals | finds 3 of the 7 clone edits there (2 scripted, 1 hand clone); the other two hand clones are not found at any floor | stay parked: near 0 % only where most clone edits are lost |
 
 ### Table 2: `jpeg_dq` and ghosts
 
 | Reading | Platform | Originals | Re-shared (msg) | Re-shared (social) | Edited | Notes |
 |---|---|---|---|---|---|---|
-| `periodic` true | Windows | | | | | |
-| I-016: with a ghost | Windows | | | | | |
-| I-016: with a region | Windows | | | | | |
-| I-016: edit under a top-3 region | Windows | - | - | - | | |
+| `periodic` true | Windows | 5/43 (12 %): 3 of 4 iPhone 6, 1 of 4 OnePlus 3, the scan | 18/34 (53 %) | 10/12 (83 %) | 8/14 (57 %) | Median periodicity: originals 0.04, msg 0.18, social 0.28. The iPhone 6 and OnePlus originals score 0.165-0.21, just above the 0.15 threshold. AI JPEGs: 4/20. At 0.22: originals 1/43, msg 12/34, social 7/12. Decision: keep 0.15 (detector evidence only; re-sharing is expected), the iPhone 6 caveat goes to `docs/VALIDATION.md` |
+| I-016: with a ghost | Windows | 1/43 (the scan, q* 80) | 11/34: Telegram 11/11, WhatsApp 0/23 | 12/12 | 1/15 (the phone AI erase, q* 80) | I-016 stays parked (false regions on 11 of 12 social re-shares) |
+| I-016: with a region | Windows | 0/43 | 1/34 (Telegram) | 11/12 | 1/15, 28 regions | 611 regions on re-shares in all: false regions on 26 % of re-shares, 92 % of the social ones |
+| I-016: edit under a top-3 region | Windows | - | - | - | 1/14 | |
 
 ### Table 3: watermarks
 
 | Rule | Platform | Real files: matches (must be 0) | Real files: smallest bit errors / limit | AI outputs (PNG): matched / checked, bit errors | AI after re-share: matched / checked | Decision on `max_bit_errors` |
 |---|---|---|---|---|---|---|
-| `sdxl-diffusers` (48 bits, limit 2) | Windows | | | | | |
-| `flux` (46 bits, limit 2) | Windows | | | | | |
-| `sd-v1` (136 bits, limit 4) | Windows | | | | | |
+| `sdxl-diffusers` (48 bits, limit 2) | Windows | 0 (of 104 pictures and 72 keyframes) | 16 (a video keyframe); photos 20 | 2/12: SDXL base 1/2 (0 and 20 errors), SDXL-Turbo 1/10 (0 errors; next best 10, the rest at chance). The reference `imwatermark` decoder gives the same bit errors | 0/10 (WhatsApp) | keep 2: no genuine output misses within the 3-7 drift band (the near misses are 10 or more), and real files stay 16 or more away |
+| `flux` (46 bits, limit 2) | Windows | 0 | 17 (a video keyframe); photos 18 | Reference save path (JPEG q95, not PNG): 7/9 with 0 errors, 2 at 18 and 20. Forge outputs: 0/9, as expected (Forge embeds nothing) | not measured | keep 2 |
+| `sd-v1` (136 bits, limit 4) | Windows | 0 | 57 (an edited file) | no SD v1 reference output in the set (the Forge SD 1.5 picture carries no watermark) | - | keep 4 (not measured on outputs) |
 
-Hosted generators (by kind; C2PA state, watermark result): -
+Hosted generators (by kind; C2PA state, watermark result): Google image, C2PA `Trusted`, `trainedAlgorithmicMedia`, no watermark match; OpenAI image, C2PA `Invalid` with 1 ingredient manifest, no match (state checked in step 7); a Google screenshot, no store, no match; Sora and Runway Gen-3 videos, no match on any keyframe.
 
 Detector plugin scores (median, share >= 0.5 per group): -
 
@@ -434,51 +435,132 @@ Detector plugin scores (median, share >= 0.5 per group): -
 
 | Picture | ela | noise | jpeg_dq | copy_move | aigen | intake (index) | Notes (CPU count) |
 |---|---|---|---|---|---|---|---|
-| 12 Mpx photo | | | | | | | |
-| 1080p video (keyframes: n) | - | | - | | | | |
+| 12 Mpx photo | 1.75 | 1.84 | 1.58 | 1.66 | 1.46 | 1.72 | Phone photo 4608x2592; each a whole `uv run` call, about 1 s of it start-up; 12 CPUs |
+| 1080p video (keyframes: 16) | - (2.92, start-up only) | 3.37 (4 workers); 4.09 with `--jobs 1`, so at most 0.26 per keyframe | - (2.61) | 25.88 (4 workers); 27.27 with `--jobs 1`, so at most 1.7 per keyframe | 3.01 | 9.63 | 12 CPUs, default 4 workers. `copy_move` gains almost nothing from 4 workers, and repeated calls on the same machine took 18-94 s (16 keyframes of 8,000 keypoints each, no matches) |
 
 ### Table 5, 6: source types and C2PA ingredients
 
 | File (kind) | Platform | Source types (C2PA / XMP) | State | Gate tags printed | Expected (ADR-0022) | Ingredients: `validation_status` codes | Pass? |
 |---|---|---|---|---|---|---|---|
-| | Windows | | | | | | |
+| Phone photo, Pixel 10 (signed) | Windows | `computationalCapture` / - | Trusted | `C2PA_CAPTURE` | `C2PA_CAPTURE` | no ingredients | yes |
+| Phone generative edit, Pixel 10 Pro | Windows | `algorithmicallyEnhanced`, `compositeWithTrainedAlgorithmicMedia`, `computationalCapture` / `compositeWithTrainedAlgorithmicMedia` | Trusted | `C2PA_AI_EDIT` | `C2PA_AI_EDIT`; no `C2PA_CAPTURE` (a generative edit blocks it), never `C2PA_AI` | 1 `parentOf`: `validation_results` present, `validation_status` none | yes |
+| Hosted AI image (Google) | Windows | `trainedAlgorithmicMedia` / - | Trusted | `C2PA_AI` | `C2PA_AI` | no ingredients | yes |
+| Hosted AI image (OpenAI) | Windows | `trainedAlgorithmicMedia` / - | Invalid (`signingCredential.expired`, `signingCredential.untrusted`) | `META_AI` | `META_AI` (an AI-created action in a store that is not Trusted) | 1 `parentOf`: `validation_results` present, `validation_status` none | yes |
+| Generated pictures with a matching watermark (SDXL base 1, SDXL-Turbo 1, FLUX reference save 7) | Windows | - | - | `WATERMARK_AI` on all 9 | `WATERMARK_AI` | - | yes |
+| Controls: SDXL-Turbo at 10/48, FLUX reference save at 18/46 | Windows | - | - | none | none | - | yes |
+
+No file in the set declares `composite`, `compositeCapture`, `compositeSynthetic`, `humanEdits` or
+`minorHumanEdits`: those rows of measurement 5 are "not available" (no real signed file with them
+was found). B-140: no `SUCCESS CODES` mark on either ingredient.
 
 ### Table 7: Linux comparison
 
 | Group | Files | `equal` | Number-only differences | Findings (what differs) |
 |---|---|---|---|---|
-| original | | | | |
-| reshared | | | | |
-| edited | | | | |
-| ai | | | | |
-| video | | | | |
+| original | 43 | 42 | 0 | The signed Pixel 10 photo: `copy_move` finds one unverified pair (9 inliers, floor 8; correlation 0.11) on Windows and none on Linux, with the same OpenCV 4.14.0 and the same 31 matches (RANSAC at the inlier floor). Table 1 moves from 6/43 to 5/43 files with a pair; verified pairs 3/43 on both |
+| reshared | 46 | 46 | 0 | - |
+| edited | 15 | 15 | 0 | - |
+| ai | 45 | 45 | 0 | - (the Linux tables list the `.png` and `-msg.jpg` rows in another order, the shell's sort; values equal) |
+| video | 6 | 6 (keyframes paired by position) | 0 | Windows' `forensics` exit 4 on the Runway video (the `\\?\` path race, Follow-ups) does not occur on Linux: every step exits 0 |
+
+Linux container: Ubuntu 24.04, exiftool 12.76, ffmpeg 6.1.1, 12 CPUs, no network, image from
+`main` 89c20c6. Times (indicative only): forensics median 3.6 s on originals, as on Windows.
 
 ### Table 8: B-134 loosenings
 
 | Pair | Same photo? (fact-check / by eye) | Today | With (a) | With (b) | PSNR today | Cells |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 63 accepted copies of C1-C6 (crop, resized, near_duplicate, edited; M3-08 and M3-16 runs, repeats dropped) | yes (engine copies the matcher accepts) | unchanged | unchanged (all 63) | unchanged (all 63) | - | - |
+| C1, Getty preview (fact-check copy) | yes | `different` (pixels_differ) | `different` | **`crop`** | 18.79 | 9/9 (detail 9) |
+| C3, Earth Observatory picture (fact-check copy; the two EO addresses serve the same bytes) | yes | `different` (pixels_differ) | `different` | **`crop`** | 12.48 | 6/9 (detail 6) |
+| C3, nasa.gov copy (fact-check copy, stored turned 180 degrees) | yes | `different` (not_aligned) | `different` | `different` | - | - |
+| C4, four fact-check copies (YouTube thumbnail, the Guardian, kidok, khmernews) against the video's keyframes | yes (by the fact-check; the pre-screen doubted the Guardian and khmernews pictures) | `different` (3 not_aligned, 1 pixels_differ at 11.03 dB) | `different` | `different` | - | - |
+| C2, AutoWeek picture (fact-check copy) | yes | not available (`robots_disallowed` in the M3-08 fetch) | - | - | - | - |
+| 6 neighbouring ISS frames of Maysak, 3 pairs | no | `different` (2 not_aligned, 1 pixels_differ at 12.54 dB) | `different` | `different` | - | - |
+| C3 subject against 3 ISS frames, and against frame 4 (a close-up of the eye from the same pass) | no | `different` (not_aligned) | `different` | `different` | - | - |
+| Flat grey walls, two phones, 3 pairs | no | `different` (not_aligned) | `different` | `different` | - | - |
+| Grey sea and sky, three phones and places, 3 pairs | no | `different` (2 not_aligned, 1 pixels_differ at 15.29 dB) | `different` | `different` | - | - |
+| Night fog with street lights, two places | no | `different` (not_aligned) | `different` | `different` | - | - |
+| Mist over the River Wye, two places | no | `different` (not_aligned) | `different` | `different` | - | - |
+| Two dark misty shots of one street lamp | no | `different` (pixels_differ) | `different` | `different` | 25.06 | 2/9 (detail 6) |
 
-Decision: (a) adopt / stay parked; (b) adopt / stay parked, with the rows that decide it.
+16 look-alike pairs, 63 accepted copies, 8 fact-check copies compared (C2's not available). No
+look-alike reaches a pixel class with either variant; no accepted copy changes class.
+
+Decision: (a) stay parked: it moves no copy. (b) meets the adoption rule: no look-alike passes it,
+and it moves two fact-check copies (C1 Getty at 18.8 dB, 9/9 cells; C3 Earth Observatory at
+12.5 dB, 6/9 cells) from `different` to `crop`. Maintainer's decision (2026-11-12): (a) stays
+parked (I-015); (b) adopted, after the B-106 fix and with about 50 look-alike test pairs that must
+all stay `different` (task M4-14).
 
 ### Table 9: B-105 keyframes
 
 | Input | Platform | Keyframes | `pts_s` | Reasons | Scenes covered (of 5) | Blurred mid-pan | Pass? |
 |---|---|---|---|---|---|---|---|
-| V2 phone video | Windows | | | | | | |
-| V2 phone video | Linux | | | | | | |
+| V2 phone video | Windows | 8 (M3-08: 4) | 0.0, 4.444, 8.889, 13.333, 17.777, 22.221, 26.666, 31.11 | `first` + 7 `fill` (no `scene` trigger) | 4 of 5: window and desk (x3), TV corner wall, doorway (x2), door with sticker; missed: the mirrored wardrobe (14-16 s) | 1 (17.8 s, between the wardrobe and the doorway); 13.3 s slightly blurred | no: 4 of 5 (M3-08: 2 of 5) |
+| V2 phone video | Linux | 8 | the same 8 times | the same | the same 4 of 5 (frames at the same times) | the same | no: as on Windows |
 
 ### Table 10: B-106 `near_threshold`
 
 | Case | Cited rows | Flagged (Windows / Linux) | Rows whose class differs between platforms | Of them unflagged | Notes |
 |---|---|---|---|---|---|
-| C1 | | | | | |
-| C2 | | | | | |
-| C3 | | | | | |
-| C4 | | | | | |
-| C5 | | | | | |
-| C6 | | | | | |
+| C1 | 3 (Linux replay board: 3, its third another copy) | 0 / 1 (Linux: lis-isl.org `crop` 29.12 dB, flagged) | 1: the BBC copy, cited on Windows: `crop` 29.69 dB with the tone map (gain 1.17, offset 15.6) on Windows, `different` (pixels_differ) 19.12 dB without it on Linux | **1 (flagged on neither)** | The M3-08 B-106 row: it still changes class, and `near_threshold` misses it. The flag checks PSNR and region margins, not whether the tone-mapped fallback is admitted, which decides this pair (Windows: 9/9 grid cells, step 8) |
+| C2 | 2 | 0 / 0 | 0 | - | `crop` 39.34 dB on both |
+| C3 | 2 | 1 / 1 | 0 | - | cameralabs.org `crop` 28.11 / 28.09 dB, flagged on both |
+| C4 | 1 | 0 / 0 | 0 | - | imgur `resized` 35.57 dB on both |
+| C5 | 0 | 0 / 0 | 0 | - | The boards cite no match row |
+| C6 | 1 (Linux: 1, another copy) | 0 / 0 | 0 | - | Windows cites glbimg.com `crop` 31.51 dB, Linux theasian.asia `crop` 36.16 dB |
+
+All candidates of both re-matches, paired by image URL: 61 shared, 1 class differs (the BBC copy
+above), 5 flagged on each platform. Every cited row keeps its cited class on its own platform.
 
 ## Follow-ups
 
 Issues found and the tasks or backlog items created for them.
+
+Where they go (maintainer's decisions, 2026-11-12): the path race, the tables display, the
+edit-hit rule and the video `copy_move` time in one fix PR (`fix/m4-06-findings`); B-106 and
+B-134 (b) in task M4-14; the noise estimator and the keyframe trigger in task M4-15; both before
+M4-99. The other items are recorded for `docs/VALIDATION.md` at the milestone close.
+
+- **`forensics.py` exit 4 on a video keyframe (Windows, intermittent).** Step 2, the Runway
+  video: `path is outside the run directory: forensics/maps/5abcaaa9/05d30d2f-noise.png`; three
+  keyframe maps were written, the first was refused. Eight reruns on copies of the run all exit 0,
+  and the forensics record was then made with one rerun in the same run (the index keeps the exit
+  4). Cause, reproduced outside the skill: on Python 3.14.6 on Windows, `Path.resolve()` of a
+  path whose folder another process is creating at that moment can return a `\\?\C:\...` path,
+  which `RunDir.resolve_inside` does not see as inside the run (`is_relative_to`); 12 of 3,200
+  calls in a 4-process stress test. Hits any parallel writer into a new folder (keyframe workers).
+  Fix candidate: strip the `\\?\` prefix (or create the folder before resolving) in
+  `resolve_inside`, with a test.
+- **`forensics_rates.py tables` shows XMP source types as a Python dict.** Intake records them
+  as `{text, untrusted}`; `_short` expects a string. Display only (the value for E61 is
+  `compositeWithTrainedAlgorithmicMedia`).
+- **`noise`: quantised sigma** (table 1, last row): every region on originals comes from a
+  picture with `log_mad` 0. Argues for the finer estimator of the M4-01 follow-up before any
+  threshold change.
+- **Edit hits by very large regions.** Table "edit box under a top-3 region" counts a hit when
+  a region covers most of the picture (`noise` on E01: 46 %, E08: 75 %). A hit rule with a
+  maximum region share would keep the rate honest.
+- **`copy_move` on video keyframes is slow and unstable.** 1080p video, 16 keyframes: 26 s with
+  4 workers, 27 s with 1; repeated calls 18-94 s. Each keyframe has 8,000 keypoints and no match,
+  so the time is feature extraction and matching, and the workers do not parallelise it. Worth a
+  profile before videos get longer.
+- **B-106 not closed: a class still flips between platforms unflagged** (table 10). C1's BBC
+  copy is `crop` on Windows (tone map applied, 29.69 dB) and `different` on Linux (no tone map,
+  19.12 dB), `near_threshold` false on both. The flag covers PSNR and region margins, not the
+  admission of the tone-mapped fallback. Diagnosis (same files, Windows and the container): ORB
+  supports the geometry on both; the tone fit is alike (gain 1.169 / 1.172); the toned comparison
+  reaches 29.69 dB with no region on Windows (`crop`, 1.69 dB above the 28 dB floor, outside the
+  1.5 dB band) and 30.38 dB with 2 regions over 0.521 % on Linux (0.02 points above the 0.5 %
+  region minimum, so `edited`, which a fallback may not give: the plain `different` is returned).
+  `near_threshold` is computed on the returned comparison only, so neither platform flags it.
+  Decided fix (M4-14): margins also on the fallback's comparison, a wider PSNR band for
+  fallback classes, and no gate tags from flagged rows.
+- **B-105 improved, not solved** (table 9): 8 keyframes cover 4 of the 5 scenes (M3-08: 2); all
+  but the first are `fill` frames 4.4 s apart, the mirrored wardrobe (14-16 s) falls between two
+  of them and the frame at 17.8 s is blurred mid-pan. A cumulative-change trigger (an option of
+  B-105) would place a frame per scene.
+- **`copy_move` at its inlier floor differs between platforms** (table 7): one unverified pair
+  at 9 inliers on Windows only. Harmless today (unverified, and detector evidence only), but it
+  argues for a margin, like B-106, if I-011 is ever taken up.

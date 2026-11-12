@@ -1,6 +1,6 @@
 # M4-06: [MAINTAINER] Measure false-positive rates on a mixed real/AI set
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [MAINTAINER]
 - Depends on: M4-01, M4-02, M4-03, M4-04, M4-05, M4-08, M4-12
 - Read first: `docs/decisions/0021-forensic-and-ai-generation-signals.md`,
@@ -135,9 +135,32 @@ Comparing detectors with each other; publishing per-image results (only rates an
 
 ## Outcome
 
-Runbook `docs/dev/validation/M4-06-validate-forensics-and-ai-signals.md` (Windows check run 32
-linked), with the two helpers above and `tests/test_forensics_rates.py`. Waiting for the
-maintainer's run and results.
+Run by the maintainer with a local Claude session on 2026-11-12 (`main` at `89c20c6`, Windows 11
+and the Linux container); results, decisions and follow-ups in the runbook. In short: `ela` 2 %
+and verified `copy_move` pairs 7 % of 43 originals; `noise` 84 %, every region from the quantised
+sigma; no watermark match on any of 104 real pictures and 72 keyframes, `WATERMARK_AI` on all 9
+matched AI outputs; every C2PA gate tag as ADR-0017/0022 expect; Linux equal on 154 of 155 files;
+B-134 (b) recovers 2 fact-check copies with no look-alike passing; 8 keyframes over 4 of 5 scenes;
+B-106's BBC copy still changes class between platforms unflagged.
+
+### Maintainer's decisions (2026-11-12)
+
+- Kept: `ela` z_min 6, `copy_move` 8 inliers, `jpeg_dq` 0.15 (the iPhone 6 caveat goes to
+  `docs/VALIDATION.md`), every watermark `max_bit_errors`. Parked: I-011 (copy-move gate), I-016
+  (JPEG ghosts), B-134 (a).
+- [ARCH], approved: (A) B-106: `near_threshold` also covers the admission of the tone-mapped
+  fallback, and a row near a limit gives no gate tag (ADR-0023's alternative of section 4.3);
+  first a diagnosis of the admission check that fails on Linux. (B) B-134 (b), the monotone tone
+  curve, adopted after (A), with about 50 look-alike test pairs that must all stay `different`.
+  (C) `noise`: a continuous sigma estimator (mean of |r| or an interpolated median), re-measured
+  on this set; reporting `not_applicable` for quantised noise only if that misses 10 %. (D)
+  B-105: a cumulative-change keyframe trigger and the sharpest frame near each fill time.
+- Bugs, approved: the Windows `\\?\` path race in `RunDir.resolve_inside`, the XMP display in
+  `forensics_rates.py tables`, the edit-hit rule (a region covering most of the picture is not
+  a hit), and the slow video `copy_move` (profile, then fix).
+- Delivery: one fix PR for the bugs; (A) and (B) in task M4-14 (it changes
+  `docs/EVIDENCE-RULES.md`, so its PR waits for the maintainer); (C) and (D) in task M4-15; both
+  before M4-99.
 
 ## Follow-ups
 
@@ -149,3 +172,13 @@ maintainer's run and results.
 - (M4-06 review, non-blocking, kept) `near` pairs the re-run match rows with the cited ones by
   candidate id (same `--fetch` list, same order); the runbook asks to note any row whose cited
   class differs from the new one, which is how a broken pairing would show.
+- (fix PR) `RunDir.resolve_inside`: `Path.resolve()` on Python 3.14 on Windows can return a
+  `\\?\`-prefixed path while another process creates the folder; strip it before the check.
+- (fix PR) `forensics_rates.py tables` shows XMP source types as a dict; edit-hit rule with a
+  maximum region share; video `copy_move` time (26-94 s for 16 keyframes, no gain from workers).
+- (M4-14) B-106 blind spot and B-134 (b), as decided above.
+- (M4-15) Noise estimator and keyframe trigger, as decided above.
+- (M4-99) For `docs/VALIDATION.md`: the rates above, the iPhone 6 `jpeg_dq` caveat, the
+  `copy_move` difference at the inlier floor between platforms, no file with `composite` or
+  `humanEdits` source types found (measurement 5 rows not available), the C2 AutoWeek copy not
+  comparable (robots).
