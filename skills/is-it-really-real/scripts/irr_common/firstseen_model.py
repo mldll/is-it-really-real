@@ -21,6 +21,25 @@ ArchiveStatus = Literal["found", "none", "digest_mismatch", "unavailable"]
 # ADR-0016 section 2: the classes whose copies show the whole subject (`crop` only with
 # `covers_subject`); only these can be the earliest copy.
 EARLIEST_CLASSES: frozenset[str] = frozenset({"identical", "recompressed", "resized", "crop"})
+
+
+def flagged_different(c: "TimelineCandidate") -> bool:
+    """A `different` row flagged `near_threshold`: the tone map refused or nearly reached it, so
+    another OpenCV build can class it as a copy (ADR-0023 section 4.3 as amended on 2026-11-12,
+    decided by the maintainer on 2026-11-13). Such a row is dated and withholds as a copy would;
+    it never gives a tag (it is flagged)."""
+    return c.cls == "different" and bool(c.near_threshold)
+
+
+def may_be_earliest(c: "TimelineCandidate") -> bool:
+    """A candidate that can be the earliest copy: one that shows the whole subject (ADR-0016
+    section 2: `crop` only with `covers_subject`), or a flagged `different` row (taken as whole,
+    the safe reading: as the earliest copy it is flagged and gives no tag)."""
+    if flagged_different(c):
+        return True
+    return c.cls in EARLIEST_CLASSES and (c.cls != "crop" or c.covers_subject)
+
+
 # ADR-0016 section 3 (walkthrough Q8): an archived copy is earlier than a time claim only when
 # archived more than this before the claim's `start` (`EARLIER_COPY`, and the B-100 board rule).
 EARLIER_COPY_MARGIN = timedelta(hours=24)
@@ -76,8 +95,9 @@ class TimelineCandidate(BaseModel):
 
     Copied from the match row (ADR-0023, M4-11; null in records written before, read as
     unknown): `page_origin_basis`, `image_final_url` (the picture's final URL, the row's origin
-    without a page basis, B-112), `keyframe`, `mirrored` (from the row's alignment) and
-    `page_image_index`.
+    without a page basis, B-112), `keyframe`, `mirrored` (from the row's alignment),
+    `page_image_index` and `near_threshold` (B-106: such a row gives no gate tag; null in
+    records written before M4-14, read as not flagged).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -98,6 +118,7 @@ class TimelineCandidate(BaseModel):
     keyframe: int | None = None
     mirrored: bool | None = None
     page_image_index: int | None = None
+    near_threshold: bool | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":
@@ -125,6 +146,7 @@ class Earliest(BaseModel):
     keyframe: int | None = None
     mirrored: bool | None = None
     page_image_index: int | None = None
+    near_threshold: bool | None = None
 
 
 class FirstseenResult(BaseModel):

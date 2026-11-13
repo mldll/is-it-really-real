@@ -1587,3 +1587,32 @@ def test_a_computed_item_at_a_detector_maximum_leaves_the_cap() -> None:
     assert before == pytest.approx(-math.log(5))
     assert same == before  # no stronger than the group's computed item: nothing changes
     assert after == pytest.approx(-2 * math.log(3))
+
+
+# --- M4-14, maintainer 2026-11-13: a flagged row never lifts a conflict ----------------------
+
+
+@pytest.mark.parametrize("capture", [C.C2PA_CAPTURE, C.ORIGIN_TRACED])
+def test_a_held_conflict_tag_still_withholds_the_verdict(capture: GateTag) -> None:
+    """`NEAR_LIMIT_HOLD` (a flagged row withheld ORIGIN_AI or LOCAL_EDIT) is read by 8.1 step 1
+    as the withheld tag: with a capture-side tag there is a conflict and no verdict."""
+    report = verdict(
+        ev(1, "H:authentic", tags=[capture]),
+        ev(2, "H:ai_generated", kind="read", strength=2.0, family="firstseen",
+           origin="domain:a.com", tags=[C.NEAR_LIMIT_HOLD]),
+        claims=("time",),
+    )  # fmt: skip
+    assert report.integrity == "CONFLICT"
+    assert report.verdict == "UNVERIFIED"
+    note = next(n for n in report.notes if n.startswith("conflict: "))
+    assert f"{capture} (E1)" in note
+    assert "NEAR_LIMIT_HOLD (E2)" in note
+
+
+def test_a_held_tag_alone_decides_nothing() -> None:
+    report = verdict(
+        ev(1, "H:ai_generated", kind="read", strength=10.0, family="firstseen",
+           origin="domain:a.com", tags=[C.NEAR_LIMIT_HOLD]),
+    )  # fmt: skip
+    assert report.integrity != "CONFLICT"
+    assert report.verdict not in ("AI_GENERATED", "MANIPULATED")

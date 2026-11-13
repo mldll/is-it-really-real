@@ -6,6 +6,8 @@
 - Date: 2026-11-06
 - Task: M4-10 (implemented by M4-11, M4-12 and M4-13)
 - Amended: maintainer, 2026-11-10 (M4-13 audit; sections 3.1 and 3.8, "Amendment" below)
+- Amended: maintainer, 2026-11-12 and 2026-11-13 (M4-06 results; sections 4.1 and 4.3,
+  implemented by M4-14)
 - Amends: ADR-0015 sections 3-5 (derived origins, merges), ADR-0016 sections 1-3 (classes, the
   earliest copy, the provenance tags), ADR-0018 decisions 1-4, ADR-0020 section 3 (the
   `LOCAL_EDIT` risk of page pictures)
@@ -151,7 +153,8 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    whole class from the area-reduced comparison is preferred over a plain `edited`.
 3. **Near a limit (B-106).** A row whose class was decided within 1.5 dB of its PSNR limit, or
    within 0.2 percentage points of the 0.5 % region minimum, gets `near_threshold: true`; the
-   board does not read it, the report shows it. Windows and Linux OpenCV builds differ by up to
+   board does not read it, the report shows it (as amended on 2026-11-12: also every row the
+   tone map decided or refused, and such a row gives no gate tag; "Amendment (2026-11-12, M4-14)"). Windows and Linux OpenCV builds differ by up to
    1.3 dB (M3-08), documented in `docs/DATA-SOURCES.md`. M4-12 counts how many rows cited in
    M3-08 would carry the flag; "no gate tags from such rows" is the alternative kept for that
    count.
@@ -239,6 +242,52 @@ each as recommended.
    or "more than half the blocks differ by 8 levels" definition (neither separates large
    overlays from separate pastes or heavy recolours).
 
+### Amendment (2026-11-12, M4-14)
+
+M4-06 measured section 4 on real files on Windows and in the Linux container; the maintainer
+decided on 2026-11-12, and M4-14's measurements refined two points.
+
+1. **Rows near a limit give no gate tag (section 4.3, B-106).** The alternative kept for M4-12's
+   count is taken. M4-06 found C1's BBC copy (M3-08's B-106 row) still `crop` on Windows and
+   `different` on Linux with `near_threshold` false on both: the tone-mapped comparison had no
+   flagged region at 29.69 dB on Windows and two regions over 0.521 % of the overlap on Linux,
+   and the flag was computed on the returned comparison only. With the tone curve the C3 Earth
+   Observatory copy had ORB support over 6 grid cells on Windows and 3 on Linux. So the
+   tone-mapped fallback depends on the build beyond any margin: `near_threshold` is also true
+   for every row the tone map decided, refused (`safeguard_rejected`) or nearly reached (PSNR
+   within 1.5 dB of the floor and flagged blocks no more than 0.7 %), with or without a class.
+   A row or earliest copy with `near_threshold: true` gives none of `NEAR_DUP`, `EARLIER_COPY`,
+   `LOCAL_EDIT`, `ORIGIN_TRACED` and `ORIGIN_AI`; it still withholds every tag it withheld before
+   (B-138 conditions), and merge links are unchanged. A hash-only `near_duplicate` is flagged
+   only when the tone map refused or nearly reached the pair (another build can give it a pixel
+   class). Cost: a genuine copy found only through the tone map supports no verdict; the
+   report still shows it, marked "near a limit". A flagged row also withholds on every build
+   (maintainer, 2026-11-13, after the evidence-auditor found the BBC copy withholding as `crop`
+   on Windows and not at all as `different` on Linux): a flagged `different` row is dated by
+   `firstseen.py` and counts as a copy wherever copies withhold: it can be the earliest copy
+   (then no `ORIGIN_TRACED` or `ORIGIN_AI`), an earlier copy withholds `LOCAL_EDIT`, an
+   unavailable one withholds `LOCAL_EDIT` and `ORIGIN_TRACED`, and a cited timeline showing it
+   before a time claim withholds `AUTHENTIC` (section 3.8). Cost: a picture the tone map nearly
+   matched but that is another photo can withhold a correct tag.
+   A flagged row never lifts a conflict (maintainer, 2026-11-13, after the evidence-auditor
+   showed it withholding `ORIGIN_AI` or `LOCAL_EDIT` against `C2PA_CAPTURE`): where it is the
+   reason one of them may be withheld, the item shows `NEAR_LIMIT_HOLD`, which the conflict
+   check reads as that tag and which never corroborates an AI declaration; it decides no
+   verdict and satisfies no gate. The hold is deliberately broad (any flagged row in the
+   record, at an `edited` candidate, or at the earliest copy when a candidate carries an AI
+   statement): a second audit found that "what if" readings of one build miss cases.
+2. **The monotone tone curve stays a measurement switch (section 4.1, B-134 (b)).** The
+   maintainer adopted it on the M4-06 numbers (two fact-check copies recovered, no look-alike
+   passing), conditional on the B-106 rule above and on look-alike tests. M4-14 found, before
+   switching it on: (a) it hides local changes the linear map keeps: M3-18's adversarial cases
+   (a dodge over more than half the frame, a faint paste under it, a bright object in a sky
+   blown out in a brighter copy) become whole classes, which would give `NEAR_DUP` and
+   `EARLIER_COPY` instead of no class or `edited`; (b) it decides the C3 Earth Observatory copy
+   differently on Windows and Linux; (c) under item 1 every row it decides is flagged, so it
+   could not support a verdict anyway. It stays measured, not used (`docs/dev/IDEAS.md`
+   I-015), until a curve that keeps the M3-18 safeguards is found; confirmed by the maintainer
+   on 2026-11-13.
+
 ### Amendment (2026-11-13, M4-15): a keyframe per scene of a pan
 
 M4-06 measured section 4.6 on the M3-08 pan video (35.6 s, five scenes): 8 keyframes, all but
@@ -290,7 +339,8 @@ Each was shown to the maintainer with its use case:
 - B-100: only document the limit and rely on `SKILL.md`.
 - B-105: a cumulative-change trigger (better targeted; needs every frame's scene score and a new
   threshold); adopted on 2026-11-13 as the view's drift ("Amendment (2026-11-13, M4-15)").
-- B-106: no gate tags from rows near a limit (kept for M4-12's count).
+- B-106: no gate tags from rows near a limit (kept for M4-12's count; adopted on 2026-11-12,
+  "Amendment (2026-11-12, M4-14)").
 - B-134: keep the limits without a reason field; or loosen the spread rule and the tone map now
   (risks a neighbouring frame giving a false `EARLIER_COPY`, as M3-16 C3's doubtful match).
 - B-138: "AI wins" a tie for the earliest copy.

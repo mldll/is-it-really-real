@@ -293,7 +293,7 @@ false-positive rate under 5 % on real photos, or users asking for it.
 
 ## I-015 Looser match safeguards: detail-only grid cells, a non-linear tone curve
 
-- Status: parked; measured in M4-06 (ADR-0023 section 4.1)
+- Status: parked; measured in M4-06 and M4-14 (ADR-0023 section 4.1 as amended on 2026-11-12)
 - Origin: M4-10 (B-134)
 
 **Problem.** `match.py` rejected genuine copies in M3-08: NASA's copy of C3 reached `crop` at
@@ -313,6 +313,15 @@ A false `EARLIER_COPY` gives a false `OUT_OF_CONTEXT`; a missed copy gives `UNVE
 
 **Trigger.** M4-06's measurement (`scripts/dev/match_variants.py`, M4-12): a loosening is taken
 up only if no look-alike or neighbouring frame reaches a pixel class with it.
+
+**Measured (M4-06, M4-14).** (a) changed no row of 86 pairs. (b) recovered two fact-check copies
+(C1's Getty preview at 28.9 dB, C3's Earth Observatory picture at 33.8 dB) and no look-alike of
+16 passed, but it hides local changes the linear map keeps (M3-18's dodge, faint-paste and
+blown-sky attacks become whole classes) and decides the Earth Observatory copy differently on
+Windows and Linux (ORB support over 6 against 3 grid cells). Since M4-14 every row the tone map
+decides gives no gate tag (ADR-0023 section 4.3 as amended on 2026-11-12), so (b) could not
+support a verdict either. New trigger: a curve that keeps the M3-18 safeguards and a
+build-independent support check.
 
 ## I-016 JPEG ghost regions, redesigned
 

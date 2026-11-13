@@ -246,10 +246,13 @@ def test_a_brightened_area_against_a_much_larger_copy_stays_edited(
 
 
 def require_flag_alone(geo: align.Geometry, cmp: align.Comparison, plain: align.Comparison) -> None:
-    """`cmp` is `plain` with only `safeguard_rejected` set, and has no pixel class."""
+    """`cmp` is `plain` with only the refusal marks set (`safeguard_rejected`, and `tone_near`
+    since M4-14: a refused tone map is a row another build can decide otherwise), and has no
+    pixel class."""
     assert cmp.safeguard_rejected
+    assert cmp.tone_near
     assert align.pixel_class(geo, cmp) is None, describe(cmp)
-    bare = dataclasses.replace(cmp, safeguard_rejected=False)
+    bare = dataclasses.replace(cmp, safeguard_rejected=False, tone_near=False)
     for field in dataclasses.fields(align.Comparison):
         got, want = getattr(bare, field.name), getattr(plain, field.name)
         if isinstance(want, np.ndarray):

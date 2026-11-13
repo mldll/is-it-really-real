@@ -85,6 +85,9 @@ ECC_EPS = 1e-6
 # mark to decide a class or a gate.
 NEAR_PSNR_DB = 1.5
 NEAR_REGION = 0.002  # 0.2 percentage points of the overlap
+# The tone-mapped fallback depends on the build as a whole (M4-06, ADR-0023 section 4.3 as amended
+# on 2026-11-12): the same pair had ORB support over 6 grid cells on Windows and 3 on Linux, and
+# 0 flagged regions on Windows and 2 on Linux. Every row it decided or refused is marked.
 
 Relation = Literal["same_size", "scaled", "similarity"]
 PixelClass = Literal["recompressed", "resized", "crop", "edited"]
@@ -102,7 +105,11 @@ class Variant:
     overlap is half textureless (black space) is not refused for the cells where no feature can
     exist. `tone_curve`: the tone-mapped fallback fits a monotone non-decreasing curve
     (isotonic regression of subject on candidate luminance) instead of one gain and offset, so a
-    rendering with another gamma can be laid over; the gain bounds do not apply to it."""
+    rendering with another gamma can be laid over; the gain bounds do not apply to it. Both stay
+    measurement switches (I-015): M4-14 found that the curve hides local changes the linear map
+    keeps (the M3-18 attacks: a dodge over half the frame, a faint paste, an object in a blown
+    sky become whole classes) and decides the C3 Earth Observatory copy differently on Windows
+    and Linux (ORB support over 6 against 3 grid cells)."""
 
     spread_detail: bool = False
     tone_curve: bool = False
@@ -170,6 +177,12 @@ class Comparison:
     # A fallback reached a whole class that a safeguard refused (the gain bounds of the tone fit,
     # or ORB's support of the geometry): the pair stays unmatched, and this says why (B-134).
     safeguard_rejected: bool = False
+    # The comparison is the tone-mapped fallback's (`"tone"`), the area-reduced one's (`"area"`),
+    # or the plain one (None).
+    fallback: Literal["area", "tone"] | None = None
+    # A plain comparison returned because the tone-mapped one was refused (`safeguard_rejected`)
+    # or came near a whole class: another build can decide the pair the other way (B-106).
+    tone_near: bool = False
 
     @property
     def blocks(self) -> int:
@@ -795,7 +808,10 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TO
        watermark, gain nothing.
 
     Otherwise the plain comparison is returned, with `safeguard_rejected` set when the tone map
-    reached a whole class that the gain bounds or ORB's support refused (B-134). A fallback
+    reached a whole class that the gain bounds or ORB's support refused (B-134). The returned
+    comparison says which fallback decided it (`fallback`), and a plain one returned after a
+    refused or nearly reached tone map is marked `tone_near` (M4-14, B-106): `near_threshold`
+    reads both. A fallback
     changes the pixels compared, never the geometry. A whole class through a fallback does not
     say the copies have the same size or tones; an edit on a much larger or tone-changed copy is
     not recognised as one. `variant` is for measurement only (`Variant`); the default is the rule.
@@ -814,7 +830,7 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TO
             if isinstance(area_ov, _Overlap):
                 area = _blocks(area_ov, area_ov.b)
                 if pixel_class(geo, area) in _WHOLE:
-                    return area
+                    return replace(area, fallback="area")
         return plain
     base = plain_ov
     if reduce:
@@ -822,7 +838,7 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TO
         if isinstance(area_ov, _Overlap):
             area = _blocks(area_ov, area_ov.b)
             if pixel_class(geo, area) in _WHOLE:
-                return area
+                return replace(area, fallback="area")
             base = area_ov
     if variant.tone_curve:
         curve = _tone_curve(base)
@@ -839,10 +855,21 @@ def compare(subject: Grey, candidate: Grey, geo: Geometry, variant: Variant = TO
         toned = _blocks(base, _mapped(base, gain, offset), gain, offset)
         bounded = TONE_GAIN_MIN <= gain <= TONE_GAIN_MAX
     if pixel_class(geo, toned) not in _WHOLE:
-        return plain
+        return replace(plain, tone_near=True) if _toned_near(geo, toned) else plain
     if bounded and _orb_supports(subject, candidate, geo, variant):
-        return toned
-    return replace(plain, safeguard_rejected=True)
+        return replace(toned, fallback="tone")
+    return replace(plain, safeguard_rejected=True, tone_near=True)
+
+
+def _toned_near(geo: Geometry, toned: Comparison) -> bool:
+    """A tone-mapped comparison that missed a whole class narrowly: its PSNR at most
+    `NEAR_PSNR_DB` below the floor (or above it) and its flagged blocks no more than
+    `MIN_REGION + NEAR_REGION` of the overlap, both (M4-06: two small regions over 0.521 % on
+    Linux, none on Windows)."""
+    if not toned.aligned:
+        return False
+    floor = PSNR_CROP_DB if geo.relation == "similarity" else PSNR_SAME_DB
+    return toned.psnr_db >= floor - NEAR_PSNR_DB and toned.area <= MIN_REGION + NEAR_REGION
 
 
 PixelReason = Literal["not_aligned", "safeguard_rejected", "pixels_differ"]
@@ -870,9 +897,16 @@ def near_threshold(geo: Geometry, cmp: Comparison) -> bool:
     B-106): its deciding PSNR (over the overlap for a whole class, over the unflagged blocks for
     `edited`) within `NEAR_PSNR_DB` of the class's floor, the PSNR of the unflagged blocks within
     `NEAR_PSNR_DB` of `FALLBACK_PSNR_DB` (the limit for laying the pictures over), or one flagged
-    region within `NEAR_REGION` of `MIN_REGION`. False without a pixel class. Another OpenCV
-    build can decide such a pair the other way (M3-08: up to 1.3 dB); the flag says the class
-    has little margin, not that it is wrong. No class or gate reads it."""
+    region within `NEAR_REGION` of `MIN_REGION`. Also true, with or without a pixel class, for
+    every pair the tone-mapped fallback decided (`fallback == "tone"`) or refused or nearly
+    reached (`tone_near`): that fallback rests on ORB's support and on flagged blocks, which
+    differ between OpenCV builds beyond any margin (M4-06: 6 against 3 grid cells, 0 against 2
+    regions; ADR-0023 section 4.3 as amended on 2026-11-12). Otherwise false without a pixel
+    class. Another build can decide such a pair the other way (M3-08: up to 1.3 dB); the flag
+    says the class has little margin, not that it is wrong. No class reads it; a flagged row
+    gives no gate tag (`docs/EVIDENCE-RULES.md`)."""
+    if cmp.fallback == "tone" or cmp.tone_near:
+        return True
     cls = pixel_class(geo, cmp)
     if cls is None:
         return False

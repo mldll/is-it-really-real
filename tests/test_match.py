@@ -738,7 +738,8 @@ def test_help_says_what_a_class_does_not_mean(capsys: Any) -> None:
     for reason in ("no_keyframe_near", "not_aligned", "safeguard_rejected", "pixels_differ"):
         assert reason in text
     assert "near_threshold true" in text
-    assert "does not say the class is wrong, and the board does not read it" in text
+    assert "does not say the class is wrong, and such a row gives no gate tag" in text  # M4-14
+    assert "by the tone-mapped fallback" in text
     assert "a mirrored or heavily cropped copy can land there" not in text  # M3-12
     assert "not which one was turned or mirrored" in text
     # M3-18

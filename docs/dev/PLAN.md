@@ -81,7 +81,7 @@ Task specs and runbooks: `git show ed1fba2:docs/dev/tasks/` and
 - [x] M4-13 Board: the earliest copy and the edit tags after M3 (ADR-0023 section 3)
 - [x] M4-12 `match.py` and `keyframes.py` after M3 (ADR-0023 section 4)
 - [x] M4-06 [MAINTAINER] Measure false-positive rates on a mixed real/AI set
-- [ ] M4-14 `match.py` and board: fallback rows near a limit give no gate tags; the monotone tone curve (M4-06 decisions A, B)
+- [x] M4-14 `match.py` and board: fallback rows near a limit give no gate tags; the monotone tone curve (M4-06 decisions A, B)
 - [x] M4-15 `forensics.py` continuous noise estimator; `keyframes.py` one keyframe per scene (M4-06 decisions C, D)
 - [ ] M4-99 Close milestone (harvest decisions and follow-ups, archive specs)
 

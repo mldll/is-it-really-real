@@ -14,6 +14,9 @@ Predicate (ADR-0016 section 3, ADR-0023 section 3, EVIDENCE-RULES section 7), on
 `data/attribution-rules.json`; another value gives no tags, and a skill update under a run is
 then `GATES_CHANGED`):
 
+- no tag from a candidate, or an earliest copy, whose match row is `near_threshold` (B-106,
+  ADR-0023 section 4.3 as amended on 2026-11-12: another OpenCV build can decide its class
+  otherwise); such a candidate still withholds the tags below that other candidates withhold;
 - at `/result/candidates/<i>`: `NEAR_DUP` for a near-duplicate class; `EARLIER_COPY` for such a
   candidate whose `archived_at` is before the target time claim's `start` minus 24 hours (only
   a time claim with a value: any other target gets none, B-043); `LOCAL_EDIT` for an `edited`
@@ -58,9 +61,10 @@ from irr_common.board_gates import (
 from irr_common.board_model import TimeValue
 from irr_common.firstseen_model import (
     EARLIER_COPY_MARGIN,
-    EARLIEST_CLASSES,
     FirstseenResult,
     TimelineCandidate,
+    flagged_different,
+    may_be_earliest,
     tie_url,
 )
 from irr_common.gates.match import row_origin
@@ -109,6 +113,8 @@ def _candidate_tags(
     result: FirstseenResult, candidate: TimelineCandidate, claim: object
 ) -> frozenset[GateTag]:
     tags: set[GateTag] = set()
+    if candidate.near_threshold:  # B-106: no tag from a class another build can decide otherwise
+        return frozenset()
     if candidate.cls in NEAR_DUP_CLASSES:
         tags.add(GateTag.NEAR_DUP)
         if (
@@ -121,10 +127,7 @@ def _candidate_tags(
     elif (
         candidate.page_image_index is None  # B-139: a page picture gives no LOCAL_EDIT
         and _shows_later_edit(result, candidate)
-        and not any(
-            c.cls in NEAR_DUP_CLASSES and c.archive_status == "unavailable"
-            for c in result.candidates
-        )
+        and not any(_copy_like(c) and c.archive_status == "unavailable" for c in result.candidates)
     ):
         tags.add(GateTag.LOCAL_EDIT)
     return frozenset(tags)
@@ -138,15 +141,20 @@ def _shows_later_edit(result: FirstseenResult, candidate: TimelineCandidate) -> 
         return False
     edited_at = _utc(candidate.archived_at)
     return not any(
-        c.cls in NEAR_DUP_CLASSES and c.archived_at is not None and _utc(c.archived_at) <= edited_at
+        _copy_like(c) and c.archived_at is not None and _utc(c.archived_at) <= edited_at
         for c in result.candidates
     )
 
 
 def _whole(c: TimelineCandidate) -> bool:
-    """A candidate that shows the whole subject (ADR-0016 section 2): it could be the earliest
-    copy."""
-    return c.cls in EARLIEST_CLASSES and (c.cls != "crop" or c.covers_subject)
+    """A candidate that could be the earliest copy (`firstseen_model.may_be_earliest`)."""
+    return may_be_earliest(c)
+
+
+def _copy_like(c: TimelineCandidate) -> bool:
+    """A near-duplicate-class candidate, or a flagged `different` row (it withholds as a copy,
+    M4-14)."""
+    return c.cls in NEAR_DUP_CLASSES or flagged_different(c)
 
 
 def _withholds_origin_traced(result: FirstseenResult, earliest_at: str) -> bool:
@@ -202,8 +210,25 @@ def _check_earliest(result: FirstseenResult) -> None:
         or earliest.keyframe != expected.keyframe
         or earliest.mirrored != expected.mirrored
         or earliest.page_image_index != expected.page_image_index
+        or bool(earliest.near_threshold) != bool(expected.near_threshold)  # B-106 (M4-14 audit)
     ):
         raise ValueError("the earliest copy does not match the record's candidates")
+
+
+def _held(result: FirstseenResult, candidate: TimelineCandidate | None) -> bool:
+    """Whether this item shows `NEAR_LIMIT_HOLD` (maintainer, 2026-11-13): the record has a
+    flagged row and the item is where a withheld conflict tag would be, an `edited` candidate
+    (`LOCAL_EDIT`) or the earliest copy of a record with an AI statement on any candidate
+    (`ORIGIN_AI`). Deliberately broad: which rows another OpenCV build would class as copies, and
+    which of them would then be the earliest or an earlier copy, cannot be told from one build
+    (the evidence-auditor found cases two "what if" readings missed). The conflict check reads
+    the hold like the withheld tag, and the AI-generated check does not let its origin
+    corroborate, so a flagged row never makes a verdict easier to reach."""
+    if not any(c.near_threshold for c in result.candidates):
+        return False
+    if candidate is not None:
+        return candidate.cls == "edited"
+    return any(c.ai_statements for c in result.candidates)
 
 
 def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
@@ -219,10 +244,21 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         candidate = TimelineCandidate.model_validate(thaw(ctx.target_object))
         if index >= len(result.candidates) or result.candidates[index] != candidate:
             raise ValueError(f"candidate {index} does not match the record")
-        return _candidate_tags(result, candidate, ctx.claim_value)
+        tags = _candidate_tags(result, candidate, ctx.claim_value)
+        if GateTag.LOCAL_EDIT not in tags and _held(result, candidate):
+            return tags | {GateTag.NEAR_LIMIT_HOLD}
+        return tags
     _check_earliest(result)
+    tags = _earliest_tags(result)
+    if GateTag.ORIGIN_AI not in tags and _held(result, None):
+        return tags | {GateTag.NEAR_LIMIT_HOLD}
+    return tags
+
+
+def _earliest_tags(result: FirstseenResult) -> frozenset[GateTag]:
+    """`ORIGIN_AI` or `ORIGIN_TRACED` at `/result/earliest` (see the module docstring)."""
     earliest = result.earliest
-    if earliest is None:
+    if earliest is None or earliest.near_threshold:  # B-106, as for the candidates
         return frozenset()
     if earliest.ai_statements:
         return frozenset({GateTag.ORIGIN_AI})
