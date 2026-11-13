@@ -1,7 +1,7 @@
 # M5-01: `context.py weather`: historical weather for the claimed time and place
 
 - Status: ready
-- Tags: none
+- Tags: none (changes `docs/EVIDENCE-RULES.md` sections 4 and 5: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` sections 3 and 5 and
   "Implementation choices"; `docs/SCRIPT-CONTRACT.md`; `docs/DATA-SOURCES.md` (Open-Meteo row);
@@ -24,10 +24,13 @@ gate tag. It is the first subcommand of `context.py`; M5-02 adds `sun`.
   `irr_common/context_model.py` (pydantic models of `irr.weather/1`; M5-02 adds `irr.context/1`),
   `irr_common/openmeteo.py` (request building, rounding, response parsing).
 - Board declarations in `irr_common/gates/context.py`: `irr.weather/1` origin
-  `domain:open-meteo.com`, detector family `weather`; the detector target rule for family
-  `weather` and any `detector` item citing `irr.weather/1`: direction `contradicts`, target a time
-  or place claim the record names (`DETECTOR_TARGET` otherwise).
-- `doctor.py`: `IRR_OPEN_METEO_API_KEY` in the API-key line (informational).
+  `domain:open-meteo.com`, detector family `weather` (detector-only schema). A new per-schema
+  item-rule hook in `irr_common/board_gates.py`, `register_item_rule(schema, rule)`, where `rule`
+  receives the item (kind, family, target, direction, pointer) and the parsed cited record and
+  returns None or a refusal message; `board_evidence` runs it at add time and in `check` after the
+  detector rules, reporting code `CONTEXT_RULE` (new in EVIDENCE-RULES section 9). The weather
+  rule: direction `contradicts`, target the record's time or place claim (`claims.time`,
+  `claims.place`); anything else is `CONTEXT_RULE`. M5-02 and M5-04 reuse the hook.
 - Recorded responses under `tests/fixtures/http/openmeteo/` (Valencia 2024-10-29, a snowy day, a
   dry day, an error answer), recorded live in this task (the host is on the allow list) and
   trimmed to the requested variables.
@@ -45,25 +48,27 @@ context.py weather --run RUN --time C<n> --place C<m> [--offline] [--out PATH]
 
 - `--time`: a `time` claim with a value; `--place`: a `place` claim with `lat`, `lon`,
   `radius_m` (a place given only by name is exit 2: "the place claim has no coordinates; add
-  them with board.py claims").
+  them with board.py claim add").
 - Request: `GET https://archive-api.open-meteo.com/v1/archive` with `latitude`, `longitude`
   rounded to 0.1 degrees (half away from zero), `start_date`/`end_date` (UTC dates of
   `start - 72 h` and `end`), `hourly=temperature_2m,precipitation,rain,snowfall,snow_depth,
-  cloud_cover,weather_code,is_day`, `timezone=UTC`. With `IRR_OPEN_METEO_API_KEY` set, the
-  subscription host `customer-archive-api.open-meteo.com` with the key in `apikey` (Open-Meteo's
-  pricing page, read 2026-11-13: a subscription gives "an API key for the dedicated customer
-  endpoint at customer-api.open-meteo.com. The API syntax is identical to the free tier — only
-  the domain and key parameter differ"; the archive API takes the same `customer-` prefix; M5-07
-  confirms it with a key). `apikey` is already in `SECRET_PARAMS`. The window is at most 31 days (longer: exit 2).
+  cloud_cover,weather_code,is_day`, `timezone=UTC`. The free endpoint only: Open-Meteo offers no trial, and its subscription for historical data is
+  the paid Professional plan (pricing page, read 2026-11-13), so a subscription path cannot be
+  tested and is not built (ADR-0026 section 5 as amended; `docs/dev/IDEAS.md` I-020). The request
+  also sends `models=best_match` and the record keeps the API's answer as it is. The window, the 72 hours included, is at most 31 days (longer: exit 2); hours are taken from the
+  first hour at or after `start - 72 h` to the last hour at or before `end`, both included.
 - A claimed day less than 5 days ago may come from ECMWF IFS only (ERA5 has a 5-day delay):
   record the API's answer as it is.
-- Result (`irr.weather/1`, `context/weather-<sha8 of the request>.json`):
+- Result (`irr.weather/1`, `context/weather-<sha8>.json`, the sha8 of the canonical JSON of the
+  two claim IDs and their values, so two checks of other claims never share a file and a re-run
+  of the same check replaces only its own record):
 
 ```json
 {
   "claims": {"time": "C1", "place": "C2"},
   "request": {"lat": 39.5, "lon": -0.4, "start_date": "2024-10-26", "end_date": "2024-10-29"},
   "grid": {"lat": 39.47276, "lon": -0.3734436, "elevation_m": 20.0},
+  "model": "best_match",
   "units": {"precipitation": "mm", "snowfall": "cm", "...": "..."},
   "hours": [{"time": "2024-10-29T00:00Z", "temperature_2m": 18.1, "precipitation": 0.0, "...": 0}],
   "summary": {
@@ -85,20 +90,21 @@ context.py weather --run RUN --time C<n> --place C<m> [--offline] [--out PATH]
 
 ## Acceptance criteria
 
-1. The Valencia fixture gives `summary.in_interval.precipitation_mm` 105.0 and cloud cover mean
+1. The Valencia fixture (time claim 2024-10-29T00:00Z to 2024-10-29T23:00Z, place 39.47 N,
+   0.38 W, radius 5 km) gives `summary.in_interval.precipitation_mm` 105.0 and cloud cover mean
    at least 95; values are taken from the response, never interpolated.
 2. Coordinates sent are rounded to 0.1 degrees; the full-precision claim coordinates never appear
    in a request URL, the cache key or the envelope's `request` (test on the recorded request).
 3. The window is `start - 72 h` to `end` in UTC dates; over 31 days is exit 2; a place without
    coordinates is exit 2; a missing claim or a claim of the wrong kind is exit 2.
-4. With `IRR_OPEN_METEO_API_KEY` set, the key never appears in the envelope, stdout, logs or the
-   cache (test with a dummy key).
+4. The request carries no key and no media; the only place data sent are the rounded
+   coordinates (test on the recorded request URL).
 5. Offline replay of every fixture gives byte-identical envelopes (except the envelope
    timestamp); an all-miss offline run is exit 3.
 6. Board: a `detector` item of family `weather` citing the record and contradicting the time or
    place claim the record names is accepted (origin `domain:open-meteo.com`, cap 3); supporting,
-   any other target, any other kind (`computed`, `read`) is refused (`DETECTOR_TARGET` or
-   `FAMILY_UNDECLARED`) at add time and by `check`.
+   or any other target, is refused as `CONTEXT_RULE`; any other kind (`computed`, `read`,
+   `observed`) citing the record is refused as `DETECTOR_ONLY`; at add time and by `check`.
 7. The record gives no gate tag (no predicate registered for `irr.weather/1`).
 8. B-166: `tests/test_board_traced_outputs.py` no longer names `irr.context/1`.
 9. The repository test that every production schema declares an origin or resolver covers

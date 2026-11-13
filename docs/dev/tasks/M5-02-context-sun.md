@@ -1,8 +1,9 @@
 # M5-02: `context.py sun`: the sun's position for the claimed time and place, against what the picture shows
 
 - Status: ready
-- Tags: none
-- Depends on: M5-01 (`context.py` and `context_model.py` exist)
+- Tags: none (changes `docs/EVIDENCE-RULES.md` sections 4, 5 and 9: the PR waits for the maintainer)
+- Depends on: M5-01 merged (`context.py`, `context_model.py` and `register_item_rule` exist;
+  branches never stack, so this task starts after the maintainer approved and merged M5-01)
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` sections 1-4 and
   "Implementation choices"; `docs/SCRIPT-CONTRACT.md`; `docs/EVIDENCE-RULES.md` sections 2, 5
   and 7; `skills/is-it-really-real/scripts/irr_common/perceptual.py` (an own implementation with a
@@ -21,11 +22,16 @@ network, no model.
 - `irr_common/sun.py`: NOAA solar position (declination, equation of time, hour angle; geometric
   elevation and azimuth), pure functions on UTC datetimes; the exact extremes over a spherical
   cap; module docstring with the source of the equations
-  (<https://gml.noaa.gov/grad/solcalc/calcdetails.html>, NOAA Global Monitoring Laboratory,
-  read in this task) and its accuracy.
+  (<https://gml.noaa.gov/grad/solcalc/calcdetails.html>, NOAA Global Monitoring Laboratory;
+  `gml.noaa.gov` is not on the session's allow list, and the parity test against `astral` is
+  what checks the implementation) and its accuracy.
 - `context.py sun` subcommand; `irr.context/1` models in `irr_common/context_model.py`.
 - Board declarations in `irr_common/gates/context.py`: `irr.context/1` origin `subject`, the
-  family `sun` for `computed` items (no predicate yet: M5-04).
+  computed family `sun`, and its item rule through `register_item_rule` (M5-01): only `computed`
+  items of family `sun`, direction `contradicts`, target the record's time or place claim
+  (`CONTEXT_RULE` otherwise); `irr.context/1` is not quotable (`read` items refused, EVIDENCE-RULES
+  section 4's list and I13), so no item can cite a sun record in any other way while M5-04's
+  predicate is missing. M5-04 adds the predicate and the refusal where no mismatch holds.
 - Dev dependency `astral` (Apache-2.0) for a parity test only (`uv add --group dev astral`).
 - Docs: `docs/ARCHITECTURE.md` (inventory, `context/sun-<sha8>.json`), `docs/DATA-SOURCES.md`
   (the NOAA equations replace "astral or equivalent"; astral as test-only).
@@ -42,8 +48,10 @@ context.py sun --run RUN --time C<n> --place C<m> --shows WORD [--shows WORD ...
   `snow-lying`, `flooding`. `--shadow-azimuth` (0-360, degrees from north, as the agent read it)
   is recorded only.
 - `--crop`: a run-relative image the agent made from the subject (not under `input/`, decoded
-  through `irr_common.media`, recorded with its sha256 in the envelope inputs). Missing or not an
-  image: exit 2.
+  through `irr_common.media`). Missing or not an image: exit 2. The envelope's inputs list every
+  board subject file (path and sha256) and the crop, so the record traces to the subject
+  (`outputs.traces_to_subject`, EVIDENCE-RULES section 4). The crop's path is agent-chosen text:
+  shown only cleaned and at most 120 characters.
 - Claims as in M5-01 (time with a value; place with coordinates). The interval is at most 7 days
   (longer: exit 2, "a claim this vague cannot be checked against the sun").
 - Computation: the interval sampled every minute from `start` to `end` (both included); at each
@@ -53,10 +61,13 @@ context.py sun --run RUN --time C<n> --place C<m> --shows WORD [--shows WORD ...
   The record keeps the overall minimum and maximum elevation with their instants, the centre's
   elevation and azimuth at `start`, `end` and the midpoint, and sunrise/sunset at the centre on
   each claimed UTC date (for the report; not used by rules).
-- Rules (ADR-0026 section 2), each `{rule, observation, threshold_deg, extreme_deg, mismatch}`:
+- Rules (ADR-0026 section 2), each `{rule, observation, threshold_deg, extreme_deg, mismatch}`
+  (`rule` and `observation` carry the same word today; both are kept so a later rule can read
+  one observation in two ways):
   `direct-sunlight` mismatches when `max_elevation <= -2.0`; `night-sky` when
   `min_elevation >= 10.0`. Only rules whose observation was given are listed.
-- Result (`irr.context/1`, `context/sun-<sha8>.json`):
+- Result (`irr.context/1`, `context/sun-<sha8>.json`, the sha8 of the canonical JSON of the two
+  claim IDs and values, the sorted observations, the shadow azimuth and the crop's sha256):
 
 ```json
 {
@@ -70,22 +81,26 @@ context.py sun --run RUN --time C<n> --place C<m> --shows WORD [--shows WORD ...
   "elevation": {"min_deg": -15.1, "min_at": "...", "max_deg": -14.9, "max_at": "..."},
   "centre": [{"at": "...", "elevation_deg": -15.0, "azimuth_deg": 321.4}],
   "sunrise_sunset": [{"date": "2025-07-15", "sunrise": "...", "sunset": "..."}],
-  "rules": [{"rule": "direct-sunlight", "threshold_deg": -2.0, "extreme_deg": -14.9, "mismatch": true}]
+  "rules": [{"rule": "direct-sunlight", "observation": "direct-sunlight", "threshold_deg": -2.0,
+             "extreme_deg": -14.9, "mismatch": true}]
 }
 ```
 
-- `claim_values` are the claims' values as `board.py` stored them when the check ran (M5-04's
-  predicate gives no tag once a claim changed).
+- `claim_values` are the claims' values as `board.py` stored them when the check ran. M5-04's
+  predicate recomputes from `claim_values` only (`interval` and `place` are derived copies for
+  display) and gives no tag when the target claim's current value differs.
 - Stdout summary: the sun's elevation range over the claim, each rule's result, and "A mismatch
   rests on what you said the crop shows; the report puts the crop next to these numbers."
 
 ## Acceptance criteria
 
-1. `sun.py` agrees with `astral` within 0.05 degrees in elevation and 0.1 degrees in azimuth over
-   1,000 seeded instants (years 1950-2050) and places (latitudes -89 to 89).
-2. The cap extremes equal a brute-force search over 3,600 points of the circle and its centre
-   (within 0.01 degrees) for random caps, including caps containing the subsolar or antisolar
-   point (extreme +90 or -90).
+1. `sun.py` agrees with `astral` (`elevation(..., with_refraction=False)`, `azimuth`) within 0.05
+   degrees in elevation over 1,000 seeded instants (years 1950-2050) and places (latitudes -89 to
+   89), and within 0.1 degrees in azimuth where the elevation is below 89 degrees (the azimuth is
+   undefined at the zenith).
+2. The cap extremes equal a brute-force search over a dense sample of the whole disk (a polar
+   grid of 100 radii by 360 bearings, plus the centre) within 0.05 degrees for random caps, and
+   are exactly +90 or -90 for caps containing the subsolar or antisolar point anywhere inside.
 3. Kyiv, 2025-07-15 20:30 UTC (23:30 local), radius 5 km, `direct-sunlight`: mismatch true
    (maximum about -15 degrees). The same at 09:00 UTC: mismatch false.
 4. `night-sky` at local noon in summer: mismatch true; at sunset: false (minimum below +10).
@@ -96,7 +111,7 @@ context.py sun --run RUN --time C<n> --place C<m> --shows WORD [--shows WORD ...
    78.22 + 23.44 - 90 = 11.7 degrees); Tromsø (69.65 N, 18.96 E) on 21 June with `night-sky`
    does not (minimum about 3.1); Tromsø on 21 December with `direct-sunlight` mismatches
    (maximum about 90 - 69.65 - 23.44 = -3.1). Assert the computed values within 0.3 degrees.
-7. A whole-day interval gives no mismatch for either rule; a 7-day interval is accepted, 8 days
+7. At mid-latitudes (up to 60 degrees) a whole-day interval gives no mismatch for either rule; a 7-day interval is accepted, 8 days
    is exit 2; a place without coordinates is exit 2; a crop that is not an image is exit 2.
 8. Records are deterministic: the same inputs give byte-identical envelopes (except the
    timestamp); no network call is made (the test forbids sockets).

@@ -23,8 +23,10 @@ archive is the archived site, not a second source (B-161); an open redirect merg
 - `irr_common/http.py` and `fetch.py`: the redirect chain of each item (`irr.fetch/1`, additive
   field, e.g. `redirects: list[str]`, every hop in order, secrets redacted as for `final_url`).
 - `irr_common/textnorm.py`: `quote_echoes_url` with the 4-word-run rule over query values,
-  fragment, `;` values and parameters, and path segments after a search-like route (closed list
-  as a module constant with its source and rationale); `board_evidence.py` passes every hop.
+  fragment, `;` values and parameters, and path segments after a search-like route segment from
+  this closed list (a module constant; case-insensitive, whole segment): `search`, `s`, `find`,
+  `q`, `query`, `results`, `tag`, `tags`, `buscar`, `busca`, `recherche`, `suche`, `cerca`,
+  `ricerca`, `szukaj`, `zoeken`, `poisk`, `poshuk`, `sok`, `haku`; `board_evidence.py` passes every hop.
 - `irr_common/origin.py`: the closed list of archive URL forms (ADR-0025 section 4).
 - `irr_common/board_evidence.py`: the open-redirect test in `check_merge_source`
   (`MERGE_UNSUPPORTED`, message naming the redirect).
@@ -40,6 +42,11 @@ archive is the archived site, not a second source (B-161); an open redirect merg
   recorded hop or the final URL. Records without `redirects` are read as today.
 - Archive forms: a function `archived_url(url) -> str | None` extended, plus a way to say "an
   archive whose original URL is hidden" (no origin).
+- "Names the target" (ADR-0025 section 5): the target's registrable domain occurs as a whole
+  host label sequence (bounded by `.`, `/`, `?`, `#`, `=`, `&`, `;` or the string's ends, after
+  percent-decoding) in the requested URL's query, fragment or path, or in an earlier hop's.
+- Archive URLs of the listed archives that match no listed form (another archive.today path)
+  get no origin (`ORIGIN_UNRESOLVED`), as hidden-URL forms do.
 - Merge refusal text: `<requested domain> forwarded to an address its request named (an open
   redirect); redirects of that kind merge nothing (ADR-0025 section 5)`.
 
@@ -50,9 +57,17 @@ archive is the archived site, not a second source (B-161); an open redirect merg
    `test_another_web_archive_copy_is_a_second_origin` (three cases),
    `test_one_open_redirect_merges_two_independent_sites` and
    `test_an_unrelated_page_on_a_shared_host_lends_its_credit` (three cases) pass without `xfail`.
-2. A quote of an article fetched at its own URL whose slug repeats the headline is still
-   accepted (the stated gap of ADR-0025 section 3 is kept on purpose); a quote sharing only 3
-   consecutive words with the query is accepted.
+   Two of them are rewritten to the decided expectation (as M4-10 did for its xfails):
+   `test_an_unrelated_page_on_a_shared_host_lends_its_credit` asserts no stored credit and no
+   `ORIGIN_TRACED` (the basis stays `same_domain`, ADR-0025 section 6), not `page_origin_basis is
+   None`; the `query-only-in-an-intermediate-redirect` case records the hop in `redirects`.
+2. The 4-word-run rule is added to B-089's two existing tests, which stay: a quote that occurs
+   inside a URL part is refused whatever its length (test: `q=AI+generated+image` quoted as "AI
+   generated image"), and a quote containing a part of 8 or more letters is refused. A word is a
+   maximal run of letters and digits (Unicode categories L* and Nd) after normalisation, so
+   hyphens, `+`, `%20` and `_` separate words. A quote of an article fetched at its own URL whose
+   slug repeats the headline is still accepted (the stated gap of ADR-0025 section 3); a quote
+   sharing only 3 consecutive words with a part longer than the quote is accepted.
 3. `irr.fetch/1` records written before this task validate and are read with the requested and
    final URL only; `fetch.py` writes the chain for every redirected item (test with a recorded
    two-hop redirect).

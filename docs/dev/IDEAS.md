@@ -426,8 +426,9 @@ decision with numbers.
 
 ## I-018 Shadow direction as a decisive sun rule
 
-- Status: parked (maintainer, 2026-11-13: ADR-0026 section 2)
-- Origin: M5-00 (Q2)
+- Status: parked (maintainer, 2026-11-13, as recommended in M5-00 Q2: shadow direction is
+  recorded as information only; ADR-0026 section 2)
+- Origin: M5-00 (Q2, the row "Shadow direction": not decisive)
 
 **Problem.** A photo whose shadows fall to the north-west at the claimed time, when the sun stood
 in the south-west, has the wrong time or place, but `context.py sun` records `--shadow-azimuth`
@@ -448,8 +449,9 @@ bearing source (a map-matching script) exists.
 
 ## I-019 Weather rules that decide
 
-- Status: parked (maintainer, 2026-11-13: ADR-0026 section 2)
-- Origin: M5-00 (Q2)
+- Status: parked (maintainer, 2026-11-13, as recommended in M5-00 Q2: weather is information
+  only; ADR-0026 section 2)
+- Origin: M5-00 (Q2, the rows "Lying snow" and "Rain, clouds, a flood": not decisive)
 
 **Problem.** A photo showing lying snow claimed for a day that the reanalysis shows warm and
 snow-free has the wrong context, but weather never gives a gate tag.
@@ -466,6 +468,28 @@ and floods are local or come from upstream, so a weather rule gives false `OUT_O
 
 **Trigger.** M5-07 measures weather against real snow and flood cases, and no false contradiction
 appears under the proposed margins.
+
+## I-020 Open-Meteo subscription for commercial users
+
+- Status: parked (maintainer, 2026-11-13: paid-only services without a free way to test them are
+  skipped; ADR-0026 amendment)
+- Origin: M5-00 review
+
+**Problem.** Open-Meteo's free service is for non-commercial use only; a newsroom whose site
+shows ads must use its paid Professional plan for historical data, which `context.py weather` does
+not support.
+
+**Use case.** A commercial fact-checking desk adopts the skill and holds an Open-Meteo
+subscription.
+
+**Proposal.** `IRR_OPEN_METEO_API_KEY` sends requests to the subscription host
+(`customer-archive-api.open-meteo.com`, inferred from the pricing page, which names
+`customer-api.open-meteo.com` for forecasts) with the key in `apikey`, already redacted by
+`SECRET_PARAMS`.
+
+**Why parked.** No trial: the path cannot be tested without paying.
+
+**Trigger.** A user with a subscription asks for it and can run the live check.
 
 ## Rejected
 

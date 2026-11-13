@@ -51,11 +51,14 @@ the observations, the computed sun positions and, per decisive rule, whether it 
 `CONTEXT_CONTRA` is given only for a decisive mismatch (section 2). The report shows the crop next
 to the computed values, so a person sees at once what the decision rests on.
 
-The observation is agent-chosen input that a predicate reads, as a claim's value already is
-(ADR-0007 keeps its rule for evidence fields: the tag never depends on `why`, `family`, `origin`,
-`strength`, `direction` or `kind`, I9). The risk, an agent that calls a night photo "direct
-sunlight" (by mistake or steered by injected text), is bounded by section 2's two observations and
-margins and made visible by the crop.
+Accepted risks, stated plainly: the agent's visual observation, which would otherwise be an
+`observed` item (cap 3, never a gate, I1), becomes the input of a computed gate; and the crop is
+not verified to come from the subject (the record lists the subject files and the crop, but a
+crop of another picture would pass). The observation is agent-chosen input that a predicate
+reads, as a claim's value already is (ADR-0007 keeps its rule for evidence fields: the tag never
+depends on `why`, `family`, `origin`, `strength`, `direction` or `kind`, I9). An agent that calls
+a night photo "direct sunlight" (by mistake or steered by injected text) is bounded by section 2's
+two observations and margins and made visible by the crop in the report.
 
 Rejected: no gate from context checks (`CONTEXT_CONTRA` unused; recycled photos with an impossible
 time of day, a common fact-check pattern, would stay `UNVERIFIED` without an earlier copy).
@@ -98,15 +101,15 @@ so `OUT_OF_CONTEXT` is right.
 
 ### 5. Weather: Open-Meteo, information for the agent, rounded coordinates (Q5)
 
-`context.py weather` reads the Open-Meteo Historical Weather API (free service by default; a paid
-key in `IRR_OPEN_METEO_API_KEY` uses the subscription), sends only the place rounded to 0.1 degrees
+`context.py weather` reads the Open-Meteo Historical Weather API (the free service only; see the
+amendment below on the subscription), sends only the place rounded to 0.1 degrees
 (about 11 km; the finest grid is 9 km) and the dates, never media, so it needs no opt-in flag. The
 report credits "Weather data by Open-Meteo.com (CC BY 4.0)" with a link; `SKILL.md` and
 `DATA-SOURCES.md` say commercial users need a subscription. Weather never gives a tag (section 2).
 
 Its record (`irr.weather/1`) can be cited only by `detector` items of family `weather` that
-contradict a time or place claim of the check (cap 3, ln 5 in all; my reading of Q2/Q3, not asked
-separately): reanalysis misses local events as often as detectors misfire, so it may weaken a
+contradict a time or place claim of the check (cap 3, ln 5 in all; an implementation reading of
+Q2 and Q3, listed for the maintainer in the M5-00 PR): reanalysis misses local events as often as detectors misfire, so it may weaken a
 claim a little and never decide.
 
 ### 6. `FACTCHECK_MATCH`: the review page shows the picture, its own markup rates the context false, the publisher is a listed fact-checker (Q6)
@@ -123,10 +126,15 @@ because a predicate sees only the cited file). The tag is given on an `irr.match
    class that excludes it (`altered`, `ai_generated`, `satire`, `mixed`, `true`; a rating such as
    "False: AI-generated image" is about the picture, not its context, and gives no tag); ambiguous
    words ("fake", "фейк") exclude;
-3. the page's registrable domain is a publisher of `data/factcheckers.json` (IFCN signatories
-   with status `Verified Signatory` or `In Renewal`; my reading, since renewal keeps a signatory
-   listed) and the ClaimReview's own URL is on that domain;
-4. the item's target is a time, place or event claim, never a hypothesis.
+3. the page's registrable domain (or exact host, for a publisher on a shared host) is a
+   publisher domain of `data/factcheckers.json` (IFCN signatories with status
+   `Verified Signatory` or `In Renewal`, renewal keeping a signatory listed; the IFCN website
+   domain plus a curated map of review domains, such as `reuters.com` for Reuters, whose IFCN
+   website is `reutersagency.com`), and the ClaimReview's own URL is on that domain;
+4. the tag counts only for a time, place or event claim, never a hypothesis: the predicate does
+   not see a claim's kind (I9), so 8.2 says it, as it limits `C2PA_CAPTURE` to time and place
+   claims; and the row's picture must come from the page itself, so its basis is `listed` or
+   `engine` (never `same_domain`, ADR-0025 section 6).
 
 Both data files are hashed into the match record's tools (as `source_types_sha256`), so a record
 made with other tables gives no tag. The search API is only a way to find reviews: the rating that
@@ -147,9 +155,12 @@ does not show the picture gives no tag; the publisher list needs a dated refresh
 listed fact-checkers for the claim's terms) for the agent to open, as reverse search's manual
 mode. With `IRR_FACTCHECK_API_KEY`, `factcheck.py api` also calls `claims:search` with the given
 text and `claims:imageSearch` with public image URLs of `NEAR_DUP`-class rows of the run's match
-records (never the subject file, never another URL). Text and public URLs need no opt-in. The key
-goes in the `key` query parameter, already redacted by `irr_common.http.SECRET_PARAMS` (B-007).
-The gate (section 6) does not depend on the API.
+records whose picture an engine found or a fetched page lists (never the subject file, an imported
+or hand-typed URL, which may be a private link to the subject: exit 4). Text and those public URLs
+need no opt-in. The key goes in the `X-goog-api-key` header (the API accepts it, checked on
+2026-11-13), so it never appears in a URL; `SECRET_PARAMS` still redacts a `key` parameter (B-007).
+`irr.factcheck/1` is discovery only: it is not quotable (as `irr.revsearch/1`), and the agent
+quotes the fetched review page instead. The gate (section 6) does not depend on the API.
 
 ### Implementation choices (not asked; conventional)
 
@@ -165,6 +176,16 @@ The gate (section 6) does not depend on the API.
 - Schemas: `irr.context/1` (sun, origin `subject`: the observation is of the subject's pixels) and
   `irr.weather/1` (origin `domain:open-meteo.com`); `irr.factcheck/1` (API and link results,
   discovery only, never a gate source, origin per review URL as a read source).
+
+### Amendment (2026-11-13, M5-00 review): no Open-Meteo subscription path
+
+Open-Meteo offers no trial, and historical data under a subscription needs its paid Professional
+plan ("Historical, climate, ensemble, and satellite radiation APIs require the Professional API
+Plan"; "Use the free tier for evaluation and prototyping", pricing page read 2026-11-13). A
+subscription path could not be tested, so it is not built: `context.py weather` uses the free
+service, and `SKILL.md` and `DATA-SOURCES.md` tell commercial users that Open-Meteo requires a
+Professional subscription (`docs/dev/IDEAS.md` I-020). The maintainer asked to skip paid-only
+services without a free way to test them.
 
 ## Consequences
 

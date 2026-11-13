@@ -52,10 +52,12 @@ agent cannot hide a conflict by not citing a pointer (B-183). Both only refuse o
 4. A signed capture plus a latest firstseen record whose earliest copy carries an AI statement:
    `CONFLICT` when the record is cited at `/result/earliest`, at another pointer, or not cited;
    the note names the file and pointer.
-5. The same for an `edited` candidate that gives `LOCAL_EDIT` against `ORIGIN_TRACED` or
-   `C2PA_CAPTURE`, and for a record that gives `NEAR_LIMIT_HOLD`.
+5. The same for an `edited` candidate that gives `LOCAL_EDIT` against `C2PA_CAPTURE` (its only
+   conflict pair in 8.1 step 1), and for a record that gives `NEAR_LIMIT_HOLD`.
 6. Only the latest ledger line of each firstseen output counts: a superseded record in the run
-   lowers nothing. A latest record that does not validate is a predicate error (step 0).
+   lowers nothing. A latest record that is not a traced output (untraced, another run's copy)
+   counts too, since it can only lower; its tags are evaluated with no target claim value
+   (`claim_value=None`), as the conflict check needs no claim. A latest record that does not validate is a predicate error (step 0).
 7. The uncited tags never raise a verdict and never satisfy a gate (property test over generated
    boards: adding an uncited timeline never moves a verdict from `CONFLICT`/`UNVERIFIED` to a
    stronger one).

@@ -21,7 +21,9 @@ decisions carried over from M4.
   (B-007, B-156, B-159 to B-164, B-166, B-183).
 - `docs/DATA-SOURCES.md` re-verified for Open-Meteo, the Fact Check Tools API, the NOAA equations
   and the fact-checker sites; `docs/ARCHITECTURE.md` inventory and run directory.
-- Ideas: I-002 stays parked (note); new I-018 and I-019 (the Q2 options not taken).
+- Ideas: I-002 stays parked (note); new I-018 and I-019 record the Q2 rows the recommendation
+  kept as information only (shadow direction; snow, rain, cloud, floods), with a trigger to
+  reconsider them on M5-07's data; I-020 (no Open-Meteo subscription path).
 - The `irr-dev` environment's allow list gained the M5 hosts (with the maintainer's approval);
   `scripts/dev/allowed-hosts.txt` and `docs/dev/DEV-SETUP.md` list them.
 
@@ -88,8 +90,9 @@ maintainer; neither depends on M5-01 to M5-04.
 ## Outcome
 
 M5 is specified for implementation without further decisions: ADR-0025 and ADR-0026 accepted,
-specs M5-01 to M5-07 `ready`, services re-verified. Order: M5-01, M5-02 (needs M5-01's
-`context.py`), M5-03 and M5-05, M5-06 in any order, M5-04 after M5-02 and M5-03, M5-07 after all.
-M5-04, M5-05 and M5-06 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maintainer.
+specs M5-01 to M5-07 `ready`, services re-verified. Every code task of M5 (M5-01 to M5-06)
+changes `docs/EVIDENCE-RULES.md`, so each PR waits for the maintainer's approval before it
+merges, and branches never stack. Order: M5-01, M5-03, M5-05 and M5-06 can start at once; M5-02
+starts after M5-01 is merged; M5-04 after M5-02 and M5-03 are merged; M5-07 after all.
 
 ## Follow-ups

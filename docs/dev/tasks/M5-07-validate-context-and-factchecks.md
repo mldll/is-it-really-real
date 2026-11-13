@@ -16,24 +16,26 @@ the maintainer runs it (`docs/dev/WORKFLOW.md`, "Real-data validation").
 
 The runbook, with exact commands, expected observations and results tables for:
 
-1. **Fact checks on M3-08 cases.** C1 (Full Fact, expected `FACTCHECK_MATCH` and
-   `OUT_OF_CONTEXT` from the review alone), C3 (Snopes, "Mixture": expected no tag), and at least
-   two cases from Ukrainian fact-checkers (StopFake, VoxCheck) with a recycled photo: the rating
-   strings seen, whether `classify_rating` placed each correctly (new strings go to
-   `data/factcheck-ratings.json` with a test in a follow-up), the publisher and review-domain
-   checks.
-2. **The Fact Check Tools API with a key** (if the maintainer creates one): text and image search
-   on the same cases, result counts, the quota shown in the Google Cloud console, the
-   `toolbox.google.com` Explorer link form (ADR-0026 section 7, M5-03).
+1. **Fact checks on M3-08 cases and worldwide publishers.** C1 (Full Fact, expected
+   `FACTCHECK_MATCH` and `OUT_OF_CONTEXT` from the review alone), C3 (Snopes, "Mixture": expected
+   no tag), and recycled-photo reviews from at least six further verified publishers in at least
+   four languages and three regions (for example AFP, Reuters, AP, PolitiFact, Africa Check,
+   Maldita or Newtral, CORRECTIV, Aos Fatos or Chequeado, BOOM; a Ukrainian publisher may be one
+   of them): the rating strings seen, whether `classify_rating` placed each correctly (new
+   strings go to `data/factcheck-ratings.json` with a test in a follow-up), the publisher and
+   review-domain checks (Reuters on `reuters.com`, AP on `apnews.com`), and real pages recorded
+   as fixtures for the written ones of M5-03.
+2. **The Fact Check Tools API with a key** (free to create; the runbook gives the steps, and
+   records whether Google asks for a billing account): text and image search on the same cases,
+   result counts, the quota shown in the Google Cloud console; and the `toolbox.google.com`
+   Explorer link form (one click on a link `factcheck.py links` printed; a free website).
 3. **Sun checks.** At least three published fact-checks where the time of day settles a recycled
    photo (or the maintainer's own photos with known time and place): the rule results, the
    elevation extremes, and any false mismatch (expected none); one case at dusk to see the
    margins.
 4. **Weather** on the same cases plus a flood and a snow case: what the grid cell shows against
    the event, as information (no tag expected).
-5. **Open-Meteo with a subscription key**, only if the maintainer has one: the
-   `customer-archive-api.open-meteo.com` host.
-6. The milestone's **release checks** (template in `docs/dev/validation/README.md`).
+5. The milestone's **release checks** (template in `docs/dev/validation/README.md`).
 
 ## Acceptance criteria
 
