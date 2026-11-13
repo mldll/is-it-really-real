@@ -8,6 +8,8 @@
 - Amended: maintainer, 2026-11-10 (M4-13 audit; sections 3.1 and 3.8, "Amendment" below)
 - Amended: maintainer, 2026-11-12 and 2026-11-13 (M4-06 results; sections 4.1 and 4.3,
   implemented by M4-14)
+- Amended: maintainer, 2026-11-13 (ADR-0025 sections 3-7): echoes, other web archives, open
+  redirects, credits on `same_domain`, every latest timeline in the conflict check
 - Amends: ADR-0015 sections 3-5 (derived origins, merges), ADR-0016 sections 1-3 (classes, the
   earliest copy, the provenance tags), ADR-0018 decisions 1-4, ADR-0020 section 3 (the
   `LOCAL_EDIT` risk of page pictures)

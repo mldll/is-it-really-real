@@ -9,6 +9,8 @@
   only; its local reading, JPEG ghosts, is switched off (see "Amendment of 2026-11-09" below)
 - Amended: maintainer, 2026-11-12 (M4-06 results): section 5, the `noise` estimator and its
   threshold (see "Amendment (2026-11-13, M4-15)" below)
+- Amended: maintainer, 2026-11-13 (ADR-0025 sections 1 and 2): no `detector` item has target
+  `H:authentic`; section 7's plugin target binds `detector` items
 - Amended: maintainer, 2026-11-12 (M4-06 results): sections 4-6, the other thresholds measured
   and kept (see "Amendment (2026-11-12, M4-06)" below)
 - Date: 2026-11-06
@@ -191,8 +193,10 @@ A video subject is analysed through its keyframes with `noise` and `copy-move`; 
   declaration. `SKILL.md` (M6-01) tells the agent never to write a manifest. Online detection
   services (an upload to a third party, traffic outside `irr_common.http` that cannot be
   replayed, per-image fees and keys) are parked as `docs/dev/IDEAS.md` I-014.
-- **Plugin evidence only supports `H:ai_generated`.** An item of family `ai-detector:*`, or
-  citing `irr.detectors/1` or a copy under `aigen/plugin-input/`, must have target
+- **Plugin evidence only supports `H:ai_generated`.** An item of family `ai-detector:*`, or a
+  `detector` item citing `irr.detectors/1` or a copy under `aigen/plugin-input/` (ADR-0025
+  section 2: an `observed` item on the plugin's copy of the subject is an observation of the
+  subject), must have target
   `H:ai_generated` and direction `supports` (exit 2 otherwise; `check`: `DETECTOR_TARGET`). A
   detector's false "real" can then never help a false `AUTHENTIC`, and its false "AI" adds at
   most ln 3 toward a verdict that needs a gate.

@@ -51,3 +51,4 @@ Each with the reason it was not chosen.
 | [0022](0022-intake-source-type-and-template-revisions.md) | Intake: retired and composite source types, malformed action templates | accepted |
 | [0023](0023-provenance-rule-decisions-from-m3.md) | Provenance rules after M3: the agent's own items, archives, redirect hubs, pictures without a page, the earliest copy and matching | accepted |
 | [0024](0024-ci-modes-and-local-gate.md) | CI modes: the session's full verify is the gate while the repository is private | accepted |
+| [0025](0025-rule-decisions-from-m4.md) | Rule decisions after M4: detector targets, search echoes, web archives, open redirects, shared hosts, uncited timelines | accepted |
