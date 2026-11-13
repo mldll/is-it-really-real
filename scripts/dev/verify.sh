@@ -10,7 +10,7 @@
 #             merge to main in private mode; a re-check after merging docs-only changes)
 # Tiers: docs/decisions/0024-ci-modes-and-local-gate.md.
 #
-# IRR_VERIFY_DRY_RUN=1 prints the commands instead of running them (tests/test_verify_tiers.py).
+# IRR_VERIFY_DRY_RUN=1 prints the commands instead of running them (tests/test_ci_modes.py).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

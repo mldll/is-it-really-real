@@ -17,7 +17,7 @@ if ((${#missing[@]})); then
 fi
 
 if [[ "${CLAUDE_CODE_REMOTE:-}" == "true" && "${IRR_REQUIRE_TOOLS:-}" != "1" ]]; then
-  echo "NOTE: IRR_REQUIRE_TOOLS=1 is not set in this cloud environment. Tell the person to add it" \
+  echo "NOTE: IRR_REQUIRE_TOOLS is not 1 in this cloud environment. Tell the person to add it" \
     "to their irr-dev environment variables (docs/dev/DEV-SETUP.md, section 1); until then" \
     "verify.sh sets it for its own run and focused pytest runs need IRR_REQUIRE_TOOLS=1 in front."
 fi

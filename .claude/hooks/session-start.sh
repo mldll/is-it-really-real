@@ -19,7 +19,8 @@ fi
 bash scripts/dev/check_env.sh
 
 # A failed check on the newest commit of main is fixed first (docs/dev/WORKFLOW.md, "Checks").
-# Bounded so a slow network never delays the session.
+# Bounded so a slow network never delays the session (without `timeout`, as on a stock macOS,
+# the check is skipped).
 if [[ -f scripts/dev/main_check.sh ]]; then
   timeout 15 bash scripts/dev/main_check.sh 2>/dev/null
 fi

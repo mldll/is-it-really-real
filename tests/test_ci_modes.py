@@ -166,7 +166,7 @@ def test_cloud_session_without_require_tools_gets_a_note(tmp_path: Path, value: 
     path = str(_tool_dir(tmp_path, "exiftool", "ffmpeg"))
     proc = _run(DEV / "check_env.sh", env=_env(PATH=path, **extra))
     assert proc.returncode == 0
-    assert proc.stdout.startswith("NOTE: IRR_REQUIRE_TOOLS=1 is not set in this cloud environment")
+    assert proc.stdout.startswith("NOTE: IRR_REQUIRE_TOOLS is not 1 in this cloud environment")
     assert "DEV-SETUP.md, section 1" in proc.stdout
 
 
@@ -265,6 +265,10 @@ def _guard(tool_name: str, tool_input: dict[str, object]) -> subprocess.Complete
         "gh workflow run windows.yml --ref main",
         "gh  workflow enable ci.yml",
         "gh run rerun 123",
+        "gh -R o/r workflow run windows.yml",
+        "gh --repo o/r run rerun 5",
+        "gh --repo=o/r variable set CI_MODE --body public",
+        "gh api repos/o/r/actions/jobs/99/rerun -X POST",
         "gh variable set CI_MODE --body public",
         "gh api -X POST repos/o/r/actions/workflows/windows.yml/dispatches -f ref=main",
         "gh api --method POST repos/o/r/actions/runs/42/rerun",

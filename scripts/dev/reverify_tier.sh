@@ -24,7 +24,9 @@ fi
 
 base=$(git merge-base HEAD "$main") || { echo "reverify: no merge base with $main" >&2; exit 1; }
 outside_docs() { # names of changed files outside docs/ between two commits
-  git diff --name-only "$1" "$2" | grep -v -E '^docs/' || true
+  local names
+  names=$(git diff --name-only "$1" "$2") || return 1
+  grep -v -E '^docs/' <<<"$names" || true
 }
 ours=$(outside_docs "$base" HEAD) || exit 1
 theirs=$(outside_docs "$base" "$main") || exit 1

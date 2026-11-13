@@ -31,7 +31,7 @@ changes.
 | Tag | Meaning | What Claude does |
 |---|---|---|
 | (none) | regular implementation task | implement, verify, merge per policy |
-| `[ARCH]` | architecture/rules/scope decision | write specs, ADRs or walkthroughs; merge the PR when green (ADR stays `proposed`); stop for maintainer approval before dependent work |
+| `[ARCH]` | architecture/rules/scope decision | write specs, ADRs or walkthroughs; merge the PR when the checks of "Checks" pass (ADR stays `proposed`); stop for maintainer approval before dependent work |
 | `[MAINTAINER]` | needs the maintainer (real data, accounts, local machine) | write a runbook in `docs/dev/validation/`; stop |
 
 Each milestone starts with an `-00 [ARCH]` task that expands the outline specs into detailed specs
@@ -74,7 +74,7 @@ follows `/close-milestone`. In short:
    backlog; validation results go to `docs/VALIDATION.md`.
 3. Delete the milestone's specs and runbooks, collapse the milestone in `PLAN.md` to a summary
    that names the commit holding the deleted files.
-4. One PR, merged when green. Its body lists where every decision and follow-up went, so the
+4. One PR, merged when the checks of "Checks" pass. Its body lists where every decision and follow-up went, so the
    maintainer can check that nothing was lost.
 
 Retrieving a deleted spec: `git show <archive-commit>:docs/dev/tasks/<file>` (the commit is named

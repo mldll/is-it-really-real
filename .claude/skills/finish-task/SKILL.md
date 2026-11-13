@@ -39,7 +39,7 @@ description: Close the current development task - update PLAN.md and the task sp
    - create: `gh api repos/OWNER/REPO/pulls -f title="..." -f head=BRANCH -f base=main -F body=@pr-body.md`
      (write the body to a temporary file outside the repository first)
    - checks: `gh api repos/OWNER/REPO/commits/SHA/check-runs --jq '.check_runs[] | [.name, .status, .conclusion]'`
-   - merge: `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge -f merge_method=squash -f commit_title="<PR title> (#NUMBER)" -f commit_message="<2-4 line summary>"`
+   - merge: `gh api -X PUT repos/OWNER/REPO/pulls/NUMBER/merge -f merge_method=squash -f sha=HEAD_SHA -f commit_title="<PR title> (#NUMBER)" -f commit_message="<2-4 line summary>"`
 
    **PR checks:** a PR has checks only when the repository's CI mode is public; while it is
    private, a PR run's job shows as skipped or no check run exists, and the session's full
