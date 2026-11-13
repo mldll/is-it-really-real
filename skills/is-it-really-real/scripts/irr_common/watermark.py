@@ -11,7 +11,8 @@ tests check this port against them.
    files with `cv2.imread`, which can differ on 16-bit PNGs and between JPEG decoders),
    converted with `cv2.COLOR_BGR2YUV`, cropped to multiples of 4 px.
 2. Channel 1 (U) only: the approximation band `LL` of a one-level Haar transform over 2x2 pixel
-   blocks, computed exactly as PyWavelets does (along rows, then columns, `sqrt(1/2)` weights).
+   blocks, computed exactly as PyWavelets does (along rows, then columns, `sqrt(1/2)` weights; ported
+   because PyWavelets 1.10 needs Python >= 3.12).
 3. The 4x4 blocks of `LL` in row-major order; block `n` votes for bit `n % L` with the
    coefficient of largest magnitude among the 15 after the first: `1` when
    `abs(v) % 36 > 18`.

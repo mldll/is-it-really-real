@@ -398,8 +398,9 @@ def _full_size(region: RegionBox, reduced: tuple[int, int], full: tuple[int, int
 DQ_POSITIONS = 15  # the first 15 AC positions in zigzag order
 DQ_MAX_VALUE = 32  # histogram of |d| for d = 0..32
 DQ_MIN_NONZERO = 1000  # blocks with a non-zero value a position needs to be defined
-# `periodic` when the median score reaches this; kept after M4-06: 5 of 43 real originals, three
-# of them iPhone 6 photos scoring 0.165-0.21, so such a photo can be `periodic` saved once.
+# `periodic` when the median score reaches this; kept after M4-06: 5 of 43 real originals (three
+# iPhone 6 photos and a OnePlus 3 photo score 0.165-0.21), so such a photo can be `periodic`
+# when saved once.
 DQ_PERIODIC = 0.15
 # The local reading of the M4-02 spec (JPEG ghosts) is switched off (ADR-0021 as amended on
 # 2026-11-09): on real photos it marked areas of most untouched pictures and found a pasted area

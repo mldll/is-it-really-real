@@ -52,7 +52,8 @@ class WatermarkSource(BaseModel):
 
 class WatermarkRule(BaseModel):
     """One known payload: which generator's reference code embeds it, how, and how many bit
-    errors still count as a match (provisional, ADR-0021 section 6)."""
+    errors still count as a match (ADR-0021 section 6; the SDXL and FLUX limits measured on real
+    outputs in M4-06, the SD v1 limit on real files only)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

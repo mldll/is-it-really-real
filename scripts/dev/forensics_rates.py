@@ -548,7 +548,7 @@ def provenance(rows: Sequence[Row]) -> list[str]:
 
 def tables(rows: Sequence[Row]) -> list[str]:
     sections = [
-        ("1. Files with at least one region (provisional thresholds)", method_rates(rows)),
+        ("1. Files with at least one region (thresholds in use)", method_rates(rows)),
         ("1. Noise regions on pictures with log_mad 0 (M4-01 follow-up)", noise_quantised(rows)),
         ("1. Edited files: an edit box under a top-3 region", edited_hits(rows)),
         ("2. jpeg_dq periodic", dq_rates(rows)),

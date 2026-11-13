@@ -227,7 +227,7 @@ maintainer's edited set brings this back.
 
 **Measured (M4-06).** Verified pairs at 8 inliers on 3 of 43 real originals (a wallpaper print,
 sign text, a screenshot) and 3 of 46 re-shares; 0 % of originals first at 32 inliers, where 3 of
-the 7 clone edits are still found (two hand clone-stamp retouches are found at no floor). The
+the 7 clone edits are still found (two hand clone-stamp retouches are missed at every floor). The
 maintainer kept it parked (2026-11-12). One unverified pair at 9 inliers appeared on Windows and
 not on Linux with the same OpenCV (RANSAC at the inlier floor), so a gate would need a margin
 above its floor, as rows near a limit have in `match.py` (B-106). New trigger: a rule that

@@ -142,8 +142,9 @@ whole-picture statistics, at most 10 **ranked regions** (bounding box in subject
 area fraction) and a map or mask PNG next to the envelope (`jpeg_dq` has neither since the
 amendment of 2026-11-09 below). No result field says "manipulated",
 "fake" or "AI". `--help` and the stdout summary say what a high score does not mean. Thresholds
-that select regions are provisional, written in the task specs with their rationale, and
-measured in M4-06.
+that select regions were provisional, written in the task specs with their rationale (archived
+at milestone close: `git show 54f5813:docs/dev/tasks/`), and measured in M4-06 (amendments
+below; `docs/VALIDATION.md`).
 
 ### 5. Methods (M4-01 to M4-03)
 
@@ -256,6 +257,20 @@ quality and 1 of 16 resized copies.
 back only through I-016, if M4-06 measures a tolerable false-region rate on the maintainer's
 real set; until then copy-move, ELA and noise are the methods that point at areas.
 
+### Amendment (2026-11-12, M4-06): the other thresholds measured and kept
+
+M4-06 measured every method on the maintainer's real set (43 camera originals, 46 re-shares,
+15 edited files, 45 AI files, 6 videos; `docs/VALIDATION.md`, M4). The maintainer kept: `ela`
+`z_min` 6 (a region on 1 of 43 originals); `copy_move` at 8 inliers (a verified pair on 3 of 43
+originals, all repeated real patterns); `jpeg_dq` `periodic` at 0.15 (5 of 43 originals; three
+iPhone 6 photos and a OnePlus 3 photo score 0.165-0.21; most re-shares, as expected of detector evidence);
+the watermark limits 2, 2 and 4 bit errors (no match on 104 real pictures and 72 keyframes, the
+closest 16 of 48 bits; every output carrying a payload decoded with 0 errors). The copy-move
+gate (I-011, 0 % of originals first at 32 inliers, where most clone edits are lost) and JPEG
+ghost regions (I-016, false regions on 11 of 12 social re-shares) stay parked. With this
+amendment and the one below, the thresholds of sections 4 to 6 are measured, not provisional
+(the SD v1 limit on real files only: no SD v1 reference output was in the set).
+
 ### Amendment (2026-11-13, M4-15): the noise estimator and its threshold
 
 M4-06 found `noise` regions on 36 of 43 real camera originals, every one from the quantised
@@ -269,19 +284,6 @@ and 57 %); the edit boxes of the edited set lie under a top-3 region in 0 of 14 
 at z 5 or below). `NOISE_Z_MIN` is 6. A patch whose noise differs by 2.5 times or more is still a
 region; one by 2 times is not. The `not_applicable` fallback the maintainer kept for a missed
 target was not needed.
-
-### Amendment (2026-11-12, M4-06): the other thresholds measured and kept
-
-M4-06 measured every method on the maintainer's real set (43 camera originals, 46 re-shares,
-15 edited files, 45 AI files, 6 videos; `docs/VALIDATION.md`, M4). The maintainer kept: `ela`
-`z_min` 6 (a region on 1 of 43 originals); `copy_move` at 8 inliers (a verified pair on 3 of 43
-originals, all repeated real patterns); `jpeg_dq` `periodic` at 0.15 (5 of 43 originals, three
-of them iPhone 6 photos scoring 0.165-0.21; most re-shares, as expected of detector evidence);
-the watermark limits 2, 2 and 4 bit errors (no match on 104 real pictures and 72 keyframes, the
-closest 16 of 48 bits; every output carrying a payload decoded with 0 errors). The copy-move
-gate (I-011, 0 % of originals first at 32 inliers, where most clone edits are lost) and JPEG
-ghost regions (I-016, false regions on 11 of 12 social re-shares) stay parked. With this
-amendment and the one above, the thresholds of sections 4 to 6 are measured, not provisional.
 
 ## Consequences
 

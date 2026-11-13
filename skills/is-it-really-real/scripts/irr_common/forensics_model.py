@@ -88,8 +88,8 @@ class DctFrequency(BaseModel):
 
 class JpegDqSummary(BaseModel):
     """The `jpeg_dq` reading: `frequencies` per AC position, `periodicity` the median score of
-    the defined positions (None without any), `periodic` whether it reaches the provisional
-    threshold, `blocks` the 8x8 blocks read.
+    the defined positions (None without any), `periodic` whether it reaches the threshold
+    (measured in M4-06), `blocks` the 8x8 blocks read.
 
     `periodic` True means "compressed at least twice with different tables", which nearly every
     shared photo is; it points at no area. False does not mean the file was saved once: a
@@ -178,7 +178,7 @@ class MethodResult(BaseModel):
     `status` is `ok` (measured: `summary` is set, `regions` possibly empty, and `map` for every
     method with regions, that is all but `jpeg_dq`), `not_applicable` (`reason` says why;
     nothing was measured) or `failed` (`reason` holds the error; nothing usable was measured).
-    `params` are the fixed parameters the method ran with (provisional, measured in M4-06).
+    `params` are the fixed parameters the method ran with (measured in M4-06; `noise` changed in M4-15).
     `summary` holds whole-picture statistics, rounded to 4 significant digits: numbers by key
     for `ela` and `noise` (keys listed in `irr_common.forensics`), a `JpegDqSummary` for
     `jpeg_dq`, a `CopyMoveSummary` for `copy_move`. `map` is the PNG next to the envelope (one

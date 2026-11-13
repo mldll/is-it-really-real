@@ -189,7 +189,7 @@ individuals.
 - `jpeg_dq`: iPhone 6 and OnePlus 3 originals score 0.165-0.21, just above the 0.15 threshold,
   so `periodic` on such a photo does not mean it was saved twice. At 0.22, 1 of 43 originals.
 - Copy-move gate (I-011): 0 % of originals first at 32 inliers, where it finds 3 of the 7 clone
-  edits (two hand clones are found at no floor): stays parked. JPEG ghost redesign (I-016):
+  edits (two hand clones are missed at every floor): stays parked. JPEG ghost redesign (I-016):
   false regions on 11 of 12 social re-shares: stays parked.
 - Watermarks: no match on any of 104 real pictures and 72 keyframes (closest: 16 of 48 bits for
   SDXL, 17 of 46 for FLUX, both on a video keyframe; 57 of 136 for SD v1). `WATERMARK_AI` on all
@@ -214,7 +214,8 @@ individuals.
 - Match safeguards (B-134, `scripts/dev/match_variants.py`): of 16 look-alike pairs (neighbouring
   ISS frames, grey sea and sky, fog, mist, flat walls) none reached a pixel class with either
   loosening, and none of 63 accepted copies changed class. Detail-only grid cells moved no copy;
-  the monotone tone curve moved C1's Getty preview and C3's Earth Observatory picture from
+  of the 8 fact-check copies compared (C2's AutoWeek copy was not available: its fetch was
+  refused by `robots.txt` in M3-08), the monotone tone curve moved C1's Getty preview and C3's Earth Observatory picture from
   `different` to `crop`. It was not switched on (M4-14): it hides local changes the linear map
   keeps, and it decides the Earth Observatory copy differently on the two platforms (ORB support
   over 6 against 3 grid cells). I-015 keeps both parked.
