@@ -12,3 +12,11 @@ cdn-lfs.huggingface.co
 *.hf.co  # no-probe: wildcard
 cv.iptc.org
 iptc.org
+open-meteo.com
+developers.google.com
+ifcncodeofprinciples.poynter.org
+ifcn-cop-prod-server-8q9x7.ondigitalocean.app
+www.snopes.com
+fullfact.org
+www.stopfake.org
+voxukraine.org

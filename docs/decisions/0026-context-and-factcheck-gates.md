@@ -1,0 +1,183 @@
+# 0026. Context and fact-check gates: the sun decides day or night, weather informs, a fact-check counts when its page shows the picture
+
+- Status: accepted
+- Approved: maintainer, 2026-11-13 (M5-00, in the maintainer's session: questions Q1-Q7, each
+  with a use case, the logic, options and the verdict before and after; every item as
+  recommended)
+- Date: 2026-11-13
+- Task: M5-00 (implemented by M5-01 to M5-04; validated by M5-07)
+- Stand: ADR-0004 (gated verdicts), ADR-0007 (gate items and tag inputs), ADR-0016 (matching and
+  the earliest copy), ADR-0023 (rows near a limit), ADR-0025; EVIDENCE-RULES sections 4, 5, 7, 8.2
+- Backlog: B-007, B-166
+
+## Context
+
+The plan names two gate tags for M5, `CONTEXT_CONTRA` (`irr.context/1`, "a computed weather or
+sun-position check contradicts the claimed time/place") and `FACTCHECK_MATCH`
+(`irr.factcheck/1`, "an existing fact-check about a `NEAR_DUP` of the subject"); both let
+`CONTRADICTED` and so `OUT_OF_CONTEXT` happen (8.2, I7). Neither was designed.
+
+Services, re-verified on 2026-11-13 (`docs/DATA-SOURCES.md`):
+
+- Open-Meteo Historical Weather API: model reanalysis, not station observations (ERA5 0.25 degrees
+  from 1940, ERA5-Land 0.1 degrees from 1950, ECMWF IFS 9 km from 2017; ERA5 daily with 5 days
+  delay, IFS without delay); no key; free for non-commercial use only (fewer than 10,000 calls a
+  day, 5,000 an hour, 600 a minute; a site with ads or subscriptions is commercial); data under
+  CC BY 4.0 with a link next to any place the data are shown. A live call for Valencia on
+  2024-10-29 gave 105 mm and 100 % cloud cover.
+- Google Fact Check Tools API `v1alpha1` (discovery revision 20261108): `claims:search` (text,
+  `languageCode`, `reviewPublisherSiteFilter`, `maxAgeDays`, paging) and `claims:imageSearch`
+  (`imageUri`, "a publicly-accessible HTTP/HTTPS URL"); results give the claim, claimant, and per
+  review the publisher, URL, title, review date and a free-text `textualRating`; an API key is
+  required (403 without one). Any site owner can publish ClaimReview markup (`pages.create`).
+- Real pages: Full Fact's review of M3-08 C1 carries ClaimReview markup whose rating is a sentence
+  ("This is an old photo. It shows Palestinians celebrating a ceasefire in May 2021."); Snopes'
+  review of C3 rates "Mixture" (it covers several pictures).
+- IFCN signatories (the list the page loads, read 2026-11-13): 226 organisations, 131 verified
+  signatories, 52 in renewal, 43 expired; the records also hold people's names (owners,
+  assessors).
+
+Scripts cannot see a picture's content and the project makes no model calls (ADR-0001), so any
+contradiction by weather or the sun combines a computed fact with what the agent says it saw.
+
+## Decision
+
+### 1. What the picture shows enters as a closed observation with a crop (Q1)
+
+`context.py sun` takes the agent's observations from a closed vocabulary (`--shows <word>`,
+repeatable) and the crop that shows them (`--crop <run file>`, an image the agent made from the
+subject, recorded with its sha256 among the record's inputs). The record (`irr.context/1`) states
+the observations, the computed sun positions and, per decisive rule, whether it found a mismatch.
+`CONTEXT_CONTRA` is given only for a decisive mismatch (section 2). The report shows the crop next
+to the computed values, so a person sees at once what the decision rests on.
+
+The observation is agent-chosen input that a predicate reads, as a claim's value already is
+(ADR-0007 keeps its rule for evidence fields: the tag never depends on `why`, `family`, `origin`,
+`strength`, `direction` or `kind`, I9). The risk, an agent that calls a night photo "direct
+sunlight" (by mistake or steered by injected text), is bounded by section 2's two observations and
+margins and made visible by the crop.
+
+Rejected: no gate from context checks (`CONTEXT_CONTRA` unused; recycled photos with an impossible
+time of day, a common fact-check pattern, would stay `UNVERIFIED` without an earlier copy).
+
+### 2. Only the sun decides, only for day against night, with margins (Q2)
+
+For the claimed time interval `[start, end]` and place circle (`lat`, `lon`, `radius_m`), the
+script computes the extremes of the sun's geometric elevation over every instant of the interval
+and every point of the circle (section 7 says how). A rule is decisive only when it holds for all
+of them:
+
+| Observation (`--shows`) | Mismatch when | Margin |
+|---|---|---|
+| `direct-sunlight` (hard shadows cast by the sun, a sunlit scene) | the highest elevation is at or below -2 degrees | refraction (about 0.6 degrees at the horizon), the sun's radius (0.27), terrain |
+| `night-sky` (an outdoor sky that is dark, lit by artificial light) | the lowest elevation is at or above +10 degrees | the sky cannot be dark that long after sunrise |
+
+Every other observation of the vocabulary (`clear-sky`, `overcast`, `rain-falling`, `wet-ground`,
+`snow-falling`, `snow-lying`, `flooding`, and `--shadow-azimuth <degrees>`) is recorded for the
+agent and the report and never decides: a shadow's direction needs the camera's compass bearing,
+snow can be hail or local, rain and floods are local or come from upstream, and the weather grid
+is 9-25 km. A vague claim (a whole day, a country) never decides, because the extremes then span
+day and night. Polar day and night need no special case. Stated risk: a long exposure under a
+full moon can look sunlit; the -2 degree margin and the crop reduce it.
+
+Rejected: shadow direction with a 30-degree tolerance; lying snow with 14 warm days at the grid
+point; rain, cloud or flood rules (each would give a false `OUT_OF_CONTEXT` on real cases).
+
+### 3. Context checks only contradict (Q3)
+
+Items citing `irr.context/1` or `irr.weather/1` may only contradict a claim. A record consistent
+with the claim is not support: any flood photo of any year is consistent with a rainy day, as a
+missing watermark says nothing.
+
+### 4. A sun mismatch contradicts the time or the place claim of the check (Q4)
+
+A check names one time claim with a value and one place claim with coordinates. `CONTEXT_CONTRA`
+is given for an item whose target is either of them (the record lists both); the report says
+"the time or the place is wrong" and does not guess which. Either way the stated context is wrong,
+so `OUT_OF_CONTEXT` is right.
+
+### 5. Weather: Open-Meteo, information for the agent, rounded coordinates (Q5)
+
+`context.py weather` reads the Open-Meteo Historical Weather API (free service by default; a paid
+key in `IRR_OPEN_METEO_API_KEY` uses the subscription), sends only the place rounded to 0.1 degrees
+(about 11 km; the finest grid is 9 km) and the dates, never media, so it needs no opt-in flag. The
+report credits "Weather data by Open-Meteo.com (CC BY 4.0)" with a link; `SKILL.md` and
+`DATA-SOURCES.md` say commercial users need a subscription. Weather never gives a tag (section 2).
+
+Its record (`irr.weather/1`) can be cited only by `detector` items of family `weather` that
+contradict a time or place claim of the check (cap 3, ln 5 in all; my reading of Q2/Q3, not asked
+separately): reanalysis misses local events as often as detectors misfire, so it may weaken a
+claim a little and never decide.
+
+### 6. `FACTCHECK_MATCH`: the review page shows the picture, its own markup rates the context false, the publisher is a listed fact-checker (Q6)
+
+`fetch.py` reads ClaimReview markup (JSON-LD) from fetched pages; `match.py` copies a page's
+reviews into the rows of pictures fetched from that page (as it copies `page_origin_basis`,
+because a predicate sees only the cited file). The tag is given on an `irr.match/1` row at
+`/result/candidates/<i>` when all of these hold:
+
+1. the row's class is a `NEAR_DUP` class and the row is not near a limit (`near_threshold`, M4-14);
+2. the page carries a ClaimReview whose rating (`alternateName`, else `name`) falls in the class
+   `false_context` of `data/factcheck-ratings.json` (closed, multilingual patterns: false,
+   misleading, out of context, missing context, miscaptioned, old photo or video, ...), and in no
+   class that excludes it (`altered`, `ai_generated`, `satire`, `mixed`, `true`; a rating such as
+   "False: AI-generated image" is about the picture, not its context, and gives no tag); ambiguous
+   words ("fake", "фейк") exclude;
+3. the page's registrable domain is a publisher of `data/factcheckers.json` (IFCN signatories
+   with status `Verified Signatory` or `In Renewal`; my reading, since renewal keeps a signatory
+   listed) and the ClaimReview's own URL is on that domain;
+4. the item's target is a time, place or event claim, never a hypothesis.
+
+Both data files are hashed into the match record's tools (as `source_types_sha256`), so a record
+made with other tables gives no tag. The search API is only a way to find reviews: the rating that
+counts is the one the publisher's page states.
+
+Case: M3-08 C1. Full Fact's review page shows the subject (`crop`), its markup says "This is an
+old photo..." and Full Fact is a verified signatory: `FACTCHECK_MATCH`, so `OUT_OF_CONTEXT` from
+the review alone. C3: Snopes rates "Mixture": no tag (correctly; the review covers several
+pictures).
+
+Cost: a real fact-checker outside the list counts as ordinary `read` evidence; a review page that
+does not show the picture gives no tag; the publisher list needs a dated refresh each milestone
+(`scripts/dev/refresh_factcheckers.py`).
+
+### 7. Fact-check search: links without a key, the API with one; no subject upload (Q7)
+
+`factcheck.py links` builds search links (Google Fact Check Explorer and `site:` searches of the
+listed fact-checkers for the claim's terms) for the agent to open, as reverse search's manual
+mode. With `IRR_FACTCHECK_API_KEY`, `factcheck.py api` also calls `claims:search` with the given
+text and `claims:imageSearch` with public image URLs of `NEAR_DUP`-class rows of the run's match
+records (never the subject file, never another URL). Text and public URLs need no opt-in. The key
+goes in the `key` query parameter, already redacted by `irr_common.http.SECRET_PARAMS` (B-007).
+The gate (section 6) does not depend on the API.
+
+### Implementation choices (not asked; conventional)
+
+- Sun position: the project's own implementation of NOAA's solar position equations (as
+  `perceptual.py` implements pHash), checked in tests against the `astral` library (dev
+  dependency only). Extremes over a circle are exact: the geometric elevation is 90 degrees minus
+  the angular distance to the subsolar point, so over a cap of angular radius `r` around a centre
+  at distance `d` it ranges from `90 - min(180, d + r)` to `90 - max(0, d - r)`; the interval is
+  sampled every minute (the sun moves at most 0.25 degrees a minute), at most 7 days.
+- Weather window: the claimed interval plus the 72 hours before it (antecedent rain or snow), at
+  most 31 days; hourly variables `temperature_2m`, `precipitation`, `rain`, `snowfall`,
+  `snow_depth`, `cloud_cover`, `weather_code`, `is_day`; the model actually used is recorded.
+- Schemas: `irr.context/1` (sun, origin `subject`: the observation is of the subject's pixels) and
+  `irr.weather/1` (origin `domain:open-meteo.com`); `irr.factcheck/1` (API and link results,
+  discovery only, never a gate source, origin per review URL as a read source).
+
+## Consequences
+
+- `OUT_OF_CONTEXT` gains two gates; both rest on a fixed rule over a recorded file, and both are
+  shown with what they rest on (the crop; the review page and its rating).
+- Weather adds context for the agent and the report, never a verdict.
+- New data files with dated sources (`data/factcheckers.json`, `data/factcheck-ratings.json`)
+  and their refresh script; the publisher list holds no personal names.
+- EVIDENCE-RULES sections 4, 5, 7 and 8.2 change in M5-04 (its PR waits for the maintainer).
+- M5-07 [MAINTAINER] validates on real cases (C1 and C3 of M3-08, day-night recycled photos, the
+  API with a key) and runs the milestone's release checks.
+
+## Alternatives considered
+
+Per section above. Leaving both tags unused was rejected (recycled photos with an impossible
+time of day or an existing fact-check are the most common out-of-context cases).

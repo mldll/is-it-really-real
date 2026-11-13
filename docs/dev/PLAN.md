@@ -83,13 +83,14 @@ Task specs and runbooks: `git show 54f5813:docs/dev/tasks/` and
 
 ## M5 Context and existing fact-checks
 
-- [ ] M5-00 [ARCH] Expand M5 specs
-- [ ] M5-01 `context.py` historical weather check
-- [ ] M5-02 `context.py` sun-position check
-- [ ] M5-03 `factcheck.py` (Fact Check Tools API, fact-checker search links)
+- [x] M5-00 [ARCH] Expand M5 specs
+- [ ] M5-01 `context.py weather`: historical weather for the claimed time and place (information, never a gate)
+- [ ] M5-02 `context.py sun`: the sun's position against what the picture shows
+- [ ] M5-03 `factcheck.py` (search links, Fact Check Tools API), ClaimReview markup in `fetch.py`, fact-checker and rating tables
 - [ ] M5-04 Gate predicates `CONTEXT_CONTRA`, `FACTCHECK_MATCH`
 - [ ] M5-05 Board: no detector item on `H:authentic`; every latest timeline in the conflict check (ADR-0025 sections 1, 7)
 - [ ] M5-06 Search echoes over every URL part and hop, other web archives, open redirects, credits on shared hosts (ADR-0025 sections 3-6)
+- [ ] M5-07 [MAINTAINER] Validate context checks and fact-check gates on real cases; release checks
 - [ ] M5-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M6 Agent integration
@@ -128,7 +129,7 @@ the items targeted at their milestone.
 Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
 
 - [ ] B-003 (M0-03) `envelope.load_json` (was `_load_json`): add a size limit (recursion and digit-limit errors exit 2 since M1-01) - by: any
-- [ ] B-007 (M0-04) Extend `SECRET_PARAMS` (and header redaction) for each data source's key names, starting with the Fact Check Tools API key - by: M5-00
+- [x] B-007 (M0-04) Extend `SECRET_PARAMS` (and header redaction) for each data source's key names, starting with the Fact Check Tools API key - by: M5-00 (placed in M5-03: the Fact Check Tools key goes in `key`, already in `SECRET_PARAMS`, with a redaction test; Open-Meteo's `apikey` in M5-01)
 - [ ] B-008 (M0-06) `doctor.py`: probe answers refused by policy (oversized body, refused redirect) show as "unreachable"; reword as "answered, refused by policy" - by: any
 - [ ] B-010 (M0-07) `check_inline_deps.py`: recognise namespace packages in the scripts directory if one is ever added - by: any
 - [ ] B-017 (ADR-0008) `SKILL.md` tells the agent to turn the claimed context into time, place and event claims before asking for a verdict (without one, `AUTHENTIC` is impossible), and that an item of strength 1 is neither a gate nor an independent origin - by: M6-01
@@ -241,7 +242,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [x] B-163 (M4-11 audit) [ARCH] The `same_domain` basis (ADR-0023 section 2.1) lets an imported page on a shared host (upload/commons.wikimedia.org, `*.github.io`, `*.wordpress.com`, whose registrable domain is the host's) lend its credit to an unrelated picture, so `ORIGIN_TRACED` is reachable. Options: `same_domain` only for the same host name, or not for credits. Strict xfail `test_an_unrelated_page_on_a_shared_host_lends_its_credit` - by: M5-00 (decided by the maintainer on 2026-11-13 as recommended, ADR-0025; placed in M5-06)
 - [x] B-164 (M4-05 audit, M4-07) [ARCH] The AI-detector target for items that are not `detector` kind: ADR-0021 section 7 says any item citing `irr.detectors/1` or a copy under `aigen/plugin-input/` must support `H:ai_generated`; EVIDENCE-RULES section 4 and `board_gates.detector_targets` bind `detector` items only, so `observed` and `inferred` items on a plugin's picture or manifest copy are accepted for any target (origin `agent`, cap 3 or 2, never gates; the same items may already cite `input/`). Decide, then align the ADR or the rule (with B-156) - by: M5-00 (decided by the maintainer on 2026-11-13: the ADR is aligned to the rule, no behaviour change; ADR-0025 section 2, ADR-0021 section 7 reworded; pinned by a test in M5-05)
 - [ ] B-165 (M4-01) `forensics.py` and `aigen.py` hash their inputs (the intake and keyframes records, keyframe PNGs) and then open them again, so a file changed in between is not seen (the pattern of the other scripts); hash the bytes that are read - by: any
-- [ ] B-166 (M4-01) `tests/test_board_traced_outputs.py` uses `irr.context/1` as a production schema without registrations; when M5 registers it, the test needs another unregistered name - by: M5-00
+- [x] B-166 (M4-01) `tests/test_board_traced_outputs.py` uses `irr.context/1` as a production schema without registrations; when M5 registers it, the test needs another unregistered name - by: M5-00 (placed in M5-01)
 - [ ] B-167 (M4-03) `copy_move` finds only a single copy of an area: g2NN keeps neighbours while each ratio is below 0.5 from `d_1 / d_2`, so an area stamped twice or more gives `d_1 ~ d_2` and no pair (Amerini et al. intend the walk to stop at the jump between the copies and the rest). in M4-06 two of three hand clone-stamp retouches were missed at every inlier floor (cause not established). A rule change needs a spec and a measurement - by: any
 - [ ] B-168 (M4-03) `copy_move` boxes are the keypoints' bounding boxes, inset from the copied area by the descriptor radius (101x102 px for a 120 px block); the evidence image may grow them by the keypoints' sizes - by: M6-03
 - [ ] B-169 (M4-03) `copy_move` test gaps: the ranking of several pairs (verified first), a pair below the correlation threshold, the 32 px pair drop and the minimum-translation rejection on their own; the model does not check the ranking order or the orientation rule its docstring states; the tiled-pattern test asserts only determinism, so its documented false positive (5 pairs) could vanish on another OpenCV build unnoticed - by: any

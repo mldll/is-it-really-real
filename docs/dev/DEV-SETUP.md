@@ -23,10 +23,25 @@ cdn-lfs.huggingface.co
 *.hf.co
 cv.iptc.org
 iptc.org
+open-meteo.com
+developers.google.com
+ifcncodeofprinciples.poynter.org
+ifcn-cop-prod-server-8q9x7.ondigitalocean.app
+www.snopes.com
+fullfact.org
+www.stopfake.org
+voxukraine.org
 ```
 
 `cv.iptc.org` and `iptc.org` serve the IPTC Digital Source Type vocabulary that the C2PA source
 types follow (`data/c2pa/source-types.json`, ADR-0022); they were added on 2026-11-06 (M4-00).
+The M5 hosts were added on 2026-11-13 (M5-00): `open-meteo.com` and `developers.google.com`
+(the documentation of the weather and Fact Check Tools APIs), `ifcncodeofprinciples.poynter.org`
+and `ifcn-cop-prod-server-8q9x7.ondigitalocean.app` (the IFCN signatories list and the API its
+page loads, for `data/factcheckers.json`), and four fact-check sites whose pages serve the
+ClaimReview fixtures of M5-03 (`www.snopes.com`, `fullfact.org`, `www.stopfake.org`,
+`voxukraine.org`). The IFCN API host is a deployment name that may change: when it does, read the
+new one from the signatories page's script and update both lists.
 `scripts/dev/allowed-hosts.txt` is the list of record: a task that needs a new host adds it
 there and here in the same PR, and tells the maintainer and contributors to add it to their own
 `irr-dev` environments (each person's environment is their own). In every cloud session the

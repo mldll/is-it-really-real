@@ -1,6 +1,6 @@
 # M5-00: [ARCH] Expand M5 specs
 
-- Status: in-progress
+- Status: done
 - Tags: [ARCH]
 - Depends on: M4-99
 - Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/dev/PLAN.md` (M5 and
@@ -15,18 +15,15 @@ decisions carried over from M4.
 
 ## Deliverables
 
-- Part 1 (done, this PR): ADR-0025 with the eight rule decisions from M4 (approved by the
-  maintainer on 2026-11-13); ADR-0021 section 7 reworded (B-164); specs M5-05 and M5-06 `ready`;
-  backlog B-156, B-159 to B-164 and B-183 ticked with their task.
-- Part 2 (remaining): specs M5-01 to M5-04 `ready` (interfaces, models, thresholds with
-  rationale, acceptance criteria, fixtures and recorded responses); `docs/DATA-SOURCES.md`
-  re-verified for the weather, sun-position and Fact Check Tools services, with links; an ADR for
-  any architecture, rule, privacy or scope decision (the two new gate tags change
-  EVIDENCE-RULES); the remaining backlog items targeted at M5: B-007 (`SECRET_PARAMS` for the
-  Fact Check Tools key, into M5-03) and B-166 (`irr.context/1` in
-  `tests/test_board_traced_outputs.py`, into M5-01); the ideas whose trigger names M5 or its
-  subject (none found on a first pass; check again); PLAN order (M5-05 and M5-06 can run in
-  parallel with M5-01 to M5-04).
+- ADR-0025 (rule decisions carried over from M4) and ADR-0026 (context and fact-check gates), both
+  approved by the maintainer on 2026-11-13; ADR-0021 section 7 reworded (B-164).
+- `ready` specs M5-01 to M5-07; PLAN order and titles; backlog items targeted at M5 placed
+  (B-007, B-156, B-159 to B-164, B-166, B-183).
+- `docs/DATA-SOURCES.md` re-verified for Open-Meteo, the Fact Check Tools API, the NOAA equations
+  and the fact-checker sites; `docs/ARCHITECTURE.md` inventory and run directory.
+- Ideas: I-002 stays parked (note); new I-018 and I-019 (the Q2 options not taken).
+- The `irr-dev` environment's allow list gained the M5 hosts (with the maintainer's approval);
+  `scripts/dev/allowed-hosts.txt` and `docs/dev/DEV-SETUP.md` list them.
 
 ## Decisions
 
@@ -48,6 +45,39 @@ ADR-0025 (`accepted`):
 - B-183: the conflict-side tags of every latest firstseen output of the run count in the
   conflict check, cited or not (section 7).
 
+### Maintainer's answers on M5 (2026-11-13)
+
+Asked the same way (Q1-Q7), every item as recommended; recorded in ADR-0026 (`accepted`):
+
+- Q1: a closed observation vocabulary with a crop; `CONTEXT_CONTRA` from a decisive rule only.
+- Q2: only the sun decides, `direct-sunlight` at or below -2 degrees and `night-sky` at or above
+  +10 degrees over the whole interval and circle; shadow direction, snow, rain, cloud and floods
+  are information (I-018, I-019).
+- Q3: context checks only contradict.
+- Q4: a sun mismatch contradicts the time or the place claim of the check.
+- Q5: Open-Meteo free service, optional subscription key, the CC BY credit in the report, the
+  place rounded to 0.1 degrees, no opt-in flag.
+- Q6: `FACTCHECK_MATCH` needs the review page to show the picture (a `NEAR_DUP` row not near a
+  limit), the page's own ClaimReview rating in `false_context` and no excluding class, a listed
+  IFCN publisher, a claim target.
+- Q7: links without a key, the API with `IRR_FACTCHECK_API_KEY` (text, or public URLs of copies
+  already found); never the subject.
+
+### Choices made in this task (conventional, not asked)
+
+- The sun position is the project's own NOAA implementation, checked against `astral` in tests.
+- Weather records are cited only by `detector` items of family `weather` that contradict a claim
+  of the check (cap 3): weak, never deciding.
+- `data/factcheckers.json` counts IFCN statuses `Verified Signatory` and `In Renewal`.
+- `FACTCHECK_MATCH` is computed on `irr.match/1` rows (the review page's markup copied into the
+  row, as `page_origin_basis` is), not on `irr.factcheck/1`, which is discovery only; the
+  EVIDENCE-RULES row changes its source in M5-04.
+- A `computed` item citing a sun check is accepted only where `CONTEXT_CONTRA` holds, so a strong
+  contradiction always rests on a decisive rule.
+- A `[MAINTAINER]` task (M5-07) validates on real cases and carries the release checks.
+- The environment's allow list gained the documentation hosts, the IFCN list and its API, and four
+  fact-check sites, so the implementing sessions can record fixtures without asking.
+
 ### Task split
 
 Two implementation tasks: M5-05 (the board: detector kind rule, uncited timelines) and M5-06
@@ -56,5 +86,10 @@ Two implementation tasks: M5-05 (the board: detector kind rule, uncited timeline
 maintainer; neither depends on M5-01 to M5-04.
 
 ## Outcome
+
+M5 is specified for implementation without further decisions: ADR-0025 and ADR-0026 accepted,
+specs M5-01 to M5-07 `ready`, services re-verified. Order: M5-01, M5-02 (needs M5-01's
+`context.py`), M5-03 and M5-05, M5-06 in any order, M5-04 after M5-02 and M5-03, M5-07 after all.
+M5-04, M5-05 and M5-06 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the maintainer.
 
 ## Follow-ups

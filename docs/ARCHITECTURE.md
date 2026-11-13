@@ -86,8 +86,8 @@ irr-runs/<run-id>/
   timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
   forensics/                 # forensics-<sha8>.json (irr.forensics/1), maps/<sha8>/<picture sha8>-<method>.png (one pixel per block, M4-01; `copy_move`: a mask at analysed scale, M4-03)
   aigen/                     # aigen-<sha8>.json (irr.aigen/1, M4-04), detectors-<sha8>.json (irr.detectors/1, only with --detector, M4-05), plugin-input/ (side files of detector plugins: <picture sha8>.png metadata-free copies the plugins read, manifest-<sha8>.json copies of the manifests) (M4-05)
-  context/                   # weather.json, sun.json
-  factcheck/                 # factcheck.json
+  context/                   # weather-<sha8>.json (irr.weather/1, M5-01), sun-<sha8>.json (irr.context/1, M5-02); ADR-0026
+  factcheck/                 # factcheck-<sha8>.json (irr.factcheck/1: search links or Fact Check Tools results, discovery only, M5-03)
   report/                    # verdict.json (board.py verdict), report.md, report.json, evidence.jpg
 ```
 
@@ -217,8 +217,8 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `firstseen.py` | Date the match candidates with Wayback captures of the exact image bytes (CDX digest; availability API fallback for pages), page captures and declared dates; pick the earliest whole-subject copy with its credits and AI statements; copies whose URLs differ only in `http`/`https` or a default port are one copy for ties (`irr.firstseen/1`, ADR-0016, ADR-0023 section 3) | yes | M3 | done |
 | `forensics.py` | Error level analysis, noise residual, JPEG double compression (histogram periodicity), copy-move (SIFT, g2NN, RANSAC) on the subject's stored pixels or its keyframes: ranked regions and maps, `detector` evidence of origin `subject` that only supports `H:manipulated`, no gate tags (`irr.forensics/1`, ADR-0021) | no | M4 | done (`ela`, `noise` M4-01, `noise` with the mean-of-\|r\| estimator and `z_min` 6 since M4-15; `jpeg_dq` M4-02, global reading only: JPEG ghosts switched off, ADR-0021 amendment of 2026-11-09; `copy_move` M4-03, two region rows per pair and a mask; a video's keyframes in worker processes, `--jobs`, and results of earlier records of the run reused when code, libraries and parameters match; thresholds measured in M4-06, `docs/VALIDATION.md`) |
 | `aigen.py` | Open generator watermarks (`dwtDct` payloads of SD v1, SDXL, FLUX; tag `WATERMARK_AI`) and optional local detector plugins the person installs (`detector`, capped, for `H:ai_generated` only); metadata and C2PA AI declarations stay in `intake.py` (`irr.aigen/1`; plugin results in `irr.detectors/1`, ADR-0021) | no (plugins are local, ADR-0021 section 7) | M4 | done (watermarks M4-04, plugins M4-05; limits measured in M4-06, `docs/VALIDATION.md`) |
-| `context.py` | Historical weather and sun position checks for claimed time/place | yes | M5 | planned |
-| `factcheck.py` | Look up existing fact-checks; build fact-checker search links | yes | M5 | planned |
+| `context.py` | `weather`: Open-Meteo reanalysis for the claimed time and place (information; `detector` evidence that only contradicts, never a gate); `sun`: the sun's elevation over the claimed interval and place circle against what the agent says a crop shows (`CONTEXT_CONTRA` for day against night only, ADR-0026) | `weather` only (rounded place and dates, no media) | M5 | planned |
+| `factcheck.py` | Search links to fact-checkers (no key) and Google Fact Check Tools results (`IRR_FACTCHECK_API_KEY`; text, or the public URL of a copy already found); `fetch.py` reads the review pages' ClaimReview markup and `match.py` the pictures (`FACTCHECK_MATCH`, ADR-0026) | `api` only (text and public URLs, never the subject) | M5 | planned |
 | `report.py` | Render report.md/report.json from the board | no | M6 | planned |
 | `evidence.py` | Evidence image: subject vs earliest copy, timeline, heatmaps | no | M6 | planned |
 
