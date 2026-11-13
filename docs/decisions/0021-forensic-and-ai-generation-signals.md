@@ -7,6 +7,8 @@
   amended below)
 - Amended: maintainer, 2026-11-09 (after M4-02): section 5, `jpeg-dq` keeps its global reading
   only; its local reading, JPEG ghosts, is switched off (see "Amendment of 2026-11-09" below)
+- Amended: maintainer, 2026-11-12 (M4-06 results): section 5, the `noise` estimator and its
+  threshold (see "Amendment (2026-11-13, M4-15)" below)
 - Date: 2026-11-06
 - Task: M4-00 (implemented by M4-01 to M4-05 and M4-07)
 - Stand: ADR-0004 (gated verdicts), ADR-0007 (gate items), ADR-0011 (declared families and
@@ -251,6 +253,20 @@ quality and 1 of 16 resized copies.
 (sections 2-3); it says only that the file was compressed at least twice. Ghost regions come
 back only through I-016, if M4-06 measures a tolerable false-region rate on the maintainer's
 real set; until then copy-move, ELA and noise are the methods that point at areas.
+
+### Amendment (2026-11-13, M4-15): the noise estimator and its threshold
+
+M4-06 found `noise` regions on 36 of 43 real camera originals, every one from the quantised
+sigma: the median of the integer residual moves in steps of 0.5, so most blocks of a phone photo
+shared one sigma, the spread of ln sigma was 0 (floored at 0.05) and one step scored |z| 8 to 36;
+no `z_min` from 3 to 10 brought the rate under 81 %. The maintainer decided a continuous
+estimator (2026-11-12): the block sigma is now `sqrt(pi / 2) * mean |r|` over the same
+low-gradient unclipped pixels. Re-measured on the M4-06 set (sweep, M4-15): at `z_min` 6 with
+`min_blocks` 4, 4 of 43 originals (9 %) and 10 of 46 re-shares (22 %) have a region (z 3: 65 %
+and 57 %); the edit boxes of the edited set lie under a top-3 region in 0 of 14 at z 6 (1 of 14
+at z 5 or below). `NOISE_Z_MIN` is 6. A patch whose noise differs by 2.5 times or more is still a
+region; one by 2 times is not. The `not_applicable` fallback the maintainer kept for a missed
+target was not needed.
 
 ## Consequences
 

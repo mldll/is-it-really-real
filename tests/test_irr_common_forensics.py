@@ -192,7 +192,11 @@ def test_clipped_blocks_are_undefined_and_transparent() -> None:
         assert (image.mode, image.size) == ("LA", (32, 24))
         pixels = np.asarray(image)
     assert pixels[0, 0, 1] == 0
-    assert tuple(pixels[10, 20]) == (128, 255)
+    # A defined block of uniform noise: opaque and about neutral. Since M4-15 the sigma is
+    # continuous, so its z is near 0 rather than exactly 0 (one z unit is 127 / NOISE_MAP_Z).
+    grey, alpha = (int(v) for v in pixels[10, 20])
+    assert alpha == 255
+    assert abs(grey - 128) <= 127 / fx.NOISE_MAP_Z
 
 
 def test_a_fully_clipped_picture_has_no_defined_block() -> None:
@@ -480,3 +484,40 @@ def test_correlation_is_zero_when_undefined() -> None:
     target = np.array([[30.0, 10.0], [50.0, 10.0], [40.0, 40.0]])
     assert fx._correlation(flat, shift, target) == 0.0  # no variance
     assert fx._correlation(flat, shift, np.array([[5.0, 5.0]])) == 0.0  # fewer than 2 pixels
+
+
+# --- M4-15: a continuous noise estimator (M4-06: the quantised sigma flagged 84 % of originals) --
+
+
+def _faint_noise(sigma_patch: float | None) -> np.ndarray:
+    """A smooth field with Gaussian noise of sigma 0.8, where `median |r|` of the old estimator
+    falls between its steps; optionally a patch of `sigma_patch` in the fixture's noise box."""
+    base = ff.smooth_field(21, ff.NOISE_SIZE)
+    rng = np.random.default_rng(22)
+    noisy = base + rng.normal(0, 0.8, base.shape)
+    if sigma_patch is not None:
+        x, y, w, h = ff.NOISE_BOX
+        noisy[y : y + h, x : x + w] = base[y : y + h, x : x + w] + rng.normal(
+            0, sigma_patch, (h, w, 3)
+        )
+    return np.clip(np.round(noisy), 0, 255).astype(np.uint8)
+
+
+def test_uniform_faint_noise_gives_no_region_and_a_real_spread() -> None:
+    measure = fx.noise(_faint_noise(None), 10)
+    assert measure.regions == []
+    assert measure.summary["log_mad"] > 0
+
+
+def test_a_patch_with_three_times_the_faint_noise_is_still_a_region() -> None:
+    """At z_min 6 (M4-15) a patch with 2.5 times the noise scores about 6.9 and 3 times about
+    8.3; twice the noise (about 5) is no longer flagged, the cost of 4 of 43 originals."""
+    measure = fx.noise(_faint_noise(2.4), 10)
+    assert measure.regions
+    x, y, w, h = ff.NOISE_BOX
+    top = measure.regions[0]
+    assert top.direction == "high"
+    assert top.x < x + w
+    assert x < top.x + top.width
+    assert top.y < y + h
+    assert y < top.y + top.height

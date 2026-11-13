@@ -18,7 +18,7 @@ methods on its stored pixels (before EXIF orientation):
   16 px block, as a robust z-score against the picture's blocks; regions of z >= 6.
 - `noise` (every picture; above 40 Mpx on an area-reduced copy): the noise level of a median
   filter residual on low-gradient pixels, per 32 px block, as a robust z-score of its
-  logarithm; regions of |z| >= 3, `high` (noisier than the rest) or `low` (smoother).
+  logarithm; regions of |z| >= 6, `high` (noisier than the rest) or `low` (smoother).
 - `jpeg_dq` (JPEG files with an 8-bit luminance table, at most 40 Mpx): how periodic the
   histograms of the luminance DCT coefficients are (`periodic`: compressed at least twice with
   different tables). It gives no regions: the local reading of its spec, JPEG ghosts, is
@@ -837,7 +837,7 @@ def build_parser() -> argparse.ArgumentParser:
             "only, at most 40 Mpx: difference to one re-save at quality 90 per 16 px block, "
             "robust z-score against the picture, regions of z >= 6) and noise (every picture, "
             "area-reduced above 40 Mpx: noise level of a median filter residual on low-gradient "
-            "pixels per 32 px block, robust z-score of its logarithm, regions of |z| >= 3, high "
+            "pixels per 32 px block, robust z-score of its logarithm, regions of |z| >= 6, high "
             "or low) and jpeg_dq (JPEG files with an 8-bit luminance table, at most 40 Mpx: "
             "periodicity of the luminance DCT coefficient histograms; no regions, because its "
             "local reading, JPEG ghosts, is switched off: on real photos it marked areas of "

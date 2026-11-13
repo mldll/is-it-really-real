@@ -168,6 +168,8 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    consecutive keyframes (scene, first or fill) lie more than 5 s apart, a frame at the middle
    of the gap is added, up to `--max-frames`; the perceptual-hash deduplication runs after. The
    M3-08 pan video (35.6 s, 5 scenes, 4 keyframes covering 2) would get about 8 frames.
+   As amended on 2026-11-13: a `change` frame when the view has drifted by 0.7 of the
+   frame ("Amendment (2026-11-13, M4-15)").
 
 ### Amendment (2026-11-10, M4-13)
 
@@ -286,6 +288,22 @@ decided on 2026-11-12, and M4-14's measurements refined two points.
    I-015), until a curve that keeps the M3-18 safeguards is found; confirmed by the maintainer
    on 2026-11-13.
 
+### Amendment (2026-11-13, M4-15): a keyframe per scene of a pan
+
+M4-06 measured section 4.6 on the M3-08 pan video (35.6 s, five scenes): 8 keyframes, all but
+the first `fill` frames 4.4 s apart, covered four scenes; a short scene between two fill frames
+(a wardrobe, 14-16 s) was missed and one frame was blurred mid-pan. The maintainer decided
+(2026-11-12) the alternative this ADR had kept: a cumulative-change trigger. `keyframes.py` now
+follows the view's drift on small grey frames (128 px square, 4 per second, at most 2,000 per
+video): the shift between consecutive samples (phase correlation) is summed, and a `change`
+frame is planned when it reaches 0.7 of the frame since the last planned frame (first, scene,
+change). A drift of a sum of jitter cannot reach it on a still shot; a scene cut restarts it.
+Fill frames still close gaps over 5 s. A `change` or `fill` frame then moves to the sharpest
+sample within 0.5 s (variance of the Laplacian), so a gap can reach 5.5 s; the shift across a
+scene cut does not count as drift. On the pan video: 11 keyframes (2 duplicates
+dropped), the five scenes each covered, the frames on the fastest part of the pan the sharpest
+within 0.5 s. `irr.keyframes/1` frames gain the reason `change`.
+
 ## Consequences
 
 - Imported result lists lose the page origin for pictures their pages do not list; engine
@@ -320,7 +338,7 @@ Each was shown to the maintainer with its use case:
   a later fetch would still count).
 - B-100: only document the limit and rely on `SKILL.md`.
 - B-105: a cumulative-change trigger (better targeted; needs every frame's scene score and a new
-  threshold).
+  threshold); adopted on 2026-11-13 as the view's drift ("Amendment (2026-11-13, M4-15)").
 - B-106: no gate tags from rows near a limit (kept for M4-12's count; adopted on 2026-11-12,
   "Amendment (2026-11-12, M4-14)").
 - B-134: keep the limits without a reason field; or loosen the spread rule and the tone map now

@@ -533,12 +533,14 @@ class VideoInfo(BaseModel):
 class Keyframe(BaseModel):
     """One still frame kept from a video (PNG inside the run, M2-05).
 
-    `pts_s` is the frame's presentation time in seconds from the start of the stream, rounded
-    to 3 decimals: exact for `first` and `scene` frames, the requested time (within one frame)
-    for `fill` frames. `reason` says why the frame was taken: `first` is frame 0, `scene` a
-    scene score above the threshold, `fill` an evenly placed sample of a video with few scene
-    changes. A keyframe is a sample: it says what the video shows at that time, nothing about
-    the frames between keyframes.
+    `pts_s` is the frame's presentation time in seconds from the start of the stream, rounded to
+    3 decimals: exact for `first` and `scene` frames; for `change` and `fill` frames the
+    time of the sharpest motion-pass sample within 0.5 s of the planned time (within one
+    frame). `reason` says why the frame was taken: `first` is frame 0, `scene` a scene score
+    above the threshold, `change` a view that has drifted by most of the frame along a pan
+    (M4-15), `fill` an evenly placed sample of a video with few scene changes. A keyframe is
+    a sample: it says what the video shows at that time, nothing about the frames between
+    keyframes.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -549,7 +551,7 @@ class Keyframe(BaseModel):
     sha256: Sha256Hex
     phash: HexHash64
     dhash: HexHash64
-    reason: Literal["first", "scene", "fill"]
+    reason: Literal["first", "scene", "fill", "change"]
 
 
 class KeyframesResult(BaseModel):
