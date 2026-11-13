@@ -126,6 +126,7 @@ CONFLICT_TAGS = frozenset(
         C.META_AI,
         C.WATERMARK_AI,
         C.LOCAL_EDIT,
+        C.NEAR_LIMIT_HOLD,  # M4-14: on the AI and edit side of every pair
     }
 )
 AI_TAGS = frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI})
@@ -136,8 +137,10 @@ OUTSIDE = ("domain:", "account:", "service:")
 
 def shows_conflict(shown: frozenset[GateTag]) -> bool:
     """8.1 step 1 written out (ADR-0016 section 4): C2PA_CAPTURE or ORIGIN_TRACED with an AI
-    tag, or C2PA_CAPTURE with LOCAL_EDIT."""
-    capture = bool(shown & {C.C2PA_CAPTURE, C.ORIGIN_TRACED}) and bool(shown & AI_TAGS)
+    tag or NEAR_LIMIT_HOLD, or C2PA_CAPTURE with LOCAL_EDIT (M4-14: the hold sits on the AI and
+    edit side of every pair)."""
+    against = AI_TAGS | {C.NEAR_LIMIT_HOLD}
+    capture = bool(shown & {C.C2PA_CAPTURE, C.ORIGIN_TRACED}) and bool(shown & against)
     return capture or {C.C2PA_CAPTURE, C.LOCAL_EDIT} <= shown
 
 

@@ -28,6 +28,7 @@ from irr_common.rundir import RunDir
 from tests.adversarial.test_match_m3_12_attacks import match_one, require
 from tests.fixtures.make_fixtures import MediaFixtures
 from tests.gate_records import RUN_ID, SUBJECT, evaluate, make_run
+from tests.test_board_verdict import registry  # noqa: F401 (the `irr.test/1` predicate)
 from tests.test_gates_firstseen import AI_TEXT, CREDIT, candidate, earliest, record, tags_at
 from tests.test_irr_common_align import changed, grey
 
@@ -236,7 +237,8 @@ def test_a_flagged_unavailable_copy_still_withholds_local_edit(run: RunDir) -> N
         candidate("M1", "edited", "2015-01-01T00:00:00Z"),
         candidate("M2", "crop", None, archive_status="unavailable", near_threshold=True),
     )
-    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
+    # Withheld by a flagged row, so the conflict check sees a hold (2026-11-13).
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == {C.NEAR_LIMIT_HOLD}
 
 
 def test_every_near_dup_class_row_flagged_gives_no_match_tag(run: RunDir) -> None:
@@ -284,17 +286,8 @@ def flagged_different(cid: str, archived_at: str | None, **fields: Any) -> dict[
 AI_COPY: dict[str, Any] = {"ai_statements": [AI_TEXT]}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] B-106 / 2026-11-13: a flagged `different` row (which may be an unrelated "
-    "picture) archived before an AI-labelled copy becomes the earliest copy and gives no tag, so "
-    "the AI-labelled copy's ORIGIN_AI is lost (likewise an earlier flagged row withholds "
-    "LOCAL_EDIT). Both are conflict tags against C2PA_CAPTURE / ORIGIN_TRACED (8.1 step 1): "
-    "losing them can lift a conflict and let AUTHENTIC through, so 'gives no tag' is not the "
-    "safe reading for them. Should a flagged earliest copy pass ORIGIN_AI (and a flagged earlier "
-    "copy pass LOCAL_EDIT) to the conflict check, or withhold every verdict instead?",
-)
+# Decided by the maintainer on 2026-11-13 (was a strict [ARCH] xfail): the withheld conflict
+# tag shows as NEAR_LIMIT_HOLD, which the conflict check reads (tests/test_board_verdict.py).
 @pytest.mark.parametrize(
     ("rec", "pointer", "target", "tag"),
     [
@@ -318,7 +311,8 @@ def test_a_flagged_different_row_does_not_lift_a_conflict_tag(
     that withheld `AUTHENTIC`. A row whose class another build may decide thus decides whether a
     conflict holds. The same holds for a flagged `crop` since M4-14; the decision extends it to
     rows that may show another picture."""
-    assert tag in firstseen_tags(run, rec, pointer, target)
+    assert tag not in firstseen_tags(run, rec, pointer, target)  # flagged rows still withhold
+    assert C.NEAR_LIMIT_HOLD in firstseen_tags(run, rec, pointer, target)
 
 
 def test_a_flagged_different_row_gives_no_tag_of_its_own(run: RunDir) -> None:
@@ -329,7 +323,8 @@ def test_a_flagged_different_row_gives_no_tag_of_its_own(run: RunDir) -> None:
         rec = record(flagged_different("M1", BBC, **fields),
                      top=earliest(archived_at=BBC, near_threshold=True, **fields))  # fmt: skip
         assert firstseen_tags(run, rec, "/result/candidates/0", "C1") == frozenset()
-        assert firstseen_tags(run, rec, "/result/earliest", "C1") == frozenset()
+        # Nothing that supports a verdict; an AI statement shows only the hold (2026-11-13).
+        assert firstseen_tags(run, rec, "/result/earliest", "C1") <= {C.NEAR_LIMIT_HOLD}
 
 
 def test_a_flagged_different_row_cannot_stand_in_unflagged_for_the_earliest_copy(
@@ -403,3 +398,149 @@ def test_b100_counts_flagged_different_rows_only() -> None:
     )
     copies = _timeline_copies("timeline/f.json", FirstseenResult.model_validate(rec))
     assert sorted(c.candidate for c in copies) == ["M1", "M2"]
+
+
+# --- 5. NEAR_LIMIT_HOLD (maintainer, 2026-11-13) ---------------------------------------------
+#
+# `gates/firstseen._held` shows `NEAR_LIMIT_HOLD` where `ORIGIN_AI` (at the earliest copy) or
+# `LOCAL_EDIT` (at a candidate) is withheld only because of flagged rows, tested on two
+# hypotheticals: every flag read as false with flagged `different` rows dropped, or every flagged
+# row dropped. `board_rules._CONFLICT_PAIRS` reads it on the AI and edit side.
+
+E_AT = "2015-01-01T00:00:00Z"
+
+
+def _hold_cases() -> list[Any]:
+    return [
+        pytest.param(
+            record(flagged_different("M1", BBC, **AI_COPY),
+                   top=earliest(archived_at=BBC, near_threshold=True, **AI_COPY)),
+            "/result/earliest", "C1",
+            record(candidate("M1", "crop", BBC, near_threshold=True, **AI_COPY),
+                   top=earliest(archived_at=BBC, near_threshold=True, **AI_COPY)),
+            id="ai_label_on_the_bbc_copy",
+        ),
+        pytest.param(
+            record(candidate("M1", "crop", BBC, near_threshold=True),
+                   candidate("M2", "recompressed", LATER, near_threshold=True, **AI_COPY),
+                   top=earliest(archived_at=BBC, near_threshold=True)),
+            "/result/earliest", "C1", None, id="origin_ai_two_flagged_rows",
+        ),
+        pytest.param(
+            record(candidate("M1", "edited", E_AT, near_threshold=True),
+                   candidate("M2", "crop", BBC, near_threshold=True)),
+            "/result/candidates/0", "H:manipulated", None, id="local_edit_two_flagged_rows",
+        ),
+    ]  # fmt: skip
+
+
+# Decided by the maintainer on 2026-11-13 (was a strict [ARCH] xfail).
+@pytest.mark.parametrize(("rec", "pointer", "target", "other_build"), _hold_cases())
+def test_a_flagged_row_withholding_a_conflict_tag_always_shows_the_hold(
+    run: RunDir,
+    rec: dict[str, Any],
+    pointer: str,
+    target: str,
+    other_build: dict[str, Any] | None,
+) -> None:
+    """Invariant (EVIDENCE-RULES "Rows near a limit": "A flagged row never lifts a conflict:
+    where it is the reason `ORIGIN_AI` or `LOCAL_EDIT` is withheld ..., the item shows
+    `NEAR_LIMIT_HOLD`"; M4-14 Goal: the build decides no verdict).
+
+    - `ai_label_on_the_bbc_copy`: the earliest copy is the BBC-like row, AI-labelled, flagged.
+      On the build where it is `crop` the hold shows (`other_build`); where it is `different`
+      both hypotheticals drop it, so no hold, and a `C2PA_CAPTURE` subject loses its conflict.
+    - `origin_ai_two_flagged_rows`: a flagged `crop` (2014, no statement) is the earliest copy;
+      the AI-labelled copy (2016) is flagged too. Flags read as false keep the 2014 copy first;
+      dropping every flagged row leaves no copy. Another build that classes the 2014 row
+      `different` (unflagged, undated) and the 2016 one unflagged gives `ORIGIN_AI`.
+    - `local_edit_two_flagged_rows`: a flagged `edited` candidate (2015) after a flagged `crop`
+      (2014). Flags read as false keep the 2014 copy, which withholds; dropping every flagged
+      row drops the cited candidate. Another build with the crop `different` and the edit
+      unflagged gives `LOCAL_EDIT`."""
+    if other_build is not None:
+        require(C.NEAR_LIMIT_HOLD in firstseen_tags(run, other_build, pointer, target),
+                "the other build's row shows the hold")  # fmt: skip
+    assert C.NEAR_LIMIT_HOLD in firstseen_tags(run, rec, pointer, target)
+
+
+# Decided by the maintainer on 2026-11-13 (was a strict [ARCH] xfail).
+def test_a_held_origin_ai_does_not_corroborate_meta_ai() -> None:
+    """Invariant (`NEAR_LIMIT_HOLD` "decides no verdict and satisfies no gate"; M4-14 Goal: the
+    build decides no verdict). `test_origin_ai_and_meta_ai_do_not_corroborate_each_other`
+    (tests/test_board_verdict.py): ORIGIN_AI from `domain:a.com` and the subject's META_AI give
+    no verdict. When a flagged row withholds that ORIGIN_AI, the same `domain:a.com` item shows
+    `NEAR_LIMIT_HOLD` instead, is no longer an excluded origin, and corroborates META_AI."""
+    from tests.test_board_verdict import ev, verdict
+
+    def board(tag: GateTag) -> str:
+        return verdict(
+            ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", family="firstseen",
+               tags=[tag]),
+            ev(2, "H:ai_generated", strength=20.0, origin="subject", family="exif",
+               tags=[C.META_AI]),
+        ).verdict  # fmt: skip
+
+    require(board(C.ORIGIN_AI) == "UNVERIFIED", "unflagged: no corroboration")
+    assert board(C.NEAR_LIMIT_HOLD) == board(C.ORIGIN_AI)
+
+
+def test_no_hold_without_a_flagged_row(run: RunDir) -> None:
+    """Holds. Records whose rows are unflagged or null-flagged (written before M4-14) show no
+    hold: an AI copy tied with a credited one, an edit after an unflagged copy, an edit after an
+    unavailable copy, an unflagged `different` row."""
+    cases = [
+        (record(candidate("M1", "recompressed", BBC, **AI_COPY),
+                candidate("M2", "resized", BBC, attributions=[CREDIT])), "/result/earliest", "C1"),
+        (record(candidate("M1", "edited", E_AT), candidate("M2", "crop", BBC,
+                near_threshold=None)), "/result/candidates/0", "H:manipulated"),
+        (record(candidate("M1", "edited", E_AT, near_threshold=False),
+                candidate("M2", "crop", None, archive_status="unavailable")),
+         "/result/candidates/0", "H:manipulated"),
+        (record(candidate("M1", "different", BBC, **AI_COPY)), "/result/earliest", "C1"),
+    ]  # fmt: skip
+    for rec, pointer, target in cases:
+        assert C.NEAR_LIMIT_HOLD not in firstseen_tags(run, rec, pointer, target), rec
+
+
+def test_the_hold_shows_through_ties_unavailable_rows_and_keyframes(run: RunDir) -> None:
+    """Holds. A flagged copy tied with the AI-labelled one, a flagged unavailable copy before an
+    edit, and a video record (keyframes, which withhold `ORIGIN_TRACED` but not `ORIGIN_AI`)
+    whose flagged earliest copy hides a later AI-labelled one all show the hold."""
+    cases = [
+        (record(candidate("M1", "crop", BBC, near_threshold=True),
+                candidate("M2", "recompressed", BBC, **AI_COPY)), "/result/earliest", "C1"),
+        (record(candidate("M1", "edited", E_AT),
+                candidate("M2", "crop", None, archive_status="unavailable",
+                          near_threshold=True)), "/result/candidates/0", "H:manipulated"),
+        (record(candidate("M1", "crop", BBC, near_threshold=True, keyframe=0),
+                candidate("M2", "recompressed", LATER, keyframe=0, **AI_COPY),
+                top=earliest(archived_at=BBC, near_threshold=True, keyframe=0)),
+         "/result/earliest", "C1"),
+    ]  # fmt: skip
+    for rec, pointer, target in cases:
+        assert C.NEAR_LIMIT_HOLD in firstseen_tags(run, rec, pointer, target), rec
+
+
+@pytest.mark.usefixtures("registry")
+def test_the_hold_conflicts_on_any_item_and_satisfies_no_gate() -> None:
+    """Holds. The hold on an item for another target, contradicting, of strength 1 still
+    conflicts with C2PA_CAPTURE; carried alone by strong supporting items for H:ai_generated or
+    H:manipulated it gives no verdict."""
+    from tests.test_board_verdict import ev, verdict
+
+    hidden = verdict(
+        ev(1, "H:authentic", tags=[C.C2PA_CAPTURE]),
+        ev(2, "H:authentic", "contradicts", kind="read", strength=1.0, origin="domain:a.com",
+           family="firstseen", tags=[C.NEAR_LIMIT_HOLD]),
+    )  # fmt: skip
+    assert hidden.integrity == "CONFLICT"
+    assert hidden.verdict == "UNVERIFIED"
+    for target in ("H:ai_generated", "H:manipulated"):
+        report = verdict(
+            ev(1, target, strength=20.0, origin="domain:a.com", family="firstseen",
+               tags=[C.NEAR_LIMIT_HOLD]),
+            ev(2, target, kind="read", strength=10.0, origin="domain:b.com"),
+        )  # fmt: skip
+        assert report.verdict == "UNVERIFIED", target
+        assert report.deciding_gates == []

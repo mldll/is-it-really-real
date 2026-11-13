@@ -406,18 +406,18 @@ _CONFLICT_AI_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI, GateTag.META_AI, GateTa
 _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
     (
         GateTag.C2PA_CAPTURE,
-        _CONFLICT_AI_TAGS,
+        (*_CONFLICT_AI_TAGS, GateTag.NEAR_LIMIT_HOLD),
         "the media cannot be both a signed capture and AI-generated",
     ),
     (
         GateTag.C2PA_CAPTURE,
-        (GateTag.LOCAL_EDIT,),
+        (GateTag.LOCAL_EDIT, GateTag.NEAR_LIMIT_HOLD),
         "the media cannot be both an unaltered signed capture and the later, edited variant of "
         "an archived copy",
     ),
     (
         GateTag.ORIGIN_TRACED,
-        _CONFLICT_AI_TAGS,
+        (*_CONFLICT_AI_TAGS, GateTag.NEAR_LIMIT_HOLD),
         "an attributed earliest copy says a person's capture, an AI tag says the opposite",
     ),
 )
@@ -702,8 +702,11 @@ def _ai_generated(view: _View) -> _Check:
     # The excluded origins are those of every item carrying one of them, of any kind,
     # target, direction or strength: citing the AI-statement page weakly must not let that page
     # corroborate itself (M3-10 audit).
+    # A held ORIGIN_AI (NEAR_LIMIT_HOLD, M4-14) excludes its origin as ORIGIN_AI would.
     carriers_anywhere = [
-        e for e in view.evidence if view.shown_tags_of(e) & frozenset(_AI_CORROBORATED_TAGS)
+        e
+        for e in view.evidence
+        if view.shown_tags_of(e) & frozenset((*_AI_CORROBORATED_TAGS, GateTag.NEAR_LIMIT_HOLD))
     ]
     weak_origins = {view.canon.get(e.origin, e.origin) for e in carriers_anywhere}
     others = [

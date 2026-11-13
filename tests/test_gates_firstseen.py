@@ -404,7 +404,8 @@ def test_a_flagged_edited_variant_gives_no_local_edit(run: RunDir) -> None:
         candidate("M1", "edited", "2015-01-01T00:00:00Z", near_threshold=True),
         candidate("M2", "recompressed", "2016-01-01T00:00:00Z"),
     )
-    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
+    # M4-14, 2026-11-13: no LOCAL_EDIT, but the withheld conflict tag shows as a hold.
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == {C.NEAR_LIMIT_HOLD}
 
 
 def test_a_flagged_earlier_copy_still_withholds_local_edit(run: RunDir) -> None:
@@ -412,7 +413,8 @@ def test_a_flagged_earlier_copy_still_withholds_local_edit(run: RunDir) -> None:
         candidate("M1", "edited", "2015-01-01T00:00:00Z"),
         candidate("M2", "crop", "2014-01-01T00:00:00Z", near_threshold=True),
     )
-    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
+    # Withheld by a flagged row: the conflict check still sees it (NEAR_LIMIT_HOLD).
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == {C.NEAR_LIMIT_HOLD}
 
 
 @pytest.mark.parametrize("fields", [{"attributions": [CREDIT]}, {"ai_statements": [AI_TEXT]}])
@@ -421,7 +423,9 @@ def test_a_flagged_earliest_copy_gives_no_origin_tag(run: RunDir, fields: dict[s
         candidate("M1", "recompressed", "2020-01-01T00:00:00Z", near_threshold=True, **fields),
         top=earliest(near_threshold=True, **fields),
     )
-    assert tags_at(run, rec, "/result/earliest") == frozenset()
+    # A credit gives nothing; an AI statement withheld by the flag shows as a hold (2026-11-13).
+    held = {C.NEAR_LIMIT_HOLD} if fields.get("ai_statements") else set()
+    assert tags_at(run, rec, "/result/earliest") == held
 
 
 def test_records_written_before_the_flag_read_as_unflagged(run: RunDir) -> None:

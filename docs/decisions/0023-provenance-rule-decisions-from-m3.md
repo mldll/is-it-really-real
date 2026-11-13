@@ -267,6 +267,13 @@ decided on 2026-11-12, and M4-14's measurements refined two points.
    unavailable one withholds `LOCAL_EDIT` and `ORIGIN_TRACED`, and a cited timeline showing it
    before a time claim withholds `AUTHENTIC` (section 3.8). Cost: a picture the tone map nearly
    matched but that is another photo can withhold a correct tag.
+   A flagged row never lifts a conflict (maintainer, 2026-11-13, after the evidence-auditor
+   showed it withholding `ORIGIN_AI` or `LOCAL_EDIT` against `C2PA_CAPTURE`): where it is the
+   reason one of them may be withheld, the item shows `NEAR_LIMIT_HOLD`, which the conflict
+   check reads as that tag and which never corroborates an AI declaration; it decides no
+   verdict and satisfies no gate. The hold is deliberately broad (any flagged row in the
+   record, at an `edited` candidate, or at the earliest copy when a candidate carries an AI
+   statement): a second audit found that "what if" readings of one build miss cases.
 2. **The monotone tone curve stays a measurement switch (section 4.1, B-134 (b)).** The
    maintainer adopted it on the M4-06 numbers (two fact-check copies recovered, no look-alike
    passing), conditional on the B-106 rule above and on look-alike tests. M4-14 found, before

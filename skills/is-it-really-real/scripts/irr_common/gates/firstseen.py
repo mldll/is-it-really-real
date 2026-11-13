@@ -215,6 +215,22 @@ def _check_earliest(result: FirstseenResult) -> None:
         raise ValueError("the earliest copy does not match the record's candidates")
 
 
+def _held(result: FirstseenResult, candidate: TimelineCandidate | None) -> bool:
+    """Whether this item shows `NEAR_LIMIT_HOLD` (maintainer, 2026-11-13): the record has a
+    flagged row and the item is where a withheld conflict tag would be, an `edited` candidate
+    (`LOCAL_EDIT`) or the earliest copy of a record with an AI statement on any candidate
+    (`ORIGIN_AI`). Deliberately broad: which rows another OpenCV build would class as copies, and
+    which of them would then be the earliest or an earlier copy, cannot be told from one build
+    (the evidence-auditor found cases two "what if" readings missed). The conflict check reads
+    the hold like the withheld tag, and the AI-generated check does not let its origin
+    corroborate, so a flagged row never makes a verdict easier to reach."""
+    if not any(c.near_threshold for c in result.candidates):
+        return False
+    if candidate is not None:
+        return candidate.cls == "edited"
+    return any(c.ai_statements for c in result.candidates)
+
+
 def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
     """The provenance tags of one firstseen object (see the module docstring)."""
     if ctx.pointer is None or not _POINTER.fullmatch(ctx.pointer):
@@ -228,8 +244,19 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         candidate = TimelineCandidate.model_validate(thaw(ctx.target_object))
         if index >= len(result.candidates) or result.candidates[index] != candidate:
             raise ValueError(f"candidate {index} does not match the record")
-        return _candidate_tags(result, candidate, ctx.claim_value)
+        tags = _candidate_tags(result, candidate, ctx.claim_value)
+        if GateTag.LOCAL_EDIT not in tags and _held(result, candidate):
+            return tags | {GateTag.NEAR_LIMIT_HOLD}
+        return tags
     _check_earliest(result)
+    tags = _earliest_tags(result)
+    if GateTag.ORIGIN_AI not in tags and _held(result, None):
+        return tags | {GateTag.NEAR_LIMIT_HOLD}
+    return tags
+
+
+def _earliest_tags(result: FirstseenResult) -> frozenset[GateTag]:
+    """`ORIGIN_AI` or `ORIGIN_TRACED` at `/result/earliest` (see the module docstring)."""
     earliest = result.earliest
     if earliest is None or earliest.near_threshold:  # B-106, as for the candidates
         return frozenset()

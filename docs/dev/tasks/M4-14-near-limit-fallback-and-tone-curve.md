@@ -125,7 +125,8 @@ AC3 and AC4 are replaced by that measurement.
   `firstseen_model.flagged_different` and `may_be_earliest`, used by `firstseen.py` (dating, the
   earliest copy), the firstseen predicates (`LOCAL_EDIT`, B-138 a) and B-100's timeline check
   (`board_check._timeline_copies`).
-- ([ARCH], maintainer; strict xfail `test_a_flagged_different_row_does_not_lift_a_conflict_tag`)
+- (decided 2026-11-13, done in this task; formerly the strict xfail
+  `test_a_flagged_different_row_does_not_lift_a_conflict_tag`)
   Evidence-auditor on the 2026-11-13 rule: a flagged row that withholds also withholds the
   conflict tags `ORIGIN_AI` (it becomes the earliest copy before an AI-labelled one) and
   `LOCAL_EDIT` (an earlier flagged copy before an `edited` one). Both form conflict pairs with
@@ -133,6 +134,18 @@ AC3 and AC4 are replaced by that measurement.
   withheld every verdict, and `AUTHENTIC` can follow. Applies to flagged `crop` rows since M4-14
   too. Option (recommended): when a flagged row is the reason `ORIGIN_AI` or `LOCAL_EDIT` is
   withheld, the board withholds every verdict, as a conflict pair would.
+  Implemented as the gate tag `NEAR_LIMIT_HOLD` (`gates/firstseen._held`: the tag appears when
+  the flags are read as false or the flagged rows are left out), added to every conflict pair
+  of `board_rules` on the AI or edit side.
+- (decided 2026-11-13, done in this task) Second audit of the hold: (1) the two "what if"
+  readings missed cases (an AI label on the flagged row itself, two flagged rows); the hold is
+  now deliberately broad: any flagged row in the record, at an `edited` candidate without
+  `LOCAL_EDIT` or at the earliest copy without `ORIGIN_AI` when any candidate carries an AI
+  statement. (2) a held `ORIGIN_AI` let its origin corroborate `META_AI`; `board_rules`'
+  `carriers_anywhere` now counts the hold.
+- (backlog, auditor) An agent can avoid `ORIGIN_AI`, `LOCAL_EDIT` and the hold by not citing
+  `/result/earliest` or the edited candidate (tags exist at cited pointers only; older than
+  M4-14). Closing it needs a board rule over every timeline of the run, as B-100 does.
 - (backlog, reviewer) The envelope records that a row is flagged, not why (a margin or the tone
   map): writing `fallback` and `tone_near` out would help audits.
 - (fixed in this task, audit) `_check_earliest` now compares `near_threshold`; a hash class keeps
