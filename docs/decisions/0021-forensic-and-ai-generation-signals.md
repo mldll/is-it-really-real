@@ -9,6 +9,8 @@
   only; its local reading, JPEG ghosts, is switched off (see "Amendment of 2026-11-09" below)
 - Amended: maintainer, 2026-11-12 (M4-06 results): section 5, the `noise` estimator and its
   threshold (see "Amendment (2026-11-13, M4-15)" below)
+- Amended: maintainer, 2026-11-12 (M4-06 results): sections 4-6, the other thresholds measured
+  and kept (see "Amendment (2026-11-12, M4-06)" below)
 - Date: 2026-11-06
 - Task: M4-00 (implemented by M4-01 to M4-05 and M4-07)
 - Stand: ADR-0004 (gated verdicts), ADR-0007 (gate items), ADR-0011 (declared families and
@@ -140,8 +142,9 @@ whole-picture statistics, at most 10 **ranked regions** (bounding box in subject
 area fraction) and a map or mask PNG next to the envelope (`jpeg_dq` has neither since the
 amendment of 2026-11-09 below). No result field says "manipulated",
 "fake" or "AI". `--help` and the stdout summary say what a high score does not mean. Thresholds
-that select regions are provisional, written in the task specs with their rationale, and
-measured in M4-06.
+that select regions were provisional, written in the task specs with their rationale (archived
+at milestone close: `git show 54f5813:docs/dev/tasks/`), and measured in M4-06 (amendments
+below; `docs/VALIDATION.md`).
 
 ### 5. Methods (M4-01 to M4-03)
 
@@ -150,7 +153,7 @@ measured in M4-06.
 | `ela` | JPEG subject files | difference to one re-save at a fixed quality, per 16 px block, robust z-score against the picture | edges, text, saturated areas; uniform on pictures re-saved many times |
 | `noise` | every picture, also keyframes | local noise level of a high-pass residual on low-gradient pixels, per 32 px block, robust z-score of its logarithm | exposure and focus changes, denoised or smooth areas (sky) |
 | `jpeg-dq` | JPEG subject files with a luminance quantisation table | periodicity of the quantised DCT coefficient histograms (double compression with a different first quality); no regions. The local reading, JPEG ghosts (Farid 2009), is switched off (amendment of 2026-11-09) | every re-shared photo (it points at no area); misses a second save at a lower quality and resized copies, so "not periodic" does not mean saved once |
-| `copy-move` | every picture, also keyframes | SIFT keypoints matched within the picture (g2NN, Amerini et al. 2011), clustered by RANSAC affine transforms, verified by correlation | repeated objects and textures, symmetric scenes; misses textureless clones |
+| `copy-move` | every picture, also keyframes | SIFT keypoints matched within the picture (g2NN, Amerini et al. 2011), clustered by RANSAC similarity transforms (`estimateAffinePartial2D`), verified by correlation | repeated objects and textures, symmetric scenes; misses textureless clones |
 
 A video subject is analysed through its keyframes with `noise` and `copy-move`; `ela` and
 `jpeg-dq` are `not_applicable` there (keyframes are decoded frames stored as PNG).
@@ -253,6 +256,20 @@ quality and 1 of 16 resized copies.
 (sections 2-3); it says only that the file was compressed at least twice. Ghost regions come
 back only through I-016, if M4-06 measures a tolerable false-region rate on the maintainer's
 real set; until then copy-move, ELA and noise are the methods that point at areas.
+
+### Amendment (2026-11-12, M4-06): the other thresholds measured and kept
+
+M4-06 measured every method on the maintainer's real set (43 camera originals, 46 re-shares,
+15 edited files, 45 AI files, 6 videos; `docs/VALIDATION.md`, M4). The maintainer kept: `ela`
+`z_min` 6 (a region on 1 of 43 originals); `copy_move` at 8 inliers (a verified pair on 3 of 43
+originals, all repeated real patterns); `jpeg_dq` `periodic` at 0.15 (5 of 43 originals; three
+iPhone 6 photos and a OnePlus 3 photo score 0.165-0.21; most re-shares, as expected of detector evidence);
+the watermark limits 2, 2 and 4 bit errors (no match on 104 real pictures and 72 keyframes, the
+closest 16 of 48 bits; every output carrying a payload decoded with 0 errors). The copy-move
+gate (I-011, 0 % of originals first at 32 inliers, where most clone edits are lost) and JPEG
+ghost regions (I-016, false regions on 11 of 12 social re-shares) stay parked. With this
+amendment and the one below, the thresholds of sections 4 to 6 are measured, not provisional
+(the SD v1 limit on real files only: no SD v1 reference output was in the set).
 
 ### Amendment (2026-11-13, M4-15): the noise estimator and its threshold
 

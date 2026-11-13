@@ -122,7 +122,7 @@ method, edit boxes under top regions, a threshold sweep that recomputes ELA and 
 watermark bit-error margins and a cross-platform comparison (M4-06; reusable for later
 calibration). `tests/test_forensics_rates.py` checks its counting rules on hand-written records,
 the tables and sweep on a real `forensics.py` run (the sweep reproduces the recorded regions at
-the provisional thresholds), and its C2PA reader on a signed file. Nothing in `skills/` imports
+the thresholds in use), and its C2PA reader on a signed file. Nothing in `skills/` imports
 either.
 `tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
 other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a

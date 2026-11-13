@@ -9,8 +9,8 @@ Both methods compare blocks of one picture with the rest of the same picture by 
 z-score (median and MAD of the picture's blocks), and `ranked_regions` turns the blocks beyond
 a threshold into ranked regions. A region says that a block statistic stands out there, not
 why: edges, text and saturated areas raise ELA; exposure, focus, denoising and smooth areas
-(sky) change the noise level of genuine photos. Thresholds are provisional (ADR-0021
-section 4, measured in M4-06).
+(sky) change the noise level of genuine photos. Thresholds were measured on real photos in M4-06
+(ADR-0021, amendments of 2026-11-12 and 2026-11-13): unedited photos still get regions.
 
 Summary keys (rounded by the caller):
 
@@ -55,7 +55,7 @@ MAD_SCALE = 1.4826  # MAD -> standard deviation of a normal distribution
 MEAN_ABS_SCALE = math.sqrt(math.pi / 2)  # mean |x| -> standard deviation of a normal distribution
 MAX_PIXELS = 40_000_000  # ELA above this is not applicable; noise runs on a reduced copy
 
-# ELA (M4-01 spec; provisional, M4-06).
+# ELA (M4-01 spec; kept after M4-06: a region on 1 of 43 real originals).
 ELA_QUALITY = 90
 ELA_SUBSAMPLING = 2  # Pillow's code for 4:2:0
 ELA_BLOCK = 16
@@ -64,7 +64,7 @@ ELA_MIN_BLOCKS = 4
 ELA_MAD_FLOOR = 0.5  # added to 1.4826 * MAD in the z denominator (grey levels)
 ELA_MAP_Z = 12.0  # map: clip(z, 0, 12) * 255 / 12
 
-# Noise residual (M4-01 spec; provisional, M4-06).
+# Noise residual (M4-01 spec; estimator and threshold from M4-15).
 NOISE_BLOCK = 32
 NOISE_Z_MIN = 6.0  # M4-15: 4 of 43 M4-06 originals (was 3.0)
 NOISE_MIN_BLOCKS = 4
@@ -398,7 +398,10 @@ def _full_size(region: RegionBox, reduced: tuple[int, int], full: tuple[int, int
 DQ_POSITIONS = 15  # the first 15 AC positions in zigzag order
 DQ_MAX_VALUE = 32  # histogram of |d| for d = 0..32
 DQ_MIN_NONZERO = 1000  # blocks with a non-zero value a position needs to be defined
-DQ_PERIODIC = 0.15  # `periodic` when the median score reaches this (provisional)
+# `periodic` when the median score reaches this; kept after M4-06: 5 of 43 real originals (three
+# iPhone 6 photos and a OnePlus 3 photo score 0.165-0.21), so such a photo can be `periodic`
+# when saved once.
+DQ_PERIODIC = 0.15
 # The local reading of the M4-02 spec (JPEG ghosts) is switched off (ADR-0021 as amended on
 # 2026-11-09): on real photos it marked areas of most untouched pictures and found a pasted area
 # in about half of the cases it is meant for. Its candidate redesign is parked as
@@ -601,7 +604,9 @@ def g2nn(neighbours: list[tuple[float, int]]) -> list[int]:
     """The generalised 2NN test (Amerini et al. 2011) on one keypoint's other neighbours,
     sorted by distance: walk `d_1 <= d_2 <= ...` and keep neighbour i while
     `d_i < CM_RATIO * d_(i+1)`; stop at the first ratio that fails (0 / 0 included). The last
-    neighbour has no next distance and is never kept."""
+    neighbour has no next distance and is never kept. So an area stamped twice or more (three
+    or more similar instances, `d_1 ~ d_2`) gives no neighbour at all: only a single copy of an
+    area is found (M4-03)."""
     kept: list[int] = []
     for (distance, index), (following, _) in itertools.pairwise(neighbours):
         if not distance < CM_RATIO * following:

@@ -1,4 +1,5 @@
-"""Turn M4-06 runs into the runbook's results tables (docs/dev/tasks/M4-06-*.md; M4-06).
+"""Turn labelled forensics runs into results tables (written for M4-06: the runbook is archived
+at `git show 54f5813:docs/dev/validation/`, its results are in `docs/VALIDATION.md`, M4).
 
 Usage (from the repository root):
     uv run python scripts/dev/forensics_rates.py tables INDEX [INDEX ...] [--out FILE.md]
@@ -40,7 +41,7 @@ directory: one row per input file with its group (`original`, `reshared`, `edite
 
 A developer measurement aid: nothing in `skills/` imports it, it writes nothing into runs, and
 its output is not evidence. Regions on real photos are false positives only in the sense of
-the provisional thresholds: a region is a place to look at (ADR-0021 section 4).
+the thresholds in use: a region is a place to look at (ADR-0021 section 4).
 """
 
 import argparse
@@ -547,7 +548,7 @@ def provenance(rows: Sequence[Row]) -> list[str]:
 
 def tables(rows: Sequence[Row]) -> list[str]:
     sections = [
-        ("1. Files with at least one region (provisional thresholds)", method_rates(rows)),
+        ("1. Files with at least one region (thresholds in use)", method_rates(rows)),
         ("1. Noise regions on pictures with log_mad 0 (M4-01 follow-up)", noise_quantised(rows)),
         ("1. Edited files: an edit box under a top-3 region", edited_hits(rows)),
         ("2. jpeg_dq periodic", dq_rates(rows)),

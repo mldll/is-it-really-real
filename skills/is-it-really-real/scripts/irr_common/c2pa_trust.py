@@ -70,7 +70,8 @@ class _SourceTypeTable:
 
 @cache
 def _table(path: str, mtime_ns: int, size: int) -> _SourceTypeTable:
-    """The parsed source-type table at `path`, read once per modification time and size."""
+    """The parsed source-type table at `path`, read once per modification time and size (a
+    rewrite that keeps both is not seen within one process; CLI processes are short-lived)."""
     file = Path(path)
     try:
         raw = file.read_bytes()
