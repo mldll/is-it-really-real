@@ -57,7 +57,11 @@ agent cannot hide a conflict by not citing a pointer (B-183). Both only refuse o
 6. Only the latest ledger line of each firstseen output counts: a superseded record in the run
    lowers nothing. A latest record that is not a traced output (untraced, another run's copy)
    counts too, since it can only lower; its tags are evaluated with no target claim value
-   (`claim_value=None`), as the conflict check needs no claim. A latest record that does not validate is a predicate error (step 0).
+   (`claim_value=None`, target `H:authentic`), as the conflict check needs no claim. A latest
+   ledger line of `irr.firstseen/1` whose file is missing, holds other bytes than the ledger
+   records, or is reached through a link is a predicate error (8.3 step 0, `UNVERIFIED`) with a
+   note naming the file, as 8.0 treats unreadable fetch outputs: deleting or editing an uncited
+   timeline never removes a conflict. A latest record that does not validate is a predicate error (step 0).
 7. The uncited tags never raise a verdict and never satisfy a gate (property test over generated
    boards: adding an uncited timeline never moves a verdict from `CONFLICT`/`UNVERIFIED` to a
    stronger one).

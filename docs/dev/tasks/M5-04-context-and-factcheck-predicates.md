@@ -54,28 +54,34 @@ cited file and the target claim's value, never taken from a stored flag. Neither
    `elevation`, `extreme_deg` and `mismatch` are not read), the rule at `<k>` is a mismatch under
    ADR-0026 section 2 (`direct-sunlight` at or below -2.0, `night-sky` at or above +10.0).
 
-Item rule (M5-02's, extended): a `computed` item citing `irr.context/1` at a pointer that gives no
-`CONTEXT_CONTRA` for its target is refused at add time (exit 2, `CONTEXT_RULE`: "the sun check
+Item rule (M5-02's, extended): the rule reads the item's evaluated gate tags (the board's
+`evaluate_gates` for the item, whose `GateContext` holds the target and its value); a
+`computed` item citing `irr.context/1` at a pointer that gives no `CONTEXT_CONTRA` for its
+target is refused at add time (exit 2, `CONTEXT_RULE`: "the sun check
 shows no mismatch at <pointer> for <claim>") and reported by `check`.
 
-`FACTCHECK_MATCH` (source `irr.match/1`, pointer `/result/candidates/<i>`): given when all hold:
+`FACTCHECK_MATCH` (source `irr.match/1`, pointer `/result/candidates/<i>`): given when the row
+qualifies and one review R of the page meets every review condition:
 
-1. the row's class is a `NEAR_DUP` class and `near_threshold` is false, and the row carries
-   `page_claim_reviews` (so its basis is `listed` or `engine`);
-2. the row's picture is the review's own picture: its image URL (requested or final), compared
-   with `firstseen_model.tie_url`, equals an `image_urls` entry of a review, or, when no review
-   names an image, a `page_lead_image_urls` entry;
-3. a review of the page has a rating (`rating_alternate_name`, else `rating_name`) that
-   `classify_rating` places in `false_context`, and no review of the page falls in an excluding
-   class (a page carrying "False" and "Mixture" gives no tag);
-4. `factcheck_rules.publisher_for(page_final_url)` names a listed publisher, and that review's
-   `url` is on the same publisher domain (a review without `url` gives no tag); an archived copy
-   of a review page (a web archive's URL) gives no tag, since its final URL is the archive's;
-5. the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` equal the
-   installed files' hashes (else no tag, as for the source-type table).
+- Row: its class is a `NEAR_DUP` class, `near_threshold` is false, and it carries
+  `page_claim_reviews` (so its basis is `listed` or `engine`); the record's
+  `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` equal the installed files'
+  hashes (else no tag, as for the source-type table); no review of the page falls in an excluding
+  class (a page carrying "False" and "Mixture" gives no tag).
+- R's picture: the row's image URL (requested or final), compared with `firstseen_model.tie_url`,
+  is in R's `image_urls`, or, when R names no image, in `page_lead_image_urls`.
+- R's rating (`rating_alternate_name`, else `rating_name`): `classify_rating` gives
+  `false_context`.
+- R's publisher: `factcheck_rules.publisher_for(page_final_url)` names a listed publisher, and R's
+  `url` is on that publisher's domain (a review without `url` does not qualify; an archived copy
+  of a review page never qualifies, since its final URL is the archive's).
 
-The claim-kind limit (time, place, event) is applied by 8.2, not the predicate (I9: the predicate
-does not see a claim's kind).
+When several reviews qualify, the first in page order supplies the note's `claim_reviewed` and
+rating.
+
+The claim-kind limit (time, place, event) is applied by 8.2, not the predicate (the predicate does
+not see a claim's kind). I9's wording becomes "the target and its value": `CONTEXT_CONTRA`
+depends on which of the record's claims the target is.
 
 Verdict notes (all external or agent-chosen text cleaned and bounded):
 `FACTCHECK_MATCH: <publisher> rates "<claim_reviewed, at most 200 characters>" as "<rating, at
@@ -100,6 +106,9 @@ crop <path, at most 120 characters> shows <observation>`.
    `OUT_OF_CONTEXT`; the note shows the review's `claim_reviewed`.
 6. The same page with the subject only as a second picture (not the lead, not named by the
    ClaimReview): no tag. A row with basis `same_domain`: no `page_claim_reviews`, no tag.
+   Two reviews on one page, A rated "False" naming no image and B unclassified naming the
+   row's picture: no tag (B names the picture but is not false-context; A names no image and
+   the row's picture is not the lead).
 7. M3-08 C3 shape (the recorded Snopes page, "Mixture"): no tag. "False: AI-generated image": no
    tag. "This is not an old photo": no tag. A listed publisher's page whose review URL is on
    another domain, a review without `url`, an archived copy of a review page, an unlisted domain
@@ -120,8 +129,8 @@ any keyed service (none is needed).
 
 ## Decisions
 
-- Condition 3 refuses the tag when any review of the page falls in an excluding class, which is
-  stricter than ADR-0026 section 6 states (one review): a page that rates the picture both ways is
+- The row condition refuses the tag when any review of the page falls in an excluding class,
+  which is stricter than ADR-0026 section 6 states (one review): a page that rates the picture both ways is
   not a clear verdict (M5-00 review).
 
 ## Outcome

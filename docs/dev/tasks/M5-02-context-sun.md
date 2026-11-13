@@ -31,7 +31,9 @@ network, no model.
   items of family `sun`, direction `contradicts`, target the record's time or place claim
   (`CONTEXT_RULE` otherwise); `irr.context/1` is not quotable (`read` items refused, EVIDENCE-RULES
   section 4's list and I13), so no item can cite a sun record in any other way while M5-04's
-  predicate is missing. M5-04 adds the predicate and the refusal where no mismatch holds.
+  predicate is missing. Until M5-04 recomputes, the rule also refuses a `computed` item at a rule
+  whose stored `mismatch` is false. M5-04 adds the predicate and replaces that refusal by the
+  recomputed one.
 - Dev dependency `astral` (Apache-2.0) for a parity test only (`uv add --group dev astral`).
 - Docs: `docs/ARCHITECTURE.md` (inventory, `context/sun-<sha8>.json`), `docs/DATA-SOURCES.md`
   (the NOAA equations replace "astral or equivalent"; astral as test-only).
@@ -117,6 +119,13 @@ context.py sun --run RUN --time C<n> --place C<m> --shows WORD [--shows WORD ...
    timestamp); no network call is made (the test forbids sockets).
 9. Board: `irr.context/1` declares origin `subject` and the computed family `sun` (repository
    test covers the schema); no tag yet.
+
+10. Board, at add time and by `check`: a `computed` item of family `sun` contradicting the
+    record's time claim, or its place claim, at a rule with a stored mismatch, is accepted and
+    the record is a traced output of the run (its inputs list the subject files and the crop); a
+    supporting item, another target, another family, or a rule whose stored `mismatch` is false
+    is refused as `CONTEXT_RULE`; `read`, `observed` and `inferred` items citing the record are
+    refused.
 
 ## Out of scope
 

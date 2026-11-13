@@ -26,8 +26,9 @@ gate tag. It is the first subcommand of `context.py`; M5-02 adds `sun`.
 - Board declarations in `irr_common/gates/context.py`: `irr.weather/1` origin
   `domain:open-meteo.com`, detector family `weather` (detector-only schema). A new per-schema
   item-rule hook in `irr_common/board_gates.py`, `register_item_rule(schema, rule)`, where `rule`
-  receives the item (kind, family, target, direction, pointer) and the parsed cited record and
-  returns None or a refusal message; `board_evidence` runs it at add time and in `check` after the
+  receives the item (kind, family, target, direction, pointer), its `GateContext` (the parsed
+  cited record, the pointer, the target and the target claim's value) and the item's evaluated
+  gate tags, and returns None or a refusal message; `board_evidence` runs it at add time and in `check` after the
   detector rules, reporting code `CONTEXT_RULE` (new in EVIDENCE-RULES section 9). The weather
   rule: direction `contradicts`, target the record's time or place claim (`claims.time`,
   `claims.place`); anything else is `CONTEXT_RULE`. M5-02 and M5-04 reuse the hook.
@@ -85,6 +86,9 @@ context.py weather --run RUN --time C<n> --place C<m> [--offline] [--out PATH]
 - Stdout summary: the claimed interval, the grid point, precipitation, snow, cloud cover and
   temperature range in the interval, and the line "Reanalysis values for a 9-25 km grid cell:
   they can miss local showers, hail, floods from upstream and fog; they never decide a verdict."
+- Recording the fixtures live: Open-Meteo's free service may answer "Daily API request limit
+  exceeded" from a shared cloud address (seen once in M5-00); retry once after a minute, and
+  record only successful answers plus one recorded refusal for the exit-3 test.
 - Exit codes per `docs/SCRIPT-CONTRACT.md`: 2 input errors, 3 service unavailable or refused
   (including 429), 4 output path errors.
 

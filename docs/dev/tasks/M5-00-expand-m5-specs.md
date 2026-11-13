@@ -57,8 +57,9 @@ Asked the same way (Q1-Q7), every item as recommended; recorded in ADR-0026 (`ac
   are information (I-018, I-019).
 - Q3: context checks only contradict.
 - Q4: a sun mismatch contradicts the time or the place claim of the check.
-- Q5: Open-Meteo free service, optional subscription key, the CC BY credit in the report, the
-  place rounded to 0.1 degrees, no opt-in flag.
+- Q5: Open-Meteo free service, optional subscription key (superseded by the amendment below: no
+  subscription path), the CC BY credit in the report, the place rounded to 0.1 degrees, no
+  opt-in flag.
 - Q6: `FACTCHECK_MATCH` needs the review page to show the picture (a `NEAR_DUP` row not near a
   limit), the page's own ClaimReview rating in `false_context` and no excluding class, a listed
   IFCN publisher, a claim target.

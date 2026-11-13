@@ -129,7 +129,7 @@ the items targeted at their milestone.
 Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, or "any">`
 
 - [ ] B-003 (M0-03) `envelope.load_json` (was `_load_json`): add a size limit (recursion and digit-limit errors exit 2 since M1-01) - by: any
-- [x] B-007 (M0-04) Extend `SECRET_PARAMS` (and header redaction) for each data source's key names, starting with the Fact Check Tools API key - by: M5-00 (placed in M5-03: the Fact Check Tools key goes in `key`, already in `SECRET_PARAMS`, with a redaction test; Open-Meteo's `apikey` in M5-01)
+- [x] B-007 (M0-04) Extend `SECRET_PARAMS` (and header redaction) for each data source's key names, starting with the Fact Check Tools API key - by: M5-00 (placed in M5-03: the key is sent in the `X-goog-api-key` header and never in a URL, envelope, log or cache key; `SECRET_PARAMS` still redacts `key`; no Open-Meteo key, ADR-0026 amendment, I-020)
 - [ ] B-008 (M0-06) `doctor.py`: probe answers refused by policy (oversized body, refused redirect) show as "unreachable"; reword as "answered, refused by policy" - by: any
 - [ ] B-010 (M0-07) `check_inline_deps.py`: recognise namespace packages in the scripts directory if one is ever added - by: any
 - [ ] B-017 (ADR-0008) `SKILL.md` tells the agent to turn the claimed context into time, place and event claims before asking for a verdict (without one, `AUTHENTIC` is impossible), and that an item of strength 1 is neither a gate nor an independent origin - by: M6-01

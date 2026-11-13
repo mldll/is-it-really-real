@@ -11,7 +11,7 @@
 
 ## Context
 
-The evidence audits of M4 (M4-05, M4-07, M4-11, M4-14) left eight rule questions, seven of them
+The evidence audits of M4 (M4-05, M4-07, M4-11, M4-14) left eight rule questions, six of them
 strict xfails in `tests/adversarial/` (`test_board_m4_07_attacks.py`,
 `test_board_m4_11_attacks.py`). In each, an agent that is wrong, or steered by text on a page it
 fetched, reaches a verdict the rules are meant to forbid. The board has to hold in that case.
@@ -52,7 +52,8 @@ gain).
 
 ### 3. One echo rule for search words (B-159, B-160)
 
-A `read` quote is refused (`READ_NOT_FETCHED`, "part of the URL that was requested") when, after
+In addition to the rule of ADR-0023 section 1.2 (B-089), which stays, a `read` quote is refused
+(`READ_NOT_FETCHED`, "part of the URL that was requested") when, after
 the quote normalisation (`textnorm.normalize_text`), it shares a run of **4 or more consecutive
 words** with any of these parts, decoded, of **any URL the fetch passed through** (the requested
 URL, every redirect hop, the final URL):
@@ -158,7 +159,7 @@ Rejected: only cited records (the agent escapes by not citing the record).
 
 ## Consequences
 
-- Seven strict xfails become acceptance tests of M5-05 and M5-06 and must pass;
+- Six strict xfails become acceptance tests of M5-05 and M5-06 and must pass;
   `docs/EVIDENCE-RULES.md` sections 4, 5, 7 and 8 change (their PRs wait for the maintainer).
 - `irr.fetch/1` gains the redirect chain (additive); older records are read as before.
 - Boards written before these tasks can fail `check` (`DETECTOR_TARGET`, `MERGE_UNSUPPORTED`,

@@ -30,10 +30,14 @@ and the rating classes (several languages), serve M5-04's predicate.
   recorded answer):
   - source: the IFCN signatories API (`/api/organization/signatories`, the URL the signatories
     page's script names; `docs/dev/DEV-SETUP.md`); statuses `Verified Signatory` and
-    `In Renewal` only;
+    `In Renewal` only; the script's test fixture is a trimmed answer that keeps only the fields
+    the script reads, with every person's name replaced by a placeholder (`Person 1`, ...) and
+    assessor objects and ids dropped (a test checks every `organization_owner.name` in the
+    fixture is a placeholder);
   - per publisher: `name`, `status`, `domains` (registrable domains), `languages`; **no personal
     names** (the answer's `organization_owner.name`, assessor names and ids are dropped);
-  - `domains` come from `organization_owner.website` (its registrable domain), plus the curated
+  - `domains` come from `organization_owner.website` (its registrable domain; a value without a
+    scheme, such as `www.efectococuyo.com`, is read as `https://`, case-folded), plus the curated
     map `scripts/dev/factchecker-review-domains.json` for publishers whose reviews appear on
     another domain than the IFCN website, each entry with a review URL that shows it: at least
     Reuters (IFCN website `reutersagency.com`, reviews on `reuters.com`) and AP Fact Check
@@ -43,7 +47,10 @@ and the rating classes (several languages), serve M5-04's predicate.
     or one of `blogspot.com`, `wordpress.com`, `medium.com`, `substack.com`, `github.io`,
     `facebook.com`, `instagram.com`, `x.com`, `twitter.com`, `youtube.com`, `t.me`) is kept as the
     exact host name, never as the registrable domain, so other sites on that host are not
-    "listed".
+    "listed"; a website on a social or publishing platform (`facebook.com`, `instagram.com`,
+    `x.com`, `twitter.com`, `youtube.com`, `t.me`, `medium.com`, `substack.com`) is dropped and
+    printed, since even its exact host would list the whole platform (no listed publisher used
+    one on 2026-11-13).
 - `data/factcheck-sites.json`: the publishers `links` searches, a curated subset of
   `data/factcheckers.json` covering every region (each entry must be a listed publisher; test):
   AFP Fact Check, Reuters, AP Fact Check, Full Fact, Snopes, PolitiFact, FactCheck.org, Lead
@@ -79,8 +86,10 @@ and the rating classes (several languages), serve M5-04's predicate.
     `@type` `ClaimReview` or a list containing it): `url`, `date_published`, `claim_reviewed`
     (untrusted, at most 500 characters), `rating` (`alternate_name`, `name`, `rating_value`,
     `best_rating`, `worst_rating`; untrusted, cleaned as other page text), `author` (`name`,
-    `url`; untrusted), `image_urls` (ClaimReview `image` and `itemReviewed.appearance` image
-    URLs, resolved like `<img src>`); a review without `url` is kept with `url` null;
+    `url`; untrusted), `image_urls` (from ClaimReview `image` and `itemReviewed.appearance`, each
+    a string URL, an `ImageObject` (its `contentUrl`, else `url`) or a list of these;
+    `appearance` counts only when it is an `ImageObject`; resolved like `<img src>`); a review
+    without `url` is kept with `url` null;
   - `lead_image_urls`: the page's `og:image` and `twitter:image` URLs, resolved, in that order.
 - `fetch.py --candidates` also takes an `irr.factcheck/1` output: each review URL becomes a
   page-only candidate with id `K<n>` in review order (`CandidateRef.revsearch_sha256` is the
@@ -96,11 +105,13 @@ and the rating classes (several languages), serve M5-04's predicate.
     review page each in Spanish, French, German, Portuguese and Ukrainian with the seed ratings,
     and a Reuters page on `reuters.com` (review-domain map); M5-07 records real pages of other
     publishers and adds their rating strings;
-  - API answers written from the discovery document's schema, marked as written, plus the 403
-    answer to a call without a key and the 400 `API_KEY_INVALID` answer to a dummy key (both
-    keyless). This task makes no call with a real key, even if the environment holds one
-    (`CLAUDE.md` rule 5, `docs/dev/WORKFLOW.md`, "API keys"): live API tests are marked `live`, and
-    M5-07 records real answers.
+  - API answers written from the discovery document's schema, and the 403 ("Method doesn't allow
+    unregistered callers") and 400 (`API_KEY_INVALID`) error answers written from the error
+    format observed in M5-00, all marked as written. This task makes **no request to
+    `factchecktools.googleapis.com`** at all: a key saved as a network secret is injected into
+    every request to that host, so even a "keyless" call could carry the maintainer's key
+    (`CLAUDE.md` rule 5, `docs/dev/WORKFLOW.md`, "API keys"). Live API tests are marked `live`,
+    and M5-07 records real answers.
 - Docs: `docs/ARCHITECTURE.md` (inventory, `factcheck/` in the run directory, the `irr.fetch/1`
   fields), `docs/DATA-SOURCES.md` (rows verified, the upload policy paragraph: what `api` sends),
   `docs/EVIDENCE-RULES.md` section 4 (`irr.factcheck/1` is not quotable, as `irr.revsearch/1`;
@@ -123,10 +134,12 @@ factcheck.py api   --run RUN (--query TEXT | --image-url URL) [--language CODE] 
 - `api`: the key only from `IRR_FACTCHECK_API_KEY` (never an argument; missing: exit 3 with the
   hint to use `links`), sent in the `X-goog-api-key` header (accepted by the API: a test call on
   2026-11-13 gave the same `API_KEY_INVALID` answer as the `key` parameter; a header keeps the key
-  out of URLs, logs and cache keys, and lets a cloud session's stored credential be injected);
-  `GET https://factchecktools.googleapis.com/v1alpha1/claims:search` or `claims:imageSearch` with
-  `languageCode`, `maxAgeDays`, `pageSize` (`--limit`, default 20, at most 50, following
-  `nextPageToken`). 403 and 400 `API_KEY_INVALID`: exit 3 "refused the key"; 429: exit 3.
+  out of URLs, logs and cache keys); `GET
+  https://factchecktools.googleapis.com/v1alpha1/claims:search` with `query`, `languageCode`,
+  `maxAgeDays`, `pageSize`, or `claims:imageSearch` with `imageUri`, `languageCode`, `pageSize`
+  (the discovery document lists no `maxAgeDays` for image search: `--max-age-days` with
+  `--image-url` is exit 2); `pageSize` is `--limit` (default 20, at most 50), following
+  `nextPageToken`. 403 and 400 `API_KEY_INVALID`: exit 3 "refused the key"; 429: exit 3.
 - `--image-url` (privacy, ADR-0026 section 7): only the image URL (requested or final) of a
   `NEAR_DUP`-class row, not near a limit, of a recorded `irr.match/1` output of this run, whose
   picture an engine found (row basis `engine`) or a fetched page lists (basis `listed`). Any
