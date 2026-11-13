@@ -52,6 +52,7 @@ from irr_common.jpegfp import ZIGZAG
 _cv: Any = cv2  # OpenCV's stubs type results loosely; results are converted where used
 
 MAD_SCALE = 1.4826  # MAD -> standard deviation of a normal distribution
+MEAN_ABS_SCALE = math.sqrt(math.pi / 2)  # mean |x| -> standard deviation of a normal distribution
 MAX_PIXELS = 40_000_000  # ELA above this is not applicable; noise runs on a reduced copy
 
 # ELA (M4-01 spec; provisional, M4-06).
@@ -65,7 +66,7 @@ ELA_MAP_Z = 12.0  # map: clip(z, 0, 12) * 255 / 12
 
 # Noise residual (M4-01 spec; provisional, M4-06).
 NOISE_BLOCK = 32
-NOISE_Z_MIN = 3.0
+NOISE_Z_MIN = 6.0  # M4-15: 4 of 43 M4-06 originals (was 3.0)
 NOISE_MIN_BLOCKS = 4
 NOISE_MEDIAN_KERNEL = 3
 NOISE_BLUR_SIGMA = 2.0  # the gradient is taken on a blurred copy, so it follows the scene
@@ -281,10 +282,14 @@ def reduce_to(rgb: Bytes8, max_pixels: int) -> tuple[Bytes8, float]:
 
 
 def noise_sigmas(grey: Bytes8, block: int = NOISE_BLOCK) -> tuple[Floats, NDArray[np.bool_]]:
-    """Per `block` px block: the noise sigma (1.4826 * median |L - median3(L)|, floored at
-    0.25) over its low-gradient unclipped pixels, and whether the block is defined (at least
+    """Per `block` px block: the noise sigma (sqrt(pi / 2) * mean |L - median3(L)|, floored
+    at 0.25) over its low-gradient unclipped pixels, and whether the block is defined (at least
     256 such pixels). Low-gradient: the Sobel magnitude of a Gaussian-blurred copy (sigma 2) at
-    most the median of that magnitude within the block. Partial edge blocks are left out."""
+    most the median of that magnitude within the block. Partial edge blocks are left out.
+    The mean, not the median, of the integer residual: a median moves in steps of 0.5, so most
+    blocks of a phone photo shared one sigma, the spread of ln sigma was 0 and one step scored
+    |z| 8 to 36 (M4-06: regions on 36 of 43 camera originals; ADR-0021 section 5 as amended on
+    2026-11-13)."""
     height, width = grey.shape
     rows, cols = height // block, width // block
     sigmas = np.zeros((rows, cols), dtype=np.float64)
@@ -320,12 +325,12 @@ def noise_sigmas(grey: Bytes8, block: int = NOISE_BLOCK) -> tuple[Floats, NDArra
         masked = np.where(keep, res, np.nan)
         with warnings.catch_warnings():  # an undefined block may have no kept pixel
             warnings.simplefilter("ignore", RuntimeWarning)
-            med = np.nanmedian(masked, axis=2)
+            mean = np.nanmean(masked, axis=2)
         ok = counts >= NOISE_MIN_PIXELS
         first = top // block
         defined[first : first + n] = ok
         sigmas[first : first + n] = np.where(
-            ok, np.maximum(NOISE_SIGMA_FLOOR, MAD_SCALE * np.nan_to_num(med)), 0.0
+            ok, np.maximum(NOISE_SIGMA_FLOOR, MEAN_ABS_SCALE * np.nan_to_num(mean)), 0.0
         )
     return sigmas, defined
 
@@ -333,10 +338,10 @@ def noise_sigmas(grey: Bytes8, block: int = NOISE_BLOCK) -> tuple[Floats, NDArra
 def noise(rgb: Bytes8, limit: int, max_pixels: int = MAX_PIXELS) -> Measure:
     """Noise residual of RGB pixels (ADR-0021 section 5): per 32 px block the noise sigma of
     low-gradient unclipped pixels, robust z of ln sigma against the defined blocks, regions
-    with |z| >= 3 and at least 4 blocks in both directions (`high`: noisier than the rest,
-    `low`: smoother). Above `max_pixels` it runs on an area-reduced copy (`scale` < 1) and the
-    regions are mapped back to full-size pixels. Raises TooSmallError for a picture smaller
-    than one block."""
+    with |z| >= `NOISE_Z_MIN` (6) and at least 4 blocks in both directions (`high`: noisier than
+    the rest, `low`: smoother). Above `max_pixels` it runs on an area-reduced copy (`scale` < 1)
+    and the regions are mapped back to full-size pixels. Raises TooSmallError for a picture
+    smaller than one block."""
     height, width = rgb.shape[:2]
     reduced, scale = reduce_to(rgb, max_pixels)
     r_height, r_width = reduced.shape[:2]

@@ -11,8 +11,11 @@ earlier kept frame are dropped; at most `--max-frames` are kept, spread evenly b
 frames close the gaps (ADR-0023 section 4.6): while two consecutive planned frames, or the last
 one and the end of the video, lie more than 5 s apart, a frame in the middle of the widest gap
 is added, up to `--max-frames` planned, so a pan across several scenes without a hard cut is
-sampled along its length. The kept PNGs and the `irr.keyframes/1` envelope go to
-`intake/keyframes/<sha8>/`.
+sampled along its length. Change frames follow a pan (ADR-0023 section 4.6 as amended on
+2026-11-13): small grey frames (4 per second, at most 2,000) give the view's shift from frame to
+frame, and a `change` frame is planned when the summed shift since the last planned frame
+reaches 0.7 of the frame. A `change` or `fill` frame moves to the sharpest small frame within
+0.5 s. The kept PNGs and the `irr.keyframes/1` envelope go to `intake/keyframes/<sha8>/`.
 
 ffprobe and ffmpeg only ever read the subject file itself: the container is sniffed from its
 first bytes (MP4, QuickTime, WebM), the demuxer is forced to match it and the only protocol
@@ -41,6 +44,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import irr_common
+import numpy as np
 from irr_common import envelope
 from irr_common.board_store import subject_file
 from irr_common.cli import (
@@ -68,6 +72,7 @@ from irr_common.perceptual import hamming, image_hashes
 from irr_common.rundir import RunDir
 from irr_common.tools import ToolOutputError, install_hint, run_tool
 from irr_common.untrusted import bounded_text, matches
+from numpy.typing import NDArray
 
 SCHEMA = "irr.keyframes/1"
 TOOL = "keyframes"
@@ -86,6 +91,17 @@ DEFAULT_MAX_FRAMES = 40
 DEFAULT_DEDUPE = 6
 THIN_FACTOR = 3  # pass 2 extracts at most THIN_FACTOR * max_frames frames
 MAX_GAP_S = 5.0  # ADR-0023 s4.6: fill frames until no gap between planned frames exceeds this
+# Change frames (ADR-0023 section 4.6 as amended on 2026-11-13, M4-15): a pan has no scene cut,
+# so the view's drift is followed on small grey frames sampled at MOTION_FPS (fewer for long
+# videos, at most MOTION_MAX_FRAMES); a `change` frame is planned when the view has moved by
+# CHANGE_SHIFT of the frame since the last planned frame (0.7 gave a frame in each of the five
+# scenes of the M3-08 pan video, where fill frames alone covered four, M4-06).
+MOTION_FPS = 4.0
+MOTION_MAX_FRAMES = 2000
+MOTION_SIDE = 128  # px, square: rotation and aspect ratio do not matter for the drift
+CHANGE_SHIFT = 0.7
+SHARP_WINDOW_S = 0.5  # a change or fill frame moves to the sharpest sample within this
+MOTION_MAX_OUTPUT_BYTES = MOTION_MAX_FRAMES * MOTION_SIDE * MOTION_SIDE + 1024
 # Pass 2 seeks this far before a candidate's time, so rounding of the seek position can never
 # skip the candidate frame (frames are much further apart than this).
 SEEK_MARGIN_S = 0.0005
@@ -113,7 +129,7 @@ _FRAME_FILE_RE = re.compile(r"^kf-[0-9]{4}\.png$")
 _FRAME_LINE_RE = re.compile(r"^frame:\s*\d+\s+pts:\s*(\S+)\s+pts_time:\s*(\S+)")
 _RATE_RE = re.compile(r"^([0-9]{1,12})/([0-9]{1,12})$")
 
-Reason = Literal["first", "scene", "fill"]
+Reason = Literal["first", "scene", "fill", "change"]
 
 
 @dataclass(frozen=True)
@@ -469,6 +485,131 @@ def scene_times(
     return times[:MAX_CANDIDATES], len(times) > MAX_CANDIDATES
 
 
+# --- Pass 1b: the view's drift (M4-15) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One small grey frame of the motion pass: its time, its shift from the previous sample
+    (pixels of a MOTION_SIDE square) and its sharpness (variance of the Laplacian)."""
+
+    time_s: float
+    dx: float
+    dy: float
+    sharpness: float
+
+
+def motion_fps(duration_s: float) -> float:
+    """MOTION_FPS, lowered so a long video gives at most MOTION_MAX_FRAMES samples."""
+    if duration_s <= 0:
+        return MOTION_FPS
+    return min(MOTION_FPS, MOTION_MAX_FRAMES / duration_s)
+
+
+def phase_shift(a: NDArray[np.float64], b: NDArray[np.float64]) -> tuple[float, float]:
+    """The translation (dx, dy) that best lays `b` over `a` (phase correlation with a Hann
+    window, whole pixels, wrapped to +-half the side). A translation, not a measure of whether
+    the frames show the same thing."""
+    h, w = a.shape
+    window = np.outer(np.hanning(h), np.hanning(w))
+    fa = np.fft.fft2((a - a.mean()) * window)
+    fb = np.fft.fft2((b - b.mean()) * window)
+    cross = fa * np.conj(fb)
+    cross /= np.maximum(np.abs(cross), 1e-12)
+    row, col = np.unravel_index(int(np.argmax(np.fft.ifft2(cross).real)), (h, w))
+    dy = int(row) - (h if int(row) > h // 2 else 0)
+    dx = int(col) - (w if int(col) > w // 2 else 0)
+    return float(dx), float(dy)
+
+
+def sharpness(frame: NDArray[np.float64]) -> float:
+    """Variance of the 4-neighbour Laplacian: low on a frame blurred by motion."""
+    lap = (
+        frame[1:-1, :-2] + frame[1:-1, 2:] + frame[:-2, 1:-1] + frame[2:, 1:-1]
+        - 4.0 * frame[1:-1, 1:-1]
+    )  # fmt: skip
+    return float(lap.var())
+
+
+def samples_from_frames(frames: NDArray[np.uint8], fps: float) -> list[Sample]:
+    """Samples of consecutive small grey frames taken at `fps` from the start."""
+    out: list[Sample] = []
+    previous: NDArray[np.float64] | None = None
+    for i, raw in enumerate(frames):
+        frame = raw.astype(np.float64)
+        dx, dy = (0.0, 0.0) if previous is None else phase_shift(previous, frame)
+        out.append(Sample(round(i / fps, 6), dx, dy, sharpness(frame)))
+        previous = frame
+    return out
+
+
+def motion_samples(ffmpeg: str, path: Path, media_type: str, probe: Probe) -> list[Sample]:
+    """Pass 1b: small grey frames at `motion_fps` (no file written), as samples."""
+    fps = motion_fps(probe.info.duration_s)
+    side = MOTION_SIDE
+    args = [
+        *_ffmpeg_base(ffmpeg),
+        *_input_args(media_type, path),
+        "-map",
+        f"0:{probe.stream_index}",
+        "-an",
+        "-sn",
+        "-dn",
+        "-vf",
+        f"fps={fps:.6f},scale={side}:{side},format=gray",
+        "-frames:v",
+        str(MOTION_MAX_FRAMES),
+        "-f",
+        "rawvideo",
+        "-",
+    ]
+    raw = _run(
+        args,
+        timeout_s=FFMPEG_TIMEOUT_S,
+        max_output_bytes=MOTION_MAX_OUTPUT_BYTES,
+        what="ffmpeg motion pass",
+    )
+    count = len(raw) // (side * side)
+    frames = np.frombuffer(raw[: count * side * side], dtype=np.uint8).reshape(count, side, side)
+    return samples_from_frames(frames, fps)
+
+
+def change_times(samples: list[Sample], planned: list[float]) -> list[float]:
+    """Times where the view has drifted by CHANGE_SHIFT of the frame (in either direction)
+    since the last planned or change time: the drift is summed from sample to sample and
+    restarts at each planned time (`planned`: first and scene times) and at each change time.
+    Says the camera moved on, not that the scene changed."""
+    limit = CHANGE_SHIFT * MOTION_SIDE
+    marks = sorted(planned)
+    times: list[float] = []
+    cx = cy = 0.0
+    m = 0
+    for sample in samples[1:]:
+        cut = False
+        while m < len(marks) and marks[m] <= sample.time_s:
+            cx = cy = 0.0
+            cut = cut or m > 0  # a later mark is a scene cut; the first is frame 0
+            m += 1
+        if cut:  # the shift across a cut compares two scenes: it is not a drift
+            continue
+        cx += sample.dx
+        cy += sample.dy
+        if abs(cx) > limit or abs(cy) > limit:
+            times.append(sample.time_s)
+            cx = cy = 0.0
+    return times
+
+
+def sharpest_near(time_s: float, samples: list[Sample], duration_s: float) -> float:
+    """The time of the sharpest sample within SHARP_WINDOW_S of `time_s` (the nearer on a
+    tie), or `time_s` when no sample lies there; never past `duration_s`."""
+    near = [s for s in samples if abs(s.time_s - time_s) <= SHARP_WINDOW_S]
+    if not near:
+        return time_s
+    best = max(near, key=lambda s: (s.sharpness, -abs(s.time_s - time_s)))
+    return min(best.time_s, duration_s) if duration_s > 0 else best.time_s
+
+
 # --- Selection ------------------------------------------------------------------------------
 
 
@@ -495,7 +636,10 @@ def spread_by_time(times: list[float], k: int) -> list[int]:
 
 
 def plan_candidates(
-    times: list[float], duration_s: float, max_frames: int
+    times: list[float],
+    duration_s: float,
+    max_frames: int,
+    samples: list[Sample] | None = None,
 ) -> tuple[list[Candidate], bool]:
     """Candidates to extract (time order) and whether any were left out for the limit.
 
@@ -504,14 +648,28 @@ def plan_candidates(
     `duration_s`, lie more than MAX_GAP_S apart and fewer than `max_frames` candidates are
     planned, a fill frame is added in the middle of the widest such gap (the earliest on a tie;
     times rounded to 6 decimals). Fill frames say where the video was sampled, not that
-    anything changed there; deduplication runs on the extracted frames afterwards.
+    anything changed there; deduplication runs on the extracted frames afterwards. With
+    `samples` (the motion pass, M4-15), `change` frames (`change_times`) are planned with
+    the scene times, and change and fill frames then move to the sharpest sample within
+    SHARP_WINDOW_S (`sharpest_near`), so a gap can reach MAX_GAP_S + SHARP_WINDOW_S; first
+    and scene frames stay at their times.
     """
     budget = THIN_FACTOR * max_frames
     candidates = [Candidate(t, "first" if i == 0 else "scene") for i, t in enumerate(times)]
+    if samples:
+        candidates += [Candidate(t, "change") for t in change_times(samples, times)]
+        candidates.sort(key=lambda c: (c.time_s, c.reason != "first"))
     keep = spread_by_time([c.time_s for c in candidates], budget)
     planned = [candidates[i] for i in keep]
     thinned = len(keep) < len(candidates)
     planned += fill_gaps([c.time_s for c in planned], duration_s, max_frames)
+    if samples:  # change and fill frames move to the sharpest moment near them
+        planned = [
+            Candidate(sharpest_near(c.time_s, samples, duration_s), c.reason)
+            if c.reason in ("change", "fill")
+            else c
+            for c in planned
+        ]
     planned.sort(key=lambda c: (c.time_s, c.reason != "first"))
     return planned, thinned
 
@@ -716,7 +874,8 @@ def extract_keyframes(
     warnings: list[str] = []
     if capped:
         warnings.append(f"more than {MAX_CANDIDATES} scene changes; only the first were read")
-    candidates, thinned = plan_candidates(times, probe.info.duration_s, max_frames)
+    samples = motion_samples(ffmpeg, source, media_type, probe)
+    candidates, thinned = plan_candidates(times, probe.info.duration_s, max_frames, samples)
     capped |= thinned
 
     out_dir = out_path.parent
@@ -769,7 +928,15 @@ def extract_keyframes(
         created_at=envelope.utc_now(),
         run_id=run.run_id,
         inputs=[file],
-        params={"scene": scene, "max_frames": max_frames, "dedupe": dedupe, "max_gap_s": MAX_GAP_S},
+        params={
+            "scene": scene,
+            "max_frames": max_frames,
+            "dedupe": dedupe,
+            "max_gap_s": MAX_GAP_S,
+            "change_shift": CHANGE_SHIFT,
+            "motion_fps": MOTION_FPS,
+            "sharp_window_s": SHARP_WINDOW_S,
+        },
         warnings=warnings,
         result=result,
     )
@@ -786,14 +953,14 @@ def extract_keyframes(
 def summary_lines(file: InputRef, result: KeyframesResult) -> list[str]:
     video = result.video
     fps = f", {video.fps:g} fps" if video.fps is not None else ""
-    counts = dict.fromkeys(("first", "scene", "fill"), 0)
+    counts = dict.fromkeys(("first", "scene", "fill", "change"), 0)
     for frame in result.frames:
         counts[frame.reason] += 1
     lines = [
         f"video: {file.path} ({video.codec} {video.width}x{video.height}, "
         f"{video.duration_s:.3f} s{fps})",
         f"keyframes: {len(result.frames)} kept (first {counts['first']}, scene "
-        f"{counts['scene']}, fill {counts['fill']}), "
+        f"{counts['scene']}, change {counts['change']}, fill {counts['fill']}), "
         f"{result.dropped_duplicates} duplicates dropped",
     ]
     if result.capped:
@@ -807,8 +974,10 @@ def build_parser() -> argparse.ArgumentParser:
         prog="keyframes.py",
         description=(
             "Extract a few still frames of a video subject file at scene changes (frame 0, "
-            "frames whose ffmpeg scene score is above --scene, and fill frames in the middle "
-            "of every gap longer than 5 s, so a pan without a hard cut is sampled too), drop "
+            "frames whose ffmpeg scene score is above --scene, change frames where the view "
+            "has drifted by 0.7 of the frame along a pan, and fill frames in the middle of "
+            "every gap longer than 5 s; change and fill frames move to the sharpest moment "
+            "within 0.5 s, so a gap can reach 5.5 s), drop "
             "near-duplicates by perceptual hash and write them as PNGs with an irr.keyframes/1 "
             "envelope. Reads MP4, QuickTime and WebM files with ffprobe and ffmpeg, which may "
             "open only the file itself."
