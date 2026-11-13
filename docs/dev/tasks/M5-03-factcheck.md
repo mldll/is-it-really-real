@@ -132,7 +132,11 @@ factcheck.py api   --run RUN (--query TEXT | --image-url URL) [--language CODE] 
   and a `site:<domain> <query>` search link (Bing) per entry of `data/factcheck-sites.json` whose
   languages include `--language` (all entries without it). No network.
 - `api`: the key only from `IRR_FACTCHECK_API_KEY` (never an argument; missing: exit 3 with the
-  hint to use `links`), sent in the `X-goog-api-key` header (accepted by the API: a test call on
+  hint to use `links`). The value `proxy` means "send no key header: the cloud environment's
+  network secret adds it" (checked on 2026-11-13 in a maintainer session: a call without any key
+  header answered 200 through the `irr-dev` proxy; whether the proxy replaces a header value the
+  client sends was not checked, so the script sends none). Any other value is sent in the
+  `X-goog-api-key` header (accepted by the API: a test call on
   2026-11-13 gave the same `API_KEY_INVALID` answer as the `key` parameter; a header keeps the key
   out of URLs, logs and cache keys); `GET
   https://factchecktools.googleapis.com/v1alpha1/claims:search` with `query`, `languageCode`,
@@ -162,7 +166,9 @@ factcheck.py api   --run RUN (--query TEXT | --image-url URL) [--language CODE] 
 1. `links` without a key or network prints the Explorer link and one `site:` link per selected
    site; the query is cleaned untrusted text; the record has no `reviews`.
 2. `api` without `IRR_FACTCHECK_API_KEY` is exit 3 naming the variable and `links`; the key never
-   appears in the envelope, a URL, the cache key, stdout or logs (B-007; a dummy key in tests).
+   appears in the envelope, a URL, the cache key, stdout or logs (B-007; a dummy key in tests);
+   with the value `proxy` the request carries no `X-goog-api-key` header (test on the recorded
+   request).
 3. `api --image-url` accepts only an `engine` or `listed` `NEAR_DUP`-class, not-near-limit row's
    image URL of a recorded match output of this run; an imported candidate's URL, a
    `fetch.py --url` item's URL, the subject's path and an arbitrary URL are exit 4.

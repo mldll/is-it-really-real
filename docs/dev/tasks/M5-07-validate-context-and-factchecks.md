@@ -27,7 +27,9 @@ The runbook, with exact commands, expected observations and results tables for:
    as fixtures for the written ones of M5-03.
 2. **The Fact Check Tools API with a key** (free to create; the runbook gives the steps, and
    records whether Google asks for a billing account): text and image search on the same cases,
-   result counts, the quota shown in the Google Cloud console; and the `toolbox.google.com`
+   result counts, the quota shown in the Google Cloud console, real answers recorded as fixtures
+   in place of M5-03's written ones (locally with the key in `IRR_FACTCHECK_API_KEY`, or in a cloud
+   session with the network secret and `IRR_FACTCHECK_API_KEY=proxy`); and the `toolbox.google.com`
    Explorer link form (one click on a link `factcheck.py links` printed; a free website).
 3. **Sun checks.** At least three published fact-checks where the time of day settles a recycled
    photo (or the maintainer's own photos with known time and place): the rule results, the
