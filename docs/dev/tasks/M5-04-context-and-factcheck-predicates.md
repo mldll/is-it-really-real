@@ -1,105 +1,128 @@
 # M5-04: Gate predicates `CONTEXT_CONTRA` and `FACTCHECK_MATCH`
 
 - Status: ready
-- Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR waits for the maintainer)
-- Depends on: M5-02, M5-03
+- Tags: none (changes `docs/EVIDENCE-RULES.md` sections 7, 8.2 and 9: the PR waits for the maintainer)
+- Depends on: M5-02 and M5-03, both merged
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` (all);
-  `docs/EVIDENCE-RULES.md` sections 4, 5, 7 (the tag table, "Rows near a limit"), 8.2, I7, I9;
+  `docs/EVIDENCE-RULES.md` sections 4, 5, 7 (the tag table, "Rows near a limit"), 8.2, 9, I7, I9;
   `docs/decisions/0007-gate-items-and-tag-inputs.md`;
-  `skills/is-it-really-real/scripts/irr_common/gates/match.py` (`match_tags`, `near_threshold`),
+  `skills/is-it-really-real/scripts/irr_common/board_gates.py` (`GateContext`,
+  `register_item_rule` from M5-01), `irr_common/gates/match.py` (`match_tags`, `near_threshold`),
   `irr_common/gates/intake.py` (a predicate that checks a table hash, `source_types_sha256`),
   `match.py` (copying page fields into rows: `page_origin_basis`), `irr_common/sun.py`,
-  `irr_common/context_model.py`, `irr_common/fetch_model.py` (`claim_reviews`)
+  `irr_common/context_model.py`, `irr_common/fetch_model.py` (`claim_reviews`,
+  `lead_image_urls`), `irr_common/factcheck_rules.py`, `irr_common/firstseen_model.py`
+  (`tie_url`)
 
 ## Goal
 
 The two M5 gates of ADR-0026: `CONTEXT_CONTRA` from a sun check whose decisive rule rules out
-what the crop shows, and `FACTCHECK_MATCH` from a match row whose page is a listed fact-checker's
-review that shows the subject and rates its context false. Both let a claim be `CONTRADICTED` and
-so the verdict `OUT_OF_CONTEXT` (8.2, I7). Both are recomputed from the cited file and the
-target claim's value, never taken from a stored flag.
+what the crop shows, and `FACTCHECK_MATCH` from a match row whose picture is a listed
+fact-checker's own reviewed picture, on a review that rates its context false. Both let a claim
+be `CONTRADICTED` and so the verdict `OUT_OF_CONTEXT` (8.2, I7). Both are recomputed from the
+cited file and the target claim's value, never taken from a stored flag. Neither needs an API key.
 
 ## Deliverables
 
-- `irr_common/gates/context.py`: the `irr.context/1` predicate and board rules.
-- `match.py` and `irr_common/match_model.py`: rows of pictures fetched from a page carry the page's
-  ClaimReview fields (`page_claim_reviews`: url, rating texts, date; additive) and the record's
-  tools carry `factcheckers_sha256` and `factcheck_ratings_sha256`.
+- `irr_common/gates/context.py`: the `irr.context/1` predicate, and the no-mismatch refusal added
+  to the item rule M5-02 registered.
+- `match.py` and `irr_common/match_model.py`, additive row fields, written only for a row whose
+  picture came from a fetched page with basis `listed` or `engine` (never `same_domain`):
+  `page_claim_reviews` (per ClaimReview of the page: `url`, `rating_alternate_name`,
+  `rating_name`, `claim_reviewed` (untrusted, at most 200 characters), `date_published`,
+  `image_urls`), `page_lead_image_urls`, and `page_final_url` (the page item's final URL).
+  `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` in every match record.
 - `irr_common/gates/match.py`: `FACTCHECK_MATCH` in the `irr.match/1` predicate.
-- `irr_common/factcheck_rules.py` (or in `factcheck_model.py`): `classify_rating` and
-  `listed_publisher(domain)` shared by `factcheck.py` and the predicate (one implementation).
-- `docs/EVIDENCE-RULES.md`: the tag table rows (sources and conditions below), section 4 (family
-  `sun`: `computed`, contradicts only), section 5 (origins), 8.2 unchanged, I7 unchanged;
-  `docs/BOARD-WALKTHROUGH.md` if its output changes; ADR-0026 references.
-- Tests: predicate units, board pipeline tests from a run to a verdict, invariant generators
-  updated (I1, I2, I7, I9), the evidence audit.
+- `docs/EVIDENCE-RULES.md`: the tag table rows (`CONTEXT_CONTRA` from `irr.context/1` at
+  `/result/rules/<k>`; `FACTCHECK_MATCH` from `irr.match/1` at `/result/candidates/<i>`, replacing
+  `irr.factcheck/1`), 8.2 (`FACTCHECK_MATCH` counts only for `time`, `place` and `event` claims,
+  as `C2PA_CAPTURE` counts only for time and place claims for `SUPPORTED`), section 9
+  (`CONTEXT_RULE` for the no-mismatch refusal), I7 unchanged; `docs/BOARD-WALKTHROUGH.md` if its
+  output changes.
+- Tests: predicate units, pipeline tests from a run to a verdict, invariant generators updated
+  (I1, I2, I7, I9), the evidence audit.
 
 ## Interface
 
 `CONTEXT_CONTRA` (source `irr.context/1`, pointer `/result/rules/<k>`): given when all hold:
 
-1. the record validates and its schema is `irr.context/1` with `check: sun`;
-2. the item's target is the record's time claim or its place claim (`claims.time`,
-   `claims.place`), and that claim's current value on the board equals the value the record was
-   made from (the record stores both claim values; a claim changed after the check gives no tag);
-3. recomputed with `irr_common/sun.py` from the recorded interval, place and observation (the
-   stored `elevation` and `mismatch` are not trusted), the rule at `<k>` is a mismatch under the
-   thresholds of ADR-0026 section 2 (`direct-sunlight` at or below -2.0, `night-sky` at or above
-   +10.0);
-4. the record's crop is among its inputs with the recorded sha256 (traced output rules already
-   require the cited record to be a traced output of this run).
+1. the record validates (`check: sun`);
+2. the target claim's current value equals the record's `claim_values` entry for the role the
+   target plays (`claims.time` or `claims.place`); a target that is neither gives no tag. The
+   predicate sees only the target claim's value, so the other claim's value is the record's;
+3. recomputed with `irr_common/sun.py` from `claim_values` and the rule's observation (the stored
+   `elevation`, `extreme_deg` and `mismatch` are not read), the rule at `<k>` is a mismatch under
+   ADR-0026 section 2 (`direct-sunlight` at or below -2.0, `night-sky` at or above +10.0).
 
-Board rules for `irr.context/1`: items must be `computed`, family `sun`, direction `contradicts`,
-target the record's time or place claim; a `computed` item at a pointer that gives no
-`CONTEXT_CONTRA` is refused at add time (exit 2, "the sun check shows no mismatch at <pointer>")
-and reported by `check`, so a strong contradiction always rests on a decisive rule.
+Item rule (M5-02's, extended): a `computed` item citing `irr.context/1` at a pointer that gives no
+`CONTEXT_CONTRA` for its target is refused at add time (exit 2, `CONTEXT_RULE`: "the sun check
+shows no mismatch at <pointer> for <claim>") and reported by `check`.
 
 `FACTCHECK_MATCH` (source `irr.match/1`, pointer `/result/candidates/<i>`): given when all hold:
 
-1. the row's class is a `NEAR_DUP` class and the row is not near a limit (`near_threshold`
-   false), as for `NEAR_DUP`;
-2. the row carries a page claim review whose rating (`alternate_name`, else `name`) classifies as
-   `false_context` with the installed `data/factcheck-ratings.json`, and no review of the page
-   classifies as an excluding class (a page with "Mixture" and "False" gives no tag);
-3. the row's page URL's registrable domain is a publisher domain of the installed
-   `data/factcheckers.json`, and the review's own `url` has the same registrable domain;
-4. the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` equal the
-   installed files' hashes (else no tag, as for the source-type table);
-5. the target is a claim of kind `time`, `place` or `event`.
+1. the row's class is a `NEAR_DUP` class and `near_threshold` is false, and the row carries
+   `page_claim_reviews` (so its basis is `listed` or `engine`);
+2. the row's picture is the review's own picture: its image URL (requested or final), compared
+   with `firstseen_model.tie_url`, equals an `image_urls` entry of a review, or, when no review
+   names an image, a `page_lead_image_urls` entry;
+3. a review of the page has a rating (`rating_alternate_name`, else `rating_name`) that
+   `classify_rating` places in `false_context`, and no review of the page falls in an excluding
+   class (a page carrying "False" and "Mixture" gives no tag);
+4. `factcheck_rules.publisher_for(page_final_url)` names a listed publisher, and that review's
+   `url` is on the same publisher domain (a review without `url` gives no tag); an archived copy
+   of a review page (a web archive's URL) gives no tag, since its final URL is the archive's;
+5. the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` equal the
+   installed files' hashes (else no tag, as for the source-type table).
 
-Verdict note: `FACTCHECK_MATCH: <publisher> rates the context "<rating, at most 120 characters,
-untrusted>" on a page that shows this picture (<page URL>)`; `CONTEXT_CONTRA: the sun was between
-<min> and <max> degrees over the claimed time and place; the crop <path> shows <observation>`.
+The claim-kind limit (time, place, event) is applied by 8.2, not the predicate (I9: the predicate
+does not see a claim's kind).
+
+Verdict notes (all external or agent-chosen text cleaned and bounded):
+`FACTCHECK_MATCH: <publisher> rates "<claim_reviewed, at most 200 characters>" as "<rating, at
+most 120 characters>" on a page whose own picture is this one (<page URL>)`;
+`CONTEXT_CONTRA: the sun was between <min> and <max> degrees over the claimed time and place; the
+crop <path, at most 120 characters> shows <observation>`.
 
 ## Acceptance criteria
 
 1. Kyiv 23:30 local with `direct-sunlight` (M5-02 AC3) and a `computed` item contradicting the
-   time claim: `CONTEXT_CONTRA`; score at most `-T` gives `CONTRADICTED` and `OUT_OF_CONTEXT`.
-   The same item on the place claim: the same. On another claim: refused.
-2. A record whose stored `mismatch` says true but whose recomputed rule does not (edited
-   `elevation`): no tag (test with a forged record written through the test ledger).
-3. A board claim changed after the check (another interval): no tag, `check` reports why.
-4. A `computed` item at a rule without a mismatch, or supporting, or of kind `read`/`observed`
-   citing the record as a source of the tag: refused at add time and by `check`.
-5. M3-08 C1 shape (synthetic pictures, the recorded Full Fact page): the row is `crop`, the page's
-   review rates "This is an old photo...", Full Fact is listed: `FACTCHECK_MATCH`; with a time
-   claim contradicted at strength 10 or more, `OUT_OF_CONTEXT`.
-6. M3-08 C3 shape (the recorded Snopes page, "Mixture"): no tag. A page with "False: AI-generated
-   image": no tag. A listed publisher's page whose review URL is on another domain: no tag. An
-   unlisted domain with a false-context rating: no tag (a `read` item quoting it is still
+   time claim: `CONTEXT_CONTRA`; at strength 10 or more, `CONTRADICTED` and `OUT_OF_CONTEXT`. The
+   same item on the place claim: the same. On another claim: refused (`CONTEXT_RULE`, M5-02).
+2. A record whose stored `mismatch` and `elevation` say true but whose recomputed rule does not
+   (a hand-edited record written through the test ledger): no tag.
+3. A claim whose value differs from the record's `claim_values` (a board edited by hand, which
+   `check` also reports as `GATES_CHANGED`): no tag.
+4. A `computed` item at a rule without a mismatch, or supporting: refused at add time and by
+   `check`; `read` and `observed` items citing the record stay refused (M5-02).
+5. M3-08 C1 shape (synthetic pictures under the recorded Full Fact page's URLs): the row is
+   `crop` of the page's `og:image`, the review rates "This is an old photo...", Full Fact is
+   listed: `FACTCHECK_MATCH`; with a time claim contradicted at strength 10 or more,
+   `OUT_OF_CONTEXT`; the note shows the review's `claim_reviewed`.
+6. The same page with the subject only as a second picture (not the lead, not named by the
+   ClaimReview): no tag. A row with basis `same_domain`: no `page_claim_reviews`, no tag.
+7. M3-08 C3 shape (the recorded Snopes page, "Mixture"): no tag. "False: AI-generated image": no
+   tag. "This is not an old photo": no tag. A listed publisher's page whose review URL is on
+   another domain, a review without `url`, an archived copy of a review page, an unlisted domain
+   with a false-context rating: no tag (a `read` item quoting the unlisted page's text is still
    accepted as ordinary evidence).
-7. A row near a limit, a `different` row, or a row without a page: no tag. Tables replaced after
-   the match record: no tag.
-8. A hypothesis target never gets either tag; I9 property: the tags do not change with `why`,
-   `family`, `origin`, `strength`, `direction` or `kind`.
-9. Invariants I1, I2 and I7 hold over generated boards that include both tags.
-10. The `evidence-auditor` runs on the change; its successful attacks become tests.
+8. A row near a limit, a `different` row, a row without a page: no tag. Tables replaced after the
+   match record: no tag.
+9. 8.2: `FACTCHECK_MATCH` on an item contradicting a `source` or `other` claim, or a hypothesis,
+   counts for nothing (`CONTRADICTED` needs another gate). I9 property: neither tag changes with
+   `why`, `family`, `origin`, `strength`, `direction` or `kind`.
+10. Invariants I1, I2 and I7 hold over generated boards that include both tags.
+11. The `evidence-auditor` runs on the change; its successful attacks become tests.
 
 ## Out of scope
 
-Weather rules (never a gate, ADR-0026 section 2); fact-check ratings about edits or AI as gates.
+Weather rules (never a gate, ADR-0026 section 2); fact-check ratings about edits or AI as gates;
+any keyed service (none is needed).
 
 ## Decisions
+
+- Condition 3 refuses the tag when any review of the page falls in an excluding class, which is
+  stricter than ADR-0026 section 6 states (one review): a page that rates the picture both ways is
+  not a clear verdict (M5-00 review).
 
 ## Outcome
 

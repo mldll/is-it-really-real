@@ -108,8 +108,9 @@ report credits "Weather data by Open-Meteo.com (CC BY 4.0)" with a link; `SKILL.
 `DATA-SOURCES.md` say commercial users need a subscription. Weather never gives a tag (section 2).
 
 Its record (`irr.weather/1`) can be cited only by `detector` items of family `weather` that
-contradict a time or place claim of the check (cap 3, ln 5 in all; an implementation reading of
-Q2 and Q3, listed for the maintainer in the M5-00 PR): reanalysis misses local events as often as detectors misfire, so it may weaken a
+contradict a time or place claim of the check (cap 3, ln 5 in all; confirmed by the maintainer on
+2026-11-13 with two other narrowings: a `computed` sun item is refused where no decisive rule
+holds, and IFCN publishers `In Renewal` count as listed): reanalysis misses local events as often as detectors misfire, so it may weaken a
 claim a little and never decide.
 
 ### 6. `FACTCHECK_MATCH`: the review page shows the picture, its own markup rates the context false, the publisher is a listed fact-checker (Q6)
@@ -119,7 +120,13 @@ reviews into the rows of pictures fetched from that page (as it copies `page_ori
 because a predicate sees only the cited file). The tag is given on an `irr.match/1` row at
 `/result/candidates/<i>` when all of these hold:
 
-1. the row's class is a `NEAR_DUP` class and the row is not near a limit (`near_threshold`, M4-14);
+1. the row's class is a `NEAR_DUP` class and the row is not near a limit (`near_threshold`, M4-14),
+   and its picture is the review's own picture: an image URL the page's ClaimReview names
+   (`image`, `itemReviewed.appearance`), else the page's lead picture (`og:image`,
+   `twitter:image`), compared after the URL normalisation of `tie_url`; a picture that is only
+   listed on the page (a side-by-side original, a sidebar thumbnail) gives no tag (maintainer,
+   2026-11-13, after the M5-00 review: a false `OUT_OF_CONTEXT` on a correctly captioned photo is
+   the worst error of this gate; Full Fact and Snopes both name their lead picture in `og:image`);
 2. the page carries a ClaimReview whose rating (`alternateName`, else `name`) falls in the class
    `false_context` of `data/factcheck-ratings.json` (closed, multilingual patterns: false,
    misleading, out of context, missing context, miscaptioned, old photo or video, ...), and in no
@@ -136,7 +143,9 @@ because a predicate sees only the cited file). The tag is given on an `irr.match
    claims; and the row's picture must come from the page itself, so its basis is `listed` or
    `engine` (never `same_domain`, ADR-0025 section 6).
 
-Both data files are hashed into the match record's tools (as `source_types_sha256`), so a record
+The verdict note shows the review's `claim_reviewed` (untrusted, at most 200 characters) next to
+the board's claim, so a reader sees what the publisher rated. Both data files are hashed into the
+match record's tools (as `source_types_sha256`), so a record
 made with other tables gives no tag. The search API is only a way to find reviews: the rating that
 counts is the one the publisher's page states.
 
@@ -161,6 +170,15 @@ need no opt-in. The key goes in the `X-goog-api-key` header (the API accepts it,
 2026-11-13), so it never appears in a URL; `SECRET_PARAMS` still redacts a `key` parameter (B-007).
 `irr.factcheck/1` is discovery only: it is not quotable (as `irr.revsearch/1`), and the agent
 quotes the fetched review page instead. The gate (section 6) does not depend on the API.
+
+### 8. Every path works without an API key
+
+The skill's default path needs no key: weather (Open-Meteo's free service), the sun (local
+computation), fact-check search links, fetching review pages and matching their pictures, and both
+gates. The Fact Check Tools API is an optional discovery aid. Only `[MAINTAINER]` tasks create,
+use or validate a key (M5-07); M5-03 builds the API path against fixtures written from the
+documented format and makes no keyed call, even when a key is present (`CLAUDE.md` rule 5,
+`docs/dev/WORKFLOW.md`, "API keys"; maintainer, 2026-11-13).
 
 ### Implementation choices (not asked; conventional)
 

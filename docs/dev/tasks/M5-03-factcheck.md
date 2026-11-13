@@ -96,8 +96,11 @@ and the rating classes (several languages), serve M5-04's predicate.
     review page each in Spanish, French, German, Portuguese and Ukrainian with the seed ratings,
     and a Reuters page on `reuters.com` (review-domain map); M5-07 records real pages of other
     publishers and adds their rating strings;
-  - API answers written from the discovery document's schema (no key is available to the
-    session), marked as such, plus the real 403 (no key) and 400 `API_KEY_INVALID` answers.
+  - API answers written from the discovery document's schema, marked as written, plus the 403
+    answer to a call without a key and the 400 `API_KEY_INVALID` answer to a dummy key (both
+    keyless). This task makes no call with a real key, even if the environment holds one
+    (`CLAUDE.md` rule 5, `docs/dev/WORKFLOW.md`, "API keys"): live API tests are marked `live`, and
+    M5-07 records real answers.
 - Docs: `docs/ARCHITECTURE.md` (inventory, `factcheck/` in the run directory, the `irr.fetch/1`
   fields), `docs/DATA-SOURCES.md` (rows verified, the upload policy paragraph: what `api` sends),
   `docs/EVIDENCE-RULES.md` section 4 (`irr.factcheck/1` is not quotable, as `irr.revsearch/1`;
@@ -141,6 +144,8 @@ factcheck.py api   --run RUN (--query TEXT | --image-url URL) [--language CODE] 
 
 ## Acceptance criteria
 
+0. Every path of this task works without `IRR_FACTCHECK_API_KEY` (the default); the keyed path is
+   optional and tested only offline.
 1. `links` without a key or network prints the Explorer link and one `site:` link per selected
    site; the query is cleaned untrusted text; the record has no `reviews`.
 2. `api` without `IRR_FACTCHECK_API_KEY` is exit 3 naming the variable and `links`; the key never

@@ -31,6 +31,13 @@ www.snopes.com
 fullfact.org
 www.stopfake.org
 voxukraine.org
+factcheck.afp.com
+www.reuters.com
+apnews.com
+www.politifact.com
+leadstories.com
+maldita.es
+correctiv.org
 ```
 
 `cv.iptc.org` and `iptc.org` serve the IPTC Digital Source Type vocabulary that the C2PA source
@@ -40,7 +47,10 @@ The M5 hosts were added on 2026-11-13 (M5-00): `open-meteo.com` and `developers.
 and `ifcn-cop-prod-server-8q9x7.ondigitalocean.app` (the IFCN signatories list and the API its
 page loads, for `data/factcheckers.json`), and four fact-check sites whose pages serve the
 ClaimReview fixtures of M5-03 (`www.snopes.com`, `fullfact.org`, `www.stopfake.org`,
-`voxukraine.org`). The IFCN API host is a deployment name that may change: when it does, read the
+`voxukraine.org`), then seven more verified fact-checkers from several regions and languages
+(`factcheck.afp.com`, `www.reuters.com`, `apnews.com`, `www.politifact.com`, `leadstories.com`,
+`maldita.es`, `correctiv.org`). Saving the environment's settings form with a stale host list
+can drop hosts; the session-start hook names any listed host the environment refuses. The IFCN API host is a deployment name that may change: when it does, read the
 new one from the signatories page's script and update both lists.
 `scripts/dev/allowed-hosts.txt` is the list of record: a task that needs a new host adds it
 there and here in the same PR, and tells the maintainer and contributors to add it to their own

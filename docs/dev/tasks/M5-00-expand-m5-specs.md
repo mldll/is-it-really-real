@@ -65,6 +65,19 @@ Asked the same way (Q1-Q7), every item as recommended; recorded in ADR-0026 (`ac
 - Q7: links without a key, the API with `IRR_FACTCHECK_API_KEY` (text, or public URLs of copies
   already found); never the subject.
 
+### Maintainer's answers after the review (2026-11-13)
+
+- `FACTCHECK_MATCH` counts only the review's own picture (the ClaimReview's image, else the
+  page's `og:image`/`twitter:image`), and the note shows the review's `claim_reviewed`
+  (ADR-0026 section 6, condition 1).
+- Confirmed: weather records only as `detector` evidence contradicting the check's claims; a
+  `computed` sun item refused where no decisive rule holds; IFCN `In Renewal` publishers listed.
+- Open-Meteo's subscription is skipped (no trial; ADR-0026 amendment, I-020).
+- Global publishers first: the fact-checker tables, fixtures and M5-07 cover every region and
+  several languages, Ukrainian ones among them, never specific to them.
+- API keys: every feature works without a key; only `[MAINTAINER]` tasks create, use or
+  validate a key (`CLAUDE.md` rule 5, `docs/dev/WORKFLOW.md` "API keys", ADR-0026 section 8).
+
 ### Choices made in this task (conventional, not asked)
 
 - The sun position is the project's own NOAA implementation, checked against `astral` in tests.
