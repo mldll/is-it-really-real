@@ -5,9 +5,10 @@ Runbooks and results for `[MAINTAINER]` tasks. One file per task: `<task-id>-<sl
 Platforms ([ADR 0006](../../decisions/0006-windows-runtime-support.md)): from M2-08 on, every
 runbook includes a run in Claude Code on native Windows and one on Linux, and its results table
 has a `Platform` column. The Linux run uses Cowork or a cloud session when the inputs are public,
-and a local container when they are private (see "Linux run with private inputs"). Before
-preparing a runbook, Claude runs the `windows` workflow on `main` and links the run
-(`docs/dev/WORKFLOW.md`).
+and a local container when they are private (see "Linux run with private inputs"). Each
+runbook also carries the milestone's release checks (the template's "Release checks" section,
+`docs/dev/WORKFLOW.md`, "Checks"): the maintainer runs them once per milestone, and the
+milestone close only reads them. Claude does not start workflows.
 
 ## Local test media
 
@@ -144,6 +145,23 @@ Local tools, keys, inputs (with how to obtain them; real inputs go to
 ## Results (filled in by the maintainer)
 | Input | Platform | Expected | Observed | Pass? | Notes |
 |---|---|---|---|---|---|
+
+## Release checks (filled in by the maintainer)
+Once per milestone, on one commit of `main` (`git switch main && git pull`), after the code
+tasks of the milestone are merged. The milestone close reads this table and re-runs nothing
+(`docs/dev/WORKFLOW.md`, "Checks").
+
+1. Linux, full suite, in WSL2 (or the container of "Linux run with private inputs", or Run
+   workflow `ci` with `tier=full` on `main`): `IRR_REQUIRE_TOOLS=1 bash scripts/dev/verify.sh`
+2. Native Windows, offline suite with the pinned tools, in Git Bash (or Run workflow `windows`
+   on `main`, about 100 included minutes):
+   `IRR_REQUIRE_TOOLS=1 uv run --frozen --python 3.11 pytest -q` and the same with `--python 3.14`
+
+| Check | Commit of `main` | Where (local / run link) | Result | Notes |
+|---|---|---|---|---|
+| Linux full suite | | | | |
+| Windows, Python 3.11 | | | | |
+| Windows, Python 3.14 | | | | |
 
 ## Follow-ups
 Issues found and the tasks created for them.

@@ -12,7 +12,8 @@
       "Bash(uv lock:*)",
       "Bash(uv add:*)",
       "Bash(uv remove:*)",
-      "Bash(bash scripts/dev/verify.sh)",
+      "Bash(bash scripts/dev/verify.sh:*)",
+      "Bash(bash scripts/dev/reverify_tier.sh:*)",
       "Bash(bash scripts/dev/claim.sh:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
@@ -39,7 +40,13 @@
       "Read(./.env.*)",
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
-      "Bash(git reset --hard:*)"
+      "Bash(git reset --hard:*)",
+      "Bash(gh workflow run:*)",
+      "Bash(gh workflow enable:*)",
+      "Bash(gh workflow disable:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(gh variable set:*)",
+      "Bash(gh variable delete:*)"
     ]
   },
   "hooks": {
@@ -52,6 +59,19 @@
             "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/session-start.sh",
             "args": [],
             "timeout": 300
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-workflow-runs.sh",
+            "args": [],
+            "timeout": 30
           }
         ]
       }

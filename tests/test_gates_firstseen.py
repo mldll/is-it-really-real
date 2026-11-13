@@ -289,6 +289,7 @@ def provenance_records(draw: st.DrawFn) -> tuple[str, dict[str, Any], str | None
     return "irr.match/1", match_record(*cands), pointer
 
 
+@pytest.mark.slow
 @settings(
     max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )

@@ -152,6 +152,7 @@ def classes(tmp_path: Path, media: MediaFixtures, capsys: Any) -> tuple[RunDir, 
 # --- AC1: the classes of the synthetic copies ---------------------------------------------------
 
 
+@pytest.mark.slow
 def test_each_synthetic_copy_gets_its_class(classes: tuple[RunDir, MatchResult]) -> None:
     _, result = classes
     got = {name: c.cls for name, c in by_name(result).items()}
@@ -170,6 +171,7 @@ def test_each_synthetic_copy_gets_its_class(classes: tuple[RunDir, MatchResult])
     assert [c.id for c in result.candidates] == [f"M{n}" for n in range(1, 11)]
 
 
+@pytest.mark.slow
 def test_the_edited_copy_has_a_mask_around_the_paste(
     classes: tuple[RunDir, MatchResult], media: MediaFixtures
 ) -> None:
@@ -201,6 +203,7 @@ def test_the_edited_copy_has_a_mask_around_the_paste(
         assert (c.local_difference is None) == (name != "edited.jpg")
 
 
+@pytest.mark.slow
 def test_alignment_numbers_of_the_copies(classes: tuple[RunDir, MatchResult]) -> None:
     _, result = classes
     found = by_name(result)
@@ -239,6 +242,7 @@ def test_a_crop_as_the_subject_is_covered_by_the_full_picture(
 # --- AC2: flat pictures (B-054) ---------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_a_flat_candidate_has_no_phash_distance_and_is_never_near_duplicate(
     classes: tuple[RunDir, MatchResult],
 ) -> None:
@@ -292,6 +296,7 @@ def test_several_small_separate_edits_are_not_recompressed(
 # --- AC3: hashes close, no alignment -----------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_a_hash_close_copy_that_cannot_be_aligned_is_near_duplicate(
     classes: tuple[RunDir, MatchResult],
 ) -> None:
@@ -305,6 +310,7 @@ def test_a_hash_close_copy_that_cannot_be_aligned_is_near_duplicate(
     assert blurred.dhash_distance <= 10
 
 
+@pytest.mark.slow
 def test_a_mirrored_copy_is_found_by_alignment_not_by_hashes(
     classes: tuple[RunDir, MatchResult],
 ) -> None:
@@ -318,6 +324,7 @@ def test_a_mirrored_copy_is_found_by_alignment_not_by_hashes(
     assert (mirrored.alignment.quarter_turns, mirrored.alignment.mirrored) == (0, True)
 
 
+@pytest.mark.slow
 def test_copies_aligned_as_they_are_record_no_turn(classes: tuple[RunDir, MatchResult]) -> None:
     _, result = classes
     for name in ("recompressed.jpg", "resized.jpg", "crop_rotated.jpg", "edited.jpg"):
@@ -326,6 +333,7 @@ def test_copies_aligned_as_they_are_record_no_turn(classes: tuple[RunDir, MatchR
         assert (alignment.quarter_turns, alignment.mirrored) == (0, False), name
 
 
+@pytest.mark.slow
 def test_turned_copies_get_the_class_of_their_upright_copy(
     tmp_path: Path, media: MediaFixtures, capsys: Any
 ) -> None:
@@ -365,6 +373,7 @@ def test_turned_copies_get_the_class_of_their_upright_copy(
 # --- AC4: video subjects ---------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @requires_tool("ffmpeg", "ffprobe")
 def test_a_video_is_compared_keyframe_by_keyframe(
     tmp_path: Path, media: MediaFixtures, capsys: Any
@@ -442,6 +451,7 @@ def test_the_best_class_over_keyframes_wins() -> None:
 # --- AC5: tracing (B-047) ---------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_the_output_traces_to_the_subject_and_names_each_fetch(
     classes: tuple[RunDir, MatchResult],
 ) -> None:
@@ -526,6 +536,7 @@ def test_a_body_that_is_not_an_image_or_too_large_is_undecodable(
 # --- AC7: determinism -------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_two_runs_give_the_same_result(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
     run = make_run(tmp_path, media.camera, capsys)
     turned = tmp_path / "turned.jpg"
@@ -554,6 +565,7 @@ def test_two_runs_give_the_same_result(tmp_path: Path, media: MediaFixtures, cap
     assert toned["alignment"]["tone_gain"] != 1.0
 
 
+@pytest.mark.slow
 def test_two_runs_on_a_resampled_pair_give_the_same_result(
     tmp_path: Path, media: MediaFixtures, capsys: Any
 ) -> None:
@@ -573,6 +585,7 @@ def test_two_runs_on_a_resampled_pair_give_the_same_result(
 # --- M3-18: fallbacks in the record -----------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_tone_fields_are_in_every_alignment(classes: tuple[RunDir, MatchResult]) -> None:
     run, result = classes
     path = next(run.path.glob("match/match-*.json"))
@@ -629,6 +642,7 @@ def camera_geometry(media: MediaFixtures) -> Any:
     return geo, align.compare(grey, grey, geo)
 
 
+@pytest.mark.slow
 def test_reasons_and_marks_of_the_synthetic_copies(classes: tuple[RunDir, MatchResult]) -> None:
     """B-134, B-106: only `different` rows have a reason, only pixel classes a mark; the
     synthetic copies lie far from every limit."""
@@ -685,6 +699,7 @@ def test_records_written_before_m4_12_validate() -> None:
     assert (row.unmatched_reason, row.near_threshold) == (None, False)
 
 
+@pytest.mark.slow
 def test_thresholds_list_the_near_limits(classes: tuple[RunDir, MatchResult]) -> None:
     _, result = classes
     assert (result.thresholds["near_psnr_db"], result.thresholds["near_region"]) == (1.5, 0.002)
@@ -701,6 +716,7 @@ def test_records_written_before_m3_18_validate() -> None:
     assert (alignment.tone_gain, alignment.tone_offset) == (1.0, 0.0)
 
 
+@pytest.mark.slow
 def test_thresholds_list_the_fallback_constants(classes: tuple[RunDir, MatchResult]) -> None:
     _, result = classes
     assert {
@@ -773,6 +789,7 @@ def test_a_refused_out_is_exit_4(
 # --- AC10, AC11: pages, resolver and merge links ------------------------------------------------
 
 
+@pytest.mark.slow
 def test_a_candidate_without_a_fetched_page_resolves_to_its_pictures_host(
     classes: tuple[RunDir, MatchResult],
 ) -> None:

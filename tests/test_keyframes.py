@@ -309,6 +309,7 @@ def test_a_pan_keeps_at_most_max_frames(tmp_path: Path, capsys: Any) -> None:
     assert len(_result(run).frames) <= 3
 
 
+@pytest.mark.slow
 @needs_ffmpeg
 def test_a_static_minute_keeps_at_most_three_frames(tmp_path: Path, capsys: Any) -> None:
     """AC4: the fill samples a static 60 s video every 3.75 s; deduplication drops the copies."""
@@ -321,6 +322,7 @@ def test_a_static_minute_keeps_at_most_three_frames(tmp_path: Path, capsys: Any)
     assert len(result.frames) + result.dropped_duplicates == 16
 
 
+@pytest.mark.slow
 @needs_ffmpeg
 def test_hard_cuts_keep_their_scene_frames_with_the_fill(tmp_path: Path, capsys: Any) -> None:
     """AC4: three static scenes of 8 s each; the fill frames between the cuts repeat the scene
@@ -573,6 +575,7 @@ def test_custom_out_puts_frames_next_to_the_envelope(video_run: RunDir, capsys: 
 # --- AC6: determinism -------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @needs_ffmpeg
 def test_two_runs_give_identical_results(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
     results = []
@@ -708,6 +711,7 @@ def test_forced_demuxer_refuses_playlists_even_past_the_sniffer(
 # --- AC10: more than 400 scene changes write at most 3 * max_frames PNGs -----------------------
 
 
+@pytest.mark.slow
 @needs_ffmpeg
 def test_flicker_with_more_than_400_scene_changes_is_capped(tmp_path: Path, capsys: Any) -> None:
     dark = np.zeros((48, 64, 3), dtype=np.uint8)
@@ -1027,6 +1031,7 @@ def test_old_ffmpeg_release_is_exit_3(monkeypatch: pytest.MonkeyPatch) -> None:
             assert keyframes.ffmpeg_version("ffmpeg") == expected
 
 
+@pytest.mark.slow
 @needs_ffmpeg
 def test_rerun_into_the_same_directory_removes_stale_frames(video_run: RunDir, capsys: Any) -> None:
     assert run_keyframes(video_run, capsys)[0] == 0

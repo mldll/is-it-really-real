@@ -15,12 +15,13 @@ if [[ "${CLAUDE_CODE_REMOTE:-}" == "true" ]]; then
   fi
 fi
 
-missing=()
-for tool in exiftool ffmpeg; do
-  command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
-done
-if (( ${#missing[@]} )); then
-  echo "NOTE: system tools not installed: ${missing[*]}. Needed from milestone M2 (docs/dev/DEV-SETUP.md)."
+# Missing system tools, and a cloud environment without IRR_REQUIRE_TOOLS=1 (ADR-0024).
+bash scripts/dev/check_env.sh
+
+# A failed check on the newest commit of main is fixed first (docs/dev/WORKFLOW.md, "Checks").
+# Bounded so a slow network never delays the session.
+if [[ -f scripts/dev/main_check.sh ]]; then
+  timeout 15 bash scripts/dev/main_check.sh 2>/dev/null
 fi
 
 next=$(grep -m1 -E '^- \[ \] M[0-9]+-[0-9]{2}' docs/dev/PLAN.md 2>/dev/null | sed 's/^- \[ \] //')

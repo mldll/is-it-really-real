@@ -9,8 +9,9 @@
 | **Claude** (coding sessions) | Implements tasks test-first, keeps docs current, self-reviews with subagents, opens and (per policy) merges PRs |
 
 The maintainer reviews architecture and logic, not every line of every diff. Quality is enforced by:
-tests derived from acceptance criteria, `scripts/dev/verify.sh`, CI, the `reviewer` subagent, and
-the `evidence-auditor` subagent for board changes.
+tests derived from acceptance criteria, `scripts/dev/verify.sh` run by every session before a
+merge, CI (see "Checks"), the `reviewer` subagent, and the `evidence-auditor` subagent for board
+changes.
 
 ## Task lifecycle
 
@@ -65,7 +66,9 @@ Runs after every other task of the milestone is done (`[MAINTAINER]` and `[ARCH]
 with their results recorded and approvals given). `/next-task` selects it like any other task and
 follows `/close-milestone`. In short:
 
-1. Run the `windows` workflow on `main` (see "Windows check"); a red run is fixed first.
+1. Read the milestone's release checks from its `[MAINTAINER]` runbook (see "Checks"); nothing
+   is re-run. Green, and nothing outside `docs/` changed on `main` since the checked commit:
+   continue. Otherwise stop and ask the maintainer.
 2. Harvest every done spec and runbook of the milestone: each "Decisions" item goes to code, a
    durable doc, an ADR, or is dropped as obvious from the code; each open follow-up goes to the
    backlog; validation results go to `docs/VALIDATION.md`.
@@ -99,8 +102,10 @@ Goal: `main` reads as one commit per task or fix, so the maintainer can review t
 
 ## Merge policy
 
-- Every task type, `[ARCH]` and `[MAINTAINER]` included: Claude squash-merges when CI is green and the
-  `reviewer` reports nothing blocking.
+- Every task type, `[ARCH]` and `[MAINTAINER]` included: Claude squash-merges when the
+  session's full `verify.sh` passed on what is merged (see "Checks": the re-verify after merging
+  `main`), the PR's checks are green if it has any (public mode), and the `reviewer` reports
+  nothing blocking.
 - `[ARCH]`: the merge does not mean approval. A new ADR is merged with `Status: proposed` and the
   task spec with `Status: awaiting-maintainer`; tasks that depend on it do not start until the maintainer
   approves (ADR `accepted`, spec `done`, recorded in a small follow-up commit or the next task's
@@ -136,7 +141,8 @@ maintainer's alone.
 **Merging.** Contributor sessions follow the merge policy below for their tasks. A contributor PR
 that changes `CLAUDE.md`, `.claude/`, `.github/`, `docs/dev/WORKFLOW.md`, `docs/EVIDENCE-RULES.md`
 or an ADR's status stays open for the maintainer. Before merging, every session merges the
-latest `origin/main` into its branch; conflicts in `docs/dev/PLAN.md` keep both sides.
+latest `origin/main` into its branch and re-verifies as "Checks" says; conflicts in
+`docs/dev/PLAN.md` keep both sides.
 
 **Stale claims.** A blocked task keeps its claim (the spec says what blocks it). A task given up
 without a PR is freed by the maintainer: delete `task/<ID>` on GitHub (Branches page), or run
@@ -157,26 +163,66 @@ choice, record it under "Decisions" in the task spec, and continue.
 Write `Status: blocked` and a `Blocked by:` line in the task spec, commit, push, and tell the maintainer
 what is needed in one short paragraph.
 
-## Windows check
+## Checks
 
-The skill's scripts must run on native Windows
-([ADR 0006](../decisions/0006-windows-runtime-support.md)). Every `verify.sh` run checks this
-statically (`mypy --platform win32`, ruff `PLW1514`); the `windows` workflow
-(`.github/workflows/windows.yml`) runs the offline tests on a Windows runner. It is not run on
-every PR. Claude triggers it on `main`:
+Decision: [ADR 0024](../decisions/0024-ci-modes-and-local-gate.md). `scripts/dev/verify.sh` has
+three tiers, and CI runs the same commands:
 
-- in each milestone's close task (`Mx-99`), and
-- before preparing a `[MAINTAINER]` runbook,
+| Tier | Runs | Time (2026-11) |
+|---|---|---|
+| `--full` (default) | format, lint, mypy (Linux and `--platform win32`), the whole offline suite, inline deps | 10-12 min |
+| `--fast` | the same without tests marked `slow` | a few minutes |
+| `--static` | format, lint, mypy, repository contract tests | about 2 min |
 
-and links the run in that PR or runbook. A red run is fixed before the milestone closes. How to
-trigger: the GitHub MCP tool `actions_run_trigger` (`run_workflow`, `workflow_id: windows.yml`,
-`ref: main`) or REST `POST repos/OWNER/REPO/actions/workflows/windows.yml/dispatches` with
-`{"ref": "main"}`. A PR that changes `windows.yml` runs it automatically.
+**The gate is the session's full verify.** Every task and fix runs `/verify` (full, tools
+required) on its final state. Before merging, the session fetches `main` and asks
+`bash scripts/dev/reverify_tier.sh` what to run again after `git merge origin/main`:
+
+| `reverify_tier.sh` prints | Meaning | Run after merging `main` |
+|---|---|---|
+| `none` | main has not moved since the branch last merged it | nothing |
+| `static` | main moved, but the branch or the new commits change only `docs/` | `verify.sh --static` |
+| `full` | both the branch and the new commits change files outside `docs/` | `verify.sh` (full) |
+
+Right before the merge call the session fetches again: if `origin/main` moved, it repeats the
+step.
+
+**What CI runs** depends on the repository variable `CI_MODE`, which only the maintainer sets:
+
+| Event | `private` (now) | `public` |
+|---|---|---|
+| pull request | nothing | `--fast` |
+| push to `main` (each merge) | `--static` | `--fast` |
+| Run workflow `ci` (input `tier`) | any tier | any tier |
+| Run workflow `windows` | Windows suite, Python 3.11 and 3.14 | same |
+
+The session-start hook reports a failed check on the newest commit of `main`; the session fixes
+it first, in a `fix/` PR.
+
+**Only the maintainer starts workflows.** Sessions never start, re-run, enable or disable a
+workflow and never change Actions variables: on a private repository every run spends the
+owner's included minutes, and a `windows` run costs about 100 of them. A `PreToolUse` hook
+(`.claude/hooks/guard-workflow-runs.sh`) blocks such commands and GitHub MCP tools. When a
+change needs a run (a PR that changes a workflow file, for example), the PR body asks the
+maintainer for it under "Needs maintainer attention", naming the workflow, branch and tier.
+
+**Release checks, once per milestone, in the `[MAINTAINER]` task.** The skill's scripts must run
+on native Windows ([ADR 0006](../decisions/0006-windows-runtime-support.md)); every verify checks
+this statically (`mypy --platform win32`, ruff `PLW1514`), and the Windows suite runs once per
+milestone. The runbook of the milestone's `[MAINTAINER]` task has a "Release checks" section
+(template in `docs/dev/validation/README.md`): on one commit of `main`, the maintainer runs the
+full suite on Linux and the offline suite on native Windows with Python 3.11 and 3.14, locally or
+by Run workflow, and records the commit and the results. The milestone close reads them and
+re-runs nothing: it closes when they are green and no file outside `docs/` changed on `main`
+since that commit (`git diff --name-only <commit> origin/main`); otherwise it lists the commits
+and asks the maintainer whether to check again. A milestone without a `[MAINTAINER]` task asks
+the maintainer for the release checks before its close.
 
 ## Real-data validation (`[MAINTAINER]` tasks)
 
 Claude prepares `docs/dev/validation/<ID>-<slug>.md` with: purpose, exact commands for the local
-machine, what to look at in the outputs, and a results table. The maintainer runs it, alone or with
+machine, what to look at in the outputs, a results table, and the milestone's release checks
+(see "Checks"). The maintainer runs it, alone or with
 a local Claude session, fills in the table (or pastes outputs into a session), and the next task
 reads the results.
 

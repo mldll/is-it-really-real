@@ -34,6 +34,7 @@ dev = [
     "mypy>=1.10",
     "imagehash>=4.3.2 ; python_full_version >= '3.12'",
     "cryptography>=44",
+    "pytest-xdist>=3.8.0",
 ]
 
 [tool.uv]
@@ -78,7 +79,7 @@ testpaths = ["tests"]
 addopts = "-ra -m 'not live'"
 markers = [
     "live: needs network access to external services; run locally only (see docs/TESTING.md)",
-    "slow: takes more than a few seconds",
+    "slow: 1 s or more on a 2-core machine; left out of verify.sh --fast (docs/TESTING.md, ADR-0024)",
 ]
 
 [tool.coverage.run]

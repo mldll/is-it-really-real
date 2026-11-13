@@ -1,20 +1,17 @@
 name: windows
 
 # Runs the offline test suite on native Windows, where Claude Code runs the skill's scripts.
-# On demand (workflow_dispatch), not on every PR: triggered on main in each milestone's close task
-# (Mx-99), before a [MAINTAINER] runbook is prepared, and on demand (docs/dev/WORKFLOW.md, "Windows check").
-# Format, lint and mypy (including `mypy --platform win32`) run in the Linux `ci` workflow.
-# exiftool and ffmpeg come from pinned Chocolatey packages; a test that needs a missing tool
-# fails instead of skipping (docs/decisions/0010-ci-system-tools-restored.md).
+# Started by the maintainer only (Run workflow), as an alternative to the local Windows run of a
+# milestone's release checks (docs/dev/WORKFLOW.md, "Checks"; ADR-0024). Agents never start it:
+# a run costs about 100 included minutes on a private repository (two jobs, Windows minutes
+# count double). A change to this file is checked by starting it on the branch before merging.
+# Format, lint and mypy (including `mypy --platform win32`) run in verify.sh and the Linux `ci`
+# workflow. exiftool and ffmpeg come from pinned Chocolatey packages; a test that needs a missing
+# tool fails instead of skipping (docs/decisions/0010-ci-system-tools-restored.md).
 # Decision and scope: docs/decisions/0006-windows-runtime-support.md.
 
 on:
   workflow_dispatch:
-  # A dispatchable workflow must already be on the default branch, so a PR that adds or changes
-  # this file also runs it (path filters on a PR compare the PR's whole diff with its base).
-  pull_request:
-    paths:
-      - .github/workflows/windows.yml
 
 permissions:
   contents: read

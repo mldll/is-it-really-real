@@ -416,6 +416,7 @@ def test_a_copy_of_the_boards_own_verdict_is_never_evidence(
         add(run, file=cited, origin="agent", **fields)
 
 
+@pytest.mark.slow
 def test_generated_invariant_boards_can_all_be_built_through_intake(tmp_path: Path) -> None:
     """M2-11 AC7 (invariants I1-I11 hold, property tests green with recorded outputs) and
     section 5 ("one output, one family": a second family for the same bytes is refused at add

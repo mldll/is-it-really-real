@@ -170,6 +170,7 @@ def test_a_png_subject_has_no_ela_and_a_noise_result(tmp_path: Path, capsys: Any
 # --- AC4: a video subject --------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @requires_tool("ffmpeg", "ffprobe")
 def test_a_video_is_measured_on_every_keyframe(
     tmp_path: Path, media: MediaFixtures, capsys: Any
@@ -245,6 +246,7 @@ def test_a_picture_over_the_limit_has_no_ela_and_noise_on_a_reduced_copy(
 # --- AC6: EXIF orientation -------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_regions_are_in_stored_pixels_under_exif_orientation_6(
     tmp_path: Path, ela_run: RunDir, capsys: Any
 ) -> None:
@@ -555,6 +557,7 @@ def test_the_summary_is_short_and_says_what_a_region_means(ela_run: RunDir, caps
     assert any(line.startswith("image: ela ok, 1 region(s), top high z") for line in lines)
 
 
+@pytest.mark.slow
 @requires_tool("ffmpeg", "ffprobe")
 def test_a_long_video_summary_stays_within_25_lines(
     tmp_path: Path, media: MediaFixtures, capsys: Any
@@ -926,6 +929,7 @@ def copied_run(tmp_path: Path, capsys: Any) -> RunDir:
     return copy_run(tmp_path, capsys, ff.copied_pixels())
 
 
+@pytest.mark.slow
 def test_copy_move_reports_the_moved_block_as_one_verified_pair(
     copied_run: RunDir, capsys: Any
 ) -> None:
@@ -965,6 +969,7 @@ def test_copy_move_reports_the_moved_block_as_one_verified_pair(
     assert "a copy_move pair says two areas match, not which is the original" in out
 
 
+@pytest.mark.slow
 def test_copy_move_without_the_copy_has_no_pair(tmp_path: Path, capsys: Any) -> None:
     """AC3."""
     run = copy_run(tmp_path, capsys, ff.copied_pixels(target=None), "plain.png")
@@ -986,6 +991,7 @@ def test_copy_move_of_a_flat_picture_is_ok_without_a_pair(tmp_path: Path, capsys
     assert cm.map is not None
 
 
+@pytest.mark.slow
 def test_copy_move_on_a_large_picture_gives_full_size_boxes(tmp_path: Path, capsys: Any) -> None:
     """AC6: a 4000x3000 picture is analysed at a scale below 1; boxes and the translation are
     full-size pixels, the mask is at analysed scale."""
@@ -1007,6 +1013,7 @@ def test_copy_move_on_a_large_picture_gives_full_size_boxes(tmp_path: Path, caps
         assert mask.size == (2048, 1536)
 
 
+@pytest.mark.slow
 def test_copy_move_results_repeat(copied_run: RunDir, capsys: Any) -> None:
     """AC8: byte-identical `result` on one machine (other builds: B-106; tests compare boxes
     with IoU and rounded numbers only)."""
@@ -1016,6 +1023,7 @@ def test_copy_move_results_repeat(copied_run: RunDir, capsys: Any) -> None:
     assert json.loads(second_path.read_text("utf-8"))["result"] == first
 
 
+@pytest.mark.slow
 def test_copy_move_items_are_accepted_without_tags_in_the_records_group(
     copied_run: RunDir, capsys: Any
 ) -> None:
@@ -1045,6 +1053,7 @@ def test_copy_move_items_are_accepted_without_tags_in_the_records_group(
     assert err.violation == "DETECTOR_TARGET"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "change", ["swap_rows", "drop_target", "other_score", "pair_rank", "inverse_scale",
                "pair_direction_on_noise", "copy_move_without_map"],
@@ -1128,6 +1137,7 @@ def test_a_second_run_reuses_every_result_and_writes_the_same_result(
     assert "reused" not in out
 
 
+@pytest.mark.slow
 def test_results_of_another_record_and_method_set_are_reused(
     copied_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1157,6 +1167,7 @@ def test_a_failed_result_is_measured_again(
     assert "reused 3 of 4 method results" in out
 
 
+@pytest.mark.slow
 def test_other_parameters_code_libraries_or_a_changed_map_are_not_reused(
     ela_run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1213,6 +1224,7 @@ def test_the_default_number_of_workers_is_the_cpus_up_to_four(
     assert forensics.default_jobs() == 1
 
 
+@pytest.mark.slow
 @requires_tool("ffmpeg", "ffprobe")
 def test_keyframes_in_worker_processes_give_the_same_result(
     tmp_path: Path, media: MediaFixtures, capsys: Any
@@ -1226,6 +1238,7 @@ def test_keyframes_in_worker_processes_give_the_same_result(
     assert "reused" not in out
 
 
+@pytest.mark.slow
 @requires_tool("ffmpeg", "ffprobe")
 def test_the_script_runs_keyframes_in_workers_from_the_command_line(
     tmp_path: Path, media: MediaFixtures, capsys: Any
@@ -1275,6 +1288,7 @@ def test_a_script_error_in_a_worker_keeps_its_exit_code_and_hint(
     assert "notes/a.png" in re.sub(r"\\+", "/", caught.value.message)
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
 def test_a_refusal_in_a_worker_is_exit_4_like_in_one_process(
     ela_run: RunDir, tmp_path: Path
@@ -1336,6 +1350,7 @@ def test_a_record_of_another_run_version_or_subject_is_not_reused(
     assert "reused" not in out
 
 
+@pytest.mark.slow
 @requires_tool("ffmpeg", "ffprobe")
 def test_a_second_video_run_with_workers_reuses_every_keyframe(
     tmp_path: Path, media: MediaFixtures, capsys: Any

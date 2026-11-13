@@ -449,6 +449,7 @@ def small_files(tmp_path: Path) -> list[Path]:
     return paths
 
 
+@pytest.mark.slow
 @pytest.mark.filterwarnings("ignore::UserWarning")  # Pillow's notes on skipped corrupt tags
 def test_corrupted_files_are_bad_input_never_a_crash(tmp_path: Path) -> None:
     # Every byte of every small file flipped in turn: the result is decoded pixels, exit 2 or
@@ -508,6 +509,7 @@ def test_multi_page_tiff_counts_pages(tmp_path: Path) -> None:
     assert info.phash == phash(frames[0])
 
 
+@pytest.mark.slow
 def test_frame_count_stops_at_the_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Pillow's TIFF `n_frames` walks the whole page chain in quadratic time: a few MB of pages
     # take minutes. The count seeks page by page and stops at the cap instead.

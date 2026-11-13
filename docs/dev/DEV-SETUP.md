@@ -52,8 +52,18 @@ apt-get update -qq
 apt-get install -y -qq libimage-exiftool-perl ffmpeg >/dev/null
 ```
 
-**Environment variables:** none required. API keys (from M5) are added as network secrets on the
-environment, never as plain variables and never in the repository.
+**Environment variables:**
+
+```
+IRR_REQUIRE_TOOLS=1
+```
+
+It makes a test that needs a missing exiftool or ffmpeg fail instead of skip, so a broken setup
+script cannot hide a code path while CI runs only the static checks
+([ADR 0024](../decisions/0024-ci-modes-and-local-gate.md)). An environment without it still
+works: `verify.sh` sets it for its own run and prints a `NOTE`, and the session-start hook
+prints a `NOTE` at every session start until it is added. API keys (from M5) are added as
+network secrets on the environment, never as plain variables and never in the repository.
 
 `irr-dev` was created and validated in M0-02 (`docs/VALIDATION.md`).
 
@@ -65,8 +75,11 @@ and `main`, and begin with `/next-task`.
 ## 2. What happens at session start
 
 `.claude/hooks/session-start.sh` runs `uv sync --frozen` in cloud sessions, reports missing
-system tools, prints the first unchecked task from `docs/dev/PLAN.md`, and prints the session's
-role and the claimed tasks (`scripts/dev/claim.sh`).
+system tools and a cloud environment without `IRR_REQUIRE_TOOLS=1` (`scripts/dev/check_env.sh`),
+reports a failed check on the newest commit of `main` (`scripts/dev/main_check.sh`), prints the
+first unchecked task from `docs/dev/PLAN.md`, and prints the session's role and the claimed
+tasks (`scripts/dev/claim.sh`). A `PreToolUse` hook (`.claude/hooks/guard-workflow-runs.sh`)
+blocks starting or changing GitHub workflows from a session (`docs/dev/WORKFLOW.md`, "Checks").
 
 `uv` may warn that `UV_NATIVE_TLS` is deprecated in favour of `UV_SYSTEM_CERTS`. The variable is
 set by the cloud platform (for its HTTPS proxy), not by this repository; the warning is harmless.
@@ -130,8 +143,12 @@ committing. `uv run pytest -m live tests/test_firstseen.py` runs one public CDX 
 
 ## 4. Continuous integration
 
-`.github/workflows/ci.yml` runs `scripts/dev/verify.sh` on pushes to `main` and on pull requests.
-CI is offline like the local verify run.
+`.github/workflows/ci.yml` runs `scripts/dev/verify.sh` in the tier that the repository variable
+`CI_MODE` selects (`docs/dev/WORKFLOW.md`, "Checks"; [ADR 0024](../decisions/0024-ci-modes-and-local-gate.md)):
+while it is `private` (or unset), only `--static` on pushes to `main`; when it is `public`,
+`--fast` on pull requests and pushes to `main`. The maintainer can run any tier by hand (Run
+workflow, input `tier`). CI is offline like the local verify run; the static tier installs no
+system tools.
 
 CI installs exiftool, ffmpeg and ffprobe
 ([ADR 0010](../decisions/0010-ci-system-tools-restored.md)). The job runs on the pinned
@@ -149,6 +166,5 @@ Node.js 24); bumping one is a deliberate change that a repository contract test 
 `verify.sh` (and so CI) also runs `mypy --platform win32`. A second workflow,
 `.github/workflows/windows.yml`, runs the offline tests on a Windows runner with exiftool and
 ffmpeg from pinned Chocolatey packages (versions approved by the maintainer; a bump is reviewed
-the same way); it runs on demand at milestone ends, not on every PR (`docs/dev/WORKFLOW.md`,
-"Windows check"). Its job limit is 25 minutes (the Linux job keeps 15) to fit the 10-minute
-install step.
+the same way); only the maintainer starts it, as one way to run a milestone's release checks
+(`docs/dev/WORKFLOW.md`, "Checks"). Its job limit is 40 minutes, the Linux job's 30.

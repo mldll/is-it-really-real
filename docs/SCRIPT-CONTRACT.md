@@ -157,5 +157,5 @@ Scripts run on Linux, macOS and native Windows ([ADR 0006](decisions/0006-window
 - Correctness must not depend on permission bits or on symlinks alone: on Windows, read-only
   files cannot be replaced or deleted (`atomic_write_bytes` refuses them on every platform), and
   directory junctions behave like symlinks (`RunDir.resolve_inside` refuses both).
-- Checked by `mypy --platform win32` and ruff `PLW1514` in `verify.sh`, and by the `windows`
-  workflow at milestone ends (`docs/dev/WORKFLOW.md`, "Windows check").
+- Checked by `mypy --platform win32` and ruff `PLW1514` in `verify.sh`, and by the Windows
+  suite in each milestone's release checks (`docs/dev/WORKFLOW.md`, "Checks").

@@ -242,6 +242,7 @@ def many_pages(
     return pages, Site(routes)
 
 
+@pytest.mark.slow
 def test_200_requests_at_most_in_rounds_with_the_budget_note(
     run: RunDir, tmp_path: Path, capsys: Any
 ) -> None:

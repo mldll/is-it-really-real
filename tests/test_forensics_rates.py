@@ -8,6 +8,7 @@ from typing import Any
 
 import forensics_rates as fr
 import numpy as np
+import pytest
 from irr_common import forensics as fx
 from PIL import Image
 
@@ -370,6 +371,7 @@ def test_tables_and_sweep_on_a_real_forensics_run(tmp_path: Path, capsys: Any) -
     assert lines_with(sweep, "| 6.0 | 4 | - | - | 1/1 (100 %) |")
 
 
+@pytest.mark.slow
 def test_recomputed_regions_equal_the_library_at_its_thresholds(tmp_path: Path) -> None:
     """The sweep's z grids reproduce `irr_common.forensics` exactly at the provisional
     thresholds, on a JPEG with a pasted patch and a PNG with a noisier patch."""

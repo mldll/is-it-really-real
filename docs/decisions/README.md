@@ -50,3 +50,4 @@ Each with the reason it was not chosen.
 | [0021](0021-forensic-and-ai-generation-signals.md) | Forensic signals are capped detector evidence of the subject; open generator watermarks are an unsigned AI declaration | accepted |
 | [0022](0022-intake-source-type-and-template-revisions.md) | Intake: retired and composite source types, malformed action templates | accepted |
 | [0023](0023-provenance-rule-decisions-from-m3.md) | Provenance rules after M3: the agent's own items, archives, redirect hubs, pictures without a page, the earliest copy and matching | accepted |
+| [0024](0024-ci-modes-and-local-gate.md) | CI modes: the session's full verify is the gate while the repository is private | accepted |

@@ -105,6 +105,7 @@ def test_run_tool_times_out_a_tool_that_never_reads_its_input() -> None:
     assert time.monotonic() - start < 5
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX sessions")
 def test_run_tool_reports_pipes_held_open_by_a_leftover_process() -> None:
     code = (
