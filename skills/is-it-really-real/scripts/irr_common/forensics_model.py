@@ -178,7 +178,8 @@ class MethodResult(BaseModel):
     `status` is `ok` (measured: `summary` is set, `regions` possibly empty, and `map` for every
     method with regions, that is all but `jpeg_dq`), `not_applicable` (`reason` says why;
     nothing was measured) or `failed` (`reason` holds the error; nothing usable was measured).
-    `params` are the fixed parameters the method ran with (measured in M4-06; `noise` changed in M4-15).
+    `params` are the fixed parameters the method ran with (thresholds measured in M4-06; `noise`
+    changed in M4-15).
     `summary` holds whole-picture statistics, rounded to 4 significant digits: numbers by key
     for `ela` and `noise` (keys listed in `irr_common.forensics`), a `JpegDqSummary` for
     `jpeg_dq`, a `CopyMoveSummary` for `copy_move`. `map` is the PNG next to the envelope (one
