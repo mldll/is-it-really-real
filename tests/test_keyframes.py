@@ -4,6 +4,7 @@ import hashlib
 import http.server
 import itertools
 import json
+import math
 import subprocess
 import threading
 from collections.abc import Callable, Iterator
@@ -243,7 +244,8 @@ def test_slow_fade_keeps_fill_frames(tmp_path: Path, capsys: Any) -> None:
     assert "scene" not in reasons
     assert len(result.frames) + result.dropped_duplicates == 2
     fill_times = [f.pts_s for f in result.frames if f.reason == "fill"]
-    assert set(fill_times) <= {3.0}
+    # M4-15: a fill frame moves to the sharpest sample within SHARP_WINDOW_S of its time (3.0).
+    assert all(abs(t - 3.0) <= keyframes.SHARP_WINDOW_S for t in fill_times)
 
 
 @needs_ffmpeg
@@ -542,7 +544,15 @@ def test_envelope_is_recorded_with_the_video_as_input(video_run: RunDir, capsys:
     assert doc["tool"] == "keyframes"
     assert doc["run_id"] == video_run.run_id
     assert doc["inputs"] == [ref.model_dump()]
-    assert doc["params"] == {"dedupe": 4, "max_frames": 10, "max_gap_s": 5.0, "scene": 0.25}
+    assert doc["params"] == {
+        "change_shift": 0.7,  # M4-15
+        "dedupe": 4,
+        "max_frames": 10,
+        "max_gap_s": 5.0,
+        "motion_fps": 4.0,
+        "scene": 0.25,
+        "sharp_window_s": 0.5,
+    }
     assert doc["network"] == {"requests": [], "used": False}
     assert KeyframesResult.model_validate(doc["result"]) == result
     record = latest_records(video_run)[video_run.relative(path)]
@@ -1045,3 +1055,115 @@ def test_scene_changes_past_a_short_stated_duration_are_kept(
     result = _result(video_run)
     assert result.video.duration_s == 0.5
     assert [f.reason for f in result.frames] == ["first", "scene", "scene"]
+
+
+# --- M4-15: change frames across a pan, at the sharpest moment (ADR-0023 4.6 as amended) ---
+
+
+def _texture(seed: int, size: tuple[int, int]) -> NDArray[np.float64]:
+    return np.asarray(make_scene(seed, size), dtype=np.float64)
+
+
+def test_phase_shift_recovers_a_translation() -> None:
+    frame = _texture(5, (keyframes.MOTION_SIDE, keyframes.MOTION_SIDE)).mean(axis=2)
+    moved = np.roll(frame, shift=(-3, 7), axis=(0, 1))  # content 7 px right, 3 px up
+    dx, dy = keyframes.phase_shift(frame, moved)
+    assert (abs(dx), abs(dy)) == (7.0, 3.0)
+
+
+def test_a_blurred_frame_is_less_sharp() -> None:
+    frame = _texture(6, (keyframes.MOTION_SIDE, keyframes.MOTION_SIDE)).mean(axis=2)
+    blurred = (frame + np.roll(frame, 1, axis=1) + np.roll(frame, 2, axis=1)) / 3
+    assert keyframes.sharpness(blurred) < keyframes.sharpness(frame)
+
+
+def _samples(dxs: list[float], fps: float = 4.0) -> list[keyframes.Sample]:
+    return [keyframes.Sample(i / fps, dx, 0.0, 1.0) for i, dx in enumerate(dxs)]
+
+
+def test_a_change_frame_follows_a_drift_of_most_of_the_frame() -> None:
+    step = 10.0  # px of the MOTION_SIDE square per sample
+    samples = _samples([0.0] + [step] * 30)
+    times = keyframes.change_times(samples, [0.0])
+    per_change = math.floor(keyframes.CHANGE_SHIFT * keyframes.MOTION_SIDE / step) + 1
+    assert times == [samples[k * per_change].time_s for k in range(1, len(times) + 1)]
+    assert len(times) == 30 // per_change
+
+
+def test_a_scene_cut_restarts_the_drift() -> None:
+    samples = _samples([0.0] + [10.0] * 10)  # 100 px in all: one change without the cut
+    assert keyframes.change_times(samples, [0.0]) != []
+    assert keyframes.change_times(samples, [0.0, 1.0]) == []  # a cut at 1.0 s resets the sum
+
+
+def test_a_still_shot_gets_no_change_frame() -> None:
+    assert keyframes.change_times(_samples([0.0, 1.0, -1.0] * 20), [0.0]) == []
+
+
+def test_the_sharpest_sample_near_a_time_is_chosen() -> None:
+    samples = [keyframes.Sample(t / 4, 0.0, 0.0, s) for t, s in enumerate([5, 1, 9, 2, 8, 3])]
+    assert keyframes.sharpest_near(0.5, samples, 10.0) == 0.5  # 9 within 0.25-1.0
+    assert keyframes.sharpest_near(1.0, samples, 10.0) == 0.5
+    assert keyframes.sharpest_near(5.0, samples, 10.0) == 5.0  # no sample near: unchanged
+
+
+@needs_ffmpeg
+def test_a_pan_across_scenes_gets_a_keyframe_in_each(tmp_path: Path, capsys: Any) -> None:
+    """A camera pans without a cut over four tinted scenes, holding still on the first and
+    the last (M3-08's pan video in small): each scene gets a keyframe."""
+    width, height, scene_width = 160, 120, 320  # each scene twice the frame, so a frame moved
+    tints = [(1.0, 0.35, 0.35), (0.35, 1.0, 0.35), (0.35, 0.35, 1.0), (1.0, 1.0, 0.3)]
+    panorama = np.concatenate(  # by 0.5 s still shows one scene in its centre
+        [_texture(10 + k, (scene_width, height)) * np.array(tint) for k, tint in enumerate(tints)],
+        axis=1,
+    )
+    span = panorama.shape[1] - width
+    hold = VIDEO_FPS  # one second still at each end
+    moving = 8 * VIDEO_FPS  # eight seconds of pan
+    offsets = [0] * hold + [round(span * i / (moving - 1)) for i in range(moving)] + [span] * hold
+    frames = [np.clip(panorama[:, x : x + width], 0, 255).astype(np.uint8) for x in offsets]
+    run = make_run(tmp_path, encode(tmp_path / "pan.mp4", frames), capsys)
+    code, _, err = run_keyframes(run, capsys, file="input/pan.mp4")
+    assert code == 0, err
+    result = _result(run)
+    assert "change" in {f.reason for f in result.frames}
+    seen: set[int] = set()
+    for frame in result.frames:  # a scene counts when it fills a quarter of a keyframe's width
+        rgb = np.asarray(open_image(run.path / frame.path).convert("RGB"), dtype=np.float64)
+        columns = rgb.mean(axis=0)  # mean colour of each column
+        colours = columns / np.maximum(columns.max(axis=1, keepdims=True), 1e-9)
+        nearest = [int(np.argmin([np.abs(c - np.array(t)).sum() for t in tints])) for c in colours]
+        seen |= {k for k in range(len(tints)) if nearest.count(k) >= len(nearest) / 4}
+    assert seen == {0, 1, 2, 3}
+
+
+def test_planned_change_and_fill_frames_move_to_the_sharpest_sample() -> None:
+    """`plan_candidates` with samples: change and fill frames move to the sharpness peak within
+    SHARP_WINDOW_S, first and scene frames stay at their times, nothing lands past the end."""
+    fps = 4.0
+    duration = 12.0
+    samples = []
+    for i in range(int(duration * fps)):
+        t = i / fps
+        dx = 30.0 if 1.0 < t <= 4.0 else 0.0  # a pan from 1 s to 4 s, then still
+        sharp = 9.0 if t in (2.75, 3.25, 9.0, 11.75) else 1.0
+        samples.append(keyframes.Sample(t, dx, 0.0, sharp))
+    planned, _ = keyframes.plan_candidates([0.0, 6.0], duration, 40, samples)
+    by_reason: dict[str, list[float]] = {c.reason: [] for c in planned}
+    for c in planned:
+        by_reason[c.reason].append(c.time_s)
+    assert by_reason["first"] == [0.0]
+    assert by_reason["scene"] == [6.0]
+    raw = keyframes.change_times(samples, [0.0, 6.0])
+    assert raw
+    for planned_t, raw_t in zip(sorted(by_reason["change"]), raw, strict=True):
+        assert abs(planned_t - raw_t) <= keyframes.SHARP_WINDOW_S
+        window = [s for s in samples if abs(s.time_s - raw_t) <= keyframes.SHARP_WINDOW_S]
+        assert planned_t == max(window, key=lambda s: (s.sharpness, -abs(s.time_s - raw_t))).time_s
+    assert all(t <= duration for t in by_reason.get("fill", []))
+    assert 9.0 in by_reason.get("fill", [])  # the fill at 9.0 stays on its sharp sample
+
+
+def test_the_shift_across_a_cut_is_not_drift() -> None:
+    samples = _samples([0.0, 0.0, 0.0, 0.0, 120.0, 0.0])  # a cut at 1.0 s with a large shift
+    assert keyframes.change_times(samples, [0.0, 1.0]) == []
