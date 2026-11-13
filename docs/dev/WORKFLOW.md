@@ -218,6 +218,22 @@ since that commit (`git diff --name-only <commit> origin/main`); otherwise it li
 and asks the maintainer whether to check again. A milestone without a `[MAINTAINER]` task asks
 the maintainer for the release checks before its close.
 
+## API keys
+
+The skill works without any API key: each keyed service (TinEye, Cloud Vision, the Fact Check
+Tools API) is an optional path next to a keyless default (search links, browser mode,
+`factcheck.py links`), and no gate depends on a keyed service. Keys belong to the maintainer:
+
+- Only `[MAINTAINER]` tasks create keys, make live calls with them, record their answers as
+  fixtures or check quotas; their runbooks give the steps.
+- Every other task (regular, `[ARCH]`, fixes) builds and tests a keyed path against fixtures
+  written from the service's documented format (marked as written), and never calls a keyed
+  service, even when the environment holds a key: a key saved as a network secret of `irr-dev`
+  is injected into every session's requests to that host. Tests that would call it are marked
+  `live` and run only in the maintainer's validation.
+- A key is never an argument, never in a URL when the service accepts a header, and never in an
+  envelope, log, cache key or fixture.
+
 ## Real-data validation (`[MAINTAINER]` tasks)
 
 Claude prepares `docs/dev/validation/<ID>-<slug>.md` with: purpose, exact commands for the local

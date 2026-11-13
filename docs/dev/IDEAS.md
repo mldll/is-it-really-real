@@ -98,6 +98,9 @@ data).
 **Trigger.** M2-08 or M3-08 validation finds trusted capture manifests on recycled media, or
 M3-00 designs `EARLIER_COPY` and its tolerance.
 
+M5-00 (2026-11-13): stays parked; M2-08, M3-08 and M4-06 found no recycled file with a trusted
+capture manifest, and ADR-0026 adds no intake-based context gate.
+
 ## I-003 A composite with AI elements as a manipulation signal
 
 - Status: taken up in M3-11, placed by M3-00 (backlog B-049; direction approved by the maintainer on
@@ -420,6 +423,73 @@ an exact float64 matrix product gave the same g2NN pairs on 20 of 20 pictures bu
 on the maintainer's machine (86 s against 72 s), so nothing changed. The remaining options change
 results: fewer features per keyframe (step 3) or an approximate (FLANN) match; either needs a
 decision with numbers.
+
+## I-018 Shadow direction as a decisive sun rule
+
+- Status: parked (maintainer, 2026-11-13, as recommended in M5-00 Q2: shadow direction is
+  recorded as information only; ADR-0026 section 2)
+- Origin: M5-00 (Q2, the row "Shadow direction": not decisive)
+
+**Problem.** A photo whose shadows fall to the north-west at the claimed time, when the sun stood
+in the south-west, has the wrong time or place, but `context.py sun` records `--shadow-azimuth`
+for information only.
+
+**Use case.** A street photo claimed as "Kyiv, 9:00": shadows point east, so the sun was in the
+west, which is afternoon.
+
+**Proposal.** A decisive rule when the agent also gives the camera's compass bearing from a map
+match (a recorded `irr.*` geolocation step) and the shadow azimuth differs from the sun's
+opposite azimuth by more than 30 degrees over the whole claimed interval and circle.
+
+**Why parked.** The agent rarely knows the camera's bearing reliably; a wrong bearing gives a false
+`OUT_OF_CONTEXT`.
+
+**Trigger.** M5-07 or M6-05 finds real cases a geolocation step could settle, or a deterministic
+bearing source (a map-matching script) exists.
+
+## I-019 Weather rules that decide
+
+- Status: parked (maintainer, 2026-11-13, as recommended in M5-00 Q2: weather is information
+  only; ADR-0026 section 2)
+- Origin: M5-00 (Q2, the rows "Lying snow" and "Rain, clouds, a flood": not decisive)
+
+**Problem.** A photo showing lying snow claimed for a day that the reanalysis shows warm and
+snow-free has the wrong context, but weather never gives a gate tag.
+
+**Use case.** A snowy street photo claimed as "Odesa, 20 May"; Open-Meteo shows 18-25 degrees and no
+snow for two weeks.
+
+**Proposal.** `snow-lying` decides when the grid point shows no snowfall and zero snow depth for
+the 14 days before and a daily minimum above +5 degrees, for a claimed circle no wider than the
+grid cell.
+
+**Why parked.** Hail looks like snow, mountain snow is local, and the grid is 9-25 km; rain, cloud
+and floods are local or come from upstream, so a weather rule gives false `OUT_OF_CONTEXT`.
+
+**Trigger.** M5-07 measures weather against real snow and flood cases, and no false contradiction
+appears under the proposed margins.
+
+## I-020 Open-Meteo subscription for commercial users
+
+- Status: parked (maintainer, 2026-11-13: paid-only services without a free way to test them are
+  skipped; ADR-0026 amendment)
+- Origin: M5-00 review
+
+**Problem.** Open-Meteo's free service is for non-commercial use only; a newsroom whose site
+shows ads must use its paid Professional plan for historical data, which `context.py weather` does
+not support.
+
+**Use case.** A commercial fact-checking desk adopts the skill and holds an Open-Meteo
+subscription.
+
+**Proposal.** `IRR_OPEN_METEO_API_KEY` sends requests to the subscription host
+(`customer-archive-api.open-meteo.com`, inferred from the pricing page, which names
+`customer-api.open-meteo.com` for forecasts) with the key in `apikey`, already redacted by
+`SECRET_PARAMS`.
+
+**Why parked.** No trial: the path cannot be tested without paying.
+
+**Trigger.** A user with a subscription asks for it and can run the live check.
 
 ## Rejected
 

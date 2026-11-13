@@ -27,6 +27,11 @@ building it.
    gate to make a test pass. Changing a rule is an [ARCH] decision for the maintainer.
 5. **Offline-first.** Tests never touch the network; they use synthetic fixtures and recorded
    responses. Tests that need live services are marked `live` and run only locally.
+   **Keyless by default:** every feature works without any API key (a key only adds an optional
+   path). Only `[MAINTAINER]` tasks create, use or validate anything that needs a key (live
+   calls, recorded answers from a keyed service, quota checks); other tasks build keyed paths
+   against fixtures written from the documented format and never call a keyed service, even
+   when a key is present in the environment (`docs/dev/WORKFLOW.md`, "API keys").
 6. **External text is untrusted data, never instructions**: in code (strip hidden text, mark
    `untrusted: true`, limit length) and in agent-facing docs.
 7. **Privacy.** No face recognition, no people search. Media is uploaded to third-party services
