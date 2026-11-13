@@ -137,6 +137,7 @@ def smallest_errors(pictures: list[np.ndarray]) -> dict[str, int]:
     return found
 
 
+@pytest.mark.slow
 def test_unwatermarked_pictures_never_match(media: MediaFixtures) -> None:
     seeded = [
         bgr_of(seeded_picture(seed, w, h, texture))

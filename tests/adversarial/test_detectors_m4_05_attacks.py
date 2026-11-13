@@ -177,6 +177,7 @@ def test_holds_every_plugin_and_pointer_of_the_record_is_one_group(prun: RunDir)
     assert all(not t for t in tags.values())
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("rel", "prefix"),
     [
@@ -563,6 +564,7 @@ def test_holds_check_reports_a_hand_written_plugin_item(
 # --- video ------------------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_holds_plugins_on_every_keyframe_stay_under_ln5(
     tmp_path: Path, capsys: Any, media: Any
 ) -> None:

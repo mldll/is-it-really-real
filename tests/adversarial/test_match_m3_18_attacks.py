@@ -86,6 +86,7 @@ def describe(cmp: align.Comparison | None) -> str:
 # --- Brightened and clipped -------------------------------------------------------------------
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("factor", [1 / 0.6, 1.4], ids=["times1.67", "times1.4"])
 @pytest.mark.parametrize("which", ["camera", "crop"])
 def test_a_brightened_and_clipped_copy_is_never_edited(
@@ -219,6 +220,7 @@ def test_the_same_paste_without_a_tone_change_is_edited_unmapped(
 REDUCTIONS = list(itertools.product((2.0, 3.0, 5.0, 5.2), (0.0, 3.0), (75, 90)))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("factor", "blur", "quality"), REDUCTIONS,
                          ids=[f"f{f}-blur{b}-q{q}" for f, b, q in REDUCTIONS])  # fmt: skip
 def test_a_pure_reduction_is_never_edited_where_it_was_not(
@@ -235,6 +237,7 @@ def test_a_pure_reduction_is_never_edited_where_it_was_not(
     assert found in (old, *WHOLE), describe(cmp)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("quality", [75, 90])
 def test_a_pure_reduction_blurred_and_reduced_three_times_is_not_edited(
     media: MediaFixtures, tmp_path: Path, quality: int
@@ -251,6 +254,7 @@ def test_a_pure_reduction_blurred_and_reduced_three_times_is_not_edited(
 # --- The fallbacks change pixels, not the geometry --------------------------------------------
 
 
+@pytest.mark.slow
 def test_a_fallback_keeps_the_geometry(media: MediaFixtures, tmp_path: Path) -> None:
     """Holds (Interface 3: `geometry`, `_similarity` and the recorded geometry do not change;
     only the pixels compared do). The resampled pair's recorded scale, rotation, overlap,
@@ -317,6 +321,7 @@ TONES: dict[str, Any] = {
 }
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("tone", list(TONES))
 def test_a_local_edit_on_a_tone_changed_copy_gets_no_pixel_class(
     media: MediaFixtures, tmp_path: Path, tone: str
@@ -361,6 +366,7 @@ def test_two_separate_edits_on_an_unchanged_copy_get_no_whole_class(
     assert found not in WHOLE, f"a copy with two edits is {found} ({describe(cmp)})"
 
 
+@pytest.mark.slow
 def test_an_edited_subject_against_its_much_larger_original_gets_no_whole_class(
     media: MediaFixtures, tmp_path: Path
 ) -> None:
@@ -397,6 +403,7 @@ def test_an_edited_subject_against_its_much_larger_original_gets_no_whole_class(
     assert found not in WHOLE, f"an edited subject's original is {found} ({describe(cmp)})"
 
 
+@pytest.mark.slow
 def test_an_edited_subject_is_not_authentic_through_a_darker_rendering_of_its_original(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
@@ -690,6 +697,7 @@ def squeezed_pair(camera: Path, tmp: Path, sx: float) -> tuple[Path, Path]:
     return subject, big
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("sx", [0.97, 0.98], ids=["3pc", "2pc"])
 def test_a_squeezed_subject_is_not_a_crop_of_its_much_larger_original(
     media: MediaFixtures, tmp_path: Path, sx: float
@@ -709,6 +717,7 @@ def test_a_squeezed_subject_is_not_a_crop_of_its_much_larger_original(
     assert found not in WHOLE, f"a squeezed subject's original is {found} ({describe(pair[1])})"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("shift", [3, 8], ids=["3px", "8px"])
 def test_a_shifted_region_of_a_small_subject_is_not_refined_away(
     media: MediaFixtures, tmp_path: Path, shift: int
@@ -763,6 +772,7 @@ def overlaid_fog(seed: int, ramp: tuple[float, float], path: Path, kind: str | N
     return save_jpeg(np.clip(pixels, 0, 255).astype(np.uint8), path)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("ramp", [(170.0, 70.0), (220.0, 60.0)], ids=["170-70", "220-60"])
 @pytest.mark.parametrize("kind", ["corners", "tv"])
 def test_different_foggy_scenes_with_one_publishers_frame_overlay_are_not_tone_mapped_over(

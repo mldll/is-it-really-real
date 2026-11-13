@@ -580,6 +580,7 @@ def test_normalize_origin_rejects(raw: str) -> None:
         normalize_origin(raw)
 
 
+@pytest.mark.slow
 @given(st.text(max_size=40))
 def test_normalize_origin_is_idempotent(raw: str) -> None:
     try:

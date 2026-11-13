@@ -437,6 +437,7 @@ def test_a_portrait_crop_turned_to_the_subjects_aspect_does_not_cover_it(
     assert (geo.relation, geo.covers_subject, geo.quarter_turns) == ("similarity", False, 1)
 
 
+@pytest.mark.slow
 def test_records_with_turned_and_mirrored_copies_are_deterministic(
     tmp_path: Path, media: MediaFixtures, camera_pixels: Pixels, capsys: Any
 ) -> None:
@@ -470,6 +471,7 @@ def test_records_with_turned_and_mirrored_copies_are_deterministic(
     assert by_name(first)["other-m.jpg"].cls == "different"
 
 
+@pytest.mark.slow
 @requires_tool("ffmpeg", "ffprobe")
 def test_turned_and_mirrored_keyframes_match_their_own_keyframe(
     tmp_path: Path, media: MediaFixtures, capsys: Any

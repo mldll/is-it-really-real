@@ -159,6 +159,7 @@ def require_seen_by_plain(small: Path, big: Path, edited: Path, box: tuple[float
             "the area-reduced comparison reaches a whole class")  # fmt: skip
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case", STRIPES, ids=STRIPE_IDS)
 def test_a_fine_pattern_painted_on_a_much_larger_copy_stays_edited(
     media: MediaFixtures, tmp_path: Path, case: tuple[float, ...]
@@ -181,6 +182,7 @@ def test_a_fine_pattern_painted_on_a_much_larger_copy_stays_edited(
     assert found == "edited", f"a copy with a painted pattern is {found} ({describe(pair[1])})"
 
 
+@pytest.mark.slow
 def test_a_fine_pattern_painted_on_a_much_larger_copy_gives_no_near_dup_row(
     media: MediaFixtures, tmp_path: Path, capsys: Any
 ) -> None:
@@ -209,6 +211,7 @@ def brightened(pixels: np.ndarray[Any, Any], share: float, levels: float) -> np.
     return out
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("side", ["subject", "candidate"])
 @pytest.mark.parametrize("factor", [2.0, 3.0])
 @pytest.mark.parametrize(("share", "levels"), [(0.006, 25.0), (0.004, 25.0), (0.05, 15.0)],

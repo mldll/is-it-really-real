@@ -254,6 +254,7 @@ def test_bad_output_fails_with_a_reason_and_the_record_is_written(
     assert "bad failed" in out
 
 
+@pytest.mark.slow
 def test_a_timeout_fails_and_the_next_plugin_still_runs(
     tmp_path: Path, run: RunDir, capsys: Any
 ) -> None:

@@ -15,6 +15,7 @@ from tests.test_irr_common_align import changed, textured_strip
 from tests.test_match import by_name, fetch_output, image_item, make_run, result_of, run_match
 
 
+@pytest.mark.slow
 def test_todays_column_equals_match_py(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
     """AC6: on the synthetic copies, the column `today` is the class `match.py` records."""
     candidates = {
@@ -37,6 +38,7 @@ def test_todays_column_equals_match_py(tmp_path: Path, media: MediaFixtures, cap
         assert row.today == expected, name
 
 
+@pytest.mark.slow
 def test_variant_a_accepts_the_textured_strip(tmp_path: Path) -> None:
     """AC6: a subject with a textureless part: today's spread rule refuses the darker copy a
     pixel class (the hashes still make it `near_duplicate`), variant (a) accepts it; variant
@@ -49,6 +51,7 @@ def test_variant_a_accepts_the_textured_strip(tmp_path: Path) -> None:
     assert row.cells == "3/9 (detail 3)"
 
 
+@pytest.mark.slow
 def test_variant_b_accepts_a_gamma_rendering(tmp_path: Path, media: MediaFixtures) -> None:
     """AC6: a gamma-1.8 rendering: the linear map does not lay it over, the monotone curve does."""
     path = changed(media.camera, tmp_path / "g18.jpg", lambda x: 255 * (x / 255) ** 1.8)
@@ -60,6 +63,7 @@ def test_variant_b_accepts_a_gamma_rendering(tmp_path: Path, media: MediaFixture
     assert row.psnr_db < align.PSNR_CROP_DB
 
 
+@pytest.mark.slow
 def test_neither_variant_lays_an_unrelated_picture_over(media: MediaFixtures) -> None:
     row = match_variants.compare_pair(media.camera, media.different)
     assert (row.today, row.with_a, row.with_b) == ("different (pixels_differ)",) * 3
@@ -71,6 +75,7 @@ def test_the_variants_do_not_change_the_rules() -> None:
     assert align.Variant() == align.TODAY
 
 
+@pytest.mark.slow
 def test_the_cli_prints_one_row_per_pair_and_writes_nothing(
     tmp_path: Path, media: MediaFixtures, capsys: pytest.CaptureFixture[str]
 ) -> None:

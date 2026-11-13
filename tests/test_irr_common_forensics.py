@@ -345,6 +345,7 @@ def copied_reading() -> fx.CopyMoveReading:
     return fx.copy_move_pairs(grey(ff.copied_pixels()))
 
 
+@pytest.mark.slow
 def test_copy_move_finds_the_moved_block_in_canonical_orientation(
     copied_reading: fx.CopyMoveReading,
 ) -> None:
@@ -363,6 +364,7 @@ def test_copy_move_finds_the_moved_block_in_canonical_orientation(
     assert reading.scale == 1.0
 
 
+@pytest.mark.slow
 def test_copy_move_orientation_does_not_depend_on_which_copy_is_left() -> None:
     """A block copied to the left gives the same pair as one copied to the right of it: the
     method cannot tell the original, so the left area is always the source (translation x
@@ -375,6 +377,7 @@ def test_copy_move_orientation_does_not_depend_on_which_copy_is_left() -> None:
     assert ff.iou(cm_box(pair.target), ff.CM_TARGET) >= 0.5
 
 
+@pytest.mark.slow
 def test_copy_move_finds_a_scaled_and_turned_copy() -> None:
     """Rotation is counter-clockwise positive as displayed (y down), the sign of
     `cv2.getRotationMatrix2D`; the scale is never reported as its inverse."""
@@ -391,6 +394,7 @@ def test_copy_move_finds_a_scaled_and_turned_copy() -> None:
     assert not ff.overlaps(cm_box(pair.source), pasted)
 
 
+@pytest.mark.slow
 def test_copy_move_of_the_picture_without_the_copy_has_no_pair() -> None:
     reading = fx.copy_move_pairs(grey(ff.copied_pixels(target=None)))
     assert reading.pairs == []
@@ -429,6 +433,7 @@ def test_copy_move_mask_is_255_inside_the_hulls_of_the_inliers(
         assert inside.max() == 255
 
 
+@pytest.mark.slow
 def test_copy_move_on_a_large_picture_reports_full_size_pixels() -> None:
     pixels, source, target = ff.large_copied_pixels()
     reading = fx.copy_move_pairs(grey(pixels))
@@ -442,6 +447,7 @@ def test_copy_move_on_a_large_picture_reports_full_size_pixels() -> None:
         assert image.size == (2048, 1536)  # the analysed scale
 
 
+@pytest.mark.slow
 def test_copy_move_of_a_tiled_picture_is_deterministic() -> None:
     """The known false positive: a repeated tile gives pairs that are not edits. Measured on
     this fixture (OpenCV 4.14.0, Linux): 5 pairs, every one verified, translations of whole
@@ -451,6 +457,7 @@ def test_copy_move_of_a_tiled_picture_is_deterministic() -> None:
     assert fx.copy_move_pairs(pixels) == first
 
 
+@pytest.mark.slow
 def test_copy_move_is_deterministic(copied_reading: fx.CopyMoveReading) -> None:
     assert fx.copy_move_pairs(grey(ff.copied_pixels())) == copied_reading
 

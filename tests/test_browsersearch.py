@@ -486,6 +486,7 @@ def test_a_person_gets_longer_than_one_wait_to_solve_a_verification_page(
     assert result(harness).browser.outcome == "ok"  # type: ignore[union-attr]
 
 
+@pytest.mark.slow
 def test_a_verification_page_not_solved_in_time_is_blocked(
     harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1032,6 +1032,7 @@ def boards(draw: st.DrawFn) -> tuple[list[Item], list[tuple[str, str]]]:
 CLAIM_KINDS = ("time", "event", "source")
 
 
+@pytest.mark.slow
 @settings(max_examples=200, deadline=None)
 @given(boards())
 def test_unverified_always_has_a_missing_note(
@@ -1048,6 +1049,7 @@ def test_unverified_always_has_a_missing_note(
         assert report.deciding_gates
 
 
+@pytest.mark.slow
 @settings(max_examples=200, deadline=None)
 @given(boards(), st.randoms(use_true_random=False))
 def test_same_board_gives_an_identical_report(
@@ -1061,6 +1063,7 @@ def test_same_board_gives_an_identical_report(
     assert again.model_dump_json() == first.model_dump_json()
 
 
+@pytest.mark.slow
 @settings(max_examples=200, deadline=None)
 @given(boards())
 def test_exact_ratios_match_the_displayed_scores(

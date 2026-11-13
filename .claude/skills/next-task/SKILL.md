@@ -70,13 +70,15 @@ entirely, say so in the report: cloud sessions cannot delete branches, so the ma
 
 - **`[ARCH]` task:** produce the deliverable named in the spec (expanded task specs, an ADR, a
   walkthrough). Run `/verify` (docs-only changes still must keep tests green). Then run
-  `/finish-task`: the PR is merged when green, with the ADR `proposed` and the spec
+  `/finish-task`: the PR is merged when verify passes (`docs/dev/WORKFLOW.md`, "Checks"), with the ADR `proposed` and the spec
   `awaiting-maintainer`. **Stop** and ask the maintainer to approve or comment. Do not implement code, and do
   not start tasks that depend on the decision until it is approved.
-- **`[MAINTAINER]` task:** first run the `windows` workflow on `main` and link the run in the runbook
-  (`docs/dev/WORKFLOW.md`, "Windows check"). Then write or update the runbook
-  `docs/dev/validation/<ID>-*.md` with exact commands, expected observations, and a results table
-  for the maintainer to fill in. Run `/finish-task` (the PR is merged when green) and stop.
+- **`[MAINTAINER]` task:** write or update the runbook `docs/dev/validation/<ID>-*.md` with
+  exact commands, expected observations, and a results table for the maintainer to fill in, plus
+  the milestone's "Release checks" section from the template in `docs/dev/validation/README.md`
+  (the full suite on Linux and the Windows suite, run by the maintainer once per milestone;
+  `docs/dev/WORKFLOW.md`, "Checks"). Do not start any workflow. Run `/finish-task` (the PR is
+  merged when verify passes) and stop.
 - **Regular task:** continue with step 4.
 
 ## 4. Plan briefly, then implement test-first

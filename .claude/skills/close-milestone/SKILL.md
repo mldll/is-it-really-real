@@ -21,8 +21,16 @@ lost.
    ADR created in the milestone is still `proposed`. If one is, tell the maintainer exactly which
    approval or result is missing and stop.
 3. Create the branch `task/<Mx>-99-close-milestone` from the latest `main`.
-4. Run the `windows` workflow on `main` and wait for it (`docs/dev/WORKFLOW.md`, "Windows check").
-   A red run: stop, report, and leave the close for after the fix.
+4. Read the release checks (`docs/dev/WORKFLOW.md`, "Checks"); re-run nothing, and never start
+   a workflow. Find the "Release checks" section in the milestone's `[MAINTAINER]` runbook
+   (`docs/dev/validation/<Mx>-*.md`): the checked commit and the Linux and Windows results.
+   - Results recorded and green, and `git diff --name-only <commit> origin/main` lists nothing
+     outside `docs/`: continue, and name the commit and results in the PR body.
+   - Results missing or red, or files outside `docs/` changed since that commit: stop. Report
+     the commit, the results, and the commits since it (`git log --oneline <commit>..origin/main`),
+     and ask the maintainer to run the release checks again or to confirm the recorded ones.
+   - The milestone has no `[MAINTAINER]` task: stop and ask the maintainer for the release
+     checks (template in `docs/dev/validation/README.md`) on the current `main`.
 
 ## 2. Inventory
 

@@ -41,6 +41,7 @@ def edit_case(case: Path, change: Any) -> None:
     path.write_text(json.dumps(data), "utf-8")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case", OFFLINE, ids=[p.name for p in OFFLINE])
 def test_every_offline_case_reaches_its_expected_outcome(case: Path) -> None:
     outcomes = run_case.run_case(case)
@@ -48,6 +49,7 @@ def test_every_offline_case_reaches_its_expected_outcome(case: Path) -> None:
     assert [(o.scenario, o.problem) for o in outcomes] == [(o.scenario, None) for o in outcomes]
 
 
+@pytest.mark.slow
 def test_ooc_0001_is_out_of_context_through_earlier_copy_and_its_variant_is_unverified() -> None:
     assert OOC in OFFLINE
     main, late = run_case.run_case(OOC)
@@ -75,6 +77,7 @@ def test_the_case_checks_the_ac2_checkpoints() -> None:
     assert all(item.origin is None for item in case.evidence)  # derived, not declared
 
 
+@pytest.mark.slow
 def test_a_failed_checkpoint_names_the_file_and_pointer(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -95,6 +98,7 @@ def test_a_failed_checkpoint_names_the_file_and_pointer(
     assert "[claim-after-capture]: UNVERIFIED: ok" in out
 
 
+@pytest.mark.slow
 def test_a_pointer_that_does_not_resolve_is_a_mismatch(tmp_path: Path) -> None:
     case = copy_case(tmp_path)
     edit_case(case, lambda d: d["checkpoints"].append(
@@ -105,6 +109,7 @@ def test_a_pointer_that_does_not_resolve_is_a_mismatch(tmp_path: Path) -> None:
     assert "does not resolve" in main.problem
 
 
+@pytest.mark.slow
 def test_a_wrong_verdict_is_a_mismatch(tmp_path: Path) -> None:
     case = copy_case(tmp_path)
     edit_case(case, lambda d: d["expected"].update(verdict="AUTHENTIC"))
@@ -112,6 +117,7 @@ def test_a_wrong_verdict_is_a_mismatch(tmp_path: Path) -> None:
     assert main.problem == "verdict: expected 'AUTHENTIC', found 'OUT_OF_CONTEXT'"
 
 
+@pytest.mark.slow
 def test_a_missing_recording_fails_the_case_without_network(tmp_path: Path) -> None:
     case = copy_case(tmp_path)
     for body in (case / "recorded").glob("*.json"):
@@ -122,6 +128,7 @@ def test_a_missing_recording_fails_the_case_without_network(tmp_path: Path) -> N
     assert main.problem.startswith("no recording for GET https://web.archive.org/cdx/search/cdx")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "url", ["https://example.net/gallery/rivers", "url=https%3A%2F%2Fwww.example.org%2F2015"]
 )
@@ -160,6 +167,7 @@ def test_a_malformed_case_is_exit_2(
     assert "case.json" in capsys.readouterr().err
 
 
+@pytest.mark.slow
 def test_an_unknown_script_fails_the_case(tmp_path: Path) -> None:
     case = copy_case(tmp_path)
     edit_case(case, lambda d: d["pipeline"].append(["curl.py", "--run", "{run}"]))
@@ -177,6 +185,7 @@ def test_an_unknown_placeholder_is_a_malformed_case(
     assert "placeholder" in capsys.readouterr().err
 
 
+@pytest.mark.slow
 def test_checkpoints_compare_types(tmp_path: Path) -> None:
     case = copy_case(tmp_path)
     edit_case(case, lambda d: d["checkpoints"].append(
@@ -194,6 +203,7 @@ def test_a_used_keep_directory_is_refused(tmp_path: Path) -> None:
         run_case.run_case(OOC, keep)
 
 
+@pytest.mark.slow
 def test_keep_leaves_the_runs(tmp_path: Path) -> None:
     keep = tmp_path / "runs"
     run_case.run_case(OOC, keep)
@@ -201,6 +211,7 @@ def test_keep_leaves_the_runs(tmp_path: Path) -> None:
     assert (keep / "claim-after-capture" / run_case.RUN_ID / "board.json").is_file()
 
 
+@pytest.mark.slow
 def test_the_recorded_requests_are_all_used(tmp_path: Path) -> None:
     """Every recording is replayed by the case: none is stale after a script change."""
     keep = tmp_path / "runs"

@@ -30,7 +30,8 @@ Check, in this order:
    `shell=True`), timeouts on every external call.
 6. **Docs:** architecture inventory, data sources, and the task spec's "Decisions" are current.
 
-Run `bash scripts/dev/verify.sh` yourself if it was not run after the last change.
+Run `bash scripts/dev/verify.sh` yourself if it was not run after the last change (the full
+tier takes 10-12 minutes: run it in the background and wait for it).
 
 Report as:
 

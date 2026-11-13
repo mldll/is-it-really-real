@@ -1,38 +1,79 @@
 name: ci
 
+# What runs depends on the repository variable CI_MODE (Settings > Secrets and variables >
+# Actions > Variables), set by the maintainer only (docs/decisions/0024-ci-modes-and-local-gate.md):
+# - private (or unset): pull requests run nothing (the session's full verify.sh is the gate);
+#   a push to main runs the static tier (format, lint, mypy, contract tests; about 2 minutes).
+# - public: pull requests and pushes to main run the fast tier (no tests marked `slow`).
+# - Run workflow (workflow_dispatch, the maintainer only): any tier, in either mode.
+# A job skipped by its `if:` starts no runner and uses no Actions minutes.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "verify.sh tier (docs/dev/WORKFLOW.md, Checks)"
+        type: choice
+        options: [full, fast, static]
+        default: full
 
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Every other run has a group of its own
+# (its run ID), because GitHub also cancels a run still waiting in a group when a newer one
+# queues: so every merge to main keeps its own result.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
+    if: github.event_name != 'pull_request' || vars.CI_MODE == 'public'
     # A pinned image, not ubuntu-latest: the tool versions and the package cache key change only
     # when this file is bumped (docs/decisions/0010-ci-system-tools-restored.md).
     runs-on: ubuntu-24.04
-    # A normal run takes about a minute; fail fast if a package mirror stalls.
-    timeout-minutes: 15
+    # The full tier takes about 12 minutes (2026-11), the static tier about 2; the tool download
+    # step has its own 10-minute limit, so a stalled package mirror still fails fast.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.2
+      - name: Tier
+        id: tier
+        env:
+          EVENT: ${{ github.event_name }}
+          CI_MODE: ${{ vars.CI_MODE }}
+          INPUT_TIER: ${{ inputs.tier }}
+        run: |
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
+            tier="$INPUT_TIER"
+          elif [[ "$CI_MODE" == "public" ]]; then
+            tier=fast
+          else
+            tier=static
+          fi
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "tier: $tier (event $EVENT, CI_MODE ${CI_MODE:-unset})"
       # System tools (exiftool, ffmpeg, ffprobe) come from Ubuntu's signed packages (ADR-0010,
       # option A of ADR-0005). The downloaded .deb files are kept in the GitHub Actions cache, so
       # most runs install offline and the (sometimes stalling) mirror is contacted only when the
       # cache key changes: a new runner image or a new package list.
       - name: System tools cache key
+        if: steps.tier.outputs.tier != 'static'
         id: apt-key
         run: echo "key=apt-debs-v2-$ImageOS-$ImageVersion-exiftool-ffmpeg" >> "$GITHUB_OUTPUT"
       - name: Restore system tools cache
+        if: steps.tier.outputs.tier != 'static'
         id: apt-cache
         uses: actions/cache/restore@v6
         with:
           path: ~/apt-debs
           key: ${{ steps.apt-key.outputs.key }}
       - name: Download system tools
-        if: steps.apt-cache.outputs.cache-hit != 'true'
+        if: steps.tier.outputs.tier != 'static' && steps.apt-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
         # Retries and a network timeout turn a stalled mirror into a retry instead of a hang. ffmpeg
         # skips recommended packages (GPU drivers, speech models); exiftool keeps its compression
@@ -52,12 +93,13 @@ jobs:
           sudo chown -R "$USER" "$DEBS"
           ls "$DEBS"/*.deb | wc -l
       - name: Save system tools cache
-        if: steps.apt-cache.outputs.cache-hit != 'true'
+        if: steps.tier.outputs.tier != 'static' && steps.apt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/apt-debs
           key: ${{ steps.apt-key.outputs.key }}
       - name: Install system tools
+        if: steps.tier.outputs.tier != 'static'
         timeout-minutes: 5
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -73,7 +115,9 @@ jobs:
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Verify (offline)
-        # A test that needs a missing system tool fails here instead of skipping (tests/conftest.py).
+        # A test that needs a missing system tool fails here instead of skipping (tests/conftest.py);
+        # the static tier runs only tests that need no tool.
         env:
           IRR_REQUIRE_TOOLS: "1"
-        run: bash scripts/dev/verify.sh
+          TIER: ${{ steps.tier.outputs.tier }}
+        run: bash scripts/dev/verify.sh "--$TIER"

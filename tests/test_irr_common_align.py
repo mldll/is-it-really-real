@@ -396,6 +396,7 @@ def plain_compare(
     return align._blocks(overlap, overlap.b)
 
 
+@pytest.mark.slow
 def test_a_much_larger_candidate_is_compared_after_area_reduction(
     media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -420,6 +421,7 @@ def test_a_much_larger_candidate_is_compared_after_area_reduction(
     assert before is None or align.pixel_class(*before) is None
 
 
+@pytest.mark.slow
 def test_the_area_reduced_comparison_gives_no_edited(media: MediaFixtures, tmp_path: Path) -> None:
     """Interface 3: only a whole class of the area-reduced comparison is used. A paste on the
     large candidate, which the area-reduced comparison would flag as one region, stays
@@ -438,6 +440,7 @@ def test_the_area_reduced_comparison_gives_no_edited(media: MediaFixtures, tmp_p
     assert align.pixel_class(geo, align.compare(subject, candidate, geo)) is None
 
 
+@pytest.mark.slow
 def test_only_a_much_larger_candidate_is_area_reduced(
     camera: align.Grey, media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -532,6 +535,7 @@ def test_a_crop_of_a_tone_changed_copy_is_a_crop(
     assert cmp.tone_gain == pytest.approx(1 / 0.6, rel=0.05)
 
 
+@pytest.mark.slow
 def test_a_much_larger_darker_copy_with_clustered_inliers_stays_unmatched(
     media: MediaFixtures, tmp_path: Path
 ) -> None:
@@ -676,6 +680,7 @@ def test_a_flat_candidate_is_not_tone_mapped(camera: align.Grey) -> None:
 # --- Today's comparison first (M3-18, Interface 2, AC3) ---------------------------------------
 
 
+@pytest.mark.slow
 def test_pairs_with_a_plain_class_are_not_tone_mapped(
     camera: align.Grey, media: MediaFixtures
 ) -> None:
@@ -797,6 +802,7 @@ def test_the_block_threshold_never_flags_more_than_half(seed: int) -> None:
     assert cmp.aligned
 
 
+@pytest.mark.slow
 def test_a_large_watermark_has_several_regions_not_one_too_large(
     camera: align.Grey, media: MediaFixtures, tmp_path: Path
 ) -> None:
@@ -817,6 +823,7 @@ def test_a_large_watermark_has_several_regions_not_one_too_large(
     assert reason_of(camera, grey(path)) == "pixels_differ"
 
 
+@pytest.mark.slow
 def test_a_tone_changed_copy_with_clustered_inliers_is_safeguard_rejected(
     media: MediaFixtures, tmp_path: Path
 ) -> None:
@@ -832,6 +839,7 @@ def test_a_tone_changed_copy_with_clustered_inliers_is_safeguard_rejected(
     assert reason_of(grey(small), grey(darker)) == "safeguard_rejected"
 
 
+@pytest.mark.slow
 def test_a_copy_needing_a_gain_above_the_bound_is_safeguard_rejected(
     camera: align.Grey, media: MediaFixtures, tmp_path: Path
 ) -> None:
@@ -849,6 +857,7 @@ def test_an_unrelated_picture_of_the_same_size_is_not_safeguard_rejected(
     assert reason_of(camera, grey(media.different)) == "pixels_differ"
 
 
+@pytest.mark.slow
 def test_only_a_refused_whole_class_marks_a_safeguard(
     camera: align.Grey, media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -920,6 +929,7 @@ def test_a_recompressed_copy_near_30_db_is_marked_on_real_pixels(
     assert align.near_threshold(*pair) is near, pair[1].psnr_db
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("quality", [75, 90])
 def test_a_pure_reduction_prefers_the_area_reduced_whole_class(
     media: MediaFixtures, tmp_path: Path, quality: int
@@ -936,6 +946,7 @@ def test_a_pure_reduction_prefers_the_area_reduced_whole_class(
     assert align.pixel_class(geo, cmp) == "crop"
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("area", "swapped"), [(0.0054, True), (0.007, True), (0.0071, False)])
 def test_only_an_aliasing_sized_region_is_replaced_by_the_area_reduced_class(
     media: MediaFixtures, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, area: float,
@@ -981,6 +992,7 @@ def test_a_plain_edited_above_the_area_scale_is_kept(
     assert align.pixel_class(*pair) == "edited"
 
 
+@pytest.mark.slow
 def test_an_edit_on_a_much_larger_copy_stays_edited(media: MediaFixtures, tmp_path: Path) -> None:
     """B-135 prefers only a whole class: an edit pasted into the much larger copy is still
     flagged after area reduction, so the plain `edited` stays (or no class)."""

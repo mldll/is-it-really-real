@@ -4,6 +4,8 @@
 - Approved: maintainer, 2026-10-27 (Chocolatey packages as the Windows source); 2026-10-28
   (versions `exiftool 13.59.0` and `ffmpeg 9.0.2`, the gyan.dev essentials build, in M2-09's PR)
 - Date: 2026-10-27
+- Amended: maintainer, 2026-11-13 ([0024](0024-ci-modes-and-local-gate.md) decision 6: cloud
+  sessions require the tools too)
 - Supersedes: [0005](0005-ci-system-tools.md); decides option 8 of
   [0006](0006-windows-runtime-support.md)
 
@@ -51,6 +53,8 @@ Facts checked on 2026-10-27 (runner image readmes in `actions/runner-images`):
    shared helper (`tests/conftest.py`, `requires_tool("exiftool")`) turns the skip into a
    failure when `IRR_REQUIRE_TOOLS=1`. Both workflows set it, so a missing tool fails CI
    instead of silently skipping; cloud sessions and local runs without a tool still skip.
+   (Amended by ADR-0024: since CI runs only some tiers on a private repository, cloud sessions
+   set `IRR_REQUIRE_TOOLS=1` too; only local runs without a tool still skip.)
 4. **Version floor:** the jobs print each tool's version; the skill's own minimum versions are
    enforced by the scripts (exiftool from M2-02), not by CI.
 5. **Node 24 actions (B-011):** both workflows move to `actions/checkout@v7` and

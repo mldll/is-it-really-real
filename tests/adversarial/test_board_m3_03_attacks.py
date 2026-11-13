@@ -242,6 +242,7 @@ def score(run: RunDir) -> float:
 # --- Origin resolver -------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_candidate_origin_is_derived_from_its_fetched_page(env: Env) -> None:
     """Holds (section 5 step 2, I14): a candidate's origin is `domain:` of its page's final URL,
     filled in when left out; a typed origin that differs is `ORIGIN_MISMATCH`."""
@@ -302,6 +303,7 @@ def test_a_typed_found_on_url_is_never_the_page(env: Env) -> None:
     assert by_name["a.jpg"]["page_url"] == SITE_A
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("where", ["typed_page", "http_error_page"])
 def test_a_pageless_candidate_carries_its_pictures_host(env: Env, where: str) -> None:
     """Holds since M4-11 (ADR-0023 section 2.3, B-112): a candidate whose page was only typed or

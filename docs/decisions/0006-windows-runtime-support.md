@@ -1,6 +1,8 @@
 # 0006. Skill scripts run on Windows; development stays on Linux
 
 - Status: accepted
+- Amended: maintainer, 2026-11-13 ([0024](0024-ci-modes-and-local-gate.md) decision 8: the
+  Windows suite runs once per milestone in the release checks, started by the maintainer)
 - Date: 2026-10-23
 
 ## Context

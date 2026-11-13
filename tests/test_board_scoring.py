@@ -528,6 +528,7 @@ def dump(board_: Board) -> dict[str, Any]:
     }
 
 
+@pytest.mark.slow
 @settings(max_examples=200, deadline=None)
 @given(rows=evidence_rows, merge_pairs=merge_rows, data=st.data())
 def test_scores_are_independent_of_insertion_order(
@@ -800,6 +801,7 @@ def test_origins_merge_refuses_a_symlinked_file(
     assert "symlink" in err
 
 
+@pytest.mark.slow
 @settings(max_examples=200, deadline=None)
 @given(rows=evidence_rows, merge_pairs=merge_rows, extra=evidence_rows.filter(len))
 def test_adding_an_item_moves_the_score_only_in_its_direction(

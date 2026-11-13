@@ -137,7 +137,7 @@ predicate since M2-07 (`tests/test_gates_intake.py`, which writes intake records
 |---|---|---|
 | (none) | offline unit/integration test | everywhere, CI |
 | `live` | talks to real external services | the maintainer's machine: `uv run pytest -m live` |
-| `slow` | longer than a few seconds | everywhere; keep rare |
+| `slow` | 1 s or more on a 2-core machine | every full verify; left out of `verify.sh --fast` (CI on pull requests in public mode, [ADR 0024](decisions/0024-ci-modes-and-local-gate.md)) |
 
 Tests that need a system tool (exiftool, ffmpeg, ffprobe) use the helpers in `tests/conftest.py`
 ([ADR 0010](decisions/0010-ci-system-tools-restored.md)):
@@ -153,7 +153,14 @@ tools and set the variable, so a missing tool cannot hide a code path there. A r
 contract test (`tests/test_repo_contracts.py`) refuses `shutil.which("exiftool"|"ffmpeg"|"ffprobe")`
 anywhere in `tests/` except `conftest.py` and the fixture generator, which produces no video
 without ffmpeg and is tested both ways. Run `IRR_REQUIRE_TOOLS=1 uv run pytest` locally to
-check that every tool test ran.
+check that every tool test ran; in cloud sessions `IRR_REQUIRE_TOOLS=1` is an `irr-dev`
+environment variable, and `verify.sh` sets it there when the environment lacks it (ADR-0024).
+
+A test that takes 1 s or more on a 2-core machine gets `@pytest.mark.slow`; find them with
+`uv run pytest --durations=0 --durations-min=1.0`. `tests/test_board_invariants.py` stays
+unmarked on purpose: the board's invariants run in the fast tier too (a contract test checks
+it). The suite runs in parallel (`pytest -n auto`, pytest-xdist), so a test must not depend on
+another test's files or on the order of tests.
 
 ## Browser mode (`browsersearch.py`, M3-15)
 
@@ -228,9 +235,11 @@ The skill's scripts must run on native Windows
 
 - `verify.sh` runs `mypy --platform win32` over all configured files (tests included) and ruff
   `PLW1514` (text I/O without `encoding`).
-- The `windows` workflow runs `pytest` (offline) on `windows-2025` with Python 3.11 and 3.14 at
-  milestone ends and before `[MAINTAINER]` validation (`docs/dev/WORKFLOW.md`, "Windows check"),
-  with exiftool and ffmpeg installed from pinned Chocolatey packages and `IRR_REQUIRE_TOOLS=1`.
+- The Windows suite (`pytest`, offline, Python 3.11 and 3.14, `IRR_REQUIRE_TOOLS=1`) runs once
+  per milestone in the release checks of the `[MAINTAINER]` task (`docs/dev/WORKFLOW.md`,
+  "Checks"): on the maintainer's Windows machine, or through the `windows` workflow on
+  `windows-2025` with exiftool and ffmpeg from pinned Chocolatey packages, which only the
+  maintainer starts.
   Run time: about 2 min 10 s per job with the tools, of which about 35 s is the
   Chocolatey install (2026-10-28, M2-09); about 35 s before the tools were added.
 - A test that cannot run on Windows gets `pytest.mark.skipif` with a reason naming what the
