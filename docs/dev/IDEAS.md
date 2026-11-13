@@ -225,6 +225,14 @@ public claim.
 switched off, I-016); a false-positive rate near zero at a useful detection rate on the
 maintainer's edited set brings this back.
 
+**Measured (M4-06).** Verified pairs at 8 inliers on 3 of 43 real originals (a wallpaper print,
+sign text, a screenshot) and 3 of 46 re-shares; 0 % of originals first at 32 inliers, where 3 of
+the 7 clone edits are still found (two hand clone-stamp retouches are found at no floor). The
+maintainer kept it parked (2026-11-12). One unverified pair at 9 inliers appeared on Windows and
+not on Linux with the same OpenCV (RANSAC at the inlier floor), so a gate would need a margin
+above its floor, as rows near a limit have in `match.py` (B-106). New trigger: a rule that
+excludes repeated real patterns, measured on a set with more clone edits.
+
 ## I-012 A bundled open AI-image detector
 
 - Status: parked
@@ -244,7 +252,11 @@ detectors are unreliable on real news photos (13-40 % false positives, research 
 their evidence is capped at 3 anyway; choosing one would read as an endorsement.
 
 **Trigger.** M4-06 (or later validation) measures an open detector with a false-positive rate
-under 5 % on the maintainer's real set, or users ask for one.
+under 5 % on the maintainer's real set, or users ask for one. (M4-06 ran without a plugin.)
+
+**Before building.** `cdn-lfs.huggingface.co` (on the cloud allow list) answered the proxy with
+502 from a cloud session in M4-00 (an upstream failure, not a refusal): check where Hugging Face
+serves model files from before a task depends on a download.
 
 ## I-013 Learned watermark decoders (TrustMark, Stable Signature, Video Seal)
 
@@ -355,6 +367,11 @@ come back (as this candidate, never the M4-02 rule) only with false regions on a
 real originals and re-shares and the edit inside a top-3 region on most edited photos that were
 not resized.
 
+**Measured (M4-06).** On the maintainer's set the candidate found a ghost on 1 of 43 originals
+(the scanned print) but on 11 of 11 Telegram and 12 of 12 social re-shares, with false regions
+on 11 of 12 social re-shares (611 regions on re-shares in all), and the edit under a top-3
+region in 1 of 14 edited files. The maintainer kept it parked (2026-11-12).
+
 ## I-017 Faster `copy_move` on videos
 
 - Status: parked (maintainer, 2026-11-09: worker processes and reuse of earlier results were
@@ -395,6 +412,14 @@ and the real cost on the maintainer's videos is not measured yet.
 **Trigger.** M4-06 or M6-05 measures `forensics.py` on real videos taking more than about a
 minute with the default workers, or M6-01 decides how the agent chooses frames to look at
 (step 1). Step 3 needs the M4-06 measurement of copy-move on real keyframes first.
+
+**Measured (M4-06 and its fix PR).** A 1080p video with 16 keyframes took 26 s with 4 workers
+and 27 s with one (repeated calls 18-94 s): per keyframe about 1 s SIFT and 2-4.7 s for the
+brute-force 10-NN match of 8,000 descriptors, which the workers barely parallelise. Step 2 as
+an exact float64 matrix product gave the same g2NN pairs on 20 of 20 pictures but was not faster
+on the maintainer's machine (86 s against 72 s), so nothing changed. The remaining options change
+results: fewer features per keyframe (step 3) or an approximate (FLANN) match; either needs a
+decision with numbers.
 
 ## Rejected
 

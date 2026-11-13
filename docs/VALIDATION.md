@@ -155,3 +155,77 @@ individuals.
   trigger: a real case). Neither was seen in M3-08 or M3-16.
 - Native Windows: offline test suite on the `windows` workflow at milestone close:
   <https://github.com/mldll/is-it-really-real/actions/runs/42126992552> (run 27, green).
+
+### M4 Forensics and AI-generation signals (closed 2026-11-13)
+
+- False-positive rates (M4-06, 2026-11-12, `main` at `89c20c6`): `forensics.py` and `aigen.py`
+  on 170 files, grouped by kind: 43 camera originals (24 from the public VISION smartphone
+  dataset, six makes; Commons camera and night shots; the maintainer's own phone photos; a
+  signed Pixel 10 photo, a screenshot and a scanned print, all JPEG), 46 re-shares (WhatsApp,
+  Facebook, Telegram), 15 edited files (14 with an edit box: scripted clone, splice and label,
+  three hand clone-stamp retouches from Commons, a phone AI erase; one signed generative edit),
+  45 AI files (SDXL base and Turbo through Diffusers with the watermark, FLUX through Forge and
+  through the reference save path, SD 1.5, hosted Google and OpenAI images) and 6 videos (phone,
+  their WhatsApp and YouTube copies, Sora, Runway). No detector plugin was installed.
+- Platforms: native Windows 11 (12 CPUs); every file again in an Ubuntu 24.04 container
+  (exiftool 12.76, ffmpeg 6.1.1, no network). Release checks: the `windows` workflow on `main`
+  at `1e1b170` (run 32, green, 2026-11-11, after a path-separator fix and a longer job timeout:
+  <https://github.com/mldll/is-it-really-real/actions/runs/43072778910>). The maintainer
+  confirmed at the close that the checks made during M4-06 stand, in place of a release-checks
+  table (the runbook template gained that section only afterwards); the code merged after
+  `1e1b170` (M4-14, M4-15, the M4-06 fixes, the CI tiers) passed each session's full verify.
+
+| Method (threshold) | Originals with a region | Re-shares | Edits found (edit box under a top-3 region) | Decision |
+|---|---|---|---|---|
+| `ela` (z 6, 4 blocks) | 1/43 (the screenshot) | 0/46 | 1/14 (the label) | kept |
+| `noise`, median estimator (z 3) | 36/43 | 37/46 | 4/14, two by regions over 46-75 % of the picture | estimator changed (M4-15) |
+| `noise`, mean of \|r\| (z 6, M4-15) | 4/43 (9 %) | 10/46 (22 %) | 0/14 | adopted |
+| `copy_move`, verified pair (8 inliers) | 3/43 (wallpaper print, sign text, screenshot) | 3/46 | 5/14; a hand clone found with 225 inliers | kept |
+| `jpeg_dq` `periodic` (0.15) | 5/43 (3 of 4 iPhone 6 photos, a OnePlus, the scan) | 18/34 messaging, 10/12 social | 8/14 | kept (detector evidence; re-sharing is expected) |
+
+- `noise` before M4-15: every region on an original came from a picture whose block sigmas
+  shared one quantised value (the median of an integer residual moves in steps of 0.5), so no
+  `z_min` from 3 to 10 brought the rate under 81 % (ADR-0021, amendment of 2026-11-13).
+- `jpeg_dq`: iPhone 6 and OnePlus 3 originals score 0.165-0.21, just above the 0.15 threshold,
+  so `periodic` on such a photo does not mean it was saved twice. At 0.22, 1 of 43 originals.
+- Copy-move gate (I-011): 0 % of originals first at 32 inliers, where it finds 3 of the 7 clone
+  edits (two hand clones are found at no floor): stays parked. JPEG ghost redesign (I-016):
+  false regions on 11 of 12 social re-shares: stays parked.
+- Watermarks: no match on any of 104 real pictures and 72 keyframes (closest: 16 of 48 bits for
+  SDXL, 17 of 46 for FLUX, both on a video keyframe; 57 of 136 for SD v1). `WATERMARK_AI` on all
+  9 outputs that carry a payload (SDXL base 1, SDXL-Turbo 1, the FLUX reference save path 7 of
+  9), each at 0 bit errors; no output fell in the 3-7 bit drift band seen on float-encoded test
+  pictures (the near misses are 10 or more). WhatsApp copies of SDXL-Turbo outputs: 0 of 10.
+  Limits kept (2, 2, 4). No SD v1 reference output was available.
+- C2PA gate tags as ADR-0017 and ADR-0022 expect on every signed file: Pixel 10 capture
+  `C2PA_CAPTURE`; Pixel 10 Pro generative edit `C2PA_AI_EDIT`; Google image `C2PA_AI`; OpenAI
+  image `Invalid` (expired, untrusted credential) `META_AI`. Both ingredient manifests carry
+  `validation_results` and no `validation_status` (B-140). No file declaring `composite`,
+  `compositeCapture`, `compositeSynthetic`, `humanEdits` or `minorHumanEdits` was found, so the
+  M4-08 rules for those terms are untested on real files.
+- Run times on Windows (each a whole `uv run` call, about 1 s of it start-up): 1.5-1.9 s per
+  method on a 12 Mpx photo; on a 1080p video with 16 keyframes `noise` 3.4 s and `copy_move`
+  26-94 s over repeated calls, about 1 s SIFT and 2-4.7 s matching per keyframe on one thread.
+  An exact vectorised match gave the same pairs but was not faster, so nothing changed (I-017).
+- Linux against Windows: 154 of 155 files equal; the signed Pixel 10 photo has one unverified
+  `copy_move` pair at 9 inliers (floor 8) on Windows only (RANSAC at the inlier floor, same
+  OpenCV 4.14.0). A `\\?\` path returned by `Path.resolve()` on Python 3.14 on Windows while a
+  worker created a folder failed one video intermittently (fixed in `RunDir`).
+- Match safeguards (B-134, `scripts/dev/match_variants.py`): of 16 look-alike pairs (neighbouring
+  ISS frames, grey sea and sky, fog, mist, flat walls) none reached a pixel class with either
+  loosening, and none of 63 accepted copies changed class. Detail-only grid cells moved no copy;
+  the monotone tone curve moved C1's Getty preview and C3's Earth Observatory picture from
+  `different` to `crop`. It was not switched on (M4-14): it hides local changes the linear map
+  keeps, and it decides the Earth Observatory copy differently on the two platforms (ORB support
+  over 6 against 3 grid cells). I-015 keeps both parked.
+- Rows near a limit (B-106): of the M3-08 cases' cited rows, C1's BBC copy still changed class
+  between platforms with `near_threshold` false on both: `crop` 29.69 dB with no region through
+  the tone map on Windows, 30.38 dB with two regions over 0.521 % (`edited`-sized, which a
+  fallback may not give) and so `different` on Linux. Since M4-14 every row the tone map decided,
+  refused or nearly reached is flagged and gives no gate tag (EVIDENCE-RULES, "Rows near a
+  limit").
+- Keyframes on the M3-08 pan video (B-105): the gap fill of M4-12 gave 8 keyframes over 4 of 5
+  scenes (M3-08: 2), identical on both platforms, with the mirrored wardrobe between two fill
+  frames and one frame blurred mid-pan. With M4-15's drift trigger (a `change` frame after a
+  shift of 0.7 of the frame) and the sharpest sample within 0.5 s: 11 keyframes covering all 5
+  scenes (Windows).

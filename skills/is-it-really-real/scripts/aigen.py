@@ -28,7 +28,7 @@ corroboration, and it conflicts with a signed capture or a traced origin.
 Meaning: a match says the picture carries a payload that a generator's reference code embeds;
 anyone can embed the same payload in any picture with the open encoder. No watermark found says
 nothing about whether the picture is real: recompression, resizing and most generators leave
-none. Thresholds are provisional (measured in M4-06).
+none. Limits were measured on real files and generator outputs (M4-06).
 
 Detector plugins (task M4-05; ADR-0021 section 7), off by default: each `--detector MANIFEST`
 names a detector the person installed (`references/detector-plugins.md`; nothing is bundled or
@@ -315,7 +315,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Meaning: a match says the picture carries a payload a generator's reference code "
             "embeds; anyone can embed the same payload in any picture with the open encoder, so "
             "it decides AI_GENERATED only with an outside corroboration. "
-            f"{NOTE[0].upper()}{NOTE[1:]}. Limits are provisional. Exit codes: 2 a missing or "
+            f"{NOTE[0].upper()}{NOTE[1:]}. Limits were measured on real files and generator "
+            "outputs (M4-06). Exit codes: 2 a missing or "
             "unrecorded intake record, a subject it does not list, missing or changed "
             "keyframes, an invalid or unreadable --detector manifest (also network: true, "
             "two with one name, more than 8); 3 OpenCV not installed, a detector's command not "

@@ -373,7 +373,7 @@ def test_tables_and_sweep_on_a_real_forensics_run(tmp_path: Path, capsys: Any) -
 
 @pytest.mark.slow
 def test_recomputed_regions_equal_the_library_at_its_thresholds(tmp_path: Path) -> None:
-    """The sweep's z grids reproduce `irr_common.forensics` exactly at the provisional
+    """The sweep's z grids reproduce `irr_common.forensics` exactly at the
     thresholds, on a JPEG with a pasted patch and a PNG with a noisier patch."""
     jpeg = ff.ela_jpeg(tmp_path / "e.jpg")
     png = ff.save_png(ff.noise_pixels(patch="high"), tmp_path / "n.png")

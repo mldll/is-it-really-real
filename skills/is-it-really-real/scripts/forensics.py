@@ -52,7 +52,7 @@ little periodicity). A copy-move pair says two areas match, not which one is the
 that either was copied: repeated objects and textures (windows, tiles, crowds, text) and
 symmetric scenes give pairs that are not edits, and areas without texture (sky, walls) are
 copied without being seen. No region does not mean the picture is unedited.
-Thresholds are provisional (measured in M4-06).
+Thresholds were measured on real photos (M4-06).
 
 Example:
     uv run scripts/forensics.py --run irr-runs/20260101T000000Z-1a2b3c4d
@@ -866,7 +866,7 @@ def build_parser() -> argparse.ArgumentParser:
             "symmetric scenes give pairs that are not edits, and areas without texture (sky, "
             "walls) are copied without being seen. "
             "A region does not say the area was edited, and no region does not say the "
-            "picture is unedited. Thresholds are provisional. Exit "
+            "picture is unedited. Thresholds were measured on real photos (M4-06). Exit "
             "codes: 2 a missing or unrecorded intake record, a subject it does not list, "
             "missing or changed keyframes, an unknown method, --jobs out of range; 3 OpenCV "
             "not installed, or a worker process stopped (out of memory: use --jobs 1); 4 an "

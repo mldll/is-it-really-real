@@ -20,7 +20,9 @@ tests check this port against them.
 What a decode says: which bits the U channel carries by that rule. A payload decoded with few
 bit errors says the picture carries that payload (anyone can embed it in any picture with the
 open encoder); no match says nothing about whether the picture is real, since recompression,
-resizing and most generators leave none.
+resizing and most generators leave none. A JPEG save at quality 90 already removes the payload
+(the reference encoder's JPEGs decode at chance level, M4-04). Stable Diffusion 2.x is not
+covered: its reference script was not found, so its payload was not read from the source (M4-00).
 """
 
 import math
