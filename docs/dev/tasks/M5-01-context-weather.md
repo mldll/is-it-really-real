@@ -120,6 +120,46 @@ The sun check (M5-02); any weather rule that decides (ADR-0026 section 2); other
 
 ## Decisions
 
+- **Hours of the interval.** The spec fixes the whole window (first hour at or after
+  `start - 72 h`, last hour at or before `end`). `summary.in_interval` starts at the hour that
+  holds `start` (its floor), so an instant inside an hour has one hour, never none;
+  `before_72h` is every earlier hour of the window. AC1's day (00:00 to 23:00) gives 24 hours.
+- **`interval` in the record.** The result also states the time claim's value when the check
+  ran (`interval.start`, `interval.end`), for the summary and for the item rule. The place
+  claim's own coordinates are not stored: `request` holds the rounded ones.
+- **The item rule also compares the claim's value.** Besides direction and target (the spec),
+  `weather_rule` requires the target claim's value to be the one the record was made for (the
+  time claim's interval equal to `interval`; the place claim's coordinates, rounded, equal to
+  `request`), and the record to validate. A record of another run or a hand-edited copy with
+  the same claim IDs is then `CONTEXT_RULE` too. This only narrows what is accepted.
+- **Item rules run on the cited bytes**, recorded or not, of this run or another, and fail
+  closed (a rule that raises or returns anything but None or a non-empty string refuses the
+  item). They run last at add time, after the gate tags are computed, since they receive them.
+- **Units are fixed.** An answer whose `hourly_units` are not the documented ones (°C, mm, cm,
+  m, %, `wmo code`) is exit 3; the record's `units` are the script's table, so no text of the
+  service enters the result. The refusal reason quoted on stderr is stripped of invisible
+  characters and cut at 200 characters.
+- **Refusals.** Any status but 200 is exit 3 with the service's reason (the recorded refusal is
+  HTTP 400 for a date in the future); a time before 1940 is exit 2 without a request. A future
+  date is left to the service (a local check would depend on the clock).
+- **Missing values** (null, a day too recent for the archive) stay None; sums and extremes use
+  the values given, a summary field is None when every value is missing, and the envelope
+  carries a warning with the count.
+- **`radius_note`** appears when the circle's diameter is over 11 km (0.1 degrees, the rounding
+  step), so the 5 km circle of AC1 has none and the spec's 25 km example has one.
+- **Envelope input** is `board.json` with the sha256 of the bytes read (the claims come from
+  it), as `board.py check --json` records it. The record does not trace to the subject, which
+  only `computed` evidence and gate tags need; neither applies to it.
+- **Rounding** lives in `context_model.py` (`round_tenth`, pydantic-only) so the board's item
+  rule can use it without loading the HTTP client; `gates/context.py` never imports
+  `openmeteo.py`.
+- **B-166.** The test needs a production-like name without registrations: an `irr.test/*` name
+  accepts any family, so it could not show "declares no families". It now uses
+  `irr.unregistered/1`, a name no script writes.
+- **Fixtures** were recorded live on 2026-11-15 with the script's own request builder (four
+  answers, about 5 kB each; nothing to trim, the request names the variables). No rate-limit
+  answer was seen.
+
 ## Outcome
 
 ## Follow-ups

@@ -34,6 +34,7 @@ from irr_common.board_gates import (
     detector_targets,
     evaluate_gate_bytes,
     has_origin_resolver,
+    item_rule_refusal,
     merge_links,
     origin_group,
     read_citable,
@@ -55,6 +56,7 @@ from irr_common.board_model import (
     Direction,
     Evidence,
     EvidenceKind,
+    GateTag,
     OriginMerge,
     format_validation_error,
     is_blank,
@@ -90,6 +92,7 @@ __all__ = [
     "ComputedSourceError",
     "DetectorRuleError",
     "EvidenceSpec",
+    "ItemRuleError",
     "MergeSourceError",
     "OriginRuleError",
     "add_evidence",
@@ -99,6 +102,7 @@ __all__ = [
     "check_declared_origin",
     "check_detector_rules",
     "check_item_origin",
+    "check_item_rule",
     "check_merge_source",
     "check_one_family",
     "check_pointer",
@@ -538,6 +542,29 @@ def check_detector_rules(
         )
 
 
+class ItemRuleError(BadInputError):
+    """The item rule of the cited record's schema refuses the item (ADR-0026 section 3; exit 2
+    at add time). `violation` is the `board.py check` code for the same condition."""
+
+    violation: Literal["CONTEXT_RULE"] = "CONTEXT_RULE"
+
+
+def check_item_rule(
+    data: bytes, evidence: Evidence, board: Board, tags: frozenset[GateTag]
+) -> None:
+    """Raise ItemRuleError when the cited envelope's schema has an item rule that refuses
+    `evidence` (`board_gates.item_rule_refusal`): a weather record may only be cited to
+    contradict the time or place claim it was made for. Passing says the item is filed as the
+    record's schema allows, not that the record shows what the item states."""
+    refusal = item_rule_refusal(data, evidence, board, tags)
+    if refusal is not None:
+        raise ItemRuleError(
+            f"{evidence.file} cannot be cited this way: {refusal}",
+            hint="a context record informs; it is cited only as its schema allows "
+            "(docs/EVIDENCE-RULES.md section 4)",
+        )
+
+
 OriginViolation = Literal["READ_NOT_FETCHED", "ORIGIN_UNRESOLVED", "ORIGIN_MISMATCH"]
 
 
@@ -923,7 +950,8 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     failure. Gate tags are then computed from the bytes that were hashed
     (`board_gates.evaluate_gate_bytes`); its notes (an untraced envelope) and predicate errors are
     added to the result's notes, and a predicate error is recorded on the item
-    (`predicate_error_at_add`, ADR-0015 section 7).
+    (`predicate_error_at_add`, ADR-0015 section 7). Last, the item rule of the cited record's
+    schema may refuse the item (`check_item_rule`, `CONTEXT_RULE`).
     The input board is not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
@@ -1017,6 +1045,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
             }
         )
         notes = [*notes, *gates.notes, *gates.warnings]
+        check_item_rule(data, evidence, board, gates.tags)
     updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
     return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)
 

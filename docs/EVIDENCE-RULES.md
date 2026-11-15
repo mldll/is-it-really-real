@@ -61,7 +61,8 @@ origin nor a resolver (B-094, section 5), an item of any kind citing one of the 
 outputs (section 4), a detector family on another kind than `detector` (section 4), a `detector`
 item naming a detector family its cited schema does not declare (section 7), an item of another
 kind citing a detector-only schema (section 5), detector output for another target or direction
-than its own (section 4).
+than its own (section 4), an item the cited record's item rule refuses (section 4: a weather
+record cited otherwise than to contradict its own time or place claim).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
 kept as `strength_requested`.
@@ -100,6 +101,24 @@ and the cited file are judged separately: an item they place on both hypotheses 
 neither. Any other target or direction is refused at add time (exit 2) and reported by `check`
 (`DETECTOR_TARGET`): an absent signal is never evidence for another target, so no detector can
 contradict `H:authentic` or support it.
+
+**Context records only contradict** (ADR-0026 sections 3 and 5): a weather record
+(`irr.weather/1`, `context.py weather`) holds reanalysis values for a 9 to 25 km grid cell, which
+miss local events as often as detectors misfire. It is detector-only (section 5): only a
+`detector` item of family `weather` may cite it (cap 3, ln 5 in all), and its **item rule**
+accepts that item only when its direction is `contradicts` and its target is the time claim or
+the place claim the record names (`result.claims`), the claim's value still being the one the
+check was made for (the record's `interval`; the place rounded to 0.1 degrees equal to the
+record's `request`). Supporting, any other target (another claim, a hypothesis) and a record that
+does not validate are refused at add time (exit 2) and reported by `check` (`CONTEXT_RULE`):
+weather consistent with a claim is not support, as any flood photo of any year is consistent
+with a rainy day. The record gives no gate tag, so weather never decides a verdict.
+
+An item rule is declared per output schema (`register_item_rule`): it sees how the item is filed
+(kind, family, target, direction, pointer), what a predicate would see (section 7) and the
+item's computed gate tags, and can only refuse the item. It runs on the cited bytes, so a copy
+of a record at another path, recorded or not, is held to the same rule. A rule that fails
+refuses the item. M5-02 and M5-04 add the rules of `irr.context/1`.
 
 A `computed` item cites a **traced output** (ADR-0011): an `irr` output envelope of this run that
 a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`, latest line for
@@ -250,11 +269,14 @@ value.
   families `ela`, `noise`, `jpeg-dq`, `copy-move` and no `computed` families; `irr.aigen/1`
   declares `subject`, `computed` family `watermark` and no detector families; `irr.detectors/1`
   declares `subject` in the `irr.aigen/1` group, detector families `ai-detector:*` (any name) and
-  no `computed` families. An
+  no `computed` families. The weather record of M5-01 (ADR-0026 section 5): `irr.weather/1`
+  declares `domain:open-meteo.com` (the service that computed the values) in its own group,
+  detector family `weather` and no `computed` families, so every weather item of one target
+  and direction counts once, whatever records it cites. An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
 - **Detector-only schemas** (ADR-0021 section 2): a schema that declares detector families and
-  no `computed` families (`irr.forensics/1`, `irr.detectors/1`) can be cited only by `detector`
+  no `computed` families (`irr.forensics/1`, `irr.detectors/1`, `irr.weather/1`) can be cited only by `detector`
   items; `computed`, `read`, `observed` and `inferred` items citing it are refused at add time
   (exit 2) and reported by `check` (`DETECTOR_ONLY`). Otherwise a `read` item quoting a string of
   such a record would join the record's group as non-detector evidence at strength 10, which the
@@ -570,7 +592,9 @@ family its schema no longer declares (`FAMILY_UNDECLARED`); a detector family on
 than `detector`, or a `detector` item naming a detector family its cited schema does not (or no
 longer) declare (`FAMILY_UNDECLARED`, sections 4 and 7); an item of another kind citing a
 detector-only schema (`DETECTOR_ONLY`, section 5); detector output for another target or
-direction than its own (`DETECTOR_TARGET`, section 4); `computed` items naming two
+direction than its own (`DETECTOR_TARGET`, section 4); an item the cited record's item rule
+refuses (`CONTEXT_RULE`, section 4: a weather record cited to support, or for another target
+than its own time or place claim, or made for another value of that claim); `computed` items naming two
 families for one output (`FAMILY_SPLIT`); a `read` item citing neither a fetched `.txt` nor an
 allowed recorded output, or quoting a production schema without a declared origin or resolver
 (`READ_NOT_FETCHED`, sections 4 and 5), or quoting the requester's words echoed from the fetch
