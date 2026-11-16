@@ -224,6 +224,9 @@ def test_any_other_kind_citing_the_record_is_refused(run: RunDir, kind: str) -> 
     if kind == "read":
         assert isinstance(err, OriginRuleError)
         assert err.violation == "READ_NOT_FETCHED"
+    if kind in ("observed", "inferred"):
+        assert isinstance(err, ItemRuleError)
+        assert err.violation == "CONTEXT_RULE"
     add(run)
     restage(
         run,

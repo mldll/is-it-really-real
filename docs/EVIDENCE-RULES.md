@@ -143,7 +143,10 @@ and extremes give). Supporting, any other target, kind or family, a pointer else
 without a mismatch and a record that does not validate are refused at add time (exit 2) and
 reported by `check` (`CONTEXT_RULE`): the sun being where a claim needs it is not support, as
 it is up on every day of every year. Stated limits: the observation is the agent's and the
-crop is not verified to come from the subject (ADR-0026 section 1, accepted risks); the
+crop is not verified to come from the subject (ADR-0026 section 1, accepted risks); a rule
+sees only the target claim's value, so an item against the time claim stays accepted when the
+place claim of the check is changed afterwards (and the reverse), although the mismatch was
+computed from both (M5-04's predicate is under the same limit, I9); the
 mismatch read here is the stored one, in a traced output that validates. The record gives no
 gate tag until M5-04 registers the predicate of `CONTEXT_CONTRA`, which recomputes the sun's
 position from `claim_values` and replaces the stored reading; until then an accepted sun item

@@ -147,9 +147,10 @@ snow, rain or floods (ADR-0026 section 2).
   equal `claim_values`, observations sorted and distinct, rules equal to what
   `evaluate_rules` gives for the stored observations and extremes. A record whose `mismatch`
   does not follow from its own numbers is "not a valid irr.context/1 record".
-- **Stored elevations are rounded to 0.001 degrees and the rules read the rounded extremes**,
-  so a record's rules can be recomputed from its own numbers. The inclusive margins of AC5 are
-  tested on `evaluate_rules`.
+- **Stored extremes are rounded outwards to 0.001 degrees** (the lowest down, the highest up,
+  `round_extremes`) **and the rules read the stored values**, so a record's rules can be
+  recomputed from its own numbers and rounding never creates a mismatch inside a margin. The
+  inclusive margins of AC5 are tested on `evaluate_rules`.
 - **"Another family" at add time** is refused by the earlier family rules (`FAMILY_UNDECLARED`,
   or "family ... is detector output" for a detector family on a `computed` item) before the
   item rule runs; on a board, `check` reports `CONTEXT_RULE` (and the family code). AC10's
@@ -179,3 +180,10 @@ The parity test against `astral` 3.2 passes (1,000 seeded cases, 0.05 degrees in
 0.1 in azimuth); sunrise and sunset agree with `astral` within two minutes at three places.
 
 ## Follow-ups
+
+- (M5-04) The item rule and the predicate see only the target claim's value: a sun item
+  against the time claim survives a later change of the check's place claim (and the reverse).
+  Stated in EVIDENCE-RULES section 4; M5-04 decides whether the conflict check or `check`
+  should read both claims of the record.
+- (reviewer, non-blocking) AC7's whole-day case is tested on `elevation_range` at one
+  longitude, not through the CLI.

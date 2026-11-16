@@ -18,7 +18,7 @@ from irr_common.context_model import (
     OBSERVATIONS,
     SunResult,
     evaluate_rules,
-    round_degrees,
+    round_extremes,
 )
 from irr_common.envelope import Envelope, read_envelope
 from irr_common.hashing import sha256_file
@@ -159,6 +159,40 @@ def test_margins_are_inclusive(observation: str, low: float, high: float, mismat
     assert rule.extreme_deg == (high if observation == "direct-sunlight" else low)
 
 
+@pytest.mark.parametrize(
+    ("low", "high", "stored"),
+    [
+        (9.9996, -1.9996, (9.999, -1.999)),  # inside the margins: rounding makes no mismatch
+        (10.0, -2.0, (10.0, -2.0)),
+        (10.0004, -2.0004, (10.0, -2.0)),
+        (-0.0004, 0.0004, (-0.001, 0.001)),
+        (-90.0, 90.0, (-90.0, 90.0)),
+    ],
+)
+def test_stored_extremes_are_rounded_outwards(
+    low: float, high: float, stored: tuple[float, float]
+) -> None:
+    assert round_extremes(low, high) == stored
+    night, sunlight = evaluate_rules(["night-sky", "direct-sunlight"], *stored)[::-1]
+    assert night.mismatch is (low >= 10.0)
+    assert sunlight.mismatch is (high <= -2.0)
+
+
+def test_a_claim_at_the_end_of_the_calendar_is_exit_2(tmp_path: Path, capsys: Any) -> None:
+    last = {"start": "9999-12-31T23:59Z", "end": "9999-12-31T23:59:59Z"}
+    run = a_run(tmp_path, capsys, last, KYIV_PLACE)
+    code, _, err = sun_cli(run, capsys)
+    assert code == 2
+    assert "end of the calendar" in err
+
+
+def test_a_refused_crop_path_is_never_echoed_raw(run: RunDir, capsys: Any) -> None:
+    code, _, err = sun_cli(run, capsys, crop="../x\nfake: MISMATCH" + "y" * 300)
+    assert code == 4
+    assert "\nfake" not in err
+    assert "y" * 121 not in err
+
+
 def test_only_decisive_observations_yield_rules() -> None:
     assert DECISIVE_OBSERVATIONS == ("direct-sunlight", "night-sky")
     recorded = [word for word in OBSERVATIONS if word not in DECISIVE_OBSERVATIONS]
@@ -206,9 +240,7 @@ def test_a_whole_day_at_mid_latitudes_gives_no_mismatch(lat: float, date: str) -
     start = datetime.fromisoformat(f"{date}T00:00+00:00")
     found = sun.elevation_range(start, start + timedelta(hours=24), lat, 30.52, 5000.0)
     rules = evaluate_rules(
-        list(DECISIVE_OBSERVATIONS),
-        round_degrees(found.low.value_deg),
-        round_degrees(found.high.value_deg),
+        list(DECISIVE_OBSERVATIONS), *round_extremes(found.low.value_deg, found.high.value_deg)
     )
     assert [rule.mismatch for rule in rules] == [False, False]
 

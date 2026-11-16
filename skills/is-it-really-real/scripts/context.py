@@ -90,11 +90,12 @@ from irr_common.context_model import (
     WeatherResult,
     evaluate_rules,
     round_degrees,
+    round_extremes,
 )
 from irr_common.envelope import Envelope, InputRef
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.jsonio import canonical_dumps
-from irr_common.rundir import RunDir
+from irr_common.rundir import PathOutsideRunError, RunDir
 from irr_common.untrusted import strip_invisible
 
 SCHEMA = "irr.weather/1"  # the literal, so the repository scan of script schemas sees it
@@ -230,7 +231,16 @@ def read_crop(run: RunDir, crop: str) -> InputRef:
     an image, or a path under `input/` or the output ledger; RefusedError (exit 4) for a path
     outside the run or an oversized image. It says the file is a picture, not that it was cut
     from the subject or shows what the agent says."""
-    path = run.resolve_inside(crop)
+    shown = strip_invisible(crop)[:CROP_SHOWN_MAX]  # agent-chosen text: never echoed raw
+    try:
+        path = run.resolve_inside(crop)
+    except PathOutsideRunError:
+        raise RefusedError(
+            f"--crop is outside the run directory: {shown}",
+            hint="save the crop inside the run directory, e.g. under crops/",
+        ) from None
+    except BadInputError:
+        raise BadInputError(f"--crop cannot be resolved: {shown}") from None
     rel = path.relative_to(run.path).as_posix()
     try:
         envelope.check_run_relative_path(rel)
@@ -283,10 +293,10 @@ def sun_result(
     crop: InputRef,
 ) -> SunResult:
     """Compute the `irr.context/1` result for a time value of at most 7 days and a place
-    circle (pure: the same inputs give the same result). Stored elevations are rounded to
-    0.001 degrees and the rules read the rounded extremes."""
+    circle (pure: the same inputs give the same result). The stored extremes are rounded
+    outwards to 0.001 degrees (`round_extremes`) and the rules read the stored values."""
     found = solar.elevation_range(time.start, time.end, place.lat, place.lon, place.radius_m)
-    low, high = round_degrees(found.low.value_deg), round_degrees(found.high.value_deg)
+    low, high = round_extremes(found.low.value_deg, found.high.value_deg)
     middle = time.start + (time.end - time.start) / 2
     centre: list[SunPosition] = []
     for at in dict.fromkeys((time.start, middle, time.end)):
@@ -295,7 +305,7 @@ def sun_result(
             SunPosition(
                 at=_stamp(at),
                 elevation_deg=round_degrees(seen.elevation_deg),
-                azimuth_deg=round_degrees(seen.azimuth_deg),
+                azimuth_deg=round_degrees(seen.azimuth_deg) % 360.0,
             )
         )
     days: list[SunDay] = []
@@ -377,15 +387,18 @@ def sun(
     out_path = run.output_path(out or SUN_DEFAULT_OUT.format(sha8=key))
     if run.relative(out_path) == crop_ref.path:
         raise RefusedError("refusing to write the record over the crop it reads")
-    result = sun_result(
-        time_id=time_id,
-        time=time,
-        place_id=place_id,
-        place=circle,
-        observations=observations,
-        shadow_azimuth=shadow_azimuth,
-        crop=crop_ref,
-    )
+    try:
+        result = sun_result(
+            time_id=time_id,
+            time=time,
+            place_id=place_id,
+            place=circle,
+            observations=observations,
+            shadow_azimuth=shadow_azimuth,
+            crop=crop_ref,
+        )
+    except OverflowError:  # the last minutes of year 9999: the next sample has no date
+        raise BadInputError("the time claim is too close to the end of the calendar") from None
     params: dict[str, Any] = {
         "command": "sun",
         "time": time_id,
@@ -428,7 +441,8 @@ def sun_summary_lines(doc: Envelope[SunResult]) -> list[str]:
             reading = f"the sun never fell below {rule.extreme_deg:g} degrees (limit +10)"
             other = f"the sun fell to {rule.extreme_deg:g} degrees (a mismatch needs +10 or more)"
         lines.append(
-            f"{rule.rule}: MISMATCH, {reading}; the claimed time or place cannot be right"
+            f"{rule.rule}: MISMATCH, {reading}; if the crop shows this, the claimed time or "
+            "place cannot be right"
             if rule.mismatch
             else f"{rule.rule}: no mismatch, {other}; this is not support for the claim"
         )
@@ -547,8 +561,9 @@ def build_parser() -> argparse.ArgumentParser:
             "that contradicts the time or place claim of the check, at a rule with a mismatch "
             "(--pointer /result/rules/<i>). Exit codes: 2 a missing claim, a claim of the "
             "wrong kind, a time claim without a value or longer than 7 days, a place claim "
-            "without coordinates, a word outside the vocabulary, a crop that is missing, under "
-            "input/ or not an image; 4 a crop or --out path outside the rules."
+            "without coordinates, a word outside the vocabulary, a shadow azimuth outside "
+            "0-360, a crop that is missing, under input/ or not an image; 4 a crop or --out "
+            "path outside the rules."
         ),
     )
     add_run_arguments(sun_sub, out_default=None)

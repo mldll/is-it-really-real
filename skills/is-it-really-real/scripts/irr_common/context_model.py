@@ -19,6 +19,7 @@ it, if the picture shows what the agent says", and the absence of a mismatch mea
 sun being up is consistent with any daytime photo of any day.
 """
 
+import math
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Final, Literal, Self, get_args
 
@@ -176,9 +177,15 @@ Azimuth = Annotated[float, Field(ge=0.0, le=360.0, allow_inf_nan=False)]
 
 
 def round_degrees(value: float) -> float:
-    """`value` rounded to 0.001 degrees, never `-0.0`: the form a sun record stores and its
-    rules compare, so a record's rules can be recomputed from its own numbers."""
+    """`value` rounded to 0.001 degrees, never `-0.0`: the form a sun record stores."""
     return round(value, 3) + 0.0
+
+
+def round_extremes(low: float, high: float) -> tuple[float, float]:
+    """The elevation extremes as a sun record stores them and its rules compare: the lowest
+    rounded down and the highest rounded up to 0.001 degrees, so rounding can only widen the
+    range and never turns a value inside a margin into a mismatch."""
+    return math.floor(low * 1000.0) / 1000.0 + 0.0, math.ceil(high * 1000.0) / 1000.0 + 0.0
 
 
 class SunTime(_Model):
