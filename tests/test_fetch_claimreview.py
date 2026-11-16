@@ -309,6 +309,30 @@ def test_review_text_is_cleaned_and_bounded(run: RunDir, tmp_path: Path) -> None
     assert "\u200b" not in item.model_dump_json()
 
 
+@pytest.mark.parametrize(
+    "date",
+    ["2025-01-21T10", "2025-01-21T10:00:00+01", "2025-01-21T10:00:00.1234567890Z",
+     "2025-13-45", "20250121", "21/01/2025", "2025-01-21 10:00", 20250121, None],
+)  # fmt: skip
+def test_an_odd_date_never_drops_its_review(run: RunDir, tmp_path: Path, date: Any) -> None:
+    url = "https://dates.example/review"
+    block = review(datePublished=date, reviewRating={"alternateName": "False"})
+    (found,) = fetch_page(run, tmp_path, url, html_with(block)).claim_reviews
+    assert found.date_published is None
+    assert found.rating is not None
+    assert found.rating.alternate_name is not None
+
+
+@pytest.mark.parametrize(
+    "date", ["2025-01-21", "2025-01-21T10:00", "2025-01-21T10:00:00Z", "2025-01-21T10:00:00+0100",
+             "2025-01-21T10:00:00.123+01:00"],
+)  # fmt: skip
+def test_iso_dates_are_kept_as_written(run: RunDir, tmp_path: Path, date: str) -> None:
+    url = "https://dates.example/review"
+    (found,) = fetch_page(run, tmp_path, url, html_with(review(datePublished=date))).claim_reviews
+    assert found.date_published == date
+
+
 def test_only_the_pages_own_reviews_are_read(run: RunDir, tmp_path: Path) -> None:
     """A ClaimReview inside another object's property is not the page's own statement."""
     url = "https://nested.example/article"

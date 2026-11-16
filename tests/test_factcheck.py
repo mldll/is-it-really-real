@@ -244,6 +244,23 @@ def test_links_out_path_outside_the_run_is_refused(run: RunDir, capsys: Any) -> 
     assert code == 4
 
 
+def test_out_may_not_replace_the_board_or_another_scripts_record(
+    run: RunDir, no_network: None, capsys: Any
+) -> None:
+    board_bytes = (run.path / "board.json").read_bytes()
+    write_test_output(run, "pages/fetch-00000000.json", {"items": []}, schema="irr.fetch/1")
+    fetch_bytes = (run.path / "pages" / "fetch-00000000.json").read_bytes()
+    for out in ("board.json", "BOARD.JSON", "pages/fetch-00000000.json", ".irr/outputs.jsonl"):
+        code, _, err = cli(["links", "--run", str(run.path), "--out", out], capsys)
+        assert code == 4, (out, err)
+    assert (run.path / "board.json").read_bytes() == board_bytes
+    assert (run.path / "pages" / "fetch-00000000.json").read_bytes() == fetch_bytes
+    # Its own earlier record may be replaced (the default name does that on a repeated call).
+    for _ in range(2):
+        argv = ["links", "--run", str(run.path), "--out", "factcheck/mine.json"]
+        assert cli(argv, capsys)[0] == 0
+
+
 def test_a_missing_run_is_exit_2(tmp_path: Path, capsys: Any) -> None:
     code, _, _ = cli(["links", "--run", str(tmp_path / "nope")], capsys)
     assert code == 2
@@ -302,6 +319,7 @@ def test_the_value_proxy_sends_no_key_header(
         assert "authorization" not in request.headers
         assert "key" not in request.url.params
     assert factchecktools.key_headers("proxy") == {}
+    assert factchecktools.key_headers(" Proxy ") == {}
     assert factchecktools.key_headers(TEST_KEY) == {"X-goog-api-key": TEST_KEY}
 
 
@@ -362,14 +380,61 @@ def board_subject(run: RunDir) -> InputRef:
     return load_board(run).subject.files[0]
 
 
+def source_record(run: RunDir, rel: str, schema: str, **result: Any) -> dict[str, str]:
+    """A recorded revsearch or factcheck record of this run, as a row's `candidate`."""
+    if schema == "irr.revsearch/1":
+        body: dict[str, Any] = {
+            "subject": board_subject(run).model_dump(),
+            "upload": None,
+            "links": [],
+            "candidates": [],
+            "engine": "tineye",
+            **result,
+        }
+    else:
+        body = {"query": {"text": "q", "untrusted": True}, "image_url": None, "language": None,
+                "links": [], "reviews": [], "tools": {}, **result}  # fmt: skip
+    ref = write_test_output(run, rel, body, schema=schema, inputs=[])
+    return {"revsearch_sha256": ref.sha256, "id": "K1"}
+
+
+LISTED = "https://img.listed.org/"
+SAVED_PAGE = {"parser": "bing-web/1", "browser": None, "browser_version": None, "headless": None,
+              "outcome": "ok", "page": None, "screenshot": None}  # fmt: skip
+LIVE_BROWSER = {**SAVED_PAGE, "browser": "chrome", "browser_version": "156", "headless": False}
+
+
 @pytest.fixture
 def matched(run: RunDir) -> RunDir:
+    def listed(number: int, name: str, candidate: dict[str, str] | None) -> dict[str, Any]:
+        return match_row(number, image_url=LISTED + name, page_origin_basis="listed",
+                         candidate=candidate, **{"class": "crop"})  # fmt: skip
+
+    review = source_record(run, "factcheck/api.json", "irr.factcheck/1", mode="api")
+    links = source_record(run, "factcheck/links.json", "irr.factcheck/1", mode="links")
+    engine = source_record(run, "search/api.json", "irr.revsearch/1", mode="api")
+    live = source_record(run, "search/live.json", "irr.revsearch/1", mode="browser",
+                         browser=LIVE_BROWSER)  # fmt: skip
+    saved = source_record(run, "search/saved.json", "irr.revsearch/1", mode="browser",
+                          browser=SAVED_PAGE)  # fmt: skip
+    imported = source_record(run, "search/import.json", "irr.revsearch/1", mode="import")
+    other_run = write_test_output(run, "search/other.json", {
+        "subject": board_subject(run).model_dump(), "upload": None, "links": [],
+        "candidates": [], "engine": "tineye", "mode": "api",
+    }, schema="irr.revsearch/1", inputs=[], run_id="20250101T000000Z-0000000b")  # fmt: skip
     write_match(
         run,
         [
             match_row(1, image_url=PICTURE, image_final_url=FINAL, page_origin_basis="engine"),
-            match_row(2, image_url="https://img.listed.org/a.jpg", page_origin_basis="listed",
-                      **{"class": "crop"}),
+            listed(2, "a.jpg", review),
+            listed(8, "engine.jpg", engine),
+            listed(9, "live.jpg", live),
+            listed(10, "imported-share-page.jpg", imported),
+            listed(11, "saved-page.jpg", saved),
+            listed(12, "links-record.jpg", links),
+            listed(13, "unknown-record.jpg", {"revsearch_sha256": "e" * 64, "id": "K1"}),
+            listed(14, "no-candidate.jpg", None),
+            listed(15, "other-run.jpg", {"revsearch_sha256": other_run.sha256, "id": "K1"}),
             match_row(3, image_url="https://img.imported.org/typed.jpg",
                       page_origin_basis="same_domain"),
             match_row(4, image_url="https://private.example/signed.jpg?sig=abc", candidate=None,
@@ -385,7 +450,14 @@ def matched(run: RunDir) -> RunDir:
 
 @pytest.mark.parametrize(
     "url",
-    [PICTURE, FINAL, "https://img.listed.org/a.jpg", "HTTPS://IMG.SITE-A.COM/copies/flood.jpg"],
+    [
+        PICTURE,
+        FINAL,
+        LISTED + "a.jpg",
+        LISTED + "engine.jpg",
+        LISTED + "live.jpg",
+        "HTTPS://IMG.SITE-A.COM/copies/flood.jpg",
+    ],
 )
 def test_image_url_of_a_public_near_duplicate_row_is_sent(
     matched: RunDir, service: Service, capsys: Any, monkeypatch: pytest.MonkeyPatch, url: str
@@ -410,6 +482,14 @@ def test_image_url_of_a_public_near_duplicate_row_is_sent(
     "url",
     [
         "https://img.imported.org/typed.jpg",  # an imported candidate's own URL (same_domain)
+        # A picture a fetched page lists, when the page itself was typed or fed by hand (an
+        # unlisted share page names its picture too): refused whatever the page lists.
+        LISTED + "imported-share-page.jpg",
+        LISTED + "saved-page.jpg",  # browsersearch.py --from-page counts as an import
+        LISTED + "links-record.jpg",
+        LISTED + "unknown-record.jpg",
+        LISTED + "no-candidate.jpg",
+        LISTED + "other-run.jpg",
         "https://private.example/signed.jpg?sig=abc",  # a fetch.py --url item (no candidate)
         "https://img.near.org/limit.jpg",  # near a limit
         "https://img.other.org/different.jpg",  # not the same picture
@@ -616,6 +696,7 @@ def test_the_recorded_refusals_are_exit_3_refused_the_key(
     assert code == 3
     assert "refused the key" in err
     assert "IRR_FACTCHECK_API_KEY" in err
+    assert TEST_KEY not in err
     assert "unregistered" not in err  # the service's own text is not repeated
     assert "API key not valid" not in err
     assert records(run) == []
@@ -642,6 +723,7 @@ def test_other_failures_are_exit_3_without_the_key_message(
     code, _, err = cli(api_argv(run, "--query", QUERY), capsys)
     assert code == 3, err
     assert "refused the key" not in err
+    assert TEST_KEY not in err
     assert records(run) == []
 
 

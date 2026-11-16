@@ -51,8 +51,9 @@ class ReviewRow:
 
 
 def key_headers(key: str) -> dict[str, str]:
-    """The request headers for `key`: none for `proxy`, else the key header."""
-    return {} if key == PROXY_KEY else {KEY_HEADER: key}
+    """The request headers for `key`: none for `proxy` (in any letter case), else the key
+    header."""
+    return {} if key.strip().casefold() == PROXY_KEY else {KEY_HEADER: key}
 
 
 def query_params(

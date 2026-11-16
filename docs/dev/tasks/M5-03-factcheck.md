@@ -1,6 +1,6 @@
 # M5-03: `factcheck.py` (search links, Fact Check Tools API), ClaimReview markup in `fetch.py`, the fact-checker and rating tables
 
-- Status: ready
+- Status: awaiting-maintainer (implemented; the PR changes `docs/EVIDENCE-RULES.md` sections 4 and 5)
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 4 and 5: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` sections 6 and 7;
@@ -210,15 +210,19 @@ EVIDENCE-RULES change):
    direction. A group of its own would let one review count twice. The schema declares no
    families (never `computed`) and is in `READ_REFUSED_SCHEMAS`.
 2. **`--image-url` and imported candidates.** The Interface says both "a fetched page lists
-   (basis `listed`)" and "an imported candidate ... is exit 4". Implemented by the row's basis
-   alone: `engine` and `listed` are accepted, everything else refused. An imported candidate
-   whose typed picture URL a fetched page also lists (`listed`) is therefore accepted: a page
-   fetched without cookies names that address, so it is public. An imported URL no fetched page
-   lists (`same_domain` or null) is refused.
+   (basis `listed`)" and "an imported candidate ... is exit 4". Both hold: a row of basis
+   `engine` is accepted; a row of basis `listed` only when its candidate's record is a recorded
+   output of this run that an index wrote (`reported_by_an_index`: an `irr.revsearch/1` record of
+   mode `api` or of a live browser search, or an `irr.factcheck/1` record of mode `api`). An
+   imported list, a record parsed from a saved page, a `links` record and a missing, edited or
+   other-run record are refused, whatever the page lists: an unlisted share page fetched through
+   its secret link names its (often signed) picture too (reviewer finding; the first version
+   accepted every `listed` row).
 3. **Policy before key.** `api` checks arguments (exit 2), then the `--image-url` policy (exit
    4), then reads the key (exit 3), so a refused URL is refused with or without a key.
-4. **Shared portals `sapo.pt` and `uol.com.br`** were added to the refresh script's shared-host
-   list. Two signatories live there (`poligrafo.sapo.pt`, `greenefact.sapo.pt`,
+4. **Shared hosts `sapo.pt`, `uol.com.br` and `hkbu.edu.hk`** were added to the refresh
+   script's shared-host list (the last one a university whose fact-check desk is one host,
+   `factcheck.hkbu.edu.hk`; reviewer finding). Signatories live there (`poligrafo.sapo.pt`, `greenefact.sapo.pt`,
    `noticias.uol.com.br`); neither domain is in the Public Suffix List's private section, and
    both host other people's blogs and sites, so their registrable domain would have listed
    those too. `publisher_for` matches such an entry by exact host (with or without `www.`).
@@ -236,7 +240,8 @@ EVIDENCE-RULES change):
 8. **Summary of `links`.** The contract allows 25 lines; 26 sites plus the Explorer link do not
    fit. The summary prints the Explorer link and the first 18 site links, then "... N more site
    links in the record (narrow with --language)"; the record always holds all of them. With
-   `--language` every selected site is printed (at most 12 today).
+   `--language` every selected site is printed while a language selects at most 18 (`en`
+   selects 15 today).
 9. **Explorer link without `--language`** has no `;hl=` part (the spec's form names a
    language; none is invented).
 10. **ClaimReview objects are read at the top level, in lists and in `@graph` only.** One
@@ -254,6 +259,49 @@ EVIDENCE-RULES change):
 14. **PEP 723 header.** `factcheck.py` lists numpy and Pillow: it imports `normalise_url` from
     `revsearch_common.py`, which imports `media.py` (as `revsearch.py` does).
 
+15. **`--out` guard.** `factcheck.py` refuses (exit 4) an `--out` that names `board.json` or a
+    path the ledger records as another schema's output (auditor findings: `links --out
+    pages/fetch-<x>.json` replaced a recorded fetch output, which a timeline must cover, and
+    `--out board.json` replaced the board). Its own earlier record may be replaced.
+16. **`publisher_for` compares A-labels as written.** A label such as `xn--fullfact-` decodes to
+    plain `fullfact` without being that name; decoding it (as `origin.py` does for origin keys)
+    let another host pass for a listed one (reviewer finding). The table holds ASCII names.
+17. **More excluding patterns** (reviewer finding): "partially false", "half false" and their
+    Spanish, French, German and Portuguese forms are `mixed`; `kein`, `pas`, `non`, `nem`, `ni`
+    and similar negations are `ambiguous`. All excluding, so they only remove tags.
+18. **`IRR_FACTCHECK_API_KEY=proxy`** is read in any letter case.
+
 ## Outcome
 
+Done. `factcheck.py` (`links`, `api`), `irr.factcheck/1` (resolver, no families, no predicate,
+not quotable), ClaimReview markup and lead pictures in `irr.fetch/1`, `fetch.py --candidates` on
+a factcheck record, the three data tables and the refresh script, `IRR_FACTCHECK_API_KEY` in
+`doctor.py`. No request was made to `factchecktools.googleapis.com`; the API fixtures are
+written. Tests by criterion: `tests/test_factcheck.py` (AC 0-4, 9), `tests/test_fetch_claimreview.py`
+(AC 5-6), `tests/test_factcheck_rules.py` (AC 7-8), `tests/adversarial/test_board_m5_03_attacks.py`
+(the auditor's attacks).
+
+Reviews: the `reviewer` found one blocking issue (decision 2, fixed) and the `evidence-auditor`
+two `--out` overwrites (decision 15, fixed); every citation attack on the record failed (only
+`observed` and `inferred` items can cite it, with origin `agent`).
+
 ## Follow-ups
+
+- M5-04: EVIDENCE-RULES section 7 still names `irr.factcheck/1` as the source of
+  `FACTCHECK_MATCH`; ADR-0026 puts the tag on the `irr.match/1` row. M5-04 changes the row.
+- M5-04: no `detector` item can cite a factcheck record today (no detector families declared),
+  so the resolver's `domain:` origin is never carried by an item; it only refuses pointers.
+- M5-07: open the two review-domain addresses (`https://www.reuters.com/fact-check/`,
+  `https://apnews.com/ap-fact-check`: 401 and 403 from the session) and replace them by one
+  review URL each; confirm the Explorer link form by one click; record real API answers and
+  real pages of other publishers, and add their rating strings.
+- M5-07: one end-to-end run (`fetch.py`, `match.py`, `factcheck.py api --image-url`) on real
+  records, to pin the `--image-url` policy to what the producers write (the tests build match
+  rows by hand).
+- Backlog: `context.py`, `match.py` and `revsearch.py` also take an `--out` that names a
+  recorded fetch output (only `fetch.py` refuses; `context.py` refuses `board.json`). A general
+  guard in `RunDir.write_output` (never replace a recorded output of another schema) would
+  close it for every script; it changes the script contract, so it is the maintainer's call.
+- Maintainer check at the next refresh: the publishers printed by `refresh_factcheckers.py`
+  ("no word of its name"), and whether more shared hosts (university or portal domains) should
+  be keyed by exact host.

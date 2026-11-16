@@ -90,14 +90,13 @@ def _host(url: str) -> str | None:
         host = (parts.hostname or "").rstrip(".").lower()
         if parts.scheme.lower() not in ("http", "https") or not host:
             return None
-        labels = [
-            label[4:].encode("ascii").decode("punycode") if label.startswith("xn--") else label
-            for label in host.split(".")
-        ]
-        host = ".".join(labels).encode("idna").decode("ascii").lower()
+        ascii_host = host.encode("idna").decode("ascii").lower()
     except (ValueError, UnicodeError):
         return None
-    return host if _HOST_RE.fullmatch(host) else None
+    # A-labels (`xn--...`) are compared as written, never decoded: a label such as
+    # `xn--fullfact-` decodes to plain `fullfact` without being that name, so decoding would
+    # let another host pass for a listed one. The table holds ASCII names only.
+    return ascii_host if _HOST_RE.fullmatch(ascii_host) else None
 
 
 def publisher_for(url: object) -> Publisher | None:

@@ -57,12 +57,13 @@ LANGUAGES_PATH = Path(__file__).resolve().parent / "ifcn-languages.json"
 REVIEW_DOMAINS_PATH = Path(__file__).resolve().parent / "factchecker-review-domains.json"
 # Hosts that carry many unrelated sites: a publisher there is listed by its exact host. The
 # first group is the task's list; `sapo.pt` and `uol.com.br` are portals that host other
-# people's blogs and sites next to a signatory's (M5-03, Decisions).
+# people's blogs and sites next to a signatory's, and `hkbu.edu.hk` is a university whose
+# fact-check desk is one host of many (M5-03, Decisions).
 SHARED_HOSTS = frozenset(
     {
         "blogspot.com", "wordpress.com", "medium.com", "substack.com", "github.io",
         "facebook.com", "instagram.com", "x.com", "twitter.com", "youtube.com", "t.me",
-        "sapo.pt", "uol.com.br",
+        "sapo.pt", "uol.com.br", "hkbu.edu.hk",
     }
 )  # fmt: skip
 # Social and publishing platforms: a website there is dropped, never listed.

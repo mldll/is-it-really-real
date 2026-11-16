@@ -133,6 +133,7 @@ def test_review_domains_are_mapped() -> None:
 def test_shared_hosts_are_keyed_by_exact_host() -> None:
     assert PUBLISHERS["Polígrafo"]["domains"] == ["poligrafo.sapo.pt"]
     assert PUBLISHERS["UOL Confere"]["domains"] == ["noticias.uol.com.br"]
+    assert PUBLISHERS["HKBU Fact Check"]["domains"] == ["factcheck.hkbu.edu.hk"]
     listed = publisher_for("https://poligrafo.sapo.pt/fact-check/x")
     assert listed is not None
     assert listed.name == "Polígrafo"
@@ -341,6 +342,10 @@ def test_listed_urls(url: str, name: str) -> None:
         "https:///x",
         "https://[::1]/x",
         "https://fullf\u0430ct.org/x",  # a Cyrillic letter
+        "https://xn--fullfact-.org/x",  # an A-label that decodes to plain `fullfact`
+        "https://xn--poligrafo-.sapo.pt/x",  # another host on a shared portal
+        "https://xn--noticias-.uol.com.br/x",
+        "https://other.hkbu.edu.hk/x",  # another department of the university
         "",
         None,
         42,
@@ -385,6 +390,18 @@ def test_false_context_ratings(text: str) -> None:
         ("Not misleading", "ambiguous"),
         ("Genuine photo", "ambiguous"),
         ("Half true", "mixed"),
+        ("Partially false", "mixed"),
+        ("Half false", "mixed"),
+        ("Teilweise falsch", "mixed"),
+        ("Parcialmente falso", "mixed"),
+        ("Partiellement faux", "mixed"),
+        ("En partie faux", "mixed"),
+        ("Em parte falso", "mixed"),
+        ("Kein altes Foto", "ambiguous"),
+        ("Pas trompeur", "ambiguous"),
+        ("Non faux", "ambiguous"),
+        ("Nem falso", "ambiguous"),
+        ("Ni falso", "ambiguous"),
         ("Partly false", "mixed"),
         ("Mostly true", "true"),
         ("False. The video is a deepfake", "ai_generated"),

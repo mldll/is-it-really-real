@@ -27,6 +27,11 @@ MAX_REVIEW_IMAGE_URLS = 10  # picture URLs kept per ClaimReview, and lead pictur
 CLAIM_REVIEWED_CHARS = 500
 RATING_CHARS = 300
 RATING_VALUE_CHARS = 50
+# An ISO 8601 date, or date-time with an optional zone, as a ClaimReview may write it.
+REVIEW_DATE_RE = (
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,9})?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?$"
+)
 
 Outcome = Literal[
     "fetched",
@@ -153,16 +158,7 @@ class ClaimReview(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     url: str | None
-    date_published: (
-        Annotated[
-            str,
-            Field(
-                pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
-                r"(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,9})?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?$"
-            ),
-        ]
-        | None
-    )
+    date_published: Annotated[str, Field(pattern=REVIEW_DATE_RE)] | None
     claim_reviewed: UntrustedText | None
     rating: ReviewRating | None
     author: ReviewAuthor | None

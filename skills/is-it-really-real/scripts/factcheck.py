@@ -48,6 +48,7 @@ from urllib.parse import quote
 
 import irr_common
 from irr_common import envelope
+from irr_common.board_model import BOARD_FILE
 from irr_common.board_store import load_board
 from irr_common.cli import (
     BadInputError,
@@ -71,10 +72,12 @@ from irr_common.factcheck_model import (
     Review,
 )
 from irr_common.factcheck_rules import factcheckers_sha256, load_sites, publisher_for
+from irr_common.fetch_model import CandidateRef
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.match_model import NEAR_DUP_CLASSES, MatchResult
 from irr_common.outputs import latest_records, recorded_output
 from irr_common.revsearch_common import normalise_url
+from irr_common.revsearch_model import RevsearchResult
 from irr_common.rundir import RunDir
 from irr_common.untrusted import bounded_text, strip_invisible
 
@@ -85,6 +88,7 @@ if TYPE_CHECKING:  # links loads no HTTP client (only `api` imports it)
 SCHEMA = "irr.factcheck/1"
 TOOL = "factcheck"
 MATCH_SCHEMA = "irr.match/1"
+REVSEARCH_SCHEMA = "irr.revsearch/1"
 KEY_ENV = "IRR_FACTCHECK_API_KEY"
 DEFAULT_OUT = "factcheck/factcheck-{sha8}.json"
 EXPLORER_URL = "https://toolbox.google.com/factcheck/explorer/search/{query}"
@@ -95,7 +99,6 @@ MAX_LIMIT = MAX_REVIEWS
 MAX_AGE_DAYS = 36500
 SUMMARY_SITE_LINKS = 18
 SUMMARY_REVIEWS = 10
-PUBLIC_BASES = ("engine", "listed")  # ADR-0026 section 7: the picture URLs `api` may send
 NEXT_STEP = (
     "Fetch the review pages (fetch.py --candidates <this file>) and compare their pictures\n"
     "(match.py): a review counts only when its page shows the picture (ADR-0026)."
@@ -207,15 +210,18 @@ def public_image_url(run: RunDir, raw: str) -> tuple[str, InputRef]:
 
     Allowed (ADR-0026 section 7): the image URL (requested or final) of a row of a recorded
     `irr.match/1` output of this run whose class is a `NEAR_DUP` class, that is not near a
-    limit, and whose picture an engine found or a fetched page lists (`page_origin_basis`
-    `engine` or `listed`). Anything else raises RefusedError (exit 4): a URL typed by hand, an
-    imported candidate's own URL, a `fetch.py --url` item or the subject's path could be a
-    private or signed link to the subject itself, which only `revsearch.py --allow-upload` may
-    send.
+    limit, and whose picture an engine found (`page_origin_basis` `engine`) or a fetched page
+    lists (`listed`) **and** whose candidate an index reported (`reported_by_an_index`): a
+    search engine's result or a Fact Check Tools review, never an imported list. Anything else
+    raises RefusedError (exit 4): a URL typed by hand, an imported candidate's page or picture
+    (an unlisted share page names its picture too, and both can be secret links), a
+    `fetch.py --url` item or the subject's path could be a private or signed link to the
+    subject itself, which only `revsearch.py --allow-upload` may send.
     """
     refusal = RefusedError(
         "refusing to send this --image-url: it is not the picture URL of a near-duplicate row "
-        "of a recorded match output of this run that an engine found or a fetched page lists",
+        "of a recorded match output of this run that a search engine found, or that the "
+        "fetched page of an engine's or an index's result lists",
         hint="such a URL could be a private link to the subject; search by text with --query, "
         "or run revsearch.py, fetch.py and match.py first and pass a matched copy's image URL",
     )
@@ -238,16 +244,55 @@ def public_image_url(run: RunDir, raw: str) -> tuple[str, InputRef]:
         if doc.run_id != run.run_id:
             continue
         for row in doc.result.candidates:
-            if (
-                row.cls not in NEAR_DUP_CLASSES
-                or row.near_threshold
-                or row.page_origin_basis not in PUBLIC_BASES
-            ):
+            if row.cls not in NEAR_DUP_CLASSES or row.near_threshold:
                 continue
             urls = {normalise_url(url) for url in (row.image_url, row.image_final_url) if url}
-            if target in urls:
+            if target not in urls:
+                continue
+            if row.page_origin_basis == "engine" or (
+                row.page_origin_basis == "listed" and reported_by_an_index(run, row.candidate)
+            ):
                 return target, InputRef(path=rel, sha256=sha)
     raise refusal
+
+
+def reported_by_an_index(run: RunDir, candidate: CandidateRef | None) -> bool:
+    """Whether a candidate's address came from an index and not from a person: its record
+    (`candidate.revsearch_sha256`) is a recorded output of this run, unchanged, that is an
+    `irr.revsearch/1` record of a search engine (mode `api`, or `browser` from a live search:
+    a browser ran and no `--from-page`, as `fetch.py` reads it) or an `irr.factcheck/1` record
+    of mode `api`. An imported list, a record parsed from a saved page, a `links` record and a
+    record that is missing, edited or of another run give False: their addresses are typed or
+    fed by hand and may be private links."""
+    if candidate is None:
+        return False
+    for rel, record in sorted(latest_records(run).items()):
+        if record.sha256 != candidate.revsearch_sha256:
+            continue
+        try:
+            path = run.resolve_inside(rel)
+            if not path.is_file() or sha256_file(path) != record.sha256:
+                continue
+            if recorded_output(run, rel, record.sha256, record.schema_) is None:
+                continue
+            if record.schema_ == SCHEMA:
+                found = read_envelope(path, FactcheckResult)
+                if found.run_id == run.run_id and found.result.mode == "api":
+                    return True
+            elif record.schema_ == REVSEARCH_SCHEMA:
+                doc = read_envelope(path, RevsearchResult)
+                result = doc.result
+                live_browser = (
+                    result.mode == "browser"
+                    and result.browser is not None
+                    and result.browser.browser is not None
+                    and doc.params.get("from_page") is None
+                )
+                if doc.run_id == run.run_id and (result.mode == "api" or live_browser):
+                    return True
+        except (IrrError, OSError):
+            continue
+    return False
 
 
 def reviews_from_rows(rows: "list[ReviewRow]", limit: int) -> tuple[list[Review], list[str]]:
@@ -366,10 +411,27 @@ def api_search(
 
 def _out_path(run: RunDir, out: str | None, request: dict[str, Any]) -> Path:
     """`--out`, else `factcheck/factcheck-<sha8>.json` by the request (which never holds the
-    key)."""
+    key). An `--out` that names `board.json`, or a path the output ledger records as another
+    schema's output (a fetch output, a match record), is refused (RefusedError, exit 4): a
+    discovery record must not replace the board or a record the board's rules read (a recorded
+    fetch output must stay in the run, ADR-0023 section 3.1)."""
     canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     sha8 = sha256_bytes(canonical.encode("utf-8"))[:8]
-    return run.output_path(out or DEFAULT_OUT.format(sha8=sha8))
+    path = run.output_path(out or DEFAULT_OUT.format(sha8=sha8))
+    rel = run.relative(path)
+    if rel.casefold() == BOARD_FILE.casefold():
+        raise RefusedError(
+            "refusing to write the record over board.json",
+            hint="choose another --out path inside the run, e.g. under factcheck/",
+        )
+    recorded = {key.casefold(): record for key, record in latest_records(run).items()}
+    previous = recorded.get(rel.casefold())
+    if previous is not None and previous.schema_ != SCHEMA:
+        raise RefusedError(
+            f"refusing to replace the recorded {previous.schema_} output {rel}",
+            hint="choose another --out path inside the run, e.g. under factcheck/",
+        )
+    return path
 
 
 def _write(
@@ -467,7 +529,7 @@ def build_parser() -> argparse.ArgumentParser:
             "and opens no network connection."
         ),
         epilog=meaning + " Exit codes: 2 bad arguments or an empty query; 4 an --out path "
-        "outside the rules.",
+        "outside the rules, over board.json or over another script's recorded output.",
     )
     api = commands.add_parser(
         "api",
@@ -479,13 +541,14 @@ def build_parser() -> argparse.ArgumentParser:
             "environment's network secret adds it). What is sent: the query text or the "
             "picture URL, the language, the age limit and paging; never the subject file. "
             "--image-url must be the image URL of a near-duplicate row of a recorded match "
-            "output of this run that an engine found or a fetched page lists; any other URL "
-            "could be a private link to the subject and is refused (exit 4)."
+            "output of this run that a search engine found, or that the fetched page of an "
+            "engine's or an index's result lists; any other URL (typed, imported, a fetch.py "
+            "--url item) could be a private link to the subject and is refused (exit 4)."
         ),
         epilog=meaning + " Exit codes: 2 bad arguments; 3 no key, a refused key (HTTP 403, or "
         "400 API_KEY_INVALID), a service that cannot be reached (also after retries on 429), an "
         "offline miss; 4 an --image-url the policy refuses (nothing is sent), an --out path "
-        "outside the rules.",
+        "outside the rules, over board.json or over another script's recorded output.",
     )
     for sub in (links, api):
         add_run_arguments(sub, out_default=None)

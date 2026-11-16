@@ -2,7 +2,7 @@
   "schema": "irr.factcheck-ratings/1",
   "version": 1,
   "source": "docs/decisions/0026-context-and-factcheck-gates.md, section 6 (project data): closed rating classes for the rating a review page's own ClaimReview markup states",
-  "checked": "2026-11-16 (M5-03): seed patterns; the rating strings of the recorded review pages (Full Fact's sentence, Snopes' \"Mixture\") are covered. M5-07 adds the rating strings of other publishers' real pages",
+  "checked": "2026-11-16 (M5-03): seed patterns; the rating strings of the recorded review pages (Full Fact's sentence, Snopes' \"Mixture\") are covered. M5-07 adds the rating strings of other publishers' real pages; the reviewer of M5-03 added mixed ratings (\"partially false\" and its forms in the other languages) and more negations, all excluding",
   "matching": "A rating is cleaned (invisible characters removed) and normalised as quotes are (irr_common.textnorm.normalize_text: NFKC, casefold, quotes and dashes unified, whitespace collapsed). A pattern matches as a whole word or phrase (no letter, digit or underscore next to it); a trailing * matches any word that starts with the pattern. Patterns of every language are tried on every rating; the language keys only say where a pattern comes from. A match in an excluding class wins over false_context: the first class of `excluding` that matches is the rating's class. The words of `ambiguous` include negations and authenticity words, so a sentence that denies a false context gives no tag.",
   "excluding": [
     "altered",
@@ -143,7 +143,27 @@
         "mixture",
         "mixed",
         "half true",
-        "partly false"
+        "partly false",
+        "partially false",
+        "half false",
+        "partially true",
+        "partly true"
+      ],
+      "es": [
+        "parcialmente falso",
+        "verdad a medias"
+      ],
+      "fr": [
+        "partiellement faux",
+        "en partie faux"
+      ],
+      "de": [
+        "teilweise falsch",
+        "teilweise richtig"
+      ],
+      "pt": [
+        "parcialmente falso",
+        "em parte falso"
       ]
     },
     "true": {
@@ -182,16 +202,27 @@
         "authentic"
       ],
       "es": [
-        "no es"
+        "no es",
+        "ni",
+        "nunca"
       ],
       "fr": [
-        "n'est pas"
+        "n'est pas",
+        "pas",
+        "non",
+        "jamais"
       ],
       "de": [
-        "nicht"
+        "nicht",
+        "kein",
+        "keine",
+        "keines",
+        "nie"
       ],
       "pt": [
-        "não"
+        "não",
+        "nem",
+        "nunca"
       ],
       "uk": [
         "фейк",

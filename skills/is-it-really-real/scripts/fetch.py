@@ -91,6 +91,7 @@ from irr_common.fetch_model import (
     MAX_TEXT_CHARS,
     RATING_CHARS,
     RATING_VALUE_CHARS,
+    REVIEW_DATE_RE,
     TITLE_CHARS,
     CandidateRef,
     ClaimReview,
@@ -409,20 +410,18 @@ def _image_values(value: Any, *, objects_only: bool) -> list[Any]:
 
 
 def _review_date(value: Any) -> str | None:
+    """A `datePublished` as written when it is an ISO 8601 date or date-time (the model's own
+    pattern, and a real date); None otherwise, so an odd date never drops its review."""
     if not isinstance(value, str):
         return None
     raw = value.strip()
-    if len(raw) > DATE_RAW_CHARS or not raw.isascii():
+    if len(raw) > DATE_RAW_CHARS or not re.fullmatch(REVIEW_DATE_RE.strip("^$"), raw):
         return None
     try:
         datetime.fromisoformat(raw)
     except ValueError:
         return None
-    return (
-        raw
-        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.]+(Z|[+-][0-9:]+)?)?", raw)
-        else None
-    )
+    return raw
 
 
 def _claim_review(node: dict[str, Any], base: str) -> ClaimReview | None:
