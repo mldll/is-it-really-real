@@ -485,7 +485,9 @@ def test_missing_values_stay_empty_and_are_reported(run: RunDir) -> None:
 # --- output path, summary, schema ----------------------------------------------------------
 
 
-@pytest.mark.parametrize("out", ["input/weather.json", "../elsewhere.json", ".irr/w.json"])
+@pytest.mark.parametrize(
+    "out", ["input/weather.json", "../elsewhere.json", ".irr/w.json", "board.json"]
+)
 def test_an_out_path_outside_the_rules_is_exit_4(run: RunDir, capsys: Any, out: str) -> None:
     code, _, _ = weather_cli(run, capsys, "--offline", "--out", out)
     assert code == 4

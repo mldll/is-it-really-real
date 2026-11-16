@@ -130,7 +130,9 @@ class CheckIssue(BaseModel):
     ID), `DETECTOR_ONLY` (another kind cites a detector-only schema), `DETECTOR_TARGET`
     (detector output for another target or direction; ADR-0021), `CONTEXT_RULE` (the item rule
     of the cited record's schema refuses the item: a weather record cited otherwise than to
-    contradict its own time or place claim; ADR-0026 section 3); `FAMILY_UNDECLARED` also
+    contradict its own time or place claim, a sun record cited otherwise than by a `computed`
+    item of family `sun` contradicting its own claim at a rule with a mismatch; ADR-0026
+    sections 2 and 3); `FAMILY_UNDECLARED` also
     reports a detector family on another kind and a `detector` item naming an undeclared
     detector family. Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`,
     `INTEGRITY_CONFLICT`,

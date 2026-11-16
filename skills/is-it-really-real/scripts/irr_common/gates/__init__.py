@@ -5,7 +5,8 @@ predicates, families and origin with `irr_common.board_gates` when imported. `bo
 imports this package before it evaluates any evidence. Modules are added by the milestones that
 create their schemas: `intake` and `keyframes` (M2-07), `revsearch` (M3-01), `fetch`
 (M3-02), `match` (M3-03), `firstseen` (M3-04), `forensics` (M4-01), `aigen`
-(M4-04), `detectors` (M4-05), `context` (M5-01: `irr.weather/1`); M5-04 adds its own.
+(M4-04), `detectors` (M4-05), `context` (M5-01: `irr.weather/1`; M5-02: `irr.context/1`);
+M5-04 adds its own.
 Test-only predicates (`irr.test/1`) never live here.
 """
 

@@ -1,6 +1,6 @@
 # M5-02: `context.py sun`: the sun's position for the claimed time and place, against what the picture shows
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 4, 5 and 9: the PR waits for the maintainer)
 - Depends on: M5-01 merged (`context.py`, `context_model.py` and `register_item_rule` exist;
   branches never stack, so this task starts after the maintainer approved and merged M5-01)
@@ -134,6 +134,63 @@ snow, rain or floods (ADR-0026 section 2).
 
 ## Decisions
 
+- **The item must point at a rule** (`--pointer /result/rules/<i>`): "a rule whose stored
+  `mismatch` is false" needs a rule to look at, so an item without a pointer, or pointing
+  elsewhere in the record, is refused (`CONTEXT_RULE`). M5-04's predicate can tag the same
+  object.
+- **The item rule also requires the target claim's current value to be the recorded one**
+  (`claim_values`; for a place the circle's `lat`, `lon`, `radius_m`, the name is not used), as
+  the weather rule does. The spec asks this of M5-04's predicate only; without it an ungated
+  `computed` item could count against a claim that was changed after the check. Stricter than
+  the spec, never weaker.
+- **A record must be consistent with itself to validate** (`SunResult`): interval and place
+  equal `claim_values`, observations sorted and distinct, rules equal to what
+  `evaluate_rules` gives for the stored observations and extremes. A record whose `mismatch`
+  does not follow from its own numbers is "not a valid irr.context/1 record".
+- **Stored extremes are rounded outwards to 0.001 degrees** (the lowest down, the highest up,
+  `round_extremes`) **and the rules read the stored values**, so a record's rules can be
+  recomputed from its own numbers and rounding never creates a mismatch inside a margin. The
+  inclusive margins of AC5 are tested on `evaluate_rules`.
+- **"Another family" at add time** is refused by the earlier family rules (`FAMILY_UNDECLARED`,
+  or "family ... is detector output" for a detector family on a `computed` item) before the
+  item rule runs; on a board, `check` reports `CONTEXT_RULE` (and the family code). AC10's
+  list reads "refused as `CONTEXT_RULE`"; the tests assert the refusal at add time and
+  `CONTEXT_RULE` from `check`. The same holds for `read` (`READ_NOT_FETCHED` first).
+- **Envelope inputs**: `board.json` (the claims were read from it, as `context.py weather`
+  records it), every subject file, the crop.
+- **Crop rules**: a path under `input/` or `.irr/` is exit 2 (the subject copy is not a crop
+  the agent made); a path outside the run is exit 4 (`RunDir.resolve_inside`); `--out` equal
+  to the crop is exit 4.
+- **Sunrise and sunset** are the first upward and downward passes of the centre of the sun
+  through -0.833 degrees within each UTC date of the interval (found on the minute grid, then
+  by bisection to the second); `null` on a date without one. Far from Greenwich the sunset of
+  a UTC date can precede its sunrise. No rule reads them.
+- **`centre`** lists `start`, the midpoint and `end`, without repeats (one row for an instant).
+- **`context.py` now declares Pillow and numpy** in its PEP 723 header (the crop is decoded
+  through `irr_common.media`); `irr_common/sun.py` uses the standard library only and
+  `context_model.py` stays pydantic-only, so `board.py` loads neither Pillow nor numpy.
+- **A circle wider than the earth** (any `radius_m`; the board sets no upper limit) spans
+  -90 to +90 and never mismatches.
+
 ## Outcome
 
+`context.py sun`, `irr_common/sun.py`, the `irr.context/1` models and the board declarations
+are in place; EVIDENCE-RULES sections 3, 4, 5 and 9 and invariants I13 and I19 state the rules.
+The parity test against `astral` 3.2 passes (1,000 seeded cases, 0.05 degrees in elevation,
+0.1 in azimuth); sunrise and sunset agree with `astral` within two minutes at three places.
+
 ## Follow-ups
+
+- (M5-04) The item rule and the predicate see only the target claim's value: a sun item
+  against the time claim survives a later change of the check's place claim (and the reverse).
+  Stated in EVIDENCE-RULES section 4; M5-04 decides whether the conflict check or `check`
+  should read both claims of the record.
+- (evidence-auditor) `context.py sun --out board.json` replaced the board with the record
+  (as `context.py weather` did since M5-01); `context.py` now refuses it (exit 4). Other
+  scripts that read the board were not probed: a general refusal of `board.json` in
+  `RunDir.output_path` is backlog item B-189.
+- (M5-04, evidence-auditor) `SunResult` does not check the 7-day limit, `start <= end`, or
+  that `min_at`, `max_at`, `centre` and `sunrise_sunset` lie in the interval; the recomputing
+  predicate must start from `claim_values` only and apply the limits itself.
+- (reviewer, non-blocking) AC7's whole-day case is tested on `elevation_range` at one
+  longitude, not through the CLI.

@@ -62,7 +62,9 @@ outputs (section 4), a detector family on another kind than `detector` (section 
 item naming a detector family its cited schema does not declare (section 7), an item of another
 kind citing a detector-only schema (section 5), detector output for another target or direction
 than its own (section 4), an item the cited record's item rule refuses (section 4: a weather
-record cited otherwise than to contradict its own time or place claim).
+record cited otherwise than to contradict its own time or place claim; a sun record cited
+otherwise than by a `computed` item of family `sun` that contradicts its own time or place
+claim at a rule with a mismatch).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
 kept as `strength_requested`.
@@ -122,7 +124,33 @@ of a record at another path, recorded or not, is held to the same rule. A rule t
 a pointer that cannot be followed, refuses the item. Stated limit: a rule sees only the target
 claim's value, so a weather record made for another interval can still be cited against the
 place claim it names while that claim's rounded place is unchanged (and the reverse); such an
-item stays `detector` evidence under the caps above. M5-02 and M5-04 add the rules of `irr.context/1`.
+item stays `detector` evidence under the caps above.
+
+A sun record (`irr.context/1`, `context.py sun`; ADR-0026 sections 1 to 4) holds the extremes
+of the sun's geometric elevation over every minute of a time claim's interval (at most 7 days)
+and every point of a place claim's circle, the observations the agent gave from a closed
+vocabulary with the crop said to show them, and one rule per decisive observation:
+`direct-sunlight` has a mismatch when the highest elevation is at or below -2 degrees,
+`night-sky` when the lowest is at or above +10 degrees. Every other observation (`clear-sky`,
+`overcast`, `rain-falling`, `wet-ground`, `snow-falling`, `snow-lying`, `flooding`, a shadow's
+azimuth) is recorded and has no rule. The record's **item rule** accepts an item only when all
+of these hold: its kind is `computed` and its family `sun`; its direction is `contradicts`; its
+target is the time claim or the place claim the record names (`result.claims`), the claim's
+value still being the recorded one (`result.claim_values`: the interval, or the circle's `lat`,
+`lon` and `radius_m`); its pointer is a rule of the record (`/result/rules/<i>`) whose
+`mismatch` is true; and the record validates (its rules are the ones its stored observations
+and extremes give). Supporting, any other target, kind or family, a pointer elsewhere, a rule
+without a mismatch and a record that does not validate are refused at add time (exit 2) and
+reported by `check` (`CONTEXT_RULE`): the sun being where a claim needs it is not support, as
+it is up on every day of every year. Stated limits: the observation is the agent's and the
+crop is not verified to come from the subject (ADR-0026 section 1, accepted risks); a rule
+sees only the target claim's value, so an item against the time claim stays accepted when the
+place claim of the check is changed afterwards (and the reverse), although the mismatch was
+computed from both (M5-04's predicate is under the same limit, I9); the
+mismatch read here is the stored one, in a traced output that validates. The record gives no
+gate tag until M5-04 registers the predicate of `CONTEXT_CONTRA`, which recomputes the sun's
+position from `claim_values` and replaces the stored reading; until then an accepted sun item
+is ungated `computed` evidence and decides no claim (8.2).
 
 A `computed` item cites a **traced output** (ADR-0011): an `irr` output envelope of this run that
 a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`, latest line for
@@ -143,8 +171,9 @@ A `read` item cites one of (ADR-0015 section 2):
   except the board's own schemas and `irr.revsearch/1`, `irr.fetch/1`, `irr.match/1` and
   `irr.firstseen/1` (their strings are URLs the agent chose, engine reports or excerpts of
   pages), and `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1` (statuses, rule names and
-  plugin text, not facts stated by a source; ADR-0021 section 2); `irr.weather/1` is refused
-  as detector-only (section 5). A production schema that
+  plugin text, not facts stated by a source; ADR-0021 section 2), and `irr.context/1` (the
+  agent's own observation words and computed numbers; ADR-0026 section 1); `irr.weather/1` is
+  refused as detector-only (section 5). A production schema that
   declares neither an origin nor a resolver cannot be quoted either (B-094, section 5).
 
 Anything else is refused at add time (exit 2) and reported by `check` as `READ_NOT_FETCHED`: a
@@ -280,7 +309,10 @@ value.
   detector family `weather` and no `computed` families, so the items citing weather records
   count once per target and direction, whatever records and copies they cite (a `detector` item
   of family `weather` on a file that is not such a record is an ordinary detector item under
-  the same caps; the rule binds the record, not the family name). An
+  the same caps; the rule binds the record, not the family name). The sun record of M5-02
+  (ADR-0026 section 1): `irr.context/1` declares `subject` (the observation is of the subject's
+  pixels) in its own group, the `computed` family `sun` and no detector families, so the items
+  citing sun records count once per target and direction. An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
 - **Detector-only schemas** (ADR-0021 section 2): a schema that declares detector families and
@@ -602,7 +634,9 @@ longer) declare (`FAMILY_UNDECLARED`, sections 4 and 7); an item of another kind
 detector-only schema (`DETECTOR_ONLY`, section 5); detector output for another target or
 direction than its own (`DETECTOR_TARGET`, section 4); an item the cited record's item rule
 refuses (`CONTEXT_RULE`, section 4: a weather record cited to support, or for another target
-than its own time or place claim, or made for another value of that claim); `computed` items naming two
+than its own time or place claim, or made for another value of that claim; a sun record cited
+by another kind or family than `computed` and `sun`, to support, for another target or value,
+or at anything but a rule of the record with a mismatch); `computed` items naming two
 families for one output (`FAMILY_SPLIT`); a `read` item citing neither a fetched `.txt` nor an
 allowed recorded output, or quoting a production schema without a declared origin or resolver
 (`READ_NOT_FETCHED`, sections 4 and 5), or quoting the requester's words echoed from the fetch
@@ -685,8 +719,8 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I12** A board with a predicate error on any item yields `UNVERIFIED` (8.3 step 0).
 - **I13** A `read` item that is accepted (and passes `check`) cites a fetched `.txt` or a
   recorded output of this run whose schema is neither the board's own nor `irr.revsearch/1`,
-  `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1` or
-  `irr.detectors/1`, and is not a production schema without a declared origin or resolver
+  `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1`,
+  `irr.detectors/1` or `irr.context/1`, and is not a production schema without a declared origin or resolver
   (section 4, B-094).
 - **I14** An `observed` or `inferred` item carries `agent`, whatever it cites (B-088). Any other
   item citing a fetched file, or an object of a schema with an origin resolver, and a
@@ -722,3 +756,8 @@ since every such board is reachable through the CLI by not adding the item or me
   `detector` item that contradicts the time or place claim the record names; it never
   supports, never targets a hypothesis or another claim, and never carries a gate tag
   (section 4, ADR-0026 section 3).
+- **I19** An item citing an `irr.context/1` envelope, under any file name and of any run, is a
+  `computed` item of family `sun` that contradicts the time or place claim the record names,
+  at a rule of the record with a mismatch; it never supports, never targets a hypothesis or
+  another claim, and is never `read`, `observed`, `inferred` or `detector` evidence (section 4,
+  ADR-0026 sections 1 to 4).

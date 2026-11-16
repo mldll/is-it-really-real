@@ -554,7 +554,8 @@ def check_item_rule(
 ) -> None:
     """Raise ItemRuleError when the cited envelope's schema has an item rule that refuses
     `evidence` (`board_gates.item_rule_refusal`): a weather record may only be cited to
-    contradict the time or place claim it was made for. Passing says the item is filed as the
+    contradict the time or place claim it was made for, a sun record only by a `computed` item
+    of family `sun` doing the same at a rule with a mismatch. Passing says the item is filed as the
     record's schema allows, not that the record shows what the item states."""
     refusal = item_rule_refusal(data, evidence, board, tags)
     if refusal is not None:
