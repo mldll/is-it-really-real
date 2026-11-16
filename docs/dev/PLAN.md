@@ -84,7 +84,7 @@ Task specs and runbooks: `git show 54f5813:docs/dev/tasks/` and
 ## M5 Context and existing fact-checks
 
 - [x] M5-00 [ARCH] Expand M5 specs
-- [ ] M5-01 `context.py weather`: historical weather for the claimed time and place (information, never a gate)
+- [x] M5-01 `context.py weather`: historical weather for the claimed time and place (information, never a gate)
 - [ ] M5-02 `context.py sun`: the sun's position against what the picture shows
 - [ ] M5-03 `factcheck.py` (search links, Fact Check Tools API), ClaimReview markup in `fetch.py`, fact-checker and rating tables
 - [ ] M5-04 Gate predicates `CONTEXT_CONTRA`, `FACTCHECK_MATCH`

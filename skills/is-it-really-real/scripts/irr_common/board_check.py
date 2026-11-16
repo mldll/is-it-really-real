@@ -33,11 +33,13 @@ from irr_common.board_evidence import (
     CitedFileError,
     ComputedSourceError,
     DetectorRuleError,
+    ItemRuleError,
     OriginRuleError,
     check_board_output,
     check_computed_source,
     check_detector_rules,
     check_item_origin,
+    check_item_rule,
     check_merge_source,
     check_pointer,
     check_quote,
@@ -94,6 +96,7 @@ ViolationCode = Literal[
     "GATES_CHANGED",
     "DETECTOR_ONLY",
     "DETECTOR_TARGET",
+    "CONTEXT_RULE",
 ]
 WarningCode = Literal[
     "CLAIM_UNTESTED",
@@ -125,7 +128,9 @@ class CheckIssue(BaseModel):
     recorded output), `ORIGIN_UNRESOLVED` (the cited object or fetched file gives no origin),
     `GATES_CHANGED` (a merge file reached through a link is `FILE_OUTSIDE_RUN` without an evidence
     ID), `DETECTOR_ONLY` (another kind cites a detector-only schema), `DETECTOR_TARGET`
-    (detector output for another target or direction; ADR-0021); `FAMILY_UNDECLARED` also
+    (detector output for another target or direction; ADR-0021), `CONTEXT_RULE` (the item rule
+    of the cited record's schema refuses the item: a weather record cited otherwise than to
+    contradict its own time or place claim; ADR-0026 section 3); `FAMILY_UNDECLARED` also
     reports a detector family on another kind and a `detector` item naming an undeclared
     detector family. Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`,
     `INTEGRITY_CONFLICT`,
@@ -309,6 +314,10 @@ def _check_evidence(
                 issues.append(_violation("QUOTE_MISSING", eid, err.message))
         gates = evaluate_gate_bytes(data, item, board, run)
         gate_tags = gates.tags
+        try:
+            check_item_rule(data, item, board, gate_tags)
+        except ItemRuleError as err:
+            issues.append(_violation(err.violation, eid, err.message))
         issues.extend(_warning("UNTRACED_ENVELOPE", eid, n) for n in gates.notes)
         issues.extend(_warning("PREDICATE_ERROR", eid, w) for w in gates.warnings)
         if item.predicate_error_at_add and gates.notes and not gates.warnings:

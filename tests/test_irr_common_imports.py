@@ -10,7 +10,9 @@ modules `envelope` and `untrusted` (M2-01 criterion 9, M2-02), so the board can 
 through gate predicates without Pillow. The JPEG fingerprint parser `irr_common.jpegfp` (M2-04)
 imports the standard library and the intake models only. Playwright added by M3-15, in
 `irr_common.browser` only (ADR-0019 section 3). OpenCV, numpy and Pillow in `irr_common.forensics`
-(M4-01), whose models `irr_common.forensics_model` import pydantic only.
+(M4-01), whose models `irr_common.forensics_model` import pydantic only. The weather models
+`irr_common.context_model` (M5-01) import pydantic only; `irr_common.openmeteo` imports the
+HTTP client and is loaded by `context.py` only, never by the board.
 """
 
 import ast
@@ -40,6 +42,7 @@ PYDANTIC_ONLY = (
     "match_model.py",
     "firstseen_model.py",
     "forensics_model.py",
+    "context_model.py",
 )
 STDLIB_ONLY = ("jpegfp.py",)  # besides irr_common itself (its models)
 

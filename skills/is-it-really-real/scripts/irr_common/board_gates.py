@@ -33,6 +33,11 @@ must carry, ADR-0015 section 3), and may register merge links (`register_merge_l
 origin pairs one object shows to be one source, section 5). `read` items never cite the board's
 own schemas nor `READ_REFUSED_SCHEMAS` (section 2).
 
+A schema may also register one item rule (`register_item_rule`, ADR-0026 section 3): a function
+that refuses an item citing its envelope for how the item is filed (its kind, family, target,
+direction or pointer). Unlike a predicate it sees those fields, because it never gives a tag: it
+can only refuse (`CONTEXT_RULE`), at add time and in `check`.
+
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
 `irr.test/1` and are registered inside tests only (and by the developer walkthrough
@@ -75,6 +80,8 @@ __all__ = [
     "GatePredicate",
     "GatePredicateError",
     "GateTag",
+    "ItemRule",
+    "ItemView",
     "all_registered_schemas",
     "clear_gates_for_tests",
     "compute_gate_tags",
@@ -88,12 +95,14 @@ __all__ = [
     "evaluate_gates",
     "forget_schema_for_tests",
     "has_origin_resolver",
+    "item_rule_refusal",
     "merge_links",
     "origin_group",
     "read_citable",
     "register_detector_families",
     "register_families",
     "register_gate",
+    "register_item_rule",
     "register_merge_links",
     "register_origin",
     "register_origin_resolver",
@@ -172,6 +181,22 @@ class GateContext:
 
 
 GatePredicate = Callable[[GateContext], frozenset[GateTag]]
+
+
+@dataclass(frozen=True)
+class ItemView:
+    """How an item is filed, as an item rule sees it (`register_item_rule`): the fields the
+    agent chooses and a predicate must never see (I9). A rule reads them only to refuse."""
+
+    kind: str
+    family: str | None
+    target: str
+    direction: str
+    pointer: str | None
+
+
+# (item, context, the item's evaluated gate tags) -> None, or why the item is refused.
+ItemRule = Callable[[ItemView, GateContext, frozenset[GateTag]], str | None]
 # (document, target_object, pointer) -> origin key or None; both read-only views (`_freeze`).
 OriginResolver = Callable[[Mapping[str, Any], Any, str | None], str | None]
 # (document, target_object, pointer) -> the origin pairs the object links.
@@ -208,7 +233,9 @@ _ORIGINS: dict[str, tuple[str, str]] = {}
 # schema -> (resolver, schema whose group its items count in)
 _RESOLVERS: dict[str, tuple[OriginResolver, str]] = {}
 _MERGE_LINKS: dict[str, MergeLinker] = {}
+_ITEM_RULES: dict[str, ItemRule] = {}
 _STRICT = False
+_BOM = b"\xef\xbb\xbf"
 _NO_TAGS = GateEvaluation(frozenset())
 
 
@@ -422,6 +449,95 @@ def register_merge_links(schema: str, linker: MergeLinker) -> None:
     _MERGE_LINKS[schema] = linker
 
 
+def register_item_rule(schema: str, rule: ItemRule) -> None:
+    """Register the item rule of output schema `schema` (ADR-0026 section 3; one per schema, a
+    new registration replaces the previous one).
+
+    `rule(item, context, tags)` gets how the item is filed (`ItemView`), what a predicate of
+    the schema would see (`GateContext`: the cited envelope, the object at the pointer, the
+    target and the target claim's value) and the gate tags the board computed for the item. It
+    returns None to accept the item or a one-line reason to refuse it. `add_evidence` then
+    raises (exit 2, nothing written) and `check` reports `CONTEXT_RULE`. A rule narrows what
+    may cite a record; it never gives a tag, a strength or a verdict. Raises ValueError for a
+    schema that is not an `irr` schema name.
+    """
+    _check_schema(schema)
+    _ITEM_RULES[schema] = rule
+
+
+def item_rule_refusal(
+    data: bytes, evidence: Evidence, board: Board, tags: frozenset[GateTag]
+) -> str | None:
+    """Why the item rule of the cited envelope's schema refuses `evidence`, or None.
+
+    `data` is the content of the item's cited file and `tags` the tags computed from it. The
+    envelope is recognised as `board_evidence.envelope_schema` does: under any file name, with
+    or without a UTF-8 BOM, of this run or another, recorded or not, so a copy never escapes
+    the rule its schema, origin and detector rules already apply to. None for a file that is
+    not an `irr` envelope or whose schema has no item rule. A pointer that cannot be followed,
+    a rule that raises, or one that returns anything but None or a non-empty string refuses
+    the item: a defect never lets an item through. Passing says the item is filed as the
+    schema allows, not that the record shows what the item states.
+    """
+    if data.startswith(_BOM):
+        data = data[len(_BOM) :]
+    if data.lstrip()[:1] != b"{":
+        return None
+    try:
+        document = parse_any_envelope(data, evidence.file)
+    except BadInputError:
+        return None
+    schema = str(document["schema"])
+    importlib.import_module("irr_common.gates")
+    rule = _ITEM_RULES.get(schema)
+    if rule is None:
+        return None
+    try:
+        context = _gate_context(document, schema, evidence, board)
+    except (PointerError, RecursionError):
+        return f"its pointer cannot be followed in this {schema} record: the item is refused"
+    view = ItemView(
+        kind=evidence.kind,
+        family=evidence.family,
+        target=evidence.target,
+        direction=evidence.direction,
+        pointer=evidence.pointer,
+    )
+    try:
+        refusal = rule(view, context, tags)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as err:
+        return f"the item rule of {schema} failed ({type(err).__name__}): the item is refused"
+    if refusal is None:
+        return None
+    if type(refusal) is not str or not refusal:
+        return f"the item rule of {schema} gave no valid answer: the item is refused"
+    return refusal
+
+
+def _gate_context(
+    document: Mapping[str, Any], schema: str, evidence: Evidence, board: Board
+) -> GateContext:
+    """What a predicate or item rule of `schema` sees of `evidence`; raises PointerError or
+    RecursionError when its pointer cannot be followed."""
+    target_object = (
+        document["result"]
+        if evidence.pointer is None
+        else resolve_pointer(document, evidence.pointer)
+    )
+    return GateContext(
+        schema=schema,
+        document=_freeze(document),
+        target_object=_freeze(target_object),
+        pointer=evidence.pointer,
+        target=evidence.target,
+        # Only the target claim's value: neither its wording nor another claim may change
+        # this item's tags (I9).
+        claim_value=next((c.value for c in board.claims if c.id == evidence.target), None),
+    )
+
+
 def has_origin_resolver(schema: str) -> bool:
     """Whether items citing `schema` take their origin from its resolver."""
     importlib.import_module("irr_common.gates")
@@ -430,17 +546,17 @@ def has_origin_resolver(schema: str) -> bool:
 
 def all_registered_schemas() -> list[str]:
     """Every schema with any registration (predicates, families, detector families, origin,
-    resolver, merge links), production modules loaded, sorted (for the B-094 repository test:
-    each production schema has a declared origin or a resolver)."""
+    resolver, merge links, item rule), production modules loaded, sorted (for the B-094
+    repository test: each production schema has a declared origin or a resolver)."""
     importlib.import_module("irr_common.gates")
     registries: tuple[Mapping[str, Any], ...] = (
-        _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS
+        _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES
     )  # fmt: skip
     return sorted({schema for registry in registries for schema in registry})
 
 
 _ALL_REGISTRIES: tuple[dict[str, Any], ...] = (
-    _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS
+    _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES
 )  # fmt: skip
 
 
@@ -528,8 +644,8 @@ def merge_links(
 
 
 def clear_gates_for_tests() -> None:
-    """Remove every predicate, family, detector family, origin, resolver and merge linker
-    declared for a test schema (`irr.test/<n>`).
+    """Remove every predicate, family, detector family, origin, resolver, merge linker and
+    item rule declared for a test schema (`irr.test/<n>`).
 
     Tests only. Production declarations stay registered, so tests that clean up do not disturb
     others.
@@ -541,6 +657,7 @@ def clear_gates_for_tests() -> None:
         _ORIGINS,
         _RESOLVERS,
         _MERGE_LINKS,
+        _ITEM_RULES,
     )
     for registry in registries:
         for schema in [s for s in registry if s.startswith(TEST_SCHEMA_PREFIX)]:
@@ -681,21 +798,7 @@ def _run_predicates(
     """The tags of `predicates` on `document` at the item's pointer, or a warning per failure."""
     file = evidence.file
     try:
-        target_object = (
-            document["result"]
-            if evidence.pointer is None
-            else resolve_pointer(document, evidence.pointer)
-        )
-        context = GateContext(
-            schema=schema,
-            document=_freeze(document),
-            target_object=_freeze(target_object),
-            pointer=evidence.pointer,
-            target=evidence.target,
-            # Only the target claim's value: neither its wording nor another claim may change
-            # this item's tags (I9).
-            claim_value=next((c.value for c in board.claims if c.id == evidence.target), None),
-        )
+        context = _gate_context(document, schema, evidence, board)
     except (PointerError, RecursionError) as err:
         reason = "nested too deeply" if isinstance(err, RecursionError) else str(err)
         return GateEvaluation(frozenset(), (f"{evidence.id}: {file}: {reason}; no gate tags",))
