@@ -35,6 +35,7 @@ dev = [
     "imagehash>=4.3.2 ; python_full_version >= '3.12'",
     "cryptography>=44",
     "pytest-xdist>=3.8.0",
+    "astral>=3.2",
 ]
 
 [tool.uv]

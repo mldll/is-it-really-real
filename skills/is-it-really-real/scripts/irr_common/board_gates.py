@@ -120,8 +120,11 @@ TEST_SCHEMA_PREFIX = "irr.test/"
 # so a quote of them would give an agent-chosen string an outside origin.
 # ADR-0021 section 2: the forensic, watermark and plugin records hold statuses, rule names and
 # plugin text, not facts stated by a source (the names are fixed before the schemas exist).
+# ADR-0026 section 1: the sun record holds the agent's own observation words and computed
+# numbers, not facts stated by a source.
 READ_REFUSED_SCHEMAS = frozenset(
     {
+        "irr.context/1",
         "irr.revsearch/1",
         "irr.fetch/1",
         "irr.match/1",
