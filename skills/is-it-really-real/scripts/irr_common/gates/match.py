@@ -25,7 +25,8 @@ predicate error (ADR-0012).
 
 Predicate (M5-04, ADR-0026 section 6): `FACTCHECK_MATCH` at the same pointer when the row gives
 `NEAR_DUP`, carries its page's reviews (`page_claim_reviews`: its picture came from the page
-with basis `listed` or `engine`), the record's `tools.factcheckers_sha256` and
+with basis `listed` or `engine`), all of them (`page_claim_reviews_complete`; no rating cut at
+300 characters), the record's `tools.factcheckers_sha256` and
 `tools.factcheck_ratings_sha256` are the installed tables' hashes, no review of the page falls
 in an excluding rating class, and one review R of the page is the picture's own false-context
 review: the row's requested or final image URL (`firstseen_model.tie_url`) is among the
@@ -59,6 +60,7 @@ from irr_common.factcheck_rules import (
     publisher_for,
     ratings_sha256,
 )
+from irr_common.fetch_model import RATING_CHARS
 from irr_common.firstseen_model import tie_url
 from irr_common.match_model import NEAR_DUP_CLASSES, MatchCandidate, PageClaimReview
 from irr_common.origin import domain_origin
@@ -187,8 +189,12 @@ def factcheck_review(
         return None  # ADR-0025 section 6: a `same_domain` picture never borrows a page's review
     if candidate.page_final_url is None or candidate.page_final_url != candidate.page_url:
         return None
+    if candidate.page_claim_reviews_complete is not True:
+        return None  # the page holds reviews the row does not list: one could exclude
     if not _tables_installed(document):
         return None
+    if any(len(_rating(r) or "") >= RATING_CHARS for r in reviews):
+        return None  # a rating cut by fetch.py: an excluding word may have been cut off
     classes = [classify_rating(_rating(r)) for r in reviews]
     if any(c is not None and c != FALSE_CONTEXT for c in classes):
         return None  # a page that also rates the picture otherwise is no clear verdict
@@ -235,8 +241,10 @@ def match_tags(ctx: GateContext) -> frozenset[GateTag]:
 
 
 def _cut(text: str, limit: int) -> str:
-    """`text` on one line: whitespace runs as one space, invisible characters removed, cut."""
-    return " ".join(strip_invisible(" ".join(text.split())).split())[:limit]
+    """`text` on one line: whitespace runs as one space, invisible characters removed, double
+    quotes made single (so page text cannot close the note's quotes), cut."""
+    line = " ".join(strip_invisible(" ".join(text.split())).split())
+    return line.replace('"', "'")[:limit]
 
 
 def factcheck_note(ctx: GateContext) -> str:

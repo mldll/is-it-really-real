@@ -32,7 +32,8 @@ Rows with the same body are compared once per call.
 
 A row whose picture came from a fetched page that may stand for it (basis `listed` or
 `engine`) also carries what the page states about itself (M5-04, ADR-0026 section 6): its
-ClaimReview objects (`page_claim_reviews`, the claim cut to 200 characters), its lead pictures
+ClaimReview objects (`page_claim_reviews`, the claim cut to 200 characters; whether they are
+all of the page's, `page_claim_reviews_complete`), its lead pictures
 (`page_lead_image_urls`), its final URL (`page_final_url`) and the URL requested for the
 picture (`image_requested_url`); `tools` records the hashes of the fact-checker and rating
 tables. The board's `FACTCHECK_MATCH` predicate decides from them; a row copies, it judges
@@ -74,7 +75,13 @@ from irr_common.cli import (
 )
 from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
 from irr_common.factcheck_rules import factcheckers_sha256, ratings_sha256
-from irr_common.fetch_model import CandidateRef, ClaimReview, FetchItem, FetchResult
+from irr_common.fetch_model import (
+    INCOMPLETE_REVIEW_NOTES,
+    CandidateRef,
+    ClaimReview,
+    FetchItem,
+    FetchResult,
+)
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.intake_model import KeyframesResult
 from irr_common.jsonio import atomic_write_bytes
@@ -511,6 +518,7 @@ def page_review_fields(source: Source) -> dict[str, Any]:
         "page_lead_image_urls": list(page.lead_image_urls),
         "page_final_url": source.page_url,
         "image_requested_url": source.item.requested_url,
+        "page_claim_reviews_complete": not (INCOMPLETE_REVIEW_NOTES & set(page.notes)),
     }
 
 

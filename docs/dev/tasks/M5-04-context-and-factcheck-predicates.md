@@ -157,6 +157,13 @@ any keyed service (none is needed).
   The verdict shows the note of each `CONTEXT_CONTRA` or `FACTCHECK_MATCH` that decides a claim
   status (deciding or secondary), as `<tag> (E<n>): <text>`; `board.py verdict` prints notes
   cut to 400 characters, `report/verdict.json` holds them whole.
+- Reviewer finding (blocking, fixed): the excluding-class check must see every review of the
+  page, but `fetch.py` keeps 5 and drops malformed blocks and reviews that break the model.
+  `fetch.py` now notes a dropped review ("ClaimReview object not read: a value breaks its
+  limits"), `match.py` writes `page_claim_reviews_complete` (false when any of the three notes
+  is on the page item), and the predicate gives no tag unless it is true; a rating of 300
+  characters (cut by `fetch.py`) gives none either. Double quotes in page text become single
+  quotes in the note, so a claim cannot close the note's quotes.
 - The M5-02 tests that pinned "no tag before M5-04" (`tests/test_board_context_sun.py`,
   `tests/adversarial/test_board_m5_02_attacks.py`) now pin the tag: a hand edit that changes an
   item's pointer or its claim's value is reported as `GATES_CHANGED` as well as `CONTEXT_RULE`.

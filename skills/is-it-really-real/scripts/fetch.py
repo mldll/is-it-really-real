@@ -478,7 +478,10 @@ def page_claim_reviews(facts: PageFacts, base: str) -> tuple[list[ClaimReview], 
     notes: list[FetchNote] = []
     if malformed:
         notes.append("malformed JSON-LD block ignored")
-    reviews = [review for node in nodes if (review := _claim_review(node, base)) is not None]
+    read = [_claim_review(node, base) for node in nodes]
+    reviews = [review for review in read if review is not None]
+    if len(reviews) < len(read):
+        notes.append("ClaimReview object not read: a value breaks its limits")
     if len(reviews) > MAX_CLAIM_REVIEWS:
         notes.append("more ClaimReview objects on the page than are listed")
     return reviews[:MAX_CLAIM_REVIEWS], notes

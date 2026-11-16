@@ -613,13 +613,10 @@ def has_origin_resolver(schema: str) -> bool:
 
 def all_registered_schemas() -> list[str]:
     """Every schema with any registration (predicates, families, detector families, origin,
-    resolver, merge links, item rule), production modules loaded, sorted (for the B-094
-    repository test: each production schema has a declared origin or a resolver)."""
+    resolver, merge links, item rule, gate note), production modules loaded, sorted (for the
+    B-094 repository test: each production schema has a declared origin or a resolver)."""
     importlib.import_module("irr_common.gates")
-    registries: tuple[Mapping[str, Any], ...] = (
-        _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES
-    )  # fmt: skip
-    return sorted({schema for registry in registries for schema in registry})
+    return sorted({schema for registry in _ALL_REGISTRIES for schema in registry})
 
 
 _ALL_REGISTRIES: tuple[dict[str, Any], ...] = (

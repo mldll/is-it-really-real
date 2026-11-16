@@ -279,3 +279,71 @@ def test_snopes_alone_never_tags(
     assert row.page_final_url == SNOPES_URL
     assert tags_of(run, capsys, rel, index) == ["NEAR_DUP"]
     assert GateTag.FACTCHECK_MATCH not in load_board(run).evidence[0].gate_tags
+
+
+def test_on_a_hypothesis_the_tag_counts_for_nothing(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
+) -> None:
+    """AC9, 8.2: an item contradicting `H:authentic` carries the tag and decides nothing."""
+    run, rows, rel = pipeline(tmp_path, capsys, monkeypatch, media, {FULLFACT_IMAGE: media.crop})
+    index, _ = row_of(rows, FULLFACT_IMAGE)
+    assert tags_of(run, capsys, rel, index, target="H:authentic") == ["FACTCHECK_MATCH",
+                                                                       "NEAR_DUP"]  # fmt: skip
+    ok(board.main, ["verdict", "--run", str(run.path)], capsys)
+    report = json.loads((run.path / "report" / "verdict.json").read_text("utf-8"))["result"]
+    assert report["verdict"] == "UNVERIFIED"
+    assert report["deciding_gates"] == []
+    assert any("FACTCHECK_MATCH for H:authentic (contradicts)" in n for n in report["notes"])
+
+
+def test_an_unlisted_review_page_is_ordinary_read_evidence(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
+) -> None:
+    """AC7: a false-context review on an unlisted site gives no tag, and a `read` item quoting
+    its visible text is accepted as ordinary evidence."""
+    run, _, _ = pipeline(tmp_path, capsys, monkeypatch, media, {})
+    url = "https://unlisted-checker.com/review/old-photo"
+    block = json.dumps({"@context": "https://schema.org", "@type": "ClaimReview", "url": url,
+                        "reviewRating": {"alternateName": "Out of context"}})  # fmt: skip
+    page = (f'<!doctype html><html><head><title>t</title><script type="application/ld+json">'
+            f"{block}</script></head><body><p>This photo was taken in May 2021, not in "
+            "January 2025.</p></body></html>").encode()  # fmt: skip
+    web = Web({url: page}, {})
+    with web.client(tmp_path) as client:
+        doc, _ = fetch.run_fetch(run, [fetch.Request(url=url)], client=client, inputs=[],
+                                 params={}, out=None, throttle=Throttle(enabled=False))  # fmt: skip
+    (item,) = doc.result.items
+    assert item.text is not None
+    argv = ["evidence", "add", "--run", str(run.path), "--kind", "read", "--strength", "5",
+            "--file", item.text.path, "--quote", "taken in May 2021, not in January 2025",
+            "--direction", "contradicts", "--target", "C1",
+            "--why", "An unlisted site says the photo is older."]  # fmt: skip
+    ok(board.main, argv, capsys)
+    added = load_board(run).evidence[-1]
+    assert (added.kind, added.origin, added.gate_tags) == (
+        "read", "domain:unlisted-checker.com", [])  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "note",
+    ["more ClaimReview objects on the page than are listed", "malformed JSON-LD block ignored",
+     "ClaimReview object not read: a value breaks its limits"],
+)  # fmt: skip
+def test_a_page_with_unlisted_reviews_is_marked_incomplete(note: str) -> None:
+    """Review of M5-04: a sixth review, a malformed block or an unreadable review could be of
+    an excluding class, so the row says its list is not the page's whole list."""
+    page = FetchItem.model_validate(
+        {"requested_url": FULLFACT_URL, "final_url": FULLFACT_URL, "outcome": "fetched",
+         "status": 200, "content_type": "text/html", "kind": "page", "body": None, "text": None,
+         "text_truncated": False, "sha1_base32": None, "title": None, "dates": [],
+         "attributions": [], "ai_statements": [], "image_urls": [], "candidate": None,
+         "found_on": None, "notes": [], "requested_as": "page", "claim_reviews": [],
+         "lead_image_urls": [FULLFACT_IMAGE]}
+    )  # fmt: skip
+    image = page.model_copy(update={"kind": "image", "requested_as": "image",
+                                    "page_origin_basis": "listed"})  # fmt: skip
+    whole = match.page_review_fields(match.Source(image, page_ref(), FULLFACT_URL, page))
+    assert whole["page_claim_reviews_complete"] is True
+    noted = page.model_copy(update={"notes": [note]})
+    cut = match.page_review_fields(match.Source(image, page_ref(), FULLFACT_URL, noted))
+    assert cut["page_claim_reviews_complete"] is False

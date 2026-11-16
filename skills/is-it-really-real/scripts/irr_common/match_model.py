@@ -199,6 +199,9 @@ class MatchCandidate(BaseModel):
     )
     page_final_url: str | None = None
     image_requested_url: str | None = None
+    # False when the page holds reviews its fetch item does not list (more than 5, a malformed
+    # JSON-LD block, a review that could not be read): no rule can read all of them.
+    page_claim_reviews_complete: bool | None = None
 
 
 PageReason = Literal["no_image_urls", "not_requested", "below_floor", "not_fetched"]
