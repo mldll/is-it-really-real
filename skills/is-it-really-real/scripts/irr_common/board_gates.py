@@ -235,6 +235,7 @@ _RESOLVERS: dict[str, tuple[OriginResolver, str]] = {}
 _MERGE_LINKS: dict[str, MergeLinker] = {}
 _ITEM_RULES: dict[str, ItemRule] = {}
 _STRICT = False
+_BOM = b"\xef\xbb\xbf"
 _NO_TAGS = GateEvaluation(frozenset())
 
 
@@ -469,15 +470,18 @@ def item_rule_refusal(
 ) -> str | None:
     """Why the item rule of the cited envelope's schema refuses `evidence`, or None.
 
-    `data` is the content of the item's cited file and `tags` the tags computed from it. None
-    for a file that is not a `.json` `irr` envelope or whose schema has no item rule, and for a
-    pointer that does not resolve (reported on its own). The rule runs on every envelope of the
-    schema, recorded or not, of this run or another: a copy must not escape it. A rule that
-    raises, or returns anything but None or a string, refuses the item: a defect never lets an
-    item through. Passing says the item is filed as the schema allows, not that the record
-    shows what the item states.
+    `data` is the content of the item's cited file and `tags` the tags computed from it. The
+    envelope is recognised as `board_evidence.envelope_schema` does: under any file name, with
+    or without a UTF-8 BOM, of this run or another, recorded or not, so a copy never escapes
+    the rule its schema, origin and detector rules already apply to. None for a file that is
+    not an `irr` envelope or whose schema has no item rule. A pointer that cannot be followed,
+    a rule that raises, or one that returns anything but None or a non-empty string refuses
+    the item: a defect never lets an item through. Passing says the item is filed as the
+    schema allows, not that the record shows what the item states.
     """
-    if Path(evidence.file).suffix.lower() != ".json":
+    if data.startswith(_BOM):
+        data = data[len(_BOM) :]
+    if data.lstrip()[:1] != b"{":
         return None
     try:
         document = parse_any_envelope(data, evidence.file)
@@ -491,7 +495,7 @@ def item_rule_refusal(
     try:
         context = _gate_context(document, schema, evidence, board)
     except (PointerError, RecursionError):
-        return None
+        return f"its pointer cannot be followed in this {schema} record: the item is refused"
     view = ItemView(
         kind=evidence.kind,
         family=evidence.family,

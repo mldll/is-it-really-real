@@ -214,6 +214,24 @@ def test_rounding_is_half_away_from_zero(value: float, rounded: float) -> None:
     assert str(round_tenth(value)) != "-0.0"
 
 
+@pytest.mark.parametrize(
+    ("lat", "lon", "sent"),
+    [(-89.97, 179.96, ("-90.0", "180.0")), (89.95, -179.96, ("90.0", "-180.0")),
+     (-0.04, 0.04, ("0.0", "0.0"))],
+)  # fmt: skip
+def test_rounded_coordinates_at_the_edges_stay_valid(
+    lat: float, lon: float, sent: tuple[str, str]
+) -> None:
+    time = TimeValue.model_validate(VALENCIA_TIME)
+    request = openmeteo.build_request(time, PlaceValue(lat=lat, lon=lon, radius_m=10.0))
+    params = openmeteo.query(request)
+    assert (params["latitude"], params["longitude"]) == sent
+
+
+def test_answers_are_cached_for_a_day_only() -> None:
+    assert openmeteo.CACHE_TTL_S == 86400
+
+
 def test_the_cache_key_holds_only_the_rounded_request(run: RunDir) -> None:
     payload = (RECORDINGS / f"{cache_key('GET', VALENCIA_URL, b'')}.body").read_bytes()
     client = scripted(run, lambda request: httpx.Response(200, content=payload))
@@ -419,6 +437,9 @@ def _cut_short(data: Any) -> None:
         (lambda d: d["hourly"]["weather_code"].__setitem__(90, 3.5), "not a whole number"),
         (lambda d: d["hourly"]["snowfall"].__setitem__(90, "a lot"), "snowfall is not a number"),
         (lambda d: d.update(latitude="north"), "latitude is not a number"),
+        (lambda d: d.update(latitude=123.0), "not a place on Earth"),
+        (lambda d: d.update(elevation=10**400), "elevation is not a number"),
+        (lambda d: d["hourly"]["rain"].__setitem__(90, 10**400), "rain is not a number"),
     ],
 )
 def test_an_unexpected_answer_is_exit_3(

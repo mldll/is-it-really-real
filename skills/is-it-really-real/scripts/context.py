@@ -223,7 +223,11 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Meaning: reanalysis values for a 9-25 km grid cell, not a station observation; "
             "they can miss local showers, hail, floods from upstream and fog, and say nothing "
-            "about what the picture shows. Weather consistent with a claim is not support. "
+            "about what the picture shows. Precipitation and snowfall of an hour are the "
+            "sums of the hour before its time stamp, and the interval's hours run from the "
+            "hour that holds its start to the last full hour at or before its end, so rain "
+            "in the minutes after the last hour is not counted: read the hourly rows before "
+            "calling an instant dry. Weather consistent with a claim is not support. "
             "The board takes the record only as detector evidence (family weather, cap 3) that "
             "contradicts the time or place claim of the check; it gives no gate tag and never "
             "decides a verdict. Exit codes: 2 a missing claim, a claim of the wrong kind, a "

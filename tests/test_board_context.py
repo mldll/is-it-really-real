@@ -254,12 +254,31 @@ def test_a_record_that_does_not_validate_cannot_be_cited(run: RunDir, result: An
 
 def test_a_copy_of_the_record_is_held_to_the_same_rule(run: RunDir) -> None:
     """The rule reads the cited bytes: an unrecorded copy at another path does not escape it."""
-    copy = run.path / "notes" / "copy.json"
-    copy.parent.mkdir()
-    copy.write_bytes((run.path / record_path(run)).read_bytes())
-    err = refused(run, file="notes/copy.json", direction="supports")
-    assert isinstance(err, ItemRuleError)
-    assert isinstance(refused(run, file="notes/copy.json", kind="observed"), DetectorRuleError)
+    data = (run.path / record_path(run)).read_bytes()
+    notes = run.path / "notes"
+    notes.mkdir()
+    copies = {"copy.json": data, "copy.txt": data, "bom.json": b"\xef\xbb\xbf" + data,
+              "bom.dat": b"\xef\xbb\xbf \n" + data}  # fmt: skip
+    for name, content in copies.items():
+        (notes / name).write_bytes(content)
+        file = f"notes/{name}"
+        for fields in ({"direction": "supports"}, {"target": "C3"}, {"target": "H:authentic"}):
+            err = refused(run, file=file, **fields)
+            assert isinstance(err, ItemRuleError), (name, fields)
+        assert isinstance(refused(run, file=file, kind="observed"), DetectorRuleError)
+        assert add(run, file=file).cited_schema == SCHEMA
+        assert codes(run) == {}
+        restage(run, direction="supports")
+        assert codes(run) == {"CONTEXT_RULE": [load_board(run).evidence[-1].id]}
+        restage(run, direction="contradicts")
+
+
+def test_a_pointer_that_cannot_be_followed_refuses_the_item(run: RunDir) -> None:
+    add(run, pointer="/result/summary")
+    restage(run, pointer="/result/nowhere")
+    found = codes(run)
+    assert found["CONTEXT_RULE"] == ["E1"]
+    assert found["POINTER_UNRESOLVED"] == ["E1"]
 
 
 def test_weather_weakens_a_claim_a_little_and_never_decides(run: RunDir, capsys: Any) -> None:

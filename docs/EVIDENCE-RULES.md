@@ -116,9 +116,13 @@ with a rainy day. The record gives no gate tag, so weather never decides a verdi
 
 An item rule is declared per output schema (`register_item_rule`): it sees how the item is filed
 (kind, family, target, direction, pointer), what a predicate would see (section 7) and the
-item's computed gate tags, and can only refuse the item. It runs on the cited bytes, so a copy
-of a record at another path, recorded or not, is held to the same rule. A rule that fails
-refuses the item. M5-02 and M5-04 add the rules of `irr.context/1`.
+item's computed gate tags, and can only refuse the item. It runs on the cited bytes, recognised
+as `cited_schema` is (section 3: any file name, with or without a BOM, of any run), so a copy
+of a record at another path, recorded or not, is held to the same rule. A rule that fails, or
+a pointer that cannot be followed, refuses the item. Stated limit: a rule sees only the target
+claim's value, so a weather record made for another interval can still be cited against the
+place claim it names while that claim's rounded place is unchanged (and the reverse); such an
+item stays `detector` evidence under the caps above. M5-02 and M5-04 add the rules of `irr.context/1`.
 
 A `computed` item cites a **traced output** (ADR-0011): an `irr` output envelope of this run that
 a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`, latest line for

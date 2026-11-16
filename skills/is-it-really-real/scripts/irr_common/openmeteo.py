@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pydantic import ValidationError
+
 from irr_common.board_model import PlaceValue, TimeValue
 from irr_common.cli import BadInputError, UnavailableError
 from irr_common.context_model import (
@@ -56,6 +58,8 @@ MAX_WINDOW = timedelta(days=31)
 FIRST_DATE = datetime(1940, 1, 1, tzinfo=UTC)  # ERA5 starts in 1940
 GRID_STEP_M = 11_000.0  # 0.1 degrees of latitude, the rounding step
 REASON_MAX = 200
+# One day: an answer for a recent day holds empty values that the archive fills in later.
+CACHE_TTL_S = 86400
 _HOUR = timedelta(hours=1)
 
 
@@ -128,7 +132,7 @@ def fetch(client: HttpClient, request: WeatherRequest) -> HttpResponse:
     """GET the archive for `request`. Raises UnavailableError (exit 3) when the service cannot
     be reached, keeps answering 429 or 5xx (`HttpClient`), or refuses the request (any status
     but 200; its stated reason is quoted, bounded, as untrusted text)."""
-    response = client.get(ARCHIVE_URL, params=query(request))
+    response = client.get(ARCHIVE_URL, params=query(request), ttl_s=CACHE_TTL_S)
     if response.status != 200:
         raise UnavailableError(
             f"Open-Meteo refused the request (HTTP {response.status}): {_reason(response.content)}",
@@ -154,9 +158,12 @@ def _malformed(what: str) -> UnavailableError:
 
 
 def _number(value: Any, name: str) -> float:
-    if type(value) not in (int, float) or not math.isfinite(value):
-        raise _malformed(f"{name} is not a number")
-    return float(value)
+    try:
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise _malformed(f"{name} is not a number")
+        return float(value)
+    except OverflowError:  # an integer literal too large for a float
+        raise _malformed(f"{name} is not a number") from None
 
 
 def parse_answer(
@@ -211,15 +218,21 @@ def parse_answer(
                 row[name] = value
             else:
                 row[name] = _number(value, name)
-        hours.append(WeatherHour(**row))
+        try:
+            hours.append(WeatherHour(**row))
+        except ValidationError:
+            raise _malformed("an hourly row is out of range") from None
     if expected != span.last + _HOUR:
         raise _malformed("it does not hold every hour of the window")
     elevation = data.get("elevation")
-    grid = WeatherGrid(
-        lat=_number(data.get("latitude"), "latitude"),
-        lon=_number(data.get("longitude"), "longitude"),
-        elevation_m=None if elevation is None else _number(elevation, "elevation"),
-    )
+    try:
+        grid = WeatherGrid(
+            lat=_number(data.get("latitude"), "latitude"),
+            lon=_number(data.get("longitude"), "longitude"),
+            elevation_m=None if elevation is None else _number(elevation, "elevation"),
+        )
+    except ValidationError:
+        raise _malformed("the grid point is not a place on Earth") from None
     return grid, dict(UNITS), hours
 
 

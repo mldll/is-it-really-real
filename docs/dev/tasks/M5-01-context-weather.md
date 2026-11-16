@@ -160,6 +160,24 @@ The sun check (M5-02); any weather rule that decides (ADR-0026 section 2); other
   answers, about 5 kB each; nothing to trim, the request names the variables). No rate-limit
   answer was seen.
 
+- **`model`** is the model asked for (`best_match`): the archive's answer does not name the
+  reanalysis it chose, so "the model actually used" (ADR-0026, "Implementation choices")
+  cannot be recorded beyond that.
+- **Cache.** Weather answers are cached for one day (not the client's seven): an answer for a
+  recent day holds empty values the archive fills in later.
+
 ## Outcome
 
 ## Follow-ups
+
+- (reviewer) Open-Meteo's `precipitation`, `rain` and `snowfall` are sums of the hour before
+  the stamp, and the window ends at the last hour at or before `end` (spec, AC1). For an
+  instant at 14:30 the only row is 14:00 (13:00 to 14:00); rain at 14:30 is in the 15:00 row,
+  which is not asked for. `--help` says so. Decide whether the interval should also take the
+  hour after `end` (a change of the spec's window and of AC1's sum). To the backlog.
+- (reviewer) The item rule sees only the target claim's value, so a record made for another
+  interval can be cited against its place claim (stated in EVIDENCE-RULES section 4). Binding
+  both values needs the other claim in the rule's context, which I9 keeps out of predicates.
+- (reviewer) EVIDENCE-RULES section 7 still describes `CONTEXT_CONTRA` as "weather or
+  sun-position"; M5-04 rewrites that row.
+- (reviewer) The commercial-use notice for `SKILL.md` (ADR-0026 section 5) belongs to M6-01.
