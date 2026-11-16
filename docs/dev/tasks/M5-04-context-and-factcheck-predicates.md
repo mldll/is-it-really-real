@@ -1,6 +1,6 @@
 # M5-04: Gate predicates `CONTEXT_CONTRA` and `FACTCHECK_MATCH`
 
-- Status: ready
+- Status: in-progress
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 7, 8.2 and 9: the PR waits for the maintainer)
 - Depends on: M5-02 and M5-03, both merged
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` (all);
@@ -132,6 +132,34 @@ any keyed service (none is needed).
 - The row condition refuses the tag when any review of the page falls in an excluding class,
   which is stricter than ADR-0026 section 6 states (one review): a page that rates the picture both ways is
   not a clear verdict (M5-00 review).
+- `image_requested_url` (implementation): the Interface compares "the row's image URL
+  (requested or final)", but a row stored only the final URL (`image_url`, `image_final_url`).
+  `match.py` writes the requested URL as a fourth additive field, beside `page_claim_reviews`,
+  `page_lead_image_urls` and `page_final_url`, and only for the same rows (basis `listed` or
+  `engine`); the URLs a ClaimReview and `og:image` name are requested URLs, so a picture behind
+  a CDN redirect still matches.
+- "R's `url` is on that publisher's domain" is read as: `publisher_for(R.url)` gives the same
+  table entry (`domain`) as the page's final URL. A review URL on another entry of the same
+  publisher gives no tag (stricter; none of the recorded or written pages needs it).
+- The predicate also requires `page_origin_basis` `listed` or `engine` and `page_final_url`
+  equal to the row's `page_url` (both always hold in a record `match.py` writes); a
+  hand-written row that differs gives no tag.
+- A sun record that does not validate, cited at `/result/rules/<k>`, is a predicate error
+  (ADR-0012, as for the intake and match records); at any other pointer it gives no tag and
+  no warning. A record whose interval is longer than 7 days (`context.py` never writes one)
+  gives no tag, so a hand-written record cannot make the board sample years of minutes.
+- The recomputed extremes are rounded outwards to 0.001 degrees (`round_extremes`), as
+  `context.py sun` stores them, and cached per claim value (`functools.lru_cache`), so `check`
+  computes each interval once per process.
+- Verdict notes: `check` builds them from the cited file through a per-schema, per-tag note
+  registry (`board_gates.register_gate_note`, `gate_notes`), carried in `CheckResult.tag_notes`
+  and `RunFacts.tag_notes` (as `timeline_copies` are), because `derive_verdict` does no I/O.
+  The verdict shows the note of each `CONTEXT_CONTRA` or `FACTCHECK_MATCH` that decides a claim
+  status (deciding or secondary), as `<tag> (E<n>): <text>`; `board.py verdict` prints notes
+  cut to 400 characters, `report/verdict.json` holds them whole.
+- The M5-02 tests that pinned "no tag before M5-04" (`tests/test_board_context_sun.py`,
+  `tests/adversarial/test_board_m5_02_attacks.py`) now pin the tag: a hand edit that changes an
+  item's pointer or its claim's value is reported as `GATES_CHANGED` as well as `CONTEXT_RULE`.
 
 ## Outcome
 

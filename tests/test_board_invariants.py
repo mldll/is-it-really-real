@@ -390,7 +390,15 @@ def random_item(row: ItemRow, number: int, targets: Sequence[str]) -> Cited:
 
 
 Template = Literal[
-    "none", "ai-c2pa", "ai-meta", "ai-origin", "manipulated", "out-of-context", "authentic"
+    "none",
+    "ai-c2pa",
+    "ai-meta",
+    "ai-origin",
+    "manipulated",
+    "out-of-context",
+    "out-of-context-sun",
+    "out-of-context-factcheck",
+    "authentic",
 ]
 
 
@@ -416,6 +424,13 @@ def template_items(template: Template, claims: Sequence[Claim]) -> list[Cited]:
         add(
             claims[0].id, "contradicts", origin="service:x", family="wayback", tags=[C.EARLIER_COPY]
         )
+    elif template == "out-of-context-sun" and claims:  # M5-04: any claim kind, as 8.2 reads it
+        add(claims[0].id, "contradicts", origin="subject", family="sun",
+            tags=[C.CONTEXT_CONTRA])  # fmt: skip
+    elif template == "out-of-context-factcheck" and claims:
+        # M5-04: on the first claim, whatever its kind; 8.2 counts it for context claims only.
+        add(claims[0].id, "contradicts", origin="domain:a.com", family="match",
+            tags=[C.NEAR_DUP, C.FACTCHECK_MATCH])  # fmt: skip
     elif template == "authentic":
         add("H:authentic", family="c2pa", tags=[C.C2PA_CAPTURE])
         for claim in claims:
@@ -552,6 +567,22 @@ def test_generated_boards_reach_every_verdict(verdict: str) -> None:
         settings=settings(max_examples=2000, database=None, derandomize=True),
     )
     assert report_of(found).verdict == verdict
+
+
+@pytest.mark.parametrize("tag", [C.EARLIER_COPY, C.CONTEXT_CONTRA, C.FACTCHECK_MATCH])
+def test_generated_boards_reach_out_of_context_through_every_contra_tag(tag: GateTag) -> None:
+    """M5-04: the generator reaches `OUT_OF_CONTEXT` decided by each tag of 8.2, so I1, I2, I7
+    and I9 run over boards that include `CONTEXT_CONTRA` and `FACTCHECK_MATCH`."""
+
+    def decided_by(s: Scenario) -> bool:
+        report = report_of(s)
+        return report.verdict == "OUT_OF_CONTEXT" and any(
+            u.tag == tag for u in report.deciding_gates
+        )
+
+    found = find(scenarios(), decided_by,
+                 settings=settings(max_examples=2000, database=None, derandomize=True))  # fmt: skip
+    assert decided_by(found)
 
 
 # --- I1, I2: weak evidence alone ----------------------------------------------------------------
@@ -1223,11 +1254,21 @@ def test_I14_items_citing_fetched_files_or_resolver_schemas_carry_the_derived_or
 # --- I7: OUT_OF_CONTEXT needs a contradicting gate -----------------------------------------------
 
 
+def contra_tags_for(board: Board, claim_id: str) -> frozenset[GateTag]:
+    """8.2 written out: FACTCHECK_MATCH counts only against a time, place or event claim
+    (M5-04, ADR-0026 section 6)."""
+    (claim,) = [c for c in board.claims if c.id == claim_id]
+    if claim.kind in CONTEXT_KINDS:
+        return CONTRA_TAGS
+    return CONTRA_TAGS - {C.FACTCHECK_MATCH}
+
+
 def contradicting_gate_items(
     board: Board, tags: Mapping[str, frozenset[GateTag]], claim_id: str
 ) -> list[Evidence]:
     """Section 8.0 and 8.2 written out: contradicting computed or read items of strength
-    above 1 for the claim that carry EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH."""
+    above 1 for the claim that carry EARLIER_COPY, CONTEXT_CONTRA or (for a time, place or
+    event claim) FACTCHECK_MATCH."""
     return [
         e
         for e in board.evidence
@@ -1235,7 +1276,7 @@ def contradicting_gate_items(
         and e.direction == "contradicts"
         and e.kind in GATE_KINDS
         and e.strength > 1.0
-        and tags[e.id] & CONTRA_TAGS
+        and tags[e.id] & contra_tags_for(board, claim_id)
     ]
 
 
@@ -1259,6 +1300,12 @@ def test_I7_out_of_context_needs_a_contradicting_gate_item(scenario: Scenario) -
     stripped = derive_verdict(board, without)
     assert stripped.verdict != "OUT_OF_CONTEXT"
     assert "CONTRADICTED" not in stripped.claims.values()
+    # 8.2 (M5-04): FACTCHECK_MATCH alone never contradicts a source or other claim.
+    only_factcheck = {eid: (t - CONTRA_TAGS) | ({C.FACTCHECK_MATCH} if t & CONTRA_TAGS else set())
+                      for eid, t in tags.items()}  # fmt: skip
+    for claim in board.claims:
+        if claim.kind not in CONTEXT_KINDS:
+            assert derive_verdict(board, only_factcheck).claims[claim.id] != "CONTRADICTED"
 
 
 # --- I8: strength caps ---------------------------------------------------------------------------

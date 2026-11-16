@@ -137,20 +137,19 @@ azimuth) is recorded and has no rule. The record's **item rule** accepts an item
 of these hold: its kind is `computed` and its family `sun`; its direction is `contradicts`; its
 target is the time claim or the place claim the record names (`result.claims`), the claim's
 value still being the recorded one (`result.claim_values`: the interval, or the circle's `lat`,
-`lon` and `radius_m`); its pointer is a rule of the record (`/result/rules/<i>`) whose
-`mismatch` is true; and the record validates (its rules are the ones its stored observations
-and extremes give). Supporting, any other target, kind or family, a pointer elsewhere, a rule
-without a mismatch and a record that does not validate are refused at add time (exit 2) and
+`lon` and `radius_m`); its pointer is a rule of the record (`/result/rules/<i>`) for which
+the item's computed gate tags hold `CONTEXT_CONTRA` (section 7: the sun's position recomputed
+from `claim_values` rules the rule's observation out; the stored `elevation`, `extreme_deg` and
+`mismatch` are never read); and the record validates (its rules are the ones its stored
+observations and extremes give). Supporting, any other target, kind or family, a pointer
+elsewhere, a rule without a recomputed mismatch ("the sun check shows no mismatch at <pointer>
+for <claim>") and a record that does not validate are refused at add time (exit 2) and
 reported by `check` (`CONTEXT_RULE`): the sun being where a claim needs it is not support, as
 it is up on every day of every year. Stated limits: the observation is the agent's and the
 crop is not verified to come from the subject (ADR-0026 section 1, accepted risks); a rule
-sees only the target claim's value, so an item against the time claim stays accepted when the
-place claim of the check is changed afterwards (and the reverse), although the mismatch was
-computed from both (M5-04's predicate is under the same limit, I9); the
-mismatch read here is the stored one, in a traced output that validates. The record gives no
-gate tag until M5-04 registers the predicate of `CONTEXT_CONTRA`, which recomputes the sun's
-position from `claim_values` and replaces the stored reading; until then an accepted sun item
-is ungated `computed` evidence and decides no claim (8.2).
+and the predicate see only the target claim's value, so an item against the time claim keeps
+its tag and stays accepted when the place claim of the check is changed afterwards (and the
+reverse), although the mismatch was computed from both (I9).
 
 A `computed` item cites a **traced output** (ADR-0011): an `irr` output envelope of this run that
 a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`, latest line for
@@ -407,7 +406,7 @@ without a declaration accept any family, detector family and origin. The forensi
 A tag records what the cited file shows. Whether it counts for a status is decided by section 8:
 only tags on **gate items** satisfy a gate (section 8.0).
 
-| Tag | Produced from | Condition (M5 rows are finalised in M5's `-00` spec) | Milestone |
+| Tag | Produced from | Condition | Milestone |
 |---|---|---|---|
 | `C2PA_CAPTURE` | `irr.intake/1` | a `Trusted` manifest store (bundled trust lists) whose active manifest has a `c2pa.created` action with a capture source type, in which every source type is capture-compatible, the active manifest has no `parentOf` ingredient, and no manifest has failure codes or recorded failures of manifest-less ingredients (ADR-0017); for a claim target the signed values match the claim's value (below) | M2, M3 |
 | `C2PA_AI` | `irr.intake/1` | a `Trusted` store whose `parentOf` provenance chain is complete (every manifest on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose root has a `c2pa.created` action with an AI-generated source type | M2 |
@@ -420,12 +419,13 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2); kept for a video subject (B-127); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
-| `CONTEXT_CONTRA` | `irr.context/1` | computed weather or sun-position check contradicts the claimed time/place | M5 |
-| `FACTCHECK_MATCH` | `irr.factcheck/1` | an existing fact-check about a `NEAR_DUP` of the subject | M5 |
+| `CONTEXT_CONTRA` | `irr.context/1` (pointer `/result/rules/<k>`) | the sun record (`check: sun`) validates; the target is the record's time claim (`claims.time`) or place claim (`claims.place`) and the claim's current value equals the record's `claim_values` entry for that role (another target, or another value, gives none; the other claim's value is the record's); and, recomputed with `irr_common/sun.py` from `claim_values` (the stored `elevation`, `extreme_deg` and `mismatch` are never read), the rule at `<k>` rules its observation out: `direct-sunlight` when the highest geometric elevation over every minute of the interval and every point of the circle is at or below -2 degrees, `night-sky` when the lowest is at or above +10 degrees (ADR-0026 sections 2 and 4); an interval longer than 7 days gives none; a record that does not validate at such a pointer is a predicate error. Weather never gives it (section 4) | M5 |
+| `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`); R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
-none of `NEAR_DUP`, `EARLIER_COPY`, `LOCAL_EDIT`, `ORIGIN_TRACED` and `ORIGIN_AI`: its class was
+none of `NEAR_DUP`, `EARLIER_COPY`, `LOCAL_EDIT`, `ORIGIN_TRACED`, `ORIGIN_AI` and
+`FACTCHECK_MATCH`: its class was
 decided within 1.5 dB of a PSNR limit or 0.2 points of the region minimum, or by the
 tone-mapped fallback, where another OpenCV build can decide it otherwise (M4-06). It still
 withholds every tag the conditions above let other candidates withhold (an earlier
@@ -489,6 +489,16 @@ present but not an array.
   `C2PA_CAPTURE`; hypothesis targets get it without comparison.
 
 Test-only schemas (`irr.test/1`) may register arbitrary tags for unit tests of the board.
+
+**What a contradiction rests on** (M5-04). `check` builds, from the cited file, a note for each
+`CONTEXT_CONTRA` and `FACTCHECK_MATCH` an item carries (`register_gate_note`), and the verdict
+shows the note of each such tag that decides a claim status: `CONTEXT_CONTRA (E<n>): the sun
+was between <min> and <max> degrees over the claimed time and place; the crop <path, at most 120
+characters> shows <observation>`; `FACTCHECK_MATCH (E<n>): <publisher> rates "<claim reviewed,
+at most 200 characters>" as "<rating, at most 120 characters>" on a page whose own picture is
+this one (<page URL>)`. External and agent-chosen text in a note is cleaned of invisible
+characters, put on one line and cut; when several reviews qualify, the first in page order is
+shown. A note is display: it gives, removes and weighs nothing.
 
 ## 8. Statuses
 
@@ -567,7 +577,11 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
 ### 8.2 Claims
 
 - **`CONTRADICTED`:** `score(C) <= −T` and at least one contradicting gate item for `C` carries
-  `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`.
+  `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`; `FACTCHECK_MATCH` counts only for a
+  `time`, `place` or `event` claim (a review rates the picture's stated context; the predicate
+  does not see a claim's kind, as `C2PA_CAPTURE` counts only for time and place claims for
+  `SUPPORTED`; ADR-0026 section 6), so on an item contradicting a `source` or `other` claim it
+  is listed as `not counted:`.
 - **`SUPPORTED`:** `score(C) >= T` and either the supporting gate items for `C` come from at
   least two distinct canonical origins, or a supporting gate item for `C` carries
   `C2PA_CAPTURE` (for `time` and `place` claims only).
@@ -645,7 +659,8 @@ direction than its own (`DETECTOR_TARGET`, section 4); an item the cited record'
 refuses (`CONTEXT_RULE`, section 4: a weather record cited to support, or for another target
 than its own time or place claim, or made for another value of that claim; a sun record cited
 by another kind or family than `computed` and `sun`, to support, for another target or value,
-or at anything but a rule of the record with a mismatch); `computed` items naming two
+or at anything but a rule of the record for which the item's computed tags hold
+`CONTEXT_CONTRA`: "the sun check shows no mismatch at <pointer> for <claim>"); `computed` items naming two
 families for one output (`FAMILY_SPLIT`); a `read` item citing neither a fetched `.txt` nor an
 allowed recorded output, or quoting a production schema without a declared origin or resolver
 (`READ_NOT_FETCHED`, sections 4 and 5), or quoting the requester's words echoed from the fetch
@@ -715,9 +730,10 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I7** `OUT_OF_CONTEXT` is only produced when a contradicting gate item (section 8.0) for the
   contradicted claim carries `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`.
 - **I8** Strengths above a kind's cap are clamped; non-finite or < 1.0 strengths are rejected.
-- **I9** Gate tags depend only on the cited file content, the pointer, and the target claim's
-  value, never on `why`, `family`, `origin`, `strength`, `direction` or `kind`. Whether a tag
-  counts for a status is decided by section 8.
+- **I9** Gate tags depend only on the cited file content, the pointer, and the target and its
+  value (`CONTEXT_CONTRA` depends on which of the record's claims the target is), never on
+  `why`, `family`, `origin`, `strength`, `direction` or `kind`. Whether a tag counts for a
+  status is decided by section 8.
 - **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
   `SUPPORTED`, nor on a board without such a claim.
 - **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength 1, or
@@ -767,6 +783,6 @@ since every such board is reachable through the CLI by not adding the item or me
   (section 4, ADR-0026 section 3).
 - **I19** An item citing an `irr.context/1` envelope, under any file name and of any run, is a
   `computed` item of family `sun` that contradicts the time or place claim the record names,
-  at a rule of the record with a mismatch; it never supports, never targets a hypothesis or
-  another claim, and is never `read`, `observed`, `inferred` or `detector` evidence (section 4,
-  ADR-0026 sections 1 to 4).
+  at a rule of the record that gives it `CONTEXT_CONTRA` (recomputed, never the stored
+  `mismatch`); it never supports, never targets a hypothesis or another claim, and is never
+  `read`, `observed`, `inferred` or `detector` evidence (section 4, ADR-0026 sections 1 to 4).

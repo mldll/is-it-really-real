@@ -50,12 +50,13 @@ from irr_common.board_evidence import (
     required_origin,
     resolve_cited_file,
 )
-from irr_common.board_gates import evaluate_gate_bytes
+from irr_common.board_gates import evaluate_gate_bytes, gate_notes
 from irr_common.board_model import HYPOTHESIS_IDS, Board, Evidence, GateTag, OriginMerge
 from irr_common.board_rules import (
     GATE_KINDS,
     TIMELINE_TAGS,
     RunFacts,
+    TagNote,
     TimelineCopy,
     derive_verdict,
 )
@@ -171,6 +172,8 @@ class CheckResult(BaseModel):
     issues: list[CheckIssue]
     # B-100: the dated or unavailable near-duplicate copies of every cited firstseen record.
     timeline_copies: list[TimelineCopy] = Field(default_factory=list)
+    # M5-04: what each item's CONTEXT_CONTRA and FACTCHECK_MATCH rest on, for the verdict.
+    tag_notes: list[TagNote] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -199,7 +202,11 @@ class CheckResult(BaseModel):
             for i in self.issues
             if i.code == "PARTIAL_TIMELINE" and i.evidence_id is not None
         )
-        return RunFacts(partial_timelines=partial, timeline_copies=tuple(self.timeline_copies))
+        return RunFacts(
+            partial_timelines=partial,
+            timeline_copies=tuple(self.timeline_copies),
+            tag_notes=tuple(self.tag_notes),
+        )
 
 
 def _violation(code: ViolationCode, evidence_id: str | None, message: str) -> CheckIssue:
@@ -221,12 +228,13 @@ def _tags_text(tags: frozenset[GateTag]) -> str:
 
 def _check_evidence(
     item: Evidence, board: Board, run: RunDir
-) -> tuple[list[CheckIssue], frozenset[GateTag], list[TimelineCopy]]:
-    """The file rules for one item, its tags recomputed from the verified bytes, and, for a
-    cited `irr.firstseen/1` record, its dated or failed-lookup near-duplicate copies (B-100).
+) -> tuple[list[CheckIssue], frozenset[GateTag], list[TimelineCopy], list[TagNote]]:
+    """The file rules for one item, its tags recomputed from the verified bytes, for a cited
+    `irr.firstseen/1` record its dated or failed-lookup near-duplicate copies (B-100), and the
+    notes of its tags (`board_gates.gate_notes`, M5-04).
 
-    The tags and copies are empty when the file is missing, outside the run or changed: then
-    nothing about its content can be trusted.
+    The tags, copies and notes are empty when the file is missing, outside the run or changed:
+    then nothing about its content can be trusted.
     """
     eid = item.id
     try:
@@ -235,12 +243,12 @@ def _check_evidence(
         sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     except CitedFileError as err:
         code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "FILE_MISSING"
-        return [_violation(code, eid, err.message)], frozenset(), []
+        return [_violation(code, eid, err.message)], frozenset(), [], []
     except RefusedError as err:  # over the size limit: intake checked it, so it grew since
         message = f"{item.file} changed: {err.message}"
-        return [_violation("FILE_CHANGED", eid, message)], frozenset(), []
+        return [_violation("FILE_CHANGED", eid, message)], frozenset(), [], []
     except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
-        return [_violation("FILE_MISSING", eid, err.message)], frozenset(), []
+        return [_violation("FILE_MISSING", eid, err.message)], frozenset(), [], []
     if sha256 != item.file_sha256:
         return (
             [
@@ -253,10 +261,12 @@ def _check_evidence(
             ],
             frozenset(),
             [],
+            [],
         )
     issues: list[CheckIssue] = []
     gate_tags: frozenset[GateTag] = frozenset()
     copies: list[TimelineCopy] = []
+    notes: list[TagNote] = []
     schema = envelope_schema(data, canonical) if data is not None else None
     if schema != item.cited_schema:  # only a hand edit of board.json: the bytes are unchanged
         issues.append(
@@ -316,6 +326,10 @@ def _check_evidence(
                 issues.append(_violation("QUOTE_MISSING", eid, err.message))
         gates = evaluate_gate_bytes(data, item, board, run)
         gate_tags = gates.tags
+        notes = [
+            TagNote(evidence_id=eid, tag=tag, text=text)
+            for tag, text in gate_notes(data, item, board, gate_tags)
+        ]
         try:
             check_item_rule(data, item, board, gate_tags)
         except ItemRuleError as err:
@@ -363,7 +377,7 @@ def _check_evidence(
                 "start a new run",
             )
         )
-    return issues, gate_tags, copies
+    return issues, gate_tags, copies, notes
 
 
 def _timeline(data: bytes, canonical: str) -> tuple[list[InputRef], FirstseenResult] | None:
@@ -510,6 +524,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     issues: list[CheckIssue] = []
     tags: dict[str, frozenset[GateTag]] = {}
     copies: set[TimelineCopy] = set()
+    notes: list[TagNote] = []
     known = {c.id for c in board.claims}
     for item in board.evidence:
         if item.target.startswith("C") and item.target not in known:
@@ -518,9 +533,10 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                     "TARGET_UNKNOWN", item.id, f"target {item.target} is not a claim on the board"
                 )
             )
-        item_issues, tags[item.id], item_copies = _check_evidence(item, board, run)
+        item_issues, tags[item.id], item_copies, item_notes = _check_evidence(item, board, run)
         issues.extend(item_issues)
         copies.update(item_copies)
+        notes.extend(item_notes)
     for eid, message in family_splits(board).items():
         issues.append(_violation("FAMILY_SPLIT", eid, message))
     for number, merge in enumerate(board.merges, start=1):
@@ -529,4 +545,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     partial = CheckResult(issues=issues).run_facts.partial_timelines
     facts = RunFacts(partial_timelines=partial, timeline_copies=tuple(ordered))
     issues.extend(_board_warnings(board, tags, facts))
-    return CheckResult(issues=sorted(issues, key=_sort_key), timeline_copies=ordered), tags
+    result = CheckResult(
+        issues=sorted(issues, key=_sort_key), timeline_copies=ordered, tag_notes=notes
+    )
+    return result, tags

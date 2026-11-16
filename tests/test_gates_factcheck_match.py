@@ -1,0 +1,351 @@
+"""Tests for `FACTCHECK_MATCH` in the `irr.match/1` predicate (task M5-04, acceptance criteria
+5 to 9; ADR-0026 section 6; EVIDENCE-RULES sections 7 and 8.2).
+
+Match rows are written by hand through the test ledger (`tests/gate_records.py`), so each
+condition of the Interface is varied alone: the row (class, limit flag, page reviews, table
+hashes), the review's picture, its rating and its publisher. The pipeline from a fetched review
+page to a verdict is `tests/test_factcheck_match_pipeline.py`.
+"""
+
+from typing import Any
+
+import pytest
+from irr_common.board_gates import GateTag
+from irr_common.factcheck_rules import factcheckers_sha256, ratings_sha256
+from irr_common.gates import match as match_gates
+from irr_common.match_model import MatchCandidate
+from irr_common.rundir import RunDir
+
+from tests.gate_records import RUN_ID, SUBJECT, evaluate, make_run
+
+SCHEMA = "irr.match/1"
+POINTER = "/result/candidates/0"
+C = GateTag
+PAGE = "https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021/"
+LEAD = "https://fullfact.org/media/images/gaza-cropped.jpg"
+SECOND = "https://fullfact.org/media/images/side-by-side.jpg"
+RATING = "This is an old photo. It shows Palestinians celebrating a ceasefire in May 2021."
+CLAIM = "A photo shows Palestinians celebrating after the recent Gaza ceasefire deal."
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory: pytest.TempPathFactory) -> RunDir:
+    return make_run(tmp_path_factory.mktemp("factcheck-match") / RUN_ID)
+
+
+def text(value: str) -> dict[str, Any]:
+    return {"text": value, "untrusted": True}
+
+
+def review(
+    rating: str | None = RATING,
+    *,
+    url: str | None = PAGE,
+    images: list[str] | None = None,
+    name: str | None = None,
+    claim: str = CLAIM,
+) -> dict[str, Any]:
+    return {
+        "url": url, "rating_alternate_name": text(rating) if rating is not None else None,
+        "rating_name": text(name) if name is not None else None, "claim_reviewed": text(claim),
+        "date_published": "2025-01-21", "image_urls": images or [],
+    }  # fmt: skip
+
+
+def row(*reviews: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    """A `crop` row of the lead picture of a Full Fact review page (the M3-08 C1 shape)."""
+    values: dict[str, Any] = {
+        "id": "M1", "image": {"path": "pages/images/a.jpg", "sha256": "a" * 64},
+        "fetch": {"path": "pages/fetch.json", "sha256": "b" * 64}, "candidate": None,
+        "page_url": PAGE, "image_url": LEAD, "class": "crop", "keyframe": None,
+        "phash_distance": 2, "dhash_distance": 3, "alignment": None, "local_difference": None,
+        "flat": False, "page_image_index": 0, "page_origin_basis": "listed",
+        "image_final_url": LEAD, "unmatched_reason": None, "near_threshold": False,
+        "page_claim_reviews": list(reviews) if reviews else [review()],
+        "page_lead_image_urls": [LEAD], "page_final_url": PAGE, "image_requested_url": LEAD,
+    }  # fmt: skip
+    values.update(fields)
+    return values
+
+
+def tools(**fields: str) -> dict[str, str]:
+    return {
+        "factcheck_ratings_sha256": ratings_sha256(),
+        "factcheckers_sha256": factcheckers_sha256(),
+        **fields,
+    }
+
+
+def record(candidate: dict[str, Any], **tool_fields: str) -> dict[str, Any]:
+    return {"subject": SUBJECT.model_dump(), "candidates": [candidate], "thresholds": {},
+            "tools": tools(**tool_fields)}  # fmt: skip
+
+
+def tags_of(run: RunDir, candidate: dict[str, Any], **tool_fields: str) -> frozenset[GateTag]:
+    found = evaluate(run, SCHEMA, record(candidate, **tool_fields), pointer=POINTER)
+    assert found.warnings == ()
+    return found.tags
+
+
+def factcheck(run: RunDir, candidate: dict[str, Any], **tool_fields: str) -> bool:
+    found = tags_of(run, candidate, **tool_fields)
+    assert (C.FACTCHECK_MATCH in found) <= (C.NEAR_DUP in found)  # never without NEAR_DUP
+    return C.FACTCHECK_MATCH in found
+
+
+# --- AC5: the C1 shape ----------------------------------------------------------------------------
+
+
+def test_the_lead_picture_of_a_listed_false_context_review_gives_the_tag(run: RunDir) -> None:
+    assert tags_of(run, row()) == {C.NEAR_DUP, C.FACTCHECK_MATCH}
+
+
+@pytest.mark.parametrize("cls", ["identical", "recompressed", "resized", "crop", "near_duplicate"])
+def test_every_near_dup_class_gives_it(run: RunDir, cls: str) -> None:
+    assert factcheck(run, row(**{"class": cls}))
+
+
+def test_a_picture_the_review_names_gives_it(run: RunDir) -> None:
+    """R names the row's picture (`image`, `itemReviewed.appearance`): the lead does not
+    matter."""
+    named = row(review(images=[SECOND]), image_url=SECOND, image_final_url=SECOND,
+                image_requested_url=SECOND)  # fmt: skip
+    assert factcheck(run, named)
+
+
+@pytest.mark.parametrize(
+    ("requested", "final"),
+    [
+        (LEAD, "https://cdn.fullfact.org/redirected.jpg"),  # the requested URL is the lead
+        ("https://fullfact.org/r?to=lead", LEAD),  # the final URL is the lead
+        ("HTTP://fullfact.org:80/media/images/gaza-cropped.jpg", "https://cdn.x/y.jpg"),
+        ("https://fullfact.org:443/media/images/gaza-cropped.jpg", "https://cdn.x/y.jpg"),
+    ],
+)
+def test_the_requested_or_the_final_url_compared_after_tie_url(
+    run: RunDir, requested: str, final: str
+) -> None:
+    assert factcheck(
+        run, row(image_requested_url=requested, image_final_url=final, image_url=final)
+    )
+
+
+def test_a_listed_publisher_on_a_shared_or_mapped_domain_counts(run: RunDir) -> None:
+    page = "https://www.reuters.com/fact-check/old-flood-photo/"
+    lead = "https://www.reuters.com/resizer/flood.jpg"
+    candidate = row(review("Missing context", url=page), page_url=page, page_final_url=page,
+                    page_lead_image_urls=[lead], image_url=lead, image_final_url=lead,
+                    image_requested_url=lead)  # fmt: skip
+    assert factcheck(run, candidate)
+
+
+def test_the_rating_name_counts_when_there_is_no_alternate_name(run: RunDir) -> None:
+    assert factcheck(run, row(review(None, name="Out of context")))
+    assert not factcheck(run, row(review(None, name="Mixture")))
+    assert not factcheck(run, row(review(None)))  # no rating at all
+
+
+def test_the_first_qualifying_review_supplies_the_note(run: RunDir) -> None:
+    first = review("Missing context", claim="The first claim", images=[SECOND])
+    second = review("Out of context", claim="The second claim")
+    third = review("False", claim="The third claim")
+    candidate = MatchCandidate.model_validate(row(first, second, third))
+    found = match_gates.factcheck_review(candidate, {"result": record(row())})
+    assert found is not None
+    publisher, chosen = found
+    assert publisher.name == "Full Fact"
+    assert chosen.claim_reviewed is not None
+    assert chosen.claim_reviewed.text == "The second claim"  # the first names another picture
+
+
+# --- AC6: the review's own picture, one clear rating, the page's own picture ----------------------
+
+
+def test_a_second_picture_of_the_page_gives_no_tag(run: RunDir) -> None:
+    """The subject only as a picture the page lists (not the lead, not named by the review)."""
+    second = row(image_url=SECOND, image_final_url=SECOND, image_requested_url=SECOND,
+                 page_image_index=3)  # fmt: skip
+    assert tags_of(run, second) == {C.NEAR_DUP}
+
+
+def test_a_review_naming_another_picture_does_not_fall_back_to_the_lead(run: RunDir) -> None:
+    assert not factcheck(run, row(review(images=[SECOND])))
+
+
+def test_two_reviews_one_false_without_image_one_unclassified_naming_it(run: RunDir) -> None:
+    a = review("False")
+    b = review("Unproven", images=[SECOND])
+    candidate = row(a, b, image_url=SECOND, image_final_url=SECOND, image_requested_url=SECOND)
+    assert not factcheck(run, candidate)
+
+
+@pytest.mark.parametrize("other", ["Mixture", "True", "Satire", "False: AI-generated image",
+                                   "Altered photo", "Fake"])  # fmt: skip
+def test_any_review_of_an_excluding_class_withholds_the_tag(run: RunDir, other: str) -> None:
+    """Decisions of the task spec: a page that rates the picture both ways is not a clear
+    verdict, whichever review comes first."""
+    assert not factcheck(run, row(review(), review(other)))
+    assert not factcheck(run, row(review(other), review()))
+
+
+def test_rows_without_page_reviews_give_no_tag(run: RunDir) -> None:
+    """A row of a `same_domain` picture, a page-less row and every record written before M5-04
+    carry no page reviews (`match.py` writes them only for `listed` and `engine`)."""
+    for fields in (
+        {"page_claim_reviews": None},
+        {"page_lead_image_urls": None},
+        {"page_final_url": None},
+        {"page_claim_reviews": None, "page_lead_image_urls": None, "page_final_url": None,
+         "image_requested_url": None, "page_origin_basis": "same_domain"},
+        {"page_origin_basis": "same_domain"},
+        {"page_origin_basis": None},
+        {"page_url": None, "page_origin_basis": None},
+    ):  # fmt: skip
+        assert tags_of(run, row(**fields)) == {C.NEAR_DUP}, fields
+    older = row()
+    for key in ("page_claim_reviews", "page_lead_image_urls", "page_final_url",
+                "image_requested_url"):  # fmt: skip
+        del older[key]
+    assert tags_of(run, older) == {C.NEAR_DUP}
+
+
+def test_a_page_final_url_other_than_the_rows_page_gives_no_tag(run: RunDir) -> None:
+    assert not factcheck(run, row(page_final_url="https://fullfact.org/another-review/"))
+
+
+def test_an_empty_review_list_gives_no_tag(run: RunDir) -> None:
+    candidate = row()
+    candidate["page_claim_reviews"] = []
+    assert tags_of(run, candidate) == {C.NEAR_DUP}
+
+
+# --- AC7: ratings and publishers ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "rating",
+    ["Mixture", "False: AI-generated image", "This is not an old photo", "True", "Unproven",
+     "Altered", "Satire", "Fake", "", "x" * 3000],
+)  # fmt: skip
+def test_a_rating_that_is_not_false_context_gives_no_tag(run: RunDir, rating: str) -> None:
+    assert not factcheck(run, row(review(rating or None)))
+
+
+@pytest.mark.parametrize(
+    "rating", ["False", "Missing context", "Out of context", "Miscaptioned", "Falso",
+               "Hors contexte", "Fehlender Kontext", "Fora de contexto", "Неправда"],
+)  # fmt: skip
+def test_false_context_ratings_of_every_table_language(run: RunDir, rating: str) -> None:
+    assert factcheck(run, row(review(rating)))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        None,  # a review without `url`
+        "https://www.snopes.com/fact-check/the-same-photo/",  # another listed publisher
+        "https://fullfact.org.evil.example/online/x/",
+        "https://evil.example/fullfact.org/online/x/",
+        "javascript:alert(1)",
+        "https://web.archive.org/web/2025/https://fullfact.org/online/x/",
+    ],
+)
+def test_the_review_url_must_be_on_the_pages_publisher(run: RunDir, url: str | None) -> None:
+    assert not factcheck(run, row(review(url=url)))
+
+
+def test_a_review_url_elsewhere_on_the_publishers_domain_counts(run: RunDir) -> None:
+    assert factcheck(run, row(review(url="https://www.fullfact.org/online/another/")))
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "https://web.archive.org/web/2025/" + PAGE,  # an archived copy of a review page
+        "https://archive.ph/abcd",
+        "https://unlisted-checker.example/review/1",  # an unlisted domain
+        "https://fullfact.org.evil.example/online/x/",
+    ],
+)
+def test_a_page_of_no_listed_publisher_gives_no_tag(run: RunDir, page: str) -> None:
+    candidate = row(review(url=page), page_url=page, page_final_url=page)
+    assert tags_of(run, candidate) == {C.NEAR_DUP}
+
+
+# --- AC8: the row ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cls", ["edited", "different", "undecodable"])
+def test_a_row_of_another_class_gives_no_tag(run: RunDir, cls: str) -> None:
+    assert tags_of(run, row(**{"class": cls})) == frozenset()
+
+
+def test_a_row_near_a_limit_gives_no_tag(run: RunDir) -> None:
+    assert tags_of(run, row(near_threshold=True)) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"factcheckers_sha256": "0" * 64},
+        {"factcheck_ratings_sha256": "0" * 64},
+    ],
+)
+def test_other_tables_give_no_tag(run: RunDir, fields: dict[str, str]) -> None:
+    assert tags_of(run, row(), **fields) == {C.NEAR_DUP}
+
+
+def test_a_record_without_the_table_hashes_gives_no_tag(run: RunDir) -> None:
+    found = evaluate(run, SCHEMA, {**record(row()), "tools": {"numpy": "2"}}, pointer=POINTER)
+    assert found.tags == {C.NEAR_DUP}
+
+
+@pytest.mark.parametrize("pointer", [None, "/result", "/result/candidates",
+                                     "/result/candidates/0/page_claim_reviews/0"])  # fmt: skip
+def test_other_pointers_give_no_tags(run: RunDir, pointer: str | None) -> None:
+    found = evaluate(run, SCHEMA, record(row()), pointer=pointer)
+    assert (found.tags, found.warnings) == (frozenset(), ())
+
+
+def test_a_malformed_review_is_a_predicate_error(run: RunDir) -> None:
+    bad = row(review(claim="x" * 201))  # longer than a row keeps
+    found = evaluate(run, SCHEMA, record(bad), pointer=POINTER)
+    assert found.tags == frozenset()
+    assert found.warnings
+
+
+# --- AC9 (predicate side): the tag depends on the file, the pointer and nothing the agent files ---
+
+
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+@pytest.mark.parametrize("target", ["C1", "C2", "C3", "C4", "H:authentic", "H:manipulated"])
+@pytest.mark.parametrize("family", ["match", "sun", "anything"])
+def test_the_tag_ignores_target_direction_and_family(
+    run: RunDir, direction: str, target: str, family: str
+) -> None:
+    found = evaluate(run, SCHEMA, record(row()), pointer=POINTER, target=target,
+                     direction=direction, family=family)  # fmt: skip
+    assert found.tags == {C.NEAR_DUP, C.FACTCHECK_MATCH}
+
+
+# --- The verdict note -----------------------------------------------------------------------------
+
+
+def test_the_note_shows_the_publisher_the_rated_claim_and_the_page(run: RunDir) -> None:
+    from irr_common.board_gates import GateContext
+
+    doc = {"schema": SCHEMA, "result": record(row())}
+    ctx = GateContext(schema=SCHEMA, document=doc, target_object=row(), pointer=POINTER,
+                      target="C1", claim_value=None)  # fmt: skip
+    assert match_gates.factcheck_note(ctx) == (
+        f'Full Fact rates "{CLAIM}" as "{RATING}" on a page whose own picture is this one ({PAGE})'
+    )
+    dirty = review("Missing​ context " + "y" * 300, claim="A‮ claim\n\twith  spaces")
+    ctx = GateContext(schema=SCHEMA, document=doc, target_object=row(dirty), pointer=POINTER,
+                      target="C1", claim_value=None)  # fmt: skip
+    note = match_gates.factcheck_note(ctx)
+    assert '"A claim with spaces"' in note
+    assert "​" not in note
+    assert "‮" not in note
+    rating = note.split(' as "')[1].split('"')[0]
+    assert len(rating) == match_gates.NOTE_RATING_CHARS

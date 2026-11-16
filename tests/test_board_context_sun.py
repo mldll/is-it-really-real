@@ -31,7 +31,7 @@ from irr_common.board_gates import (
     read_citable,
     registered_schemas,
 )
-from irr_common.board_model import Evidence
+from irr_common.board_model import Evidence, GateTag
 from irr_common.board_rules import derive_verdict
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
@@ -112,10 +112,15 @@ def codes(run: RunDir) -> dict[str, list[str | None]]:
     return found
 
 
-def restage(run: RunDir, **changes: Any) -> None:
-    """Rewrite the board's last item with `changes`, as a hand edit of `board.json` would."""
+def restage(run: RunDir, *, retag: bool = False, **changes: Any) -> None:
+    """Rewrite the board's last item with `changes`, as a hand edit of `board.json` would; with
+    `retag`, also store the tags the edited item now shows (an edit that keeps `check`'s
+    `GATES_CHANGED` quiet, so the item rule is the only violation left)."""
     current = load_board(run)
     last = current.evidence[-1].model_copy(update=changes)
+    if retag:
+        tags = board_gates.evaluate_gates(last, run, current).tags
+        last = last.model_copy(update={"gate_tags": sorted(tags)})
     edited = current.model_copy(update={"evidence": [*current.evidence[:-1], last]})
     save_board(run, edited, expected_revision=current.revision)
 
@@ -136,7 +141,7 @@ def test_the_sun_schema_declares_subject_and_the_computed_family_sun() -> None:
     assert not declared_detector_families(SCHEMA)
     assert not detector_only(SCHEMA)
     assert SCHEMA in all_registered_schemas()
-    assert SCHEMA not in registered_schemas()  # no predicate, so no tag, until M5-04
+    assert SCHEMA in registered_schemas()  # CONTEXT_CONTRA (M5-04)
     assert SCHEMA in board_gates.READ_REFUSED_SCHEMAS
     assert not read_citable(SCHEMA)
     assert context_gates.SUN_SCHEMA == SCHEMA
@@ -154,7 +159,7 @@ def test_a_computed_sun_item_contradicting_the_time_or_place_claim_is_accepted(
     assert (item.kind, item.family, item.direction) == ("computed", "sun", "contradicts")
     assert item.origin == "subject"  # derived, the agent gave none
     assert item.cited_schema == SCHEMA
-    assert item.gate_tags == []  # CONTEXT_CONTRA is M5-04's
+    assert item.gate_tags == ["CONTEXT_CONTRA"]  # M5-04
     assert codes(run) == {}
     rel = sun_record_path(run)
     subject = load_board(run).subject.files
@@ -179,8 +184,8 @@ def test_another_origin_than_subject_is_refused(run: RunDir) -> None:
         ({"target": "H:authentic"}, "it says nothing about H:authentic"),
         ({"target": "H:manipulated"}, "it says nothing about H:manipulated"),
         ({"target": "H:authentic", "direction": "supports"}, "can only contradict"),
-        ({"pointer": NO_MISMATCH}, "found no mismatch for night-sky"),
-        ({"pointer": NO_MISMATCH, "target": "C2"}, "found no mismatch for night-sky"),
+        ({"pointer": NO_MISMATCH}, "shows no mismatch at /result/rules/1 for C1"),
+        ({"pointer": NO_MISMATCH, "target": "C2"}, "shows no mismatch at /result/rules/1 for C2"),
         ({"pointer": None}, "must point at a decisive rule"),
         ({"pointer": "/result"}, "must point at a decisive rule"),
         ({"pointer": "/result/rules"}, "must point at a decisive rule"),
@@ -199,7 +204,7 @@ def test_any_other_filing_is_refused_as_context_rule(
     assert int(err.code) == 2
     # The same item on a board (a hand edit) is what `check` reports.
     add(run)
-    restage(run, **fields)
+    restage(run, retag=True, **fields)
     assert codes(run) == {"CONTEXT_RULE": ["E1"]}
 
 
@@ -247,7 +252,7 @@ def test_the_cli_refuses_and_accepts_as_the_rules_say(run: RunDir, capsys: Any) 
         board, [*base, "--direction", "contradicts", "--pointer", NO_MISMATCH], capsys
     )
     assert code == 2
-    assert "found no mismatch" in err
+    assert "shows no mismatch" in err
     code, _, err = run_cli(board, [*base, "--direction", "supports", "--pointer", MISMATCH], capsys)
     assert code == 2
     code, _, err = run_cli(
@@ -308,16 +313,16 @@ def test_a_hand_written_or_copied_record_is_not_a_traced_output(run: RunDir) -> 
         refused(run, file=f"notes/{name}", kind="detector", family="weather", strength=2.0)
 
 
-def test_a_sun_item_without_the_predicate_never_decides(run: RunDir) -> None:
-    """Until M5-04 registers `CONTEXT_CONTRA`, the item is ungated: no claim is contradicted
-    by it alone (EVIDENCE-RULES 8.2 needs a gate)."""
+def test_a_sun_item_below_the_threshold_tags_but_does_not_decide(run: RunDir) -> None:
+    """Since M5-04 the item carries `CONTEXT_CONTRA`; at strength 8 (below T) no claim is
+    contradicted (8.2 needs score <= -T as well as the gate)."""
     add(run, target="C1")
     add(run, target="C2")
     current = load_board(run)
     result, tags = check_board(current, run)
     assert not result.violations
-    assert all(not found for found in tags.values())
-    report = derive_verdict(current, tags)
+    assert all(found == {GateTag.CONTEXT_CONTRA} for found in tags.values())
+    report = derive_verdict(current, tags, result.predicate_errors, result.run_facts)
     assert report.verdict == "UNVERIFIED"
     assert report.deciding_gates == []
     assert set(report.claims.values()) == {"UNVERIFIED"}
