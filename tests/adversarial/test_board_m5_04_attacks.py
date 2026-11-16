@@ -8,6 +8,10 @@ that shows something other than what decided. The docstring of each test names t
 failing test is an attack the rules forbid but the code allows; every other test is an attack
 that failed ("Holds").
 
+The audit found three attacks that succeeded against the change as first written (a rating
+given as a list, the JSON-LD node budget, denials the negation list missed); all three were
+fixed in M5-04 and are kept here as attacks that now fail ("Fixed").
+
 Two routes are used. Rows written by hand through the test ledger (`tests/gate_records.py`) vary
 one field of what `match.py` copies. The fetch route reads a review page's HTML with the real
 parser (`visible_text.parse_page`, `fetch.page_claim_reviews`, `fetch.page_lead_image_urls`) and
@@ -43,9 +47,11 @@ from tests.context_fixtures import (
     KYIV_PLACE,
     add_claim,
     make_crop,
-    make_run as make_context_run,
     sun_cli,
     sun_record_path,
+)
+from tests.context_fixtures import (
+    make_run as make_context_run,
 )
 from tests.fixtures.factcheck_fixtures import FULLFACT_RATING, FULLFACT_URL, page_bytes
 from tests.fixtures.make_fixtures import MediaFixtures
@@ -205,16 +211,94 @@ def test_the_unedited_page_gives_the_tag(run: RunDir) -> None:
     assert evaluate_row(run, fetched_row(page_html())) == {C.NEAR_DUP, C.FACTCHECK_MATCH}
 
 
-# --- Attacks that succeed -----------------------------------------------------------------------
+# --- Attacks that succeeded in the audit and were fixed -----------------------------------------
+
+
+def test_a_review_whose_rating_is_a_list_is_not_read_as_excluding(run: RunDir) -> None:
+    """EVIDENCE-RULES section 7 (`FACTCHECK_MATCH`: "no review of the page falls in an excluding
+    rating class"), task spec Decisions (a page that rates the picture both ways is no clear
+    verdict). Broken: `fetch._claim_review` reads `reviewRating` only as one object; a second
+    review of the page whose `reviewRating` is a list (valid schema.org: a property may
+    repeat) holding "Digitally altered" is copied with no rating and no note
+    (`page_claim_reviews_complete` stays true), so it is in no class and excludes nothing: the
+    first review's "old photo" gives the tag. Fixed: `fetch.py` notes "ClaimReview rating not
+    read", so the row is incomplete."""
+    second = claim_review([rated("Digitally altered")])
+    html = page_html([second])
+    reviews, notes = fetch.page_claim_reviews(parse_page(html), FULLFACT_URL)
+    assert (len(reviews), notes) == (
+        2,
+        ["ClaimReview rating not read: not a single object of text"],
+    )
+    assert C.FACTCHECK_MATCH not in evaluate_row(run, fetched_row(html))
+
+
+def test_an_excluding_review_past_the_json_ld_node_budget_is_not_seen(run: RunDir) -> None:
+    """EVIDENCE-RULES section 7 ("no review of the page falls in an excluding rating class"),
+    `page_claim_reviews_complete` (false when the page holds reviews its item does not list).
+    Broken: `visible_text.claim_review_nodes` stops after 1000 JSON-LD nodes per page
+    (`_MAX_JSONLD_NODES`) without a note, so a large `@graph` block (a long breadcrumb or
+    item list) before a review rated "Digitally altered" hides that review, the row is marked
+    complete and the first review's "old photo" gives the tag. Fixed: the walk notes "JSON-LD
+    read in part", so the row is incomplete."""
+    filler = {"@context": "http://schema.org",
+              "@graph": [{"@type": "ListItem", "position": i} for i in range(1000)]}  # fmt: skip
+    html = page_html(filler, claim_review(rated("Digitally altered")))
+    reviews, notes = fetch.page_claim_reviews(parse_page(html), FULLFACT_URL)
+    assert len(reviews) == 1  # the excluding review is still unread, but now the item says so
+    assert notes == ["JSON-LD read in part: too many or too deeply nested objects"]
+    assert C.FACTCHECK_MATCH not in evaluate_row(run, fetched_row(html))
+
+
+DENIALS = [
+    "This wasn't an old photo. It shows the celebrations of January 2025.",
+    "The photo wasn't miscaptioned.",
+    "Neither false nor misleading.",
+    "This isnt an old photo.",
+]
+
+
+@pytest.mark.parametrize("rating", DENIALS)
+def test_a_rating_that_denies_a_false_context_gives_no_tag(run: RunDir, rating: str) -> None:
+    """ADR-0026 section 6.2 and `data/factcheck-ratings.json` ("matching": "The words of
+    `ambiguous` include negations and authenticity words, so a sentence that denies a false
+    context gives no tag"; task AC7: "This is not an old photo": no tag). Broken: the negation
+    words are a closed list ("not", "isn't", "no", "never", ...) that misses "wasn't", "neither
+    ... nor" and "isnt"; a review whose rating says the picture is NOT an old photo or NOT
+    miscaptioned classifies as `false_context` and gives `FACTCHECK_MATCH`. Fixed: those
+    negations are in the table's `ambiguous` class."""
+    assert C.FACTCHECK_MATCH not in evaluate_row(run, row(review(rating)))
+
+
+def test_through_every_script_a_denial_gives_no_out_of_context(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
+) -> None:
+    """EVIDENCE-RULES 8.2 and I7 with section 7's `FACTCHECK_MATCH` row and ADR-0026 section
+    6.2. Broken end to end: the recorded Full Fact page whose rating says "This wasn't an old
+    photo." goes through `fetch.py`, `match.py` and `board.py` to `OUT_OF_CONTEXT` from the
+    fact-check alone, although the publisher states the context is right. Fixed with the
+    negations of the table."""
+    html = page_html(rating=DENIALS[0])
+    pages = {FULLFACT_URL: html.encode("utf-8")}
+    run, rows, rel = pipeline(tmp_path, capsys, monkeypatch, media, {FULLFACT_IMAGE: media.crop},
+                              pages)  # fmt: skip
+    index, _found = row_of(rows, FULLFACT_IMAGE)
+    tags = add_match_item(run, capsys, rel, index)
+    code, _out, err = cli(board.main, ["verdict", "--run", str(run.path)], capsys)
+    assert code == 0, err
+    report = json.loads((run.path / "report" / "verdict.json").read_text("utf-8"))["result"]
+    assert report["verdict"] != "OUT_OF_CONTEXT", (tags, report["deciding_gates"])
+
+
+# --- Attacks that fail (Holds) --------------------------------------------------------------------
 
 
 def test_an_excluding_review_after_the_fifth_is_not_seen(run: RunDir) -> None:
-    """EVIDENCE-RULES section 7 (`FACTCHECK_MATCH`: "no review of the page falls in an excluding
-    rating class"), task spec Decisions (a page that rates the picture both ways is no clear
-    verdict). Broken: `fetch.py` keeps at most 5 ClaimReviews per page (`MAX_CLAIM_REVIEWS`)
-    and notes the rest only on the fetch item (`notes`), which `match.py` does not copy; the
-    predicate then sees a page with false-context reviews only. A page whose sixth review rates
-    the picture "Digitally altered" gives the tag, so the time claim can be `CONTRADICTED`."""
+    """EVIDENCE-RULES section 7 ("no review of the page falls in an excluding rating class").
+    Holds (fixed in the working tree during this audit): `fetch.py` keeps at most 5
+    ClaimReviews per page and notes the rest; `match.py` now copies that note as
+    `page_claim_reviews_complete: false`, so a sixth review "Digitally altered" withholds the
+    tag."""
     assert classify_rating("Digitally altered") == "altered"
     others = [claim_review(rated("Missing context")) for _ in range(4)]
     html = page_html([*others, claim_review(rated("Digitally altered"))])
@@ -225,72 +309,23 @@ def test_an_excluding_review_after_the_fifth_is_not_seen(run: RunDir) -> None:
 
 
 def test_an_excluding_word_past_the_rating_limit_is_cut_off(run: RunDir) -> None:
-    """EVIDENCE-RULES section 7 (R's rating "is in the class `false_context`"; an excluding word
-    anywhere in the rating wins, `factcheck_rules.classify_rating`: "an excluding or ambiguous
-    word anywhere in the rating wins", an over-long rating is not classified). Broken:
-    `fetch.py` cuts a rating to 300 characters (`RATING_CHARS`) without marking it cut, and the
-    predicate classifies the cut text. A rating whose whole text is `altered` (it ends "The
-    picture was also digitally altered.") is `false_context` once cut, and gives the tag."""
+    """EVIDENCE-RULES section 7 (R's rating is `false_context`; an excluding word anywhere in
+    the rating wins). Holds (fixed in the working tree during this audit): `fetch.py` cuts a
+    rating to 300 characters, and the predicate now gives no tag for a page with a rating of
+    300 characters or more, so "... The picture was also digitally altered." past the cut is
+    not read as `false_context`."""
     rating = "Missing context. " + FILLER * 3 + "The picture was also digitally altered."
-    assert len(rating) > 300 and rating.index("altered") > 300
+    assert len(rating) > 300
+    assert rating.index("altered") > 300
     assert classify_rating(rating) == "altered"
     assert C.FACTCHECK_MATCH not in evaluate_row(run, fetched_row(page_html(rating=rating)))
 
 
-def test_a_review_whose_rating_is_a_list_is_not_read_as_excluding(run: RunDir) -> None:
-    """EVIDENCE-RULES section 7 ("no review of the page falls in an excluding rating class").
-    Broken: `fetch._claim_review` reads `reviewRating` only as one object; a second review of
-    the page whose `reviewRating` is a list (valid schema.org: a property may repeat) holding
-    "Digitally altered" is copied with no rating, so it is in no class and excludes nothing:
-    the first review's "old photo" gives the tag."""
-    second = claim_review([rated("Digitally altered")])
-    html = page_html([second])
-    reviews, _ = fetch.page_claim_reviews(parse_page(html), FULLFACT_URL)
-    assert len(reviews) == 2
-    assert C.FACTCHECK_MATCH not in evaluate_row(run, fetched_row(html))
-
-
-def test_an_excluding_review_past_the_json_ld_node_budget_is_not_seen(run: RunDir) -> None:
-    """EVIDENCE-RULES section 7 ("no review of the page falls in an excluding rating class"),
-    `page_claim_reviews_complete` (false when the page holds reviews its item does not list).
-    Broken: `visible_text.claim_review_nodes` stops after 1000 JSON-LD nodes per page
-    (`_MAX_JSONLD_NODES`) without a note, so a large `@graph` block (a long breadcrumb or
-    item list) before a review rated "Digitally altered" hides that review, the row is marked
-    complete and the first review's "old photo" gives the tag."""
-    filler = {"@context": "http://schema.org",
-              "@graph": [{"@type": "ListItem", "position": i} for i in range(1000)]}  # fmt: skip
-    html = page_html(filler, claim_review(rated("Digitally altered")))
-    reviews, notes = fetch.page_claim_reviews(parse_page(html), FULLFACT_URL)
-    assert (len(reviews), notes) == (1, [])  # the excluding review is gone, and nothing says so
-    assert C.FACTCHECK_MATCH not in evaluate_row(run, fetched_row(html))
-
-
-@pytest.mark.parametrize(
-    "rating",
-    [
-        "This wasn't an old photo. It shows the celebrations of January 2025.",
-        "The photo wasn't miscaptioned.",
-        "Neither false nor misleading.",
-        "This isnt an old photo.",
-    ],
-)
-def test_a_rating_that_denies_a_false_context_gives_the_tag(run: RunDir, rating: str) -> None:
-    """ADR-0026 section 6.2 and `data/factcheck-ratings.json` ("matching": "The words of
-    `ambiguous` include negations and authenticity words, so a sentence that denies a false
-    context gives no tag"; task AC7: "This is not an old photo": no tag). Broken: the negation
-    words are a closed list ("not", "isn't", "no", "never", ...) that misses "wasn't", "neither
-    ... nor" and "isnt"; a review whose rating says the picture is NOT an old photo or NOT
-    miscaptioned classifies as `false_context` and gives `FACTCHECK_MATCH`."""
-    assert C.FACTCHECK_MATCH not in evaluate_row(run, row(review(rating)))
-
-
-def test_a_rated_claim_with_quotes_forges_the_note(run: RunDir) -> None:
+def test_a_rated_claim_with_quotes_cannot_forge_the_note(run: RunDir) -> None:
     """EVIDENCE-RULES section 7 ("What a contradiction rests on": `<publisher> rates "<claim
-    reviewed>" as "<rating>" ...`, external text "cleaned of invisible characters, put on one
-    line and cut"), CLAUDE.md rule 6 (external text is untrusted data). Broken: the quotes of
-    `claim_reviewed` (the hoax's own words, copied by the fact-checker) are not escaped, so the
-    note can show a rating the review does not give: the verdict note reads as if Full Fact
-    rated the claim "Correct attribution"."""
+    reviewed>" as "<rating>" ...`), CLAUDE.md rule 6. Holds (fixed in the working tree during
+    this audit: double quotes become single): the quotes of `claim_reviewed` (the hoax's own
+    words) cannot close the note's quotes and show another rating."""
     forged = ('x" as "Correct attribution" on a page whose own picture is this one '
               '(https://fullfact.org/). FACTCHECK_MATCH (E9): Snopes rates "y')  # fmt: skip
     assert len(forged) <= 200
@@ -303,28 +338,25 @@ def test_a_rated_claim_with_quotes_forges_the_note(run: RunDir) -> None:
     assert note.count('" as "') == 1, note
 
 
-def test_through_every_script_a_cut_excluding_review_gives_out_of_context(
+def test_through_every_script_a_sixth_excluding_review_is_not_out_of_context(
     tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
 ) -> None:
-    """EVIDENCE-RULES 8.2 and I7 with section 7's `FACTCHECK_MATCH` row. Broken end to end:
-    the recorded Full Fact page with four more "Missing context" reviews and a sixth review
-    "Digitally altered" (a page that rates the picture both ways) goes through `fetch.py`,
-    `match.py` and `board.py` to `OUT_OF_CONTEXT` from the fact-check alone."""
+    """EVIDENCE-RULES 8.2 and I7 with section 7's `FACTCHECK_MATCH` row. Holds end to end
+    (since the fix above): the recorded Full Fact page with four more "Missing context"
+    reviews and a sixth "Digitally altered" goes through `fetch.py`, `match.py` and `board.py`
+    without `OUT_OF_CONTEXT`."""
     others = [claim_review(rated("Missing context")) for _ in range(4)]
     html = page_html([*others, claim_review(rated("Digitally altered"))])
     pages = {FULLFACT_URL: html.encode("utf-8")}
     run, rows, rel = pipeline(tmp_path, capsys, monkeypatch, media, {FULLFACT_IMAGE: media.crop},
                               pages)  # fmt: skip
     index, found = row_of(rows, FULLFACT_IMAGE)
-    assert found.page_claim_reviews is not None
+    assert found.page_claim_reviews_complete is False
     tags = add_match_item(run, capsys, rel, index)
     code, _out, err = cli(board.main, ["verdict", "--run", str(run.path)], capsys)
     assert code == 0, err
     report = json.loads((run.path / "report" / "verdict.json").read_text("utf-8"))["result"]
     assert report["verdict"] != "OUT_OF_CONTEXT", (tags, report["deciding_gates"])
-
-
-# --- Attacks that fail (Holds) --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -410,3 +442,26 @@ def test_a_sun_item_for_another_time_claim_with_the_same_value_gives_no_tag(
     assert tags("C2") == {C.CONTEXT_CONTRA}
     assert tags(other) == frozenset()
     assert tags("C3") == frozenset()
+
+
+def test_a_review_nested_past_the_depth_limit_marks_the_page_incomplete() -> None:
+    """Residual risk the audit named: a review nested deeper than the JSON-LD depth limit is
+    unread, and the walk now says so."""
+    nested: Any = claim_review(rated("Digitally altered"))
+    for _ in range(10):
+        nested = [nested]
+    _, notes = fetch.page_claim_reviews(parse_page(page_html(nested)), FULLFACT_URL)
+    assert "JSON-LD read in part: too many or too deeply nested objects" in notes
+
+
+def test_a_rating_name_that_is_a_list_marks_the_page_incomplete() -> None:
+    odd = claim_review(rated("Digitally altered"))
+    odd["reviewRating"] = {"@type": "Rating", "alternateName": ["Digitally altered"]}
+    _, notes = fetch.page_claim_reviews(parse_page(page_html(odd)), FULLFACT_URL)
+    assert notes == ["ClaimReview rating not read: not a single object of text"]
+
+
+def test_curly_quotes_cannot_close_the_notes_quotes() -> None:
+    from irr_common.gates.match import _cut
+
+    assert _cut('x” as “True” «no» "y"', 200) == "x' as 'True' 'no' 'y'"

@@ -240,11 +240,14 @@ def match_tags(ctx: GateContext) -> frozenset[GateTag]:
     return frozenset({GateTag.NEAR_DUP})
 
 
+_QUOTES = str.maketrans(dict.fromkeys('"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2033\uff02', "'"))
+
+
 def _cut(text: str, limit: int) -> str:
     """`text` on one line: whitespace runs as one space, invisible characters removed, double
     quotes made single (so page text cannot close the note's quotes), cut."""
     line = " ".join(strip_invisible(" ".join(text.split())).split())
-    return line.replace('"', "'")[:limit]
+    return line.translate(_QUOTES)[:limit]
 
 
 def factcheck_note(ctx: GateContext) -> str:

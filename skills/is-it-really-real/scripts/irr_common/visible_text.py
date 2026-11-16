@@ -368,7 +368,15 @@ def _is_claim_review(node: dict[str, Any]) -> bool:
 
 def claim_review_nodes(blocks: list[str]) -> tuple[list[dict[str, Any]], int]:
     """The ClaimReview objects of a page's JSON-LD blocks, in document order, and the number of
-    blocks that are not JSON (ignored).
+    blocks that are not JSON (ignored); `claim_review_scan` without its `cut` flag."""
+    found, malformed, _ = claim_review_scan(blocks)
+    return found, malformed
+
+
+def claim_review_scan(blocks: list[str]) -> tuple[list[dict[str, Any]], int, bool]:
+    """The ClaimReview objects of a page's JSON-LD blocks, in document order, the number of
+    blocks that are not JSON (ignored), and whether the walk was cut: more than 1000 nodes, or
+    an object or list nested deeper than 8 levels, so a review may have been missed (M5-04).
 
     A ClaimReview is an object whose `@type` is `ClaimReview` or a list containing it, found at
     the top level of a block, in a top-level list, or in a `@graph` list (also nested in those,
@@ -379,6 +387,7 @@ def claim_review_nodes(blocks: list[str]) -> tuple[list[dict[str, Any]], int]:
     found: list[dict[str, Any]] = []
     malformed = 0
     seen = 0
+    cut = False
     for block in blocks:
         try:
             root = json.loads(block)
@@ -390,6 +399,7 @@ def claim_review_nodes(blocks: list[str]) -> tuple[list[dict[str, Any]], int]:
             node, depth = stack.pop()
             seen += 1
             if depth > _MAX_JSONLD_DEPTH:
+                cut = cut or isinstance(node, (list, dict))
                 continue
             if isinstance(node, list):
                 stack.extend((child, depth + 1) for child in reversed(node))
@@ -399,7 +409,9 @@ def claim_review_nodes(blocks: list[str]) -> tuple[list[dict[str, Any]], int]:
                 graph = node.get("@graph")
                 if isinstance(graph, list):
                     stack.extend((child, depth + 1) for child in reversed(graph))
-    return found, malformed
+        if stack:  # the node budget is spent: the rest of this block (and later ones) unread
+            cut = True
+    return found, malformed, cut
 
 
 def visible_text(html: str) -> str:

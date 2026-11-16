@@ -124,7 +124,7 @@ from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
 from irr_common.untrusted import bounded_text, strip_invisible
-from irr_common.visible_text import PageFacts, claim_review_nodes, parse_page
+from irr_common.visible_text import PageFacts, claim_review_scan, parse_page
 from PIL import Image
 
 SCHEMA = "irr.fetch/1"
@@ -470,18 +470,40 @@ def _claim_review(node: dict[str, Any], base: str) -> ClaimReview | None:
         return None
 
 
+def _rating_unread(node: dict[str, Any]) -> bool:
+    """Whether the review states a rating this reader drops (M5-04): a `reviewRating` that is
+    not one object, or an `alternateName` or `name` that is neither text nor a number (a list,
+    an object). A rule that reads every rating of the page cannot hold then."""
+    rating = node.get("reviewRating")
+    if rating is None:
+        return False
+    if not isinstance(rating, dict):
+        return True
+    for key in ("alternateName", "name"):
+        value = rating.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        if _page_text(value, RATING_CHARS) is None:
+            return True
+    return False
+
+
 def page_claim_reviews(facts: PageFacts, base: str) -> tuple[list[ClaimReview], list[FetchNote]]:
     """The ClaimReview objects of the page's JSON-LD (`visible_text.claim_review_nodes`), at
     most MAX_CLAIM_REVIEWS in document order, and the notes: a block that is not JSON was
     ignored; the page holds more reviews than are listed. What the markup states, unchecked."""
-    nodes, malformed = claim_review_nodes(facts.jsonld)
+    nodes, malformed, cut = claim_review_scan(facts.jsonld)
     notes: list[FetchNote] = []
     if malformed:
         notes.append("malformed JSON-LD block ignored")
+    if cut:
+        notes.append("JSON-LD read in part: too many or too deeply nested objects")
     read = [_claim_review(node, base) for node in nodes]
     reviews = [review for review in read if review is not None]
     if len(reviews) < len(read):
         notes.append("ClaimReview object not read: a value breaks its limits")
+    if any(_rating_unread(node) for node in nodes):
+        notes.append("ClaimReview rating not read: not a single object of text")
     if len(reviews) > MAX_CLAIM_REVIEWS:
         notes.append("more ClaimReview objects on the page than are listed")
     return reviews[:MAX_CLAIM_REVIEWS], notes

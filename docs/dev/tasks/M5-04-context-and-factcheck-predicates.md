@@ -1,6 +1,6 @@
 # M5-04: Gate predicates `CONTEXT_CONTRA` and `FACTCHECK_MATCH`
 
-- Status: in-progress
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 7, 8.2 and 9: the PR waits for the maintainer)
 - Depends on: M5-02 and M5-03, both merged
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` (all);
@@ -164,10 +164,42 @@ any keyed service (none is needed).
   is on the page item), and the predicate gives no tag unless it is true; a rating of 300
   characters (cut by `fetch.py`) gives none either. Double quotes in page text become single
   quotes in the note, so a claim cannot close the note's quotes.
+- Evidence audit (`tests/adversarial/test_board_m5_04_attacks.py`): three attacks succeeded
+  and were fixed. (1) A `reviewRating` given as a list, or a rating name that is a list or an
+  object, was dropped silently: `fetch.py` now notes "ClaimReview rating not read: not a single
+  object of text". (2) The JSON-LD walk stopped at 1000 nodes (and skipped objects nested
+  deeper than 8) without a note: it now notes "JSON-LD read in part: too many or too deeply
+  nested objects". Both notes make `page_claim_reviews_complete` false. (3) Denials the
+  negation list missed ("wasn't", "isnt", "neither ... nor") classified as `false_context`:
+  `data/factcheck-ratings.json` adds them and their kin (en "wasn't", "wasnt", "isnt",
+  "weren't", "aren't", "doesn't", "didn't", "neither", "nor"; fr "ni"; de "weder") to
+  `ambiguous`, which only withholds tags, as the table's "matching" text already says. Curly
+  and other double quotes in page text also become single quotes in the note.
 - The M5-02 tests that pinned "no tag before M5-04" (`tests/test_board_context_sun.py`,
   `tests/adversarial/test_board_m5_02_attacks.py`) now pin the tag: a hand edit that changes an
   item's pointer or its claim's value is reported as `GATES_CHANGED` as well as `CONTEXT_RULE`.
 
 ## Outcome
 
+- `CONTEXT_CONTRA` (`irr_common/gates/context.py`, `sun_tags`): recomputed from the record's
+  `claim_values` with `irr_common/sun.py`; the sun item rule now refuses an item without the tag.
+- `FACTCHECK_MATCH` (`irr_common/gates/match.py`, `factcheck_review`) from new additive row fields
+  that `match.py` copies from the review page (`page_claim_reviews`, `page_lead_image_urls`,
+  `page_final_url`, `image_requested_url`, `page_claim_reviews_complete`) and the table hashes in
+  `tools`; 8.2 counts it only for time, place and event claims (`board_rules`).
+- Verdict notes through `board_gates.register_gate_note` and `CheckResult.tag_notes`.
+- Deviations: two fields beyond the spec (`image_requested_url`, `page_claim_reviews_complete`),
+  two new `fetch.py` notes, and negations added to the rating table (see Decisions).
+
 ## Follow-ups
+
+- Verdict notes are plain strings in `report/verdict.json` (`TagNote.text`, `VerdictReport.notes`),
+  not marked `untrusted: true` although `FACTCHECK_MATCH` notes quote page text (cleaned, on one
+  line, quotes made single, cut); decide a marker for notes that carry external text (M6
+  report work).
+- `irr_common/sun.py` states its accuracy for 1950 to 2050; the predicate accepts any year. The
+  2-degree and 10-degree margins should absorb the error inside the photographic era; a check
+  against `astral` for 1840-1950 would settle it (M5-07 or backlog).
+- A false-context rating that also negates something ("This is not from 2025, it is from
+  2021") is now `ambiguous` and gives no tag: M5-07 measures how many real ratings the
+  negation words withhold.
