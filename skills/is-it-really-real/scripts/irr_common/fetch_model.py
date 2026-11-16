@@ -64,7 +64,21 @@ FetchNote = Literal[
     "page pictures not requested: the call's budget is spent",
     "malformed JSON-LD block ignored",
     "more ClaimReview objects on the page than are listed",
+    "ClaimReview object not read: a value breaks its limits",
+    "ClaimReview rating not read: not a single object of text",
+    "JSON-LD read in part: too many or too deeply nested objects",
 ]
+# M5-04: notes that say the page holds reviews its item does not list, so a rule that reads
+# every review of the page (FACTCHECK_MATCH's excluding classes) cannot hold.
+INCOMPLETE_REVIEW_NOTES: frozenset[str] = frozenset(
+    {
+        "malformed JSON-LD block ignored",
+        "more ClaimReview objects on the page than are listed",
+        "ClaimReview object not read: a value breaks its limits",
+        "ClaimReview rating not read: not a single object of text",
+        "JSON-LD read in part: too many or too deeply nested objects",
+    }
+)
 
 
 class FetchedFile(BaseModel):

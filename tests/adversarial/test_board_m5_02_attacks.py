@@ -4,8 +4,9 @@ and 9, invariants I13 and I19): the sun record `irr.context/1` and its item rule
 Each test is an attack on the rule that a sun record can only be cited by a `computed` item of
 family `sun` that contradicts the time or place claim the record names (the claim's value still
 being the recorded one), at a rule of the record with a mismatch, that such an item gives no
-gate tag and decides nothing before M5-04, and that `context.py sun` writes no mismatch the sun
-does not give.
+gate tag and decides nothing before M5-04 (since M5-04 it carries `CONTEXT_CONTRA`, recomputed
+from the record's claim values; the tests that pinned "no tag" now pin the tag), and that
+`context.py sun` writes no mismatch the sun does not give.
 
 The docstring of each test names the rule. A failing test is an attack the rules forbid but the
 code allows; every other test is an attack that failed ("Holds").
@@ -224,7 +225,6 @@ def deep_record(run: RunDir, rel: str, depth: int, where: str) -> str:
 def report_of(board: Board, run: RunDir) -> Any:
     result, tags = check_board(board, run)
     assert not result.violations, result.violations
-    assert all(not found for found in tags.values())
     return derive_verdict(
         board, tags, predicate_errors=result.predicate_errors, facts=result.run_facts
     )
@@ -665,8 +665,8 @@ def test_a_record_without_a_mismatch_is_no_evidence(
         )
     add(day, pointer=NO_MISMATCH)
     assert codes(day) == {}
-    restage(day, pointer=MISMATCH)
-    assert codes(day) == {"CONTEXT_RULE": ["E1"]}
+    restage(day, pointer=MISMATCH)  # the stored CONTEXT_CONTRA is no longer shown (M5-04)
+    assert codes(day) == {"CONTEXT_RULE": ["E1"], "GATES_CHANGED": ["E1"]}
 
 
 # --- The target claim and its value ---------------------------------------------------------------
@@ -700,8 +700,8 @@ def test_a_time_claim_changed_after_the_check_is_not_contradicted(
     is refused at add time and a stored item is reported by `check`."""
     add(run)
     assert codes(run) == {}
-    edit_claim(run, "C1", value)
-    assert codes(run) == {"CONTEXT_RULE": ["E1"]}
+    edit_claim(run, "C1", value)  # and the recomputed tags lose CONTEXT_CONTRA (M5-04, AC3)
+    assert codes(run) == {"CONTEXT_RULE": ["E1"], "GATES_CHANGED": ["E1"]}
     err = refused(run)
     assert isinstance(err, ItemRuleError)
     assert "another value of time claim C1" in err.message
@@ -716,8 +716,8 @@ def test_a_place_claim_changed_after_the_check_is_not_contradicted(
     refused at add time and a stored item is reported by `check`."""
     add(run, target="C2")
     assert codes(run) == {}
-    edit_claim(run, "C2", value)
-    assert codes(run) == {"CONTEXT_RULE": ["E1"]}
+    edit_claim(run, "C2", value)  # and the recomputed tags lose CONTEXT_CONTRA (M5-04, AC3)
+    assert codes(run) == {"CONTEXT_RULE": ["E1"], "GATES_CHANGED": ["E1"]}
     assert isinstance(refused(run, target="C2"), ItemRuleError)
 
 
@@ -811,32 +811,41 @@ def test_a_sun_item_is_clamped_to_the_computed_cap(run: RunDir) -> None:
 
 @pytest.mark.parametrize("tag", sorted(GateTag))
 def test_a_typed_gate_tag_on_a_sun_item_is_gates_changed(run: RunDir, tag: GateTag) -> None:
-    """Section 9 (`GATES_CHANGED`), I7: the record gives no tag before M5-04, so any tag
-    written into `board.json` (`CONTEXT_CONTRA` first of all) is a violation."""
+    """Section 9 (`GATES_CHANGED`), I7: the record gives `CONTEXT_CONTRA` only (M5-04), so any
+    other tag written into `board.json`, beside it or instead of it, is a violation, and so is
+    removing it."""
     item = add(run)
-    assert item.gate_tags == []
-    restage(run, gate_tags=[tag])
+    assert item.gate_tags == [GateTag.CONTEXT_CONTRA]
+    restage(run, gate_tags=sorted({tag, GateTag.CONTEXT_CONTRA}))
+    expected = {} if tag == GateTag.CONTEXT_CONTRA else {"GATES_CHANGED": ["E1"]}
+    assert codes(run) == expected
+    restage(run, gate_tags=[tag] if tag != GateTag.CONTEXT_CONTRA else [])
     assert codes(run) == {"GATES_CHANGED": ["E1"]}
 
 
-def test_sun_items_alone_decide_nothing(run: RunDir, capsys: Any) -> None:
-    """Sections 4 and 8.2: "until then an accepted sun item is ungated `computed` evidence and
-    decides no claim". Every accepted filing at full strength, on both claims and from several
-    records, gives no tag, no contradicted claim and the verdict `UNVERIFIED`."""
+def test_sun_items_decide_only_through_context_contra(run: RunDir, capsys: Any) -> None:
+    """Sections 4 and 8.2 since M5-04: an accepted sun item carries `CONTEXT_CONTRA` and so
+    can contradict the claim it targets; several records and items count as one group (origin
+    `subject`), so the confidence stays `medium` (one origin) and the verdict note names the
+    crop. (Before M5-04 the same board decided nothing.)"""
     make_crop(run, "crops/second.png", shade=30)
     assert sun_cli(run, capsys, crop="crops/second.png")[0] == 0
     for rel in records(run):
         for target in ("C1", "C2"):
-            assert add(run, file=rel, target=target, strength=20.0).gate_tags == []
+            tags = add(run, file=rel, target=target, strength=20.0).gate_tags
+            assert tags == [GateTag.CONTEXT_CONTRA]
     board = load_board(run)
     report = report_of(board, run)
-    assert (report.verdict, report.confidence) == ("UNVERIFIED", "none")
-    assert report.deciding_gates == []
-    assert set(report.claims.values()) == {"UNVERIFIED"}
+    assert (report.verdict, report.confidence) == ("OUT_OF_CONTEXT", "medium")
+    assert report.claims == {"C1": "CONTRADICTED", "C2": "CONTRADICTED", "C3": "UNVERIFIED"}
+    assert {u.tag for u in report.deciding_gates} == {GateTag.CONTEXT_CONTRA}
+    assert all(u.origins == ["subject"] for u in report.deciding_gates)
+    shown = [n for n in report.notes if n.startswith("CONTEXT_CONTRA (")]
+    assert len(shown) == 4
+    assert all("shows direct-sunlight" in n for n in shown)
     code, out, _ = run_cli(board_cli, ["verdict", "--run", str(run.path)], capsys)
     assert code == 0
-    assert out.splitlines()[0].startswith("verdict: UNVERIFIED")
-    assert "CONTRADICTED" not in out
+    assert out.splitlines()[0].startswith("verdict: OUT_OF_CONTEXT")
 
 
 def earlier_copy(ctx: GateContext) -> frozenset[GateTag]:
@@ -845,13 +854,14 @@ def earlier_copy(ctx: GateContext) -> frozenset[GateTag]:
 
 @pytest.mark.parametrize("gate_strength", [2.0, 4.0, 20.0])
 @pytest.mark.parametrize("target", ["C1", "C2"])
-def test_a_sun_item_moves_a_verdict_no_further_than_any_ungated_subject_item(
+def test_a_sun_item_is_a_gate_item_of_its_own_origin_and_no_more(
     run: RunDir, target: str, gate_strength: float
 ) -> None:
-    """Sections 8.0, 8.2 and 8.4: next to a contradicting gate item with `EARLIER_COPY`, a sun
-    item gives the verdict, confidence, claim statuses and deciding gates that an ungated
-    `computed` item of the same strength and origin (`subject`, own group) gives; it is no
-    gate item and no second origin."""
+    """Sections 8.0, 8.2 and 8.4 since M5-04: next to a contradicting gate item with
+    `EARLIER_COPY`, a sun item gives the scores and claim statuses an ungated `computed` item
+    of the same strength and origin (`subject`, own group) gives; it adds `CONTEXT_CONTRA` to
+    the deciding gates (origin `subject`), and nothing else. (Before M5-04 it was no gate item
+    at all.)"""
     register_gate(TEST_SCHEMA, earlier_copy)
     write_test_output(run, "out/a.json", {})
     write_test_output(run, "out/plain.json", {}, schema="irr.test/2")
@@ -870,11 +880,17 @@ def test_a_sun_item_moves_a_verdict_no_further_than_any_ungated_subject_item(
         assert not result.violations
         report = derive_verdict(board, tags, predicate_errors=result.predicate_errors,
                                 facts=result.run_facts)  # fmt: skip
-        seen.append((report.verdict, report.confidence, report.claims, report.deciding_gates,
+        seen.append((report.verdict, report.claims, report.deciding_gates,
                      score_targets(board)[target].score))  # fmt: skip
-        assert tags["E2"] == frozenset()
-    assert seen[0] == seen[1]
-    assert seen[0][1] != "high"  # one origin among the gate items
+    sun_board, plain_board = seen
+    assert sun_board[3] == plain_board[3]  # the same weight as any subject item
+    assert sun_board[1][target] == "CONTRADICTED"  # strength 20: the sun item decides alone
+    assert sun_board[0] == "OUT_OF_CONTEXT"
+    assert [u for u in sun_board[2] if u.tag != GateTag.CONTEXT_CONTRA] == [
+        u for u in plain_board[2] if plain_board[1][u.target] == "CONTRADICTED"
+    ]
+    sun_uses = [u for u in sun_board[2] if u.tag == GateTag.CONTEXT_CONTRA]
+    assert [(u.evidence_ids, u.origins) for u in sun_uses] == [(["E2"], ["subject"])]
 
 
 # --- `context.py sun`: no traced record with a false mismatch ------------------------------------

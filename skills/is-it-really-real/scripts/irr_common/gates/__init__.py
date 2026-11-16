@@ -6,7 +6,8 @@ imports this package before it evaluates any evidence. Modules are added by the 
 create their schemas: `intake` and `keyframes` (M2-07), `revsearch` (M3-01), `fetch`
 (M3-02), `match` (M3-03), `firstseen` (M3-04), `forensics` (M4-01), `aigen`
 (M4-04), `detectors` (M4-05), `context` (M5-01: `irr.weather/1`; M5-02: `irr.context/1`),
-`factcheck` (M5-03: `irr.factcheck/1`, a resolver and no predicate); M5-04 adds its own.
+`factcheck` (M5-03: `irr.factcheck/1`, a resolver and no predicate); M5-04 adds `CONTEXT_CONTRA`
+to `context` and `FACTCHECK_MATCH` to `match`.
 Test-only predicates (`irr.test/1`) never live here.
 """
 

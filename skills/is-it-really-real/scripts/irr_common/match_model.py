@@ -8,10 +8,16 @@ older, who published it first, or which of the two was changed.
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from irr_common.envelope import InputRef
-from irr_common.fetch_model import CandidateRef, PageOriginBasis
+from irr_common.envelope import InputRef, UntrustedText
+from irr_common.fetch_model import (
+    MAX_CLAIM_REVIEWS,
+    MAX_REVIEW_IMAGE_URLS,
+    REVIEW_DATE_RE,
+    CandidateRef,
+    PageOriginBasis,
+)
 
 MAX_MATCH_CANDIDATES = 400  # rows compared per call (M3-03; 400 since ADR-0020 section 2)
 
@@ -103,6 +109,33 @@ class LocalDifference(BaseModel):
     mask: InputRef
 
 
+PAGE_REVIEW_CLAIM_CHARS = 200  # a review's `claim_reviewed` as a row keeps it (M5-04)
+
+
+class PageClaimReview(BaseModel):
+    """One ClaimReview of the page a row's picture came from, as `match.py` copies it from the
+    page's fetch item (ADR-0026 section 6, M5-04): the review's own URL, its rating texts, the
+    claim it rates (cut to 200 characters), its date and the pictures it names. Every text is
+    the page's markup, untrusted. It records what the page states, not that the publisher is a
+    fact-checker, that the rating is right, or that it is about this picture."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    url: str | None
+    rating_alternate_name: UntrustedText | None
+    rating_name: UntrustedText | None
+    claim_reviewed: UntrustedText | None
+    date_published: Annotated[str, Field(pattern=REVIEW_DATE_RE)] | None
+    image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)]
+
+    @field_validator("claim_reviewed")
+    @classmethod
+    def _bounded(cls, value: UntrustedText | None) -> UntrustedText | None:
+        if value is not None and len(value.text) > PAGE_REVIEW_CLAIM_CHARS:
+            raise ValueError(f"claim_reviewed is longer than {PAGE_REVIEW_CLAIM_CHARS} characters")
+        return value
+
+
 class MatchCandidate(BaseModel):
     """One fetched candidate image compared with the subject.
 
@@ -154,6 +187,21 @@ class MatchCandidate(BaseModel):
     # The board reads neither; both are absent (null, false) in records written before M4-12.
     unmatched_reason: UnmatchedReason | None = None
     near_threshold: bool = False
+    # ADR-0026 section 6 (M5-04): the page's ClaimReviews and lead pictures, its final URL and
+    # the URL requested for the picture, written only for a row whose picture came from a
+    # fetched page with basis `listed` or `engine` (null otherwise, and in older records). The
+    # `FACTCHECK_MATCH` predicate reads them: it sees only the cited record.
+    page_claim_reviews: (
+        Annotated[list[PageClaimReview], Field(max_length=MAX_CLAIM_REVIEWS)] | None
+    ) = None
+    page_lead_image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)] | None = (
+        None
+    )
+    page_final_url: str | None = None
+    image_requested_url: str | None = None
+    # False when the page holds reviews its fetch item does not list (more than 5, a malformed
+    # JSON-LD block, a review that could not be read): no rule can read all of them.
+    page_claim_reviews_complete: bool | None = None
 
 
 PageReason = Literal["no_image_urls", "not_requested", "below_floor", "not_fetched"]

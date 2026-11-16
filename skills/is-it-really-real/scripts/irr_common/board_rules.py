@@ -429,6 +429,10 @@ _CONFLICT_TAGS = frozenset(
 # Claims that `AUTHENTIC` needs SUPPORTED (8.3 step 5, I10); claims C2PA_CAPTURE can support.
 _AUTHENTIC_CLAIM_KINDS = frozenset({"time", "place", "event"})
 _C2PA_CLAIM_KINDS = frozenset({"time", "place"})
+# 8.2 (ADR-0026 section 6): a fact-check rates a picture's stated context, so FACTCHECK_MATCH
+# counts only against a time, place or event claim, as C2PA_CAPTURE supports only time and
+# place claims.
+_FACTCHECK_CLAIM_KINDS = _AUTHENTIC_CLAIM_KINDS
 # Where each tag can satisfy a gate (`_counts_at`), as `not counted:` notes describe it.
 # NEAR_DUP is in none: it feeds predicates of other tags and decides no status by itself.
 _GATE_PLACES: dict[GateTag, str] = {
@@ -442,7 +446,7 @@ _GATE_PLACES: dict[GateTag, str] = {
     GateTag.ORIGIN_TRACED: "supporting H:authentic",
     GateTag.EARLIER_COPY: "contradicting a claim",
     GateTag.CONTEXT_CONTRA: "contradicting a claim",
-    GateTag.FACTCHECK_MATCH: "contradicting a claim",
+    GateTag.FACTCHECK_MATCH: "contradicting a time, place or event claim",
 }
 _T_TEXT = f"{T:.3f}"
 # Section 8 thresholds as likelihood ratios: score >= T is a ratio >= 10, |score| >= 2T is a
@@ -452,6 +456,19 @@ _HUNDRED = Fraction(100)
 # ADR-0023 section 3.1 (B-099): the tags that rest on "the earliest copy" of a timeline; they
 # satisfy a gate only from a timeline that covers every fetch output of the run.
 TIMELINE_TAGS = frozenset({GateTag.ORIGIN_TRACED, GateTag.ORIGIN_AI, GateTag.LOCAL_EDIT})
+
+
+class TagNote(BaseModel):
+    """What gate tag `tag` of item `evidence_id` rests on, built by `check` from the cited file
+    (`board_gates.gate_notes`, M5-04): for `CONTEXT_CONTRA` the sun's computed range and the
+    crop, for `FACTCHECK_MATCH` the publisher, the rated claim and the review page. Display
+    only: it gives, removes and weighs nothing."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    evidence_id: str
+    tag: GateTag
+    text: str
 
 
 class TimelineCopy(BaseModel):
@@ -479,12 +496,14 @@ class RunFacts:
     of the run (warning `PARTIAL_TIMELINE`); their `ORIGIN_TRACED`, `ORIGIN_AI` and
     `LOCAL_EDIT` count for the conflict check only (B-099). `timeline_copies`: the dated
     `NEAR_DUP`-class candidates of every `irr.firstseen/1` record cited by an item of the board
-    (B-100), and those whose archive lookup failed (`archived_at` None). The default is a run
-    without either.
+    (B-100), and those whose archive lookup failed (`archived_at` None). `tag_notes`: what the
+    `CONTEXT_CONTRA` and `FACTCHECK_MATCH` of each item rest on (`TagNote`), shown with the
+    claim statuses they decide. The default is a run without any.
     """
 
     partial_timelines: frozenset[str] = frozenset()
     timeline_copies: tuple[TimelineCopy, ...] = field(default=())
+    tag_notes: tuple[TagNote, ...] = field(default=())
 
 
 class GateUse(BaseModel):
@@ -518,8 +537,11 @@ class VerdictReport(BaseModel):
     statuses that hold but did not decide, e.g. a contradicted claim under an `AI_GENERATED`
     verdict, or the verdict the computed tags alone would give while a predicate error holds
     the verdict at `UNVERIFIED`. `notes` start with `conflict:`, `predicate error:` (an item
-    whose gate tags are unknown, 8.3 step 0), `not counted:` (a tag whose item cannot satisfy a
-    gate, and why) or `missing:` (for `UNVERIFIED`: what the closest verdicts lack). The report
+    whose gate tags are unknown, 8.3 step 0), `CONTEXT_CONTRA (E<n>):` or
+    `FACTCHECK_MATCH (E<n>):` (what a contradiction that decides a claim status rests on: the
+    sun's range and the crop, or the publisher, the rated claim and the review page; M5-04),
+    `not counted:` (a tag whose item cannot satisfy a gate, and why) or `missing:` (for
+    `UNVERIFIED`: what the closest verdicts lack). The report
     weighs only the cited evidence by the rules: `UNVERIFIED` means the evidence does not
     decide, not that the media is fake, and any other verdict (also with `high` confidence)
     means the cited evidence meets the rules, not that it proves the media or its context
@@ -777,15 +799,24 @@ def _authentic_capture(view: _View) -> _Check:
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
 
+def _contra_tags(claim: Claim) -> tuple[GateTag, ...]:
+    """The tags that can contradict `claim` (8.2): FACTCHECK_MATCH only for a time, place or
+    event claim."""
+    if claim.kind in _FACTCHECK_CLAIM_KINDS:
+        return _CONTRA_TAGS
+    return tuple(t for t in _CONTRA_TAGS if t != GateTag.FACTCHECK_MATCH)
+
+
 def _contradicted(view: _View, claim: Claim) -> _Check:
-    """8.2: score(C) <= -T and EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH on a
-    contradicting gate item for C."""
-    uses = view.tag_uses(claim.id, "contradicts", _CONTRA_TAGS)
+    """8.2: score(C) <= -T and EARLIER_COPY, CONTEXT_CONTRA or (for a time, place or event
+    claim) FACTCHECK_MATCH on a contradicting gate item for C."""
+    tags = _contra_tags(claim)
+    uses = view.tag_uses(claim.id, "contradicts", tags)
     missing: list[str] = []
     if not uses:
         missing.append(
             "missing: OUT_OF_CONTEXT needs a contradicting gate item (computed or read, strength "
-            f"above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim {claim.id}"
+            f"above 1) with {_or_list(tags)} for claim {claim.id}"
         )
     if view.ratio(claim.id) > 1 / _TEN:
         missing.append(
@@ -836,6 +867,18 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     wide = len(origins) >= 2 or any(use.tag in _C2PA_TAGS for use in uses)
     strong = ratio >= _HUNDRED or ratio <= 1 / _HUNDRED  # |score| >= 2T, exactly
     return "high" if wide and strong else "medium"
+
+
+def _tag_notes(found: Iterable[TagNote], checks: Iterable[_Check]) -> list[str]:
+    """`<tag> (E<n>): <text>` for each `CONTEXT_CONTRA` or `FACTCHECK_MATCH` that decides a
+    claim status (deciding or secondary), in evidence order: what the contradiction rests on."""
+    used = {(eid, use.tag) for check in checks if check.holds for use in check.uses
+            for eid in use.evidence_ids}  # fmt: skip
+    chosen = sorted(
+        (n for n in set(found) if (n.evidence_id, n.tag) in used),
+        key=lambda n: (_id_number(n.evidence_id), n.tag),
+    )
+    return [f"{n.tag} ({n.evidence_id}): {n.text}" for n in chosen]
 
 
 def _not_counted(view: _View) -> list[str]:
@@ -892,11 +935,17 @@ def _not_counted(view: _View) -> list[str]:
     ]
 
 
+def _or_list(tags: Sequence[GateTag]) -> str:
+    names = [str(t) for t in tags]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+
+
 def _counts_at(tag: GateTag, item: Evidence, claims: Mapping[str, Claim]) -> bool:
     """Whether `tag` on a gate item for `item.target` in `item.direction` can satisfy a gate."""
     target, direction = item.target, item.direction
     if direction == "contradicts":
-        return target in claims and tag in _CONTRA_TAGS
+        claim = claims.get(target)
+        return claim is not None and tag in _contra_tags(claim)
     if target == "H:ai_generated":
         return tag in (*_AI_STRONG_TAGS, *_AI_CORROBORATED_TAGS)
     if target == "H:manipulated":
@@ -1171,6 +1220,7 @@ def derive_verdict(
             f"({item.cited_schema or 'no schema'}); the verdict is UNVERIFIED until the error is "
             "fixed"
         )
+    notes.extend(_tag_notes(facts.tag_notes, contradicted.values()))
     notes.extend(_not_counted(view))
     if verdict == "UNVERIFIED":
         notes.extend(

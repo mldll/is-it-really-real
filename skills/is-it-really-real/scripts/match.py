@@ -30,6 +30,15 @@ engine matched. `pages_without_picture` lists the page-only candidates that got 
 with the reason (no picture named, none requested, all under the size floor, none fetched).
 Rows with the same body are compared once per call.
 
+A row whose picture came from a fetched page that may stand for it (basis `listed` or
+`engine`) also carries what the page states about itself (M5-04, ADR-0026 section 6): its
+ClaimReview objects (`page_claim_reviews`, the claim cut to 200 characters; whether they are
+all of the page's, `page_claim_reviews_complete`), its lead pictures
+(`page_lead_image_urls`), its final URL (`page_final_url`) and the URL requested for the
+picture (`image_requested_url`); `tools` records the hashes of the fact-checker and rating
+tables. The board's `FACTCHECK_MATCH` predicate decides from them; a row copies, it judges
+nothing.
+
 Meaning: a class says how two pictures relate pixel by pixel. `edited` says they differ in one
 region, not which one was changed; `different` does not prove the candidate is unrelated (a
 heavily cropped copy, or one turned by another angle, can land there); no class says which
@@ -64,19 +73,28 @@ from irr_common.cli import (
     print_summary,
     run_main,
 )
-from irr_common.envelope import Envelope, InputRef, read_envelope
-from irr_common.fetch_model import CandidateRef, FetchItem, FetchResult
+from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
+from irr_common.factcheck_rules import factcheckers_sha256, ratings_sha256
+from irr_common.fetch_model import (
+    INCOMPLETE_REVIEW_NOTES,
+    CandidateRef,
+    ClaimReview,
+    FetchItem,
+    FetchResult,
+)
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.intake_model import KeyframesResult
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.match_model import (
     CLASS_ORDER,
     MAX_MATCH_CANDIDATES,
+    PAGE_REVIEW_CLAIM_CHARS,
     Alignment,
     LocalDifference,
     MatchCandidate,
     MatchClass,
     MatchResult,
+    PageClaimReview,
     PageReason,
     PageWithoutPicture,
     UnmatchedReason,
@@ -197,21 +215,23 @@ def subject_pictures(
 
 @dataclass(frozen=True)
 class Source:
-    """One candidate image: its fetch item, the fetch envelope and the page it was found on."""
+    """One candidate image: its fetch item, the fetch envelope, the page it was found on (the
+    page item's final URL) and that page item."""
 
     item: FetchItem
     fetch: InputRef
     page_url: str | None
+    page: FetchItem | None = None
 
 
-def _page_urls(result: FetchResult) -> dict[CandidateRef, str]:
-    """Final URLs of the fetched page items, by candidate (first item wins).
+def _page_items(result: FetchResult) -> dict[CandidateRef, FetchItem]:
+    """The fetched page items, by candidate (first item wins).
 
     Only an item requested as the candidate's page (`requested_as: page`, B-151) counts: a
     server that answers the candidate's image URL with HTML gives a `page` item that is not the
     candidate's page, and items written before M4-11 name no page.
     """
-    pages: dict[CandidateRef, str] = {}
+    pages: dict[CandidateRef, FetchItem] = {}
     for item in result.items:
         if (
             item.kind == "page"
@@ -220,8 +240,13 @@ def _page_urls(result: FetchResult) -> dict[CandidateRef, str]:
             and item.candidate is not None
             and item.final_url is not None
         ):
-            pages.setdefault(item.candidate, item.final_url)
+            pages.setdefault(item.candidate, item)
     return pages
+
+
+def _page_urls(result: FetchResult) -> dict[CandidateRef, str]:
+    """Final URLs of the fetched page items, by candidate (`_page_items`)."""
+    return {ref: item.final_url for ref, item in _page_items(result).items() if item.final_url}
 
 
 def candidate_sources(
@@ -243,14 +268,14 @@ def candidate_sources(
             raise BadInputError(f"{ref.path} is the output of another run", hint=hint)
         if ref not in refs:
             refs.append(ref)
-        pages = _page_urls(doc.result)
+        pages = _page_items(doc.result)
         if missing is not None and ref not in [m.fetch for m in missing]:
             missing.extend(pages_without_picture(doc.result, ref))
         for item in doc.result.items:
             if item.kind != "image" or item.outcome != "fetched" or item.body is None:
                 continue
             page = pages.get(item.candidate) if item.candidate is not None else None
-            sources.append(Source(item, ref, page))
+            sources.append(Source(item, ref, page.final_url if page else None, page))
     if len(sources) > MAX_MATCH_CANDIDATES:
         raise BadInputError(
             f"{len(sources)} candidate images; at most {MAX_MATCH_CANDIDATES} per call",
@@ -462,6 +487,41 @@ def write_mask(
     )
 
 
+def _review(review: ClaimReview) -> PageClaimReview:
+    claim = review.claim_reviewed
+    rating = review.rating
+    return PageClaimReview(
+        url=review.url,
+        rating_alternate_name=rating.alternate_name if rating else None,
+        rating_name=rating.name if rating else None,
+        claim_reviewed=(
+            UntrustedText(text=claim.text[:PAGE_REVIEW_CLAIM_CHARS]) if claim is not None else None
+        ),
+        date_published=review.date_published,
+        image_urls=list(review.image_urls),
+    )
+
+
+def page_review_fields(source: Source) -> dict[str, Any]:
+    """The ClaimReview fields of a row (ADR-0026 section 6, M5-04): the page's reviews and lead
+    pictures, its final URL and the URL requested for the picture, for a picture that came from
+    a fetched page with basis `listed` or `engine` (the page may stand for the picture); empty
+    otherwise, so a `same_domain` picture never carries a page's review. They copy what the
+    page states; the `FACTCHECK_MATCH` predicate decides whether it counts."""
+    page = source.page
+    if page is None or source.page_url is None:
+        return {}
+    if source.item.page_origin_basis not in ("listed", "engine"):
+        return {}
+    return {
+        "page_claim_reviews": [_review(r) for r in page.claim_reviews],
+        "page_lead_image_urls": list(page.lead_image_urls),
+        "page_final_url": source.page_url,
+        "image_requested_url": source.item.requested_url,
+        "page_claim_reviews_complete": not (INCOMPLETE_REVIEW_NOTES & set(page.notes)),
+    }
+
+
 def compare_candidate(
     run: RunDir,
     align: Any,
@@ -495,6 +555,7 @@ def compare_candidate(
         # B-096, B-112: why the page may stand for the picture, and the picture's own host
         "page_origin_basis": source.item.page_origin_basis if source.page_url else None,
         "image_final_url": source.item.final_url,
+        **page_review_fields(source),
     }
     if reuse is not None and body.sha256 in reuse:
         cached = reuse[body.sha256]
@@ -589,6 +650,10 @@ def tools() -> dict[str, str]:
     import cv2
 
     return {
+        # ADR-0026 section 6 (M5-04): the tables `FACTCHECK_MATCH` decides with; a record made
+        # with other tables gives no tag.
+        "factcheck_ratings_sha256": ratings_sha256(),
+        "factcheckers_sha256": factcheckers_sha256(),
         "numpy": np.__version__,
         "opencv": str(cv2.__version__),
         "pillow": importlib.metadata.version("pillow"),

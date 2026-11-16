@@ -22,6 +22,19 @@ as amended on 2026-11-12: a class another OpenCV build can decide otherwise give
 match record never gives `LOCAL_EDIT`: a local difference alone does not say which picture was
 changed (ADR-0016 section 3; `irr.firstseen/1` does). A candidate that does not validate is a
 predicate error (ADR-0012).
+
+Predicate (M5-04, ADR-0026 section 6): `FACTCHECK_MATCH` at the same pointer when the row gives
+`NEAR_DUP`, carries its page's reviews (`page_claim_reviews`: its picture came from the page
+with basis `listed` or `engine`), all of them (`page_claim_reviews_complete`; no rating cut at
+300 characters), the record's `tools.factcheckers_sha256` and
+`tools.factcheck_ratings_sha256` are the installed tables' hashes, no review of the page falls
+in an excluding rating class, and one review R of the page is the picture's own false-context
+review: the row's requested or final image URL (`firstseen_model.tie_url`) is among the
+pictures R names, or among the page's lead pictures when R names none; R's rating
+(`alternateName`, else `name`) is `false_context`; the page's final URL is a listed
+fact-checker's (`factcheck_rules.publisher_for`) and R's own URL is on the same table entry.
+Which claim the tag may contradict (time, place, event) is EVIDENCE-RULES 8.2's, not the
+predicate's (it does not see a claim's kind).
 """
 
 import itertools
@@ -34,14 +47,33 @@ from irr_common.board_gates import (
     GateTag,
     register_families,
     register_gate,
+    register_gate_note,
     register_merge_links,
     register_origin_resolver,
     thaw,
 )
-from irr_common.match_model import NEAR_DUP_CLASSES, MatchCandidate
+from irr_common.factcheck_rules import (
+    FALSE_CONTEXT,
+    Publisher,
+    classify_rating,
+    factcheckers_sha256,
+    publisher_for,
+    ratings_sha256,
+)
+from irr_common.fetch_model import RATING_CHARS
+from irr_common.firstseen_model import tie_url
+from irr_common.match_model import NEAR_DUP_CLASSES, MatchCandidate, PageClaimReview
 from irr_common.origin import domain_origin
+from irr_common.untrusted import strip_invisible
 
-__all__ = ["SCHEMA", "copy_links", "match_tags", "page_origin", "row_origin"]
+__all__ = [
+    "SCHEMA",
+    "copy_links",
+    "factcheck_review",
+    "match_tags",
+    "page_origin",
+    "row_origin",
+]
 
 SCHEMA = "irr.match/1"
 _CANDIDATE_POINTER = re.compile(r"^/result/candidates/(?:0|[1-9][0-9]*)$")
@@ -117,22 +149,126 @@ def copy_links(
     return frozenset(links)
 
 
+NOTE_CLAIM_CHARS = 200
+NOTE_RATING_CHARS = 120
+NOTE_URL_CHARS = 300
+
+
+def _rating(review: PageClaimReview) -> str | None:
+    """The review's rating text: `alternateName`, else `name` (ADR-0026 section 6)."""
+    found = review.rating_alternate_name or review.rating_name
+    return found.text if found is not None else None
+
+
+def _tables_installed(document: Mapping[str, Any]) -> bool:
+    result = document.get("result")
+    tools = result.get("tools") if isinstance(result, Mapping) else None
+    if not isinstance(tools, Mapping):
+        return False
+    return (
+        tools.get("factcheckers_sha256") == factcheckers_sha256()
+        and tools.get("factcheck_ratings_sha256") == ratings_sha256()
+    )
+
+
+def factcheck_review(
+    candidate: MatchCandidate, document: Mapping[str, Any]
+) -> tuple[Publisher, PageClaimReview] | None:
+    """The listed publisher and the first review (page order) that give the row
+    `FACTCHECK_MATCH` (see the module docstring), or None. The row's own class and limit flag
+    are checked by `match_tags`.
+
+    A result says a listed fact-checker's page shows this picture as its own and its markup
+    rates the context false. It does not say the rating is right, nor that the review is about
+    the board's claim: the note shows what was rated.
+    """
+    reviews = candidate.page_claim_reviews
+    if reviews is None or candidate.page_lead_image_urls is None:
+        return None
+    if candidate.page_origin_basis not in ("listed", "engine"):
+        return None  # ADR-0025 section 6: a `same_domain` picture never borrows a page's review
+    if candidate.page_final_url is None or candidate.page_final_url != candidate.page_url:
+        return None
+    if candidate.page_claim_reviews_complete is not True:
+        return None  # the page holds reviews the row does not list: one could exclude
+    if not _tables_installed(document):
+        return None
+    if any(len(_rating(r) or "") >= RATING_CHARS for r in reviews):
+        return None  # a rating cut by fetch.py: an excluding word may have been cut off
+    classes = [classify_rating(_rating(r)) for r in reviews]
+    if any(c is not None and c != FALSE_CONTEXT for c in classes):
+        return None  # a page that also rates the picture otherwise is no clear verdict
+    publisher = publisher_for(candidate.page_final_url)
+    if publisher is None:
+        return None
+    picture = {
+        tie_url(u)
+        for u in (candidate.image_requested_url, candidate.image_final_url, candidate.image_url)
+        if u is not None
+    }
+    lead = {tie_url(u) for u in candidate.page_lead_image_urls}
+    for review, cls in zip(reviews, classes, strict=True):
+        if cls != FALSE_CONTEXT or review.url is None:
+            continue
+        own = publisher_for(review.url)
+        if own is None or own.domain != publisher.domain:
+            continue
+        named = {tie_url(u) for u in review.image_urls} if review.image_urls else lead
+        if picture & named:
+            return publisher, review
+    return None
+
+
 def match_tags(ctx: GateContext) -> frozenset[GateTag]:
-    """`NEAR_DUP` for a candidate of a near-duplicate class (see the module docstring).
+    """`NEAR_DUP` for a candidate of a near-duplicate class, and `FACTCHECK_MATCH` for one that
+    is a listed fact-checker's own false-context reviewed picture (see the module docstring).
 
     Empty at any pointer other than `/result/candidates/<i>`. Raises when the candidate does not
-    validate (a predicate error). A tag says the pictures are copies by the fixed rules, not
-    which is older.
+    validate (a predicate error). `NEAR_DUP` says the pictures are copies by the fixed rules,
+    not which is older; `FACTCHECK_MATCH` says what a publisher's page states about this
+    picture, not that the statement is right.
     """
     if ctx.pointer is None or not _CANDIDATE_POINTER.fullmatch(ctx.pointer):
         return frozenset()
     candidate = MatchCandidate.model_validate(thaw(ctx.target_object))
     if candidate.near_threshold:  # B-106: another OpenCV build can decide the class otherwise
         return frozenset()
-    return frozenset({GateTag.NEAR_DUP}) if candidate.cls in NEAR_DUP_CLASSES else frozenset()
+    if candidate.cls not in NEAR_DUP_CLASSES:
+        return frozenset()
+    if factcheck_review(candidate, ctx.document) is not None:
+        return frozenset({GateTag.NEAR_DUP, GateTag.FACTCHECK_MATCH})
+    return frozenset({GateTag.NEAR_DUP})
+
+
+_QUOTES = str.maketrans(dict.fromkeys('"\u201c\u201d\u201e\u201f\u00ab\u00bb\u2033\uff02', "'"))
+
+
+def _cut(text: str, limit: int) -> str:
+    """`text` on one line: whitespace runs as one space, invisible characters removed, double
+    quotes made single (so page text cannot close the note's quotes), cut."""
+    line = " ".join(strip_invisible(" ".join(text.split())).split())
+    return line.translate(_QUOTES)[:limit]
+
+
+def factcheck_note(ctx: GateContext) -> str:
+    """The verdict note of a `FACTCHECK_MATCH` item: the publisher (from the table), the claim
+    it rated and its rating (the page's words, cleaned and cut), and the page's URL."""
+    candidate = MatchCandidate.model_validate(thaw(ctx.target_object))
+    found = factcheck_review(candidate, ctx.document)
+    if found is None:  # pragma: no cover - called only for an item carrying the tag
+        raise ValueError("no FACTCHECK_MATCH at this pointer")
+    publisher, review = found
+    claim = _cut(review.claim_reviewed.text, NOTE_CLAIM_CHARS) if review.claim_reviewed else ""
+    rating = _cut(_rating(review) or "", NOTE_RATING_CHARS)
+    page = _cut(candidate.page_final_url or "", NOTE_URL_CHARS)
+    return (
+        f'{publisher.name} rates "{claim}" as "{rating}" on a page whose own picture is this '
+        f"one ({page})"
+    )
 
 
 register_gate(SCHEMA, match_tags)
+register_gate_note(SCHEMA, GateTag.FACTCHECK_MATCH, factcheck_note)
 register_families(SCHEMA, ("match",))
 register_origin_resolver(SCHEMA, page_origin, group=SCHEMA)
 register_merge_links(SCHEMA, copy_links)

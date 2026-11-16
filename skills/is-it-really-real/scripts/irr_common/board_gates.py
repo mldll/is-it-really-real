@@ -38,6 +38,11 @@ that refuses an item citing its envelope for how the item is filed (its kind, fa
 direction or pointer). Unlike a predicate it sees those fields, because it never gives a tag: it
 can only refuse (`CONTEXT_RULE`), at add time and in `check`.
 
+A schema may register a note per tag (`register_gate_note`, M5-04): a function that says, from
+the same `GateContext`, what an item's tag rests on (the sun's computed range and the crop; the
+review and its publisher). `check` builds the notes of every item's computed tags
+(`gate_notes`) and the verdict shows them; a note never gives or removes a tag.
+
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
 `irr.test/1` and are registered inside tests only (and by the developer walkthrough
@@ -94,6 +99,7 @@ __all__ = [
     "evaluate_gate_bytes",
     "evaluate_gates",
     "forget_schema_for_tests",
+    "gate_notes",
     "has_origin_resolver",
     "item_rule_refusal",
     "merge_links",
@@ -102,6 +108,7 @@ __all__ = [
     "register_detector_families",
     "register_families",
     "register_gate",
+    "register_gate_note",
     "register_item_rule",
     "register_merge_links",
     "register_origin",
@@ -203,6 +210,8 @@ class ItemView:
 
 # (item, context, the item's evaluated gate tags) -> None, or why the item is refused.
 ItemRule = Callable[[ItemView, GateContext, frozenset[GateTag]], str | None]
+# (context) -> one line saying what a tag of the item rests on (`register_gate_note`).
+GateNote = Callable[[GateContext], str]
 # (document, target_object, pointer) -> origin key or None; both read-only views (`_freeze`).
 OriginResolver = Callable[[Mapping[str, Any], Any, str | None], str | None]
 # (document, target_object, pointer) -> the origin pairs the object links.
@@ -240,6 +249,7 @@ _ORIGINS: dict[str, tuple[str, str]] = {}
 _RESOLVERS: dict[str, tuple[OriginResolver, str]] = {}
 _MERGE_LINKS: dict[str, MergeLinker] = {}
 _ITEM_RULES: dict[str, ItemRule] = {}
+_GATE_NOTES: dict[str, dict[GateTag, GateNote]] = {}
 _STRICT = False
 _BOM = b"\xef\xbb\xbf"
 _NO_TAGS = GateEvaluation(frozenset())
@@ -471,6 +481,57 @@ def register_item_rule(schema: str, rule: ItemRule) -> None:
     _ITEM_RULES[schema] = rule
 
 
+def register_gate_note(schema: str, tag: GateTag, note: GateNote) -> None:
+    """Register the note of `tag` for output schema `schema` (M5-04; one per schema and tag, a
+    new registration replaces the previous one).
+
+    `note(context)` gets what the schema's predicates see (`GateContext`) and returns one line
+    saying what the tag rests on, for the verdict. It is called only for an item whose computed
+    tags hold `tag`. A note is display: it never gives, removes or weighs a tag. Raises
+    ValueError for a schema that is not an `irr` schema name.
+    """
+    _check_schema(schema)
+    _GATE_NOTES.setdefault(schema, {})[tag] = note
+
+
+def gate_notes(
+    data: bytes, evidence: Evidence, board: Board, tags: frozenset[GateTag]
+) -> tuple[tuple[GateTag, str], ...]:
+    """The notes (`register_gate_note`) of the tags in `tags`, the tags computed for `evidence`
+    from `data`, the content of its cited file, in tag order. Empty for a file that is not an
+    `irr` envelope or a schema without notes. A note that cannot be built (its pointer, the
+    function raises, or it gives no text) reads "the note could not be built": the tag stands,
+    the note says nothing about it."""
+    if not tags:
+        return ()
+    if data.startswith(_BOM):
+        data = data[len(_BOM) :]
+    try:
+        document = parse_any_envelope(data, evidence.file)
+    except BadInputError:
+        return ()
+    schema = str(document["schema"])
+    importlib.import_module("irr_common.gates")
+    registered = _GATE_NOTES.get(schema, {})
+    wanted = sorted(tag for tag in tags if tag in registered)
+    if not wanted:
+        return ()
+    try:
+        context = _gate_context(document, schema, evidence, board)
+    except (PointerError, RecursionError):
+        return tuple((tag, "the note could not be built") for tag in wanted)
+    notes: list[tuple[GateTag, str]] = []
+    for tag in wanted:
+        try:
+            text = registered[tag](context)
+        except KeyboardInterrupt:
+            raise
+        except BaseException:
+            text = ""
+        notes.append((tag, text if type(text) is str and text else "the note could not be built"))
+    return tuple(notes)
+
+
 def item_rule_refusal(
     data: bytes, evidence: Evidence, board: Board, tags: frozenset[GateTag]
 ) -> str | None:
@@ -552,17 +613,15 @@ def has_origin_resolver(schema: str) -> bool:
 
 def all_registered_schemas() -> list[str]:
     """Every schema with any registration (predicates, families, detector families, origin,
-    resolver, merge links, item rule), production modules loaded, sorted (for the B-094
-    repository test: each production schema has a declared origin or a resolver)."""
+    resolver, merge links, item rule, gate note), production modules loaded, sorted (for the
+    B-094 repository test: each production schema has a declared origin or a resolver)."""
     importlib.import_module("irr_common.gates")
-    registries: tuple[Mapping[str, Any], ...] = (
-        _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES
-    )  # fmt: skip
-    return sorted({schema for registry in registries for schema in registry})
+    return sorted({schema for registry in _ALL_REGISTRIES for schema in registry})
 
 
 _ALL_REGISTRIES: tuple[dict[str, Any], ...] = (
-    _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES
+    _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES,
+    _GATE_NOTES,
 )  # fmt: skip
 
 
@@ -650,8 +709,8 @@ def merge_links(
 
 
 def clear_gates_for_tests() -> None:
-    """Remove every predicate, family, detector family, origin, resolver, merge linker and
-    item rule declared for a test schema (`irr.test/<n>`).
+    """Remove every predicate, family, detector family, origin, resolver, merge linker, item
+    rule and gate note declared for a test schema (`irr.test/<n>`).
 
     Tests only. Production declarations stay registered, so tests that clean up do not disturb
     others.
@@ -664,6 +723,7 @@ def clear_gates_for_tests() -> None:
         _RESOLVERS,
         _MERGE_LINKS,
         _ITEM_RULES,
+        _GATE_NOTES,
     )
     for registry in registries:
         for schema in [s for s in registry if s.startswith(TEST_SCHEMA_PREFIX)]:

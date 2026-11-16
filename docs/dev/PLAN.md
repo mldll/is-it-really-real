@@ -87,7 +87,7 @@ Task specs and runbooks: `git show 54f5813:docs/dev/tasks/` and
 - [x] M5-01 `context.py weather`: historical weather for the claimed time and place (information, never a gate)
 - [x] M5-02 `context.py sun`: the sun's position against what the picture shows
 - [x] M5-03 `factcheck.py` (search links, Fact Check Tools API), ClaimReview markup in `fetch.py`, fact-checker and rating tables
-- [ ] M5-04 Gate predicates `CONTEXT_CONTRA`, `FACTCHECK_MATCH`
+- [x] M5-04 Gate predicates `CONTEXT_CONTRA`, `FACTCHECK_MATCH`
 - [ ] M5-05 Board: no detector item on `H:authentic`; every latest timeline in the conflict check (ADR-0025 sections 1, 7)
 - [ ] M5-06 Search echoes over every URL part and hop, other web archives, open redirects, credits on shared hosts (ADR-0025 sections 3-6)
 - [ ] M5-07 [MAINTAINER] Validate context checks and fact-check gates on real cases; release checks

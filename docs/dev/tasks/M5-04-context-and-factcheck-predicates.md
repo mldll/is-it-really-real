@@ -1,6 +1,6 @@
 # M5-04: Gate predicates `CONTEXT_CONTRA` and `FACTCHECK_MATCH`
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 7, 8.2 and 9: the PR waits for the maintainer)
 - Depends on: M5-02 and M5-03, both merged
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` (all);
@@ -132,7 +132,74 @@ any keyed service (none is needed).
 - The row condition refuses the tag when any review of the page falls in an excluding class,
   which is stricter than ADR-0026 section 6 states (one review): a page that rates the picture both ways is
   not a clear verdict (M5-00 review).
+- `image_requested_url` (implementation): the Interface compares "the row's image URL
+  (requested or final)", but a row stored only the final URL (`image_url`, `image_final_url`).
+  `match.py` writes the requested URL as a fourth additive field, beside `page_claim_reviews`,
+  `page_lead_image_urls` and `page_final_url`, and only for the same rows (basis `listed` or
+  `engine`); the URLs a ClaimReview and `og:image` name are requested URLs, so a picture behind
+  a CDN redirect still matches.
+- "R's `url` is on that publisher's domain" is read as: `publisher_for(R.url)` gives the same
+  table entry (`domain`) as the page's final URL. A review URL on another entry of the same
+  publisher gives no tag (stricter; none of the recorded or written pages needs it).
+- The predicate also requires `page_origin_basis` `listed` or `engine` and `page_final_url`
+  equal to the row's `page_url` (both always hold in a record `match.py` writes); a
+  hand-written row that differs gives no tag.
+- A sun record that does not validate, cited at `/result/rules/<k>`, is a predicate error
+  (ADR-0012, as for the intake and match records); at any other pointer it gives no tag and
+  no warning. A record whose interval is longer than 7 days (`context.py` never writes one)
+  gives no tag, so a hand-written record cannot make the board sample years of minutes.
+- The recomputed extremes are rounded outwards to 0.001 degrees (`round_extremes`), as
+  `context.py sun` stores them, and cached per claim value (`functools.lru_cache`), so `check`
+  computes each interval once per process.
+- Verdict notes: `check` builds them from the cited file through a per-schema, per-tag note
+  registry (`board_gates.register_gate_note`, `gate_notes`), carried in `CheckResult.tag_notes`
+  and `RunFacts.tag_notes` (as `timeline_copies` are), because `derive_verdict` does no I/O.
+  The verdict shows the note of each `CONTEXT_CONTRA` or `FACTCHECK_MATCH` that decides a claim
+  status (deciding or secondary), as `<tag> (E<n>): <text>`; `board.py verdict` prints notes
+  cut to 400 characters, `report/verdict.json` holds them whole.
+- Reviewer finding (blocking, fixed): the excluding-class check must see every review of the
+  page, but `fetch.py` keeps 5 and drops malformed blocks and reviews that break the model.
+  `fetch.py` now notes a dropped review ("ClaimReview object not read: a value breaks its
+  limits"), `match.py` writes `page_claim_reviews_complete` (false when any of the three notes
+  is on the page item), and the predicate gives no tag unless it is true; a rating of 300
+  characters (cut by `fetch.py`) gives none either. Double quotes in page text become single
+  quotes in the note, so a claim cannot close the note's quotes.
+- Evidence audit (`tests/adversarial/test_board_m5_04_attacks.py`): three attacks succeeded
+  and were fixed. (1) A `reviewRating` given as a list, or a rating name that is a list or an
+  object, was dropped silently: `fetch.py` now notes "ClaimReview rating not read: not a single
+  object of text". (2) The JSON-LD walk stopped at 1000 nodes (and skipped objects nested
+  deeper than 8) without a note: it now notes "JSON-LD read in part: too many or too deeply
+  nested objects". Both notes make `page_claim_reviews_complete` false. (3) Denials the
+  negation list missed ("wasn't", "isnt", "neither ... nor") classified as `false_context`:
+  `data/factcheck-ratings.json` adds them and their kin (en "wasn't", "wasnt", "isnt",
+  "weren't", "aren't", "doesn't", "didn't", "neither", "nor"; fr "ni"; de "weder") to
+  `ambiguous`, which only withholds tags, as the table's "matching" text already says. Curly
+  and other double quotes in page text also become single quotes in the note.
+- The M5-02 tests that pinned "no tag before M5-04" (`tests/test_board_context_sun.py`,
+  `tests/adversarial/test_board_m5_02_attacks.py`) now pin the tag: a hand edit that changes an
+  item's pointer or its claim's value is reported as `GATES_CHANGED` as well as `CONTEXT_RULE`.
 
 ## Outcome
 
+- `CONTEXT_CONTRA` (`irr_common/gates/context.py`, `sun_tags`): recomputed from the record's
+  `claim_values` with `irr_common/sun.py`; the sun item rule now refuses an item without the tag.
+- `FACTCHECK_MATCH` (`irr_common/gates/match.py`, `factcheck_review`) from new additive row fields
+  that `match.py` copies from the review page (`page_claim_reviews`, `page_lead_image_urls`,
+  `page_final_url`, `image_requested_url`, `page_claim_reviews_complete`) and the table hashes in
+  `tools`; 8.2 counts it only for time, place and event claims (`board_rules`).
+- Verdict notes through `board_gates.register_gate_note` and `CheckResult.tag_notes`.
+- Deviations: two fields beyond the spec (`image_requested_url`, `page_claim_reviews_complete`),
+  two new `fetch.py` notes, and negations added to the rating table (see Decisions).
+
 ## Follow-ups
+
+- Verdict notes are plain strings in `report/verdict.json` (`TagNote.text`, `VerdictReport.notes`),
+  not marked `untrusted: true` although `FACTCHECK_MATCH` notes quote page text (cleaned, on one
+  line, quotes made single, cut); decide a marker for notes that carry external text (M6
+  report work).
+- `irr_common/sun.py` states its accuracy for 1950 to 2050; the predicate accepts any year. The
+  2-degree and 10-degree margins should absorb the error inside the photographic era; a check
+  against `astral` for 1840-1950 would settle it (M5-07 or backlog).
+- A false-context rating that also negates something ("This is not from 2025, it is from
+  2021") is now `ambiguous` and gives no tag: M5-07 measures how many real ratings the
+  negation words withhold.
