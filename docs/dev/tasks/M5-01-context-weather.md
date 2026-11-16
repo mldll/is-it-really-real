@@ -1,6 +1,6 @@
 # M5-01: `context.py weather`: historical weather for the claimed time and place
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 4 and 5: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` sections 3 and 5 and
@@ -29,7 +29,7 @@ gate tag. It is the first subcommand of `context.py`; M5-02 adds `sun`.
   receives the item (kind, family, target, direction, pointer), its `GateContext` (the parsed
   cited record, the pointer, the target and the target claim's value) and the item's evaluated
   gate tags, and returns None or a refusal message; `board_evidence` runs it at add time and in `check` after the
-  detector rules, reporting code `CONTEXT_RULE` (new in EVIDENCE-RULES section 9). The weather
+  detector rules (last, once the gate tags are computed; see Decisions), reporting code `CONTEXT_RULE` (new in EVIDENCE-RULES section 9). The weather
   rule: direction `contradicts`, target the record's time or place claim (`claims.time`,
   `claims.place`); anything else is `CONTEXT_RULE`. M5-02 and M5-04 reuse the hook.
 - Recorded responses under `tests/fixtures/http/openmeteo/` (Valencia 2024-10-29, a snowy day, a
@@ -168,6 +168,16 @@ The sun check (M5-02); any weather rule that decides (ADR-0026 section 2); other
 
 ## Outcome
 
+`context.py weather` writes `irr.weather/1` (`context/weather-<sha8>.json`) from the Open-Meteo
+archive for a time claim and a place claim: models in `irr_common/context_model.py`, request
+and parsing in `irr_common/openmeteo.py`. The board declares the schema in
+`irr_common/gates/context.py` (origin `domain:open-meteo.com`, detector family `weather`, no
+predicate) and gained the per-schema item rule (`board_gates.register_item_rule`, code
+`CONTEXT_RULE`). Four answers were recorded live for the tests. EVIDENCE-RULES sections 3, 4, 5,
+9 and 10 (new invariant I18) changed, so the PR waits for the maintainer. Deviations from the
+spec are listed under "Decisions" (the interval's first hour, `interval` in the record, the
+rule also comparing the claim's value, the B-166 name).
+
 ## Follow-ups
 
 - (reviewer) Open-Meteo's `precipitation`, `rain` and `snowfall` are sums of the hour before
@@ -180,4 +190,11 @@ The sun check (M5-02); any weather rule that decides (ADR-0026 section 2); other
   both values needs the other claim in the rule's context, which I9 keeps out of predicates.
 - (reviewer) EVIDENCE-RULES section 7 still describes `CONTEXT_CONTRA` as "weather or
   sun-position"; M5-04 rewrites that row.
+- (evidence-auditor) Three escapes of the item rule in the first commit (a copy without a
+  `.json` suffix, a copy with a BOM, a record nested too deeply) were closed in this task;
+  `tests/adversarial/test_board_m5_01_attacks.py` keeps them and the attacks that held.
+- (evidence-auditor) The family `weather` is bound only on the record: a `detector` item of
+  family `weather` on another file is an ordinary detector item (stated in EVIDENCE-RULES
+  section 5). Decide in M5-04 whether the family should be bound wherever it is used, as the
+  forensic families are.
 - (reviewer) The commercial-use notice for `SKILL.md` (ADR-0026 section 5) belongs to M6-01.

@@ -143,7 +143,8 @@ A `read` item cites one of (ADR-0015 section 2):
   except the board's own schemas and `irr.revsearch/1`, `irr.fetch/1`, `irr.match/1` and
   `irr.firstseen/1` (their strings are URLs the agent chose, engine reports or excerpts of
   pages), and `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1` (statuses, rule names and
-  plugin text, not facts stated by a source; ADR-0021 section 2). A production schema that
+  plugin text, not facts stated by a source; ADR-0021 section 2); `irr.weather/1` is refused
+  as detector-only (section 5). A production schema that
   declares neither an origin nor a resolver cannot be quoted either (B-094, section 5).
 
 Anything else is refused at add time (exit 2) and reported by `check` as `READ_NOT_FETCHED`: a
@@ -179,7 +180,8 @@ value.
   - `domain:<registrable-domain>`: a web page (e.g. `domain:example.com`; subdomains collapse to
     the registrable domain),
   - `account:<platform>/<handle>`: a social media account,
-  - `service:<name>`: an external dataset or API (e.g. `service:open-meteo`),
+  - `service:<name>`: an external dataset or API (e.g. `service:tineye`; the weather record
+    of `context.py` declares `domain:open-meteo.com` instead, below),
   - `agent`: the agent's own observations and inferences.
 - **Derived origins** (ADR-0015 sections 3-4): where the rules fix an item's origin, the board
   derives it, `board.py evidence add` fills it in when `--origin` is left out, and a given origin
@@ -275,8 +277,10 @@ value.
   declares `subject` in the `irr.aigen/1` group, detector families `ai-detector:*` (any name) and
   no `computed` families. The weather record of M5-01 (ADR-0026 section 5): `irr.weather/1`
   declares `domain:open-meteo.com` (the service that computed the values) in its own group,
-  detector family `weather` and no `computed` families, so every weather item of one target
-  and direction counts once, whatever records it cites. An
+  detector family `weather` and no `computed` families, so the items citing weather records
+  count once per target and direction, whatever records and copies they cite (a `detector` item
+  of family `weather` on a file that is not such a record is an ordinary detector item under
+  the same caps; the rule binds the record, not the family name). An
   item of **any kind** citing an envelope of such a schema must carry that origin, so a reading
   of the subject's own measurements cannot pose as an independent source (ADR-0011 decision 6).
 - **Detector-only schemas** (ADR-0021 section 2): a schema that declares detector families and
@@ -714,3 +718,7 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I17** An item of a forensic family supports `H:manipulated` and an item of family
   `ai-detector:*` or `watermark`, or citing `irr.aigen/1`, supports `H:ai_generated`, never
   another target or direction, so none can contradict `H:authentic` or support it (section 4).
+- **I18** An item citing an `irr.weather/1` envelope, under any file name and of any run, is a
+  `detector` item that contradicts the time or place claim the record names; it never
+  supports, never targets a hypothesis or another claim, and never carries a gate tag
+  (section 4, ADR-0026 section 3).

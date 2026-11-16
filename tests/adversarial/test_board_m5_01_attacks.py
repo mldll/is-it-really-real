@@ -286,6 +286,7 @@ def test_a_record_of_another_run_is_held_to_the_rule(
     run: RunDir, tmp_path: Path, capsys: Any
 ) -> None:
     """Holds. Section 4: the rule runs on envelopes of any run."""
+    (tmp_path / "other").mkdir()
     other = make_run(tmp_path / "other", capsys, name="20260101T000000Z-0000000b")
     assert weather_cli(other, capsys, "--offline")[0] == 0
     target = run.path / "notes" / "other-run.json"
@@ -335,7 +336,7 @@ def test_a_weather_item_moves_a_verdict_no_further_than_any_detector_item(
     strength 3 with the same origin gives; it is neither a gate item nor a second origin."""
     register_gate(TEST_SCHEMA, earlier_copy)
     write_test_output(run, "out/a.json", {})
-    add(run, file="out/a.json", kind="computed", family="match", origin="domain:a.example",
+    add(run, file="out/a.json", kind="computed", family="match", origin="domain:example.org",
         strength=gate_strength)  # fmt: skip
     note = run.path / "notes" / "shot.png"
     note.parent.mkdir()
@@ -375,7 +376,7 @@ def test_an_item_rule_does_not_hide_a_predicate_error(run: RunDir) -> None:
     register_gate(TEST_SCHEMA, failing)
     register_item_rule(TEST_SCHEMA, rule)
     write_test_output(run, "out/a.json", {})
-    item = add(run, file="out/a.json", kind="computed", family="match", origin="domain:a.example",
+    item = add(run, file="out/a.json", kind="computed", family="match", origin="domain:example.org",
                strength=20.0)  # fmt: skip
     assert item.predicate_error_at_add
     assert seen == [frozenset()]
