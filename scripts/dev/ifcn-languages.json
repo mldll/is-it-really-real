@@ -1,0 +1,359 @@
+{
+  "schema": "irr.ifcn-languages/1",
+  "source": "the language table in the script of https://ifcncodeofprinciples.poynter.org/signatories (ids and English names, read 2026-11-16); ISO 639 codes added by the project",
+  "note": "only the ids listed here are known; refresh_factcheckers.py stops at an id of a listed publisher that is missing, so a code is never guessed",
+  "languages": {
+    "3": {
+      "code": "af",
+      "name": "Afrikaans"
+    },
+    "5": {
+      "code": "sq",
+      "name": "Albanian"
+    },
+    "6": {
+      "code": "am",
+      "name": "Amharic"
+    },
+    "7": {
+      "code": "ar",
+      "name": "Arabic"
+    },
+    "9": {
+      "code": "hy",
+      "name": "Armenian"
+    },
+    "10": {
+      "code": "as",
+      "name": "Assamese"
+    },
+    "14": {
+      "code": "az",
+      "name": "Azerbaijani"
+    },
+    "16": {
+      "code": "bn",
+      "name": "Bangla"
+    },
+    "18": {
+      "code": "eu",
+      "name": "Basque"
+    },
+    "19": {
+      "code": "be",
+      "name": "Belarusian"
+    },
+    "21": {
+      "code": "bs",
+      "name": "Bosnian"
+    },
+    "23": {
+      "code": "bg",
+      "name": "Bulgarian"
+    },
+    "24": {
+      "code": "my",
+      "name": "Burmese"
+    },
+    "25": {
+      "code": "ca",
+      "name": "Catalan"
+    },
+    "28": {
+      "code": "zh",
+      "name": "Chinese"
+    },
+    "34": {
+      "code": "hr",
+      "name": "Croatian"
+    },
+    "35": {
+      "code": "cs",
+      "name": "Czech"
+    },
+    "36": {
+      "code": "da",
+      "name": "Danish"
+    },
+    "38": {
+      "code": "nl",
+      "name": "Dutch"
+    },
+    "40": {
+      "code": "en",
+      "name": "English"
+    },
+    "42": {
+      "code": "et",
+      "name": "Estonian"
+    },
+    "46": {
+      "code": "fi",
+      "name": "Finnish"
+    },
+    "47": {
+      "code": "fr",
+      "name": "French"
+    },
+    "49": {
+      "code": "gl",
+      "name": "Galician"
+    },
+    "51": {
+      "code": "ka",
+      "name": "Georgian"
+    },
+    "52": {
+      "code": "de",
+      "name": "German"
+    },
+    "53": {
+      "code": "el",
+      "name": "Greek"
+    },
+    "55": {
+      "code": "gu",
+      "name": "Gujarati"
+    },
+    "57": {
+      "code": "ha",
+      "name": "Hausa"
+    },
+    "58": {
+      "code": "he",
+      "name": "Hebrew"
+    },
+    "60": {
+      "code": "hi",
+      "name": "Hindi"
+    },
+    "62": {
+      "code": "hu",
+      "name": "Hungarian"
+    },
+    "63": {
+      "code": "is",
+      "name": "Icelandic"
+    },
+    "65": {
+      "code": "ig",
+      "name": "Igbo"
+    },
+    "66": {
+      "code": "id",
+      "name": "Indonesian"
+    },
+    "71": {
+      "code": "ga",
+      "name": "Irish"
+    },
+    "72": {
+      "code": "it",
+      "name": "Italian"
+    },
+    "73": {
+      "code": "ja",
+      "name": "Japanese"
+    },
+    "76": {
+      "code": "kn",
+      "name": "Kannada"
+    },
+    "79": {
+      "code": "kk",
+      "name": "Kazakh"
+    },
+    "80": {
+      "code": "km",
+      "name": "Khmer"
+    },
+    "85": {
+      "code": "ko",
+      "name": "Korean"
+    },
+    "87": {
+      "code": "ku",
+      "name": "Kurdish"
+    },
+    "88": {
+      "code": "ky",
+      "name": "Kyrgyz"
+    },
+    "89": {
+      "code": "lo",
+      "name": "Lao"
+    },
+    "91": {
+      "code": "lv",
+      "name": "Latvian"
+    },
+    "94": {
+      "code": "lt",
+      "name": "Lithuanian"
+    },
+    "96": {
+      "code": "lb",
+      "name": "Luxembourgish"
+    },
+    "97": {
+      "code": "mk",
+      "name": "Macedonian"
+    },
+    "99": {
+      "code": "ms",
+      "name": "Malay"
+    },
+    "100": {
+      "code": "ml",
+      "name": "Malayalam"
+    },
+    "101": {
+      "code": "mt",
+      "name": "Maltese"
+    },
+    "104": {
+      "code": "mr",
+      "name": "Marathi"
+    },
+    "106": {
+      "code": "mn",
+      "name": "Mongolian"
+    },
+    "110": {
+      "code": "ne",
+      "name": "Nepali"
+    },
+    "113": {
+      "code": "no",
+      "name": "Norwegian"
+    },
+    "118": {
+      "code": "or",
+      "name": "Odia"
+    },
+    "123": {
+      "code": "ps",
+      "name": "Pashto"
+    },
+    "124": {
+      "code": "fa",
+      "name": "Persian"
+    },
+    "125": {
+      "code": "pl",
+      "name": "Polish"
+    },
+    "126": {
+      "code": "pt",
+      "name": "Portuguese"
+    },
+    "127": {
+      "code": "pa",
+      "name": "Punjabi"
+    },
+    "129": {
+      "code": "ro",
+      "name": "Romanian"
+    },
+    "132": {
+      "code": "ru",
+      "name": "Russian"
+    },
+    "138": {
+      "code": "sr",
+      "name": "Serbian"
+    },
+    "139": {
+      "code": "sh",
+      "name": "Serbo-Croatian"
+    },
+    "143": {
+      "code": "si",
+      "name": "Sinhala"
+    },
+    "144": {
+      "code": "sk",
+      "name": "Slovak"
+    },
+    "145": {
+      "code": "sl",
+      "name": "Slovenian"
+    },
+    "146": {
+      "code": "so",
+      "name": "Somali"
+    },
+    "149": {
+      "code": "es",
+      "name": "Spanish"
+    },
+    "151": {
+      "code": "sw",
+      "name": "Swahili"
+    },
+    "153": {
+      "code": "sv",
+      "name": "Swedish"
+    },
+    "154": {
+      "code": "tl",
+      "name": "Tagalog"
+    },
+    "156": {
+      "code": "tg",
+      "name": "Tajik"
+    },
+    "157": {
+      "code": "ta",
+      "name": "Tamil"
+    },
+    "159": {
+      "code": "te",
+      "name": "Telugu"
+    },
+    "160": {
+      "code": "th",
+      "name": "Thai"
+    },
+    "166": {
+      "code": "tr",
+      "name": "Turkish"
+    },
+    "169": {
+      "code": "uk",
+      "name": "Ukrainian"
+    },
+    "170": {
+      "code": "ur",
+      "name": "Urdu"
+    },
+    "172": {
+      "code": "uz",
+      "name": "Uzbek"
+    },
+    "174": {
+      "code": "vi",
+      "name": "Vietnamese"
+    },
+    "177": {
+      "code": "cy",
+      "name": "Welsh"
+    },
+    "180": {
+      "code": "xh",
+      "name": "Xhosa"
+    },
+    "182": {
+      "code": "yo",
+      "name": "Yoruba"
+    },
+    "184": {
+      "code": "zu",
+      "name": "Zulu"
+    },
+    "185": {
+      "code": "fil",
+      "name": "Filipino"
+    }
+  }
+}

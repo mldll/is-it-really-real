@@ -1,0 +1,530 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "httpcore>=1.0",
+#     "httpx>=0.27",
+#     "numpy>=1.26",
+#     "pillow>=10.3",
+#     "pydantic>=2.7",
+#     "tldextract==5.4.0",
+# ]
+# ///
+"""Find existing fact-checks of a claim or of a picture already found online (M5-03; ADR-0026
+section 7).
+
+`links` needs no key and opens no network connection: it prints and records the Google Fact
+Check Explorer link for a query (by default the first 12 words of the subject's claimed
+context) and one `site:` web search link per listed fact-checker of
+`data/factcheck-sites.json` (those publishing in `--language`, when given), for a person or an
+agent with its own browser to open.
+
+`api` asks Google's Fact Check Tools API (the ClaimReview index) with the key in
+`IRR_FACTCHECK_API_KEY`: by text (`--query`), or by the public URL of a copy of the picture
+that this run already found and matched (`--image-url`). It sends the text or that URL, the
+language and paging; never the subject file, and never a URL that could be a private link to
+it (exit 4).
+
+Meaning: a record is discovery only. A link is a place to look. A review row is what the index
+holds, and any site owner can publish such markup: it is not evidence that a fact-check
+exists, that it is about this picture, or that its rating is right. Fetch the review pages
+(`fetch.py --candidates <record>`) and compare their pictures (`match.py`): a review counts
+only when its page shows the picture (ADR-0026). A record gives no gate tag and cannot be
+quoted; no result says no fact-check exists.
+
+Example:
+    uv run scripts/factcheck.py links --run irr-runs/20260101T000000Z-1a2b3c4d --language es
+    uv run scripts/factcheck.py api --run irr-runs/20260101T000000Z-1a2b3c4d \\
+        --query "flooded speedway photo"        # key in IRR_FACTCHECK_API_KEY
+"""
+
+import argparse
+import json
+import os
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
+
+import irr_common
+from irr_common import envelope
+from irr_common.board_store import load_board
+from irr_common.cli import (
+    BadInputError,
+    ExitCode,
+    IrrError,
+    RefusedError,
+    UnavailableError,
+    add_run_arguments,
+    print_summary,
+    run_main,
+)
+from irr_common.envelope import Envelope, InputRef, NetworkLog, UntrustedText, read_envelope
+from irr_common.factcheck_model import (
+    LANGUAGE_RE,
+    MAX_REVIEWS,
+    QUERY_CHARS,
+    SHORT_CHARS,
+    TEXT_CHARS,
+    FactcheckLink,
+    FactcheckResult,
+    Review,
+)
+from irr_common.factcheck_rules import factcheckers_sha256, load_sites, publisher_for
+from irr_common.hashing import sha256_bytes, sha256_file
+from irr_common.match_model import NEAR_DUP_CLASSES, MatchResult
+from irr_common.outputs import latest_records, recorded_output
+from irr_common.revsearch_common import normalise_url
+from irr_common.rundir import RunDir
+from irr_common.untrusted import bounded_text, strip_invisible
+
+if TYPE_CHECKING:  # links loads no HTTP client (only `api` imports it)
+    from irr_common.engines.factchecktools import ReviewRow
+    from irr_common.http import HttpClient
+
+SCHEMA = "irr.factcheck/1"
+TOOL = "factcheck"
+MATCH_SCHEMA = "irr.match/1"
+KEY_ENV = "IRR_FACTCHECK_API_KEY"
+DEFAULT_OUT = "factcheck/factcheck-{sha8}.json"
+EXPLORER_URL = "https://toolbox.google.com/factcheck/explorer/search/{query}"
+SITE_SEARCH_URL = "https://www.bing.com/search?q={query}"
+CONTEXT_WORDS = 12
+DEFAULT_LIMIT = 20
+MAX_LIMIT = MAX_REVIEWS
+MAX_AGE_DAYS = 36500
+SUMMARY_SITE_LINKS = 18
+SUMMARY_REVIEWS = 10
+PUBLIC_BASES = ("engine", "listed")  # ADR-0026 section 7: the picture URLs `api` may send
+NEXT_STEP = (
+    "Fetch the review pages (fetch.py --candidates <this file>) and compare their pictures\n"
+    "(match.py): a review counts only when its page shows the picture (ADR-0026)."
+)
+_LANGUAGE = re.compile(LANGUAGE_RE.removeprefix("^").removesuffix("$"))
+
+
+# --- Cleaning ------------------------------------------------------------------------------
+
+
+def clean_text(value: str | None, max_chars: int) -> UntrustedText | None:
+    """External text for the record: invisible characters removed, whitespace collapsed, cut
+    to `max_chars`; None when nothing is left. It stays untrusted data."""
+    if not value:
+        return None
+    text = " ".join(strip_invisible(value, multiline=True).split())
+    return bounded_text(text, max_chars).text if text else None
+
+
+def clean_query(value: str) -> str:
+    """A query as it is searched and recorded (cleaned as `clean_text`, at most QUERY_CHARS).
+    Raises BadInputError (exit 2) when nothing is left."""
+    cleaned = clean_text(value, QUERY_CHARS)
+    if cleaned is None:
+        raise BadInputError("the query is empty")
+    return cleaned.text
+
+
+def context_query(run: RunDir) -> str:
+    """The first CONTEXT_WORDS words of the subject's claimed context (untrusted text,
+    cleaned). Raises BadInputError (exit 2) when the board has no claimed context."""
+    context = load_board(run).subject.claimed_context.text
+    words = " ".join(strip_invisible(context, multiline=True).split()).split(" ")
+    query = " ".join(words[:CONTEXT_WORDS]).strip()
+    if not query:
+        raise BadInputError(
+            "the board has no claimed context to search for", hint="give the text with --query"
+        )
+    return clean_query(query)
+
+
+def check_language(language: str | None) -> str | None:
+    if language is not None and not _LANGUAGE.fullmatch(language):
+        raise BadInputError(f"--language must be a language code such as en or pt-BR: {language!r}")
+    return language
+
+
+def api_time(raw: str | None) -> str | None:
+    """An API timestamp as RFC 3339 UTC (seconds), or None when it does not parse with a zone."""
+    if not raw:
+        return None
+    try:
+        value = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    if value.tzinfo is None:
+        return None
+    try:
+        return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (OverflowError, ValueError):
+        return None
+
+
+# --- links -----------------------------------------------------------------------------------
+
+
+def search_links(query: str, language: str | None) -> list[FactcheckLink]:
+    """The Explorer link for `query`, then one `site:` search link per entry of
+    `data/factcheck-sites.json` whose languages include `language`'s primary subtag (every
+    entry without a language), in file order."""
+    explorer = EXPLORER_URL.format(query=quote(query, safe=""))
+    if language is not None:
+        explorer += f";hl={quote(language, safe='')}"
+    links = [FactcheckLink(kind="explorer", publisher=None, domain=None, url=explorer)]
+    primary = language.split("-", 1)[0].lower() if language else None
+    for name, domain, languages in load_sites():
+        if primary is not None and primary not in languages:
+            continue
+        url = SITE_SEARCH_URL.format(query=quote(f"site:{domain} {query}", safe=""))
+        links.append(FactcheckLink(kind="site", publisher=name, domain=domain, url=url))
+    return links
+
+
+def write_links(
+    run: RunDir, *, query: str | None, language: str | None, out: str | None
+) -> tuple[Envelope[FactcheckResult], Path]:
+    """Build the search links and write the record. No network, no key."""
+    language = check_language(language)
+    text = clean_query(query) if query is not None else context_query(run)
+    request = {"command": "links", "query": text, "language": language}
+    result = FactcheckResult(
+        mode="links",
+        query=UntrustedText(text=text),
+        image_url=None,
+        language=language,
+        links=search_links(text, language),
+        reviews=[],
+        tools={"factcheckers_sha256": factcheckers_sha256()},
+    )
+    params: dict[str, Any] = {**request, "from_context": query is None}
+    return _write(run, out, request, [], params, [], result, NetworkLog())
+
+
+# --- api -------------------------------------------------------------------------------------
+
+
+def public_image_url(run: RunDir, raw: str) -> tuple[str, InputRef]:
+    """The URL to send for `--image-url`, and the match record that makes it public.
+
+    Allowed (ADR-0026 section 7): the image URL (requested or final) of a row of a recorded
+    `irr.match/1` output of this run whose class is a `NEAR_DUP` class, that is not near a
+    limit, and whose picture an engine found or a fetched page lists (`page_origin_basis`
+    `engine` or `listed`). Anything else raises RefusedError (exit 4): a URL typed by hand, an
+    imported candidate's own URL, a `fetch.py --url` item or the subject's path could be a
+    private or signed link to the subject itself, which only `revsearch.py --allow-upload` may
+    send.
+    """
+    refusal = RefusedError(
+        "refusing to send this --image-url: it is not the picture URL of a near-duplicate row "
+        "of a recorded match output of this run that an engine found or a fetched page lists",
+        hint="such a URL could be a private link to the subject; search by text with --query, "
+        "or run revsearch.py, fetch.py and match.py first and pass a matched copy's image URL",
+    )
+    target = normalise_url(raw)
+    if target is None:
+        raise refusal
+    for rel, record in sorted(latest_records(run).items()):
+        if record.schema_ != MATCH_SCHEMA:
+            continue
+        try:
+            path = run.resolve_inside(rel)
+            if not path.is_file():
+                continue
+            sha = sha256_file(path)
+            if recorded_output(run, rel, sha, MATCH_SCHEMA) is None:
+                continue
+            doc = read_envelope(path, MatchResult)
+        except (IrrError, OSError):
+            continue
+        if doc.run_id != run.run_id:
+            continue
+        for row in doc.result.candidates:
+            if (
+                row.cls not in NEAR_DUP_CLASSES
+                or row.near_threshold
+                or row.page_origin_basis not in PUBLIC_BASES
+            ):
+                continue
+            urls = {normalise_url(url) for url in (row.image_url, row.image_final_url) if url}
+            if target in urls:
+                return target, InputRef(path=rel, sha256=sha)
+    raise refusal
+
+
+def reviews_from_rows(rows: "list[ReviewRow]", limit: int) -> tuple[list[Review], list[str]]:
+    """The API's rows as `Review`s, in order: texts cleaned and cut, dates parsed, the review
+    URL normalised (a row without a usable URL is skipped with a warning)."""
+    reviews: list[Review] = []
+    warnings: list[str] = []
+    for number, row in enumerate(rows, start=1):
+        url = normalise_url(row.url) if row.url else None
+        if url is None:
+            warnings.append(f"result {number}: no usable review URL; skipped")
+            continue
+        if len(reviews) == limit:
+            break
+        listed = publisher_for(url)
+        language = row.language if row.language and _LANGUAGE.fullmatch(row.language) else None
+        reviews.append(
+            Review(
+                id=f"K{len(reviews) + 1}",
+                claim_text=clean_text(row.claim_text, TEXT_CHARS),
+                claimant=clean_text(row.claimant, SHORT_CHARS),
+                claim_date=api_time(row.claim_date),
+                publisher_name=clean_text(row.publisher_name, SHORT_CHARS),
+                publisher_site=clean_text(row.publisher_site, SHORT_CHARS),
+                url=url,
+                title=clean_text(row.title, TEXT_CHARS),
+                textual_rating=clean_text(row.textual_rating, SHORT_CHARS),
+                review_date=api_time(row.review_date),
+                language=language,
+                listed_publisher=listed.name if listed is not None else None,
+            )
+        )
+    return reviews, warnings
+
+
+def api_search(
+    run: RunDir,
+    *,
+    query: str | None,
+    image_url: str | None,
+    language: str | None,
+    max_age_days: int | None,
+    limit: int,
+    out: str | None,
+    client: "HttpClient | None" = None,
+    offline: bool = False,
+) -> tuple[Envelope[FactcheckResult], Path]:
+    """Ask the Fact Check Tools API (see the module docstring). Exit 2 for bad arguments, 4
+    for an `--image-url` the policy refuses (before the key is read or anything is sent), 3
+    without the key, for a refused key, an unreachable service or an offline miss."""
+    language = check_language(language)
+    if (query is None) == (image_url is None):
+        raise BadInputError("give exactly one of --query and --image-url")
+    if not 1 <= limit <= MAX_LIMIT:
+        raise BadInputError(f"--limit must be between 1 and {MAX_LIMIT}")
+    if max_age_days is not None:
+        if image_url is not None:
+            raise BadInputError("--max-age-days applies to --query only (not to --image-url)")
+        if not 1 <= max_age_days <= MAX_AGE_DAYS:
+            raise BadInputError(f"--max-age-days must be between 1 and {MAX_AGE_DAYS}")
+    inputs: list[InputRef] = []
+    text: str | None = None
+    if image_url is not None:
+        image_url, match_ref = public_image_url(run, image_url)
+        inputs.append(match_ref)
+    else:
+        text = clean_query(query or "")
+    key = os.environ.get(KEY_ENV, "").strip()
+    if not key:
+        raise UnavailableError(
+            f"no API key: set {KEY_ENV} in the environment",
+            hint="the key is read from the environment only; without one, use "
+            "`factcheck.py links` (search links, no key, no network)",
+        )
+    request = {
+        "command": "api",
+        "query": text,
+        "image_url": image_url,
+        "language": language,
+        "max_age_days": max_age_days,
+        "limit": limit,
+    }
+    out_path = _out_path(run, out, request)
+    from irr_common import http
+    from irr_common.engines import factchecktools
+
+    own = client is None
+    client = client or http.HttpClient(run.path.parent / ".irr-cache", offline=offline or None)
+    try:
+        rows = factchecktools.search(
+            client,
+            key,
+            query=text,
+            image_url=image_url,
+            language=language,
+            max_age_days=max_age_days,
+            limit=limit,
+        )
+    finally:
+        log = client.log
+        if own:
+            client.close()
+    reviews, warnings = reviews_from_rows(rows, limit)
+    result = FactcheckResult(
+        mode="api",
+        query=UntrustedText(text=text) if text is not None else None,
+        image_url=image_url,
+        language=language,
+        links=[],
+        reviews=reviews,
+        tools={"factcheckers_sha256": factcheckers_sha256()},
+    )
+    params: dict[str, Any] = {**request, "offline": client.offline}
+    return _write(run, out, request, inputs, params, warnings, result, log, out_path=out_path)
+
+
+def _out_path(run: RunDir, out: str | None, request: dict[str, Any]) -> Path:
+    """`--out`, else `factcheck/factcheck-<sha8>.json` by the request (which never holds the
+    key)."""
+    canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    sha8 = sha256_bytes(canonical.encode("utf-8"))[:8]
+    return run.output_path(out or DEFAULT_OUT.format(sha8=sha8))
+
+
+def _write(
+    run: RunDir,
+    out: str | None,
+    request: dict[str, Any],
+    inputs: list[InputRef],
+    params: dict[str, Any],
+    warnings: list[str],
+    result: FactcheckResult,
+    network: NetworkLog,
+    *,
+    out_path: Path | None = None,
+) -> tuple[Envelope[FactcheckResult], Path]:
+    path = out_path or _out_path(run, out, request)
+    doc = Envelope[FactcheckResult](
+        schema_=SCHEMA,
+        tool=TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=inputs,
+        params=params,
+        warnings=warnings,
+        result=result,
+        network=network,
+    )
+    run.write_output(path, doc)
+    return doc, path
+
+
+# --- CLI -------------------------------------------------------------------------------------
+
+
+def summary_lines(doc: Envelope[FactcheckResult]) -> list[str]:
+    result = doc.result
+    lines: list[str] = []
+    if result.query is not None:
+        lines.append(f"query (untrusted text): {result.query.text}")
+    if result.image_url is not None:
+        lines.append(f"picture URL sent: {result.image_url}")
+    if result.mode == "links":
+        sites = [link for link in result.links if link.kind == "site"]
+        lines += [
+            f"Fact Check Explorer: {link.url}" for link in result.links if link.kind != "site"
+        ]
+        lines += [f"{link.publisher}: {link.url}" for link in sites[:SUMMARY_SITE_LINKS]]
+        if len(sites) > SUMMARY_SITE_LINKS:
+            more = len(sites) - SUMMARY_SITE_LINKS
+            lines.append(f"... {more} more site links in the record (narrow with --language)")
+        lines.append("note: links are places to look, not findings; nothing was sent or fetched")
+        return lines
+    lines.append(f"reviews reported: {len(result.reviews)} (leads from the index, untrusted)")
+    for review in result.reviews[:SUMMARY_REVIEWS]:
+        publisher = review.listed_publisher or (
+            f"{review.publisher_name.text} (not listed)" if review.publisher_name else "unknown"
+        )
+        rating = review.textual_rating.text if review.textual_rating else "-"
+        date = (review.review_date or "-")[:10]
+        lines.append(f"{review.id} {publisher} | {rating[:60]} | {date} | {review.url}")
+    if len(result.reviews) > SUMMARY_REVIEWS:
+        lines.append(f"... {len(result.reviews) - SUMMARY_REVIEWS} more reviews in the record")
+    lines += doc.warnings[:2]
+    lines.append(NEXT_STEP)
+    return lines
+
+
+def build_parser() -> argparse.ArgumentParser:
+    meaning = (
+        "A record is discovery only: a link is a place to look, and a review row is what "
+        "Google's ClaimReview index holds (any site owner can publish such markup). Neither is "
+        "evidence that a fact-check exists, that it is about this picture, or that its rating is "
+        "right, and no result does not mean no fact-check exists. A record gives no gate tag and "
+        "cannot be quoted: fetch the review pages (fetch.py --candidates <record>) and compare "
+        "their pictures (match.py); a review counts only when its page shows the picture."
+    )
+    parser = argparse.ArgumentParser(
+        prog="factcheck.py",
+        description=(
+            "Find existing fact-checks. `links` prints search links (the Fact Check Explorer "
+            "and site: searches of listed fact-checkers) without any key or network; `api` asks "
+            "Google's Fact Check Tools API with a key from the environment (see `factcheck.py "
+            "api --help`)."
+        ),
+        epilog=meaning,
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    links = commands.add_parser(
+        "links",
+        help="print and record search links (no key, no network)",
+        description=(
+            "Print and record the Google Fact Check Explorer link for the query and one site: "
+            "web search link per listed fact-checker of data/factcheck-sites.json. The query "
+            "defaults to the first 12 words of the subject's claimed context. Sends nothing "
+            "and opens no network connection."
+        ),
+        epilog=meaning + " Exit codes: 2 bad arguments or an empty query; 4 an --out path "
+        "outside the rules.",
+    )
+    api = commands.add_parser(
+        "api",
+        help="ask the Fact Check Tools API (key in IRR_FACTCHECK_API_KEY)",
+        description=(
+            "Ask Google's Fact Check Tools API (claims:search by --query, claims:imageSearch "
+            "by --image-url). The key is read from IRR_FACTCHECK_API_KEY only, sent in a "
+            "request header and never stored; the value `proxy` sends no key header (a cloud "
+            "environment's network secret adds it). What is sent: the query text or the "
+            "picture URL, the language, the age limit and paging; never the subject file. "
+            "--image-url must be the image URL of a near-duplicate row of a recorded match "
+            "output of this run that an engine found or a fetched page lists; any other URL "
+            "could be a private link to the subject and is refused (exit 4)."
+        ),
+        epilog=meaning + " Exit codes: 2 bad arguments; 3 no key, a refused key (HTTP 403, or "
+        "400 API_KEY_INVALID), a service that cannot be reached (also after retries on 429), an "
+        "offline miss; 4 an --image-url the policy refuses (nothing is sent), an --out path "
+        "outside the rules.",
+    )
+    for sub in (links, api):
+        add_run_arguments(sub, out_default=None)
+        sub.add_argument("--language", metavar="CODE", help="language code, e.g. en, es, pt-BR")
+    links.add_argument("--query", metavar="TEXT", help="search text (default: claimed context)")
+    source = api.add_mutually_exclusive_group(required=True)
+    source.add_argument("--query", metavar="TEXT", help="search the index by text")
+    source.add_argument(
+        "--image-url", metavar="URL", help="search by a matched copy's public image URL"
+    )
+    api.add_argument(
+        "--max-age-days", type=int, metavar="N", help="--query: reviews of the last N days only"
+    )
+    api.add_argument(
+        "--limit", type=int, default=DEFAULT_LIMIT, help=f"reviews kept (1-{MAX_LIMIT})"
+    )
+    api.add_argument("--offline", action="store_true", help="recorded or cached answers only")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    run = RunDir.open(args.run)
+    if args.command == "links":
+        doc, path = write_links(run, query=args.query, language=args.language, out=args.out)
+    else:
+        doc, path = api_search(
+            run,
+            query=args.query,
+            image_url=args.image_url,
+            language=args.language,
+            max_age_days=args.max_age_days,
+            limit=args.limit,
+            out=args.out,
+            offline=args.offline,
+        )
+    print_summary(summary_lines(doc), path)
+    return int(ExitCode.OK)
+
+
+if __name__ == "__main__":
+    run_main(main)

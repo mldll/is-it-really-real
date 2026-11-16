@@ -1,0 +1,1849 @@
+{
+  "schema": "irr.factcheckers/1",
+  "version": 1,
+  "source": "IFCN Code of Principles signatories, https://ifcncodeofprinciples.poynter.org/signatories (data from the API its page loads); organisation name, status, website domain and languages only, no personal names; review domains from scripts/dev/factchecker-review-domains.json",
+  "retrieved": "2026-11-16",
+  "statuses": [
+    "Verified Signatory",
+    "In Renewal"
+  ],
+  "counts": {
+    "Expired Signatory": 43,
+    "In Renewal": 52,
+    "Verified Signatory": 131
+  },
+  "publishers": [
+    {
+      "name": "20 Minutes Fake off",
+      "status": "In Renewal",
+      "domains": [
+        "20minutes.fr"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "211 Check",
+      "status": "In Renewal",
+      "domains": [
+        "211check.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "A/s \"Delfi\"",
+      "status": "In Renewal",
+      "domains": [
+        "delfi.lv"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "AAP FactCheck",
+      "status": "Verified Signatory",
+      "domains": [
+        "aap.com.au"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "ABS-CBN Fact Check",
+      "status": "In Renewal",
+      "domains": [
+        "abs-cbn.com"
+      ],
+      "languages": [
+        "fil"
+      ]
+    },
+    {
+      "name": "Action for Democratic Society (ADS) hibrid.info",
+      "status": "Verified Signatory",
+      "domains": [
+        "hibrid.info"
+      ],
+      "languages": [
+        "sq"
+      ]
+    },
+    {
+      "name": "AFP Fact Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "afp.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Africa Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "africacheck.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Agencia Ocote",
+      "status": "In Renewal",
+      "domains": [
+        "agenciaocote.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Agência Lupa",
+      "status": "In Renewal",
+      "domains": [
+        "lupa.news"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "AkhbarMeter",
+      "status": "In Renewal",
+      "domains": [
+        "akhbarmeter.org"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "Animal Político - El Sabueso",
+      "status": "Verified Signatory",
+      "domains": [
+        "grupoanimal.mx"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Annie Lab",
+      "status": "In Renewal",
+      "domains": [
+        "annielab.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Annir",
+      "status": "Verified Signatory",
+      "domains": [
+        "annir.ly"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "ANSA Verified",
+      "status": "In Renewal",
+      "domains": [
+        "ansa.it"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Aos Fatos",
+      "status": "Verified Signatory",
+      "domains": [
+        "aosfatos.org"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "AP Fact Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "ap.org",
+        "apnews.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "APA-Faktencheck",
+      "status": "In Renewal",
+      "domains": [
+        "apa.at"
+      ],
+      "languages": [
+        "de"
+      ]
+    },
+    {
+      "name": "ARIJ",
+      "status": "Verified Signatory",
+      "domains": [
+        "arij.net"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "BALOBAKI CHECK",
+      "status": "In Renewal",
+      "domains": [
+        "balobakicheck.com"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "Bayerischer Rundfunk - BR24 #Faktenfuchs",
+      "status": "In Renewal",
+      "domains": [
+        "br.de"
+      ],
+      "languages": [
+        "de"
+      ]
+    },
+    {
+      "name": "Beam Reports",
+      "status": "In Renewal",
+      "domains": [
+        "beamreports.com"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "Belarusian Investigative Center",
+      "status": "Verified Signatory",
+      "domains": [
+        "investigatebel.org"
+      ],
+      "languages": [
+        "be"
+      ]
+    },
+    {
+      "name": "BNCHECK",
+      "status": "In Renewal",
+      "domains": [
+        "businessnews.com.tn"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "Bolivia Verifica",
+      "status": "In Renewal",
+      "domains": [
+        "boliviaverifica.bo"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "BOOM",
+      "status": "Verified Signatory",
+      "domains": [
+        "boomlive.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "CableCheck",
+      "status": "In Renewal",
+      "domains": [
+        "thecable.ng"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Cazadores de Fake News",
+      "status": "Verified Signatory",
+      "domains": [
+        "cazadoresdefakenews.info"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Cek Fakta - Liputan 6",
+      "status": "Verified Signatory",
+      "domains": [
+        "liputan6.com"
+      ],
+      "languages": [
+        "id"
+      ]
+    },
+    {
+      "name": "Chequeado",
+      "status": "Verified Signatory",
+      "domains": [
+        "chequeado.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "CivilNet",
+      "status": "Verified Signatory",
+      "domains": [
+        "civilnet.am"
+      ],
+      "languages": [
+        "hy"
+      ]
+    },
+    {
+      "name": "Colombiacheck",
+      "status": "In Renewal",
+      "domains": [
+        "colombiacheck.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "CORRECTIV",
+      "status": "Verified Signatory",
+      "domains": [
+        "correctiv.org"
+      ],
+      "languages": [
+        "de"
+      ]
+    },
+    {
+      "name": "Cotejo.Info",
+      "status": "Verified Signatory",
+      "domains": [
+        "cotejo.info"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Danbi Fact Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "danbinews.com"
+      ],
+      "languages": [
+        "ko"
+      ]
+    },
+    {
+      "name": "DataCheckOrg",
+      "status": "In Renewal",
+      "domains": [
+        "data-check.org"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "Delfi Faktikontroll",
+      "status": "Verified Signatory",
+      "domains": [
+        "delfi.ee"
+      ],
+      "languages": [
+        "et"
+      ]
+    },
+    {
+      "name": "DELFI Melo Detektorius",
+      "status": "Verified Signatory",
+      "domains": [
+        "delfi.lt"
+      ],
+      "languages": [
+        "lt"
+      ]
+    },
+    {
+      "name": "Demagog Association",
+      "status": "Verified Signatory",
+      "domains": [
+        "demagog.org.pl"
+      ],
+      "languages": [
+        "pl"
+      ]
+    },
+    {
+      "name": "Demagog.cz",
+      "status": "Verified Signatory",
+      "domains": [
+        "demagog.cz"
+      ],
+      "languages": [
+        "cs"
+      ]
+    },
+    {
+      "name": "Demagog.sk",
+      "status": "In Renewal",
+      "domains": [
+        "demagog.sk"
+      ],
+      "languages": [
+        "sk"
+      ]
+    },
+    {
+      "name": "Deutsche Welle",
+      "status": "Verified Signatory",
+      "domains": [
+        "dw.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Digiteye",
+      "status": "Verified Signatory",
+      "domains": [
+        "digiteye.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Doble Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "doblecheck.cr"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Doğrula",
+      "status": "Verified Signatory",
+      "domains": [
+        "dogrula.org"
+      ],
+      "languages": [
+        "tr"
+      ]
+    },
+    {
+      "name": "Doğruluk Payı",
+      "status": "Verified Signatory",
+      "domains": [
+        "dogrulukpayi.com"
+      ],
+      "languages": [
+        "tr"
+      ]
+    },
+    {
+      "name": "dpa Deutsche Presse-Agentur GmbH",
+      "status": "Verified Signatory",
+      "domains": [
+        "dpa-factchecking.com"
+      ],
+      "languages": [
+        "de"
+      ]
+    },
+    {
+      "name": "DUBAWA",
+      "status": "In Renewal",
+      "domains": [
+        "dubawa.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Détecteur de rumeurs",
+      "status": "In Renewal",
+      "domains": [
+        "sciencepresse.qc.ca"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "Ecuador Chequea",
+      "status": "Verified Signatory",
+      "domains": [
+        "ecuadorchequea.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "EFE Verifica",
+      "status": "Verified Signatory",
+      "domains": [
+        "efe.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Efecto Cocuyo (Cocuyo Chequea)",
+      "status": "Verified Signatory",
+      "domains": [
+        "efectococuyo.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "El Detector / Univision Noticias",
+      "status": "Verified Signatory",
+      "domains": [
+        "univision.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Eleza Fact",
+      "status": "In Renewal",
+      "domains": [
+        "elezafact.cd"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "Ellinika Hoaxes (Greek Hoaxes)",
+      "status": "Verified Signatory",
+      "domains": [
+        "ellinikahoaxes.gr"
+      ],
+      "languages": [
+        "el"
+      ]
+    },
+    {
+      "name": "Encosta no Horizonte, Lda | Green eFact",
+      "status": "In Renewal",
+      "domains": [
+        "greenefact.sapo.pt"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Estadão Verifica",
+      "status": "Verified Signatory",
+      "domains": [
+        "estadao.com.br"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Fact Check Cyprus",
+      "status": "In Renewal",
+      "domains": [
+        "factcheckcyprus.org"
+      ],
+      "languages": [
+        "el"
+      ]
+    },
+    {
+      "name": "Fact Investigation Platform (FIP.am)",
+      "status": "In Renewal",
+      "domains": [
+        "fip.am"
+      ],
+      "languages": [
+        "hy"
+      ]
+    },
+    {
+      "name": "Facta",
+      "status": "Verified Signatory",
+      "domains": [
+        "facta.news"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Factcheck Lab",
+      "status": "Verified Signatory",
+      "domains": [
+        "factchecklab.org"
+      ],
+      "languages": [
+        "zh"
+      ]
+    },
+    {
+      "name": "Factcheck.kz",
+      "status": "Verified Signatory",
+      "domains": [
+        "factcheck.kz"
+      ],
+      "languages": [
+        "ru"
+      ]
+    },
+    {
+      "name": "FactCheck.org",
+      "status": "Verified Signatory",
+      "domains": [
+        "factcheck.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "factcheck.vlaanderen",
+      "status": "In Renewal",
+      "domains": [
+        "factcheck.vlaanderen"
+      ],
+      "languages": [
+        "nl"
+      ]
+    },
+    {
+      "name": "FactCheckAfrica",
+      "status": "In Renewal",
+      "domains": [
+        "factcheckafrica.net"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "FactCheckHub[International Centre for Investigative Reporting]",
+      "status": "Verified Signatory",
+      "domains": [
+        "factcheckhub.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "FactCheckNI",
+      "status": "Verified Signatory",
+      "domains": [
+        "factcheckni.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Factchequeado.com",
+      "status": "Verified Signatory",
+      "domains": [
+        "factchequeado.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "FactCrescendo",
+      "status": "Verified Signatory",
+      "domains": [
+        "factcrescendo.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Factico",
+      "status": "Verified Signatory",
+      "domains": [
+        "factico.org"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "FACTLY MEDIA & RESEARCH",
+      "status": "Verified Signatory",
+      "domains": [
+        "factly.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Factnameh",
+      "status": "In Renewal",
+      "domains": [
+        "factnameh.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "FactReview",
+      "status": "Verified Signatory",
+      "domains": [
+        "factreview.gr"
+      ],
+      "languages": [
+        "el"
+      ]
+    },
+    {
+      "name": "FactSpace West Africa (GhanaFact)",
+      "status": "Verified Signatory",
+      "domains": [
+        "ghanafact.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "FactWatch",
+      "status": "In Renewal",
+      "domains": [
+        "fact-watch.org"
+      ],
+      "languages": [
+        "bn"
+      ]
+    },
+    {
+      "name": "FakeNews Tragač",
+      "status": "Verified Signatory",
+      "domains": [
+        "fakenews.rs"
+      ],
+      "languages": [
+        "sr"
+      ]
+    },
+    {
+      "name": "Faktisk.no",
+      "status": "Verified Signatory",
+      "domains": [
+        "faktisk.no"
+      ],
+      "languages": [
+        "no"
+      ]
+    },
+    {
+      "name": "Faktograf - udruga za informiranu javnost",
+      "status": "Verified Signatory",
+      "domains": [
+        "faktograf.hr"
+      ],
+      "languages": [
+        "hr"
+      ]
+    },
+    {
+      "name": "Faktoje.al",
+      "status": "Verified Signatory",
+      "domains": [
+        "faktoje.al"
+      ],
+      "languages": [
+        "sq"
+      ]
+    },
+    {
+      "name": "Fast Check CL",
+      "status": "Verified Signatory",
+      "domains": [
+        "fastcheck.cl"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "First Check",
+      "status": "In Renewal",
+      "domains": [
+        "firstcheck.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "France 24 - Les Observateurs",
+      "status": "Verified Signatory",
+      "domains": [
+        "france24.com"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "Full Fact",
+      "status": "Verified Signatory",
+      "domains": [
+        "fullfact.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Fundacja \"Przeciwdziałamy Dezinformacji\"",
+      "status": "Verified Signatory",
+      "domains": [
+        "fakenews.pl"
+      ],
+      "languages": [
+        "pl"
+      ]
+    },
+    {
+      "name": "Funky Citizens",
+      "status": "Verified Signatory",
+      "domains": [
+        "factual.ro"
+      ],
+      "languages": [
+        "ro"
+      ]
+    },
+    {
+      "name": "Greece Fact Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "factchecker.gr"
+      ],
+      "languages": [
+        "el"
+      ]
+    },
+    {
+      "name": "GWARA MEDIA",
+      "status": "Verified Signatory",
+      "domains": [
+        "gwaramedia.com"
+      ],
+      "languages": [
+        "uk"
+      ]
+    },
+    {
+      "name": "Heya tatahaqaq",
+      "status": "Verified Signatory",
+      "domains": [
+        "shechecks.net"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "HKBU Fact Check",
+      "status": "In Renewal",
+      "domains": [
+        "hkbu.edu.hk"
+      ],
+      "languages": [
+        "zh"
+      ]
+    },
+    {
+      "name": "India Today Fact Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "indiatoday.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "INTERNEWS KOSOVA",
+      "status": "Verified Signatory",
+      "domains": [
+        "kallxo.com"
+      ],
+      "languages": [
+        "sq"
+      ]
+    },
+    {
+      "name": "Istinomer",
+      "status": "Verified Signatory",
+      "domains": [
+        "istinomer.rs"
+      ],
+      "languages": [
+        "sr"
+      ]
+    },
+    {
+      "name": "Istinomjer",
+      "status": "Verified Signatory",
+      "domains": [
+        "istinomjer.ba"
+      ],
+      "languages": [
+        "bs"
+      ]
+    },
+    {
+      "name": "Japan Fact-check Center",
+      "status": "Verified Signatory",
+      "domains": [
+        "factcheckcenter.jp"
+      ],
+      "languages": [
+        "ja"
+      ]
+    },
+    {
+      "name": "JTBC",
+      "status": "Verified Signatory",
+      "domains": [
+        "jtbc.co.kr"
+      ],
+      "languages": [
+        "ko"
+      ]
+    },
+    {
+      "name": "Knack Magazine, Roularta Media Group",
+      "status": "Verified Signatory",
+      "domains": [
+        "knack.be"
+      ],
+      "languages": [
+        "nl"
+      ]
+    },
+    {
+      "name": "Källkritikbyrån",
+      "status": "Verified Signatory",
+      "domains": [
+        "kallkritikbyran.se"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "la diaria",
+      "status": "In Renewal",
+      "domains": [
+        "ladiaria.com.uy"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "La Silla Vacía",
+      "status": "Verified Signatory",
+      "domains": [
+        "lasillavacia.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Lakmusz.hu - Magyar Jeti Zrt.",
+      "status": "Verified Signatory",
+      "domains": [
+        "lakmusz.hu"
+      ],
+      "languages": [
+        "hu"
+      ]
+    },
+    {
+      "name": "Lead Stories",
+      "status": "Verified Signatory",
+      "domains": [
+        "leadstories.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Les Surligneurs",
+      "status": "Verified Signatory",
+      "domains": [
+        "lessurligneurs.eu"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "Lighthousejournalism.com",
+      "status": "In Renewal",
+      "domains": [
+        "lighthousejournalism.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Lithuanian National Radio and Television, LRT",
+      "status": "Verified Signatory",
+      "domains": [
+        "lrt.lt"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Litmus",
+      "status": "In Renewal",
+      "domains": [
+        "litmus-factcheck.jp"
+      ],
+      "languages": [
+        "ja"
+      ]
+    },
+    {
+      "name": "Local Voices Media Network",
+      "status": "Verified Signatory",
+      "domains": [
+        "localvoicesliberia.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "MAFINDO",
+      "status": "Verified Signatory",
+      "domains": [
+        "mafindo.or.id"
+      ],
+      "languages": [
+        "id"
+      ]
+    },
+    {
+      "name": "Maharat-news Fact-o-meter",
+      "status": "In Renewal",
+      "domains": [
+        "maharat-news.com"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "Mala Espina Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "malaespinacheck.cl"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Maldita.es",
+      "status": "In Renewal",
+      "domains": [
+        "maldita.es"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Manorama Online",
+      "status": "Verified Signatory",
+      "domains": [
+        "manoramaonline.com"
+      ],
+      "languages": [
+        "ml"
+      ]
+    },
+    {
+      "name": "MediaWise",
+      "status": "Verified Signatory",
+      "domains": [
+        "poynter.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Medical Dialogues",
+      "status": "Verified Signatory",
+      "domains": [
+        "medicaldialogues.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Medizin transparent - Universität für Weiterbildung Krems (Donau-Universität Krems)",
+      "status": "Verified Signatory",
+      "domains": [
+        "medizin-transparent.at"
+      ],
+      "languages": [
+        "de"
+      ]
+    },
+    {
+      "name": "Metamorphosis Foundation",
+      "status": "Verified Signatory",
+      "domains": [
+        "vistinomer.mk"
+      ],
+      "languages": [
+        "mk"
+      ]
+    },
+    {
+      "name": "MyGoPen",
+      "status": "Verified Signatory",
+      "domains": [
+        "mygopen.com"
+      ],
+      "languages": [
+        "zh"
+      ]
+    },
+    {
+      "name": "Myth Detector",
+      "status": "Verified Signatory",
+      "domains": [
+        "mythdetector.com"
+      ],
+      "languages": [
+        "ka"
+      ]
+    },
+    {
+      "name": "NepalFactCheck.org",
+      "status": "In Renewal",
+      "domains": [
+        "nepalfactcheck.org"
+      ],
+      "languages": [
+        "ne"
+      ]
+    },
+    {
+      "name": "Nest center for Journalism Innovation and Development NGO",
+      "status": "Verified Signatory",
+      "domains": [
+        "mfcc.mn"
+      ],
+      "languages": [
+        "mn"
+      ]
+    },
+    {
+      "name": "Newschecker",
+      "status": "Verified Signatory",
+      "domains": [
+        "newschecker.in"
+      ],
+      "languages": [
+        "hi"
+      ]
+    },
+    {
+      "name": "Newsmeter (Fifth Estate Digital Private Limited)",
+      "status": "Verified Signatory",
+      "domains": [
+        "newsmeter.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "NewsMobile",
+      "status": "Verified Signatory",
+      "domains": [
+        "newsmobile.in"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Newtral",
+      "status": "Verified Signatory",
+      "domains": [
+        "newtral.es"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Observador - Fact Check",
+      "status": "In Renewal",
+      "domains": [
+        "observador.pt"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Open.online",
+      "status": "Verified Signatory",
+      "domains": [
+        "open.online"
+      ],
+      "languages": [
+        "it"
+      ]
+    },
+    {
+      "name": "Oštro, center for investigative journalism in the Adriatic region",
+      "status": "Verified Signatory",
+      "domains": [
+        "ostro.si"
+      ],
+      "languages": [
+        "sl"
+      ]
+    },
+    {
+      "name": "PA Media",
+      "status": "In Renewal",
+      "domains": [
+        "pa.media"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Pagella Politica",
+      "status": "Verified Signatory",
+      "domains": [
+        "pagellapolitica.it"
+      ],
+      "languages": [
+        "it"
+      ]
+    },
+    {
+      "name": "Palestinian platform for Fact-checking and Media Literacy \"Kashif\"",
+      "status": "Verified Signatory",
+      "domains": [
+        "kashif.ps"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "Patikrinta 15min",
+      "status": "Verified Signatory",
+      "domains": [
+        "15min.lt"
+      ],
+      "languages": [
+        "lt"
+      ]
+    },
+    {
+      "name": "PesaCheck",
+      "status": "In Renewal",
+      "domains": [
+        "pesacheck.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Piga Firimbi",
+      "status": "In Renewal",
+      "domains": [
+        "africauncensored.net"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "PolitiFact",
+      "status": "Verified Signatory",
+      "domains": [
+        "politifact.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Polígrafo",
+      "status": "Verified Signatory",
+      "domains": [
+        "poligrafo.sapo.pt"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Pravda",
+      "status": "Verified Signatory",
+      "domains": [
+        "pravda.org.pl"
+      ],
+      "languages": [
+        "pl"
+      ]
+    },
+    {
+      "name": "Press Trust of India",
+      "status": "Verified Signatory",
+      "domains": [
+        "ptinews.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "PressOne.PH",
+      "status": "In Renewal",
+      "domains": [
+        "pressone.ph"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Provereno.Media",
+      "status": "Verified Signatory",
+      "domains": [
+        "provereno.media"
+      ],
+      "languages": [
+        "ru"
+      ]
+    },
+    {
+      "name": "PT. Kompas Cyber Media",
+      "status": "Verified Signatory",
+      "domains": [
+        "kompas.com"
+      ],
+      "languages": [
+        "id"
+      ]
+    },
+    {
+      "name": "PUBLICO",
+      "status": "In Renewal",
+      "domains": [
+        "publico.pt"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Rappler",
+      "status": "Verified Signatory",
+      "domains": [
+        "rappler.com"
+      ],
+      "languages": [
+        "fil"
+      ]
+    },
+    {
+      "name": "Raskrikavanje",
+      "status": "Verified Signatory",
+      "domains": [
+        "raskrikavanje.rs"
+      ],
+      "languages": [
+        "sr"
+      ]
+    },
+    {
+      "name": "Raskrinkavanje",
+      "status": "Verified Signatory",
+      "domains": [
+        "raskrinkavanje.ba"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Raskrinkavanje.me",
+      "status": "Verified Signatory",
+      "domains": [
+        "raskrinkavanje.me"
+      ],
+      "languages": [
+        "sh"
+      ]
+    },
+    {
+      "name": "Re:Baltica",
+      "status": "Verified Signatory",
+      "domains": [
+        "rebaltica.lv"
+      ],
+      "languages": [
+        "lv"
+      ]
+    },
+    {
+      "name": "Reuters",
+      "status": "Verified Signatory",
+      "domains": [
+        "reuters.com",
+        "reutersagency.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Sawab",
+      "status": "Verified Signatory",
+      "domains": [
+        "sawablb.com"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "Snopes.com",
+      "status": "Verified Signatory",
+      "domains": [
+        "snopes.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Soch Videos",
+      "status": "Verified Signatory",
+      "domains": [
+        "sochfactcheck.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "StopFake.org",
+      "status": "Verified Signatory",
+      "domains": [
+        "stopfake.org"
+      ],
+      "languages": [
+        "ru"
+      ]
+    },
+    {
+      "name": "Stopfals.md",
+      "status": "Verified Signatory",
+      "domains": [
+        "stopfals.md"
+      ],
+      "languages": [
+        "ro"
+      ]
+    },
+    {
+      "name": "T Verifica — Noticias Telemundo",
+      "status": "Verified Signatory",
+      "domains": [
+        "telemundo.com"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Taiwan FactCheck Center",
+      "status": "Verified Signatory",
+      "domains": [
+        "tfc-taiwan.org.tw"
+      ],
+      "languages": [
+        "zh"
+      ]
+    },
+    {
+      "name": "Tech4Peace",
+      "status": "In Renewal",
+      "domains": [
+        "t4p.co"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "Telugupost.com",
+      "status": "Verified Signatory",
+      "domains": [
+        "telugupost.com"
+      ],
+      "languages": [
+        "te"
+      ]
+    },
+    {
+      "name": "Tempo",
+      "status": "In Renewal",
+      "domains": [
+        "tempo.co"
+      ],
+      "languages": [
+        "id"
+      ]
+    },
+    {
+      "name": "Teyit",
+      "status": "Verified Signatory",
+      "domains": [
+        "teyit.org"
+      ],
+      "languages": [
+        "tr"
+      ]
+    },
+    {
+      "name": "The Canadian Press",
+      "status": "In Renewal",
+      "domains": [
+        "thecanadianpressnews.ca"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "The Dispatch Fact Check",
+      "status": "In Renewal",
+      "domains": [
+        "thedispatch.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "The Journal FactCheck",
+      "status": "Verified Signatory",
+      "domains": [
+        "thejournal.ie"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "The Quint",
+      "status": "Verified Signatory",
+      "domains": [
+        "thequint.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "The Stage Media -Liberia",
+      "status": "Verified Signatory",
+      "domains": [
+        "tsmliberia.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "The Taiwan Society for Targeting Misinformation",
+      "status": "In Renewal",
+      "domains": [
+        "tstm.tw"
+      ],
+      "languages": [
+        "zh"
+      ]
+    },
+    {
+      "name": "The Washington Post Fact Checker",
+      "status": "Verified Signatory",
+      "domains": [
+        "washingtonpost.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "The Whistle",
+      "status": "Verified Signatory",
+      "domains": [
+        "globes.co.il"
+      ],
+      "languages": [
+        "he"
+      ]
+    },
+    {
+      "name": "THIP Healthtech Pvt Ltd",
+      "status": "Verified Signatory",
+      "domains": [
+        "thip.media"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Tirto ID",
+      "status": "Verified Signatory",
+      "domains": [
+        "tirto.id"
+      ],
+      "languages": [
+        "id"
+      ]
+    },
+    {
+      "name": "TjekDet.dk",
+      "status": "Verified Signatory",
+      "domains": [
+        "tjekdet.dk"
+      ],
+      "languages": [
+        "da"
+      ]
+    },
+    {
+      "name": "TOGOCHECK",
+      "status": "Verified Signatory",
+      "domains": [
+        "togocheck.com"
+      ],
+      "languages": [
+        "fr"
+      ]
+    },
+    {
+      "name": "TV Today Network Limited - The Lallantop",
+      "status": "Verified Signatory",
+      "domains": [
+        "thelallantop.com"
+      ],
+      "languages": [
+        "hi"
+      ]
+    },
+    {
+      "name": "UOL Confere",
+      "status": "In Renewal",
+      "domains": [
+        "noticias.uol.com.br"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Verafiles Incorporated",
+      "status": "Verified Signatory",
+      "domains": [
+        "verafiles.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Verificado",
+      "status": "Verified Signatory",
+      "domains": [
+        "verificado.com.mx"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Verificador de La República",
+      "status": "Verified Signatory",
+      "domains": [
+        "larepublica.pe"
+      ],
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Verificat",
+      "status": "Verified Signatory",
+      "domains": [
+        "verificat.cat"
+      ],
+      "languages": [
+        "ca"
+      ]
+    },
+    {
+      "name": "Verify",
+      "status": "In Renewal",
+      "domains": [
+        "verify-sy.com"
+      ],
+      "languages": [
+        "ar"
+      ]
+    },
+    {
+      "name": "Viral Check",
+      "status": "Verified Signatory",
+      "domains": [
+        "viralcheck.pt"
+      ],
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Vishvas News",
+      "status": "Verified Signatory",
+      "domains": [
+        "vishvasnews.com"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Vox Ukraine",
+      "status": "Verified Signatory",
+      "domains": [
+        "voxukraine.org"
+      ],
+      "languages": [
+        "uk"
+      ]
+    },
+    {
+      "name": "VRT NWS",
+      "status": "In Renewal",
+      "domains": [
+        "vrtnws.be"
+      ],
+      "languages": [
+        "nl"
+      ]
+    },
+    {
+      "name": "Wisconsin Watch",
+      "status": "Verified Signatory",
+      "domains": [
+        "wisconsinwatch.org"
+      ],
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Wojownicy Klawiatury",
+      "status": "In Renewal",
+      "domains": [
+        "wojownicyklawiatury.pl"
+      ],
+      "languages": [
+        "pl"
+      ]
+    },
+    {
+      "name": "Youturn",
+      "status": "Verified Signatory",
+      "domains": [
+        "youturn.in"
+      ],
+      "languages": [
+        "ta"
+      ]
+    }
+  ]
+}

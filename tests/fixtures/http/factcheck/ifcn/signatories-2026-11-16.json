@@ -1,0 +1,2490 @@
+{
+  "organizations": [
+    {
+      "name": " Heya tatahaqaq ",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 1",
+        "website": "Www.shechecks.net",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "20 Minutes Fake off",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 2",
+        "website": "http://www.20minutes.fr/societe/desintox/",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "211 Check",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 3",
+        "website": "https://211check.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "A/s \"Delfi\"",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 4",
+        "website": "https://www.delfi.lv/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "AAP FactCheck",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 5",
+        "website": "https://www.aap.com.au/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "ABS-CBN Fact Check",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 6",
+        "website": "https://news.abs-cbn.com/factcheck",
+        "languages": [
+          185
+        ]
+      }
+    },
+    {
+      "name": "AFP Fact Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 7",
+        "website": "https://factcheck.afp.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "ANSA Verified",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 8",
+        "website": "http://www.ansa.it",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "AP Fact Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 9",
+        "website": "https://www.ap.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "APA-Faktencheck",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 10",
+        "website": "https://apa.at/service/faktencheck-2/",
+        "languages": [
+          52
+        ]
+      }
+    },
+    {
+      "name": "ARIJ",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 11",
+        "website": "www.arij.net",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Action for Democratic Society (ADS) hibrid.info",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 12",
+        "website": "http://www.hibrid.info/",
+        "languages": [
+          5
+        ]
+      }
+    },
+    {
+      "name": "Africa Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 13",
+        "website": "https://africacheck.org/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Agencia Ocote",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 14",
+        "website": "https://www.agenciaocote.com/proyectos/factica/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Agência Lupa",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 15",
+        "website": "https://www.lupa.news",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "Agência Pública - Truco",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 16",
+        "website": "http://apublica.org/truco",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "AkhbarMeter",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 17",
+        "website": "https://akhbarmeter.org/",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Alt News",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 18",
+        "website": "https://www.altnews.in",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Animal Político - El Sabueso",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 19",
+        "website": "https://grupoanimal.mx/verificacion-de-hechos",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Annie Lab",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 20",
+        "website": "https://annielab.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Annir",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 21",
+        "website": "https://annir.ly/",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Aos Fatos",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 22",
+        "website": "https://aosfatos.org",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "BALOBAKI CHECK",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 23",
+        "website": "www.balobakicheck.com",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "BNCHECK",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 24",
+        "website": "https://www.businessnews.com.tn/bncheck",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "BOOM",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 25",
+        "website": "http://www.boomlive.in",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Bayerischer Rundfunk - BR24 #Faktenfuchs",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 26",
+        "website": "https://www.br.de/nachrichten/faktenfuchs-faktencheck,QzSIzl3",
+        "languages": [
+          52
+        ]
+      }
+    },
+    {
+      "name": "Beam Reports",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 27",
+        "website": "https://www.beamreports.com",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Belarusian Investigative Center",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 28",
+        "website": "https://investigatebel.org/",
+        "languages": [
+          19
+        ]
+      }
+    },
+    {
+      "name": "Bolivia Verifica",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 29",
+        "website": "https://boliviaverifica.bo",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "CORRECTIV",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 30",
+        "website": "http://correctiv.org",
+        "languages": [
+          52
+        ]
+      }
+    },
+    {
+      "name": "CableCheck",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 31",
+        "website": "https://factcheck.thecable.ng/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Cazadores de Fake News",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 32",
+        "website": "https://www.cazadoresdefakenews.info",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Cek Fakta - Liputan 6",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 33",
+        "website": "https://www.liputan6.com/",
+        "languages": [
+          66
+        ]
+      }
+    },
+    {
+      "name": "Check Your Fact",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 34",
+        "website": "http://checkyourfact.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Chequeado",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 35",
+        "website": "http://www.chequeado.com",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "CivilNet",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 36",
+        "website": "https://www.civilnet.am",
+        "languages": [
+          9
+        ]
+      }
+    },
+    {
+      "name": "Colombiacheck",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 37",
+        "website": "https://colombiacheck.com/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Congo Check",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 38",
+        "website": "http://www.congocheck.net/",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Cotejo.Info",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 39",
+        "website": "http://cotejo.info",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "DELFI Melo Detektorius",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 40",
+        "website": "https://www.delfi.lt/news/melo-detektorius/",
+        "languages": [
+          94
+        ]
+      }
+    },
+    {
+      "name": "DUBAWA",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 41",
+        "website": "https://dubawa.org/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Dagens Nyheter",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 42",
+        "website": "https://dn.se",
+        "languages": [
+          153
+        ]
+      }
+    },
+    {
+      "name": "Danbi Fact Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 43",
+        "website": "https://www.danbinews.com/news/articleList.html?sc_section_code=S1N14&view_type=sm",
+        "languages": [
+          85
+        ]
+      }
+    },
+    {
+      "name": "DataCheckOrg",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 44",
+        "website": "www.data-check.org",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Delfi Faktikontroll",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 45",
+        "website": "https://epl.delfi.ee/faktikontrollid/",
+        "languages": [
+          42
+        ]
+      }
+    },
+    {
+      "name": "Demagog Association",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 46",
+        "website": "https://demagog.org.pl",
+        "languages": [
+          125
+        ]
+      }
+    },
+    {
+      "name": "Demagog.cz",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 47",
+        "website": "http://demagog.cz",
+        "languages": [
+          35
+        ]
+      }
+    },
+    {
+      "name": "Demagog.sk",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 48",
+        "website": "https://demagog.sk/",
+        "languages": [
+          144
+        ]
+      }
+    },
+    {
+      "name": "Deutsche Welle",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 49",
+        "website": "https://www.dw.com/factcheck",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Digital Forensics, Research and Analytics Centre (D-FRAC)",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 50",
+        "website": "https://dfrac.org/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Digiteye",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 51",
+        "website": "https://digiteye.in",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Doble Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 52",
+        "website": "https://doblecheck.cr",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Doğrula",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 53",
+        "website": "https://www.dogrula.org/",
+        "languages": [
+          166
+        ]
+      }
+    },
+    {
+      "name": "Doğruluk Payı",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 54",
+        "website": "http://www.dogrulukpayi.com",
+        "languages": [
+          166
+        ]
+      }
+    },
+    {
+      "name": "Décrypteurs",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 55",
+        "website": "https://ici.radio-canada.ca/decrypteurs",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Détecteur de rumeurs",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 56",
+        "website": "http://www.sciencepresse.qc.ca",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "EFE Verifica",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 57",
+        "website": "https://www.efe.com/efe/espana/efeverifica/50001435",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Ecuador Chequea",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 58",
+        "website": "http://www.ecuadorchequea.com/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Efecto Cocuyo (Cocuyo Chequea)",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 59",
+        "website": "www.efectococuyo.com",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "El Detector / Univision Noticias",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 60",
+        "website": "https://www.univision.com/eldetector",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Eleza Fact",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 61",
+        "website": "https://elezafact.cd/",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Ellinika Hoaxes (Greek Hoaxes)",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 62",
+        "website": "https://www.ellinikahoaxes.gr/",
+        "languages": [
+          53
+        ]
+      }
+    },
+    {
+      "name": "Encosta no Horizonte, Lda | Green eFact",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 63",
+        "website": "https://greenefact.sapo.pt/",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "Estadão Verifica",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 64",
+        "website": "https://politica.estadao.com.br/blogs/estadao-verifica/",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "FACTLY MEDIA & RESEARCH",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 65",
+        "website": "https://factly.in/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Fact -Check Ghana",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 66",
+        "website": "https://www.fact-checkghana.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Fact Check Cyprus",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 67",
+        "website": "https://factcheckcyprus.org/",
+        "languages": [
+          53
+        ]
+      }
+    },
+    {
+      "name": "Fact Check Zimbabwe",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 68",
+        "website": "https://factcheckzw.org/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Fact Investigation Platform (FIP.am)",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 69",
+        "website": "www.fip.am",
+        "languages": [
+          9
+        ]
+      }
+    },
+    {
+      "name": "Fact-checking de Lavoce.info",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 70",
+        "website": "http://www.lavoce.info",
+        "languages": [
+          72
+        ]
+      }
+    },
+    {
+      "name": "FactCheck Georgia",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 71",
+        "website": "http://factcheck.ge",
+        "languages": [
+          51
+        ]
+      }
+    },
+    {
+      "name": "FactCheck.lk by Verite Research",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 72",
+        "website": "http://www.factcheck.lk/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FactCheck.org",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 73",
+        "website": "http://factcheck.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FactCheckAfrica",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 74",
+        "website": "https://factcheckafrica.net/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FactCheckHub[International Centre for Investigative Reporting]",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 75",
+        "website": "https://factcheckhub.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FactCheckNI",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 76",
+        "website": "http://factcheckni.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FactChecker.in",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 77",
+        "website": "http://factchecker.in/",
+        "languages": [
+          60
+        ]
+      }
+    },
+    {
+      "name": "FactCrescendo",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 78",
+        "website": "https://factcrescendo.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FactReview",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 79",
+        "website": "https://factreview.gr/",
+        "languages": [
+          53
+        ]
+      }
+    },
+    {
+      "name": "FactSpace West Africa (GhanaFact)",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 80",
+        "website": "https://ghanafact.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FactWatch",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 81",
+        "website": "https://www.fact-watch.org/web/",
+        "languages": [
+          16
+        ]
+      }
+    },
+    {
+      "name": "Facta",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 82",
+        "website": "https://facta.news/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Factcheck Lab",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 83",
+        "website": "https://www.factchecklab.org/",
+        "languages": [
+          28
+        ]
+      }
+    },
+    {
+      "name": "Factcheck.bg",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 84",
+        "website": "https://factcheck.bg/",
+        "languages": [
+          23
+        ]
+      }
+    },
+    {
+      "name": "Factcheck.kz",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 85",
+        "website": "http://factcheck.kz",
+        "languages": [
+          132
+        ]
+      }
+    },
+    {
+      "name": "Factchequeado.com",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 86",
+        "website": "https://factchequeado.com/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Factico",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 87",
+        "website": "https://factico.org",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Factnameh",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 88",
+        "website": "https://factnameh.com/fa",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "FakeNews Tragač",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 89",
+        "website": "https://fakenews.rs/",
+        "languages": [
+          138
+        ]
+      }
+    },
+    {
+      "name": "Fakt Yoxla",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 90",
+        "website": "https://www.faktyoxla.info/",
+        "languages": [
+          14
+        ]
+      }
+    },
+    {
+      "name": "Faktisk.no",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 91",
+        "website": "https://www.faktisk.no",
+        "languages": [
+          113
+        ]
+      }
+    },
+    {
+      "name": "Faktograf - udruga za informiranu javnost",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 92",
+        "website": "http://faktograf.hr/",
+        "languages": [
+          34
+        ]
+      }
+    },
+    {
+      "name": "Faktoje.al",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 93",
+        "website": "https://faktoje.al/",
+        "languages": [
+          5
+        ]
+      }
+    },
+    {
+      "name": "Fast Check CL",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 94",
+        "website": "https://www.fastcheck.cl",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Fatabyyano project",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 95",
+        "website": "https://www.fatabyyano.net/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Ferret Fact Service",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 96",
+        "website": "https://theferret.scot/category/fact-check/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "First Check",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 97",
+        "website": "https://firstcheck.in/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "France 24 - Les Observateurs",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 98",
+        "website": "http://observers.france24.com/fr/",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Full Fact",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 99",
+        "website": "https://fullfact.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Fundacja \"Przeciwdziałamy Dezinformacji\"",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 100",
+        "website": "https://fakenews.pl",
+        "languages": [
+          125
+        ]
+      }
+    },
+    {
+      "name": "Funky Citizens",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 101",
+        "website": "https://www.factual.ro/",
+        "languages": [
+          129
+        ]
+      }
+    },
+    {
+      "name": "GWARA MEDIA",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 102",
+        "website": "https://gwaramedia.com/",
+        "languages": [
+          169
+        ]
+      }
+    },
+    {
+      "name": "Greece Fact Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 103",
+        "website": "https://www.factchecker.gr",
+        "languages": [
+          53
+        ]
+      }
+    },
+    {
+      "name": "HKBU Fact Check",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 104",
+        "website": "https://factcheck.hkbu.edu.hk/",
+        "languages": [
+          28
+        ]
+      }
+    },
+    {
+      "name": "HaqCheck/Inform Africa",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 105",
+        "website": "https://haqcheck.org/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "INTERNEWS KOSOVA",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 106",
+        "website": "https://www.kallxo.com/krypometer/",
+        "languages": [
+          5
+        ]
+      }
+    },
+    {
+      "name": "InFact",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 107",
+        "website": "https://infact.press/",
+        "languages": [
+          73
+        ]
+      }
+    },
+    {
+      "name": "India Today Fact Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 108",
+        "website": "https://www.indiatoday.in/fact-check",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Infoveritas",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 109",
+        "website": "https://info-veritas.com/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Istinomer",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 110",
+        "website": "http://www.istinomer.rs",
+        "languages": [
+          138
+        ]
+      }
+    },
+    {
+      "name": "Istinomjer",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 111",
+        "website": "http://istinomjer.ba/",
+        "languages": [
+          21
+        ]
+      }
+    },
+    {
+      "name": "JTBC",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 112",
+        "website": "http://news.jtbc.co.kr/factcheck",
+        "languages": [
+          85
+        ]
+      }
+    },
+    {
+      "name": "Japan Fact-check Center",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 113",
+        "website": "https://factcheckcenter.jp/",
+        "languages": [
+          73
+        ]
+      }
+    },
+    {
+      "name": "Knack Magazine, Roularta Media Group",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 114",
+        "website": "https://www.knack.be/nieuws/factchecker/",
+        "languages": [
+          38
+        ]
+      }
+    },
+    {
+      "name": "Källkritikbyrån",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 115",
+        "website": "https://kallkritikbyran.se/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "La Silla Vacía",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 116",
+        "website": "http://www.lasillavacia.com",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Lakmusz.hu - Magyar Jeti Zrt.",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 117",
+        "website": "https://www.lakmusz.hu/",
+        "languages": [
+          62
+        ]
+      }
+    },
+    {
+      "name": "Le Monde - Les Décodeurs",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 118",
+        "website": "http://www.lemonde.fr",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Lead Stories",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 119",
+        "website": "https://leadstories.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Les Surligneurs",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 120",
+        "website": "https://lessurligneurs.eu/",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Les Vérificateurs",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 121",
+        "website": "https://www.tf1info.fr/actualite/les-verificateurs-12325/",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Libération - CheckNews",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 122",
+        "website": "http://www.liberation.fr/checknews,100893",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "Lighthousejournalism.com",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 123",
+        "website": "www.lighthousejournalism.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Lithuanian National Radio and Television, LRT",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 124",
+        "website": "https://www.lrt.lt",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Litmus",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 125",
+        "website": "https://litmus-factcheck.jp/",
+        "languages": [
+          73
+        ]
+      }
+    },
+    {
+      "name": "Local Voices Media Network",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 126",
+        "website": "https://localvoicesliberia.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Logically Facts",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 127",
+        "website": "https://www.logicallyfacts.com/en/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "MAFINDO",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 128",
+        "website": "http://www.mafindo.or.id",
+        "languages": [
+          66
+        ]
+      }
+    },
+    {
+      "name": "Maharat-news Fact-o-meter",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 129",
+        "website": "http://maharat-news.com/",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Mala Espina Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 130",
+        "website": "http://www.malaespinacheck.cl",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Maldita.es",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 131",
+        "website": "https://maldita.es/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Manorama Online",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 132",
+        "website": "https://www.manoramaonline.com",
+        "languages": [
+          100
+        ]
+      }
+    },
+    {
+      "name": "Media Foundation for West Africa",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 133",
+        "website": "https://www.fact-checkghana.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "MediaWise",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 134",
+        "website": "https://www.poynter.org/mediawise/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Medical Dialogues",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 135",
+        "website": "https://medicaldialogues.in/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Medizin transparent - Universität für Weiterbildung Krems (Donau-Universität Krems)",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 136",
+        "website": "https://www.medizin-transparent.at",
+        "languages": [
+          52
+        ]
+      }
+    },
+    {
+      "name": "Metamorphosis Foundation",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 137",
+        "website": "http://www.vistinomer.mk",
+        "languages": [
+          97
+        ]
+      }
+    },
+    {
+      "name": "MindaNews",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 138",
+        "website": "https://www.mindanews.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "MyGoPen",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 139",
+        "website": "https://www.mygopen.com/",
+        "languages": [
+          28
+        ]
+      }
+    },
+    {
+      "name": "Myanmar ICT for Development Organization",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 140",
+        "website": "http://www.realornotmm.info",
+        "languages": [
+          24
+        ]
+      }
+    },
+    {
+      "name": "Myth Detector",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 141",
+        "website": "https://mythdetector.com/",
+        "languages": [
+          51
+        ]
+      }
+    },
+    {
+      "name": "NUnl",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 142",
+        "website": "http://www.nu.nl",
+        "languages": [
+          38
+        ]
+      }
+    },
+    {
+      "name": "NepalFactCheck.org",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 143",
+        "website": "https://www.nepalfactcheck.org/",
+        "languages": [
+          110
+        ]
+      }
+    },
+    {
+      "name": "Nest center for Journalism Innovation and Development NGO",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 144",
+        "website": "http://www.mfcc.mn/",
+        "languages": [
+          106
+        ]
+      }
+    },
+    {
+      "name": "NewsMobile",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 145",
+        "website": "http://www.newsmobile.in/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "NewsToF",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 146",
+        "website": "http://www.newstof.com/",
+        "languages": [
+          85
+        ]
+      }
+    },
+    {
+      "name": "Newschecker",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 147",
+        "website": "http://www.newschecker.in",
+        "languages": [
+          60
+        ]
+      }
+    },
+    {
+      "name": "Newsmeter (Fifth Estate Digital Private Limited)",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 148",
+        "website": "https://newsmeter.in",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Newtral",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 149",
+        "website": "https://newtral.es/zona-verificacion/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Nieuwscheckers",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 150",
+        "website": "http://www.nieuwscheckers.nl",
+        "languages": [
+          38
+        ]
+      }
+    },
+    {
+      "name": "Observador - Fact Check",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 151",
+        "website": "https://www.observador.pt",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "Open.online",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 152",
+        "website": "https://www.open.online/c/fact-checking/",
+        "languages": [
+          72
+        ]
+      }
+    },
+    {
+      "name": "Oštro, center for investigative journalism in the Adriatic region",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 153",
+        "website": "https://www.ostro.si/si/o-projektu-razkrinkavanje",
+        "languages": [
+          145
+        ]
+      }
+    },
+    {
+      "name": "PA Media",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 154",
+        "website": "https://pa.media/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "PT. Kompas Cyber Media",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 155",
+        "website": "http://www.kompas.com",
+        "languages": [
+          66
+        ]
+      }
+    },
+    {
+      "name": "PUBLICO",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 156",
+        "website": "https://www.publico.pt",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "Pagella Politica",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 157",
+        "website": "https://pagellapolitica.it/",
+        "languages": [
+          72
+        ]
+      }
+    },
+    {
+      "name": "Palestinian platform for Fact-checking and Media Literacy \"Kashif\"",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 158",
+        "website": "https://kashif.ps/",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Patikrinta 15min",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 159",
+        "website": "https://www.15min.lt/projektas/patikrinta-15min",
+        "languages": [
+          94
+        ]
+      }
+    },
+    {
+      "name": "PesaCheck",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 160",
+        "website": "https://pesacheck.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Piga Firimbi",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 161",
+        "website": "pigafirimbi.africauncensored.net",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "PolitiFact",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 162",
+        "website": "http://www.politifact.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Polígrafo",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 163",
+        "website": "https://poligrafo.sapo.pt",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "Pravda",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 164",
+        "website": "https://www.pravda.org.pl",
+        "languages": [
+          125
+        ]
+      }
+    },
+    {
+      "name": "Press Trust of India",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 165",
+        "website": "https://www.ptinews.com/factcheck/factcheck.aspx",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "PressOne.PH",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 166",
+        "website": "https://pressone.ph/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Probe",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 167",
+        "website": "https://probe.ph/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Provereno.Media",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 168",
+        "website": "https://provereno.media/",
+        "languages": [
+          132
+        ]
+      }
+    },
+    {
+      "name": "RMIT ABC Fact Check",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 169",
+        "website": "http://www.abc.net.au/news/factcheck/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "RMIT Lookout",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 170",
+        "website": "https://www.rmit.edu.au/about/schools-colleges/media-and-communication/industry/factlab",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Rappler",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 171",
+        "website": "https://www.rappler.com/",
+        "languages": [
+          185
+        ]
+      }
+    },
+    {
+      "name": "Raskrikavanje",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 172",
+        "website": "https://www.raskrikavanje.rs/",
+        "languages": [
+          138
+        ]
+      }
+    },
+    {
+      "name": "Raskrinkavanje",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 173",
+        "website": "http://raskrinkavanje.ba",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Raskrinkavanje.me",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 174",
+        "website": "https://www.raskrinkavanje.me/",
+        "languages": [
+          139
+        ]
+      }
+    },
+    {
+      "name": "Re:Baltica",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 175",
+        "website": "https://rebaltica.lv/",
+        "languages": [
+          91
+        ]
+      }
+    },
+    {
+      "name": "Reuters",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 176",
+        "website": "https://www.reutersagency.com/en/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Rumor Scanner",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 177",
+        "website": "https://www.rumorscanner.com",
+        "languages": [
+          16
+        ]
+      }
+    },
+    {
+      "name": "Sawab",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 178",
+        "website": "www.sawablb.com",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Science Feedback",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 179",
+        "website": "https://science.feedback.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Snopes.com",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 180",
+        "website": "https://www.snopes.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Soch Videos",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 181",
+        "website": "https://www.sochfactcheck.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "South Asia Check",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 182",
+        "website": "http://www.southasiacheck.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "StopFake.org",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 183",
+        "website": "https://www.stopfake.org/en/about-us/",
+        "languages": [
+          132
+        ]
+      }
+    },
+    {
+      "name": "Stopfals.md",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 184",
+        "website": "https://stopfals.md/",
+        "languages": [
+          129
+        ]
+      }
+    },
+    {
+      "name": "Suara.com",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 185",
+        "website": "https://www.suara.com/",
+        "languages": [
+          66
+        ]
+      }
+    },
+    {
+      "name": "T Verifica — Noticias Telemundo",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 186",
+        "website": "https://www.telemundo.com/noticias/t-verifica",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "THIP Healthtech Pvt Ltd",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 187",
+        "website": "https://www.thip.media",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "TOGOCHECK",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 188",
+        "website": "https://www.togocheck.com/",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "TV Today Network Limited - The Lallantop",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 189",
+        "website": "https://www.thelallantop.com/",
+        "languages": [
+          60
+        ]
+      }
+    },
+    {
+      "name": "TWS Fact Check",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 190",
+        "website": "http://www.Weeklystandard.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Taiwan FactCheck Center",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 191",
+        "website": "https://tfc-taiwan.org.tw/",
+        "languages": [
+          28
+        ]
+      }
+    },
+    {
+      "name": "Tech4Peace",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 192",
+        "website": "http://t4p.co/",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Telugupost.com",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 193",
+        "website": "https://www.telugupost.com/",
+        "languages": [
+          159
+        ]
+      }
+    },
+    {
+      "name": "Tempo",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 194",
+        "website": "https://www.tempo.co/",
+        "languages": [
+          66
+        ]
+      }
+    },
+    {
+      "name": "Teyit",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 195",
+        "website": "https://teyit.org",
+        "languages": [
+          166
+        ]
+      }
+    },
+    {
+      "name": "The Canadian Press",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 196",
+        "website": "https://www.thecanadianpressnews.ca",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Conversation FactCheck",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 197",
+        "website": "https://theconversation.com/au",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Dispatch Fact Check",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 198",
+        "website": "https://thedispatch.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Journal FactCheck",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 199",
+        "website": "http://www.thejournal.ie/factcheck/news/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Logical Indian",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 200",
+        "website": "https://thelogicalindian.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Quint",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 201",
+        "website": "https://www.thequint.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Stage Media -Liberia",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 202",
+        "website": "https://tsmliberia.com/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Taiwan Society for Targeting Misinformation",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 203",
+        "website": "https://tstm.tw/",
+        "languages": [
+          28
+        ]
+      }
+    },
+    {
+      "name": "The Washington Post Fact Checker",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 204",
+        "website": "https://www.washingtonpost.com/news/fact-checker/",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "The Whistle",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 205",
+        "website": "https://www.globes.co.il/news/home.aspx?fid=10559",
+        "languages": [
+          58
+        ]
+      }
+    },
+    {
+      "name": "Tirto ID",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 206",
+        "website": "https://tirto.id/",
+        "languages": [
+          66
+        ]
+      }
+    },
+    {
+      "name": "TjekDet.dk",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 207",
+        "website": "http://www.tjekdet.dk",
+        "languages": [
+          36
+        ]
+      }
+    },
+    {
+      "name": "UOL Confere",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 208",
+        "website": "https://noticias.uol.com.br/confere/",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "USA TODAY",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 209",
+        "website": "https://www.usatoday.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "VRT NWS",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 210",
+        "website": "https://www.vrtnws.be",
+        "languages": [
+          38
+        ]
+      }
+    },
+    {
+      "name": "Verafiles Incorporated",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 211",
+        "website": "https://verafiles.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Verificado",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 212",
+        "website": "https://verificado.com.mx/",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Verificador de La República",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 213",
+        "website": "https://larepublica.pe/verificador",
+        "languages": [
+          149
+        ]
+      }
+    },
+    {
+      "name": "Verificat",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 214",
+        "website": "https://www.verificat.cat",
+        "languages": [
+          25
+        ]
+      }
+    },
+    {
+      "name": "Verify",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 215",
+        "website": "https://www.verify-sy.com/",
+        "languages": [
+          7
+        ]
+      }
+    },
+    {
+      "name": "Viral Check",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 216",
+        "website": "https://viralcheck.pt/",
+        "languages": [
+          126
+        ]
+      }
+    },
+    {
+      "name": "Viralgranskaren",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 217",
+        "website": "http://www.metro.se/viralgranskaren",
+        "languages": [
+          153
+        ]
+      }
+    },
+    {
+      "name": "Vishvas News",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 218",
+        "website": "http://www.vishvasnews.com",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Vox Ukraine",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 219",
+        "website": "https://voxukraine.org/uk/voxcheck/",
+        "languages": [
+          169
+        ]
+      }
+    },
+    {
+      "name": "Wisconsin Watch",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 220",
+        "website": "https://www.wisconsinwatch.org",
+        "languages": [
+          40
+        ]
+      }
+    },
+    {
+      "name": "Wojownicy Klawiatury",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 221",
+        "website": "https://wojownicyklawiatury.pl",
+        "languages": [
+          125
+        ]
+      }
+    },
+    {
+      "name": "Youturn",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 222",
+        "website": "https://youturn.in/",
+        "languages": [
+          157
+        ]
+      }
+    },
+    {
+      "name": "dpa Deutsche Presse-Agentur GmbH",
+      "signatory_status": "Verified Signatory",
+      "organization_owner": {
+        "name": "Person 223",
+        "website": "https://dpa-factchecking.com",
+        "languages": [
+          52
+        ]
+      }
+    },
+    {
+      "name": "factcheck.vlaanderen",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 224",
+        "website": "https://factcheck.vlaanderen/",
+        "languages": [
+          38
+        ]
+      }
+    },
+    {
+      "name": "franceinfo.fr",
+      "signatory_status": "Expired Signatory",
+      "organization_owner": {
+        "name": "Person 225",
+        "website": "http://www.francetvinfo.fr",
+        "languages": [
+          47
+        ]
+      }
+    },
+    {
+      "name": "la diaria",
+      "signatory_status": "In Renewal",
+      "organization_owner": {
+        "name": "Person 226",
+        "website": "https://ladiaria.com.uy/",
+        "languages": [
+          149
+        ]
+      }
+    }
+  ]
+}

@@ -532,7 +532,9 @@ def test_api_keys_line_says_set_or_not_set_never_the_value(
     secret = "secret-key-0123456789"  # noqa: S105 - a test value
     env = make_env(tmp_path, environ={"IRR_TINEYE_API_KEY": secret})
     check = by_id(doctor.run_checks(env, network=False, offline=False).checks)["api keys"]
-    assert check.detail == "IRR_TINEYE_API_KEY set; IRR_GOOGLE_VISION_API_KEY not set"
+    assert check.detail == (
+        "IRR_TINEYE_API_KEY set; IRR_GOOGLE_VISION_API_KEY not set; IRR_FACTCHECK_API_KEY not set"
+    )
     assert not check.required
     for flags in ([], ["--json"]):
         code = doctor.main(flags, env=env)

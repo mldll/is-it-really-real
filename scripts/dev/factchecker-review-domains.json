@@ -1,0 +1,18 @@
+{
+  "schema": "irr.factchecker-review-domains/1",
+  "note": "Publishers whose reviews appear on another domain than the website the IFCN list gives. Curated by hand; each entry names a URL on the review domain where the publisher's fact-checks are published. `publisher` is the name in the IFCN list. refresh_factcheckers.py adds `domains` to the publisher's own.",
+  "publishers": [
+    {
+      "publisher": "AP Fact Check",
+      "domains": ["apnews.com"],
+      "review_url": "https://apnews.com/ap-fact-check",
+      "checked": "2026-11-16: the section address as known; the site answered 403 to the session, so it was not opened (M5-07 opens it)"
+    },
+    {
+      "publisher": "Reuters",
+      "domains": ["reuters.com"],
+      "review_url": "https://www.reuters.com/fact-check/",
+      "checked": "2026-11-16: the section address as known; the site answered 401 to the session, so it was not opened (M5-07 opens it)"
+    }
+  ]
+}
