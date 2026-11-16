@@ -1,6 +1,6 @@
 # M5-03: `factcheck.py` (search links, Fact Check Tools API), ClaimReview markup in `fetch.py`, the fact-checker and rating tables
 
-- Status: awaiting-maintainer (implemented; the PR changes `docs/EVIDENCE-RULES.md` sections 4 and 5)
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 4 and 5: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0026-context-and-factcheck-gates.md` sections 6 and 7;
