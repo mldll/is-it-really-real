@@ -201,6 +201,59 @@ factcheck.py api   --run RUN (--query TEXT | --image-url URL) [--language CODE] 
 
 ## Decisions
 
+Judgement calls made while implementing (the maintainer reviews the first four with the
+EVIDENCE-RULES change):
+
+1. **`irr.factcheck/1` counts in the `irr.match/1` group.** The spec asks for a resolver by
+   review URL domain. Its group is `irr.match/1`, as for `irr.fetch/1`, so a `detector` item on a
+   review row and the items on its fetched page or match row count once per target and
+   direction. A group of its own would let one review count twice. The schema declares no
+   families (never `computed`) and is in `READ_REFUSED_SCHEMAS`.
+2. **`--image-url` and imported candidates.** The Interface says both "a fetched page lists
+   (basis `listed`)" and "an imported candidate ... is exit 4". Implemented by the row's basis
+   alone: `engine` and `listed` are accepted, everything else refused. An imported candidate
+   whose typed picture URL a fetched page also lists (`listed`) is therefore accepted: a page
+   fetched without cookies names that address, so it is public. An imported URL no fetched page
+   lists (`same_domain` or null) is refused.
+3. **Policy before key.** `api` checks arguments (exit 2), then the `--image-url` policy (exit
+   4), then reads the key (exit 3), so a refused URL is refused with or without a key.
+4. **Shared portals `sapo.pt` and `uol.com.br`** were added to the refresh script's shared-host
+   list. Two signatories live there (`poligrafo.sapo.pt`, `greenefact.sapo.pt`,
+   `noticias.uol.com.br`); neither domain is in the Public Suffix List's private section, and
+   both host other people's blogs and sites, so their registrable domain would have listed
+   those too. `publisher_for` matches such an entry by exact host (with or without `www.`).
+5. **Language ids.** The IFCN answer gives languages (and countries) as its own numeric ids.
+   `scripts/dev/ifcn-languages.json` maps the ids to ISO 639 codes, from the language table in
+   the signatories page's script (read 2026-11-16); the refresh stops at an unmapped id of a
+   listed publisher instead of guessing.
+6. **"Five continents" test.** The table holds no countries (the spec's four fields only), so
+   the test names one known publisher per continent (Africa Check, BOOM, Full Fact, PolitiFact,
+   AAP FactCheck, Chequeado).
+7. **Review-domain evidence.** `www.reuters.com` answered 401 and `apnews.com` 403 to the
+   session, so no single review could be opened. The map records the fact-check section
+   addresses (`https://www.reuters.com/fact-check/`, `https://apnews.com/ap-fact-check`) as
+   known, each marked as not opened; M5-07 opens them (Follow-ups).
+8. **Summary of `links`.** The contract allows 25 lines; 26 sites plus the Explorer link do not
+   fit. The summary prints the Explorer link and the first 18 site links, then "... N more site
+   links in the record (narrow with --language)"; the record always holds all of them. With
+   `--language` every selected site is printed (at most 12 today).
+9. **Explorer link without `--language`** has no `;hl=` part (the spec's form names a
+   language; none is invented).
+10. **ClaimReview objects are read at the top level, in lists and in `@graph` only.** One
+    nested in another object's property (`mentions`, `mainEntity`) is not the page's own
+    statement and is not read. `itemReviewed` may be an object or a list of objects.
+11. **`date_published`** keeps the markup's value when it is an ISO 8601 date or date-time (as
+    written, so Full Fact's `2025-01-21` stays a date); anything else is null. Numbers in a
+    rating (`ratingValue: 1`) are kept as text.
+12. **Fixture layout.** API answers are in the replay format in
+    `tests/fixtures/http/factcheck/`; page fixtures are plain trimmed HTML in `pages/` (served by
+    a `MockTransport`, as the M3 fetch tests serve pages), the IFCN answer in `ifcn/`. Every
+    `Person` in page markup is replaced by a placeholder, as in the IFCN answer.
+13. **Extra patterns.** `ai generated` (without the hyphen) was added to `ai_generated`: an
+    excluding pattern, so it can only remove a tag.
+14. **PEP 723 header.** `factcheck.py` lists numpy and Pillow: it imports `normalise_url` from
+    `revsearch_common.py`, which imports `media.py` (as `revsearch.py` does).
+
 ## Outcome
 
 ## Follow-ups

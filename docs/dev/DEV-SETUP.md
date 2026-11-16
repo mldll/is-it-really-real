@@ -52,6 +52,15 @@ ClaimReview fixtures of M5-03 (`www.snopes.com`, `fullfact.org`, `www.stopfake.o
 `maldita.es`, `correctiv.org`). Saving the environment's settings form with a stale host list
 can drop hosts; the session-start hook names any listed host the environment refuses. The IFCN API host is a deployment name that may change: when it does, read the
 new one from the signatories page's script and update both lists.
+`scripts/dev/refresh_factcheckers.py` rebuilds `skills/is-it-really-real/data/factcheckers.json`
+from that API once per milestone (M5-03): run it without arguments in a session that reaches the
+host, read what it prints (dropped websites, publishers whose domain holds no word of their name,
+whose reviews may live on another domain: add those to
+`scripts/dev/factchecker-review-domains.json` with a review URL that shows it), then save the
+answer trimmed with `--trim` as the new `tests/fixtures/http/factcheck/ifcn/` fixture and run the
+tests (an entry of `data/factcheck-sites.json` that is no longer listed is removed with it). A
+language id the list starts to use must first be added to `scripts/dev/ifcn-languages.json` from
+the language table in the signatories page's script; the refresh stops rather than guess a code.
 `scripts/dev/allowed-hosts.txt` is the list of record: a task that needs a new host adds it
 there and here in the same PR, and tells the maintainer and contributors to add it to their own
 `irr-dev` environments (each person's environment is their own). In every cloud session the
