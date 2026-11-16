@@ -172,7 +172,10 @@ A `read` item cites one of (ADR-0015 section 2):
   `irr.firstseen/1` (their strings are URLs the agent chose, engine reports or excerpts of
   pages), and `irr.forensics/1`, `irr.aigen/1` and `irr.detectors/1` (statuses, rule names and
   plugin text, not facts stated by a source; ADR-0021 section 2), and `irr.context/1` (the
-  agent's own observation words and computed numbers; ADR-0026 section 1); `irr.weather/1` is
+  agent's own observation words and computed numbers; ADR-0026 section 1), and
+  `irr.factcheck/1` (the agent's query, search links and what an index reports about review
+  pages: discovery only, as `irr.revsearch/1`; the agent fetches the review page and quotes its
+  `.txt`; ADR-0026 section 7); `irr.weather/1` is
   refused as detector-only (section 5). A production schema that
   declares neither an origin nor a resolver cannot be quoted either (B-094, section 5).
 
@@ -229,7 +232,12 @@ value.
      `/result/candidates/<i>`, `agent` for an imported list; `irr.match/1` and
      `irr.firstseen/1`: a candidate, or the earliest copy, carries `domain:` of its page with a
      non-null `page_origin_basis`, else of the picture's final URL (`image_final_url`; ADR-0023
-     sections 2.1 and 2.3, B-096, B-112). An item at a pointer the resolver does not resolve
+     sections 2.1 and 2.3, B-096, B-112); `irr.factcheck/1` (M5-03, ADR-0026 section 7):
+     `domain:` of the review URL of a review at `/result/reviews/<i>`, the site the index says
+     published it; a search link, the query and every other pointer resolve nothing. The
+     schema declares no families and no predicate, so a factcheck record is never `computed`
+     evidence and never a gate source: a review counts through its fetched page and the match
+     row of its picture. An item at a pointer the resolver does not resolve
      (the whole result, a field inside an object), or citing an envelope of such a schema that
      is not a recorded output of this run, is refused (`ORIGIN_UNRESOLVED`): an agent-typed
      origin there would count as an independent source.
@@ -328,7 +336,8 @@ value.
   - `schema:<group>` for an item of any kind citing an envelope whose schema declares an origin
     or registers an origin resolver (the group is that schema, or the schema it declares to
     share a group with; `irr.firstseen/1` and `irr.fetch/1` count in the `irr.match/1` group,
-    ADR-0018): everything
+    ADR-0018, and so does `irr.factcheck/1`, so a review cited from the index and through its
+    fetched page counts once): everything
     measured on the subject by one schema, or about one source by schemas of one group, counts
     once per target, direction and origin, however and wherever it is cited (ADR-0011
     decision 5, ADR-0015 section 3, B-065); also a `detector` item on a file about the subject
@@ -720,7 +729,7 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I13** A `read` item that is accepted (and passes `check`) cites a fetched `.txt` or a
   recorded output of this run whose schema is neither the board's own nor `irr.revsearch/1`,
   `irr.fetch/1`, `irr.match/1`, `irr.firstseen/1`, `irr.forensics/1`, `irr.aigen/1`,
-  `irr.detectors/1` or `irr.context/1`, and is not a production schema without a declared origin or resolver
+  `irr.detectors/1`, `irr.context/1` or `irr.factcheck/1`, and is not a production schema without a declared origin or resolver
   (section 4, B-094).
 - **I14** An `observed` or `inferred` item carries `agent`, whatever it cites (B-088). Any other
   item citing a fetched file, or an object of a schema with an origin resolver, and a

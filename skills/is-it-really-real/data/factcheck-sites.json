@@ -1,0 +1,203 @@
+{
+  "schema": "irr.factcheck-sites/1",
+  "version": 1,
+  "source": "project data (ADR-0026 section 7): a curated subset of data/factcheckers.json covering every region, the publishers `factcheck.py links` builds a site: search for; languages are those the publisher's site publishes reviews in, as known on 2026-11-16 (a hint for --language, not checked by code)",
+  "checked": "2026-11-16: every entry is a listed publisher of data/factcheckers.json (a test checks it; an entry a later refresh drops is removed with it)",
+  "sites": [
+    {
+      "name": "AFP Fact Check",
+      "domain": "factcheck.afp.com",
+      "languages": [
+        "en",
+        "fr",
+        "es",
+        "pt",
+        "de"
+      ]
+    },
+    {
+      "name": "Reuters",
+      "domain": "reuters.com",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "AP Fact Check",
+      "domain": "apnews.com",
+      "languages": [
+        "en",
+        "es"
+      ]
+    },
+    {
+      "name": "Full Fact",
+      "domain": "fullfact.org",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Snopes",
+      "domain": "snopes.com",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "PolitiFact",
+      "domain": "politifact.com",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "FactCheck.org",
+      "domain": "factcheck.org",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Lead Stories",
+      "domain": "leadstories.com",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "AAP FactCheck",
+      "domain": "aap.com.au",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "name": "Africa Check",
+      "domain": "africacheck.org",
+      "languages": [
+        "en",
+        "fr"
+      ]
+    },
+    {
+      "name": "dpa",
+      "domain": "dpa-factchecking.com",
+      "languages": [
+        "de"
+      ]
+    },
+    {
+      "name": "CORRECTIV",
+      "domain": "correctiv.org",
+      "languages": [
+        "de"
+      ]
+    },
+    {
+      "name": "EFE Verifica",
+      "domain": "efe.com",
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Newtral",
+      "domain": "newtral.es",
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Maldita.es",
+      "domain": "maldita.es",
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Chequeado",
+      "domain": "chequeado.com",
+      "languages": [
+        "es"
+      ]
+    },
+    {
+      "name": "Aos Fatos",
+      "domain": "aosfatos.org",
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "Agência Lupa",
+      "domain": "lupa.news",
+      "languages": [
+        "pt"
+      ]
+    },
+    {
+      "name": "BOOM",
+      "domain": "boomlive.in",
+      "languages": [
+        "en",
+        "hi",
+        "bn"
+      ]
+    },
+    {
+      "name": "Newschecker",
+      "domain": "newschecker.in",
+      "languages": [
+        "en",
+        "hi"
+      ]
+    },
+    {
+      "name": "Rappler",
+      "domain": "rappler.com",
+      "languages": [
+        "en",
+        "fil"
+      ]
+    },
+    {
+      "name": "Pagella Politica",
+      "domain": "pagellapolitica.it",
+      "languages": [
+        "it"
+      ]
+    },
+    {
+      "name": "Facta",
+      "domain": "facta.news",
+      "languages": [
+        "it"
+      ]
+    },
+    {
+      "name": "Demagog (Poland)",
+      "domain": "demagog.org.pl",
+      "languages": [
+        "pl"
+      ]
+    },
+    {
+      "name": "StopFake",
+      "domain": "stopfake.org",
+      "languages": [
+        "uk",
+        "ru",
+        "en"
+      ]
+    },
+    {
+      "name": "Vox Ukraine",
+      "domain": "voxukraine.org",
+      "languages": [
+        "uk",
+        "en"
+      ]
+    }
+  ]
+}

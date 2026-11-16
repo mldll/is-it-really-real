@@ -7,8 +7,8 @@
 Checks the required tools (Python >= 3.11, uv, exiftool, ffmpeg/ffprobe), whether the current
 directory can hold `irr-runs/` and `.irr-cache/`, whether offline mode is on, which browser
 `browsersearch.py` would use (found without starting it) and whether the API keys of
-`revsearch.py api` are set (never their values), and, with `--network`, whether the external
-services the skill uses answer at all.
+`revsearch.py api` and `factcheck.py api` are set (never their values), and, with
+`--network`, whether the external services the skill uses answer at all.
 
 Output: a human summary (one line per check: OK, MISSING, WARN, SKIP, plus install hints), or
 with `--json` an envelope (`irr.doctor/1`, `run_id` null) on stdout. Doctor writes no files.
@@ -295,7 +295,8 @@ def probe_network(env: Environment, *, offline: bool) -> tuple[list[Check], Netw
     return checks, log
 
 
-API_KEYS = ("IRR_TINEYE_API_KEY", "IRR_GOOGLE_VISION_API_KEY")  # revsearch.py api (M3-05)
+# revsearch.py api (M3-05), factcheck.py api (M5-03)
+API_KEYS = ("IRR_TINEYE_API_KEY", "IRR_GOOGLE_VISION_API_KEY", "IRR_FACTCHECK_API_KEY")
 
 
 def check_browser(env: Environment) -> Check:

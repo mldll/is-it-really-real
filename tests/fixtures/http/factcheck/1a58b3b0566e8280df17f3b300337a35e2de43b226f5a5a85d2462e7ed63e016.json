@@ -1,0 +1,15 @@
+{
+  "bytes": 227,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "227",
+    "content-type": "application/json; charset=UTF-8"
+  },
+  "key": "1a58b3b0566e8280df17f3b300337a35e2de43b226f5a5a85d2462e7ed63e016",
+  "method": "GET",
+  "recorded_at": "2026-11-16T19:21:42Z",
+  "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=answered+403",
+  "sha256": "a08516cd56a87dd0cfc532292ebe1dc744424aae8b8a7c68fd3f027979844ccf",
+  "status": 403,
+  "url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=answered+403"
+}

@@ -245,7 +245,7 @@ def test_read_quoting_the_production_intake_schema_carries_subject(run: RunDir) 
 
 
 @pytest.mark.parametrize("schema", ["irr.fetch/1", "irr.revsearch/1", "irr.match/1",
-                                    "irr.firstseen/1"])  # fmt: skip
+                                    "irr.firstseen/1", "irr.factcheck/1"])  # fmt: skip
 def test_read_never_quotes_the_m3_schemas(run: RunDir, schema: str) -> None:
     """ADR-0015 section 2: their strings are URLs the agent chose, engine reports or excerpts."""
     write_test_output(run, "out/m3.json", {"url": f"https://example.org/{QUOTE}", "note": QUOTE},

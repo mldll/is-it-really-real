@@ -122,9 +122,12 @@ TEST_SCHEMA_PREFIX = "irr.test/"
 # plugin text, not facts stated by a source (the names are fixed before the schemas exist).
 # ADR-0026 section 1: the sun record holds the agent's own observation words and computed
 # numbers, not facts stated by a source.
+# ADR-0026 section 7: a factcheck record holds the agent's query, search links and what an index
+# reports about pages; the agent quotes the fetched review page instead.
 READ_REFUSED_SCHEMAS = frozenset(
     {
         "irr.context/1",
+        "irr.factcheck/1",
         "irr.revsearch/1",
         "irr.fetch/1",
         "irr.match/1",

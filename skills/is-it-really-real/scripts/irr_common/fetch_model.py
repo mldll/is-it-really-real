@@ -22,6 +22,16 @@ MAX_TEXT_CHARS = 1_000_000
 EXCERPT_CHARS = 300
 DATE_RAW_CHARS = 100
 TITLE_CHARS = 300
+MAX_CLAIM_REVIEWS = 5  # ClaimReview objects kept per page (ADR-0026 section 6)
+MAX_REVIEW_IMAGE_URLS = 10  # picture URLs kept per ClaimReview, and lead pictures per page
+CLAIM_REVIEWED_CHARS = 500
+RATING_CHARS = 300
+RATING_VALUE_CHARS = 50
+# An ISO 8601 date, or date-time with an optional zone, as a ClaimReview may write it.
+REVIEW_DATE_RE = (
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,9})?)?(Z|[+-][0-9]{2}:?[0-9]{2})?)?$"
+)
 
 Outcome = Literal[
     "fetched",
@@ -52,6 +62,8 @@ FetchNote = Literal[
     "more image URLs on the page than are listed",
     "more statements on the page than are listed",
     "page pictures not requested: the call's budget is spent",
+    "malformed JSON-LD block ignored",
+    "more ClaimReview objects on the page than are listed",
 ]
 
 
@@ -95,12 +107,62 @@ class Statement(BaseModel):
 
 
 class CandidateRef(BaseModel):
-    """The reverse-search candidate a URL came from: unique across imports and fetches."""
+    """The candidate a URL came from: unique across imports and fetches. A reverse-search
+    candidate of an `irr.revsearch/1` record, or (M5-03) a review of an `irr.factcheck/1`
+    record, whose reviews are numbered `K1`, `K2`, ... in the record's order."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    revsearch_sha256: Sha256Hex  # the irr.revsearch/1 envelope the candidate comes from
+    revsearch_sha256: Sha256Hex  # the irr.revsearch/1 or irr.factcheck/1 envelope it comes from
     id: Annotated[str, Field(pattern=r"^K[1-9][0-9]{0,3}$")]  # unique only within that envelope
+
+
+class ReviewRating(BaseModel):
+    """The `reviewRating` of a ClaimReview as the page's markup states it: free text
+    (`alternate_name`, `name`) and the numeric scale as written (numbers kept as text). Every
+    field is untrusted, cleaned of invisible characters and cut."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    alternate_name: UntrustedText | None
+    name: UntrustedText | None
+    rating_value: UntrustedText | None
+    best_rating: UntrustedText | None
+    worst_rating: UntrustedText | None
+
+
+class ReviewAuthor(BaseModel):
+    """Who the ClaimReview markup names as its author (`author.name`, `author.url`): what the
+    page says about itself, not a checked identity. The listed publisher is decided from the
+    page's own address (`irr_common.factcheck_rules.publisher_for`), never from this."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: UntrustedText | None
+    url: str | None
+
+
+class ClaimReview(BaseModel):
+    """One schema.org ClaimReview object of a page's JSON-LD (ADR-0026 section 6, M5-03).
+
+    `url` is the review's own address as the markup gives it (resolved; null when absent or
+    not http/https). `date_published` is the markup's `datePublished` when it is an ISO 8601
+    date or date-time, as written. `image_urls` are the pictures the review itself names:
+    `image` and `itemReviewed.appearance` (only an `ImageObject`), resolved like `<img src>`.
+
+    It records what the page's markup states. Any site can publish such markup: it is not
+    evidence that the publisher is a fact-checker, that the claim was made, that the rating is
+    right, or that a picture on the page is the one that was reviewed.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    url: str | None
+    date_published: Annotated[str, Field(pattern=REVIEW_DATE_RE)] | None
+    claim_reviewed: UntrustedText | None
+    rating: ReviewRating | None
+    author: ReviewAuthor | None
+    image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)]
 
 
 class FetchItem(BaseModel):
@@ -124,6 +186,11 @@ class FetchItem(BaseModel):
     domain); null when none applies, when the page was not fetched, for pages, and for items
     written before M4-11. A basis says the page may stand for the picture, not that the page
     published it first.
+
+    `claim_reviews` (pages only; M5-03, ADR-0026 section 6) are the ClaimReview objects of the
+    page's JSON-LD, at most 5 in document order, and `lead_image_urls` the page's `og:image`
+    then `twitter:image` URLs, resolved: the pictures the page presents as its own. Both are
+    empty for images and for items written before M5-03. They record what the page states.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -149,6 +216,8 @@ class FetchItem(BaseModel):
     page_image_index: Annotated[int, Field(ge=0, lt=MAX_IMAGE_URLS)] | None = None
     requested_as: RequestedAs | None = None
     page_origin_basis: PageOriginBasis | None = None
+    claim_reviews: Annotated[list[ClaimReview], Field(max_length=MAX_CLAIM_REVIEWS)] = []
+    lead_image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)] = []
 
 
 class FetchResult(BaseModel):

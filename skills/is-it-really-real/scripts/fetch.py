@@ -12,7 +12,8 @@
 """Fetch web pages and images into the run with what they state (M3-02; ADR-0014, ADR-0015).
 
 For each URL (given with `--url`, or the page and image URLs of the top candidates of an
-`irr.revsearch/1` output) the script asks `robots.txt`, fetches the URL through
+`irr.revsearch/1` output, or the review pages of an `irr.factcheck/1` output) the script asks
+`robots.txt`, fetches the URL through
 `irr_common.http` (cache, offline replay, private addresses refused, size limits, one request per
 second per host), and records the outcome in one `irr.fetch/1` envelope:
 
@@ -21,7 +22,9 @@ second per host), and records the outcome in one `irr.fetch/1` envelope:
   dates the page and the server state, credits, AI statements found by the rules of
   `data/ai-statements.json` and `data/attribution-rules.json`, and the image URLs it names
   (`og:image`, `twitter:image`, `<img src>`, then `srcset` and `data-src`; not those a script
-  loads);
+  loads), the ClaimReview objects of its JSON-LD (`claim_reviews`: the review's address, date,
+  the claim reviewed, the rating, the author and the pictures the review names) and its lead
+  pictures (`lead_image_urls`: `og:image`, then `twitter:image`), M5-03;
 - an image (`pages/images/<sha256>-<url8>.<ext>`): its SHA-1 in the Wayback CDX digest form,
   and the creator, credit and AI declarations of its own metadata.
 
@@ -75,15 +78,23 @@ from irr_common.cli import (
     run_main,
 )
 from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
+from irr_common.factcheck_model import FactcheckResult
 from irr_common.fetch_model import (
+    CLAIM_REVIEWED_CHARS,
     DATE_RAW_CHARS,
     EXCERPT_CHARS,
+    MAX_CLAIM_REVIEWS,
     MAX_DATES,
     MAX_IMAGE_URLS,
+    MAX_REVIEW_IMAGE_URLS,
     MAX_STATEMENTS,
     MAX_TEXT_CHARS,
+    RATING_CHARS,
+    RATING_VALUE_CHARS,
+    REVIEW_DATE_RE,
     TITLE_CHARS,
     CandidateRef,
+    ClaimReview,
     DateSource,
     FetchedFile,
     FetchItem,
@@ -92,6 +103,8 @@ from irr_common.fetch_model import (
     PageDate,
     PageOriginBasis,
     RequestedAs,
+    ReviewAuthor,
+    ReviewRating,
     Statement,
 )
 from irr_common.hashing import sha256_bytes, sha256_file
@@ -111,12 +124,13 @@ from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
 from irr_common.untrusted import bounded_text, strip_invisible
-from irr_common.visible_text import PageFacts, parse_page
+from irr_common.visible_text import PageFacts, claim_review_nodes, parse_page
 from PIL import Image
 
 SCHEMA = "irr.fetch/1"
 TOOL = "fetch"
 REVSEARCH_SCHEMA = "irr.revsearch/1"
+FACTCHECK_SCHEMA = "irr.factcheck/1"
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 RULE_FILES = ("ai-statements.json", "attribution-rules.json")
 DEFAULT_OUT = "pages/fetch-{sha8}.json"
@@ -342,6 +356,134 @@ def page_image_urls(facts: PageFacts, base: str) -> tuple[list[str], bool]:
     return seen[:MAX_IMAGE_URLS], len(seen) > MAX_IMAGE_URLS
 
 
+def _resolved(value: Any, base: str) -> str | None:
+    """`value` as an absolute http(s) URL resolved against `base`, fragment dropped, percent-
+    encoded (`safe_url`); None for anything else (not a string, `javascript:`, `data:`)."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        url = safe_url(urljoin(base, value.strip()).split("#", 1)[0])
+    except ValueError:
+        return None
+    if url is None:
+        return None
+    parts = urlsplit(url)
+    return url if parts.scheme in ("http", "https") and parts.netloc else None
+
+
+def page_lead_image_urls(facts: PageFacts, base: str) -> list[str]:
+    """The page's lead pictures: its `og:image` URLs, then its `twitter:image` URLs, resolved
+    as `page_image_urls` resolves them, without repeats, at most MAX_REVIEW_IMAGE_URLS. They
+    are the pictures the page presents as its own, not proof of what it shows."""
+    seen: list[str] = []
+    for key in ("og:image", "twitter:image"):
+        for name, value in facts.metas:
+            url = _resolved(value, base) if name == key else None
+            if url is not None and url not in seen:
+                seen.append(url)
+    return seen[:MAX_REVIEW_IMAGE_URLS]
+
+
+def _page_text(value: Any, max_chars: int) -> UntrustedText | None:
+    """A markup value as bounded untrusted text, cleaned as other page text (invisible
+    characters removed, whitespace collapsed); numbers are kept as written; None otherwise."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return None
+    text = " ".join(strip_invisible(str(value), multiline=True).split())[:max_chars]
+    return bounded_text(text, max_chars).text if text else None
+
+
+def _image_values(value: Any, *, objects_only: bool) -> list[Any]:
+    """The URL values of a JSON-LD image property: a string, an `ImageObject` (its
+    `contentUrl`, else `url`) or a list of these. With `objects_only`, only `ImageObject`s."""
+    if isinstance(value, list):
+        return [u for entry in value[:20] for u in _image_values(entry, objects_only=objects_only)]
+    if isinstance(value, str):
+        return [] if objects_only else [value]
+    if isinstance(value, dict):
+        kind = value.get("@type")
+        is_image = kind == "ImageObject" or (isinstance(kind, list) and "ImageObject" in kind)
+        if objects_only and not is_image:
+            return []
+        return [value.get("contentUrl") or value.get("url")]
+    return []
+
+
+def _review_date(value: Any) -> str | None:
+    """A `datePublished` as written when it is an ISO 8601 date or date-time (the model's own
+    pattern, and a real date); None otherwise, so an odd date never drops its review."""
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if len(raw) > DATE_RAW_CHARS or not re.fullmatch(REVIEW_DATE_RE.strip("^$"), raw):
+        return None
+    try:
+        datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return raw
+
+
+def _claim_review(node: dict[str, Any], base: str) -> ClaimReview | None:
+    """One ClaimReview object as its model, or None when a value breaks the model's limits."""
+    rating_node = node.get("reviewRating")
+    rating = None
+    if isinstance(rating_node, dict):
+        rating = ReviewRating(
+            alternate_name=_page_text(rating_node.get("alternateName"), RATING_CHARS),
+            name=_page_text(rating_node.get("name"), RATING_CHARS),
+            rating_value=_page_text(rating_node.get("ratingValue"), RATING_VALUE_CHARS),
+            best_rating=_page_text(rating_node.get("bestRating"), RATING_VALUE_CHARS),
+            worst_rating=_page_text(rating_node.get("worstRating"), RATING_VALUE_CHARS),
+        )
+    author_node = node.get("author")
+    if isinstance(author_node, list):
+        author_node = author_node[0] if author_node else None
+    author = None
+    if isinstance(author_node, str):
+        author = ReviewAuthor(name=_page_text(author_node, EXCERPT_CHARS), url=None)
+    elif isinstance(author_node, dict):
+        author = ReviewAuthor(
+            name=_page_text(author_node.get("name"), EXCERPT_CHARS),
+            url=_resolved(author_node.get("url"), base),
+        )
+    values = _image_values(node.get("image"), objects_only=False)
+    reviewed = node.get("itemReviewed")
+    for item in reviewed if isinstance(reviewed, list) else [reviewed]:
+        if isinstance(item, dict):
+            values += _image_values(item.get("appearance"), objects_only=True)
+    images: list[str] = []
+    for value in values:
+        url = _resolved(value, base)
+        if url is not None and url not in images:
+            images.append(url)
+    try:
+        return ClaimReview(
+            url=_resolved(node.get("url"), base),
+            date_published=_review_date(node.get("datePublished")),
+            claim_reviewed=_page_text(node.get("claimReviewed"), CLAIM_REVIEWED_CHARS),
+            rating=rating,
+            author=author,
+            image_urls=images[:MAX_REVIEW_IMAGE_URLS],
+        )
+    except ValueError:
+        return None
+
+
+def page_claim_reviews(facts: PageFacts, base: str) -> tuple[list[ClaimReview], list[FetchNote]]:
+    """The ClaimReview objects of the page's JSON-LD (`visible_text.claim_review_nodes`), at
+    most MAX_CLAIM_REVIEWS in document order, and the notes: a block that is not JSON was
+    ignored; the page holds more reviews than are listed. What the markup states, unchecked."""
+    nodes, malformed = claim_review_nodes(facts.jsonld)
+    notes: list[FetchNote] = []
+    if malformed:
+        notes.append("malformed JSON-LD block ignored")
+    reviews = [review for node in nodes if (review := _claim_review(node, base)) is not None]
+    if len(reviews) > MAX_CLAIM_REVIEWS:
+        notes.append("more ClaimReview objects on the page than are listed")
+    return reviews[:MAX_CLAIM_REVIEWS], notes
+
+
 # Characters a URL keeps as they are; everything else (non-ASCII, spaces, controls, invisible
 # characters) is percent-encoded, so a URL in the envelope shows every byte it carries.
 _URL_SAFE = ":/?#[]@!$&'()*+,;=%~-._"
@@ -453,6 +595,8 @@ class Fetcher:
             "attributions": [],
             "ai_statements": [],
             "image_urls": [],
+            "claim_reviews": [],
+            "lead_image_urls": [],
             "candidate": request.candidate,
             "found_on": safe_url(request.found_on),
             "notes": [],
@@ -537,6 +681,8 @@ class Fetcher:
         images, more = page_image_urls(facts, response.url)
         if more:
             notes.append("more image URLs on the page than are listed")
+        claim_reviews, review_notes = page_claim_reviews(facts, response.url)
+        notes += review_notes
         facts.text = text  # both rule sets read the same (possibly cut) text
         attributions = page_attributions(facts, self.credit_rules)
         ai = match_rules(text, self.ai_rules)
@@ -554,6 +700,8 @@ class Fetcher:
             "attributions": attributions[:MAX_STATEMENTS],
             "ai_statements": ai[:MAX_STATEMENTS],
             "image_urls": images,
+            "claim_reviews": claim_reviews,
+            "lead_image_urls": page_lead_image_urls(facts, response.url),
             "notes": notes,
         }
 
@@ -743,17 +891,38 @@ def fetch_page_pictures(
 # --- Inputs ----------------------------------------------------------------------------------
 
 
+def review_requests(path: Path, sha: str, top: int) -> list[Request]:
+    """The review pages of the first `top` reviews of an `irr.factcheck/1` record (M5-03): each
+    a page-only candidate `K<n>` in the record's order, so its page pictures are fetched
+    (ADR-0020). Not an engine's candidate: a review picture gets its page's origin only when
+    the page lists it (`page_origin_basis` `listed` or `same_domain`)."""
+    doc = read_envelope(path, FactcheckResult)
+    return [
+        Request(
+            url=review.url,
+            candidate=CandidateRef(revsearch_sha256=sha, id=f"K{number}"),
+            requested_as="page",
+            engine=False,
+        )
+        for number, review in enumerate(doc.result.reviews[:top], start=1)
+    ]
+
+
 def candidate_requests(run: RunDir, rel: str, top: int) -> tuple[list[Request], InputRef]:
-    """The page and image URLs of the first `top` candidates of a recorded revsearch output."""
+    """The page and image URLs of the first `top` candidates of a recorded revsearch output,
+    or the review pages of a recorded factcheck output (`review_requests`)."""
     path = run.resolve_inside(rel)
     if not path.is_file():
         raise BadInputError(f"candidates file not found: {rel}")
     sha = sha256_file(path)
     rel = run.relative(path)
+    if recorded_output(run, rel, sha, FACTCHECK_SCHEMA) is not None:
+        return review_requests(path, sha, top), InputRef(path=rel, sha256=sha)
     if recorded_output(run, rel, sha, REVSEARCH_SCHEMA) is None:
         raise BadInputError(
-            f"not a recorded {REVSEARCH_SCHEMA} output of this run: {rel}",
-            hint="pass a file written by revsearch.py in this run",
+            f"not a recorded {REVSEARCH_SCHEMA} or {FACTCHECK_SCHEMA} output of this run: {rel}",
+            hint="pass a file written by revsearch.py, browsersearch.py or factcheck.py in "
+            "this run",
         )
     doc = read_envelope(path, RevsearchResult)
     engine = from_engine(doc)
@@ -881,7 +1050,10 @@ def run_fetch(
     `--url`); its value is part of the default output name.
     """
     if not requests:
-        raise BadInputError("nothing to fetch: no --url given and no candidate has a URL")
+        raise BadInputError(
+            "nothing to fetch: no --url given and no candidate has a URL (a factcheck record "
+            "of `links` mode lists no reviews)"
+        )
     urls = sorted({redact_url(r.url) for r in requests})
     if len(urls) > MAX_URLS:
         raise BadInputError(f"at most {MAX_URLS} URLs per call, got {len(urls)}")
@@ -965,7 +1137,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Fetch web pages and images into the run (robots.txt obeyed, one request per second "
             "per host, private addresses refused, size limits) and record what each states: "
             "for a page its visible text (.txt, the file read evidence quotes), dates, credits "
-            "and AI statements; for an image its SHA-1 and the credits and AI declarations of "
+            "and AI statements, and the ClaimReview markup and lead pictures it states; for an "
+            "image its SHA-1 and the credits and AI declarations of "
             "its metadata. Pass URLs with --url or the top candidates of a revsearch output."
         ),
         epilog=(
@@ -975,7 +1148,8 @@ def build_parser() -> argparse.ArgumentParser:
             "not evidence that the page does not exist. A page picture is a picture the page "
             "names; it says this page carries the file, not that it is the picture the engine "
             "matched. Exit codes: 2 bad arguments, --page-pictures outside 0-8, or a "
-            "candidates file that is not a recorded irr.revsearch/1 output; 3 offline with no "
+            "candidates file that is not a recorded irr.revsearch/1 or irr.factcheck/1 output; 3 "
+            "offline with no "
             "recorded response for any URL; 4 an --out path outside the rules or naming a "
             "recorded fetch output (a recorded fetch output is never replaced: a repeated call "
             "writes pages/fetch-<sha8>-2.json, -3, ...)."
@@ -985,7 +1159,9 @@ def build_parser() -> argparse.ArgumentParser:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--url", action="append", metavar="URL", help="URL to fetch (repeatable)")
     source.add_argument(
-        "--candidates", metavar="PATH", help="an irr.revsearch/1 output of this run"
+        "--candidates",
+        metavar="PATH",
+        help="an irr.revsearch/1 output of this run, or an irr.factcheck/1 output (its reviews)",
     )
     parser.add_argument(
         "--top",

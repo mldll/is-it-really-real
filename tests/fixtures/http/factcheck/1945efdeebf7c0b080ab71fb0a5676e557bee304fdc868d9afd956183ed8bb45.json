@@ -1,0 +1,15 @@
+{
+  "bytes": 398,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "398",
+    "content-type": "application/json; charset=UTF-8"
+  },
+  "key": "1945efdeebf7c0b080ab71fb0a5676e557bee304fdc868d9afd956183ed8bb45",
+  "method": "GET",
+  "recorded_at": "2026-11-16T19:21:42Z",
+  "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch?imageUri=https%3A%2F%2Fimg.site-a.com%2Fcopies%2Fflood.jpg&languageCode=en&pageSize=20",
+  "sha256": "daa8931d122a422f60286c9d26c2befff820c0648652b5feddea78041cc68f1c",
+  "status": 200,
+  "url": "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch?imageUri=https%3A%2F%2Fimg.site-a.com%2Fcopies%2Fflood.jpg&languageCode=en&pageSize=20"
+}

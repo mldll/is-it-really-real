@@ -2,7 +2,8 @@
 
 Standard library only (`html.parser`), so no HTML library joins the skill. One pass collects
 the visible text and the facts `fetch.py` records: the title, `<meta>` values, JSON-LD blocks,
-`<time datetime>` values and image URLs. Image URLs come in three lists, each in document order
+`<time datetime>` values and image URLs (`claim_review_nodes` then finds the ClaimReview
+objects of the JSON-LD blocks, M5-03). Image URLs come in three lists, each in document order
 and as written (not resolved): `<img src>`; the largest candidate of each `srcset` on `<img>` and
 on a `<source>` inside `<picture>` (`largest_srcset_candidate`); and the lazy-loading attributes
 `data-src`, `data-lazy-src` and `data-original` on `<img>`, in that order per element (M4-09).
@@ -29,9 +30,11 @@ The result is what the page shows, not what is true: a page states things, nothi
 them.
 """
 
+import json
 import re
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from typing import Any
 
 from irr_common.untrusted import strip_invisible
 
@@ -349,6 +352,54 @@ def parse_page(html: str) -> PageFacts:
     if facts.title is not None:
         facts.title = " ".join(strip_invisible(facts.title).split()) or None
     return facts
+
+
+CLAIM_REVIEW_TYPE = "ClaimReview"
+_MAX_JSONLD_NODES = 1000
+_MAX_JSONLD_DEPTH = 8
+
+
+def _is_claim_review(node: dict[str, Any]) -> bool:
+    kind = node.get("@type")
+    if isinstance(kind, str):
+        return kind == CLAIM_REVIEW_TYPE
+    return isinstance(kind, list) and CLAIM_REVIEW_TYPE in kind
+
+
+def claim_review_nodes(blocks: list[str]) -> tuple[list[dict[str, Any]], int]:
+    """The ClaimReview objects of a page's JSON-LD blocks, in document order, and the number of
+    blocks that are not JSON (ignored).
+
+    A ClaimReview is an object whose `@type` is `ClaimReview` or a list containing it, found at
+    the top level of a block, in a top-level list, or in a `@graph` list (also nested in those,
+    to a bounded depth). An object nested in another object's property is not read: a page
+    that mentions a review inside some other markup does not state it as its own. The objects
+    are returned as parsed; every string in them is untrusted data from the page.
+    """
+    found: list[dict[str, Any]] = []
+    malformed = 0
+    seen = 0
+    for block in blocks:
+        try:
+            root = json.loads(block)
+        except (ValueError, RecursionError):
+            malformed += 1
+            continue
+        stack: list[tuple[Any, int]] = [(root, 0)]
+        while stack and seen < _MAX_JSONLD_NODES:
+            node, depth = stack.pop()
+            seen += 1
+            if depth > _MAX_JSONLD_DEPTH:
+                continue
+            if isinstance(node, list):
+                stack.extend((child, depth + 1) for child in reversed(node))
+            elif isinstance(node, dict):
+                if _is_claim_review(node):
+                    found.append(node)
+                graph = node.get("@graph")
+                if isinstance(graph, list):
+                    stack.extend((child, depth + 1) for child in reversed(graph))
+    return found, malformed
 
 
 def visible_text(html: str) -> str:
