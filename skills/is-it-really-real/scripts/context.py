@@ -138,6 +138,18 @@ def claim_values(board: Board, time_id: str, place_id: str) -> tuple[TimeValue, 
     return time, place
 
 
+def output_file(run: RunDir, out: str) -> Path:
+    """The output path `out` inside the run (`RunDir.output_path`), refused (exit 4) when it is
+    the board: both checks read `board.json` and would replace it with their record."""
+    path = run.output_path(out)
+    if run.relative(path).casefold() == BOARD_FILE.casefold():
+        raise RefusedError(
+            "refusing to write the record over board.json",
+            hint="choose another --out path inside the run, e.g. under context/",
+        )
+    return path
+
+
 def check_key(time_id: str, time: TimeValue, place_id: str, place: PlaceValue) -> str:
     """The 8 hex digits naming a check's file: sha256 of the canonical JSON of the two claim
     IDs and their values, so checks of other claims never share a file and a re-run of the
@@ -170,7 +182,7 @@ def weather(
     request = openmeteo.build_request(time, place)
     span = openmeteo.window(time)
     key = check_key(time_id, time, place_id, place)
-    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=key))
+    out_path = output_file(run, out or DEFAULT_OUT.format(sha8=key))
     own = client is None
     client = client or http.HttpClient(run.path.parent / ".irr-cache", offline=offline or None)
     try:
@@ -384,7 +396,7 @@ def sun(
     crop_ref = read_crop(run, crop)
     circle = SunPlace.model_validate(place.model_dump(include={"lat", "lon", "radius_m"}))
     key = sun_key(time_id, time, place_id, place, observations, shadow_azimuth, crop_ref.sha256)
-    out_path = run.output_path(out or SUN_DEFAULT_OUT.format(sha8=key))
+    out_path = output_file(run, out or SUN_DEFAULT_OUT.format(sha8=key))
     if run.relative(out_path) == crop_ref.path:
         raise RefusedError("refusing to write the record over the crop it reads")
     try:

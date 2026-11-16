@@ -23,7 +23,7 @@ import math
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Final, Literal, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from irr_common.envelope import RunRelativePath, Sha256Hex
 
@@ -261,7 +261,7 @@ class SunRule(_Model):
     observation: DecisiveObservation
     threshold_deg: Number
     extreme_deg: Degrees
-    mismatch: bool
+    mismatch: StrictBool
 
 
 def evaluate_rules(observations: list[str], min_deg: float, max_deg: float) -> list[SunRule]:

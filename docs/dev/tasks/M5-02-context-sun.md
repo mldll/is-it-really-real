@@ -1,6 +1,6 @@
 # M5-02: `context.py sun`: the sun's position for the claimed time and place, against what the picture shows
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 4, 5 and 9: the PR waits for the maintainer)
 - Depends on: M5-01 merged (`context.py`, `context_model.py` and `register_item_rule` exist;
   branches never stack, so this task starts after the maintainer approved and merged M5-01)
@@ -185,5 +185,12 @@ The parity test against `astral` 3.2 passes (1,000 seeded cases, 0.05 degrees in
   against the time claim survives a later change of the check's place claim (and the reverse).
   Stated in EVIDENCE-RULES section 4; M5-04 decides whether the conflict check or `check`
   should read both claims of the record.
+- (evidence-auditor) `context.py sun --out board.json` replaced the board with the record
+  (as `context.py weather` did since M5-01); `context.py` now refuses it (exit 4). Other
+  scripts that read the board were not probed: a general refusal of `board.json` in
+  `RunDir.output_path` is backlog item B-189.
+- (M5-04, evidence-auditor) `SunResult` does not check the 7-day limit, `start <= end`, or
+  that `min_at`, `max_at`, `centre` and `sunrise_sunset` lie in the interval; the recomputing
+  predicate must start from `claim_values` only and apply the limits itself.
 - (reviewer, non-blocking) AC7's whole-day case is tested on `elevation_range` at one
   longitude, not through the CLI.

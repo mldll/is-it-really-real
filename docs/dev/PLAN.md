@@ -85,7 +85,7 @@ Task specs and runbooks: `git show 54f5813:docs/dev/tasks/` and
 
 - [x] M5-00 [ARCH] Expand M5 specs
 - [x] M5-01 `context.py weather`: historical weather for the claimed time and place (information, never a gate)
-- [ ] M5-02 `context.py sun`: the sun's position against what the picture shows
+- [x] M5-02 `context.py sun`: the sun's position against what the picture shows
 - [ ] M5-03 `factcheck.py` (search links, Fact Check Tools API), ClaimReview markup in `fetch.py`, fact-checker and rating tables
 - [ ] M5-04 Gate predicates `CONTEXT_CONTRA`, `FACTCHECK_MATCH`
 - [ ] M5-05 Board: no detector item on `H:authentic`; every latest timeline in the conflict check (ADR-0025 sections 1, 7)
@@ -265,5 +265,6 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-186 (M4-15 review) `phase_shift` does not check the strength of its peak: on low-texture or noisy frames, and with the long gaps between samples of a very long video, random shifts can add up to `change` frames (more extraction and a `capped` warning, no wrong frame) - by: any
 - [ ] B-187 (M4-15 review) Motion sample times count from the first decoded frame while scene times are absolute pts: a stream that does not start at 0 shifts the drift resets and the sharpness windows - by: any
 - [ ] B-188 (M4-99) `data/ai-watermarks.json` `checked` still says `max_bit_errors` is provisional (M4-06 kept every limit); update it when the table next changes, since a new table hash makes earlier `irr.aigen/1` records give no tags - by: any
+- [ ] B-189 (M5-02 audit) `RunDir.output_path` does not refuse `board.json`, so a script's `--out board.json` replaces the board with its record; `context.py` now refuses it itself (exit 4), the other scripts were not probed; decide on a general refusal - by: M6-00
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.
