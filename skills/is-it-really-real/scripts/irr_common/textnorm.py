@@ -166,7 +166,7 @@ def text_words(text: str) -> tuple[str, ...]:
     percent-decoding happens here."""
     words: list[str] = []
     current: list[str] = []
-    for ch in normalize_text(strip_invisible(text)):
+    for ch in normalize_text(strip_invisible(text, multiline=True)):
         category = unicodedata.category(ch)
         if category[0] == "L" or category == "Nd":
             current.append(ch)
@@ -206,7 +206,9 @@ def _url_parts(url: str) -> tuple[list[str], list[str]]:
         return [], []
 
     def clean(text: str, *, plus: bool = True) -> str:
-        return normalize_text(strip_invisible(unquote_plus(text) if plus else unquote(text)))
+        decoded = unquote_plus(text) if plus else unquote(text)
+        # line breaks and tabs are gaps between words, as in a page's visible text
+        return normalize_text(strip_invisible(decoded, multiline=True))
 
     whole = [clean(parts.query), clean(parts.fragment)]
     values = [

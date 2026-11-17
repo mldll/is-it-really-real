@@ -1,6 +1,6 @@
 # M5-06: Search echoes over every URL part and hop, other web archives, open redirects, credits on shared hosts
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0025-rule-decisions-from-m4.md` sections 3-6;
@@ -165,16 +165,48 @@ The public suffix list's private section (ADR-0025 section 6, not taken); headli
 
 ## Outcome
 
+ADR-0025 sections 3-6 are implemented:
+- `irr.fetch/1` items record their redirect chain (`redirects`).
+- `quote_echoes_url` reads every listed part of every URL the fetch passed through.
+- `origin.py` holds the closed list of web-archive forms; hidden forms and deep nesting give
+  no origin.
+- An open redirect, judged at each step of the chain onto another site, merges nothing.
+- Page credits and `ORIGIN_TRACED` need the basis `engine` or `listed`.
+
+All seven acceptance criteria have tests. The five M4-11 xfails pass; two were rewritten as
+AC1 asks.
+
+The reviewer found three blocking bugs and the evidence auditor (AC7) found one more; all
+four are fixed:
+- an open redirect through a shortener in between;
+- false refusals of domain moves;
+- short search terms in a path;
+- line breaks or tabs between the search words.
+
+The auditor's other findings are strict `[ARCH]` xfails, listed under Follow-ups.
+
 ## Follow-ups
 
-- Stated gaps, named in EVIDENCE-RULES:
-  - Echo words or a redirect target carried in a parameter redacted as a secret (`key=`,
-    `token=`); no record keeps them.
-  - A host spelled with the ideographic full stop `。` in a redirect request.
-  - Route words that are not searches (`t.me/s/<channel>`, `/r/x/s/<id>`,
-    `/results/<slug>`), which refuse some genuine quotes.
+- [ARCH] Strict xfails left by the evidence audit in
+  `tests/adversarial/test_board_m5_06_attacks.py`. Each is a way the rules as ADR-0025 wrote
+  them still allow a wrong verdict:
+  - Search words in a parameter redacted as a secret (`?key=<words>`, also on a hop).
+    Recorded as `REDACTED`, so the echo is unseen (`AI_GENERATED`); stated as a gap in
+    EVIDENCE-RULES.
+  - Search routes off the closed list (`/search.php/`, `/search-results/`, `/busqueda/`,
+    `/поиск/`, `/sök/`, `search%2F`).
+  - A sentence split over several query values (advanced-search forms).
+  - A results page fetched again at its own URL: the ADR's `/results/77` case, which the
+    rule does not cover once the search URL is gone.
+  - Query values encoded twice, or in base64.
+  - A copy on an unlisted archive or proxy (Arquivo.pt, the UK National Archives, Wikiwix,
+    `translate.goog`, the AMP cache, `r.jina.ai`) counts as a second origin, so `SUPPORTED`
+    from one publisher.
+  - An open redirect whose target is base64-encoded, so `AUTHENTIC`.
 
-  Revisit with real cases (M5-07, M6-05).
+  Decide with real cases (M5-07, M6-05). A backlog item per question at milestone close.
+- Stated cost, named in EVIDENCE-RULES: route words that are not searches
+  (`t.me/s/<channel>`, `/r/x/s/<id>`, `/results/<slug>`) refuse some genuine quotes.
 
 - [MAINTAINER] Check the archive URL forms against each archive's own documentation from a
   local machine (`archive.ph/faq`, Archive-It's Wayback URL help, Ghostarchive), add the links

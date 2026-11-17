@@ -223,7 +223,8 @@ route segment (a whole segment, case-insensitive, the name before any `;`, from 
 `tags`, `buscar`, `busca`, `recherche`, `suche`, `cerca`, `ricerca`, `szukaj`, `zoeken`,
 `poisk`, `poshuk`, `sok`, `haku`; the segments after it are read as one part). A part is
 percent-decoded (`+` read as a space in the query and fragment), stripped of invisible
-characters (as a page's text is), then normalised as quotes are. The quote is an echo when it
+characters with line breaks and tabs read as spaces (as a page's text is), then normalised as
+quotes are. The quote is an echo when it
 occurs inside a part, as text or as consecutive words, or inside the whole query string or
 fragment; when it contains a part of at least 8 letters or digits, as text or as words (an echo
 quoted with the page's own words around it); or when it shares a run of **4 or more
@@ -368,8 +369,8 @@ value.
   also `a-site.com/out?u=https://bit.ly/x` on to `b-site.com`). Hops already on the site
   stepped onto are not read for that step, so a consent page of the target that names the
   target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
-  site and still links. Stated gaps: a target carried in a parameter redacted as a secret, and
-  a host spelled with a dot other than `.` or `．` (such as `。`). Both are
+  site and still links (the dots `．`, `。` and `｡` read as `.`, as IDNA reads them). Stated
+  gap: a target carried in a parameter redacted as a secret. Both are
   checked at merge time and by `check`, so a merge that becomes a hub merge after a later fetch
   is `MERGE_UNSUPPORTED` (the remedy is a new run: no command removes a merge).
   `subject` and `agent` are never merged. Anything else is refused at add time (exit 2) and

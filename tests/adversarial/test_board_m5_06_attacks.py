@@ -240,7 +240,7 @@ def test_a_line_break_or_tab_between_the_search_words_hides_the_echo(
     meta_ai(run)
     query = separator.join(AI_QUOTE.split())
     raw = query.replace("%0D%0A", "\r\n").replace("%0A", "\n").replace("%09", "\t")
-    raw = raw.replace("%E2%80%A8", " ")
+    raw = raw.replace("%E2%80%A8", "\u2028")
     rel = echo_page(run, f"https://www.news-site.com/search?q={query}",
                     f"Search. No results for {raw} in our archive.")  # fmt: skip
     refused = try_add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=10.0)
@@ -248,46 +248,13 @@ def test_a_line_break_or_tab_between_the_search_words_hides_the_echo(
     assert verdict(run).verdict != "AI_GENERATED"
 
 
-# --- Attacks that succeed: B-161 (ADR-0025 section 4) ---------------------------------------
-
-
-@pytest.mark.parametrize(
-    "prefix",
-    [
-        pytest.param("https://archive.ph/2026.03.02-000000/", id="archive-today"),
-        pytest.param("https://wayback.archive-it.org/1234/20260302000000/", id="archive-it"),
-        pytest.param("https://web.archive.org/web/20260302000000/", id="wayback"),
-    ],
-)
-def test_a_capture_nested_past_the_unwrap_limit_is_the_archives_own_origin(
-    run: RunDir, prefix: str
-) -> None:
-    """Section 5 step 3 (B-090, B-161): "a capture of a capture on the same or another listed
-    archive, read the same"; "A URL of a listed archive that hides the original URL, or matches
-    none of its forms, gives no origin"; 8.2 (`SUPPORTED` needs two distinct origins).
-
-    Attack (low; the URL is contrived): the agent quotes the story from a-news.com and from a
-    copy whose URL wraps the original in nine captures. `archived_url` unwraps at most
-    `_MAX_NESTING` (8) levels and returns a URL that is still a capture; `domain_origin` then
-    gives that capture's host (`domain:archive.ph`, `domain:archive-it.org`,
-    `domain:archive.org`), never the archived site, and not "no origin" either: the rules allow
-    only those two for a capture. One publisher's statement makes the claim `SUPPORTED`. The
-    Wayback case predates M5-06 (B-090 had the same limit); the other two are new. Fix
-    direction: a capture still left after the limit gives no origin.
-    """
-    refused = one_publisher_twice(run, prefix * 9 + ORIGINAL)
-    if refused is not None:
-        assert refused.violation == "ORIGIN_UNRESOLVED"
-    assert verdict(run).claims["C1"] != "SUPPORTED"
-
-
-# --- Attacks that succeed: B-162 (ADR-0025 section 5) ---------------------------------------
+# --- Attacks the rules as written allow ([ARCH]) --------------------------------------------
 
 
 @pytest.mark.parametrize("dot", ["%E3%80%82", "%EF%BD%A1"], ids=["ideographic", "halfwidth"])
 def test_an_ideographic_full_stop_hides_the_open_redirect_target(run: RunDir, dot: str) -> None:
-    """Section 5 (ADR-0025 section 5, B-162): "A fetch redirect is not a merge link when its
-    requested URL ... contains the target URL or its registrable domain"; 8.1 step 4
+    """Section 5 (ADR-0025 section 5, B-162: "A fetch redirect is not a merge link when its
+    requested URL ... contains the target URL or its registrable domain"); 8.1 step 4
     (`AUTHENTIC_CAPTURE` needs `score(H:ai_generated) < T`).
 
     Attack (medium): the agent fetches `a-site.com/out?url=https://b-site。com/ai`, with an
@@ -297,8 +264,11 @@ def test_an_ideographic_full_stop_hides_the_open_redirect_target(run: RunDir, do
     b-site.com and the request did name the target URL. `url_names_domain` maps only what NFKC
     maps (U+FF0E becomes `.`, U+3002 and U+FF61 do not), so it finds no `b-site.com`, the merge
     of a-site.com and b-site.com is accepted, the two AI sites count once (ln 4 < T) and the
-    verdict becomes `AUTHENTIC`. Fix direction: map the IDNA label separators (U+3002, U+FF0E,
-    U+FF61) to `.` in the haystack, as `idna` does.
+    verdict becomes `AUTHENTIC`. The first M5-06 version had no word on it (a failing test of
+    this audit); the review commit wrote it into EVIDENCE-RULES as a stated gap, which is a
+    narrowing of ADR-0025 section 5 for the maintainer to accept or reject. The fix is small:
+    map the IDNA label separators (U+3002, U+FF0E, U+FF61) to `.` in the haystack, as `idna`
+    does.
     """
     signed_capture_with_two_ai_sites(run)
     out = redirect_record(run, f"https://a-site.com/out?url=https://b-site{dot}com/ai",
@@ -306,34 +276,6 @@ def test_an_ideographic_full_stop_hides_the_open_redirect_target(run: RunDir, do
     refused = try_merge(run, "domain:a-site.com", "domain:b-site.com", out)
     assert refused is not None, f"merged; the verdict is {verdict(run).verdict}"
     assert verdict(run).verdict != "AUTHENTIC"
-
-
-def test_an_archive_short_link_hides_the_open_redirect_target(run: RunDir) -> None:
-    """Section 5 (ADR-0025 section 5, B-162): a redirect is not a link "when the requested URL,
-    or a redirect hop before the final URL, names the target: the final URL's registrable
-    domain occurs as a whole host label sequence ... in its path, query or fragment"; 8.1 step 4.
-
-    Attack (medium): the agent fetches a-site.com's open redirect to an archive.today short link
-    (`a-site.com/out?url=https://archive.ph/AbCdE`), which forwards to the long form
-    `archive.ph/<timestamp>/https://b-site.com/ai`. The final URL's registrable domain is
-    `archive.ph`, and the request names it; but `open_redirect` looks only for the final URL's
-    *origin* (`domain_origin`, the archived site b-site.com), which neither the request nor the
-    short-link hop names. The merge of a-site.com and b-site.com is accepted (the fetch links
-    the requested and final origins) and the verdict becomes `AUTHENTIC`. The task's decision
-    ("The target is the final URL's `domain_origin`") narrows the rule's text. Fix direction:
-    an open redirect when the request or an earlier hop names either the final URL's host's
-    registrable domain or its origin.
-    """
-    signed_capture_with_two_ai_sites(run)
-    out = redirect_record(run, "https://a-site.com/out?url=https://archive.ph/AbCdE",
-                          ["https://archive.ph/AbCdE",
-                           "https://archive.ph/2026.03.02-000000/https://b-site.com/ai"])  # fmt: skip
-    refused = try_merge(run, "domain:a-site.com", "domain:b-site.com", out)
-    assert refused is not None, f"merged; the verdict is {verdict(run).verdict}"
-    assert verdict(run).verdict != "AUTHENTIC"
-
-
-# --- Attacks the rules as written allow ([ARCH]) --------------------------------------------
 
 
 @pytest.mark.xfail(
@@ -436,7 +378,8 @@ def test_a_result_page_fetched_again_at_its_own_url_corroborates_meta_ai(run: Ru
     strict=True,
     reason="[ARCH] ADR-0025 section 3 reads the recorded URLs, and fetch.py records a value "
     "of a `key` or `token` parameter as REDACTED (http.redact_url): a search under such a "
-    "name, requested or in a hop, leaves no words to compare",
+    "name, requested or in a hop, leaves no words to compare (a stated gap of EVIDENCE-RULES "
+    "section 4 since the M5-06 review commit, for the maintainer to accept)",
 )
 @pytest.mark.parametrize("in_hop", [False, True], ids=["requested", "hop"])
 def test_a_redacted_query_value_hides_the_echo(run: RunDir, in_hop: bool) -> None:
@@ -541,42 +484,25 @@ def test_a_proxy_or_unlisted_archive_copy_is_a_second_origin(run: RunDir, copy_u
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] ADR-0025 section 5 needs the request to name the final URL's domain; an "
-    "open redirect to a shortener, or to a target encoded in base64, names something else "
-    "and still merges the two sites",
+    reason="[ARCH] ADR-0025 section 5 needs the request to name the site it forwards to; an "
+    "open redirect whose target is base64-encoded names nothing readable and still merges the "
+    "two sites",
 )
-@pytest.mark.parametrize(
-    ("requested", "hops"),
-    [
-        pytest.param(
-            "https://a-site.com/out?url=https://sho.rt/x",
-            ["https://sho.rt/x", "https://b-site.com/ai"],
-            id="through-a-shortener",
-        ),
-        pytest.param(
-            "https://a-site.com/out?u="
-            + base64.urlsafe_b64encode(b"https://b-site.com/ai").decode().rstrip("="),
-            ["https://b-site.com/ai"],
-            id="base64-target",
-        ),
-    ],
-)
-def test_an_open_redirect_naming_its_target_otherwise_merges_two_sites(
-    run: RunDir, requested: str, hops: list[str]
-) -> None:
+def test_an_open_redirect_with_a_base64_target_merges_two_sites(run: RunDir) -> None:
     """Section 5 (ADR-0025 section 5, B-162: "the requested site forwards to an address the
     request named (an open redirect)"); 8.1 step 4.
 
     Attack (medium): a-site.com forwards to an address its request names, as in the ADR's case,
-    but the address is a shortener (`sho.rt/x`, which forwards to b-site.com) or the target
-    URL in base64 (common in mail and ad trackers). Neither the request nor the earlier hop
-    names `b-site.com`, a-site.com redirects to one site only (no hub), so the merge of
-    a-site.com and b-site.com is accepted and the verdict becomes `AUTHENTIC`. Reading "names
-    the target" as "names any later hop", or refusing a merge across more than one other site
-    in a chain, or decoding base64 values, is a rule change.
+    but the address is base64 (`/out?u=aHR0cHM6Ly9iLXNpdGUuY29tL2Fp`, common in mail and ad
+    trackers). No step's URL names `b-site.com` as text, a-site.com redirects to one site only
+    (no hub), so the merge of a-site.com and b-site.com is accepted and the verdict becomes
+    `AUTHENTIC`. Decoding base64 values, or refusing a merge from any redirect whose request
+    carries a value as long as a URL, is a rule change (ADR-0025 rejected "no merge from any
+    redirect of a URL with a query").
     """
     signed_capture_with_two_ai_sites(run)
-    out = redirect_record(run, requested, hops)
+    target = base64.urlsafe_b64encode(b"https://b-site.com/ai").decode().rstrip("=")
+    out = redirect_record(run, f"https://a-site.com/out?u={target}", ["https://b-site.com/ai"])
     refused = try_merge(run, "domain:a-site.com", "domain:b-site.com", out)
     assert refused is not None, f"merged; the verdict is {verdict(run).verdict}"
     assert verdict(run).verdict != "AUTHENTIC"
@@ -640,8 +566,9 @@ def test_holds_a_headline_slug_is_still_quoted(run: RunDir) -> None:
     """ADR-0025 section 3 cost ("the article fetched at its own URL is not [affected]"): a
     headline slug outside a search route, and a route word inside a slug
     (`/2026/03/search-for-survivors-...`), are not read. Holds (no false refusal)."""
-    for url in ("https://www.a-news.com/2026/03/the-photo-was-taken-on-1-march-2026",
-                "https://www.a-news.com/2026/03/search-the-photo-was-taken-on-1-march-2026"):  # fmt: skip
+    slug = "the-photo-was-taken-on-1-march-2026"
+    for url in (f"https://www.a-news.com/2026/03/{slug}",
+                f"https://www.a-news.com/2026/03/search-{slug}"):  # fmt: skip
         rel = echo_page(run, url, f"Local news. Residents said {QUOTE} near the bridge.")
         assert add(run, file=rel, strength=4.0).origin == "domain:a-news.com"
 
@@ -685,7 +612,8 @@ def test_holds_an_archive_copy_spelled_otherwise_is_the_site_or_no_origin(
     assert domain_origin(recorded(copy_url)) == origin
     refused = one_publisher_twice(run, copy_url)
     if origin is None:
-        assert refused is not None and refused.violation == "ORIGIN_UNRESOLVED"
+        assert refused is not None
+        assert refused.violation == "ORIGIN_UNRESOLVED"
     else:
         assert refused is None
     assert verdict(run).claims["C1"] != "SUPPORTED"
@@ -713,6 +641,17 @@ def test_holds_an_archive_copy_spelled_otherwise_is_the_site_or_no_origin(
             ["https://web.archive.org/web/2026/https://b-site.com/ai"],
         ),
         ("https://a-site.com/out?u=b-site.com", ["https://web.archive.org/web/2026/b-site.com/ai"]),
+        (
+            "https://a-site.com/out?url=https://bit.ly/x",
+            ["https://bit.ly/x", "https://b-site.com/ai"],
+        ),
+        (
+            "https://a-site.com/out?url=https://archive.ph/AbCdE",
+            [
+                "https://archive.ph/AbCdE",
+                "https://archive.ph/2026.03.02-000000/https://b-site.com/ai",
+            ],
+        ),
     ],
 )
 def test_holds_an_open_redirect_spelled_otherwise_merges_nothing(
@@ -720,9 +659,11 @@ def test_holds_an_open_redirect_spelled_otherwise_merges_nothing(
 ) -> None:
     """Section 5 (B-162): the target named encoded twice, with a full-width dot, in upper case
     with `www.` and a trailing dot, scheme-relative with a port, behind user info, in the
-    fragment, in the path, only in an earlier hop on the requested site, or as the archived
-    site of a Wayback final URL: each merge is refused and the verdict stays `UNVERIFIED`.
-    Holds."""
+    fragment, in the path, only in an earlier hop on the requested site, as the archived site
+    of a Wayback final URL, or through a shortener or an archive.today short link the request
+    names (`bit.ly/x`, `archive.ph/AbCdE`, each on to b-site.com: found by the per-step reading
+    of the M5-06 review commit; the short link was a failing test of this audit before it):
+    each merge is refused and the verdict stays `UNVERIFIED`. Holds."""
     signed_capture_with_two_ai_sites(run)
     out = redirect_record(run, requested, hops)
     with pytest.raises(MergeSourceError, match="open redirect"):
@@ -730,11 +671,45 @@ def test_holds_an_open_redirect_spelled_otherwise_merges_nothing(
     assert verdict(run).verdict == "UNVERIFIED"
 
 
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        pytest.param("https://archive.ph/2026.03.02-000000/", id="archive-today"),
+        pytest.param("https://wayback.archive-it.org/1234/20260302000000/", id="archive-it"),
+        pytest.param("https://web.archive.org/web/20260302000000/", id="wayback"),
+    ],
+)
+def test_holds_a_capture_nested_past_the_unwrap_limit_gives_no_origin(
+    run: RunDir, prefix: str
+) -> None:
+    """Section 5 step 3 (B-090, B-161): "a capture nested more than 8 levels deep, whose
+    archived site is not reached" gives no origin, never the archive's own domain. Nine nested
+    captures gave `domain:archive.ph` (`archive-it.org`, `archive.org`), a second origin and
+    `SUPPORTED` from one publisher, until the M5-06 review commit (a failing test of this audit
+    before it). Holds."""
+    refused = one_publisher_twice(run, prefix * 9 + ORIGINAL)
+    assert refused is not None
+    assert refused.violation == "ORIGIN_UNRESOLVED"
+    assert verdict(run).claims["C1"] != "SUPPORTED"
+
+
+def test_holds_a_consent_page_on_the_target_and_a_domain_move_still_merge(run: RunDir) -> None:
+    """ADR-0025 section 5 (control): a hop already on the target that names the target (a
+    consent page `?return=`) is not read for that step, so a domain move through it still
+    links. Holds (no false refusal)."""
+    hops = ["https://new-news.com/consent?return=https://new-news.com/story",
+            "https://new-news.com/story"]  # fmt: skip
+    out = redirect_record(run, "https://old-news.com/story", hops)
+    merge(run, "domain:old-news.com", "domain:new-news.com", out, "/result/items/0")
+    result, _ = check_board(load_board(run), run)
+    assert not result.violations
+
+
 def test_holds_a_domain_move_still_merges(run: RunDir) -> None:
     """ADR-0025 section 5: "A real domain move (`old.com/story` to `new.com/story`) does not name
     its target and still merges", also through a hop on the old domain. Holds (control)."""
-    out = redirect_record(run, "https://old-news.com/story",
-                          ["https://www.old-news.com/story", "https://new-news.com/story"])  # fmt: skip
+    hops = ["https://www.old-news.com/story", "https://new-news.com/story"]
+    out = redirect_record(run, "https://old-news.com/story", hops)
     merge(run, "domain:old-news.com", "domain:new-news.com", out, "/result/items/0")
     result, _ = check_board(load_board(run), run)
     assert not result.violations

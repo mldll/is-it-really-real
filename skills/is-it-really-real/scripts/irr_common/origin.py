@@ -333,7 +333,10 @@ def _decoded(text: str) -> str:
         if decoded == text:
             break
         text = decoded
-    return unicodedata.normalize("NFKC", text).casefold()
+    # NFKC maps the full-width stop U+FF0E; IDNA (UTS 46) reads U+3002 and U+FF61 as dots too.
+    return (
+        unicodedata.normalize("NFKC", text).replace("\u3002", ".").replace("\uff61", ".").casefold()
+    )
 
 
 def _names(haystack: str, domain: str) -> bool:
