@@ -110,8 +110,10 @@ whatever its family and whatever file it cites; the rules above still narrow its
 Refused at add time (exit 2, `a detector item cannot have target H:authentic (ADR-0025 section
 1)`) and reported by `check` (`DETECTOR_TARGET`). The rule keys on the kind, so neither a family
 spelling outside the list (`error-level`, `noise-map`) nor a copy of a map outside
-`forensics/maps/` escapes it: detector output cannot take a correct `AUTHENTIC` away (ADR-0021
-section 3). The AI-detector target of ADR-0021 section 7 binds `detector` items (ADR-0025
+`forensics/maps/` escapes it: detector output cannot take a correct `AUTHENTIC` away through
+`H:authentic` (ADR-0021 section 3). Stated gaps, open for the maintainer: detector items may
+still contradict a time or place claim that the signed capture supports (B-190), and an
+`observed` or `inferred` item may contradict `H:authentic` within its cap (B-191). The AI-detector target of ADR-0021 section 7 binds `detector` items (ADR-0025
 section 2, B-164): an `observed` or `inferred` item on a plugin's copy of the subject
 (`aigen/plugin-input/`) is an observation of the subject, origin `agent`, cap 3 or 2, never a
 gate, as weak as the same item citing `input/`, and keeps any target.
@@ -582,8 +584,10 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    validate, or on which a predicate fails is a predicate error (8.3 step 0), as is a path
    whose firstseen output was replaced by an output of another schema and a ledger that cannot
    be read: deleting, editing or overwriting an uncited timeline never removes a conflict.
-   Stated gap: a newer `irr.firstseen/1` record at the same path supersedes the older one, as
-   a re-run of `firstseen.py` does.
+   Stated gaps: a newer `irr.firstseen/1` record at the same path supersedes the older one, as
+   a re-run of `firstseen.py` does; a tie for the earliest copy leaves no `ORIGIN_AI` and no
+   hold, whatever a tied copy states (B-192); a ledger line removed by hand removes the record
+   from this check (the ledger stops accidents, not a forger, section 4).
    These tags add no evidence, satisfy no gate and only lower a verdict. Like B-099 and B-100
    this is a board rule over the run's ledger, outside the predicates (I9): `check` computes it
    (`uncited_conflict_tags` and `timeline_errors` in `check --json`) and `verdict` applies it.
@@ -831,7 +835,8 @@ since every such board is reachable through the CLI by not adding the item or me
   `ai-detector:*` or `watermark`, or citing `irr.aigen/1`, supports `H:ai_generated`, never
   another target or direction; and no item of kind `detector`, of any family and citing any
   file, has target `H:authentic` (ADR-0025 section 1); so no detector output can contradict
-  `H:authentic` or support it (section 4).
+  `H:authentic` or support it (section 4; the routes through a claim and through weak kinds
+  are B-190 and B-191).
 - **I18** An item citing an `irr.weather/1` envelope, under any file name and of any run, is a
   `detector` item that contradicts the time or place claim the record names; it never
   supports, never targets a hypothesis or another claim, and never carries a gate tag

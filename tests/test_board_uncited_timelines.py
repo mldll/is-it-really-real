@@ -176,11 +176,7 @@ def test_check_detector_rules_refuses_any_detector_item_on_h_authentic(
         check_detector_rules(kind="detector", family=family, target="H:authentic",
                              direction=direction, schema=None, canonical=file)  # fmt: skip
     assert caught.value.violation == "DETECTOR_TARGET"
-    if family in ("pixel-stats", "error-level", "noise-map") and file in (
-        "out/a.json",
-        "crops/noise-map.png",
-    ):
-        assert caught.value.message == MESSAGE  # fmt: skip
+    assert caught.value.message == MESSAGE
 
 
 @pytest.mark.parametrize("family", ["pixel-stats", "ai-detector:x"])

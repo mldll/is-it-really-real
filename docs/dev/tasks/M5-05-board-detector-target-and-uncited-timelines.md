@@ -120,3 +120,7 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   change, out of scope here).
 - Its minor finding is fixed: the step 0 note reads "cited or not" (a broken record may also be
   cited).
+- The `reviewer` found nothing blocking. Fixed from its notes: stated gaps (B-190, B-191, B-192, a
+  hand-removed ledger line) next to the rules in EVIDENCE-RULES sections 4, 8.1 and I17; the
+  refusal text checked for every family and file; the `verdict` help says check reads the
+  run's fetch and timeline outputs; a `TimelineError` reason is cut to 200 characters.

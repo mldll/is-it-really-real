@@ -351,7 +351,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Run check first; on any violation print the violations and exit 1 without "
             "writing. Otherwise derive the integrity status, claim statuses, verdict and "
-            "confidence from the board and the gate tags recomputed by check "
+            "confidence from the board and the gate tags recomputed by check, which also reads "
+            "the run's recorded fetch and timeline outputs for the rules over the run "
             f"(docs/EVIDENCE-RULES.md section 8) and write {VERDICT_FILE} (irr.verdict/1; "
             "inputs: board.json and every cited file with its sha256; warnings: check "
             "warnings). --out may name another new path inside the run, never under input/ "

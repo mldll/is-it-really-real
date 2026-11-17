@@ -39,6 +39,7 @@ FIRSTSEEN_SCHEMA = "irr.firstseen/1"
 # The conflict check needs no claim: the tags are read for this target, with no claim value.
 _TARGET = "H:authentic"
 _EARLIEST = "/result/earliest"
+_REASON_MAX = 200
 
 
 def run_timeline_tags(
@@ -106,6 +107,8 @@ def _record_tags(run: RunDir, path: str, data: bytes | None) -> tuple[list[Uncit
         result = FirstseenResult.model_validate(document["result"])
     except (BadInputError, ValidationError, KeyError, TypeError) as err:
         reason = err.message if isinstance(err, BadInputError) else type(err).__name__
+        if len(reason) > _REASON_MAX:  # parser text may quote the record's own values
+            reason = reason[: _REASON_MAX - 3] + "..."
         return [], f"the record does not validate ({reason}): what it shows is unknown"
     pointers = [_EARLIEST, *(f"/result/candidates/{i}" for i in range(len(result.candidates)))]
     found: list[UncitedTag] = []
