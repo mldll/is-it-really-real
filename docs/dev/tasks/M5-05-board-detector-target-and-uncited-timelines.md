@@ -98,6 +98,11 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   its C2 item as `computed`. Two weather tests of `test_board_m5_01_attacks.py` compare weather
   with "any other detector item" on a claim: the comparison item now cites an `irr.test/2`
   envelope with a permissive stand-in item rule (`permissive_detector_file`).
+- **Existing tie tests** (amendment A3): four tests whose tied copies include an AI statement
+  asserted no tag at `/result/earliest`; they now expect `NEAR_LIMIT_HOLD` (still no origin
+  tag, still independent of import order): `test_board_m3_13_attacks.py` (two),
+  `test_board_m3_06_attacks.py` (import order), `test_board_m4_14_attacks.py`
+  (`test_no_hold_without_a_flagged_row`, whose tie case moved to an assert of the hold).
 - **Where the run is read (B-183).** A new module `irr_common/board_timeline.py`
   (`run_timeline_tags`) reads every latest `irr.firstseen/1` ledger line; `board_gates.
   evaluate_uncited` runs the registered predicates at a pointer with target `H:authentic` and no

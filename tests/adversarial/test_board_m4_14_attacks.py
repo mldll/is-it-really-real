@@ -487,11 +487,13 @@ def test_a_held_origin_ai_does_not_corroborate_meta_ai() -> None:
 
 def test_no_hold_without_a_flagged_row(run: RunDir) -> None:
     """Holds. Records whose rows are unflagged or null-flagged (written before M4-14) show no
-    hold: an AI copy tied with a credited one, an edit after an unflagged copy, an edit after an
-    unavailable copy, an unflagged `different` row."""
+    hold: an edit after an unflagged copy, an edit after an unavailable copy, an unflagged
+    `different` row. An AI copy tied with a credited one holds since ADR-0025 amendment A3
+    (M5-05), flagged or not."""
+    tie = record(candidate("M1", "recompressed", BBC, **AI_COPY),
+                 candidate("M2", "resized", BBC, attributions=[CREDIT]))  # fmt: skip
+    assert C.NEAR_LIMIT_HOLD in firstseen_tags(run, tie, "/result/earliest", "C1")
     cases = [
-        (record(candidate("M1", "recompressed", BBC, **AI_COPY),
-                candidate("M2", "resized", BBC, attributions=[CREDIT])), "/result/earliest", "C1"),
         (record(candidate("M1", "edited", E_AT), candidate("M2", "crop", BBC,
                 near_threshold=None)), "/result/candidates/0", "H:manipulated"),
         (record(candidate("M1", "edited", E_AT, near_threshold=False),

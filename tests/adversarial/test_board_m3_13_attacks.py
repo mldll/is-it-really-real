@@ -265,7 +265,8 @@ def test_firstseen_and_the_predicate_agree_on_every_tie() -> None:
 def test_a_tie_never_falls_back_to_a_later_copy(gate_run: RunDir) -> None:
     """Holds. ADR-0018 decision 3: a credited and an AI-labelled copy tie in 2015, a credited copy
     follows in 2019. There is no earliest copy (the 2019 copy is not promoted), so neither
-    ORIGIN_TRACED nor ORIGIN_AI, and no predicate error."""
+    ORIGIN_TRACED nor ORIGIN_AI, and no predicate error; since ADR-0025 amendment A3 (M5-05) the
+    AI statement on a tied copy shows NEAR_LIMIT_HOLD, which only lowers."""
     cands = [candidate("M1", "recompressed", T2015, attributions=[CREDIT]),
              candidate("M2", "resized", T2015, ai_statements=[AI]),
              candidate("M3", "identical", T2019, attributions=[CREDIT])]  # fmt: skip
@@ -273,7 +274,7 @@ def test_a_tie_never_falls_back_to_a_later_copy(gate_run: RunDir) -> None:
     found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
                      pointer="/result/earliest", target="H:authentic",
                      family="firstseen")  # fmt: skip
-    assert (found.tags, found.warnings) == (frozenset(), ())
+    assert (found.tags, found.warnings) == ({GateTag.NEAR_LIMIT_HOLD}, ())
 
 
 @pytest.mark.parametrize("named", ["M1", "M3"])
@@ -297,7 +298,8 @@ def test_a_record_that_settles_a_tie_is_a_predicate_error(gate_run: RunDir, name
 
 def test_one_copy_listed_twice_beside_a_different_copy_is_still_a_tie(gate_run: RunDir) -> None:
     """Holds. ADR-0018 decision 3: two equal copies (one copy listed twice) and an AI-labelled
-    copy tie; the equal pair does not outvote the third copy: no earliest copy, no tag."""
+    copy tie; the equal pair does not outvote the third copy: no earliest copy, no origin tag
+    (the AI-labelled tied copy shows NEAR_LIMIT_HOLD, ADR-0025 amendment A3)."""
     same = {"image_url": "https://a-site.com/M1.jpg", "attributions": [CREDIT]}
     cands = [candidate("M1", "recompressed", T2015, **same),
              candidate("M2", "recompressed", T2015, **same),
@@ -306,7 +308,7 @@ def test_one_copy_listed_twice_beside_a_different_copy_is_still_a_tie(gate_run: 
     found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
                      pointer="/result/earliest", target="H:authentic",
                      family="firstseen")  # fmt: skip
-    assert (found.tags, found.warnings) == (frozenset(), ())
+    assert (found.tags, found.warnings) == ({GateTag.NEAR_LIMIT_HOLD}, ())
 
 
 def test_a_failed_lookup_of_a_partial_copy_still_withholds_local_edit(gate_run: RunDir) -> None:
