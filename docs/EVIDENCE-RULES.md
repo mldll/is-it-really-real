@@ -224,13 +224,19 @@ route segment (a whole segment, case-insensitive, the name before any `;`, from 
 `poisk`, `poshuk`, `sok`, `haku`; the segments after it are read as one part). A part is
 percent-decoded (`+` read as a space in the query and fragment), stripped of invisible
 characters (as a page's text is), then normalised as quotes are. The quote is an echo when it
-occurs inside a part, or inside the whole query string or fragment; when it contains a part of
-at least 8 letters or digits (an echo quoted with the page's own words around it); or when it
-shares a run of **4 or more consecutive words** with a part. A word is a maximal run of letters
+occurs inside a part, as text or as consecutive words, or inside the whole query string or
+fragment; when it contains a part of at least 8 letters or digits, as text or as words (an echo
+quoted with the page's own words around it); or when it shares a run of **4 or more
+consecutive words** with a part. A word is a maximal run of letters
 and digits (categories `L*` and `Nd`) after normalisation, so hyphens, `+`, `%20` and `_`
 separate words. Other path segments are not read: news URLs repeat their headline as a slug
 (`/2024/10/hurricane-photo-is-fake`), which a genuine headline quote repeats. Remaining gaps,
-stated: a headline slug, and a page that answers 200 for a missing path and repeats the path.
+stated: a headline slug; a page that answers 200 for a missing path and repeats the path; and
+words carried in a parameter whose value is redacted as a secret (`key`, `token`, ...:
+`http.SECRET_PARAMS`), which no record keeps. Stated cost: a route segment of the list is
+sometimes no search (`t.me/s/<channel>`, a share link `/s/<id>`, an election's
+`/results/<slug>`), so a quote repeating what follows it there is refused; the agent quotes
+the page at another address.
 
 Quote normalisation for `read`: Unicode NFKC except for characters of category `No`
 (superscripts, subscripts, vulgar fractions, circled digits, kept as they are, so "10²" does
@@ -294,7 +300,8 @@ value.
      host such as Wikimedia, `github.io` or `wordpress.com`, where another file or another
      account shares the registrable domain) `firstseen.py` reads none of the page's credits and
      `ORIGIN_TRACED` does not follow (section 7); the page's AI statements are read with any
-     basis (`ORIGIN_AI` only lowers and needs corroboration, ADR-0023 section 2.1). Only an item requested as the candidate's page is its
+     basis (`ORIGIN_AI` only lowers and needs corroboration, ADR-0023
+     section 2.1). Only an item requested as the candidate's page is its
      page (B-151): an image URL that answers HTML is not. A picture whose page was not fetched
      (refused by `robots.txt`, 4xx, only typed) carries its own host's origin and may give
      `NEAR_DUP` and `EARLIER_COPY` (B-112). Records written before M4-11 lack the fields: their
@@ -313,8 +320,9 @@ value.
      archive, read the same. A URL of a listed archive that hides the original URL, or matches
      none of its forms, gives **no origin** (`ORIGIN_UNRESOLVED`): every Ghostarchive URL
      (`ghostarchive.org/archive/<id>`), an archive.today short link (`/<id>`) or any other
-     archive.today path, and any other Archive-It capture path; the agent cites the long form
-     or a Wayback capture instead. The Wayback Machine's own pages stay `domain:archive.org`.
+     archive.today path, and any other Archive-It capture path; and a capture nested more than
+     8 levels deep, whose archived site is not reached. The agent cites the long form or a
+     Wayback capture instead. The Wayback Machine's own pages stay `domain:archive.org`.
      Copies on
      two sites dated by one archive are two origins (B-130). A fetched picture
      (`pages/images/...`) whose bytes are a candidate's picture with a page origin in any
@@ -350,12 +358,18 @@ value.
   registrable domain redirects to more than one other registrable domain across the run's
   recorded `irr.fetch/1` outputs (fetch items that stay on the requested domain do not count):
   a link shortener, an aggregator or an open redirect (ADR-0023 section 1.7, B-091). Nor is
-  it a link when the requested URL, or a redirect hop before the final URL, **names the
-  target** (an open redirect, ADR-0025 section 5, B-162): the final URL's registrable domain
+  it a link when the fetch passed through an **open redirect** (ADR-0025 section 5, B-162):
+  at some step of the chain (requested URL, redirect hops, final URL) onto another site, the
+  URL before the step names the site it steps onto (that URL's origin, or its own host's
+  registrable domain, as for a shortener or an archive short link in between): the domain
   occurs as a whole host label sequence (bounded by `.`, `/`, `?`, `#`, `=`, `&`, `;`, `:`,
   `@`, `\` or the part's ends, after percent-decoding repeated until stable, NFKC and
-  casefolding) in its path, query or fragment (`a-site.com/out?url=https://b-site.com/ai`). A
-  domain move (`old.com/story` to `new.com/story`) names no target and still links. Both are
+  casefolding) in its path, query or fragment (`a-site.com/out?url=https://b-site.com/ai`,
+  also `a-site.com/out?u=https://bit.ly/x` on to `b-site.com`). Hops already on the site
+  stepped onto are not read for that step, so a consent page of the target that names the
+  target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
+  site and still links. Stated gaps: a target carried in a parameter redacted as a secret, and
+  a host spelled with a dot other than `.` or `．` (such as `。`). Both are
   checked at merge time and by `check`, so a merge that becomes a hub merge after a later fetch
   is `MERGE_UNSUPPORTED` (the remedy is a new run: no command removes a merge).
   `subject` and `agent` are never merged. Anything else is refused at add time (exit 2) and

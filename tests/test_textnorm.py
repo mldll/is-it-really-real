@@ -336,6 +336,11 @@ def echoes(quote: str, *urls: str) -> bool:
         ("https://n.example/buscar;q=1/imagen-hecha-por-una-ia", "la imagen hecha por una ia"),
         # '+', '%20', '_' and '-' separate words
         ("https://n.example/s?q=made%20by_an-AI+generator", "made by an AI generator"),
+        # the B-089 tests compare words, so a short search term in a path is read too (review)
+        ("https://n.example/search/AI+generated+image/", "Search results for: AI generated image"),
+        ("https://n.example/search/AI+generated+image", "AI generated image"),
+        ("https://n.example/search/aigeneratedphoto/", "Results for aigeneratedphoto in 2026"),
+        ("https://n.example/tag/ai-generated-image", "AI generated image"),
     ],
 )
 def test_a_quote_echoing_a_listed_url_part_is_refused(url: str, quote: str) -> None:

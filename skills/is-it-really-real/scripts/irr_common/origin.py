@@ -37,6 +37,7 @@ __all__ = [
     "domain_origin",
     "extractor",
     "hides_archived_url",
+    "host_domain",
     "normalize_origin",
     "url_names_domain",
 ]
@@ -265,6 +266,13 @@ def archived_url(url: str) -> str | None:
     return found
 
 
+def _too_deep(url: str) -> bool:
+    """True when `url` is a capture nested deeper than `_MAX_NESTING` levels: what is left after
+    unwrapping is still a capture, so the archived site is unknown."""
+    archived = archived_url(url)
+    return archived is not None and _capture(archived) is not None
+
+
 def hides_archived_url(url: str) -> bool:
     """True for a URL of a listed archive other than the Wayback Machine that matches none of
     its forms carrying the original URL (ADR-0025 section 4): a Ghostarchive page, an
@@ -291,10 +299,22 @@ def domain_origin(url: object) -> str | None:
         return None
     archived = archived_url(url)
     source = archived if archived is not None else url
-    if hides_archived_url(source):
-        return None
+    if hides_archived_url(source) or _too_deep(url):
+        return None  # no archived site is named: never the archive's own domain
     try:
         return f"domain:{_registrable_domain(source)}"
+    except ValueError:
+        return None
+
+
+def host_domain(url: object) -> str | None:
+    """The registrable domain of `url`'s own host (an archive's, not the archived site's), or
+    None when `url` is not a string or its host has none. Used where the server that answered
+    matters, not the site whose copy it served (ADR-0025 section 5)."""
+    if not isinstance(url, str) or not url:
+        return None
+    try:
+        return _registrable_domain(url)
     except ValueError:
         return None
 

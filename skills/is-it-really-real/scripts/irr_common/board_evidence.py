@@ -13,6 +13,7 @@ from the rules (M1-04, M1-05). Gate tags are computed from the same bytes by the
 """
 
 import hashlib
+import itertools
 import math
 import os
 import re
@@ -68,7 +69,7 @@ from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
-from irr_common.origin import domain_origin, normalize_origin, url_names_domain
+from irr_common.origin import domain_origin, host_domain, normalize_origin, url_names_domain
 from irr_common.outputs import (
     BOARD_SCHEMA_PREFIXES,
     FETCH_SCHEMA,
@@ -881,25 +882,42 @@ def check_merge_source(
 
 
 def open_redirect(item: Mapping[str, object]) -> str | None:
-    """The requested domain (without `domain:`) when the fetch `item` is an open redirect
-    (ADR-0025 section 5, B-162): its requested URL, or a redirect hop before the final URL,
-    names the final URL's registrable domain in its path, query or fragment
-    (`origin.url_names_domain`), so the requested site forwarded to an address the request
-    named. None otherwise, also for items without a final URL. A domain move
-    (`old.com/story` to `new.com/story`) names no target and is no open redirect."""
+    """The requested domain (without `domain:`) when the fetch `item` passed through an open
+    redirect (ADR-0025 section 5, B-162), else None.
+
+    The chain is the requested URL, each redirect hop and the final URL. Each step onto another
+    site (another `domain_origin`, or another host domain: an archive or shortener in between)
+    is read: the step is an open redirect when the URL before it names, in its path, query or
+    fragment (`origin.url_names_domain`), the site it steps onto (that URL's `domain_origin` or
+    its own host's domain, but not the stepping URL's own). So a request that names the target
+    (`a-site.com/out?url=https://b-site.com/ai`) is one, also through a shortener or an archive
+    short link it names; a hop that is already on the target and names it (a consent page) is
+    not read, and a domain move (`old.com/story` to `new.com/story`) names no site and is no
+    open redirect. Items without a final URL give None."""
     final = item.get("final_url")
-    target = domain_origin(final)
     requested = domain_origin(item.get("requested_url"))
-    if not isinstance(final, str) or target is None or requested is None:
+    if not isinstance(final, str) or requested is None:
         return None
     hops = item.get("redirects")
-    earlier = [item.get("requested_url")]
-    if isinstance(hops, list):
-        earlier.extend(hop for hop in hops if hop != final)
-    domain = target.removeprefix("domain:")
-    if any(isinstance(url, str) and url_names_domain(url, domain) for url in earlier):
-        return requested.removeprefix("domain:")
+    chain = [item.get("requested_url"), *(hops if isinstance(hops, list) else [])]
+    if chain[-1] != final:
+        chain.append(final)
+    for current, following in itertools.pairwise(chain):
+        if not isinstance(current, str) or not isinstance(following, str):
+            continue
+        own = {domain_origin(current), _host_origin(current)}
+        names = {domain_origin(following), _host_origin(following)} - own - {None}
+        if any(
+            name is not None and url_names_domain(current, name.removeprefix("domain:"))
+            for name in names
+        ):
+            return requested.removeprefix("domain:")
     return None
+
+
+def _host_origin(url: str) -> str | None:
+    domain = host_domain(url)
+    return None if domain is None else f"domain:{domain}"
 
 
 def _check_not_an_open_redirect(document: Mapping[str, object], pointer: str) -> None:

@@ -233,9 +233,11 @@ def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
     the requested URL, each redirect hop and the final URL. For each listed part of them
     (`_url_parts`: query values split on `&` and `;`, the fragment, `;` path parameters, the
     path after a search-like route segment) the quote is an echo when it occurs inside the
-    part (or inside the whole query string or fragment), when it contains a part of at least
-    8 letters or digits (an echo quoted with the page's own words around it), or when it shares
-    a run of 4 or more consecutive words (`text_words`) with the part.
+    part, as text or as consecutive words (`text_words`), or inside the whole query string or
+    fragment; when it contains a part of at least 8 letters or digits, as text or as words (an
+    echo quoted with the page's own words around it); or when it shares a run of 4 or more
+    consecutive words with the part. Comparing words makes `+`, `-`, `_` and a trailing `/`
+    in a path no hiding place.
 
     Other path segments are not read: a headline slug that a genuine headline quote repeats is
     the stated gap. True says the words may be the requester's own, not that the page did not
@@ -243,17 +245,29 @@ def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
     needle = normalize_text(quote)
     if not needle:
         return False
-    runs = _word_runs(text_words(quote), ECHO_RUN_WORDS)
+    words = text_words(quote)
+    runs = _word_runs(words, ECHO_RUN_WORDS)
     for url in urls:
         whole, values = _url_parts(url)
         if any(needle in part for part in (*whole, *values)):
             return True
         for value in values:
-            if quote_letters(value) >= ECHO_VALUE_LETTERS and value in needle:
+            value_words = text_words(value)
+            if words and _has_run(value_words, words):
+                return True  # the quote's words inside the part, whatever separates them
+            if quote_letters(value) >= ECHO_VALUE_LETTERS and (
+                value in needle or (value_words and _has_run(words, value_words))
+            ):
                 return True
-            if runs and runs & _word_runs(text_words(value), ECHO_RUN_WORDS):
+            if runs and runs & _word_runs(value_words, ECHO_RUN_WORDS):
                 return True
     return False
+
+
+def _has_run(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
+    """True when `needle` occurs in `haystack` as consecutive words."""
+    size = len(needle)
+    return any(haystack[i : i + size] == needle for i in range(len(haystack) - size + 1))
 
 
 def _string_values(value: object) -> Iterator[str]:

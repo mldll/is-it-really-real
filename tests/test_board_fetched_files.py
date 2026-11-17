@@ -855,6 +855,9 @@ def test_a_record_without_redirects_reads_the_requested_and_final_url(run: RunDi
         ("https://archive.ph/", None),
         ("https://archive.ph/newest/https://a-news.com/x", None),
         ("https://wayback.archive-it.org/1234/*/https://a-news.com/x", None),
+        # nested deeper than the unwrapping limit: no origin, never the archive's (review)
+        ("https://archive.ph/2026/" * 9 + "https://a-news.com/x", None),
+        ("https://web.archive.org/web/2026/" * 9 + "https://a-news.com/x", None),
         # Wayback unchanged; Archive-It's own site is its own
         ("https://web.archive.org/web/2026/https://a-news.com/x", "domain:a-news.com"),
         ("https://web.archive.org/save/https://a-news.com/x", "domain:archive.org"),
@@ -874,12 +877,46 @@ def test_a_copy_behind_a_hidden_archive_url_is_origin_unresolved(run: RunDir) ->
     refused(run, "ORIGIN_UNRESOLVED", file=rel)
 
 
-def test_a_domain_move_still_merges(run: RunDir) -> None:
-    """AC5: `old.com/story` redirected to `new.com/story` names no target: a merge link."""
-    _, fetch = record_fetch(run, "https://new-site.com/2026/story", PAGE, rel="pages/m.txt",
-                            requested_url="https://old-site.com/2026/story?utm_source=x",
-                            redirects=["https://www.old-site.com/2026/story",
-                                       "https://new-site.com/2026/story"])  # fmt: skip
+@pytest.mark.parametrize(
+    ("requested", "redirects", "final"),
+    [
+        (
+            "https://old-site.com/2026/story?utm_source=x",
+            ["https://www.old-site.com/2026/story", "https://new-site.com/2026/story"],
+            "https://new-site.com/2026/story",
+        ),
+        # hops already on the target may name it (a consent page, a tracking parameter)
+        (
+            "https://old-site.com/story",
+            [
+                "https://new-site.com/consent?return=https%3A%2F%2Fnew-site.com%2Fstory",
+                "https://new-site.com/story",
+            ],
+            "https://new-site.com/story",
+        ),
+        (
+            "https://old-site.com/story",
+            ["https://new-site.com/story?src=new-site.com", "https://www.new-site.com/story"],
+            "https://www.new-site.com/story",
+        ),
+        # a move seen through the Wayback Machine
+        (
+            "https://web.archive.org/web/2024/https://old-site.com/story",
+            [
+                "https://web.archive.org/web/20240101000000/https://new-site.com/story",
+                "https://web.archive.org/web/20240102000000/https://new-site.com/story",
+            ],
+            "https://web.archive.org/web/20240102000000/https://new-site.com/story",
+        ),
+    ],
+)
+def test_a_domain_move_still_merges(
+    run: RunDir, requested: str, redirects: list[str], final: str
+) -> None:
+    """AC5: `old.com/story` redirected to `new.com/story` names no target: a merge link. Only
+    the URL before each step onto another site is read (review finding)."""
+    _, fetch = record_fetch(run, final, PAGE, rel="pages/m.txt", requested_url=requested,
+                            redirects=redirects)  # fmt: skip
     merge(run, "domain:old-site.com", "domain:new-site.com", fetch, "/result/items/0")
     assert "MERGE_UNSUPPORTED" not in codes(run)
 
@@ -900,6 +937,16 @@ def test_a_domain_move_still_merges(run: RunDir) -> None:
         (
             "https://a-site.com/r/77",
             ["https://a-site.com/out?u=b-site.com", "https://b-site.com/ai"],
+        ),
+        # a shortener between the open redirect and the target (review finding)
+        (
+            "https://a-site.com/out?u=https://bit.ly/x",
+            ["https://bit.ly/x", "https://b-site.com/ai"],
+        ),
+        # an archive short link between them
+        (
+            "https://a-site.com/out?u=https://archive.ph/AbC1",
+            ["https://archive.ph/2024/https://b-site.com/ai"],
         ),
     ],
 )

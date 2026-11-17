@@ -132,6 +132,25 @@ The public suffix list's private section (ADR-0025 section 6, not taken); headli
   handled its xfails. In the archive test, the Ghostarchive copy is `ORIGIN_UNRESOLVED`
   (`pytest.raises`). In the open-redirect test, the merge raises `MergeSourceError`. Both
   tests still assert the verdict.
+- **Open redirects are judged one step at a time (reviewer finding).** The first version
+  looked only for the final URL's domain, anywhere in the requested URL or an earlier hop.
+  That missed a shortener in between (`a-site.com/out?u=https://bit.ly/x`, then `bit.ly/x`,
+  then `b-site.com`) and an archive short link in between. It also refused genuine moves
+  whose later hops on the target name the target (a consent page `?return=`, `?src=`), and a
+  move seen through the Wayback Machine. The rule now reads each step of the chain onto
+  another site: the step is an open redirect when the URL before it names the site it steps
+  onto. That site is the next URL's `domain_origin` or its own host's registrable domain
+  (`origin.host_domain`), excluding the stepping URL's own. This is ADR-0025 section 5
+  ("forwards to an address the request named") applied to each hop. It closes both bypasses
+  and keeps AC5's domain move, so the maintainer may want to look at this reading when
+  reviewing the PR.
+- **Both B-089 tests also compare word sequences (reviewer finding).** In a path, `+`, `-`,
+  `_` and a trailing `/` stay in the part, so a substring test alone missed a search term of
+  3 words or fewer under `/search/` or `/tag/`, where the 4-word run cannot apply. A quote
+  whose words occur consecutively in a part is refused, and so is a quote containing the
+  words of a part with 8 or more letters.
+- **A capture nested more than 8 levels deep gives no origin (reviewer finding).** Before, it
+  fell back to the archive's own domain, a second origin.
 - **Fixture change in `tests/test_provenance_end_to_end.py`.** The credited original in
   `test_an_attributed_earliest_copy_with_supported_context_is_authentic` came from a manual
   import, and its page did not show the picture. That gave the basis `same_domain`, which
@@ -147,6 +166,15 @@ The public suffix list's private section (ADR-0025 section 6, not taken); headli
 ## Outcome
 
 ## Follow-ups
+
+- Stated gaps, named in EVIDENCE-RULES:
+  - Echo words or a redirect target carried in a parameter redacted as a secret (`key=`,
+    `token=`); no record keeps them.
+  - A host spelled with the ideographic full stop `。` in a redirect request.
+  - Route words that are not searches (`t.me/s/<channel>`, `/r/x/s/<id>`,
+    `/results/<slug>`), which refuse some genuine quotes.
+
+  Revisit with real cases (M5-07, M6-05).
 
 - [MAINTAINER] Check the archive URL forms against each archive's own documentation from a
   local machine (`archive.ph/faq`, Archive-It's Wayback URL help, Ghostarchive), add the links

@@ -222,8 +222,9 @@ class FetchItem(BaseModel):
 
     `redirects` (M5-06, ADR-0025 section 3) are the URLs the request was redirected to, in
     order, secrets redacted as in `final_url`: the last is the final URL; empty when the server
-    did not redirect, when nothing was fetched, and for items written before M5-06 (whose
-    checks read the requested and final URL only). A hop says where the server sent the
+    did not redirect, when nothing was fetched, when the response was replayed from a cache
+    entry written before M5-06, and for items written before M5-06 (whose checks read the
+    requested and final URL only). A hop says where the server sent the
     request, not who published what the final URL serves.
     """
 
