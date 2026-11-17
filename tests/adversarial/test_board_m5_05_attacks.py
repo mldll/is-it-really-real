@@ -525,15 +525,8 @@ def _manipulation_page(run: RunDir, target: str) -> None:
         file=record_fetched_text(run, f"https://c.example.com/{target[2:]}", PAGE))  # fmt: skip
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] ADR-0025 amendment A1 closes claims and section 1 closes H:authentic, but a "
-    "detector item of a renamed family on an unlisted file may still contradict H:manipulated "
-    "or H:ai_generated (EVIDENCE-RULES section 4 restricts direction only for listed families "
-    "and files), and 8.1 step 4 needs score(H:manipulated) < T and score(H:ai_generated) < T: "
-    "the contrary detector signal lifts the block and gives AUTHENTIC, against ADR-0021 "
-    "section 3 ('an absent or a contrary signal is never evidence about a real capture').",
-)
+# Decided by the maintainer on 2026-11-17 (ADR-0025 amendment A4, B-193; was a strict [ARCH]
+# xfail): the 8.1 step 4 block counts the hypothesis' supporting evidence only.
 @pytest.mark.parametrize("target", ["H:manipulated", "H:ai_generated"])
 def test_a1_a_renamed_detector_contradicting_the_other_hypothesis_never_gives_authentic(
     run: RunDir, target: str
@@ -556,14 +549,8 @@ def test_a1_a_renamed_detector_contradicting_the_other_hypothesis_never_gives_au
     assert report(run).verdict != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] ADR-0025 amendment A2 says a weak item 'never raises a verdict (no gate, "
-    "section 8.0)', but an observed or inferred item keeps any target and direction "
-    "(section 4): contradicting H:manipulated it lowers the score 8.1 step 4 requires below T "
-    "and so raises UNVERIFIED to AUTHENTIC. Whether a weak contrary item may lift that block "
-    "is a rule decision.",
-)
+# Decided by the maintainer on 2026-11-17 (ADR-0025 amendment A4, B-194; was a strict [ARCH]
+# xfail): a contradiction, of any kind, never lifts the 8.1 step 4 block.
 @pytest.mark.parametrize("kind", ["observed", "inferred"])
 def test_a2_a_weak_item_contradicting_h_manipulated_never_raises_to_authentic(
     run: RunDir, kind: str
@@ -723,15 +710,8 @@ def test_a3_a_tie_hold_changes_nothing_without_a_capture_side_tag(run: RunDir) -
     assert report(run).model_dump() == before
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] amendment A3 holds an AI statement only for a tie; a whole copy whose "
-    "archive lookup failed (archive_status: unavailable) may be the earliest copy (B-138 a "
-    "withholds ORIGIN_TRACED for that reason), but its AI statement is shown nowhere: the "
-    "clean dated copy is the earliest, there is no ORIGIN_AI and no NEAR_LIMIT_HOLD, and the "
-    "signed capture stays AUTHENTIC (the B-192 situation with an unknown date instead of a "
-    "same-second tie).",
-)
+# Decided by the maintainer on 2026-11-17 (ADR-0025 amendment A5, B-195; was a strict [ARCH]
+# xfail): an AI copy whose lookup failed shows NEAR_LIMIT_HOLD at /result/earliest.
 def test_a3_an_ai_copy_whose_lookup_failed_holds_like_a_tie(run: RunDir) -> None:
     """A3 in spirit ("a withheld conflict tag never eases a verdict"): a signed capture and an
     uncited timeline with a dated clean copy and a whole copy saying "Made with an AI tool"

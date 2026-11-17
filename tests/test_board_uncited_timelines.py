@@ -726,3 +726,115 @@ def test_a_timeline_replaced_by_another_scripts_output_is_a_predicate_error(run:
     assert [t.file for t in result.timeline_errors] == [TIMELINE]
     assert "replaced by an output of irr.test/1" in result.timeline_errors[0].reason
     assert report(run).verdict == "UNVERIFIED"
+
+
+# --- Amendment A4: a contradiction never lifts the 8.1 step 4 block (B-193, B-194) ------------
+
+
+@pytest.mark.parametrize("hypothesis", ["H:manipulated", "H:ai_generated"])
+@pytest.mark.parametrize(
+    ("kind", "family"), [("detector", "error-level"), ("observed", None), ("inferred", None)]
+)
+def test_a_contradiction_never_lifts_the_doubt_on_authentic(
+    run: RunDir, hypothesis: str, kind: str, family: str | None
+) -> None:
+    """A4: an outside page supports the hypothesis at ln 10 (blocks AUTHENTIC_CAPTURE); a
+    contradicting item of any weak kind lowers the score below T, and the verdict still is not
+    AUTHENTIC, with a `missing:` note naming the supporting evidence alone."""
+    signed_capture(run)
+    add(run, kind="read", quote=QUOTE, strength=10.0, family=None, target=hypothesis,
+        file=record_fetched_text(run, "https://c.example.com/doubt", PAGE))  # fmt: skip
+    assert report(run).verdict == "UNVERIFIED"
+    crop = run.path / "crops" / "c.png"
+    crop.parent.mkdir(exist_ok=True)
+    crop.write_bytes(b"\x89PNG crop")
+    origin = "subject" if kind == "detector" else None
+    add(run, kind=kind, family=family, strength=3.0, file="crops/c.png", target=hypothesis,
+        direction="contradicts", origin=origin)  # fmt: skip
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "UNKNOWN")
+    assert found.scores[hypothesis] < 2.302585
+    assert any(n.startswith(f"missing: AUTHENTIC needs the evidence supporting {hypothesis} ")
+               and "ADR-0025 amendment A4" in n for n in found.notes), found.notes  # fmt: skip
+
+
+def test_supporting_ratios_leave_contradicting_evidence_out(run: RunDir) -> None:
+    """A4: `supporting_ratios` is the supporting product alone; `likelihood_ratios` divides."""
+    from fractions import Fraction
+
+    from irr_common.board_rules import likelihood_ratios, supporting_ratios
+
+    write_test_output(run, "out/a.json", {"n": 1})
+    add(run, family="pixel-stats", strength=10.0, file="out/a.json", target="H:manipulated",
+        origin="subject")  # fmt: skip
+    add(run, kind="detector", family="pixel-stats", strength=3.0, file="out/a.json",
+        target="H:manipulated", direction="contradicts", origin="subject")  # fmt: skip
+    board = load_board(run)
+    assert supporting_ratios(board)["H:manipulated"] == Fraction(10)
+    assert likelihood_ratios(board)["H:manipulated"] == Fraction(10, 3)
+
+
+@EXAMPLES
+@given(scenarios())
+def test_authentic_capture_needs_both_doubts_below_t_from_support_alone(
+    scenario: Scenario,
+) -> None:
+    """A4 (property): whenever integrity is AUTHENTIC_CAPTURE, the supporting evidence alone of
+    H:manipulated and of H:ai_generated is below T."""
+    from irr_common.board_rules import supporting_ratios
+
+    board = scenario.board()
+    found = derive_verdict(board, recomputed_tags(board, scenario.items))
+    if found.integrity == "AUTHENTIC_CAPTURE":
+        support = supporting_ratios(board)
+        assert support["H:manipulated"] < 10
+        assert support["H:ai_generated"] < 10
+
+
+# --- Amendment A5: an AI copy whose lookup failed holds (B-195) -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("record", "held"),
+    [
+        (rec(cand("M1", "recompressed", T11),
+             cand("M2", "resized", None, archive_status="unavailable", ai_statements=[AI])),
+         True),
+        # a failed lookup without an AI statement holds nothing (B-138 a still withholds
+        # ORIGIN_TRACED)
+        (rec(cand("M1", "recompressed", T11),
+             cand("M2", "resized", None, archive_status="unavailable")), False),
+        # a copy that cannot be the earliest one (a crop not covering the subject) does not count
+        (rec(cand("M1", "recompressed", T11),
+             cand("M2", "crop", None, archive_status="unavailable", covers_subject=False,
+                  ai_statements=[AI])), False),
+        # "none" is an answer (no capture), not a failed lookup
+        (rec(cand("M1", "recompressed", T11), cand("M2", "resized", None, ai_statements=[AI])),
+         False),
+        # no dated copy at all: still held
+        (rec(cand("M1", "resized", None, archive_status="unavailable", ai_statements=[AI])),
+         True),
+    ],
+    ids=["unavailable-ai", "unavailable-clean", "partial-crop-ai", "none-ai", "only-unavailable"],
+)  # fmt: skip
+def test_an_ai_copy_whose_lookup_failed_shows_a_hold(
+    run: RunDir, record: dict[str, Any], held: bool
+) -> None:
+    """A5: a whole-subject candidate with an AI statement and `archive_status: unavailable`
+    shows `NEAR_LIMIT_HOLD` at `/result/earliest` (never `ORIGIN_AI`)."""
+    from tests.gate_records import evaluate
+
+    found = evaluate(run, FIRSTSEEN, record, pointer="/result/earliest", target="H:ai_generated",
+                     direction="supports", family="firstseen")  # fmt: skip
+    assert found.warnings == ()
+    assert found.tags == (frozenset({C.NEAR_LIMIT_HOLD}) if held else frozenset())
+
+
+def test_a_dated_ai_earliest_copy_keeps_origin_ai_beside_an_unavailable_one(run: RunDir) -> None:
+    """A5 adds the hold only where `ORIGIN_AI` is absent."""
+    from tests.gate_records import evaluate
+
+    failed = cand("M2", "resized", None, archive_status="unavailable", ai_statements=[AI])
+    record = rec(cand("M1", "recompressed", T11, ai_statements=[AI]), failed)
+    found = evaluate(run, FIRSTSEEN, record, pointer="/result/earliest", family="firstseen")
+    assert found.tags == {C.ORIGIN_AI}

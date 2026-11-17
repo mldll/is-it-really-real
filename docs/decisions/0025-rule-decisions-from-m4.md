@@ -7,11 +7,13 @@
 - Amended: maintainer, 2026-11-17 (M5-05 audit, in the maintainer's session: each item shown
   with a use case, the logic today, options and the verdict before and after; every item as
   recommended): detector items on claims (B-190), weak items against `H:authentic` (B-191), a
-  tie for the earliest copy (B-192); see "Amendment (2026-11-17, M5-05)" below
+  tie for the earliest copy (B-192); after a second audit, a contradiction never lifts the
+  doubt on `AUTHENTIC` (B-193, B-194) and an AI copy whose lookup failed holds (B-195); see
+  "Amendment (2026-11-17, M5-05)" below
 - Date: 2026-11-13
 - Task: M5-00 (implemented by M5-05 and M5-06; the amendment by M5-05)
 - Amends: ADR-0021 sections 3 and 7, ADR-0023 sections 1.2, 1.5, 1.7, 2.1 and 3.8
-- Backlog: B-156, B-159, B-160, B-161, B-162, B-163, B-164, B-183; amendment B-190, B-191, B-192
+- Backlog: B-156, B-159, B-160, B-161, B-162, B-163, B-164, B-183; amendment B-190 to B-195
 
 ## Context
 
@@ -203,6 +205,31 @@ and one of them carries an AI statement, the record shows `NEAR_LIMIT_HOLD` at
 cited or not (section 7), satisfies no gate and corroborates nothing, so the tie can lower a
 verdict to `UNVERIFIED` and never give `AI_GENERATED`. Rejected: `ORIGIN_AI` from any tied
 copy (a tie would decide, against ADR-0018); a stated gap.
+
+The audit of A1 to A3 left three more questions, older than M5-05, decided by the maintainer on
+the same day as recommended.
+
+**A4. A contradiction never lifts the doubt on `AUTHENTIC` (B-193, B-194).** `AUTHENTIC_CAPTURE`
+needs `score(H:manipulated) < T` and `score(H:ai_generated) < T` (EVIDENCE-RULES 8.1 step 4).
+Case: a signed capture, and one outside page saying the picture was doctored (`H:manipulated`
+at ln 10): the verdict is `UNVERIFIED`. The agent adds a `detector` item of a renamed family
+(`error-level` on a crop), or its own `observed` or `inferred` note, contradicting
+`H:manipulated` at ln 3: the score falls to ln 3.3 < T and the verdict became `AUTHENTIC`.
+Decision: the two conditions of 8.1 step 4 compare the **supporting evidence alone** of
+`H:manipulated` and of `H:ai_generated` (their supporting groups, the detector cap applied;
+`board_rules.supporting_ratios`) with T: a doubt the evidence raises stays raised, whatever
+contradicts it, and the `missing:` note says so. Scores, the other statuses and the other
+verdicts are unchanged; the change only withholds `AUTHENTIC`. It closes B-193 at its root
+without a new detector rule. Rejected: "every `detector` item only supports" (leaves the weak
+kinds, B-194); refusing weak items against hypotheses (removes harmless observations).
+
+**A5. An AI copy whose lookup failed holds (B-195).** A whole-subject candidate (one that could
+be the earliest copy, ADR-0016 section 2) whose archive lookup failed (`archive_status:
+unavailable`) and that carries an AI statement may be older than every dated copy; B-138 a
+already withholds `ORIGIN_TRACED` for that reason, but its statement gave nothing, so a signed
+capture stayed `AUTHENTIC`. Decision: the record shows `NEAR_LIMIT_HOLD` at
+`/result/earliest`, as for a tie (A3): conflict pairs only, cited or not, no gate, no
+corroboration. `none` (no capture) is an answer and holds nothing.
 
 ## Consequences
 

@@ -34,7 +34,8 @@ then `GATES_CHANGED`):
   `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a). A tie
   between different copies leaves no earliest copy (ADR-0018, B-101); URLs are compared for ties
   as `firstseen_model.tie_url` spells them (B-107). Such a tie among which one copy carries an
-  AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (ADR-0025 amendment A3, B-192).
+  AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (ADR-0025 amendment A3, B-192), as
+  does a whole-subject candidate with an AI statement whose lookup failed (amendment A5, B-195).
 
 Whether the record covers the whole run (B-099) and whether it shows a copy older than a time
 claim (B-100) are board rules over the run, not predicates (`board_timeline`, I9).
@@ -251,9 +252,22 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         return tags
     _check_earliest(result)
     tags = _earliest_tags(result)
-    if GateTag.ORIGIN_AI not in tags and (_held(result, None) or _tie_holds_ai(result)):
+    if GateTag.ORIGIN_AI not in tags and (
+        _held(result, None) or _tie_holds_ai(result) or _unavailable_holds_ai(result)
+    ):
         return tags | {GateTag.NEAR_LIMIT_HOLD}
     return tags
+
+
+def _unavailable_holds_ai(result: FirstseenResult) -> bool:
+    """ADR-0025 amendment A5 (B-195): a candidate that could be the earliest copy, whose archive
+    lookup failed (`archive_status: unavailable`, no date), carries an AI statement. Its date is
+    unknown, so it may be the earliest copy (B-138 a withholds `ORIGIN_TRACED` for the same
+    reason): the record shows `NEAR_LIMIT_HOLD` at `/result/earliest`, as for a tie."""
+    return any(
+        _whole(c) and c.archive_status == "unavailable" and c.ai_statements
+        for c in result.candidates
+    )
 
 
 def _tie_holds_ai(result: FirstseenResult) -> bool:

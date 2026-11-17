@@ -68,6 +68,7 @@ __all__ = [
     "likelihood_ratios",
     "rank_targets",
     "score_targets",
+    "supporting_ratios",
 ]
 
 # Decision threshold of section 6: a score of ln(10) is a likelihood ratio of 10.
@@ -293,6 +294,26 @@ def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
     return by_target
 
 
+def _direction_ratio(parts: Sequence["_Parts"], direction: str) -> Fraction:
+    """The product of one direction's groups (non-detector parts times the capped detector
+    excess), as a ratio of at least 1."""
+    product, detectors = Fraction(1), Fraction(1)
+    for part in parts:
+        if part.direction == direction:
+            product *= part.other_ratio
+            detectors *= part.detector_ratio
+    return product * min(Fraction(5), detectors)
+
+
+def supporting_ratios(board: Board) -> dict[str, Fraction]:
+    """The exact likelihood ratio of the supporting evidence alone of every target, contradicting
+    evidence left out (at least 1). 8.1 step 4 compares it for `H:manipulated` and
+    `H:ai_generated` (ADR-0025 amendment A4, B-193, B-194): a doubt the evidence raises is not
+    lifted by evidence against it. Same targets and order as `likelihood_ratios`."""
+    by_target = _parts_by_target(board)
+    return {t: _direction_ratio(by_target.get(t, []), "supports") for t in _targets(board)}
+
+
 def likelihood_ratios(board: Board) -> dict[str, Fraction]:
     """The exact likelihood ratio of every target, `exp(score)` without rounding (sections 4-6).
 
@@ -304,20 +325,12 @@ def likelihood_ratios(board: Board) -> dict[str, Fraction]:
     a ratio just below 10. Same targets and order as `score_targets`; 1 without evidence.
     """
     by_target = _parts_by_target(board)
-    cap = Fraction(5)
     ratios: dict[str, Fraction] = {}
     for target in _targets(board):
-        ratio = Fraction(1)
-        for part_list, sign in (
-            ([p for p in by_target.get(target, []) if p.direction == "supports"], 1),
-            ([p for p in by_target.get(target, []) if p.direction == "contradicts"], -1),
-        ):
-            product, detectors = Fraction(1), Fraction(1)
-            for part in part_list:
-                product *= part.other_ratio
-                detectors *= part.detector_ratio
-            ratio *= (product * min(cap, detectors)) ** sign
-        ratios[target] = ratio
+        parts = by_target.get(target, [])
+        ratios[target] = _direction_ratio(parts, "supports") / _direction_ratio(
+            parts, "contradicts"
+        )
     return ratios
 
 
@@ -637,6 +650,7 @@ class _View:
     ratios: Mapping[str, Fraction]
     claims: Mapping[str, Claim]
     partial: frozenset[str] = frozenset()
+    support: Mapping[str, Fraction] = field(default_factory=dict)
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -830,8 +844,9 @@ def _manipulated(view: _View) -> _Check:
 
 def _authentic_capture(view: _View) -> _Check:
     """8.1 step 4: score(H:authentic) >= T, C2PA_CAPTURE or ORIGIN_TRACED on a supporting gate
-    item, and both other hypotheses below T. Missing texts name `AUTHENTIC`, the verdict this
-    status leads to."""
+    item, and both other hypotheses below T, counting their supporting evidence only (ADR-0025
+    amendment A4: a contradiction never lifts the doubt). Missing texts name `AUTHENTIC`, the
+    verdict this status leads to."""
     target = "H:authentic"
     uses = view.tag_uses(target, "supports", _AUTH_TAGS)
     missing: list[str] = []
@@ -847,6 +862,13 @@ def _authentic_capture(view: _View) -> _Check:
             missing.append(
                 f"missing: AUTHENTIC needs score({other}) < {_T_TEXT} (likelihood ratio < 10); "
                 + _is_text(view, other)
+            )
+        elif view.support.get(other, Fraction(1)) >= _TEN:
+            missing.append(
+                f"missing: AUTHENTIC needs the evidence supporting {other} below {_T_TEXT} "
+                "(likelihood ratio < 10), whatever contradicts it (ADR-0025 amendment A4); "
+                f"its supporting evidence alone has ratio "
+                f"{_ratio_text(view.support[other])}"
             )
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
@@ -1183,6 +1205,7 @@ def derive_verdict(
         ratios=likelihood_ratios(board),
         claims={c.id: c for c in claims},
         partial=facts.partial_timelines,
+        support=supporting_ratios(board),
     )
     conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)

@@ -135,7 +135,8 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   8.1, 8.3, 9, I14c, I17 and ARCHITECTURE updated. Beyond the spec: a firstseen output
   replaced by another schema's output is a predicate error too; and the ADR-0025 amendment of
   2026-11-17 (A1 detector items on claims only through an item rule, A2 weak items may lower
-  `AUTHENTIC`, A3 a tie with an AI statement holds), decided during this task.
+  `AUTHENTIC`, A3 a tie with an AI statement holds, A4 a contradiction never lifts the doubt
+  on `AUTHENTIC`, A5 an AI copy whose lookup failed holds), decided during this task.
 
 ## Follow-ups
 
@@ -156,7 +157,10 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   `[ARCH]` xfails, filed as B-193 (a renamed detector contradicting `H:manipulated` or
   `H:ai_generated` lifts the 8.1 step 4 block), B-194 (the same with a weak item; the A2 text
   is corrected to say so) and B-195 (an AI copy whose lookup failed, sibling of B-192). They
-  predate M5-05: the board allowed them before this task too.
+  predate M5-05. Decided by the maintainer the same day and implemented here (amendment A4:
+  `board_rules.supporting_ratios`, 8.1 step 4 compares the supporting evidence of
+  `H:manipulated` and `H:ai_generated` only, closing B-193 and B-194; A5:
+  `gates/firstseen.py` `_unavailable_holds_ai`); the three xfails pass as tests.
 - Its minor finding is fixed: the step 0 note reads "cited or not" (a broken record may also be
   cited).
 - The `reviewer` found nothing blocking. Fixed from its notes: stated gaps (B-190, B-191, B-192, a
