@@ -9,7 +9,10 @@ Each test is an attack that tries to obtain a verdict the two rules of M5-05 for
     `irr.firstseen/1` ledger line of the run count in the conflict check, cited at that pointer,
     at another pointer or not at all; a latest record that is missing, changed, linked, invalid,
     replaced by another schema's output, or an unreadable ledger is a predicate error
-    (`UNVERIFIED`); uncited tags never raise a verdict or satisfy a gate.
+    (`UNVERIFIED`); uncited tags never raise a verdict or satisfy a gate;
+(c) the ADR-0025 amendment of 2026-11-17: a `detector` item targets a claim only through a
+    schema with an item rule (A1), weak items may lower `AUTHENTIC` (A2), and a tie for the
+    earliest copy with an AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (A3).
 
 The docstring of each test names the rule. A plain test that passes is an attack that failed
 ("Holds"). A strict xfail with an `[ARCH]` reason is an attack that succeeds because the rules
@@ -379,3 +382,364 @@ def test_a_tie_for_the_earliest_copy_cannot_hide_an_ai_statement(run: RunDir) ->
     found = report(run)
     assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")
     assert uncited_note(C.NEAR_LIMIT_HOLD, "/result/earliest") in conflict_note(found)
+
+
+# --- (c) ADR-0025 amendment of 2026-11-17 (A1, A2, A3), audit of the M5-05 implementation -----
+#
+# A1: a `detector` item targets a claim only when the cited file's schema declares an item rule
+# (today `irr.weather/1`, whose rule judges it), else `DETECTOR_TARGET` at add time and in check.
+# A3: copies that differ and tie for the earliest copy, one carrying an AI statement, show
+# `NEAR_LIMIT_HOLD` at `/result/earliest`: conflict pairs cited or not, no gate, no AI_GENERATED.
+
+
+@pytest.fixture
+def weather_run(tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch) -> RunDir:
+    """A run with C1 (time), C2 (place), C3 (event) and the Valencia weather record."""
+    from tests.context_fixtures import RECORDINGS, make_run, weather_cli
+
+    monkeypatch.setenv("IRR_HTTP_FIXTURES", str(RECORDINGS))
+    made = make_run(tmp_path, capsys)
+    code, _, err = weather_cli(made, capsys, "--offline")
+    assert code == 0, err
+    return made
+
+
+def _weather_copy(run: RunDir, rel: str, edit: Any) -> str:
+    """An unrecorded copy of the run's weather record at `rel`, its parsed envelope changed by
+    `edit` (a function of the document)."""
+    import json
+
+    from tests.context_fixtures import record_path
+
+    doc = json.loads((run.path / record_path(run)).read_text(encoding="utf-8"))
+    edit(doc)
+    path = run.path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return rel
+
+
+def _weather_item(run: RunDir, file: str, **fields: Any) -> None:
+    """Try to add a weather `detector` item contradicting C1 citing `file`; must be refused."""
+    values: dict[str, Any] = {"kind": "detector", "family": "weather", "strength": 3.0,
+                              "file": file, "target": "C1", "direction": "contradicts",
+                              "origin": "domain:open-meteo.com"}  # fmt: skip
+    values.update(fields)
+    err = refused(run, **values)
+    assert int(err.code) == 2
+
+
+@pytest.mark.parametrize(
+    "schema", ["irr.weather/2", "irr.Weather/1", "irr.weather/01", "irr.weathe/1", "irr.test/1"]
+)
+def test_a1_a_weather_record_under_another_schema_spelling_brings_no_detector_item(
+    weather_run: RunDir, schema: str
+) -> None:
+    """A1, I17 (Holds): the weather record's bytes with the schema field respelled (another
+    version, case, padding, a test schema without an item rule) declare no item rule: a
+    `detector` item contradicting the time claim is refused at add time."""
+
+    def respell(doc: dict[str, Any]) -> None:
+        doc["schema"] = schema
+
+    rel = _weather_copy(weather_run, "notes/w.json", respell)
+    _weather_item(weather_run, rel)
+    _weather_item(weather_run, rel, family="error-level", origin="subject")
+
+
+@pytest.mark.parametrize("how", ["no-claims", "empty-result", "result-list", "extra-field"])
+def test_a1_a_weather_copy_that_does_not_validate_brings_no_detector_item(
+    weather_run: RunDir, how: str
+) -> None:
+    """A1 with ADR-0026 section 3 (Holds): an `irr.weather/1` envelope whose result is not a
+    valid weather record has the schema's item rule, which refuses it (`CONTEXT_RULE`): a
+    broken copy is no way to a claim."""
+    from irr_common.board_evidence import ItemRuleError
+
+    def broken(doc: dict[str, Any]) -> None:
+        if how == "no-claims":
+            del doc["result"]["claims"]
+        elif how == "empty-result":
+            doc["result"] = {}
+        elif how == "result-list":
+            doc["result"] = [doc["result"]]
+        else:
+            doc["result"]["extra"] = 1
+
+    rel = _weather_copy(weather_run, "notes/w.json", broken)
+    values: dict[str, Any] = {"kind": "detector", "family": "weather", "strength": 3.0,
+                              "file": rel, "target": "C1", "direction": "contradicts",
+                              "origin": "domain:open-meteo.com"}  # fmt: skip
+    err = refused(weather_run, **values)
+    assert isinstance(err, ItemRuleError)
+
+
+@pytest.mark.parametrize("family", ["sun", "weather", "error-level", "ai-detector:x"])
+def test_a1_a_sun_record_has_an_item_rule_but_brings_no_detector_item(
+    weather_run: RunDir, capsys: Any, family: str
+) -> None:
+    """A1 (Holds): `irr.context/1` (the sun check) is the second schema with an item rule; it
+    declares no detector family, so a `detector` item citing it on its own time claim is refused
+    whatever the family (only a `computed` item of family `sun` may cite it)."""
+    from tests.context_fixtures import make_crop, sun_cli, sun_record_path
+
+    make_crop(weather_run)
+    code, _, err = sun_cli(weather_run, capsys)
+    assert code == 0, err
+    rel = sun_record_path(weather_run)
+    for target in ("C1", "C2"):
+        failed = refused(weather_run, kind="detector", family=family, strength=3.0, file=rel,
+                         target=target, direction="contradicts", origin="subject")  # fmt: skip
+        assert int(failed.code) == 2
+
+
+def test_a1_a_forged_cited_schema_does_not_open_the_weather_rule(run: RunDir) -> None:
+    """A1 in `check` (Holds): a hand edit of `board.json` stores a `detector` item contradicting
+    C1 that cites a plain crop and claims `cited_schema: irr.weather/1` (the only schema whose
+    item rule admits a claim). `check` recomputes the schema from the bytes: `DETECTOR_TARGET`
+    (and `SCHEMA_CHANGED`), and `verdict` refuses."""
+    signed_capture(run)
+    crop = run.path / "crops" / "ela.png"
+    crop.parent.mkdir()
+    crop.write_bytes(b"\x89PNG error level")
+    current = load_board(run)
+    stored = Evidence.model_validate({
+        "id": f"E{len(current.evidence) + 1}", "target": "C1", "direction": "contradicts",
+        "kind": "detector", "strength": 3.0, "file": "crops/ela.png",
+        "file_sha256": hashlib.sha256(crop.read_bytes()).hexdigest(),
+        "cited_schema": "irr.weather/1", "origin": "subject", "family": "error-level",
+        "why": "forged",
+    })  # fmt: skip
+    save_board(run, current.model_copy(update={"evidence": [*current.evidence, stored]}),
+               expected_revision=current.revision)  # fmt: skip
+    result, _ = check_board(load_board(run), run)
+    found = {i.code for i in result.violations}
+    assert {"DETECTOR_TARGET", "SCHEMA_CHANGED"} <= found
+    assert board_cli.main(["verdict", "--run", str(run.path)]) == 1
+
+
+def _manipulation_page(run: RunDir, target: str) -> None:
+    """One outside page supporting `target` at strength 10 (ln 10 = T exactly, no gate tag):
+    enough to keep `score(target) >= T`, which withholds `AUTHENTIC_CAPTURE` (8.1 step 4)."""
+    add(run, kind="read", quote=QUOTE, strength=10.0, family=None, target=target,
+        file=record_fetched_text(run, f"https://c.example.com/{target[2:]}", PAGE))  # fmt: skip
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="[ARCH] ADR-0025 amendment A1 closes claims and section 1 closes H:authentic, but a "
+    "detector item of a renamed family on an unlisted file may still contradict H:manipulated "
+    "or H:ai_generated (EVIDENCE-RULES section 4 restricts direction only for listed families "
+    "and files), and 8.1 step 4 needs score(H:manipulated) < T and score(H:ai_generated) < T: "
+    "the contrary detector signal lifts the block and gives AUTHENTIC, against ADR-0021 "
+    "section 3 ('an absent or a contrary signal is never evidence about a real capture').",
+)
+@pytest.mark.parametrize("target", ["H:manipulated", "H:ai_generated"])
+def test_a1_a_renamed_detector_contradicting_the_other_hypothesis_never_gives_authentic(
+    run: RunDir, target: str
+) -> None:
+    """I17 / ADR-0021 section 3 ("no detector output can contradict H:authentic or support
+    it"): a signed capture with its event claim supported is `AUTHENTIC`; one outside page
+    supporting `H:manipulated` (or `H:ai_generated`) at ln 10 holds it at `UNVERIFIED` (no
+    gate, but score >= T blocks `AUTHENTIC_CAPTURE`). The agent files its own error level
+    analysis of a crop as family `error-level`, `detector`, contradicting that hypothesis
+    (ln 3): accepted, and the score drops to ln(10/3) < T. A detector item must not turn the
+    held verdict into `AUTHENTIC`."""
+    signed_capture(run)
+    _manipulation_page(run, target)
+    assert report(run).verdict == "UNVERIFIED"
+    crop = run.path / "crops" / "ela.png"
+    crop.parent.mkdir()
+    crop.write_bytes(b"\x89PNG error level")
+    add(run, kind="detector", family="error-level", strength=3.0, file="crops/ela.png",
+        target=target, direction="contradicts", origin="subject")  # fmt: skip
+    assert report(run).verdict != "AUTHENTIC"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="[ARCH] ADR-0025 amendment A2 says a weak item 'never raises a verdict (no gate, "
+    "section 8.0)', but an observed or inferred item keeps any target and direction "
+    "(section 4): contradicting H:manipulated it lowers the score 8.1 step 4 requires below T "
+    "and so raises UNVERIFIED to AUTHENTIC. Whether a weak contrary item may lift that block "
+    "is a rule decision.",
+)
+@pytest.mark.parametrize("kind", ["observed", "inferred"])
+def test_a2_a_weak_item_contradicting_h_manipulated_never_raises_to_authentic(
+    run: RunDir, kind: str
+) -> None:
+    """A2 ("weak items may lower AUTHENTIC, never raise it"): the board of the test above,
+    with the agent's own doubt about the manipulation page filed as `observed` (cap 3) or
+    `inferred` (cap 2) contradicting `H:manipulated`: the verdict must stay below
+    `AUTHENTIC`."""
+    signed_capture(run)
+    _manipulation_page(run, "H:manipulated")
+    assert report(run).verdict == "UNVERIFIED"
+    crop = run.path / "crops" / "edge.png"
+    crop.parent.mkdir()
+    crop.write_bytes(b"\x89PNG crop")
+    add(run, kind=kind, family=None, strength=3.0, file="crops/edge.png",
+        target="H:manipulated", direction="contradicts")  # fmt: skip
+    assert report(run).verdict != "AUTHENTIC"
+
+
+def _tie_conflicts(run: RunDir, *candidates: dict[str, Any]) -> None:
+    """A signed capture (`AUTHENTIC`) and an uncited timeline of `candidates`: `CONFLICT`, with
+    the uncited `NEAR_LIMIT_HOLD` at `/result/earliest` named in the note."""
+    signed_capture(run)
+    record = rec(*candidates)
+    assert record["earliest"] is None  # the copies tie: no earliest copy (ADR-0018)
+    write_timeline(run, record)
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")
+    assert uncited_note(C.NEAR_LIMIT_HOLD, "/result/earliest") in conflict_note(found)
+
+
+def test_a3_a_tie_whose_urls_differ_only_in_spelling_still_holds_the_ai_statement(
+    run: RunDir,
+) -> None:
+    """A3 with B-107 (Holds): the tied copies have the same page and image URL once `tie_url`
+    spells them (`http`, `:80`; `HTTPS`, `:443`), so only the AI statement makes them differ:
+    they are two copies, and the tie shows the hold."""
+    a = cand("M1", "recompressed", T11, ai_statements=[AI],
+             page_url="http://site.com:80/p", image_url="HTTPS://site.com:443/i.jpg")  # fmt: skip
+    b = cand("M2", "recompressed", T11, page_url="https://site.com/p",
+             image_url="https://site.com/i.jpg")  # fmt: skip
+    _tie_conflicts(run, a, b)
+
+
+def test_a3_one_ai_copy_listed_twice_under_url_spellings_still_conflicts(run: RunDir) -> None:
+    """A3, B-107 (Holds): the same AI copy twice, its URLs spelled as `tie_url` reads them
+    equal, is one copy: `ORIGIN_AI` (no hold), and the uncited tag still conflicts."""
+    a = cand("M1", "recompressed", T11, ai_statements=[AI],
+             page_url="http://site.com/p", image_url="http://site.com/i.jpg")  # fmt: skip
+    b = cand("M2", "recompressed", T11, ai_statements=[AI],
+             page_url="https://site.com/p", image_url="https://site.com:443/i.jpg")  # fmt: skip
+    signed_capture(run)
+    record = rec(a, b)
+    assert record["earliest"] is not None
+    write_timeline(run, record)
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")
+    assert uncited_note(C.ORIGIN_AI, "/result/earliest") in conflict_note(found)
+
+
+def test_a3_a_tie_whose_urls_differ_in_host_case_and_both_carry_the_statement(
+    run: RunDir,
+) -> None:
+    """A3 (Holds): `tie_url` does not fold the host, so two copies with the same AI statement
+    whose hosts differ in case are two copies: the tie withholds `ORIGIN_AI` and shows the
+    hold."""
+    a = cand("M1", "recompressed", T11, ai_statements=[AI], page_url="https://Site.com/p",
+             image_url="https://Site.com/i.jpg")  # fmt: skip
+    b = cand("M2", "recompressed", T11, ai_statements=[AI], page_url="https://site.com/p",
+             image_url="https://site.com/i.jpg")  # fmt: skip
+    _tie_conflicts(run, a, b)
+
+
+@pytest.mark.parametrize(
+    "variant",
+    ["ai-flagged", "clean-flagged-different", "keyframes", "mirrored", "crop-covers",
+     "three-way", "statements-reordered", "unavailable-third"],
+)  # fmt: skip
+def test_a3_no_variant_of_the_tied_copies_hides_the_ai_statement(run: RunDir, variant: str) -> None:
+    """A3 (Holds): the tie holds the AI statement whatever the tied rows are: the AI copy
+    flagged near a limit, the clean copy a flagged `different` row, keyframe matches of a
+    video, a mirrored AI copy, a `crop` that covers the subject, three tied copies, the same
+    statements in another order, or a third whole copy whose lookup failed."""
+    other = {"rule": "ai-label", "excerpt": {"text": "AI-generated content", "untrusted": True}}
+    rows: dict[str, tuple[dict[str, Any], ...]] = {
+        "ai-flagged": (cand("M1", "recompressed", T11, ai_statements=[AI], near_threshold=True),
+                       cand("M2", "recompressed", T11)),
+        "clean-flagged-different": (cand("M1", "recompressed", T11, ai_statements=[AI]),
+                                    cand("M2", "different", T11, near_threshold=True)),
+        "keyframes": (cand("M1", "recompressed", T11, ai_statements=[AI], keyframe=0),
+                      cand("M2", "recompressed", T11, keyframe=3)),
+        "mirrored": (cand("M1", "recompressed", T11, ai_statements=[AI], mirrored=True),
+                     cand("M2", "recompressed", T11)),
+        "crop-covers": (cand("M1", "crop", T11, ai_statements=[AI], covers_subject=True),
+                        cand("M2", "resized", T11)),
+        "three-way": (cand("M1", "recompressed", T11), cand("M2", "identical", T11),
+                      cand("M3", "resized", T11, ai_statements=[AI])),
+        "statements-reordered": (
+            {**cand("M1", "recompressed", T11, ai_statements=[AI, other]),
+             "page_url": "https://s.com/p", "image_url": "https://s.com/i.jpg"},
+            {**cand("M2", "recompressed", T11, ai_statements=[other, AI]),
+             "page_url": "https://s.com/p", "image_url": "https://s.com/i.jpg"},
+        ),
+        "unavailable-third": (cand("M1", "recompressed", T11, ai_statements=[AI]),
+                              cand("M2", "recompressed", T11),
+                              cand("M3", "recompressed", None, archive_status="unavailable")),
+    }  # fmt: skip
+    _tie_conflicts(run, *rows[variant])
+
+
+def test_a3_the_hold_conflicts_with_origin_traced_of_another_timeline(run: RunDir) -> None:
+    """A3, 8.1 step 1 third pair (Holds): no signed capture; a cited credited timeline gives
+    `ORIGIN_TRACED`; the uncited tie timeline's hold conflicts with it."""
+    write_timeline(run, rec(cand("M1", "recompressed", T10, attributions=[CREDIT])),
+                   "timeline/traced.json")  # fmt: skip
+    add(run, file="timeline/traced.json", pointer="/result/earliest", target="H:authentic")
+    write_timeline(run, rec(cand("M1", "recompressed", T11, ai_statements=[AI]),
+                            cand("M2", "recompressed", T11)), "timeline/tie.json")  # fmt: skip
+    found = report(run)
+    assert found.integrity == "CONFLICT"
+    assert ("NEAR_LIMIT_HOLD in timeline/tie.json at /result/earliest (not cited) against "
+            "ORIGIN_TRACED (E1)") in conflict_note(found)  # fmt: skip
+
+
+@pytest.mark.parametrize("kind", ["computed", "read"])
+def test_a3_the_hold_never_sits_on_a_gate_item(run: RunDir, kind: str) -> None:
+    """A3 "satisfies no gate" (Holds): a tie leaves `/result/earliest` null, so no `computed`
+    or `read` item can cite it there (no origin), whatever origin the agent types; an
+    `inferred` item can (origin `agent`) and carries the hold, which then stays on the AI side
+    of the conflict check and gives no `AI_GENERATED` with two outside pages."""
+    write_timeline(run, rec(cand("M1", "recompressed", T11, ai_statements=[AI]),
+                            cand("M2", "recompressed", T11)))  # fmt: skip
+    cited: dict[str, Any] = (
+        {"family": "firstseen"} if kind == "computed" else {"family": None, "quote": "an AI tool"}
+    )
+    for origin in (None, "domain:site-M1.com"):
+        refused(run, kind=kind, file=TIMELINE, pointer="/result/earliest",
+                target="H:ai_generated", origin=origin, **cited)  # fmt: skip
+    held = add(run, kind="inferred", family=None, strength=2.0, file=TIMELINE,
+               pointer="/result/earliest", target="H:ai_generated")  # fmt: skip
+    assert held.gate_tags == [C.NEAR_LIMIT_HOLD]
+    _pages(run, "H:ai_generated")
+    found = report(run)
+    assert (found.integrity, found.verdict) != ("AI_GENERATED", "AI_GENERATED")
+    assert found.verdict != "AI_GENERATED"
+
+
+def test_a3_a_tie_hold_changes_nothing_without_a_capture_side_tag(run: RunDir) -> None:
+    """A3 "only lowers" (Holds): two outside pages lift H:authentic and C1 without a gate; the
+    tie timeline in the run, uncited, leaves the report unchanged (no capture tag to conflict
+    with, nothing raised)."""
+    _pages(run, "H:authentic")
+    _pages(run, "C1")
+    before = report(run).model_dump()
+    write_timeline(run, rec(cand("M1", "recompressed", T11, ai_statements=[AI]),
+                            cand("M2", "recompressed", T11)))  # fmt: skip
+    assert report(run).model_dump() == before
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="[ARCH] amendment A3 holds an AI statement only for a tie; a whole copy whose "
+    "archive lookup failed (archive_status: unavailable) may be the earliest copy (B-138 a "
+    "withholds ORIGIN_TRACED for that reason), but its AI statement is shown nowhere: the "
+    "clean dated copy is the earliest, there is no ORIGIN_AI and no NEAR_LIMIT_HOLD, and the "
+    "signed capture stays AUTHENTIC (the B-192 situation with an unknown date instead of a "
+    "same-second tie).",
+)
+def test_a3_an_ai_copy_whose_lookup_failed_holds_like_a_tie(run: RunDir) -> None:
+    """A3 in spirit ("a withheld conflict tag never eases a verdict"): a signed capture and an
+    uncited timeline with a dated clean copy and a whole copy saying "Made with an AI tool"
+    whose archive lookup failed (it could be older). The AI statement should hold the
+    verdict at `UNVERIFIED` (`CONFLICT`), as a tie now does."""
+    signed_capture(run)
+    write_timeline(run, rec(cand("M1", "recompressed", T11),
+                            cand("M2", "recompressed", None, archive_status="unavailable",
+                                 ai_statements=[AI])))  # fmt: skip
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")

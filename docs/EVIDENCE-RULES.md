@@ -125,7 +125,10 @@ only `H:manipulated` and `H:ai_generated`.
 **Weak items may lower `AUTHENTIC`** (ADR-0025 amendment A2, B-191): an `observed` or
 `inferred` item, origin `agent`, may contradict `H:authentic` within its cap, whatever file it
 cites (a crop of `input/`, a forensic map): it is the agent's own doubt, and holding a signed
-capture at `UNVERIFIED` is the safe direction. It never raises a verdict (no gate, section 8.0). The AI-detector target of ADR-0021 section 7 binds `detector` items (ADR-0025
+capture at `UNVERIFIED` is the safe direction. Against `H:authentic` it can only lower
+`AUTHENTIC`, and it satisfies no gate (section 8.0). Stated gap, open for the maintainer
+(B-194): a weak or detector item contradicting `H:manipulated` or `H:ai_generated` lowers that
+score, and can so lift a block on `AUTHENTIC_CAPTURE` (8.1 step 4, B-193). The AI-detector target of ADR-0021 section 7 binds `detector` items (ADR-0025
 section 2, B-164): an `observed` or `inferred` item on a plugin's copy of the subject
 (`aigen/plugin-input/`) is an observation of the subject, origin `agent`, cap 3 or 2, never a
 gate, as weak as the same item citing `input/`, and keeps any target.

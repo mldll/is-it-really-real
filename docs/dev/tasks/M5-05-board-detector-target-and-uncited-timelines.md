@@ -151,6 +151,12 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   claim the signed capture supports), B-191 (`observed` items on a forensic map against
   `H:authentic`) and B-192 (a tie for the earliest copy hides an AI statement; a predicate
   change, out of scope here).
+- A second `evidence-auditor` run on the ADR-0025 amendment found no attack that succeeds
+  against the code (section (c) of the attack file); three attacks the rules allow are strict
+  `[ARCH]` xfails, filed as B-193 (a renamed detector contradicting `H:manipulated` or
+  `H:ai_generated` lifts the 8.1 step 4 block), B-194 (the same with a weak item; the A2 text
+  is corrected to say so) and B-195 (an AI copy whose lookup failed, sibling of B-192). They
+  predate M5-05: the board allowed them before this task too.
 - Its minor finding is fixed: the step 0 note reads "cited or not" (a broken record may also be
   cited).
 - The `reviewer` found nothing blocking. Fixed from its notes: stated gaps (B-190, B-191, B-192, a
