@@ -194,6 +194,6 @@ def test_a_long_non_matching_descriptor_is_parsed_quickly() -> None:
     import time
 
     hostile = ", ".join(f"a{i} " + "9" * 40_000 + "!x" for i in range(5)) + ", b 2x"
-    start = time.monotonic()
+    start = time.process_time()  # CPU time: a ReDoS is CPU work, and load stretches wall time
     assert parse_page(f'<img srcset="{hostile}">').srcset_images == ["b"]
-    assert time.monotonic() - start < 2.0
+    assert time.process_time() - start < 2.0

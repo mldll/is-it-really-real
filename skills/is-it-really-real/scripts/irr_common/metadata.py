@@ -59,7 +59,9 @@ from irr_common.untrusted import (
 # opened as a pipe, fixed in 12.38).
 EXIFTOOL_MIN_VERSION = "12.38"
 EXIFTOOL_TIMEOUT_S = 60.0
-EXIFTOOL_VERSION_TIMEOUT_S = 10.0
+# A version probe waits only on a slow or hung start: 10 s timed out on a loaded Windows machine
+# (Perl start, antivirus scan) while the probe itself takes well under a second.
+EXIFTOOL_VERSION_TIMEOUT_S = 30.0
 EXIFTOOL_MAX_OUTPUT_BYTES = 32 * 1024 * 1024
 MAX_XMP_BYTES = 1024 * 1024
 # exiftool reads these arguments, then the file name, from stdin (`-@ -`): Windows recodes
