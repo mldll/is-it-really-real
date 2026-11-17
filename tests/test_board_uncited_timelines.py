@@ -89,8 +89,11 @@ def run(tmp_path: Path) -> RunDir:
     from irr_common.envelope import InputRef
 
     subject = InputRef(path="input/subject.jpg", sha256=hashlib.sha256(SUBJECT_BYTES).hexdigest())
-    board = Board(mode="media", run_id=RUN_ID, revision=0,
-                  subject=Subject(files=[subject], claimed_context=UntrustedText(text="A flood")))  # fmt: skip
+    claimed = UntrustedText(text="A flood")
+    board = Board(
+        mode="media", run_id=RUN_ID, revision=0,
+        subject=Subject(files=[subject], claimed_context=claimed),
+    )  # fmt: skip
     board, _ = add_claim(board, "event", "A flood in X.", None)
     save_board(run, board, expected_revision=0)
     return run
@@ -282,7 +285,8 @@ def test_an_ai_statement_on_the_earliest_copy_conflicts_however_it_is_cited(
     assert (found.integrity, found.verdict, found.confidence) == ("CONFLICT", "UNVERIFIED", "none")
     note = conflict_note(found)
     if cited == "earliest":
-        assert "ORIGIN_AI (E4)" in note and "(not cited)" not in note
+        assert "ORIGIN_AI (E4)" in note
+        assert "(not cited)" not in note
     else:
         assert uncited_note(C.ORIGIN_AI, "/result/earliest") in note
     assert any(n.startswith("missing: every verdict needs the conflict resolved")
@@ -305,7 +309,8 @@ def test_an_archived_edited_variant_conflicts_with_a_signed_capture_however_it_i
     assert found.integrity == "CONFLICT"
     note = conflict_note(found)
     if cited == "candidate":
-        assert "LOCAL_EDIT (E4)" in note and "(not cited)" not in note
+        assert "LOCAL_EDIT (E4)" in note
+        assert "(not cited)" not in note
     else:
         assert uncited_note(C.LOCAL_EDIT, "/result/candidates/0") in note
 
@@ -395,7 +400,8 @@ def test_the_cli_verdict_names_the_uncited_tag(run: RunDir, capsys: Any) -> None
     write_timeline(run, AI_RECORD)
     assert board_cli.main(["verdict", "--run", str(run.path)]) == 0
     out = capsys.readouterr().out
-    assert "verdict: UNVERIFIED" in out and "integrity: CONFLICT" in out
+    assert "verdict: UNVERIFIED" in out
+    assert "integrity: CONFLICT" in out
     assert uncited_note(C.ORIGIN_AI, "/result/earliest") in out
 
 
@@ -438,7 +444,7 @@ def _break(run: RunDir, how: str) -> None:
     elif how == "symlink":
         moved = run.path / "elsewhere" / "firstseen.json"
         moved.parent.mkdir()
-        os.replace(path, moved)
+        Path(path).replace(moved)
         path.symlink_to(moved)
     elif how == "hardlink":
         os.link(path, run.path / "firstseen-link.json")
