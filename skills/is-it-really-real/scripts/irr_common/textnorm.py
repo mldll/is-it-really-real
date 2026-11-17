@@ -15,7 +15,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from urllib.parse import parse_qsl, unquote_plus, urlsplit
+from urllib.parse import unquote, unquote_plus, urlsplit
 
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import parse_json_bytes
@@ -23,14 +23,18 @@ from irr_common.jsonpointer import PointerError, resolve_pointer
 from irr_common.untrusted import INVISIBLE_CHARS, strip_invisible
 
 __all__ = [
+    "ECHO_RUN_WORDS",
+    "ECHO_VALUE_LETTERS",
     "MAX_TEXT_BYTES",
     "QUOTE_FILE_SUFFIXES",
+    "SEARCH_ROUTE_SEGMENTS",
     "check_quote_suffix",
     "normalize_text",
     "quote_echoes_url",
     "quote_in_bytes",
     "quote_in_file",
     "quote_letters",
+    "text_words",
 ]
 
 # Retrieved pages and outputs are far smaller; a larger file is refused (exit 4), not scanned.
@@ -133,42 +137,139 @@ def _contains_words(haystack: str, needle: str) -> bool:
     return False
 
 
+# ADR-0025 section 3: route segments after which a path carries the requester's search words
+# (case-insensitive, whole segment, the name before any `;` parameter). A closed list.
+SEARCH_ROUTE_SEGMENTS: frozenset[str] = frozenset(
+    {
+        "search", "s", "find", "q", "query", "results", "tag", "tags",  # English
+        "buscar", "busca",  # Spanish, Portuguese
+        "recherche",  # French
+        "suche",  # German
+        "cerca", "ricerca",  # Italian
+        "szukaj",  # Polish
+        "zoeken",  # Dutch
+        "poisk", "poshuk",  # Russian, Ukrainian (transliterated)
+        "sok",  # Swedish, Norwegian
+        "haku",  # Finnish
+    }
+)  # fmt: skip
+# A shared run of this many consecutive words makes a quote an echo (ADR-0025 section 3).
+ECHO_RUN_WORDS = 4
+# B-089: a URL part of at least this many letters or digits inside a quote makes it an echo.
+ECHO_VALUE_LETTERS = 8
+
+
+def text_words(text: str) -> tuple[str, ...]:
+    """The words of `text` as the echo rule counts them: after `normalize_text` with invisible
+    characters removed, each maximal run of letters and decimal digits (categories `L*` and
+    `Nd`). Hyphens, `+`, `_`, `/`, `%` and every other character separate words; no
+    percent-decoding happens here."""
+    words: list[str] = []
+    current: list[str] = []
+    for ch in normalize_text(strip_invisible(text, multiline=True)):
+        category = unicodedata.category(ch)
+        if category[0] == "L" or category == "Nd":
+            current.append(ch)
+        elif current:
+            words.append("".join(current))
+            current = []
+    if current:
+        words.append("".join(current))
+    return tuple(words)
+
+
+def _route_rest(path: str) -> str | None:
+    """The part of `path` after its first search-like route segment (`SEARCH_ROUTE_SEGMENTS`),
+    still percent-encoded, or None when it has none. The remaining segments are read as one
+    part, so search words split over segments (`/search/made/by/an/ai`) stay one run."""
+    segments = path.split("/")
+    for index, segment in enumerate(segments):
+        name = unquote(segment.split(";", 1)[0]).casefold()
+        if name in SEARCH_ROUTE_SEGMENTS:
+            return "/".join(segments[index + 1 :])
+    return None
+
+
 def _url_parts(url: str) -> tuple[list[str], list[str]]:
-    """The query string and fragment of `url` as whole parts, and its query parameter values
-    and fragment as values: percent-decoded, `+` read as a space, invisible characters removed
-    (as `fetch.py` removes them from a page's text, so one hidden inside a query word cannot hide
-    the echo), normalised as quotes are."""
+    """The parts of `url` that can carry the requester's own words (ADR-0023 section 1.2,
+    ADR-0025 section 3), percent-decoded, `+` read as a space in the query and fragment,
+    invisible characters removed (as `fetch.py` removes them from a page's text, so one hidden
+    inside a query word cannot hide the echo) and normalised as quotes are.
+
+    Returns (whole parts, values): the whole query string and fragment, and as values every
+    query value (split on `&` and `;`), the fragment, every `;` parameter of a path segment, and
+    the rest of the path after a search-like route segment. Other path segments are not read:
+    news URLs repeat their headline as a slug (the stated gap of ADR-0025 section 3)."""
     try:
         parts = urlsplit(url)
     except ValueError:
         return [], []
 
-    def clean(text: str) -> str:
-        return normalize_text(strip_invisible(unquote_plus(text)))
+    def clean(text: str, *, plus: bool = True) -> str:
+        decoded = unquote_plus(text) if plus else unquote(text)
+        # line breaks and tabs are gaps between words, as in a page's visible text
+        return normalize_text(strip_invisible(decoded, multiline=True))
 
     whole = [clean(parts.query), clean(parts.fragment)]
-    values = [clean(value) for _, value in parse_qsl(parts.query, keep_blank_values=True)]
+    values = [
+        clean(pair.partition("=")[2] if "=" in pair else pair)
+        for chunk in parts.query.split("&")
+        for pair in chunk.split(";")
+    ]
     values.append(whole[1])
+    for segment in parts.path.split("/"):
+        values.extend(clean(param, plus=False) for param in segment.split(";")[1:])
+    rest = _route_rest(parts.path)
+    if rest is not None:
+        values.append(clean(rest, plus=False))
     return [w for w in whole if w], [v for v in values if v]
+
+
+def _word_runs(words: tuple[str, ...], length: int) -> set[tuple[str, ...]]:
+    return {words[i : i + length] for i in range(len(words) - length + 1)}
 
 
 def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
     """True when a `read` quote repeats what the requester put in a URL (ADR-0023 section 1.2,
-    B-089): the quote occurs in the query string or fragment of one of `urls`, or it contains
-    one of their query parameter values, or a fragment, of at least 8 letters or digits (an echo
-    quoted with the page's own words around it). Paths are not checked: news URLs repeat their
-    headline, which may be quoted. True says the words may be the requester's own, not that the
-    page did not also state them."""
+    B-089; ADR-0025 section 3, B-159, B-160). `urls` are every URL the fetch passed through:
+    the requested URL, each redirect hop and the final URL. For each listed part of them
+    (`_url_parts`: query values split on `&` and `;`, the fragment, `;` path parameters, the
+    path after a search-like route segment) the quote is an echo when it occurs inside the
+    part, as text or as consecutive words (`text_words`), or inside the whole query string or
+    fragment; when it contains a part of at least 8 letters or digits, as text or as words (an
+    echo quoted with the page's own words around it); or when it shares a run of 4 or more
+    consecutive words with the part. Comparing words makes `+`, `-`, `_` and a trailing `/`
+    in a path no hiding place.
+
+    Other path segments are not read: a headline slug that a genuine headline quote repeats is
+    the stated gap. True says the words may be the requester's own, not that the page did not
+    also state them; False does not say the page wrote them."""
     needle = normalize_text(quote)
     if not needle:
         return False
+    words = text_words(quote)
+    runs = _word_runs(words, ECHO_RUN_WORDS)
     for url in urls:
         whole, values = _url_parts(url)
-        if any(needle in part for part in whole):
+        if any(needle in part for part in (*whole, *values)):
             return True
-        if any(quote_letters(value) >= 8 and value in needle for value in values):
-            return True
+        for value in values:
+            value_words = text_words(value)
+            if words and _has_run(value_words, words):
+                return True  # the quote's words inside the part, whatever separates them
+            if quote_letters(value) >= ECHO_VALUE_LETTERS and (
+                value in needle or (value_words and _has_run(words, value_words))
+            ):
+                return True
+            if runs and runs & _word_runs(value_words, ECHO_RUN_WORDS):
+                return True
     return False
+
+
+def _has_run(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
+    """True when `needle` occurs in `haystack` as consecutive words."""
+    size = len(needle)
+    return any(haystack[i : i + size] == needle for i in range(len(haystack) - size + 1))
 
 
 def _string_values(value: object) -> Iterator[str]:

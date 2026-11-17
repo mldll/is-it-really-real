@@ -119,11 +119,13 @@ def record_fetch(
     rel: str | None = None,
     requested_url: str | None = None,
     fetch_rel: str | None = None,
+    redirects: Sequence[str] = (),
 ) -> tuple[str, str]:
     """Make a fetched page's visible text: write `text` at `rel` (default
     `pages/<sha8>-<sha8 of url>.txt`; `text` None keeps the file already there) and record an
     `irr.fetch/1` output listing it with final URL `url` (requested `requested_url`, default
-    `url`), as `fetch.py` does (ADR-0015 section 1), at `fetch_rel` (default
+    `url`, redirected through `redirects` in order, M5-06), as `fetch.py` does (ADR-0015
+    section 1), at `fetch_rel` (default
     `fetch/<sha12>.json`). Returns the `.txt` path and the fetch output's path (its one item is
     at `/result/items/0`).
 
@@ -162,9 +164,12 @@ def record_fetch(
         candidate=None,
         found_on=None,
         notes=[],
+        redirects=list(redirects),
     )
     result = FetchResult(items=[item], rules_sha256="0" * 64, user_agent="test")
-    key = f"{rel}|{listed.sha256}|{requested_url or url}|{url}"
+    key = f"{rel}|{listed.sha256}|{requested_url or url}|{url}" + "".join(
+        f"|{r}" for r in redirects
+    )
     fetch_rel = fetch_rel or f"fetch/{hashlib.sha256(key.encode()).hexdigest()[:12]}.json"
     write_test_output(
         run, fetch_rel, result.model_dump(mode="json"), inputs=[], schema="irr.fetch/1"
@@ -179,9 +184,12 @@ def record_fetched_text(
     *,
     rel: str | None = None,
     requested_url: str | None = None,
+    redirects: Sequence[str] = (),
 ) -> str:
     """`record_fetch`, returning only the `.txt` path to cite in `read` evidence."""
-    return record_fetch(run, url, text, rel=rel, requested_url=requested_url)[0]
+    return record_fetch(run, url, text, rel=rel, requested_url=requested_url, redirects=redirects)[
+        0
+    ]
 
 
 def write_page(

@@ -1,6 +1,6 @@
 # M5-06: Search echoes over every URL part and hop, other web archives, open redirects, credits on shared hosts
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0025-rule-decisions-from-m4.md` sections 3-6;
@@ -88,6 +88,126 @@ The public suffix list's private section (ADR-0025 section 6, not taken); headli
 
 ## Decisions
 
+- **`redirects` holds the URLs redirected to, in order, and the last one is the final URL.**
+  It is empty when the server did not redirect. The hops are redacted (`http.redact_url`) and
+  encoded like `final_url` (`fetch.safe_url`). An overlong hop is written as `(URL too long)`,
+  just as an overlong requested URL is. At most 10 hops per item (`MAX_REDIRECT_HOPS`; the
+  client follows 5). Cache and recorded entries (`irr.http-entry/1`) now store the chain as
+  well (an additive field), so a replayed response keeps its hops. Older entries replay
+  without hops.
+- **After a search-route segment, the rest of the path is read as one part.** Each segment is
+  not read on its own, because otherwise `/search/made/by/an/ai` would split the agent's
+  words into runs shorter than 4. The route name is the segment before any `;` parameter, so
+  `/buscar;q=1/<words>` counts.
+- **Both B-089 tests now apply to every listed part.** These tests are "the quote is inside a
+  part" and "the quote contains a part of 8 or more letters". The listed parts are query
+  values split on `&` and `;`, the fragment, `;` path parameters and the rest of the path
+  after a search route. Until now the tests applied only to query values and the fragment.
+- **Words.** `text_words` removes invisible characters before splitting into words, on the
+  quote as well as on the URL part. Invisible characters are already stripped from page text,
+  so a quote has none to keep.
+- **"Names the target" adds `:`, `@` and `\` to the boundaries in the spec.** The spec lists
+  `.`, `/`, `?`, `#`, `=`, `&`, `;` and the ends of the string. Without the extra three,
+  `?u=b-site.com:443/ai` and `?u=user@b-site.com` would not match. Percent-decoding repeats
+  until the text stops changing (at most 4 times), so a target that is percent-encoded twice
+  is still found. The haystack is NFKC-normalised and casefolded. The Unicode form of an IDN
+  target is checked too. The target is the final URL's `domain_origin`, so a Wayback capture
+  of the target is named by the target's own domain. Only the hops before the final URL are
+  read; the final URL itself is not.
+- **Archive hosts.** Every host under an archive.today domain counts (by its last two labels),
+  so `www.archive.ph/<id>` cannot pass as a plain site. On Archive-It only
+  `wayback.archive-it.org` counts. Every `ghostarchive.org` URL gives no origin, its
+  `/varchive/` video pages included. A listed non-Wayback archive URL that matches none of the
+  forms in ADR-0025 also gives no origin (`hides_archived_url`). Captures of captures are
+  unwrapped across archives. `/newest/<URL>` and `/oldest/<URL>` on archive.today are not in
+  the closed list, so they give no origin.
+- **`archived_url` now returns the inner URL with `https://` added when the scheme is
+  missing.** Only `domain_origin` calls it, so origins are unchanged.
+- **Credits** are decided by one shared predicate, `fetch_model.lends_credit` (`CREDIT_BASES`:
+  `engine`, `listed`), used by both `firstseen.py` and the `ORIGIN_TRACED` predicate.
+- **Changes to the xfail tests.** Two of them were rewritten as AC1 asks. The B-163 test now
+  runs `fetch.page_origin_bases`, `match.py` and `firstseen.py`, and asserts no credit and no
+  `ORIGIN_TRACED`, with a listed control. The intermediate-hop case now records its hop in
+  `redirects`. Two other tests now assert the refusal that ADR-0025 decided, in the way M4-10
+  handled its xfails. In the archive test, the Ghostarchive copy is `ORIGIN_UNRESOLVED`
+  (`pytest.raises`). In the open-redirect test, the merge raises `MergeSourceError`. Both
+  tests still assert the verdict.
+- **Open redirects are judged one step at a time (reviewer finding).** The first version
+  looked only for the final URL's domain, anywhere in the requested URL or an earlier hop.
+  That missed a shortener in between (`a-site.com/out?u=https://bit.ly/x`, then `bit.ly/x`,
+  then `b-site.com`) and an archive short link in between. It also refused genuine moves
+  whose later hops on the target name the target (a consent page `?return=`, `?src=`), and a
+  move seen through the Wayback Machine. The rule now reads each step of the chain onto
+  another site: the step is an open redirect when the URL before it names the site it steps
+  onto. That site is the next URL's `domain_origin` or its own host's registrable domain
+  (`origin.host_domain`), excluding the stepping URL's own. This is ADR-0025 section 5
+  ("forwards to an address the request named") applied to each hop. It closes both bypasses
+  and keeps AC5's domain move, so the maintainer may want to look at this reading when
+  reviewing the PR.
+- **Both B-089 tests also compare word sequences (reviewer finding).** In a path, `+`, `-`,
+  `_` and a trailing `/` stay in the part, so a substring test alone missed a search term of
+  3 words or fewer under `/search/` or `/tag/`, where the 4-word run cannot apply. A quote
+  whose words occur consecutively in a part is refused, and so is a quote containing the
+  words of a part with 8 or more letters.
+- **A capture nested more than 8 levels deep gives no origin (reviewer finding).** Before, it
+  fell back to the archive's own domain, a second origin.
+- **Fixture change in `tests/test_provenance_end_to_end.py`.** The credited original in
+  `test_an_attributed_earliest_copy_with_supported_context_is_authentic` came from a manual
+  import, and its page did not show the picture. That gave the basis `same_domain`, which
+  ADR-0025 section 6 decided lends no credit. The page now shows the picture with `<img>`, so
+  the basis is `listed`; the test's expectation (`AUTHENTIC`) is unchanged.
+- **Cache entries without a chain are written without `redirects`.** This keeps the recorded
+  HTTP fixtures byte for byte unchanged (`test_the_recordings_are_current`).
+- **Archive documentation.** It could not be read on the day. The proxy refused `archive.ph`,
+  and `support.archive-it.org` and `ghostarchive.org` did not resolve, through both the shell
+  and the fetch tool. `DATA-SOURCES.md` therefore lists the forms ADR-0025 decided and marks
+  them as not yet checked (see Follow-ups).
+
 ## Outcome
 
+ADR-0025 sections 3-6 are implemented:
+- `irr.fetch/1` items record their redirect chain (`redirects`).
+- `quote_echoes_url` reads every listed part of every URL the fetch passed through.
+- `origin.py` holds the closed list of web-archive forms; hidden forms and deep nesting give
+  no origin.
+- An open redirect, judged at each step of the chain onto another site, merges nothing.
+- Page credits and `ORIGIN_TRACED` need the basis `engine` or `listed`.
+
+All seven acceptance criteria have tests. The five M4-11 xfails pass; two were rewritten as
+AC1 asks.
+
+The reviewer found three blocking bugs and the evidence auditor (AC7) found one more; all
+four are fixed:
+- an open redirect through a shortener in between;
+- false refusals of domain moves;
+- short search terms in a path;
+- line breaks or tabs between the search words.
+
+The auditor's other findings are strict `[ARCH]` xfails, listed under Follow-ups.
+
 ## Follow-ups
+
+- [ARCH] Strict xfails left by the evidence audit in
+  `tests/adversarial/test_board_m5_06_attacks.py`. Each is a way the rules as ADR-0025 wrote
+  them still allow a wrong verdict:
+  - Search words in a parameter redacted as a secret (`?key=<words>`, also on a hop).
+    Recorded as `REDACTED`, so the echo is unseen (`AI_GENERATED`); stated as a gap in
+    EVIDENCE-RULES.
+  - Search routes off the closed list (`/search.php/`, `/search-results/`, `/busqueda/`,
+    `/поиск/`, `/sök/`, `search%2F`).
+  - A sentence split over several query values (advanced-search forms).
+  - A results page fetched again at its own URL: the ADR's `/results/77` case, which the
+    rule does not cover once the search URL is gone.
+  - Query values encoded twice, or in base64.
+  - A copy on an unlisted archive or proxy (Arquivo.pt, the UK National Archives, Wikiwix,
+    `translate.goog`, the AMP cache, `r.jina.ai`) counts as a second origin, so `SUPPORTED`
+    from one publisher.
+  - An open redirect whose target is base64-encoded, so `AUTHENTIC`.
+
+  Decide with real cases (M5-07, M6-05). A backlog item per question at milestone close.
+- Stated cost, named in EVIDENCE-RULES: route words that are not searches
+  (`t.me/s/<channel>`, `/r/x/s/<id>`, `/results/<slug>`) refuse some genuine quotes.
+
+- [MAINTAINER] Check the archive URL forms against each archive's own documentation from a
+  local machine (`archive.ph/faq`, Archive-It's Wayback URL help, Ghostarchive), add the links
+  to `docs/DATA-SOURCES.md`, and open a fix if a form differs. Candidate for the M5-07 runbook.

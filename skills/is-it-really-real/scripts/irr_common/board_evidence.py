@@ -13,6 +13,7 @@ from the rules (M1-04, M1-05). Gate tags are computed from the same bytes by the
 """
 
 import hashlib
+import itertools
 import math
 import os
 import re
@@ -68,7 +69,7 @@ from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
-from irr_common.origin import domain_origin, normalize_origin
+from irr_common.origin import domain_origin, host_domain, normalize_origin, url_names_domain
 from irr_common.outputs import (
     BOARD_SCHEMA_PREFIXES,
     FETCH_SCHEMA,
@@ -646,8 +647,9 @@ def required_origin(
 
     First the `read` rule: a `read` item cites a fetched `.txt` (`outputs.fetched_file`) or a
     recorded `.json` output of this run whose schema `board_gates.read_citable` allows, else
-    `READ_NOT_FETCHED`; a `quote` that echoes the fetch item's requested or final URL
-    (`textnorm.quote_echoes_url`, B-089) is `READ_NOT_FETCHED` too. Then, in this order: `agent`
+    `READ_NOT_FETCHED`; a `quote` that echoes the fetch item's requested URL, a redirect hop or
+    its final URL (`textnorm.quote_echoes_url`, B-089, ADR-0025 section 3) is `READ_NOT_FETCHED`
+    too. Then, in this order: `agent`
     for `observed` and `inferred` items, whatever they cite (B-088, ADR-0023 section 1.1); a
     schema's declared origin; a schema's origin resolver, applied to the object at `pointer` of a
     recorded output of this run (an unrecorded envelope, or a pointer it does not resolve, is
@@ -677,8 +679,10 @@ def required_origin(
         if (
             fetched is not None
             and quote is not None
-            and quote_echoes_url(quote, (*fetched.requested_urls, fetched.final_url))
-        ):  # B-089: the requester's own words echoed by the page (ADR-0023 section 1.2)
+            and quote_echoes_url(
+                quote, (*fetched.requested_urls, *fetched.redirects, fetched.final_url)
+            )
+        ):  # B-089, B-159, B-160: the requester's words echoed (ADR-0025 section 3)
             raise OriginRuleError(
                 f"read evidence cannot quote {canonical}: the quote is part of the URL that was "
                 "requested",
@@ -847,7 +851,9 @@ def check_merge_source(
 ) -> None:
     """ADR-0015 section 5: a merge of `into` and `from_` cites, by file and pointer, one object of
     a recorded output of this run whose registered merge links (`board_gates.merge_links`)
-    include the pair; `subject` and `agent` are never merged. Raises MergeSourceError otherwise.
+    include the pair; `subject` and `agent` are never merged; a fetch redirect links nothing when
+    its request named its target (`open_redirect`, B-162) or its requested domain is a redirect
+    hub (B-091). Raises MergeSourceError otherwise.
     A link shows that two origins serve one copy, not that they agree on anything else."""
     for key in (into, from_):
         if key in ("subject", "agent"):
@@ -871,7 +877,61 @@ def check_merge_source(
             "is on the other",
         )
     if schema == FETCH_SCHEMA:
+        _check_not_an_open_redirect(document, pointer)
         _check_not_a_hub(run, document, pointer)
+
+
+def open_redirect(item: Mapping[str, object]) -> str | None:
+    """The requested domain (without `domain:`) when the fetch `item` passed through an open
+    redirect (ADR-0025 section 5, B-162), else None.
+
+    The chain is the requested URL, each redirect hop and the final URL. Each step onto another
+    site (another `domain_origin`, or another host domain: an archive or shortener in between)
+    is read: the step is an open redirect when the URL before it names, in its path, query or
+    fragment (`origin.url_names_domain`), the site it steps onto (that URL's `domain_origin` or
+    its own host's domain, but not the stepping URL's own). So a request that names the target
+    (`a-site.com/out?url=https://b-site.com/ai`) is one, also through a shortener or an archive
+    short link it names; a hop that is already on the target and names it (a consent page) is
+    not read, and a domain move (`old.com/story` to `new.com/story`) names no site and is no
+    open redirect. Items without a final URL give None."""
+    final = item.get("final_url")
+    requested = domain_origin(item.get("requested_url"))
+    if not isinstance(final, str) or requested is None:
+        return None
+    hops = item.get("redirects")
+    chain = [item.get("requested_url"), *(hops if isinstance(hops, list) else [])]
+    if chain[-1] != final:
+        chain.append(final)
+    for current, following in itertools.pairwise(chain):
+        if not isinstance(current, str) or not isinstance(following, str):
+            continue
+        own = {domain_origin(current), _host_origin(current)}
+        names = {domain_origin(following), _host_origin(following)} - own - {None}
+        if any(
+            name is not None and url_names_domain(current, name.removeprefix("domain:"))
+            for name in names
+        ):
+            return requested.removeprefix("domain:")
+    return None
+
+
+def _host_origin(url: str) -> str | None:
+    domain = host_domain(url)
+    return None if domain is None else f"domain:{domain}"
+
+
+def _check_not_an_open_redirect(document: Mapping[str, object], pointer: str) -> None:
+    """B-162: a fetch redirect whose request named its target links nothing. Raises
+    MergeSourceError."""
+    item = resolve_pointer(document, pointer)
+    requested = open_redirect(item) if isinstance(item, Mapping) else None
+    if requested is not None:
+        raise MergeSourceError(
+            f"{requested} forwarded to an address its request named (an open redirect); "
+            "redirects of that kind merge nothing (ADR-0025 section 5)",
+            hint="the requested site did not serve the target's page, it passed on an address "
+            "the request gave it; keep the two origins apart",
+        )
 
 
 def _check_not_a_hub(run: RunDir, document: Mapping[str, object], pointer: str) -> None:

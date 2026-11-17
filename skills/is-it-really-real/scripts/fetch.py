@@ -653,6 +653,8 @@ class Fetcher:
             return "refused", {}
         common: dict[str, Any] = {
             "final_url": safe_url(response.url),
+            # M5-06 (ADR-0025 section 3): every hop, redacted and encoded as the final URL is
+            "redirects": [safe_url(hop) or "(URL too long)" for hop in response.redirects],
             "status": response.status,
             "content_type": safe_header(response.headers.get("content-type")),
         }

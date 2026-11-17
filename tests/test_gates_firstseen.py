@@ -192,18 +192,29 @@ def test_the_earliest_copy_gives_origin_tags(
     [
         {"page_url": None, "page_origin_basis": None},  # no fetched page (B-112)
         {"page_origin_basis": None},  # a page that may not stand for the picture (B-096)
+        {"page_origin_basis": "same_domain"},  # only a shared host (B-163, ADR-0025 sec. 6)
     ],
-    ids=["no-page", "no-basis"],
+    ids=["no-page", "no-basis", "same-domain"],
 )
 def test_an_earliest_copy_without_a_page_basis_gives_no_origin_traced(
     run: RunDir, fields: dict[str, Any]
 ) -> None:
     """AC6 (ADR-0023 sections 2.1 and 2.3): a credit in the picture's own metadata gives no
-    `ORIGIN_TRACED` when the earliest copy has no fetched page or no page origin basis."""
+    `ORIGIN_TRACED` when the earliest copy has no fetched page or no page origin basis; M5-06
+    AC6 (ADR-0025 section 6): nor with the basis `same_domain`."""
     rec = record(candidate("M1", "identical", "2020-01-01T00:00:00Z", attributions=[CREDIT],
                            **fields),
                  top=earliest(attributions=[CREDIT], **fields))  # fmt: skip
     assert tags_at(run, rec, "/result/earliest", "H:authentic") == frozenset()
+
+
+@pytest.mark.parametrize("basis", ["engine", "listed"])
+def test_an_engine_or_listed_basis_still_gives_origin_traced(run: RunDir, basis: str) -> None:
+    """M5-06 AC6: `engine` and `listed` are unchanged."""
+    rec = record(candidate("M1", "identical", "2020-01-01T00:00:00Z", attributions=[CREDIT],
+                           page_origin_basis=basis),
+                 top=earliest(attributions=[CREDIT], page_origin_basis=basis))  # fmt: skip
+    assert tags_at(run, rec, "/result/earliest", "H:authentic") == {C.ORIGIN_TRACED}
 
 
 def test_no_earliest_copy_gives_no_origin_tag(run: RunDir) -> None:

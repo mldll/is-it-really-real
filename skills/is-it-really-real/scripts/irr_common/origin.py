@@ -17,23 +17,29 @@ rare domain, and a board whose stored origins are no longer canonical does not l
 therefore changes only with a skill release that bumps the pin.
 """
 
+import contextlib
 import functools
 import ipaddress
 import re
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 import tldextract
 
 from irr_common.cli import BadInputError
 
 __all__ = [
+    "ARCHIVE_TODAY_DOMAINS",
+    "HIDDEN_ARCHIVE_DOMAINS",
     "ORIGIN_FORMS",
     "archived_url",
     "check_origin",
     "domain_origin",
     "extractor",
+    "hides_archived_url",
+    "host_domain",
     "normalize_origin",
+    "url_names_domain",
 ]
 
 ORIGIN_FORMS = (
@@ -174,28 +180,81 @@ def check_origin(value: str) -> str:
 # A Wayback Machine capture path: /web/<timestamp of 1-14 digits><suffix such as id_>/<URL>.
 _WAYBACK_PATH_RE = re.compile(r"^/web/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE)
 _WAYBACK_HOST = "web.archive.org"
+# ADR-0025 section 4 (B-161): the other web archives, a closed list. archive.today serves one
+# archive under several domains (any host under them); its forms that carry the original URL
+# are /<timestamp>/<URL> (a timestamp such as 2026.03.02-000000, 20260302000000 or 2026) and
+# /o/<id>/<URL>. Archive-It serves captures on one host: /<collection>/<timestamp>/<URL>.
+ARCHIVE_TODAY_DOMAINS = frozenset(
+    {
+        "archive.ph",
+        "archive.is",
+        "archive.li",
+        "archive.today",
+        "archive.vn",
+        "archive.md",
+        "archive.fo",
+    }
+)
+_ARCHIVE_TODAY_PATH_RE = re.compile(
+    r"^/(?:[0-9]{4}[0-9.-]{0,16}|o/[A-Za-z0-9]{1,32})/(?P<archived>.+)$"
+)
+_ARCHIVE_IT_HOST = "wayback.archive-it.org"
+_ARCHIVE_IT_PATH_RE = re.compile(
+    r"^/[0-9]{1,10}/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE
+)
+# Archives whose capture URLs hide the original URL (ghostarchive.org/archive/<id>): no origin.
+HIDDEN_ARCHIVE_DOMAINS = frozenset({"ghostarchive.org"})
 _MAX_NESTING = 8
 
 
-def _capture(url: str) -> str | None:
-    """The archived URL of one capture URL (any user info, port or trailing dot on the host;
-    an archived URL without a scheme is read as https), or None."""
+def _archive_host(url: str) -> tuple[str, str, str] | None:
+    """(archive name, host, path with query) of an http(s) URL on a listed archive, else None.
+    The host is lower-cased without user info, port or trailing dot."""
     try:
         parts = urlsplit(url if "://" in url else f"https://{url}")
         host = (parts.hostname or "").rstrip(".").lower()
     except ValueError:
         return None
-    if parts.scheme.lower() not in ("http", "https") or host != _WAYBACK_HOST:
+    if parts.scheme.lower() not in ("http", "https") or not host:
         return None
     rest = parts.path + (f"?{parts.query}" if parts.query else "")
-    found = _WAYBACK_PATH_RE.match(rest)
-    return None if found is None else found.group("archived")
+    if host == _WAYBACK_HOST:
+        return "wayback", host, rest
+    if host == _ARCHIVE_IT_HOST:
+        return "archive-it", host, rest
+    labels = host.split(".")
+    tail = ".".join(labels[-2:])
+    if tail in ARCHIVE_TODAY_DOMAINS:
+        return "archive-today", host, rest
+    if tail in HIDDEN_ARCHIVE_DOMAINS:
+        return "hidden", host, rest
+    return None
+
+
+def _capture(url: str) -> str | None:
+    """The archived URL of one capture URL of a listed archive (any user info, port or trailing
+    dot on the host), or None."""
+    found = _archive_host(url)
+    if found is None:
+        return None
+    archive, _, rest = found
+    pattern = {
+        "wayback": _WAYBACK_PATH_RE,
+        "archive-it": _ARCHIVE_IT_PATH_RE,
+        "archive-today": _ARCHIVE_TODAY_PATH_RE,
+    }.get(archive)
+    match = pattern.match(rest) if pattern is not None else None
+    return None if match is None else match.group("archived")
 
 
 def archived_url(url: str) -> str | None:
-    """The original URL of a Wayback Machine capture URL, or None for any other URL, the
-    archive's own pages (help, search, calendars) included. A capture of a capture is unwrapped;
-    the archived URL may lack its scheme."""
+    """The original URL of a capture URL of a listed web archive (ADR-0023 section 1.5,
+    ADR-0025 section 4), or None for any other URL, the archives' own pages (help, search,
+    calendars) and forms that hide the original URL included. Listed: the Wayback Machine
+    (`web.archive.org/web/<timestamp>[suffix]/<URL>`), archive.today under every domain in
+    `ARCHIVE_TODAY_DOMAINS` (`/<timestamp>/<URL>`, `/o/<id>/<URL>`) and Archive-It
+    (`wayback.archive-it.org/<collection>/<timestamp>/<URL>`). A capture of a capture, on the
+    same archive or another, is unwrapped; the archived URL may lack its scheme."""
     if "://" not in url:
         return None
     found = None
@@ -203,8 +262,25 @@ def archived_url(url: str) -> str | None:
         inner = _capture(url)
         if inner is None:
             break
-        found = url = inner
+        found = url = inner if "://" in inner else f"https://{inner}"
     return found
+
+
+def _too_deep(url: str) -> bool:
+    """True when `url` is a capture nested deeper than `_MAX_NESTING` levels: what is left after
+    unwrapping is still a capture, so the archived site is unknown."""
+    archived = archived_url(url)
+    return archived is not None and _capture(archived) is not None
+
+
+def hides_archived_url(url: str) -> bool:
+    """True for a URL of a listed archive other than the Wayback Machine that matches none of
+    its forms carrying the original URL (ADR-0025 section 4): a Ghostarchive page, an
+    archive.today short link (`/<id>`) or any other archive.today or Archive-It path. Such a
+    copy names no original site, so it gets no origin (`ORIGIN_UNRESOLVED`); the archive did
+    not publish it either. The Wayback Machine's own pages stay `domain:archive.org`."""
+    found = _archive_host(url)
+    return found is not None and found[0] != "wayback" and _capture(url) is None
 
 
 def domain_origin(url: object) -> str | None:
@@ -212,16 +288,82 @@ def domain_origin(url: object) -> str | None:
     string or has no registrable domain (an IP address, a local name, a bare public suffix).
 
     Used for origins the board derives from recorded final URLs (ADR-0015 section 3). The key
-    names the site that published a copy, not the original author: a Wayback Machine capture
-    (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`) is the archived URL's domain, since
-    the archive recorded the publisher's page and did not publish it (B-090, ADR-0023 section
-    1.5); the archive's own pages stay `domain:archive.org`. Two accounts on one platform are one
-    origin.
+    names the site that published a copy, not the original author: a capture of a listed web
+    archive (`archived_url`: the Wayback Machine, archive.today, Archive-It) is the archived
+    URL's domain, since the archive recorded the publisher's page and did not publish it (B-090,
+    ADR-0023 section 1.5; B-161, ADR-0025 section 4); the Wayback Machine's own pages stay
+    `domain:archive.org`; a listed archive's URL that hides the original URL
+    (`hides_archived_url`) gives None. Two accounts on one platform are one origin.
     """
     if not isinstance(url, str) or not url:
         return None
     archived = archived_url(url)
+    source = archived if archived is not None else url
+    if hides_archived_url(source) or _too_deep(url):
+        return None  # no archived site is named: never the archive's own domain
     try:
-        return f"domain:{_registrable_domain(archived if archived is not None else url)}"
+        return f"domain:{_registrable_domain(source)}"
     except ValueError:
         return None
+
+
+def host_domain(url: object) -> str | None:
+    """The registrable domain of `url`'s own host (an archive's, not the archived site's), or
+    None when `url` is not a string or its host has none. Used where the server that answered
+    matters, not the site whose copy it served (ADR-0025 section 5)."""
+    if not isinstance(url, str) or not url:
+        return None
+    try:
+        return _registrable_domain(url)
+    except ValueError:
+        return None
+
+
+# ADR-0025 section 5: what bounds a host label sequence in a URL part. `:` (a port), `@` (user
+# info) and `\\` (read as `/` by browsers) bound a host as `/` does (M5-06 decision).
+_HOST_BOUNDARY = "./?#=&;:@\\"
+_MAX_DECODES = 4
+
+
+def _decoded(text: str) -> str:
+    """`text` percent-decoded until it no longer changes (at most `_MAX_DECODES` times, so a
+    value encoded twice is read too), `+` read as a space, NFKC and casefolded."""
+    for _ in range(_MAX_DECODES):
+        decoded = unquote_plus(text)
+        if decoded == text:
+            break
+        text = decoded
+    # NFKC maps the full-width stop U+FF0E; IDNA (UTS 46) reads U+3002 and U+FF61 as dots too.
+    return (
+        unicodedata.normalize("NFKC", text).replace("\u3002", ".").replace("\uff61", ".").casefold()
+    )
+
+
+def _names(haystack: str, domain: str) -> bool:
+    start = haystack.find(domain)
+    while start != -1:
+        end = start + len(domain)
+        before = start == 0 or haystack[start - 1] in _HOST_BOUNDARY
+        after = end == len(haystack) or haystack[end] in _HOST_BOUNDARY
+        if before and after:
+            return True
+        start = haystack.find(domain, start + 1)
+    return False
+
+
+def url_names_domain(url: str, domain: str) -> bool:
+    """True when the registrable `domain` (as in a `domain:` key, ASCII) occurs as a whole host
+    label sequence in the path, query or fragment of `url` (ADR-0025 section 5): bounded by `.`,
+    `/`, `?`, `#`, `=`, `&`, `;`, `:`, `@`, `\\` or the part's ends, after percent-decoding
+    (repeated, so a value encoded twice is read), NFKC and casefolding; the domain's Unicode
+    form is looked for too. The host of `url` itself is not read. True says the request named
+    that site, as an open redirect's target is named, not that it was sent there."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    needles = {domain.casefold()}
+    with contextlib.suppress(UnicodeError):
+        needles.add(domain.encode("ascii").decode("idna").casefold())
+    haystacks = [_decoded(part) for part in (parts.path, parts.query, parts.fragment) if part]
+    return any(_names(h, n) for h in haystacks for n in needles if n)

@@ -25,9 +25,10 @@ then `GATES_CHANGED`):
   time or earlier (a same-second tie has no order, B-138 c) and none is `unavailable` (a failed
   lookup is not "no capture"; ADR-0018, B-102);
 - at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
-  `ORIGIN_TRACED` when it has attributions, a fetched page with a non-null `page_origin_basis`
-  (never from a page-less copy or one whose page may not stand for it, whatever the picture's
-  own metadata credits; ADR-0023, B-096, B-112), it is not `mirrored` (B-137), the record's
+  `ORIGIN_TRACED` when it has attributions, a fetched page with `page_origin_basis` `engine`
+  or `listed` (never from a page-less copy, one whose page may not stand for it, or one that
+  only shares the page's registrable domain, whatever the picture's own metadata credits;
+  ADR-0023, B-096, B-112; ADR-0025 section 6, B-163), it is not `mirrored` (B-137), the record's
   subject is not a video (no candidate carries a `keyframe`: a still's credit does not name who
   published the video, B-127), no `edited` candidate was archived at the same time as the
   earliest copy or earlier (B-138 b), and no `edited` or whole-subject candidate is
@@ -61,6 +62,7 @@ from irr_common.board_gates import (
     thaw,
 )
 from irr_common.board_model import TimeValue
+from irr_common.fetch_model import lends_credit
 from irr_common.firstseen_model import (
     EARLIER_COPY_MARGIN,
     FirstseenResult,
@@ -294,7 +296,7 @@ def _earliest_tags(result: FirstseenResult) -> frozenset[GateTag]:
     if (
         earliest.attributions
         and earliest.page_url is not None
-        and earliest.page_origin_basis is not None  # B-096, B-112
+        and lends_credit(earliest.page_origin_basis)  # B-096, B-112, B-163
         and earliest.mirrored is not True  # B-137
         and not _withholds_origin_traced(result, earliest.archived_at)  # B-138 a, b; B-127
     ):

@@ -213,13 +213,31 @@ agent relies on without a fetch can be cited as `inferred`.
 
 A quote of a fetched page that repeats the requester's own words is refused too
 (`READ_NOT_FETCHED`, "the quote is part of the URL that was requested"; ADR-0023 section 1.2,
-B-089): the quote occurs in the query string or fragment of the fetch item's requested or final
-URL, or it contains one of their query parameter values, or a fragment, of at least 8 letters or
-digits (an echo quoted with the page's own words around it). The URL part is percent-decoded,
-`+` read as a space, stripped of invisible characters (as a page's text is), then normalised as
-quotes are. Paths are not checked: news URLs repeat
-their headline, which may be quoted. Remaining gap, stated: a page that answers 200 for a
-missing path and repeats the path.
+B-089; ADR-0025 section 3, B-159, B-160). Every URL the fetch passed through is read: the
+requested URL, each redirect hop (`irr.fetch/1` `redirects`, M5-06) and the final URL; an item
+written before M5-06 has no hops, and its requested and final URL are read as before. Of each
+URL these **parts** are read: every query value (values split on `&` and on `;`), the
+fragment, every `;` parameter of a path segment, and the rest of the path after a search-like
+route segment (a whole segment, case-insensitive, the name before any `;`, from the closed list
+`textnorm.SEARCH_ROUTE_SEGMENTS`: `search`, `s`, `find`, `q`, `query`, `results`, `tag`,
+`tags`, `buscar`, `busca`, `recherche`, `suche`, `cerca`, `ricerca`, `szukaj`, `zoeken`,
+`poisk`, `poshuk`, `sok`, `haku`; the segments after it are read as one part). A part is
+percent-decoded (`+` read as a space in the query and fragment), stripped of invisible
+characters with line breaks and tabs read as spaces (as a page's text is), then normalised as
+quotes are. The quote is an echo when it
+occurs inside a part, as text or as consecutive words, or inside the whole query string or
+fragment; when it contains a part of at least 8 letters or digits, as text or as words (an echo
+quoted with the page's own words around it); or when it shares a run of **4 or more
+consecutive words** with a part. A word is a maximal run of letters
+and digits (categories `L*` and `Nd`) after normalisation, so hyphens, `+`, `%20` and `_`
+separate words. Other path segments are not read: news URLs repeat their headline as a slug
+(`/2024/10/hurricane-photo-is-fake`), which a genuine headline quote repeats. Remaining gaps,
+stated: a headline slug; a page that answers 200 for a missing path and repeats the path; and
+words carried in a parameter whose value is redacted as a secret (`key`, `token`, ...:
+`http.SECRET_PARAMS`), which no record keeps. Stated cost: a route segment of the list is
+sometimes no search (`t.me/s/<channel>`, a share link `/s/<id>`, an election's
+`/results/<slug>`), so a quote repeating what follows it there is refused; the agent quotes
+the page at another address.
 
 Quote normalisation for `read`: Unicode NFKC except for characters of category `No`
 (superscripts, subscripts, vulgar fractions, circled digits, kept as they are, so "10²" does
@@ -278,7 +296,13 @@ value.
      saved page counts as an import), `listed` (the page's `image_urls` holds the picture's
      requested or final URL), `same_domain` (the picture's final URL has the page's registrable
      domain); null otherwise. `match.py` and `firstseen.py` copy it to their rows, because a
-     resolver sees only the cited file. Only an item requested as the candidate's page is its
+     resolver sees only the cited file. Every basis lends the page's **origin**; only `engine`
+     and `listed` lend its **credits** (ADR-0025 section 6, B-163): with `same_domain` (a shared
+     host such as Wikimedia, `github.io` or `wordpress.com`, where another file or another
+     account shares the registrable domain) `firstseen.py` reads none of the page's credits and
+     `ORIGIN_TRACED` does not follow (section 7); the page's AI statements are read with any
+     basis (`ORIGIN_AI` only lowers and needs corroboration, ADR-0023
+     section 2.1). Only an item requested as the candidate's page is its
      page (B-151): an image URL that answers HTML is not. A picture whose page was not fetched
      (refused by `robots.txt`, 4xx, only typed) carries its own host's origin and may give
      `NEAR_DUP` and `EARLIER_COPY` (B-112). Records written before M4-11 lack the fields: their
@@ -286,11 +310,21 @@ value.
   3. for a **fetched file** (section 4), `domain:<registrable domain>` of the final URL of the
      fetch item that lists it (`ORIGIN_UNRESOLVED` without a registrable domain). Social
      platforms count as one origin per registrable domain (`domain:x.com`), never per account.
-     A Wayback Machine capture (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`) is the
-     archived URL's domain: the archive recorded the publisher's page, it did not publish it
-     (ADR-0023 section 1.5, B-090; any user info, port or trailing dot on the archive's host,
-     and a capture of a capture, read the same); the archive's own pages stay
-     `domain:archive.org`. Copies on
+     A web-archive copy is the archived URL's domain: the archive recorded the publisher's page,
+     it did not publish it (ADR-0023 section 1.5, B-090; ADR-0025 section 4, B-161). The forms
+     are a closed list (`origin.archived_url`): a Wayback Machine capture
+     (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`); archive.today under any host of
+     `archive.ph`, `archive.is`, `archive.li`, `archive.today`, `archive.vn`, `archive.md`,
+     `archive.fo` (`/<timestamp>/<URL>` and `/o/<id>/<URL>`); Archive-It
+     (`wayback.archive-it.org/<collection>/<timestamp>/<URL>`). Any user info, port or trailing
+     dot on the archive's host, and a capture of a capture on the same or another listed
+     archive, read the same. A URL of a listed archive that hides the original URL, or matches
+     none of its forms, gives **no origin** (`ORIGIN_UNRESOLVED`): every Ghostarchive URL
+     (`ghostarchive.org/archive/<id>`), an archive.today short link (`/<id>`) or any other
+     archive.today path, and any other Archive-It capture path; and a capture nested more than
+     8 levels deep, whose archived site is not reached. The agent cites the long form or a
+     Wayback capture instead. The Wayback Machine's own pages stay `domain:archive.org`.
+     Copies on
      two sites dated by one archive are two origins (B-130). A fetched picture
      (`pages/images/...`) whose bytes are a candidate's picture with a page origin in any
      recorded fetch output of the run takes that page origin, so one picture counts once
@@ -324,7 +358,19 @@ value.
   intersect (ADR-0023 section 1.8, B-098). A redirect is not a link when its requested
   registrable domain redirects to more than one other registrable domain across the run's
   recorded `irr.fetch/1` outputs (fetch items that stay on the requested domain do not count):
-  a link shortener, an aggregator or an open redirect (ADR-0023 section 1.7, B-091). This is
+  a link shortener, an aggregator or an open redirect (ADR-0023 section 1.7, B-091). Nor is
+  it a link when the fetch passed through an **open redirect** (ADR-0025 section 5, B-162):
+  at some step of the chain (requested URL, redirect hops, final URL) onto another site, the
+  URL before the step names the site it steps onto (that URL's origin, or its own host's
+  registrable domain, as for a shortener or an archive short link in between): the domain
+  occurs as a whole host label sequence (bounded by `.`, `/`, `?`, `#`, `=`, `&`, `;`, `:`,
+  `@`, `\` or the part's ends, after percent-decoding repeated until stable, NFKC and
+  casefolding) in its path, query or fragment (`a-site.com/out?url=https://b-site.com/ai`,
+  also `a-site.com/out?u=https://bit.ly/x` on to `b-site.com`). Hops already on the site
+  stepped onto are not read for that step, so a consent page of the target that names the
+  target is no open redirect, and a domain move (`old.com/story` to `new.com/story`) names no
+  site and still links (the dots `．`, `。` and `｡` read as `.`, as IDNA reads them). Stated
+  gap: a target carried in a parameter redacted as a secret. Both are
   checked at merge time and by `check`, so a merge that becomes a hub merge after a later fetch
   is `MERGE_UNSUPPORTED` (the remedy is a new run: no command removes a merge).
   `subject` and `agent` are never merged. Anything else is refused at add time (exit 2) and
@@ -444,7 +490,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class); never from a row near a limit ("Rows near a limit" below, M4-14) | M3 |
 | `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at` and no `page_image_index` (a picture `fetch.py` took from a page's own list, often a stamped social card, never gives it; ADR-0023 section 3.7, B-139), no candidate of a `NEAR_DUP` class has an `archived_at` at the same time or earlier (copies archived in the same second have no known order; ADR-0023 section 3.4, B-138 c), and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag; a candidate matching one keyframe of a video counts (that footage existed earlier, ADR-0023 section 3.9), and so does a `mirrored` one (section 3.10); it counts from any timeline, also one that does not cover the run (a subset can hide an earlier copy, never invent one); a cited timeline that shows such a copy withholds `AUTHENTIC` even when no item cites it against the claim (8.3 step 5, B-100); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
-| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with a non-null `page_origin_basis` (never from a page-less copy, or one whose page may not stand for the picture, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with a basis; ADR-0023 sections 2.1 and 2.3, B-096, B-112); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`: a still's credit names who published the still, not the video, B-127); no `edited` candidate has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with `page_origin_basis` `engine` or `listed` (never from a page-less copy, one whose page may not stand for the picture, or one that only shares the page's registrable domain, `same_domain`, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with `engine` or `listed`; ADR-0023 sections 2.1 and 2.3, B-096, B-112; ADR-0025 section 6, B-163); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`: a still's credit names who published the still, not the video, B-127); no `edited` candidate has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2); kept for a video subject (B-127); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); also, at `/result/earliest`, a record whose earliest copy is left undecided by a tie between differing copies one of which carries an AI statement (ADR-0025 amendment A3, B-192), or a record with a whole-subject candidate that carries an AI statement and whose archive lookup failed (`archive_status: unavailable`; amendment A5, B-195), with or without a flagged row; it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4, M5 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
@@ -727,7 +773,8 @@ or at anything but a rule of the record for which the item's computed tags hold
 families for one output (`FAMILY_SPLIT`); a `read` item citing neither a fetched `.txt` nor an
 allowed recorded output, or quoting a production schema without a declared origin or resolver
 (`READ_NOT_FETCHED`, sections 4 and 5), or quoting the requester's words echoed from the fetch
-item's URL ("the quote is part of the URL that was requested", B-089); an item whose origin is
+item's URLs ("the quote is part of the URL that was requested", B-089, ADR-0025 section 3); an
+item whose origin is
 not the one the
 rules derive, declared, resolved, of a fetched file, `subject` for a `detector` item on a file
 about the subject, or `agent` (`ORIGIN_MISMATCH`, section 5);
@@ -737,7 +784,9 @@ file without a registrable domain (`ORIGIN_UNRESOLVED`); an item citing one of t
 (`SCHEMA_CHANGED`, a hand edit of `board.json`); evidence target not on the board; origin merge
 citing a missing or changed file, or an object that does not link its two origins, or naming
 `subject` or `agent`, or a fetch redirect from a redirect hub ("<domain> is a redirect hub: it
-redirects to <n> sites (<domains>); its redirects merge nothing", B-091) (`MERGE_UNSUPPORTED`;
+redirects to <n> sites (<domains>); its redirects merge nothing", B-091), or an open redirect
+("<domain> forwarded to an address its request named (an open redirect); redirects of that
+kind merge nothing (ADR-0025 section 5)", B-162) (`MERGE_UNSUPPORTED`;
 also a merge from before merges had a pointer);
 stored gate tags that differ from the tags recomputed from the
 cited file (`GATES_CHANGED`, ADR-0009).
@@ -819,12 +868,15 @@ since every such board is reachable through the CLI by not adding the item or me
   item citing a fetched file, or an object of a schema with an origin resolver, and a
   `detector` item citing a file about the subject (`input/`, `intake/thumbs/`,
   `intake/keyframes/`, `search/upload/`, `forensics/maps/`, `aigen/plugin-input/`), carries the
-  derived origin (section 5): a Wayback capture's is the archived site's (B-090), a fetched
+  derived origin (section 5): a web-archive capture's is the archived site's, and one that
+  hides the original URL has none (B-090, B-161), a fetched
   picture's or a fetch image item's is its candidate's page origin wherever its bytes were
   listed (B-133, B-138 d), and a match or firstseen row's is its page's only with a page origin
   basis, else its picture's host (B-096, B-112); a typed origin that differs is refused.
-- **I14a** (M4-11) A quote echoed from the fetch item's query or fragment is never `read`
-  evidence (B-089); a redirect from a redirect hub merges nothing (B-091); near-duplicates of two
+- **I14a** (M4-11, M5-06) A quote echoed from a listed part of any URL the fetch passed through
+  (query values, fragment, `;` parameters, the path after a search route; a shared run of 4
+  words suffices) is never `read` evidence (B-089, B-159, B-160); a redirect from a redirect hub,
+  or one whose request named its target, merges nothing (B-091, B-162); near-duplicates of two
   keyframes, or two crops whose areas do not intersect, are not linked (B-098); a failing
   predicate on an untraced envelope is a predicate error (B-093).
 - **I14b** (M4-13) `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT` from a timeline that does not
