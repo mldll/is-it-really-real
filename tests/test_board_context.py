@@ -149,8 +149,6 @@ def test_another_origin_than_open_meteo_is_refused(run: RunDir) -> None:
         ({"direction": "supports"}, "can only contradict a time or place claim"),
         ({"direction": "supports", "target": "C2"}, "can only contradict"),
         ({"target": "C3"}, "it says nothing about C3"),
-        ({"target": "H:authentic"}, "it says nothing about H:authentic"),
-        ({"target": "H:authentic", "direction": "supports"}, "can only contradict"),
         ({"target": "H:manipulated"}, "it says nothing about H:manipulated"),
         ({"target": "H:ai_generated", "direction": "supports"}, "can only contradict"),
         ({"pointer": "/result/summary", "direction": "supports"}, "can only contradict"),
@@ -168,6 +166,20 @@ def test_supporting_or_any_other_target_is_refused_as_context_rule(
     add(run)
     restage(run, **fields)
     assert codes(run) == {"CONTEXT_RULE": ["E1"]}
+
+
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+def test_target_h_authentic_is_refused_first_as_detector_target(
+    run: RunDir, direction: str
+) -> None:
+    """M5-05 (ADR-0025 section 1): a weather item is a `detector` item, so target `H:authentic`
+    is refused by the detector rule before the item rule; `check` reports both."""
+    err = refused(run, target="H:authentic", direction=direction)
+    assert isinstance(err, DetectorRuleError)
+    assert err.violation == "DETECTOR_TARGET"
+    add(run)
+    restage(run, target="H:authentic", direction=direction)
+    assert codes(run) == {"CONTEXT_RULE": ["E1"], "DETECTOR_TARGET": ["E1"]}
 
 
 @pytest.mark.parametrize("kind", ["computed", "read", "observed", "inferred"])
@@ -262,7 +274,7 @@ def test_a_copy_of_the_record_is_held_to_the_same_rule(run: RunDir) -> None:
     for name, content in copies.items():
         (notes / name).write_bytes(content)
         file = f"notes/{name}"
-        for fields in ({"direction": "supports"}, {"target": "C3"}, {"target": "H:authentic"}):
+        for fields in ({"direction": "supports"}, {"target": "C3"}, {"target": "H:manipulated"}):
             err = refused(run, file=file, **fields)
             assert isinstance(err, ItemRuleError), (name, fields)
         assert isinstance(refused(run, file=file, kind="observed"), DetectorRuleError)
@@ -380,11 +392,14 @@ def test_a_failing_item_rule_refuses_the_item(run: RunDir, broken: Any) -> None:
 def test_item_rules_apply_only_to_envelopes_of_their_schema(run: RunDir) -> None:
     register_item_rule(TEST_SCHEMA, lambda item, ctx, tags: "never")
     write_test_output(run, "out/b.json", {}, schema="irr.test/2")
-    assert add(run, file="out/b.json", origin="subject", family="pixel-stats").id == "E1"
+    # M5-05 (ADR-0025 amendment A1): without an item rule a detector item targets a hypothesis.
+    assert add(run, file="out/b.json", origin="subject", family="pixel-stats",
+               target="H:manipulated").id == "E1"  # fmt: skip
     plain = run.path / "notes" / "n.png"
     plain.parent.mkdir()
     plain.write_bytes(b"\x89PNG")
-    item = add(run, file="notes/n.png", origin="agent", family="pixel-stats")
+    item = add(run, file="notes/n.png", origin="agent", family="pixel-stats",
+               target="H:manipulated")  # fmt: skip
     assert item_rule_refusal(b"not json", item, load_board(run), frozenset()) is None
     with pytest.raises(ValueError, match="invalid schema"):
         register_item_rule("weather", lambda item, ctx, tags: None)

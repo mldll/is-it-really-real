@@ -55,6 +55,7 @@ FIXTURE = "irr.fixture/1"  # a production-like schema name, registered only in a
 DETECTOR_ONLY = "irr.fixture/2"
 PAGE = "Residents said the flood photo was made by an image generator last week."
 FORENSIC = ("ela", "noise", "jpeg-dq", "copy-move")
+M = "H:manipulated"  # M5-05: detector items target a hypothesis, never a claim
 
 
 def tags_from_file(ctx: GateContext) -> frozenset[GateTag]:
@@ -195,9 +196,11 @@ def test_a_detector_item_citing_a_production_record_without_detector_families_is
 
 def test_a_detector_item_on_a_test_schema_or_a_plain_file_takes_any_family(run: RunDir) -> None:
     write_test_output(run, "out/a.json", {"tags": []})
-    assert add(run, family="pixel-stats").family == "pixel-stats"
+    # M5-05 (ADR-0025 amendment A1): a detector item targets a claim only through an item rule.
+    assert add(run, family="pixel-stats", target="H:manipulated").family == "pixel-stats"
     side_file(run, "crops/c1.png")
-    assert add(run, family="another-tool", file="crops/c1.png", origin="agent").origin == "agent"
+    assert add(run, family="another-tool", file="crops/c1.png", origin="agent",
+               target="H:manipulated").origin == "agent"  # fmt: skip
 
 
 # --- AC3: registered detector families -------------------------------------------------------
@@ -341,7 +344,7 @@ def test_watermark_ai_is_not_corroborated_by_the_origin_of_a_meta_ai_item(run: R
 @pytest.mark.parametrize(
     ("kind", "target", "direction", "strength"),
     [("computed", "H:ai_generated", "supports", 20.0), ("observed", "C1", "contradicts", 1.0),
-     ("detector", "H:authentic", "supports", 1.5)],
+     ("detector", "H:manipulated", "supports", 1.5)],  # M5-05: never H:authentic
 )  # fmt: skip
 def test_watermark_ai_conflicts_with_a_capture_tag(
     run: RunDir, capture: str, kind: str, target: str, direction: str, strength: float
@@ -381,13 +384,13 @@ def test_files_about_the_subject_carry_the_subject_origin(run: RunDir) -> None:
     subject = load_board(run).subject.files[0].path
     maps = side_file(run, "forensics/maps/ela.png")
     plugin = side_file(run, "aigen/plugin-input/subject.png")
-    for rel, target in ((subject, "C1"), (maps, "H:manipulated"), (plugin, "H:ai_generated")):
+    for rel, target in ((subject, M), (maps, M), (plugin, "H:ai_generated")):  # M5-05: not C1
         err = refused(run, file=rel, target=target, origin="domain:example.com")
         assert isinstance(err, OriginRuleError)
         assert err.violation == "ORIGIN_MISMATCH"
     item = add(run, file=maps, target="H:manipulated", origin=None)
     assert item.origin == "subject"
-    assert add(run, file=subject, origin=None).origin == "subject"
+    assert add(run, file=subject, target=M, origin=None).origin == "subject"
     assert add(run, file=plugin, target="H:ai_generated", origin=None).origin == "subject"
 
 
@@ -469,7 +472,7 @@ def stored_item(run: RunDir, **fields: Any) -> None:
 
 
 def test_an_ordinary_older_board_still_checks_clean(run: RunDir) -> None:
-    stored_item(run)
+    stored_item(run, target="H:manipulated")  # M5-05: a detector item on C1 is DETECTOR_TARGET
     assert codes(run) == {}
 
 
@@ -569,7 +572,7 @@ def test_subject_paths_compare_case_insensitively(run: RunDir) -> None:
     assert err.violation == "DETECTOR_TARGET"
     assert add(run, file=rel, target="H:manipulated", origin=None).origin == "subject"
     upload = side_file(run, "Search/Upload/abc.jpg")
-    assert add(run, file=upload, origin=None).origin == "subject"
+    assert add(run, file=upload, target=M, origin=None).origin == "subject"
 
 
 def test_a_resolver_still_decides_the_origin_of_a_detector_item(run: RunDir) -> None:
@@ -580,12 +583,12 @@ def test_a_resolver_still_decides_the_origin_of_a_detector_item(run: RunDir) -> 
     register_origin_resolver(resolver_schema, lambda doc, obj, ptr: "domain:example.org"
                              if ptr == "/result/items/0" else None)  # fmt: skip
     write_test_output(run, "out/r.json", {"items": [{"url": "x"}]}, schema=resolver_schema)
-    err = refused(run, file="out/r.json", pointer="/result", origin="domain:example.org")
+    err = refused(run, file="out/r.json", pointer="/result", origin="domain:example.org",
+                  target=M)  # fmt: skip  # M5-05: never a claim without an item rule
     assert isinstance(err, OriginRuleError)
     assert err.violation == "ORIGIN_UNRESOLVED"
-    assert add(run, file="out/r.json", pointer="/result/items/0", origin=None).origin == (
-        "domain:example.org"
-    )
+    item = add(run, file="out/r.json", pointer="/result/items/0", origin=None, target=M)
+    assert item.origin == "domain:example.org"
 
 
 def test_an_older_board_with_a_forensic_item_for_another_target_gets_detector_target(
@@ -640,7 +643,8 @@ def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
 ) -> None:
     """I16: an item of a detector family, or citing a detector-only schema, is never anything
     but `detector`. I17: an item of a forensic family supports `H:manipulated`, an item of an
-    `ai-detector:*` family `H:ai_generated`, never another target or direction."""
+    `ai-detector:*` family `H:ai_generated`, never another target or direction; no `detector`
+    item has target `H:authentic` (ADR-0025 section 1)."""
     register_detector_families(DETECTOR_ONLY, ["pixel-stats", "match", *FORENSIC, "ai-detector:*"])
     try:
         check_detector_rules(kind=kind, family=family, target=target, direction=direction,
@@ -651,6 +655,8 @@ def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
         forget_schema_for_tests(DETECTOR_ONLY)
     if family in FORENSIC or (family or "").startswith("ai-detector:") or schema == DETECTOR_ONLY:
         assert kind == "detector"
+    if kind == "detector":  # ADR-0025 section 1 (M5-05): whatever the family and file
+        assert target != "H:authentic"
     if family in FORENSIC:
         assert (target, direction) == ("H:manipulated", "supports")
     if (family or "").startswith("ai-detector:"):

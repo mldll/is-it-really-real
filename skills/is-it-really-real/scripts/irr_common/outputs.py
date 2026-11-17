@@ -49,6 +49,7 @@ __all__ = [
     "latest_records",
     "ledger_file",
     "read_ledger",
+    "recorded_bytes",
     "recorded_fetch_results",
     "recorded_output",
     "traces_to_subject",
@@ -223,6 +224,17 @@ def _read_envelope_bytes(run: "RunDir", path: str) -> bytes | None:
         return resolved.read_bytes()
     except (OSError, BadInputError, RefusedError):
         return None
+
+
+def recorded_bytes(run: "RunDir", record: OutputRecord) -> bytes | None:
+    """The current bytes of the output `record` names, or None when they cannot be read as
+    recorded: missing, reached through a symlink or junction, with another hard link, over
+    `MAX_TEXT_BYTES`, or other bytes than the record's sha256. None says what the output held is
+    unknown, never that it held nothing."""
+    data = _read_envelope_bytes(run, record.path)
+    if data is None or sha256_bytes(data) != record.sha256:
+        return None
+    return data
 
 
 def traces_to_subject(

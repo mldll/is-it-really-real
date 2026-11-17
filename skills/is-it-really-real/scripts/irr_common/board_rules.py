@@ -10,7 +10,8 @@ status, claim statuses, verdict and confidence; while any item has a predicate e
 unknown) the verdict is `UNVERIFIED` (8.3 step 0, ADR-0012). Two rules read facts of the run that
 no predicate sees (I9; ADR-0023 sections 3.1 and 3.8): `check` computes them and passes them in
 as `RunFacts` (a timeline that does not cover every fetch output of the run, B-099; the dated
-copies of every cited timeline, B-100).
+copies of every cited timeline, B-100; the conflict-side tags of every latest timeline of the
+run, cited or not, and the timelines whose tags are unknown, ADR-0025 section 7, B-183).
 
 Every function here is pure and depends only on the board's content and the origins declared
 per schema (`board_gates.origin_group`), never on the order of its lists (invariant I4). The
@@ -44,6 +45,7 @@ __all__ = [
     "DETECTOR_AGGREGATE_CAP",
     "GATE_KINDS",
     "TIMELINE_TAGS",
+    "UNCITED_CONFLICT_TAGS",
     "ClaimStatus",
     "Confidence",
     "GateUse",
@@ -54,6 +56,8 @@ __all__ = [
     "T",
     "TargetScore",
     "TimelineCopy",
+    "TimelineError",
+    "UncitedTag",
     "Verdict",
     "VerdictReport",
     "canonical_origins",
@@ -64,6 +68,7 @@ __all__ = [
     "likelihood_ratios",
     "rank_targets",
     "score_targets",
+    "supporting_ratios",
 ]
 
 # Decision threshold of section 6: a score of ln(10) is a likelihood ratio of 10.
@@ -289,6 +294,26 @@ def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
     return by_target
 
 
+def _direction_ratio(parts: Sequence["_Parts"], direction: str) -> Fraction:
+    """The product of one direction's groups (non-detector parts times the capped detector
+    excess), as a ratio of at least 1."""
+    product, detectors = Fraction(1), Fraction(1)
+    for part in parts:
+        if part.direction == direction:
+            product *= part.other_ratio
+            detectors *= part.detector_ratio
+    return product * min(Fraction(5), detectors)
+
+
+def supporting_ratios(board: Board) -> dict[str, Fraction]:
+    """The exact likelihood ratio of the supporting evidence alone of every target, contradicting
+    evidence left out (at least 1). 8.1 step 4 compares it for `H:manipulated` and
+    `H:ai_generated` (ADR-0025 amendment A4, B-193, B-194): a doubt the evidence raises is not
+    lifted by evidence against it. Same targets and order as `likelihood_ratios`."""
+    by_target = _parts_by_target(board)
+    return {t: _direction_ratio(by_target.get(t, []), "supports") for t in _targets(board)}
+
+
 def likelihood_ratios(board: Board) -> dict[str, Fraction]:
     """The exact likelihood ratio of every target, `exp(score)` without rounding (sections 4-6).
 
@@ -300,20 +325,12 @@ def likelihood_ratios(board: Board) -> dict[str, Fraction]:
     a ratio just below 10. Same targets and order as `score_targets`; 1 without evidence.
     """
     by_target = _parts_by_target(board)
-    cap = Fraction(5)
     ratios: dict[str, Fraction] = {}
     for target in _targets(board):
-        ratio = Fraction(1)
-        for part_list, sign in (
-            ([p for p in by_target.get(target, []) if p.direction == "supports"], 1),
-            ([p for p in by_target.get(target, []) if p.direction == "contradicts"], -1),
-        ):
-            product, detectors = Fraction(1), Fraction(1)
-            for part in part_list:
-                product *= part.other_ratio
-                detectors *= part.detector_ratio
-            ratio *= (product * min(cap, detectors)) ** sign
-        ratios[target] = ratio
+        parts = by_target.get(target, [])
+        ratios[target] = _direction_ratio(parts, "supports") / _direction_ratio(
+            parts, "contradicts"
+        )
     return ratios
 
 
@@ -456,6 +473,9 @@ _HUNDRED = Fraction(100)
 # ADR-0023 section 3.1 (B-099): the tags that rest on "the earliest copy" of a timeline; they
 # satisfy a gate only from a timeline that covers every fetch output of the run.
 TIMELINE_TAGS = frozenset({GateTag.ORIGIN_TRACED, GateTag.ORIGIN_AI, GateTag.LOCAL_EDIT})
+# ADR-0025 section 7 (B-183): the conflict-side tags a timeline can show; those of every latest
+# timeline of the run count in the conflict check, cited or not.
+UNCITED_CONFLICT_TAGS = frozenset({GateTag.ORIGIN_AI, GateTag.LOCAL_EDIT, GateTag.NEAR_LIMIT_HOLD})
 
 
 class TagNote(BaseModel):
@@ -486,6 +506,34 @@ class TimelineCopy(BaseModel):
     archived_at: UtcTimestamp | None
 
 
+class UncitedTag(BaseModel):
+    """A conflict-side tag (`ORIGIN_AI`, `LOCAL_EDIT` or `NEAR_LIMIT_HOLD`) that the latest
+    recorded `irr.firstseen/1` output `file` shows at `pointer` and that no item of the board
+    shows there (ADR-0025 section 7, B-183), evaluated with target `H:authentic` and no claim
+    value. It counts in the conflict check (8.1 step 1) as if cited, and nowhere else: it adds
+    no evidence, satisfies no gate and only lowers a verdict. It says what the record shows, not
+    that the picture is AI-made or edited."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: str
+    pointer: str
+    tag: GateTag
+
+
+class TimelineError(BaseModel):
+    """A latest recorded `irr.firstseen/1` output of the run whose tags are unknown (ADR-0025
+    section 7): missing, changed since recorded, reached through a link, not validating, or a
+    failing predicate (`reason`). It is a predicate error (8.3 step 0): the verdict is
+    `UNVERIFIED` until it is fixed, so deleting or editing a timeline never removes a
+    conflict."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: str
+    reason: str
+
+
 @dataclass(frozen=True)
 class RunFacts:
     """What the verdict needs from the run beyond the board and the gate tags, computed by
@@ -498,12 +546,18 @@ class RunFacts:
     `NEAR_DUP`-class candidates of every `irr.firstseen/1` record cited by an item of the board
     (B-100), and those whose archive lookup failed (`archived_at` None). `tag_notes`: what the
     `CONTEXT_CONTRA` and `FACTCHECK_MATCH` of each item rest on (`TagNote`), shown with the
-    claim statuses they decide. The default is a run without any.
+    claim statuses they decide. `uncited_tags`: the conflict-side tags of every latest
+    `irr.firstseen/1` output of the run that no item shows (`UncitedTag`, B-183), read by the
+    conflict check only. `timeline_errors`: the latest firstseen outputs whose tags are unknown
+    (`TimelineError`), predicate errors of the run (8.3 step 0). The default is a run without
+    any.
     """
 
     partial_timelines: frozenset[str] = frozenset()
     timeline_copies: tuple[TimelineCopy, ...] = field(default=())
     tag_notes: tuple[TagNote, ...] = field(default=())
+    uncited_tags: tuple[UncitedTag, ...] = field(default=())
+    timeline_errors: tuple[TimelineError, ...] = field(default=())
 
 
 class GateUse(BaseModel):
@@ -596,6 +650,7 @@ class _View:
     ratios: Mapping[str, Fraction]
     claims: Mapping[str, Claim]
     partial: frozenset[str] = frozenset()
+    support: Mapping[str, Fraction] = field(default_factory=dict)
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -687,23 +742,34 @@ def _below(status: str, view: _View, target: str) -> str:
     )
 
 
-def _conflict(view: _View) -> tuple[bool, str]:
+def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, str]:
     """8.1 step 1: a conflict pair (`_CONFLICT_PAIRS`: C2PA_CAPTURE or ORIGIN_TRACED with
     C2PA_AI, ORIGIN_AI, META_AI or WATERMARK_AI; C2PA_CAPTURE with LOCAL_EDIT) on any items,
     whatever their
     kind, target, direction and strength (8.0, exception; ADR-0013 section 6, ADR-0016 section
-    4): tags come from the cited files, so the kind the agent chose never hides a conflict. The
-    note names every pair that holds."""
+    4): tags come from the cited files, so the kind the agent chose never hides a conflict.
+    `uncited` are the conflict-side tags of the run's latest timelines that no item shows
+    (ADR-0025 section 7, B-183): they pair with a cited capture-side tag as if cited, so not
+    citing a record never hides a conflict either. The note names every pair that holds, and
+    the file and pointer of each uncited tag."""
     parts: list[str] = []
+    ordered = sorted(uncited, key=lambda u: (u.file, u.pointer, u.tag))
     for capture_tag, against, reason in _CONFLICT_PAIRS:
         capture = view.showing(view.evidence, capture_tag)
-        other = [(tag, c) for tag in against if (c := view.showing(view.evidence, tag))]
-        if not capture or not other:
+        if not capture:
             continue
-        shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in other)
-        parts.append(
-            f"{capture_tag} ({', '.join(_ids(capture))}) and {shown} are shown by the cited "
-            f"evidence; {reason}"
+        other = [(tag, c) for tag in against if (c := view.showing(view.evidence, tag))]
+        if other:
+            shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in other)
+            parts.append(
+                f"{capture_tag} ({', '.join(_ids(capture))}) and {shown} are shown by the cited "
+                f"evidence; {reason}"
+            )
+        parts.extend(
+            f"{u.tag} in {u.file} at {u.pointer} (not cited) against {capture_tag} "
+            f"({', '.join(_ids(capture))}); {reason}"
+            for u in ordered
+            if u.tag in against
         )
     if not parts:
         return False, ""
@@ -778,8 +844,9 @@ def _manipulated(view: _View) -> _Check:
 
 def _authentic_capture(view: _View) -> _Check:
     """8.1 step 4: score(H:authentic) >= T, C2PA_CAPTURE or ORIGIN_TRACED on a supporting gate
-    item, and both other hypotheses below T. Missing texts name `AUTHENTIC`, the verdict this
-    status leads to."""
+    item, and both other hypotheses below T, counting their supporting evidence only (ADR-0025
+    amendment A4: a contradiction never lifts the doubt). Missing texts name `AUTHENTIC`, the
+    verdict this status leads to."""
     target = "H:authentic"
     uses = view.tag_uses(target, "supports", _AUTH_TAGS)
     missing: list[str] = []
@@ -795,6 +862,13 @@ def _authentic_capture(view: _View) -> _Check:
             missing.append(
                 f"missing: AUTHENTIC needs score({other}) < {_T_TEXT} (likelihood ratio < 10); "
                 + _is_text(view, other)
+            )
+        elif view.support.get(other, Fraction(1)) >= _TEN:
+            missing.append(
+                f"missing: AUTHENTIC needs the evidence supporting {other} below {_T_TEXT} "
+                "(likelihood ratio < 10), whatever contradicts it (ADR-0025 amendment A4); "
+                f"its supporting evidence alone has ratio "
+                f"{_ratio_text(view.support[other])}"
             )
     return _Check(holds=not missing, uses=tuple(uses), missing=tuple(missing))
 
@@ -1019,10 +1093,10 @@ def _missing(
     score(H:manipulated), the most negative claim score negated (`OUT_OF_CONTEXT`), and the
     lowest of score(H:authentic) and the scores of the time, place and event claims
     (`AUTHENTIC`). The verdicts with the highest relevant score (all of them on a tie) report
-    every condition they miss, in precedence order. Predicate errors (`errors`, the items whose
-    gate tags are unknown), a conflict, and a board without a time, place or event claim, are
-    always reported as missing. `earlier` are the B-100 notes (`_earlier_copies_shown`), part of
-    what `AUTHENTIC` misses. The list is never empty.
+    every condition they miss, in precedence order. Predicate errors (`errors`, the items, and
+    the uncited timeline files, whose gate tags are unknown), a conflict, and a board without a
+    time, place or event claim, are always reported as missing. `earlier` are the B-100 notes
+    (`_earlier_copies_shown`), part of what `AUTHENTIC` misses. The list is never empty.
     """
     notes: list[str] = []
     if errors:
@@ -1115,8 +1189,11 @@ def derive_verdict(
     (`AUTHENTIC`) is withheld while a copy in `facts.timeline_copies` was archived more than 24
     hours before the `start` of a time claim with a value, or (with such a claim) its archive
     lookup failed: the verdict is `UNVERIFIED`, the integrity status a secondary finding, and a
-    `missing:` note names the record, the candidate and the claim (B-100). Both only remove or
-    lower a verdict.
+    `missing:` note names the record, the candidate and the claim (B-100). The conflict-side
+    tags in `facts.uncited_tags` (every latest timeline of the run, cited or not; ADR-0025
+    section 7, B-183) count in the conflict check as if cited, with a note naming their file and
+    pointer, and nowhere else; a timeline in `facts.timeline_errors` is a predicate error
+    (step 0). All of them only remove or lower a verdict.
     """
     target_scores = score_targets(board)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
@@ -1128,8 +1205,9 @@ def derive_verdict(
         ratios=likelihood_ratios(board),
         claims={c.id: c for c in claims},
         partial=facts.partial_timelines,
+        support=supporting_ratios(board),
     )
-    conflict, conflict_note = _conflict(view)
+    conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)
     contradicted = {c.id: _contradicted(view, c) for c in claims}
     supported = {c.id: _supported(view, c) for c in claims}
@@ -1189,13 +1267,16 @@ def derive_verdict(
         ratio = min([view.ratio("H:authentic"), *(view.ratio(c.id) for c in required)])
         confidence = _confidence(view, deciding, ratio)
 
-    # 8.3 step 0: a predicate error leaves some tags unknown, so no verdict holds (ADR-0012).
+    # 8.3 step 0: a predicate error leaves some tags unknown, so no verdict holds (ADR-0012);
+    # so does a latest timeline of the run whose tags are unknown (ADR-0025 section 7).
     errors = sorted(predicate_errors & {e.id for e in board.evidence}, key=_id_number)
+    timeline_errors = sorted(set(facts.timeline_errors), key=lambda t: (t.file, t.reason))
+    unknown = [*errors, *sorted({t.file for t in timeline_errors})]
     held: list[str] = []
-    if errors and verdict != "UNVERIFIED":
+    if unknown and verdict != "UNVERIFIED":
         held.append(
             f"the computed tags alone give {verdict} ({confidence} confidence) by "
-            f"{_uses_text(deciding)}; the gate tags of {', '.join(errors)} are unknown"
+            f"{_uses_text(deciding)}; the gate tags of {', '.join(unknown)} are unknown"
         )
         verdict, confidence, deciding = "UNVERIFIED", "none", []
 
@@ -1220,12 +1301,26 @@ def derive_verdict(
             f"({item.cited_schema or 'no schema'}); the verdict is UNVERIFIED until the error is "
             "fixed"
         )
+    notes.extend(
+        f"predicate error: {t.file} (a latest irr.firstseen/1 output of the run, cited or not): "
+        f"{t.reason}; its conflict tags are unknown, so the verdict is UNVERIFIED until the "
+        "error is fixed"
+        for t in timeline_errors
+    )
     notes.extend(_tag_notes(facts.tag_notes, contradicted.values()))
     notes.extend(_not_counted(view))
     if verdict == "UNVERIFIED":
         notes.extend(
             _missing(
-                view, conflict, errors, ai, manipulated, authentic, contradicted, supported, earlier
+                view,
+                conflict,
+                unknown,
+                ai,
+                manipulated,
+                authentic,
+                contradicted,
+                supported,
+                earlier,
             )
         )
     return VerdictReport(

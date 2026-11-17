@@ -327,7 +327,8 @@ def test_a_tie_for_the_earliest_copy_does_not_follow_the_import_order(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
     """I9 in spirit and ADR-0016 section 2: the same two copies (site A credited, site B with an
-    AI label), archived in the same second, fetched in two orders."""
+    AI label), archived in the same second, fetched in two orders: no origin tag either way,
+    and the same NEAR_LIMIT_HOLD for the AI-labelled tied copy (ADR-0025 amendment A3)."""
     found = []
     for n, names in enumerate([("a.jpg", "b.jpg"), ("b.jpg", "a.jpg")]):
         run = make_run(tmp_path / str(n), media.camera, [("event", None)])
@@ -342,7 +343,7 @@ def test_a_tie_for_the_earliest_copy_does_not_follow_the_import_order(
                                {"a.jpg": "20190501120000", "b.jpg": "20190501120000"})  # fmt: skip
         found.append(tags_at(run, rel, "/result/earliest", "H:authentic"))
         assert doc["result"]["earliest"] is None  # ADR-0018: different copies tie
-    assert found[0] == found[1] == frozenset(), found
+    assert found[0] == found[1] == {C.NEAR_LIMIT_HOLD}, found
 
 
 class FlakyArchive(FakeArchive):

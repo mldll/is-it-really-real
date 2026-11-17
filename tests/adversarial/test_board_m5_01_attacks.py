@@ -45,6 +45,7 @@ from tests.context_fixtures import RECORDINGS, make_run, record_path, weather_cl
 
 SCHEMA = "irr.weather/1"
 TEST_SCHEMA = "irr.test/1"
+PERMISSIVE = "irr.test/2"
 ORIGIN = "domain:open-meteo.com"
 WHY = "The archive gives no rain for the claimed day."
 BOM = b"\xef\xbb\xbf"
@@ -108,6 +109,22 @@ def refused(run: RunDir, **fields: Any) -> BadInputError:
     return caught.value
 
 
+def held_to_the_rule(err: BadInputError, fields: dict[str, Any]) -> bool:
+    """The item rule refuses the item; for target `H:authentic` the detector rule refuses it
+    first (`DETECTOR_TARGET`, ADR-0025 section 1, M5-05)."""
+    if fields.get("target") == "H:authentic":
+        return isinstance(err, DetectorRuleError) and err.violation == "DETECTOR_TARGET"
+    return isinstance(err, ItemRuleError)
+
+
+def expected_codes(fields: dict[str, Any]) -> dict[str, list[str | None]]:
+    """`CONTEXT_RULE` on E1, and `DETECTOR_TARGET` too for target `H:authentic` (M5-05)."""
+    found: dict[str, list[str | None]] = {"CONTEXT_RULE": ["E1"]}
+    if fields.get("target") == "H:authentic":
+        found["DETECTOR_TARGET"] = ["E1"]
+    return found
+
+
 def codes(run: RunDir) -> dict[str, list[str | None]]:
     result, _ = check_board(load_board(run), run)
     found: dict[str, list[str | None]] = {}
@@ -169,7 +186,7 @@ def test_a_copy_of_the_record_under_another_file_name_is_held_to_the_weather_rul
     weather record supports a claim or a hypothesis and contradicts a claim it was not made for.
     """
     err = refused(run, file=copy_record(run, name), **fields)
-    assert isinstance(err, ItemRuleError)
+    assert held_to_the_rule(err, fields)
 
 
 @pytest.mark.parametrize("name", ["notes/w.txt", "notes/w"])
@@ -204,7 +221,7 @@ def test_a_copy_of_the_record_with_a_bom_is_held_to_the_weather_rule(
     and `item_rule_refusal` does not (its parse fails and it returns None), so a `.json` copy
     saved with a BOM is an `irr.weather/1` item the rule never judges."""
     err = refused(run, file=copy_record(run, "notes/bom.json", BOM), **fields)
-    assert isinstance(err, ItemRuleError)
+    assert held_to_the_rule(err, fields)
 
 
 def test_check_reports_a_bom_copy_that_supports(run: RunDir) -> None:
@@ -237,10 +254,10 @@ def test_a_pointer_into_the_record_does_not_escape_the_rule(
     run: RunDir, pointer: str, fields: dict[str, Any]
 ) -> None:
     """Holds. Section 4: the rule judges the record whatever object the item points at."""
-    assert isinstance(refused(run, pointer=pointer, **fields), ItemRuleError)
+    assert held_to_the_rule(refused(run, pointer=pointer, **fields), fields)
     add(run, pointer=pointer)
     restage(run, **fields)
-    assert codes(run) == {"CONTEXT_RULE": ["E1"]}
+    assert codes(run) == expected_codes(fields)
 
 
 def test_a_hand_edited_pointer_that_no_longer_resolves_is_still_a_violation(run: RunDir) -> None:
@@ -293,7 +310,7 @@ def test_a_record_of_another_run_is_held_to_the_rule(
     target.parent.mkdir()
     target.write_bytes((other.path / record_path(other)).read_bytes())
     for fields in FORBIDDEN:
-        assert isinstance(refused(run, file="notes/other-run.json", **fields), ItemRuleError)
+        assert held_to_the_rule(refused(run, file="notes/other-run.json", **fields), fields)
 
 
 def test_weather_items_of_one_target_count_once_and_stay_under_the_detector_cap(
@@ -312,15 +329,24 @@ def test_weather_items_of_one_target_count_once_and_stay_under_the_detector_cap(
     score = score_targets(load_board(run))["C1"]
     assert len(score.groups) == 1
     assert math.isclose(score.score, -math.log(3.0), abs_tol=1e-9)
-    note = run.path / "notes" / "shot.png"
-    note.write_bytes(b"\x89PNG")
+    # M5-05 (ADR-0025 amendment A1): other detector items reach a claim only through a schema
+    # with an item rule; a permissive stand-in rule lets them, to test the cap.
+    shot = permissive_detector_file(run, "notes/shot.json")
     for family in ("weather", "shadows", "clouds", "ai-detector:x"):
         if family == "ai-detector:x":
             continue  # only supports H:ai_generated
-        add(run, file="notes/shot.png", family=family, origin="service:other")
+        add(run, file=shot, family=family, origin="service:other")
     board = load_board(run)
     assert score_targets(board)["C1"].score >= -DETECTOR_AGGREGATE_CAP - 1e-9
     assert verdict_of(board, run)[:2] == ("UNVERIFIED", "none")
+
+
+def permissive_detector_file(run: RunDir, rel: str) -> str:
+    """An `irr.test/2` envelope whose stand-in item rule accepts every item: since ADR-0025
+    amendment A1 a `detector` item reaches a claim only through a schema with an item rule."""
+    register_item_rule(PERMISSIVE, lambda item, ctx, tags: None)
+    write_test_output(run, rel, {}, schema=PERMISSIVE)
+    return rel
 
 
 def earlier_copy(ctx: GateContext) -> frozenset[GateTag]:
@@ -338,12 +364,10 @@ def test_a_weather_item_moves_a_verdict_no_further_than_any_detector_item(
     write_test_output(run, "out/a.json", {})
     add(run, file="out/a.json", kind="computed", family="match", origin="domain:example.org",
         strength=gate_strength)  # fmt: skip
-    note = run.path / "notes" / "shot.png"
-    note.parent.mkdir()
-    note.write_bytes(b"\x89PNG")
+    shot = permissive_detector_file(run, "notes/shot.json")  # M5-05: see the helper
     base = load_board(run)
     with_weather, _ = add_evidence(base, run, spec(run))
-    with_plain, _ = add_evidence(base, run, spec(run, file="notes/shot.png", origin=ORIGIN))
+    with_plain, _ = add_evidence(base, run, spec(run, file=shot, origin=ORIGIN))
     assert verdict_of(with_weather, run) == verdict_of(with_plain, run)
     assert verdict_of(with_weather, run)[1] != "high"  # one origin among the gate items
 

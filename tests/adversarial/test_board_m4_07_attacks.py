@@ -224,15 +224,8 @@ def test_check_reports_an_older_ai_detector_item_on_a_forensic_map(run: RunDir) 
 # --- Detector targets: a family spelling ---------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-156 (new): detector targets (ADR-0021 sections 3 and 7, I17) key on the "
-    "family names ela, noise, jpeg-dq, copy-move and ai-detector:* and on two paths; a detector "
-    "item naming the same measurement under another family (error-level) on the subject file, "
-    "or on a copy of a map outside forensics/maps/, may contradict H:authentic and, within the "
-    "detector cap (ln 5), takes AUTHENTIC from a signed capture of strength 20; the maintainer "
-    "decides whether detector items may contradict H:authentic at all",
-)
+# Decided by the maintainer on 2026-11-13 (ADR-0025 section 1; was a strict [ARCH] xfail): no
+# detector item, of any family on any file, has target H:authentic. Fixed in M5-05.
 def test_a_renamed_forensic_family_cannot_take_authentic_from_a_signed_capture(
     run: RunDir,
 ) -> None:
@@ -242,13 +235,17 @@ def test_a_renamed_forensic_family_cannot_take_authentic_from_a_signed_capture(
     take a correct `AUTHENTIC` away"): the agent files error level analysis it ran itself on the
     subject file as family `error-level` (not a listed detector family), and a copy of the
     `noise` map outside `forensics/maps/` as family `noise-map`, both contradicting
-    `H:authentic`. Both are accepted; ln 20 - ln 5 < ln 10, so AUTHENTIC is lost."""
+    `H:authentic`. Both are refused at add time (`DETECTOR_TARGET`, ADR-0025 section 1) and the
+    verdict stays AUTHENTIC."""
     signed_capture_case(run)
     subject = load_board(run).subject.files[0].path
-    add(run, file=subject, family="error-level", target="H:authentic", direction="contradicts")
     copy = side_file(run, "crops/noise-map.png")
-    add(run, file=copy, family="noise-map", target="H:authentic", direction="contradicts",
-        origin="agent")  # fmt: skip
+    for file, family, origin in ((subject, "error-level", None), (copy, "noise-map", "agent")):
+        err = refused(run, file=file, family=family, target="H:authentic",
+                      direction="contradicts", origin=origin)  # fmt: skip
+        assert isinstance(err, DetectorRuleError)
+        assert err.violation == "DETECTOR_TARGET"
+        assert err.message == "a detector item cannot have target H:authentic (ADR-0025 section 1)"
     assert verdict(run).verdict == "AUTHENTIC"
 
 
@@ -357,12 +354,13 @@ def test_holds_watermark_conflict_with_capture_on_a_strength_one_detector_item(
     run: RunDir,
 ) -> None:
     """Holds (8.1 step 1, I1/I11 exception): `WATERMARK_AI` on a strength-1 `detector` item
-    for a claim still forms a conflict with `C2PA_CAPTURE`."""
+    for `H:manipulated` (never a claim since ADR-0025 amendment A1) still forms a conflict with
+    `C2PA_CAPTURE`."""
     write_test_output(run, "out/c.json", {"tags": ["C2PA_CAPTURE"]})
     write_test_output(run, "out/w.json", {"tags": ["WATERMARK_AI"]})
     add(run, kind="computed", family="c2pa", strength=20.0, target="H:authentic",
         file="out/c.json", origin="subject")  # fmt: skip
-    add(run, kind="detector", family="pixel-stats", strength=1.0, target="C1",
+    add(run, kind="detector", family="pixel-stats", strength=1.0, target="H:manipulated",
         direction="contradicts", file="out/w.json", origin="subject")  # fmt: skip
     report = verdict(run)
     assert report.integrity == "CONFLICT"

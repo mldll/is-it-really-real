@@ -4,10 +4,16 @@
 - Approved: maintainer, 2026-11-13 (M5-00, in the maintainer's session: each item shown with a
   use case, the logic today, options and the verdict before and after; every item as
   recommended)
+- Amended: maintainer, 2026-11-17 (M5-05 audit, in the maintainer's session: each item shown
+  with a use case, the logic today, options and the verdict before and after; every item as
+  recommended): detector items on claims (B-190), weak items against `H:authentic` (B-191), a
+  tie for the earliest copy (B-192); after a second audit, a contradiction never lifts the
+  doubt on `AUTHENTIC` (B-193, B-194) and an AI copy whose lookup failed holds (B-195); see
+  "Amendment (2026-11-17, M5-05)" below
 - Date: 2026-11-13
-- Task: M5-00 (implemented by M5-05 and M5-06)
+- Task: M5-00 (implemented by M5-05 and M5-06; the amendment by M5-05)
 - Amends: ADR-0021 sections 3 and 7, ADR-0023 sections 1.2, 1.5, 1.7, 2.1 and 3.8
-- Backlog: B-156, B-159, B-160, B-161, B-162, B-163, B-164, B-183
+- Backlog: B-156, B-159, B-160, B-161, B-162, B-163, B-164, B-183; amendment B-190 to B-195
 
 ## Context
 
@@ -156,6 +162,74 @@ Cost: a stale or partial timeline still in the run can lower a verdict; reading 
 ledger line per output keeps that small, and the remedy is a new run.
 
 Rejected: only cited records (the agent escapes by not citing the record).
+
+### Amendment (2026-11-17, M5-05)
+
+The M5-05 evidence audit left three questions, each a strict xfail in
+`tests/adversarial/test_board_m5_05_attacks.py`. Decided by the maintainer as recommended.
+
+**A1. Detector items on claims only through an item rule (B-190).** Section 1 closes
+`H:authentic`, but a claim that `AUTHENTIC` needs `SUPPORTED` stayed open: a signed capture
+supports its time claim with `C2PA_CAPTURE` at strength 20, and two detector items of renamed
+families (`error-level`, `noise-map`) contradicting that claim take it to ln 20 - ln 5 = ln 4 < T,
+so `AUTHENTIC` becomes `UNVERIFIED` by the arithmetic of section 1. Decision: a `detector` item
+may target a claim only when the schema of the file it cites declares an item rule
+(`register_item_rule`), which then judges it; today that is `irr.weather/1` alone, whose rule
+lets a weather record contradict only its own time or place claim (ADR-0026 section 3). Any
+other `detector` item on a claim is refused at add time (exit 2) and reported by `check`
+(`DETECTOR_TARGET`). With section 1, detector output outside the weather record targets only
+`H:manipulated` and `H:ai_generated`. No production script writes another detector item on a
+claim, so nothing measured is lost. Weather keeps its reach: a rain mismatch on the claimed day
+may still lower a claim the capture supports (capped at ln 5, never a gate), since it is a real
+reason to hold a verdict. Rejected: keeping it as a stated gap; also barring weather.
+
+**A2. Weak items may lower `AUTHENTIC`, never raise it (B-191).** An `observed` item citing a
+forensic map and contradicting `H:authentic` (cap 3) takes `AUTHENTIC` from a signed capture
+(ln 20 - ln 3 < T). The same holds for an `observed` item on any file, an `input/` crop
+included: it is the agent's own doubt, origin `agent`, never a gate. Decision: kept. A doubt of
+the agent's eye holds a signed capture at `UNVERIFIED`, the safe direction; section 2's reason
+(forbidding a harmless observation gains nothing) applies. The rule text of ADR-0021 section 3
+and invariant I17 is read as "detector items cannot take a correct `AUTHENTIC` away"; the
+xfail becomes a passing test of this behaviour. Rejected: refusing `observed` and `inferred`
+items on detector output files for `H:authentic` (cosmetic: the same doubt on an `input/` crop
+has the same effect); refusing every weak item against `H:authentic` (removes the agent's only
+way to flag a visible doubt against a signed capture).
+
+**A3. A tie for the earliest copy holds an AI statement (B-192).** Copies that differ and are
+archived in the same second leave no earliest copy (ADR-0018, B-101), so an AI statement on one
+of them gives no `ORIGIN_AI`, and unlike a row near a limit (B-106) nothing withheld the tag
+visibly: a signed capture stayed `AUTHENTIC` with a copy as old as any saying "Made with
+Midjourney" in the run. Decision: when the candidates that tie for the earliest copy differ
+and one of them carries an AI statement, the record shows `NEAR_LIMIT_HOLD` at
+`/result/earliest`. The hold forms the conflict pairs of `ORIGIN_AI` (EVIDENCE-RULES 8.1 step 1),
+cited or not (section 7), satisfies no gate and corroborates nothing, so the tie can lower a
+verdict to `UNVERIFIED` and never give `AI_GENERATED`. Rejected: `ORIGIN_AI` from any tied
+copy (a tie would decide, against ADR-0018); a stated gap.
+
+The audit of A1 to A3 left three more questions, older than M5-05, decided by the maintainer on
+the same day as recommended.
+
+**A4. A contradiction never lifts the doubt on `AUTHENTIC` (B-193, B-194).** `AUTHENTIC_CAPTURE`
+needs `score(H:manipulated) < T` and `score(H:ai_generated) < T` (EVIDENCE-RULES 8.1 step 4).
+Case: a signed capture, and one outside page saying the picture was doctored (`H:manipulated`
+at ln 10): the verdict is `UNVERIFIED`. The agent adds a `detector` item of a renamed family
+(`error-level` on a crop), or its own `observed` or `inferred` note, contradicting
+`H:manipulated` at ln 3: the score falls to ln 3.3 < T and the verdict became `AUTHENTIC`.
+Decision: the two conditions of 8.1 step 4 compare the **supporting evidence alone** of
+`H:manipulated` and of `H:ai_generated` (their supporting groups, the detector cap applied;
+`board_rules.supporting_ratios`) with T: a doubt the evidence raises stays raised, whatever
+contradicts it, and the `missing:` note says so. Scores, the other statuses and the other
+verdicts are unchanged; the change only withholds `AUTHENTIC`. It closes B-193 at its root
+without a new detector rule. Rejected: "every `detector` item only supports" (leaves the weak
+kinds, B-194); refusing weak items against hypotheses (removes harmless observations).
+
+**A5. An AI copy whose lookup failed holds (B-195).** A whole-subject candidate (one that could
+be the earliest copy, ADR-0016 section 2) whose archive lookup failed (`archive_status:
+unavailable`) and that carries an AI statement may be older than every dated copy; B-138 a
+already withholds `ORIGIN_TRACED` for that reason, but its statement gave nothing, so a signed
+capture stayed `AUTHENTIC`. Decision: the record shows `NEAR_LIMIT_HOLD` at
+`/result/earliest`, as for a tie (A3): conflict pairs only, cited or not, no gate, no
+corroboration. `none` (no capture) is an answer and holds nothing.
 
 ## Consequences
 

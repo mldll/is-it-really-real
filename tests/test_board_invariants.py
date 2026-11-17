@@ -298,6 +298,10 @@ def make_item(
     place = detector_place(family)
     if place is not None:
         target, direction = place
+    elif kind == "detector" and target not in ("H:manipulated", "H:ai_generated"):
+        # ADR-0025 section 1 and amendment A1 (M5-05): intake refuses a detector item on
+        # H:authentic or on a claim (no generated schema declares an item rule).
+        target = "H:manipulated"
     if kind in ("observed", "inferred"):
         origin = "agent"  # the agent's own items, whatever they cite (B-088, ADR-0023 1.1)
     elif form == "subject":
@@ -1237,7 +1241,8 @@ def test_I14_items_citing_fetched_files_or_resolver_schemas_carry_the_derived_or
     if form == "fetched" and kind == "computed":
         return  # a page is not a measurement: computed is refused for its own reasons
     family = "match" if kind in ("computed", "detector") else None
-    spec = EvidenceSpec(target="C1", direction="supports", kind=kind, strength=2.0, file=rel,
+    target = "H:manipulated" if kind == "detector" else "C1"  # M5-05: amendment A1
+    spec = EvidenceSpec(target=target, direction="supports", kind=kind, strength=2.0, file=rel,
                         pointer=pointer, quote=QUOTE if kind == "read" else None,
                         origin=typed, family=family, why="I14")  # fmt: skip
     if typed is not None and normalize_origin(typed) != derived:
@@ -1335,7 +1340,8 @@ def test_I8_strength_is_clamped_to_the_cap_and_invalid_strengths_are_rejected(
     run, board = intake_run
     cap = KIND_CAPS[kind]
     spec = EvidenceSpec(
-        target="H:authentic",
+        # ADR-0025 section 1 (M5-05): a detector item never has target H:authentic.
+        target="H:manipulated" if kind == "detector" else "H:authentic",
         direction="supports",
         kind=kind,
         strength=strength,
