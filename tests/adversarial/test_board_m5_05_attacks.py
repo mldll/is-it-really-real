@@ -12,7 +12,10 @@ Each test is an attack that tries to obtain a verdict the two rules of M5-05 for
     (`UNVERIFIED`); uncited tags never raise a verdict or satisfy a gate;
 (c) the ADR-0025 amendment of 2026-11-17: a `detector` item targets a claim only through a
     schema with an item rule (A1), weak items may lower `AUTHENTIC` (A2), and a tie for the
-    earliest copy with an AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (A3).
+    earliest copy with an AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (A3);
+(d) amendments A4 and A5: `AUTHENTIC_CAPTURE` needs the supporting evidence alone of
+    `H:manipulated` and `H:ai_generated` below ratio 10 (I14d), and a whole-subject candidate
+    with an AI statement whose lookup failed shows `NEAR_LIMIT_HOLD` at `/result/earliest`.
 
 The docstring of each test names the rule. A plain test that passes is an attack that failed
 ("Holds"). A strict xfail with an `[ARCH]` reason is an attack that succeeds because the rules
@@ -53,6 +56,7 @@ from tests.test_board_uncited_timelines import (
     AI_RECORD,
     CLEAN_RECORD,
     EDIT_RECORD,
+    FIRSTSEEN,
     PAGE,
     QUOTE,
     RUN_ID,
@@ -745,11 +749,13 @@ def _crop(run: RunDir, name: str) -> str:
     return f"crops/{name}"
 
 
-def _page(run: RunDir, host: str, target: str, strength: float, direction: str = "supports") -> None:
+def _page(
+    run: RunDir, host: str, target: str, strength: float, direction: str = "supports"
+) -> None:
     """One outside page (`domain:<host>`) for or against `target`."""
+    url = f"https://{host}/{target[2:]}-{direction}"
     add(run, kind="read", quote=QUOTE, strength=strength, family=None, target=target,
-        direction=direction,
-        file=record_fetched_text(run, f"https://{host}/{target[2:]}-{direction}", PAGE))  # fmt: skip
+        direction=direction, file=record_fetched_text(run, url, PAGE))  # fmt: skip
 
 
 def _contradict_hard(run: RunDir, target: str) -> None:
@@ -795,8 +801,9 @@ def test_a4_no_contradiction_lifts_a_supporting_ratio_of_ten(
             target=target)  # fmt: skip
         if support == "weak-and-detectors":
             for family in ("pixel-stats", "edge-map"):
-                add(run, kind="detector", family=family, strength=3.0,
-                    file=_crop(run, f"s-{family}.png"), target=target, origin="subject")  # fmt: skip
+                file = _crop(run, f"s-{family}.png")
+                add(run, kind="detector", family=family, strength=3.0, file=file,
+                    target=target, origin="subject")  # fmt: skip
         else:
             _page(run, "m1.example.org", target, 2.0)
     before = report(run)
@@ -829,7 +836,13 @@ def test_a4_support_just_below_ten_with_detectors_capped_still_gives_authentic(
 
 
 _HYPS = ("H:manipulated", "H:ai_generated", "H:authentic")
-_ORIGINS = ("domain:a.org", "domain:b.net", "domain:c.com", "account:x/someone", "service:open-meteo")
+_ORIGINS = (
+    "domain:a.org",
+    "domain:b.net",
+    "domain:c.com",
+    "account:x/someone",
+    "service:open-meteo",
+)
 
 
 @st.composite
@@ -841,21 +854,26 @@ def _extra_items(draw: Any) -> list[dict[str, Any]]:
         kind = draw(st.sampled_from(["read", "observed", "inferred", "detector", "computed"]))
         targets = _HYPS[:2] if kind == "detector" else (*_HYPS, "C1")
         cap = {"read": 10.0, "observed": 3.0, "inferred": 2.0, "detector": 3.0, "computed": 20.0}
+        strengths = [s for s in (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 10.0, 20.0) if s <= cap[kind]]
         item: dict[str, Any] = {
             "target": draw(st.sampled_from(targets)),
             "direction": draw(st.sampled_from(["supports", "contradicts"])),
             "kind": kind,
-            "strength": draw(st.sampled_from([1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 10.0, 20.0])
-                             .filter(lambda s, c=cap[kind]: s <= c)),  # fmt: skip
-            "file": f"crops/f{len(items)}.png", "file_sha256": "0" * 64, "cited_schema": None,
-            "origin": "agent", "why": "drawn",
-        }  # fmt: skip
+            "strength": draw(st.sampled_from(strengths)),
+            "file": f"crops/f{len(items)}.png",
+            "file_sha256": "0" * 64,
+            "cited_schema": None,
+            "origin": "agent",
+            "why": "drawn",
+        }
         if kind == "read":
             item.update(origin=draw(st.sampled_from(_ORIGINS)), quote=QUOTE,
                         file=f"pages/p{len(items)}.txt")  # fmt: skip
         elif kind == "detector":
-            item.update(origin="subject",
-                        family=draw(st.sampled_from(["error-level", "noise-map", "pixel-stats"])))
+            item.update(
+                origin="subject",
+                family=draw(st.sampled_from(["error-level", "noise-map", "pixel-stats"])),
+            )
         elif kind == "computed":
             item.update(origin=draw(st.sampled_from(_ORIGINS)), family="test",
                         cited_schema=TEST_SCHEMA, file=f"out/o{len(items)}.json")  # fmt: skip
@@ -915,3 +933,221 @@ def test_a4_only_withholds_authentic_capture_and_keeps_i14d(
     if found.verdict != old.verdict:
         assert (old.verdict, found.verdict) == ("AUTHENTIC", "UNVERIFIED")
         assert found.confidence == "none"
+
+
+def _failed(cid: str, cls: str = "recompressed", **fields: Any) -> dict[str, Any]:
+    """A candidate whose archive lookup failed (`archive_status: unavailable`)."""
+    return cand(cid, cls, None, archive_status="unavailable", **fields)
+
+
+def _earliest_gate_tags(tmp_path: Path, record: dict[str, Any]) -> frozenset[GateTag]:
+    """The tags the production predicate gives `record` at `/result/earliest`, in a run of
+    its own (so the record is no timeline of the run under test)."""
+    from tests.gate_records import evaluate
+
+    (tmp_path / "gate").mkdir(exist_ok=True)
+    gate_run = _make_run(tmp_path / "gate", "event", None)
+    found = evaluate(gate_run, FIRSTSEEN, record, pointer="/result/earliest",
+                     target="H:authentic", family="firstseen")  # fmt: skip
+    assert found.warnings == ()
+    shutil.rmtree(tmp_path / "gate")
+    return found.tags
+
+
+_A5_HELD: dict[str, tuple[dict[str, Any], ...]] = {
+    "crop-covers": (cand("M1", "recompressed", T11),
+                    _failed("M2", "crop", covers_subject=True, ai_statements=[AI])),
+    "identical": (cand("M1", "recompressed", T11), _failed("M2", "identical", ai_statements=[AI])),
+    "keyframe": (cand("M1", "recompressed", T11, keyframe=0),
+                 _failed("M2", keyframe=4, ai_statements=[AI])),
+    "mirrored": (cand("M1", "recompressed", T11), _failed("M2", mirrored=True, ai_statements=[AI])),
+    "flagged-ai-row": (cand("M1", "recompressed", T11),
+                       _failed("M2", near_threshold=True, ai_statements=[AI])),
+    "flagged-different-ai-row": (cand("M1", "recompressed", T11),
+                                 _failed("M2", "different", near_threshold=True,
+                                         ai_statements=[AI])),
+    "page-less": (cand("M1", "recompressed", T11),
+                  _failed("M2", page_url=None, page_origin_basis=None, ai_statements=[AI])),
+    "no-basis": (cand("M1", "recompressed", T11),
+                 _failed("M2", page_origin_basis=None, ai_statements=[AI])),
+    "credited-earliest": (cand("M1", "recompressed", T11, attributions=[CREDIT]),
+                          _failed("M2", ai_statements=[AI])),
+    "flagged-earliest": (cand("M1", "recompressed", T11, near_threshold=True),
+                         _failed("M2", ai_statements=[AI])),
+    "no-dated-copy": (cand("M1", "different", T10), cand("M2", "edited", T10),
+                      _failed("M3", ai_statements=[AI])),
+    "two-failed-one-ai": (cand("M1", "recompressed", T11), _failed("M2"),
+                          _failed("M3", "resized", ai_statements=[AI])),
+    "ai-and-credit": (cand("M1", "recompressed", T11),
+                      _failed("M2", attributions=[CREDIT], ai_statements=[AI])),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("variant", sorted(_A5_HELD))
+@pytest.mark.parametrize("cited", [None, "observed", "computed"])
+def test_a5_no_variant_of_the_failed_ai_copy_hides_its_statement(
+    run: RunDir, tmp_path: Path, variant: str, cited: str | None
+) -> None:
+    """A5 (Holds): a whole-subject candidate (identical, `crop` with `covers_subject`, a
+    keyframe of a video, mirrored, a flagged row, a flagged `different` row, page-less or
+    without a page basis, beside a credited, a flagged or no dated earliest copy, among other
+    failed lookups) whose lookup failed and that carries an AI statement shows exactly
+    `NEAR_LIMIT_HOLD` at `/result/earliest` (never `ORIGIN_TRACED` beside it); against a signed
+    capture the timeline gives `CONFLICT`, uncited or cited there by the agent's `observed`
+    note or, where the earliest copy exists, by a `computed` item."""
+    record = rec(*_A5_HELD[variant])
+    assert _earliest_gate_tags(tmp_path, record) == frozenset({C.NEAR_LIMIT_HOLD})
+    signed_capture(run)
+    write_timeline(run, record)
+    if cited == "observed":
+        add(run, kind="observed", family=None, strength=3.0, file=TIMELINE,
+            pointer="/result/earliest", target="H:authentic")  # fmt: skip
+    elif cited == "computed":
+        if record["earliest"] is None:  # no copy to give an origin: refused, as for a tie
+            refused(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
+        else:
+            held = add(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
+            assert held.gate_tags == [C.NEAR_LIMIT_HOLD]
+    result = report(run)
+    assert (result.verdict, result.integrity) == ("UNVERIFIED", "CONFLICT")
+
+
+@pytest.mark.parametrize(
+    ("failed", "dated"),
+    [(_failed("M2", "crop", covers_subject=False, ai_statements=[AI]),
+      cand("M2", "crop", T10, covers_subject=False, ai_statements=[AI])),
+     (_failed("M2", "near_duplicate", ai_statements=[AI]),
+      cand("M2", "near_duplicate", T10, ai_statements=[AI])),
+     (cand("M2", "recompressed", None, archive_status="none", ai_statements=[AI]), None),
+     (cand("M2", "recompressed", None, archive_status="digest_mismatch", ai_statements=[AI]),
+      None)],
+    ids=["crop-not-covering", "near-duplicate", "none", "digest-mismatch"],
+)  # fmt: skip
+def test_a5_is_as_wide_as_the_earliest_copy_it_stands_for(
+    run: RunDir, tmp_path: Path, failed: dict[str, Any], dated: dict[str, Any] | None
+) -> None:
+    """A5 scope (Holds, rules as written): the hold stands for a copy that may be the earliest
+    one. A failed lookup of a row that could never be the earliest copy (a `crop` that does not
+    cover the subject, a `near_duplicate`) holds nothing, exactly as the same row archived
+    before every copy gives no `ORIGIN_AI`; an answered lookup (`none`, `digest_mismatch`: these
+    bytes were never archived) is an answer and holds nothing. The signed capture stays
+    `AUTHENTIC` in each case, as it does beside the dated row."""
+    clean = cand("M1", "recompressed", T11)
+    assert _earliest_gate_tags(tmp_path, rec(clean, failed)) == frozenset()
+    if dated is not None:
+        assert _earliest_gate_tags(tmp_path, rec(clean, dated)) == frozenset()
+    signed_capture(run)
+    write_timeline(run, rec(clean, failed))
+    assert report(run).verdict == "AUTHENTIC"
+
+
+def test_a5_a_dated_ai_earliest_copy_keeps_origin_ai_and_its_gate_role(
+    run: RunDir, tmp_path: Path
+) -> None:
+    """A5 "only where ORIGIN_AI is absent" (Holds): a failed AI copy beside a dated AI earliest
+    copy changes nothing at `/result/earliest` (`ORIGIN_AI` alone, no hold added), so the
+    record keeps exactly the gate role it had (an AI declaration needing corroboration)."""
+    ai_first = cand("M1", "recompressed", T11, ai_statements=[AI])
+    assert _earliest_gate_tags(tmp_path, rec(ai_first)) == frozenset({C.ORIGIN_AI})
+    assert _earliest_gate_tags(tmp_path, rec(ai_first, _failed("M2", ai_statements=[AI]))) == {
+        C.ORIGIN_AI
+    }
+
+
+_FAILED_AI = (cand("M1", "recompressed", T11, attributions=[CREDIT]),
+              _failed("M2", ai_statements=[AI]))  # fmt: skip
+
+
+def test_a5_the_hold_satisfies_no_capture_gate(run: RunDir) -> None:
+    """A5 "satisfies no gate" (Holds): the earliest copy exists (a dated credited copy), so a
+    `computed` item can cite `/result/earliest` with that copy's outside origin; it carries the
+    hold only (the failed whole copy withholds `ORIGIN_TRACED`, B-138 a). With two outside
+    pages for `H:authentic` and the claim, no `AUTHENTIC_CAPTURE`: `UNVERIFIED`, no deciding
+    gate, and no conflict (no capture-side tag to pair with)."""
+    _pages(run, "H:authentic")
+    _pages(run, "C1")
+    write_timeline(run, rec(*_FAILED_AI))
+    held = add(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
+    assert held.gate_tags == [C.NEAR_LIMIT_HOLD]
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "UNKNOWN")
+    assert found.deciding_gates == []
+
+
+def _meta_ai(run: RunDir) -> None:
+    """A computed item on the subject's own unsigned AI metadata (`META_AI`, origin subject)
+    supporting `H:ai_generated`: it decides `AI_GENERATED` only with an outside
+    corroboration (8.1 step 2)."""
+    write_test_output(run, "out/meta.json", {"tags": ["META_AI"]})
+    add(run, file="out/meta.json", family="exif", target="H:ai_generated", origin="subject")
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a5_the_holding_copy_never_corroborates_an_ai_declaration(run: RunDir, held: bool) -> None:
+    """A5 "no corroboration", 8.1 step 2 (Holds): `META_AI` of the subject and a `computed`
+    item citing a timeline's earliest copy (outside origin `domain:site-m1.com`) for
+    `H:ai_generated`. Without the failed AI copy the outside item corroborates
+    (`AI_GENERATED`); with it the item carries the hold, its origin is excluded, and
+    `AI_GENERATED` is not reached: the hold neither corroborates nor becomes an AI gate."""
+    _meta_ai(run)
+    clean = cand("M1", "recompressed", T11)  # no credit: no ORIGIN_TRACED to conflict with
+    record = rec(clean, _failed("M2", ai_statements=[AI])) if held else rec(clean)
+    write_timeline(run, record)
+    item = add(run, file=TIMELINE, pointer="/result/earliest", target="H:ai_generated")
+    assert (C.NEAR_LIMIT_HOLD in item.gate_tags) is held
+    found = report(run)
+    if held:
+        assert found.verdict != "AI_GENERATED"
+        assert found.integrity != "AI_GENERATED"
+    else:
+        assert found.verdict == "AI_GENERATED"
+
+
+def test_a5_a_failed_ai_copy_and_outside_pages_never_give_ai_generated(run: RunDir) -> None:
+    """A5 "decides no verdict" (Holds): the failed AI copy's timeline cited at
+    `/result/earliest` and at the failed row (its own outside origin, `NEAR_DUP` there), plus
+    two outside pages for `H:ai_generated` (ratio far above 100): no AI gate tag on any gate
+    item, so no `AI_GENERATED`."""
+    write_timeline(run, rec(*_FAILED_AI))
+    add(run, file=TIMELINE, pointer="/result/earliest", target="H:ai_generated")
+    record = rec(*_FAILED_AI)
+    row = next(i for i, c in enumerate(record["candidates"]) if c["id"] == "M2")
+    add(run, file=TIMELINE, pointer=f"/result/candidates/{row}", target="H:ai_generated")
+    _pages(run, "H:ai_generated")
+    found = report(run)
+    assert found.verdict != "AI_GENERATED"
+    assert found.integrity != "AI_GENERATED"
+    assert found.deciding_gates == []
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="[ARCH] A3 and A5 hold an AI statement whose copy has no known order (a tie, a "
+    "failed lookup); the same situations hide LOCAL_EDIT: an edited row whose lookup failed "
+    "(with or without an AI statement: not a whole-subject candidate, so no A5 hold), an "
+    "edited row archived in the same second as the only copy (B-138 c), and a dated earlier "
+    "edited row beside a clean copy whose lookup failed (B-102 withholds LOCAL_EDIT) give no "
+    "LOCAL_EDIT and no NEAR_LIMIT_HOLD (EVIDENCE-RULES section 7 holds an edited row only with "
+    "a flagged row), so a signed capture stays AUTHENTIC; in the last case an archive outage "
+    "turns CONFLICT into AUTHENTIC, against 'a withheld conflict tag never eases a verdict'.",
+)
+@pytest.mark.parametrize(
+    "rows",
+    [(_failed("M1", "edited"), cand("M2", "recompressed", T11)),
+     (_failed("M1", "edited", ai_statements=[AI]), cand("M2", "recompressed", T11)),
+     (cand("M1", "edited", T11), cand("M2", "recompressed", T11)),
+     (cand("M1", "edited", T10), cand("M2", "recompressed", T11), _failed("M3"))],
+    ids=["edited-failed", "edited-failed-ai", "edited-same-second", "copy-failed"],
+)  # fmt: skip
+def test_a5_sibling_an_edited_row_of_unknown_order_holds_like_an_ai_copy(
+    run: RunDir, rows: tuple[dict[str, Any], ...]
+) -> None:
+    """A3/A5 in spirit ("a withheld conflict tag never eases a verdict"; the B-195 shape for
+    `LOCAL_EDIT`): beside a signed capture, an uncited timeline whose edited row, dated before
+    every copy, would give `LOCAL_EDIT` (`CONFLICT`); when its order is unknown (its lookup or
+    a copy's lookup failed, or a same-second tie) the timeline should hold the verdict at
+    `UNVERIFIED` (`CONFLICT`), as a tie or a failed AI copy does."""
+    signed_capture(run)
+    write_timeline(run, rec(*rows))
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")

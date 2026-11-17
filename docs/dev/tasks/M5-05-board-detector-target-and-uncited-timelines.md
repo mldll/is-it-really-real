@@ -164,6 +164,9 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   `board_rules.supporting_ratios`, 8.1 step 4 compares the supporting evidence of
   `H:manipulated` and `H:ai_generated` only, closing B-193 and B-194; A5:
   `gates/firstseen.py` `_unavailable_holds_ai`); the three xfails pass as tests.
+- A third `evidence-auditor` run on A4 and A5 (section (d) of the attack file) found no attack
+  that succeeds against the code; one sibling gap the rules allow is a strict `[ARCH]` xfail,
+  filed as B-196 (an `edited` row of unknown order gives no `LOCAL_EDIT` and no hold).
 - Its minor finding is fixed: the step 0 note reads "cited or not" (a broken record may also be
   cited).
 - The `reviewer` found nothing blocking. Fixed from its notes: stated gaps (B-190, B-191, B-192, a
