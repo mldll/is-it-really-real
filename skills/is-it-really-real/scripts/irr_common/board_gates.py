@@ -98,6 +98,7 @@ __all__ = [
     "detector_targets",
     "evaluate_gate_bytes",
     "evaluate_gates",
+    "evaluate_uncited",
     "forget_schema_for_tests",
     "gate_notes",
     "has_origin_resolver",
@@ -588,20 +589,27 @@ def _gate_context(
 ) -> GateContext:
     """What a predicate or item rule of `schema` sees of `evidence`; raises PointerError or
     RecursionError when its pointer cannot be followed."""
-    target_object = (
-        document["result"]
-        if evidence.pointer is None
-        else resolve_pointer(document, evidence.pointer)
-    )
+    # Only the target claim's value: neither its wording nor another claim may change this
+    # item's tags (I9).
+    value = next((c.value for c in board.claims if c.id == evidence.target), None)
+    return _context_at(document, schema, evidence.pointer, evidence.target, value)
+
+
+def _context_at(
+    document: Mapping[str, Any],
+    schema: str,
+    pointer: str | None,
+    target: str,
+    claim_value: ClaimValue | None,
+) -> GateContext:
+    target_object = document["result"] if pointer is None else resolve_pointer(document, pointer)
     return GateContext(
         schema=schema,
         document=_freeze(document),
         target_object=_freeze(target_object),
-        pointer=evidence.pointer,
-        target=evidence.target,
-        # Only the target claim's value: neither its wording nor another claim may change
-        # this item's tags (I9).
-        claim_value=next((c.value for c in board.claims if c.id == evidence.target), None),
+        pointer=pointer,
+        target=target,
+        claim_value=claim_value,
     )
 
 
@@ -845,7 +853,7 @@ def evaluate_gate_bytes(
             f"{evidence.id}: {file} is not a recorded output of this run that traces to the "
             "subject; no gate tags"
         )
-    evaluation = _run_predicates(data, document, schema, predicates, evidence, board)
+    evaluation = _run_predicates(document, schema, predicates, evidence, board)
     if untraced is None:
         return evaluation
     # B-093 (ADR-0023): the predicates still run on an untraced envelope, only to detect a
@@ -854,7 +862,6 @@ def evaluate_gate_bytes(
 
 
 def _run_predicates(
-    data: bytes,
     document: Mapping[str, Any],
     schema: str,
     predicates: Sequence[GatePredicate],
@@ -862,12 +869,43 @@ def _run_predicates(
     board: Board,
 ) -> GateEvaluation:
     """The tags of `predicates` on `document` at the item's pointer, or a warning per failure."""
-    file = evidence.file
     try:
         context = _gate_context(document, schema, evidence, board)
     except (PointerError, RecursionError) as err:
         reason = "nested too deeply" if isinstance(err, RecursionError) else str(err)
-        return GateEvaluation(frozenset(), (f"{evidence.id}: {file}: {reason}; no gate tags",))
+        return GateEvaluation(
+            frozenset(), (f"{evidence.id}: {evidence.file}: {reason}; no gate tags",)
+        )
+    return _apply_predicates(context, predicates, evidence.id, evidence.file)
+
+
+def evaluate_uncited(
+    document: Mapping[str, Any], file: str, pointer: str, target: str
+) -> GateEvaluation:
+    """The tags the registered predicates of `document`'s schema give at `pointer` for `target`
+    with no claim value, as if an item cited `file` there; for a board rule over the run that
+    reads records no item cites (ADR-0025 section 7, B-183: the conflict-side tags of every
+    latest timeline). Unlike `evaluate_gate_bytes` the record need not be a traced output of
+    this run: the caller reads tags that can only lower a verdict, never satisfy a gate. A
+    pointer that cannot be followed or a failing predicate is a warning (a predicate error).
+    """
+    schema = str(document["schema"])
+    predicates = _predicates(schema)
+    if not predicates or not _in_result(pointer):
+        return _NO_TAGS
+    try:
+        context = _context_at(document, schema, pointer, target, None)
+    except (PointerError, RecursionError) as err:
+        reason = "nested too deeply" if isinstance(err, RecursionError) else str(err)
+        return GateEvaluation(frozenset(), (f"{file}: {reason}; no gate tags",))
+    return _apply_predicates(context, predicates, file, file)
+
+
+def _apply_predicates(
+    context: GateContext, predicates: Sequence[GatePredicate], label: str, file: str
+) -> GateEvaluation:
+    """Run every predicate on `context`; any failure is a warning and gives no tags."""
+    schema = context.schema
     tags: set[GateTag] = set()
     warnings: list[str] = []
     for predicate in predicates:
@@ -877,13 +915,13 @@ def _run_predicates(
             raise
         except BaseException as err:  # a predicate bug never crashes or yields a tag
             warnings.append(
-                f"{evidence.id}: gate predicate {_name(predicate)} for {schema} raised "
+                f"{label}: gate predicate {_name(predicate)} for {schema} raised "
                 f"{type(err).__name__}; no gate tags from {file}"
             )
             continue
         if not _is_tag_set(result):
             message = (
-                f"{evidence.id}: gate predicate {_name(predicate)} for {schema} returned "
+                f"{label}: gate predicate {_name(predicate)} for {schema} returned "
                 f"{type(result).__name__}, not frozenset[GateTag]; no gate tags from {file}"
             )
             if _STRICT:

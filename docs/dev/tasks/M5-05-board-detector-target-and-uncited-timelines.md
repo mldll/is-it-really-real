@@ -73,6 +73,41 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
 
 ## Decisions
 
+- **Rule order (B-156).** The kind rule is step 4 of `check_detector_rules`, after the family
+  and declared-family checks and before the family/file targets, so its message is the
+  interface text whatever the family. It runs before item rules: a weather item with target
+  `H:authentic` is now refused as `DETECTOR_TARGET` (not `CONTEXT_RULE`); `check` on an older
+  board reports both.
+- **Existing tests whose detector item targeted `H:authentic`** (AC2): the weather attacks of
+  `tests/adversarial/test_board_m5_01_attacks.py` accept `DETECTOR_TARGET` for that target
+  (`held_to_the_rule`, `expected_codes`); `tests/test_board_context.py` moves the two
+  `H:authentic` rows into `test_target_h_authentic_is_refused_first_as_detector_target` and the
+  copy test uses `H:manipulated`; `tests/test_board_detectors.py`
+  `test_watermark_ai_conflicts_with_a_capture_tag` files its detector row on `H:manipulated`;
+  `tests/test_board_cli_check_verdict.py` `test_scenario_weak_only` files the weak item citing
+  the capture tag as `inferred`; `tests/test_board_invariants.py` `make_item` moves a generated
+  detector item on `H:authentic` to `H:manipulated` and I8 uses `H:manipulated` for kind
+  `detector`. The B-156 strict xfail in `test_board_m4_07_attacks.py` is now a passing test.
+- **Where the run is read (B-183).** A new module `irr_common/board_timeline.py`
+  (`run_timeline_tags`) reads every latest `irr.firstseen/1` ledger line; `board_gates.
+  evaluate_uncited` runs the registered predicates at a pointer with target `H:authentic` and no
+  claim value, without the traced-output check (AC6: untraced and other-run records count).
+  `outputs.recorded_bytes` reads a recorded output under the cited-file rules (no symlink or
+  junction on the path, one hard link, size limit, the ledger's sha256); a second hard link is
+  a predicate error like a symlink.
+- **No duplicates.** An uncited tag is dropped when an item of the board already shows the
+  same tag at the same file and pointer (the cited form of the note covers it); a cited item
+  without tags (an untraced record) does not drop it.
+- **Run-level predicate errors** are `TimelineError` (file, reason) in `RunFacts` and
+  `CheckResult.timeline_errors`, warned as `PREDICATE_ERROR` without an evidence ID. A ledger
+  that cannot be read is one `TimelineError` for `.irr/outputs.jsonl` (fails closed). A record
+  whose `rules_sha256` is not the installed tables' gives no tags and no error, as when cited.
+- **Note format.** Each uncited tag adds a part `<TAG> in <file> at <pointer> (not cited)
+  against <capture tag> (<ids>); <why>` to the conflict note; `NEAR_LIMIT_HOLD` against
+  `C2PA_CAPTURE` appears once per pair, as for cited items.
+- **Verdict inputs.** Uncited timelines are not added to the verdict envelope's `inputs`
+  (board and cited files), as B-099 reads every fetch output without listing it.
+
 ## Outcome
 
 ## Follow-ups

@@ -119,6 +119,8 @@ __all__ = [
 
 
 _BOM = b"\xef\xbb\xbf"
+# ADR-0025 section 1 (B-156): no detector item, of any family on any file, targets it.
+AUTHENTIC_TARGET = "H:authentic"
 
 
 class CitedFileError(BadInputError):
@@ -490,7 +492,9 @@ def check_detector_rules(
     3. a `detector` item citing an envelope names a detector family its schema declares (a
        production schema without any cannot be cited as `detector`; an undeclared test schema
        accepts any);
-    4. detector output, and the `watermark` family, supports only its own hypothesis
+    4. no `detector` item has target `H:authentic`, in either direction, whatever its family
+       and file (ADR-0025 section 1, B-156): no renamed family or copied map escapes it;
+    5. detector output, and the `watermark` family, supports only its own hypothesis
        (`board_gates.detector_targets`; an item whose family and file name two hypotheses
        supports neither).
 
@@ -521,6 +525,13 @@ def check_detector_rules(
                 else f"outputs of {schema} cannot be cited as detector evidence",
                 violation="FAMILY_UNDECLARED",
             )
+    if kind == "detector" and target == AUTHENTIC_TARGET:
+        raise DetectorRuleError(
+            "a detector item cannot have target H:authentic (ADR-0025 section 1)",
+            hint="detector output supports only H:manipulated or H:ai_generated; an absent or "
+            "a contrary signal is never evidence about a real capture",
+            violation="DETECTOR_TARGET",
+        )
     required = detector_targets(kind, family, schema, canonical)
     if len(required) > 1:
         raise DetectorRuleError(

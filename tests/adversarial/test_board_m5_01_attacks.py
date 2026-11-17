@@ -108,6 +108,22 @@ def refused(run: RunDir, **fields: Any) -> BadInputError:
     return caught.value
 
 
+def held_to_the_rule(err: BadInputError, fields: dict[str, Any]) -> bool:
+    """The item rule refuses the item; for target `H:authentic` the detector rule refuses it
+    first (`DETECTOR_TARGET`, ADR-0025 section 1, M5-05)."""
+    if fields.get("target") == "H:authentic":
+        return isinstance(err, DetectorRuleError) and err.violation == "DETECTOR_TARGET"
+    return isinstance(err, ItemRuleError)
+
+
+def expected_codes(fields: dict[str, Any]) -> dict[str, list[str | None]]:
+    """`CONTEXT_RULE` on E1, and `DETECTOR_TARGET` too for target `H:authentic` (M5-05)."""
+    found: dict[str, list[str | None]] = {"CONTEXT_RULE": ["E1"]}
+    if fields.get("target") == "H:authentic":
+        found["DETECTOR_TARGET"] = ["E1"]
+    return found
+
+
 def codes(run: RunDir) -> dict[str, list[str | None]]:
     result, _ = check_board(load_board(run), run)
     found: dict[str, list[str | None]] = {}
@@ -169,7 +185,7 @@ def test_a_copy_of_the_record_under_another_file_name_is_held_to_the_weather_rul
     weather record supports a claim or a hypothesis and contradicts a claim it was not made for.
     """
     err = refused(run, file=copy_record(run, name), **fields)
-    assert isinstance(err, ItemRuleError)
+    assert held_to_the_rule(err, fields)
 
 
 @pytest.mark.parametrize("name", ["notes/w.txt", "notes/w"])
@@ -204,7 +220,7 @@ def test_a_copy_of_the_record_with_a_bom_is_held_to_the_weather_rule(
     and `item_rule_refusal` does not (its parse fails and it returns None), so a `.json` copy
     saved with a BOM is an `irr.weather/1` item the rule never judges."""
     err = refused(run, file=copy_record(run, "notes/bom.json", BOM), **fields)
-    assert isinstance(err, ItemRuleError)
+    assert held_to_the_rule(err, fields)
 
 
 def test_check_reports_a_bom_copy_that_supports(run: RunDir) -> None:
@@ -237,10 +253,10 @@ def test_a_pointer_into_the_record_does_not_escape_the_rule(
     run: RunDir, pointer: str, fields: dict[str, Any]
 ) -> None:
     """Holds. Section 4: the rule judges the record whatever object the item points at."""
-    assert isinstance(refused(run, pointer=pointer, **fields), ItemRuleError)
+    assert held_to_the_rule(refused(run, pointer=pointer, **fields), fields)
     add(run, pointer=pointer)
     restage(run, **fields)
-    assert codes(run) == {"CONTEXT_RULE": ["E1"]}
+    assert codes(run) == expected_codes(fields)
 
 
 def test_a_hand_edited_pointer_that_no_longer_resolves_is_still_a_violation(run: RunDir) -> None:
@@ -293,7 +309,7 @@ def test_a_record_of_another_run_is_held_to_the_rule(
     target.parent.mkdir()
     target.write_bytes((other.path / record_path(other)).read_bytes())
     for fields in FORBIDDEN:
-        assert isinstance(refused(run, file="notes/other-run.json", **fields), ItemRuleError)
+        assert held_to_the_rule(refused(run, file="notes/other-run.json", **fields), fields)
 
 
 def test_weather_items_of_one_target_count_once_and_stay_under_the_detector_cap(

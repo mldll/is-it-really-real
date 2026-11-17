@@ -769,8 +769,10 @@ def test_scenario_weak_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     write_envelope_file(run, "intake/i.json", {"tags": ["C2PA_CAPTURE"]})
     add(run, capsys, target="H:authentic", direction="supports", kind="observed", strength=3,
         file="crops/c1.png", origin="agent")  # fmt: skip
-    add(run, capsys, target="H:authentic", direction="supports", kind="detector", strength=3,
-        family="pixel-stats", file="intake/i.json")  # fmt: skip
+    # M5-05 (ADR-0025 section 1): a detector item never targets H:authentic, so the weak item
+    # citing the capture tag is an inferred one.
+    add(run, capsys, target="H:authentic", direction="supports", kind="inferred", strength=2,
+        file="intake/i.json", origin="agent")  # fmt: skip
     add(run, capsys, target="C1", direction="supports", kind="inferred", strength=2,
         file="crops/c1.png", origin="agent")  # fmt: skip
     code, out, _ = cli(["check", "--run", str(run.path)], capsys)

@@ -298,6 +298,8 @@ def make_item(
     place = detector_place(family)
     if place is not None:
         target, direction = place
+    elif kind == "detector" and target == "H:authentic":
+        target = "H:manipulated"  # ADR-0025 section 1 (M5-05): intake refuses H:authentic
     if kind in ("observed", "inferred"):
         origin = "agent"  # the agent's own items, whatever they cite (B-088, ADR-0023 1.1)
     elif form == "subject":
@@ -1335,7 +1337,8 @@ def test_I8_strength_is_clamped_to_the_cap_and_invalid_strengths_are_rejected(
     run, board = intake_run
     cap = KIND_CAPS[kind]
     spec = EvidenceSpec(
-        target="H:authentic",
+        # ADR-0025 section 1 (M5-05): a detector item never has target H:authentic.
+        target="H:manipulated" if kind == "detector" else "H:authentic",
         direction="supports",
         kind=kind,
         strength=strength,

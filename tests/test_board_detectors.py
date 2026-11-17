@@ -341,7 +341,7 @@ def test_watermark_ai_is_not_corroborated_by_the_origin_of_a_meta_ai_item(run: R
 @pytest.mark.parametrize(
     ("kind", "target", "direction", "strength"),
     [("computed", "H:ai_generated", "supports", 20.0), ("observed", "C1", "contradicts", 1.0),
-     ("detector", "H:authentic", "supports", 1.5)],
+     ("detector", "H:manipulated", "supports", 1.5)],  # M5-05: never H:authentic
 )  # fmt: skip
 def test_watermark_ai_conflicts_with_a_capture_tag(
     run: RunDir, capture: str, kind: str, target: str, direction: str, strength: float
@@ -640,7 +640,8 @@ def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
 ) -> None:
     """I16: an item of a detector family, or citing a detector-only schema, is never anything
     but `detector`. I17: an item of a forensic family supports `H:manipulated`, an item of an
-    `ai-detector:*` family `H:ai_generated`, never another target or direction."""
+    `ai-detector:*` family `H:ai_generated`, never another target or direction; no `detector`
+    item has target `H:authentic` (ADR-0025 section 1)."""
     register_detector_families(DETECTOR_ONLY, ["pixel-stats", "match", *FORENSIC, "ai-detector:*"])
     try:
         check_detector_rules(kind=kind, family=family, target=target, direction=direction,
@@ -651,6 +652,8 @@ def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
         forget_schema_for_tests(DETECTOR_ONLY)
     if family in FORENSIC or (family or "").startswith("ai-detector:") or schema == DETECTOR_ONLY:
         assert kind == "detector"
+    if kind == "detector":  # ADR-0025 section 1 (M5-05): whatever the family and file
+        assert target != "H:authentic"
     if family in FORENSIC:
         assert (target, direction) == ("H:manipulated", "supports")
     if (family or "").startswith("ai-detector:"):

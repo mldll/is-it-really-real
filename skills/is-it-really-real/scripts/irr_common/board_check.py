@@ -16,8 +16,10 @@ verdict. Two rules over the run that no predicate sees (I9; ADR-0023 sections 3.
 computed here, where the run is held: an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT`
 comes from an `irr.firstseen/1` record that does not cover every fetch output of the run is the
 warning `PARTIAL_TIMELINE` (B-099), and the dated (or failed-lookup) near-duplicate copies of
-every cited record are collected (B-100); `CheckResult.run_facts` passes both to
-`derive_verdict`.
+every cited record are collected (B-100); and the conflict-side tags of every latest
+`irr.firstseen/1` output of the run that no item shows are read (`board_timeline`, ADR-0025
+section 7, B-183), a latest one whose tags are unknown being the warning `PREDICATE_ERROR`
+without an evidence ID; `CheckResult.run_facts` passes them all to `derive_verdict`.
 
 A board without violations cites files that are unchanged and still meet the intake rules. It
 says nothing about whether the evidence is right; the verdict follows from the rules
@@ -58,8 +60,11 @@ from irr_common.board_rules import (
     RunFacts,
     TagNote,
     TimelineCopy,
+    TimelineError,
+    UncitedTag,
     derive_verdict,
 )
+from irr_common.board_timeline import run_timeline_tags
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
 from irr_common.firstseen_model import FirstseenResult, flagged_different
@@ -139,7 +144,9 @@ class CheckIssue(BaseModel):
     `INTEGRITY_CONFLICT`,
     `STRENGTH_CLAMPED`, `PREDICATE_ERROR` (the item's gate tags are unknown: the verdict is
     `UNVERIFIED`, ADR-0012; also an item that had a predicate error when added and whose cited
-    output no longer traces, ADR-0015 section 7), `UNTRACED_ENVELOPE` (an envelope of a schema with
+    output no longer traces, ADR-0015 section 7; without an evidence ID, a latest
+    `irr.firstseen/1` output of the run whose conflict tags are unknown, ADR-0025 section 7),
+    `UNTRACED_ENVELOPE` (an envelope of a schema with
     predicates that is not a traced output of this run: no gate tags, known to be none),
     `PARTIAL_TIMELINE` (the item's `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` comes from an
     `irr.firstseen/1` record whose match record does not list every fetch output of the run
@@ -174,6 +181,10 @@ class CheckResult(BaseModel):
     timeline_copies: list[TimelineCopy] = Field(default_factory=list)
     # M5-04: what each item's CONTEXT_CONTRA and FACTCHECK_MATCH rest on, for the verdict.
     tag_notes: list[TagNote] = Field(default_factory=list)
+    # M5-05 (ADR-0025 section 7, B-183): conflict-side tags of the run's latest timelines that
+    # no item shows, and the latest timelines whose tags are unknown (predicate errors).
+    uncited_conflict_tags: list[UncitedTag] = Field(default_factory=list)
+    timeline_errors: list[TimelineError] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -186,7 +197,8 @@ class CheckResult(BaseModel):
     @property
     def predicate_errors(self) -> frozenset[str]:
         """IDs of the items whose gate tags are unknown (`PREDICATE_ERROR`): pass them to
-        `derive_verdict`, which then answers `UNVERIFIED` (ADR-0012)."""
+        `derive_verdict`, which then answers `UNVERIFIED` (ADR-0012). The latest timelines of
+        the run whose tags are unknown are in `run_facts` (`timeline_errors`)."""
         return frozenset(
             i.evidence_id
             for i in self.issues
@@ -195,8 +207,10 @@ class CheckResult(BaseModel):
 
     @property
     def run_facts(self) -> RunFacts:
-        """The run facts `derive_verdict` takes (ADR-0023 section 3): the items with a
-        `PARTIAL_TIMELINE` warning and the cited timelines' dated and failed-lookup copies."""
+        """The run facts `derive_verdict` takes (ADR-0023 section 3, ADR-0025 section 7): the
+        items with a `PARTIAL_TIMELINE` warning, the cited timelines' dated and failed-lookup
+        copies, the uncited conflict-side tags of the run's latest timelines and those whose
+        tags are unknown."""
         partial = frozenset(
             i.evidence_id
             for i in self.issues
@@ -206,6 +220,8 @@ class CheckResult(BaseModel):
             partial_timelines=partial,
             timeline_copies=tuple(self.timeline_copies),
             tag_notes=tuple(self.tag_notes),
+            uncited_tags=tuple(self.uncited_conflict_tags),
+            timeline_errors=tuple(self.timeline_errors),
         )
 
 
@@ -517,7 +533,8 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     (empty for an item whose file is missing, outside the run or changed). These tags, never
     the stored ones, are what `derive_verdict` may use, and only when there is no violation,
     together with `CheckResult.predicate_errors` (the items whose tags are unknown) and
-    `CheckResult.run_facts` (partial timelines and cited timeline copies, ADR-0023 section 3).
+    `CheckResult.run_facts` (partial timelines and cited timeline copies, ADR-0023 section 3;
+    the uncited conflict tags of the run's latest timelines, ADR-0025 section 7).
     Cited files are read, never written; the result depends only on the board, the files and
     the registered predicates.
     """
@@ -542,10 +559,31 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     for number, merge in enumerate(board.merges, start=1):
         issues.extend(_check_merge(number, merge, run))
     ordered = sorted(copies, key=lambda c: (c.file, int(c.candidate[1:])))
+    shown = {(e.file, e.pointer or "", tag) for e in board.evidence for tag in tags[e.id]}
+    uncited, errors = run_timeline_tags(run, shown)
+    issues.extend(
+        _warning(
+            "PREDICATE_ERROR",
+            None,
+            f"{t.file}: a latest irr.firstseen/1 output of the run, cited or not, whose conflict "
+            f"tags are unknown: {t.reason}; the verdict is UNVERIFIED (ADR-0025 section 7): "
+            "start a new run",
+        )
+        for t in errors
+    )
     partial = CheckResult(issues=issues).run_facts.partial_timelines
-    facts = RunFacts(partial_timelines=partial, timeline_copies=tuple(ordered))
+    facts = RunFacts(
+        partial_timelines=partial,
+        timeline_copies=tuple(ordered),
+        uncited_tags=tuple(uncited),
+        timeline_errors=tuple(errors),
+    )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
-        issues=sorted(issues, key=_sort_key), timeline_copies=ordered, tag_notes=notes
+        issues=sorted(issues, key=_sort_key),
+        timeline_copies=ordered,
+        tag_notes=notes,
+        uncited_conflict_tags=uncited,
+        timeline_errors=errors,
     )
     return result, tags

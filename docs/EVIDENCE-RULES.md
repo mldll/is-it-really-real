@@ -104,6 +104,18 @@ neither. Any other target or direction is refused at add time (exit 2) and repor
 (`DETECTOR_TARGET`): an absent signal is never evidence for another target, so no detector can
 contradict `H:authentic` or support it.
 
+**No detector item on `H:authentic`** (ADR-0025 section 1, B-156, decided by the maintainer on
+2026-11-13): no item of kind `detector` may have target `H:authentic`, in either direction,
+whatever its family and whatever file it cites; the rules above still narrow its other targets.
+Refused at add time (exit 2, `a detector item cannot have target H:authentic (ADR-0025 section
+1)`) and reported by `check` (`DETECTOR_TARGET`). The rule keys on the kind, so neither a family
+spelling outside the list (`error-level`, `noise-map`) nor a copy of a map outside
+`forensics/maps/` escapes it: detector output cannot take a correct `AUTHENTIC` away (ADR-0021
+section 3). The AI-detector target of ADR-0021 section 7 binds `detector` items (ADR-0025
+section 2, B-164): an `observed` or `inferred` item on a plugin's copy of the subject
+(`aigen/plugin-input/`) is an observation of the subject, origin `agent`, cap 3 or 2, never a
+gate, as weak as the same item citing `input/`, and keeps any target.
+
 **Context records only contradict** (ADR-0026 sections 3 and 5): a weather record
 (`irr.weather/1`, `context.py weather`) holds reanalysis values for a 9 to 25 km grid cell, which
 miss local events as often as detectors misfire. It is detector-only (section 5): only a
@@ -553,6 +565,30 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    capture `MANIPULATED`: each pair stops the verdict, and the note names every pair shown
    (`conflict: <capture tag> (E<n>) and <tag> (E<m>) are shown by the cited evidence; <why>, so
    no verdict is given`).
+
+   **Every latest timeline of the run** (ADR-0025 section 7, B-183, decided by the maintainer
+   on 2026-11-13): besides the tags of the cited items, the conflict check reads the latest
+   ledger line of every recorded `irr.firstseen/1` output of the run, cited or not, and adds
+   the conflict-side tags it shows (`ORIGIN_AI` at `/result/earliest`, `LOCAL_EDIT` at each
+   `/result/candidates/<i>`, `NEAR_LIMIT_HOLD` at either) as if cited, so an agent cannot hide a
+   conflict by citing the record at another pointer or not at all. The tags are evaluated with
+   target `H:authentic` and no claim value (the conflict check needs no claim). A record that
+   is not a traced output (it does not trace to the subject, or names another run) counts too,
+   since its tags can only lower a verdict; only the latest ledger line of each path counts, so
+   a superseded record lowers nothing. A pair found this way gives `CONFLICT`, and the note
+   names the file and pointer of the uncited tag (`<tag> in <file> at <pointer> (not cited)
+   against <capture tag> (E<n>); <why>`). A latest line whose file is missing, holds other bytes
+   than the ledger records, is reached through a link (or another hard link), does not
+   validate, or on which a predicate fails is a predicate error (8.3 step 0), as is a path
+   whose firstseen output was replaced by an output of another schema and a ledger that cannot
+   be read: deleting, editing or overwriting an uncited timeline never removes a conflict.
+   Stated gap: a newer `irr.firstseen/1` record at the same path supersedes the older one, as
+   a re-run of `firstseen.py` does.
+   These tags add no evidence, satisfy no gate and only lower a verdict. Like B-099 and B-100
+   this is a board rule over the run's ledger, outside the predicates (I9): `check` computes it
+   (`uncited_conflict_tags` and `timeline_errors` in `check --json`) and `verdict` applies it.
+   Cost, stated: a stale or partial timeline still in the run can lower a verdict; the remedy
+   is a new run.
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
    - `C2PA_AI`, or
@@ -601,7 +637,11 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    (`predicate_error_at_add`) keeps it when its cited output later stops tracing
    (`UNTRACED_ENVELOPE`, e.g. after an upstream output was re-run): `check` reports
    `PREDICATE_ERROR` with "predicate error when added; the cited output no longer traces:
-   start a new run" instead of "tags known to be none" (ADR-0015 section 7, B-063).
+   start a new run" instead of "tags known to be none" (ADR-0015 section 7, B-063). A latest
+   `irr.firstseen/1` output of the run whose conflict tags are unknown (8.1 step 1, cited or
+   not) is a predicate error too: `check` warns `PREDICATE_ERROR` without an evidence ID, naming
+   the file, and the note is `predicate error: <file> (a latest irr.firstseen/1 output of the
+   run, not cited): <reason>; ...` (ADR-0025 section 7).
 1. Integrity `CONFLICT` → `UNVERIFIED` with a conflict note.
 2. Integrity `AI_GENERATED` → `AI_GENERATED`.
 3. Integrity `MANIPULATED` → `MANIPULATED`.
@@ -655,7 +695,8 @@ family its schema no longer declares (`FAMILY_UNDECLARED`); a detector family on
 than `detector`, or a `detector` item naming a detector family its cited schema does not (or no
 longer) declare (`FAMILY_UNDECLARED`, sections 4 and 7); an item of another kind citing a
 detector-only schema (`DETECTOR_ONLY`, section 5); detector output for another target or
-direction than its own (`DETECTOR_TARGET`, section 4); an item the cited record's item rule
+direction than its own, or a `detector` item with target `H:authentic` (`DETECTOR_TARGET`,
+section 4); an item the cited record's item rule
 refuses (`CONTEXT_RULE`, section 4: a weather record cited to support, or for another target
 than its own time or place claim, or made for another value of that claim; a sun record cited
 by another kind or family than `computed` and `sun`, to support, for another target or value,
@@ -686,9 +727,14 @@ board; targets supported only by `observed`, `inferred` or `detector` items; int
 a traced output of this run (`UNTRACED_ENVELOPE`: no tags, known to be none, so the verdict is
 not held); an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` comes from a timeline that
 does not cover every fetch output of the run (`PARTIAL_TIMELINE`, 8.0: the message names the
-outputs its match record did not compare; the tags count for the conflict check only). `check`
+outputs its match record did not compare; the tags count for the conflict check only); a latest
+`irr.firstseen/1` output of the run whose conflict tags are unknown (`PREDICATE_ERROR` without
+an evidence ID, 8.1 step 1). `check`
 also collects the dated `NEAR_DUP`-class candidates of every cited `irr.firstseen/1` record
-(`timeline_copies` in `check --json`), which `verdict` reads for 8.3 step 5.
+(`timeline_copies` in `check --json`), which `verdict` reads for 8.3 step 5, and the
+conflict-side tags of every latest `irr.firstseen/1` output of the run that no item shows
+(`uncited_conflict_tags`, with file and pointer; `timeline_errors` for those whose tags are
+unknown), which `verdict` reads for 8.1 step 1.
 
 A predicate error is a defect of the skill or of an output, not a violation by the board's
 content, so `check` exits 0 and `verdict` writes `report/verdict.json` with `UNVERIFIED` and the
@@ -769,6 +815,13 @@ since every such board is reachable through the CLI by not adding the item or me
   the earliest copy, for a video subject, or for a mirrored earliest copy; `LOCAL_EDIT` is never
   given to a page picture or while a `NEAR_DUP` copy was archived no later than the edited
   variant (B-138, B-139, B-127, B-137).
+- **I14c** (M5-05) A cited `C2PA_CAPTURE` or `ORIGIN_TRACED` and a conflict-side tag
+  (`ORIGIN_AI`, `LOCAL_EDIT`, `NEAR_LIMIT_HOLD`) that the latest ledger line of any recorded
+  `irr.firstseen/1` output of the run shows, cited at that pointer, at another pointer or not at
+  all, never give a verdict (`CONFLICT`, 8.1 step 1); a latest such output whose tags are
+  unknown gives `UNVERIFIED` (8.3 step 0); adding an uncited timeline never moves a verdict to
+  a stronger one, never changes a claim status or a score, and never satisfies a gate
+  (ADR-0025 section 7, B-183).
 - **I15** Without `C2PA_AI` on a supporting gate item, `ORIGIN_AI`, `META_AI` or `WATERMARK_AI`
   without a supporting gate item of an outside canonical origin that no item carrying one of
   them has never yields `AI_GENERATED` (8.1 step 2).
@@ -776,7 +829,9 @@ since every such board is reachable through the CLI by not adding the item or me
   a detector-only schema, is never anything but `detector` (sections 4 and 5).
 - **I17** An item of a forensic family supports `H:manipulated` and an item of family
   `ai-detector:*` or `watermark`, or citing `irr.aigen/1`, supports `H:ai_generated`, never
-  another target or direction, so none can contradict `H:authentic` or support it (section 4).
+  another target or direction; and no item of kind `detector`, of any family and citing any
+  file, has target `H:authentic` (ADR-0025 section 1); so no detector output can contradict
+  `H:authentic` or support it (section 4).
 - **I18** An item citing an `irr.weather/1` envelope, under any file name and of any run, is a
   `detector` item that contradicts the time or place claim the record names; it never
   supports, never targets a hypothesis or another claim, and never carries a gate tag
