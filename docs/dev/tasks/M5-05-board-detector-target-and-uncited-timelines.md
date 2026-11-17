@@ -103,6 +103,9 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   tag, still independent of import order): `test_board_m3_13_attacks.py` (two),
   `test_board_m3_06_attacks.py` (import order), `test_board_m4_14_attacks.py`
   (`test_no_hold_without_a_flagged_row`, whose tie case moved to an assert of the hold).
+  Amendment A5: `test_board_m3_13_attacks.py`
+  `test_origin_traced_waits_for_every_lookup_that_could_withhold_it[ai-labelled]` now expects
+  `NEAR_LIMIT_HOLD` where its AI-labelled copy's lookup failed.
 - **Where the run is read (B-183).** A new module `irr_common/board_timeline.py`
   (`run_timeline_tags`) reads every latest `irr.firstseen/1` ledger line; `board_gates.
   evaluate_uncited` runs the registered predicates at a pointer with target `H:authentic` and no
