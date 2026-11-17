@@ -154,6 +154,15 @@ calibration). `tests/test_forensics_rates.py` checks its counting rules on hand-
 the tables and sweep on a real `forensics.py` run (the sweep reproduces the recorded regions at
 the thresholds in use), and its C2PA reader on a signed file. Nothing in `skills/` imports
 either.
+`scripts/dev/factcheck_tables.py` prints the result rows of fact-check, sun and weather runs
+(review pages with their ratings and classes, match rows with whether `FACTCHECK_MATCH` holds and
+the first condition that fails, `irr.factcheck/1`, `irr.context/1` and `irr.weather/1` records,
+gate tags and the verdict), classifies rating strings and looks up publishers, cuts a crop into a
+run for `context.py sun`, and copies HTTP cache entries of given hosts for recording, refusing
+any that holds an API key (M5-07). `tests/test_factcheck_tables.py` runs it on the M5-04
+fact-check pipeline (the recorded Full Fact and Snopes pages) and checks that its diagnostic
+agrees with the predicate on every row; the tag itself always comes from the board. Nothing in
+`skills/` imports it.
 `tests/conftest.py` turns on strict mode for the whole session: a predicate that returns anything
 other than a `frozenset[GateTag]` raises `GatePredicateError` in tests instead of yielding a
 warning, so tests of real predicates fail fast; this covers the production `irr.intake/1`

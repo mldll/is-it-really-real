@@ -1,6 +1,6 @@
 # M5-07: [MAINTAINER] Validate context checks and fact-check gates on real cases; release checks
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M5-01, M5-02, M5-03, M5-04, M5-05, M5-06
 - Read first: `docs/dev/validation/README.md` (local media rules, the "Release checks" template),
@@ -51,6 +51,43 @@ Running anything: the maintainer runs the runbook.
 
 ## Decisions
 
+- The runbook carries a tested helper, `scripts/dev/factcheck_tables.py` (as M4-06 carried
+  `forensics_rates.py`), instead of helper code pasted into the runbook (M3-08): the maintainer
+  reads one table per run, and the "first failing condition" column says why a review gave no
+  `FACTCHECK_MATCH`. The tag itself always comes from the board; a test checks that the
+  diagnostic agrees with the predicate on every row of the M5-04 pipeline.
+- The keyless path is run first on every case (a review URL in an imported list), the API path
+  second on a subset; the API path also exercises the `--image-url` policy on real records
+  (M5-03 follow-up): an index's review-page row is accepted, an imported row and the subject path
+  are refused (exit 4).
+- The runbook also takes three M5 follow-ups that need a browser or real data: the Reuters and AP
+  review-domain addresses (M5-03), the negation-word cost on real ratings (M5-04), and the archive
+  URL forms against each archive's documentation (M5-06). The `astral` parity check for 1840-1950
+  (M5-04) is a code test, not a maintainer step: it stays a follow-up for the milestone close.
+- The API runs locally with the key in `IRR_FACTCHECK_API_KEY` (the spec's first option), not in
+  a cloud session with `IRR_FACTCHECK_API_KEY=proxy`: the cases' review pages, the Explorer and the
+  Linux replay are all on the maintainer's machine, and `factcheck_tables.py record` can then look
+  for the key's value in every recorded answer (it refuses the API host when the variable is unset
+  or `proxy`).
+- The `--image-url` policy check runs before any API record exists in the run (reviewer
+  finding): the policy accepts a URL that any index-reported near-duplicate row of the run carries,
+  and the API path fetches the same review page, so a later check would pass for that reason.
+- Recorded answers and pages are only copied (`factcheck_tables.py record`), never committed here:
+  the follow-up task that adds tests reading them trims them (bylines replaced) and commits them,
+  as M3-08 did.
+
 ## Outcome
 
+Runbook `docs/dev/validation/M5-07-validate-context-and-factchecks.md` prepared (2026-11-17):
+fact checks on C1, C3 and six or more further publishers (keyless path, then the API path with
+the `--image-url` policy), the Fact Check Tools API setup, quota and recording, the Explorer link,
+sun checks S1-S4 (one at dusk), weather W1 (flood) and W2 (snow), a Linux replay, the archive URL
+forms of M5-06 and the release checks, each with a results table. Helper
+`scripts/dev/factcheck_tables.py` with `tests/test_factcheck_tables.py`. Waiting for the
+maintainer's run and results.
+
 ## Follow-ups
+
+- (M5-04, for the milestone close) A parity check of `irr_common/sun.py` against `astral` for
+  1840-1950 (the photographic era before the 1950-2050 test range); a code test, not a runbook
+  step.
