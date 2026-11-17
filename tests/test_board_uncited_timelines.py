@@ -416,7 +416,9 @@ def test_a_latest_record_that_is_not_a_traced_output_counts_too(run: RunDir, for
     """AC6: a recorded record that does not trace to the subject, or names another run, gives
     no tag to an item citing it, but its conflict tags count (they can only lower)."""
     signed_capture(run)
-    kw: dict[str, Any] = {"inputs": []} if form == "untraced" else {"run_id": "20260101T000000Z-0000000b"}
+    kw: dict[str, Any] = (
+        {"inputs": []} if form == "untraced" else {"run_id": "20260101T000000Z-0000000b"}
+    )
     write_timeline(run, AI_RECORD, **kw)
     found = report(run)
     assert found.integrity == "CONFLICT"
