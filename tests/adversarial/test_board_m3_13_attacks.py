@@ -274,7 +274,7 @@ def test_a_tie_never_falls_back_to_a_later_copy(gate_run: RunDir) -> None:
     found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
                      pointer="/result/earliest", target="H:authentic",
                      family="firstseen")  # fmt: skip
-    assert (found.tags, found.warnings) == ({GateTag.NEAR_LIMIT_HOLD}, ())
+    assert (found.tags, found.warnings) == (frozenset({GateTag.NEAR_LIMIT_HOLD}), ())
 
 
 @pytest.mark.parametrize("named", ["M1", "M3"])
@@ -308,7 +308,7 @@ def test_one_copy_listed_twice_beside_a_different_copy_is_still_a_tie(gate_run: 
     found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
                      pointer="/result/earliest", target="H:authentic",
                      family="firstseen")  # fmt: skip
-    assert (found.tags, found.warnings) == ({GateTag.NEAR_LIMIT_HOLD}, ())
+    assert (found.tags, found.warnings) == (frozenset({GateTag.NEAR_LIMIT_HOLD}), ())
 
 
 def test_a_failed_lookup_of_a_partial_copy_still_withholds_local_edit(gate_run: RunDir) -> None:
