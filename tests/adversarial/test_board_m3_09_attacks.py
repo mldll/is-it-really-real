@@ -340,7 +340,8 @@ def test_typed_outside_origin_on_a_fetched_page_is_refused(run: RunDir) -> None:
     refused(run, "ORIGIN_MISMATCH", file=rel, origin="account:x/someone")
     refused(run, "ORIGIN_MISMATCH", file=rel, origin="domain:twitter.com")
     refused(run, "ORIGIN_MISMATCH", file=rel, kind="detector", quote=None,
-            family="pixel-stats", origin="service:hive")  # fmt: skip
+            family="pixel-stats", origin="service:hive",
+            target="H:manipulated")  # fmt: skip  # M5-05: detector items never on a claim
 
 
 def test_aliases_of_a_fetched_file_are_refused_or_canonical(run: RunDir) -> None:

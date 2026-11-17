@@ -45,6 +45,7 @@ from tests.context_fixtures import RECORDINGS, make_run, record_path, weather_cl
 
 SCHEMA = "irr.weather/1"
 TEST_SCHEMA = "irr.test/1"
+PERMISSIVE = "irr.test/2"
 ORIGIN = "domain:open-meteo.com"
 WHY = "The archive gives no rain for the claimed day."
 BOM = b"\xef\xbb\xbf"
@@ -328,15 +329,24 @@ def test_weather_items_of_one_target_count_once_and_stay_under_the_detector_cap(
     score = score_targets(load_board(run))["C1"]
     assert len(score.groups) == 1
     assert math.isclose(score.score, -math.log(3.0), abs_tol=1e-9)
-    note = run.path / "notes" / "shot.png"
-    note.write_bytes(b"\x89PNG")
+    # M5-05 (ADR-0025 amendment A1): other detector items reach a claim only through a schema
+    # with an item rule; a permissive stand-in rule lets them, to test the cap.
+    shot = permissive_detector_file(run, "notes/shot.json")
     for family in ("weather", "shadows", "clouds", "ai-detector:x"):
         if family == "ai-detector:x":
             continue  # only supports H:ai_generated
-        add(run, file="notes/shot.png", family=family, origin="service:other")
+        add(run, file=shot, family=family, origin="service:other")
     board = load_board(run)
     assert score_targets(board)["C1"].score >= -DETECTOR_AGGREGATE_CAP - 1e-9
     assert verdict_of(board, run)[:2] == ("UNVERIFIED", "none")
+
+
+def permissive_detector_file(run: RunDir, rel: str) -> str:
+    """An `irr.test/2` envelope whose stand-in item rule accepts every item: since ADR-0025
+    amendment A1 a `detector` item reaches a claim only through a schema with an item rule."""
+    register_item_rule(PERMISSIVE, lambda item, ctx, tags: None)
+    write_test_output(run, rel, {}, schema=PERMISSIVE)
+    return rel
 
 
 def earlier_copy(ctx: GateContext) -> frozenset[GateTag]:
@@ -354,12 +364,10 @@ def test_a_weather_item_moves_a_verdict_no_further_than_any_detector_item(
     write_test_output(run, "out/a.json", {})
     add(run, file="out/a.json", kind="computed", family="match", origin="domain:example.org",
         strength=gate_strength)  # fmt: skip
-    note = run.path / "notes" / "shot.png"
-    note.parent.mkdir()
-    note.write_bytes(b"\x89PNG")
+    shot = permissive_detector_file(run, "notes/shot.json")  # M5-05: see the helper
     base = load_board(run)
     with_weather, _ = add_evidence(base, run, spec(run))
-    with_plain, _ = add_evidence(base, run, spec(run, file="notes/shot.png", origin=ORIGIN))
+    with_plain, _ = add_evidence(base, run, spec(run, file=shot, origin=ORIGIN))
     assert verdict_of(with_weather, run) == verdict_of(with_plain, run)
     assert verdict_of(with_weather, run)[1] != "high"  # one origin among the gate items
 

@@ -492,9 +492,11 @@ def test_computed_and_detector_of_one_family_are_one_group_without_declared_orig
     whatever file either cites (reviewer finding: ln 20 + ln 3 under a per-file key)."""
     write_test_output(run, "out/a.json", {"tags": []})
     write_test_output(run, "out/d.json", {"tags": []})
-    add(run, family="pixel-stats")
-    add(run, kind="detector", strength=3.0, family="pixel-stats", file="out/d.json")
-    score = score_targets(load_board(run))["C1"]
+    # M5-05 (ADR-0025 amendment A1): a detector item targets a hypothesis, never a claim.
+    add(run, family="pixel-stats", target="H:manipulated")
+    add(run, kind="detector", strength=3.0, family="pixel-stats", file="out/d.json",
+        target="H:manipulated")  # fmt: skip
+    score = score_targets(load_board(run))["H:manipulated"]
     assert [g.family_or_kind for g in score.groups] == ["pixel-stats"]
     assert math.isclose(score.score, math.log(20.0))
 

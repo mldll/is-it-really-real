@@ -88,6 +88,16 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   the capture tag as `inferred`; `tests/test_board_invariants.py` `make_item` moves a generated
   detector item on `H:authentic` to `H:manipulated` and I8 uses `H:manipulated` for kind
   `detector`. The B-156 strict xfail in `test_board_m4_07_attacks.py` is now a passing test.
+- **Existing tests whose detector item targeted a claim** (amendment A1): moved to
+  `H:manipulated`, the test's subject being origins, families or groups, not the target:
+  `test_board_m3_09_attacks.py` (typed origin on a fetched page), `test_board_m4_07_attacks.py`
+  (strength-1 watermark conflict), `test_board_context.py` (item rules per schema),
+  `test_board_detectors.py` (five origin and family tests), `test_board_fetched_files.py`
+  (three origin tests), `test_board_traced_outputs.py` (one group per family),
+  `test_board_invariants.py` (`make_item` and I14); `test_board_gates.py`'s context test files
+  its C2 item as `computed`. Two weather tests of `test_board_m5_01_attacks.py` compare weather
+  with "any other detector item" on a claim: the comparison item now cites an `irr.test/2`
+  envelope with a permissive stand-in item rule (`permissive_detector_file`).
 - **Where the run is read (B-183).** A new module `irr_common/board_timeline.py`
   (`run_timeline_tags`) reads every latest `irr.firstseen/1` ledger line; `board_gates.
   evaluate_uncited` runs the registered predicates at a pointer with target `H:authentic` and no

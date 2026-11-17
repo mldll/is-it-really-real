@@ -392,11 +392,14 @@ def test_a_failing_item_rule_refuses_the_item(run: RunDir, broken: Any) -> None:
 def test_item_rules_apply_only_to_envelopes_of_their_schema(run: RunDir) -> None:
     register_item_rule(TEST_SCHEMA, lambda item, ctx, tags: "never")
     write_test_output(run, "out/b.json", {}, schema="irr.test/2")
-    assert add(run, file="out/b.json", origin="subject", family="pixel-stats").id == "E1"
+    # M5-05 (ADR-0025 amendment A1): without an item rule a detector item targets a hypothesis.
+    assert add(run, file="out/b.json", origin="subject", family="pixel-stats",
+               target="H:manipulated").id == "E1"  # fmt: skip
     plain = run.path / "notes" / "n.png"
     plain.parent.mkdir()
     plain.write_bytes(b"\x89PNG")
-    item = add(run, file="notes/n.png", origin="agent", family="pixel-stats")
+    item = add(run, file="notes/n.png", origin="agent", family="pixel-stats",
+               target="H:manipulated")  # fmt: skip
     assert item_rule_refusal(b"not json", item, load_board(run), frozenset()) is None
     with pytest.raises(ValueError, match="invalid schema"):
         register_item_rule("weather", lambda item, ctx, tags: None)

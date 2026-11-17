@@ -354,12 +354,13 @@ def test_holds_watermark_conflict_with_capture_on_a_strength_one_detector_item(
     run: RunDir,
 ) -> None:
     """Holds (8.1 step 1, I1/I11 exception): `WATERMARK_AI` on a strength-1 `detector` item
-    for a claim still forms a conflict with `C2PA_CAPTURE`."""
+    for `H:manipulated` (never a claim since ADR-0025 amendment A1) still forms a conflict with
+    `C2PA_CAPTURE`."""
     write_test_output(run, "out/c.json", {"tags": ["C2PA_CAPTURE"]})
     write_test_output(run, "out/w.json", {"tags": ["WATERMARK_AI"]})
     add(run, kind="computed", family="c2pa", strength=20.0, target="H:authentic",
         file="out/c.json", origin="subject")  # fmt: skip
-    add(run, kind="detector", family="pixel-stats", strength=1.0, target="C1",
+    add(run, kind="detector", family="pixel-stats", strength=1.0, target="H:manipulated",
         direction="contradicts", file="out/w.json", origin="subject")  # fmt: skip
     report = verdict(run)
     assert report.integrity == "CONFLICT"

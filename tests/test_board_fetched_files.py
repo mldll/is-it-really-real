@@ -306,8 +306,9 @@ def test_detector_items_citing_a_fetched_file_carry_its_origin_and_the_agents_ca
     assert add(run, file=rel, kind="inferred", quote=None, strength=2.0).origin == "agent"
     refused(run, "ORIGIN_MISMATCH", file=rel, kind="observed", quote=None, strength=2.0,
             origin="domain:example.org")  # fmt: skip
+    # M5-05 (ADR-0025 amendment A1): a detector item targets a hypothesis, never a claim.
     refused(run, "ORIGIN_MISMATCH", file=rel, kind="detector", quote=None, strength=2.0,
-            family="pixel-stats", origin="service:x")  # fmt: skip
+            family="pixel-stats", origin="service:x", target="H:manipulated")  # fmt: skip
 
 
 # --- AC4: resolver schemas --------------------------------------------------------------------
@@ -327,7 +328,7 @@ def source_output(run: RunDir, rel: str = "match/m.json", schema: str = SOURCE_S
 def test_an_item_at_a_resolved_pointer_gets_the_derived_origin(run: RunDir, kind: str) -> None:
     rel = source_output(run)
     item = add(run, kind=kind, file=rel, pointer="/result/candidates/0", quote=None,
-               strength=2.0, family="match")  # fmt: skip
+               strength=2.0, family="match", target="H:manipulated")  # fmt: skip  # M5-05
     assert item.origin == "domain:a-site.com"
     assert codes(run).get("ORIGIN_MISMATCH") is None
 
@@ -360,7 +361,8 @@ def test_an_unrecorded_envelope_of_a_resolver_schema_resolves_nothing(run: RunDi
     record = run.path / "match" / "copy.json"
     record.write_bytes(data)  # not in the ledger
     refused(run, "ORIGIN_UNRESOLVED", kind="detector", file="match/copy.json", family="match",
-            pointer="/result/candidates/0", quote=None, strength=2.0)  # fmt: skip
+            pointer="/result/candidates/0", quote=None, strength=2.0,
+            target="H:manipulated")  # fmt: skip  # M5-05: never a claim
 
 
 def test_two_schemas_sharing_a_resolver_group_form_one_group(run: RunDir) -> None:
