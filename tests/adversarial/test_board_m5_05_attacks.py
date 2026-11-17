@@ -34,9 +34,12 @@ from typing import Any
 
 import board as board_cli
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from irr_common.board_check import check_board
 from irr_common.board_gates import GateTag, clear_gates_for_tests, register_gate
 from irr_common.board_model import Board, Evidence, Subject, TimeValue, add_claim
+from irr_common.board_rules import derive_verdict
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
 from irr_common.envelope import InputRef, UntrustedText
@@ -723,3 +726,192 @@ def test_a3_an_ai_copy_whose_lookup_failed_holds_like_a_tie(run: RunDir) -> None
                                  ai_statements=[AI])))  # fmt: skip
     found = report(run)
     assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")
+
+
+# --- (d) ADR-0025 amendments A4 and A5, audit of the M5-05 implementation ---------------------
+#
+# A4 (8.1 step 4, I14d): `AUTHENTIC_CAPTURE` also needs the supporting evidence alone of
+# `H:manipulated` and of `H:ai_generated` (supporting groups, detector cap applied,
+# `board_rules.supporting_ratios`) below ratio 10; scores, other statuses and verdicts unchanged.
+# A5: a whole-subject candidate with an AI statement and `archive_status: unavailable` shows
+# `NEAR_LIMIT_HOLD` at `/result/earliest` (conflict pairs only, no gate, no corroboration).
+
+
+def _crop(run: RunDir, name: str) -> str:
+    """A plain file of the agent's own (a crop or a map), not an envelope."""
+    path = run.path / "crops" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(b"\x89PNG " + name.encode())
+    return f"crops/{name}"
+
+
+def _page(run: RunDir, host: str, target: str, strength: float, direction: str = "supports") -> None:
+    """One outside page (`domain:<host>`) for or against `target`."""
+    add(run, kind="read", quote=QUOTE, strength=strength, family=None, target=target,
+        direction=direction,
+        file=record_fetched_text(run, f"https://{host}/{target[2:]}-{direction}", PAGE))  # fmt: skip
+
+
+def _contradict_hard(run: RunDir, target: str) -> None:
+    """Contradictions of every kind against `target`: three outside pages (ln 1000), the
+    agent's `observed` and `inferred` notes and two renamed detector families on crops."""
+    for host in ("x.example.org", "y.example.net", "z.example.com"):
+        _page(run, host, target, 10.0, "contradicts")
+    add(run, kind="observed", family=None, strength=3.0, file=_crop(run, "o.png"),
+        target=target, direction="contradicts")  # fmt: skip
+    add(run, kind="inferred", family=None, strength=2.0, file=_crop(run, "i.png"),
+        target=target, direction="contradicts")  # fmt: skip
+    for family in ("error-level", "noise-map"):
+        add(run, kind="detector", family=family, strength=3.0, file=_crop(run, f"{family}.png"),
+            target=target, direction="contradicts", origin="subject")  # fmt: skip
+
+
+@pytest.mark.parametrize("target", ["H:manipulated", "H:ai_generated"])
+@pytest.mark.parametrize(
+    "support",
+    ["one-page-at-10", "pages-2-and-5", "pages-2.5-and-4", "weak-and-detectors", "weak-and-page"],
+)
+def test_a4_no_contradiction_lifts_a_supporting_ratio_of_ten(
+    run: RunDir, target: str, support: str
+) -> None:
+    """I14d, 8.1 step 4 (A4): supporting evidence of `target` reaches ratio 10 exactly or
+    above, from one page at 10, two pages whose exact product is 10 (2 x 5, 2.5 x 4), only
+    weak and detector items (`observed` 3 x `inferred` 2 x two detector families capped at 5 =
+    30), or weak items and a page; every kind of contradiction then drives the score far below
+    T. A signed capture with its claim supported must not become `AUTHENTIC`."""
+    signed_capture(run)
+    if support == "one-page-at-10":
+        _page(run, "m1.example.org", target, 10.0)
+    elif support == "pages-2-and-5":
+        _page(run, "m1.example.org", target, 2.0)
+        _page(run, "m2.example.net", target, 5.0)
+    elif support == "pages-2.5-and-4":
+        _page(run, "m1.example.org", target, 2.5)
+        _page(run, "m2.example.net", target, 4.0)
+    else:
+        add(run, kind="observed", family=None, strength=3.0, file=_crop(run, "so.png"),
+            target=target)  # fmt: skip
+        add(run, kind="inferred", family=None, strength=2.0, file=_crop(run, "si.png"),
+            target=target)  # fmt: skip
+        if support == "weak-and-detectors":
+            for family in ("pixel-stats", "edge-map"):
+                add(run, kind="detector", family=family, strength=3.0,
+                    file=_crop(run, f"s-{family}.png"), target=target, origin="subject")  # fmt: skip
+        else:
+            _page(run, "m1.example.org", target, 2.0)
+    before = report(run)
+    assert before.verdict == "UNVERIFIED"
+    _contradict_hard(run, target)
+    found = report(run)
+    assert found.scores[target] < 0
+    assert (found.integrity, found.verdict) == ("UNKNOWN", "UNVERIFIED")
+    assert any("whatever contradicts it" in n for n in found.notes), found.notes
+
+
+@pytest.mark.parametrize("target", ["H:manipulated", "H:ai_generated"])
+def test_a4_support_just_below_ten_with_detectors_capped_still_gives_authentic(
+    run: RunDir, target: str
+) -> None:
+    """A4 lowers only, the other side (Holds): supporting evidence below ratio 10 once the
+    detector cap applies (`observed` 1.5 x three detector families 27 capped at 5 = 7.5) and
+    pages at strength 1 (no weight) keep `AUTHENTIC`, contradicted hard or not: A4 counts the
+    cap and adds no block of its own."""
+    signed_capture(run)
+    add(run, kind="observed", family=None, strength=1.5, file=_crop(run, "so.png"), target=target)
+    for family in ("pixel-stats", "edge-map", "jpeg-ghost"):
+        add(run, kind="detector", family=family, strength=3.0,
+            file=_crop(run, f"s-{family}.png"), target=target, origin="subject")  # fmt: skip
+    for host in ("w1.example.org", "w2.example.org", "w3.example.org"):
+        _page(run, host, target, 1.0)
+    assert report(run).verdict == "AUTHENTIC"
+    _contradict_hard(run, target)
+    assert report(run).verdict == "AUTHENTIC"
+
+
+_HYPS = ("H:manipulated", "H:ai_generated", "H:authentic")
+_ORIGINS = ("domain:a.org", "domain:b.net", "domain:c.com", "account:x/someone", "service:open-meteo")
+
+
+@st.composite
+def _extra_items(draw: Any) -> list[dict[str, Any]]:
+    """Items of every kind, direction, origin and strength on the hypotheses and C1 (never a
+    `detector` item on `H:authentic` or a claim, which `check` refuses)."""
+    items: list[dict[str, Any]] = []
+    for _ in range(draw(st.integers(0, 9))):
+        kind = draw(st.sampled_from(["read", "observed", "inferred", "detector", "computed"]))
+        targets = _HYPS[:2] if kind == "detector" else (*_HYPS, "C1")
+        cap = {"read": 10.0, "observed": 3.0, "inferred": 2.0, "detector": 3.0, "computed": 20.0}
+        item: dict[str, Any] = {
+            "target": draw(st.sampled_from(targets)),
+            "direction": draw(st.sampled_from(["supports", "contradicts"])),
+            "kind": kind,
+            "strength": draw(st.sampled_from([1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 10.0, 20.0])
+                             .filter(lambda s, c=cap[kind]: s <= c)),  # fmt: skip
+            "file": f"crops/f{len(items)}.png", "file_sha256": "0" * 64, "cited_schema": None,
+            "origin": "agent", "why": "drawn",
+        }  # fmt: skip
+        if kind == "read":
+            item.update(origin=draw(st.sampled_from(_ORIGINS)), quote=QUOTE,
+                        file=f"pages/p{len(items)}.txt")  # fmt: skip
+        elif kind == "detector":
+            item.update(origin="subject",
+                        family=draw(st.sampled_from(["error-level", "noise-map", "pixel-stats"])))
+        elif kind == "computed":
+            item.update(origin=draw(st.sampled_from(_ORIGINS)), family="test",
+                        cited_schema=TEST_SCHEMA, file=f"out/o{len(items)}.json")  # fmt: skip
+        items.append(item)
+    return items
+
+
+def _synthetic_board(run: RunDir, extra: list[dict[str, Any]]) -> Board:
+    """The signed capture with its claim supported (E1 to E3, `AUTHENTIC`), plus `extra`."""
+    signed_capture(run)
+    base = load_board(run)
+    evidence = list(base.evidence)
+    for item in extra:
+        evidence.append(Evidence.model_validate({"id": f"E{len(evidence) + 1}", **item}))
+    return base.model_copy(update={"evidence": evidence})
+
+
+def _supporting_ratio_from_scores(board: Board, target: str) -> float:
+    """The oracle of I14d, independent of `supporting_ratios`: exp of the supporting groups'
+    contributions in `score_targets` (the detector cap applied there)."""
+    import math
+
+    from irr_common.board_rules import score_targets
+
+    groups = score_targets(board)[target].groups
+    return math.exp(sum(g.contribution for g in groups if g.direction == "supports"))
+
+
+@settings(max_examples=150, deadline=None)
+@given(extra=_extra_items())
+def test_a4_only_withholds_authentic_capture_and_keeps_i14d(
+    tmp_path_factory: pytest.TempPathFactory, extra: list[dict[str, Any]]
+) -> None:
+    """I14d and A4 "scores, the other statuses and the other verdicts are unchanged; the change
+    only withholds AUTHENTIC" (Holds): over random boards of every kind, direction, origin and
+    strength around a signed capture, (1) `AUTHENTIC_CAPTURE` never stands while the supporting
+    groups alone of `H:manipulated` or `H:ai_generated` reach ratio 10 (oracle from the
+    scores, a float margin left); (2) against the same board read without A4
+    (`supporting_ratios` empty), scores and claim statuses are equal, and the integrity and the
+    verdict differ only as `AUTHENTIC_CAPTURE` -> `UNKNOWN` and `AUTHENTIC` -> `UNVERIFIED`."""
+    from irr_common import board_rules
+
+    run = _make_run(tmp_path_factory.mktemp("a4"), "event", None)
+    board = _synthetic_board(run, extra)
+    tags = {"E1": frozenset({C.C2PA_CAPTURE})}
+    found = derive_verdict(board, tags)
+    if found.integrity == "AUTHENTIC_CAPTURE":
+        for target in ("H:manipulated", "H:ai_generated"):
+            assert _supporting_ratio_from_scores(board, target) < 10 * (1 + 1e-9), target
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(board_rules, "supporting_ratios", lambda b: {})
+        old = derive_verdict(board, tags)
+    assert found.scores == old.scores
+    assert found.claims == old.claims
+    if found.integrity != old.integrity:
+        assert (old.integrity, found.integrity) == ("AUTHENTIC_CAPTURE", "UNKNOWN")
+    if found.verdict != old.verdict:
+        assert (old.verdict, found.verdict) == ("AUTHENTIC", "UNVERIFIED")
+        assert found.confidence == "none"
