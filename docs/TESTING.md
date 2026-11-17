@@ -97,7 +97,20 @@ the test, not taken from the board's helpers. A new invariant gets a test there.
 (GitHub Actions sets it): derandomised (a fixed seed per test) and without an example database,
 so a CI run is reproducible from the commit. Locally the `default` profile explores new
 examples on every run and replays saved failures from `.hypothesis/`; `HYPOTHESIS_PROFILE=ci`
-reproduces a CI run. A test sets `max_examples` and `deadline=None` itself.
+reproduces a CI run. A test sets `max_examples` itself. Neither profile has a per-example
+deadline (`deadline=None`): Hypothesis measures wall time, which machine load and the other
+`pytest -n auto` workers stretch, so a deadline failed correct tests.
+
+**Time limits measure CPU time, never wall time.** A test that bounds how long code takes uses
+`time.process_time()` of the process running it (`tests/test_check_inline_deps.py`,
+`tests/test_fixtures.py`), or has a child interpreter report its own (`tests/test_board_demo.py`),
+with the limit set well above the worst value measured inside a full `pytest -n auto` run (CPU
+time grows less under load than wall time, but does grow: file reads charge kernel time to the
+process). A failure then means the code got slower, not the machine busier. Wall-clock
+timeouts remain only as hang guards (a subprocess `timeout=`, the scripts' tool timeouts) and are
+set far above the measured time: the version probes of exiftool, ffmpeg and the browser
+(`metadata.py`, `keyframes.py`, `browser_find.py`, `doctor.py`) wait up to 30 s, since 10 s
+timed out on a loaded Windows machine.
 
 ## Gate predicates in tests
 

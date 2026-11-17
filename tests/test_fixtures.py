@@ -247,9 +247,12 @@ def test_video_is_none_without_ffmpeg(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_generation_is_fast(tmp_path: Path) -> None:
-    start = time.perf_counter()
+    """CPU time of this process (about 0.2 s), not wall time, which machine load stretches;
+    ffmpeg's encoding runs in a child process and is bounded by its own 60 s timeout."""
+    start = time.process_time()
     make_all(tmp_path / "timed")
-    assert time.perf_counter() - start < 5.0
+    elapsed = time.process_time() - start
+    assert elapsed < 5.0, f"{elapsed:.2f} s of CPU time"
 
 
 # CLI

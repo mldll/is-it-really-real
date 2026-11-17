@@ -30,7 +30,7 @@ INSTALL_HINT = (
     f"install Google Chrome or Microsoft Edge, or Playwright's Chromium: "
     f"uvx playwright=={PLAYWRIGHT_VERSION} install chromium"
 )
-VERSION_TIMEOUT_S = 10.0
+VERSION_TIMEOUT_S = 30.0  # waits only on a slow or hung start (as metadata.py, exiftool -ver)
 _VERSION_RE = re.compile(r"\b([0-9]+(?:\.[0-9]+){1,3})\b")
 
 Channel = Literal["chrome", "msedge", "chromium"]

@@ -47,7 +47,7 @@ from pydantic import BaseModel, ConfigDict
 SCHEMA = "irr.doctor/1"
 TOOL = "doctor"
 MIN_PYTHON = (3, 11)
-TOOL_TIMEOUT_S = 10.0
+TOOL_TIMEOUT_S = 30.0  # a version probe: waits only on a slow or hung start (metadata.py)
 TOOL_MAX_OUTPUT_BYTES = 1024 * 1024
 PROBE_TIMEOUT_S = 10.0
 PROBE_MAX_BYTES = 1024 * 1024
