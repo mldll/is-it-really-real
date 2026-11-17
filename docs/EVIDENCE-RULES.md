@@ -641,7 +641,7 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    `irr.firstseen/1` output of the run whose conflict tags are unknown (8.1 step 1, cited or
    not) is a predicate error too: `check` warns `PREDICATE_ERROR` without an evidence ID, naming
    the file, and the note is `predicate error: <file> (a latest irr.firstseen/1 output of the
-   run, not cited): <reason>; ...` (ADR-0025 section 7).
+   run, cited or not): <reason>; ...` (ADR-0025 section 7).
 1. Integrity `CONFLICT` → `UNVERIFIED` with a conflict note.
 2. Integrity `AI_GENERATED` → `AI_GENERATED`.
 3. Integrity `MANIPULATED` → `MANIPULATED`.

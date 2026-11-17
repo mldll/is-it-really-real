@@ -1279,7 +1279,7 @@ def derive_verdict(
             "fixed"
         )
     notes.extend(
-        f"predicate error: {t.file} (a latest irr.firstseen/1 output of the run, not cited): "
+        f"predicate error: {t.file} (a latest irr.firstseen/1 output of the run, cited or not): "
         f"{t.reason}; its conflict tags are unknown, so the verdict is UNVERIFIED until the "
         "error is fixed"
         for t in timeline_errors

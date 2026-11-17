@@ -111,3 +111,12 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
 ## Outcome
 
 ## Follow-ups
+
+- The `evidence-auditor` (AC8) found no attack on the new rules that succeeds against the code;
+  its 70 tests are `tests/adversarial/test_board_m5_05_attacks.py`. Three attacks the rules as
+  written allow are strict `[ARCH]` xfails, filed as B-190 (detector items contradicting a
+  claim the signed capture supports), B-191 (`observed` items on a forensic map against
+  `H:authentic`) and B-192 (a tie for the earliest copy hides an AI statement; a predicate
+  change, out of scope here).
+- Its minor finding is fixed: the step 0 note reads "cited or not" (a broken record may also be
+  cited).
