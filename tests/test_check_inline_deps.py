@@ -258,8 +258,8 @@ def test_import_mapping_is_one_dict() -> None:
     assert check_inline_deps.distribution_for("some_pkg") == "some-pkg"
 
 
-# AC3 and AC4: the real repository passes quickly (M0-07 asked for 2 s of wall time; measured
-# as CPU time since the M5-07 fix, see the docstring).
+# AC3 and AC4: the real repository passes quickly (M0-07 asked for 2 s of wall time; CPU time
+# since B-176, on the maintainer's request to make time limits independent of the machine).
 
 MAX_CPU_S = 10.0
 
@@ -268,8 +268,9 @@ def test_real_repository_passes_quickly(capsys: pytest.CaptureFixture[str]) -> N
     """CPU time of this process, not wall time. Measured on Windows: 0.2-0.3 s warm, 0.9 s cold,
     2.7 s inside a full `pytest -n auto` run (file reads charge kernel time, antivirus included,
     to the process), against 1-11.5 s of wall time. The limit stays well above the worst
-    measured value and still fails on a real slowdown, such as a check that starts a
-    subprocess per script."""
+    measured value and fails when the check's own Python work gets slower (a slower parse or
+    lookup). It does not count child processes or time spent waiting (on a subprocess, a file,
+    the network): the check starts none and makes no network call today."""
     start = time.process_time()
     code = check_inline_deps.main([])
     elapsed = time.process_time() - start

@@ -1,7 +1,7 @@
 """Tests for the board walkthrough demo (task M1-08), by acceptance criterion.
 
-AC1: `scripts/dev/board_demo.py` runs offline in under 10 seconds and reproduces the outputs in
-`docs/BOARD-WALKTHROUGH.md` exactly, ignoring timestamps and run IDs.
+AC1: `scripts/dev/board_demo.py` runs offline in under 10 seconds of CPU time and reproduces
+the outputs in `docs/BOARD-WALKTHROUGH.md` exactly, ignoring timestamps and run IDs.
 AC2: the document ends with the rule questions, each with the current value, the trade-off and
 the maintainer's decision (recorded at the M1 close, when the walkthrough became a durable doc).
 """
