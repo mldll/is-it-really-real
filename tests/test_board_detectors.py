@@ -587,11 +587,8 @@ def test_a_resolver_still_decides_the_origin_of_a_detector_item(run: RunDir) -> 
                   target=M)  # fmt: skip  # M5-05: never a claim without an item rule
     assert isinstance(err, OriginRuleError)
     assert err.violation == "ORIGIN_UNRESOLVED"
-    assert add(
-        run, file="out/r.json", pointer="/result/items/0", origin=None, target=M
-    ).origin == (  # fmt: skip
-        "domain:example.org"
-    )
+    item = add(run, file="out/r.json", pointer="/result/items/0", origin=None, target=M)
+    assert item.origin == "domain:example.org"
 
 
 def test_an_older_board_with_a_forensic_item_for_another_target_gets_detector_target(
