@@ -24,6 +24,8 @@ DATE_RAW_CHARS = 100
 TITLE_CHARS = 300
 MAX_CLAIM_REVIEWS = 5  # ClaimReview objects kept per page (ADR-0026 section 6)
 MAX_REVIEW_IMAGE_URLS = 10  # picture URLs kept per ClaimReview, and lead pictures per page
+# Redirect hops kept per item (M5-06); `irr_common.http` follows at most 5.
+MAX_REDIRECT_HOPS = 10
 CLAIM_REVIEWED_CHARS = 500
 RATING_CHARS = 300
 RATING_VALUE_CHARS = 50
@@ -53,6 +55,18 @@ DateSource = Literal[
 ]
 RequestedAs = Literal["page", "image"]
 PageOriginBasis = Literal["engine", "listed", "same_domain"]
+# ADR-0025 section 6 (B-163): the bases with which a page lends its credits to a picture. With
+# `same_domain` it lends its origin only (a shared host: Wikimedia, github.io, wordpress.com).
+CREDIT_BASES: frozenset[str] = frozenset({"engine", "listed"})
+
+
+def lends_credit(basis: str | None) -> bool:
+    """Whether a page with `page_origin_basis` `basis` may lend its credits (creator, author)
+    to the picture (ADR-0025 section 6): only `engine` or `listed`. False says the page's
+    credits do not name the picture's author, not that the page is unrelated."""
+    return basis in CREDIT_BASES
+
+
 # Fixed messages fetch.py may attach to an item; never text from the page.
 FetchNote = Literal[
     "visible text cut at 1,000,000 characters",
@@ -205,6 +219,12 @@ class FetchItem(BaseModel):
     page's JSON-LD, at most 5 in document order, and `lead_image_urls` the page's `og:image`
     then `twitter:image` URLs, resolved: the pictures the page presents as its own. Both are
     empty for images and for items written before M5-03. They record what the page states.
+
+    `redirects` (M5-06, ADR-0025 section 3) are the URLs the request was redirected to, in
+    order, secrets redacted as in `final_url`: the last is the final URL; empty when the server
+    did not redirect, when nothing was fetched, and for items written before M5-06 (whose
+    checks read the requested and final URL only). A hop says where the server sent the
+    request, not who published what the final URL serves.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -232,6 +252,7 @@ class FetchItem(BaseModel):
     page_origin_basis: PageOriginBasis | None = None
     claim_reviews: Annotated[list[ClaimReview], Field(max_length=MAX_CLAIM_REVIEWS)] = []
     lead_image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)] = []
+    redirects: Annotated[list[str], Field(max_length=MAX_REDIRECT_HOPS)] = []
 
 
 class FetchResult(BaseModel):

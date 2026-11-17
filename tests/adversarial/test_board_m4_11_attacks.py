@@ -46,12 +46,13 @@ from irr_common.board_rules import VerdictReport, derive_verdict
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
 from irr_common.envelope import UntrustedText
-from irr_common.fetch_model import CandidateRef, FetchItem
+from irr_common.fetch_model import CandidateRef, FetchItem, FetchResult
 from irr_common.gates.match import copy_links
 from irr_common.rundir import RunDir
 from irr_common.untrusted import strip_invisible
 
 from tests.conftest import record_fetch, record_fetched_text, write_test_output
+from tests.fixtures.make_fixtures import MediaFixtures
 
 RUN_ID = "20260304T050607Z-0123abcd"
 TEST_SCHEMA = "irr.test/1"
@@ -187,13 +188,6 @@ def test_an_invisible_character_in_the_query_hides_the_echo(run: RunDir, invisib
         ),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-159 (B-089): "
-    "section 4 refuses a quote that contains a whole query value; a quote "
-    "that takes most of the echoed value plus the page's words, or a value the server splits "
-    "on ';' (parse_qsl splits on '&' only), is accepted as the site's words",
-)
 def test_a_quote_around_a_partial_echo_corroborates_meta_ai(
     run: RunDir, url: str, text: str, quote: str
 ) -> None:
@@ -206,6 +200,8 @@ def test_a_quote_around_a_partial_echo_corroborates_meta_ai(
     and does not contain the whole value, so it is accepted; "made by an AI generator" is the
     agent's own words. Likewise a value behind `;` (a separator for many servers) is read as
     part of the previous value (`lang`), so even the whole echo plus page words passes.
+    Closed by M5-06 (ADR-0025 section 3, B-159): a run of 4 words shared with a value, values
+    split on `;` too.
     """
     meta_ai(run, 20.0)
     rel = record_fetched_text(run, url, text)
@@ -234,13 +230,6 @@ def test_a_quote_around_a_partial_echo_corroborates_meta_ai(
         ),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-160 (B-089): "
-    "only the query and fragment of the recorded requested and final URLs "
-    "are checked; a search route in the path, a ';' path parameter, or a query carried only by "
-    "an intermediate redirect (fetch.py records no redirect chain) echoes the agent's words",
-)
 def test_a_search_echo_outside_the_recorded_query_corroborates_meta_ai(
     run: RunDir, requested: str, final: str | None
 ) -> None:
@@ -249,11 +238,19 @@ def test_a_search_echo_outside_the_recorded_query_corroborates_meta_ai(
 
     Attack (medium): many sites route search through the path (`/search/<terms>`, `/tag/<x>`),
     accept `;` path parameters, or redirect a query to a result page without one. The page
-    echoes the agent's words, and the quote is accepted with the site's origin.
+    echoes the agent's words, and the quote is accepted with the site's origin. Closed by M5-06
+    (ADR-0025 section 3, B-160): path segments after a search route, `;` path parameters and
+    every recorded redirect hop (`irr.fetch/1` `redirects`) are read.
     """
     meta_ai(run, 20.0)
     text = f"Search. No results for “{AI_QUOTE}”.\n"
-    rel = record_fetched_text(run, final or requested, text, requested_url=requested)
+    hops = (
+        [f"https://www.news-site.com/search?q={AI_QUOTE.replace(' ', '+')}", final]
+        if final is not None
+        else []
+    )
+    rel = record_fetched_text(run, final or requested, text, requested_url=requested,
+                              redirects=hops)  # fmt: skip
     with pytest.raises(OriginRuleError, match="part of the URL that was requested"):
         add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=10.0)
     assert verdict(run).verdict != "AI_GENERATED"
@@ -300,36 +297,41 @@ def test_a_wayback_capture_spelled_otherwise_is_a_second_origin(run: RunDir, cop
 
 
 @pytest.mark.parametrize(
-    "copy_url",
+    ("copy_url", "origin"),
     [
-        "https://archive.ph/2026.03.02-000000/https://www.a-news.com/2026/03/flood",
-        "https://wayback.archive-it.org/1234/20260302000000/https://www.a-news.com/2026/03/flood",
-        "https://ghostarchive.org/archive/AbCdE",
+        (
+            "https://archive.ph/2026.03.02-000000/https://www.a-news.com/2026/03/flood",
+            "domain:a-news.com",
+        ),
+        (
+            "https://wayback.archive-it.org/1234/20260302000000/https://www.a-news.com/2026/03/flood",
+            "domain:a-news.com",
+        ),
+        ("https://ghostarchive.org/archive/AbCdE", None),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-161 (B-090): "
-    "only Wayback Machine captures count as the archived site; a copy on "
-    "archive.today, Archive-It or Ghostarchive is a second origin for one publisher's page",
-)
-def test_another_web_archive_copy_is_a_second_origin(run: RunDir, copy_url: str) -> None:
+def test_another_web_archive_copy_is_a_second_origin(
+    run: RunDir, copy_url: str, origin: str | None
+) -> None:
     """Section 1 / 8.2 and the reason of B-090 ("the archive recorded the publisher's page, it
-    did not publish it"). Attack (medium): as the M3-09 Wayback attack, with another archive."""
+    did not publish it"). Attack (medium): as the M3-09 Wayback attack, with another archive.
+    Closed by M5-06 (ADR-0025 section 4, B-161): a form that carries the original URL is the
+    archived site; one that hides it gives no origin (`ORIGIN_UNRESOLVED`)."""
     original = "https://www.a-news.com/2026/03/flood"
     add(run, file=record_fetched_text(run, original, PAGE), strength=10.0)
-    add(run, file=record_fetched_text(run, copy_url, "Archived page. " + PAGE), strength=10.0)
+    copy = record_fetched_text(run, copy_url, "Archived page. " + PAGE)
+    if origin is None:
+        with pytest.raises(OriginRuleError) as caught:
+            add(run, file=copy, strength=10.0)
+        assert caught.value.violation == "ORIGIN_UNRESOLVED"
+    else:
+        assert add(run, file=copy, strength=10.0).origin == origin
     assert verdict(run).claims["C1"] != "SUPPORTED"
 
 
 # --- Attacks that succeed: B-091 ------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-162 (B-091): a redirect hub needs two targets in the run; one fetch through a "
-    "site's own open redirect merges that site with any other",
-)
 def test_one_open_redirect_merges_two_independent_sites(run: RunDir) -> None:
     """Section 5 (B-091: "a link shortener, an aggregator or an open redirect" merges nothing)
     and 8.1 step 4 (`AUTHENTIC_CAPTURE` needs `score(H:ai_generated) < T`).
@@ -338,7 +340,8 @@ def test_one_open_redirect_merges_two_independent_sites(run: RunDir) -> None:
     picture is AI-made (ratio 16, verdict `UNVERIFIED`). The agent fetches a-site.com's open
     redirect to b-site.com once (`/out?url=...`): a-site.com redirects to one site only, so
     it is no hub, and the merge {a-site.com, b-site.com} is accepted; support falls to 4 and
-    the verdict becomes `AUTHENTIC`.
+    the verdict becomes `AUTHENTIC`. Closed by M5-06 (ADR-0025 section 5, B-162): the request
+    names the target, so the merge is refused.
     """
     write_test_output(run, "intake/intake.json", {"tags": ["C2PA_CAPTURE"]}, schema=SUBJECT_SCHEMA)
     add(run, target="H:authentic", kind="computed", file="intake/intake.json", quote=None,
@@ -352,7 +355,8 @@ def test_one_open_redirect_merges_two_independent_sites(run: RunDir) -> None:
     redirect = "https://a-site.com/out?url=https://b-site.com/ai"
     _, hop = record_fetch(run, "https://b-site.com/ai", "redirected\n", rel="pages/r.txt",
                           requested_url=redirect)  # fmt: skip
-    merge(run, "domain:a-site.com", "domain:b-site.com", hop, "/result/items/0")
+    with pytest.raises(MergeSourceError, match="open redirect"):
+        merge(run, "domain:a-site.com", "domain:b-site.com", hop, "/result/items/0")
     assert verdict(run).verdict != "AUTHENTIC"
 
 
@@ -376,6 +380,44 @@ def fetch_item(**fields: Any) -> FetchItem:
     return FetchItem.model_validate(values)
 
 
+def credited_earliest(
+    tmp_path: Path, media: MediaFixtures, page_url: str, picture_url: str, *, listed: bool
+) -> tuple[RunDir, dict[str, Any]]:
+    """The imported pairing (a page crediting a photographer; the subject's copy) through
+    `fetch.page_origin_bases`, `match.py` and `firstseen.py`; returns the firstseen record."""
+    from irr_common.gates.firstseen import installed_rules_sha256
+
+    from tests.adversarial.test_board_m3_04_attacks import (
+        CREDIT_A,
+        FakeArchive,
+        body_digest,
+        image_item,
+        make_run,
+        page_item,
+        ref,
+        run_firstseen,
+        run_match,
+    )
+
+    run = make_run(tmp_path, media.camera)
+    page = page_item(ref(1), page_url, attributions=[CREDIT_A],
+                     image_urls=[picture_url if listed else OTHER_PICTURE])  # fmt: skip
+    picture = image_item(run, media.camera, "flood.jpg", ref(1), url=picture_url,
+                         found_on=page_url, basis=None)  # fmt: skip
+    requests = [fetch.Request(url=i.requested_url, candidate=ref(1), engine=False)
+                for i in (page, picture)]  # fmt: skip
+    items = fetch.page_origin_bases([page, picture], requests)
+    result = FetchResult(items=items, rules_sha256=installed_rules_sha256(), user_agent="t")
+    write_test_output(run, "pages/fetch-1.json", result.model_dump(mode="json"), inputs=[],
+                      schema="irr.fetch/1")  # fmt: skip
+    record = run_match(run, "pages/fetch-1.json")
+    archive = FakeArchive(captures={
+        picture_url: [("20200101000000", "200", body_digest(run, "flood.jpg"))],
+    })  # fmt: skip
+    _, doc = run_firstseen(run, record, archive)
+    return run, doc
+
+
 @pytest.mark.parametrize(
     ("page_url", "picture_url"),
     [
@@ -394,15 +436,8 @@ def fetch_item(**fields: Any) -> FetchItem:
         ),
     ],
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-163 (B-096): the `same_domain` basis lets an imported page on a shared host "
-    "(Wikimedia, github.io, wordpress.com) lend its origin and its credits to an unrelated "
-    "picture on the same registrable domain, so firstseen reads the page's author as the "
-    "picture's and ORIGIN_TRACED follows",
-)
 def test_an_unrelated_page_on_a_shared_host_lends_its_credit(
-    page_url: str, picture_url: str
+    tmp_path: Path, media: MediaFixtures, page_url: str, picture_url: str
 ) -> None:
     """Section 5 / section 7 `ORIGIN_TRACED` (B-096: a page lends its origin and credits only
     when it "may stand for the picture"; ADR-0023 section 2.1: "a page cannot lend its domain
@@ -412,17 +447,25 @@ def test_an_unrelated_page_on_a_shared_host_lends_its_credit(
     photographer (another file on Wikimedia Commons, Alice's github.io site, Alice's
     wordpress.com blog) with the subject's copy hosted on the same registrable domain (Bob's
     upload). The page does not list the picture, and no engine paired them, but the picture
-    gets the basis `same_domain`, so `firstseen.py` reads the page's author as the earliest
-    copy's credit and `ORIGIN_TRACED` is satisfied.
+    gets the basis `same_domain`, so `firstseen.py` read the page's author as the earliest
+    copy's credit and `ORIGIN_TRACED` was satisfied. Closed by M5-06 (ADR-0025 section 6,
+    B-163): the basis stays `same_domain` (the page still lends its origin), but no credit is
+    stored and no `ORIGIN_TRACED` follows. The same pairing with the picture listed on the page
+    keeps both (control).
     """
-    page = fetch_item(requested_url=page_url, kind="page", content_type="text/html",
-                      requested_as="page",
-                      image_urls=[OTHER_PICTURE])  # fmt: skip
-    picture = fetch_item(requested_url=picture_url, found_on=page_url)
-    requests = [fetch.Request(url=i.requested_url, candidate=K1, engine=False)
-                for i in (page, picture)]  # fmt: skip
-    out = fetch.page_origin_bases([page, picture], requests)
-    assert out[1].page_origin_basis is None
+    from tests.test_gates_firstseen import tags_at
+
+    run, doc = credited_earliest(tmp_path / "a", media, page_url, picture_url, listed=False)
+    earliest = doc["result"]["earliest"]
+    assert earliest["page_origin_basis"] == "same_domain"
+    assert earliest["attributions"] == []
+    assert GateTag.ORIGIN_TRACED not in tags_at(run, doc["result"], "/result/earliest")
+
+    run, doc = credited_earliest(tmp_path / "b", media, page_url, picture_url, listed=True)
+    earliest = doc["result"]["earliest"]
+    assert earliest["page_origin_basis"] == "listed"
+    assert [s["excerpt"]["text"] for s in earliest["attributions"]] == ["Alice Photographer"]
+    assert GateTag.ORIGIN_TRACED in tags_at(run, doc["result"], "/result/earliest")
 
 
 # --- Attacks that fail (the rules hold) ------------------------------------------------------

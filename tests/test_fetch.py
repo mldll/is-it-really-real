@@ -177,6 +177,36 @@ def test_a_page_is_stored_with_its_text_and_final_url(run: RunDir, tmp_path: Pat
     assert len(item.sha1_base32) == 32
 
 
+def test_every_redirect_hop_is_recorded_and_replayed(run: RunDir, tmp_path: Path) -> None:
+    """M5-06 AC3 (ADR-0025 section 3): a two-hop redirect writes `redirects` in order, secrets
+    redacted as in `final_url`; the recorded response replays offline with the same chain."""
+    start = "https://sho.rt/Ab3?key=SECRET123"
+    hop = "https://news.example.org/search?q=flood+photo"
+    final = "https://news.example.org/results/77"
+    site = Site(
+        {
+            start: httpx.Response(302, headers={"location": hop}),
+            hop: httpx.Response(301, headers={"location": "/results/77"}),
+            final: html("<p>No results.</p>"),
+        }
+    )
+    record_dir = tmp_path / "recorded"
+    result, _ = do_fetch(run, site.client(tmp_path, record_dir=record_dir), [start])
+    (item,) = result.items
+    assert item.redirects == [hop, final]
+    assert item.final_url == final
+    assert item.requested_url == "https://sho.rt/Ab3?key=REDACTED"
+    offline = HttpClient(tmp_path / "other-cache", offline=True, fixtures_dir=record_dir)
+    replayed, _ = do_fetch(run, offline, [start], out="pages/fetch-replayed.json")
+    assert replayed.items[0].redirects == [hop, final]
+
+
+def test_an_item_without_a_redirect_records_none(run: RunDir, tmp_path: Path) -> None:
+    site = Site({"https://news.example.org/a": html("<p>Flood.</p>")})
+    result, _ = do_fetch(run, site.client(tmp_path), ["https://news.example.org/a"])
+    assert result.items[0].redirects == []
+
+
 # --- AC2: hidden content ----------------------------------------------------------------------
 
 

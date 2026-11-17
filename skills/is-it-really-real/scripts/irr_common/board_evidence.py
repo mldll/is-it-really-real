@@ -68,7 +68,7 @@ from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
 from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
-from irr_common.origin import domain_origin, normalize_origin
+from irr_common.origin import domain_origin, normalize_origin, url_names_domain
 from irr_common.outputs import (
     BOARD_SCHEMA_PREFIXES,
     FETCH_SCHEMA,
@@ -646,8 +646,9 @@ def required_origin(
 
     First the `read` rule: a `read` item cites a fetched `.txt` (`outputs.fetched_file`) or a
     recorded `.json` output of this run whose schema `board_gates.read_citable` allows, else
-    `READ_NOT_FETCHED`; a `quote` that echoes the fetch item's requested or final URL
-    (`textnorm.quote_echoes_url`, B-089) is `READ_NOT_FETCHED` too. Then, in this order: `agent`
+    `READ_NOT_FETCHED`; a `quote` that echoes the fetch item's requested URL, a redirect hop or
+    its final URL (`textnorm.quote_echoes_url`, B-089, ADR-0025 section 3) is `READ_NOT_FETCHED`
+    too. Then, in this order: `agent`
     for `observed` and `inferred` items, whatever they cite (B-088, ADR-0023 section 1.1); a
     schema's declared origin; a schema's origin resolver, applied to the object at `pointer` of a
     recorded output of this run (an unrecorded envelope, or a pointer it does not resolve, is
@@ -677,8 +678,10 @@ def required_origin(
         if (
             fetched is not None
             and quote is not None
-            and quote_echoes_url(quote, (*fetched.requested_urls, fetched.final_url))
-        ):  # B-089: the requester's own words echoed by the page (ADR-0023 section 1.2)
+            and quote_echoes_url(
+                quote, (*fetched.requested_urls, *fetched.redirects, fetched.final_url)
+            )
+        ):  # B-089, B-159, B-160: the requester's words echoed (ADR-0025 section 3)
             raise OriginRuleError(
                 f"read evidence cannot quote {canonical}: the quote is part of the URL that was "
                 "requested",
@@ -847,7 +850,9 @@ def check_merge_source(
 ) -> None:
     """ADR-0015 section 5: a merge of `into` and `from_` cites, by file and pointer, one object of
     a recorded output of this run whose registered merge links (`board_gates.merge_links`)
-    include the pair; `subject` and `agent` are never merged. Raises MergeSourceError otherwise.
+    include the pair; `subject` and `agent` are never merged; a fetch redirect links nothing when
+    its request named its target (`open_redirect`, B-162) or its requested domain is a redirect
+    hub (B-091). Raises MergeSourceError otherwise.
     A link shows that two origins serve one copy, not that they agree on anything else."""
     for key in (into, from_):
         if key in ("subject", "agent"):
@@ -871,7 +876,44 @@ def check_merge_source(
             "is on the other",
         )
     if schema == FETCH_SCHEMA:
+        _check_not_an_open_redirect(document, pointer)
         _check_not_a_hub(run, document, pointer)
+
+
+def open_redirect(item: Mapping[str, object]) -> str | None:
+    """The requested domain (without `domain:`) when the fetch `item` is an open redirect
+    (ADR-0025 section 5, B-162): its requested URL, or a redirect hop before the final URL,
+    names the final URL's registrable domain in its path, query or fragment
+    (`origin.url_names_domain`), so the requested site forwarded to an address the request
+    named. None otherwise, also for items without a final URL. A domain move
+    (`old.com/story` to `new.com/story`) names no target and is no open redirect."""
+    final = item.get("final_url")
+    target = domain_origin(final)
+    requested = domain_origin(item.get("requested_url"))
+    if not isinstance(final, str) or target is None or requested is None:
+        return None
+    hops = item.get("redirects")
+    earlier = [item.get("requested_url")]
+    if isinstance(hops, list):
+        earlier.extend(hop for hop in hops if hop != final)
+    domain = target.removeprefix("domain:")
+    if any(isinstance(url, str) and url_names_domain(url, domain) for url in earlier):
+        return requested.removeprefix("domain:")
+    return None
+
+
+def _check_not_an_open_redirect(document: Mapping[str, object], pointer: str) -> None:
+    """B-162: a fetch redirect whose request named its target links nothing. Raises
+    MergeSourceError."""
+    item = resolve_pointer(document, pointer)
+    requested = open_redirect(item) if isinstance(item, Mapping) else None
+    if requested is not None:
+        raise MergeSourceError(
+            f"{requested} forwarded to an address its request named (an open redirect); "
+            "redirects of that kind merge nothing (ADR-0025 section 5)",
+            hint="the requested site did not serve the target's page, it passed on an address "
+            "the request gave it; keep the two origins apart",
+        )
 
 
 def _check_not_a_hub(run: RunDir, document: Mapping[str, object], pointer: str) -> None:

@@ -798,3 +798,147 @@ def test_predicates_still_run_on_an_untraced_envelope(run: RunDir) -> None:
     found = codes(run)
     assert found["UNTRACED_ENVELOPE"] == ["E1", "E2"]
     assert found["PREDICATE_ERROR"] == ["E2"]
+
+
+# --- M5-06 (ADR-0025 sections 3-5): echoes over every hop, other archives, open redirects ------
+
+
+def test_a_quote_echoing_an_intermediate_hop_is_refused(run: RunDir) -> None:
+    """AC2/AC3: a shortener redirects through a search URL to a results page; the hop is in
+    `redirects` and its query is read."""
+    hop = "https://news.example.org/search?q=" + ECHO.replace(" ", "+")
+    rel, _ = record_fetch(run, "https://news.example.org/results/77", f"Results: {ECHO}.\n",
+                          requested_url="https://sho.rt/Ab3",
+                          redirects=[hop, "https://news.example.org/results/77"])  # fmt: skip
+    message = refused(run, "READ_NOT_FETCHED", file=rel, quote=ECHO)
+    assert "part of the URL that was requested" in message
+
+
+def test_a_record_without_redirects_reads_the_requested_and_final_url(run: RunDir) -> None:
+    """AC3: an `irr.fetch/1` item written before M5-06 has no `redirects`; it validates and its
+    requested and final URL are read as before."""
+    from irr_common.fetch_model import FetchItem
+
+    rel, fetch = record_fetch(run, "https://news.example.org/results/77", f"Results: {ECHO}.\n",
+                              requested_url="https://sho.rt/Ab3")  # fmt: skip
+    document = json.loads((run.path / fetch).read_text(encoding="utf-8"))
+    item = document["result"]["items"][0]
+    assert item["redirects"] == []
+    del item["redirects"]
+    assert FetchItem.model_validate(item).redirects == []
+    assert add(run, file=rel, quote=ECHO).origin == "domain:example.org"
+
+
+@pytest.mark.parametrize(
+    ("url", "origin"),
+    [
+        ("https://archive.ph/2026.03.02-000000/https://www.a-news.com/x", "domain:a-news.com"),
+        ("https://archive.is/20260302000000/https://a-news.com/x", "domain:a-news.com"),
+        ("https://archive.li/2026/http://a-news.com/x?id=1", "domain:a-news.com"),
+        ("https://archive.today/20260302/a-news.com/x", "domain:a-news.com"),
+        ("https://archive.vn/o/AbCdE/https://www.a-news.com/x", "domain:a-news.com"),
+        ("https://ARCHIVE.MD./2026.03.02-000000/https://a-news.com/x", "domain:a-news.com"),
+        ("https://archive.fo/o/x1Y2/https://a-news.com/x", "domain:a-news.com"),
+        (
+            "https://wayback.archive-it.org/1234/20260302000000/https://www.a-news.com/x",
+            "domain:a-news.com",
+        ),
+        (
+            "https://archive.ph/2026/https://web.archive.org/web/2020/https://a-news.com/x",
+            "domain:a-news.com",
+        ),  # a capture of a capture is unwrapped across archives
+        # forms that hide the original URL, and other paths of the listed archives: no origin
+        ("https://ghostarchive.org/archive/AbCdE", None),
+        ("https://ghostarchive.org/varchive/AbCdE", None),
+        ("https://archive.ph/AbCdE", None),
+        ("https://www.archive.ph/AbCdE", None),
+        ("https://archive.ph/", None),
+        ("https://archive.ph/newest/https://a-news.com/x", None),
+        ("https://wayback.archive-it.org/1234/*/https://a-news.com/x", None),
+        # Wayback unchanged; Archive-It's own site is its own
+        ("https://web.archive.org/web/2026/https://a-news.com/x", "domain:a-news.com"),
+        ("https://web.archive.org/save/https://a-news.com/x", "domain:archive.org"),
+        ("https://archive-it.org/collections/1234", "domain:archive-it.org"),
+    ],
+)
+def test_other_web_archives_are_the_archived_site(url: str, origin: str | None) -> None:
+    """AC4, B-161 (ADR-0025 section 4): the closed list of archive URL forms."""
+    from irr_common.origin import domain_origin
+
+    assert domain_origin(url) == origin
+
+
+def test_a_copy_behind_a_hidden_archive_url_is_origin_unresolved(run: RunDir) -> None:
+    """AC4: a page kept only behind a short link cannot be cited."""
+    rel = record_fetched_text(run, "https://archive.ph/AbCdE", PAGE)
+    refused(run, "ORIGIN_UNRESOLVED", file=rel)
+
+
+def test_a_domain_move_still_merges(run: RunDir) -> None:
+    """AC5: `old.com/story` redirected to `new.com/story` names no target: a merge link."""
+    _, fetch = record_fetch(run, "https://new-site.com/2026/story", PAGE, rel="pages/m.txt",
+                            requested_url="https://old-site.com/2026/story?utm_source=x",
+                            redirects=["https://www.old-site.com/2026/story",
+                                       "https://new-site.com/2026/story"])  # fmt: skip
+    merge(run, "domain:old-site.com", "domain:new-site.com", fetch, "/result/items/0")
+    assert "MERGE_UNSUPPORTED" not in codes(run)
+
+
+@pytest.mark.parametrize(
+    ("requested", "redirects"),
+    [
+        ("https://a-site.com/out?url=https://b-site.com/ai", []),
+        ("https://a-site.com/out?url=https%3A%2F%2Fwww.b-site.com%2Fai", []),
+        ("https://a-site.com/out?url=https%253A%252F%252Fb-site.com%252Fai", []),  # twice
+        ("https://a-site.com/out?to=B-SITE.COM", []),
+        ("https://a-site.com/out?x=1;to=b-site.com:443/ai", []),
+        ("https://a-site.com/go#b-site.com/ai", []),
+        ("https://a-site.com/r/https://b-site.com/ai", []),
+        ("https://a-site.com/r/b-site.com", []),
+        ("https://a-site.com/x?u=https://web.archive.org/web/2026/https://b-site.com/ai", []),
+        # named only by an earlier hop
+        (
+            "https://a-site.com/r/77",
+            ["https://a-site.com/out?u=b-site.com", "https://b-site.com/ai"],
+        ),
+    ],
+)
+def test_an_open_redirect_merges_nothing(run: RunDir, requested: str, redirects: list[str]) -> None:
+    """AC5, B-162 (ADR-0025 section 5): the request (or an earlier hop) names the target's
+    registrable domain; refused at merge time and reported by `check`."""
+    final = (redirects or ["https://b-site.com/ai"])[-1]
+    if "web.archive.org" in requested:
+        final = "https://web.archive.org/web/2026/https://b-site.com/ai"
+    _, fetch = record_fetch(run, final, PAGE, rel="pages/o.txt", requested_url=requested,
+                            redirects=redirects)  # fmt: skip
+    with pytest.raises(MergeSourceError, match="open redirect") as caught:
+        merge(run, "domain:a-site.com", "domain:b-site.com", fetch, "/result/items/0")
+    assert caught.value.message.startswith(
+        "a-site.com forwarded to an address its request named (an open redirect); redirects "
+        "of that kind merge nothing (ADR-0025 section 5)"
+    )
+    # a board stored before M5-06 holds the merge; check reports it
+    data = (run.path / fetch).read_bytes()
+    stored = OriginMerge.model_validate(
+        {"into": "domain:a-site.com", "from": "domain:b-site.com", "file": fetch,
+         "file_sha256": hashlib.sha256(data).hexdigest(), "pointer": "/result/items/0",
+         "why": "one serves the other's page"}
+    )  # fmt: skip
+    board = load_board(run)
+    save_board(run, board.model_copy(update={"merges": [stored]}), expected_revision=board.revision)
+    assert codes(run).get("MERGE_UNSUPPORTED") == [None]
+
+
+@pytest.mark.parametrize(
+    "requested",
+    [
+        "https://a-site.com/out?url=https://notb-site.com/ai",  # another domain's label
+        "https://a-site.com/news/b-site.com-launches",  # '-' does not bound a host label
+        "https://a-site.com/r/77?ref=b-site",
+    ],
+)
+def test_a_request_not_naming_the_target_still_links(run: RunDir, requested: str) -> None:
+    _, fetch = record_fetch(run, "https://b-site.com/ai", PAGE, rel="pages/n.txt",
+                            requested_url=requested)  # fmt: skip
+    merge(run, "domain:a-site.com", "domain:b-site.com", fetch, "/result/items/0")
+    assert "MERGE_UNSUPPORTED" not in codes(run)

@@ -298,6 +298,7 @@ class FetchedFileRef(BaseModel):
     pointer: str
     final_url: str
     requested_urls: tuple[str, ...] = ()  # of every item listing the file (B-089)
+    redirects: tuple[str, ...] = ()  # every redirect hop of those items (M5-06), sorted
 
 
 def recorded_fetch_results(run: "RunDir") -> list[tuple[OutputRecord, "FetchResult"]]:
@@ -349,6 +350,7 @@ def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None
                             pointer=f"/result/items/{index}",
                             final_url=item.final_url,
                             requested_urls=(item.requested_url,),
+                            redirects=tuple(item.redirects),
                         )
                     )
     if len({m.final_url for m in matches}) > 1:
@@ -360,7 +362,8 @@ def fetched_file(run: "RunDir", path: str, sha256: str) -> FetchedFileRef | None
     if not matches:
         return None
     requested = tuple(sorted({m.requested_urls[0] for m in matches}))
-    return matches[0].model_copy(update={"requested_urls": requested})
+    hops = tuple(sorted({hop for m in matches for hop in m.redirects}))
+    return matches[0].model_copy(update={"requested_urls": requested, "redirects": hops})
 
 
 MATCH_SCHEMA = "irr.match/1"

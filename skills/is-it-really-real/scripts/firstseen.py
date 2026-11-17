@@ -43,7 +43,7 @@ import irr_common
 from irr_common import envelope
 from irr_common.cli import BadInputError, ExitCode, add_run_arguments, print_summary, run_main
 from irr_common.envelope import Envelope, InputRef, read_envelope
-from irr_common.fetch_model import FetchItem, FetchResult, PageDate, Statement
+from irr_common.fetch_model import FetchItem, FetchResult, PageDate, Statement, lends_credit
 from irr_common.firstseen_model import (
     MAX_TIMELINE_CANDIDATES,
     ArchiveStatus,
@@ -261,9 +261,10 @@ def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
         archive_status=status,
         page_first_archived_at=archive.page(c.page_url),
         declared_published_at=declared_published(joined.page),
-        # B-096: the page's credits only when the page may stand for the picture
+        # B-096, B-163: the page's credits only with an engine pairing or a listed picture
         attributions=_statements(
-            page.attributions if page and c.page_origin_basis else [], joined.image.attributions
+            page.attributions if page and lends_credit(c.page_origin_basis) else [],
+            joined.image.attributions,
         ),
         ai_statements=_statements(page.ai_statements if page else [], joined.image.ai_statements),
         page_origin_basis=c.page_origin_basis if page else None,

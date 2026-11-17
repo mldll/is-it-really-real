@@ -88,6 +88,59 @@ The public suffix list's private section (ADR-0025 section 6, not taken); headli
 
 ## Decisions
 
+- **`redirects` holds the URLs redirected to, in order, and the last one is the final URL.**
+  It is empty when the server did not redirect. The hops are redacted (`http.redact_url`) and
+  encoded like `final_url` (`fetch.safe_url`). An overlong hop is written as `(URL too long)`,
+  just as an overlong requested URL is. At most 10 hops per item (`MAX_REDIRECT_HOPS`; the
+  client follows 5). Cache and recorded entries (`irr.http-entry/1`) now store the chain as
+  well (an additive field), so a replayed response keeps its hops. Older entries replay
+  without hops.
+- **After a search-route segment, the rest of the path is read as one part.** Each segment is
+  not read on its own, because otherwise `/search/made/by/an/ai` would split the agent's
+  words into runs shorter than 4. The route name is the segment before any `;` parameter, so
+  `/buscar;q=1/<words>` counts.
+- **Both B-089 tests now apply to every listed part.** These tests are "the quote is inside a
+  part" and "the quote contains a part of 8 or more letters". The listed parts are query
+  values split on `&` and `;`, the fragment, `;` path parameters and the rest of the path
+  after a search route. Until now the tests applied only to query values and the fragment.
+- **Words.** `text_words` removes invisible characters before splitting into words, on the
+  quote as well as on the URL part. Invisible characters are already stripped from page text,
+  so a quote has none to keep.
+- **"Names the target" adds `:`, `@` and `\` to the boundaries in the spec.** The spec lists
+  `.`, `/`, `?`, `#`, `=`, `&`, `;` and the ends of the string. Without the extra three,
+  `?u=b-site.com:443/ai` and `?u=user@b-site.com` would not match. Percent-decoding repeats
+  until the text stops changing (at most 4 times), so a target that is percent-encoded twice
+  is still found. The haystack is NFKC-normalised and casefolded. The Unicode form of an IDN
+  target is checked too. The target is the final URL's `domain_origin`, so a Wayback capture
+  of the target is named by the target's own domain. Only the hops before the final URL are
+  read; the final URL itself is not.
+- **Archive hosts.** Every host under an archive.today domain counts (by its last two labels),
+  so `www.archive.ph/<id>` cannot pass as a plain site. On Archive-It only
+  `wayback.archive-it.org` counts. Every `ghostarchive.org` URL gives no origin, its
+  `/varchive/` video pages included. A listed non-Wayback archive URL that matches none of the
+  forms in ADR-0025 also gives no origin (`hides_archived_url`). Captures of captures are
+  unwrapped across archives. `/newest/<URL>` and `/oldest/<URL>` on archive.today are not in
+  the closed list, so they give no origin.
+- **`archived_url` now returns the inner URL with `https://` added when the scheme is
+  missing.** Only `domain_origin` calls it, so origins are unchanged.
+- **Credits** are decided by one shared predicate, `fetch_model.lends_credit` (`CREDIT_BASES`:
+  `engine`, `listed`), used by both `firstseen.py` and the `ORIGIN_TRACED` predicate.
+- **Changes to the xfail tests.** Two of them were rewritten as AC1 asks. The B-163 test now
+  runs `fetch.page_origin_bases`, `match.py` and `firstseen.py`, and asserts no credit and no
+  `ORIGIN_TRACED`, with a listed control. The intermediate-hop case now records its hop in
+  `redirects`. Two other tests now assert the refusal that ADR-0025 decided, in the way M4-10
+  handled its xfails. In the archive test, the Ghostarchive copy is `ORIGIN_UNRESOLVED`
+  (`pytest.raises`). In the open-redirect test, the merge raises `MergeSourceError`. Both
+  tests still assert the verdict.
+- **Archive documentation.** It could not be read on the day. The proxy refused `archive.ph`,
+  and `support.archive-it.org` and `ghostarchive.org` did not resolve, through both the shell
+  and the fetch tool. `DATA-SOURCES.md` therefore lists the forms ADR-0025 decided and marks
+  them as not yet checked (see Follow-ups).
+
 ## Outcome
 
 ## Follow-ups
+
+- [MAINTAINER] Check the archive URL forms against each archive's own documentation from a
+  local machine (`archive.ph/faq`, Archive-It's Wayback URL help, Ghostarchive), add the links
+  to `docs/DATA-SOURCES.md`, and open a fix if a form differs. Candidate for the M5-07 runbook.

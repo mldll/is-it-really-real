@@ -294,3 +294,100 @@ def test_other_no_characters_are_kept(kept: str) -> None:
 )
 def test_the_quote_minimum_counts_letters_and_digits(quote: str, letters: int) -> None:
     assert quote_letters(quote) == letters
+
+
+# --- quote_echoes_url: the search-echo rule (M5-06, ADR-0025 section 3) -----------------------
+
+ECHO_WORDS = "this picture was made by an AI generator"
+PLUS = ECHO_WORDS.replace(" ", "+")
+
+
+def echoes(quote: str, *urls: str) -> bool:
+    from irr_common.textnorm import quote_echoes_url
+
+    return quote_echoes_url(quote, urls)
+
+
+@pytest.mark.parametrize(
+    ("url", "quote"),
+    [
+        # B-089, kept: a quote inside a URL part, whatever its length
+        ("https://n.example/search?q=AI+generated+image", "AI generated image"),
+        # B-089, kept: a quote containing a part of 8 or more letters
+        ("https://n.example/x?q=floodgenerator2026", "Results for floodgenerator2026 here"),
+        # a run of 4 words shared with a query value, the page's words around it
+        (f"https://n.example/search?q={PLUS}", "was made by an AI generator in our archive"),
+        (f"https://n.example/search?q={PLUS}", "nothing found: made by an AI, sorry"),
+        # values split on ';' as well as '&'
+        (f"https://n.example/search?lang=en;q={PLUS}", f"{ECHO_WORDS} in our archive"),
+        # the fragment
+        (f"https://n.example/page#{ECHO_WORDS}", "the picture was made by an AI tool"),
+        # a ';' parameter of a path segment
+        (f"https://n.example/search;q={PLUS}", ECHO_WORDS),
+        (f"https://n.example/p;x=1;words={PLUS}/more", "was made by an AI"),
+        # path segments after a search-like route segment, case-insensitive
+        (
+            "https://n.example/search/this%20picture%20was%20made%20by%20an%20AI%20generator",
+            ECHO_WORDS,
+        ),
+        ("https://n.example/SEARCH/this-picture-was-made/page/2", "this picture was made by"),
+        ("https://n.example/tag/made_by_an_ai_generator", "fully made by an AI generator"),
+        ("https://n.example/de/suche/bild/von/einer/ki/gemacht", "das bild von einer ki"),
+        ("https://n.example/buscar;q=1/imagen-hecha-por-una-ia", "la imagen hecha por una ia"),
+        # '+', '%20', '_' and '-' separate words
+        ("https://n.example/s?q=made%20by_an-AI+generator", "made by an AI generator"),
+    ],
+)
+def test_a_quote_echoing_a_listed_url_part_is_refused(url: str, quote: str) -> None:
+    """AC2: the B-089 tests stay, and a shared run of 4 or more words with any listed part
+    (ADR-0025 section 3) also marks the quote as the requester's words."""
+    assert echoes(quote, url)
+
+
+@pytest.mark.parametrize(
+    ("url", "quote"),
+    [
+        # only 3 consecutive words shared with a part longer than the quote
+        (f"https://n.example/search?q={PLUS}", "a picture was made in March by the agency"),
+        # a headline slug outside a search route (the stated gap of ADR-0025 section 3)
+        ("https://n.example/2024/10/this-picture-was-made-by-an-ai-generator", ECHO_WORDS),
+        # a route word that is not a whole segment, or not in the closed list
+        ("https://n.example/searching/this-picture-was-made-by-an-ai", ECHO_WORDS),
+        ("https://n.example/news/this-picture-was-made-by-an-ai", ECHO_WORDS),
+        # the segments before the route segment are not read
+        ("https://n.example/this-picture-was-made-by/search/flood", "this picture was made by"),
+        # a short value (`lang=en`) is no echo
+        ("https://n.example/story?lang=en&page=2", "residents said it rained in en"),
+    ],
+)
+def test_a_quote_not_echoing_a_listed_part_is_accepted(url: str, quote: str) -> None:
+    assert not echoes(quote, url)
+
+
+def test_the_search_routes_are_a_closed_list() -> None:
+    from irr_common.textnorm import SEARCH_ROUTE_SEGMENTS
+
+    expected = {"search", "s", "find", "q", "query", "results", "tag", "tags", "buscar",
+                "busca", "recherche", "suche", "cerca", "ricerca", "szukaj", "zoeken", "poisk",
+                "poshuk", "sok", "haku"}  # fmt: skip
+    assert expected == SEARCH_ROUTE_SEGMENTS
+
+
+def test_every_url_passed_is_read_an_intermediate_hop_too() -> None:
+    """AC2/AC3: the requested URL, each hop and the final URL are all read."""
+    hop = f"https://n.example/search?q={PLUS}"
+    assert echoes(ECHO_WORDS, "https://sho.rt/Ab3", hop, "https://n.example/results/77")
+    assert not echoes(ECHO_WORDS, "https://sho.rt/Ab3", "https://n.example/results/77")
+
+
+def test_words_are_runs_of_letters_and_digits_after_normalisation() -> None:
+    """AC2: a word is a maximal run of L* and Nd characters after normalisation; invisible
+    characters inside a URL word do not split it (they are removed first)."""
+    from irr_common.textnorm import text_words
+
+    assert text_words("Made-by_an+AI%20 gen​erator, 2026!") == (
+        "made", "by", "an", "ai", "20", "generator", "2026",
+    )  # fmt: skip
+    assert echoes(
+        "photo made by an ai generator", "https://n.example/s?q=\uff2d\uff21\uff24\uff25+by+an+AI"
+    )

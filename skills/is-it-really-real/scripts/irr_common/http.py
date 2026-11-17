@@ -61,9 +61,11 @@ _ENTRY_FORMAT: Literal["irr.http-entry/1"] = "irr.http-entry/1"
 class HttpResponse:
     """A response as scripts see it, live or replayed.
 
-    `url` is the final URL after redirects with secrets redacted; `headers` keeps only a
-    lower-cased subset (KEPT_HEADERS). A response says what a server returned at
-    `recorded_at`-time; it does not say the content is true or still online.
+    `url` is the final URL after redirects with secrets redacted; `redirects` are the URLs the
+    request was redirected to, in order and redacted (the last is `url`; empty without a
+    redirect, and for cache entries written before M5-06); `headers` keeps only a lower-cased
+    subset (KEPT_HEADERS). A response says what a server returned at `recorded_at`-time; it
+    does not say the content is true or still online.
     """
 
     url: str
@@ -72,6 +74,7 @@ class HttpResponse:
     content: bytes
     from_cache: bool
     sha256: str
+    redirects: tuple[str, ...] = ()
 
 
 class OfflineMissError(UnavailableError):
@@ -178,6 +181,7 @@ class _Entry(BaseModel):
     bytes: int
     sha256: str
     recorded_at: AwareDatetime
+    redirects: list[str] = []  # M5-06; entries written before have none
 
 
 def redact_url(url: str) -> str:
@@ -496,9 +500,10 @@ class HttpClient:
             failure: str | None = None
             try:
                 self._check_deadline(deadline, method, url)
-                status, final_url, resp_headers, content = self._send(
+                status, hops, resp_headers, content = self._send(
                     method, url, body, headers, deadline
                 )
+                final_url = hops[-1] if hops else url
             except httpx.HTTPError as err:
                 if isinstance(err, httpx.TransportError) and attempt < self.max_retries:
                     self._sleep(float(2**attempt))
@@ -550,6 +555,7 @@ class HttpClient:
                 bytes=len(content),
                 sha256=sha256_bytes(content),
                 recorded_at=envelope.utc_now(),
+                redirects=[redact_url(hop) for hop in hops],
             )
             return entry, content
 
@@ -569,14 +575,17 @@ class HttpClient:
 
     def _send(
         self, method: str, url: str, body: bytes, headers: Mapping[str, str], deadline: float
-    ) -> tuple[int, str, dict[str, str], bytes]:
+    ) -> tuple[int, list[str], dict[str, str], bytes]:
         """Send one request, following redirects by hand so every hop passes `_check_url`.
 
-        The caller checks the first hop. Redirects to another origin drop the caller's headers
-        (they may carry credentials); https-to-http redirects are refused.
+        Returns the status, the URLs redirected to in order (the last is the final URL; empty
+        without a redirect), the headers and the body. The caller checks the first hop.
+        Redirects to another origin drop the caller's headers (they may carry credentials);
+        https-to-http redirects are refused.
         """
         client = self._http()
         current = url
+        hops: list[str] = []
         for hop in range(MAX_REDIRECTS + 1):
             if hop:
                 self._check_url(current, resolve=True)
@@ -595,6 +604,7 @@ class HttpClient:
                     if cross_origin:
                         headers = {}
                     current = target
+                    hops.append(target)
                     if response.status_code == 303 or (
                         response.status_code in (301, 302) and method == "POST"
                     ):
@@ -608,7 +618,7 @@ class HttpClient:
                     continue
                 content = self._read_limited(response, url, deadline)
                 resp_headers = {k.lower(): v for k, v in response.headers.items()}
-                return response.status_code, current, resp_headers, content
+                return response.status_code, hops, resp_headers, content
             finally:
                 response.close()
         raise UnavailableError(f"too many redirects: {method} {redact_url(url)}")
@@ -765,6 +775,7 @@ def _to_response(entry: _Entry, content: bytes, *, from_cache: bool) -> HttpResp
         content=content,
         from_cache=from_cache,
         sha256=entry.sha256,
+        redirects=tuple(entry.redirects),
     )
 
 

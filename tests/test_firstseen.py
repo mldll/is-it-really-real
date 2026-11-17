@@ -70,9 +70,11 @@ def build(
     *,
     rules: Sequence[str] = (RULES,),
     flagged: Sequence[str] = (),
+    basis: str = "engine",
 ) -> tuple[RunDir, str]:
     """A run with a subject, fetch outputs for `copies` and a recorded match record of them;
-    the match rows of the ids in `flagged` carry `near_threshold: true`."""
+    the match rows of the ids in `flagged` carry `near_threshold: true`; copies with a page
+    carry the page origin basis `basis`."""
     subject = tmp_path / "subject.jpg"
     subject.write_bytes(b"synthetic subject")
     target = tmp_path / "20260101T000000Z-0000000a"
@@ -106,7 +108,7 @@ def build(
                 found_on=copy.page_url,
                 ai_statements=[AI_TEXT] if copy.id == "M1" else [],
                 requested_as="image",  # as fetch.py writes it since M4-11
-                page_origin_basis="engine" if copy.page_url is not None else None,
+                page_origin_basis=basis if copy.page_url is not None else None,
             )
         )
         if copy.page_url is not None:
@@ -168,7 +170,7 @@ def build(
                 "alignment": alignment if entry.cls == "crop" else None,
                 "local_difference": None,
                 "flat": False,
-                "page_origin_basis": "engine" if entry.page_url is not None else None,
+                "page_origin_basis": basis if entry.page_url is not None else None,
                 "image_final_url": entry.image_url,
                 "near_threshold": entry.id in flagged,
             }
@@ -362,6 +364,23 @@ def test_the_earliest_copy_carries_its_page_and_image_statements(
     assert result.earliest.ai_statements == [AI_TEXT]  # from the image item
     assert result.earliest.page_url == "https://site-a.com/story"
     assert result.rules_sha256 == RULES
+
+
+@pytest.mark.parametrize(
+    ("basis", "credits"), [("engine", [CREDIT]), ("listed", [CREDIT]), ("same_domain", [])]
+)
+def test_a_page_lends_its_credits_only_with_an_engine_or_listed_basis(
+    tmp_path: Path, capsys: Any, basis: str, credits: list[Statement]
+) -> None:
+    """M5-06 AC6 (ADR-0025 section 6, B-163): with `same_domain` the page lends its origin
+    (the basis is kept) but none of its credits; `engine` and `listed` are unchanged. The
+    page's AI statements are read whatever the basis (ADR-0023 section 2.1)."""
+    run, match = build(tmp_path, capsys, basis=basis)
+    result = run_offline(run, match)
+    assert result.earliest is not None
+    assert result.earliest.page_origin_basis == basis
+    assert result.earliest.attributions == credits
+    assert result.earliest.ai_statements == [AI_TEXT]
 
 
 def test_fetch_outputs_with_different_rules_are_exit_2(tmp_path: Path, capsys: Any) -> None:
