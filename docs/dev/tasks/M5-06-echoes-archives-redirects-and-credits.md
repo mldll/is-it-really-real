@@ -1,6 +1,6 @@
 # M5-06: Search echoes over every URL part and hop, other web archives, open redirects, credits on shared hosts
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0025-rule-decisions-from-m4.md` sections 3-6;
