@@ -43,9 +43,13 @@ from tests.fixtures.make_fixtures import MediaFixtures, make_all  # noqa: E402
 # example database, so a run is reproducible from the commit alone. Locally Hypothesis explores
 # new examples on every run and replays saved failures from `.hypothesis/`. Loaded here, before
 # test modules are imported, so their `@settings(...)` inherit it. HYPOTHESIS_PROFILE overrides.
-settings.register_profile("ci", derandomize=True, database=None, print_blob=True)
+# No profile has a per-example deadline: Hypothesis measures wall time, which a loaded machine or
+# the other `pytest -n auto` workers stretch (examples of 25-130 ms took 270-390 ms in a full
+# local run), so a deadline failed tests whose code was fine.
+settings.register_profile("ci", derandomize=True, database=None, print_blob=True, deadline=None)
+settings.register_profile("local", deadline=None)
 settings.load_profile(
-    os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "default")
+    os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "local")
 )
 
 

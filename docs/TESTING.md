@@ -95,9 +95,28 @@ the test, not taken from the board's helpers. A new invariant gets a test there.
 
 `tests/conftest.py` loads the Hypothesis profile `ci` when the `CI` environment variable is set
 (GitHub Actions sets it): derandomised (a fixed seed per test) and without an example database,
-so a CI run is reproducible from the commit. Locally the `default` profile explores new
+so a CI run is reproducible from the commit. Locally the `local` profile explores new
 examples on every run and replays saved failures from `.hypothesis/`; `HYPOTHESIS_PROFILE=ci`
-reproduces a CI run. A test sets `max_examples` and `deadline=None` itself.
+reproduces a CI run. A test sets `max_examples` itself. Neither `ci` nor `local` has a
+per-example deadline (`deadline=None`; `HYPOTHESIS_PROFILE=default` selects Hypothesis's own
+profile, with its 200 ms deadline): Hypothesis measures wall time, which machine load and the other
+`pytest -n auto` workers stretch, so a deadline failed correct tests.
+
+**Time limits on code measure CPU time, not wall time.** A test that bounds how long code takes
+uses `time.process_time()` of the process running it (`tests/test_check_inline_deps.py`,
+`tests/test_fixtures.py`, `tests/test_irr_common_visible_text.py`,
+`tests/test_irr_common_metadata.py`), or has a child interpreter report its own
+(`tests/test_board_demo.py`), with the limit set well above the worst value measured inside a full
+`pytest -n auto` run (CPU time grows less under load than wall time, but does grow: file reads
+charge kernel time to the process). A failure then means the tested Python code got slower, not
+the machine busier. CPU time does not count child processes or time spent waiting, so such a
+limit says nothing about a subprocess or a network call. Wall-clock limits remain where wall time
+is the property under test: a kill test checks that a sleeping child was stopped long before it
+would have finished (`tests/test_irr_common_tools.py`, `tests/test_doctor.py`), and timeouts
+(a subprocess `timeout=`, the scripts' tool timeouts) are hang guards set far above the measured
+time. The version probes of exiftool, ffmpeg and the browser (`metadata.py`, `keyframes.py`,
+`browser_find.py`, `doctor.py`) wait up to 30 s, since 10 s timed out on a loaded Windows
+machine; a test that starts a Python child with a tool timeout gives it 30 s too.
 
 ## Gate predicates in tests
 

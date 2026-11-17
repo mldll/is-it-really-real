@@ -25,7 +25,7 @@ def test_run_tool_returns_code_stdout_and_stderr() -> None:
             "-c",
             "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)",
         ],
-        timeout_s=10,
+        timeout_s=30,
         max_output_bytes=1024,
     )
     assert done.returncode == 3
@@ -37,7 +37,7 @@ def test_run_tool_feeds_stdin() -> None:
     code = "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read()[::-1])"
     done = run_tool(
         [sys.executable, "-c", code],
-        timeout_s=10,
+        timeout_s=30,
         max_output_bytes=1024,
         input_bytes="é\n".encode(),
     )
@@ -46,7 +46,7 @@ def test_run_tool_feeds_stdin() -> None:
 
 def test_run_tool_keeps_output_up_to_the_limit_exactly() -> None:
     code = "import sys; sys.stdout.write('x' * 1000)"
-    assert run_tool([sys.executable, "-c", code], timeout_s=10, max_output_bytes=1000).stdout == (
+    assert run_tool([sys.executable, "-c", code], timeout_s=30, max_output_bytes=1000).stdout == (
         b"x" * 1000
     )
 
@@ -61,7 +61,7 @@ def test_run_tool_kills_a_tool_writing_too_much() -> None:
 
 def test_run_tool_bounds_stderr() -> None:
     code = "import sys; sys.stderr.write('e' * 200000)"
-    done = run_tool([sys.executable, "-c", code], timeout_s=10, max_output_bytes=10)
+    done = run_tool([sys.executable, "-c", code], timeout_s=30, max_output_bytes=10)
     assert len(done.stderr) == tools.STDERR_MAX_BYTES
 
 
@@ -114,7 +114,7 @@ def test_run_tool_reports_pipes_held_open_by_a_leftover_process() -> None:
         " start_new_session=True)\n"
     )
     with pytest.raises(IncompleteOutputError):
-        run_tool([sys.executable, "-c", code], timeout_s=10, max_output_bytes=1024)
+        run_tool([sys.executable, "-c", code], timeout_s=30, max_output_bytes=1024)
 
 
 def test_run_tool_raises_oserror_for_a_missing_program(tmp_path: Path) -> None:

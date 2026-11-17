@@ -721,9 +721,9 @@ def test_large_png_text_is_read_without_decoding_the_pixels(tmp_path: Path) -> N
         + png_chunk(b"IDAT", zlib.compress(b""))
         + png_chunk(b"IEND", b"")
     )
-    start = time.monotonic()
+    start = time.process_time()  # CPU time (no exiftool child here): load stretches wall time
     result = read_metadata(path, exiftool=None)
-    assert time.monotonic() - start < 5
+    assert time.process_time() - start < 5
     assert rules_of(result) == {"png-parameters"}
 
 
