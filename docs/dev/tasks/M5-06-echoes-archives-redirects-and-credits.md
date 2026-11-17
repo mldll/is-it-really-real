@@ -132,6 +132,13 @@ The public suffix list's private section (ADR-0025 section 6, not taken); headli
   handled its xfails. In the archive test, the Ghostarchive copy is `ORIGIN_UNRESOLVED`
   (`pytest.raises`). In the open-redirect test, the merge raises `MergeSourceError`. Both
   tests still assert the verdict.
+- **Fixture change in `tests/test_provenance_end_to_end.py`.** The credited original in
+  `test_an_attributed_earliest_copy_with_supported_context_is_authentic` came from a manual
+  import, and its page did not show the picture. That gave the basis `same_domain`, which
+  ADR-0025 section 6 decided lends no credit. The page now shows the picture with `<img>`, so
+  the basis is `listed`; the test's expectation (`AUTHENTIC`) is unchanged.
+- **Cache entries without a chain are written without `redirects`.** This keeps the recorded
+  HTTP fixtures byte for byte unchanged (`test_the_recordings_are_current`).
 - **Archive documentation.** It could not be read on the day. The proxy refused `archive.ph`,
   and `support.archive-it.org` and `ghostarchive.org` did not resolve, through both the shell
   and the fetch tool. `DATA-SOURCES.md` therefore lists the forms ADR-0025 decided and marks

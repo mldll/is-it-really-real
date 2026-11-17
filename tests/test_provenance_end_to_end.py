@@ -207,7 +207,10 @@ def test_an_attributed_earliest_copy_with_supported_context_is_authentic(
 ) -> None:
     copy = Copy("https://agency-photos.com/flood", "https://agency-photos.com/f.jpg",
                 media.recompressed, page_head='<meta name="author" content="Jane Example">',
+                page_body='<img src="https://agency-photos.com/f.jpg">',
                 archived="20240517140000")  # fmt: skip
+    # The page shows the picture (basis `listed`): a page that only shares the picture's domain
+    # lends no credit (ADR-0025 section 6, B-163).
     run, record = pipeline(tmp_path, capsys, media, [copy], [("time", TIME), ("place", PLACE)])
     add(run, capsys, target="H:authentic", direction="supports", kind="computed",
         strength="20", family="firstseen", file=record, pointer="/result/earliest")  # fmt: skip

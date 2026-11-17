@@ -802,8 +802,11 @@ def _write_entry(directory: Path, entry: _Entry, content: bytes) -> None:
     """Store body first, then metadata: an entry counts only once its `.json` exists."""
     directory.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(directory / f"{entry.key}.body", content)
+    # `redirects` only when there is a chain, so an entry without one is written as before.
+    exclude = {"redirects"} if not entry.redirects else set()
     atomic_write_text(
-        directory / f"{entry.key}.json", canonical_dumps(entry.model_dump(mode="json"))
+        directory / f"{entry.key}.json",
+        canonical_dumps(entry.model_dump(mode="json", exclude=exclude)),
     )
 
 
