@@ -118,10 +118,18 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   unreadable, invalid or overwritten records are `TimelineError`s (8.3 step 0).
 - `check --json` gains `uncited_conflict_tags` and `timeline_errors`. EVIDENCE-RULES sections 4,
   8.1, 8.3, 9, I14c, I17 and ARCHITECTURE updated. Beyond the spec: a firstseen output
-  replaced by another schema's output is a predicate error too.
+  replaced by another schema's output is a predicate error too; and the ADR-0025 amendment of
+  2026-11-17 (A1 detector items on claims only through an item rule, A2 weak items may lower
+  `AUTHENTIC`, A3 a tie with an AI statement holds), decided during this task.
 
 ## Follow-ups
 
+- Decided by the maintainer on 2026-11-17 and implemented in this task (ADR-0025 amendment):
+  B-190 (A1, `check_detector_rules` step 6: a `detector` item targets a claim only when the
+  cited schema has an item rule, `board_gates.has_item_rule`), B-191 (A2, kept: the xfail is a
+  passing test, the rule text reads "detector items"), B-192 (A3, `gates/firstseen.py`
+  `_tie_holds_ai`: a tie with an AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest`).
+  The three strict xfails pass as tests of the decided behaviour.
 - The `evidence-auditor` (AC8) found no attack on the new rules that succeeds against the code;
   its 70 tests are `tests/adversarial/test_board_m5_05_attacks.py`. Three attacks the rules as
   written allow are strict `[ARCH]` xfails, filed as B-190 (detector items contradicting a

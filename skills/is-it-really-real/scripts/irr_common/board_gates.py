@@ -101,6 +101,7 @@ __all__ = [
     "evaluate_uncited",
     "forget_schema_for_tests",
     "gate_notes",
+    "has_item_rule",
     "has_origin_resolver",
     "item_rule_refusal",
     "merge_links",
@@ -480,6 +481,13 @@ def register_item_rule(schema: str, rule: ItemRule) -> None:
     """
     _check_schema(schema)
     _ITEM_RULES[schema] = rule
+
+
+def has_item_rule(schema: str) -> bool:
+    """Whether output schema `schema` declares an item rule (`register_item_rule`): the only
+    way a `detector` item may target a claim (ADR-0025 amendment A1, B-190)."""
+    importlib.import_module("irr_common.gates")
+    return schema in _ITEM_RULES
 
 
 def register_gate_note(schema: str, tag: GateTag, note: GateNote) -> None:

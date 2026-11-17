@@ -216,13 +216,142 @@ def test_check_reports_a_detector_item_on_h_authentic_of_an_older_board(
     assert board_cli.main(["verdict", "--run", str(run.path)]) == 1
 
 
-def test_a_detector_item_on_another_target_is_still_accepted(run: RunDir) -> None:
-    """The rule removes H:authentic only: a `pixel-stats` item on another target is kept."""
+def test_a_detector_item_on_another_hypothesis_is_still_accepted(run: RunDir) -> None:
+    """Section 1 removes H:authentic only: a `pixel-stats` item on the other hypotheses is
+    kept."""
     write_test_output(run, "out/a.json", {"n": 1})
-    for target in ("C1", "H:manipulated", "H:ai_generated"):
+    for target in ("H:manipulated", "H:ai_generated"):
         item = add(run, kind="detector", family="pixel-stats", strength=3.0, file="out/a.json",
                    target=target, direction="contradicts", origin="subject")  # fmt: skip
         assert item.target == target
+
+
+# --- 1a. Detector items on claims only through an item rule (amendment A1, B-190) -------------
+
+
+@pytest.mark.parametrize("family", ["pixel-stats", "error-level", "noise-map", "ai-detector:x"])
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+@pytest.mark.parametrize("schema", [None, TEST_SCHEMA])
+def test_a_detector_item_on_a_claim_needs_an_item_rule(
+    family: str, direction: str, schema: str | None
+) -> None:
+    """A1: without an item rule of the cited schema, a `detector` item on a claim is refused
+    (`DETECTOR_TARGET`), whatever its family, direction and file."""
+    with pytest.raises(DetectorRuleError) as caught:
+        check_detector_rules(kind="detector", family=family, target="C1", direction=direction,
+                             schema=schema, canonical="crops/a.png")  # fmt: skip
+    assert caught.value.violation == "DETECTOR_TARGET"
+
+
+def test_a_detector_item_on_a_claim_is_refused_at_add_time_and_by_check(run: RunDir) -> None:
+    """A1: exit 2 at add time; an older board holding one fails `check`."""
+    write_test_output(run, "out/a.json", {"n": 1})
+    err = refused(run, kind="detector", family="pixel-stats", strength=3.0, file="out/a.json",
+                  target="C1", direction="contradicts", origin="subject")  # fmt: skip
+    assert isinstance(err, DetectorRuleError)
+    assert (err.violation, int(err.code)) == ("DETECTOR_TARGET", 2)
+    assert err.message.startswith("a detector item cannot have target C1: ")
+    current = load_board(run)
+    stored = Evidence.model_validate({
+        "id": "E1", "target": "C1", "direction": "contradicts", "kind": "detector",
+        "strength": 3.0, "file": "out/a.json",
+        "file_sha256": hashlib.sha256((run.path / "out/a.json").read_bytes()).hexdigest(),
+        "cited_schema": TEST_SCHEMA, "origin": "subject", "family": "pixel-stats", "why": "old",
+    })  # fmt: skip
+    save_board(run, current.model_copy(update={"evidence": [stored]}),
+               expected_revision=current.revision)  # fmt: skip
+    result, _ = check_board(load_board(run), run)
+    assert [(i.code, i.evidence_id) for i in result.violations] == [("DETECTOR_TARGET", "E1")]
+
+
+def test_a_schema_with_an_item_rule_may_bring_a_detector_item_to_a_claim(run: RunDir) -> None:
+    """A1: the item rule of the cited schema judges the item instead (the weather record's
+    rule lets it contradict only its own claim, ADR-0026 section 3)."""
+    from irr_common.board_gates import ItemView, register_item_rule
+
+    def only_contradicts(item: ItemView, ctx: GateContext, tags: frozenset[GateTag]) -> str | None:
+        return None if item.direction == "contradicts" else "can only contradict"
+
+    register_item_rule(TEST_SCHEMA, only_contradicts)
+    write_test_output(run, "out/a.json", {"n": 1})
+    item = add(run, kind="detector", family="pixel-stats", strength=3.0, file="out/a.json",
+               target="C1", direction="contradicts", origin="subject")  # fmt: skip
+    assert item.target == "C1"
+    err = refused(run, kind="detector", family="pixel-stats", strength=3.0, file="out/a.json",
+                  target="C1", direction="supports", origin="subject")  # fmt: skip
+    assert getattr(err, "violation", None) == "CONTEXT_RULE"
+
+
+# --- 1b. A tie for the earliest copy holds an AI statement (amendment A3, B-192) --------------
+
+TIE_AI = rec(cand("M1", "recompressed", T11, ai_statements=[AI]), cand("M2", "recompressed", T11))
+
+
+@pytest.mark.parametrize(
+    ("record", "held"),
+    [
+        (TIE_AI, True),
+        # a tie without any AI statement holds nothing
+        (rec(cand("M1", "recompressed", T11), cand("M2", "recompressed", T11)), False),
+        # the statement on a later copy is not a tie for the earliest copy
+        (rec(cand("M1", "recompressed", T10), cand("M2", "recompressed", T11,
+                                                    ai_statements=[AI])), False),
+        # a tied copy that cannot be the earliest one (near_duplicate) does not count
+        (rec(cand("M1", "recompressed", T11), cand("M2", "near_duplicate", T11,
+                                                    ai_statements=[AI])), False),
+    ],
+    ids=["tie-ai", "tie-clean", "later-ai", "tie-near-dup-ai"],
+)  # fmt: skip
+def test_a_tie_with_an_ai_statement_shows_a_hold_at_the_earliest_copy(
+    run: RunDir, record: dict[str, Any], held: bool
+) -> None:
+    """A3: copies that differ tie for the earliest copy and one carries an AI statement: the
+    record shows `NEAR_LIMIT_HOLD` at `/result/earliest` (no `ORIGIN_AI`)."""
+    from tests.gate_records import evaluate
+
+    found = evaluate(run, FIRSTSEEN, record, pointer="/result/earliest", target="H:ai_generated",
+                     direction="supports", family="firstseen")  # fmt: skip
+    assert found.warnings == ()
+    assert found.tags == (frozenset({C.NEAR_LIMIT_HOLD}) if held else frozenset())
+
+
+def test_a_one_copy_tie_keeps_origin_ai(run: RunDir) -> None:
+    """A3: one copy listed twice (same URLs and statements) is no tie: `ORIGIN_AI` as before."""
+    from tests.gate_records import evaluate
+
+    twice = rec(cand("M1", "recompressed", T11, ai_statements=[AI]),
+                {**cand("M1", "recompressed", T11, ai_statements=[AI]), "id": "M2"})  # fmt: skip
+    found = evaluate(run, FIRSTSEEN, twice, pointer="/result/earliest", family="firstseen")
+    assert found.tags == {C.ORIGIN_AI}
+
+
+@pytest.mark.parametrize("cited", [True, False])
+def test_a_tie_with_an_ai_statement_conflicts_and_never_gives_ai_generated(
+    run: RunDir, cited: bool
+) -> None:
+    """A3: against a signed capture, `CONFLICT` whether the record is cited (at the AI copy's
+    row: a tie leaves `/result/earliest` null, which no item can cite) or not."""
+    signed_capture(run)
+    write_timeline(run, TIE_AI)
+    if cited:
+        add(run, file=TIMELINE, pointer="/result/candidates/0", target="H:ai_generated",
+            strength=2.0)  # fmt: skip
+    found = report(run)
+    assert (found.integrity, found.verdict) == ("CONFLICT", "UNVERIFIED")
+    assert uncited_note(C.NEAR_LIMIT_HOLD, "/result/earliest") in conflict_note(found)
+
+
+def test_a_tie_with_an_ai_statement_never_gives_ai_generated(run: RunDir) -> None:
+    """A3: the hold is no AI gate: with two outside pages supporting H:ai_generated, still no
+    `AI_GENERATED` from the timeline."""
+    write_timeline(run, TIE_AI)
+    add(run, file=TIMELINE, pointer="/result/candidates/0", target="H:ai_generated")
+    for host in ("a.example.org", "b.example.net"):
+        add(run, kind="read", quote=QUOTE, strength=4.0, family=None, target="H:ai_generated",
+            file=record_fetched_text(run, f"https://{host}/p", PAGE))  # fmt: skip
+    found = report(run)
+    assert found.integrity != "AI_GENERATED"
+    assert found.verdict != "AI_GENERATED"
 
 
 # --- 2. Observed and inferred items on a plugin copy (ADR-0025 section 2, B-164) --------------

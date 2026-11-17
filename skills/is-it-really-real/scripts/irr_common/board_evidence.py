@@ -33,6 +33,7 @@ from irr_common.board_gates import (
     detector_only,
     detector_targets,
     evaluate_gate_bytes,
+    has_item_rule,
     has_origin_resolver,
     item_rule_refusal,
     merge_links,
@@ -496,7 +497,9 @@ def check_detector_rules(
        and file (ADR-0025 section 1, B-156): no renamed family or copied map escapes it;
     5. detector output, and the `watermark` family, supports only its own hypothesis
        (`board_gates.detector_targets`; an item whose family and file name two hypotheses
-       supports neither).
+       supports neither);
+    6. a `detector` item targets a claim only when the cited schema declares an item rule,
+       which then judges it (today `irr.weather/1`; ADR-0025 amendment A1, B-190).
 
     Raises DetectorRuleError. Passing says the item is filed as the rules require, not that the
     detector is right.
@@ -549,6 +552,18 @@ def check_detector_rules(
             f"{direction} {target}",
             hint=f"use --target {only} --direction supports; an absent signal is never "
             "evidence for another target",
+            violation="DETECTOR_TARGET",
+        )
+    if (
+        kind == "detector"
+        and not target.startswith("H:")
+        and not (schema is not None and has_item_rule(schema))
+    ):
+        raise DetectorRuleError(
+            f"a detector item cannot have target {target}: only a record whose item rule judges "
+            "it (a weather record) may bring detector evidence to a claim (ADR-0025 amendment A1)",
+            hint="detector output targets H:manipulated or H:ai_generated; cite what states or "
+            "measures the claim as read or computed evidence",
             violation="DETECTOR_TARGET",
         )
 

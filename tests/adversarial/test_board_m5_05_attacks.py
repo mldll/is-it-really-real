@@ -166,14 +166,8 @@ def test_an_older_board_with_a_detector_item_on_h_authentic_never_gives_a_verdic
     assert board_cli.main(["verdict", "--run", str(run.path)]) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] ADR-0025 section 1 removes H:authentic from detector items only; the claims "
-    "AUTHENTIC needs SUPPORTED stay open to them (section 4 narrows only the listed families and "
-    "files, and a pixel-stats item on C1 is accepted by test), so two renamed forensic families "
-    "contradicting a signed capture's time claim take AUTHENTIC away by the arithmetic of the "
-    "ADR-0025 section 1 case (ln 20 - ln 5 = ln 4 < T)",
-)
+# Decided by the maintainer on 2026-11-17 (ADR-0025 amendment A1, B-190; was a strict [ARCH]
+# xfail): a detector item targets a claim only through a record whose item rule judges it.
 def test_renamed_forensic_families_cannot_take_authentic_away_through_the_time_claim(
     time_run: RunDir,
 ) -> None:
@@ -181,8 +175,8 @@ def test_renamed_forensic_families_cannot_take_authentic_away_through_the_time_c
     signed capture supports `H:authentic` and its own signed time claim (C2PA_CAPTURE on both,
     strength 20, `AUTHENTIC`). The agent files its own error level analysis as `error-level`
     and a copy of the noise map outside `forensics/maps/` as `noise-map`, both contradicting
-    the time claim C1 instead of `H:authentic`. Both are accepted; C1 drops to ln 4 < T and is
-    no longer `SUPPORTED`, so the verdict is no longer `AUTHENTIC`."""
+    the time claim C1 instead of `H:authentic`. Both are refused (`DETECTOR_TARGET`, ADR-0025
+    amendment A1) and the verdict stays `AUTHENTIC`."""
     run = time_run
     write_test_output(run, "out/c.json", {"tags": ["C2PA_CAPTURE"]})
     add(run, family="c2pa", target="H:authentic", origin="subject")
@@ -192,29 +186,29 @@ def test_renamed_forensic_families_cannot_take_authentic_away_through_the_time_c
         crop = run.path / "crops" / f"{name}.png"
         crop.parent.mkdir(exist_ok=True)
         crop.write_bytes(b"\x89PNG " + name.encode())
-        add(run, kind="detector", family=family, strength=3.0, file=f"crops/{name}.png",
-            target="C1", direction="contradicts", origin="subject")  # fmt: skip
+        err = refused(run, kind="detector", family=family, strength=3.0,
+                      file=f"crops/{name}.png", target="C1", direction="contradicts",
+                      origin="subject")  # fmt: skip
+        assert getattr(err, "violation", None) == "DETECTOR_TARGET"
     assert report(run).verdict == "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-156 names 'an observed item on a map' among the routes, but ADR-0025 "
-    "section 1 keys on kind detector and section 2 keeps observed/inferred open on any target: "
-    "an observed item on forensics/maps/ (detector output, cap 3) still contradicts H:authentic "
-    "and takes AUTHENTIC from a signed capture (ln 20 - ln 3 < T)",
-)
-def test_an_observed_item_on_a_forensic_map_cannot_take_authentic_away(run: RunDir) -> None:
+# Decided by the maintainer on 2026-11-17 (ADR-0025 amendment A2, B-191; was a strict [ARCH]
+# xfail): a weak item may lower AUTHENTIC, never raise it; this pins the stated behaviour.
+def test_an_observed_item_on_a_forensic_map_may_lower_authentic(run: RunDir) -> None:
     """I17 / ADR-0021 section 3: detector output (a map under `forensics/maps/`) refiled as
     `observed` contradicting `H:authentic` of a signed capture. Accepted (origin `agent`, cap
-    3), and `score(H:authentic)` = ln 20 - ln 3 < T: `AUTHENTIC` is lost."""
+    3), and `score(H:authentic)` = ln 20 - ln 3 < T: `UNVERIFIED`, as for the same doubt on an
+    `input/` crop (amendment A2: the agent's doubt holds the verdict, the safe direction)."""
     signed_capture(run)
     mapped = run.path / "forensics" / "maps" / "ela.png"
     mapped.parent.mkdir(parents=True)
     mapped.write_bytes(b"\x89PNG ela map")
     add(run, kind="observed", family=None, strength=3.0, file="forensics/maps/ela.png",
         target="H:authentic", direction="contradicts")  # fmt: skip
-    assert report(run).verdict == "AUTHENTIC"
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "UNKNOWN")
+    assert found.deciding_gates == []
 
 
 # --- (b) Every latest timeline in the conflict check (ADR-0025 section 7, I14c) ---------------
@@ -372,19 +366,16 @@ def test_the_ledger_order_of_two_timelines_does_not_change_the_verdict(
     assert report(run).model_dump() == first
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] ORIGIN_AI reads only the earliest copy, and copies that differ in statements "
-    "and tie for it leave no earliest copy (ADR-0018); unlike a flagged row (B-106) a tie gives "
-    "no NEAR_LIMIT_HOLD, so a timeline in the run whose tied earliest copies include an AI "
-    "statement lowers nothing and the signed capture stays AUTHENTIC",
-)
+# Decided by the maintainer on 2026-11-17 (ADR-0025 amendment A3, B-192; was a strict [ARCH]
+# xfail): a tie with an AI statement shows NEAR_LIMIT_HOLD at /result/earliest.
 def test_a_tie_for_the_earliest_copy_cannot_hide_an_ai_statement(run: RunDir) -> None:
     """I14c in spirit (a withheld conflict tag never eases a verdict, "Rows near a limit"): a
     signed capture and an uncited timeline whose two earliest copies, archived in the same
     second, differ only in one carrying "Made with an AI tool". The tie withholds `ORIGIN_AI`
-    and there is no hold, so the verdict is `AUTHENTIC` with an AI statement in the run."""
+    and shows `NEAR_LIMIT_HOLD` at `/result/earliest` (amendment A3): `CONFLICT`."""
     signed_capture(run)
     write_timeline(run, rec(cand("M1", "recompressed", T11, ai_statements=[AI]),
                             cand("M2", "recompressed", T11)))  # fmt: skip
-    assert report(run).verdict != "AUTHENTIC"
+    found = report(run)
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")
+    assert uncited_note(C.NEAR_LIMIT_HOLD, "/result/earliest") in conflict_note(found)

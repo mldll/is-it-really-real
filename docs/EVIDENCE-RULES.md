@@ -110,10 +110,22 @@ whatever its family and whatever file it cites; the rules above still narrow its
 Refused at add time (exit 2, `a detector item cannot have target H:authentic (ADR-0025 section
 1)`) and reported by `check` (`DETECTOR_TARGET`). The rule keys on the kind, so neither a family
 spelling outside the list (`error-level`, `noise-map`) nor a copy of a map outside
-`forensics/maps/` escapes it: detector output cannot take a correct `AUTHENTIC` away through
-`H:authentic` (ADR-0021 section 3). Stated gaps, open for the maintainer: detector items may
-still contradict a time or place claim that the signed capture supports (B-190), and an
-`observed` or `inferred` item may contradict `H:authentic` within its cap (B-191). The AI-detector target of ADR-0021 section 7 binds `detector` items (ADR-0025
+`forensics/maps/` escapes it: detector items cannot take a correct `AUTHENTIC` away (ADR-0021
+section 3).
+
+**Detector items on claims only through an item rule** (ADR-0025 amendment A1, B-190, decided
+by the maintainer on 2026-11-17): a `detector` item may target a claim only when the schema of
+the file it cites declares an item rule (`register_item_rule`, below), which then judges it;
+today that is the weather record (`irr.weather/1`). Any other `detector` item on a claim is
+refused at add time (exit 2, `a detector item cannot have target C<n>: ...`) and reported by
+`check` (`DETECTOR_TARGET`), so renamed forensic families cannot take `AUTHENTIC` away through a
+claim the signed capture supports either. Outside the weather record, detector output targets
+only `H:manipulated` and `H:ai_generated`.
+
+**Weak items may lower `AUTHENTIC`** (ADR-0025 amendment A2, B-191): an `observed` or
+`inferred` item, origin `agent`, may contradict `H:authentic` within its cap, whatever file it
+cites (a crop of `input/`, a forensic map): it is the agent's own doubt, and holding a signed
+capture at `UNVERIFIED` is the safe direction. It never raises a verdict (no gate, section 8.0). The AI-detector target of ADR-0021 section 7 binds `detector` items (ADR-0025
 section 2, B-164): an `observed` or `inferred` item on a plugin's copy of the subject
 (`aigen/plugin-input/`) is an observation of the subject, origin `agent`, cap 3 or 2, never a
 gate, as weak as the same item citing `input/`, and keeps any target.
@@ -431,7 +443,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag; a candidate matching one keyframe of a video counts (that footage existed earlier, ADR-0023 section 3.9), and so does a `mirrored` one (section 3.10); it counts from any timeline, also one that does not cover the run (a subset can hide an earlier copy, never invent one); a cited timeline that shows such a copy withholds `AUTHENTIC` even when no item cites it against the claim (8.3 step 5, B-100); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with a non-null `page_origin_basis` (never from a page-less copy, or one whose page may not stand for the picture, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with a basis; ADR-0023 sections 2.1 and 2.3, B-096, B-112); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`: a still's credit names who published the still, not the video, B-127); no `edited` candidate has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2); kept for a video subject (B-127); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
-| `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4 |
+| `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); also, at `/result/earliest`, a record whose earliest copy is left undecided by a tie between differing copies one of which carries an AI statement (ADR-0025 amendment A3, B-192), with or without a flagged row; it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4, M5 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` (pointer `/result/rules/<k>`) | the sun record (`check: sun`) validates; the target is the record's time claim (`claims.time`) or place claim (`claims.place`) and the claim's current value equals the record's `claim_values` entry for that role (another target, or another value, gives none; the other claim's value is the record's); and, recomputed with `irr_common/sun.py` from `claim_values` (the stored `elevation`, `extreme_deg` and `mismatch` are never read), the rule at `<k>` rules its observation out: `direct-sunlight` when the highest geometric elevation over every minute of the interval and every point of the circle is at or below -2 degrees, `night-sky` when the lowest is at or above +10 degrees (ADR-0026 sections 2 and 4); an interval longer than 7 days gives none; a record that does not validate at such a pointer is a predicate error. Weather never gives it (section 4) | M5 |
 | `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6), all of them (`page_claim_reviews_complete`: false when the page holds more than 5 reviews, a malformed JSON-LD block or a review that could not be read) and no rating cut at 300 characters (an excluding word could be lost); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`); R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
@@ -585,9 +597,8 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    whose firstseen output was replaced by an output of another schema and a ledger that cannot
    be read: deleting, editing or overwriting an uncited timeline never removes a conflict.
    Stated gaps: a newer `irr.firstseen/1` record at the same path supersedes the older one, as
-   a re-run of `firstseen.py` does; a tie for the earliest copy leaves no `ORIGIN_AI` and no
-   hold, whatever a tied copy states (B-192); a ledger line removed by hand removes the record
-   from this check (the ledger stops accidents, not a forger, section 4).
+   a re-run of `firstseen.py` does; a ledger line removed by hand removes the record from this
+   check (the ledger stops accidents, not a forger, section 4).
    These tags add no evidence, satisfy no gate and only lower a verdict. Like B-099 and B-100
    this is a board rule over the run's ledger, outside the predicates (I9): `check` computes it
    (`uncited_conflict_tags` and `timeline_errors` in `check --json`) and `verdict` applies it.
@@ -699,8 +710,8 @@ family its schema no longer declares (`FAMILY_UNDECLARED`); a detector family on
 than `detector`, or a `detector` item naming a detector family its cited schema does not (or no
 longer) declare (`FAMILY_UNDECLARED`, sections 4 and 7); an item of another kind citing a
 detector-only schema (`DETECTOR_ONLY`, section 5); detector output for another target or
-direction than its own, or a `detector` item with target `H:authentic` (`DETECTOR_TARGET`,
-section 4); an item the cited record's item rule
+direction than its own, a `detector` item with target `H:authentic`, or one with a claim as
+target that cites no schema with an item rule (`DETECTOR_TARGET`, section 4); an item the cited record's item rule
 refuses (`CONTEXT_RULE`, section 4: a weather record cited to support, or for another target
 than its own time or place claim, or made for another value of that claim; a sun record cited
 by another kind or family than `computed` and `sun`, to support, for another target or value,
@@ -834,9 +845,10 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I17** An item of a forensic family supports `H:manipulated` and an item of family
   `ai-detector:*` or `watermark`, or citing `irr.aigen/1`, supports `H:ai_generated`, never
   another target or direction; and no item of kind `detector`, of any family and citing any
-  file, has target `H:authentic` (ADR-0025 section 1); so no detector output can contradict
-  `H:authentic` or support it (section 4; the routes through a claim and through weak kinds
-  are B-190 and B-191).
+  file, has target `H:authentic` (ADR-0025 section 1), or a claim unless the cited schema's
+  item rule judges it (the weather record; amendment A1); so no detector item can contradict
+  `H:authentic` or support it, directly or through a claim (section 4). `observed` and
+  `inferred` items may contradict `H:authentic` within their caps (amendment A2).
 - **I18** An item citing an `irr.weather/1` envelope, under any file name and of any run, is a
   `detector` item that contradicts the time or place claim the record names; it never
   supports, never targets a hypothesis or another claim, and never carries a gate tag
