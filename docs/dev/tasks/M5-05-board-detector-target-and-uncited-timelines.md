@@ -1,6 +1,6 @@
 # M5-05: Board: no detector item on `H:authentic`; every latest timeline in the conflict check
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md`: the PR waits for the maintainer)
 - Depends on: M5-00
 - Read first: `docs/decisions/0025-rule-decisions-from-m4.md` sections 1, 2 and 7;
@@ -109,6 +109,16 @@ Other uncited tags (`EARLIER_COPY` is B-100's rule already); changes to firstsee
   (board and cited files), as B-099 reads every fetch output without listing it.
 
 ## Outcome
+
+- `board_evidence.check_detector_rules` refuses every `detector` item on `H:authentic`
+  (`DETECTOR_TARGET`, add time and `check`); the B-156 xfail passes.
+- New `irr_common/board_timeline.py` reads every latest `irr.firstseen/1` output of the run;
+  `board_gates.evaluate_uncited` and `outputs.recorded_bytes` support it. Uncited
+  `ORIGIN_AI`/`LOCAL_EDIT`/`NEAR_LIMIT_HOLD` feed 8.1 step 1 through `RunFacts.uncited_tags`;
+  unreadable, invalid or overwritten records are `TimelineError`s (8.3 step 0).
+- `check --json` gains `uncited_conflict_tags` and `timeline_errors`. EVIDENCE-RULES sections 4,
+  8.1, 8.3, 9, I14c, I17 and ARCHITECTURE updated. Beyond the spec: a firstseen output
+  replaced by another schema's output is a predicate error too.
 
 ## Follow-ups
 
