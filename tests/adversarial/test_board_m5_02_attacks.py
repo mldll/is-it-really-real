@@ -496,10 +496,21 @@ def test_a_record_nested_too_deeply_for_the_rule_is_refused(
 ) -> None:
     """Section 4: "a rule that fails ... refuses the item". An `irr.context/1` envelope with an
     array nested deeply in its result (an unknown key: it does not validate) is not citable as
-    any kind, in either direction, whether the nesting breaks the JSON parser, the pointer
-    walk, the read-only view or the model; nor does it pass `check` on a hand-edited board."""
+    any kind, in either direction, whether the nesting breaks the pointer walk, the read-only
+    view or the model; nor does it pass `check` on a hand-edited board. Where the nesting breaks
+    the JSON parser itself, the file is no envelope at all: that case is
+    test_a_file_that_is_no_envelope_is_never_a_sun_record's."""
     rel = deep_record(run, "notes/deep.json", depth, "result")
-    assert envelope_schema((run.path / rel).read_bytes(), rel) == SCHEMA
+    data = (run.path / rel).read_bytes()
+    schema = envelope_schema(data, rel)
+    try:
+        json.loads(data)
+    except RecursionError:
+        # The parser's depth limit depends on the interpreter (about 1,000 levels on 3.11, about
+        # 3,000 on 3.12 and 3.13 on Windows, about 11,000 on 3.14; M5-07 release check).
+        assert schema is None
+        pytest.skip("this interpreter's JSON parser stops before this depth: no envelope")
+    assert schema == SCHEMA
     for kind in ("observed", "inferred", "detector"):
         for pointer in (None, MISMATCH):
             fields = {**kind_fields(kind, rel), "pointer": pointer}
