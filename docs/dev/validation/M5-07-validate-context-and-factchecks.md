@@ -704,11 +704,15 @@ is not the subject, no false sun mismatch, no weather tag, no platform differenc
 below withhold a tag or an origin, concern guidance, or (N-5) are a privacy cost; none blocks the
 milestone close. Their IDs are N-<n>, not to be confused with the cases F1-F6.
 
-- N-1 (by M6-00) Two ratings are missing from `data/factcheck-ratings.json`: `Bulo` (Maldita, es:
+Placed by the maintainer on 2026-11-19: N-1, N-3, N-4, N-5, N-7 and A-1 to A-3 in M5-08; N-2 in
+M5-09 (the trimming tool and privacy check) and M5-10 (the fixtures); N-6 as B-197 for M6-01; the
+release checks run again in M5-11. The `by` targets below are superseded by these placements.
+
+- N-1 (placed: see above) Two ratings are missing from `data/factcheck-ratings.json`: `Bulo` (Maldita, es:
   a hoax, here an old photo shown as recent; `false_context`, like the English `false`) and
   `distorcido` (Aos Fatos, pt: `false_context`). Add them with tests, using the recorded Maldita
   and Aos Fatos pages.
-- N-2 (by M6-00) Commit the recorded answers and pages as fixtures in place of M5-03's written
+- N-2 (placed: see above) Commit the recorded answers and pages as fixtures in place of M5-03's written
   ones: the API answers (`irr-runs/recordings/factcheck-api`, 5 entries) and the Maldita,
   CORRECTIV and Aos Fatos pages (`irr-runs/recordings/review-pages`), plus BOOM's page as the one
   real page where the tag held, trimmed as `tests/fixtures/http/factcheck/README.md` says. Drop
@@ -717,28 +721,28 @@ milestone close. Their IDs are N-<n>, not to be confused with the cases F1-F6.
   The recordings are on the maintainer's machine only (git-ignored), and recorded answers of a
   keyed service are `[MAINTAINER]` work (`docs/dev/WORKFLOW.md`, "API keys"): a `[MAINTAINER]`
   task, or a local session the maintainer runs.
-- N-3 (by M6-00) The page/image join misses a picture fetched as
+- N-3 (placed: see above) The page/image join misses a picture fetched as
   `.../opengraph-image/?<token>=` that the page names as `.../opengraph-image?<token>` (Aos
   Fatos): its rows carry no page reviews (compare B-096, `tie_url`).
-- N-4 (by M6-00) `factcheck_tables.py`: the "FACTCHECK_MATCH (predicate)" column reads `yes` on
+- N-4 (placed: see above) `factcheck_tables.py`: the "FACTCHECK_MATCH (predicate)" column reads `yes` on
   rows that the class stops (C1; Newtral's template picture; The Quint's `different` row), so it
   reads like a tag; show the class condition in the same cell. The weather column says "72 h
   before" when the window is 71 h (an interval starting mid-hour).
-- N-5 (by M6-00) `fetch.py` fetched CORRECTIV's analytics pixel (`matomo.php?idsite=5&rec=1`)
+- N-5 (placed: see above) `fetch.py` fetched CORRECTIV's analytics pixel (`matomo.php?idsite=5&rec=1`)
   as one of the pictures the page names: a request to a tracker for the user. Skip known
   tracker paths (`matomo.php`, `piwik.php`) and 1x1 beacons when collecting page pictures.
-- N-6 (by M6-01, agent guidance) Reasons a real review did not reach the gate, for the skill's
+- N-6 (placed: B-197, by M6-01; agent guidance) Reasons a real review did not reach the gate, for the skill's
   references: review pages behind bot protection (AFP and Africa Check answered 403 to plain
   HTTP on 2026-11-18); Fact Check Explorer found nothing for three of the 5-6 word queries (C3,
   F2, F5; whether shorter queries find them was not tried); Bing ignored `site:` in one browser
   session and honoured it in another; the API returned Newtral, not Maldita, for the query that
   Explorer answered with Maldita first.
-- N-7 (by M6-00) The same deeply nested file gets a different board outcome per interpreter: where
+- N-7 (placed: see above) The same deeply nested file gets a different board outcome per interpreter: where
   the JSON parser stops first (Python 3.11 at about 1,000 levels, 3.12 and 3.13 on Windows at
   about 3,000) it is no envelope and an `observed` item citing it is admitted as an agent note
   (cap 3); on 3.14 it is an envelope and refused. A fixed nesting limit in `parse_json_bytes`
   would make `cited_schema` the same everywhere (reviewer of the release-check fix, #123).
-- A-1 to A-3 (by M6-00) Archive URL forms that the archives document and the board does not
+- A-1 to A-3 (placed: see above) Archive URL forms that the archives document and the board does not
   read (the origin is withheld, never wrong): archive.today dates with `:`
   (`/2013.04.17-12:08:20/<URL>`), archive.today `/newest/<URL>` and `/oldest/<URL>`, and
   Archive-It `/org-<number>/<timestamp>/<URL>`. Extend `_ARCHIVE_TODAY_PATH_RE` and
