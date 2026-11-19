@@ -82,6 +82,20 @@ from a `MockTransport` with synthetic pictures. `ifcn/` holds the IFCN signatori
 by `scripts/dev/refresh_factcheckers.py --trim` (only the fields the script reads, owner names as
 `Person <n>`), from which a test rebuilds `data/factcheckers.json` byte for byte.
 
+Every file in that directory passes the privacy check of `scripts/dev/trim_factcheck_fixture.py`
+(`tests/test_factcheck_fixture_privacy.py`, M5-09): no person or claimant name other than
+`Person <n>` and `Claimant <n>`, no e-mail, gravatar, person id, `articleBody` or `comment`, no
+link to a social post (a publisher organisation's own `sameAs` excepted), no person typed by any
+schema.org form or named in a `<meta>`, no named node without a type, no key-shaped string,
+inline app config, script other than JSON-LD, tracking call, tracker URL or tracking id, no stored
+header other than `content-type` and `date`, no media body or `data:` media and no local path
+(locally also the OS user name and the git `user.email`, reported only as "found: yes"). Its `page`
+and `api` commands rebuild a recorded cache entry from an allowlist and refuse to write output
+that fails the check; `scan-key` says only whether the key's value occurs in files. Passing the
+check is not proof that a fixture holds no personal data: free text (claims, titles, headlines)
+is read by eye before a recording is committed. `tests/test_trim_factcheck_fixture.py` tests the
+tool on synthetic entries with one planted leak of each kind and checks no report prints a value.
+
 ## Property tests
 
 Property tests use Hypothesis. `tests/test_board_invariants.py` holds one test per invariant of

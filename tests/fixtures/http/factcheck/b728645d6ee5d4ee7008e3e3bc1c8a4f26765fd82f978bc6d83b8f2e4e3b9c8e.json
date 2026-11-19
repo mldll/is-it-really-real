@@ -2,12 +2,11 @@
   "bytes": 299,
   "format": "irr.http-entry/1",
   "headers": {
-    "content-length": "299",
     "content-type": "application/json; charset=UTF-8"
   },
   "key": "b728645d6ee5d4ee7008e3e3bc1c8a4f26765fd82f978bc6d83b8f2e4e3b9c8e",
   "method": "GET",
-  "recorded_at": "2026-11-16T19:21:42Z",
+  "recorded_at": "2026-11-19T16:48:24Z",
   "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=answered+400",
   "sha256": "58d45f0aabf2c007b82047a62bfab9f00201dacbcc1e7853bd81eeda18cbeb2e",
   "status": 400,
