@@ -371,6 +371,7 @@ def test_every_page_fixture_is_on_a_listed_publishers_domain() -> None:
         "Wrong context", "Old photo", "Old image", "Old video", "Outdated",
         "\uff26\uff41\uff4c\uff53\uff45", "fal\u200bse", "Out\u00a0of\ncontext",
         "Photo is out of context \u2013 from 2019",
+        "Bulo", "BULO", "bulo", "Distorcido", "DISTORCIDO", "distorcido",  # M5-07 (N-1)
     ],
 )  # fmt: skip
 def test_false_context_ratings(text: str) -> None:
@@ -417,6 +418,8 @@ def test_false_context_ratings(text: str) -> None:
         ("Labeled Satire", "satire"),
         ("Correct Attribution", "true"),
         ("Accurate", "true"),
+        ("No es un bulo", "ambiguous"),  # M5-07 (N-1): a negation still wins
+        ("Não é distorcido", "ambiguous"),
     ],
 )
 def test_excluding_ratings(text: str, expected: str) -> None:

@@ -216,10 +216,11 @@ A quote of a fetched page that repeats the requester's own words is refused too
 B-089; ADR-0025 section 3, B-159, B-160). Every URL the fetch passed through is read: the
 requested URL, each redirect hop (`irr.fetch/1` `redirects`, M5-06) and the final URL; an item
 written before M5-06 has no hops, and its requested and final URL are read as before. Of each
-URL these **parts** are read: every query value (values split on `&` and on `;`), the
-fragment, every `;` parameter of a path segment, and the rest of the path after a search-like
-route segment (a whole segment, case-insensitive, the name before any `;`, from the closed list
-`textnorm.SEARCH_ROUTE_SEGMENTS`: `search`, `s`, `find`, `q`, `query`, `results`, `tag`,
+URL these **parts** are read: every query value (values split on `&` and on `;`, and each `&`
+value whole, M5-08), the fragment, every `;` parameter of a path segment, and the rest of the
+path after a search-like route segment (a whole segment, case-insensitive, the name before any
+`;`, from the closed list `textnorm.SEARCH_ROUTE_SEGMENTS`: `search`, `s`, `find`, `q`,
+`query`, `results`, `tag`,
 `tags`, `buscar`, `busca`, `recherche`, `suche`, `cerca`, `ricerca`, `szukaj`, `zoeken`,
 `poisk`, `poshuk`, `sok`, `haku`; the segments after it are read as one part). A part is
 percent-decoded (`+` read as a space in the query and fragment), stripped of invisible
@@ -315,8 +316,10 @@ value.
      are a closed list (`origin.archived_url`): a Wayback Machine capture
      (`https://web.archive.org/web/<timestamp>[suffix]/<URL>`); archive.today under any host of
      `archive.ph`, `archive.is`, `archive.li`, `archive.today`, `archive.vn`, `archive.md`,
-     `archive.fo` (`/<timestamp>/<URL>` and `/o/<id>/<URL>`); Archive-It
-     (`wayback.archive-it.org/<collection>/<timestamp>/<URL>`). Any user info, port or trailing
+     `archive.fo` (`/<timestamp>/<URL>`, the date's parts separated by `.`, `-` or `:`,
+     and `/o/<id>/<URL>`); Archive-It
+     (`wayback.archive-it.org/<collection>/<timestamp>/<URL>`, or `/org-<number>/` in place of
+     the collection; ADR-0025 amendment A6, M5-08). Any user info, port or trailing
      dot on the archive's host, and a capture of a capture on the same or another listed
      archive, read the same. A URL of a listed archive that hides the original URL, or matches
      none of its forms, gives **no origin** (`ORIGIN_UNRESOLVED`): every Ghostarchive URL

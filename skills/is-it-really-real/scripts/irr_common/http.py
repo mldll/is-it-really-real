@@ -203,6 +203,25 @@ def redact_url(url: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, urlencode(query), parts.fragment))
 
 
+def record_url(url: str) -> str:
+    """`url` as a record names a request: unchanged when it carries no secret (no query name
+    in SECRET_PARAMS, case-insensitive, and no user info), else `redact_url(url)`.
+
+    `redact_url` sorts and re-encodes the query (`?tok` becomes `?tok=`), which suits cache keys
+    and logs but no longer equals the address a page names, so a page/picture join on it misses
+    (M5-07, N-3). A URL kept here is exactly what was requested; it says nothing about what the
+    server answered (`final_url` and `redirects` stay as the HTTP layer recorded them).
+    """
+    try:
+        parts = urlsplit(url)
+        names = [name for name, _ in parse_qsl(parts.query, keep_blank_values=True)]
+    except ValueError:
+        return redact_url(url)
+    if "@" in parts.netloc or any(name.lower() in SECRET_PARAMS for name in names):
+        return redact_url(url)
+    return url
+
+
 def cache_key(method: str, url: str, body: bytes) -> str:
     """sha256 of `METHOD\\nredacted sorted URL\\nsha256(body)`: the identity of a request.
 

@@ -231,11 +231,21 @@ def why_no_factcheck(candidate: MatchCandidate, document: Json) -> str | None:
     return "the picture is not the review's own (review image or lead picture)"
 
 
+def tag_cell(candidate: MatchCandidate, document: Json) -> str:
+    """`yes: <publisher>` when the row gives `FACTCHECK_MATCH` (the predicate holds and the row
+    is a near-duplicate class not near a limit: `why_no_factcheck` is None), else `-`. M5-07
+    read `yes` on rows the class stopped (M5-08, N-4)."""
+    found = factcheck_review(candidate, document)
+    if found is None or why_no_factcheck(candidate, document) is not None:
+        return "-"
+    return f"yes: {found[0].name}"
+
+
 def match_rows(run: Path) -> list[str]:
     lines = [
         "## Match rows with page reviews (match.py)",
         "| match output | pointer | class | near limit | basis | page | image URL"
-        " | FACTCHECK_MATCH (predicate) | first failing condition |",
+        " | FACTCHECK_MATCH (tag) | first failing condition |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for rel, doc in of_schema(run, "irr.match/1"):
@@ -243,8 +253,7 @@ def match_rows(run: Path) -> list[str]:
             if raw.get("page_claim_reviews") is None:
                 continue
             row = MatchCandidate.model_validate(raw)
-            found = factcheck_review(row, doc)
-            tag = "-" if found is None else f"yes: {found[0].name}"
+            tag = tag_cell(row, doc)
             why = why_no_factcheck(row, doc)
             lines.append(
                 f"| {rel} | /result/candidates/{i} | {row.cls} | {row.near_threshold}"
@@ -313,7 +322,7 @@ def weather_records(run: Path) -> list[str]:
         "## Weather (context.py weather)",
         "| record | claims | interval | grid (lat, lon, m) | hours | precipitation mm"
         " | snowfall cm | snow depth max m | cloud % | temperature C | weather codes"
-        " | 72 h before: precipitation mm, snowfall cm |",
+        " | before: hours, precipitation mm, snowfall cm |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for rel, doc in of_schema(run, "irr.weather/1"):
@@ -327,7 +336,8 @@ def weather_records(run: Path) -> list[str]:
             f" | {cell(s['snow_depth_max_m'])} | {cell(s['cloud_cover_mean_pct'])}"
             f" | {cell(s['temperature_min_c'])} to {cell(s['temperature_max_c'])}"
             f" | {','.join(str(c) for c in s['weather_codes']) or '-'}"
-            f" | {cell(b.get('precipitation_mm'))}, {cell(b.get('snowfall_cm'))} |"
+            f" | {cell(b.get('hours'))} h: {cell(b.get('precipitation_mm'))},"
+            f" {cell(b.get('snowfall_cm'))} |"
         )
     return lines
 

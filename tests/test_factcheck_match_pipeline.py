@@ -347,3 +347,28 @@ def test_a_page_with_unlisted_reviews_is_marked_incomplete(note: str) -> None:
     noted = page.model_copy(update={"notes": [note]})
     cut = match.page_review_fields(match.Source(image, page_ref(), FULLFACT_URL, noted))
     assert cut["page_claim_reviews_complete"] is False
+
+
+# --- M5-08 (N-3): a picture named with a bare query key ----------------------------------------
+
+CARD = "https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021/card?00e45b2b"
+
+
+def test_a_picture_named_with_a_bare_query_key_carries_the_page_reviews(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
+) -> None:
+    """M5-07 found Aos Fatos' `og:image` named as `.../opengraph-image?<token>` (a query key with
+    no `=`): `fetch.py` recorded it as `...?<token>=`, so the page/picture join missed it, the
+    row had basis `same_domain` and no page reviews. Recorded as requested, the row is `listed`,
+    carries the review and, a crop rated as an old photo, gives `FACTCHECK_MATCH`."""
+    page = page_bytes("fullfact-ceasefire-photo.html").replace(
+        FULLFACT_IMAGE.encode(), CARD.encode()
+    )
+    run, rows, rel = pipeline(tmp_path, capsys, monkeypatch, media, {CARD: media.crop},
+                              pages={FULLFACT_URL: page})  # fmt: skip
+    (index,) = [i for i, r in enumerate(rows) if r.image_requested_url == CARD]
+    row = rows[index]
+    assert row.image_url == CARD + "="  # the final URL stays as the HTTP layer recorded it
+    assert (row.cls, row.page_origin_basis) == ("crop", "listed")
+    assert row.page_claim_reviews is not None
+    assert tags_of(run, capsys, rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]

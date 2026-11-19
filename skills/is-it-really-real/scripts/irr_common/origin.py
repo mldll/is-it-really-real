@@ -195,12 +195,18 @@ ARCHIVE_TODAY_DOMAINS = frozenset(
         "archive.fo",
     }
 )
+# M5-08 (A-1): the FAQ (archive.ph/faq, checked in M5-07) also separates the date parts with
+# `:`. Its `/newest/<URL>` and `/oldest/<URL>` stay out (A-2, M5-08 review): fetched, they lead
+# to a capture whose own address is read; not redirected, the page may be archive.today's own
+# "no capture" page, whose words are not the archived site's.
 _ARCHIVE_TODAY_PATH_RE = re.compile(
-    r"^/(?:[0-9]{4}[0-9.-]{0,16}|o/[A-Za-z0-9]{1,32})/(?P<archived>.+)$"
+    r"^/(?:[0-9]{4}[0-9.:-]{0,16}|o/[A-Za-z0-9]{1,32})/(?P<archived>.+)$"
 )
 _ARCHIVE_IT_HOST = "wayback.archive-it.org"
+# M5-08 (A-3): Archive-It's "About Wayback URLs" also names an organisation in place of the
+# collection (`/org-<number>/<timestamp>/<URL>`).
 _ARCHIVE_IT_PATH_RE = re.compile(
-    r"^/[0-9]{1,10}/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE
+    r"^/(?:[0-9]{1,10}|org-[0-9]{1,10})/[0-9]{1,14}[a-z_]*/(?P<archived>.+)$", re.IGNORECASE
 )
 # Archives whose capture URLs hide the original URL (ghostarchive.org/archive/<id>): no origin.
 HIDDEN_ARCHIVE_DOMAINS = frozenset({"ghostarchive.org"})
@@ -252,9 +258,11 @@ def archived_url(url: str) -> str | None:
     ADR-0025 section 4), or None for any other URL, the archives' own pages (help, search,
     calendars) and forms that hide the original URL included. Listed: the Wayback Machine
     (`web.archive.org/web/<timestamp>[suffix]/<URL>`), archive.today under every domain in
-    `ARCHIVE_TODAY_DOMAINS` (`/<timestamp>/<URL>`, `/o/<id>/<URL>`) and Archive-It
-    (`wayback.archive-it.org/<collection>/<timestamp>/<URL>`). A capture of a capture, on the
-    same archive or another, is unwrapped; the archived URL may lack its scheme."""
+    `ARCHIVE_TODAY_DOMAINS` (`/<timestamp>/<URL>` with `.`, `-` or `:` in the date,
+    `/o/<id>/<URL>`) and Archive-It
+    (`wayback.archive-it.org/<collection or org-n>/<timestamp>/<URL>`). A capture of a capture,
+    on the same archive or another, is unwrapped; the archived URL may lack its scheme.
+    """
     if "://" not in url:
         return None
     found = None

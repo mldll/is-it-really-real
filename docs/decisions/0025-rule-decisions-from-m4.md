@@ -10,8 +10,12 @@
   tie for the earliest copy (B-192); after a second audit, a contradiction never lifts the
   doubt on `AUTHENTIC` (B-193, B-194) and an AI copy whose lookup failed holds (B-195); see
   "Amendment (2026-11-17, M5-05)" below
+- Amended: maintainer, 2026-11-19, pending approval of the M5-08 PR (M5-07 validation follow-ups
+  A-1 to A-3, placed in M5-08; A-2 kept out after review):
+  two more archive capture forms that the archives document; see "Amendment (2026-11-19,
+  M5-08)" below
 - Date: 2026-11-13
-- Task: M5-00 (implemented by M5-05 and M5-06; the amendment by M5-05)
+- Task: M5-00 (implemented by M5-05 and M5-06; the amendments by M5-05 and M5-08)
 - Amends: ADR-0021 sections 3 and 7, ADR-0023 sections 1.2, 1.5, 1.7, 2.1 and 3.8
 - Backlog: B-156, B-159, B-160, B-161, B-162, B-163, B-164, B-183; amendment B-190 to B-195
 
@@ -230,6 +234,25 @@ already withholds `ORIGIN_TRACED` for that reason, but its statement gave nothin
 capture stayed `AUTHENTIC`. Decision: the record shows `NEAR_LIMIT_HOLD` at
 `/result/earliest`, as for a tie (A3): conflict pairs only, cited or not, no gate, no
 corroboration. `none` (no capture) is an answer and holds nothing.
+
+### Amendment (2026-11-19, M5-08)
+
+**A6. The capture forms the archives document (M5-07 A-1 to A-3).** M5-07 read each archive's
+own documentation (archive.today's FAQ, Archive-It's "About Wayback URLs") and found three
+documented capture forms outside section 4's list, which gave no origin. Two of them name a
+capture's archived URL in its path, so the archived site is that URL's domain, as for the other
+forms:
+
+- archive.today dates separated with `:` (`/2013.04.17-12:08:20/<URL>`);
+- Archive-It `/org-<number>/<timestamp>/<URL>`, an organisation in place of the collection.
+
+The third, archive.today `/newest/<URL>` and `/oldest/<URL>`, stays out: a fetch follows it to
+a capture whose own address the list reads, and a `/newest/` URL that was not redirected can be
+archive.today's own "no capture" page, whose words are not the archived site's (M5-08 review).
+
+Lists, calendars and queries (`/<URL>`, `/<domain>`, `/*.<domain>`, `/<collection>/*/<URL>`,
+`/<collection>/2007*/<URL>`, `-test`, `/all/`) are not one page's capture and still give no
+origin. Placed by the maintainer on 2026-11-19, with the M5-07 follow-ups.
 
 ## Consequences
 

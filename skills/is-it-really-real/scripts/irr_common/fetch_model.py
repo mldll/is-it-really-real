@@ -81,6 +81,7 @@ FetchNote = Literal[
     "ClaimReview object not read: a value breaks its limits",
     "ClaimReview rating not read: not a single object of text",
     "JSON-LD read in part: too many or too deeply nested objects",
+    "page pictures skipped: analytics beacons are not requested",  # M5-08 (N-5)
 ]
 # M5-04: notes that say the page holds reviews its item does not list, so a rule that reads
 # every review of the page (FACTCHECK_MATCH's excluding classes) cannot hold.

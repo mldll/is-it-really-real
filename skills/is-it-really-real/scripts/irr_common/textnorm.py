@@ -197,9 +197,10 @@ def _url_parts(url: str) -> tuple[list[str], list[str]]:
     inside a query word cannot hide the echo) and normalised as quotes are.
 
     Returns (whole parts, values): the whole query string and fragment, and as values every
-    query value (split on `&` and `;`), the fragment, every `;` parameter of a path segment, and
-    the rest of the path after a search-like route segment. Other path segments are not read:
-    news URLs repeat their headline as a slug (the stated gap of ADR-0025 section 3)."""
+    query value (split on `&` and `;`, and each `&` value whole), the fragment, every `;`
+    parameter of a path segment, and the rest of the path after a search-like route segment.
+    Other path segments are not read: news URLs repeat their headline as a slug (the stated gap
+    of ADR-0025 section 3)."""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -216,6 +217,13 @@ def _url_parts(url: str) -> tuple[list[str], list[str]]:
         for chunk in parts.query.split("&")
         for pair in chunk.split(";")
     ]
+    # each `&` value whole as well: `;` may be part of the value itself (M5-08: the requested
+    # URL is recorded as requested, where `;` is no longer `%3B`)
+    values.extend(
+        clean(chunk.partition("=")[2] if "=" in chunk else chunk)
+        for chunk in parts.query.split("&")
+        if ";" in chunk
+    )
     values.append(whole[1])
     for segment in parts.path.split("/"):
         values.extend(clean(param, plus=False) for param in segment.split(";")[1:])

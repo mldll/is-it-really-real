@@ -27,6 +27,7 @@ from irr_common.http import (
     ResponseTooLargeError,
     UnsupportedEncodingError,
     cache_key,
+    record_url,
     redact_url,
 )
 
@@ -1117,3 +1118,34 @@ def test_cache_client_errors_never_caches_5xx(tmp_path: Path, clock: Clock) -> N
     with pytest.raises(UnavailableError, match="503"):
         client.get("https://example.org/x", cache_client_errors=True)
     assert not any((tmp_path / "cache").glob("*.json"))
+
+
+# --- M5-08 (N-3): record_url ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org/opengraph-image?00e45b2b8eeb2e8b",  # a bare query key (Aos Fatos)
+        "https://example.org/p?b=2&a=1",  # unsorted
+        "https://example.org/p?q=a+b&x=%20",
+        "https://example.org/plain",
+    ],
+)
+def test_record_url_keeps_a_url_without_secrets_as_requested(url: str) -> None:
+    assert record_url(url) == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://example.org/p?key={SECRET}",
+        f"https://example.org/p?a=1&API_KEY={SECRET}",
+        f"https://example.org/p?Token={SECRET}&b",
+        f"https://user:{SECRET}@example.org/p",
+    ],
+)
+def test_record_url_redacts_a_url_with_a_secret_or_user_info(url: str) -> None:
+    recorded = record_url(url)
+    assert recorded == redact_url(url)
+    assert SECRET not in recorded
