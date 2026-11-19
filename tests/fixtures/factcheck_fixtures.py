@@ -33,6 +33,7 @@ if str(SCRIPTS) not in sys.path:
 from irr_common.cli import UnavailableError  # noqa: E402
 from irr_common.engines import factchecktools  # noqa: E402
 from irr_common.http import HttpClient  # noqa: E402
+from irr_common.jsonio import canonical_dumps  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "http" / "factcheck"
 RECORDINGS = FIXTURES
@@ -107,7 +108,7 @@ SEARCH_PAGE_1: dict[str, Any] = {
     "claims": [
         {
             "text": "A photo shows Palestinians celebrating the recent ceasefire deal",
-            "claimant": "Social media posts",
+            "claimant": "Claimant 1",
             "claimDate": "2025-01-16T00:00:00Z",
             "claimReview": [
                 _review("Full Fact", "fullfact.org", FULLFACT_URL,
@@ -117,7 +118,7 @@ SEARCH_PAGE_1: dict[str, Any] = {
         },
         {
             "text": "Images show Hurricane Milton from space",
-            "claimant": "X user",
+            "claimant": "Claimant 2",
             "claimDate": "2024-10-09T12:00:00+02:00",
             "claimReview": [
                 _review("Snopes", "snopes.com", SNOPES_URL,
@@ -145,7 +146,7 @@ SEARCH_PAGE_2: dict[str, Any] = {
         },
         {
             "text": "A photo shows flooding in a European city in May 2026",
-            "claimant": "Facebook posts",
+            "claimant": "Claimant 3",
             "claimDate": "2026-05-30T00:00:00Z",
             "claimReview": [
                 _review("Reuters", "reuters.com", REUTERS_URL,
@@ -240,6 +241,18 @@ def make_recordings(directory: Path, cache: Path) -> None:
                     max_age_days=None,
                     limit=LIMIT,
                 )
+    keep_fixture_headers(directory)
+
+
+def keep_fixture_headers(directory: Path) -> None:
+    """Keep only the stored headers a fact-check fixture may hold, `content-type` and `date`
+    (M5-09: the privacy check refuses any other; `HttpClient` stores `content-length` too)."""
+    for meta in sorted(directory.glob("*.json")):
+        entry = json.loads(meta.read_text(encoding="utf-8"))
+        entry["headers"] = {
+            k: v for k, v in entry["headers"].items() if k in ("content-type", "date")
+        }
+        meta.write_text(canonical_dumps(entry), encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

@@ -1,15 +1,14 @@
 {
-  "bytes": 1177,
+  "bytes": 1173,
   "format": "irr.http-entry/1",
   "headers": {
-    "content-length": "1177",
     "content-type": "application/json; charset=UTF-8"
   },
   "key": "96c356a324e3feb44c739bc715e613f550c79385dbdc7b0ee25b5b36d2600cd7",
   "method": "GET",
-  "recorded_at": "2026-11-16T19:21:42Z",
+  "recorded_at": "2026-11-19T16:48:24Z",
   "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=flood+photo",
-  "sha256": "f061a597d13defdea662ece67e8523cdbc163f7312995fa0fc72f3da0ad2a725",
+  "sha256": "8b9138bc5f984b8706f0db5ad96a559ef7db7e4b86c28124222fcc93d843a5d8",
   "status": 200,
   "url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=flood+photo"
 }

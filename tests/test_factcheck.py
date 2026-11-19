@@ -589,7 +589,7 @@ def test_the_written_answers_parse_into_reviews_with_every_field(
             "text": "A photo shows Palestinians celebrating the recent ceasefire deal",
             "untrusted": True,
         },
-        "claimant": {"text": "Social media posts", "untrusted": True},
+        "claimant": {"text": "Claimant 1", "untrusted": True},
         "claim_date": "2025-01-16T00:00:00Z",
         "publisher_name": {"text": "Full Fact", "untrusted": True},
         "publisher_site": {"text": "fullfact.org", "untrusted": True},

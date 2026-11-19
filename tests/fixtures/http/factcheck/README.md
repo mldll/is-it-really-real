@@ -15,7 +15,9 @@ only `[MAINTAINER]` tasks call a keyed service (`docs/dev/WORKFLOW.md`, "API key
 records real answers.
 
 Regenerate with `uv run python -m tests.fixtures.factcheck_fixtures`. The test key never
-appears in them (request headers are not stored).
+appears in them (request headers are not stored). Each `claimant` is `Claimant <n>`, and the
+stored headers are `content-type` and `date` only (the generator drops the `content-length` the
+HTTP client stores), as the privacy check requires (below).
 
 ## Review pages (`pages/`)
 
@@ -28,7 +30,7 @@ Tests serve the pictures as synthetic images.
 |---|---|
 | `fullfact-ceasefire-photo.html` | recorded 2026-11-16 from <https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021/> (M3-08 case C1); rating as a sentence |
 | `snopes-hurricane-milton.html` | recorded 2026-11-16 from <https://www.snopes.com/fact-check/hurricane-milton-from-space/> (M3-08 case C3); rating "Mixture"; a tracking pixel removed |
-| `written-es-maldita.html` | **written**: Spanish, the review in a `@graph`, `image` as a relative string |
+| `written-es-maldita.html` | **written**: Spanish, the review in a `@graph`, `image` as a relative string, the claimant as `Person 1` |
 | `written-fr-afp.html` | **written**: French, two reviews in a top-level list, `image` as an `ImageObject`, a separate `twitter:image` |
 | `written-de-correctiv.html` | **written**: German, `itemReviewed.appearance` with an `ImageObject` and a `CreativeWork` |
 | `written-pt-aosfatos.html` | **written**: Portuguese, `@type` as a list, a relative review address, one malformed JSON-LD block |
@@ -47,3 +49,12 @@ those publishers said. M5-07 records real pages of other publishers.
 only `name`, `signatory_status` and `organization_owner.website` / `.languages`; each
 `organization_owner.name` (a person) replaced by `Person <n>`; ids, dates, countries and
 assessor objects dropped. `data/factcheckers.json` is rebuilt from it byte for byte in a test.
+
+## Privacy check and trimming (M5-09)
+
+Every file here passes `scripts/dev/trim_factcheck_fixture.py check`
+(`tests/test_factcheck_fixture_privacy.py`). A new recording is trimmed with its `page` or `api`
+command (an allowlist of what the fact-check code reads; persons as `Person <n>`, claimants as
+`Claimant <n>`, post links as `https://example.invalid/post/<n>`), and the maintainer runs
+`scan-key` over it in their own terminal. Every file is then read by eye before it is committed:
+the check cannot judge free text.

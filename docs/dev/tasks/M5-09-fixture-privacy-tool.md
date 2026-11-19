@@ -1,6 +1,6 @@
 # M5-09: Fixture trimming tool and privacy check for fact-check recordings
 
-- Status: ready
+- Status: done
 - Tags: none (synthetic inputs only; the recordings are applied in M5-10)
 - Depends on: M5-08 (the tracker constants)
 - Read first: `tests/fixtures/http/factcheck/README.md`; `tests/fixtures/http/README.md`
@@ -133,6 +133,101 @@ Reading or committing the M5-07 recordings (M5-10).
 
 ## Decisions
 
+- **Three committed fixtures changed so the check passes as specified** (it is not loosened for
+  them):
+  - The written API answers' claimants are `Claimant 1` to `3` (deliverable 5).
+  - Their stored headers are `content-type` only. `HttpClient` also stores `content-length`, so
+    `make_recordings` keeps only `content-type` and `date` after recording
+    (`keep_fixture_headers`). This changes `recorded_at`, which the currency test ignores.
+  - `written-es-maldita.html`: its claimant (`itemReviewed.author`, an `Organization` named
+    "Redes sociales") is now `{"@type": "Person", "name": "Person 1"}`. By the role rule,
+    anyone in `author` who is not the publisher organisation counts as a person, and the
+    trimmer would make the same change.
+- **Who the publisher is:** the host of the entry's URL (else `og:url`, else the canonical
+  link). A publisher organisation is an `Organization` whose `url` is on that host, or whose
+  `name` matches `og:site_name` or an organisation node already found on that host. This lets
+  AFP's second review, whose author has a name and no URL, count as the publisher.
+- **A JSON-LD block that is not JSON** is kept as the fixed placeholder `{"not JSON": }`. None
+  of its text is kept, and the reader's "malformed JSON-LD block ignored" note stays as it is on
+  the page (a test compares `page_claim_reviews` before and after the trim).
+- **A tracking parameter** (`utm_*`, `fbclid`, `gclid` and others in `TRACKING_PARAMS`) is the
+  only URL rewrite. It is applied to the entry's `request_url` and `url`, which recomputes the
+  key and the file name.
+- **Checks added beyond the spec:**
+  - a cloud project number (`projects/<n>`; Google error messages carry one);
+  - a `Person` with any key besides `@type` and `name` (a profile URL names the person);
+  - `organization_owner.name` (IFCN);
+  - secret query parameters in relative URLs;
+  - `scan-key` also looks for the key's JSON-escaped and URL-encoded forms.
+- **After the review** (two blocking findings, fixed with planted tests):
+  - A `@type` is read by the last segment of its IRI or prefixed name, in lower case:
+    `http(s)://schema.org/Person`, `schema.org/Person/`, `schema:Person`, `sdo:Person`,
+    `foaf:Person`, `http://xmlns.com/foaf/0.1/Person`, `person` and `{"@id": "Person"}` are
+    all persons (the second round added the forms after `schema:Person`). A `@type` that is
+    not text is a check finding.
+  - Every kept string goes through one rule. A `data:` value is dropped (`ImageObject`,
+    `appearance`, `logo`), and a link on a social host is replaced, with or without a scheme.
+    The check refuses `data:` media anywhere.
+  - Also fixed from the non-blocking list:
+    - A node without a readable type keeps only `@context` and `@graph`; the check refuses such
+      a node with a `name` at the top level or in a `@graph`.
+    - A string `publisher`, or an untyped `publisher` object, that is not the publisher
+      becomes `Person <n>`. The check reads this role in JSON-LD only, because the API's
+      documented `publisher` is a fact-checker's `{name, site}`.
+    - More role keys count as persons (`OTHER_PERSON_ROLES`).
+    - Person metas (`author`, `article:author`, `twitter:creator`, `fb:*`, `profile:*`) are
+      refused.
+    - A person in a JSON-LD block that is not JSON is refused, and so are `articleBody` and
+      `comment` keys found in raw text.
+    - `data-type` no longer passes as `type`.
+    - Relative tracker paths are refused.
+    - Gravatar `<img>` elements are dropped.
+    - Secret key names are compared without case, `-` and `_`, by ending (`apikey`, `token`,
+      `secret`, `password`; paging tokens exempt).
+    - `key` counts only as a word, a name part or a known compound (`apikey`, `sitekey`,
+      `accesskey` ...), so `turkey`, `hockey` and `keynote` no longer refuse a slug.
+    - The publisher is matched by host. A subdomain relation counts only when the shorter
+      host is itself a registrable domain, so `afp.com` owns `factuel.afp.com`, while
+      `co.uk` and a sibling on a shared portal (`jane.sapo.pt` for `poligrafo.sapo.pt`) own
+      nothing.
+    - A social host written after a `/` without a scheme (an archive capture such as
+      `web.archive.org/web/2024/twitter.com/...`) is a social link.
+    - Redirect hops lose tracking parameters.
+    - The self-check gets the entry's URL.
+    - Fixed `<meta>` labels.
+    - Bad Unicode and deep nesting give a refusal, not a traceback.
+    - `--help` prints the whole docstring.
+- **Local identity checks** (the OS user name and the git `user.email`) run only when `CI` is
+  unset. The git `user.name` is not checked: a common first name would match ordinary words
+  (review). Values shorter than 4 characters or generic (`user`, `runner`, `admin` and others,
+  `GENERIC_NAMES`) are skipped, since they would match ordinary words.
+- **Report locations** print only known schema key names; any other key, being page text,
+  prints as `?`.
+- **The "near `key`" rule** ignores the word `keywords` (a JSON-LD key next to URL slugs).
+- **`README.md` in the fixture folder** gets the text scans only: it is prose, not a fixture.
+
 ## Outcome
 
+- `scripts/dev/trim_factcheck_fixture.py`: `page` and `api` trim a recorded cache entry to the
+  allowlist and refuse to write output that fails the check. `check` runs the privacy checks;
+  `scan-key` reports only yes or no, and exits 2 when no key is set.
+- `tests/test_trim_factcheck_fixture.py`: the allowlist, digests, key, determinism, one planted
+  leak of each kind, and no value in any report, on synthetic inputs.
+- `tests/test_factcheck_fixture_privacy.py`: the check over every committed fact-check fixture.
+- Docs: `docs/TESTING.md`, `docs/DATA-SOURCES.md`, and the fixture README.
+- Deviations: the Maldita claimant and the header filter (Decisions).
+
 ## Follow-ups
+
+- (review) CDN hosts that serve post and profile pictures (`pbs.twimg.com/profile_images`,
+  `fbcdn.net`, `cdninstagram.com`) are not on the closed social list; adding them is a spec
+  change.
+- (review) An `itemReviewed.author` organisation named exactly like `og:site_name` counts as
+  the publisher and keeps its `sameAs`.
+- (review) A node of any type other than `Person` keeps `name` and `url`, for example
+  `{"@type": "Thing", "name": ...}`. This is within the allowlist; such free text is read by eye
+  in M5-10. Limiting the top-level node types would be a spec change.
+
+- The allowlist keeps no `article:published_time` or `article:modified_time` meta. `fetch.py`
+  lists them among the dates a page states, so a trimmed page states fewer dates. No fact-check
+  test reads them. Add them to `PAGE_METAS` in a reviewed change if M5-10 needs them.
