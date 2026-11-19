@@ -444,8 +444,8 @@ opposite azimuth by more than 30 degrees over the whole claimed interval and cir
 **Why parked.** The agent rarely knows the camera's bearing reliably; a wrong bearing gives a false
 `OUT_OF_CONTEXT`.
 
-**Trigger.** M5-07 or M6-05 finds real cases a geolocation step could settle, or a deterministic
-bearing source (a map-matching script) exists.
+**Trigger.** M6-05 finds real cases a geolocation step could settle, or a deterministic
+bearing source (a map-matching script) exists. (M5-07: no case used a shadow direction.)
 
 ## I-019 Weather rules that decide
 
@@ -466,8 +466,10 @@ grid cell.
 **Why parked.** Hail looks like snow, mountain snow is local, and the grid is 9-25 km; rain, cloud
 and floods are local or come from upstream, so a weather rule gives false `OUT_OF_CONTEXT`.
 
-**Trigger.** M5-07 measures weather against real snow and flood cases, and no false contradiction
-appears under the proposed margins.
+**Trigger.** Real cases (M6-05 or later) show weather contradicting a false claim under the
+proposed margins with no false contradiction. M5-07 found evidence against: both weather cases
+(a flood, snow) were recycled photos of the same kind of event, and the weather fit the false
+claim in both.
 
 ## I-020 Open-Meteo subscription for commercial users
 
@@ -490,6 +492,47 @@ subscription.
 **Why parked.** No trial: the path cannot be tested without paying.
 
 **Trigger.** A user with a subscription asks for it and can run the live check.
+
+## I-021 Page dates in trimmed review-page fixtures
+
+- Status: parked
+- Origin: M5-09 (follow-up)
+- Related: `scripts/dev/trim_factcheck_fixture.py` (`PAGE_METAS`)
+
+**Problem.** The fixture trimmer keeps no `article:published_time` or `article:modified_time`
+meta, so a trimmed review page states fewer dates than the live page did (`fetch.py` lists them
+among the page's dates).
+
+**Use case.** A test of the dates a fact-check page states, read from a real recording.
+
+**Proposal.** Add both names to `PAGE_METAS`. They name no person.
+
+**Why parked.** No fact-check test reads page dates; the JSON-LD `datePublished` the reviews use
+is kept.
+
+**Trigger.** A test needs a recorded page's meta dates.
+
+## I-022 Long opaque file names in the key-shape check
+
+- Status: parked
+- Origin: M5-10 (review)
+- Related: `scripts/dev/trim_factcheck_fixture.py` (`BASE64_RUN_RE`, `KEY_WORD_RE`)
+
+**Problem.** Picture addresses on some publishers' CDNs end in long opaque IDs (Aos Fatos'
+editor uploads: about 100 characters). The privacy check flags a base64-like run only within 40
+characters of the word `key`, so such names pass. They are public file names, but a token in a
+URL path would look the same.
+
+**Use case.** A recording whose picture address carries a signed token in its path rather than
+in a `key=` or `token=` parameter.
+
+**Proposal.** Flag long mixed-case runs in a URL path from hosts outside the page's publisher,
+or list known token path forms.
+
+**Why parked.** No recording so far held a token in a path, and a broader rule would refuse
+genuine CDN names.
+
+**Trigger.** A recording or a review finds a token in a path segment.
 
 ## Rejected
 

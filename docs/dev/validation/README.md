@@ -157,6 +157,16 @@ tasks of the milestone are merged. The milestone close reads this table and re-r
    on `main`, about 100 included minutes):
    `IRR_REQUIRE_TOOLS=1 uv run --frozen --python 3.11 pytest -q` and the same with `--python 3.14`
 
+Run the checks one after another on an otherwise idle machine. Under load, two timing tests
+fail: `test_detector_clamp_loop_terminates` (a 20 s subprocess timeout) and
+`test_results_that_never_settle_are_read_at_the_deadline` (reads counted before a deadline);
+both pass alone (M5-09, M5-11). For the Linux full suite, the container needs a `git archive` of
+the whole commit (the "Linux run with private inputs" image holds only `skills/`,
+`pyproject.toml` and `uv.lock`, so no tests), and `git init` in the extracted tree, because
+`test_gitattributes_keep_lf_and_binary_fixtures` runs `git check-attr`.
+To run the Windows suite on a commit other than the checkout, use a git worktree of it, with
+`UV_PROJECT_ENVIRONMENT` set to a separate folder for each Python version.
+
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
 | Linux full suite | | | | |

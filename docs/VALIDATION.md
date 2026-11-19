@@ -230,3 +230,55 @@ individuals.
   frames and one frame blurred mid-pan. With M4-15's drift trigger (a `change` frame after a
   shift of 0.7 of the frame) and the sharpest sample within 0.5 s: 11 keyframes covering all 5
   scenes (Windows).
+
+### M5 Context and existing fact-checks (closed 2026-11-19)
+
+- Fact-check gates and context checks on real cases (M5-07, 2026-11-18 to 2026-11-19, `main` at
+  643acbe). Platforms: native Windows 11 (Python 3.14.6, exiftool 13.59, ffmpeg 9.0.2), and every
+  case again as an offline replay in an Ubuntu 24.04 container (`--network none`, the Windows HTTP
+  cache as fixtures). The tables were identical; only F5 and F6 stopped at their uncached 403 pages.
+- `FACTCHECK_MATCH` held on 1 of 8 real reviews:
+  [BOOM](https://www.boomlive.in/fact-check/fake-news-old-photo-malabar-gold-showroom-boycott-call-online-factcheck-29769),
+  a match by construction (the subject was cut from the review's own `.webp` picture).
+  Verdict `OUT_OF_CONTEXT` (medium) on both platforms. No tag on a picture that is not the
+  subject. Publishers 8, languages 4 (en, es, de, pt), regions 5.
+
+| Stopped by | Cases |
+|---|---|
+| the lead picture | 3: [Full Fact](https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021/) now leads with another photo; [Snopes](https://www.snopes.com/fact-check/hurricane-milton-from-space/) a collage; [CORRECTIV](https://correctiv.org/faktencheck/2021/08/20/afghanistan-altes-foto-zu-evakuierungsflug-der-bundeswehr-im-umlauf/) a composite (and no markup) |
+| an unclassified rating | 1: [Aos Fatos](https://www.aosfatos.org/noticias/foto-antiga-da-rua-25-de-marco-cheia-circula-em-posts-como-se-fosse-recente/) "distorcido" (added in M5-08) |
+| a row near a limit | 1: [Maldita](https://maldita.es/malditobulo/20220711/madrid-orgullo-lgtbi-2022-basura/) (its "Bulo", unclassified then, added in M5-08) |
+| the page not fetched | 2: [Africa Check](https://africacheck.org/fact-checks/meta-programme-fact-checks/photo-flooded-nairobi-streets-2016-not-november-2021) and [AFP](https://factcheck.afp.com/doc.afp.com.D7DU7ZQ) answered 403 to plain HTTP (B-197) |
+
+- Ratings: 8 strings seen. 2 were unclassified (`Bulo`, `distorcido`, both `false_context` since
+  M5-08) and 0 misclassified. No genuine false-context rating was withheld by a negation word.
+- Fact Check Tools API: a payment card was asked at Google Cloud sign-up (free tier, nothing
+  charged). Four text searches and one image search ran; the `--image-url` policy refused an
+  imported row and the subject path, and accepted an index-reported `crop` row. The five answers
+  are committed as trimmed fixtures (M5-10), after a key scan.
+- Sun (`CONTEXT_CONTRA`), on four public Wikimedia Commons photos whose EXIF gives the time and
+  place: three run at a false and at the true time, the dusk case at the true time only.
+  Mismatches 3 of 3 where expected; false mismatches 0 in 4 true-time runs (at dusk the sun
+  was 0.3-4.9 degrees up).
+- Weather: information only; nothing cited, no verdict changed. Both weather cases were recycled
+  photos of the same kind of event, so the weather fit the false claim. I-019 (weather rules that
+  decide) stays parked.
+- Archive URL forms, checked against [archive.today's FAQ](https://archive.ph/faq) and
+  [Archive-It's Wayback URL help](https://support.archive-it.org/hc/en-us/articles/208333963-About-Wayback-URLs):
+  three documented forms gave no origin. Two are read since M5-08 (archive.today `:` dates,
+  Archive-It `/org-<n>/`). `/newest/` and `/oldest/` stay out (ADR-0025 A6).
+- Release checks on `main` c5379c7 (M5-11, after the M5-08 to M5-10 fixes), run one after
+  another:
+
+| Check | Result |
+|---|---|
+| Linux full suite (container, Ubuntu 24.04.5, Python 3.15.2) | 6728 passed, 7 skipped, 35 xfailed |
+| Windows, Python 3.11.15 | 6635 passed, 100 skipped, 35 xfailed |
+| Windows, Python 3.14.6 | 6658 passed, 77 skipped, 35 xfailed |
+
+  An earlier run on 6397ec3 also passed, after #123 fixed an M5-02 test that failed on
+  Python 3.11.
+- Issues and where they went: N-1, N-3 to N-5 and N-7 were fixed in M5-08, and so were A-1 and
+  A-3. N-2 led to the trimming tool (M5-09) and the real fixtures (M5-10). N-6 is B-197. B-198 to
+  B-200 came from the M5-08 reviews, and the M5-06 echo and archive questions that no case met are
+  B-210 to B-216.

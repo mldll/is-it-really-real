@@ -85,6 +85,12 @@ from a `MockTransport` with synthetic pictures. `ifcn/` holds the IFCN signatori
 by `scripts/dev/refresh_factcheckers.py --trim` (only the fields the script reads, owner names as
 `Person <n>`), from which a test rebuilds `data/factcheckers.json` byte for byte.
 
+The real review pages keep the picture addresses the pages name. The Aos Fatos page's sidebar
+thumbnails have file names that name public Brazilian politicians; the maintainer chose to keep
+them (2026-11-19, M5-10): public figures in public news, not private persons.
+`fullfact-ceasefire-photo.html` keeps the page as recorded on 2026-11-16; the live page now
+leads with another photo (M5-07).
+
 Every file in that directory passes the privacy check of `scripts/dev/trim_factcheck_fixture.py`
 (`tests/test_factcheck_fixture_privacy.py`, M5-09): no person or claimant name other than
 `Person <n>` and `Claimant <n>`, no e-mail, gravatar, person id, `articleBody` or `comment`, no
