@@ -94,7 +94,7 @@ Task specs and runbooks: `git show 54f5813:docs/dev/tasks/` and
 - [x] M5-08 Fixes from the M5-07 validation (ratings, picture join, trackers, nesting limit, archive forms, helper); changes `EVIDENCE-RULES.md` section 5
 - [x] M5-09 Fixture trimming tool and privacy check for fact-check recordings
 - [x] M5-10 [MAINTAINER] Commit the M5-07 recordings as real fact-check fixtures (local session on the maintainer's machine)
-- [ ] M5-11 [MAINTAINER] Re-run the release checks after M5-08 to M5-10
+- [x] M5-11 [MAINTAINER] Re-run the release checks after M5-08 to M5-10
 - [ ] M5-99 Close milestone (harvest decisions and follow-ups, archive specs)
 
 ## M6 Agent integration

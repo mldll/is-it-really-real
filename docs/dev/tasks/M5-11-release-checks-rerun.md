@@ -1,6 +1,6 @@
 # M5-11: [MAINTAINER] Re-run the release checks after M5-08 to M5-10
 
-- Status: ready
+- Status: done
 - Tags: [MAINTAINER] (the Windows suite runs on the maintainer's machine)
 - Depends on: M5-08, M5-09, M5-10
 - Read first: `docs/dev/validation/M5-07-validate-context-and-factchecks.md` ("Release checks");
@@ -37,6 +37,18 @@ Any other validation step.
 
 ## Decisions
 
+- The three checks ran one after another, not in parallel. During M5-09, two timing tests
+  failed on this machine while other work ran in parallel (a 20 s subprocess timeout, and a read
+  count before a deadline). Both passed alone. In sequence nothing failed.
+- The Linux container runs `git init` in the extracted tree: `git archive` gives no `.git`, and
+  `test_gitattributes_keep_lf_and_binary_fixtures` runs `git check-attr`.
+
 ## Outcome
+
+- On `main` c5379c7 (after M5-10), all three checks pass:
+  - Linux full suite: 6728 passed, 7 skipped, 35 xfailed;
+  - Windows Python 3.11: 6635 passed, 100 skipped, 35 xfailed;
+  - Windows Python 3.14: 6658 passed, 77 skipped, 35 xfailed.
+- They are recorded in the M5-07 runbook's release-checks table, beside the 6397ec3 rows.
 
 ## Follow-ups

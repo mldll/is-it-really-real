@@ -696,6 +696,11 @@ tasks of the milestone are merged. The milestone close reads this table and re-r
 | Linux full suite | 6397ec3 | local container (Ubuntu 24.04, `git archive` of the commit, `uv sync --frozen`, Python 3.15.2, uv 0.13.9, apt exiftool 12.76, ffmpeg 6.1.1) | pass: `verify: all checks passed (full)` | pytest 6454 passed, 7 skipped (Windows-only directory junctions), 33 xfailed; 4 min 36 s. Also passed on 643acbe before the fix |
 | Windows, Python 3.11 | 6397ec3 | local, Windows 11, Git Bash (CPython 3.11.15) | pass | 6359 passed, 102 skipped, 6 deselected, 33 xfailed; 30 min 31 s. On 643acbe it failed 2 cases of `test_a_record_nested_too_deeply_for_the_rule_is_refused[*-3000]` (the JSON parser stops at about 1,000 levels on 3.11); fixed in #123, the 2 cases now skip |
 | Windows, Python 3.14 | 6397ec3 | local, Windows 11, Git Bash (CPython 3.14.6) | pass | 6384 passed, 77 skipped, 6 deselected, 33 xfailed; 30 min 27 s. Also passed on 643acbe |
+| Linux full suite | c5379c7 | local container (Ubuntu 24.04.5, `git archive` of the commit, `git init`, `uv sync --frozen`, Python 3.15.2, uv 0.13.9, apt exiftool 12.76, ffmpeg 6.1.1) | pass: `verify: all checks passed (full)` | M5-11, after M5-08 to M5-10: pytest 6728 passed, 7 skipped, 35 xfailed; 3 min 42 s. `git init` because `test_gitattributes_keep_lf_and_binary_fixtures` runs `git check-attr` |
+| Windows, Python 3.11 | c5379c7 | local, Windows 11, Git Bash (CPython 3.11.15), a worktree of the commit | pass | M5-11: 6635 passed, 100 skipped, 6 deselected, 35 xfailed; 32 min 30 s |
+| Windows, Python 3.14 | c5379c7 | local, Windows 11, Git Bash (CPython 3.14.6), a worktree of the commit | pass | M5-11: 6658 passed, 77 skipped, 6 deselected, 35 xfailed; 42 min 43 s. The three checks ran one after another: in parallel with other work on the machine, two timing tests (`test_detector_clamp_loop_terminates`, `test_results_that_never_settle_are_read_at_the_deadline`) had failed during M5-09 and passed alone |
+
+The c5379c7 rows (M5-11) are the release checks the milestone close reads: M5-08 to M5-10 changed code and tests after 6397ec3, whose rows are kept as the earlier run.
 
 ## Follow-ups
 
