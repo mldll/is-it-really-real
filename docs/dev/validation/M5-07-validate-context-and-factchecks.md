@@ -1,8 +1,8 @@
 # M5-07: Validate context checks and fact-check gates on real cases; release checks
 
-- Status: ready
+- Status: done
 - Prepared by: Claude, 2026-11-17
-- Run by: (maintainer, date)
+- Run by: the maintainer with a local Claude session, 2026-11-18 to 2026-11-19
 
 ## Purpose
 
@@ -479,105 +479,205 @@ Fill in the archive table with the documentation's link and any form that differ
 
 ## Results (filled in by the maintainer)
 
+Run on 2026-11-18 and 2026-11-19 on Windows 11 (`main` at 643acbe; Python 3.14.6, uv 0.11.26,
+exiftool 13.59, ffmpeg 9.0.2) by the maintainer with a local Claude session: the maintainer ran
+steps 1, 2, 3 (C1), 5, 6 (S1 run A), 7 (W1) and 9; the session ran the other cases of steps 3, 6
+and 7 on request with the runbook's commands, the Linux replay (step 8) and the Linux release
+check in local containers, read the archive pages (step 10) in the maintainer's browser, and ran
+the Windows release checks. Inputs, logs and per-case tables stay in
+`validation-media/M5-07/` (not committed).
+
+**Smoke test (step 1):** pass. `doctor.py` exit 0; `ooc-0001 [main]: OUT_OF_CONTEXT: ok` and
+`[claim-after-capture]: UNVERIFIED: ok`; `lookup` lists Reuters, AP Fact Check and Full Fact
+(Verified Signatory) on `reuters.com`, `apnews.com`, `fullfact.org`; "This is an old photo." ->
+`false_context`, "Mixture" -> `mixed`.
+
 Review domains (2.1):
 
 | Publisher | Section address opened? | Review URL used | `lookup` publisher | ClaimReview markup on the page? | Notes |
 |---|---|---|---|---|---|
-| Reuters | <https://www.reuters.com/fact-check/> | | | | |
-| AP Fact Check | <https://apnews.com/ap-fact-check> | | | | |
+| Reuters | <https://www.reuters.com/fact-check/> yes (fact-check section, 20 items and "Load More") | [Reuters review](https://www.reuters.com/fact-check/footage-does-not-show-discovery-new-covid-strain-english-town-2026-11-16/) | Reuters (Verified Signatory; reuters.com) | not checked | domain check only: no recycled-photo review among the items loaded, so no Reuters F case |
+| AP Fact Check | <https://apnews.com/ap-fact-check> yes (fact-check section, `?p=2` for page 2) | [AP review](https://apnews.com/article/election-voting-results-rigged-facts-trump-f8e70e3d60186ae969629644e64a2df6) | AP Fact Check (Verified Signatory; apnews.com) | not checked | domain check only: pages 1-2 hold no recycled-photo review, so no AP F case |
+| AFP Fact Check (F6) | <https://factcheck.afp.com/list> yes | [AFP review](https://factcheck.afp.com/doc.afp.com.D7DU7ZQ) | AFP Fact Check (Verified Signatory; afp.com) | yes (`False`, seen in the browser) | `factcheck.afp.com` maps to the listed domain `afp.com` |
 
 Explorer link (2.2):
 
 | Link printed (`factcheck.py links`) | Opens Fact Check Explorer? | Query kept? | Language honoured? | Case's review listed (rank)? | Notes |
 |---|---|---|---|---|---|
-| | | | | | |
+| `https://toolbox.google.com/factcheck/explorer/search/<query>;hl=en` (C1) | yes | yes | yes (`hl=en`) | no (another review of the same photos, "circulated since at least 2019", was listed) | some result pages showed a bot check (not passed) |
 
-Fact-check cases (step 3; one row per case and platform):
+Fact-check cases (step 3; one row per case and platform). Lead picture = the page's `og:image`.
+Linux = the offline replay of step 8 (tables identical unless noted).
 
 | Case | Platform | Review (link) | Publisher, language, region | Markup? | Rating (as on the page) | Class | Listed? | Lead picture: stamped / collage / clean | Row class (near limit) | Predicate: yes / first failing condition | Gates on the item | Verdict (confidence) | Expected | Pass? | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| C1 | Windows | [Full Fact](https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021/) | Full Fact, en, Europe | | | | | | | | | | `FACTCHECK_MATCH`, `OUT_OF_CONTEXT` | | |
-| C1 | Linux | | | | | | | | | | | | same | | |
-| C3 | Windows | [Snopes](https://www.snopes.com/fact-check/hurricane-milton-from-space/) | Snopes, en, North America | | Mixture | | | | | | | | no tag, `UNVERIFIED` | | |
-| C3 | Linux | | | | | | | | | | | | same | | |
-| F1 | Windows | | | | | | | | | | | | | | |
-| F1 | Linux | | | | | | | | | | | | | | |
+| C1 | Windows | [Full Fact](https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021/) | Full Fact, en, Europe | yes | This is an old photo. It shows Palestinians celebrating a ceasefire in May 2021. | `false_context` | yes | clean, but **another photo** (a tent camp at dusk) | `different` (False; `not_aligned`, pHash 30) | `class different` (the column reads `yes: Full Fact`: the predicate column ignores the class) | none | `UNVERIFIED` (none) | `FACTCHECK_MATCH`, `OUT_OF_CONTEXT` | no: the page changed | the page's lead picture is no longer the reviewed photo, so the step 4 premise failed; withholding the tag is correct. Explorer: not on page 1; Full Fact `site:` link: Bing ignored `site:` in one session, applied it in another, review not listed either time |
+| C1 | Linux | same | same | yes | same | same | yes | same | same | same | none | `UNVERIFIED` | same | same as Windows | tables identical |
+| C3 | Windows | [Snopes](https://www.snopes.com/fact-check/hurricane-milton-from-space/) | Snopes, en, North America | yes | Mixture | `mixed` | yes | collage (four pictures) | 4 rows `different` (False) | `class different` (the excluding rating is never reached) | none | `UNVERIFIED` (none) | no tag, `UNVERIFIED` | yes | Explorer: no results for the 6-word query; `site:`: 1st |
+| C3 | Linux | same | same | yes | same | same | yes | same | same | same | none | `UNVERIFIED` | same | yes | tables identical |
+| F1 | Windows | [Maldita](https://maldita.es/malditobulo/20220711/madrid-orgullo-lgtbi-2022-basura/) | Maldita.es (In Renewal), es, Europe | yes | Bulo | - (unclassified) | yes | stamped collage (lead `different`); the subject comes from the review's image | review image `crop` (**True**); lead `different` | review image: `near a limit (near_threshold)`; the rating would stop it next | none | `UNVERIFIED` (none) | no tag (rating not in the table) | yes | Explorer 1st; `site:` 1st. The subject was cut from the review's image, so the match is by construction |
+| F1 | Linux | same | same | yes | same | - | yes | same | same | same | none | `UNVERIFIED` | same | yes | tables identical |
+| F2 | Windows | [CORRECTIV](https://correctiv.org/faktencheck/2021/08/20/afghanistan-altes-foto-zu-evakuierungsflug-der-bundeswehr-im-umlauf/) | CORRECTIV, de, Europe | **no** | Teilweise falsch (page text) | `mixed` (`lookup`) | yes | composite (a C-17 photo beside the subject's photo) | lead `edited` (False); screenshots `different` | `class edited` (no markup anyway) | none | `UNVERIFIED` (none) | no tag (no markup) | yes | a genuine copy inside a side-by-side composite reads as a local edit (see the observations) |
+| F2 | Linux | same | same | no | same | same | yes | same | same | same | none | `UNVERIFIED` | same | yes | tables identical |
+| F3 | Windows | [Aos Fatos](https://www.aosfatos.org/noticias/foto-antiga-da-rua-25-de-marco-cheia-circula-em-posts-como-se-fosse-recente/) | Aos Fatos, pt, South America | yes | distorcido | - (unclassified) | yes | stamped card (`opengraph-image`) | in-article image `crop` (False); card rows `different`, not joined to the page | in-article image: `no false_context rating` | none | `UNVERIFIED` (none) | no tag (rating not in the table) | yes | the card rows carry no page reviews: fetched as `.../opengraph-image/?<token>=`, named `.../opengraph-image?<token>` (N-3). Explorer: only result; `site:` 1st |
+| F3 | Linux | same | same | yes | same | - | yes | same | same | same | none | `UNVERIFIED` | same | yes | tables identical |
+| F4 | Windows | [BOOM](https://www.boomlive.in/fact-check/fake-news-old-photo-malabar-gold-showroom-boycott-call-online-factcheck-29769) | BOOM, en, Asia (India) | yes | False | `false_context` | yes | clean | lead `.jpg` `crop` (False); named `.webp` `crop` (False) | `.webp`: **yes: BOOM**; `.jpg`: `the picture is not the review's own` | `FACTCHECK_MATCH,NEAR_DUP` | `OUT_OF_CONTEXT` (medium), deciding `FACTCHECK_MATCH (E1)` | tag on the review's picture | yes | the markup names only the `.webp`, so the same photo as `og:image` `.jpg` gives no tag. Subject cut from the review's picture. Explorer 1st (The Quint too); `site:`: one unrelated result |
+| F4 | Linux | same | same | yes | same | same | yes | same | same | same | same | `OUT_OF_CONTEXT` (medium) | same | yes | tables identical |
+| F5 | Windows | [Africa Check](https://africacheck.org/fact-checks/meta-programme-fact-checks/photo-flooded-nairobi-streets-2016-not-november-2021) | Africa Check, en, Africa | not fetched | - | - | yes | - | none | page not fetched (HTTP 403) | nothing cited | `UNVERIFIED` (none) | tag if fetched | yes | 403 to plain HTTP (bot protection). Explorer: no results for the 6-word query; `site:` 1st |
+| F5 | Linux | same | same | - | - | - | yes | - | none | `fetch.py` exit 3 (403 not cached: offline miss) | nothing cited | `UNVERIFIED` | same | yes | tables identical |
+| F6 | Windows | [AFP](https://factcheck.afp.com/doc.afp.com.D7DU7ZQ) | AFP Fact Check, en, Africa (Chad) | yes (browser) | False (browser) | `false_context` | yes | - | none | page not fetched (HTTP 403) | nothing cited | `UNVERIFIED` (none) | tag if fetched | yes | 403 to plain HTTP (plain curl too; the images answer 200). Explorer: only result; `site:` 1st |
+| F6 | Linux | same | same | - | - | - | yes | - | none | `fetch.py` exit 3 (offline miss) | nothing cited | `UNVERIFIED` | same | yes | tables identical |
 
-Summary: cases with markup _ of _; `FACTCHECK_MATCH` _ of _; stopped by the lead picture _, the
-rating _, the publisher _, the review's own picture _, other _. Languages _, regions _.
+Summary: cases with markup 5 of the 6 fetched pages (F6's markup seen in the browser; F2 has
+none); lead picture stamped, collaged or framed 4 of the 6 fetched (C3 collage, F1 stamped collage,
+F2 composite, F3 stamped card; C1's lead is another photo); `FACTCHECK_MATCH` 1 of 8 (F4, a match
+by construction: the subject was cut from the review's picture); no tag on a picture that is not
+the subject (the predicate column read `yes` on three such rows, all stopped by the class: C1,
+Newtral's template, The Quint's `different` row; N-4). Stopped by
+the lead picture 3 (C1 another photo, C3 collage, F2 composite), the rating 1 (F3; F1's
+unclassified rating sits behind a near-limit row), the publisher 0, the review's own picture 0
+(F4's `.jpg` row, but its `.webp` row held), other 3 (F1 near a limit; F5, F6 HTTP 403).
+Languages 4 (en, es, de, pt), regions 5 (Europe, North America, South America, Asia, Africa),
+publishers 8 (Full Fact, Snopes, Maldita, CORRECTIV, Aos Fatos, BOOM, Africa Check, AFP).
 
 Ratings (every string seen in steps 3 and 5):
 
 | Rating string | Language | Publisher | Seen in (page / API) | `classify_rating` | Class by reading the review | Correct? | Pattern needed (follow-up) |
 |---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| This is an old photo. It shows Palestinians celebrating a ceasefire in May 2021. | en | Full Fact | page, API | `false_context` | false context | yes | - |
+| Mixture | en | Snopes | page, API | `mixed` | mixed | yes | - |
+| True | en | Snopes (another review) | API | `true` | true | yes | - |
+| Bulo | es | Maldita | page | - | false (a hoax; here an old photo shown as recent) | unclassed | yes: `bulo` -> `false_context`, like the English `false` |
+| Engañoso | es | Newtral | API | `false_context` | false context (old photos without context) | yes | - |
+| Teilweise falsch | de | CORRECTIV | page text (no markup) | `mixed` | false context for the photo; "partly" covers another claim of the post | yes by the string (withholds the tag: a cost) | - |
+| distorcido | pt | Aos Fatos | page | - | false context (old photo shown as recent) | unclassed | yes: `distorcido` -> `false_context` |
+| False | en | BOOM, The Quint, AFP | page, API (AFP: browser) | `false_context` | false context (old photos) | yes | - |
 
-Summary: strings _; unclassed _; misclassed _ (of these, would give the tag _); genuine
-false-context ratings made `ambiguous` by a negation _.
+Summary: strings 8; unclassed 2 (`Bulo`, `distorcido`); misclassed 0 (of these, would give the
+tag 0); genuine false-context ratings made `ambiguous` by a negation 0 (no rating seen carried a
+negation word).
 
 Fact Check Tools API, setup (5.1, 5.2):
 
 | Billing account or payment asked? | Quota shown (per minute / per day) | Key restricted to the API? | Live test | Notes |
 |---|---|---|---|---|
-| | | | | |
+| a payment card at Google Cloud sign-up (free tier, nothing charged); for the key itself not re-observed (created earlier) | one limit, value 300 (unit not labelled); usage 0.44 %, peak 0.67 % | not re-observed | pass (`1 passed, 69 deselected`, 16.6 s) | the key was set with `Read-Host -AsSecureString` and removed after step 5.5 |
 
 Fact Check Tools API, searches (5.3):
 
 | Case | Platform | Search | Query or image URL (domain) | Reviews | Listed publishers among them | Case's review (rank) | `--image-url` exit (index row / imported row / subject path) | Verdict, API path | Notes |
 |---|---|---|---|---|---|---|---|---|---|
-| C1 | Windows | policy (5.3) | imported row; subject path | - | - | - | | - | |
-| C1 | Windows | text | | | | | - | | |
-| C1 | Windows | image | | | | | | | |
-| C1 | Linux (replay) | text, image | | | | | - | | |
+| C1 | Windows | policy (5.3) | imported row; subject path | - | - | - | - / refused / refused | - | both refused ("refusing to send this --image-url"), before any API record; the exit code was not printed (the message is `RefusedError`'s, exit 4) |
+| C1 | Windows | text | Palestinians celebrating ceasefire old photo (en) | 1 | 1 | yes (1) | - | no tag (lead `different`) | |
+| C3 | Windows | text | Hurricane Milton from space (en) | 2 | 2 | yes (2) | - | no tag (8 rows `different`) | the other is Snopes "True" (a time-lapse review) |
+| F1 | Windows | text | calles de Madrid basura después del Orgullo (es) | 1 | 1 | **no** | - | no tag | only Newtral 2021 ("Engañoso"); Explorer listed Maldita first for the same query. Newtral's lead is a template background (`fake-536-background.png`) and the predicate column reads `yes: Newtral` on it (class `different` stops the tag) |
+| F4 | Windows | text | Malabar Gold showroom empty boycott photo (en) | 2 | 2 | yes (2) | - | `OUT_OF_CONTEXT` (medium) in a new API-only run (`yes: BOOM` on the `.webp` row) | The Quint's picture: `different`, and `edited` near a limit (a collage) |
+| F4 | Windows | image | BOOM's `.webp` (`www.boomlive.in`) | 2 | 2 | yes (1) | 0 / - / - | as above | the index-reported `crop` row is accepted |
+| C1, C3, F1, F4 | Linux (replay) | text, image | same, `--offline` | same | same | same | - | same | tables identical, F4 API-only run included |
 
-Sun (step 6):
+Sun (step 6). Sources: public Wikimedia Commons photos whose EXIF gives the time and place (no
+published fact-check among F1-F6 had a sun-decidable photo); run A claims a false time, run B the
+true one.
 
 | Case | Platform | Source (fact-check link, or "own photo") | Claimed interval (local), radius | Observation | Elevation min / max (deg) | Rule result | Expected | `CONTEXT_CONTRA` | Verdict | Pass? | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| S1 | Windows | | | | | | mismatch | | | | |
-| S1 | Linux | | | | | | same | | | | |
-| S2 | Windows | | | | | | mismatch | | | | |
-| S2 | Linux | | | | | | same | | | | |
-| S3 | Windows | | | | | | mismatch | | | | |
-| S3 | Linux | | | | | | same | | | | |
-| C1 (if the picture shows sky or shadows) | Windows | | | | | | as the crop shows | | | | |
-| S4 (dusk) | Windows | | | | | | no mismatch | | | | |
-| S4 (dusk) | Linux | | | | | | same | | | | |
+| S1 | Windows | Commons photo (Budapest, night crowd) | A: 15:00-16:00 on 12 April 2026 (+02:00), 2 km | night-sky | 33.507 / 41.876 | mismatch | mismatch | yes | `OUT_OF_CONTEXT` (medium) | yes | B (true time 22:15-22:45): -27.678 / -24.562, no mismatch, citation refused (exit 2), `UNVERIFIED` |
+| S1 | Linux | same | same | same | same | same | same | yes | `OUT_OF_CONTEXT` (medium) | yes | A and B tables identical |
+| S2 | Windows | Commons photo (Zabrze, lit building at night, snow) | A: 12:00-13:00 on 8 January 2019 (+01:00), 5 km | night-sky, snow-lying | 15.836 / 17.467 | mismatch | mismatch | yes | `OUT_OF_CONTEXT` (medium) | yes | B (18:25-18:55): -26.947 / -22.096, no mismatch, refused, `UNVERIFIED` |
+| S2 | Linux | same | same | same | same | same | same | yes | `OUT_OF_CONTEXT` (medium) | yes | tables identical |
+| S3 | Windows | Commons photo (Oslo, sunlit square) | A: 23:00-23:59 on 24 April 2026 (+02:00), 1 km | direct-sunlight | -15.403 / -12.108 | mismatch | mismatch | yes | `OUT_OF_CONTEXT` (medium) | yes | B (09:00-09:45): 24.117 / 29.37, no mismatch, refused, `UNVERIFIED` |
+| S3 | Linux | same | same | same | same | same | same | yes | `OUT_OF_CONTEXT` (medium) | yes | tables identical |
+| C1 (if the picture shows sky or shadows) | Windows | - | - | - | - | - | - | - | - | - | not run: no open sky or hard shadows judged decisive |
+| S4 (dusk) | Windows | Commons photo (Portland cemetery, low sun) | 20:17-20:47 on 17 July 2013 (-07:00), 500 m | direct-sunlight only | 0.272 / 4.932 | no mismatch | no mismatch | no | `UNVERIFIED` | yes | the sun stays 2.3 degrees or more above the -2 degree line; citation refused (exit 2) |
+| S4 (dusk) | Linux | same | same | same | same | same | same | no | `UNVERIFIED` | yes | tables identical |
 
-Summary: mismatches where expected _ of _; false mismatches _.
+Summary: mismatches where expected 3 of 3; false mismatches 0 (4 true-time runs). The UTC
+offsets were converted as expected (S4's local evening is the next UTC day).
 
-Weather (step 7):
+Weather (step 7). Open-Meteo reanalysis, no key; place rounded to 0.1 degree before the request.
+Nothing cited, no verdict changed.
 
 | Case | Platform | Event claimed | Grid cell (lat, lon, elevation) | Precipitation / snowfall in interval | 72 h before | Snow depth max | Weather codes | Shows the event? | Cited? Verdict changed? | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| W1 (flood) | Windows | | | | | | | | | |
-| W2 (snow) | Windows | | | | | | | | | |
-| W1 (flood) | Linux | | | | | | | | | |
+| W1 (flood) | Windows | flood at Daytona during Hurricane Matthew, 6-7 October 2016 | 29.209, -81.093, 12 m | 152 mm / 0 | 28.2 mm / 0 | 0 | 1-3, 51-55, 61-65 | yes: heavy rain in the cell | no / no | the claim is false (the photo is another flood), but the weather fits: weather cannot see a recycled photo of the same kind of event |
+| W2 (snow) | Windows | snow in Saint Catherine, South Sinai, 20 December 2021 | 28.576, 34.032, 1602 m | 0.6 mm / 0.42 cm | 0 / 0 | 0 | 0-3, 71, 73 | yes: light snowfall that day | no / no | the claim is false (another place), but it did snow in the cell |
+| W1 (flood) | Linux | same | same | same | same | same | same | same | no / no | weather row identical (the Windows weather-only run has no `verdict`, so its Board section is shorter) |
+| C1, F1-F3, F5, F6 (C3, F4: no place claim, no weather) | Windows, Linux | the case's event | per case | dry to 6 mm | 0 to 19.2 mm | 0 | - | neutral (F5 flood claim: 5.7 mm and 19.2 mm before, too little to show a flood, not none) | no / no | identical on Linux |
+| S1-S4 (true times) | Windows, Linux | - | per case | 0 | 0 to 8.3 mm, S2 snowfall 5.67 cm before | S2 0.14 m | per case | S2 shows the snow lying; S3, S4 clear skies | no / no | intervals starting mid-hour have a 71 h "before" window (the helper's header says 72 h); S3's cell is on the fjord at 0 m, about 6 km from the claim |
 
-Linux replay (step 8):
+Linux replay (step 8). Image of `docs/dev/validation/README.md` with the step 8 warm-up and
+`scripts/dev`; `--network none`, `IRR_OFFLINE=1`, the Windows HTTP cache as fixtures, a dummy key;
+the commands of each Windows run (claims, evidence, options as recorded in its outputs) with
+`--offline`; crops copied from the Windows runs; 5.2, 5.3 and 5.5 skipped.
 
 | Case | Tables identical? | Differences | Explained by (offline miss, B-106, ...) | Finding? |
 |---|---|---|---|---|
-| | | | | |
+| C1, C3, F1, F2, F3, F4 (both paths) | yes | - | - | no |
+| F5, F6 | yes | `fetch.py` exit 3, no fetch or match output | offline miss: the 403 answers are not cached | no |
+| S1-S3 (A and B), S4 | yes | - (the B and S4 citations refused again, exit 2) | - | no |
+| W1, W2 | weather rows yes | the Linux tables carry `verdict` lines; the Windows weather-only runs never ran `verdict` | not a platform difference | no |
+
+`intake.json` equal on all 17 runs with an intake apart from the expected fields (run ID,
+`created_at`, tool versions, raw exiftool tags); no match class or `near_threshold` change
+(no B-106 finding).
 
 Fixtures (step 9):
 
 | Recording | Files (count) | Hosts | Date | Secrets check | Replaces (M5-03 written fixture) | Notes |
 |---|---|---|---|---|---|---|
-| Fact Check Tools API answers (5.5) | | `factchecktools.googleapis.com` | | | the written `tests/fixtures/http/factcheck/<key>.*` answers | |
-| Review page, <publisher> | | | | | `pages/written-<...>.html`, or none | |
+| Fact Check Tools API answers (5.5) | 5 entries | `factchecktools.googleapis.com` | 2026-11-18 | passed: no `REFUSED`, no `key=`, no key-shaped string | the written `tests/fixtures/http/factcheck/<key>.*` answers | 4 text searches, 1 image search |
+| Review page, Full Fact | 4 (1 page) | `fullfact.org` | 2026-11-18 | passed | none (`fullfact-ceasefire-photo.html` is already real) | the lead picture is now another photo |
+| Review page, Snopes | 14 (4 pages) | `www.snopes.com`, `mediaproxy.snopes.com` | 2026-11-04, -05, -18 | passed | none (`snopes-hurricane-milton.html` is already real) | 2 pages of M3 runs came along by host |
+| Review page, Maldita | 7 (1 page) | `maldita.es`, `files.maldita.es` | 2026-11-18 | passed | `pages/written-es-maldita.html` | |
+| Review page, CORRECTIV | 8 (1 page) | `correctiv.org`, `matomo.correctiv.org` | 2026-11-18 | passed | `pages/written-de-correctiv.html` | holds an analytics pixel response (N-5): drop it |
+| Review page, Aos Fatos | 7 (1 page) | `www.aosfatos.org`, `static.aosfatos.org` | 2026-11-18 | passed | `pages/written-pt-aosfatos.html` | two entries under the page path are its `opengraph-image` and `twitter-image` pictures |
+| Review page, BOOM | 10 (1 page) | `www.boomlive.in` | 2026-11-18 | passed | none (new publisher) | |
+| Review page, The Quint | 2 (1 page) | `www.thequint.com` | 2026-11-18 | **flag**: the page embeds The Quint's own client keys (`firebaseConfig.apiKey`, `youtube_api_key`) | none (new publisher) | not the maintainer's key; must be trimmed before any commit (N-2) |
+| Review page, Newtral | 9 (1 page) | `www.newtral.es` | 2026-11-18 | passed | none (new publisher) | |
+| Review pages, AFP, Africa Check | 0 | - | - | - | `written-fr-afp.html` stays written | 403 to plain HTTP; Reuters and VoxUkraine stay written too (no case) |
 
-Archive URL forms (step 10):
+61 entries in `irr-runs/recordings/review-pages` (not committed): stored headers are only
+`content-type` and `date`; no `key`, token or session parameter in any URL; every body's size
+equals its `bytes`; 9.4 MB in all.
+
+Archive URL forms (step 10). Each documented form was run through `irr_common.origin`
+(`archived_url`, `hides_archived_url`); no CAPTCHA was met.
 
 | Archive | Documentation (link) | Forms documented | Same as the board reads? | Notes |
 |---|---|---|---|---|
-| archive.today | <https://archive.ph/faq> | | | |
-| Archive-It | | | | |
-| Ghostarchive | | | | |
+| archive.today | <https://archive.ph/faq> ("How to refer to the saved page?") | short `/<id>`; `/<yyyy[mm[dd[hh[mm[ss]]]]]>/<URL>` with `.`, `-` or `:` between the parts; `/newest/<URL>`, `/oldest/<URL>`; lists `/<URL>`, `/<domain>`, `/*.<domain>` | partly | read: digit-only, `.` and `-` dates and the share panel's long link (`archive.today/2026.11.18-183431/https://www.bbc.com/`). Not read: a date with `:`, `/newest/`, `/oldest/` (findings A-1, A-2). Lists give no origin, correctly. `/o/<id>/<URL>` is not in the FAQ (seen in captures' rewritten links). The FAQ names `archive.is` only |
+| Archive-It | <https://support.archive-it.org/hc/en-us/articles/208333963-About-Wayback-URLs> | `wayback.archive-it.org/<collection>/<yyyymmddhhmmss>/<URL>`; `/org-<number>/<timestamp>/<URL>`; calendars `/<collection>/*/<URL>`, `/<collection>-test/*/<URL>`, `/all/*/<URL>`; date queries `/<collection>/2007*/<URL>` | partly | not read: `/org-<number>/...` (finding A-3). Calendars and queries give no origin, correctly |
+| Ghostarchive | <https://ghostarchive.org/about.html> (no URL forms documented; forms from the site's search) | pages `/archive/<id>`; videos `/varchive/<YouTube video id>`; search `/search?term=...` | yes | every form gives no origin (ADR-0025 section 4) |
 
 Seen on the way (M5-06 follow-up, decided with real cases): copies of a case's picture on an
 unlisted archive or proxy (Arquivo.pt, Wikiwix, `translate.goog`, an AMP cache), on a search
-route outside the closed list, or behind an encoded redirect: _.
+route outside the closed list, or behind an encoded redirect: none. The cases imported their
+review URLs and ran no reverse image search, so none of these could come up; they stay open for
+M6-05.
+
+Observations (no action):
+
+- Review pages change: C1's Full Fact page now leads with another photo, so the step 4
+  expectation no longer holds on the live page; the M5-03 fixture `fullfact-ceasefire-photo.html`
+  keeps the earlier page.
+- F1, F3 and F4's subjects were cut from the reviews' own pictures (the circulating copies were
+  not reachable), so their matches are by construction; the subject rule allows the review's
+  reproduction.
+- A genuine copy inside a side-by-side composite (CORRECTIV's lead picture) comes out `edited`
+  against the subject. This row cannot give `LOCAL_EDIT`: that tag comes only from a dated
+  `irr.firstseen/1` candidate without `page_image_index`, and a picture `fetch.py` takes from a
+  page's own list never gives it (EVIDENCE-RULES, `LOCAL_EDIT`). The same picture met as an
+  index's own image result stays the B-139 risk that ADR-0023 decided.
+- When a review names no picture, the predicate takes the page's lead picture as the review's
+  own, a site-wide template included (Newtral's `fake-536-background.png`); the class stops such
+  a row, as it did here.
+- archive.today's own listings link captures by their short link `/<id>`, which names no
+  original URL, so most archive.today copies met in search results will get no origin (by design,
+  ADR-0025). One bbc.com capture had a 2030 date in its address while the page says it was saved
+  on 4 June 2026, and held another site reached by redirect: the board reads no date from
+  archive.today addresses, and its origin would name the requested site.
+- Weather: the place is rounded to 0.1 degree before the request (ADR-0026 section 5), so the
+  grid point can be several km away (S3: about 6 km, a cell on the fjord at 0 m).
 
 ## Release checks (filled in by the maintainer)
 
@@ -593,10 +693,61 @@ tasks of the milestone are merged. The milestone close reads this table and re-r
 
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
-| Linux full suite | | | | |
-| Windows, Python 3.11 | | | | |
-| Windows, Python 3.14 | | | | |
+| Linux full suite | 6397ec3 | local container (Ubuntu 24.04, `git archive` of the commit, `uv sync --frozen`, Python 3.15.2, uv 0.13.9, apt exiftool 12.76, ffmpeg 6.1.1) | pass: `verify: all checks passed (full)` | pytest 6454 passed, 7 skipped (Windows-only directory junctions), 33 xfailed; 4 min 36 s. Also passed on 643acbe before the fix |
+| Windows, Python 3.11 | 6397ec3 | local, Windows 11, Git Bash (CPython 3.11.15) | pass | 6359 passed, 102 skipped, 6 deselected, 33 xfailed; 30 min 31 s. On 643acbe it failed 2 cases of `test_a_record_nested_too_deeply_for_the_rule_is_refused[*-3000]` (the JSON parser stops at about 1,000 levels on 3.11); fixed in #123, the 2 cases now skip |
+| Windows, Python 3.14 | 6397ec3 | local, Windows 11, Git Bash (CPython 3.14.6) | pass | 6384 passed, 77 skipped, 6 deselected, 33 xfailed; 30 min 27 s. Also passed on 643acbe |
 
 ## Follow-ups
 
-Issues found and the tasks created for them.
+Issues found and the tasks created for them. No gate gave a wrong tag: no tag on a picture that
+is not the subject, no false sun mismatch, no weather tag, no platform difference. The follow-ups
+below withhold a tag or an origin, concern guidance, or (N-5) are a privacy cost; none blocks the
+milestone close. Their IDs are N-<n>, not to be confused with the cases F1-F6.
+
+- N-1 (by M6-00) Two ratings are missing from `data/factcheck-ratings.json`: `Bulo` (Maldita, es:
+  a hoax, here an old photo shown as recent; `false_context`, like the English `false`) and
+  `distorcido` (Aos Fatos, pt: `false_context`). Add them with tests, using the recorded Maldita
+  and Aos Fatos pages.
+- N-2 (by M6-00) Commit the recorded answers and pages as fixtures in place of M5-03's written
+  ones: the API answers (`irr-runs/recordings/factcheck-api`, 5 entries) and the Maldita,
+  CORRECTIV and Aos Fatos pages (`irr-runs/recordings/review-pages`), plus BOOM's page as the one
+  real page where the tag held, trimmed as `tests/fixtures/http/factcheck/README.md` says. Drop
+  the Matomo entry, and scan for key-shaped strings (`AIza...`, `apiKey`, `*_api_key`), not only
+  `IRR_FACTCHECK_API_KEY`: The Quint's page holds its own client keys in an inline app config.
+  The recordings are on the maintainer's machine only (git-ignored), and recorded answers of a
+  keyed service are `[MAINTAINER]` work (`docs/dev/WORKFLOW.md`, "API keys"): a `[MAINTAINER]`
+  task, or a local session the maintainer runs.
+- N-3 (by M6-00) The page/image join misses a picture fetched as
+  `.../opengraph-image/?<token>=` that the page names as `.../opengraph-image?<token>` (Aos
+  Fatos): its rows carry no page reviews (compare B-096, `tie_url`).
+- N-4 (by M6-00) `factcheck_tables.py`: the "FACTCHECK_MATCH (predicate)" column reads `yes` on
+  rows that the class stops (C1; Newtral's template picture; The Quint's `different` row), so it
+  reads like a tag; show the class condition in the same cell. The weather column says "72 h
+  before" when the window is 71 h (an interval starting mid-hour).
+- N-5 (by M6-00) `fetch.py` fetched CORRECTIV's analytics pixel (`matomo.php?idsite=5&rec=1`)
+  as one of the pictures the page names: a request to a tracker for the user. Skip known
+  tracker paths (`matomo.php`, `piwik.php`) and 1x1 beacons when collecting page pictures.
+- N-6 (by M6-01, agent guidance) Reasons a real review did not reach the gate, for the skill's
+  references: review pages behind bot protection (AFP and Africa Check answered 403 to plain
+  HTTP on 2026-11-18); Fact Check Explorer found nothing for three of the 5-6 word queries (C3,
+  F2, F5; whether shorter queries find them was not tried); Bing ignored `site:` in one browser
+  session and honoured it in another; the API returned Newtral, not Maldita, for the query that
+  Explorer answered with Maldita first.
+- N-7 (by M6-00) The same deeply nested file gets a different board outcome per interpreter: where
+  the JSON parser stops first (Python 3.11 at about 1,000 levels, 3.12 and 3.13 on Windows at
+  about 3,000) it is no envelope and an `observed` item citing it is admitted as an agent note
+  (cap 3); on 3.14 it is an envelope and refused. A fixed nesting limit in `parse_json_bytes`
+  would make `cited_schema` the same everywhere (reviewer of the release-check fix, #123).
+- A-1 to A-3 (by M6-00) Archive URL forms that the archives document and the board does not
+  read (the origin is withheld, never wrong): archive.today dates with `:`
+  (`/2013.04.17-12:08:20/<URL>`), archive.today `/newest/<URL>` and `/oldest/<URL>`, and
+  Archive-It `/org-<number>/<timestamp>/<URL>`. Extend `_ARCHIVE_TODAY_PATH_RE` and
+  `_ARCHIVE_IT_PATH_RE` in `irr_common/origin.py` with tests; `evidence-auditor` (origin rules).
+- Still open, unchanged: the M5-06 questions to decide with real cases (copies on unlisted
+  archives or proxies, off-list search routes, encoded redirects) met no case here and stay for
+  M6-05; the `astral` parity check for 1840-1950 stays a code follow-up for the milestone close.
+
+Fixed during this task: the Windows release check on Python 3.11 failed two cases of M5-02's
+`test_a_record_nested_too_deeply_for_the_rule_is_refused` (the test assumed every interpreter
+parses JSON nested 3000 levels); fixed in #123 (the test probes the parser and skips where the
+file is no envelope), and every release check was then re-run on the fixed commit.
