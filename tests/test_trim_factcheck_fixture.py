@@ -558,6 +558,26 @@ def test_an_untyped_publisher_object_is_trimmed_to_a_person(tmp_path: Path, caps
     assert "janeq" not in text
 
 
+def test_a_bare_publisher_reference_is_dropped_not_made_a_person(
+    tmp_path: Path, capsys: Any
+) -> None:
+    page = ld_page(
+        {
+            "@type": "WebPage",
+            "publisher": {"@id": "https://checks.example-news.org/#organization"},
+            "author": {"@id": "https://checks.example-news.org/#author-1"},
+        }
+    )
+    entry = write_entry(tmp_path / "in", PAGE_URL, page.encode(), "text/html")
+    code, out = run_main(["page", str(entry), "--out", str(tmp_path / "out")], capsys)
+    assert code == 0, out
+    assert "dropped reference x1" in out
+    (body,) = (tmp_path / "out").glob("*.body")
+    node = ld_blocks(body.read_text(encoding="utf-8"))[1]
+    # the page's own claimant is Person 1; the author reference is the next person
+    assert node == {"@type": "WebPage", "author": {"@type": "Person", "name": "Person 2"}}
+
+
 def test_a_public_suffix_organisation_is_not_the_publisher() -> None:
     publisher = tf.page_publisher("https://www.bbc.co.uk/news/x", [], [])
     assert publisher.owns("https://www.bbc.co.uk/")

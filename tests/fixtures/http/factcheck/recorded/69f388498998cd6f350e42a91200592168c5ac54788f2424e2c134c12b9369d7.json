@@ -1,0 +1,15 @@
+{
+  "bytes": 442,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-type": "application/json; charset=UTF-8",
+    "date": "Wed, 18 Nov 2026 18:48:58 GMT"
+  },
+  "key": "69f388498998cd6f350e42a91200592168c5ac54788f2424e2c134c12b9369d7",
+  "method": "GET",
+  "recorded_at": "2026-11-18T18:48:58Z",
+  "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=es&pageSize=20&query=calles+de+Madrid+basura+despu%C3%A9s+del+Orgullo",
+  "sha256": "e8ab0ee846f33732a94511bbe1c4afbd3ce5af2fd7243ef6a9f3fbc591ceca1e",
+  "status": 200,
+  "url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=es&pageSize=20&query=calles+de+Madrid+basura+despu%C3%A9s+del+Orgullo"
+}

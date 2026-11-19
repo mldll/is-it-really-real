@@ -1,0 +1,15 @@
+{
+  "bytes": 890,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-type": "application/json; charset=UTF-8",
+    "date": "Wed, 18 Nov 2026 18:48:07 GMT"
+  },
+  "key": "f2b75d2d50238bb785ea6b82cd440247f80312cb49ec42f3b9f95074a266f652",
+  "method": "GET",
+  "recorded_at": "2026-11-18T18:48:07Z",
+  "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=Hurricane+Milton+from+space",
+  "sha256": "5a4055730e72bf5c5b05f18dca32a1c4b04cdcca4048d9b26bbc817a0e2a51cd",
+  "status": 200,
+  "url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=Hurricane+Milton+from+space"
+}

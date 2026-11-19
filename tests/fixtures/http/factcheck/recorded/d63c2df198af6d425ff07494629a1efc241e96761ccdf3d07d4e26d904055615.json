@@ -1,0 +1,15 @@
+{
+  "bytes": 1056,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-type": "application/json; charset=UTF-8",
+    "date": "Wed, 18 Nov 2026 18:49:23 GMT"
+  },
+  "key": "d63c2df198af6d425ff07494629a1efc241e96761ccdf3d07d4e26d904055615",
+  "method": "GET",
+  "recorded_at": "2026-11-18T18:49:23Z",
+  "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=Malabar+Gold+showroom+empty+boycott+photo",
+  "sha256": "abcc7cec4dc5ae0a8fc1df52698254c2c53005d59be6b0f9f743ddb089ef35ab",
+  "status": 200,
+  "url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=Malabar+Gold+showroom+empty+boycott+photo"
+}

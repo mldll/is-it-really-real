@@ -1,0 +1,241 @@
+"""The real review pages and API answers recorded in M5-07 (2026-11-18), through the real
+scripts (task M5-10). The files are trimmed by `scripts/dev/trim_factcheck_fixture.py`
+(`tests/fixtures/http/factcheck/README.md`); the pictures stay synthetic: no picture bytes are
+committed.
+
+`board.py init` → `intake.py` → candidates (`factcheck.py api --offline` on a recorded answer,
+or `revsearch.py import` of the review page, as M5-07 reached each page) → `fetch.py
+--candidates` (the page from an `httpx.MockTransport`, the subject's crop served at one picture
+address) → `match.py` → `board.py evidence add`. What each page gives:
+
+- BOOM: the crop at the picture its ClaimReview names (`.webp`): `FACTCHECK_MATCH`; then the
+  recorded image search on that matched picture names BOOM and The Quint.
+- Maldita: "Bulo" (`false_context`, M5-08) and no picture in the review, so the lead picture is
+  the review's own: the crop there gives `FACTCHECK_MATCH`.
+- CORRECTIV: no ClaimReview markup: no tag.
+- Aos Fatos: "distorcido" (`false_context`), but the review names a picture the page does not
+  show (B-198), so the lead picture is not the review's own: no tag.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import board
+import factcheck
+import factcheck_tables as ft
+import fetch
+import intake
+import match
+import pytest
+import revsearch
+from irr_common.board_store import load_board
+from irr_common.http import Throttle
+from irr_common.match_model import MatchCandidate
+from irr_common.rundir import RunDir
+
+from tests.fixtures.factcheck_fixtures import (
+    BOOM_REVIEW_IMAGE,
+    BOOM_URL,
+    PAGE_URLS,
+    REAL_AOSFATOS_IMAGE,
+    REAL_AOSFATOS_REVIEW_IMAGE,
+    REAL_AOSFATOS_URL,
+    REAL_CORRECTIV_IMAGE,
+    REAL_CORRECTIV_URL,
+    REAL_MALDITA_IMAGE,
+    REAL_MALDITA_URL,
+    RECORDED_API,
+    TEST_KEY,
+    page_bytes,
+)
+from tests.fixtures.make_fixtures import MediaFixtures
+from tests.test_factcheck_match_pipeline import Web, cli, ok, tags_of
+
+pytestmark = pytest.mark.usefixtures("no_real_network")
+
+TIME = '{"start": "2025-01-15T18:00Z", "end": "2025-01-15T23:00Z"}'
+MALABAR_QUERY = "Malabar Gold showroom empty boycott photo"
+QUINT_URL = (
+    "https://www.thequint.com/news/webqoof/"
+    "malabar-gold-and-diamonds-boycott-recent-viral-image-fact-check"
+)
+
+
+def start(tmp_path: Path, capsys: Any, media: MediaFixtures) -> RunDir:
+    target = tmp_path / "runs" / "20260101T000000Z-0000000a"
+    ok(board.main, ["init", "--run", str(target), "--subject", str(media.camera), "--context",
+                    "A photo shared as recent"], capsys)  # fmt: skip
+    run = RunDir.open(target)
+    ok(board.main, ["claim", "add", "--run", str(run.path), "--kind", "time", "--text",
+                    "Taken this week.", "--value", TIME], capsys)  # fmt: skip
+    ok(intake.main, ["--run", str(run.path)], capsys)
+    return run
+
+
+def api_candidates(
+    run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch, out: str, *argv: str
+) -> str:
+    """`factcheck.py api --offline` on the recorded answers; the record's run path (`out`)."""
+    monkeypatch.setenv("IRR_HTTP_FIXTURES", str(RECORDED_API))
+    monkeypatch.setenv(factcheck.KEY_ENV, TEST_KEY)
+    ok(factcheck.main, ["api", "--run", str(run.path), *argv, "--language", "en", "--offline",
+                        "--out", out], capsys)  # fmt: skip
+    monkeypatch.delenv("IRR_HTTP_FIXTURES")
+    return out
+
+
+def imported_candidates(run: RunDir, tmp_path: Path, capsys: Any, url: str) -> str:
+    results = tmp_path / "results.txt"
+    results.write_text(f"{url}\n", encoding="utf-8")
+    ok(revsearch.main, ["import", "--run", str(run.path), "--engine", "bing", "--results",
+                        str(results), "--out", "search/review.json"], capsys)  # fmt: skip
+    return "search/review.json"
+
+
+def fetch_and_match(
+    run: RunDir, tmp_path: Path, rel: str, pictures: dict[str, Path]
+) -> tuple[list[MatchCandidate], str, dict[str, Any]]:
+    requests, ref = fetch.candidate_requests(run, rel, top=20)
+    served = {url: page_bytes(name) for name, url in PAGE_URLS.items()}
+    web = Web(served, {url: path.read_bytes() for url, path in pictures.items()})
+    with web.client(tmp_path) as client:
+        fetch.run_fetch(run, requests, client=client, inputs=[ref], params={}, out=None,
+                        throttle=Throttle(enabled=False), page_pictures=4)  # fmt: skip
+    doc, path = match.run_match(run, fetches=None, file=None, out=None)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    return list(doc.result.candidates), run.relative(path), document
+
+
+def row_for(rows: list[MatchCandidate], picture: str) -> tuple[int, MatchCandidate]:
+    (found,) = [(i, r) for i, r in enumerate(rows) if r.image_requested_url == picture]
+    return found
+
+
+def test_boom_the_recorded_image_search_leads_to_factcheck_match(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
+) -> None:
+    """M5-07 F4 on the recorded files: the text search names The Quint's and BOOM's reviews;
+    BOOM's page rates the claim "False" (`false_context`) and its ClaimReview names the `.webp`
+    picture, where the subject's crop is served: `FACTCHECK_MATCH`, BOOM as the publisher. The
+    matched picture may then be sent to the image search (a matched copy's public URL), whose
+    recorded answer names BOOM and The Quint."""
+    run = start(tmp_path, capsys, media)
+    rel = api_candidates(run, capsys, monkeypatch, "factcheck/text.json", "--query", MALABAR_QUERY)
+    record = json.loads((run.path / rel).read_text(encoding="utf-8"))["result"]
+    assert [r["url"] for r in record["reviews"]] == [QUINT_URL, BOOM_URL]
+    assert [r["claimant"]["text"] for r in record["reviews"]] == ["Claimant 1", "Claimant 2"]
+    rows, match_rel, document = fetch_and_match(run, tmp_path, rel, {BOOM_REVIEW_IMAGE: media.crop})
+    index, row = row_for(rows, BOOM_REVIEW_IMAGE)
+    assert (row.cls, row.page_origin_basis, row.page_final_url) == ("crop", "listed", BOOM_URL)
+    assert row.page_claim_reviews is not None
+    (review,) = row.page_claim_reviews
+    assert review.rating_alternate_name is not None
+    assert review.rating_alternate_name.text == "False"
+    assert ft.why_no_factcheck(row, document) is None
+    assert ft.tag_cell(row, document) == "yes: BOOM"
+    assert tags_of(run, capsys, match_rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]
+    assert load_board(run).evidence[-1].origin == "domain:boomlive.in"
+    image = api_candidates(run, capsys, monkeypatch, "factcheck/image.json", "--image-url",
+                           BOOM_REVIEW_IMAGE)  # fmt: skip
+    found = json.loads((run.path / image).read_text(encoding="utf-8"))["result"]["reviews"]
+    assert [r["url"] for r in found] == [BOOM_URL, QUINT_URL]
+
+
+def test_maldita_bulo_on_its_lead_picture_gives_factcheck_match(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """Maldita's review is rated "Bulo" (`false_context` since M5-08) and names no picture, so
+    its lead picture (`og:image`) is the review's own: the crop there gives the tag. Any other
+    picture of the page would not (the synthetic picture decides)."""
+    run = start(tmp_path, capsys, media)
+    rel = imported_candidates(run, tmp_path, capsys, REAL_MALDITA_URL)
+    rows, match_rel, document = fetch_and_match(
+        run, tmp_path, rel, {REAL_MALDITA_IMAGE: media.crop}
+    )
+    index, row = row_for(rows, REAL_MALDITA_IMAGE)
+    assert (row.cls, row.page_origin_basis) == ("crop", "listed")
+    assert row.page_claim_reviews is not None
+    (review,) = row.page_claim_reviews
+    assert review.rating_alternate_name is not None
+    assert review.rating_alternate_name.text == "Bulo"
+    assert ft.why_no_factcheck(row, document) is None
+    assert tags_of(run, capsys, match_rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]
+
+
+def test_correctiv_has_no_markup_and_gives_no_tag(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """CORRECTIV's review page carries no ClaimReview markup (M5-07): the crop at its lead
+    picture is an ordinary near-duplicate, with no review on the row and no tag."""
+    run = start(tmp_path, capsys, media)
+    rel = imported_candidates(run, tmp_path, capsys, REAL_CORRECTIV_URL)
+    rows, match_rel, document = fetch_and_match(
+        run, tmp_path, rel, {REAL_CORRECTIV_IMAGE: media.crop}
+    )
+    index, row = row_for(rows, REAL_CORRECTIV_IMAGE)
+    assert (row.cls, row.page_origin_basis) == ("crop", "listed")
+    assert row.page_claim_reviews == []
+    assert ft.why_no_factcheck(row, document) == "no false_context rating"
+    assert tags_of(run, capsys, match_rel, index) == ["NEAR_DUP"]
+
+
+def test_aos_fatos_the_lead_picture_is_not_the_reviews_own(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """Aos Fatos rates the claim "distorcido" (`false_context`), but its ClaimReview names a
+    picture of its own that the page does not show (B-198), so the lead picture (named with a
+    bare query key, M5-08 N-3) is not the review's: no tag."""
+    run = start(tmp_path, capsys, media)
+    rel = imported_candidates(run, tmp_path, capsys, REAL_AOSFATOS_URL)
+    rows, match_rel, document = fetch_and_match(
+        run, tmp_path, rel, {REAL_AOSFATOS_IMAGE: media.crop}
+    )
+    index, row = row_for(rows, REAL_AOSFATOS_IMAGE)
+    assert (row.cls, row.page_origin_basis) == ("crop", "listed")
+    assert row.page_claim_reviews is not None
+    (review,) = row.page_claim_reviews
+    assert review.image_urls == [REAL_AOSFATOS_REVIEW_IMAGE]
+    assert REAL_AOSFATOS_REVIEW_IMAGE not in (row.page_lead_image_urls or [])
+    assert ft.why_no_factcheck(row, document) == (
+        "the picture is not the review's own (review image or lead picture)"
+    )
+    assert tags_of(run, capsys, match_rel, index) == ["NEAR_DUP"]
+
+
+@pytest.mark.parametrize(
+    ("argv", "language", "publishers"),
+    [
+        (["--query", "Palestinians celebrating ceasefire old photo"], "en", ["Full Fact"]),
+        (["--query", "calles de Madrid basura después del Orgullo"], "es", ["Newtral"]),
+        (["--query", MALABAR_QUERY], "en", ["The Quint", "BOOM Fact Check"]),
+        (["--query", "Hurricane Milton from space"], "en", ["Snopes.com", "Snopes"]),
+    ],
+    ids=["full-fact", "newtral", "malabar", "milton"],
+)  # fmt: skip
+def test_every_recorded_answer_replays_with_its_reviews(
+    run_dir: RunDir,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    language: str,
+    publishers: list[str],
+) -> None:
+    """Each recorded answer replays offline for the call that made it (the key is not part of
+    the cache key), with its reviews in the API's order and its claimants as `Claimant <n>`."""
+    monkeypatch.setenv("IRR_HTTP_FIXTURES", str(RECORDED_API))
+    monkeypatch.setenv(factcheck.KEY_ENV, TEST_KEY)
+    code, _, err = cli(factcheck.main, ["api", "--run", str(run_dir.path), *argv, "--language",
+                                        language, "--offline"], capsys)  # fmt: skip
+    assert code == 0, err
+    (record,) = (run_dir.path / "factcheck").glob("factcheck-*.json")
+    reviews = json.loads(record.read_text(encoding="utf-8"))["result"]["reviews"]
+    assert [r["publisher_name"]["text"] for r in reviews] == publishers
+    for review in reviews:
+        if review.get("claimant") is not None:
+            assert review["claimant"]["text"].startswith("Claimant ")
+
+
+@pytest.fixture
+def run_dir(tmp_path: Path, capsys: Any, media: MediaFixtures) -> RunDir:
+    return start(tmp_path, capsys, media)
