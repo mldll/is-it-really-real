@@ -1,6 +1,6 @@
 # M5-08: Fixes from the M5-07 validation (ratings, picture join, trackers, nesting limit, archive forms, helper)
 
-- Status: ready
+- Status: done
 - Tags: none. It changes `docs/EVIDENCE-RULES.md` section 5 (archive forms), so the PR stays open
   until the maintainer approves it (merge policy), even though the maintainer placed the item
   on 2026-11-19.
@@ -130,6 +130,66 @@ fixtures in M5-10; this task uses written test inputs.
 
 ## Decisions
 
+- The maintainer approved the PR as proposed on 2026-11-19 (EVIDENCE-RULES sections 4 and 5,
+  ADR-0025 A6, A-2 kept out, the tracker note without hosts or a count).
+- N-3: `irr_common.http.record_url` (beside `redact_url`) decides how a record names a request;
+  `fetch.py` uses it for `requested_url`. `final_url` and `redirects` keep the HTTP layer's
+  redacted, sorted form, so a row's `image_url` (the final URL) can still differ from the page's
+  name. The join now succeeds on `image_requested_url`. Docstring at `record_url`.
+- N-5: the tracker note is one fixed `FetchNote` ("page pictures skipped: analytics beacons are
+  not requested") with no count and no host names. Deviation from the spec: `irr.fetch/1` notes
+  never carry text from the page (`fetch_model.FetchNote`). A 1x1 test by declared size stays
+  out, as the spec allowed. The lists are module constants in `fetch.py`, with a comment.
+- N-7: `MAX_JSON_DEPTH = 128` (reason at the constant). The byte scan `json_depth_exceeds` runs
+  in `parse_json_bytes` before `json.loads`. The deep-record tests now use depths 100 and
+  `MAX_JSON_DEPTH - 2` (the record's own two levels), which are envelopes and refused as
+  invalid. `MAX_JSON_DEPTH - 1`, 3000 and 100,000 are no envelope, in the sibling test. #123's
+  probe-and-skip is gone, and the depth tests pass on Python 3.11 and 3.14 with no skip. The
+  RecursionError route in `_gate_context` that the M5-01 test pinned can no longer be reached
+  by a parsed record.
+- N-3, echo rule (reviewer and evidence-auditor): with the raw `requested_url`, a `;` inside a
+  search value was no longer `%3B`, so `textnorm._url_parts` split it into short pieces. Behind a
+  redirect, where the redacted final URL is not in the chain, an agent's quoted search words then
+  passed as the site's (`AI_GENERATED` in the auditor's case). `_url_parts` now also reads each
+  `&` value whole. A 20,000-case fuzz of raw against redacted forms found no miss after the fix.
+  This was rejected: putting the redacted form into the chain in `outputs.py`, because it would
+  import the HTTP layer (httpx) into the board.
+- A-1 and A-3 are done; **A-2 is kept out** (reviewer and evidence-auditor). archive.today
+  serves `/newest/<URL>` or `/oldest/<URL>` with no redirect when it has no capture, so its own
+  "no results" page would have counted as the archived site. The auditor minted two invented
+  publishers this way, and C1 became `SUPPORTED`. A fetch that is redirected ends at a capture
+  whose own address is read anyway. EVIDENCE-RULES section 5 names the two forms that are read,
+  and ADR-0025 amendment A6 records all three decisions. `tests/test_origin_archive_forms.py`
+  runs every documented example of the two archives' pages.
+- N-7: exiftool's JSON (`metadata.py`), the JSON-LD of pages (`fetch.py`) and engine answers are
+  parsed by `json.loads` directly and keep the interpreter's own limit. Only what goes through
+  `parse_json_bytes` (everything the board reads) has `MAX_JSON_DEPTH`.
+- The evidence audit's tests are `tests/adversarial/test_board_m5_08_attacks.py`.
+- N-4: `factcheck_tables.tag_cell`; the column is renamed "FACTCHECK_MATCH (tag)", and the weather
+  "before" cell reads `<hours> h: <mm>, <cm>`.
+
 ## Outcome
 
+- **N-1:** `bulo` (es) and `distorcido` (pt) are `false_context`.
+- **N-3:** a picture named with a bare query key (`?tok`) now joins its page, end to end to
+  `FACTCHECK_MATCH`.
+- **N-5:** analytics beacons named as page pictures are never requested.
+- **N-7:** JSON deeper than 128 levels is refused before parsing, the same on every interpreter.
+- **A-1, A-3:** archive.today `:` dates and Archive-It `/org-<n>/` give the archived site.
+  A-2 (`/newest/`, `/oldest/`) is kept out: unredirected, the page can be archive.today's own
+  (EVIDENCE-RULES section 5, ADR-0025 A6).
+- **Echo rule:** each `&` query value is also read whole, so the raw requested URL keeps every
+  echo the redacted form caught.
+- **N-4:** the M5-07 helper shows `yes` only where the tag holds.
+- **Deviations:** the tracker note carries no host names; A-2 is not done.
+
 ## Follow-ups
+
+- (B-199, by M6-00) [ARCH] A URL longer than `MAX_URL_CHARS` (2048) is recorded as `(URL too
+  long)`, and the echo rule reads nothing in it. A padded search URL that redirects therefore
+  hides the agent's words (strict xfail `test_a_url_too_long_to_record_hides_the_echo` in
+  `tests/adversarial/test_board_m5_08_attacks.py`). This predates M5-08.
+- (B-200, by M6-00) Query parameter names are not read as values by the echo rule, only the
+  whole query string as text. Words placed in a name (`?made+by+an+ai+generated+image=1`) that
+  the page repeats with a small change are not caught. Make it a stated gap in EVIDENCE-RULES
+  section 4, or read names too.

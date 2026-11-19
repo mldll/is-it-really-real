@@ -853,7 +853,7 @@ def test_a_record_without_redirects_reads_the_requested_and_final_url(run: RunDi
         ("https://archive.ph/AbCdE", None),
         ("https://www.archive.ph/AbCdE", None),
         ("https://archive.ph/", None),
-        ("https://archive.ph/newest/https://a-news.com/x", None),
+        ("https://archive.ph/newest/https://a-news.com/x", None),  # kept out (M5-08, A-2)
         ("https://wayback.archive-it.org/1234/*/https://a-news.com/x", None),
         # nested deeper than the unwrapping limit: no origin, never the archive's (review)
         ("https://archive.ph/2026/" * 9 + "https://a-news.com/x", None),

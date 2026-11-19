@@ -131,6 +131,9 @@ def test_sun_and_weather_records_are_tabled(
     row = [line for line in weather.splitlines() if line.startswith("| context/weather-")]
     assert len(row) == 1
     assert "C1, C2" in row[0]
+    assert "72 h before" not in weather  # M5-08 (N-4): the window's hours are in each row
+    assert " | before: hours, precipitation mm, snowfall cm |" in weather
+    assert row[0].rstrip(" |").split(" | ")[-1].split(" h: ")[0].isdigit()
 
 
 def test_lookup_classifies_ratings_and_finds_publishers() -> None:
@@ -239,3 +242,20 @@ def test_run_out_writes_utf8(tmp_path: Path) -> None:
     text = out.read_text(encoding="utf-8")
     assert text.startswith("## Review pages")
     assert "## Board" in text
+
+
+def test_the_tag_cell_says_yes_only_where_the_row_gives_the_tag(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
+) -> None:
+    """M5-08 (N-4): M5-07 read `yes: Full Fact` on C1's `different` row, where the predicate
+    held but the class stopped the tag. The cell is `yes` only when the tag holds."""
+    path, rows, rel = fact_check_run(tmp_path, capsys, monkeypatch, media)
+    doc = json.loads((path / rel).read_text(encoding="utf-8"))
+    (good,) = [r for r in rows if r.image_url == FULLFACT_IMAGE]
+    assert ft.tag_cell(good, doc) == "yes: Full Fact"
+    for update in ({"cls": "different"}, {"near_threshold": True}):
+        stopped = good.model_copy(update=update)
+        assert ft.factcheck_review(stopped, doc) is not None  # the predicate alone would say yes
+        assert ft.tag_cell(stopped, doc) == "-"
+    text = ft.run_tables(path)
+    assert "| FACTCHECK_MATCH (tag) | first failing condition |" in text

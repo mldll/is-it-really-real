@@ -9,7 +9,7 @@ import io
 import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import board
 import fetch
@@ -646,3 +646,59 @@ def test_help_says_what_a_page_picture_means(module: Any, capsys: Any) -> None:
         "a picture the page names; it says this page carries the file, not that it is the "
         "picture the engine matched"
     ) in text
+
+
+# --- M5-08 (N-5): analytics beacons are never requested ---------------------------------------
+
+MATOMO = "https://matomo.example.org/matomo.php?idsite=5&rec=1"  # CORRECTIV's form in M5-07
+
+
+def test_tracker_pictures_are_never_requested_and_the_page_says_so(
+    run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    imgs = [MATOMO, "https://www.facebook.com/tr?id=1&ev=PageView",
+            "https://ssl.google-analytics.com/__utm.gif?x=1",
+            "https://cdn.example.org/img3.png"]  # fmt: skip
+    site = Site({PAGE: page_with(None, imgs),
+                 "https://cdn.example.org/img3.png": picture(png(640, 480, 3))})  # fmt: skip
+    rev = import_lines(run, tmp_path, [PAGE], capsys)
+    result = run_candidates(run, site.client(tmp_path), rev, k=4)
+    assert [i.page_image_index for i in pictures_of(result)] == [3]
+    assert not any("matomo" in u or "facebook" in u or "analytics" in u for u in site.requests)
+    page = next(i for i in result.items if i.kind == "page")
+    assert page.image_urls[:3] == imgs[:3]  # the page's own list is kept as it is
+    assert page.notes.count(fetch.TRACKER_NOTE) == 1
+    assert fetch.TRACKER_NOTE in get_args(fetch_model.FetchNote)  # a fixed note, no page text
+
+
+def test_a_page_without_trackers_gets_no_tracker_note(
+    run: RunDir, tmp_path: Path, capsys: Any
+) -> None:
+    rev = import_lines(run, tmp_path, [PAGE], capsys)
+    result = run_candidates(run, ac1_site().client(tmp_path), rev, k=4)
+    page = next(i for i in result.items if i.kind == "page")
+    assert fetch.TRACKER_NOTE not in page.notes
+
+
+@pytest.mark.parametrize(
+    ("url", "tracker"),
+    [
+        (MATOMO, True),
+        ("https://stats.example.org/piwik.php?idsite=1", True),
+        ("https://cdn.example.org/pixel.gif", True),
+        ("https://www.google-analytics.com/collect?v=1", True),
+        ("https://stats.g.doubleclick.net/r/collect", True),
+        ("https://pixel.wp.com/g.gif?blog=1", True),
+        ("https://sb.scorecardresearch.com/p?c1=2", True),
+        ("https://www.facebook.com/tr?id=1", True),
+        ("https://www.facebook.com/tr/", True),
+        ("https://www.facebook.com/trending.jpg", False),
+        ("https://www.facebook.com/photo.php?fbid=1", False),
+        ("https://cdn.example.org/matomo.php.jpg", False),
+        ("https://notgoogle-analytics.com/a.png", False),
+        ("https://cdn.example.org/img.png", False),
+        ("not a url", False),
+    ],
+)
+def test_is_tracker_picture(url: str, tracker: bool) -> None:
+    assert fetch.is_tracker_picture(url) is tracker

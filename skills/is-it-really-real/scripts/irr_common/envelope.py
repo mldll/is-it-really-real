@@ -30,6 +30,12 @@ from irr_common.jsonio import atomic_write_text, canonical_dumps
 SCHEMA_RE = r"^irr\.[a-z0-9_-]+/\d+$"
 # ASCII digits only: `\d` would also match other scripts' digits (in `re` and in pydantic).
 RUN_ID_RE = r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$"
+# M5-08 (N-7): JSON nested deeper than this is refused before parsing, on every interpreter.
+# CPython's own limit varies (about 995 levels on 3.11, about 3,000 on 3.12 and 3.13 on Windows,
+# M5-07), so without it one file was an envelope on one interpreter and not on another; the
+# board also walks a record with two frames per level. The deepest real JSON the repository
+# held in M5-08 was 10 levels (an exiftool structure); pydantic refuses `params` at 300.
+MAX_JSON_DEPTH = 128
 
 ResultT = TypeVar("ResultT")
 
@@ -240,16 +246,44 @@ def load_json(path: Path) -> object:
     return parse_json_bytes(data, str(path))
 
 
+def json_depth_exceeds(data: bytes, limit: int) -> bool:
+    """Whether `data` opens more than `limit` arrays or objects at once, counting `[` and `{`
+    outside strings (escapes honoured). A byte scan: it needs no recursion, and says nothing
+    about whether `data` is valid JSON."""
+    depth = 0
+    in_string = escaped = False
+    for byte in data:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == 0x5C:  # backslash
+                escaped = True
+            elif byte == 0x22:  # quote
+                in_string = False
+        elif byte == 0x22:
+            in_string = True
+        elif byte in (0x5B, 0x7B):  # [ {
+            depth += 1
+            if depth > limit:
+                return True
+        elif byte in (0x5D, 0x7D):  # ] }
+            depth -= 1
+    return False
+
+
 def parse_json_bytes(data: bytes, source: str) -> object:
     """Parse UTF-8 bytes as strict JSON, as `load_json` does; `source` names them in errors.
 
     For callers that must check the same bytes they hash (evidence intake). A UTF-8 BOM is
-    refused like any other non-JSON byte.
+    refused like any other non-JSON byte, and nesting deeper than MAX_JSON_DEPTH is refused
+    before parsing, so the answer is the same on every interpreter.
     """
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as err:
         raise BadInputError(f"{source}: not UTF-8 text") from err
+    if json_depth_exceeds(data, MAX_JSON_DEPTH):
+        raise BadInputError(f"{source}: not valid JSON: nested too deeply")
     try:
         return json.loads(
             text,

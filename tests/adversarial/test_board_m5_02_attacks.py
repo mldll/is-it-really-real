@@ -44,6 +44,7 @@ from irr_common.board_model import KIND_CAPS, Board, Evidence
 from irr_common.board_rules import derive_verdict, score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
+from irr_common.envelope import MAX_JSON_DEPTH
 from irr_common.hashing import sha256_file
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
@@ -489,7 +490,7 @@ def test_a_recorded_record_that_does_not_validate_cannot_be_cited(run: RunDir, n
     assert "CONTEXT_RULE" in codes(run)
 
 
-@pytest.mark.parametrize("depth", [200, 300, 600, 3000])
+@pytest.mark.parametrize("depth", [100, MAX_JSON_DEPTH - 2])  # the record's own two levels
 @pytest.mark.parametrize("direction", ["supports", "contradicts"])
 def test_a_record_nested_too_deeply_for_the_rule_is_refused(
     run: RunDir, direction: str, depth: int
@@ -497,20 +498,11 @@ def test_a_record_nested_too_deeply_for_the_rule_is_refused(
     """Section 4: "a rule that fails ... refuses the item". An `irr.context/1` envelope with an
     array nested deeply in its result (an unknown key: it does not validate) is not citable as
     any kind, in either direction, whether the nesting breaks the pointer walk, the read-only
-    view or the model; nor does it pass `check` on a hand-edited board. Where the nesting breaks
-    the JSON parser itself, the file is no envelope at all: that case is
+    view or the model; nor does it pass `check` on a hand-edited board. Past `MAX_JSON_DEPTH`
+    the file is no envelope on every interpreter (M5-08): that case is
     test_a_file_that_is_no_envelope_is_never_a_sun_record's."""
     rel = deep_record(run, "notes/deep.json", depth, "result")
-    data = (run.path / rel).read_bytes()
-    schema = envelope_schema(data, rel)
-    try:
-        json.loads(data)
-    except RecursionError:
-        # The parser's depth limit depends on the interpreter (about 1,000 levels on 3.11, about
-        # 3,000 on 3.12 and 3.13 on Windows, about 11,000 on 3.14; M5-07 release check).
-        assert schema is None
-        pytest.skip("this interpreter's JSON parser stops before this depth: no envelope")
-    assert schema == SCHEMA
+    assert envelope_schema((run.path / rel).read_bytes(), rel) == SCHEMA
     for kind in ("observed", "inferred", "detector"):
         for pointer in (None, MISMATCH):
             fields = {**kind_fields(kind, rel), "pointer": pointer}
@@ -523,6 +515,7 @@ def test_a_record_nested_too_deeply_for_the_rule_is_refused(
 
 
 @pytest.mark.parametrize(("where", "depth"), [("params", 300), ("params", 3000),
+                                              ("result", MAX_JSON_DEPTH - 1), ("result", 3000),
                                               ("result", 100_000)])  # fmt: skip
 def test_a_file_that_is_no_envelope_is_never_a_sun_record(
     run: RunDir, where: str, depth: int

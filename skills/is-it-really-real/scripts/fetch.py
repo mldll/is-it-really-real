@@ -114,6 +114,7 @@ from irr_common.http import (
     OfflineMissError,
     ResponseTooLargeError,
     Throttle,
+    record_url,
     redact_url,
 )
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text
@@ -145,6 +146,15 @@ MAX_PAGE_PICTURE_BYTES = 200 * 1024 * 1024  # bodies downloaded for page picture
 MIN_PICTURE_SHORT_PX = 100
 MIN_PICTURE_LONG_PX = 200
 SKIPPED_PICTURE_SUFFIXES = (".svg", ".ico")
+# M5-08 (N-5): analytics beacons a page names as pictures are never requested (M5-07 met
+# CORRECTIV's Matomo pixel). Closed lists: the last path segment, a host or its subdomains, and a
+# host with a path prefix. Matching says the URL is a known tracker, not that others are not.
+TRACKER_PATH_NAMES = frozenset({"matomo.php", "piwik.php", "pixel.gif", "__utm.gif"})
+TRACKER_HOSTS = frozenset(
+    {"google-analytics.com", "stats.g.doubleclick.net", "pixel.wp.com", "sb.scorecardresearch.com"}
+)
+TRACKER_HOST_PATHS = frozenset({("www.facebook.com", "/tr")})
+TRACKER_NOTE: FetchNote = "page pictures skipped: analytics beacons are not requested"
 BUDGET_NOTE = "page pictures not requested: the call's budget is spent"
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
@@ -605,7 +615,7 @@ class Fetcher:
 
     def _item(self, request: Request, outcome: str, **fields: Any) -> FetchItem:
         values: dict[str, Any] = {
-            "requested_url": safe_url(redact_url(request.url)) or "(URL too long)",
+            "requested_url": safe_url(record_url(request.url)) or "(URL too long)",
             "final_url": None,
             "outcome": outcome,
             "status": None,
@@ -826,18 +836,28 @@ def _skipped(url: str) -> bool:
     return urlsplit(url).path.lower().endswith(SKIPPED_PICTURE_SUFFIXES)
 
 
-def page_picture_plan(
-    items: list[FetchItem], requests: list[Request], k: int
-) -> list[list[Request]]:
-    """One queue of page-picture requests per page-only candidate, in candidate order.
+def is_tracker_picture(url: str) -> bool:
+    """Whether `url` is an analytics beacon of the closed tracker lists (M5-08, N-5): its last
+    path segment is in TRACKER_PATH_NAMES, its host (or a parent domain) is in TRACKER_HOSTS, or
+    its host and path prefix are in TRACKER_HOST_PATHS. False says only that the URL is not a
+    listed tracker."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    path = parts.path.lower()
+    if path.rsplit("/", 1)[-1] in TRACKER_PATH_NAMES:
+        return True
+    if any(host == h or host.endswith("." + h) for h in TRACKER_HOSTS):
+        return True
+    return any(host == h and (path == p or path.startswith(p + "/")) for h, p in TRACKER_HOST_PATHS)
 
-    A candidate is page-only when its first-phase requests hold its page URL and no image URL,
-    and its page item is a fetched page (`kind` page, `found_on` null). Its queue is the page's
-    `image_urls` without `.svg` and `.ico` paths, each a request with `found_on` set to the
-    page's final URL and `page_image_index` its position in `image_urls`, cut to `2k` entries.
-    """
-    if k <= 0:
-        return []
+
+def _page_only_pages(
+    items: list[FetchItem], requests: list[Request]
+) -> list[tuple[CandidateRef, FetchItem]]:
+    """The page-only candidates in candidate order, each with its fetched page item."""
     order: list[CandidateRef] = []
     with_image: set[CandidateRef] = set()
     for request in requests:
@@ -855,11 +875,24 @@ def page_picture_plan(
         and item.kind == "page"
         and item.outcome == "fetched"
     }
+    return [(ref, pages[ref]) for ref in order if ref not in with_image and ref in pages]
+
+
+def page_picture_plan(
+    items: list[FetchItem], requests: list[Request], k: int
+) -> list[list[Request]]:
+    """One queue of page-picture requests per page-only candidate, in candidate order.
+
+    A candidate is page-only when its first-phase requests hold its page URL and no image URL,
+    and its page item is a fetched page (`kind` page, `found_on` null). Its queue is the page's
+    `image_urls` without `.svg` and `.ico` paths and listed trackers (`is_tracker_picture`),
+    each a request with `found_on` set to the
+    page's final URL and `page_image_index` its position in `image_urls`, cut to `2k` entries.
+    """
+    if k <= 0:
+        return []
     queues: list[list[Request]] = []
-    for ref in order:
-        page = pages.get(ref)
-        if ref in with_image or page is None:
-            continue
+    for ref, page in _page_only_pages(items, requests):
         queue = [
             Request(
                 url=url,
@@ -869,10 +902,28 @@ def page_picture_plan(
                 requested_as="image",
             )
             for index, url in enumerate(page.image_urls)
-            if not _skipped(url)
+            if not _skipped(url) and not is_tracker_picture(url)
         ]
         queues.append(queue[: PAGE_PICTURE_REQUESTS_PER_PAGE * k])
     return queues
+
+
+def with_tracker_notes(items: list[FetchItem], requests: list[Request], k: int) -> list[FetchItem]:
+    """The items with TRACKER_NOTE on each page-only candidate's page item whose `image_urls`
+    hold a listed tracker that `page_picture_plan` left out (a fixed note: no page text)."""
+    if k <= 0:
+        return items
+    noted = {
+        id(page)
+        for _, page in _page_only_pages(items, requests)
+        if any(is_tracker_picture(url) for url in page.image_urls)
+    }
+    return [
+        item.model_copy(update={"notes": [*item.notes, TRACKER_NOTE]})
+        if id(item) in noted and TRACKER_NOTE not in item.notes
+        else item
+        for item in items
+    ]
 
 
 def fetch_page_pictures(
@@ -882,6 +933,7 @@ def fetch_page_pictures(
     per round; and the first-phase items with the budget note on pages whose queue still held
     entries when the call's budget ran out."""
     queues = page_picture_plan(items, requests, k)
+    items = with_tracker_notes(items, requests, k)
     positions = [0] * len(queues)
     kept = [0] * len(queues)
     active = [i for i, queue in enumerate(queues) if queue]

@@ -592,7 +592,22 @@ def test_holds_a_headline_slug_is_still_quoted(run: RunDir) -> None:
         ("https://web.archive.org/web/2026/https://archive.ph/AbCdE", None),
         ("https://archive.ph/2026/https://ghostarchive.org/archive/AbC", None),
         ("https://ghostarchive.org/varchive/AbC", None),
+        # M5-08 (A-1, A-3): forms the archives document (M5-07 step 10) give the site; `/newest/`
+        # and `/oldest/` do not (A-2: unredirected, the page can be archive.today's own)
         (f"https://archive.ph/newest/{ORIGINAL}", None),
+        (f"https://archive.is/oldest/{ORIGINAL}", None),
+        (f"https://archive.ph/2026.03.02-12:08:20/{ORIGINAL}", "domain:a-news.com"),
+        (f"https://wayback.archive-it.org/org-67/20260302000000/{ORIGINAL}", "domain:a-news.com"),
+        # ... and their lists, calendars and queries still give none
+        (f"https://archive.ph/{ORIGINAL}", None),
+        ("https://archive.ph/www.a-news.com", None),
+        ("https://archive.ph/*.a-news.com", None),
+        ("https://archive.ph/newest/", None),
+        (f"https://wayback.archive-it.org/194/*/{ORIGINAL}", None),
+        (f"https://wayback.archive-it.org/194-test/*/{ORIGINAL}", None),
+        (f"https://wayback.archive-it.org/all/*/{ORIGINAL}", None),
+        (f"https://wayback.archive-it.org/194/2026*/{ORIGINAL}", None),
+        (f"https://wayback.archive-it.org/org-x/20260302000000/{ORIGINAL}", None),
         (f"https://archive.ph/O/AbC12/{ORIGINAL}", None),
         (f"https://wayback.archive-it.org/all/20260302000000/{ORIGINAL}", None),
         ("https://archive.ph/2026.03.02-000000/https%3A%2F%2Fwww.a-news.com%2Fflood", None),
@@ -604,11 +619,13 @@ def test_holds_an_archive_copy_spelled_otherwise_is_the_site_or_no_origin(
 ) -> None:
     """Section 5 step 3 (B-161): archive.today under any listed domain and any subdomain, in
     any case, with a trailing dot, port or user info; an inner URL without a scheme; a
-    fragment; captures of captures across archives give the archived site. A short link, a
-    Ghostarchive page, a capture of either, an unlisted archive.today path, an Archive-It path
-    that is not `<collection>/<timestamp>`, an encoded or one-slash inner URL give no origin.
-    Never `domain:archive.ph` or the like, so the claim is never `SUPPORTED` from one
-    publisher. Holds."""
+    fragment; captures of captures across archives give the archived site, and so (M5-08) do
+    the documented
+    archive.today `:` dates and Archive-It `/org-<n>/`; `/newest/` and `/oldest/` do not. A
+    short link, a Ghostarchive page, a capture of either, a list or calendar, an unlisted
+    archive.today path, an Archive-It path that is not `<collection or org-n>/<timestamp>`, an
+    encoded or one-slash inner URL give no origin. Never `domain:archive.ph` or the like, so the
+    claim is never `SUPPORTED` from one publisher. Holds."""
     assert domain_origin(recorded(copy_url)) == origin
     refused = one_publisher_twice(run, copy_url)
     if origin is None:

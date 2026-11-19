@@ -25,6 +25,7 @@ from irr_common.board_evidence import (
     EvidenceSpec,
     ItemRuleError,
     add_evidence,
+    envelope_schema,
 )
 from irr_common.board_gates import (
     GateContext,
@@ -38,6 +39,7 @@ from irr_common.board_model import Board, Evidence
 from irr_common.board_rules import DETECTOR_AGGREGATE_CAP, derive_verdict, score_targets
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
+from irr_common.envelope import MAX_JSON_DEPTH
 from irr_common.rundir import RunDir
 
 from tests.conftest import write_test_output
@@ -232,17 +234,27 @@ def test_check_reports_a_bom_copy_that_supports(run: RunDir) -> None:
     assert codes(run) == {"CONTEXT_RULE": ["E1"]}
 
 
+@pytest.mark.parametrize("depth", [100, MAX_JSON_DEPTH - 2])  # the record's own two levels
 @pytest.mark.parametrize("direction", ["supports", "contradicts"])
-def test_a_record_nested_too_deeply_for_the_rule_is_refused(run: RunDir, direction: str) -> None:
+def test_a_record_nested_too_deeply_for_the_rule_is_refused(
+    run: RunDir, direction: str, depth: int
+) -> None:
     """EVIDENCE-RULES section 4: "a record that does not validate" is refused and "a rule that
-    fails refuses the item". An `irr.weather/1` envelope whose result holds an array nested 600
-    levels parses, keeps its schema and origin, and makes `_gate_context` raise RecursionError,
-    which `item_rule_refusal` answers with None: the rule fails open, where the same error on a
-    predicate is a predicate error (8.3 step 0). The record is invalid (an unknown key), so it
-    must be refused in either direction."""
-    rel = deep_record(run, "notes/deep.json", 600)
+    fails refuses the item". An `irr.weather/1` envelope whose result holds a deep array, up to
+    the whole file reaching `MAX_JSON_DEPTH`, parses and keeps its schema and origin; it is
+    invalid (an unknown key), so it is refused in either direction. Before M5-08 a 600-level
+    array parsed and made `_gate_context` raise RecursionError (the rule failed open); since
+    M5-08 such a file is no envelope on every interpreter (`MAX_JSON_DEPTH`)."""
+    rel = deep_record(run, "notes/deep.json", depth)
+    assert envelope_schema((run.path / rel).read_bytes(), rel) == "irr.weather/1"
     err = refused(run, file=rel, direction=direction)
     assert isinstance(err, ItemRuleError)
+
+
+def test_a_record_past_the_nesting_limit_is_no_envelope(run: RunDir) -> None:
+    """M5-08 (N-7): one level more and the file is no envelope, on every interpreter."""
+    rel = deep_record(run, "notes/deep.json", MAX_JSON_DEPTH - 1)
+    assert envelope_schema((run.path / rel).read_bytes(), rel) is None
 
 
 # --- Attacks that failed -------------------------------------------------------------------------

@@ -10,6 +10,7 @@ from irr_common.cli import BadInputError, RefusedError
 from irr_common.textnorm import (
     MAX_TEXT_BYTES,
     normalize_text,
+    quote_echoes_url,
     quote_in_bytes,
     quote_in_file,
     quote_letters,
@@ -396,3 +397,18 @@ def test_words_are_runs_of_letters_and_digits_after_normalisation() -> None:
     assert echoes(
         "photo made by an ai generator", "https://n.example/s?q=\uff2d\uff21\uff24\uff25+by+an+AI"
     )
+
+
+# --- M5-08: a `;` inside a query value, in the raw requested URL ----------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://s.com/search?q=abcd;efgh", "https://s.com/search?q=ab;cd;ef;gh&page=2"],
+)
+def test_a_query_value_holding_semicolons_is_also_read_whole(url: str) -> None:
+    """Since M5-08 `requested_url` is recorded as requested, so a `;` in a value is no longer
+    `%3B` there. Split on `;`, each piece is short; the whole `&` value must still count, or a
+    redirected fetch (whose final URL no longer holds the requested form) loses the echo."""
+    value = url.split("q=", 1)[1].split("&", 1)[0]
+    assert quote_echoes_url(f"the page says {value} here", [url])
