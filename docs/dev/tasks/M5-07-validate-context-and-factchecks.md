@@ -90,6 +90,9 @@ Running anything: the maintainer runs the runbook.
   open question that could have meant a wrong tag (a composite read as `edited` giving
   `LOCAL_EDIT`) is answered by the existing rule: a picture taken from a page's own list never
   gives `LOCAL_EDIT` (B-139).
+- The maintainer then chose (2026-11-19) to fix the follow-ups inside M5: M5-08 (N-1, N-3, N-4,
+  N-5, N-7, A-1 to A-3), M5-09 and M5-10 (N-2: the trimming tool, then the fixtures), B-197 for
+  M6-01 (N-6), and M5-11 re-runs the release checks.
 - Questions earlier specs left for this validation:
   - M5-03, review domains: Reuters on `reuters.com` and AP Fact Check on `apnews.com` are
     confirmed (`lookup` names both); the Explorer link form opens Fact Check Explorer with the
@@ -129,7 +132,7 @@ an M5-02 test that failed on Python 3.11. 10 follow-ups were recorded.
 - (M5-04, for the milestone close) A parity check of `irr_common/sun.py` against `astral` for
   1840-1950 (the photographic era before the 1950-2050 test range); a code test, not a runbook
   step.
-- (by M6-00) N-1 to N-7 and A-1 to A-3 of the runbook's "Follow-ups": the ratings `Bulo` and
+- (placed: M5-08, M5-09, M5-10, B-197) N-1 to N-7 and A-1 to A-3 of the runbook's "Follow-ups": the ratings `Bulo` and
   `distorcido`; committing the recorded API answers and review pages as fixtures (`[MAINTAINER]`
   or a local session the maintainer runs, key-shaped-string scan, Matomo entry dropped); the
   `opengraph-image/?<token>=` join; the helper's predicate column and 71 h header; `fetch.py`
