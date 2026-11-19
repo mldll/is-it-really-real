@@ -18,9 +18,7 @@ fails is a `TimelineError`, a predicate error (8.3 step 0): deleting or editing 
 never removes a conflict. A ledger that cannot be read is one too (fails closed).
 
 This is a board rule over the run's ledger, outside the predicates (which see only the cited
-file, I9). It adds no evidence, satisfies no gate and only lowers a verdict. The timelines read
-here are not added to the verdict envelope's `inputs` (the board and the cited files), as the
-fetch outputs B-099 reads are not (M5-05).
+file, I9). It adds no evidence, satisfies no gate and only lowers a verdict.
 """
 
 from collections.abc import Set

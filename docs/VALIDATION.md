@@ -257,8 +257,9 @@ individuals.
   imported row and the subject path, and accepted an index-reported `crop` row. The five answers
   are committed as trimmed fixtures (M5-10), after a key scan.
 - Sun (`CONTEXT_CONTRA`), on four public Wikimedia Commons photos whose EXIF gives the time and
-  place, each at a false and at the true time: mismatches 3 of 3 where expected; false
-  mismatches 0 in 4 true-time runs, a dusk case among them (the sun 0.3-4.9 degrees up).
+  place: three run at a false and at the true time, the dusk case at the true time only.
+  Mismatches 3 of 3 where expected; false mismatches 0 in 4 true-time runs (at dusk the sun
+  was 0.3-4.9 degrees up).
 - Weather: information only; nothing cited, no verdict changed. Both weather cases were recycled
   photos of the same kind of event, so the weather fit the false claim. I-019 (weather rules that
   decide) stays parked.
