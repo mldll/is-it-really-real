@@ -10,8 +10,8 @@
   tie for the earliest copy (B-192); after a second audit, a contradiction never lifts the
   doubt on `AUTHENTIC` (B-193, B-194) and an AI copy whose lookup failed holds (B-195); see
   "Amendment (2026-11-17, M5-05)" below
-- Amended: maintainer, 2026-11-19, pending approval of the M5-08 PR (M5-07 validation follow-ups
-  A-1 to A-3, placed in M5-08; A-2 kept out after review):
+- Amended: maintainer, 2026-11-19 (M5-08 PR approved as proposed, in the maintainer's session;
+  M5-07 validation follow-ups A-1 to A-3, placed in M5-08; A-2 kept out after review):
   two more archive capture forms that the archives document; see "Amendment (2026-11-19,
   M5-08)" below
 - Date: 2026-11-13

@@ -130,6 +130,8 @@ fixtures in M5-10; this task uses written test inputs.
 
 ## Decisions
 
+- The maintainer approved the PR as proposed on 2026-11-19 (EVIDENCE-RULES sections 4 and 5,
+  ADR-0025 A6, A-2 kept out, the tracker note without hosts or a count).
 - N-3: `irr_common.http.record_url` (beside `redact_url`) decides how a record names a request;
   `fetch.py` uses it for `requested_url`. `final_url` and `redirects` keep the HTTP layer's
   redacted, sorted form, so a row's `image_url` (the final URL) can still differ from the page's
