@@ -56,6 +56,9 @@ pytestmark = pytest.mark.usefixtures("no_real_network")
 
 TIME = '{"start": "2025-01-15T18:00Z", "end": "2025-01-15T23:00Z"}'
 MALABAR_QUERY = "Malabar Gold showroom empty boycott photo"
+MALDITA_BODY_IMAGE = (
+    "https://maldita.es/uploads/images/2022/07/62cbd1e932c38bulo-foto-basura-orgullo-jpg.jpg"
+)
 QUINT_URL = (
     "https://www.thequint.com/news/webqoof/"
     "malabar-gold-and-diamonds-boycott-recent-viral-image-fact-check"
@@ -161,6 +164,24 @@ def test_maldita_bulo_on_its_lead_picture_gives_factcheck_match(
     assert review.rating_alternate_name.text == "Bulo"
     assert ft.why_no_factcheck(row, document) is None
     assert tags_of(run, capsys, match_rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]
+
+
+def test_maldita_another_picture_of_the_page_gives_no_tag(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """The same review, the crop at a picture the page shows in its body (not its lead
+    picture): the review names no picture, so only the lead picture is its own: no tag."""
+    run = start(tmp_path, capsys, media)
+    rel = imported_candidates(run, tmp_path, capsys, REAL_MALDITA_URL)
+    rows, match_rel, document = fetch_and_match(
+        run, tmp_path, rel, {MALDITA_BODY_IMAGE: media.crop}
+    )
+    index, row = row_for(rows, MALDITA_BODY_IMAGE)
+    assert (row.cls, row.page_origin_basis) == ("crop", "listed")
+    assert ft.why_no_factcheck(row, document) == (
+        "the picture is not the review's own (review image or lead picture)"
+    )
+    assert tags_of(run, capsys, match_rel, index) == ["NEAR_DUP"]
 
 
 def test_correctiv_has_no_markup_and_gives_no_tag(

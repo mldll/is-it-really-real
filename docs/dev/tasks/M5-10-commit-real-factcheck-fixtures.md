@@ -110,3 +110,10 @@ Re-recording, calling the API, or committing picture bytes.
 - Deviation: no written file is removed (Decisions).
 
 ## Follow-ups
+
+- (review) The trimmer leaves `"image": {}` where Yoast's `#primaryimage` reference was
+  (CORRECTIV). It is harmless; empty `ImageObject` references could be dropped like bare
+  publisher references.
+- (review) Two Aos Fatos editor-upload file names are long opaque IDs. They are public file
+  names on the publisher's CDN and are not near `key`. A future key-shape rule may want to look
+  at such names.

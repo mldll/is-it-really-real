@@ -384,6 +384,17 @@ def test_the_api_answer_keeps_the_documented_fields(tmp_path: Path, capsys: Any)
     assert tf.check_fixture(meta.with_suffix(".body")) == []
 
 
+def test_an_image_search_answer_reports_its_claim_path(tmp_path: Path, capsys: Any) -> None:
+    answer = {"results": [{"claim": {"text": "x", "claimant": CLAIMANT}}]}
+    url = "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch?imageUri=x"
+    entry = write_entry(tmp_path / "in", url, json.dumps(answer).encode(), "application/json")
+    code, out = run_main(["api", str(entry), "--out", str(tmp_path / "out")], capsys)
+    assert code == 0, out
+    assert "replaced claimant x1" in out
+    assert "/results/0/claim/claimant" in out
+    assert CLAIMANT not in out
+
+
 def test_an_error_answer_keeps_only_its_documented_detail(tmp_path: Path, capsys: Any) -> None:
     answer = {
         "error": {

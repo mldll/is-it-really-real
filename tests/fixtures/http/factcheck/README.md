@@ -1,7 +1,9 @@
 # Fact-check fixtures (M5-03, M5-10)
 
-Four kinds of files, used by `tests/test_factcheck.py`, `tests/test_fetch_claimreview.py` and
-`tests/test_factcheck_rules.py`. Shared constants: `tests/fixtures/factcheck_fixtures.py`.
+Four kinds of files, used by `tests/test_factcheck.py`, `tests/test_fetch_claimreview.py`,
+`tests/test_factcheck_rules.py`, `tests/test_factcheck_match_pipeline.py` and
+`tests/test_factcheck_real_pages.py`; `tests/test_factcheck_fixture_privacy.py` checks every
+file. Shared constants: `tests/fixtures/factcheck_fixtures.py`.
 
 ## Fact Check Tools API answers: WRITTEN, not recorded
 
@@ -11,8 +13,8 @@ The `<key>.body` / `<key>.json` pairs in this directory (format: `../README.md`)
 answers `results[*].claim`) and from the error format observed in M5-00 (403 "Method doesn't
 allow unregistered callers", 400 with `ErrorInfo.reason` `API_KEY_INVALID`). The claims are
 invented around the review addresses of the page fixtures. No request was made to the service:
-only `[MAINTAINER]` tasks call a keyed service (`docs/dev/WORKFLOW.md`, "API keys"); M5-07
-records real answers.
+only `[MAINTAINER]` tasks call a keyed service (`docs/dev/WORKFLOW.md`, "API keys"). Real
+answers recorded in M5-07 are in `recorded/` (below).
 
 Regenerate with `uv run python -m tests.fixtures.factcheck_fixtures`. The test key never
 appears in them (request headers are not stored). Each `claimant` is `Claimant <n>`, and the
@@ -35,8 +37,11 @@ were never stored. `tests/test_factcheck_real_pages.py` replays them offline:
 | `--query "Hurricane Milton from space" --language en` | Snopes (two reviews) |
 | `--image-url <BOOM's .webp picture> --language en` | BOOM, The Quint |
 
-They do not replace the written answers above: no recorded answer has a second page, a refusal
-(403, 400), an empty answer or an entry with odd text, which the tests of `factcheck.py` need.
+They do not replace the written answers above. No recorded answer has a second page, a
+refusal (403, 400), an empty answer or an entry with odd text, which the tests of `factcheck.py`
+need. The written image-search answer stays too: it names the written Reuters page that the
+`factcheck.py` tests follow, and the written answers are generated together into the folder
+whose files the currency test compares.
 
 ## Review pages (`pages/`)
 
