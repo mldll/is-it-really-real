@@ -159,7 +159,7 @@ KNOWN_KEYS = (
     JSONLD_KEYS | ENTRY_KEYS | set(RATING_KEYS) | set(ITEM_REVIEWED_KEYS) | set(ORGANIZATION_KEYS)
     | set(IMAGE_OBJECT_KEYS) | set(API_TOP_KEYS) | set(API_CLAIM_KEYS) | set(API_REVIEW_KEYS)
     | set(API_PUBLISHER_KEYS) | set(API_ERROR_KEYS) | set(API_DETAIL_KEYS) | PERSON_ROLES
-    | {"appearance", "contentUrl", "organizations", "organization_owner", "website",
+    | {"appearance", "claim", "contentUrl", "organizations", "organization_owner", "website",
        "languages", "signatory_status", "articleBody", "comment", "@id", "description",
        "keywords", "reviewBody", "metadata"}
 )  # fmt: skip
@@ -523,6 +523,10 @@ class _PageTrim:
                 return value
             return self.person(value, path)
         if not isinstance(value, dict):
+            return _DROP
+        if not role and not _types(value) and "name" not in value:
+            # a bare reference (Yoast's `{"@id": "...#organization"}`): it names no one
+            self.report.add("dropped reference", _pointer(path))
             return _DROP
         if _is_person(value) or (not self.publisher.is_org(value) and (role or not _types(value))):
             return self.person(value.get("name"), path)

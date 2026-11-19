@@ -384,6 +384,17 @@ def test_the_api_answer_keeps_the_documented_fields(tmp_path: Path, capsys: Any)
     assert tf.check_fixture(meta.with_suffix(".body")) == []
 
 
+def test_an_image_search_answer_reports_its_claim_path(tmp_path: Path, capsys: Any) -> None:
+    answer = {"results": [{"claim": {"text": "x", "claimant": CLAIMANT}}]}
+    url = "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch?imageUri=x"
+    entry = write_entry(tmp_path / "in", url, json.dumps(answer).encode(), "application/json")
+    code, out = run_main(["api", str(entry), "--out", str(tmp_path / "out")], capsys)
+    assert code == 0, out
+    assert "replaced claimant x1" in out
+    assert "/results/0/claim/claimant" in out
+    assert CLAIMANT not in out
+
+
 def test_an_error_answer_keeps_only_its_documented_detail(tmp_path: Path, capsys: Any) -> None:
     answer = {
         "error": {
@@ -556,6 +567,26 @@ def test_an_untyped_publisher_object_is_trimmed_to_a_person(tmp_path: Path, caps
     text = body.read_text(encoding="utf-8")
     assert NAMES[0] not in text
     assert "janeq" not in text
+
+
+def test_a_bare_publisher_reference_is_dropped_not_made_a_person(
+    tmp_path: Path, capsys: Any
+) -> None:
+    page = ld_page(
+        {
+            "@type": "WebPage",
+            "publisher": {"@id": "https://checks.example-news.org/#organization"},
+            "author": {"@id": "https://checks.example-news.org/#author-1"},
+        }
+    )
+    entry = write_entry(tmp_path / "in", PAGE_URL, page.encode(), "text/html")
+    code, out = run_main(["page", str(entry), "--out", str(tmp_path / "out")], capsys)
+    assert code == 0, out
+    assert "dropped reference x1" in out
+    (body,) = (tmp_path / "out").glob("*.body")
+    node = ld_blocks(body.read_text(encoding="utf-8"))[1]
+    # the page's own claimant is Person 1; the author reference is the next person
+    assert node == {"@type": "WebPage", "author": {"@type": "Person", "name": "Person 2"}}
 
 
 def test_a_public_suffix_organisation_is_not_the_publisher() -> None:

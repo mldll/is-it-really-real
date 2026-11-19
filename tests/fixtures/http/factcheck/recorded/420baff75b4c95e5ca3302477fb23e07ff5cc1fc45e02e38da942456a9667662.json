@@ -1,0 +1,15 @@
+{
+  "bytes": 547,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-type": "application/json; charset=UTF-8",
+    "date": "Wed, 18 Nov 2026 18:47:36 GMT"
+  },
+  "key": "420baff75b4c95e5ca3302477fb23e07ff5cc1fc45e02e38da942456a9667662",
+  "method": "GET",
+  "recorded_at": "2026-11-18T18:47:36Z",
+  "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=Palestinians+celebrating+ceasefire+old+photo",
+  "sha256": "c5e789bb3878688ca1e53cbf7d8cddaec9c5bb84417c201195884768ec595431",
+  "status": 200,
+  "url": "https://factchecktools.googleapis.com/v1alpha1/claims:search?languageCode=en&pageSize=20&query=Palestinians+celebrating+ceasefire+old+photo"
+}

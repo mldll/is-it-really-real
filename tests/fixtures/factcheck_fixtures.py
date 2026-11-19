@@ -37,6 +37,9 @@ from irr_common.jsonio import canonical_dumps  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "http" / "factcheck"
 RECORDINGS = FIXTURES
+# Real Fact Check Tools API answers recorded on 2026-11-18 (M5-07), trimmed by
+# `scripts/dev/trim_factcheck_fixture.py api` (M5-10); see the README there.
+RECORDED_API = FIXTURES / "recorded"
 PAGES = FIXTURES / "pages"
 IFCN_ANSWER = FIXTURES / "ifcn" / "signatories-2026-11-16.json"
 IFCN_DATE = "2026-11-16"
@@ -60,6 +63,33 @@ AOSFATOS_URL = "https://www.aosfatos.org/noticias/written-fixture/foto-antiga-en
 VOX_URL = "https://voxukraine.org/written-fixture/stare-foto-povin"
 REUTERS_URL = "https://www.reuters.com/fact-check/written-fixture-old-flood-photo-2026-06-01/"
 
+# Real review pages recorded on 2026-11-18 (M5-07), trimmed by
+# `scripts/dev/trim_factcheck_fixture.py page` (M5-10).
+BOOM_URL = (
+    "https://www.boomlive.in/fact-check/"
+    "fake-news-old-photo-malabar-gold-showroom-boycott-call-online-factcheck-29769"
+)
+BOOM_REVIEW_IMAGE = "https://www.boomlive.in/h-upload/2025/10/21/1049672-untitled-design2.webp"
+BOOM_LEAD_IMAGE = "https://www.boomlive.in/h-upload/2025/10/21/1049672-untitled-design2.jpg"
+REAL_MALDITA_URL = "https://maldita.es/malditobulo/20220711/madrid-orgullo-lgtbi-2022-basura/"
+REAL_MALDITA_IMAGE = "https://maldita.es/system/articles/16074/image"
+REAL_CORRECTIV_URL = (
+    "https://correctiv.org/faktencheck/2021/08/20/"
+    "afghanistan-altes-foto-zu-evakuierungsflug-der-bundeswehr-im-umlauf/"
+)
+REAL_CORRECTIV_IMAGE = (
+    "https://correctiv.org/wp-content/uploads/2021/08/Design-ohne-Titel-34-1445x790.png"
+)
+REAL_AOSFATOS_URL = (
+    "https://www.aosfatos.org/noticias/"
+    "foto-antiga-da-rua-25-de-marco-cheia-circula-em-posts-como-se-fosse-recente/"
+)
+REAL_AOSFATOS_IMAGE = REAL_AOSFATOS_URL + "opengraph-image?00e45b2b8eeb2e8b"
+REAL_AOSFATOS_REVIEW_IMAGE = (
+    "https://static.aosfatos.org/media/images/entries/destaque_foto_antiga_25_de_marco.jpg"
+    ".684x465_q85_box-16,0,947,540_crop_upscale.jpg"
+)
+
 # Page fixture file -> the address it is served at in tests.
 PAGE_URLS: dict[str, str] = {
     "fullfact-ceasefire-photo.html": FULLFACT_URL,
@@ -70,6 +100,10 @@ PAGE_URLS: dict[str, str] = {
     "written-pt-aosfatos.html": AOSFATOS_URL,
     "written-uk-voxukraine.html": VOX_URL,
     "written-en-reuters.html": REUTERS_URL,
+    "boom-malabar-gold-showroom.html": BOOM_URL,
+    "maldita-madrid-orgullo-basura.html": REAL_MALDITA_URL,
+    "correctiv-afghanistan-evakuierungsflug.html": REAL_CORRECTIV_URL,
+    "aosfatos-rua-25-de-marco.html": REAL_AOSFATOS_URL,
 }
 FULLFACT_RATING = "This is an old photo. It shows Palestinians celebrating a ceasefire in May 2021."
 # Every rating string the page fixtures state, with the class `classify_rating` must give.
@@ -82,6 +116,10 @@ PAGE_RATINGS: dict[str, list[tuple[str, str]]] = {
     "written-pt-aosfatos.html": [("Fora de contexto", "false_context")],
     "written-uk-voxukraine.html": [("Неправда", "false_context")],
     "written-en-reuters.html": [("Miscaptioned", "false_context")],
+    "boom-malabar-gold-showroom.html": [("False", "false_context")],
+    "maldita-madrid-orgullo-basura.html": [("Bulo", "false_context")],
+    "correctiv-afghanistan-evakuierungsflug.html": [],  # no ClaimReview markup
+    "aosfatos-rua-25-de-marco.html": [("distorcido", "false_context")],
 }
 
 

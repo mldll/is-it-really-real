@@ -1,0 +1,15 @@
+{
+  "bytes": 1098,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-type": "application/json; charset=UTF-8",
+    "date": "Wed, 18 Nov 2026 18:59:39 GMT"
+  },
+  "key": "28ee464b24c1af8d7adc7ed04d3345d998bcc1d0853088c7c2f15a051093343b",
+  "method": "GET",
+  "recorded_at": "2026-11-18T18:59:39Z",
+  "request_url": "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch?imageUri=https%3A%2F%2Fwww.boomlive.in%2Fh-upload%2F2025%2F10%2F21%2F1049672-untitled-design2.webp&languageCode=en&pageSize=20",
+  "sha256": "7c857739002cd574347129ba352d54378177f18981525877726a3906a1b6c82e",
+  "status": 200,
+  "url": "https://factchecktools.googleapis.com/v1alpha1/claims:imageSearch?imageUri=https%3A%2F%2Fwww.boomlive.in%2Fh-upload%2F2025%2F10%2F21%2F1049672-untitled-design2.webp&languageCode=en&pageSize=20"
+}
