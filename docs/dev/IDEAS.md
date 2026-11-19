@@ -491,6 +491,47 @@ subscription.
 
 **Trigger.** A user with a subscription asks for it and can run the live check.
 
+## I-021 Page dates in trimmed review-page fixtures
+
+- Status: parked
+- Origin: M5-09 (follow-up)
+- Related: `scripts/dev/trim_factcheck_fixture.py` (`PAGE_METAS`)
+
+**Problem.** The fixture trimmer keeps no `article:published_time` or `article:modified_time`
+meta, so a trimmed review page states fewer dates than the live page did (`fetch.py` lists them
+among the page's dates).
+
+**Use case.** A test of the dates a fact-check page states, read from a real recording.
+
+**Proposal.** Add both names to `PAGE_METAS`. They name no person.
+
+**Why parked.** No fact-check test reads page dates; the JSON-LD `datePublished` the reviews use
+is kept.
+
+**Trigger.** A test needs a recorded page's meta dates.
+
+## I-022 Long opaque file names in the key-shape check
+
+- Status: parked
+- Origin: M5-10 (review)
+- Related: `scripts/dev/trim_factcheck_fixture.py` (`BASE64_RUN_RE`, `KEY_WORD_RE`)
+
+**Problem.** Picture addresses on some publishers' CDNs end in long opaque IDs (Aos Fatos'
+editor uploads: about 100 characters). The privacy check flags a base64-like run only within 40
+characters of the word `key`, so such names pass. They are public file names, but a token in a
+URL path would look the same.
+
+**Use case.** A recording whose picture address carries a signed token in its path rather than
+in a `key=` or `token=` parameter.
+
+**Proposal.** Flag long mixed-case runs in a URL path from hosts outside the page's publisher,
+or list known token path forms.
+
+**Why parked.** No recording so far held a token in a path, and a broader rule would refuse
+genuine CDN names.
+
+**Trigger.** A recording or a review finds a token in a path segment.
+
 ## Rejected
 
 Ideas the maintainer decided against, with the reason and the data behind it. They are not
