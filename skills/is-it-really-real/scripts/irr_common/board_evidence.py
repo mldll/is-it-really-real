@@ -25,6 +25,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from irr_common.board_citations import (
+    CitationRuleError,
+    check_bound_family,
+    check_detector_source,
+    check_not_a_report,
+    check_observed_picture,
+    picture_head,
+)
 from irr_common.board_gates import (
     TEST_SCHEMA_PREFIX,
     declared_detector_families,
@@ -73,6 +81,8 @@ from irr_common.origin import domain_origin, host_domain, normalize_origin, url_
 from irr_common.outputs import (
     BOARD_SCHEMA_PREFIXES,
     FETCH_SCHEMA,
+    UNRECORDED_URL,
+    FetchedFileRef,
     fetched_file,
     recorded_fetch_results,
     recorded_output,
@@ -90,6 +100,7 @@ __all__ = [
     "KIND_CAPS",
     "QUOTE_MIN_CHARS",
     "AddResult",
+    "CitationRuleError",
     "CitedFileError",
     "ComputedSourceError",
     "DetectorRuleError",
@@ -100,6 +111,7 @@ __all__ = [
     "add_evidence",
     "add_merge",
     "check_board_output",
+    "check_citation",
     "check_computed_source",
     "check_declared_origin",
     "check_detector_rules",
@@ -593,7 +605,9 @@ def check_item_rule(
         )
 
 
-OriginViolation = Literal["READ_NOT_FETCHED", "ORIGIN_UNRESOLVED", "ORIGIN_MISMATCH"]
+OriginViolation = Literal[
+    "READ_NOT_FETCHED", "ORIGIN_UNRESOLVED", "ORIGIN_MISMATCH", "READ_URL_UNRECORDED"
+]
 
 
 class OriginRuleError(BadInputError):
@@ -602,8 +616,9 @@ class OriginRuleError(BadInputError):
     `violation` is the `board.py check` code for the same condition: `READ_NOT_FETCHED` (a
     `read` item cites neither a fetched `.txt` nor an allowed recorded output),
     `ORIGIN_UNRESOLVED` (the cited object of a schema with an origin resolver, or a fetched
-    file's final URL, gives no origin) or `ORIGIN_MISMATCH` (the item's origin is not the one
-    the rules require).
+    file's final URL, gives no origin), `ORIGIN_MISMATCH` (the item's origin is not the one
+    the rules require) or `READ_URL_UNRECORDED` (a `read` item quotes a fetch whose requested
+    URL, a redirect hop or final URL was too long to record, ADR-0028 Q7).
     """
 
     def __init__(self, message: str, hint: str | None = None, *, violation: OriginViolation):
@@ -629,6 +644,26 @@ def _recorded_document(
     except (BadInputError, RefusedError):
         return None
     return document
+
+
+def _check_urls_recorded(fetched: FetchedFileRef) -> None:
+    """ADR-0028 Q7 (B-199): a `read` quote of a fetched file is refused when a URL the fetch
+    passed through was recorded as `outputs.UNRECORDED_URL` (longer than `fetch.py` records):
+    its parts cannot be compared, so the quote's echo of the request cannot be checked.
+    Raises OriginRuleError (`READ_URL_UNRECORDED`)."""
+    named = [
+        *(("requested URL", u) for u in fetched.requested_urls),
+        *((f"hop {n}", u) for n, u in enumerate(fetched.redirects, start=1)),
+        ("final URL", fetched.final_url),
+    ]
+    for what, url in named:
+        if url == UNRECORDED_URL:
+            raise OriginRuleError(
+                f"read evidence cannot quote {fetched.fetch_path}'s page: the fetch item's "
+                f"{what} was too long to record, so its echo cannot be checked",
+                hint="fetch the page at a shorter address and quote the new .txt",
+                violation="READ_URL_UNRECORDED",
+            )
 
 
 def required_origin(
@@ -676,6 +711,8 @@ def required_origin(
                 "fetched can be cited as inferred",
                 violation="READ_NOT_FETCHED",
             )
+        if fetched is not None and quote is not None:
+            _check_urls_recorded(fetched)
         if (
             fetched is not None
             and quote is not None
@@ -953,6 +990,26 @@ def _check_not_a_hub(run: RunDir, document: Mapping[str, object], pointer: str) 
         )
 
 
+def check_citation(
+    path: Path,
+    canonical: str,
+    data: bytes | None,
+    *,
+    kind: str,
+    family: str | None,
+    schema: str | None,
+    pointer: str | None,
+) -> None:
+    """The file rules of ADR-0028 (`board_citations`) that need the cited bytes: `weather` is a
+    bound family (Q12), an `observed` item cites a picture (Q1), a `detector` item names the
+    plugin or method of the ok result it cites (Q4). Raises CitationRuleError."""
+    check_bound_family(family, schema)
+    check_observed_picture(kind, canonical, picture_head(path, data))
+    check_detector_source(
+        kind=kind, family=family, schema=schema, canonical=canonical, data=data, pointer=pointer
+    )
+
+
 def needs_content(kind: str, canonical: str, *, pointer: str | None, quote: str | None) -> bool:
     """Whether the rules read a cited file's content, not just its hash: for a pointer, a quote,
     a `computed` item, or any `.json` file (an envelope may yield gate tags, computed from the
@@ -1067,6 +1124,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     if spec.quote is not None:
         check_quote_suffix(spec.file)
     path, canonical = resolve_cited_file(run, spec.file)
+    check_not_a_report(canonical)
     keep = needs_content(spec.kind, canonical, pointer=spec.pointer, quote=spec.quote)
     sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     cited_schema = envelope_schema(data, canonical) if data is not None else None
@@ -1096,6 +1154,15 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
             hint="name the source, e.g. domain:example.org, account:x/<handle>, service:<name>",
         )
     check_item_origin(expected, origin, canonical, spec.kind)
+    check_citation(  # ADR-0028 Q1, Q4, Q12
+        path,
+        canonical,
+        data,
+        kind=spec.kind,
+        family=family,
+        schema=cited_schema,
+        pointer=spec.pointer,
+    )
     if data is not None:
         if spec.kind == "computed":
             check_computed_source(data, canonical, run, board, family)

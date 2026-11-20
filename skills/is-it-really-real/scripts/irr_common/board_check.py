@@ -26,18 +26,22 @@ says nothing about whether the evidence is right; the verdict follows from the r
 (`board_rules.derive_verdict`), and with any violation a verdict means nothing and is refused.
 """
 
+import re
 from collections.abc import Mapping
 from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from irr_common.board_citations import check_not_a_report
 from irr_common.board_evidence import (
+    CitationRuleError,
     CitedFileError,
     ComputedSourceError,
     DetectorRuleError,
     ItemRuleError,
     OriginRuleError,
     check_board_output,
+    check_citation,
     check_computed_source,
     check_detector_rules,
     check_item_origin,
@@ -53,7 +57,15 @@ from irr_common.board_evidence import (
     resolve_cited_file,
 )
 from irr_common.board_gates import evaluate_gate_bytes, gate_notes
-from irr_common.board_model import HYPOTHESIS_IDS, Board, Evidence, GateTag, OriginMerge
+from irr_common.board_model import (
+    HYPOTHESIS_IDS,
+    Board,
+    Evidence,
+    GateTag,
+    OriginMerge,
+    PlaceValue,
+    TimeValue,
+)
 from irr_common.board_rules import (
     GATE_KINDS,
     TIMELINE_TAGS,
@@ -63,6 +75,7 @@ from irr_common.board_rules import (
     TimelineError,
     UncitedTag,
     derive_verdict,
+    describe_run_error,
 )
 from irr_common.board_timeline import run_timeline_tags
 from irr_common.cli import BadInputError, RefusedError
@@ -103,6 +116,9 @@ ViolationCode = Literal[
     "DETECTOR_ONLY",
     "DETECTOR_TARGET",
     "CONTEXT_RULE",
+    "READ_URL_UNRECORDED",
+    "OBSERVED_NOT_PICTURE",
+    "DETECTOR_MISMATCH",
 ]
 WarningCode = Literal[
     "CLAIM_UNTESTED",
@@ -113,12 +129,20 @@ WarningCode = Literal[
     "PREDICATE_ERROR",
     "UNTRACED_ENVELOPE",
     "PARTIAL_TIMELINE",
+    "WIDE_CLAIM",
+    "NO_EXIFTOOL",
 ]
 VIOLATION_CODES: frozenset[str] = frozenset(get_args(ViolationCode))
 WARNING_CODES: frozenset[str] = frozenset(get_args(WarningCode))
 # Claims that make the claimed context testable: AUTHENTIC needs one (EVIDENCE-RULES 8.3, ADR-0008).
 _CONTEXT_KINDS = frozenset({"time", "place", "event"})
+# ADR-0028 Q9 (B-048): display thresholds of WIDE_CLAIM. 31 days is the longest interval
+# `context.py weather` accepts; 50 km is about a metropolitan area.
+WIDE_TIME_DAYS = 31
+WIDE_PLACE_M = 50_000.0
 FIRSTSEEN_SCHEMA = "irr.firstseen/1"
+INTAKE_SCHEMA = "irr.intake/1"
+_FILE_RECORD = re.compile(r"/result/files/(0|[1-9][0-9]*)(?:/.*)?")
 
 
 class CheckIssue(BaseModel):
@@ -185,6 +209,8 @@ class CheckResult(BaseModel):
     # no item shows, and the latest timelines whose tags are unknown (predicate errors).
     uncited_conflict_tags: list[UncitedTag] = Field(default_factory=list)
     timeline_errors: list[TimelineError] = Field(default_factory=list)
+    # M6-06 (ADR-0028 Q2): items whose C2PA_CAPTURE comes from a reading without exiftool.
+    no_exiftool: list[str] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -222,6 +248,7 @@ class CheckResult(BaseModel):
             tag_notes=tuple(self.tag_notes),
             uncited_tags=tuple(self.uncited_conflict_tags),
             timeline_errors=tuple(self.timeline_errors),
+            no_exiftool=frozenset(self.no_exiftool),
         )
 
 
@@ -295,8 +322,21 @@ def _check_evidence(
         )
     try:
         check_board_output(schema, canonical)
+        check_not_a_report(canonical)
     except BadInputError as err:
         issues.append(_violation("BOARD_OUTPUT_CITED", eid, err.message))
+    try:
+        check_citation(
+            path,
+            canonical,
+            data,
+            kind=item.kind,
+            family=item.family,
+            schema=schema,
+            pointer=item.pointer,
+        )
+    except CitationRuleError as err:
+        issues.append(_violation(err.violation, eid, err.message))
     try:
         check_detector_rules(
             kind=item.kind,
@@ -362,6 +402,8 @@ def _check_evidence(
                     "start a new run",
                 )
             )
+        if schema == INTAKE_SCHEMA:
+            issues.extend(_no_exiftool(item, data, canonical))
         if schema == FIRSTSEEN_SCHEMA:
             timeline = _timeline(data, canonical)
             if timeline is not None:
@@ -394,6 +436,34 @@ def _check_evidence(
             )
         )
     return issues, gate_tags, copies, notes
+
+
+def _no_exiftool(item: Evidence, data: bytes, canonical: str) -> list[CheckIssue]:
+    """ADR-0028 Q2 (B-067): the warning `NO_EXIFTOOL` for an item citing an intake record whose
+    `metadata.extractor` is not `exiftool` (the record at `/result/files/<i>`, or any record of
+    the envelope for another pointer). Such a record's `C2PA_CAPTURE` counts in the conflict
+    check only (`RunFacts.no_exiftool`): the Pillow fallback reads fewer fields, so it can miss
+    the AI declaration that conflicts with the capture. A record that does not parse gives no
+    warning (its predicate reports it)."""
+    try:
+        files = parse_any_envelope(data, canonical)["result"]["files"]
+        found = _FILE_RECORD.fullmatch(item.pointer or "")
+        records = [files[int(found.group(1))]] if found else list(files)
+        extractors = sorted({str(r["metadata"]["extractor"]) for r in records})
+    except (BadInputError, KeyError, TypeError, IndexError, ValueError):
+        return []
+    other = [e for e in extractors if e != "exiftool"]
+    if not other:
+        return []
+    return [
+        _warning(
+            "NO_EXIFTOOL",
+            item.id,
+            f"{item.id}: {item.file} was read without exiftool ({', '.join(other)}): no "
+            "C2PA_CAPTURE from a reading without exiftool; install exiftool and run intake.py "
+            "again",
+        )
+    ]
 
 
 def _timeline(data: bytes, canonical: str) -> tuple[list[InputRef], FirstseenResult] | None:
@@ -476,6 +546,26 @@ def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssu
     return []
 
 
+def _wide_claims(board: Board) -> list[CheckIssue]:
+    """ADR-0028 Q9 (B-048): the warning `WIDE_CLAIM` for a time claim longer than 31 days or a
+    place claim with a radius over 50 km. A verdict about such a claim says little: one signed
+    capture supports "between 2000 and 2026". It changes no status (display only)."""
+    issues: list[CheckIssue] = []
+    for claim in board.claims:
+        value = claim.value
+        width: str | None = None
+        if isinstance(value, TimeValue):
+            days = (value.end - value.start).total_seconds() / 86_400
+            width = f"{days:g} days" if days > WIDE_TIME_DAYS else None
+        elif isinstance(value, PlaceValue) and value.radius_m is not None:
+            radius = value.radius_m
+            width = f"a radius of {radius / 1000:g} km" if radius > WIDE_PLACE_M else None
+        if width is not None:
+            message = f"{claim.id} spans {width}; a verdict says little about it"
+            issues.append(_warning("WIDE_CLAIM", None, message))
+    return issues
+
+
 def _board_warnings(
     board: Board, tags: Mapping[str, frozenset[GateTag]], facts: RunFacts
 ) -> list[CheckIssue]:
@@ -489,6 +579,7 @@ def _board_warnings(
                 "and the verdict cannot be AUTHENTIC; turn the claimed context into claims",
             )
         )
+    issues.extend(_wide_claims(board))
     cited = {e.target for e in board.evidence}
     for claim in board.claims:
         if claim.id not in cited:
@@ -560,23 +651,34 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         issues.extend(_check_merge(number, merge, run))
     ordered = sorted(copies, key=lambda c: (c.file, int(c.candidate[1:])))
     shown = {(e.file, e.pointer or "", tag) for e in board.evidence for tag in tags[e.id]}
-    uncited, errors = run_timeline_tags(run, shown)
+    uncited, errors = run_timeline_tags(run, shown, board.subject.files)
     issues.extend(
         _warning(
             "PREDICATE_ERROR",
             None,
-            f"{t.file}: a latest irr.firstseen/1 output of the run, cited or not, whose conflict "
+            f"{t.file}: {describe_run_error(t)}, whose conflict "
             f"tags are unknown: {t.reason}; the verdict is UNVERIFIED (ADR-0025 section 7): "
             "start a new run",
         )
         for t in errors
     )
     partial = CheckResult(issues=issues).run_facts.partial_timelines
+    fallback = sorted(
+        {
+            i.evidence_id
+            for i in issues
+            if i.code == "NO_EXIFTOOL"
+            and i.evidence_id is not None
+            and GateTag.C2PA_CAPTURE in tags[i.evidence_id]
+        },
+        key=lambda eid: int(eid[1:]),
+    )
     facts = RunFacts(
         partial_timelines=partial,
         timeline_copies=tuple(ordered),
         uncited_tags=tuple(uncited),
         timeline_errors=tuple(errors),
+        no_exiftool=frozenset(fallback),
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
@@ -585,5 +687,6 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         tag_notes=notes,
         uncited_conflict_tags=uncited,
         timeline_errors=errors,
+        no_exiftool=fallback,
     )
     return result, tags

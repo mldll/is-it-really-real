@@ -113,7 +113,7 @@ def new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *claims: str) ->
         fetch_rel=MERGE_FILE,
     )
     (run.path / "crops").mkdir()
-    (run.path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
+    (run.path / "crops" / "c1.png").write_bytes(b"\x89PNG\r\n\x1a\n fake crop")
     return run
 
 
@@ -729,8 +729,8 @@ def test_untraced_envelope_note_is_not_a_predicate_error(
         "result": {"tags": ["META_AI"], "note": QUOTE},
     }
     (run.path / "pages" / "copy.json").write_text(json.dumps(doc), encoding="utf-8")
-    # An untraced envelope cited as observed: read items may not quote it (READ_NOT_FETCHED).
-    add(run, capsys, target="H:authentic", direction="supports", kind="observed", strength=2,
+    # An untraced envelope cited as inferred: read items may not quote it (READ_NOT_FETCHED).
+    add(run, capsys, target="H:authentic", direction="supports", kind="inferred", strength=2,
         file="pages/copy.json", origin="agent")  # fmt: skip
     code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
     assert code == 0
@@ -767,7 +767,7 @@ def test_scenario_out_of_context(tmp_path: Path, capsys: pytest.CaptureFixture[s
 def test_scenario_weak_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     run = new_run(tmp_path, capsys, "event")
     write_envelope_file(run, "intake/i.json", {"tags": ["C2PA_CAPTURE"]})
-    add(run, capsys, target="H:authentic", direction="supports", kind="observed", strength=3,
+    add(run, capsys, target="H:authentic", direction="supports", kind="inferred", strength=2,
         file="crops/c1.png", origin="agent")  # fmt: skip
     # M5-05 (ADR-0025 section 1): a detector item never targets H:authentic, so the weak item
     # citing the capture tag is an inferred one.

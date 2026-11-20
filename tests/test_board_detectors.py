@@ -146,7 +146,7 @@ def codes(run: RunDir) -> dict[str, list[str | None]]:
     return found
 
 
-def side_file(run: RunDir, rel: str, data: bytes = b"\x89PNG map") -> str:
+def side_file(run: RunDir, rel: str, data: bytes = b"\x89PNG\r\n\x1a\n map") -> str:
     path = run.path / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -343,7 +343,7 @@ def test_watermark_ai_is_not_corroborated_by_the_origin_of_a_meta_ai_item(run: R
 @pytest.mark.parametrize("capture", ["C2PA_CAPTURE", "ORIGIN_TRACED"])
 @pytest.mark.parametrize(
     ("kind", "target", "direction", "strength"),
-    [("computed", "H:ai_generated", "supports", 20.0), ("observed", "C1", "contradicts", 1.0),
+    [("computed", "H:ai_generated", "supports", 20.0), ("inferred", "C1", "contradicts", 1.0),
      ("detector", "H:manipulated", "supports", 1.5)],  # M5-05: never H:authentic
 )  # fmt: skip
 def test_watermark_ai_conflicts_with_a_capture_tag(
@@ -351,9 +351,9 @@ def test_watermark_ai_conflicts_with_a_capture_tag(
 ) -> None:
     add(run, kind="computed", family="c2pa", strength=20.0, target="H:authentic",
         file=tagged(run, "out/c.json", capture))  # fmt: skip
-    family = {"computed": "watermark", "detector": "pixel-stats", "observed": None}[kind]
+    family = {"computed": "watermark", "detector": "pixel-stats", "inferred": None}[kind]
     add(run, kind=kind, family=family, strength=strength, target=target, direction=direction,
-        origin="agent" if kind == "observed" else "subject",
+        origin="agent" if kind == "inferred" else "subject",
         file=tagged(run, "out/w.json", "WATERMARK_AI"))  # fmt: skip
     report = verdict(run)
     assert report.integrity == "CONFLICT"
@@ -388,7 +388,7 @@ def test_files_about_the_subject_carry_the_subject_origin(run: RunDir) -> None:
         err = refused(run, file=rel, target=target, origin="domain:example.com")
         assert isinstance(err, OriginRuleError)
         assert err.violation == "ORIGIN_MISMATCH"
-    item = add(run, file=maps, target="H:manipulated", origin=None)
+    item = add(run, file=maps, family="ela", target="H:manipulated", origin=None)  # Q4
     assert item.origin == "subject"
     assert add(run, file=subject, target=M, origin=None).origin == "subject"
     assert add(run, file=plugin, target="H:ai_generated", origin=None).origin == "subject"
@@ -397,10 +397,13 @@ def test_files_about_the_subject_carry_the_subject_origin(run: RunDir) -> None:
 def test_a_map_counts_in_its_records_group_and_a_subject_file_in_intakes(run: RunDir) -> None:
     register_origin("irr.forensics/1", "subject")
     register_detector_families("irr.forensics/1", FORENSIC)
-    write_test_output(run, "forensics/forensics.json", {"methods": []}, schema="irr.forensics/1")
+    write_test_output(run, "forensics/forensics.json",
+                      {"pictures": [{"methods": {"noise": {"status": "ok"}}}]},
+                      schema="irr.forensics/1")  # fmt: skip
     maps = side_file(run, "forensics/maps/ela.png")
     add(run, file=maps, family="ela", target="H:manipulated", origin=None)
-    add(run, file="forensics/forensics.json", family="noise", target="H:manipulated")
+    add(run, file="forensics/forensics.json", family="noise", target="H:manipulated",
+        pointer="/result/pictures/0/methods/noise")  # fmt: skip  # Q4: one method's result
     groups = score_targets(load_board(run))["H:manipulated"].groups
     assert [(g.origin, g.family_or_kind, g.evidence_ids) for g in groups] == [
         ("subject", "schema:irr.forensics/1", ["E1", "E2"])
@@ -433,7 +436,7 @@ def test_check_reports_detector_only_when_a_registration_changes(run: RunDir) ->
     register_origin(DETECTOR_ONLY, "subject")
     register_families(DETECTOR_ONLY, ["watermark"])
     write_test_output(run, "out/d.json", {"label": "x"}, schema=DETECTOR_ONLY)
-    add(run, kind="observed", file="out/d.json", strength=2.0, origin="agent")  # B-088
+    add(run, kind="inferred", file="out/d.json", strength=2.0, origin="agent")  # B-088
     assert codes(run) == {}
     register_families(DETECTOR_ONLY, [])
     register_detector_families(DETECTOR_ONLY, ["ai-detector:*"])
@@ -543,7 +546,8 @@ def test_detector_items_on_maps_and_plugin_copies_have_a_fixed_target(
         err = refused(run, file=rel, target=target, origin=None)
         assert isinstance(err, DetectorRuleError)
         assert err.violation == "DETECTOR_TARGET"
-    assert add(run, file=rel, target=allowed, origin=None).origin == "subject"
+    family = "ela" if rel.startswith("forensics/maps/") else "pixel-stats"  # Q4: the map's
+    assert add(run, file=rel, target=allowed, family=family, origin=None).origin == "subject"
 
 
 @pytest.mark.parametrize(
@@ -566,11 +570,13 @@ def test_a_family_and_a_file_naming_two_hypotheses_support_neither(
 
 
 def test_subject_paths_compare_case_insensitively(run: RunDir) -> None:
-    rel = side_file(run, "FORENSICS/Maps/x.png")
+    rel = side_file(run, "FORENSICS/Maps/ela.png")
     err = refused(run, file=rel, target="C1", origin=None)
     assert isinstance(err, DetectorRuleError)
     assert err.violation == "DETECTOR_TARGET"
-    assert add(run, file=rel, target="H:manipulated", origin=None).origin == "subject"
+    assert add(run, file=rel, family="ela", target="H:manipulated", origin=None).origin == (
+        "subject"
+    )
     upload = side_file(run, "Search/Upload/abc.jpg")
     assert add(run, file=upload, target=M, origin=None).origin == "subject"
 
@@ -610,8 +616,9 @@ def test_a_signed_capture_stays_authentic_whatever_forensic_items_the_board_hold
             file=record_fetched_text(run, f"https://{host}/p", PAGE), origin=None)  # fmt: skip
     assert verdict(run).verdict == "AUTHENTIC"
     for n, family in enumerate(FORENSIC):
-        side_file(run, f"forensics/maps/{family}.png", f"map {n}".encode())
-        add(run, file=f"forensics/maps/{family}.png", family=family, target="H:manipulated",
+        method = family.replace("-", "_")  # maps are named by method key (ADR-0028 Q4)
+        side_file(run, f"forensics/maps/{method}.png", f"map {n}".encode())
+        add(run, file=f"forensics/maps/{method}.png", family=family, target="H:manipulated",
             origin=None)  # fmt: skip
         add(run, kind="detector", family=family, target="H:manipulated", origin="service:x",
             file=tagged(run, f"out/f{n}.json"))  # fmt: skip

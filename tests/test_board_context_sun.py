@@ -15,6 +15,7 @@ import pytest
 from irr_common import board_gates, outputs
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
+    CitationRuleError,
     EvidenceSpec,
     ItemRuleError,
     OriginRuleError,
@@ -229,7 +230,10 @@ def test_any_other_kind_citing_the_record_is_refused(run: RunDir, kind: str) -> 
     if kind == "read":
         assert isinstance(err, OriginRuleError)
         assert err.violation == "READ_NOT_FETCHED"
-    if kind in ("observed", "inferred"):
+    if kind == "observed":  # ADR-0028 Q1: an observed item cites a picture
+        assert isinstance(err, CitationRuleError)
+        assert err.violation == "OBSERVED_NOT_PICTURE"
+    if kind == "inferred":
         assert isinstance(err, ItemRuleError)
         assert err.violation == "CONTEXT_RULE"
     add(run)

@@ -289,12 +289,13 @@ def test_a_claim_value_other_than_the_records_gives_no_tag(
 
 
 def test_the_predicate_sees_only_the_target_claims_value(night: RunDir) -> None:
-    """I9, stated limit (EVIDENCE-RULES section 4): the other claim's value is the record's,
-    so an item against the time claim keeps its tag when the place claim changes."""
+    """I9: the other claim's value is the record's, so an item against the time claim keeps
+    its tag when the place claim changes; since M6-06 the item rule compares the other claim
+    with the board's (ADR-0028 Q11), so `check` reports `CONTEXT_RULE` for it."""
     add(night, target="C1")
     edit_claim(night, "C2", {"lat": -33.87, "lon": 151.21, "radius_m": 5000.0})
     assert tags(night, target="C1") == {C.CONTEXT_CONTRA}
-    assert violations(night) == {}
+    assert violations(night) == {"CONTEXT_RULE": ["E1"]}
 
 
 # --- AC4: refusals --------------------------------------------------------------------------------

@@ -157,16 +157,19 @@ def ai_ratio(run: RunDir) -> Fraction:
 
 def test_holds_every_plugin_and_pointer_of_the_record_is_one_group(prun: RunDir) -> None:
     """Holds (section 5, I3; ADR-0021 section 2: `irr.detectors/1` declares `subject` in the
-    `irr.aigen/1` group): three plugins at their own pointers, at another plugin's pointer, at
-    `/result/subject`, at a label string and without a pointer, at strengths 3 and 1.5, form one
-    group (`subject`, `schema:irr.aigen/1`) and count ln 3 once."""
+    `irr.aigen/1` group): three plugins at their own pointers, again at strength 1.5, and at a
+    label string inside a result form one group (`subject`, `schema:irr.aigen/1`) and count
+    ln 3 once. Another plugin's pointer, `/result/subject` and no pointer are refused since
+    M6-06 (`DETECTOR_MISMATCH`, ADR-0028 Q4)."""
     record = detectors_record(prun)
     for j, name in enumerate(NAMES):
         add(prun, file=record, pointer=pointer(j), family=f"ai-detector:{name}")
-    add(prun, file=record, pointer=pointer(0), family="ai-detector:beta", strength=1.5)
-    add(prun, file=record, pointer="/result/subject", family="ai-detector:other")
+    add(prun, file=record, pointer=pointer(1), family="ai-detector:beta", strength=1.5)
     add(prun, file=record, pointer=pointer(1) + "/label/text", family="ai-detector:beta")
-    add(prun, file=record, pointer=None, family="ai-detector:gamma")
+    for ptr, family in ((pointer(0), "ai-detector:beta"), ("/result/subject", "ai-detector:other"),
+                        (None, "ai-detector:gamma")):  # fmt: skip
+        err = refused(prun, file=record, pointer=ptr, family=family)
+        assert getattr(err, "violation", None) == "DETECTOR_MISMATCH", err.message
     board = load_board(prun)
     assert {e.origin for e in board.evidence} == {"subject"}
     keys = set(group_keys(board).values())
@@ -203,6 +206,10 @@ def test_holds_a_copy_of_the_record_keeps_origin_subject_and_its_group(
         err = refused(prun, file=copy, pointer=ptr, family="ai-detector:beta",
                       origin=origin)  # fmt: skip
         assert getattr(err, "violation", None) == "ORIGIN_MISMATCH", err.message
+    if ptr is None:  # M6-06 (ADR-0028 Q4): a detector item names one plugin result
+        err = refused(prun, file=copy, pointer=ptr, family="ai-detector:beta")
+        assert getattr(err, "violation", None) == "DETECTOR_MISMATCH", err.message
+        return
     item = add(prun, file=copy, pointer=ptr, family="ai-detector:beta")
     assert (item.origin, item.cited_schema) == ("subject", "irr.detectors/1")
     assert len(set(group_keys(load_board(prun)).values())) == 1
@@ -461,8 +468,12 @@ def test_holds_no_item_citing_the_record_carries_a_tag(prun: RunDir) -> None:
     record = detectors_record(prun)
     data = (prun.path / record).read_bytes()
     board = load_board(prun)
-    for ptr in (None, pointer(0), pointer(2), "/result", "/params", "/inputs/0"):
-        item = add(prun, file=record, pointer=ptr)
+    for ptr in (None, "/result", "/params", "/inputs/0"):  # no result: DETECTOR_MISMATCH (Q4)
+        assert getattr(refused(prun, file=record, pointer=ptr), "violation", None) == (
+            "DETECTOR_MISMATCH"
+        )
+    for ptr, name in ((pointer(0), NAMES[0]), (pointer(2), NAMES[2])):
+        item = add(prun, file=record, pointer=ptr, family=f"ai-detector:{name}")
         assert item.gate_tags == []
         evaluation = evaluate_gate_bytes(data, item, board, prun)
         assert (evaluation.tags, evaluation.warnings, evaluation.notes) == (frozenset(), (), ())

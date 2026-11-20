@@ -215,8 +215,9 @@ def why_no_factcheck(candidate: MatchCandidate, document: Json) -> str | None:
     publisher = publisher_for(candidate.page_final_url)
     on_entry = [
         review
-        for review, cls in zip(reviews, classes, strict=True)
-        if cls == FALSE_CONTEXT
+        for number, (review, cls) in enumerate(zip(reviews, classes, strict=True))
+        if (candidate.named_by is None or number == candidate.claim_review_index)  # Q13 (5)
+        and cls == FALSE_CONTEXT
         and review.url is not None
         and (own := publisher_for(review.url)) is not None
         and publisher is not None

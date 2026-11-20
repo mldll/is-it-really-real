@@ -413,3 +413,77 @@ def test_the_tag_ignores_kind_why_origin_and_strength(run: RunDir, kind: str) ->
         )  # fmt: skip
         found = evaluate_gate_bytes(data, item, load_board(run), run)
         assert found.tags == {C.NEAR_DUP, C.FACTCHECK_MATCH}
+
+
+# --- ADR-0028 Q13: a picture only the review's markup names (M6-06, every guard) -----------------
+
+NAMED = "https://fullfact.org/media/images/reviewed-only.jpg"  # not shown by the page
+
+
+def named_row(*reviews: dict[str, Any], index: int = 0, **fields: Any) -> dict[str, Any]:
+    """A row of a picture that the page's ClaimReview `index` names and the page does not list
+    (`named_by: claim_review`, basis `listed`)."""
+    values: dict[str, Any] = {
+        "image_url": NAMED, "image_final_url": NAMED, "image_requested_url": NAMED,
+        "page_image_index": None, "named_by": "claim_review", "claim_review_index": index,
+    }  # fmt: skip
+    values.update(fields)
+    return row(*(reviews or (review(images=[NAMED]),)), **values)
+
+
+def test_q13_a_named_picture_meeting_every_guard_gives_the_tag(run: RunDir) -> None:
+    assert tags_of(run, named_row()) == {C.NEAR_DUP, C.FACTCHECK_MATCH}
+
+
+def test_q13_guard_1_a_publisher_not_listed_gives_no_tag(run: RunDir) -> None:
+    other = "https://not-a-factchecker.example/review"
+    unlisted = named_row(review(url=other, images=[NAMED]), page_url=other, page_final_url=other)
+    assert not factcheck(run, unlisted)
+
+
+@pytest.mark.parametrize(
+    "rating",
+    ["Altered photo", "AI-generated", "Satire", "Mixture", "True", "It is not missing context",
+     "Unproven"],
+    ids=["altered", "ai_generated", "satire", "mixed", "true", "ambiguous", "unclassified"],
+)  # fmt: skip
+def test_q13_guard_2_a_rating_of_another_class_gives_no_tag(run: RunDir, rating: str) -> None:
+    assert not factcheck(run, named_row(review(rating, images=[NAMED])))
+
+
+@pytest.mark.parametrize(
+    "fields", [{"class": "different"}, {"class": "crop", "near_threshold": True}],
+    ids=["different", "near-threshold"],
+)  # fmt: skip
+def test_q13_guard_3_a_row_that_is_no_clear_copy_gives_no_tag(
+    run: RunDir, fields: dict[str, Any]
+) -> None:
+    assert not factcheck(run, named_row(**fields))
+
+
+def test_q13_guard_5_a_named_picture_reads_only_its_own_reviews_rating(run: RunDir) -> None:
+    """Two reviews on the page: the one naming the picture is rated `true`, the other
+    `false_context`. The `true` review excludes the page anyway; with an unclassified rating
+    instead (no excluding class), the other review's `false_context` still never counts for
+    the picture, and the binding holds whichever index names it."""
+    other = review("Old photo", images=[SECOND])
+    assert not factcheck(run, named_row(review("True", images=[NAMED]), other))
+    assert not factcheck(run, named_row(review("Unproven", images=[NAMED]), other))
+    bound = named_row(review("Old photo", images=[SECOND]), review("Unproven", images=[NAMED]),
+                      index=1)  # fmt: skip
+    assert not factcheck(run, bound)
+    assert factcheck(run, named_row(review("Unproven", images=[SECOND]),
+                                    review("Old photo", images=[NAMED]), index=1))  # fmt: skip
+    # Both reviews name the picture; the row is bound to the unclassified one: no tag, though
+    # the other review names the same picture and is rated false_context (guard 5 alone).
+    both = named_row(review("Unproven", images=[NAMED]), review("Old photo", images=[NAMED]),
+                     index=0)  # fmt: skip
+    assert not factcheck(run, both)
+    assert factcheck(run, {**both, "claim_review_index": 1})
+
+
+def test_q13_a_named_row_whose_index_names_another_picture_gives_no_tag(run: RunDir) -> None:
+    """The binding is to the review the row names, which must name the row's picture."""
+    rows = named_row(review("Old photo", images=[SECOND]), review("Old photo", images=[NAMED]),
+                     index=0)  # fmt: skip
+    assert not factcheck(run, rows)

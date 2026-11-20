@@ -82,7 +82,7 @@ irr-runs/<run-id>/
     keyframes/<sha8>/        # per video subject (first 8 hex of its sha256): keyframes.json, kf-NNNN.png
   search/                    # revsearch-<engine|links>-<sha8>.json and browsersearch-<engine>-<sha8>.json (irr.revsearch/1), upload/<sha8>.jpg (metadata-free copy), imported/<sha256>.txt (result lists), browser/<engine>-<sha8>.html and .png (saved result page and screenshot, untrusted; M3-15)
   pages/                     # fetch-<sha8>.json (irr.fetch/1), <sha256>-<url8>.html (raw), .txt (visible text), images/<sha256>-<url8>.<ext>
-  match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
+  match/                     # match-<sha8>.json (irr.match/1), diffs/<subject sha8>-<image sha8>.png (masks of edited candidates; by subject since M6-06, ADR-0028 Q3, older runs `diffs/<image sha8>.png`)
   timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
   forensics/                 # forensics-<sha8>.json (irr.forensics/1), maps/<sha8>/<picture sha8>-<method>.png (one pixel per block, M4-01; `copy_move`: a mask at analysed scale, M4-03)
   aigen/                     # aigen-<sha8>.json (irr.aigen/1, M4-04), detectors-<sha8>.json (irr.detectors/1, only with --detector, M4-05), plugin-input/ (side files of detector plugins: <picture sha8>.png metadata-free copies the plugins read, manifest-<sha8>.json copies of the manifests) (M4-05)
@@ -106,7 +106,15 @@ irr-runs/<run-id>/
   JSON line per write; the latest line for a path counts. A file whose bytes or schema differ
   from that line is not a recorded output; the board's own schemas never are. A recorded output
   *traces to the subject* when its `inputs` list a subject file, directly or through other
-  recorded outputs (at most 16 levels). `--out` may not name anything under `.irr/`. The board
+  recorded outputs (at most 16 levels). `--out` may not name anything under `.irr/`, and
+  `write_output` refuses (exit 4, before anything is written) `board.json` at the run's top level
+  and any path whose latest ledger line names another schema (`RunDir.check_replace`, ADR-0028
+  Q5, SCRIPT-CONTRACT section 9): no script replaces the board or another script's recorded
+  output; a re-run onto an output of its own schema is allowed (`fetch.py` still refuses it)
+  unless it drops a subject file the replaced output listed (`RunDir.check_rerun`).
+  The checks some scripts make earlier (`intake.py`, `context.py`, `factcheck.py`, `board.py
+  verdict` refuse `board.json`; `factcheck.py` another schema's output) are kept: they refuse
+  before any network or pixel work. The board
   accepts `computed` evidence and takes gate tags only from such traced outputs (M2-11,
   EVIDENCE-RULES sections 4 and 7): a hand-written or edited envelope counts for nothing.
 - Paths inside JSON outputs are relative to the run directory. Board evidence must point inside it.
@@ -186,7 +194,9 @@ skills/is-it-really-real/
       gates/                 # production gate predicates and schema declarations, one module per schema: intake.py, keyframes.py (M2-07), revsearch.py (M3-01), fetch.py (M3-02), match.py (M3-03, NEAR_DUP M3-06), firstseen.py (M3-04; NEAR_DUP, EARLIER_COPY, LOCAL_EDIT, ORIGIN_TRACED, ORIGIN_AI M3-06; M4-13: the later-edit, failed-lookup, video and mirror guards, page pictures give no LOCAL_EDIT; M5-05: a tie for the earliest copy with an AI statement, or an AI copy whose lookup failed, shows NEAR_LIMIT_HOLD); origin resolvers and merge links (M3-09; M4-11: match and firstseen rows carry their page's origin only with a `page_origin_basis`, else the picture's host, `gates.match.row_origin`; merge links by keyframe and intersecting crops); forensics.py (M4-01: origin and detector families only, no predicate); aigen.py (M4-04: WATERMARK_AI, family watermark); detectors.py (M4-05: origin subject in the irr.aigen/1 group, detector families ai-detector:*, no predicate); context.py (M5-01: `irr.weather/1`, origin domain:open-meteo.com, detector family weather, the item rule that lets it only contradict its own time or place claim, no predicate; M5-02: `irr.context/1`, origin subject, computed family sun, the item rule that accepts only a `computed` sun item contradicting the check's time or place claim at a rule with a mismatch, not quotable); factcheck.py (M5-03: `irr.factcheck/1`, an origin resolver by review URL domain in the irr.match/1 group, no families, no predicate, not quotable); M5-04: `CONTEXT_CONTRA` in context.py (the sun's position recomputed from the record's claim values; the sun item rule reads the item's computed tag) and `FACTCHECK_MATCH` in match.py (a listed fact-checker's own false-context reviewed picture), each with a verdict note (`register_gate_note`)
       board_rules.py         # canonical origins, grouping, scoring (M1-04); statuses, verdict (M1-05); predicate errors give UNVERIFIED (M2-12); merges for supporting items only (M3-09); a detector item on a fetched picture counts in the irr.match/1 group (M4-11); run facts: partial timelines count for the conflict check only, a cited timeline's older copy withholds AUTHENTIC (M4-13); FACTCHECK_MATCH contradicts only time, place and event claims, and the verdict shows the tag notes of deciding contradictions (M5-04); uncited conflict tags of the run's latest timelines in the conflict check, timeline errors give UNVERIFIED, AUTHENTIC_CAPTURE blocked by the supporting evidence of the other hypotheses alone (`supporting_ratios`) (M5-05)
       board_check.py         # check: cited files, pointers, quotes, traced outputs, recomputed gate tags, predicate errors, read sources, derived origins, merge links (M1-06, M2-11, M2-12, M3-09); PARTIAL_TIMELINE and the cited timelines' copies (M4-13); `CONTEXT_RULE` (M5-01); the tag notes of each item (`tag_notes`, M5-04); the run's uncited conflict tags and timeline errors (`uncited_conflict_tags`, `timeline_errors`, M5-05)
-      board_timeline.py      # every latest irr.firstseen/1 output of the run read for the conflict check, cited or not: its ORIGIN_AI, LOCAL_EDIT and NEAR_LIMIT_HOLD, or a predicate error when it cannot be read as recorded; these timelines are not added to the verdict envelope's inputs (M5-05, ADR-0025 section 7)
+      board_timeline.py      # every latest irr.firstseen/1 output of the run read for the conflict check, cited or not: its ORIGIN_AI, LOCAL_EDIT and NEAR_LIMIT_HOLD, or a predicate error when it cannot be read as recorded; these timelines are not added to the verdict envelope's inputs (M5-05, ADR-0025 section 7); since M6-06 also every latest irr.intake/1 output (C2PA_AI, META_AI, C2PA_AI_EDIT of any subject file) and irr.aigen/1 output (WATERMARK_AI) (ADR-0028 Q2, Q3)
+      board_citations.py     # what an item may cite (M6-06, ADR-0028): an observed item a picture (OBSERVED_NOT_PICTURE), no item a file under report/, a detector item the plugin or method of the ok result it cites (DETECTOR_MISMATCH), weather a bound family
+      sniff.py               # media type from a file's first bytes, stdlib only (moved from media.py in M6-06 so the board can tell a picture)
 ```
 
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without

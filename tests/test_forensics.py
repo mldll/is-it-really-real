@@ -48,7 +48,7 @@ from irr_common.outputs import read_ledger
 from irr_common.rundir import RunDir
 from PIL import Image
 
-from tests.conftest import SCRIPTS_DIR, requires_tool, write_test_output
+from tests.conftest import SCRIPTS_DIR, replace_test_output, requires_tool, write_test_output
 from tests.fixtures import forensics_fixtures as ff
 from tests.fixtures.make_fixtures import MediaFixtures
 
@@ -643,7 +643,7 @@ def test_a_keyframes_record_that_does_not_fit_the_subject_is_exit_2(
     assert rel is not None
     doc = json.loads((run.path / rel).read_text("utf-8"))
     if change == "untraced":  # recorded, but its inputs do not list the subject
-        write_test_output(run, rel, doc["result"], inputs=[], schema="irr.keyframes/1")
+        replace_test_output(run, rel, doc["result"], inputs=[], schema="irr.keyframes/1")
         expected = "does not trace to input/video.mp4"
     else:
         write_test_output(run, rel, {**doc["result"], "frames": []}, schema="irr.keyframes/1")
@@ -1036,7 +1036,8 @@ def test_copy_move_items_are_accepted_without_tags_in_the_records_group(
     assert (item.kind, item.family, item.origin, item.gate_tags) == (
         "detector", "copy-move", "subject", []
     )  # fmt: skip
-    add(copied_run, file=rel)  # ela
+    # ADR-0028 Q4: the item cites an ok result (ela is not applicable to this PNG)
+    add(copied_run, file=rel, family="noise", pointer="/result/pictures/0/methods/noise")
     cm = method(result_of(path), "copy_move")
     assert cm.map is not None
     add(copied_run, file=cm.map.path, pointer=None, family="copy-move")

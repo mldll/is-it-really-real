@@ -97,9 +97,10 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 ## M6 Agent integration
 
 - [x] M6-00 [ARCH] Expand M6 specs (SKILL.md structure, report format)
-- [ ] M6-06 Board rules and output guards of ADR-0028
+- [x] M6-06 Board rules and output guards of ADR-0028
 - [ ] M6-07 `crop.py` (crops and zooms of pictures in the run)
 - [ ] M6-08 The skill's settings file and the report mode
+- [ ] M6-09 Every board's subject files measured by intake (ADR-0028 Q3 (b) 1, without the M6-06 condition)
 - [ ] M6-03 `evidence.py` evidence image
 - [ ] M6-02 `report.py` (report.md, report.json from the board)
 - [ ] M6-01 `SKILL.md` media procedure and references
@@ -271,5 +272,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [x] B-221 (M5-03, M5-07) `scripts/dev/factchecker-review-domains.json` still marks the Reuters and AP Fact Check section addresses as not opened ("M5-07 opens it"); M5-07 opened both and named both publishers. Replace each entry's `review_url` with a review URL and update `checked` (not done at the M5 close: a non-docs change after the release checks) - by: M6-00 (placed in M6-06 (ADR-0028))
 - [ ] B-222 (M5-09, M5-11) Two tests fail under machine load against `docs/TESTING.md`'s rule that time limits measure CPU time: `test_detector_clamp_loop_terminates` (a 20 s wall-clock subprocess timeout) and `test_results_that_never_settle_are_read_at_the_deadline` (reads counted within a 0.2 s wall deadline); make them robust to load, as B-176 did - by: any
 - [ ] B-223 (M5-99) Non-docs text left at the M5 close (a non-docs change would void the release checks): the `scripts/dev/factcheck_tables.py` docstring names the deleted M5-07 runbook path (its results are in `docs/VALIDATION.md`); the fixture README's Full Fact and Aos Fatos rows could carry the notes `docs/TESTING.md` now holds (the changed live page, the public-figure file names) - by: any
+- [x] B-224 (M6-06 review) [ARCH] A picture only a review page's ClaimReview markup names (`named_by: claim_review`, ADR-0028 Q13) is not a page picture for B-139, so a stamped review picture archived before every copy can give `LOCAL_EDIT`; decide whether `firstseen.py` copies the marker and `LOCAL_EDIT` excludes it. Strict xfail `test_a_picture_only_a_claimreview_names_gives_no_local_edit` - by: M6-05 (decided by the maintainer on 2026-11-20, option (a): implemented in M6-06)
+- [ ] B-225 (M6-06 audit) `RunDir.check_replace` does not protect the board's outputs under `report/` (not in the ledger): any script can write `--out report/verdict.json` (the verdict cannot be forged: `board.py verdict` re-derives it). Refuse script outputs under `report/` except the board's and the report scripts' own, when `report.py` and `evidence.py` define them - by: M6-02
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

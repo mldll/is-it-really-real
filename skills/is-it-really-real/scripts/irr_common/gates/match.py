@@ -33,6 +33,10 @@ review: the row's requested or final image URL (`firstseen_model.tie_url`) is am
 pictures R names, or among the page's lead pictures when R names none; R's rating
 (`alternateName`, else `name`) is `false_context`; the page's final URL is a listed
 fact-checker's (`factcheck_rules.publisher_for`) and R's own URL is on the same table entry.
+A picture that only the page's ClaimReview markup names (`named_by` `claim_review`, ADR-0028
+Q13: a review page that does not show the reviewed picture) is held to every condition above,
+and only the review that names it (`claim_review_index`) is read for the rating: a picture one
+review names never takes another review's rating on the same page.
 Which claim the tag may contradict (time, place, event) is EVIDENCE-RULES 8.2's, not the
 predicate's (it does not see a claim's kind).
 """
@@ -207,7 +211,9 @@ def factcheck_review(
         if u is not None
     }
     lead = {tie_url(u) for u in candidate.page_lead_image_urls}
-    for review, cls in zip(reviews, classes, strict=True):
+    for number, (review, cls) in enumerate(zip(reviews, classes, strict=True)):
+        if candidate.named_by is not None and number != candidate.claim_review_index:
+            continue  # ADR-0028 Q13 (5): a named picture takes its own review's rating only
         if cls != FALSE_CONTEXT or review.url is None:
             continue
         own = publisher_for(review.url)

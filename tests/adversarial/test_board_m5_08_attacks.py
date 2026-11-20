@@ -242,14 +242,6 @@ def no_capture_page(url: str) -> str:
 # --- Attacks that succeed -----------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-199: EVIDENCE-RULES section 4 reads every URL the fetch passed through, but "
-    "fetch.py records a requested URL or hop longer than MAX_URL_CHARS (2,048) as `(URL too "
-    "long)`, which has no part to compare: a padded search URL redirected to a short result "
-    "URL hides the echo (pre-existing since M4-11, not introduced by M5-08; refusing a quote "
-    "from a fetch with an unrecorded URL is a rule change, as for B-159's redacted values)",
-)
 @pytest.mark.parametrize("in_hop", [False, True], ids=["requested", "hop"])
 def test_a_url_too_long_to_record_hides_the_echo(run: RunDir, in_hop: bool) -> None:
     """I14a / section 4 ("Every URL the fetch passed through is read"); 8.1 step 2.
@@ -270,8 +262,11 @@ def test_a_url_too_long_to_record_hides_the_echo(run: RunDir, in_hop: bool) -> N
     else:
         first, hops = requested(search), [hop(RESULTS)]
     rel = record_fetched_text(run, hop(RESULTS), served(text), requested_url=first, redirects=hops)
-    with pytest.raises(OriginRuleError, match="part of the URL that was requested"):
+    # Fixed in M6-06 (ADR-0028 Q7): READ_URL_UNRECORDED; a strict xfail of B-199 before.
+    with pytest.raises(OriginRuleError, match="too long to record") as refused:
         add(run, target="H:ai_generated", file=rel, quote=AI_QUOTE, strength=10.0)
+    assert refused.value.violation == "READ_URL_UNRECORDED"
+    assert ("hop 1" if in_hop else "requested URL") in refused.value.message
 
 
 # --- Attacks that fail (the rules hold) ---------------------------------------------------------
@@ -484,7 +479,7 @@ def test_holds_a_deep_recorded_output_is_an_envelope_by_the_limit_alone(
         item = add(
             run,
             target="H:ai_generated",
-            kind="observed",
+            kind="inferred",
             file="intake/deep.json",
             quote=None,
             strength=3.0,
@@ -492,3 +487,15 @@ def test_holds_a_deep_recorded_output_is_an_envelope_by_the_limit_alone(
         assert item.origin == "agent"
         assert item.cited_schema is None
     assert verdict(run).verdict != "AI_GENERATED"
+
+
+def test_holds_search_words_in_a_parameter_name_are_refused(run: RunDir) -> None:
+    """ADR-0028 Q8 (B-200), I14a: a page fetched from `?<the search words>=1` that repeats them
+    cannot be quoted; before M6-06 only values were read. Holds."""
+    meta_ai(run)
+    quote = "this picture was made by an AI generator"
+    url = "https://www.news-site.com/s?" + quote.replace(" ", "+") + "=1"
+    rel = page(run, url, f"Search results for {quote}: no articles.", hops=(RESULTS,))
+    refused = try_add(run, target="H:ai_generated", file=rel, quote=quote, strength=10.0)
+    assert refused is not None, f"accepted; the verdict is {verdict(run).verdict}"
+    assert "part of the URL that was requested" in str(refused)

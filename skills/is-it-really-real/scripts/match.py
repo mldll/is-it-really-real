@@ -112,7 +112,9 @@ INTAKE_SCHEMA = "irr.intake/1"
 KEYFRAMES_PATH = "intake/keyframes/{sha8}/keyframes.json"
 KEYFRAMES_SCHEMA = "irr.keyframes/1"
 DEFAULT_OUT = "match/match-{sha8}.json"
-MASK_PATH = "match/diffs/{sha8}.png"
+# ADR-0028 Q3 (b): by subject and candidate, so one subject's run never overwrites another's
+# mask (masks written before are read by the path in their record).
+MASK_PATH = "match/diffs/{subject_sha8}-{sha8}.png"
 RESERVED_DIR = "match/diffs/"  # masks only; --out may not point there
 OPENCV_HINT = (
     "install the skill's dependencies (uv runs scripts with their header: "
@@ -307,11 +309,14 @@ def pages_without_picture(result: FetchResult, ref: InputRef) -> list[PageWithou
     found: list[PageWithoutPicture] = []
     for candidate in sorted(pages, key=_candidate_number):
         own = [item for item in result.items if item.candidate == candidate]
-        if any(i.found_on is not None and i.page_image_index is None for i in own):
+        if any(
+            i.found_on is not None and i.page_image_index is None and i.named_by is None
+            for i in own
+        ):
             continue  # the candidate names an image URL
         if any(i.kind == "image" and i.outcome == "fetched" and i.body is not None for i in own):
             continue
-        pictures = [i for i in own if i.page_image_index is not None]
+        pictures = [i for i in own if i.page_image_index is not None or i.named_by is not None]
         page = page_items.get(candidate)
         reason: PageReason
         if page is None or not page.image_urls:
@@ -472,11 +477,16 @@ def alignment(outcome: Outcome) -> Alignment | None:
 
 
 def write_mask(
-    run: RunDir, align: Any, outcome: Outcome, image_sha: str, size: tuple[int, int]
+    run: RunDir,
+    align: Any,
+    outcome: Outcome,
+    image_sha: str,
+    size: tuple[int, int],
+    subject_sha: str,
 ) -> LocalDifference:
     cmp = outcome.comparison
     data = align.mask_png(cmp, size)
-    path = run.output_path(MASK_PATH.format(sha8=image_sha[:8]))
+    path = run.output_path(MASK_PATH.format(subject_sha8=subject_sha[:8], sha8=image_sha[:8]))
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(path, data)
     return LocalDifference(
@@ -529,6 +539,8 @@ def compare_candidate(
     source: Source,
     pictures: Sequence[Picture],
     reuse: dict[str, Outcome | None] | None = None,
+    *,
+    subject_sha: str,
 ) -> MatchCandidate:
     """Compare one fetched image with every subject picture; keep the best class.
 
@@ -552,6 +564,8 @@ def compare_candidate(
         "page_url": source.page_url,
         "image_url": source.item.final_url or source.item.requested_url,
         "page_image_index": source.item.page_image_index,
+        "named_by": source.item.named_by,  # ADR-0028 Q13
+        "claim_review_index": source.item.claim_review_index,
         # B-096, B-112: why the page may stand for the picture, and the picture's own host
         "page_origin_basis": source.item.page_origin_basis if source.page_url else None,
         "image_final_url": source.item.final_url,
@@ -578,7 +592,7 @@ def compare_candidate(
     local = None
     if outcome.cls == "edited":
         subject = next(p for p in pictures if p.keyframe == outcome.keyframe)
-        local = write_mask(run, align, outcome, body.sha256, subject.image.size)
+        local = write_mask(run, align, outcome, body.sha256, subject.image.size, subject_sha)
     return MatchCandidate(
         **common,
         cls=outcome.cls,
@@ -700,7 +714,7 @@ def run_match(
     sources, fetch_refs = candidate_sources(run, fetches, missing)
     cache: dict[str, Outcome | None] | None = {} if reuse else None
     candidates = [
-        compare_candidate(run, align, n, source, pictures, cache)
+        compare_candidate(run, align, n, source, pictures, cache, subject_sha=ref.sha256)
         for n, source in enumerate(sources, start=1)
     ]
     missing.sort(key=lambda m: (m.fetch.path, _candidate_number(m.candidate)))
@@ -744,6 +758,8 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
         where = c.page_url or c.image_url
         extra = f" mask {c.local_difference.mask.path}" if c.local_difference else ""
         index = f" #{c.page_image_index}" if c.page_image_index is not None else ""
+        if c.named_by is not None:
+            index = f" (named by ClaimReview {c.claim_review_index})"
         label: str = c.cls
         if c.cls == "different":
             label = f"different: {NOT_CONFIRMED} ({c.unmatched_reason})"

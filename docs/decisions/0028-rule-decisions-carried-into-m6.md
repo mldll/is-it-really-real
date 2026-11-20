@@ -7,6 +7,8 @@
   section 6 required and tested on rows of named pictures
 - Date: 2026-11-20
 - Task: M6-00 (implemented by M6-06; Q10 by M6-01 and M6-02)
+- Implemented: M6-06 (2026-11-20), every question except Q10; the changes to
+  `docs/EVIDENCE-RULES.md` wait for the maintainer's approval of its PR
 - Stand: ADR-0008, ADR-0011, ADR-0013, ADR-0017, ADR-0021, ADR-0023, ADR-0025, ADR-0026;
   EVIDENCE-RULES sections 1, 4, 5, 7, 8 and 9
 - Backlog: B-026, B-046, B-048, B-067, B-068, B-148, B-174, B-189, B-196, B-198, B-199, B-200,
@@ -305,6 +307,33 @@ Decided by the maintainer on 2026-11-20; M6-06 implements every item, and every 
   target is a `time`, `place` or `event` claim; (5) the named picture belongs to the ClaimReview
   whose rating is read (a picture named by one review never takes another review's rating on the
   same page).
+
+### Implementation decisions (M6-06 review, approved by the maintainer on 2026-11-20)
+
+Reviewed with the use case, the logic, the options and the result before and after each; every
+recommendation was approved:
+
+- **Q13 budget.** The pictures a page's ClaimReview names take at most `K - 1` of the page's
+  `K` pictures, at the end of its queue; its own pictures stop at `K` minus their number
+  (`K = 1` keeps the own picture). "After every own picture" never reached the named picture on
+  the real Aos Fatos page (13 own pictures).
+- **Q3 (b) 3.** A `C2PA_AI_EDIT` of any subject file withholds `AUTHENTIC` whether an item cites
+  it (of any kind, target, direction or strength) or not.
+- **Q3 (b) 1.** A subject file that no latest intake output measures is a predicate error; in
+  M6-06 only when the run holds an intake output, without that condition from M6-09.
+- **Re-runs.** `RunDir.write_output` refuses an output that replaces a recorded output of its own
+  schema while dropping a subject file the replaced one listed (a narrower `intake.py` or
+  `aigen.py` run is no re-run; it is written to another `--out`).
+- **Q8.** Parameter names are read as values with every rule; cost: a quote holding a parameter
+  name of 8 letters or more as words is refused.
+- **B-224, option (a).** A picture only a review page's ClaimReview names (`named_by:
+  claim_review`) is a page picture for B-139: it gives no `LOCAL_EDIT` and no `NEAR_LIMIT_HOLD`
+  of Q6 (`firstseen.py` copies the marker).
+- **Stated gaps accepted:** a byte copy of a forensic map outside `forensics/maps/` escapes the
+  map rule; a copy of `report/evidence.jpg` elsewhere, or a text with an image signature, passes
+  as a picture for an observation; the first bytes of a large picture are read apart from its
+  hash. `report/` outputs are protected in M6-02 (B-225). A run started before M6-06 that cites
+  records as `observed` items fails `check` (the remedy is a new run).
 
 ## Consequences
 

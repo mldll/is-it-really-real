@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
+    CitationRuleError,
     DetectorRuleError,
     EvidenceSpec,
     ItemRuleError,
@@ -344,9 +345,11 @@ def test_weather_items_of_one_target_count_once_and_stay_under_the_detector_cap(
     # M5-05 (ADR-0025 amendment A1): other detector items reach a claim only through a schema
     # with an item rule; a permissive stand-in rule lets them, to test the cap.
     shot = permissive_detector_file(run, "notes/shot.json")
-    for family in ("weather", "shadows", "clouds", "ai-detector:x"):
-        if family == "ai-detector:x":
-            continue  # only supports H:ai_generated
+    # M6-06 (ADR-0028 Q12): `weather` is a bound family, refused on any other file.
+    with pytest.raises(CitationRuleError) as caught:
+        add(run, file=shot, family="weather", origin="service:other")
+    assert caught.value.violation == "FAMILY_UNDECLARED"
+    for family in ("shadows", "clouds"):  # ai-detector:x only supports H:ai_generated
         add(run, file=shot, family=family, origin="service:other")
     board = load_board(run)
     assert score_targets(board)["C1"].score >= -DETECTOR_AGGREGATE_CAP - 1e-9
@@ -379,7 +382,7 @@ def test_a_weather_item_moves_a_verdict_no_further_than_any_detector_item(
     shot = permissive_detector_file(run, "notes/shot.json")  # M5-05: see the helper
     base = load_board(run)
     with_weather, _ = add_evidence(base, run, spec(run))
-    with_plain, _ = add_evidence(base, run, spec(run, file=shot, origin=ORIGIN))
+    with_plain, _ = add_evidence(base, run, spec(run, file=shot, origin=ORIGIN, family="shadows"))
     assert verdict_of(with_weather, run) == verdict_of(with_plain, run)
     assert verdict_of(with_weather, run)[1] != "high"  # one origin among the gate items
 

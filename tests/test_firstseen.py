@@ -71,6 +71,7 @@ def build(
     rules: Sequence[str] = (RULES,),
     flagged: Sequence[str] = (),
     basis: str = "engine",
+    named: Sequence[str] = (),
 ) -> tuple[RunDir, str]:
     """A run with a subject, fetch outputs for `copies` and a recorded match record of them;
     the match rows of the ids in `flagged` carry `near_threshold: true`; copies with a page
@@ -173,6 +174,11 @@ def build(
                 "page_origin_basis": basis if entry.page_url is not None else None,
                 "image_final_url": entry.image_url,
                 "near_threshold": entry.id in flagged,
+                **(
+                    {"named_by": "claim_review", "claim_review_index": 0}
+                    if entry.id in named
+                    else {}
+                ),
             }
         )
     match_result = {"subject": subject_ref.model_dump(), "candidates": match_candidates,
@@ -591,6 +597,15 @@ def test_the_near_flag_is_copied_from_the_match_rows(tmp_path: Path, capsys: Any
     assert result.earliest is not None
     assert result.earliest.candidate == "M1"
     assert result.earliest.near_threshold is True
+
+
+def test_the_claimreview_marker_is_copied_from_the_match_rows(tmp_path: Path, capsys: Any) -> None:
+    """B-224 (M6-06): a picture only a review's ClaimReview names is a page picture for B-139,
+    so `firstseen.py` copies `named_by` from its match row to the candidate."""
+    run, match = build(tmp_path, capsys, named=("M1",))
+    found = by_id(run_offline(run, match))
+    assert found["M1"].named_by == "claim_review"
+    assert found["M4"].named_by is None
 
 
 def test_a_flagged_different_row_is_dated(tmp_path: Path, capsys: Any) -> None:

@@ -14,7 +14,10 @@ address) → `match.py` → `board.py evidence add`. What each page gives:
   the review's own: the crop there gives `FACTCHECK_MATCH`.
 - CORRECTIV: no ClaimReview markup: no tag.
 - Aos Fatos: "distorcido" (`false_context`), but the review names a picture the page does not
-  show (B-198), so the lead picture is not the review's own: no tag.
+  show (B-198), so the lead picture is not the review's own: no tag. Since M6-06 (ADR-0028
+  Q13) `fetch.py` fetches the named picture as a page picture (basis `listed`, `named_by:
+  claim_review`); served the crop there (a written response: that picture was never
+  recorded), it gives `FACTCHECK_MATCH`.
 """
 
 import json
@@ -222,6 +225,62 @@ def test_aos_fatos_the_lead_picture_is_not_the_reviews_own(
         "the picture is not the review's own (review image or lead picture)"
     )
     assert tags_of(run, capsys, match_rel, index) == ["NEAR_DUP"]
+
+
+def test_aos_fatos_the_picture_its_review_names_is_fetched_and_counts(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """ADR-0028 Q13 (B-198): the picture the ClaimReview names is fetched after the page's own
+    pictures, within the same budget, as a page picture with basis `listed` and `named_by:
+    claim_review`; the crop there meets every guard of ADR-0026 section 6: `FACTCHECK_MATCH`
+    against the time claim. Against a `source` claim the same row decides nothing (guard 4)."""
+    run = start(tmp_path, capsys, media)
+    ok(board.main, ["claim", "add", "--run", str(run.path), "--kind", "source", "--text",
+                    "Posted by the city's own account."], capsys)  # fmt: skip
+    rel = imported_candidates(run, tmp_path, capsys, REAL_AOSFATOS_URL)
+    rows, match_rel, document = fetch_and_match(
+        run, tmp_path, rel, {REAL_AOSFATOS_REVIEW_IMAGE: media.crop}
+    )
+    index, row = row_for(rows, REAL_AOSFATOS_REVIEW_IMAGE)
+    assert (row.cls, row.page_origin_basis) == ("crop", "listed")
+    assert (row.named_by, row.claim_review_index, row.page_image_index) == ("claim_review", 0,
+                                                                            None)  # fmt: skip
+    assert ft.why_no_factcheck(row, document) is None
+    assert tags_of(run, capsys, match_rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]
+    assert load_board(run).evidence[-1].origin == "domain:aosfatos.org"
+    assert tags_of(run, capsys, match_rel, index, target="C2") == ["FACTCHECK_MATCH", "NEAR_DUP"]
+    code, _out, err = cli(board.main, ["verdict", "--run", str(run.path)], capsys)
+    assert code == 0, err
+    report = json.loads((run.path / "report" / "verdict.json").read_text("utf-8"))["result"]
+    assert report["claims"] == {"C1": "CONTRADICTED", "C2": "UNVERIFIED"}
+    assert report["verdict"] == "OUT_OF_CONTEXT"
+    assert any("FACTCHECK_MATCH counts only on items contradicting a time, place or event claim"
+               in n for n in report["notes"])  # fmt: skip
+
+
+@pytest.mark.parametrize(("k", "named_fetched"), [(1, False), (2, True)])
+def test_aos_fatos_the_named_picture_stays_within_the_page_picture_budget(
+    tmp_path: Path, capsys: Any, media: MediaFixtures, k: int, named_fetched: bool
+) -> None:
+    """The named picture comes after the page's own pictures and inside the page's K pictures
+    (ADR-0020): with K = 1 the page keeps its first own picture and the named one is not
+    requested; with K = 2 it keeps one own and the named one."""
+    run = start(tmp_path, capsys, media)
+    rel = imported_candidates(run, tmp_path, capsys, REAL_AOSFATOS_URL)
+    requests, ref = fetch.candidate_requests(run, rel, top=20)
+    served = {url: page_bytes(name) for name, url in PAGE_URLS.items()}
+    pictures = {REAL_AOSFATOS_IMAGE: media.crop, REAL_AOSFATOS_REVIEW_IMAGE: media.crop}
+    web = Web(served, {url: path.read_bytes() for url, path in pictures.items()})
+    with web.client(tmp_path) as client:
+        doc, _ = fetch.run_fetch(run, requests, client=client, inputs=[ref], params={}, out=None,
+                                 throttle=Throttle(enabled=False), page_pictures=k)  # fmt: skip
+    own = [i for i in doc.result.items if i.page_image_index is not None]
+    named = [i for i in doc.result.items if i.named_by is not None]
+    kept = [i for i in [*own, *named] if i.outcome == "fetched" and i.kind == "image"]
+    assert len(kept) <= k
+    assert [i.requested_url for i in own] == [REAL_AOSFATOS_IMAGE]
+    expected = [(REAL_AOSFATOS_REVIEW_IMAGE, "fetched", "listed")] if named_fetched else []
+    assert [(i.requested_url, i.outcome, i.page_origin_basis) for i in named] == expected
 
 
 @pytest.mark.parametrize(

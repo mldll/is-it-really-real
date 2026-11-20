@@ -54,7 +54,7 @@ import hashlib
 import importlib
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -208,6 +208,9 @@ class ItemView:
     target: str
     direction: str
     pointer: str | None
+    # Every claim of the board by ID with its value (None without one), read-only: a rule may
+    # compare a record's other claim with the board's (ADR-0028 Q11). Predicates never see it.
+    claims: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
 
 # (item, context, the item's evaluated gate tags) -> None, or why the item is refused.
@@ -578,6 +581,7 @@ def item_rule_refusal(
         target=evidence.target,
         direction=evidence.direction,
         pointer=evidence.pointer,
+        claims=MappingProxyType({c.id: c.value for c in board.claims}),
     )
     try:
         refusal = rule(view, context, tags)

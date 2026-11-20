@@ -19,6 +19,7 @@ from irr_common.board_gates import (
     origin_group,
     resolve_origin,
 )
+from irr_common.board_store import load_board
 from irr_common.cli import RefusedError, run_main
 from irr_common.fetch_model import (
     CandidateRef,
@@ -36,6 +37,7 @@ from PIL import Image
 
 from tests.conftest import requires_tool, write_test_output
 from tests.fixtures.make_fixtures import MediaFixtures
+from tests.test_gates_intake import write_plain_intake
 from tests.test_irr_common_align import TONE_CHANGES, changed, resampled_pair
 
 REV_A = "a" * 64  # sha256 of one irr.revsearch/1 envelope
@@ -64,7 +66,7 @@ def make_run(tmp_path: Path, subject: Path, capsys: Any, *, intake: bool = True)
     assert code == 0, err
     run = RunDir.open(target)
     if intake:  # match.py lists the intake record among its inputs; its content is not read
-        write_test_output(run, "intake/intake.json", {"files": []}, schema="irr.intake/1")
+        write_plain_intake(run)
     return run
 
 
@@ -190,7 +192,8 @@ def test_the_edited_copy_has_a_mask_around_the_paste(
     assert bw <= (x1 - x0) + 64
     assert bh <= (y1 - y0) + 64
     mask = run.path / local.mask.path
-    assert local.mask.path == f"match/diffs/{edited.image.sha256[:8]}.png"
+    subject_sha8 = load_board(run).subject.files[0].sha256[:8]  # ADR-0028 Q3 (b)
+    assert local.mask.path == f"match/diffs/{subject_sha8}-{edited.image.sha256[:8]}.png"
     assert sha256_file(mask) == local.mask.sha256
     with Image.open(mask) as img:
         assert img.size == (1024, 768)
@@ -871,3 +874,35 @@ def test_edited_and_different_candidates_link_no_merge() -> None:
         }
     }
     assert merge_links("irr.match/1", doc, "/result") == frozenset()
+
+
+@pytest.mark.slow
+def test_two_subject_files_keep_their_own_masks(
+    tmp_path: Path, media: MediaFixtures, capsys: Any
+) -> None:
+    """ADR-0028 Q3 (b) 4 (B-068): a mask is named by subject and candidate, so the run for the
+    second subject file never overwrites the first one's."""
+    target = tmp_path / "20260101T000000Z-0000000a"
+    code, _, err = cli(board.main, ["init", "--run", str(target), "--subject", str(media.camera),
+                                    "--subject", str(media.recompressed), "--context", "a picture"],
+                       capsys)  # fmt: skip
+    assert code == 0, err
+    run = RunDir.open(target)
+    write_plain_intake(run)
+    rel = fetch_output(run, [image_item(run, media.edited, name="edited.jpg")])
+    masks: list[str] = []
+    for subject in load_board(run).subject.files:
+        path = run_match(
+            run,
+            capsys,
+            rel,
+            extra=["--file", subject.path, "--out", f"match/{subject.sha256[:8]}.json"],
+        )
+        [edited] = [c for c in result_of(path).candidates if c.cls == "edited"]
+        assert edited.local_difference is not None
+        mask = edited.local_difference.mask
+        assert mask.path.startswith(f"match/diffs/{subject.sha256[:8]}-")
+        masks.append(mask.path)
+    assert len(set(masks)) == 2
+    for rel in masks:
+        assert (run.path / rel).is_file()

@@ -29,6 +29,7 @@ pointing at a rule of the record for which the item's computed tags hold `CONTEX
 
 import functools
 import re
+from collections.abc import Callable
 from datetime import datetime
 
 from pydantic import ValidationError
@@ -70,6 +71,35 @@ SUN_FAMILIES = (SUN_FAMILY,)
 _RULE_POINTER = re.compile(r"/result/rules/(0|[1-9][0-9]*)")
 
 
+def _weather_time_matches(record: WeatherResult, value: object) -> bool:
+    return isinstance(value, TimeValue) and value.model_dump(mode="json") == (
+        record.interval.model_dump(mode="json")
+    )
+
+
+def _weather_place_matches(record: WeatherResult, value: object) -> bool:
+    return (
+        isinstance(value, PlaceValue)
+        and value.lat is not None
+        and value.lon is not None
+        and (round_tenth(value.lat), round_tenth(value.lon))
+        == (record.request.lat, record.request.lon)
+    )
+
+
+def _other_claim(item: ItemView, claim_id: str, matches: Callable[[object], bool]) -> str | None:
+    """ADR-0028 Q11 (B-202): the record's other claim must be on the board with the value the
+    record was made for (a record copied from another run names another day or place), else
+    why the item is refused."""
+    if claim_id not in item.claims:
+        return (
+            f"the record was made for another value of {claim_id}: it is not a claim of the board"
+        )
+    if not matches(item.claims[claim_id]):
+        return f"the record was made for another value of {claim_id}"
+    return None
+
+
 def weather_rule(item: ItemView, context: GateContext, tags: frozenset[GateTag]) -> str | None:
     """None when `item` contradicts the time or place claim its weather record was made for
     (the claim's value still being the one the record states), else why it is refused.
@@ -88,19 +118,13 @@ def weather_rule(item: ItemView, context: GateContext, tags: frozenset[GateTag])
         )
     value = context.claim_value
     if item.target == record.claims.time and isinstance(value, TimeValue):
-        stated = value.model_dump(mode="json")
-        if stated == record.interval.model_dump(mode="json"):
-            return None
-        return f"the record was made for another value of time claim {item.target}"
+        if not _weather_time_matches(record, value):
+            return f"the record was made for another value of time claim {item.target}"
+        return _other_claim(item, record.claims.place, lambda v: _weather_place_matches(record, v))
     if item.target == record.claims.place and isinstance(value, PlaceValue):
-        if (
-            value.lat is not None
-            and value.lon is not None
-            and (round_tenth(value.lat), round_tenth(value.lon))
-            == (record.request.lat, record.request.lon)
-        ):
-            return None
-        return f"the record was made for another value of place claim {item.target}"
+        if not _weather_place_matches(record, value):
+            return f"the record was made for another value of place claim {item.target}"
+        return _other_claim(item, record.claims.time, lambda v: _weather_time_matches(record, v))
     return (
         f"the record was made for time claim {record.claims.time} and place claim "
         f"{record.claims.place}; it says nothing about {item.target}"
@@ -116,14 +140,26 @@ register_item_rule(SCHEMA, weather_rule)
 CROP_SHOWN_CHARS = 120  # the crop path as a verdict note shows it
 
 
+def _sun_time_matches(record: SunResult, value: object) -> bool:
+    return isinstance(value, TimeValue) and value.model_dump(mode="json") == (
+        record.claim_values.time.model_dump(mode="json")
+    )
+
+
+def _sun_place_matches(record: SunResult, value: object) -> bool:
+    if not isinstance(value, PlaceValue):
+        return False
+    circle = {"lat": value.lat, "lon": value.lon, "radius_m": value.radius_m}
+    return circle == record.claim_values.place.model_dump(mode="json")
+
+
 def _target_matches(record: SunResult, target: str, value: object) -> bool:
     """Whether `target` is the record's time claim with the recorded interval, or its place
     claim with the recorded circle (`claim_values`)."""
-    if target == record.claims.time and isinstance(value, TimeValue):
-        return value.model_dump(mode="json") == record.claim_values.time.model_dump(mode="json")
-    if target == record.claims.place and isinstance(value, PlaceValue):
-        circle = {"lat": value.lat, "lon": value.lon, "radius_m": value.radius_m}
-        return circle == record.claim_values.place.model_dump(mode="json")
+    if target == record.claims.time:
+        return _sun_time_matches(record, value)
+    if target == record.claims.place:
+        return _sun_place_matches(record, value)
     return False
 
 
@@ -213,12 +249,17 @@ def sun_rule(item: ItemView, context: GateContext, tags: frozenset[GateTag]) -> 
         )
     value = context.claim_value
     if item.target == record.claims.time and isinstance(value, TimeValue):
-        if value.model_dump(mode="json") != record.claim_values.time.model_dump(mode="json"):
+        if not _sun_time_matches(record, value):
             return f"the record was made for another value of time claim {item.target}"
+        other = _other_claim(item, record.claims.place, lambda v: _sun_place_matches(record, v))
+        if other is not None:
+            return other
     elif item.target == record.claims.place and isinstance(value, PlaceValue):
-        circle = {"lat": value.lat, "lon": value.lon, "radius_m": value.radius_m}
-        if circle != record.claim_values.place.model_dump(mode="json"):
+        if not _sun_place_matches(record, value):
             return f"the record was made for another value of place claim {item.target}"
+        other = _other_claim(item, record.claims.time, lambda v: _sun_time_matches(record, v))
+        if other is not None:
+            return other
     else:
         return (
             f"the record was made for time claim {record.claims.time} and place claim "

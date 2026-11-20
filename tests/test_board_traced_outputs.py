@@ -35,7 +35,7 @@ from irr_common.envelope import InputRef
 from irr_common.outputs import LEDGER_PATH
 from irr_common.rundir import RunDir
 
-from tests.conftest import record_fetched_text, write_test_output
+from tests.conftest import record_fetched_text, replace_test_output, write_test_output
 
 TEST_SCHEMA = "irr.test/1"
 SUBJECT_SCHEMA = "irr.test/2"
@@ -275,9 +275,9 @@ def test_read_item_quoting_an_unrecorded_envelope_is_refused(run: RunDir) -> Non
     assert caught.value.violation == "READ_NOT_FETCHED"
 
 
-def test_an_observed_item_on_an_unrecorded_envelope_gets_an_untraced_note(run: RunDir) -> None:
+def test_an_inferred_item_on_an_unrecorded_envelope_gets_an_untraced_note(run: RunDir) -> None:
     hand_written(run, "out/a.json", {"tags": ["EARLIER_COPY"], "note": NOTE})
-    saved, notes = add(run, kind="observed", strength=2.0, quote=NOTE, origin="agent")
+    saved, notes = add(run, kind="inferred", strength=2.0, quote=NOTE, origin="agent")
     assert saved.evidence[0].gate_tags == []
     assert f"E1: out/a.json {UNTRACED}" in notes
     found = codes(run)
@@ -329,7 +329,8 @@ def test_an_upstream_output_rewritten_without_the_subject_is_output_untraced(run
     first = write_test_output(run, "out/a.json", {"tags": []})
     write_test_output(run, "out/b.json", {"tags": []}, inputs=[first])
     add(run, file="out/b.json")
-    write_test_output(run, "out/a.json", {"tags": []}, inputs=[])  # re-recorded, new bytes
+    # re-recorded, new bytes (write_output refuses a rewrite that drops the subject, M6-06)
+    replace_test_output(run, "out/a.json", {"tags": []}, inputs=[])
     assert codes(run).get("OUTPUT_UNTRACED") == ["E1"]
 
 
@@ -565,7 +566,7 @@ def test_the_origin_rule_holds_for_an_unrecorded_envelope_too(run: RunDir) -> No
         add(run, **ai_items(kind="detector", family="pixel-stats", strength=2.0, quote=NOTE,
                             origin="agent"))  # fmt: skip
     with pytest.raises(BadInputError, match="must carry origin agent"):  # B-088
-        add(run, **ai_items(kind="observed", strength=2.0, quote=NOTE, origin="subject"))
+        add(run, **ai_items(kind="inferred", strength=2.0, quote=NOTE, origin="subject"))
 
 
 def test_a_hand_edited_origin_is_origin_mismatch(run: RunDir) -> None:

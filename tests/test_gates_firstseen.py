@@ -160,10 +160,11 @@ def test_an_undated_edited_candidate_is_no_local_edit(run: RunDir) -> None:
 
 def test_an_equal_archive_time_withholds_local_edit(run: RunDir) -> None:
     """ADR-0023 section 3.4 (B-138 c, M4-13): a copy archived in the same second as the edited
-    variant has no known order, so it withholds LOCAL_EDIT (it gave the tag until M4-13)."""
+    variant has no known order, so it withholds LOCAL_EDIT (it gave the tag until M4-13); the
+    row shows NEAR_LIMIT_HOLD instead since M6-06 (ADR-0028 Q6)."""
     rec = record(candidate("M1", "edited", "2015-01-01T00:00:00Z"),
                  candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
-    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == {C.NEAR_LIMIT_HOLD}
 
 
 # --- AC4: ORIGIN_TRACED / ORIGIN_AI ---------------------------------------------------------------
@@ -312,7 +313,8 @@ def test_i9_provenance_tags_ignore_the_agents_choices(
     family, origin, strength, direction or kind, nor with the wording of the board's claims."""
     schema, result, pointer = case
     target = data.draw(st.sampled_from(["C1", "C2", "C3", "C4", "H:authentic", "H:ai_generated"]))
-    rel = f"out/i9-{data.draw(st.integers(0, 10**9))}.json"
+    # One path per schema: RunDir.write_output never replaces another schema's output (Q5).
+    rel = f"out/i9-{schema.replace('/', '-')}-{data.draw(st.integers(0, 10**9))}.json"
     write_test_output(run, rel, result, schema=schema)
     blob = (run.path / rel).read_bytes()
     board = load_board(run)
@@ -444,3 +446,22 @@ def test_records_written_before_the_flag_read_as_unflagged(run: RunDir) -> None:
     rec = record(candidate("M1", "crop", "2020-01-01T00:00:00Z"))
     assert "near_threshold" not in rec["candidates"][0]
     assert tags_at(run, rec, "/result/candidates/0") == {C.NEAR_DUP, C.EARLIER_COPY}
+
+
+# Decided by the maintainer on 2026-11-20 (B-224, option (a); was a strict [ARCH] xfail).
+def test_a_picture_only_a_claimreview_names_gives_no_local_edit(run: RunDir) -> None:
+    """A timeline row of a named picture, archived before every copy: no LOCAL_EDIT, as for a
+    page picture (B-139), and no NEAR_LIMIT_HOLD when its order is unknown (ADR-0028 Q6)."""
+    rec = record(candidate("M1", "edited", "2014-01-01T00:00:00Z", named_by="claim_review"),
+                 candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
+    found = evaluate(run, SCHEMA, rec, pointer="/result/candidates/0", target="H:manipulated",
+                     family="firstseen")  # fmt: skip
+    assert found.warnings == ()
+    assert GateTag.LOCAL_EDIT not in found.tags
+    failed = record(candidate("M1", "edited", None, archive_status="unavailable",
+                              named_by="claim_review"),
+                    candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
+    assert tags_at(run, failed, "/result/candidates/0", "H:manipulated") == frozenset()
+    plain = record(candidate("M1", "edited", "2014-01-01T00:00:00Z"),
+                   candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
+    assert GateTag.LOCAL_EDIT in tags_at(run, plain, "/result/candidates/0", "H:manipulated")

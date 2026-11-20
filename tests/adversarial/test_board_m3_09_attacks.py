@@ -50,7 +50,12 @@ from irr_common.cli import BadInputError
 from irr_common.envelope import UntrustedText
 from irr_common.rundir import RunDir
 
-from tests.conftest import record_fetch, record_fetched_text, write_test_output
+from tests.conftest import (
+    record_fetch,
+    record_fetched_text,
+    replace_test_output,
+    write_test_output,
+)
 
 RUN_ID = "20260304T050607Z-0123abcd"
 TEST_SCHEMA = "irr.test/1"
@@ -164,11 +169,13 @@ def test_observed_items_on_pages_of_many_sites_count_once_per_site(run: RunDir) 
     add(run, target="H:ai_generated", file=page, quote=AI_QUOTE, strength=1.5)
     for site in ("a-site.com", "b-site.com", "c-site.com"):
         rel = record_fetched_text(run, f"https://{site}/gallery", f"Gallery of {site}.\n")
-        item = add(run, target="H:ai_generated", kind="observed", file=rel, quote=None,
-                   strength=3.0, why="The hands in the picture look rendered.")  # fmt: skip
+        # M6-06 (ADR-0028 Q1): an observed item cites a picture; the agent's note on a page
+        # is inferred, and B-088 keeps it in the agent's one group the same way.
+        item = add(run, target="H:ai_generated", kind="inferred", file=rel, quote=None,
+                   strength=2.0, why="The hands in the picture look rendered.")  # fmt: skip
         assert item.origin == "agent"  # B-088 (ADR-0023 section 1.1)
     observed = [
-        g for g in score_targets(load_board(run))["H:ai_generated"].groups if g.kind == "observed"
+        g for g in score_targets(load_board(run))["H:ai_generated"].groups if g.kind == "inferred"
     ]
     assert verdict(run).verdict != "AI_GENERATED", [g.origin for g in observed]
     assert len(observed) == 1
@@ -364,7 +371,7 @@ def test_a_fetch_output_replaced_and_restored_lists_nothing(run: RunDir) -> None
     fetched file again (the latest line names other bytes and schema). Holds."""
     rel, fetch = record_fetch(run, "https://example.org/a", PAGE)
     old = (run.path / fetch).read_bytes()
-    write_test_output(run, fetch, {"note": "overwritten"}, inputs=[])
+    replace_test_output(run, fetch, {"note": "overwritten"})
     (run.path / fetch).write_bytes(old)
     refused(run, "READ_NOT_FETCHED", file=rel, origin="domain:example.org")
 
@@ -427,10 +434,11 @@ def test_a_page_without_a_registrable_domain_has_no_origin(run: RunDir, url: str
 
 def test_an_observed_item_on_a_fetched_page_does_not_corroborate_meta_ai(run: RunDir) -> None:
     """8.1 step 2 / 8.0: the corroborating item is a gate item (`computed` or `read`); an
-    `observed` item citing a fetched page carries the page's domain but is not one. Holds."""
+    `inferred` item citing a fetched page carries `agent` and is not one (an `observed` item
+    cites a picture, ADR-0028 Q1). Holds."""
     meta_ai(run, 20.0)
     rel = record_fetched_text(run, "https://news.example.org/a", AI_PAGE)
-    add(run, target="H:ai_generated", kind="observed", file=rel, quote=None, strength=3.0)
+    add(run, target="H:ai_generated", kind="inferred", file=rel, quote=None, strength=2.0)
     assert verdict(run).verdict != "AI_GENERATED"
 
 

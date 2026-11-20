@@ -27,6 +27,7 @@ import board as board_cli
 import pytest
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
+    CitationRuleError,
     ComputedSourceError,
     EvidenceSpec,
     ItemRuleError,
@@ -261,7 +262,10 @@ def test_no_copy_of_the_record_can_be_cited_at_all(run: RunDir, name: str, kind:
         assert isinstance(err, ComputedSourceError)
     elif kind == "read":
         assert isinstance(err, OriginRuleError | ItemRuleError) or "quote" in err.message
-    elif kind in ("observed", "inferred") and "bom" not in name:
+    elif kind == "observed":  # M6-06 (ADR-0028 Q1): an observed item cites a picture
+        assert isinstance(err, CitationRuleError)
+        assert err.violation == "OBSERVED_NOT_PICTURE"
+    elif kind == "inferred" and "bom" not in name:
         assert isinstance(err, ItemRuleError)  # a BOM copy already fails its pointer
 
 
@@ -507,7 +511,8 @@ def test_a_record_nested_too_deeply_for_the_rule_is_refused(
         for pointer in (None, MISMATCH):
             fields = {**kind_fields(kind, rel), "pointer": pointer}
             err = refused(run, file=rel, direction=direction, **fields)  # no RecursionError
-            assert kind == "detector" or isinstance(err, ItemRuleError)
+            expected = CitationRuleError if kind == "observed" else ItemRuleError  # Q1
+            assert kind == "detector" or isinstance(err, expected)
     refused(run, file=rel, direction=direction)
     add(run)
     restage_file(run, rel, direction=direction)
@@ -525,9 +530,10 @@ def test_a_file_that_is_no_envelope_is_never_a_sun_record(
     nested 100,000 levels is not JSON the board parses, so the board reads no schema from
     either: it is an ordinary hand-made file. It is never `computed`
     (so never a sun item, never `subject`, never in the group of the sun records) and an
-    `observed` item citing it is the agent's own note under the cap of 3, as for a text file
-    with the same words. Stated here so that a change of the envelope model's depth limit
-    does not silently turn such a file into a record the rule misses."""
+    `inferred` item citing it is the agent's own note under the cap of 2, as for a text file
+    with the same words (an `observed` item cites a picture, ADR-0028 Q1). Stated here so
+    that a change of the envelope model's depth limit does not silently turn such a file into
+    a record the rule misses."""
     rel = deep_record(run, "notes/deep.json", depth, where)
     assert envelope_schema((run.path / rel).read_bytes(), rel) is None
     refused(run, file=rel)
@@ -536,9 +542,11 @@ def test_a_file_that_is_no_envelope_is_never_a_sun_record(
         assert isinstance(err, ComputedSourceError)
         assert err.violation == "COMPUTED_NOT_OUTPUT"
     refused(run, file=rel, kind="read", quote="direct-sunlight", strength=5.0)
-    item = add(run, file=rel, kind="observed", strength=3.0, direction="supports", pointer=None)
+    err = refused(run, file=rel, kind="observed", strength=3.0, direction="supports", pointer=None)
+    assert isinstance(err, CitationRuleError)
+    item = add(run, file=rel, kind="inferred", strength=2.0, direction="supports", pointer=None)
     assert (item.cited_schema, item.origin, item.gate_tags) == (None, "agent", [])
-    assert item.strength == KIND_CAPS["observed"]
+    assert item.strength == KIND_CAPS["inferred"]
     assert codes(run) == {}
     report = report_of(load_board(run), run)
     assert (report.verdict, report.confidence) == ("UNVERIFIED", "none")
@@ -599,7 +607,8 @@ def test_an_observed_or_inferred_reading_of_the_record_is_refused(run: RunDir) -
         for pointer in (None, MISMATCH, "/result/elevation"):
             for forbidden in ({}, *FORBIDDEN[:7]):
                 err = refused(run, kind=kind, strength=2.0, pointer=pointer, **forbidden)
-                assert isinstance(err, ItemRuleError)
+                # M6-06 (ADR-0028 Q1): an observed item cites a picture, so it is refused first
+                assert isinstance(err, CitationRuleError if kind == "observed" else ItemRuleError)
 
 
 # --- The pointer ----------------------------------------------------------------------------------

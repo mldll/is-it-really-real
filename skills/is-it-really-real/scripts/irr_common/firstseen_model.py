@@ -97,7 +97,9 @@ class TimelineCandidate(BaseModel):
     unknown): `page_origin_basis`, `image_final_url` (the picture's final URL, the row's origin
     without a page basis, B-112), `keyframe`, `mirrored` (from the row's alignment),
     `page_image_index` and `near_threshold` (B-106: such a row gives no gate tag; null in
-    records written before M4-14, read as not flagged).
+    records written before M4-14, read as not flagged), and `named_by` (M6-06, B-224: a picture
+    only a review page's ClaimReview markup names; a page picture for B-139, null in records
+    written before).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -119,6 +121,7 @@ class TimelineCandidate(BaseModel):
     mirrored: bool | None = None
     page_image_index: int | None = None
     near_threshold: bool | None = None
+    named_by: Literal["claim_review"] | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":
