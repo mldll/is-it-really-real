@@ -275,9 +275,9 @@ def test_read_item_quoting_an_unrecorded_envelope_is_refused(run: RunDir) -> Non
     assert caught.value.violation == "READ_NOT_FETCHED"
 
 
-def test_an_observed_item_on_an_unrecorded_envelope_gets_an_untraced_note(run: RunDir) -> None:
+def test_an_inferred_item_on_an_unrecorded_envelope_gets_an_untraced_note(run: RunDir) -> None:
     hand_written(run, "out/a.json", {"tags": ["EARLIER_COPY"], "note": NOTE})
-    saved, notes = add(run, kind="observed", strength=2.0, quote=NOTE, origin="agent")
+    saved, notes = add(run, kind="inferred", strength=2.0, quote=NOTE, origin="agent")
     assert saved.evidence[0].gate_tags == []
     assert f"E1: out/a.json {UNTRACED}" in notes
     found = codes(run)
@@ -565,7 +565,7 @@ def test_the_origin_rule_holds_for_an_unrecorded_envelope_too(run: RunDir) -> No
         add(run, **ai_items(kind="detector", family="pixel-stats", strength=2.0, quote=NOTE,
                             origin="agent"))  # fmt: skip
     with pytest.raises(BadInputError, match="must carry origin agent"):  # B-088
-        add(run, **ai_items(kind="observed", strength=2.0, quote=NOTE, origin="subject"))
+        add(run, **ai_items(kind="inferred", strength=2.0, quote=NOTE, origin="subject"))
 
 
 def test_a_hand_edited_origin_is_origin_mismatch(run: RunDir) -> None:

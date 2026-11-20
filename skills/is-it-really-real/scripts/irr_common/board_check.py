@@ -31,13 +31,16 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from irr_common.board_citations import check_not_a_report
 from irr_common.board_evidence import (
+    CitationRuleError,
     CitedFileError,
     ComputedSourceError,
     DetectorRuleError,
     ItemRuleError,
     OriginRuleError,
     check_board_output,
+    check_citation,
     check_computed_source,
     check_detector_rules,
     check_item_origin,
@@ -103,6 +106,9 @@ ViolationCode = Literal[
     "DETECTOR_ONLY",
     "DETECTOR_TARGET",
     "CONTEXT_RULE",
+    "READ_URL_UNRECORDED",
+    "OBSERVED_NOT_PICTURE",
+    "DETECTOR_MISMATCH",
 ]
 WarningCode = Literal[
     "CLAIM_UNTESTED",
@@ -295,8 +301,21 @@ def _check_evidence(
         )
     try:
         check_board_output(schema, canonical)
+        check_not_a_report(canonical)
     except BadInputError as err:
         issues.append(_violation("BOARD_OUTPUT_CITED", eid, err.message))
+    try:
+        check_citation(
+            path,
+            canonical,
+            data,
+            kind=item.kind,
+            family=item.family,
+            schema=schema,
+            pointer=item.pointer,
+        )
+    except CitationRuleError as err:
+        issues.append(_violation(err.violation, eid, err.message))
     try:
         check_detector_rules(
             kind=item.kind,

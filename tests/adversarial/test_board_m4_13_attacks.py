@@ -370,7 +370,7 @@ def test_a_failed_lookup_of_a_near_duplicate_hides_an_older_copy_from_b100(
                for n in report.notes), report.notes  # fmt: skip
 
 
-@pytest.mark.parametrize("how", ["other-name", "untraced-copy", "observed-no-pointer",
+@pytest.mark.parametrize("how", ["other-name", "untraced-copy", "inferred-no-pointer",
                                  "edited-row-pointer"])  # fmt: skip
 def test_b100_reads_the_record_however_it_is_cited(
     tmp_path: Path, media: MediaFixtures, how: str
@@ -381,7 +381,7 @@ def test_b100_reads_the_record_however_it_is_cited(
     a.jpg (10 h after the start) and gives a covering `ORIGIN_TRACED` and `AUTHENTIC`; a later
     call of the same match record finds n.jpg from 2019. That second record is cited too:
     written under another file name (`--out notes/...`), as an untraced copy in another
-    directory, by an `observed` item without a pointer, or at its `edited` row for the place
+    directory, by an `inferred` item without a pointer, or at its `edited` row for the place
     claim. Every way withholds `AUTHENTIC` with the note naming the second record."""
     run = make_run(tmp_path, media.camera, [("time", START_2026), ("place", None)])
     copies = [("a.jpg", media.recompressed, SITE_A,
@@ -407,10 +407,10 @@ def test_b100_reads_the_record_however_it_is_cited(
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_bytes((run.path / other).read_bytes())
         other = "notes/copy.json"
-        cited = {"target": "C2", "kind": "observed", "family": None, "strength": 2.0,
+        cited = {"target": "C2", "kind": "inferred", "family": None, "strength": 2.0,
                  "pointer": near, "origin": "agent"}  # fmt: skip
-    elif how == "observed-no-pointer":
-        cited = {"target": "H:manipulated", "kind": "observed", "family": None, "strength": 2.0,
+    elif how == "inferred-no-pointer":
+        cited = {"target": "H:manipulated", "kind": "inferred", "family": None, "strength": 2.0,
                  "pointer": None, "origin": "agent"}  # fmt: skip
     else:
         cited = {"target": "C2", "pointer": at(doc, "e.jpg")}
@@ -433,7 +433,7 @@ def test_a_malformed_timeline_cited_without_a_pointer_escapes_b100(
     """8.3 step 5 (B-100) and section 7 / ADR-0012 ("a record that does not validate is a
     predicate error", `gates/firstseen.py`). A traced `irr.firstseen/1` record holding a
     near-duplicate archived in 2019, whose result does not validate (that row says `none` while
-    dated), is cited by an `observed` item without a pointer. `_timeline` drops the record (no
+    dated), is cited by an `inferred` item without a pointer. `_timeline` drops the record (no
     B-100 copies), and the predicate returns no tags for a pointer-less item before it
     validates anything (no `PREDICATE_ERROR`): the board holds a cited timeline showing an older
     copy, and the verdict is `AUTHENTIC`. Cited at a candidate pointer the same record is a
@@ -448,7 +448,7 @@ def test_a_malformed_timeline_cited_without_a_pointer_escapes_b100(
     broken = rec(cand("M1", "near_duplicate", "2019-01-01T00:00:00Z"))
     broken["candidates"][0]["archive_status"] = "none"
     write_test_output(run, "notes/broken.json", broken, schema=SCHEMA)
-    item = add(run, target="C2", kind="observed", family=None, strength=2.0,
+    item = add(run, target="C2", kind="inferred", family=None, strength=2.0,
                file="notes/broken.json", pointer=None, origin="agent")  # fmt: skip
     assert verdict(run).verdict == "UNVERIFIED"
     result, _ = check_board(load_board(run), run)

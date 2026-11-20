@@ -436,8 +436,9 @@ def test_copied_renamed_or_edited_intake_gives_no_tags(
 
     A copy, a renamed file or a re-serialised edit of a trusted-AI intake envelope is not in
     the ledger with those bytes: `computed` and `read` are refused (a `read` item cites only a
-    fetched page or a recorded output, ADR-0015 section 2), and an `observed` item citing it
-    (origin `agent`, B-088) gets no tags and an `UNTRACED_ENVELOPE` warning.
+    fetched page or a recorded output, ADR-0015 section 2), an `observed` item is refused (it
+    cites a picture, ADR-0028 Q1, M6-06), and an `inferred` item citing it (origin `agent`,
+    B-088) gets no tags and an `UNTRACED_ENVELOPE` warning.
     """
     run, [subject] = subject_run(tmp_path, capsys)
     rec = record(store("Trusted", manifest("urn:a", act(dst=AI))), path=subject.path,
@@ -452,7 +453,9 @@ def test_copied_renamed_or_edited_intake_gives_no_tags(
     code, _ = cli([*base, "--kind", "read", "--strength", "10", "--quote", subject.path], capsys)
     assert code == 2
     observed = [a if a != "subject" else "agent" for a in base]  # B-088: the agent's own item
-    ok([*observed, "--kind", "observed", "--strength", "3"], capsys)
+    code, _ = cli([*observed, "--kind", "observed", "--strength", "3"], capsys)
+    assert code == 2  # ADR-0028 Q1: an observed item cites a picture
+    ok([*observed, "--kind", "inferred", "--strength", "2"], capsys)
     assert stored_tags(run) == []
     _, out = cli(["check", "--run", str(run.path), "--json"], capsys)
     codes = {i["code"] for i in json.loads(out)["result"]["issues"]}

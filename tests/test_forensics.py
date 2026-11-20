@@ -1036,7 +1036,8 @@ def test_copy_move_items_are_accepted_without_tags_in_the_records_group(
     assert (item.kind, item.family, item.origin, item.gate_tags) == (
         "detector", "copy-move", "subject", []
     )  # fmt: skip
-    add(copied_run, file=rel)  # ela
+    # ADR-0028 Q4: the item cites an ok result (ela is not applicable to this PNG)
+    add(copied_run, file=rel, family="noise", pointer="/result/pictures/0/methods/noise")
     cm = method(result_of(path), "copy_move")
     assert cm.map is not None
     add(copied_run, file=cm.map.path, pointer=None, family="copy-move")

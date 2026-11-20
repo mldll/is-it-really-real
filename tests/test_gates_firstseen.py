@@ -312,7 +312,8 @@ def test_i9_provenance_tags_ignore_the_agents_choices(
     family, origin, strength, direction or kind, nor with the wording of the board's claims."""
     schema, result, pointer = case
     target = data.draw(st.sampled_from(["C1", "C2", "C3", "C4", "H:authentic", "H:ai_generated"]))
-    rel = f"out/i9-{data.draw(st.integers(0, 10**9))}.json"
+    # One path per schema: RunDir.write_output never replaces another schema's output (Q5).
+    rel = f"out/i9-{schema.replace('/', '-')}-{data.draw(st.integers(0, 10**9))}.json"
     write_test_output(run, rel, result, schema=schema)
     blob = (run.path / rel).read_bytes()
     board = load_board(run)

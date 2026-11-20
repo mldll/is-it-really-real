@@ -132,7 +132,7 @@ def refused(run: RunDir, **fields: Any) -> BadInputError:
     return caught.value
 
 
-def side_file(run: RunDir, rel: str, data: bytes = b"\x89PNG map") -> str:
+def side_file(run: RunDir, rel: str, data: bytes = b"\x89PNG\r\n\x1a\n map") -> str:
     path = run.path / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -265,7 +265,8 @@ def test_holds_a_map_path_in_another_case_keeps_its_target_and_origin(
     err = refused(run, file=rel, target="H:manipulated", origin="domain:example.com")
     assert isinstance(err, OriginRuleError)
     assert err.violation == "ORIGIN_MISMATCH"
-    assert add(run, file=rel, target="H:manipulated").origin == "subject"
+    # ADR-0028 Q4: a detector item on a map names the map's method
+    assert add(run, file=rel, target="H:manipulated", family="ela").origin == "subject"
 
 
 @pytest.mark.parametrize("family", ["ELA", "Ela", "jpeg_dq", "ai-detector:"])

@@ -412,3 +412,38 @@ def test_a_query_value_holding_semicolons_is_also_read_whole(url: str) -> None:
     redirected fetch (whose final URL no longer holds the requested form) loses the echo."""
     value = url.split("q=", 1)[1].split("&", 1)[0]
     assert quote_echoes_url(f"the page says {value} here", [url])
+
+
+# --- Q8 of ADR-0028 (B-200): query parameter names are read as the requester's words ---------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://site.example/s?the+photo+shows+the+flood+in+X=1",
+        "https://site.example/p?id=3&the_photo_shows_the_flood=",
+        "https://site.example/p?a=1;the-photo-shows-the-flood=2",
+    ],
+)
+def test_a_quote_repeating_four_words_of_a_parameter_name_is_an_echo(url: str) -> None:
+    assert quote_echoes_url("The photo shows the flood in our town.", [url])
+    assert quote_echoes_url("photo shows the flood", [url])
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://site.example/story?id=42&utm_source=feed&utm_medium=social",
+        "https://site.example/story?ref=homepage&page=2",
+    ],
+)
+def test_ordinary_parameter_names_leave_quotes_alone(url: str) -> None:
+    """Names are read for "inside the name" and 4 shared words only, so a quote that happens to
+    hold a short name (`source`, `page`) is not refused."""
+    assert not quote_echoes_url("The source of the photo is a local news page.", [url])
+    assert not quote_echoes_url("Shared by the utm source campaign of the city.", [url])
+
+
+def test_three_words_of_a_parameter_name_are_not_an_echo() -> None:
+    url = "https://site.example/s?photo_shows_flood=1"
+    assert not quote_echoes_url("The agency says the photo shows flood damage downtown.", [url])

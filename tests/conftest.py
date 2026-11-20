@@ -34,7 +34,12 @@ from irr_common.board_gates import evaluate_gate_bytes, strict_gates_for_tests  
 from irr_common.board_model import Board, Evidence, GateTag  # noqa: E402
 from irr_common.board_store import load_board  # noqa: E402
 from irr_common.cli import BadInputError  # noqa: E402
-from irr_common.envelope import Envelope, InputRef, parse_any_envelope  # noqa: E402
+from irr_common.envelope import (  # noqa: E402
+    Envelope,
+    InputRef,
+    parse_any_envelope,
+    write_envelope,
+)
 from irr_common.rundir import RunDir  # noqa: E402
 
 from tests.fixtures.make_fixtures import MediaFixtures, make_all  # noqa: E402
@@ -91,6 +96,27 @@ def write_test_output(
         result=result,
     )
     return run.write_output(rel, doc)
+
+
+def replace_test_output(
+    run: RunDir, rel: str, result: Any, *, schema: str = "irr.test/1"
+) -> InputRef:
+    """Write a test envelope of `schema` over the recorded output at `rel` and record it, past
+    `RunDir.write_output`'s refusal to replace another schema's output (ADR-0028 Q5): the state
+    a run written before that guard, or by hand, can hold. Returns the new reference."""
+    doc = Envelope[Any](
+        schema_=schema,
+        tool="test",
+        tool_version="0.0.0",
+        created_at=TEST_OUTPUT_CREATED_AT,
+        run_id=run.run_id,
+        inputs=list(load_board(run).subject.files),
+        params={},
+        result=result,
+    )
+    path = run.path / rel
+    write_envelope(path, doc)
+    return record_test_file(run, rel, path.read_bytes())
 
 
 def record_test_file(run: RunDir, rel: str, data: bytes) -> InputRef:

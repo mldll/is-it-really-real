@@ -507,15 +507,15 @@ def test_holds_a_redirect_hub_is_found_across_spellings_and_archives(run: RunDir
     assert [i.code for i in result.violations] == ["MERGE_UNSUPPORTED"]
 
 
-def test_holds_an_observed_item_on_any_record_is_the_agents(run: RunDir) -> None:
-    """I14 (B-088): an `observed` item citing a fetched page or a subject record carries
+def test_holds_an_inferred_item_on_any_record_is_the_agents(run: RunDir) -> None:
+    """I14 (B-088): an `inferred` item citing a fetched page or a subject record carries
     `agent`; a typed site or `subject` is refused. Holds."""
     rel = record_fetched_text(run, "https://a-site.com/x", PAGE)
     write_test_output(run, "intake/intake.json", {"tags": []}, schema=SUBJECT_SCHEMA)
     for file in (rel, "intake/intake.json"):
-        assert add(run, kind="observed", file=file, quote=None, strength=2.0).origin == "agent"
+        assert add(run, kind="inferred", file=file, quote=None, strength=2.0).origin == "agent"
         with pytest.raises(OriginRuleError):
-            add(run, kind="observed", file=file, quote=None, strength=2.0,
+            add(run, kind="inferred", file=file, quote=None, strength=2.0,
                 origin="domain:a-site.com" if file == rel else "subject")  # fmt: skip
 
 

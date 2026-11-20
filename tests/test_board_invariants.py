@@ -173,9 +173,18 @@ def registry() -> Iterator[None]:
 # --- Generated boards ---------------------------------------------------------------------------
 
 Form = Literal[
-    "result", "pointer", "untagged", "subject", "no-predicate", "other-run", "untraced", "text"
+    "result",
+    "pointer",
+    "untagged",
+    "subject",
+    "no-predicate",
+    "other-run",
+    "untraced",
+    "text",
+    "picture",
 ]
-FORMS: tuple[Form, ...] = get_args(Form)
+# "picture" is what every observed item cites (ADR-0028 Q1); it is chosen by kind, not drawn.
+FORMS: tuple[Form, ...] = tuple(f for f in get_args(Form) if f != "picture")
 # A computed item must cite a traced output envelope of this run (section 4).
 COMPUTED_FORMS: tuple[Form, ...] = ("result", "pointer", "untagged", "subject", "no-predicate")
 
@@ -238,6 +247,8 @@ def cited_file(
     shown = sorted(str(t) for t in tags)
     if form == "text":
         return f"pages/e{number}.txt", None, PAGE_TEXT.encode()
+    if form == "picture":  # a crop: the PNG signature is what the board sniffs
+        return f"crops/e{number}.png", None, b"\x89PNG\r\n\x1a\n" + str(number).encode()
     path = f"out/e{number}.json"
     if form == "pointer":
         result: object = {
@@ -310,6 +321,8 @@ def make_item(
         origin = origin if origin.startswith("domain:") else "domain:a.com"
     if kind == "read" and form == "other-run":
         form = "untraced"  # read cites only recorded outputs of this run (ADR-0015 section 2)
+    if kind == "observed":
+        form = "picture"  # an observed item cites a picture (ADR-0028 Q1, M6-06)
     path, pointer, data = cited_file(number, form, tags, decoy)
     evidence = Evidence.model_validate(
         {
@@ -1250,6 +1263,11 @@ def test_I14_items_citing_fetched_files_or_resolver_schemas_carry_the_derived_or
             add_evidence(board, run, spec)
         assert caught.value.violation == "ORIGIN_MISMATCH"
         return
+    if kind == "observed":  # ADR-0028 Q1 (M6-06): an observed item cites a picture
+        with pytest.raises(board_evidence.CitationRuleError) as refused:
+            add_evidence(board, run, spec)
+        assert refused.value.violation == "OBSERVED_NOT_PICTURE"
+        return
     updated, result = add_evidence(board, run, spec)
     assert result.evidence.origin == derived
     issues, _ = check_board(updated, run)
@@ -1339,13 +1357,17 @@ def test_I8_strength_is_clamped_to_the_cap_and_invalid_strengths_are_rejected(
     a stored item above its cap or not finite never loads (a hand-edited board)."""
     run, board = intake_run
     cap = KIND_CAPS[kind]
+    crop = run.path / "crops" / "c.png"  # an observed item cites a picture (ADR-0028 Q1)
+    if not crop.exists():
+        crop.parent.mkdir(exist_ok=True)
+        crop.write_bytes(b"\x89PNG\r\n\x1a\n crop")
     spec = EvidenceSpec(
         # ADR-0025 section 1 (M5-05): a detector item never has target H:authentic.
         target="H:manipulated" if kind == "detector" else "H:authentic",
         direction="supports",
         kind=kind,
         strength=strength,
-        file="out/e.json" if kind == "computed" else "pages/page.txt",
+        file={"computed": "out/e.json", "observed": "crops/c.png"}.get(kind, "pages/page.txt"),
         quote=QUOTE if kind == "read" else None,
         # A fetched page's origin is derived (ADR-0015 section 3); the test schema's is free.
         origin="subject" if kind == "computed" else None,

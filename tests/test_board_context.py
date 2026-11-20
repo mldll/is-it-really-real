@@ -384,7 +384,7 @@ def test_an_item_rule_sees_the_item_the_context_and_the_tags(run: RunDir) -> Non
 def test_a_failing_item_rule_refuses_the_item(run: RunDir, broken: Any) -> None:
     register_item_rule(TEST_SCHEMA, broken)
     write_test_output(run, "out/a.json", {})
-    err = refused(run, file="out/a.json", origin="subject")
+    err = refused(run, file="out/a.json", origin="subject", family="pixel-stats")  # Q12
     assert isinstance(err, ItemRuleError)
     assert "the item is refused" in err.message
 

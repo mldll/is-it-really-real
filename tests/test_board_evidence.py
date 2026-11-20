@@ -100,7 +100,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
         ).encode(),
     )
     (run.path / "crops").mkdir()
-    (run.path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
+    (run.path / "crops" / "c1.png").write_bytes(b"\x89PNG\r\n\x1a\n fake crop")
     return run
 
 

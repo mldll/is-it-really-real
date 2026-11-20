@@ -182,10 +182,12 @@ class Demo:
         if code != expect:
             raise SystemExit(f"board_demo: expected exit {expect}, got {code}: {shlex.join(shown)}")
 
-    def text_file(self, rel: str, text: str) -> None:
+    def picture_file(self, rel: str, text: str) -> None:
+        """A stand-in picture: the PNG signature followed by `text` (an `observed` item cites a
+        file whose first bytes announce an image, ADR-0028 Q1; nothing decodes it)."""
         path = self.run.path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text + "\n", encoding="utf-8")
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + text.encode("utf-8") + b"\n")
         self.lines.append(f"# file {rel}: {text}")
 
     def fetched_page(self, rel: str, url: str, text: str, *, requested: str | None = None) -> str:
@@ -305,7 +307,7 @@ def looks_ai(demo: Demo) -> None:
     )  # fmt: skip
     demo.output_file("outputs/detector-alpha.json", {"detector": "alpha", "p_ai": 0.97})
     demo.output_file("outputs/detector-beta.json", {"detector": "beta", "p_ai": 0.91})
-    demo.text_file(
+    demo.picture_file(
         "crops/hands.png", "(stand-in for a crop of the hands: six fingers on the left hand)"
     )
     demo.board(

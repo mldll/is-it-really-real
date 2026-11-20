@@ -424,7 +424,7 @@ def test_a_partial_timeline_still_counts_for_the_conflict_check(
     assert result.run_facts.partial_timelines == {traced.id}
     found = {**found, "E99": frozenset({C.META_AI})}
     ai = board.evidence[0].model_copy(update={"id": "E99", "target": "H:ai_generated",
-                                             "kind": "observed"})  # fmt: skip
+                                             "kind": "inferred"})  # fmt: skip
     with_ai = board.model_copy(update={"evidence": [*board.evidence, ai]})
     report = derive_verdict(with_ai, found, result.predicate_errors, result.run_facts)
     assert report.integrity == "CONFLICT"
@@ -473,7 +473,7 @@ def test_authentic_is_withheld_while_a_cited_timeline_shows_an_older_copy(
 def test_b100_reads_every_cited_timeline_whatever_the_item(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
-    """B-100: the record may be cited by any item (here an `observed` note on another
+    """B-100: the record may be cited by any item (here an `inferred` note on another
     target); a record nobody cites is not read; a time claim without a value is not compared;
     the earliest qualifying copy is named once per claim."""
     run = make_run(tmp_path, media.camera, [("time", START_2026), ("time", None)])
@@ -488,7 +488,7 @@ def test_b100_reads_every_cited_timeline_whatever_the_item(
     result, found = check_board(load_board(run), run)
     assert result.timeline_copies == [TimelineCopy(file=rel, candidate="M1",
                                                    archived_at="2026-03-01T10:00:00Z")]  # fmt: skip
-    add(run, target="H:manipulated", kind="observed", family=None, strength=2.0, file=other,
+    add(run, target="H:manipulated", kind="inferred", family=None, strength=2.0, file=other,
         pointer="/result/candidates/0")  # fmt: skip
     result, found = check_board(load_board(run), run)
     report = derive_verdict(load_board(run), found, result.predicate_errors, result.run_facts)

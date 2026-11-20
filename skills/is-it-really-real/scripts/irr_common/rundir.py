@@ -21,6 +21,9 @@ from irr_common.hashing import sha256_file
 __all__ = ["RUN_ID_RE", "PathOutsideRunError", "RunDir"]
 
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+# The board's file at the run's top level (`board_model.BOARD_FILE`; not imported: the board
+# model imports this layer). No script output may replace it (SCRIPT-CONTRACT section 9).
+_BOARD_FILE = "board.json"
 _READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
 
 
@@ -188,13 +191,40 @@ class RunDir:
             raise BadInputError(f"output path is a directory: {p}")
         return resolved
 
+    def check_replace(self, out: Path, schema: str) -> None:
+        """Refuse (RefusedError, exit 4) to write an output of `schema` at `out` (a path
+        `output_path` returned) when `out` is the board's `board.json` at the run's top level,
+        or when the output ledger's latest line for that path names another schema (ADR-0028
+        Q5, SCRIPT-CONTRACT section 9); both compared case-insensitively. A ledger that cannot
+        be read refuses too, with its own error (`outputs.read_ledger`: what the path holds is
+        unknown). A re-run onto an output of the
+        same schema passes (a script may still refuse it, as `fetch.py` does). Side files
+        outside the ledger (page texts, masks, crops) are not covered: replacing one changes
+        its hash, which `board.py check` reports for any item citing it.
+        """
+        rel = self.relative(out)
+        folded = rel.casefold()
+        if folded == _BOARD_FILE:
+            raise RefusedError(
+                f"refusing to write over {_BOARD_FILE}",
+                hint="the board is written only by board.py; choose another --out path",
+            )
+        latest = {key.casefold(): record for key, record in outputs.latest_records(self).items()}
+        previous = latest.get(folded)
+        if previous is not None and previous.schema_ != schema:
+            raise RefusedError(
+                f"refusing to replace {rel}: it holds {previous.schema_}",
+                hint="a recorded output of another script stays in the run; choose another --out",
+            )
+
     def write_output(self, p: str | Path, envelope: Envelope[Any]) -> InputRef:
         """Write `envelope` to `p` (`output_path` rules), then record it in the output ledger.
 
         Creates missing parent directories, writes atomically, and appends one ledger line
         (`irr_common.outputs`) with the written file's sha256, schema, tool and tool version.
         Returns the output's reference for the `inputs` of later outputs. Refusals are those of
-        `output_path` and `outputs.ledger_file` (both checked before anything is written); a path
+        `output_path`, `outputs.ledger_file` and `check_replace` (all checked before anything is
+        written: never over `board.json` or another schema's recorded output); a path
         that cannot be written (a parent that is a file, a name too long) raises BadInputError (exit
         2). If recording fails after the write, the file stays but is not a recorded output, so the
         board ignores it. Recording says which script wrote the file, not that its result is
@@ -203,6 +233,7 @@ class RunDir:
         out = self.output_path(p)
         rel = self.relative(out)
         outputs.ledger_file(self)  # refuse a linked ledger before anything is written
+        self.check_replace(out, envelope.schema_)
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
             write_envelope(out, envelope)

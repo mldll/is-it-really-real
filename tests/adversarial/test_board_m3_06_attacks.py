@@ -510,7 +510,7 @@ def test_origin_traced_and_origin_ai_of_two_records_conflict(
                                [page_item(ref(1), SITE_B, ai_statements=[AI_B])])],
                         archive, {"b.jpg": "20180101000000"})  # fmt: skip
     add(run, target="H:authentic", file=traced, pointer="/result/earliest")
-    add(run, target="H:manipulated", direction="contradicts", kind="observed", strength=2.0,
+    add(run, target="H:manipulated", direction="contradicts", kind="inferred", strength=2.0,
         family=None, file=ai, pointer="/result/earliest")  # fmt: skip
     support_context(run, "C1")
     report = verdict(run)

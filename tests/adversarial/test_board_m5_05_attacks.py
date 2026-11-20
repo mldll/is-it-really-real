@@ -44,7 +44,7 @@ from irr_common.board_gates import GateTag, clear_gates_for_tests, register_gate
 from irr_common.board_model import Board, Evidence, Subject, TimeValue, add_claim
 from irr_common.board_rules import derive_verdict
 from irr_common.board_store import load_board, save_board
-from irr_common.cli import BadInputError
+from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.rundir import RunDir
 
@@ -195,7 +195,7 @@ def test_renamed_forensic_families_cannot_take_authentic_away_through_the_time_c
     for name, family in (("ela", "error-level"), ("noise", "noise-map")):
         crop = run.path / "crops" / f"{name}.png"
         crop.parent.mkdir(exist_ok=True)
-        crop.write_bytes(b"\x89PNG " + name.encode())
+        crop.write_bytes(b"\x89PNG\r\n\x1a\n " + name.encode())
         err = refused(run, kind="detector", family=family, strength=3.0,
                       file=f"crops/{name}.png", target="C1", direction="contradicts",
                       origin="subject")  # fmt: skip
@@ -213,7 +213,7 @@ def test_an_observed_item_on_a_forensic_map_may_lower_authentic(run: RunDir) -> 
     signed_capture(run)
     mapped = run.path / "forensics" / "maps" / "ela.png"
     mapped.parent.mkdir(parents=True)
-    mapped.write_bytes(b"\x89PNG ela map")
+    mapped.write_bytes(b"\x89PNG\r\n\x1a\n ela map")
     add(run, kind="observed", family=None, strength=3.0, file="forensics/maps/ela.png",
         target="H:authentic", direction="contradicts")  # fmt: skip
     found = report(run)
@@ -226,15 +226,16 @@ def test_an_observed_item_on_a_forensic_map_may_lower_authentic(run: RunDir) -> 
 
 @pytest.mark.parametrize(
     ("kind", "pointer", "target"),
-    [("observed", None, "C1"), ("inferred", "/result/candidates/1", "H:authentic"),
-     ("observed", "/result/candidates/0", "H:ai_generated")],
+    [("inferred", None, "C1"), ("inferred", "/result/candidates/1", "H:authentic"),
+     ("inferred", "/result/candidates/0", "H:ai_generated")],
 )  # fmt: skip
 def test_citing_the_ai_timeline_weakly_elsewhere_never_hides_its_conflict(
     run: RunDir, kind: str, pointer: str | None, target: str
 ) -> None:
-    """I14c (Holds): the AI timeline cited without a pointer, at a candidate, as `observed` or
-    `inferred`, for a claim or a hypothesis: the uncited `ORIGIN_AI` at `/result/earliest`
-    still conflicts with the signed capture."""
+    """I14c (Holds): the AI timeline cited without a pointer or at a candidate, as `inferred`
+    (an `observed` item cites a picture since M6-06, ADR-0028 Q1), for a claim or a
+    hypothesis: the uncited `ORIGIN_AI` at `/result/earliest` still conflicts with the signed
+    capture."""
     signed_capture(run)
     write_timeline(run, AI_RECORD)
     add(run, kind=kind, family=None, strength=2.0, file=TIMELINE, pointer=pointer,
@@ -251,7 +252,7 @@ def test_a_cited_tag_from_a_partial_timeline_still_conflicts(run: RunDir) -> Non
     the conflict check, so dropping the uncited duplicate hides nothing."""
     signed_capture(run)
     write_timeline(run, AI_RECORD)
-    add(run, kind="observed", family=None, strength=2.0, file=TIMELINE,
+    add(run, kind="inferred", family=None, strength=2.0, file=TIMELINE,
         pointer="/result/earliest", target="C1")  # fmt: skip
     fetch_output(run, [image_item(run, run.path / "input" / "subject.jpg", "b.jpg", None)],
                  "pages/fetch-img.json")  # fmt: skip
@@ -269,7 +270,7 @@ def test_a_clean_record_at_another_path_does_not_supersede_the_ai_timeline(run: 
     signed_capture(run)
     write_timeline(run, AI_RECORD)
     write_timeline(run, CLEAN_RECORD, "timeline/firstseen-2.json")
-    add(run, kind="observed", family=None, strength=2.0, file="timeline/firstseen-2.json",
+    add(run, kind="inferred", family=None, strength=2.0, file="timeline/firstseen-2.json",
         pointer="/result/earliest", target="C1")  # fmt: skip
     assert report(run).integrity == "CONFLICT"
 
@@ -278,14 +279,15 @@ def test_the_verdict_written_over_an_uncited_timeline_does_not_erase_its_conflic
     run: RunDir,
 ) -> None:
     """I14c, 8.1 step 1 "replaced by an output of another schema" (Holds): `board.py verdict
-    --out` onto the uncited AI timeline (not an input of the verdict, so not refused) replaces
-    it by an `irr.verdict/1` output; the next verdict is `UNVERIFIED`, never `AUTHENTIC`."""
+    --out` onto the uncited AI timeline (not an input of the verdict) is refused since M6-06
+    (`RunDir.write_output` never replaces another schema's output, ADR-0028 Q5); the timeline
+    stays and the verdict is `UNVERIFIED`, never `AUTHENTIC`."""
     signed_capture(run)
     write_timeline(run, AI_RECORD)
-    code = board_cli.main(["verdict", "--run", str(run.path), "--out", TIMELINE])
-    if code == 0:  # written over the timeline
-        result, _ = checked(run)
-        assert [t.file for t in result.timeline_errors] == [TIMELINE]
+    before = (run.path / TIMELINE).read_bytes()
+    with pytest.raises(RefusedError, match=r"it holds irr\.firstseen/1"):
+        board_cli.main(["verdict", "--run", str(run.path), "--out", TIMELINE])
+    assert (run.path / TIMELINE).read_bytes() == before
     assert report(run).verdict == "UNVERIFIED"
 
 
@@ -508,7 +510,7 @@ def test_a1_a_forged_cited_schema_does_not_open_the_weather_rule(run: RunDir) ->
     signed_capture(run)
     crop = run.path / "crops" / "ela.png"
     crop.parent.mkdir()
-    crop.write_bytes(b"\x89PNG error level")
+    crop.write_bytes(b"\x89PNG\r\n\x1a\n error level")
     current = load_board(run)
     stored = Evidence.model_validate({
         "id": f"E{len(current.evidence) + 1}", "target": "C1", "direction": "contradicts",
@@ -550,7 +552,7 @@ def test_a1_a_renamed_detector_contradicting_the_other_hypothesis_never_gives_au
     assert report(run).verdict == "UNVERIFIED"
     crop = run.path / "crops" / "ela.png"
     crop.parent.mkdir()
-    crop.write_bytes(b"\x89PNG error level")
+    crop.write_bytes(b"\x89PNG\r\n\x1a\n error level")
     add(run, kind="detector", family="error-level", strength=3.0, file="crops/ela.png",
         target=target, direction="contradicts", origin="subject")  # fmt: skip
     assert report(run).verdict != "AUTHENTIC"
@@ -571,7 +573,7 @@ def test_a2_a_weak_item_contradicting_h_manipulated_never_raises_to_authentic(
     assert report(run).verdict == "UNVERIFIED"
     crop = run.path / "crops" / "edge.png"
     crop.parent.mkdir()
-    crop.write_bytes(b"\x89PNG crop")
+    crop.write_bytes(b"\x89PNG\r\n\x1a\n crop")
     add(run, kind=kind, family=None, strength=3.0, file="crops/edge.png",
         target="H:manipulated", direction="contradicts")  # fmt: skip
     assert report(run).verdict != "AUTHENTIC"
@@ -745,7 +747,7 @@ def _crop(run: RunDir, name: str) -> str:
     """A plain file of the agent's own (a crop or a map), not an envelope."""
     path = run.path / "crops" / name
     path.parent.mkdir(exist_ok=True)
-    path.write_bytes(b"\x89PNG " + name.encode())
+    path.write_bytes(b"\x89PNG\r\n\x1a\n " + name.encode())
     return f"crops/{name}"
 
 
@@ -984,7 +986,7 @@ _A5_HELD: dict[str, tuple[dict[str, Any], ...]] = {
 
 
 @pytest.mark.parametrize("variant", sorted(_A5_HELD))
-@pytest.mark.parametrize("cited", [None, "observed", "computed"])
+@pytest.mark.parametrize("cited", [None, "inferred", "computed"])
 def test_a5_no_variant_of_the_failed_ai_copy_hides_its_statement(
     run: RunDir, tmp_path: Path, variant: str, cited: str | None
 ) -> None:
@@ -993,14 +995,14 @@ def test_a5_no_variant_of_the_failed_ai_copy_hides_its_statement(
     without a page basis, beside a credited, a flagged or no dated earliest copy, among other
     failed lookups) whose lookup failed and that carries an AI statement shows exactly
     `NEAR_LIMIT_HOLD` at `/result/earliest` (never `ORIGIN_TRACED` beside it); against a signed
-    capture the timeline gives `CONFLICT`, uncited or cited there by the agent's `observed`
+    capture the timeline gives `CONFLICT`, uncited or cited there by the agent's `inferred`
     note or, where the earliest copy exists, by a `computed` item."""
     record = rec(*_A5_HELD[variant])
     assert _earliest_gate_tags(tmp_path, record) == frozenset({C.NEAR_LIMIT_HOLD})
     signed_capture(run)
     write_timeline(run, record)
-    if cited == "observed":
-        add(run, kind="observed", family=None, strength=3.0, file=TIMELINE,
+    if cited == "inferred":
+        add(run, kind="inferred", family=None, strength=2.0, file=TIMELINE,
             pointer="/result/earliest", target="H:authentic")  # fmt: skip
     elif cited == "computed":
         if record["earliest"] is None:  # no copy to give an origin: refused, as for a tie

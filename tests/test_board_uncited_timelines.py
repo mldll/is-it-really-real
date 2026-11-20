@@ -47,7 +47,7 @@ from irr_common.cli import BadInputError
 from irr_common.envelope import UntrustedText
 from irr_common.rundir import RunDir
 
-from tests.conftest import record_fetched_text, write_test_output
+from tests.conftest import record_fetched_text, replace_test_output, write_test_output
 from tests.test_board_invariants import EXAMPLES, Scenario, recomputed_tags, scenarios
 from tests.test_board_timeline import AI, CREDIT, T10, T11, T12, cand, rec
 
@@ -371,7 +371,7 @@ def test_observed_and_inferred_items_on_a_plugin_copy_keep_their_behaviour(
     target as before: ADR-0021 section 7 binds `detector` items only."""
     copy = run.path / "aigen" / "plugin-input" / "s.png"
     copy.parent.mkdir(parents=True)
-    copy.write_bytes(b"\x89PNG copy")
+    copy.write_bytes(b"\x89PNG\r\n\x1a\n copy")
     item = add(run, kind=kind, family=None, strength=5.0, file="aigen/plugin-input/s.png",
                target=target, direction=direction)  # fmt: skip
     assert (item.origin, item.strength) == ("agent", 3.0 if kind == "observed" else 2.0)
@@ -555,7 +555,7 @@ def test_a_latest_record_that_is_not_a_traced_output_counts_too(run: RunDir, for
     assert found.integrity == "CONFLICT"
     assert uncited_note(C.ORIGIN_AI, "/result/earliest") in conflict_note(found)
     # Cited, the item has no tags (UNTRACED_ENVELOPE): the uncited reading still counts.
-    add(run, kind="observed", family=None, strength=2.0, file=TIMELINE,
+    add(run, kind="inferred", family=None, strength=2.0, file=TIMELINE,
         pointer="/result/earliest", target="C1", origin="agent")  # fmt: skip
     assert report(run).integrity == "CONFLICT"
 
@@ -721,7 +721,7 @@ def test_a_timeline_replaced_by_another_scripts_output_is_a_predicate_error(run:
     ledger line names another schema) no longer shows its copies: unknown, never none."""
     signed_capture(run)
     write_timeline(run, AI_RECORD)
-    write_test_output(run, TIMELINE, {"tags": []})  # irr.test/1 at the same path
+    replace_test_output(run, TIMELINE, {"tags": []})  # irr.test/1 at the same path
     result, _ = checked(run)
     assert [t.file for t in result.timeline_errors] == [TIMELINE]
     assert "replaced by an output of irr.test/1" in result.timeline_errors[0].reason
@@ -747,7 +747,7 @@ def test_a_contradiction_never_lifts_the_doubt_on_authentic(
     assert report(run).verdict == "UNVERIFIED"
     crop = run.path / "crops" / "c.png"
     crop.parent.mkdir(exist_ok=True)
-    crop.write_bytes(b"\x89PNG crop")
+    crop.write_bytes(b"\x89PNG\r\n\x1a\n crop")
     origin = "subject" if kind == "detector" else None
     add(run, kind=kind, family=family, strength=3.0, file="crops/c.png", target=hypothesis,
         direction="contradicts", origin=origin)  # fmt: skip

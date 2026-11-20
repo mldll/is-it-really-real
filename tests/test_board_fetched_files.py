@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from irr_common.board_check import check_board
 from irr_common.board_evidence import (
+    CitationRuleError,
     EvidenceSpec,
     MergeSourceError,
     OriginRuleError,
@@ -299,12 +300,14 @@ def test_fetch_items_listing_one_file_with_two_final_urls_are_malformed(run: Run
 def test_detector_items_citing_a_fetched_file_carry_its_origin_and_the_agents_carry_agent(
     run: RunDir,
 ) -> None:
-    """B-088 (ADR-0023 section 1.1): observed and inferred items carry agent, whatever they
-    cite; a detector item carries the fetched file's origin."""
+    """B-088 (ADR-0023 section 1.1): inferred items carry agent, whatever they cite (an
+    observed item cites a picture, ADR-0028 Q1); a detector item carries the fetched file's
+    origin."""
     rel = record_fetched_text(run, "https://example.org/p", PAGE)
-    assert add(run, file=rel, kind="observed", quote=None, strength=2.0).origin == "agent"
+    with pytest.raises(CitationRuleError, match="cites a picture"):
+        add(run, file=rel, kind="observed", quote=None, strength=2.0)
     assert add(run, file=rel, kind="inferred", quote=None, strength=2.0).origin == "agent"
-    refused(run, "ORIGIN_MISMATCH", file=rel, kind="observed", quote=None, strength=2.0,
+    refused(run, "ORIGIN_MISMATCH", file=rel, kind="inferred", quote=None, strength=2.0,
             origin="domain:example.org")  # fmt: skip
     # M5-05 (ADR-0025 amendment A1): a detector item targets a hypothesis, never a claim.
     refused(run, "ORIGIN_MISMATCH", file=rel, kind="detector", quote=None, strength=2.0,
@@ -333,7 +336,7 @@ def test_an_item_at_a_resolved_pointer_gets_the_derived_origin(run: RunDir, kind
     assert codes(run).get("ORIGIN_MISMATCH") is None
 
 
-@pytest.mark.parametrize("kind", ["observed", "inferred"])
+@pytest.mark.parametrize("kind", ["inferred"])  # an observed item cites a picture (Q1)
 @pytest.mark.parametrize("pointer", [None, "/result/candidates/0", "/params"])
 def test_the_agents_items_on_a_resolver_schema_carry_agent(
     run: RunDir, kind: str, pointer: str | None
@@ -431,7 +434,7 @@ def test_fetch_items_resolve_to_their_final_domain() -> None:
 def test_observed_and_inferred_items_carry_agent(run: RunDir) -> None:
     crop = run.path / "crops" / "c1.png"
     crop.parent.mkdir()
-    crop.write_bytes(b"\x89PNG fake crop")
+    crop.write_bytes(b"\x89PNG\r\n\x1a\n fake crop")
     for kind in ("observed", "inferred"):
         for origin in ("domain:example.org", "subject", "service:x", "account:x/someone"):
             message = refused(run, "ORIGIN_MISMATCH", kind=kind, file="crops/c1.png",
@@ -440,17 +443,18 @@ def test_observed_and_inferred_items_carry_agent(run: RunDir) -> None:
         assert add(run, kind=kind, file="crops/c1.png", quote=None, strength=2.0).origin == "agent"
 
 
-def test_observed_items_citing_a_subject_output_carry_agent(run: RunDir) -> None:
-    """B-088: the agent's own reading of a subject output is the agent's."""
+def test_inferred_items_citing_a_subject_output_carry_agent(run: RunDir) -> None:
+    """B-088: the agent's own reading of a subject output is the agent's (`inferred`: an
+    observed item cites a picture, ADR-0028 Q1)."""
     write_test_output(run, "intake/intake.json", {"note": QUOTE}, schema=SUBJECT_SCHEMA)
-    item = add(run, kind="observed", file="intake/intake.json", quote=None, strength=2.0)
+    item = add(run, kind="inferred", file="intake/intake.json", quote=None, strength=2.0)
     assert item.origin == "agent"
 
 
 def test_check_reports_an_observed_item_hand_edited_to_another_origin(run: RunDir) -> None:
     crop = run.path / "crops" / "c1.png"
     crop.parent.mkdir()
-    crop.write_bytes(b"\x89PNG fake crop")
+    crop.write_bytes(b"\x89PNG\r\n\x1a\n fake crop")
     add(run, kind="observed", file="crops/c1.png", quote=None, strength=2.0)
     board = load_board(run)
     edited = board.evidence[0].model_copy(update={"origin": "domain:example.org"})
@@ -761,14 +765,14 @@ def test_one_redirect_links_and_a_second_site_makes_the_requested_domain_a_hub(
 def test_an_older_boards_items_whose_derived_origin_changed_are_origin_mismatch(
     run: RunDir,
 ) -> None:
-    """AC11: a board written before M4-11 stored an observed item on a fetched page with the
+    """AC11: a board written before M4-11 stored an inferred item on a fetched page with the
     page's domain, and a read item on a Wayback copy with `domain:archive.org`; `check` reports
     both as `ORIGIN_MISMATCH` (the remedy is a new run)."""
     page = record_fetched_text(run, "https://a-site.com/p", PAGE)
     copy = record_fetched_text(
         run, "https://web.archive.org/web/2020/https://a-news.com/x", PAGE, rel="pages/w.txt"
     )
-    add(run, file=page, kind="observed", quote=None, strength=2.0)
+    add(run, file=page, kind="inferred", quote=None, strength=2.0)
     add(run, file=copy)
     board = load_board(run)
     old = [

@@ -190,21 +190,23 @@ def _route_rest(path: str) -> str | None:
     return None
 
 
-def _url_parts(url: str) -> tuple[list[str], list[str]]:
+def _url_parts(url: str) -> tuple[list[str], list[str], list[str]]:
     """The parts of `url` that can carry the requester's own words (ADR-0023 section 1.2,
     ADR-0025 section 3), percent-decoded, `+` read as a space in the query and fragment,
     invisible characters removed (as `fetch.py` removes them from a page's text, so one hidden
     inside a query word cannot hide the echo) and normalised as quotes are.
 
-    Returns (whole parts, values): the whole query string and fragment, and as values every
+    Returns (whole parts, values, names): the whole query string and fragment; as values every
     query value (split on `&` and `;`, and each `&` value whole), the fragment, every `;`
-    parameter of a path segment, and the rest of the path after a search-like route segment.
-    Other path segments are not read: news URLs repeat their headline as a slug (the stated gap
-    of ADR-0025 section 3)."""
+    parameter of a path segment, and the rest of the path after a search-like route segment;
+    and as names every query parameter name (split as values are; ADR-0028 Q8, B-200: a
+    request can carry its words in a name, `?the+photo+shows+the+flood=1`). Other path
+    segments are not read: news URLs repeat their headline as a slug (the stated gap of
+    ADR-0025 section 3)."""
     try:
         parts = urlsplit(url)
     except ValueError:
-        return [], []
+        return [], [], []
 
     def clean(text: str, *, plus: bool = True) -> str:
         decoded = unquote_plus(text) if plus else unquote(text)
@@ -224,13 +226,20 @@ def _url_parts(url: str) -> tuple[list[str], list[str]]:
         for chunk in parts.query.split("&")
         if ";" in chunk
     )
+    names = [
+        clean(pair.partition("=")[0])
+        for chunk in parts.query.split("&")
+        for pair in chunk.split(";")
+        if "=" in pair
+    ]
+    names.extend(clean(chunk.partition("=")[0]) for chunk in parts.query.split("&") if "=" in chunk)
     values.append(whole[1])
     for segment in parts.path.split("/"):
         values.extend(clean(param, plus=False) for param in segment.split(";")[1:])
     rest = _route_rest(parts.path)
     if rest is not None:
         values.append(clean(rest, plus=False))
-    return [w for w in whole if w], [v for v in values if v]
+    return [w for w in whole if w], [v for v in values if v], [n for n in names if n]
 
 
 def _word_runs(words: tuple[str, ...], length: int) -> set[tuple[str, ...]]:
@@ -246,7 +255,9 @@ def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
     part, as text or as consecutive words (`text_words`), or inside the whole query string or
     fragment; when it contains a part of at least 8 letters or digits, as text or as words (an
     echo quoted with the page's own words around it); or when it shares a run of 4 or more
-    consecutive words with the part. Comparing words makes `+`, `-`, `_` and a trailing `/`
+    consecutive words with the part. A query parameter name is read for the first and the last
+    of these only (inside it, or 4 shared words; ADR-0028 Q8), so a quote naming an ordinary
+    parameter (`utm_source`) is not refused. Comparing words makes `+`, `-`, `_` and a trailing `/`
     in a path no hiding place.
 
     Other path segments are not read: a headline slug that a genuine headline quote repeats is
@@ -258,9 +269,15 @@ def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
     words = text_words(quote)
     runs = _word_runs(words, ECHO_RUN_WORDS)
     for url in urls:
-        whole, values = _url_parts(url)
-        if any(needle in part for part in (*whole, *values)):
+        whole, values, names = _url_parts(url)
+        if any(needle in part for part in (*whole, *values, *names)):
             return True
+        for name in names:  # B-200: the quote inside a name, or 4 shared words; nothing more
+            name_words = text_words(name)
+            if words and _has_run(name_words, words):
+                return True
+            if runs and runs & _word_runs(name_words, ECHO_RUN_WORDS):
+                return True
         for value in values:
             value_words = text_words(value)
             if words and _has_run(value_words, words):

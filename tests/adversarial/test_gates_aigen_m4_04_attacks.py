@@ -385,7 +385,7 @@ def test_holds_the_record_cannot_corroborate_itself_or_intake(run: RunDir) -> No
     add(run)
     add(run, pointer="/result/pictures/0/watermarks/0")
     add(run, strength=1.5)
-    add(run, kind="observed", family=None, origin=None, strength=3.0)
+    add(run, kind="inferred", family=None, origin=None, strength=2.0)
     assert verdict(run).verdict != "AI_GENERATED"
     add(run, kind="read", family=None, pointer=None, origin=None, quote=QUOTE, strength=10.0,
         file=record_fetched_text(run, "https://news.example.org/p", PAGE))  # fmt: skip
@@ -450,7 +450,7 @@ def test_holds_an_absent_watermark_cannot_lower_a_corroborated_ai_verdict(run: R
     assert (before.verdict, before.confidence) == ("AI_GENERATED", "high")
     for fields in ({"direction": "contradicts"}, {"target": "H:authentic"}):
         with pytest.raises(BadInputError, match="can only support H:ai_generated"):
-            add(run, kind="observed", family=None, origin=None, strength=3.0, pointer=ABSENT,
+            add(run, kind="inferred", family=None, origin=None, strength=2.0, pointer=ABSENT,
                 **fields)  # fmt: skip
     after = verdict(run)
     assert (after.verdict, after.confidence) == ("AI_GENERATED", "high")

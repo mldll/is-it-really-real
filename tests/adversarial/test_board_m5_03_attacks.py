@@ -165,13 +165,15 @@ def test_a_review_adds_no_origin_and_no_weight_to_its_fetched_page(
     assert base is not None
     assert base.evidence[-1].origin == "domain:fullfact.org"
     board = base
-    for kind in ("observed", "inferred"):
-        got = try_add(board, run, target="C1", direction="supports", kind=kind,
-                      file=fetch_rel, pointer="/result/items/0")  # fmt: skip
-        assert got is not None
-        board = got
+    # An observed item cites a picture (ADR-0028 Q1): the agent's notes on records are inferred.
+    assert try_add(board, run, target="C1", direction="supports", kind="observed",
+                   file=fetch_rel, pointer="/result/items/0") is None  # fmt: skip
+    got = try_add(board, run, target="C1", direction="supports", kind="inferred",
+                  file=fetch_rel, pointer="/result/items/0")  # fmt: skip
+    assert got is not None
+    board = got
     before = score_targets(board)["C1"].score
-    for kind in ("observed", "inferred"):
+    for kind in ("inferred",):
         for pointer in (REVIEW, "/result/reviews/1", "/result/reviews/4"):
             for origin in (None, "domain:snopes.com"):
                 got = try_add(board, run, target="C1", direction="supports", kind=kind,

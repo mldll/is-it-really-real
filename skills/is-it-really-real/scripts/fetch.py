@@ -120,7 +120,7 @@ from irr_common.http import (
 from irr_common.jsonio import atomic_write_bytes, atomic_write_text
 from irr_common.media import MAX_IMAGE_PIXELS, sniff_media_type
 from irr_common.origin import domain_origin
-from irr_common.outputs import FETCH_SCHEMA, latest_records, recorded_output
+from irr_common.outputs import FETCH_SCHEMA, UNRECORDED_URL, latest_records, recorded_output
 from irr_common.revsearch_model import MAX_URL_CHARS, RevsearchResult
 from irr_common.robots import RobotsChecker
 from irr_common.rundir import RunDir
@@ -615,7 +615,7 @@ class Fetcher:
 
     def _item(self, request: Request, outcome: str, **fields: Any) -> FetchItem:
         values: dict[str, Any] = {
-            "requested_url": safe_url(record_url(request.url)) or "(URL too long)",
+            "requested_url": safe_url(record_url(request.url)) or UNRECORDED_URL,
             "final_url": None,
             "outcome": outcome,
             "status": None,
@@ -664,7 +664,7 @@ class Fetcher:
         common: dict[str, Any] = {
             "final_url": safe_url(response.url),
             # M5-06 (ADR-0025 section 3): every hop, redacted and encoded as the final URL is
-            "redirects": [safe_url(hop) or "(URL too long)" for hop in response.redirects],
+            "redirects": [safe_url(hop) or UNRECORDED_URL for hop in response.redirects],
             "status": response.status,
             "content_type": safe_header(response.headers.get("content-type")),
         }

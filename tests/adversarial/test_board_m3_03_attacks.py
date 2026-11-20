@@ -255,7 +255,7 @@ def test_candidate_origin_is_derived_from_its_fetched_page(env: Env) -> None:
     assert violations(env.run) == []
 
 
-@pytest.mark.parametrize("kind", ["computed", "observed", "detector"])
+@pytest.mark.parametrize("kind", ["computed", "inferred", "detector"])
 @pytest.mark.parametrize(
     "where",
     ["result", "field", "no_pointer", "subject", "out_of_range"],
@@ -275,8 +275,8 @@ def test_unresolved_pointers_are_refused_for_every_kind(env: Env, kind: str, whe
         "subject": "/result/subject",
         "out_of_range": "/result/candidates/99",
     }
-    family = {"computed": "match", "detector": "ela", "observed": None}[kind]
-    strength = {"computed": 20.0, "detector": 3.0, "observed": 3.0}[kind]
+    family = {"computed": "match", "detector": "ela", "inferred": None}[kind]
+    strength = {"computed": 20.0, "detector": 3.0, "inferred": 2.0}[kind]
     with pytest.raises((OriginRuleError, ComputedSourceError, DetectorRuleError)) as caught:
         add_evidence(load_board(env.run), env.run,
                      spec(kind=kind, family=family, strength=strength, file=env.record,
@@ -285,7 +285,7 @@ def test_unresolved_pointers_are_refused_for_every_kind(env: Env, kind: str, whe
         # M4-07: the schema declares no detector families, so the item is refused first.
         assert isinstance(caught.value, DetectorRuleError)
         assert caught.value.violation == "FAMILY_UNDECLARED", caught.value.message
-    elif kind == "observed":  # B-088: the agent's own item carries agent at any pointer
+    elif kind == "inferred":  # B-088: the agent's own item carries agent at any pointer
         assert isinstance(caught.value, OriginRuleError)
         assert caught.value.violation == "ORIGIN_MISMATCH", caught.value.message
     elif where != "out_of_range":
@@ -440,15 +440,15 @@ def test_a_copied_match_record_cannot_carry_a_merge(env: Env) -> None:
 
 def test_one_site_counts_once_in_the_match_group(env: Env) -> None:
     """Holds (section 5 grouping, I3): items on one candidate in two match records form one
-    group (`schema:irr.match/1`, one origin); an `observed` item on it is the agent's own
+    group (`schema:irr.match/1`, one origin); an `inferred` item on it is the agent's own
     (B-088), one more group of origin `agent`, never a second site."""
     second = run_match(env.run, env.fetch, out="match/again.json")
     add(env.run, file=env.record, pointer=env.at("a.jpg"), strength=8.0)
     add(env.run, file=second, pointer=pointer_of(env.run, second, "a.jpg"), strength=20.0)
-    add(env.run, kind="observed", family=None, strength=3.0, file=env.record,
+    add(env.run, kind="inferred", family=None, strength=2.0, file=env.record,
         pointer=env.at("a.jpg"))  # fmt: skip
     assert violations(env.run) == []
-    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(2.0))
     groups = score_targets(load_board(env.run))["C1"].groups
     assert sorted(g.origin for g in groups) == ["agent", "domain:site-a.com"]
 
@@ -466,8 +466,8 @@ def test_merged_sites_count_once(env: Env) -> None:
 def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> None:
     """Holds since ADR-0018 (B-097; section 5 grouping, B-065: one candidate cited through
     several schemas counts once): the candidate a.jpg is cited as `computed` on its match record
-    and as `observed` on the fetch item it came from (its image item, which now takes its page's
-    origin, or its page item). Since B-088 the observed item carries `agent`, so the site's
+    and as `inferred` on the fetch item it came from (its image item, which now takes its page's
+    origin, or its page item). Since B-088 the inferred item carries `agent`, so the site's
     origin still counts once (the candidate's), next to the agent's own group."""
     add(env.run, file=env.record, pointer=env.at("a.jpg"), strength=20.0)
     items = json.loads((env.run.path / env.fetch).read_text(encoding="utf-8"))["result"]["items"]
@@ -476,10 +476,10 @@ def test_one_candidate_counts_in_one_group_only(env: Env, fetch_item: str) -> No
         for i, it in enumerate(items)
         if it["candidate"] and it["candidate"]["id"] == "K1" and it["kind"] == fetch_item
     )
-    add(env.run, kind="observed", family=None, strength=3.0, file=env.fetch,
+    add(env.run, kind="inferred", family=None, strength=2.0, file=env.fetch,
         pointer=f"/result/items/{index}")  # fmt: skip
     assert violations(env.run) == []
-    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(3.0))
+    assert score(env.run) == pytest.approx(math.log(20.0) + math.log(2.0))
     groups = score_targets(load_board(env.run))["C1"].groups
     assert sorted(g.origin for g in groups) == ["agent", "domain:site-a.com"]
 

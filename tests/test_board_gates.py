@@ -103,7 +103,7 @@ def run(tmp_path: Path) -> RunDir:
         record_test_file(run, rel, text.encode())
     record_fetched_text(run, "https://example.com/a", rel="pages/abc.txt")
     (path / "crops").mkdir()
-    (path / "crops" / "c1.png").write_bytes(b"\x89PNG fake crop")
+    (path / "crops" / "c1.png").write_bytes(b"\x89PNG\r\n\x1a\n fake crop")
     return run
 
 
@@ -163,7 +163,7 @@ def test_registered_predicate_tags_evidence_citing_its_schema(run: RunDir) -> No
     [
         {"file": "pages/abc.txt", "kind": "read", "quote": QUOTE, "family": None, "origin": None},
         {"file": "crops/c1.png", "kind": "observed", "family": None, "strength": 2.0, **AGENT},
-        {"file": "match/plain.json", "kind": "observed", "family": None, "strength": 2.0, **AGENT},
+        {"file": "match/plain.json", "kind": "inferred", "family": None, "strength": 2.0, **AGENT},
         {"file": "match/other-schema.json"},
     ],
     ids=["txt", "png", "json-not-envelope", "unregistered-schema"],
@@ -181,7 +181,7 @@ def test_no_tags_from_non_envelopes_or_unregistered_schemas(
 def test_envelope_of_another_run_yields_no_tags_and_a_warning(run: RunDir) -> None:
     register_gate(TEST_SCHEMA, near_dup)
     item, notes = add(
-        run, file="match/other-run.json", kind="observed", family=None, strength=2.0, **AGENT
+        run, file="match/other-run.json", kind="inferred", family=None, strength=2.0, **AGENT
     )
     assert item.gate_tags == []
     assert notes == ["E1: match/other-run.json is the output of another run; no gate tags"]
@@ -238,13 +238,14 @@ def test_recomputation_on_an_unreadable_file_or_pointer_yields_a_warning(
 
 
 def test_recomputation_never_reads_non_json_files(run: RunDir) -> None:
-    """A large video or image is cited by observed evidence: no tags, and no warning either."""
+    """A large video is cited by inferred evidence (an observed item cites a picture,
+    ADR-0028 Q1): no tags, and no warning either."""
     register_gate(TEST_SCHEMA, near_dup)
     big = run.path / "crops" / "big.mp4"
     with big.open("wb") as handle:
         handle.truncate(MAX_TEXT_BYTES + 1)
     item, notes = add(
-        run, file="crops/big.mp4", kind="observed", family=None, strength=2.0, **AGENT
+        run, file="crops/big.mp4", kind="inferred", family=None, strength=2.0, **AGENT
     )
     assert (item.gate_tags, notes) == ([], [])
     assert evaluate_gates(item, run, load_board(run)) == GateEvaluation(frozenset())

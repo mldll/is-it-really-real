@@ -42,6 +42,7 @@ __all__ = [
     "LEDGER_DIR",
     "LEDGER_PATH",
     "MAX_LEDGER_BYTES",
+    "UNRECORDED_URL",
     "FetchedFileRef",
     "OutputRecord",
     "append_record",
@@ -284,6 +285,12 @@ def traces_to_subject(
     except ValidationError:
         return False
     return visit(start, 1)
+
+
+# What `fetch.py` records for a requested URL or redirect hop longer than MAX_URL_CHARS: no part
+# of it can be compared, so a `read` quote of that fetch is refused (READ_URL_UNRECORDED,
+# ADR-0028 Q7, B-199).
+UNRECORDED_URL = "(URL too long)"
 
 
 class FetchedFileRef(BaseModel):
