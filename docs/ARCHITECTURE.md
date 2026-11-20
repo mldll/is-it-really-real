@@ -88,7 +88,7 @@ irr-runs/<run-id>/
   aigen/                     # aigen-<sha8>.json (irr.aigen/1, M4-04), detectors-<sha8>.json (irr.detectors/1, only with --detector, M4-05), plugin-input/ (side files of detector plugins: <picture sha8>.png metadata-free copies the plugins read, manifest-<sha8>.json copies of the manifests) (M4-05)
   context/                   # weather-<sha8>.json (irr.weather/1, M5-01), sun-<sha8>.json (irr.context/1, M5-02); ADR-0026
   factcheck/                 # factcheck-<sha8>.json (irr.factcheck/1: search links or Fact Check Tools results, discovery only; <sha8> of the request, which never holds the key; M5-03)
-  crops/                     # crop-<sha8>.json (irr.crop/1), <source sha8>-<x>-<y>-<w>-<h>[-z<N>].png (M6-07, planned)
+  crops/                     # crop-<sha8>.json (irr.crop/1; <sha8> of the PNG's file name), <source sha8>-<x>-<y>-<w>-<h>[-z<N>].png (metadata-free crops, side files; M6-07)
   report/                    # verdict.json (board.py verdict), report.json (irr.report/1) and report.md (report.py), evidence.json (irr.evidence/1) and evidence.jpg (evidence.py); board outputs, never cited (M6-02, M6-03, planned)
 ```
 
@@ -121,12 +121,13 @@ irr-runs/<run-id>/
 - Side files are not outputs: the upload copy (`search/upload/`), imported result lists
   (`search/imported/`), saved result pages and screenshots (`search/browser/`), fetched bodies
   and visible text (`pages/`), thumbnails, keyframe PNGs, difference masks, forensic maps and
-  detector plugin copies and manifests (`aigen/plugin-input/`) are named in the
+  detector plugin copies and manifests (`aigen/plugin-input/`) and crops (`crops/*.png`) are named in the
   envelope that wrote them (with their sha256 where its schema records one), not in the output
   ledger. Each script refuses an `--out` into its own side-file folders: `revsearch.py` and
   `browsersearch.py` the three `search/` folders, `match.py` `match/diffs/`, `forensics.py`
   `forensics/maps/`, `aigen.py` `aigen/plugin-input/`, `intake.py`
-  `intake/thumbs/` and `intake/keyframes/` (not yet a `RunDir.output_path` rule, B-154).
+  `intake/thumbs/` and `intake/keyframes/`, `crop.py` `crops/*.png` and its source picture (not
+  yet a `RunDir.output_path` rule, B-154).
 - The HTTP cache lives in `.irr-cache/` (shared across runs, safe to delete). Cache entries and
   recorded fixtures (`IRR_HTTP_FIXTURES`, read offline) are trusted like live answers: an online
   cache hit records `wayback: cdx`, a replay `offline`, and no gate reads that field, so both
@@ -236,7 +237,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `aigen.py` | Open generator watermarks (`dwtDct` payloads of SD v1, SDXL, FLUX; tag `WATERMARK_AI`) and optional local detector plugins the person installs (`detector`, capped, for `H:ai_generated` only); metadata and C2PA AI declarations stay in `intake.py` (`irr.aigen/1`; plugin results in `irr.detectors/1`, ADR-0021) | no (plugins are local, ADR-0021 section 7) | M4 | done (watermarks M4-04, plugins M4-05; limits measured in M4-06, `docs/VALIDATION.md`) |
 | `context.py` | `weather`: Open-Meteo reanalysis for a place claim's coordinates (sent rounded to 0.1 degrees) during a time claim's interval and the 72 hours before it, hourly values and a summary (`irr.weather/1`; information; `detector` evidence of family `weather` that only contradicts the check's time or place claim, never a gate); `sun`: the sun's geometric elevation over every minute of the claimed interval (at most 7 days) and every point of the place circle, the agent's observations of a crop (closed vocabulary) and, for `direct-sunlight` and `night-sky`, whether the sun rules the observation out (`irr.context/1`, `context/sun-<sha8>.json`; `computed` evidence of family `sun` that only contradicts the check's time or place claim at a rule that gives `CONTEXT_CONTRA`, recomputed by the board, M5-04, ADR-0026) | `weather` only (rounded place and dates, no key, no media); `sun` is a local computation | M5 | `weather` done (M5-01); `sun` done (M5-02) |
 | `factcheck.py` | `links`: the Fact Check Explorer link and one `site:` search link per listed fact-checker of `data/factcheck-sites.json` for a query (default: the first 12 words of the claimed context), no key, no network; `api`: Google Fact Check Tools results with `IRR_FACTCHECK_API_KEY` (header only; the value `proxy` sends no key header), by text or by the image URL of a `NEAR_DUP`-class, not-near-limit row of a recorded match output whose picture a search engine found, or the fetched page of an engine's or an index's result lists (any other URL, an imported candidate's included: exit 4); an `--out` over `board.json` or another script's recorded output is exit 4. `irr.factcheck/1` is discovery only: no gate tag, not quotable, never `computed`; `fetch.py --candidates` fetches the review pages and reads their ClaimReview markup, `match.py` compares their pictures and copies the page's reviews into the rows (`FACTCHECK_MATCH`, M5-04, ADR-0026) | `api` only (text and public URLs, never the subject) | M5 | done (M5-03) |
-| `crop.py` | Crops and zooms of a picture in the run for `observed` items, `context.py sun --crop` and the evidence image (`irr.crop/1` in `crops/`, ADR-0027 section 5) | no | M6 | planned (M6-07) |
+| `crop.py` | Cuts a box (in the oriented pixels a person sees) out of a picture of the run (`input/`, `intake/keyframes/`, `pages/images/`, an earlier crop; `search/browser/` refused, B-115), optionally zoomed 2-8 times nearest-neighbour (sides at most 4096 px), into a metadata-free RGB PNG for `observed` items, `context.py sun --crop` and the evidence image; a crop shows where the agent looked, not what is there (`irr.crop/1` in `crops/`, ADR-0027 section 5) | no | M6 | done (M6-07) |
 | `report.py` | Render `report/report.json` (`irr.report/1`) and `report.md` from a current `report/verdict.json` (refused when stale), the board and the cited files: fixed templates, untrusted text marked and escaped, searches run, earliest copies, credits (ADR-0027 section 3) | no | M6 | planned (M6-02) |
 | `evidence.py` | Evidence image `report/evidence.jpg` with its record `report/evidence.json` (`irr.evidence/1`): subject and earliest copy, edit mask, timeline, forensic regions, crops, only what the board cites (ADR-0027 section 4) | no | M6 | planned (M6-03) |
 

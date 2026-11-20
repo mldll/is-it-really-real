@@ -1,6 +1,6 @@
 # M6-07: `crop.py` (crops and zooms of pictures in the run)
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M6-00
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` section 5;
@@ -64,6 +64,28 @@ M6-03); crops of fetched pages' screenshots (`search/browser/*.png`: refused, th
 of another script and hold page text, B-115).
 
 ## Decisions
+
+- **Source folders are an allowlist.** `--from` must lie under `input/`, `intake/keyframes/`,
+  `pages/images/` or `crops/` (case-insensitive), the folders the interface names; anything
+  else in the run (forensic maps, masks, thumbnails, `.irr/`, `board.json`) is exit 2.
+  `search/browser/` gets its own message (B-115).
+- **"A link" means a symlink or junction** on the path as given, inside the run: exit 2 (a link
+  leading outside the run is exit 4 through `RunDir.resolve_inside`). The record names the
+  resolved run-relative path.
+- **Record name:** `<sha8>` in `crops/crop-<sha8>.json` is the sha256 of the PNG's file name
+  (UTF-8), so one source, box and zoom always give one record path.
+- **`zoom` is `null` without `--zoom`**, matching the file name's optional `-z<N>`.
+  `CropResult` also refuses a box outside the source and a crop whose size is not the box's
+  times the zoom.
+- **PNG bytes** come from `media.png_without_metadata` (compress level 6, only IHDR, IDAT and
+  IEND chunks; transparent pixels composited on white), the copy detector plugins already read.
+- **Nothing is written on a refusal:** the `write_output` checks (ledger, `check_replace`,
+  `check_rerun`) run before the PNG is written, and `--out` may also not name the source
+  picture (a JSON written over a keyframe or fetched picture would replace it).
+- **The orientation fixture is made in the test** (a lossless PNG with EXIF orientation 6), so
+  `make_fixtures.py` and `docs/TESTING.md` are unchanged.
+- **Box syntax:** four plain decimal integers of at most 9 digits each (`+1`, `1_0`, `-1` and
+  decimals refused), so Python's lenient `int()` forms do not pass.
 
 ## Outcome
 
