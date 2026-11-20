@@ -20,10 +20,11 @@ then `GATES_CHANGED`):
 - at `/result/candidates/<i>`: `NEAR_DUP` for a near-duplicate class; `EARLIER_COPY` for such a
   candidate whose `archived_at` is before the target time claim's `start` minus 24 hours (only
   a time claim with a value: any other target gets none, B-043); `LOCAL_EDIT` for an `edited`
-  candidate with an `archived_at` and no `page_image_index` (a page picture is often a stamped
-  social card, B-139) when no near-duplicate candidate of the record was archived at the same
-  time or earlier (a same-second tie has no order, B-138 c) and none is `unavailable` (a failed
-  lookup is not "no capture"; ADR-0018, B-102);
+  candidate with an `archived_at`, no `page_image_index` and no `named_by` (a page picture, or a
+  picture a review page's ClaimReview names, is often a stamped social card or a fact-checker's
+  stamped copy, B-139, B-224) when no near-duplicate candidate of the record was archived at
+  the same time or earlier (a same-second tie has no order, B-138 c) and none is `unavailable`
+  (a failed lookup is not "no capture"; ADR-0018, B-102);
 - at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
   `ORIGIN_TRACED` when it has attributions, a fetched page with `page_origin_basis` `engine`
   or `listed` (never from a page-less copy, one whose page may not stand for it, or one that
@@ -130,6 +131,7 @@ def _candidate_tags(
             tags.add(GateTag.EARLIER_COPY)
     elif (
         candidate.page_image_index is None  # B-139: a page picture gives no LOCAL_EDIT
+        and candidate.named_by is None  # B-224: nor does a picture a review's markup names
         and _shows_later_edit(result, candidate)
         and not any(_copy_like(c) and c.archive_status == "unavailable" for c in result.candidates)
     ):
@@ -265,13 +267,18 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
 
 def _edit_order_unknown(result: FirstseenResult, candidate: TimelineCandidate) -> bool:
     """ADR-0028 Q6 (B-196): an `edited` row that would give `LOCAL_EDIT` were its order known:
-    not a page picture (B-139), no near-duplicate copy dated strictly before it, and its order
-    unknown because its own archive lookup failed, a copy was archived in the same second
+    not a page picture (B-139) nor a picture a review's markup names (B-224), no
+    near-duplicate copy dated strictly before it, and its order unknown because its own archive
+    lookup failed, a copy was archived in the same second
     (B-138 c), or a copy's lookup failed (B-102). It shows `NEAR_LIMIT_HOLD`, read on the edit
     side of the conflict check, as an AI copy of unknown order does (amendments A3 and A5): an
     archive outage never turns `CONFLICT` into `AUTHENTIC`. An edited row whose lookup found no
     capture (`none`) has a known answer and holds nothing."""
-    if candidate.cls != "edited" or candidate.page_image_index is not None:
+    if (
+        candidate.cls != "edited"
+        or candidate.page_image_index is not None
+        or candidate.named_by is not None
+    ):
         return False
     if candidate.archive_status == "unavailable":
         return True

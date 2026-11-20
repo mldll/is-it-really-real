@@ -308,6 +308,33 @@ Decided by the maintainer on 2026-11-20; M6-06 implements every item, and every 
   whose rating is read (a picture named by one review never takes another review's rating on the
   same page).
 
+### Implementation decisions (M6-06 review, approved by the maintainer on 2026-11-20)
+
+Reviewed with the use case, the logic, the options and the result before and after each; every
+recommendation was approved:
+
+- **Q13 budget.** The pictures a page's ClaimReview names take at most `K - 1` of the page's
+  `K` pictures, at the end of its queue; its own pictures stop at `K` minus their number
+  (`K = 1` keeps the own picture). "After every own picture" never reached the named picture on
+  the real Aos Fatos page (13 own pictures).
+- **Q3 (b) 3.** A `C2PA_AI_EDIT` of any subject file withholds `AUTHENTIC` whether an item cites
+  it (of any kind, target, direction or strength) or not.
+- **Q3 (b) 1.** A subject file that no latest intake output measures is a predicate error; in
+  M6-06 only when the run holds an intake output, without that condition from M6-09.
+- **Re-runs.** `RunDir.write_output` refuses an output that replaces a recorded output of its own
+  schema while dropping a subject file the replaced one listed (a narrower `intake.py` or
+  `aigen.py` run is no re-run; it is written to another `--out`).
+- **Q8.** Parameter names are read as values with every rule; cost: a quote holding a parameter
+  name of 8 letters or more as words is refused.
+- **B-224, option (a).** A picture only a review page's ClaimReview names (`named_by:
+  claim_review`) is a page picture for B-139: it gives no `LOCAL_EDIT` and no `NEAR_LIMIT_HOLD`
+  of Q6 (`firstseen.py` copies the marker).
+- **Stated gaps accepted:** a byte copy of a forensic map outside `forensics/maps/` escapes the
+  map rule; a copy of `report/evidence.jpg` elsewhere, or a text with an image signature, passes
+  as a picture for an observation; the first bytes of a large picture are read apart from its
+  hash. `report/` outputs are protected in M6-02 (B-225). A run started before M6-06 that cites
+  records as `observed` items fails `check` (the remedy is a new run).
+
 ## Consequences
 
 With the decisions: four strict xfails become passing tests (B-067, B-068, B-196, B-199), Q8 adds

@@ -448,22 +448,20 @@ def test_records_written_before_the_flag_read_as_unflagged(run: RunDir) -> None:
     assert tags_at(run, rec, "/result/candidates/0") == {C.NEAR_DUP, C.EARLIER_COPY}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] B-224 (M6-06 review, ADR-0028 Q13): `fetch.py` now fetches the pictures a "
-    "review page's ClaimReview markup names (`named_by: claim_review`, `page_image_index` "
-    "null); `firstseen.py` does not copy the marker, so B-139's page-picture exception (a "
-    "page picture, often a stamped social card, never gives LOCAL_EDIT) does not cover a "
-    "stamped review picture, which can then give LOCAL_EDIT (MANIPULATED, or CONFLICT with a "
-    "signed capture). Decide whether a named picture is a page picture for B-139; stated gap "
-    "in EVIDENCE-RULES section 7 (LOCAL_EDIT)",
-)
+# Decided by the maintainer on 2026-11-20 (B-224, option (a); was a strict [ARCH] xfail).
 def test_a_picture_only_a_claimreview_names_gives_no_local_edit(run: RunDir) -> None:
     """A timeline row of a named picture, archived before every copy: no LOCAL_EDIT, as for a
-    page picture (B-139)."""
+    page picture (B-139), and no NEAR_LIMIT_HOLD when its order is unknown (ADR-0028 Q6)."""
     rec = record(candidate("M1", "edited", "2014-01-01T00:00:00Z", named_by="claim_review"),
                  candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
     found = evaluate(run, SCHEMA, rec, pointer="/result/candidates/0", target="H:manipulated",
                      family="firstseen")  # fmt: skip
     assert found.warnings == ()
     assert GateTag.LOCAL_EDIT not in found.tags
+    failed = record(candidate("M1", "edited", None, archive_status="unavailable",
+                              named_by="claim_review"),
+                    candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
+    assert tags_at(run, failed, "/result/candidates/0", "H:manipulated") == frozenset()
+    plain = record(candidate("M1", "edited", "2014-01-01T00:00:00Z"),
+                   candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
+    assert GateTag.LOCAL_EDIT in tags_at(run, plain, "/result/candidates/0", "H:manipulated")

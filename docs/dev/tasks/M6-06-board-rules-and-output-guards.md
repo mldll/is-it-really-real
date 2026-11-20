@@ -191,21 +191,25 @@ The deferred items of ADR-0028 (M6-05); `SKILL.md` wording (M6-01); B-154 (folde
   `page_image_index` null (it is no position of `image_urls`); `fetch.py` applies the size floor
   to it, `match.py` counts it as a page picture, and the row carries `named_by` and
   `claim_review_index`. `firstseen.py` does not copy them, so B-139's page-picture exception to
-  `LOCAL_EDIT` does not cover a named picture: a stated gap in EVIDENCE-RULES section 7 with a
-  strict xfail and backlog B-222.
+  `LOCAL_EDIT` did not cover a named picture: approved by the maintainer as B-224 option (a),
+  `firstseen.py` copies `named_by` and `LOCAL_EDIT` and the Q6 hold exclude it.
 - **B-221:** the review URLs are those M5-07 opened (archived runbook
   `git show dfc0cee:docs/dev/validation/M5-07-validate-context-and-factchecks.md`, section 2.1
   results); `data/factcheckers.json` is unchanged (its domains do not depend on the URL).
 
 ## Outcome
 
+The maintainer reviewed every deviation and open question on 2026-11-20 and approved the
+recommendations (ADR-0028 "Implementation decisions"): B-224 (a) is implemented here, the
+strict intake rule is task M6-09, the `report/` guard backlog B-225.
+
 Implemented every question of ADR-0028 except Q10 (M6-01, M6-02) and B-221; the four strict
 xfails of B-067, B-068, B-196 and B-199 pass as normal tests. Full `verify.sh` green.
 
 - `reviewer`: changes required; fixed: named review pictures kept inside the `K` pictures of
   ADR-0020 (at most `K - 1`, after the own pictures), `fetch.py --help` and docstring say what
-  a named picture does not mean, the `LOCAL_EDIT` gap of named pictures stated (B-224, strict
-  xfail), the run-directory layout of masks, `evidence add --help` lists the new refusals, the
+  a named picture does not mean, the `LOCAL_EDIT` gap of named pictures closed (B-224 (a),
+  decided by the maintainer), the run-directory layout of masks, `evidence add --help` lists the new refusals, the
   `OBSERVED_NOT_PICTURE` hint no longer names `crop.py`, guard 5 tested on its own. Not done
   (follow-ups or PR notes): per-call limits untested for named pictures; `report/verdict.json`
   outside the output guard; the `C2PA_AI_EDIT` hold covers cited items too (beyond "uncited");
@@ -223,10 +227,7 @@ xfails of B-067, B-068, B-196 and B-199 pass as normal tests. Full `verify.sh` g
 
 ## Follow-ups
 
-- Q13: a picture only a ClaimReview names is not a page picture for B-139 (it can give
-  `LOCAL_EDIT`): moved to the backlog as B-224 (strict xfail, stated gap in EVIDENCE-RULES
-  section 7). - by: M6-05
-- `RunDir.check_replace` could protect `report/verdict.json` too (board outputs are not in the
-  ledger; `board.py verdict` refuses only `board.json` and the files it is derived from). - by: any
+- `RunDir.check_replace` does not protect `report/` outputs: backlog B-225 (by M6-02).
+- Intake on every board, without the M6-06 condition: new task M6-09.
 - A test that named pictures respect the per-call limits (200 requests, 200 MiB): the loop
   enforces them as for own pictures, untested for named ones. - by: any

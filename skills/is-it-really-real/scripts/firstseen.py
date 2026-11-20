@@ -273,6 +273,7 @@ def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
         mirrored=c.alignment.mirrored if c.alignment is not None else False,
         page_image_index=c.page_image_index,
         near_threshold=c.near_threshold,
+        named_by=c.named_by,  # B-224: a picture only a ClaimReview names is a page picture
     )
 
 

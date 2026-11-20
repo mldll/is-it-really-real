@@ -136,7 +136,8 @@ Playwright.
   (`fetch.py`, ADR-0023 amendment 1) or it drops a subject file (`input/...`) that the
   replaced output listed among its inputs (`RunDir.check_rerun`, M6-06: a narrower run is
   written to another `--out`). The board's outputs under `report/` are not in the ledger and
-  not covered (a stated gap; `board.py verdict` re-derives the verdict it writes). Side files outside the ledger (page texts, masks, crops)
+  not covered (a stated gap, B-225 for M6-02; `board.py verdict` re-derives the verdict it
+  writes). Side files outside the ledger (page texts, masks, crops)
   are not covered: replacing one changes its hash, which `board.py check` reports for any item
   citing it. `tests/test_output_guard.py` runs every script against the rule.
 - `browsersearch.py` only: the engines' own scripts run inside the browser it drives. The
