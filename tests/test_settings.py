@@ -843,3 +843,9 @@ def test_every_python_subprocess_of_the_tests_sets_its_working_directory() -> No
         if runs_python_without_isolation(call) and not any(k.arg == "cwd" for k in call.keywords)
     ]
     assert missing == []
+
+
+def test_a_link_that_leads_nowhere_is_exit_2(ctx: user_settings.SettingsContext) -> None:
+    (ctx.cwd / "irr.toml").symlink_to(ctx.cwd / "missing.toml")
+    with pytest.raises(user_settings.SettingsError, match="leads nowhere"):
+        user_settings.resolve_settings("media", {}, ctx)

@@ -384,7 +384,7 @@ SETTING_SOURCE_MAX = 1000
 # run, env:<NAME>, project:<path>, user:<path>, default, or the mark of a board from before.
 SETTING_SOURCE_RE = (
     r"^(?:run|default|default \(board written before settings\)|env:[A-Z][A-Z0-9_]*"
-    r"|(?:project|user):[^\x00-\x1f\x7f]+)$"
+    r"|project:irr\.toml|user:[^\x00-\x1f\x7f]+)$"
 )
 
 
@@ -436,13 +436,17 @@ class Board(BaseModel):
         for name, item in recorded.items():
             setting = user_settings.SETTINGS_BY_NAME.get(name)
             if setting is None:
-                raise ValueError(f"unknown setting {name}")
+                raise ValueError(f"unknown setting {user_settings.shown_key(name)}")
             if item.value not in setting.allowed:
                 raise ValueError(
                     f"setting {name} = {item.value!r} is not one of {', '.join(setting.allowed)}"
                 )
             if item.source.startswith("env:") and item.source != f"env:{setting.env}":
                 raise ValueError(f"setting {name}: source {item.source} is not {setting.env}")
+            if item.source.startswith("default") and item.value != setting.default:
+                raise ValueError(
+                    f"setting {name}: a default source with a value other than the default"
+                )
         # A setting added after the board was written: its default, marked so.
         return {**pre_settings_defaults(), **recorded}
 

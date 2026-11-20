@@ -112,6 +112,12 @@ choice).
 - **Robustness** (review): a file nested too deeply (`tomllib`'s `RecursionError`) is exit 2,
   the secret-key walk is iterative and covers arrays of tables, and key names from a file are
   stripped of control and format characters and bounded in messages.
+- **Evidence audit** (`tests/adversarial/test_m6_08_settings_attacks.py`): no setting changed a
+  check, rank or verdict. Fixed: an integer over Python's digit limit is exit 2 (also when
+  shown), the line of an error is found by a linear scan instead of a backtracking pattern, an
+  unknown setting name in `board.json` is cleaned and bounded in the error, a `default` source
+  must carry the default value, a project source is exactly `project:irr.toml`, and a settings
+  file that is a link leading nowhere is exit 2 instead of "not found".
 - **Board model**: `Board.settings: dict[str, RecordedSetting]` with a default factory giving the
   marked defaults, so a board from before (and a setting added later) loads; the validator
   refuses unknown names, values outside the allowed set, a source of another form, and an

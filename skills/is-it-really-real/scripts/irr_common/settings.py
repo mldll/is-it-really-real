@@ -193,6 +193,8 @@ def read_settings_file(path: Path, shown: str) -> tuple[dict[str, object], str] 
     """
     try:
         if not path.exists():
+            if path.is_symlink():
+                raise SettingsError(f"settings file {shown}: a link that leads nowhere")
             return None
         if not path.is_file():
             raise SettingsError(f"settings file {shown}: not a regular file")
@@ -217,22 +219,40 @@ def read_settings_file(path: Path, shown: str) -> tuple[dict[str, object], str] 
             f"settings file {shown}: not valid TOML: {err}",
             hint='write tables and keys as in `[media]` then `report = "agent"`',
         ) from err
+    except ValueError as err:  # an integer over Python's digit limit (int_max_str_digits)
+        raise SettingsError(f"settings file {shown}: a value is too large") from err
 
 
-def _line_of(text_lines: list[str], pattern: str) -> str:
-    regex = re.compile(pattern)
+def _key_parts(text: str) -> list[str]:
+    """A TOML key as written (`a."b".c`), split at dots and unquoted; a best-effort reading for
+    naming a line, linear in the length of `text` (no regular expression backtracking)."""
+    return [part.strip().strip("\"'").strip() for part in text.split(".")]
+
+
+def _line_of_key(text_lines: list[str], key: str) -> str:
+    """`, line N` for the first line assigning `key` (as the last part of its key), else ""."""
     for number, line in enumerate(text_lines, start=1):
-        if regex.search(line):
+        head, sep, _ = line.partition("=")
+        if sep and not head.lstrip().startswith(("[", "#")) and _key_parts(head)[-1:] == [key]:
             return f", line {number}"
     return ""
 
 
-def _key_pattern(key: str) -> str:
-    return rf"^\s*(?:[^=\[]*\.)?\s*[\"']?{re.escape(key)}[\"']?\s*="
-
-
-def _table_pattern(key: str) -> str:
-    return rf"^\s*\[\s*[\"']?{re.escape(key)}[\"']?\s*\]|{_key_pattern(key)}"
+def _line_of_table(text_lines: list[str], key: str) -> str:
+    """`, line N` for the first line opening table `key` (`[key]`, `[key.x]`, `[[key.x]]`) or
+    assigning a top-level key starting with `key`, else ""."""
+    for number, line in enumerate(text_lines, start=1):
+        stripped = line.strip()
+        if stripped.startswith("["):
+            name = stripped.strip("[").partition("]")[0]
+        else:
+            head, sep, _ = stripped.partition("=")
+            if not sep or stripped.startswith("#"):
+                continue
+            name = head
+        if _key_parts(name)[:1] == [key]:
+            return f", line {number}"
+    return ""
 
 
 def _secret_keys(doc: dict[str, object]) -> list[str]:
@@ -254,14 +274,17 @@ def _secret_keys(doc: dict[str, object]) -> list[str]:
     return sorted(found)
 
 
-def _shown_key(key: str) -> str:
+def shown_key(key: str) -> str:
     """A key from the file as messages show it: no control or format characters, bounded."""
     text = "".join(ch for ch in key if unicodedata.category(ch)[0] != "C")
     return text if len(text) <= _VALUE_SHOWN_MAX else text[: _VALUE_SHOWN_MAX - 3] + "..."
 
 
 def _shown_value(value: object) -> str:
-    text = repr(value)
+    try:
+        text = repr(value)
+    except ValueError:  # an integer over Python's digit limit
+        return "(a number too long to show)"
     return text if len(text) <= _VALUE_SHOWN_MAX else text[: _VALUE_SHOWN_MAX - 3] + "..."
 
 
@@ -278,19 +301,19 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
     if secrets:
         key = secrets[0]
         raise SettingsError(
-            f"settings file {shown}{_line_of(lines, _key_pattern(key.rsplit('.', 1)[-1]))}: "
-            f"key {_shown_key(key)} looks like a secret",
+            f"settings file {shown}{_line_of_key(lines, key.rsplit('.', 1)[-1])}: "
+            f"key {shown_key(key)} looks like a secret",
             hint=SECRET_HINT,
         )
     tables = ", ".join(f"[{t}]" for t in TABLES)
     values: dict[str, str] = {}
     for key in sorted(doc):
         node = doc[key]
-        where = f"settings file {shown}{_line_of(lines, _table_pattern(key))}"
+        where = f"settings file {shown}{_line_of_table(lines, key)}"
         if key not in TABLES:
             kind = "table" if isinstance(node, dict) else "key"
             raise SettingsError(
-                f"{where}: unknown {kind} {_shown_key(key)}; allowed tables: {tables}",
+                f"{where}: unknown {kind} {shown_key(key)}; allowed tables: {tables}",
                 hint='settings go in a table, for example `[media]` then `report = "agent"`',
             )
         if not isinstance(node, dict):
@@ -300,11 +323,11 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
         known = [s.name for s in SETTINGS if key in s.tables]
         for name in sorted(node):
             value = node[name]
-            at = f"settings file {shown}{_line_of(lines, _key_pattern(name))}"
+            at = f"settings file {shown}{_line_of_key(lines, name)}"
             setting = SETTINGS_BY_NAME.get(name)
             if setting is None or key not in setting.tables:
                 raise SettingsError(
-                    f"{at}: unknown key {key}.{_shown_key(name)}; allowed keys in [{key}]: "
+                    f"{at}: unknown key {key}.{shown_key(name)}; allowed keys in [{key}]: "
                     f"{', '.join(known) or '(none)'}"
                 )
             if not isinstance(value, str) or value not in setting.allowed:
