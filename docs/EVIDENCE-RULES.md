@@ -100,7 +100,11 @@ observation of a video cites a keyframe or a crop of one. `inferred` items may c
 (an inference is about records). **No item of any kind cites a file under `report/`**
 (compared case-insensitively), where the board's outputs live (`report/verdict.json`,
 `report/evidence.jpg`): refused at add time and reported by `check` as `BOARD_OUTPUT_CITED`,
-as the board's own schemas are.
+as the board's own schemas are. Stated gaps (M6-06 audit): both are file rules by path and
+first bytes, so a copy of `report/evidence.jpg` placed elsewhere is a picture, and a text file
+starting with an image signature passes as one; an observation is origin `agent`, cap 3, and
+never a gate, so neither decides a verdict. For a picture too large to keep in memory the
+first bytes are read separately from the hashed ones.
 
 **Detector families** (ADR-0021 section 2, B-039): the forensic families `ela`, `noise`,
 `jpeg-dq` and `copy-move`, like `ai-detector:<name>`, are detector output wherever they are used,
@@ -708,7 +712,16 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    (`WATERMARK_AI`): a capture of one subject file conflicts with an AI declaration or a
    watermark of another, and citing only a fallback reading of a file never hides what an
    exiftool reading of it shows. An unreadable latest intake or watermark output is a
-   predicate error, as for timelines (`timeline_errors` names its schema).
+   predicate error, as for timelines (`timeline_errors` names its schema). **Every subject file
+   is measured** (section 1): when the run holds a latest intake output, a subject file that no
+   latest intake output records is a predicate error too ("no latest irr.intake/1 output of the
+   run measures this subject file"), so measuring only one file of a two-file subject, or
+   re-running intake for one file onto the record of both, never hides the other; and
+   `RunDir.write_output` refuses an output that replaces a recorded output of its own schema
+   while dropping a subject file its inputs listed (SCRIPT-CONTRACT section 9), so a narrower
+   `intake.py` or `aigen.py` run cannot supersede the record of another file. Stated gap: a run
+   with no intake output at all has no intake tags (no `C2PA_CAPTURE` either; `AUTHENTIC` can
+   then rest only on `ORIGIN_TRACED`).
    These tags add no evidence, satisfy no gate and only lower a verdict. Like B-099 and B-100
    this is a board rule over the run's ledger, outside the predicates (I9): `check` computes it
    (`uncited_conflict_tags` and `timeline_errors` in `check --json`) and `verdict` applies it.

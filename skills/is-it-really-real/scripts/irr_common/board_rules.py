@@ -63,6 +63,7 @@ __all__ = [
     "canonical_origins",
     "counted_origin",
     "derive_verdict",
+    "describe_run_error",
     "group_keys",
     "group_label",
     "likelihood_ratios",
@@ -1214,6 +1215,14 @@ def _missing(
     return notes
 
 
+def describe_run_error(error: TimelineError) -> str:
+    """What a run error names: a latest output of the run, or a subject file no latest intake
+    output measures (ADR-0028 Q3 (b) 1)."""
+    if error.file.casefold().startswith("input/"):
+        return "a subject file no latest irr.intake/1 output measures"
+    return f"a latest {error.output_schema} output of the run, cited or not"
+
+
 def _finding(target: str, status: str, uses: Iterable[GateUse]) -> str:
     return f"{target} {status} by {_uses_text(uses)}"
 
@@ -1364,7 +1373,7 @@ def derive_verdict(
             "fixed"
         )
     notes.extend(
-        f"predicate error: {t.file} (a latest {t.output_schema} output of the run, cited or not): "
+        f"predicate error: {t.file} ({describe_run_error(t)}): "
         f"{t.reason}; its conflict tags are unknown, so the verdict is UNVERIFIED until the "
         "error is fixed"
         for t in timeline_errors

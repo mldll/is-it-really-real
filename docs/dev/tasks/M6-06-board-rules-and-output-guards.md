@@ -1,6 +1,6 @@
 # M6-06: Board rules and output guards of ADR-0028
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` and `docs/SCRIPT-CONTRACT.md`: the PR waits for
   the maintainer)
 - Depends on: M6-00 (ADR-0028 accepted by the maintainer on 2026-11-20)
@@ -198,6 +198,28 @@ The deferred items of ADR-0028 (M6-05); `SKILL.md` wording (M6-01); B-154 (folde
   results); `data/factcheckers.json` is unchanged (its domains do not depend on the URL).
 
 ## Outcome
+
+Implemented every question of ADR-0028 except Q10 (M6-01, M6-02) and B-221; the four strict
+xfails of B-067, B-068, B-196 and B-199 pass as normal tests. Full `verify.sh` green.
+
+- `reviewer`: changes required; fixed: named review pictures kept inside the `K` pictures of
+  ADR-0020 (at most `K - 1`, after the own pictures), `fetch.py --help` and docstring say what
+  a named picture does not mean, the `LOCAL_EDIT` gap of named pictures stated (B-224, strict
+  xfail), the run-directory layout of masks, `evidence add --help` lists the new refusals, the
+  `OBSERVED_NOT_PICTURE` hint no longer names `crop.py`, guard 5 tested on its own. Not done
+  (follow-ups or PR notes): per-call limits untested for named pictures; `report/verdict.json`
+  outside the output guard; the `C2PA_AI_EDIT` hold covers cited items too (beyond "uncited");
+  boards citing records as `observed` fail `check` after the update.
+- `evidence-auditor`: 6 attacks succeeded, in `tests/adversarial/test_board_m6_06_attacks.py`.
+  Fixed: a subject file no latest intake output measures, alone or hidden by a narrower intake
+  re-run onto the record of both (a predicate error, EVIDENCE-RULES 8.1); a narrower `aigen.py`
+  run onto another file's record (`RunDir.check_rerun` refuses a replacement that drops a
+  subject input); an echo split over two parameter names (names now read as values, as Q8 (a)
+  says). Stated gap with a strict xfail: a byte copy of a forensic map outside
+  `forensics/maps/` escapes the map rule (EVIDENCE-RULES section 5, step 4; detector cap still
+  binds). Stated gaps without tests (EVIDENCE-RULES section 4, SCRIPT-CONTRACT section 9): a
+  copy of `report/evidence.jpg` elsewhere, a text with an image signature, `report/verdict.json`
+  writable by a script, the first-bytes read of a large picture.
 
 ## Follow-ups
 

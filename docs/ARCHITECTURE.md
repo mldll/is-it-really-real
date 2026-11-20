@@ -110,7 +110,8 @@ irr-runs/<run-id>/
   `write_output` refuses (exit 4, before anything is written) `board.json` at the run's top level
   and any path whose latest ledger line names another schema (`RunDir.check_replace`, ADR-0028
   Q5, SCRIPT-CONTRACT section 9): no script replaces the board or another script's recorded
-  output; a re-run onto an output of its own schema is allowed (`fetch.py` still refuses it).
+  output; a re-run onto an output of its own schema is allowed (`fetch.py` still refuses it)
+  unless it drops a subject file the replaced output listed (`RunDir.check_rerun`).
   The checks some scripts make earlier (`intake.py`, `context.py`, `factcheck.py`, `board.py
   verdict` refuse `board.json`; `factcheck.py` another schema's output) are kept: they refuse
   before any network or pixel work. The board

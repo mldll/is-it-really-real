@@ -75,6 +75,7 @@ from irr_common.board_rules import (
     TimelineError,
     UncitedTag,
     derive_verdict,
+    describe_run_error,
 )
 from irr_common.board_timeline import run_timeline_tags
 from irr_common.cli import BadInputError, RefusedError
@@ -655,7 +656,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         _warning(
             "PREDICATE_ERROR",
             None,
-            f"{t.file}: a latest {t.output_schema} output of the run, cited or not, whose conflict "
+            f"{t.file}: {describe_run_error(t)}, whose conflict "
             f"tags are unknown: {t.reason}; the verdict is UNVERIFIED (ADR-0025 section 7): "
             "start a new run",
         )
