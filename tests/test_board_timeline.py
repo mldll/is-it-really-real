@@ -194,7 +194,9 @@ def test_a_mirrored_earliest_copy_gives_no_origin_traced(gate_run: RunDir, mirro
     assert tags(gate_run, record, "/result/candidates/0", "C1") == {C.NEAR_DUP, C.EARLIER_COPY}
 
 
-# (case, edited candidate fields, other candidates, LOCAL_EDIT expected on M1)
+# (case, edited candidate fields, other candidates, LOCAL_EDIT expected on M1); a same-second
+# copy leaves the order unknown, which shows NEAR_LIMIT_HOLD since M6-06 (ADR-0028 Q6, HELD)
+HELD = frozenset({"copy-same-second", "near-dup-same-second", "partial-crop-same-second"})
 LOCAL_EDIT_CASES: list[tuple[str, dict[str, Any], list[dict[str, Any]], bool]] = [
     ("alone", {}, [], True),
     ("copy-later", {}, [cand("M2", "recompressed", T11)], True),
@@ -234,7 +236,8 @@ def test_local_edit_rows(
     named directly (no `page_image_index`) gives the tag."""
     record = rec(cand("M1", "edited", T10, **fields), *others)
     found = tags(gate_run, record, f"/result/candidates/{index(record, 'M1')}", "H:manipulated")
-    assert found == (frozenset({C.LOCAL_EDIT}) if edited else frozenset())
+    held = frozenset({C.NEAR_LIMIT_HOLD}) if case in HELD else frozenset()
+    assert found == (frozenset({C.LOCAL_EDIT}) if edited else held)
 
 
 # (case, page URL of M2, image URL of M2): M1 is https://www.site-a.com/story, its picture

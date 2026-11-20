@@ -239,7 +239,10 @@ def test_the_record_must_be_made_for_the_claims_value(run: RunDir, capsys: Any) 
     err = refused(run, file="context/other-time.json")
     assert isinstance(err, ItemRuleError)
     assert "made for another value of time claim C1" in err.message
-    assert add(run, file="context/other-time.json", target="C2").target == "C2"
+    # ADR-0028 Q11 (M6-06): the record's other claim must hold its value too
+    err = refused(run, file="context/other-time.json", target="C2")
+    assert isinstance(err, ItemRuleError)
+    assert err.message.endswith("the record was made for another value of C1")
     other_place = {**result, "request": {**result["request"], "lat": 40.4, "lon": -3.7}}
     write_test_output(run, "context/other-place.json", other_place, schema=SCHEMA)
     err = refused(run, file="context/other-place.json", target="C2")
@@ -356,8 +359,9 @@ def test_an_item_rule_sees_the_item_the_context_and_the_tags(run: RunDir) -> Non
     item = add(run, file="out/a.json", kind="computed", family="match", target="C1",
                direction="supports", origin="subject", pointer="/result/rows/0")  # fmt: skip
     view, ctx, tags = seen[-1]
+    claims = {c.id: c.value for c in load_board(run).claims}
     assert view == ItemView(kind="computed", family="match", target="C1", direction="supports",
-                            pointer="/result/rows/0")  # fmt: skip
+                            pointer="/result/rows/0", claims=claims)  # fmt: skip
     assert (ctx.schema, ctx.pointer, ctx.target) == (TEST_SCHEMA, "/result/rows/0", "C1")
     assert dict(ctx.target_object) == {"n": 1}
     assert ctx.claim_value == load_board(run).claims[0].value

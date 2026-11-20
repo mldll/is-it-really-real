@@ -56,7 +56,15 @@ from irr_common.board_evidence import (
     resolve_cited_file,
 )
 from irr_common.board_gates import evaluate_gate_bytes, gate_notes
-from irr_common.board_model import HYPOTHESIS_IDS, Board, Evidence, GateTag, OriginMerge
+from irr_common.board_model import (
+    HYPOTHESIS_IDS,
+    Board,
+    Evidence,
+    GateTag,
+    OriginMerge,
+    PlaceValue,
+    TimeValue,
+)
 from irr_common.board_rules import (
     GATE_KINDS,
     TIMELINE_TAGS,
@@ -119,11 +127,17 @@ WarningCode = Literal[
     "PREDICATE_ERROR",
     "UNTRACED_ENVELOPE",
     "PARTIAL_TIMELINE",
+    "WIDE_CLAIM",
+    "NO_EXIFTOOL",
 ]
 VIOLATION_CODES: frozenset[str] = frozenset(get_args(ViolationCode))
 WARNING_CODES: frozenset[str] = frozenset(get_args(WarningCode))
 # Claims that make the claimed context testable: AUTHENTIC needs one (EVIDENCE-RULES 8.3, ADR-0008).
 _CONTEXT_KINDS = frozenset({"time", "place", "event"})
+# ADR-0028 Q9 (B-048): display thresholds of WIDE_CLAIM. 31 days is the longest interval
+# `context.py weather` accepts; 50 km is about a metropolitan area.
+WIDE_TIME_DAYS = 31
+WIDE_PLACE_M = 50_000.0
 FIRSTSEEN_SCHEMA = "irr.firstseen/1"
 
 
@@ -495,6 +509,26 @@ def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssu
     return []
 
 
+def _wide_claims(board: Board) -> list[CheckIssue]:
+    """ADR-0028 Q9 (B-048): the warning `WIDE_CLAIM` for a time claim longer than 31 days or a
+    place claim with a radius over 50 km. A verdict about such a claim says little: one signed
+    capture supports "between 2000 and 2026". It changes no status (display only)."""
+    issues: list[CheckIssue] = []
+    for claim in board.claims:
+        value = claim.value
+        width: str | None = None
+        if isinstance(value, TimeValue):
+            days = (value.end - value.start).total_seconds() / 86_400
+            width = f"{days:g} days" if days > WIDE_TIME_DAYS else None
+        elif isinstance(value, PlaceValue) and value.radius_m is not None:
+            radius = value.radius_m
+            width = f"a radius of {radius / 1000:g} km" if radius > WIDE_PLACE_M else None
+        if width is not None:
+            message = f"{claim.id} spans {width}; a verdict says little about it"
+            issues.append(_warning("WIDE_CLAIM", None, message))
+    return issues
+
+
 def _board_warnings(
     board: Board, tags: Mapping[str, frozenset[GateTag]], facts: RunFacts
 ) -> list[CheckIssue]:
@@ -508,6 +542,7 @@ def _board_warnings(
                 "and the verdict cannot be AUTHENTIC; turn the claimed context into claims",
             )
         )
+    issues.extend(_wide_claims(board))
     cited = {e.target for e in board.evidence}
     for claim in board.claims:
         if claim.id not in cited:

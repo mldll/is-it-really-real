@@ -956,6 +956,19 @@ def _earliest_gate_tags(tmp_path: Path, record: dict[str, Any]) -> frozenset[Gat
     return found.tags
 
 
+def _candidate_gate_tags(tmp_path: Path, record: dict[str, Any], index: int) -> frozenset[GateTag]:
+    """The tags the production predicate gives `record` at `/result/candidates/<index>`."""
+    from tests.gate_records import evaluate
+
+    (tmp_path / "gate").mkdir(exist_ok=True)
+    gate_run = _make_run(tmp_path / "gate", "event", None)
+    found = evaluate(gate_run, FIRSTSEEN, record, pointer=f"/result/candidates/{index}",
+                     target="H:authentic", family="firstseen")  # fmt: skip
+    assert found.warnings == ()
+    shutil.rmtree(tmp_path / "gate")
+    return found.tags
+
+
 _A5_HELD: dict[str, tuple[dict[str, Any], ...]] = {
     "crop-covers": (cand("M1", "recompressed", T11),
                     _failed("M2", "crop", covers_subject=True, ai_statements=[AI])),
@@ -1122,17 +1135,7 @@ def test_a5_a_failed_ai_copy_and_outside_pages_never_give_ai_generated(run: RunD
     assert found.deciding_gates == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] A3 and A5 hold an AI statement whose copy has no known order (a tie, a "
-    "failed lookup); the same situations hide LOCAL_EDIT: an edited row whose lookup failed "
-    "(with or without an AI statement: not a whole-subject candidate, so no A5 hold), an "
-    "edited row archived in the same second as the only copy (B-138 c), and a dated earlier "
-    "edited row beside a clean copy whose lookup failed (B-102 withholds LOCAL_EDIT) give no "
-    "LOCAL_EDIT and no NEAR_LIMIT_HOLD (EVIDENCE-RULES section 7 holds an edited row only with "
-    "a flagged row), so a signed capture stays AUTHENTIC; in the last case an archive outage "
-    "turns CONFLICT into AUTHENTIC, against 'a withheld conflict tag never eases a verdict'.",
-)
+# Decided by the maintainer on 2026-11-20 (ADR-0028 Q6, B-196; was a strict [ARCH] xfail).
 @pytest.mark.parametrize(
     "rows",
     [(_failed("M1", "edited"), cand("M2", "recompressed", T11)),
@@ -1153,3 +1156,22 @@ def test_a5_sibling_an_edited_row_of_unknown_order_holds_like_an_ai_copy(
     write_timeline(run, rec(*rows))
     found = report(run)
     assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")
+    edited = _edited_index(rec(*rows))
+    assert uncited_note(C.NEAR_LIMIT_HOLD, f"/result/candidates/{edited}") in conflict_note(found)
+
+
+def _edited_index(record: dict[str, Any]) -> int:
+    return next(i for i, c in enumerate(record["candidates"]) if c["class"] == "edited")
+
+
+def test_q6_an_edited_row_dated_before_every_copy_still_gives_local_edit(tmp_path: Path) -> None:
+    """ADR-0028 Q6 keeps the known order: an edited row archived before every copy gives
+    `LOCAL_EDIT` (no hold), and one archived after a dated copy gives neither."""
+    for rows, expected in (
+        ((cand("M1", "edited", T10), cand("M2", "recompressed", T11)), {C.LOCAL_EDIT}),
+        ((cand("M1", "edited", T11), cand("M2", "recompressed", T10)), set()),
+        ((cand("M1", "edited", T11), cand("M2", "recompressed", T10), _failed("M3")), set()),
+    ):
+        record = rec(*rows)
+        found = _candidate_gate_tags(tmp_path, record, _edited_index(record))
+        assert found == frozenset(expected), rows

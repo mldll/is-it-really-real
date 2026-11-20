@@ -487,22 +487,23 @@ def test_a_held_origin_ai_does_not_corroborate_meta_ai() -> None:
 
 def test_no_hold_without_a_flagged_row(run: RunDir) -> None:
     """Holds. Records whose rows are unflagged or null-flagged (written before M4-14) show no
-    hold: an edit after an unflagged copy, an edit after an unavailable copy, an unflagged
-    `different` row. An AI copy tied with a credited one holds since ADR-0025 amendment A3
-    (M5-05), flagged or not."""
+    hold: an edit after an unflagged copy, an unflagged `different` row. An AI copy tied with a
+    credited one holds since ADR-0025 amendment A3 (M5-05), and an edit beside an unavailable
+    copy since ADR-0028 Q6 (M6-06), flagged or not."""
     tie = record(candidate("M1", "recompressed", BBC, **AI_COPY),
                  candidate("M2", "resized", BBC, attributions=[CREDIT]))  # fmt: skip
     assert C.NEAR_LIMIT_HOLD in firstseen_tags(run, tie, "/result/earliest", "C1")
     cases = [
         (record(candidate("M1", "edited", E_AT), candidate("M2", "crop", BBC,
                 near_threshold=None)), "/result/candidates/0", "H:manipulated"),
-        (record(candidate("M1", "edited", E_AT, near_threshold=False),
-                candidate("M2", "crop", None, archive_status="unavailable")),
-         "/result/candidates/0", "H:manipulated"),
         (record(candidate("M1", "different", BBC, **AI_COPY)), "/result/earliest", "C1"),
     ]  # fmt: skip
     for rec, pointer, target in cases:
         assert C.NEAR_LIMIT_HOLD not in firstseen_tags(run, rec, pointer, target), rec
+    unknown_order = record(candidate("M1", "edited", E_AT, near_threshold=False),
+                           candidate("M2", "crop", None, archive_status="unavailable"))  # fmt: skip
+    assert C.NEAR_LIMIT_HOLD in firstseen_tags(run, unknown_order, "/result/candidates/0",
+                                               "H:manipulated")  # fmt: skip
 
 
 def test_the_hold_shows_through_ties_unavailable_rows_and_keyframes(run: RunDir) -> None:

@@ -316,7 +316,8 @@ def test_one_copy_listed_twice_beside_a_different_copy_is_still_a_tie(gate_run: 
 def test_a_failed_lookup_of_a_partial_copy_still_withholds_local_edit(gate_run: RunDir) -> None:
     """Holds. ADR-0018 decision 4 covers every NEAR_DUP class: a near_duplicate or a crop that
     does not cover the subject whose lookup failed also withholds LOCAL_EDIT (either could have
-    been archived before the edited variant)."""
+    been archived before the edited variant); since M6-06 the edited row shows
+    NEAR_LIMIT_HOLD instead (ADR-0028 Q6: its order is unknown)."""
     for cls, covers in (("near_duplicate", False), ("crop", False)):
         cands = [candidate("M1", "edited", "2011-01-01T00:00:00Z"),
                  candidate("M2", cls, None, archive_status="unavailable",
@@ -324,4 +325,4 @@ def test_a_failed_lookup_of_a_partial_copy_still_withholds_local_edit(gate_run: 
         found = evaluate(gate_run, "irr.firstseen/1", record(*cands, top=None),
                          pointer="/result/candidates/0", target="H:manipulated",
                          family="firstseen")  # fmt: skip
-        assert (found.tags, found.warnings) == (frozenset(), ())
+        assert (found.tags, found.warnings) == (frozenset({GateTag.NEAR_LIMIT_HOLD}), ())

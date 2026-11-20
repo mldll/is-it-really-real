@@ -160,10 +160,11 @@ def test_an_undated_edited_candidate_is_no_local_edit(run: RunDir) -> None:
 
 def test_an_equal_archive_time_withholds_local_edit(run: RunDir) -> None:
     """ADR-0023 section 3.4 (B-138 c, M4-13): a copy archived in the same second as the edited
-    variant has no known order, so it withholds LOCAL_EDIT (it gave the tag until M4-13)."""
+    variant has no known order, so it withholds LOCAL_EDIT (it gave the tag until M4-13); the
+    row shows NEAR_LIMIT_HOLD instead since M6-06 (ADR-0028 Q6)."""
     rec = record(candidate("M1", "edited", "2015-01-01T00:00:00Z"),
                  candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
-    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == frozenset()
+    assert tags_at(run, rec, "/result/candidates/0", "H:manipulated") == {C.NEAR_LIMIT_HOLD}
 
 
 # --- AC4: ORIGIN_TRACED / ORIGIN_AI ---------------------------------------------------------------

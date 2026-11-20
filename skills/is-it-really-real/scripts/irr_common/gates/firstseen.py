@@ -249,7 +249,9 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         if index >= len(result.candidates) or result.candidates[index] != candidate:
             raise ValueError(f"candidate {index} does not match the record")
         tags = _candidate_tags(result, candidate, ctx.claim_value)
-        if GateTag.LOCAL_EDIT not in tags and _held(result, candidate):
+        if GateTag.LOCAL_EDIT not in tags and (
+            _held(result, candidate) or _edit_order_unknown(result, candidate)
+        ):
             return tags | {GateTag.NEAR_LIMIT_HOLD}
         return tags
     _check_earliest(result)
@@ -259,6 +261,29 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
     ):
         return tags | {GateTag.NEAR_LIMIT_HOLD}
     return tags
+
+
+def _edit_order_unknown(result: FirstseenResult, candidate: TimelineCandidate) -> bool:
+    """ADR-0028 Q6 (B-196): an `edited` row that would give `LOCAL_EDIT` were its order known:
+    not a page picture (B-139), no near-duplicate copy dated strictly before it, and its order
+    unknown because its own archive lookup failed, a copy was archived in the same second
+    (B-138 c), or a copy's lookup failed (B-102). It shows `NEAR_LIMIT_HOLD`, read on the edit
+    side of the conflict check, as an AI copy of unknown order does (amendments A3 and A5): an
+    archive outage never turns `CONFLICT` into `AUTHENTIC`. An edited row whose lookup found no
+    capture (`none`) has a known answer and holds nothing."""
+    if candidate.cls != "edited" or candidate.page_image_index is not None:
+        return False
+    if candidate.archive_status == "unavailable":
+        return True
+    if candidate.archived_at is None:
+        return False
+    edited_at = _utc(candidate.archived_at)
+    dated = [c for c in result.candidates if _copy_like(c) and c.archived_at is not None]
+    if any(_utc(c.archived_at or "") < edited_at for c in dated):
+        return False  # a copy is known to be earlier: the edit is the later picture
+    return any(_utc(c.archived_at or "") == edited_at for c in dated) or any(
+        _copy_like(c) and c.archive_status == "unavailable" for c in result.candidates
+    )
 
 
 def _unavailable_holds_ai(result: FirstseenResult) -> bool:

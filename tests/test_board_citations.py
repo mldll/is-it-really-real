@@ -18,6 +18,7 @@ from irr_common.board_check import check_board
 from irr_common.board_citations import CitationRuleError
 from irr_common.board_evidence import EvidenceSpec, add_evidence, envelope_schema
 from irr_common.board_model import Evidence
+from irr_common.board_rules import derive_verdict
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError, run_main
 from irr_common.forensics_model import FAMILY_OF_METHOD
@@ -317,3 +318,32 @@ def test_the_check_messages_are_one_line_each(run: RunDir) -> None:
     [issue] = result.violations
     assert "\n" not in issue.message
     assert json.loads(json.dumps(issue.model_dump()))["code"] == "OBSERVED_NOT_PICTURE"
+
+
+# --- Q9: a wide time or place claim warns WIDE_CLAIM -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "warned"),
+    [
+        ("time", {"start": "2024-01-01T00:00Z", "end": "2024-02-02T00:00Z"}, "C2 spans 32 days"),
+        ("time", {"start": "2024-01-01T00:00Z", "end": "2024-02-01T00:00Z"}, None),
+        ("place", {"lat": 39.47, "lon": -0.38, "radius_m": 50_001.0},
+         "C2 spans a radius of 50.001 km"),
+        ("place", {"lat": 39.47, "lon": -0.38, "radius_m": 50_000.0}, None),
+        ("place", {"name": "Europe"}, None),
+    ],
+)  # fmt: skip
+def test_a_wide_claim_warns_and_changes_no_verdict(
+    run: RunDir, capsys: Any, kind: str, value: dict[str, Any], warned: str | None
+) -> None:
+    before, _ = check_board(load_board(run), run)
+    code, _, err = cli(["claim", "add", "--run", str(run.path), "--kind", kind, "--text",
+                        f"A {kind} claim.", "--value", json.dumps(value)], capsys)  # fmt: skip
+    assert code == 0, err
+    result, tags = check_board(load_board(run), run)
+    wide = [i.message for i in result.warnings if i.code == "WIDE_CLAIM"]
+    assert wide == ([f"{warned}; a verdict says little about it"] if warned else [])
+    assert result.violations == before.violations == []
+    report = derive_verdict(load_board(run), tags, result.predicate_errors, result.run_facts)
+    assert report.verdict == "UNVERIFIED"
