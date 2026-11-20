@@ -116,3 +116,7 @@ M6 is specified for implementation without further decisions: ADR-0027 and ADR-0
 the maintainer on 2026-11-20, specs M6-01 to M6-08 `ready`, 46 backlog items placed.
 
 ## Follow-ups
+
+None. The reviewer's findings (five blocking: Q2 could let unsigned metadata override a capture,
+Q13 widens a gate, B-168 had no recorded keypoint sizes, the skip-notice condition, factual slips
+in Q1 and Q11; nineteen non-blocking) were fixed in this PR before the maintainer answered.
