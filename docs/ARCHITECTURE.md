@@ -243,6 +243,11 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   `doctor.py` and `intake.py` never upload anything.
 - **Determinism.** Same inputs and parameters produce the same `result` (timestamps and network
   logs live in the envelope only).
+- **Settings** (ADR-0027 section 7, M6-08, planned). The person's choices (first: the report mode
+  `agent`, `noted` or `strict`) come from the run (`board.py init --report`), `IRR_REPORT`, a
+  project `irr.toml` or the user's `config.toml`, else the default; `board.py init` records each
+  value and its source in `board.json`, and later scripts read the run's values only. No setting
+  changes a rule, cap, gate or verdict.
 
 ## Future packaging
 

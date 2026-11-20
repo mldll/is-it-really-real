@@ -1,8 +1,13 @@
-# 0027. Agent integration: `SKILL.md` as a checklist with one-level references, a report rendered from a current verdict only, an evidence image, and a crop tool
+# 0027. Agent integration: `SKILL.md` as a checklist with one-level references, a report from a current verdict in three user-selectable modes, a settings file, an evidence image, and a crop tool
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-11-20 (M6-00, in the maintainer's session, group by group with a
+  use case, the logic, options and the result before and after): sections 1, 2, 4, 5 and 6 and the
+  current-verdict, intake, untrusted-text and search-notice parts of section 3 as recommended; the
+  report's author changed from "templates only" to three modes with the agent's report as the
+  default (section 3), selectable by the user through a general settings file (section 7)
 - Date: 2026-11-20
-- Task: M6-00 (implemented by M6-01, M6-02, M6-03, M6-07; exercised by M6-04 and M6-05)
+- Task: M6-00 (implemented by M6-01, M6-02, M6-03, M6-07, M6-08; exercised by M6-04 and M6-05)
 - Stand: ADR-0001 (no model calls), ADR-0011 (output ledger), ADR-0019 section 9 (provider
   order, skip notice), ADR-0025 section 7 (uncited timelines), ADR-0026 section 5 (Open-Meteo
   credit); EVIDENCE-RULES sections 8 and 9
@@ -105,12 +110,41 @@ the APIs whose keys are present and Bing), whether the person is at the screen f
 person's own browser. `SKILL.md` gives the question's wording. A "no" to the upload skips
 reverse search and the report says so (section 3).
 
-### 3. The report is rendered from a current verdict; the agent writes no report text
+### 3. The report is rendered from a current verdict, in one of three modes the user selects
 
 `report.py --run RUN` writes `report/report.json` (`irr.report/1`) and `report/report.md` from
-`board.json`, `report/verdict.json` and the files they cite. The agent adds nothing to either
-file: every sentence comes from a fixed template, the board, the verdict or a cited file, so a
-report cannot say more than the board allows (ADR-0004).
+`board.json`, `report/verdict.json` and the files they cite.
+
+**Modes** (setting `report`, section 7; recorded in `board.json` by `board.py init`, so one run
+has one mode and the report states it):
+
+| Mode | `report.md` | Default |
+|---|---|---|
+| `agent` | the fixed board header (below), then the agent's own report text (`report.py --text <draft.md>`; exit 2 without it), then the template sections 5-10 below as an appendix | yes |
+| `noted` | the template report (sections 1-10), plus an "Agent's note" after section 4 (`--note <file>`, at most 800 characters, plain text, escaped like untrusted text, headed "The agent's reading; not part of the verdict") | |
+| `strict` | the template report only: every sentence from a fixed template, the board, the verdict or a cited file (ADR-0004) | |
+
+`report.json` is always the template report (with the agent's text or note, when given, as an
+`agent` string), whatever the mode, so tools and the M7 benchmark read the same facts.
+
+**Safeguards in `agent` mode** (decided by the maintainer on 2026-11-20):
+
+- **Fixed board header**: the verdict, confidence, integrity status and every claim's status from
+  `verdict.json`, followed by "The text below was written by the agent; the verdict above is the
+  board's."
+- **Wording check**: `report.py` refuses the draft (exit 1, nothing written, the offending words
+  named) when it names another verdict than the board's: any canonical verdict or claim-status
+  name other than the board's (`AUTHENTIC`, `AI_GENERATED`, `MANIPULATED`, `OUT_OF_CONTEXT`,
+  `UNVERIFIED`; `SUPPORTED`, `CONTRADICTED` for a claim of another status), and any phrase of a
+  closed per-verdict list (`data/report-verdict-terms.json`, English first: for example "verified
+  authentic", "is genuine", "confirmed fake", "is AI-generated", "was manipulated", "is out of
+  context", "is an old photo") that belongs to another verdict than the board's. A word list
+  compared with the verdict, not a judgement of the text. Stated cost: a negated phrase of another
+  verdict ("this is not AI-generated" under `UNVERIFIED`) is refused too, and the agent rephrases.
+- **Page text in the draft**: the agent quotes page text only through placeholders
+  `{{quote:E<n>}}`, which `report.py` replaces by the item's stored quote, escaped as untrusted
+  text; raw HTML, images and links other than clean `http(s)` autolinks are removed from the
+  draft, Unicode Cc and Cf stripped, the draft limited to 8,000 characters.
 
 **Current verdict only (B-034).** `report.py` re-runs `check` and `derive_verdict` read-only (the
 same functions `board.py verdict` uses) and compares the derived result with the stored
@@ -218,13 +252,45 @@ states them, at most five lines of the deciding evidence and what is missing, th
 if any, the evidence image, and the paths of `report.md` and the run. It describes media, not
 people (hard rule 7), and quotes no untrusted text outside a quote.
 
+### 7. One settings file for the skill, outside the skill folder
+
+The Agent Skills format has no configuration mechanism (`metadata` and `compatibility` are
+informational; Claude Code's skill docs and settings docs, read 2026-11-20 at
+<https://code.claude.com/docs/en/skills> and <https://code.claude.com/docs/en/settings>, offer
+arguments, `env` in `settings.json` and on/off overrides, all Claude Code only), and the skill
+folder is replaced on every update (`npx skills add`, M7-03). The skill must work the same under
+any agent, so the scripts read the settings, following "provide a default (with escape hatch)"
+(Claude's skill authoring best practices):
+
+- **File**: TOML (read with the standard library's `tomllib`), one table per mode (`[media]`,
+  later `[claims]`), the first key `report` (`agent`, `noted`, `strict`); a general file for
+  every later user setting, each key documented in `SKILL.md` with its default. Unknown keys and
+  values are exit 2 naming the file and line, so a typo never silently falls back.
+- **Sources, first found wins**: (1) the run's own choice, passed by the agent when the person
+  says so in the conversation (`board.py init --report strict`) or, in Claude Code, given as an
+  argument (`/is-it-really-real strict`); (2) the environment variable `IRR_REPORT` (per agent:
+  each agent's own settings, e.g. `env` in Claude Code's `settings.json`); (3) the project file
+  `irr.toml` in the working directory; (4) the user file `~/.config/is-it-really-real/config.toml`
+  (`$XDG_CONFIG_HOME` when set; `%APPDATA%\is-it-really-real\config.toml` on Windows); (5) the
+  default.
+- **Recorded per run**: `board.py init` resolves the settings once and records each value with
+  its source in `board.json`; later scripts read the run's values, never the files again, so a
+  run's behaviour cannot change halfway.
+- **Visible**: `doctor.py` prints each setting, its value and its source (`report: noted
+  (IRR_REPORT)`).
+- The settings choose presentation and procedure only, never a rule: no setting changes a cap,
+  gate, tag or verdict (`docs/EVIDENCE-RULES.md` stays the only source).
+
 ## Consequences
 
 - An agent follows one checklist, and the report can be compared across agents: the same board
   and `verdict.json` give the same `report.json` `result` (no wall-clock values in it; the
   verdict file's own hash changes with each `board.py verdict`).
-- The report says nothing the board did not allow; a person who wants the agent's own reasoning
-  reads the conversation, not the report.
+- In the default `agent` mode the report reads as the agent wrote it, under the board's own
+  header, and cannot name another verdict than the board's; `strict` gives the report that says
+  nothing the board did not allow, for material that will be forwarded or published.
+- A settings file and its loader (`irr_common/settings.py`, M6-08) become part of the skill; every
+  later user setting goes there.
 - `report.py` costs a full `check` (seconds on a large run) and refuses a stale verdict, which
   makes "re-run `board.py verdict`" a frequent hint.
 - Two new schemas (`irr.report/1`, `irr.evidence/1`) are board outputs: never evidence. The
@@ -234,9 +300,13 @@ people (hard rule 7), and quotes no untrusted text outside a quote.
 
 ## Alternatives considered
 
-- **The agent writes the report** (prose from `SKILL.md`'s template): the most readable, but the
-  report could then claim more than the board allows, and two agents would write different
-  reports from one board. The agent's reply in the conversation keeps that freedom.
+- **Templates only as the one mode** (recommended in the first draft): the safest, but formal;
+  the maintainer chose the agent's report as the default with the safeguards of section 3 and
+  kept templates as the `strict` mode.
+- **The agent's report without safeguards**: the most readable, but a manipulated or mistaken
+  agent could state another verdict than the board's in the file people forward.
+- **Configuration through each agent's own features** (Claude Code arguments or settings only):
+  would not work under other agents, and settings in the skill folder are lost on update.
 - **`report.py` runs `verdict` itself** (B-034's second option): one command fewer, but then two
   scripts write `verdict.json`, and a refused verdict would be hidden inside `report.py`.
 - **`report.py` re-runs `intake.py`** (B-046): see section 3; machine- and version-dependent, and

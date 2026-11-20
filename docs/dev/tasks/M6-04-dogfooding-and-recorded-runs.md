@@ -33,7 +33,11 @@ the procedure is complete enough to follow, and keep it so.
   searches, copies). It refuses a run whose HTTP answers were not all replayed from the case's
   `recorded/` (offline misses in the envelopes).
 - **`run_case.py`** also runs `evidence.py` (when the case's `expected` names an image) and
-  `report.py` after the verdict, and checks `report.json` checkpoints.
+  `report.py` after the verdict, and checks `report.json` checkpoints. A case records its report
+  mode (`settings.report`, default `agent`) and, for `agent` and `noted`, the session's draft or
+  note as a file in the case directory (`report-draft.md`, `report-note.txt`), so the replay
+  passes the same `--text` or `--note` and stays deterministic; at least one case uses each
+  mode.
 - **Three cases**, each made by a session that follows `SKILL.md` from the claimed context alone,
   with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES` set to the case's generated `recorded/`
   (synthetic media from `tests/fixtures/make_fixtures.py`, pages and archives under RFC 2606

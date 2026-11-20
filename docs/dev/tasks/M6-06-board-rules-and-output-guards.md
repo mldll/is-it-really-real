@@ -1,9 +1,9 @@
 # M6-06: Board rules and output guards of ADR-0028
 
-- Status: ready (starts once the maintainer has answered ADR-0028 Q1-Q13)
+- Status: ready
 - Tags: none (changes `docs/EVIDENCE-RULES.md` and `docs/SCRIPT-CONTRACT.md`: the PR waits for
   the maintainer)
-- Depends on: M6-00 (approved: ADR-0028 `accepted`)
+- Depends on: M6-00 (ADR-0028 accepted by the maintainer on 2026-11-20)
 - Read first: `docs/decisions/0028-rule-decisions-carried-into-m6.md`; `docs/EVIDENCE-RULES.md`
   sections 1, 3, 4, 5, 7, 8.1, 9 and 10; `docs/SCRIPT-CONTRACT.md` section 9;
   `skills/is-it-really-real/scripts/irr_common/board_evidence.py`, `board_check.py`,
@@ -13,18 +13,23 @@
 ## Goal
 
 The board and the run directory implement the maintainer's answers to ADR-0028: the gaps where a
-verdict can be higher than the rules intend are closed, and every script shares one guard against
-replacing the board or another schema's output. The text below follows the recommendations; where
-the maintainer chose otherwise, the answer recorded in ADR-0028 wins and this spec is updated
-before implementation.
+verdict can be higher than the rules intend are closed, every script shares one guard against
+replacing the board or another schema's output, a subject of several files is covered by every
+rule (Q3 (b)), and a fact-check review counts through the picture its markup names, under every
+guard of ADR-0026 section 6 (Q13 (a)). The text follows ADR-0028 "Decision".
 
 ## Deliverables
 
 - `irr_common/board_evidence.py`, `board_check.py`: Q1 (`OBSERVED_NOT_PICTURE`), Q4
   (`DETECTOR_MISMATCH` for `irr.detectors/1` and `irr.forensics/1`), Q7 (`READ_URL_UNRECORDED`),
-  Q9 (`WIDE_CLAIM` warning), Q3 (`SEVERAL_SUBJECTS` warning and the held verdict), Q11 (both
-  claim values in `CONTEXT_RULE`), Q12 (`weather` a bound family).
-- `scripts/board.py init`: Q3 (one `--subject`).
+  Q9 (`WIDE_CLAIM` warning), Q11 (both claim values in `CONTEXT_RULE`), Q12 (`weather` a bound
+  family).
+- `irr_common/board_rules.py`, `board_check.py`, a reader of every latest `irr.intake/1` and
+  `irr.aigen/1` output of the run (like `board_timeline.py`): Q2 (b) and Q3 (b): the conflict-side
+  intake and watermark tags of every subject file, cited or not, in the conflict check; an uncited
+  `C2PA_AI_EDIT` of any subject file withholds `AUTHENTIC`; unreadable records are predicate errors.
+- `scripts/match.py`, `irr_common/match_model.py`: Q3 (b): masks named
+  `match/diffs/<subject sha8>-<candidate sha8>.png`.
 - `irr_common/gates/intake.py`, `board_rules.py`, `board_check.py`: Q2 (a `C2PA_CAPTURE` from a
   record without exiftool counts in the conflict check only and satisfies no gate, with the
   `missing:` note; `NO_EXIFTOOL` warning; the conflict check also reads every traced intake
@@ -33,8 +38,10 @@ before implementation.
   (ADR-0028 Q1).
 - `irr_common/gates/firstseen.py`: Q6 (`NEAR_LIMIT_HOLD` for an `edited` row of unknown order).
 - `irr_common/textnorm.py`: Q8 (parameter names read as values).
-- `scripts/fetch.py`, `irr_common/fetch_model.py`: Q13 if answered (a): ClaimReview pictures in
-  the page-picture queue with basis `listed` and `named_by: claim_review`; a written response for
+- `scripts/fetch.py`, `irr_common/fetch_model.py`, `irr_common/gates/match.py`: Q13 (a):
+  ClaimReview pictures in the page-picture queue with basis `listed`, `named_by: claim_review` and
+  the index of the naming ClaimReview; `FACTCHECK_MATCH` on such a row reads that review's rating
+  only; a written response for
   the Aos Fatos review picture (`REAL_AOSFATOS_REVIEW_IMAGE`, marked as written: the picture was
   never recorded); ADR-0026 section 6 amended.
 - `irr_common/rundir.py`: Q5 (`write_output` refuses `board.json`, `.irr/`, and a path whose
@@ -44,7 +51,8 @@ before implementation.
   a review URL (one of M5-07's reviews of each publisher, from the M5-07 results in
   `docs/VALIDATION.md` or a fixture) and today's `checked` date.
 - Docs: `docs/EVIDENCE-RULES.md` (sections 1, 4, 5, 7 (the `C2PA_CAPTURE` row for Q2, the
-  `NEAR_LIMIT_HOLD` row for Q6), 8.0, 8.1, 8.3 (the `SEVERAL_SUBJECTS` hold), 9, invariants),
+  `NEAR_LIMIT_HOLD` row for Q6), 8.0, 8.1 (every subject file in the conflict check), 8.3 (the `C2PA_AI_EDIT`
+  hold), 9, invariants),
   `docs/SCRIPT-CONTRACT.md` section 9, ADR-0026 section 6 (Q13), `docs/ARCHITECTURE.md` (the `RunDir` note; B-154's folder refusals stay per
   script), ADR-0028 status line.
 
@@ -57,11 +65,8 @@ before implementation.
   echo cannot be checked").
 - New warnings (exit 0): `NO_EXIFTOOL` (an intake record cited by any item whose
   `metadata.extractor` is not `exiftool`: "no C2PA_CAPTURE from a reading without exiftool;
-  install exiftool and run intake.py again"), `SEVERAL_SUBJECTS` (a board written before Q3 with
-  several subject files: the verdict is `UNVERIFIED` with the note `missing: one subject file
-  per run; start a new run for each picture`), `WIDE_CLAIM` ("C<n> spans <days> days|a radius
+  install exiftool and run intake.py again"), `WIDE_CLAIM` ("C<n> spans <days> days|a radius
   of <km> km; a verdict says little about it").
-- `board.py init --subject` given twice: exit 2, "one picture or video per run".
 - `RunDir.write_output`: `RefusedError` (exit 4) "refusing to replace <path>: it holds
   <schema>" / "refusing to write over board.json".
 
@@ -79,12 +84,11 @@ before implementation.
    gives `CONFLICT`, never `META_AI` alone (a new test); a capture read with exiftool keeps
    `AUTHENTIC`; citing only the fallback record while an exiftool record of the subject shows
    `META_AI` gives `CONFLICT`; `check` warns `NO_EXIFTOOL`.
-3. Q3: `init` with two `--subject` options is exit 2 and writes nothing; the strict xfail
-   `test_conflict_escaped_in_a_two_file_subject` is rewritten to load a two-file board written by
-   the earlier code (fixture) and gives `UNVERIFIED` with `SEVERAL_SUBJECTS`; the tests that pass
-   several subjects today are rewritten or moved to that fixture (`tests/test_intake.py` near line
-   64, `tests/adversarial/test_board_model_attacks.py` near lines 238-240, the `aigen.py` and
-   `forensics.py` `--file` exit-2 cases).
+3. Q3 (b): the strict xfail `test_conflict_escaped_in_a_two_file_subject` passes as a normal test
+   (a capture of one file, an AI declaration in the other's record: `CONFLICT`); a capture of one
+   file and an uncited `WATERMARK_AI` of the other: `CONFLICT`; an uncited `C2PA_AI_EDIT` of the
+   other: `UNVERIFIED` with the `missing:` note; two `match.py` runs for two subject files leave
+   both masks; existing two-subject tests still pass; a one-file board is unchanged.
 4. Q4: a `detector` item whose family differs from the cited plugin result's, or citing a
    `failed` result, is refused and is `DETECTOR_MISMATCH` in `check`; the same for an
    `irr.forensics/1` row of another method (method keys mapped to family names, `copy_move` →
@@ -105,9 +109,15 @@ before implementation.
     `CONTEXT_RULE` ("made for another value of C<n>").
 11. Q12: a `detector` item of family `weather` citing anything but an `irr.weather/1` record is
     refused (`FAMILY_UNDECLARED`).
-12. Q13: the Aos Fatos fixture's review picture is fetched as a page picture; the pinned test in
-    `tests/test_factcheck_real_pages.py` is updated to the new behaviour; the per-call budget
-    still holds.
+12. Q13 (a): the Aos Fatos fixture's review picture is fetched as a page picture (basis `listed`,
+    `named_by: claim_review`); the pinned test in `tests/test_factcheck_real_pages.py` is updated;
+    the per-call budget still holds. `FACTCHECK_MATCH` holds on a named-picture row that meets
+    every guard, and each guard has its own failing test on a named-picture row: (1) a publisher
+    not in `data/factcheckers.json`; (2) a rating of each excluding class (`altered`,
+    `ai_generated`, `satire`, `mixed`, `true`, `ambiguous`) and an unclassified rating; (3) a row
+    `different`, and a `NEAR_DUP` row with `near_threshold` true; (4) an item for a `source` or
+    `other` claim (listed `not counted:`); (5) a page with two ClaimReviews where the named
+    picture's review is rated `true` and the other `false_context` (no tag).
 13. `evidence-auditor` run on the change; every successful attack is a failing test or a stated
     gap recorded in EVIDENCE-RULES.
 14. Every offline case in `cases/` still passes.

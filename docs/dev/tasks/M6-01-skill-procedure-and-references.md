@@ -2,7 +2,7 @@
 
 - Status: ready
 - Tags: none
-- Depends on: M6-00, M6-02, M6-03, M6-06, M6-07
+- Depends on: M6-00, M6-02, M6-03, M6-06, M6-07, M6-08
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` sections 1, 2
   and 6; ADR-0019 section 9; ADR-0028 (as answered); `docs/ARCHITECTURE.md` (data flow, run
   directory, inventory); `docs/EVIDENCE-RULES.md` sections 2-5 and 8; `docs/VALIDATION.md` (times,
@@ -69,6 +69,16 @@ test keeps every command in them valid.
     with ads or subscriptions is commercial) and the CC BY credit the report carries.
   - I-017 step 1: the agent looks at every keyframe intake made and runs `forensics.py` on all
     of them; no `--keyframe` option (the idea stays parked).
+- Settings and the report (ADR-0027 sections 3 and 7): `SKILL.md` "Settings" lists every
+  setting of `irr_common/settings.py` with its default and the five sources (the documentation
+  lines copied from the setting table: one source, tested), and tells the agent to pass
+  `board.py init --report <mode>` when the person names a mode in the conversation (in Claude Code
+  also as the argument `/is-it-really-real <mode>`), and never to change a setting the person did
+  not ask for. "Answer" and `references/media-method.md` "Writing the report" give, for `agent`
+  mode, the draft's structure (what was checked, what the board decided and why, what is missing,
+  the earliest copy, limits), the `{{quote:E<n>}}` placeholders for page text, and the rule that
+  the draft states the board's verdict and no other (the wording check refuses a draft that names
+  another, negations included); for `noted` mode, the note's purpose and 800-character limit.
 - Tests `tests/test_skill_docs.py`.
 
 ## Interface
@@ -103,7 +113,9 @@ placeholders in angle brackets (`<run>`, `<sha8>`), which the test replaces with
    tests).
 7. A saved browser page loses its footer and session-token attributes; parsing every saved
    fixture page gives the same candidates as before (B-115).
-8. Each placed backlog item above appears where it is named (a test searches for a key phrase of
+8. Every setting of the settings table appears in `SKILL.md` "Settings" with its default and
+   documentation line (generated text compared with the table).
+9. Each placed backlog item above appears where it is named (a test searches for a key phrase of
    each, so the content cannot be dropped silently).
 
 ## Out of scope

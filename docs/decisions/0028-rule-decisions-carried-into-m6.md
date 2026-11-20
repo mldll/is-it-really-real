@@ -1,6 +1,10 @@
-# 0028. Rule decisions carried into M6: observed items cite pictures, captures need exiftool, one subject file, output guards, and the open echo and context gaps
+# 0028. Rule decisions carried into M6: observed items cite pictures, captures need exiftool, every subject file counts, output guards, and the open echo and context gaps
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-11-20 (M6-00, in the maintainer's session, group by group with a
+  use case, the logic, options and the result before and after): every question as recommended,
+  except Q3 (several subject files kept, option (b)); Q13 (a) with every guard of ADR-0026
+  section 6 required and tested on rows of named pictures
 - Date: 2026-11-20
 - Task: M6-00 (implemented by M6-06; Q10 by M6-01 and M6-02)
 - Stand: ADR-0008, ADR-0011, ADR-0013, ADR-0017, ADR-0021, ADR-0023, ADR-0025, ADR-0026;
@@ -82,6 +86,8 @@ Each question gives the use case, today's behaviour, the options and the recomme
   runs. `--subject` stays an option that is given once; boards written before keep loading, and
   `check` warns `SEVERAL_SUBJECTS` on them (their verdict is held at `UNVERIFIED` with a note,
   since no rule was designed for them).
+- **Decided: (b)** by the maintainer (see "Decision"): several files stay allowed, and every
+  rule covers all of them.
 
 ### Q4 (B-174). A `detector` item that misnames the plugin, or cites a failed result
 
@@ -246,17 +252,66 @@ at the milestone close.
 
 ## Decision
 
-Pending the maintainer's answers. M6-06 implements the answers; every change to
+Decided by the maintainer on 2026-11-20; M6-06 implements every item, and every change to
 `docs/EVIDENCE-RULES.md` waits for the maintainer's approval of its PR (`docs/dev/WORKFLOW.md`,
 "Merge policy").
 
+- **Q1 (a).** An `observed` item cites a picture in the run (not a video, not a JSON, text or
+  HTML file): `OBSERVED_NOT_PICTURE`. No item of any kind cites a file under `report/`.
+- **Q2 (a) and (b).** A `C2PA_CAPTURE` from an intake record whose `metadata.extractor` is not
+  `exiftool` counts in the conflict check and satisfies no gate (`missing: AUTHENTIC needs a
+  C2PA_CAPTURE read with exiftool`; warning `NO_EXIFTOOL`). The conflict check also reads the
+  latest ledger line of every recorded `irr.intake/1` output of the run, cited or not, and adds
+  the conflict-side tags it shows for any subject file (`C2PA_AI`, `META_AI`) as if cited, as it
+  does for timelines (ADR-0025 section 7); an unreadable one is a predicate error.
+- **Q3 (b), not the recommendation.** A subject may stay several files (the maintainer's use
+  case: a screenshot and the full-size original, both on the person's disk). Every rule applies to
+  all of them:
+  1. EVIDENCE-RULES section 1: the subject is "one picture or video, given as one or more files";
+     every subject file is measured by intake.
+  2. The conflict check reads the intake tags of every subject file, cited or not (with Q2 (b)):
+     a capture of one file and an AI declaration (`C2PA_AI`, `META_AI`) of another give
+     `CONFLICT`, and so does a capture against a `WATERMARK_AI` of any subject file in the run's
+     latest `irr.aigen/1` outputs.
+  3. An uncited `C2PA_AI_EDIT` of any subject file withholds `AUTHENTIC` (a verdict-time board
+     check like B-100: `missing: AUTHENTIC needs no subject file with a signed AI edit: <file>
+     shows C2PA_AI_EDIT`), and `MANIPULATED` still needs a cited gate item.
+  4. `match.py` names a difference mask by subject and candidate
+     (`match/diffs/<subject sha8>-<candidate sha8>.png`), so one subject's run never overwrites
+     another's; masks written before keep their names (read by the path in the record).
+  5. The strict xfail `test_conflict_escaped_in_a_two_file_subject` becomes a passing test.
+- **Q4 (a).** `DETECTOR_MISMATCH`: a `detector` item's family must be the cited result's plugin
+  or method (method keys mapped to family names), the result `ok`, and a cited map the named
+  method's.
+- **Q5 (a).** `RunDir.write_output` refuses `board.json` and any path whose latest ledger line
+  names another schema (exit 4); a SCRIPT-CONTRACT section 9 rule for every script.
+- **Q6 (a).** An `edited` row of unknown order shows `NEAR_LIMIT_HOLD` at its candidate.
+- **Q7.** As decided on 2026-11-19: `READ_URL_UNRECORDED`.
+- **Q8 (a).** Query parameter names are read as values by the echo rule.
+- **Q9 (a).** Warning `WIDE_CLAIM` over 31 days or a radius over 50 km; the report shows the width.
+- **Q10 (a).** The provider order stays; the report states the searches and the browser-only
+  sentence (ADR-0027 section 3 item 7).
+- **Q11 (a).** `CONTEXT_RULE` compares both claim values a weather or sun record names with the
+  board's claims.
+- **Q12 (a).** `weather` is a bound family.
+- **Q13 (a), with every guard.** `fetch.py` adds the pictures a page's ClaimReviews name to its
+  page-picture queue (after the page's own pictures, within the `--page-pictures` budget; basis
+  `listed`, `named_by: claim_review`), and ADR-0026 section 6 is amended. `FACTCHECK_MATCH` on
+  such a row holds only when every condition of ADR-0026 section 6 holds, each with its own test
+  on a named-picture row that fails it: (1) the review's publisher is a listed IFCN signatory
+  (`data/factcheckers.json`); (2) the page's own ClaimReview rating classes `false_context` and
+  no excluding class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous`); (3) the
+  row is of a `NEAR_DUP` class and not near a limit (`near_threshold` false); (4) the item's
+  target is a `time`, `place` or `event` claim; (5) the named picture belongs to the ClaimReview
+  whose rating is read (a picture named by one review never takes another review's rating on the
+  same page).
+
 ## Consequences
 
-With the recommendations: four strict xfails become passing tests (B-067, B-068, B-196, B-199),
-Q8 adds a test for B-200; `check` gains the warnings `NO_EXIFTOOL`, `SEVERAL_SUBJECTS`,
-`WIDE_CLAIM` and the violations `OBSERVED_NOT_PICTURE`, `DETECTOR_MISMATCH`,
+With the decisions: four strict xfails become passing tests (B-067, B-068, B-196, B-199), Q8 adds
+a test for B-200; `check` gains the warnings `NO_EXIFTOOL`, `WIDE_CLAIM` and the violations `OBSERVED_NOT_PICTURE`, `DETECTOR_MISMATCH`,
 `READ_URL_UNRECORDED`; every script refuses to replace the board or another schema's output.
-Costs, stated: no `AUTHENTIC` through C2PA without exiftool; one subject file per run; a signed
+Costs, stated: no `AUTHENTIC` through C2PA without exiftool; every subject file's intake tags count in the conflict check; a signed
 capture with an undated edited re-share is held; with Q13, a review's markup alone can name the
 picture that decides `OUT_OF_CONTEXT`.
 

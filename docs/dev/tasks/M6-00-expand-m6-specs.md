@@ -1,6 +1,6 @@
 # M6-00: [ARCH] Expand M6 specs (SKILL.md structure, report format)
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M5-99
 - Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/dev/PLAN.md` (M6 and
@@ -16,13 +16,15 @@ the maintainer has answered them.
 
 ## Deliverables
 
-- ADR-0027 (`proposed`): `SKILL.md` as a checklist with one-level references, the one question,
-  the report rendered from a current verdict with fixed templates and marked untrusted text, the
-  evidence image, `crop.py`, the agent's answer.
-- ADR-0028 (`proposed`): questions Q1-Q13 with options and recommendations (Q7 already decided by
-  the maintainer on 2026-11-19), and the items deferred to M6-05.
-- `ready` specs M6-01 to M6-07; two new tasks: M6-06 (the board rules and output guards of
-  ADR-0028) and M6-07 (`crop.py`); PLAN order changed so dependencies come first.
+- ADR-0027 (`accepted` 2026-11-20): `SKILL.md` as a checklist with one-level references, the one
+  question, the report from a current verdict in three user-selectable modes (`agent` default,
+  `noted`, `strict`) with marked untrusted text, the skill's settings file, the evidence image,
+  `crop.py`, the agent's answer.
+- ADR-0028 (`accepted` 2026-11-20): questions Q1-Q13 with the maintainer's decisions (Q7 decided
+  on 2026-11-19), and the items deferred to M6-05.
+- `ready` specs M6-01 to M6-08; three new tasks: M6-06 (the board rules and output guards of
+  ADR-0028), M6-07 (`crop.py`), M6-08 (the settings file); PLAN order changed so dependencies come
+  first.
 - Every backlog item targeted at M6, M6-00, M6-01, M6-02, M6-03 or M6-05 placed in a spec and
   ticked with a pointer (46 items).
 - Ideas read: I-001, I-008, I-017, I-018, I-019 (below).
@@ -32,11 +34,30 @@ the maintainer has answered them.
 
 ## Decisions
 
-### Questions for the maintainer
+### Maintainer's answers (2026-11-20)
 
-ADR-0027 (procedure, report and image; no rule change except two board-output schemas) and
-ADR-0028 Q1-Q6, Q8-Q13 (rule and guard changes). Each has a recommendation; M6-06 and the other
-specs are written for the recommendations and change with the answers.
+Asked in the maintainer's session in four groups (the agent's procedure; the report and the
+image; what the board accepts; gaps where the rules decide wrongly), each question with a use
+case, the logic today, options, the proposed fix and the result before and after, after a
+reviewer pass had corrected Q2, Q11, Q13 and the skip-notice condition. Recorded in ADR-0027 and
+ADR-0028 (both `accepted`):
+
+- Group 1 (`SKILL.md`): as recommended: the checklist with one-level references; one question
+  before any search; the provider order with the browser-only sentence (ADR-0028 Q10);
+  `WIDE_CLAIM` at 31 days and 50 km (Q9); every keyframe looked at (I-017 stays parked).
+- Group 2 (report and image): the current-verdict rule and no intake re-run (B-034, B-046),
+  untrusted text (B-023, B-025, B-142, B-208), the evidence image and `crop.py`, and the
+  skip-notice condition as recommended. The report's author **changed**: the agent's report is
+  the default (`agent`), the user can switch to `noted` (template report with a labelled agent's
+  note) or `strict` (templates only); `agent` mode keeps the board header and the wording check
+  that refuses a draft naming another verdict; the choice comes from a general settings file of the
+  skill (conversation or slash-command argument > `IRR_REPORT` > project `irr.toml` > user
+  `config.toml` > default), recorded per run (new task M6-08).
+- Group 3 (what the board accepts): Q1, Q4 with Q12, Q5 as recommended; Q3 **changed** to (b):
+  several subject files stay allowed and every rule covers all of them.
+- Group 4 (gaps): Q2 (a) with (b), Q6, Q8, Q11 (a) as recommended; Q13 (a) with every guard of
+  ADR-0026 section 6 required and tested on named-picture rows, and the picture tied to the
+  ClaimReview whose rating is read.
 
 ### Placement of the backlog items
 
@@ -86,10 +107,12 @@ them live.
 
 ### Task order
 
-M6-06 and M6-07 first (M6-06 waits for the answers; M6-07 can start at once); then M6-03, M6-02,
-M6-01, M6-04, M6-05. M6-06, M6-03 and M6-02 change `docs/EVIDENCE-RULES.md` (M6-03 and M6-02
+M6-06, M6-07 and M6-08 first (independent of each other); then M6-03, M6-02, M6-01, M6-04, M6-05. M6-06, M6-03 and M6-02 change `docs/EVIDENCE-RULES.md` (M6-03 and M6-02
 only its list of board-output schemas), so their PRs wait for the maintainer.
 
 ## Outcome
+
+M6 is specified for implementation without further decisions: ADR-0027 and ADR-0028 accepted by
+the maintainer on 2026-11-20, specs M6-01 to M6-08 `ready`, 46 backlog items placed.
 
 ## Follow-ups

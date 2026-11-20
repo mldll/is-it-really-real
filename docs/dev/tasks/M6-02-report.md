@@ -3,7 +3,7 @@
 - Status: ready
 - Tags: none (adds `irr.report/1` to the board-output schemas of EVIDENCE-RULES section 4 and
   rewords a verdict note, B-142: the PR waits for the maintainer)
-- Depends on: M6-00, M6-03
+- Depends on: M6-00, M6-03, M6-08
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` section 3;
   ADR-0019 section 9 (the skip notice); ADR-0026 section 5 (the Open-Meteo credit);
   `docs/EVIDENCE-RULES.md` section 8 (what the verdict output lists); `docs/SCRIPT-CONTRACT.md`;
@@ -15,9 +15,11 @@
 ## Goal
 
 A person, or another agent, reads one file that says what the verdict is, what it rests on, what
-is missing, which searches ran and what the evidence image shows, with every sentence taken from
-the board, the verdict, a cited file or a fixed template. Untrusted text is marked and cannot
-steer the reader. A stale verdict is never rendered.
+is missing, which searches ran and what the evidence image shows. In the default `agent` mode the
+agent writes the text under the board's own header and cannot name another verdict than the
+board's; in `noted` and `strict` every sentence is taken from the board, the verdict, a cited file
+or a fixed template (with the agent's labelled note in `noted`). `report.json` is the same in every
+mode. Untrusted text is marked and cannot steer the reader. A stale verdict is never rendered.
 
 ## Deliverables
 
@@ -29,7 +31,9 @@ steer the reader. A stale verdict is never rendered.
 - B-142: the `ORIGIN_TRACED` conflict reason reworded in `board_rules.py` ("the earliest copy
   carries a credit") and the matching sentence of ADR-0016 section 4 (an amendment line);
   existing tests of the note text updated.
-- Tests `tests/test_report.py`, `tests/test_report_untrusted.py`, golden files
+- `data/report-verdict-terms.json` (per verdict: canonical name, English phrases; source and
+  date in `data/README.md`) and its loader in `report_text.py`.
+- Tests `tests/test_report.py`, `tests/test_report_modes.py`, `tests/test_report_untrusted.py`, golden files
   `tests/golden/report/<case>.md` for the offline case and the boards of `docs/BOARD-WALKTHROUGH.md`
   that can be built offline.
 - Docs: `docs/ARCHITECTURE.md` (inventory `done`; `report/report.json`, `report.md`),
@@ -38,12 +42,30 @@ steer the reader. A stale verdict is never rendered.
 ## Interface
 
 ```
-report.py --run RUN [--search-skipped declined|no-provider|failed] [--out PATH]
+report.py --run RUN [--text DRAFT.md | --note NOTE.txt] [--search-skipped declined|no-provider|failed]
+          [--out PATH]
 ```
 
 - `--out` names the JSON record (default `report/report.json`); `report.md` is written next to it
   with the same stem. An `--out` outside `report/` is exit 4.
 
+- **Mode** (ADR-0027 section 3): read from the run's recorded settings (`report`, M6-08), never
+  from the files again. `agent` (default) requires `--text` (exit 2 without it; `--note` is exit
+  2); `noted` accepts `--note` (at most 800 characters; without it the note section is left out
+  with "no agent's note was given"); `strict` refuses `--text` and `--note` (exit 2). The mode is
+  stated in `report.json` (`result.mode`) and on the report's first line.
+- **`agent` mode**: `report.md` is the fixed board header (verdict, confidence, integrity, each
+  claim's status from `verdict.json`, then "The text below was written by the agent; the verdict
+  above is the board's."), then the agent's draft, then sections 5-10 of ADR-0027 section 3 as an
+  appendix headed "From the board and the cited files". The draft: Unicode Cc and Cf removed, raw
+  HTML, images and links other than clean `http(s)` autolinks removed, at most 8,000 characters
+  (exit 2 above), `{{quote:E<n>}}` replaced by item E<n>'s stored quote escaped as untrusted text
+  (an unknown or quote-less item is exit 2). **Wording check**: exit 1, nothing written, the
+  offending words named, when the draft contains a canonical verdict or claim-status name other
+  than the board's, or a phrase of `data/report-verdict-terms.json` belonging to another verdict
+  (whole-phrase match on normalised text, `textnorm.normalize_text`; the data file lists per
+  verdict its English phrases, with a sha256 recorded in `tools`). A negated phrase of another
+  verdict is refused too (stated cost; the hint says to rephrase or cite the item).
 - Requires a current `report/verdict.json` (`report_inputs.require_current_verdict`, M6-03):
   missing, stale (a recorded input hash differs) or different from the result `check` and
   `derive_verdict` give now: exit 1 "run board.py verdict first", nothing written (B-034).
@@ -126,6 +148,19 @@ report.py --run RUN [--search-skipped declined|no-provider|failed] [--out PATH]
     line.
 12. The `ORIGIN_TRACED` conflict note says "the earliest copy carries a credit" (B-142).
 13. `irr.report/1` cannot be cited; script-contract tests pass.
+14. Modes: with the run's setting `agent`, `report.md` starts with the board header and the
+    agent line, then the draft, then the appendix; `noted` shows the template report with the note
+    in its place, headed as specified; `strict` the template report only; `report.json` is the same
+    template report in all three, with the draft or note as an `agent` string. Each wrong
+    combination of mode and `--text`/`--note` is exit 2.
+15. Wording check: under `UNVERIFIED`, drafts containing `AUTHENTIC`, "verified authentic", "is
+    AI-generated" or "this is not AI-generated" are exit 1 naming the words; a draft using only the
+    board's verdict and neutral words passes; under `OUT_OF_CONTEXT`, "is an old photo" passes and
+    "is genuine" (an `AUTHENTIC` phrase) is refused.
+16. Draft cleaning: a draft with `<img>`, `[x](javascript:...)`, U+202E and 9,000 characters gives
+    the documented removals or exit 2; `{{quote:E2}}` renders E2's quote escaped and marked;
+    `{{quote:E99}}` is exit 2.
+17. A setting changed after `init` does not change the mode (the run's recorded value wins).
 
 ## Out of scope
 
