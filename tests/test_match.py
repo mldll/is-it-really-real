@@ -904,5 +904,5 @@ def test_two_subject_files_keep_their_own_masks(
         assert mask.path.startswith(f"match/diffs/{subject.sha256[:8]}-")
         masks.append(mask.path)
     assert len(set(masks)) == 2
-    for path in masks:
-        assert (run.path / path).is_file()
+    for rel in masks:
+        assert (run.path / rel).is_file()

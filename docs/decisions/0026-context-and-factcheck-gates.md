@@ -155,7 +155,8 @@ the review alone. C3: Snopes rates "Mixture": no tag (correctly; the review cove
 pictures).
 
 Cost: a real fact-checker outside the list counts as ordinary `read` evidence; a review page that
-does not show the picture gives no tag; the publisher list needs a dated refresh each milestone
+does not show the picture gives no tag (amended by ADR-0028 Q13: a picture the review's own
+markup names counts, amendment of 2026-11-20 below); the publisher list needs a dated refresh each milestone
 (`scripts/dev/refresh_factcheckers.py`).
 
 ### 7. Fact-check search: links without a key, the API with one; no subject upload (Q7)
@@ -194,6 +195,25 @@ documented format and makes no keyed call, even when a key is present (`CLAUDE.m
 - Schemas: `irr.context/1` (sun, origin `subject`: the observation is of the subject's pixels) and
   `irr.weather/1` (origin `domain:open-meteo.com`); `irr.factcheck/1` (API and link results,
   discovery only, never a gate source, origin per review URL as a read source).
+
+### Amendment (2026-11-20, ADR-0028 Q13): a picture the review's markup names counts
+
+Decided by the maintainer on 2026-11-20 (ADR-0028 Q13 (a), with every guard), implemented in
+M6-06. The cost stated in section 6, "a review page that does not show the picture gives no
+tag", is lifted for a picture the page's own ClaimReview markup names (B-198, Aos Fatos in
+M5-07): `fetch.py` adds those pictures to the page-picture queue after the page's own pictures
+and within the page's `2K` requests (at most `K` of them, with their slots kept; still requested
+once the page has `K` pictures of its own), records each with `page_origin_basis` `listed` (the
+page's own markup names it), `named_by: claim_review` and `claim_review_index`, the naming
+review. `FACTCHECK_MATCH` on such a row holds only when every condition of section 6 holds: (1)
+the review's publisher is a listed IFCN signatory; (2) the page's own ClaimReview rating classes
+`false_context` and no review of the page has an excluding class (`altered`, `ai_generated`,
+`satire`, `mixed`, `true`, `ambiguous`); (3) the row is of a `NEAR_DUP` class and not near a
+limit; (4) the item's target is a `time`, `place` or `event` claim (8.2); and (5) the rating
+read is the naming review's own: a picture one review names never takes another review's
+rating on the same page. The risk accepted: a review that names several pictures in markup rates
+them together, and one of them may be the subject's genuine twin; the rating class guards most
+such pages (`mixed` is excluding).
 
 ### Amendment (2026-11-13, M5-00 review): no Open-Meteo subscription path
 

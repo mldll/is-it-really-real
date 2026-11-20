@@ -6,7 +6,9 @@ an ADR. Rationale for the rules is in `docs/research/verification-landscape.md` 
 
 ## 1. Concepts
 
-- **Subject:** the media being checked (one image, or one video with its keyframes).
+- **Subject:** the media being checked: one picture or video (with its keyframes), given as
+  one or more files (a screenshot and the full-size original, say); every subject file is
+  measured by intake, and every rule covers all of them (ADR-0028 Q3 (b)).
 - **Claims** `C1..Cn`: atomic statements about the subject's context, created by the agent from
   the claimed context. Kinds: `time`, `place`, `event`, `source`, `other`.
 - **Integrity hypotheses:** `H:authentic` (genuine capture), `H:manipulated` (content altered),
@@ -64,7 +66,12 @@ kind citing a detector-only schema (section 5), detector output for another targ
 than its own (section 4), an item the cited record's item rule refuses (section 4: a weather
 record cited otherwise than to contradict its own time or place claim; a sun record cited
 otherwise than by a `computed` item of family `sun` that contradicts its own time or place
-claim at a rule with a mismatch).
+claim at a rule with a mismatch), an item of any kind citing a file under `report/` (section 4),
+an `observed` item citing anything but a picture (section 4, `OBSERVED_NOT_PICTURE`), a
+`detector` item that misnames the plugin or method of what it cites or cites a result that is
+not `ok` (section 4, `DETECTOR_MISMATCH`), the family `weather` on an item citing anything but
+a weather record (section 4), a `read` item quoting a fetch whose requested URL, a redirect hop
+or final URL was too long to record (section 4, `READ_URL_UNRECORDED`).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
 kept as `strength_requested`.
@@ -75,12 +82,25 @@ kept as `strength_requested`.
 |---|---|---|
 | `computed` | A value measured by a project script from files in the run directory | 20 |
 | `read` | A fact stated in a retrieved document, quoted verbatim | 10 |
-| `observed` | The agent's visual observation of the subject (cite a crop or zoom file) | 3 |
+| `observed` | The agent's visual observation of the subject (cite a picture: a crop, a keyframe, the subject picture) | 3 |
 | `inferred` | Reasoning from other evidence | 2 |
 | `detector` | Output of a forensic or AI-generation detector | 3 |
 
 Additional cap: the **sum of contributions of all `detector` items to one target** is at most
 ln(5) in each direction.
+
+**An observation cites a picture** (ADR-0028 Q1, B-026, decided by the maintainer on
+2026-11-20): an `observed` item cites a file of the run whose first bytes announce an image
+(`irr_common/sniff.py`: JPEG, PNG, GIF, WebP, TIFF, HEIF, AVIF): a subject picture under
+`input/`, a keyframe, a crop, a fetched picture, a thumbnail. A video, a JSON, text or HTML
+file, or a file named like a picture whose bytes are none, is refused at add time (exit 2,
+"an observed item cites a picture: <file> is <type>") and reported by `check`
+(`OBSERVED_NOT_PICTURE`): an observation is about pixels, so it cites pixels, and an
+observation of a video cites a keyframe or a crop of one. `inferred` items may cite any file
+(an inference is about records). **No item of any kind cites a file under `report/`**
+(compared case-insensitively), where the board's outputs live (`report/verdict.json`,
+`report/evidence.jpg`): refused at add time and reported by `check` as `BOARD_OUTPUT_CITED`,
+as the board's own schemas are.
 
 **Detector families** (ADR-0021 section 2, B-039): the forensic families `ela`, `noise`,
 `jpeg-dq` and `copy-move`, like `ai-detector:<name>`, are detector output wherever they are used,
@@ -88,6 +108,20 @@ also on `irr.test/*` schemas and on files that are not envelopes: an item of ano
 naming one is refused at add time (exit 2, `family <f> is detector output: use --kind
 detector`) and reported by `check` (`FAMILY_UNDECLARED`). So no forensic measurement can be
 filed as `computed` (cap 20, outside the detector cap).
+
+**A detector item names what it cites** (ADR-0028 Q4, B-174): a `detector` item citing an
+`irr.detectors/1` record points at one plugin result (`/result/pictures/<i>/detectors/<j>`, or
+inside it) whose `family` is the item's and whose `status` is `ok`; one citing an
+`irr.forensics/1` record points at one method of a picture (`/result/pictures/<i>/methods/<m>`,
+or inside it) whose family is the item's (method keys map to family names: `ela`, `noise`,
+`jpeg_dq` → `jpeg-dq`, `copy_move` → `copy-move`; `forensics_model.FAMILY_OF_METHOD`) and whose
+status is `ok`; one citing a map PNG under `forensics/maps/` names the method in the map's
+file name (`<picture sha8>-<method>.png`, or `<method>.png`). Otherwise it is refused at add
+time (exit 2, "the result at <pointer> is <family>/<status>, not <family>/ok") and reported by
+`check` (`DETECTOR_MISMATCH`). A file rule like those of ADR-0009 (`irr_common/board_citations.py`),
+not a predicate. **`weather` is a bound family** (ADR-0028 Q12, B-203): only an item citing an
+`irr.weather/1` record may name it; any other item naming it is refused and reported as
+`FAMILY_UNDECLARED`, so the report never shows another file as a weather check.
 
 **Detector targets** (ADR-0021 sections 3 and 7): detector output supports only its own
 hypothesis. An item of a forensic family, or a `detector` item citing `irr.forensics/1` or a
@@ -140,7 +174,9 @@ miss local events as often as detectors misfire. It is detector-only (section 5)
 accepts that item only when its direction is `contradicts` and its target is the time claim or
 the place claim the record names (`result.claims`), the claim's value still being the one the
 check was made for (the record's `interval`; the place rounded to 0.1 degrees equal to the
-record's `request`). Supporting, any other target (another claim, a hypothesis) and a record that
+record's `request`), and the record's other claim being on the board with the value the record
+was made for (ADR-0028 Q11, B-202: "the record was made for another value of C<n>"). Supporting,
+any other target (another claim, a hypothesis) and a record that
 does not validate are refused at add time (exit 2) and reported by `check` (`CONTEXT_RULE`):
 weather consistent with a claim is not support, as any flood photo of any year is consistent
 with a rainy day. The record gives no gate tag, so weather never decides a verdict.
@@ -150,10 +186,10 @@ An item rule is declared per output schema (`register_item_rule`): it sees how t
 item's computed gate tags, and can only refuse the item. It runs on the cited bytes, recognised
 as `cited_schema` is (section 3: any file name, with or without a BOM, of any run), so a copy
 of a record at another path, recorded or not, is held to the same rule. A rule that fails, or
-a pointer that cannot be followed, refuses the item. Stated limit: a rule sees only the target
-claim's value, so a weather record made for another interval can still be cited against the
-place claim it names while that claim's rounded place is unchanged (and the reverse); such an
-item stays `detector` evidence under the caps above.
+a pointer that cannot be followed, refuses the item. A rule also sees the board's claims by ID
+with their values (`ItemView.claims`; never a predicate, I9), so the weather and sun rules
+compare both claims a record names with the board's (ADR-0028 Q11): a record copied from
+another run (same place, another day) is refused against either claim.
 
 A sun record (`irr.context/1`, `context.py sun`; ADR-0026 sections 1 to 4) holds the extremes
 of the sun's geometric elevation over every minute of a time claim's interval (at most 7 days)
@@ -175,10 +211,10 @@ elsewhere, a rule without a recomputed mismatch ("the sun check shows no mismatc
 for <claim>") and a record that does not validate are refused at add time (exit 2) and
 reported by `check` (`CONTEXT_RULE`): the sun being where a claim needs it is not support, as
 it is up on every day of every year. Stated limits: the observation is the agent's and the
-crop is not verified to come from the subject (ADR-0026 section 1, accepted risks); a rule
-and the predicate see only the target claim's value, so an item against the time claim keeps
-its tag and stays accepted when the place claim of the check is changed afterwards (and the
-reverse), although the mismatch was computed from both (I9).
+crop is not verified to come from the subject (ADR-0026 section 1, accepted risks). The
+predicate sees only the target claim's value, so an item against the time claim keeps its tag
+when the place claim is changed afterwards (I9); the item rule compares the other claim's
+value with the record's, so `check` reports such an item as `CONTEXT_RULE` (ADR-0028 Q11).
 
 A `computed` item cites a **traced output** (ADR-0011): an `irr` output envelope of this run that
 a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`, latest line for
@@ -231,7 +267,15 @@ fragment; when it contains a part of at least 8 letters or digits, as text or as
 quoted with the page's own words around it); or when it shares a run of **4 or more
 consecutive words** with a part. A word is a maximal run of letters
 and digits (categories `L*` and `Nd`) after normalisation, so hyphens, `+`, `%20` and `_`
-separate words. Other path segments are not read: news URLs repeat their headline as a slug
+separate words. Each **query parameter name** is read too (ADR-0028 Q8, B-200: split as values
+are), for "inside it" and "4 or more shared words" only, so a request carrying its words in a
+name (`?the+photo+shows+the+flood=1`) is an echo and a quote naming an ordinary parameter
+(`utm_source`) is not refused. **A URL too long to record** (ADR-0028 Q7, B-199): `fetch.py`
+records a requested URL or hop longer than 2,048 characters as `(URL too long)`, which has no
+part to compare, so a `read` item quoting a fetch item with such a requested URL, redirect hop
+or final URL is refused at add time and reported by `check` (`READ_URL_UNRECORDED`, "the fetch
+item's <requested URL|hop n|final URL> was too long to record, so its echo cannot be checked").
+Other path segments are not read: news URLs repeat their headline as a slug
 (`/2024/10/hurricane-photo-is-fake`), which a genuine headline quote repeats. Remaining gaps,
 stated: a headline slug; a page that answers 200 for a missing path and repeats the path; and
 words carried in a parameter whose value is redacted as a secret (`key`, `token`, ...:
@@ -392,9 +436,8 @@ value.
   no `computed` families. The weather record of M5-01 (ADR-0026 section 5): `irr.weather/1`
   declares `domain:open-meteo.com` (the service that computed the values) in its own group,
   detector family `weather` and no `computed` families, so the items citing weather records
-  count once per target and direction, whatever records and copies they cite (a `detector` item
-  of family `weather` on a file that is not such a record is an ordinary detector item under
-  the same caps; the rule binds the record, not the family name). The sun record of M5-02
+  count once per target and direction, whatever records and copies they cite; `weather` is a bound family since M6-06 (ADR-0028
+  Q12): an item naming it on a file that is not such a record is refused (section 4). The sun record of M5-02
   (ADR-0026 section 1): `irr.context/1` declares `subject` (the observation is of the subject's
   pixels) in its own group, the `computed` family `sun` and no detector families, so the items
   citing sun records count once per target and direction. An
@@ -486,7 +529,7 @@ only tags on **gate items** satisfy a gate (section 8.0).
 
 | Tag | Produced from | Condition | Milestone |
 |---|---|---|---|
-| `C2PA_CAPTURE` | `irr.intake/1` | a `Trusted` manifest store (bundled trust lists) whose active manifest has a `c2pa.created` action with a capture source type, in which every source type is capture-compatible, the active manifest has no `parentOf` ingredient, and no manifest has failure codes or recorded failures of manifest-less ingredients (ADR-0017); for a claim target the signed values match the claim's value (below) | M2, M3 |
+| `C2PA_CAPTURE` | `irr.intake/1` | a `Trusted` manifest store (bundled trust lists) whose active manifest has a `c2pa.created` action with a capture source type, in which every source type is capture-compatible, the active manifest has no `parentOf` ingredient, and no manifest has failure codes or recorded failures of manifest-less ingredients (ADR-0017); for a claim target the signed values match the claim's value (below). From a record whose `metadata.extractor` is not `exiftool` (the Pillow fallback reads fewer fields and can miss the AI declaration that conflicts with the capture) the tag stays stored and counts in the conflict check, but satisfies no gate (8.0; ADR-0028 Q2, warning `NO_EXIFTOOL`) | M2, M3, M6 |
 | `C2PA_AI` | `irr.intake/1` | a `Trusted` store whose `parentOf` provenance chain is complete (every manifest on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose root has a `c2pa.created` action with an AI-generated source type | M2 |
 | `C2PA_AI_EDIT` | `irr.intake/1` | a `Trusted` store with a whole summary whose `parentOf` chain is complete or open and has a manifest recording a generative edit, with no failures on the manifests from the active one down to it (ADR-0017 section 4) | M3 |
 | `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own failure codes, or anywhere in a `Trusted` store whose summary is cut or partly refused; generative edits never count | M2, M3 |
@@ -495,10 +538,10 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag; a candidate matching one keyframe of a video counts (that footage existed earlier, ADR-0023 section 3.9), and so does a `mirrored` one (section 3.10); it counts from any timeline, also one that does not cover the run (a subset can hide an earlier copy, never invent one); a cited timeline that shows such a copy withholds `AUTHENTIC` even when no item cites it against the claim (8.3 step 5, B-100); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with `page_origin_basis` `engine` or `listed` (never from a page-less copy, one whose page may not stand for the picture, or one that only shares the page's registrable domain, `same_domain`, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with `engine` or `listed`; ADR-0023 sections 2.1 and 2.3, B-096, B-112; ADR-0025 section 6, B-163); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`: a still's credit names who published the still, not the video, B-127); no `edited` candidate has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2); kept for a video subject (B-127); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
-| `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); also, at `/result/earliest`, a record whose earliest copy is left undecided by a tie between differing copies one of which carries an AI statement (ADR-0025 amendment A3, B-192), or a record with a whole-subject candidate that carries an AI statement and whose archive lookup failed (`archive_status: unavailable`; amendment A5, B-195), with or without a flagged row; it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4, M5 |
+| `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); also, at `/result/earliest`, a record whose earliest copy is left undecided by a tie between differing copies one of which carries an AI statement (ADR-0025 amendment A3, B-192), or a record with a whole-subject candidate that carries an AI statement and whose archive lookup failed (`archive_status: unavailable`; amendment A5, B-195), with or without a flagged row; also, at `/result/candidates/<i>`, an `edited` candidate (not a page picture) without `LOCAL_EDIT` whose order is unknown: its own archive lookup failed, or no copy is dated before it while a copy was archived in the same second or a copy's lookup failed (ADR-0028 Q6, B-196: an archive outage never turns `CONFLICT` into `AUTHENTIC`; an edited row archived after a dated copy, or whose lookup found no capture, holds nothing); it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4, M5 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` (pointer `/result/rules/<k>`) | the sun record (`check: sun`) validates; the target is the record's time claim (`claims.time`) or place claim (`claims.place`) and the claim's current value equals the record's `claim_values` entry for that role (another target, or another value, gives none; the other claim's value is the record's); and, recomputed with `irr_common/sun.py` from `claim_values` (the stored `elevation`, `extreme_deg` and `mismatch` are never read), the rule at `<k>` rules its observation out: `direct-sunlight` when the highest geometric elevation over every minute of the interval and every point of the circle is at or below -2 degrees, `night-sky` when the lowest is at or above +10 degrees (ADR-0026 sections 2 and 4); an interval longer than 7 days gives none; a record that does not validate at such a pointer is a predicate error. Weather never gives it (section 4) | M5 |
-| `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6), all of them (`page_claim_reviews_complete`: false when the page holds more than 5 reviews, a malformed JSON-LD block or a review that could not be read) and no rating cut at 300 characters (an excluding word could be lost); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`); R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
+| `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6), all of them (`page_claim_reviews_complete`: false when the page holds more than 5 reviews, a malformed JSON-LD block or a review that could not be read) and no rating cut at 300 characters (an excluding word could be lost); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`); R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). A picture that only the page's ClaimReview markup names (a review page that does not show it, B-198: `fetch.py` fetches it as a page picture with basis `listed`, `named_by: claim_review` and `claim_review_index` the naming review; ADR-0028 Q13, ADR-0026 section 6 as amended) meets every condition above, and R is that review only: a picture one review names never takes another review's rating on the same page. It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
@@ -591,6 +634,12 @@ with a note. This keeps the kind caps of section 4 binding: weak evidence cannot
 authority of a measured file (ADR-0007). An item of strength 1 adds no weight (ln 1 = 0), so it
 is neither a gate, nor an independent origin, nor corroboration (ADR-0008).
 
+A `C2PA_CAPTURE` from an intake record read without exiftool (`metadata.extractor` not
+`exiftool`) satisfies no gate either (ADR-0028 Q2): `check` warns `NO_EXIFTOOL`, the verdict
+lists the tag as `not counted:` and notes `missing: AUTHENTIC needs a C2PA_CAPTURE read with
+exiftool`; the tag still counts in the conflict check. Cost, stated: no `AUTHENTIC` through
+C2PA without exiftool (`doctor.py` reports it as required).
+
 Exception: the conflict check (8.1 step 1) considers the tags of every evidence item, whatever
 its kind, target, direction and strength. A conflict only stops a verdict, so it is detected
 wherever the tags appear, and the kind the agent chose cannot hide it (ADR-0013 section 6).
@@ -651,6 +700,15 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    Stated gaps: a newer `irr.firstseen/1` record at the same path supersedes the older one, as
    a re-run of `firstseen.py` does; a ledger line removed by hand removes the record from this
    check (the ledger stops accidents, not a forger, section 4).
+   **Every latest intake and watermark record of the run** (ADR-0028 Q2 (b) and Q3 (b),
+   decided by the maintainer on 2026-11-20): the same holds for every recorded `irr.intake/1`
+   output, read at every `/result/files/<i>` (`C2PA_AI` and `META_AI` of any subject file;
+   `C2PA_AI_EDIT`, which forms no pair and withholds `AUTHENTIC`, 8.3 step 5), and every
+   recorded `irr.aigen/1` output, read at every `/result/pictures/<i>/watermarks/<j>`
+   (`WATERMARK_AI`): a capture of one subject file conflicts with an AI declaration or a
+   watermark of another, and citing only a fallback reading of a file never hides what an
+   exiftool reading of it shows. An unreadable latest intake or watermark output is a
+   predicate error, as for timelines (`timeline_errors` names its schema).
    These tags add no evidence, satisfy no gate and only lower a verdict. Like B-099 and B-100
    this is a board rule over the run's ledger, outside the predicates (I9): `check` computes it
    (`uncited_conflict_tags` and `timeline_errors` in `check --json`) and `verdict` applies it.
@@ -733,7 +791,12 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    unavailable`) and the board has a time claim with a value: its date could be such a copy
    (`... the lookup of candidate <id> in the cited timeline <file> failed, so it may be a copy
    archived before C<n>; run firstseen.py again and cite the new record`; ADR-0023 amendment 2);
-   `none` and `digest_mismatch` are answers and hold nothing. A cited `irr.firstseen/1` record that
+   `none` and `digest_mismatch` are answers and hold nothing. `AUTHENTIC` is withheld as well
+   while any subject file shows `C2PA_AI_EDIT`, cited by an item of any kind, target,
+   direction or strength, or in a latest intake output of the run that no item cites (8.1 step
+   1; ADR-0028 Q3 (b) 3): `missing: AUTHENTIC needs no subject file with a signed AI edit:
+   <file> at <pointer> (not cited) shows C2PA_AI_EDIT`; `MANIPULATED` still needs a cited gate
+   item (8.1 step 3). A cited `irr.firstseen/1` record that
    does not validate, at any pointer or none, is a predicate error (step 0): its copies are
    unknown, never none. A verdict-time board check (ADR-0023
    section 3.8, B-100): it adds no evidence and only lowers a verdict; cited against the claim,
@@ -792,7 +855,14 @@ redirects to <n> sites (<domains>); its redirects merge nothing", B-091), or an 
 kind merge nothing (ADR-0025 section 5)", B-162) (`MERGE_UNSUPPORTED`;
 also a merge from before merges had a pointer);
 stored gate tags that differ from the tags recomputed from the
-cited file (`GATES_CHANGED`, ADR-0009).
+cited file (`GATES_CHANGED`, ADR-0009); an `observed` item citing anything but a picture
+(`OBSERVED_NOT_PICTURE`, section 4); an item of any kind citing a file under `report/`
+(`BOARD_OUTPUT_CITED`); a `detector` item whose family is not the cited plugin result's or
+method's, or that cites a result that is not `ok`, or a map of another method
+(`DETECTOR_MISMATCH`, section 4); the family `weather` on an item citing anything but a weather
+record (`FAMILY_UNDECLARED`); a `read` item quoting a fetch with a URL too long to record
+(`READ_URL_UNRECORDED`, section 4); a weather or sun item whose record names another value of
+its other claim (`CONTEXT_RULE`, "made for another value of C<n>").
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
 board; targets supported only by `observed`, `inferred` or `detector` items; integrity
@@ -803,8 +873,13 @@ not held); an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` comes from
 does not cover every fetch output of the run (`PARTIAL_TIMELINE`, 8.0: the message names the
 outputs its match record did not compare; the tags count for the conflict check only); a latest
 `irr.firstseen/1` output of the run whose conflict tags are unknown (`PREDICATE_ERROR` without
-an evidence ID, 8.1 step 1). `check`
-also collects the dated `NEAR_DUP`-class candidates of every cited `irr.firstseen/1` record
+an evidence ID, 8.1 step 1; also an intake or watermark output, ADR-0028); an intake record
+cited by any item whose `metadata.extractor` is not `exiftool` (`NO_EXIFTOOL`: "no C2PA_CAPTURE
+from a reading without exiftool; install exiftool and run intake.py again"; its items are
+`no_exiftool` in `check --json`, 8.0); a time claim longer than 31 days or a place claim with
+`radius_m` over 50,000 (`WIDE_CLAIM`: "C<n> spans <days> days|a radius of <km> km; a verdict
+says little about it"; ADR-0028 Q9, B-048: display thresholds only, the verdict is unchanged).
+`check` also collects the dated `NEAR_DUP`-class candidates of every cited `irr.firstseen/1` record
 (`timeline_copies` in `check --json`), which `verdict` reads for 8.3 step 5, and the
 conflict-side tags of every latest `irr.firstseen/1` output of the run that no item shows
 (`uncited_conflict_tags`, with file and pointer; `timeline_errors` for those whose tags are
@@ -923,3 +998,21 @@ since every such board is reachable through the CLI by not adding the item or me
   at a rule of the record that gives it `CONTEXT_CONTRA` (recomputed, never the stored
   `mismatch`); it never supports, never targets a hypothesis or another claim, and is never
   `read`, `observed`, `inferred` or `detector` evidence (section 4, ADR-0026 sections 1 to 4).
+- **I20** (M6-06, ADR-0028 Q1) An accepted `observed` item cites a file whose first bytes
+  announce an image; no accepted item of any kind cites a file under `report/`.
+- **I21** (M6-06, ADR-0028 Q4, Q12) An accepted `detector` item citing an `irr.detectors/1` or
+  `irr.forensics/1` record names the plugin or method of the `ok` result it points at, and one
+  citing a forensic map names the map's method; only an item citing an `irr.weather/1` record
+  names the family `weather`.
+- **I22** (M6-06, ADR-0028 Q2, Q3) A `C2PA_CAPTURE` from an intake record read without exiftool
+  never satisfies a gate; a conflict-side tag (`C2PA_AI`, `META_AI`, `WATERMARK_AI`) that the
+  latest intake or watermark output of the run shows for any subject file, cited or not, gives
+  `CONFLICT` against a cited capture-side tag; `AUTHENTIC` is never produced while any subject
+  file shows `C2PA_AI_EDIT`; such an output whose tags are unknown gives `UNVERIFIED`.
+- **I23** (M6-06, ADR-0028 Q6, Q7, Q8, Q11) An `edited` row of unknown order shows
+  `NEAR_LIMIT_HOLD`; a `read` quote of a fetch with an unrecorded URL, or one that shares 4 words
+  with a query parameter name, is never accepted; a weather or sun item whose record names
+  another value of either of its claims is refused.
+- **I24** (M6-06, ADR-0028 Q13) `FACTCHECK_MATCH` on a row of a picture only a page's ClaimReview
+  names holds only when every condition of section 7 holds and the naming review's own rating is
+  `false_context`.

@@ -36,6 +36,7 @@ from irr_common.http import HttpClient, Throttle
 from irr_common.outputs import latest_records
 from irr_common.rundir import RunDir
 
+from tests.conftest import TEST_OUTPUT_CREATED_AT
 from tests.context_fixtures import make_crop
 from tests.fixtures.make_fixtures import MediaFixtures
 from tests.test_fetch import PUBLIC_IP, Site, html
@@ -79,7 +80,7 @@ Caller = Callable[[RunDir, str, Any], tuple[int, str]]
 
 
 def _cli(main: Callable[[list[str] | None], int], *argv: str) -> Caller:
-    def call(run: RunDir, out: str, capsys: Any) -> int:
+    def call(run: RunDir, out: str, capsys: Any) -> tuple[int, str]:
         code, _, err = cli(main, [*(a.replace("{run}", str(run.path)) for a in argv),
                                   "--out", out], capsys)  # fmt: skip
         return code, err
@@ -229,9 +230,9 @@ def test_write_output_refuses_case_variants_and_reads_the_ledger(tmp_path: Path)
     run = RunDir.open(path)
 
     def doc(schema: str) -> Envelope[Any]:
-        return Envelope[Any](schema_=schema, tool="t", tool_version="0", created_at="2026-01-01T"
-                             "00:00:00Z", run_id=run.run_id, inputs=[], params={},
-                             result={})  # fmt: skip
+        return Envelope[Any](schema_=schema, tool="t", tool_version="0",
+                             created_at=TEST_OUTPUT_CREATED_AT, run_id=run.run_id, inputs=[],
+                             params={}, result={})  # fmt: skip
 
     (path / "board.json").write_text("{}", "utf-8")
     for name in ("board.json", "BOARD.json", "./board.json"):

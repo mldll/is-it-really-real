@@ -7,6 +7,8 @@
   section 6 required and tested on rows of named pictures
 - Date: 2026-11-20
 - Task: M6-00 (implemented by M6-06; Q10 by M6-01 and M6-02)
+- Implemented: M6-06 (2026-11-20), every question except Q10; the changes to
+  `docs/EVIDENCE-RULES.md` wait for the maintainer's approval of its PR
 - Stand: ADR-0008, ADR-0011, ADR-0013, ADR-0017, ADR-0021, ADR-0023, ADR-0025, ADR-0026;
   EVIDENCE-RULES sections 1, 4, 5, 7, 8 and 9
 - Backlog: B-026, B-046, B-048, B-067, B-068, B-148, B-174, B-189, B-196, B-198, B-199, B-200,
