@@ -70,6 +70,7 @@ $ board.py init --run <run> --subject photo.jpg \
 run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
+setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
 $ board.py claim add --run <run> --kind event \
@@ -136,6 +137,7 @@ $ board.py init --run <run> --subject photo.jpg \
 run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
+setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \
@@ -194,6 +196,7 @@ $ board.py init --run <run> --subject photo.jpg \
 run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
+setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
 $ board.py claim add --run <run> --kind event \
@@ -241,6 +244,7 @@ $ board.py init --run <run> --subject photo.jpg \
 run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
+setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
 $ board.py claim add --run <run> --kind event \
@@ -416,6 +420,7 @@ $ board.py init --run <run> --subject photo.jpg \
 run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
+setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \
@@ -471,6 +476,7 @@ $ board.py init --run <run> --subject photo.jpg \
 run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
+setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \

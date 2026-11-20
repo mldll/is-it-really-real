@@ -150,6 +150,19 @@ B-106), which is why `match.py`'s classes rely on margins. Playwright is `==1.64
 `pyproject.toml` and `browser_find.PLAYWRIGHT_VERSION`; a test keeps the three equal and checks
 that no other script header carries the pin.
 
+Settings files and tests (M6-08): the skill reads the person's settings from `IRR_REPORT`, an
+`irr.toml` in the working directory and `~/.config/is-it-really-real/config.toml` (ADR-0027
+section 7). Tests never read the developer's own: the loader takes its environment, home and
+working directory from a `SettingsContext` parameter, and the autouse fixture
+`isolated_settings` in `tests/conftest.py` points the default context at an empty sandbox under
+pytest's temporary directory, clears the setting variables, points `XDG_CONFIG_HOME` and
+`APPDATA` into the sandbox (for scripts run as subprocesses) and fails any test that reads a
+settings file outside pytest's temporary directory. A test that runs Python as a subprocess
+passes `cwd=` (a tmp directory), so the script finds no `irr.toml` of the checkout
+(`tests/test_settings.py` checks every such call; `-I -c` and `-m` runs are exempt). A test that
+needs a file writes it under `tmp_path` and passes its own context. `/irr.toml` is git-ignored,
+so a personal project file in the checkout is never committed.
+
 Real-data validation: real inputs stay in the git-ignored `validation-media/<task-id>/`, and the
 Linux run for private inputs uses a local container, so that step also needs Docker
 (`docs/dev/validation/README.md`).

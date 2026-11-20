@@ -30,6 +30,7 @@ from typing import Any  # noqa: E402
 import pytest  # noqa: E402
 from hypothesis import settings  # noqa: E402
 from irr_common import outputs  # noqa: E402
+from irr_common import settings as irr_settings  # noqa: E402
 from irr_common.board_gates import evaluate_gate_bytes, strict_gates_for_tests  # noqa: E402
 from irr_common.board_model import Board, Evidence, GateTag  # noqa: E402
 from irr_common.board_store import load_board  # noqa: E402
@@ -64,6 +65,52 @@ def strict_gate_predicates() -> Iterator[None]:
     strict_gates_for_tests(True)
     yield
     strict_gates_for_tests(False)
+
+
+SETTINGS_ENV = ("XDG_CONFIG_HOME", "APPDATA", *(s.env for s in irr_settings.SETTINGS))
+
+
+@pytest.fixture(scope="session")
+def settings_sandbox(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An empty home and working directory for the settings loader (M6-08)."""
+    base = tmp_path_factory.mktemp("settings-sandbox")
+    for name in ("home", "cwd", "config"):
+        (base / name).mkdir()
+    return base
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(monkeypatch: pytest.MonkeyPatch, settings_sandbox: Path) -> None:
+    """Tests never read the developer's own settings files or variables (M6-08 criterion 8).
+
+    The loader's default home and working directory point at an empty sandbox; the variables
+    that choose the user file or a setting are cleared in this process, and `XDG_CONFIG_HOME`
+    and `APPDATA` point into the sandbox, so a script run as a subprocess finds no user file
+    either. Every settings file read in this process must lie under pytest's temporary root:
+    a read elsewhere fails the test.
+    """
+    for name in SETTINGS_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(settings_sandbox / "config"))
+    monkeypatch.setenv("APPDATA", str(settings_sandbox / "config"))
+    monkeypatch.setattr(
+        irr_settings,
+        "default_context",
+        lambda: irr_settings.SettingsContext(
+            environ=os.environ,
+            home=settings_sandbox / "home",
+            cwd=settings_sandbox / "cwd",
+            platform=sys.platform,
+        ),
+    )
+    root = settings_sandbox.parent.resolve()  # pytest's base temporary directory (tmp_path)
+    real_read = irr_settings.read_settings_file
+
+    def guarded_read(path: Path, shown: str) -> tuple[dict[str, object], str] | None:
+        assert path.resolve().is_relative_to(root), f"a test read a real settings file: {path}"
+        return real_read(path, shown)
+
+    monkeypatch.setattr(irr_settings, "read_settings_file", guarded_read)
 
 
 TEST_OUTPUT_CREATED_AT = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)

@@ -17,6 +17,7 @@ irr-runs/
 .env
 .env.*
 .claude/settings.local.json
+/irr.toml
 
 # Media that is not explicitly licensed for the repo (see cases/README.md)
 cases/**/media/

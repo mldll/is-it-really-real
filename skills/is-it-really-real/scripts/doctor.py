@@ -7,8 +7,10 @@
 Checks the required tools (Python >= 3.11, uv, exiftool, ffmpeg/ffprobe), whether the current
 directory can hold `irr-runs/` and `.irr-cache/`, whether offline mode is on, which browser
 `browsersearch.py` would use (found without starting it) and whether the API keys of
-`revsearch.py api` and `factcheck.py api` are set (never their values), and, with
-`--network`, whether the external services the skill uses answer at all.
+`revsearch.py api` and `factcheck.py api` are set (never their values), each user setting
+with its value and source (the environment, `irr.toml` in the current directory, the user's
+`config.toml`, or the default) and the settings files looked for, and, with `--network`,
+whether the external services the skill uses answer at all.
 
 Output: a human summary (one line per check: OK, MISSING, WARN, SKIP, plus install hints), or
 with `--json` an envelope (`irr.doctor/1`, `run_id` null) on stdout. Doctor writes no files.
@@ -16,7 +18,9 @@ with `--json` an envelope (`irr.doctor/1`, `run_id` null) on stdout. Doctor writ
 Meaning: exit 0 says the required tools were found and answered; it does not say they work on
 every input or that a service will accept a real request. A reachable probe means the host
 returned some HTTP status; it says nothing about API keys, quotas or terms. An unreachable
-probe is a warning, never a failure: those services are optional.
+probe is a warning, never a failure: those services are optional. An invalid settings file or
+variable is a failed check (exit 1): `board.py init` would refuse it. The settings shown are
+what a new run would record now; a run keeps the values recorded at its `board.py init`.
 
 Example:
     uv run scripts/doctor.py --network
@@ -37,6 +41,7 @@ from urllib.parse import urlsplit
 import httpx
 import irr_common
 from irr_common import browser_find, envelope, tools
+from irr_common import settings as user_settings
 from irr_common.cli import ExitCode, IrrError, print_summary, run_main
 from irr_common.envelope import Envelope, NetworkLog
 from irr_common.http import HttpClient
@@ -118,7 +123,8 @@ class Environment:
 
     which: Callable[[str], str | None] = shutil.which
     run: Runner = default_run
-    cwd: Path = field(default_factory=Path.cwd)
+    cwd: Path = field(default_factory=lambda: user_settings.default_context().cwd)
+    home: Path | None = field(default_factory=lambda: user_settings.default_context().home)
     environ: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
     version_info: tuple[int, int, int] = (
         sys.version_info.major,
@@ -329,6 +335,43 @@ def check_api_keys(env: Environment) -> Check:
     return Check(id="api keys", required=False, status="OK", detail="; ".join(parts))
 
 
+def check_settings(env: Environment) -> list[Check]:
+    """Each user setting as a new media run would record it, and the settings files looked for.
+
+    One check `settings:<name>` per setting (detail `report: noted (IRR_REPORT)`). Required: an
+    invalid file or variable is one failed check `settings` (status WARN, exit 1), never an
+    exception, since `board.py init` would refuse it (exit 2).
+    """
+    ctx = user_settings.SettingsContext(
+        environ=env.environ, home=env.home, cwd=env.cwd, platform=env.platform
+    )
+    try:
+        resolution = user_settings.resolve_settings("media", {}, ctx)
+    except user_settings.SettingsError as err:
+        looked = ", ".join(
+            user_settings.shown_path(path, ctx, kind)
+            for kind, path in user_settings.candidate_files(ctx)
+        )
+        return [
+            Check(id="settings", required=True, status="WARN", detail=err.message, hint=err.hint),
+            Check(id="settings files", required=False, status="OK", detail=f"looked for: {looked}"),
+        ]
+    checks = [
+        Check(
+            id=f"settings:{name}",
+            required=True,
+            status="OK",
+            detail=f"{name}: {item.value} ({user_settings.shown_source(item.source)})",
+        )
+        for name, item in resolution.values.items()
+    ]
+    files = "; ".join(
+        f"{f.kind} {f.shown} ({'read' if f.found else 'not found'})" for f in resolution.files
+    )
+    checks.append(Check(id="settings files", required=False, status="OK", detail=files))
+    return checks
+
+
 def run_checks(env: Environment, *, network: bool, offline: bool) -> DoctorResult:
     """Run every check in a fixed order and return the result (no output, no files)."""
     result, _ = _run_checks(env, network=network, offline=offline)
@@ -347,6 +390,7 @@ def _run_checks(
         check_offline(env),
         check_browser(env),
         check_api_keys(env),
+        *check_settings(env),
     ]
     log = NetworkLog()
     if network:

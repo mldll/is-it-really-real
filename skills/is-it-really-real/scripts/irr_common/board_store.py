@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 import irr_common
 from irr_common import envelope
-from irr_common.board_model import BOARD_FILE, Board, next_id
+from irr_common.board_model import BOARD_FILE, Board, RecordedSetting, next_id
 from irr_common.cli import BadInputError
 from irr_common.envelope import (
     Envelope,
@@ -36,6 +36,7 @@ __all__ = [
     "load_board_envelope",
     "load_board_snapshot",
     "next_id",
+    "run_setting",
     "save_board",
     "subject_file",
 ]
@@ -183,3 +184,14 @@ def subject_file(run: RunDir, path: str) -> InputRef:
             hint="start a new run with the file to check",
         )
     return ref
+
+
+def run_setting(run: RunDir, name: str) -> RecordedSetting:
+    """Return setting `name` as the run recorded it at `board.py init` (value and source).
+
+    Scripts read a run's settings only here, never the settings files or variables again, so
+    a change to them after `init` does not change the run (ADR-0027 section 7). Raises
+    BadInputError (exit 2) when the board does not load; a KeyError for an unknown name is a
+    bug. The value chooses presentation or procedure; it says nothing about the verdict.
+    """
+    return load_board(run).settings[name]
