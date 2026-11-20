@@ -89,6 +89,13 @@ def parse_box(text: str) -> tuple[int, int, int, int]:
     return x, y, w, h
 
 
+def parse_zoom(text: str) -> int:
+    """`--zoom` as a plain decimal integer (argparse type; exit 2 otherwise), like `--box`."""
+    if not re.fullmatch(r"[0-9]{1,2}", text):
+        raise argparse.ArgumentTypeError(f"must be an integer {MIN_ZOOM}-{MAX_ZOOM}")
+    return int(text)
+
+
 def check_zoom(zoom: int | None, w: int, h: int) -> None:
     """BadInputError (exit 2) for a zoom outside MIN_ZOOM-MAX_ZOOM or a zoomed side over
     MAX_ZOOMED_SIDE."""
@@ -110,7 +117,8 @@ def _is_link(path: Path) -> bool:
 
 
 def _through_link(run: RunDir, given: str) -> bool:
-    """Whether the path as given passes a symlink or junction inside the run."""
+    """Whether the path as given passes a symlink or junction inside the run. The caller has
+    refused `..` segments, so `normpath` only drops `.` and repeated separators here."""
     candidate = Path(given)
     if not candidate.is_absolute():
         candidate = run.path / candidate
@@ -141,6 +149,11 @@ def resolve_source(run: RunDir, given: str) -> Path:
         ) from None
     except BadInputError:
         raise BadInputError(f"--from cannot be resolved: {_shown(given)}") from None
+    if ".." in Path(given).parts:
+        raise BadInputError(
+            f"--from may not contain '..' (a link before it would be followed): {_shown(given)}",
+            hint="name the picture by its path inside the run, e.g. input/photo.jpg",
+        )
     if _through_link(run, given):
         raise BadInputError(
             f"--from passes a link: {_shown(given)}",
@@ -197,7 +210,8 @@ def out_path(run: RunDir, out: str | None, default: str, source: Path) -> Path:
             f"--out may not name a crop picture: {_shown(out or default)}",
             hint=f"{CROPS_DIR}/*.png are the crops; write the record as .json",
         )
-    if path == source:
+    same = run.relative(path).casefold() == run.relative(source).casefold()
+    if same or (path.exists() and path.samefile(source)):
         raise RefusedError("refusing to write the record over the source picture it reads")
     return path
 
@@ -246,9 +260,14 @@ def run_crop(
     outputs.ledger_file(run)
     run.check_replace(record_path, SCHEMA)
     run.check_rerun(record_path, doc)
-    png_path = run.subdir(CROPS_DIR) / png_name
-    run.resolve_inside(png_path)
+    if _is_link(run.path / CROPS_DIR):
+        raise RefusedError(
+            f"{CROPS_DIR}/ must not be a symlink or junction",
+            hint=f"{CROPS_DIR}/ is a plain folder of the run; remove the link",
+        )
+    png_path = run.output_path(png_rel)  # never under input/ or .irr/
     try:
+        png_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(png_path, data)
     except OSError as err:
         raise BadInputError(f"cannot write {png_rel}: {err.strerror or err}") from err
@@ -312,7 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--zoom",
-        type=int,
+        type=parse_zoom,
         metavar="N",
         help=f"enlarge {MIN_ZOOM}-{MAX_ZOOM} times, nearest-neighbour (sides <= "
         f"{MAX_ZOOMED_SIDE} px)",

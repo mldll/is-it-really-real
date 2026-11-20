@@ -77,12 +77,11 @@ def pixels(path: Path) -> np.ndarray[Any, Any]:
     return np.asarray(open_image(path).convert("RGB"))
 
 
-def snapshot(run: RunDir) -> dict[str, bytes]:
-    """Every file of the run except the board, which `board.py init` alone wrote."""
+def snapshot(run: RunDir) -> dict[str, bytes | None]:
+    """Every file (its bytes) and folder (None) of the run."""
     return {
-        p.relative_to(run.path).as_posix(): p.read_bytes()
+        p.relative_to(run.path).as_posix(): p.read_bytes() if p.is_file() else None
         for p in sorted(run.path.rglob("*"))
-        if p.is_file()
     }
 
 
@@ -174,7 +173,8 @@ def test_an_orientation_6_picture_is_cropped_as_a_person_sees_it(
         (["--box", "1_0,50,64,40"], "X,Y,W,H"),
         (["--zoom", "1"], "2-8"),
         (["--zoom", "9"], "2-8"),
-        (["--zoom", "x"], "invalid int"),
+        (["--zoom", "x"], "2-8"),
+        (["--zoom", "+3"], "2-8"),
         (["--box", "0,0,600,40", "--zoom", "8"], "4096"),
     ],
 )
@@ -251,8 +251,11 @@ def test_a_link_to_a_picture_of_the_run_is_exit_2(run: RunDir, capsys: Any) -> N
     (run.path / "pages" / "images" / "link.png").symlink_to("real.png")
     (run.path / "crops").mkdir()
     (run.path / "crops" / "linked").symlink_to(run.path / "pages" / "images")
+    (run.path / "pages" / "images" / "sub").mkdir()
+    (run.path / "crops" / "deep").symlink_to(run.path / "pages" / "images" / "sub")
     before = snapshot(run)
-    for source in ("pages/images/link.png", "crops/linked/real.png"):
+    sources = ("pages/images/link.png", "crops/linked/real.png", "crops/deep/../real.png")
+    for source in sources:
         code, _, err = crop_cli(run, capsys, source=source, box="0,0,8,8")
         assert code == 2, err
         assert "link" in err
@@ -417,3 +420,53 @@ def test_the_result_model_refuses_inconsistent_records() -> None:
     ):  # fmt: skip
         with pytest.raises(ValidationError, match=message):
             CropResult.model_validate({**good, **change})
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_link_inside_the_run_that_leads_outside_is_exit_4(
+    run: RunDir, capsys: Any, media: MediaFixtures
+) -> None:
+    (run.path / "pages" / "images").mkdir(parents=True)
+    (run.path / "pages" / "images" / "out.jpg").symlink_to(media.camera)
+    before = snapshot(run)
+    code, _, err = crop_cli(run, capsys, source="pages/images/out.jpg")
+    assert code == 4
+    assert "outside the run" in err
+    assert snapshot(run) == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+@pytest.mark.parametrize("target", ["input", ".irr", "pages"])
+def test_a_linked_crops_folder_is_refused_and_nothing_is_written(
+    run: RunDir, capsys: Any, target: str
+) -> None:
+    put(run, "pages/images/x.png")
+    (run.path / target).mkdir(exist_ok=True)
+    (run.path / "crops").symlink_to(run.path / target)
+    before = snapshot(run)
+    code, _, err = crop_cli(run, capsys, "--out", "other/rec.json", source="pages/images/x.png",
+                            box="0,0,8,8")  # fmt: skip
+    assert code == 4, err
+    assert snapshot(run) == before
+
+
+def test_a_picture_over_the_pixel_limit_is_exit_4_and_writes_nothing(
+    run: RunDir, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from irr_common import media
+
+    monkeypatch.setattr(media, "MAX_IMAGE_PIXELS", 1000)
+    before = snapshot(run)
+    code, _, err = crop_cli(run, capsys)
+    assert code == 4
+    assert "too large" in err
+    assert snapshot(run) == before
+
+
+def test_out_may_not_name_the_source_in_another_case(run: RunDir, capsys: Any) -> None:
+    rel = put(run, "pages/images/b.json")
+    before = snapshot(run)
+    code, _, err = crop_cli(run, capsys, "--out", "Pages/Images/B.json", source=rel,
+                            box="0,0,8,8")  # fmt: skip
+    assert code == 4, err
+    assert snapshot(run) == before
