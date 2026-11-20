@@ -185,8 +185,9 @@ skills/is-it-really-real/
       robots.py              # robots.txt rules (RFC 9309) for fetched URLs      (M3-02)
       visible_text.py        # visible text and page facts of HTML, stdlib parser (M3-02); the ClaimReview objects of a page's JSON-LD (top level, list, `@graph`) (M5-03)
       fetch_model.py         # fetch result models, pydantic only (board loads them) (M3-02); requested_as, page_origin_basis (M4-11); claim_reviews, lead_image_urls (M5-03)
-      board_model.py         # board data model: subject, claims, evidence, merges (M1-01)
-      board_store.py         # board.json load/save with revision check; subject file lookup (M1-01, M2-05)
+      board_model.py         # board data model: subject, claims, evidence, merges (M1-01); recorded settings (M6-08)
+      board_store.py         # board.json load/save with revision check; subject file lookup (M1-01, M2-05); `run_setting`, a run's recorded setting (M6-08)
+      settings.py            # user settings: the table (name, values, default, variable, doc line), file lookup, validation, resolution with sources (M6-08); stdlib and cli.py only
       board_evidence.py      # evidence and merge intake: cited files, caps, pointers, quotes, traced outputs, read sources, derived origins (the agent's own items, URL echoes, a fetched picture counted once), merge links, redirect hubs (M1-02, M1-04, M2-11, M3-09, M4-11); item rules of the cited record's schema, `CONTEXT_RULE` (M5-01); no detector item on H:authentic, nor on a claim without an item rule, `DETECTOR_TARGET` (M5-05)
       origin.py              # canonical origin keys (offline tldextract); domain_origin of recorded URLs, a capture of a listed web archive as its archived site, hidden-URL forms and nesting past 8 levels giving none (M1-02, M3-09, M4-11, M5-06, M5-08)
       textnorm.py            # quote normalisation and quote-in-file checks     (M1-02, M3-09); URL echoes of a quote over every listed part of every URL the fetch passed through (M4-11, M5-06, M5-08)
@@ -224,8 +225,8 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
-| `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode, the browser for `browsersearch.py` and whether API keys are set (informational); optional network probes (`--network`) | optional | M0 | done |
-| `board.py` | Evidence board CLI: init, claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
+| `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode, the browser for `browsersearch.py` and whether API keys are set (informational), each user setting with its value and source and the settings files looked for (an invalid source fails the check, M6-08); optional network probes (`--network`) | optional | M0 | done |
+| `board.py` | Evidence board CLI: init (records the run's settings, `--report`, M6-08), claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), by the view's drift along a pan (a `change` frame after a shift of 0.7 of the frame) and with fill frames in the middle of every gap over 5 s up to `--max-frames` (ADR-0023 section 4.6 as amended); change and fill frames at the sharpest moment within 0.5 s; deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done (gap fill M4-12, change frames M4-15) |
 | `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision) (ADR-0014) | API mode only (opt-in upload) | M3 | done (manual mode M3-01; API mode M3-05) |
@@ -254,11 +255,28 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   `doctor.py` and `intake.py` never upload anything.
 - **Determinism.** Same inputs and parameters produce the same `result` (timestamps and network
   logs live in the envelope only).
-- **Settings** (ADR-0027 section 7, M6-08, planned). The person's choices (first: the report mode
-  `agent`, `noted` or `strict`) come from the run (`board.py init --report`), `IRR_REPORT`, a
-  project `irr.toml` or the user's `config.toml`, else the default; `board.py init` records each
-  value and its source in `board.json`, and later scripts read the run's values only. No setting
-  changes a rule, cap, gate or verdict.
+- **Settings** (ADR-0027 section 7, M6-08). The person's choices (first: the report mode
+  `report`: `agent`, the default, `noted` or `strict`) are resolved by `irr_common/settings.py`
+  per setting, first found wins: the run (`board.py init --report`), the setting's variable
+  (`IRR_REPORT`; per agent, e.g. `env` in Claude Code's `settings.json`), the project file
+  `irr.toml` in the working directory (parents are not searched), the user file
+  (`$XDG_CONFIG_HOME/is-it-really-real/config.toml` when that variable is an absolute path, else
+  `~/.config/is-it-really-real/config.toml`; `%APPDATA%\is-it-really-real\config.toml` on
+  Windows), else the default. The files are TOML with one table per mode (`[media]`; `[claims]`
+  accepted and not read until M8). Every source is validated, also below the one that wins: a
+  file that is not UTF-8 TOML, over 64 KiB or unreadable, an unknown table or key, a value
+  outside the allowed set (in a file or the variable), or a key named like a secret (`*_key`,
+  `*token*`, `*secret*`, `*password*`: API keys stay environment variables) is exit 2 naming the
+  file (and line) or variable, the key and the allowed values, and `init` writes nothing; an
+  empty variable counts as unset. `board.py init` records each value and its source (`run`,
+  `env:IRR_REPORT`, `project:irr.toml`, `user:~/...`, `default`) in `board.json`
+  (`Board.settings`); a board from before loads with the defaults, source
+  `default (board written before settings)`. Later scripts read the run's values only
+  (`board_store.run_setting`), so a run keeps one behaviour; `board.py show` prints them and
+  `doctor.py` shows what a new run would record and which files it looked for (an invalid
+  source is a failed check, exit 1). No setting changes a rule, cap, gate, tag or verdict: no
+  board rule module reads one (`tests/test_settings.py`). A later setting is added as a row of
+  `settings.SETTINGS` by the task that needs it; `documentation_rows()` gives `SKILL.md`'s table.
 
 ## Future packaging
 

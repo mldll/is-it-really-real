@@ -6,7 +6,8 @@
 
 Commands:
     init          create a run (or use an empty one), copy the subject files into `input/` and
-                  write `board.json` (`irr.board/1`, revision 1)
+                  write `board.json` (`irr.board/1`, revision 1) with the run's settings
+                  (`--report`, else IRR_REPORT, irr.toml, the user's config.toml, the default)
     claim add     add a neutral, atomic claim `C<n>` (kind time, place, event, source or other)
     evidence add  add an evidence item `E<n>` citing a file in the run (EVIDENCE-RULES 3-5)
     origins merge declare that one origin copies another, citing a file that shows it
@@ -51,6 +52,7 @@ from typing import get_args
 
 import irr_common
 from irr_common import envelope
+from irr_common import settings as user_settings
 from irr_common.board_check import CheckIssue, CheckResult, check_board
 from irr_common.board_evidence import EvidenceSpec, add_evidence, add_merge
 from irr_common.board_model import (
@@ -63,6 +65,7 @@ from irr_common.board_model import (
     Evidence,
     EvidenceKind,
     OriginMerge,
+    RecordedSetting,
     Subject,
     add_claim,
     format_validation_error,
@@ -161,6 +164,16 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["media"],
         default="media",
         help="board mode (only media for now; claims mode follows in M8)",
+    )
+    report = user_settings.SETTINGS_BY_NAME["report"]
+    init.add_argument(
+        "--report",
+        choices=list(report.allowed),
+        default=None,
+        help=f"report mode of this run (default: {report.env}, then irr.toml in the working "
+        f"directory, then the user's config.toml, then {report.default}); recorded in the "
+        "board with its source, so the run keeps it. It changes how the report is written, "
+        "never the verdict",
     )
 
     claim = commands.add_parser("claim", help="manage claims")
@@ -419,6 +432,14 @@ def cmd_init(args: argparse.Namespace) -> int:
         claimed_context = UntrustedText(text=context)
     except ValidationError as err:
         raise BadInputError(f"invalid --context: {format_validation_error(err)}") from err
+    # Resolved before anything is written: an invalid settings source writes nothing (exit 2).
+    resolution = user_settings.resolve_settings(
+        args.mode, {"report": args.report}, user_settings.default_context()
+    )
+    recorded = {
+        name: RecordedSetting(value=item.value, source=item.source)
+        for name, item in resolution.values.items()
+    }
     run = open_run_for_init(args.run, subjects[0])
     # The same content under two names is one subject file (the first name given).
     refs: list[InputRef] = [run.copy_input(path) for path in unique.values()]
@@ -427,6 +448,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         run_id=run.run_id,
         revision=0,
         subject=Subject(files=refs, claimed_context=claimed_context),
+        settings=recorded,
     )
     save_board(run, board, expected_revision=0)
     print_summary(
@@ -434,6 +456,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             f"run: {run.path.as_posix()}",
             f"board initialised: mode {board.mode}, {len(refs)} subject file(s)",
             *(f"subject: {ref.path} sha256 {ref.sha256[:12]}" for ref in refs),
+            *settings_lines(board),
             "next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]",
         ],
         board_path(run),
@@ -556,12 +579,21 @@ def describe_merge(merge: OriginMerge) -> str:
     )
 
 
+def settings_lines(board: Board) -> list[str]:
+    """One line per recorded setting: `setting: report agent (default)`."""
+    return [
+        f"setting: {name} {item.value} ({one_line(item.source, 300)})"
+        for name, item in sorted(board.settings.items())
+    ]
+
+
 def show_lines(board: Board, run: RunDir) -> list[str]:
     context = one_line(board.subject.claimed_context.text, CONTEXT_PREVIEW_CHARS) or "(empty)"
     return [
         f"board: {board_path(run).as_posix()} (revision {board.revision}, mode {board.mode})",
         *(f"subject: {ref.path} sha256 {ref.sha256[:12]}" for ref in board.subject.files),
         f"context (untrusted): {context}",
+        *settings_lines(board),
         f"claims: {len(board.claims)}",
         *(f"  {describe_claim(claim)}" for claim in board.claims),
         f"evidence: {len(board.evidence)} items",

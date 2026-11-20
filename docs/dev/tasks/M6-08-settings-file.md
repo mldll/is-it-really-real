@@ -1,6 +1,6 @@
 # M6-08: The skill's settings file and the report mode
 
-- Status: ready
+- Status: in progress
 - Tags: none
 - Depends on: M6-00
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` sections 3 and 7;
@@ -89,6 +89,46 @@ Claude Code's slash-command argument (M6-01 documents it as a way to tell the ag
 choice).
 
 ## Decisions
+
+- **Every source is validated, also below the winner.** A bad user file is exit 2 even when the
+  run passes `--report` or `IRR_REPORT` is set: a typo is never silently ignored (spec: "no
+  fallback on an invalid value"). Tested.
+- **An empty variable is unset** (`IRR_REPORT=`), as `doctor.py` treats empty API key variables;
+  values are otherwise exact (case-sensitive, no trimming).
+- **Lines.** ADR-0027 section 7 says errors name the file and line: a TOML syntax error carries
+  `tomllib`'s line and column; for an unknown table or key, a bad value or a secret-like key, the
+  first line that assigns that key (or opens that table) is named, best effort, since `tomllib`
+  gives no positions for keys.
+- **Secret-like names**: `(^|[_-])key$`, `apikey`, `token`, `secret`, `password`, case-insensitive,
+  anywhere in the file (also under `[claims]` and in nested tables); the value is never echoed.
+- **`XDG_CONFIG_HOME`** is used only when it is an absolute path (XDG Base Directory spec); on
+  Windows without `APPDATA`, `~/AppData/Roaming` is used. A UTF-8 byte order mark is accepted
+  (Notepad).
+- **Shown paths**: the project file relative to the working directory (always `irr.toml`), the
+  user file under `~/` (posix separators), else the path as given.
+- **Board model**: `Board.settings: dict[str, RecordedSetting]` with a default factory giving the
+  marked defaults, so a board from before (and a setting added later) loads; the validator
+  refuses unknown names, values outside the allowed set, a source of another form, and an
+  `env:` source naming another variable. A later save of an old board writes the marked defaults.
+- **Read accessor**: `board_store.run_setting(run, name)`; `report.py` (M6-02) reads its mode
+  with it. Criterion 6 is tested through a stand-in for that lookup.
+- **`doctor.py`**: one check `settings` per setting (`report: noted (IRR_REPORT)`), required, so
+  an invalid source is status `WARN` on a required check and exit 1 (the existing convention for
+  a required tool that fails to run); a `settings files` line lists each file looked for with
+  `read` or `not found`. `Environment` gained `home`, and its `cwd` default comes from
+  `settings.default_context()` (the process's working directory outside tests).
+- **No rule reads a setting**: the test walks the rule modules (`board_rules`, `board_gates`,
+  `board_check`, `board_evidence`, `board_citations`, `board_timeline`, `factcheck_rules`,
+  `origin`, `gates/*`) and refuses an import of the settings module, an attribute `settings` or
+  `run_setting`, and a setting's variable name as a string. The bare setting name is not checked:
+  `"report"` also names the board's output directory (`board_citations.REPORT_DIR`).
+- **Documentation lines**: `SettingDef.doc`, rendered by `settings.documentation_rows()` as
+  `SKILL.md` table rows (setting and table, values, default, variable, what it does); M6-01
+  copies and tests them.
+- **Test isolation**: the autouse fixture `isolated_settings` (conftest) patches
+  `settings.default_context` to an empty sandbox, clears `IRR_REPORT`, points `XDG_CONFIG_HOME`
+  and `APPDATA` into the sandbox (for subprocess tests) and wraps `read_settings_file` with an
+  assertion that the path is under pytest's base temporary directory.
 
 ## Outcome
 

@@ -27,6 +27,7 @@ from pydantic import (
     model_validator,
 )
 
+from irr_common import settings as user_settings
 from irr_common.cli import BadInputError
 from irr_common.envelope import (
     RUN_ID_RE,
@@ -379,6 +380,32 @@ class OriginMerge(BaseModel):
     why: Why
 
 
+SETTING_SOURCE_MAX = 1000
+# run, env:<NAME>, project:<path>, user:<path>, default, or the mark of a board from before.
+SETTING_SOURCE_RE = (
+    r"^(?:run|default|default \(board written before settings\)|env:[A-Z][A-Z0-9_]*"
+    r"|(?:project|user):[^\x00-\x1f\x7f]+)$"
+)
+
+
+class RecordedSetting(BaseModel):
+    """A user setting as `board.py init` recorded it: the value and where it came from
+    (`irr_common.settings`). It chooses presentation or procedure, never a rule."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: Annotated[str, Field(strict=True, min_length=1)]
+    source: Annotated[str, Field(max_length=SETTING_SOURCE_MAX, pattern=SETTING_SOURCE_RE)]
+
+
+def pre_settings_defaults() -> dict[str, RecordedSetting]:
+    """Every setting's default, marked as recorded for a board written before settings."""
+    return {
+        s.name: RecordedSetting(value=s.default, source=user_settings.PRE_SETTINGS_SOURCE)
+        for s in user_settings.SETTINGS
+    }
+
+
 class Board(BaseModel):
     """The evidence board of one run, stored as the `result` of `board.json` (`irr.board/1`).
 
@@ -387,6 +414,9 @@ class Board(BaseModel):
     life of the run. `revision` counts saves (`board_store.save_board`); 0 means never saved.
     IDs are unique within the board. A valid board says nothing about the verdict: statuses
     and the verdict are derived from it by the rules (M1-05), never stored in it.
+    `settings` holds every user setting as `board.py init` resolved it (M6-08), so a run keeps
+    one behaviour; a board written before settings loads with the defaults, marked so. No
+    board rule reads them.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -398,6 +428,23 @@ class Board(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
     merges: list[OriginMerge] = Field(default_factory=list)
+    settings: dict[str, RecordedSetting] = Field(default_factory=pre_settings_defaults)
+
+    @field_validator("settings")
+    @classmethod
+    def _known_settings(cls, recorded: dict[str, RecordedSetting]) -> dict[str, RecordedSetting]:
+        for name, item in recorded.items():
+            setting = user_settings.SETTINGS_BY_NAME.get(name)
+            if setting is None:
+                raise ValueError(f"unknown setting {name}")
+            if item.value not in setting.allowed:
+                raise ValueError(
+                    f"setting {name} = {item.value!r} is not one of {', '.join(setting.allowed)}"
+                )
+            if item.source.startswith("env:") and item.source != f"env:{setting.env}":
+                raise ValueError(f"setting {name}: source {item.source} is not {setting.env}")
+        # A setting added after the board was written: its default, marked so.
+        return {**pre_settings_defaults(), **recorded}
 
     @model_validator(mode="after")
     def _unique_ids(self) -> "Board":

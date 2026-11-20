@@ -1,0 +1,359 @@
+"""The skill's user settings: the table, the files, and how a value is chosen (ADR-0027 section 7).
+
+A setting chooses presentation or procedure (first: the report mode). Its value comes from the
+first source that sets it: the run's own choice (`board.py init --report`), the setting's
+environment variable, the project file `irr.toml` in the working directory, the user file
+(`$XDG_CONFIG_HOME/is-it-really-real/config.toml`, else `~/.config/...`; on Windows
+`%APPDATA%\\is-it-really-real\\config.toml`), else the default. `board.py init` records the
+result in the board; later scripts read the run's values, never these sources again.
+
+What a setting does not do: no setting changes a cap, gate, tag, threshold or verdict
+(`docs/EVIDENCE-RULES.md` is the only source of rules), and the files hold no secrets (API keys
+stay environment variables; a key named like one is refused).
+
+Standard library only (and `irr_common.cli` for its errors), so any script can load it.
+"""
+
+import os
+import re
+import sys
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from irr_common.cli import BadInputError
+
+APP_DIR = "is-it-really-real"
+PROJECT_FILE = "irr.toml"
+USER_FILE = "config.toml"
+MAX_FILE_BYTES = 64 * 1024
+TABLES = ("media", "claims")
+# Reserved for claims mode (M8): accepted and not read until a setting is added to it.
+IGNORED_TABLES = frozenset({"claims"})
+DEFAULT_SOURCE = "default"
+RUN_SOURCE = "run"
+PRE_SETTINGS_SOURCE = "default (board written before settings)"
+_ENV_HINT = "IRR_GOOGLE_VISION_API_KEY"
+SECRET_HINT = f"API keys stay environment variables (e.g. {_ENV_HINT}), never in a settings file"
+# `*_key` (also `-key`, `apikey`), `*token*`, `*secret*`, `*password*`: names of secrets.
+_SECRET_NAME_RE = re.compile(r"(?:^|[_-])key$|apikey|token|secret|password", re.IGNORECASE)
+_VALUE_SHOWN_MAX = 40
+
+SourceKind = Literal["run", "env", "project", "user", "default"]
+
+
+@dataclass(frozen=True)
+class SettingDef:
+    """One user setting: its name (the key in the file's tables), the allowed values, the
+    default, its environment variable and the documentation line `SKILL.md` copies."""
+
+    name: str
+    allowed: tuple[str, ...]
+    default: str
+    env: str
+    doc: str
+    tables: tuple[str, ...] = ("media",)
+
+
+SETTINGS: tuple[SettingDef, ...] = (
+    SettingDef(
+        name="report",
+        allowed=("agent", "noted", "strict"),
+        default="agent",
+        env="IRR_REPORT",
+        doc=(
+            "How `report.md` is written: `agent` (the agent's own text under the board's fixed "
+            "header, with the template sections as an appendix), `noted` (the template report "
+            "with a short agent's note), `strict` (the template report only: every sentence "
+            "from a fixed template, the board, the verdict or a cited file)."
+        ),
+    ),
+)
+SETTINGS_BY_NAME: dict[str, SettingDef] = {s.name: s for s in SETTINGS}
+
+
+@dataclass(frozen=True)
+class SettingsContext:
+    """Where the sources are looked up: environment, home and working directory, platform.
+
+    Injected so tests never read the developer's own files (`tests/conftest.py`)."""
+
+    environ: Mapping[str, str]
+    home: Path
+    cwd: Path
+    platform: str
+
+
+def default_context() -> SettingsContext:
+    """The process's own environment, home, working directory and platform."""
+    return SettingsContext(
+        environ=os.environ, home=Path.home(), cwd=Path.cwd(), platform=sys.platform
+    )
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """A setting's value and the source it came from (`run`, `env:<NAME>`, `project:<path>`,
+    `user:<path>`, `default`)."""
+
+    value: str
+    source: str
+
+
+@dataclass(frozen=True)
+class FileStatus:
+    """A settings file that was looked for: its kind, its shown path, and whether it exists."""
+
+    kind: Literal["project", "user"]
+    shown: str
+    found: bool
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """Every setting's value with its source, and the files looked for in order."""
+
+    values: dict[str, Resolved]
+    files: tuple[FileStatus, ...]
+
+
+class SettingsError(BadInputError):
+    """A settings source is invalid (exit 2); the message names the file or variable, the key
+    and the allowed values. Nothing falls back to a default on such an error."""
+
+
+def project_file(ctx: SettingsContext) -> Path:
+    """`irr.toml` in the working directory; parent directories are not searched."""
+    return ctx.cwd / PROJECT_FILE
+
+
+def user_file(ctx: SettingsContext) -> Path:
+    """The user file: `%APPDATA%` on Windows, else `$XDG_CONFIG_HOME` when it is an absolute
+    path (XDG Base Directory), else `~/.config`."""
+    if ctx.platform == "win32":
+        appdata = ctx.environ.get("APPDATA", "")
+        base = Path(appdata) if appdata else ctx.home / "AppData" / "Roaming"
+        return base / APP_DIR / USER_FILE
+    xdg = ctx.environ.get("XDG_CONFIG_HOME", "")
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else ctx.home / ".config"
+    return base / APP_DIR / USER_FILE
+
+
+def shown_path(path: Path, ctx: SettingsContext, kind: Literal["project", "user"]) -> str:
+    """`path` as sources and messages show it: the project file relative to the working
+    directory, the user file under `~`; else the path as given (with `/`)."""
+    base, prefix = (ctx.cwd, "") if kind == "project" else (ctx.home, "~/")
+    try:
+        return prefix + path.relative_to(base).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def candidate_files(ctx: SettingsContext) -> tuple[tuple[Literal["project", "user"], Path], ...]:
+    """The settings files in the order they are consulted (project before user)."""
+    return (("project", project_file(ctx)), ("user", user_file(ctx)))
+
+
+def _read_bytes(path: Path, limit: int) -> bytes:
+    with path.open("rb") as handle:
+        return handle.read(limit + 1)
+
+
+def read_settings_file(path: Path, shown: str) -> tuple[dict[str, object], str] | None:
+    """Read and parse one settings file: the document and its text; None when it does not exist.
+
+    Raises SettingsError (exit 2) when it is not a regular file, cannot be read (permissions),
+    is over 64 KiB, is not UTF-8 or is not valid TOML. The content is not validated here.
+    """
+    try:
+        if not path.exists():
+            return None
+        if not path.is_file():
+            raise SettingsError(f"settings file {shown}: not a regular file")
+        data = _read_bytes(path, MAX_FILE_BYTES)
+    except OSError as err:
+        raise SettingsError(
+            f"settings file {shown}: cannot read: {err.strerror or err}",
+            hint="make the file readable, or remove it",
+        ) from err
+    if len(data) > MAX_FILE_BYTES:
+        raise SettingsError(f"settings file {shown}: larger than {MAX_FILE_BYTES // 1024} KiB")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as err:
+        raise SettingsError(f"settings file {shown}: not UTF-8 text") from err
+    try:
+        return tomllib.loads(text), text
+    except tomllib.TOMLDecodeError as err:
+        raise SettingsError(
+            f"settings file {shown}: not valid TOML: {err}",
+            hint='write tables and keys as in `[media]` then `report = "agent"`',
+        ) from err
+
+
+def _line_of(text_lines: list[str], pattern: str) -> str:
+    regex = re.compile(pattern)
+    for number, line in enumerate(text_lines, start=1):
+        if regex.search(line):
+            return f", line {number}"
+    return ""
+
+
+def _key_pattern(key: str) -> str:
+    return rf"^\s*(?:[^=\[]*\.)?\s*[\"']?{re.escape(key)}[\"']?\s*="
+
+
+def _table_pattern(key: str) -> str:
+    return rf"^\s*\[\s*[\"']?{re.escape(key)}[\"']?\s*\]|{_key_pattern(key)}"
+
+
+def _secret_keys(node: object, prefix: str) -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            dotted = f"{prefix}{key}"
+            if _SECRET_NAME_RE.search(str(key)):
+                found.append(dotted)
+            found.extend(_secret_keys(value, f"{dotted}."))
+    return found
+
+
+def _shown_value(value: object) -> str:
+    text = repr(value)
+    return text if len(text) <= _VALUE_SHOWN_MAX else text[: _VALUE_SHOWN_MAX - 3] + "..."
+
+
+def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict[str, str]:
+    """Check a parsed settings file and return the `[media]` values by setting name.
+
+    Raises SettingsError (exit 2) for a key named like a secret (anywhere), a table other than
+    `[media]` or `[claims]`, a key outside a table, an unknown key in `[media]`, or a value
+    outside the allowed set. `[claims]` is accepted and not read (M8). `text` is the file's
+    text, used only to name the line.
+    """
+    lines = text.splitlines()
+    secrets = _secret_keys(doc, "")
+    if secrets:
+        key = secrets[0]
+        raise SettingsError(
+            f"settings file {shown}{_line_of(lines, _key_pattern(key.rsplit('.', 1)[-1]))}: "
+            f"key {key} looks like a secret",
+            hint=SECRET_HINT,
+        )
+    tables = ", ".join(f"[{t}]" for t in TABLES)
+    values: dict[str, str] = {}
+    for key in sorted(doc):
+        node = doc[key]
+        where = f"settings file {shown}{_line_of(lines, _table_pattern(key))}"
+        if key not in TABLES:
+            kind = "table" if isinstance(node, dict) else "key"
+            raise SettingsError(
+                f"{where}: unknown {kind} {key}; allowed tables: {tables}",
+                hint='settings go in a table, for example `[media]` then `report = "agent"`',
+            )
+        if not isinstance(node, dict):
+            raise SettingsError(f"{where}: {key} must be a table ([{key}]); allowed: {tables}")
+        if key in IGNORED_TABLES:
+            continue
+        known = [s.name for s in SETTINGS if key in s.tables]
+        for name in sorted(node):
+            value = node[name]
+            at = f"settings file {shown}{_line_of(lines, _key_pattern(name))}"
+            setting = SETTINGS_BY_NAME.get(name)
+            if setting is None or key not in setting.tables:
+                raise SettingsError(
+                    f"{at}: unknown key {key}.{name}; allowed keys in [{key}]: "
+                    f"{', '.join(known) or '(none)'}"
+                )
+            if not isinstance(value, str) or value not in setting.allowed:
+                raise SettingsError(
+                    f"{at}: {key}.{name} = {_shown_value(value)} is not allowed; "
+                    f"allowed values: {', '.join(setting.allowed)}"
+                )
+            values[name] = value
+    return values
+
+
+def _load_file(path: Path, shown: str) -> dict[str, str] | None:
+    read = read_settings_file(path, shown)
+    return None if read is None else validate_settings_doc(read[0], shown, read[1])
+
+
+def _env_value(setting: SettingDef, environ: Mapping[str, str]) -> str | None:
+    """The variable's value; None when it is unset or empty (an empty variable is unset)."""
+    value = environ.get(setting.env)
+    if value is None or value == "":
+        return None
+    if value not in setting.allowed:
+        raise SettingsError(
+            f"environment variable {setting.env}={_shown_value(value)} is not an allowed value "
+            f"of {setting.name}; allowed values: {', '.join(setting.allowed)}",
+            hint=f"set {setting.env} to one of the allowed values, or unset it",
+        )
+    return value
+
+
+def resolve_settings(
+    mode: str, run_values: Mapping[str, str | None], ctx: SettingsContext
+) -> Resolution:
+    """Resolve every setting for a board of `mode`: first found of run, environment, project
+    file, user file, default.
+
+    Every source is read and validated, also below the one that wins, so a typo in any of them
+    is an error (SettingsError, exit 2) and never silently ignored. `run_values` holds the run's
+    own choices (None: not given). The result says where each value came from; it does not say
+    the value suits the item being checked.
+    """
+    files: list[FileStatus] = []
+    file_values: list[tuple[str, dict[str, str]]] = []
+    for kind, path in candidate_files(ctx):
+        shown = shown_path(path, ctx, kind)
+        loaded = _load_file(path, shown)
+        files.append(FileStatus(kind=kind, shown=shown, found=loaded is not None))
+        if loaded is not None:
+            file_values.append((f"{kind}:{shown}", loaded))
+    values: dict[str, Resolved] = {}
+    for setting in SETTINGS:
+        env = _env_value(setting, ctx.environ)
+        run = run_values.get(setting.name)
+        if run is not None and run not in setting.allowed:
+            raise SettingsError(
+                f"--{setting.name} {_shown_value(run)} is not allowed; "
+                f"allowed values: {', '.join(setting.allowed)}"
+            )
+        if run is not None:
+            values[setting.name] = Resolved(run, RUN_SOURCE)
+        elif env is not None:
+            values[setting.name] = Resolved(env, f"env:{setting.env}")
+        else:
+            from_file = next(
+                (
+                    Resolved(found[setting.name], source)
+                    for source, found in file_values
+                    if mode in setting.tables and setting.name in found
+                ),
+                None,
+            )
+            values[setting.name] = from_file or Resolved(setting.default, DEFAULT_SOURCE)
+    return Resolution(values=values, files=tuple(files))
+
+
+def shown_source(source: str) -> str:
+    """A recorded source as `doctor.py` prints it: `IRR_REPORT`, a file path, `default`."""
+    for prefix in ("env:", "project:", "user:"):
+        if source.startswith(prefix):
+            return source.removeprefix(prefix)
+    return source
+
+
+def documentation_rows() -> list[str]:
+    """The Markdown table rows of the settings for `SKILL.md` (copied there by M6-01): setting,
+    allowed values, default, environment variable, what it does. The header is not included."""
+    rows: list[str] = []
+    for s in SETTINGS:
+        allowed = ", ".join(f"`{v}`" for v in s.allowed)
+        tables = ", ".join(f"`[{t}]`" for t in s.tables)
+        rows.append(f"| `{s.name}` ({tables}) | {allowed} | `{s.default}` | `{s.env}` | {s.doc} |")
+    return rows
