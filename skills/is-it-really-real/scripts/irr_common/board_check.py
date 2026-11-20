@@ -26,6 +26,7 @@ says nothing about whether the evidence is right; the verdict follows from the r
 (`board_rules.derive_verdict`), and with any violation a verdict means nothing and is refused.
 """
 
+import re
 from collections.abc import Mapping
 from typing import Literal, get_args
 
@@ -139,6 +140,8 @@ _CONTEXT_KINDS = frozenset({"time", "place", "event"})
 WIDE_TIME_DAYS = 31
 WIDE_PLACE_M = 50_000.0
 FIRSTSEEN_SCHEMA = "irr.firstseen/1"
+INTAKE_SCHEMA = "irr.intake/1"
+_FILE_RECORD = re.compile(r"/result/files/(0|[1-9][0-9]*)(?:/.*)?")
 
 
 class CheckIssue(BaseModel):
@@ -205,6 +208,8 @@ class CheckResult(BaseModel):
     # no item shows, and the latest timelines whose tags are unknown (predicate errors).
     uncited_conflict_tags: list[UncitedTag] = Field(default_factory=list)
     timeline_errors: list[TimelineError] = Field(default_factory=list)
+    # M6-06 (ADR-0028 Q2): items whose C2PA_CAPTURE comes from a reading without exiftool.
+    no_exiftool: list[str] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -242,6 +247,7 @@ class CheckResult(BaseModel):
             tag_notes=tuple(self.tag_notes),
             uncited_tags=tuple(self.uncited_conflict_tags),
             timeline_errors=tuple(self.timeline_errors),
+            no_exiftool=frozenset(self.no_exiftool),
         )
 
 
@@ -395,6 +401,8 @@ def _check_evidence(
                     "start a new run",
                 )
             )
+        if schema == INTAKE_SCHEMA:
+            issues.extend(_no_exiftool(item, data, canonical))
         if schema == FIRSTSEEN_SCHEMA:
             timeline = _timeline(data, canonical)
             if timeline is not None:
@@ -427,6 +435,34 @@ def _check_evidence(
             )
         )
     return issues, gate_tags, copies, notes
+
+
+def _no_exiftool(item: Evidence, data: bytes, canonical: str) -> list[CheckIssue]:
+    """ADR-0028 Q2 (B-067): the warning `NO_EXIFTOOL` for an item citing an intake record whose
+    `metadata.extractor` is not `exiftool` (the record at `/result/files/<i>`, or any record of
+    the envelope for another pointer). Such a record's `C2PA_CAPTURE` counts in the conflict
+    check only (`RunFacts.no_exiftool`): the Pillow fallback reads fewer fields, so it can miss
+    the AI declaration that conflicts with the capture. A record that does not parse gives no
+    warning (its predicate reports it)."""
+    try:
+        files = parse_any_envelope(data, canonical)["result"]["files"]
+        found = _FILE_RECORD.fullmatch(item.pointer or "")
+        records = [files[int(found.group(1))]] if found else list(files)
+        extractors = sorted({str(r["metadata"]["extractor"]) for r in records})
+    except (BadInputError, KeyError, TypeError, IndexError, ValueError):
+        return []
+    other = [e for e in extractors if e != "exiftool"]
+    if not other:
+        return []
+    return [
+        _warning(
+            "NO_EXIFTOOL",
+            item.id,
+            f"{item.id}: {item.file} was read without exiftool ({', '.join(other)}): no "
+            "C2PA_CAPTURE from a reading without exiftool; install exiftool and run intake.py "
+            "again",
+        )
+    ]
 
 
 def _timeline(data: bytes, canonical: str) -> tuple[list[InputRef], FirstseenResult] | None:
@@ -619,18 +655,29 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         _warning(
             "PREDICATE_ERROR",
             None,
-            f"{t.file}: a latest irr.firstseen/1 output of the run, cited or not, whose conflict "
+            f"{t.file}: a latest {t.output_schema} output of the run, cited or not, whose conflict "
             f"tags are unknown: {t.reason}; the verdict is UNVERIFIED (ADR-0025 section 7): "
             "start a new run",
         )
         for t in errors
     )
     partial = CheckResult(issues=issues).run_facts.partial_timelines
+    fallback = sorted(
+        {
+            i.evidence_id
+            for i in issues
+            if i.code == "NO_EXIFTOOL"
+            and i.evidence_id is not None
+            and GateTag.C2PA_CAPTURE in tags[i.evidence_id]
+        },
+        key=lambda eid: int(eid[1:]),
+    )
     facts = RunFacts(
         partial_timelines=partial,
         timeline_copies=tuple(ordered),
         uncited_tags=tuple(uncited),
         timeline_errors=tuple(errors),
+        no_exiftool=frozenset(fallback),
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
@@ -639,5 +686,6 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         tag_notes=notes,
         uncited_conflict_tags=uncited,
         timeline_errors=errors,
+        no_exiftool=fallback,
     )
     return result, tags

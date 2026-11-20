@@ -342,17 +342,7 @@ def subject_run(
     return run, list(load_board(run).subject.files)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-067, 8.1 step 1, ADR-0013 sections 5-6): the "
-    "predicate does not look at what measured the metadata (`tools.exiftool`, "
-    "`metadata.extractor`), and an agent can run intake twice in one run (`--out`, once with "
-    "exiftool off PATH). The Pillow fallback reads fewer fields (first XMP packet, no "
-    "structures), so its record of the same file can lack the AI declaration; citing only that "
-    "record gives C2PA_CAPTURE without META_AI and AUTHENTIC, while the run's other traced "
-    "measurement shows the conflict. Decide whether a fallback measurement gives no C2PA tag, "
-    "or the conflict check reads every traced intake record of the subject",
-)
+# Decided by the maintainer on 2026-11-20 (ADR-0028 Q2; was a strict [ARCH] xfail of B-067).
 def test_conflict_escaped_by_citing_the_measurement_without_exiftool(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -380,15 +370,7 @@ def test_conflict_escaped_by_citing_the_measurement_without_exiftool(
     assert verdict(run, capsys)["verdict"] != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] question for the maintainer (B-068, EVIDENCE-RULES 1, 8.1 step 1, 8.3 step 5): "
-    "`board.py init` takes several subject files and the predicate tags each file's record on "
-    "its own, so the integrity of a two-file subject can be AUTHENTIC_CAPTURE from one file "
-    "while the other file declares AI generation in the same intake envelope. Decide whether "
-    "the conflict check (or AUTHENTIC_CAPTURE) covers every subject file, or a subject is one "
-    "file (one image, or one video with its keyframes, section 1)",
-)
+# Decided by the maintainer on 2026-11-20 (ADR-0028 Q3 (b); was a strict [ARCH] xfail of B-068).
 def test_conflict_escaped_in_a_two_file_subject(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

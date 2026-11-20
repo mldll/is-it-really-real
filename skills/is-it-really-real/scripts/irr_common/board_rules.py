@@ -475,7 +475,19 @@ _HUNDRED = Fraction(100)
 TIMELINE_TAGS = frozenset({GateTag.ORIGIN_TRACED, GateTag.ORIGIN_AI, GateTag.LOCAL_EDIT})
 # ADR-0025 section 7 (B-183): the conflict-side tags a timeline can show; those of every latest
 # timeline of the run count in the conflict check, cited or not.
-UNCITED_CONFLICT_TAGS = frozenset({GateTag.ORIGIN_AI, GateTag.LOCAL_EDIT, GateTag.NEAR_LIMIT_HOLD})
+UNCITED_CONFLICT_TAGS = frozenset(
+    {
+        GateTag.ORIGIN_AI,
+        GateTag.LOCAL_EDIT,
+        GateTag.NEAR_LIMIT_HOLD,
+        # ADR-0028 Q2 (b), Q3 (b): every subject file's intake and watermark records too;
+        # C2PA_AI_EDIT forms no pair, it withholds AUTHENTIC (8.3 step 5).
+        GateTag.C2PA_AI,
+        GateTag.META_AI,
+        GateTag.WATERMARK_AI,
+        GateTag.C2PA_AI_EDIT,
+    }
+)
 
 
 class TagNote(BaseModel):
@@ -522,7 +534,8 @@ class UncitedTag(BaseModel):
 
 
 class TimelineError(BaseModel):
-    """A latest recorded `irr.firstseen/1` output of the run whose tags are unknown (ADR-0025
+    """A latest recorded `irr.firstseen/1` output of the run (since M6-06 also an `irr.intake/1`
+    or `irr.aigen/1` one, `output_schema`; ADR-0028 Q2, Q3) whose tags are unknown (ADR-0025
     section 7): missing, changed since recorded, reached through a link, not validating, or a
     failing predicate (`reason`). It is a predicate error (8.3 step 0): the verdict is
     `UNVERIFIED` until it is fixed, so deleting or editing a timeline never removes a
@@ -532,6 +545,8 @@ class TimelineError(BaseModel):
 
     file: str
     reason: str
+    # The schema of the latest output (ADR-0028: also irr.intake/1 and irr.aigen/1 outputs).
+    output_schema: str = "irr.firstseen/1"
 
 
 @dataclass(frozen=True)
@@ -549,7 +564,10 @@ class RunFacts:
     claim statuses they decide. `uncited_tags`: the conflict-side tags of every latest
     `irr.firstseen/1` output of the run that no item shows (`UncitedTag`, B-183), read by the
     conflict check only. `timeline_errors`: the latest firstseen outputs whose tags are unknown
-    (`TimelineError`), predicate errors of the run (8.3 step 0). The default is a run without
+    (`TimelineError`), predicate errors of the run (8.3 step 0); since M6-06 also the latest
+    intake and watermark records, whose uncited `C2PA_AI_EDIT` withholds `AUTHENTIC` (ADR-0028
+    Q3). `no_exiftool`: items whose `C2PA_CAPTURE` comes from an intake record read without
+    exiftool; it counts for the conflict check only (ADR-0028 Q2). The default is a run without
     any.
     """
 
@@ -558,6 +576,9 @@ class RunFacts:
     tag_notes: tuple[TagNote, ...] = field(default=())
     uncited_tags: tuple[UncitedTag, ...] = field(default=())
     timeline_errors: tuple[TimelineError, ...] = field(default=())
+    # ADR-0028 Q2 (a): items whose C2PA_CAPTURE comes from an intake record read without
+    # exiftool (warning NO_EXIFTOOL): it counts for the conflict check only.
+    no_exiftool: frozenset[str] = frozenset()
 
 
 class GateUse(BaseModel):
@@ -651,6 +672,7 @@ class _View:
     claims: Mapping[str, Claim]
     partial: frozenset[str] = frozenset()
     support: Mapping[str, Fraction] = field(default_factory=dict)
+    no_exiftool: frozenset[str] = frozenset()
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -664,9 +686,14 @@ class _View:
 
     def tags_of(self, item: Evidence) -> frozenset[GateTag]:
         """The tags that may satisfy a gate: those shown, less the timeline tags of an item
-        citing a partial timeline (B-099)."""
+        citing a partial timeline (B-099) and the `C2PA_CAPTURE` of an intake record read
+        without exiftool (ADR-0028 Q2)."""
         shown = self.shown_tags_of(item)
-        return shown - TIMELINE_TAGS if item.id in self.partial else shown
+        if item.id in self.partial:
+            shown = shown - TIMELINE_TAGS
+        if item.id in self.no_exiftool:
+            shown = shown - {GateTag.C2PA_CAPTURE}
+        return shown
 
     def showing(self, items: Iterable[Evidence], tag: GateTag) -> list[Evidence]:
         return [e for e in items if tag in self.shown_tags_of(e)]
@@ -855,6 +882,9 @@ def _authentic_capture(view: _View) -> _Check:
             "missing: AUTHENTIC needs a supporting gate item (computed or read, strength above 1) "
             "for H:authentic carrying C2PA_CAPTURE or ORIGIN_TRACED"
         )
+        fallback = [e for e in view.gate_items(target, "supports") if e.id in view.no_exiftool]
+        if view.showing(fallback, GateTag.C2PA_CAPTURE):
+            missing.append("missing: AUTHENTIC needs a C2PA_CAPTURE read with exiftool")
     if view.ratio(target) < _TEN:
         missing.append(_below("AUTHENTIC", view, target))
     for other in ("H:manipulated", "H:ai_generated"):
@@ -994,6 +1024,12 @@ def _not_counted(view: _View) -> list[str]:
             elif not counts:
                 extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
                 reason = f"{where}; {tag} counts only on items {place}{extra}"
+            elif tag == GateTag.C2PA_CAPTURE and item.id in view.no_exiftool:  # ADR-0028 Q2
+                reason = (
+                    f"{where} from {item.file}, an intake record read without exiftool (it "
+                    "still counts for the conflict check); install exiftool and run intake.py "
+                    "again"
+                )
             elif tag not in view.tags_of(item):  # B-099: a partial timeline
                 extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
                 reason = (
@@ -1074,6 +1110,28 @@ def _earlier_copies_shown(view: _View, copies: Iterable[TimelineCopy]) -> list[s
                 f"{claim.id}; run firstseen.py again and cite the new record"
             )
     return notes
+
+
+def _ai_edits_shown(view: _View, uncited: Sequence[UncitedTag]) -> list[str]:
+    """ADR-0028 Q3 (b) 3: a `missing:` note that withholds `AUTHENTIC` for every place a
+    `C2PA_AI_EDIT` shows: a cited item of any kind, target, direction or strength, or an intake
+    record of the run that no item cites (`UncitedTag`). A subject of several files is one
+    picture or video: a signed AI edit of any of them is no unaltered capture. `MANIPULATED`
+    still needs a cited gate item (8.1 step 3). A verdict-time board check like B-100: it adds
+    no evidence and only lowers a verdict."""
+    shown = [
+        f"{e.file} ({e.id})" for e in view.evidence if GateTag.C2PA_AI_EDIT in view.shown_tags_of(e)
+    ]
+    shown.extend(
+        f"{u.file} at {u.pointer} (not cited)"
+        for u in sorted(uncited, key=lambda u: (u.file, u.pointer))
+        if u.tag == GateTag.C2PA_AI_EDIT
+    )
+    return [
+        f"missing: AUTHENTIC needs no subject file with a signed AI edit: {where} shows "
+        "C2PA_AI_EDIT"
+        for where in shown
+    ]
 
 
 def _missing(
@@ -1206,6 +1264,7 @@ def derive_verdict(
         claims={c.id: c for c in claims},
         partial=facts.partial_timelines,
         support=supporting_ratios(board),
+        no_exiftool=facts.no_exiftool,
     )
     conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)
@@ -1231,7 +1290,10 @@ def derive_verdict(
             statuses[claim.id] = "UNVERIFIED"
     required = [c for c in claims if c.kind in _AUTHENTIC_CLAIM_KINDS]
     contradicted_ids = [c.id for c in claims if statuses[c.id] == "CONTRADICTED"]
-    earlier = _earlier_copies_shown(view, facts.timeline_copies)
+    earlier = [
+        *_earlier_copies_shown(view, facts.timeline_copies),
+        *_ai_edits_shown(view, facts.uncited_tags),
+    ]
 
     verdict: Verdict = "UNVERIFIED"
     confidence: Confidence = "none"
@@ -1257,7 +1319,7 @@ def derive_verdict(
         integrity == "AUTHENTIC_CAPTURE"
         and required  # without a context claim the context was never tested (ADR-0008)
         and all(statuses[c.id] == "SUPPORTED" for c in required)
-        and not earlier  # B-100: a cited timeline shows a copy older than a time claim
+        and not earlier  # B-100 and ADR-0028 Q3: an older copy, or a subject file's AI edit
     ):
         verdict = "AUTHENTIC"
         deciding = list(authentic.uses)
@@ -1302,7 +1364,7 @@ def derive_verdict(
             "fixed"
         )
     notes.extend(
-        f"predicate error: {t.file} (a latest irr.firstseen/1 output of the run, cited or not): "
+        f"predicate error: {t.file} (a latest {t.output_schema} output of the run, cited or not): "
         f"{t.reason}; its conflict tags are unknown, so the verdict is UNVERIFIED until the "
         "error is fixed"
         for t in timeline_errors

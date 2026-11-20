@@ -698,9 +698,10 @@ def test_uncited_timelines_never_raise_a_verdict(
 
 
 @settings(max_examples=50, deadline=None)
-@given(st.sampled_from(sorted(UNCITED_CONFLICT_TAGS)))
+@given(st.sampled_from(sorted(UNCITED_CONFLICT_TAGS - {GateTag.C2PA_AI_EDIT})))
 def test_an_uncited_tag_against_a_signed_capture_always_conflicts(tag: GateTag) -> None:
-    """Every uncited conflict-side tag pairs with `C2PA_CAPTURE` (8.1 step 1)."""
+    """Every uncited conflict-side tag pairs with `C2PA_CAPTURE` (8.1 step 1); `C2PA_AI_EDIT`
+    forms no pair, it withholds `AUTHENTIC` (ADR-0028 Q3, `test_board_subjects.py`)."""
     from tests.test_board_timeline import _board
 
     board = _board([])

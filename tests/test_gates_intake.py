@@ -1517,3 +1517,12 @@ def test_ac1_to_ac3_on_a_signed_capture(
     assert "C2PA_CAPTURE" not in added
     assert "C2PA_CAPTURE" not in add_item(run, capsys, "C1")
     assert verdict(run, capsys)["verdict"] != "AUTHENTIC"
+
+
+def write_plain_intake(run: RunDir, rel: str = "intake/intake.json") -> InputRef:
+    """A valid intake record of every subject file of `run`, without C2PA or AI metadata (no
+    tags): what tests of other schemas need so their outputs trace to the subject. Since M6-06
+    every latest intake output of the run is read by the conflict check (ADR-0028 Q2, Q3), so a
+    stand-in that does not validate would be a predicate error."""
+    files = [record(path=f.path, sha256=f.sha256) for f in load_board(run).subject.files]
+    return write_test_output(run, rel, result(*files), schema=SCHEMA)

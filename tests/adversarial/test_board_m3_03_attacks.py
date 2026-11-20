@@ -52,6 +52,7 @@ from irr_common.rundir import RunDir
 
 from tests.conftest import write_test_output
 from tests.fixtures.make_fixtures import MediaFixtures
+from tests.test_gates_intake import write_plain_intake
 
 RUN_ID = "20260304T050607Z-0123abcd"
 REV = "a" * 64  # sha256 of an irr.revsearch/1 envelope (the candidates' key)
@@ -130,7 +131,7 @@ def make_run(tmp_path: Path, subject: Path) -> RunDir:
     )
     board, _ = add_claim(board, "event", "A flood in X.", None)
     save_board(run, board, expected_revision=0)
-    write_test_output(run, "intake/intake.json", {"files": []}, schema="irr.intake/1")
+    write_plain_intake(run)
     return run
 
 

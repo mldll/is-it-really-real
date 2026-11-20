@@ -57,6 +57,7 @@ from tests.conftest import record_fetched_text, write_test_output
 from tests.fixtures.make_fixtures import MediaFixtures
 from tests.gate_records import evaluate
 from tests.gate_records import make_run as make_gate_run
+from tests.test_gates_intake import write_plain_intake
 
 C = GateTag
 RUN_ID = "20260304T050607Z-0123abcd"
@@ -88,7 +89,7 @@ def make_run(tmp_path: Path, subject: Path, claims: list[tuple[str, Any]]) -> Ru
         parsed = TimeValue.model_validate(value) if kind == "time" and value else value
         board, _ = add_claim(board, kind, f"A {kind} claim.", parsed)  # type: ignore[arg-type]
     save_board(run, board, expected_revision=0)
-    write_test_output(run, "intake/intake.json", {"files": []}, schema="irr.intake/1")
+    write_plain_intake(run)
     return run
 
 
