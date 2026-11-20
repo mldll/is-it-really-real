@@ -90,7 +90,14 @@ def test_all_tools_present_exit_0_and_required_ok(
     result = doctor.run_checks(env, network=False, offline=False)
     assert result.required_ok
     required = [c for c in result.checks if c.required]
-    assert [c.id for c in required] == ["python", "uv", "exiftool", "ffmpeg", "workdir"]
+    assert [c.id for c in required] == [
+        "python",
+        "uv",
+        "exiftool",
+        "ffmpeg",
+        "workdir",
+        "settings",
+    ]
     assert all(c.status == "OK" for c in required)
     checks = by_id(result.checks)
     assert checks["exiftool"].detail == "12.76"
@@ -218,6 +225,8 @@ def test_json_result_is_deterministic(
         "offline",
         "browser",
         "api keys",
+        "settings",
+        "settings files",
         *sorted(i for i in ids if i.startswith("net:")),
     ]
 
