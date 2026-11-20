@@ -97,7 +97,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 ## M6 Agent integration
 
 - [x] M6-00 [ARCH] Expand M6 specs (SKILL.md structure, report format)
-- [ ] M6-06 Board rules and output guards of ADR-0028
+- [x] M6-06 Board rules and output guards of ADR-0028
 - [ ] M6-07 `crop.py` (crops and zooms of pictures in the run)
 - [ ] M6-08 The skill's settings file and the report mode
 - [ ] M6-03 `evidence.py` evidence image
