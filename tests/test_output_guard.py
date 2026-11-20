@@ -20,6 +20,7 @@ import aigen
 import board
 import browsersearch
 import context
+import crop
 import factcheck
 import fetch
 import firstseen
@@ -158,6 +159,10 @@ CALLERS: dict[str, tuple[Caller, str]] = {
         ),
         "irr.context/1",
     ),
+    "crop.py": (
+        _cli(crop.main, "--run", "{run}", "--from", "crops/street.png", "--box", "0,0,8,8"),
+        "irr.crop/1",
+    ),
     "board.py": (_cli(board.main, "verdict", "--run", "{run}"), "irr.verdict/1"),
 }
 
@@ -191,7 +196,9 @@ def test_no_script_replaces_another_schemas_recorded_output(
     assert _ledger_lines(run) == lines
 
 
-@pytest.mark.parametrize("script", ["intake.py", "forensics.py", "match.py", "revsearch.py"])
+@pytest.mark.parametrize(
+    "script", ["intake.py", "forensics.py", "match.py", "revsearch.py", "crop.py"]
+)
 def test_a_rerun_onto_its_own_schemas_output_still_works(
     made: tuple[RunDir, dict[str, str]], capsys: Any, script: str
 ) -> None:
