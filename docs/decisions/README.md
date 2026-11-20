@@ -53,3 +53,5 @@ Each with the reason it was not chosen.
 | [0024](0024-ci-modes-and-local-gate.md) | CI modes: the session's full verify is the gate while the repository is private | accepted |
 | [0025](0025-rule-decisions-from-m4.md) | Rule decisions after M4: detector targets, search echoes, web archives, open redirects, shared hosts, uncited timelines | accepted |
 | [0026](0026-context-and-factcheck-gates.md) | Context and fact-check gates: the sun decides day or night, weather informs, a fact-check counts when its page shows the picture | accepted |
+| [0027](0027-agent-procedure-report-and-evidence-image.md) | Agent integration: `SKILL.md` as a checklist with one-level references, a report from a current verdict in three user-selectable modes, a settings file, an evidence image, and a crop tool | accepted |
+| [0028](0028-rule-decisions-carried-into-m6.md) | Rule decisions carried into M6: observed items cite pictures, captures need exiftool, every subject file counts, output guards, and the open echo and context gaps | accepted |
