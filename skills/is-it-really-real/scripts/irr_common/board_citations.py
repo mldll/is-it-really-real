@@ -113,7 +113,7 @@ def check_observed_picture(kind: str, canonical: str, head: bytes) -> None:
     what = found if found is not None else "not a picture"
     raise CitationRuleError(
         f"an observed item cites a picture: {canonical} is {what}",
-        hint="cite the subject picture, a keyframe or a crop (crop.py) that shows what you saw; "
+        hint="cite the subject picture, a keyframe or a crop of it that shows what you saw; "
         "cite a record as inferred evidence",
         violation="OBSERVED_NOT_PICTURE",
     )

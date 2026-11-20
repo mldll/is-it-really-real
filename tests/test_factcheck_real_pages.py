@@ -258,12 +258,13 @@ def test_aos_fatos_the_picture_its_review_names_is_fetched_and_counts(
                in n for n in report["notes"])  # fmt: skip
 
 
+@pytest.mark.parametrize(("k", "named_fetched"), [(1, False), (2, True)])
 def test_aos_fatos_the_named_picture_stays_within_the_page_picture_budget(
-    tmp_path: Path, capsys: Any, media: MediaFixtures
+    tmp_path: Path, capsys: Any, media: MediaFixtures, k: int, named_fetched: bool
 ) -> None:
-    """The named picture comes after the page's own pictures and within the page's `2k`
-    requests: with `--page-pictures 1` the page gets two, its first own picture (fetched) and
-    the named one, which is still requested once the page has its one picture."""
+    """The named picture comes after the page's own pictures and inside the page's K pictures
+    (ADR-0020): with K = 1 the page keeps its first own picture and the named one is not
+    requested; with K = 2 it keeps one own and the named one."""
     run = start(tmp_path, capsys, media)
     rel = imported_candidates(run, tmp_path, capsys, REAL_AOSFATOS_URL)
     requests, ref = fetch.candidate_requests(run, rel, top=20)
@@ -272,13 +273,14 @@ def test_aos_fatos_the_named_picture_stays_within_the_page_picture_budget(
     web = Web(served, {url: path.read_bytes() for url, path in pictures.items()})
     with web.client(tmp_path) as client:
         doc, _ = fetch.run_fetch(run, requests, client=client, inputs=[ref], params={}, out=None,
-                                 throttle=Throttle(enabled=False), page_pictures=1)  # fmt: skip
+                                 throttle=Throttle(enabled=False), page_pictures=k)  # fmt: skip
     own = [i for i in doc.result.items if i.page_image_index is not None]
     named = [i for i in doc.result.items if i.named_by is not None]
+    kept = [i for i in [*own, *named] if i.outcome == "fetched" and i.kind == "image"]
+    assert len(kept) <= k
     assert [i.requested_url for i in own] == [REAL_AOSFATOS_IMAGE]
-    assert [(i.requested_url, i.outcome, i.page_origin_basis) for i in named] == [
-        (REAL_AOSFATOS_REVIEW_IMAGE, "fetched", "listed")
-    ]
+    expected = [(REAL_AOSFATOS_REVIEW_IMAGE, "fetched", "listed")] if named_fetched else []
+    assert [(i.requested_url, i.outcome, i.page_origin_basis) for i in named] == expected
 
 
 @pytest.mark.parametrize(

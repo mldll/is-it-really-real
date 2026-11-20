@@ -474,6 +474,12 @@ def test_q13_guard_5_a_named_picture_reads_only_its_own_reviews_rating(run: RunD
     assert not factcheck(run, bound)
     assert factcheck(run, named_row(review("Unproven", images=[SECOND]),
                                     review("Old photo", images=[NAMED]), index=1))  # fmt: skip
+    # Both reviews name the picture; the row is bound to the unclassified one: no tag, though
+    # the other review names the same picture and is rated false_context (guard 5 alone).
+    both = named_row(review("Unproven", images=[NAMED]), review("Old photo", images=[NAMED]),
+                     index=0)  # fmt: skip
+    assert not factcheck(run, both)
+    assert factcheck(run, {**both, "claim_review_index": 1})
 
 
 def test_q13_a_named_row_whose_index_names_another_picture_gives_no_tag(run: RunDir) -> None:

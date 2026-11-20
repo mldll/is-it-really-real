@@ -32,7 +32,10 @@ For a candidate that names a page and no picture (`--candidates`), a second phas
 `--page-pictures K` (default 4) of the pictures its page names, in their order (ADR-0020): at
 most 2K requests per page and 200 per call (200 MiB), in rounds across pages, `.svg` and `.ico`
 skipped, a picture under 100x200 px recorded as `too_small` without a body. Each is an item of
-the candidate with `found_on` the page's final URL and `page_image_index` its position.
+the candidate with `found_on` the page's final URL and `page_image_index` its position. Within
+the same K (at most K - 1 of them, after the page's own pictures), the pictures the page's
+ClaimReview markup names and the page does not list are fetched too, with `named_by:
+claim_review` and the naming review's `claim_review_index` (ADR-0028 Q13).
 
 Meaning: a fetched page states things; nothing here checks them. The final URL says where this
 copy came from, not who made the picture; a date is what the page claims; a rule match is text
@@ -901,9 +904,9 @@ def page_picture_plan(
     page's final URL and `page_image_index` its position in `image_urls`; then (ADR-0028 Q13)
     the pictures the page's ClaimReviews name that `image_urls` does not hold, in review order,
     each with `named_by` `claim_review` and `claim_review_index` the naming review (a picture
-    two reviews name, once, for the first), at most `k` of them. The queue holds at most `2k`
-    entries: the named pictures keep their slots at its end, the page's own pictures fill the
-    rest (a real review page lists a dozen pictures of its own, M6-06).
+    two reviews name, once, for the first), at most `k - 1` of them. The queue holds at most
+    `2k` entries: the named pictures keep their slots at its end, the page's own pictures fill
+    the rest (a real review page lists a dozen pictures of its own, M6-06).
     """
     if k <= 0:
         return []
@@ -937,7 +940,9 @@ def page_picture_plan(
                         claim_review_index=number,
                     )
                 )
-        named = named[:k]  # at most k of the page's 2k request slots, after its own pictures
+        # ADR-0028 Q13: inside the page's K pictures, after its own (K - 1 at most, so K = 1
+        # keeps the page's own picture), with their request slots kept at the queue's end
+        named = named[: max(k - 1, 0)]
         queues.append([*queue[: PAGE_PICTURE_REQUESTS_PER_PAGE * k - len(named)], *named])
     return queues
 
@@ -965,13 +970,15 @@ def fetch_page_pictures(
 ) -> tuple[list[FetchItem], list[FetchItem]]:
     """The second phase (ADR-0020 section 1): page-picture items in rounds, one entry per queue
     per round; and the first-phase items with the budget note on pages whose queue still held
-    entries when the call's budget ran out. Once a page has `k` pictures, its remaining own
-    pictures are skipped and only the pictures its ClaimReviews name are still requested
-    (ADR-0028 Q13), within the page's `2k` requests and the call's limits."""
+    entries when the call's budget ran out. A page keeps at most `k` pictures: once it has
+    `k` minus the number of pictures its ClaimReviews name, its remaining own pictures are
+    skipped and only the named ones are still requested (ADR-0028 Q13), within the page's `2k`
+    requests and the call's limits."""
     queues = page_picture_plan(items, requests, k)
     items = with_tracker_notes(items, requests, k)
     positions = [0] * len(queues)
     kept = [0] * len(queues)
+    reserved = [sum(1 for r in queue if r.named_by is not None) for queue in queues]
     active = [i for i, queue in enumerate(queues) if queue]
     pictures: list[FetchItem] = []
     downloaded = 0
@@ -989,7 +996,11 @@ def fetch_page_pictures(
             pictures.append(item)
             if item.outcome == "fetched" and item.kind == "image":
                 kept[i] += 1
-            if kept[i] >= k:  # k pictures kept: only those the page's ClaimReviews name remain
+            if kept[i] >= k:
+                active.remove(i)
+                continue
+            # the own pictures' share is spent: only those the page's ClaimReviews name remain
+            if kept[i] >= k - reserved[i]:
                 while positions[i] < len(queues[i]) and queues[i][positions[i]].named_by is None:
                     positions[i] += 1
             if positions[i] >= len(queues[i]):
@@ -1275,7 +1286,10 @@ def build_parser() -> argparse.ArgumentParser:
             "rule match is text that is there, not its meaning. An item that was not fetched is "
             "not evidence that the page does not exist. A page picture is a picture the page "
             "names; it says this page carries the file, not that it is the picture the engine "
-            "matched. Exit codes: 2 bad arguments, --page-pictures outside 0-8, or a "
+            "matched. A picture named only by a page's ClaimReview markup (named_by "
+            "claim_review) is one the page may not show: the markup names the file, which says "
+            "nothing about whether the review is about the subject. Exit codes: 2 bad "
+            "arguments, --page-pictures outside 0-8, or a "
             "candidates file that is not a recorded irr.revsearch/1 or irr.factcheck/1 output; 3 "
             "offline with no "
             "recorded response for any URL; 4 an --out path outside the rules or naming a "
@@ -1304,7 +1318,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="K",
         help=(
             "--candidates: for a candidate with a page and no picture, fetch up to K of the "
-            f"pictures its page names (default {DEFAULT_PAGE_PICTURES}, 0 to "
+            "pictures its page names, those its ClaimReview markup names last (default "
+            f"{DEFAULT_PAGE_PICTURES}, 0 to "
             f"{MAX_PAGE_PICTURES}; 0 turns this off)"
         ),
     )

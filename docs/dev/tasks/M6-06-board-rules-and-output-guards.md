@@ -183,15 +183,16 @@ The deferred items of ADR-0028 (M6-05); `SKILL.md` wording (M6-01); B-154 (folde
   (`:g` formatting); a name-only place claim never warns.
 - **Q11:** item rules receive the board's claims by ID (`ItemView.claims`); a record whose other
   claim is not on the board reads "made for another value of C<n>: no such claim on the board".
-- **Q13: budget.** Named pictures are queued after the page's own pictures, at most `k` of them,
-  in the page's `2k` request slots (the own pictures fill the rest), and are still requested
-  once the page has `k` pictures of its own; the per-call limits (200 requests, 200 MiB) hold.
-  Strictly "after the page's own pictures" never reached the named picture on the real Aos Fatos
-  page (13 own pictures), which was the case the maintainer decided for. A named picture has
+- **Q13: budget.** Named pictures are queued after the page's own pictures, at most `k - 1` of
+  them, their request slots kept at the end of the page's `2k`; the own pictures stop at `k`
+  minus the number of named ones, so a page keeps at most `k` pictures (ADR-0020) and `k = 1`
+  keeps the own one. Strictly "after every own picture" never reached the named picture on the
+  real Aos Fatos page (13 own pictures), the case the maintainer decided for. A named picture has
   `page_image_index` null (it is no position of `image_urls`); `fetch.py` applies the size floor
   to it, `match.py` counts it as a page picture, and the row carries `named_by` and
   `claim_review_index`. `firstseen.py` does not copy them, so B-139's page-picture exception to
-  `LOCAL_EDIT` does not cover a named picture (it can give `LOCAL_EDIT`; follow-up below).
+  `LOCAL_EDIT` does not cover a named picture: a stated gap in EVIDENCE-RULES section 7 with a
+  strict xfail and backlog B-222.
 - **B-221:** the review URLs are those M5-07 opened (archived runbook
   `git show dfc0cee:docs/dev/validation/M5-07-validate-context-and-factchecks.md`, section 2.1
   results); `data/factcheckers.json` is unchanged (its domains do not depend on the URL).
@@ -200,8 +201,10 @@ The deferred items of ADR-0028 (M6-05); `SKILL.md` wording (M6-01); B-154 (folde
 
 ## Follow-ups
 
-- Q13: decide whether a picture only a ClaimReview names should be a page picture for B-139
-  (no `LOCAL_EDIT` from it, as for a page's own pictures): `firstseen.py` would copy `named_by`.
-  Today it can give `LOCAL_EDIT`, so a stamped review picture archived before every copy of the
-  subject could support `MANIPULATED` or conflict with a signed capture. - by: M6-05 (with real
-  review pages)
+- Q13: a picture only a ClaimReview names is not a page picture for B-139 (it can give
+  `LOCAL_EDIT`): moved to the backlog as B-224 (strict xfail, stated gap in EVIDENCE-RULES
+  section 7). - by: M6-05
+- `RunDir.check_replace` could protect `report/verdict.json` too (board outputs are not in the
+  ledger; `board.py verdict` refuses only `board.json` and the files it is derived from). - by: any
+- A test that named pictures respect the per-call limits (200 requests, 200 MiB): the loop
+  enforces them as for own pictures, untested for named ones. - by: any

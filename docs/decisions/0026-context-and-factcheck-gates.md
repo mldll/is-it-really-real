@@ -201,9 +201,12 @@ documented format and makes no keyed call, even when a key is present (`CLAUDE.m
 Decided by the maintainer on 2026-11-20 (ADR-0028 Q13 (a), with every guard), implemented in
 M6-06. The cost stated in section 6, "a review page that does not show the picture gives no
 tag", is lifted for a picture the page's own ClaimReview markup names (B-198, Aos Fatos in
-M5-07): `fetch.py` adds those pictures to the page-picture queue after the page's own pictures
-and within the page's `2K` requests (at most `K` of them, with their slots kept; still requested
-once the page has `K` pictures of its own), records each with `page_origin_basis` `listed` (the
+M5-07): `fetch.py` adds those pictures to the page-picture queue after the page's own pictures,
+within the page's `K` pictures and `2K` requests of ADR-0020 (at most `K - 1` of them, their
+request slots kept at the queue's end; the page's own pictures stop at `K` minus their number,
+so `K = 4` keeps at most 3 own and 1 named picture, and `K = 1` keeps the own one). A named
+picture the page also lists among its own pictures is queued as an own picture only, so one
+listed past the `2K` requests is never requested (stated cost). `fetch.py` records each with `page_origin_basis` `listed` (the
 page's own markup names it), `named_by: claim_review` and `claim_review_index`, the naming
 review. `FACTCHECK_MATCH` on such a row holds only when every condition of section 6 holds: (1)
 the review's publisher is a listed IFCN signatory; (2) the page's own ClaimReview rating classes

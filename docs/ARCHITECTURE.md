@@ -82,7 +82,7 @@ irr-runs/<run-id>/
     keyframes/<sha8>/        # per video subject (first 8 hex of its sha256): keyframes.json, kf-NNNN.png
   search/                    # revsearch-<engine|links>-<sha8>.json and browsersearch-<engine>-<sha8>.json (irr.revsearch/1), upload/<sha8>.jpg (metadata-free copy), imported/<sha256>.txt (result lists), browser/<engine>-<sha8>.html and .png (saved result page and screenshot, untrusted; M3-15)
   pages/                     # fetch-<sha8>.json (irr.fetch/1), <sha256>-<url8>.html (raw), .txt (visible text), images/<sha256>-<url8>.<ext>
-  match/                     # match-<sha8>.json (irr.match/1), diffs/<image sha8>.png (masks of edited candidates)
+  match/                     # match-<sha8>.json (irr.match/1), diffs/<subject sha8>-<image sha8>.png (masks of edited candidates; by subject since M6-06, ADR-0028 Q3, older runs `diffs/<image sha8>.png`)
   timeline/                  # firstseen-<sha8>.json (irr.firstseen/1)
   forensics/                 # forensics-<sha8>.json (irr.forensics/1), maps/<sha8>/<picture sha8>-<method>.png (one pixel per block, M4-01; `copy_move`: a mask at analysed scale, M4-03)
   aigen/                     # aigen-<sha8>.json (irr.aigen/1, M4-04), detectors-<sha8>.json (irr.detectors/1, only with --detector, M4-05), plugin-input/ (side files of detector plugins: <picture sha8>.png metadata-free copies the plugins read, manifest-<sha8>.json copies of the manifests) (M4-05)
