@@ -129,6 +129,79 @@ The deferred items of ADR-0028 (M6-05); `SKILL.md` wording (M6-01); B-154 (folde
 
 ## Decisions
 
+- **Order of the new file rules.** `board_citations.check_citation` (Q1, Q4, Q12) runs after
+  the origin rules at add time, so an item that also breaks an earlier rule keeps that rule's
+  code; `check` reports every violation either way. The `report/` refusal runs right after the
+  path is resolved.
+- **Q1: what a picture is.** The first bytes name an image type (`irr_common/sniff.py`, the
+  stdlib part of `media.py` moved out so `board.py` loads without Pillow): JPEG, PNG, GIF, WebP,
+  TIFF, HEIF, AVIF. SVG and BMP are no pictures (as for intake). `report/` files are refused as
+  `BOARD_OUTPUT_CITED` (the board's outputs; no new code).
+- **Q1: tests that relied on `observed` items citing records** were moved to `inferred` (cap 2,
+  origin `agent`; scores asserting `ln 3` now assert `ln 2`) or to a picture: about 60 tests in
+  `tests/adversarial/` (m3_03, m3_04, m3_06, m3_09, m4_11, m4_13, m5_02, m5_03, m5_05, m5_08,
+  gates_intake, gates_aigen_m4_04, board_gates, detectors_m4_05) and `tests/` (board_fetched_files,
+  board_gates, board_detectors, board_invariants, board_cli_check_verdict, board_context_sun,
+  board_timeline, board_traced_outputs, board_uncited_timelines); fake crops written as
+  `b"\x89PNG "` got the full PNG signature; `scripts/dev/board_demo.py` writes its crop stand-in
+  with a PNG signature (the walkthrough output is unchanged).
+- **Q4: a detector item names one result.** A `detector` item citing an `irr.detectors/1` or
+  `irr.forensics/1` record must point at one result or inside it; no pointer, `/result`,
+  `/result/subject` are `DETECTOR_MISMATCH`. A copy of a record saved as `.txt` can take no
+  pointer, so it can no longer be cited as `detector`. A map is named by method key
+  (`<sha8>-<method>.png` as `forensics.py` writes it, or `<method>.png`); a failed or
+  not-applicable method is refused like a failed plugin.
+- **Q2/Q3: one reader.** `board_timeline.run_timeline_tags` reads the latest output of every
+  `irr.firstseen/1`, `irr.intake/1` and `irr.aigen/1` path; `TimelineError.output_schema` names
+  the schema in the predicate-error note. `C2PA_AI_EDIT` joins `UNCITED_CONFLICT_TAGS` but forms
+  no pair. The `AUTHENTIC` hold for `C2PA_AI_EDIT` also covers a cited item showing it (of any
+  kind, target or direction), not only an uncited record: on a one-file board a capture and a
+  signed AI edit cannot both come from one record, so this changes nothing there and closes the
+  weak-citation route. Test fixtures that wrote a stand-in intake record (`{"files": []}`) now
+  write a valid one (`tests/test_gates_intake.write_plain_intake`): a stand-in is a predicate
+  error under the rule.
+- **Q2: `NO_EXIFTOOL` scope.** The warning names an item citing an intake record at
+  `/result/files/<i>` read without exiftool, or citing an envelope holding any such record at
+  another pointer; only items whose `C2PA_CAPTURE` is shown are in `no_exiftool`
+  (`check --json`).
+- **Q5: per-script refusals kept.** `intake.py`, `context.py`, `factcheck.py` and `board.py
+  verdict` still refuse `board.json` (and `factcheck.py` another schema's output) before any
+  network or pixel work; `RunDir.check_replace` is the guard every script shares
+  (`tests/test_output_guard.py` covers each script, the CLI where it is offline, the run
+  functions for `fetch.py` and `firstseen.py`). Tests that simulated an overwrite now use
+  `tests/conftest.replace_test_output` (the state a run written before the guard can hold).
+- **Q6: unknown order.** An `edited` row (not a page picture) without `LOCAL_EDIT` shows
+  `NEAR_LIMIT_HOLD` when its own lookup failed, or no copy is dated before it while a copy has
+  the same second or a failed lookup. Lookups that found no capture (`none`) hold nothing.
+- **Q7: the final URL too.** A `read` quote is refused when the requested URL, a hop or the
+  final URL is recorded as `(URL too long)` (`outputs.UNRECORDED_URL`); the message names the
+  hop by its position in the sorted hops of the fetched file.
+- **Q8: names read narrowly.** A parameter name counts as an echo when the quote lies inside it
+  or shares 4 words with it; the "the quote contains a part of 8 letters" rule is not applied to
+  names, so ordinary names (`utm_source`) never refuse a quote.
+- **Q9:** the width is shown as `C<n> spans <days> days` or `C<n> spans a radius of <km> km`
+  (`:g` formatting); a name-only place claim never warns.
+- **Q11:** item rules receive the board's claims by ID (`ItemView.claims`); a record whose other
+  claim is not on the board reads "made for another value of C<n>: no such claim on the board".
+- **Q13: budget.** Named pictures are queued after the page's own pictures, at most `k` of them,
+  in the page's `2k` request slots (the own pictures fill the rest), and are still requested
+  once the page has `k` pictures of its own; the per-call limits (200 requests, 200 MiB) hold.
+  Strictly "after the page's own pictures" never reached the named picture on the real Aos Fatos
+  page (13 own pictures), which was the case the maintainer decided for. A named picture has
+  `page_image_index` null (it is no position of `image_urls`); `fetch.py` applies the size floor
+  to it, `match.py` counts it as a page picture, and the row carries `named_by` and
+  `claim_review_index`. `firstseen.py` does not copy them, so B-139's page-picture exception to
+  `LOCAL_EDIT` does not cover a named picture (it can give `LOCAL_EDIT`; follow-up below).
+- **B-221:** the review URLs are those M5-07 opened (archived runbook
+  `git show dfc0cee:docs/dev/validation/M5-07-validate-context-and-factchecks.md`, section 2.1
+  results); `data/factcheckers.json` is unchanged (its domains do not depend on the URL).
+
 ## Outcome
 
 ## Follow-ups
+
+- Q13: decide whether a picture only a ClaimReview names should be a page picture for B-139
+  (no `LOCAL_EDIT` from it, as for a page's own pictures): `firstseen.py` would copy `named_by`.
+  Today it can give `LOCAL_EDIT`, so a stamped review picture archived before every copy of the
+  subject could support `MANIPULATED` or conflict with a signed capture. - by: M6-05 (with real
+  review pages)
