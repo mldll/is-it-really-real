@@ -267,10 +267,10 @@ fragment; when it contains a part of at least 8 letters or digits, as text or as
 quoted with the page's own words around it); or when it shares a run of **4 or more
 consecutive words** with a part. A word is a maximal run of letters
 and digits (categories `L*` and `Nd`) after normalisation, so hyphens, `+`, `%20` and `_`
-separate words. Each **query parameter name** is read too (ADR-0028 Q8, B-200: split as values
-are), for "inside it" and "4 or more shared words" only, so a request carrying its words in a
-name (`?the+photo+shows+the+flood=1`) is an echo and a quote naming an ordinary parameter
-(`utm_source`) is not refused. **A URL too long to record** (ADR-0028 Q7, B-199): `fetch.py`
+separate words. Each **query parameter name** is read as a value too (ADR-0028 Q8 (a), B-200:
+split as values are), so a request carrying its words in names (`?the+photo+shows+the+flood=1`,
+or `?the+photo=1&shows+the+flood=2`) is an echo; stated cost: a quote that holds a parameter
+name of 8 letters or more as words (`utm source`) is refused. **A URL too long to record** (ADR-0028 Q7, B-199): `fetch.py`
 records a requested URL or hop longer than 2,048 characters as `(URL too long)`, which has no
 part to compare, so a `read` item quoting a fetch item with such a requested URL, redirect hop
 or final URL is refused at add time and reported by `check` (`READ_URL_UNRECORDED`, "the fetch

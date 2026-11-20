@@ -99,10 +99,16 @@ def write_test_output(
 
 
 def replace_test_output(
-    run: RunDir, rel: str, result: Any, *, schema: str = "irr.test/1"
+    run: RunDir,
+    rel: str,
+    result: Any,
+    *,
+    schema: str = "irr.test/1",
+    inputs: Sequence[InputRef] | None = None,
 ) -> InputRef:
     """Write a test envelope of `schema` over the recorded output at `rel` and record it, past
-    `RunDir.write_output`'s refusal to replace another schema's output (ADR-0028 Q5): the state
+    `RunDir.write_output`'s refusals to replace another schema's output (ADR-0028 Q5) or an
+    output with one that drops a subject input (`RunDir.check_rerun`): the state
     a run written before that guard, or by hand, can hold. Returns the new reference."""
     doc = Envelope[Any](
         schema_=schema,
@@ -110,7 +116,7 @@ def replace_test_output(
         tool_version="0.0.0",
         created_at=TEST_OUTPUT_CREATED_AT,
         run_id=run.run_id,
-        inputs=list(load_board(run).subject.files),
+        inputs=list(load_board(run).subject.files) if inputs is None else list(inputs),
         params={},
         result=result,
     )

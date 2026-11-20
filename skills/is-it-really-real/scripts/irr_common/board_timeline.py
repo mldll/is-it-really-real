@@ -29,7 +29,7 @@ This is a board rule over the run's ledger, outside the predicates (which see on
 file, I9). It adds no evidence, satisfies no gate and only lowers a verdict.
 """
 
-from collections.abc import Set
+from collections.abc import Mapping, Sequence, Set
 
 from pydantic import ValidationError
 
@@ -37,10 +37,10 @@ from irr_common.aigen_model import AigenResult
 from irr_common.board_gates import evaluate_uncited
 from irr_common.board_rules import UNCITED_CONFLICT_TAGS, TimelineError, UncitedTag
 from irr_common.cli import BadInputError, RefusedError
-from irr_common.envelope import parse_any_envelope
+from irr_common.envelope import InputRef, parse_any_envelope
 from irr_common.firstseen_model import FirstseenResult
 from irr_common.intake_model import IntakeResult
-from irr_common.outputs import LEDGER_PATH, read_ledger, recorded_bytes
+from irr_common.outputs import LEDGER_PATH, OutputRecord, read_ledger, recorded_bytes
 from irr_common.rundir import RunDir
 
 __all__ = ["AIGEN_SCHEMA", "FIRSTSEEN_SCHEMA", "INTAKE_SCHEMA", "RUN_SCHEMAS", "run_timeline_tags"]
@@ -57,10 +57,15 @@ _REASON_MAX = 200
 
 
 def run_timeline_tags(
-    run: RunDir, shown: Set[tuple[str, str, str]]
+    run: RunDir,
+    shown: Set[tuple[str, str, str]],
+    subject: Sequence[InputRef] = (),
 ) -> tuple[list[UncitedTag], list[TimelineError]]:
-    """The conflict-side tags of every latest `irr.firstseen/1` output of `run` that no item
-    shows, and the outputs whose tags are unknown (see the module docstring), each sorted.
+    """The conflict-side tags of every latest `irr.firstseen/1`, `irr.intake/1` and
+    `irr.aigen/1` output of `run` that no item shows, and the outputs whose tags are unknown
+    (see the module docstring), each sorted. When the run holds a latest intake output, each
+    file of `subject` that no latest intake output measures is an error too (ADR-0028 Q3 (b) 1:
+    what it declares is unknown); a run without any intake output has no intake tags at all.
 
     `shown` holds `(file, pointer, tag)` for every tag an item of the board shows (file as
     the item cites it, run-relative): those are in the conflict check already. Files are read,
@@ -104,8 +109,38 @@ def run_timeline_tags(
             )
             continue
         tags.update(t for t in found if (t.file, t.pointer, t.tag) not in shown)
+    measured = _measured(run, latest)
+    intake_run = any(record.schema_ == INTAKE_SCHEMA for record in latest.values())
+    for ref in subject if intake_run else ():  # ADR-0028 Q3 (b) 1: every subject file measured
+        if (ref.path, ref.sha256) not in measured:
+            errors.append(
+                TimelineError(
+                    file=ref.path,
+                    output_schema=INTAKE_SCHEMA,
+                    reason="no latest irr.intake/1 output of the run measures this subject "
+                    "file: what its metadata and C2PA store show is unknown; run intake.py",
+                )
+            )
     ordered = sorted(tags, key=lambda t: (t.file, _pointer_key(t.pointer), t.tag))
-    return ordered, errors
+    return ordered, sorted(errors, key=lambda e: (e.file, e.reason))
+
+
+def _measured(run: RunDir, latest: Mapping[str, OutputRecord]) -> set[tuple[str, str]]:
+    """The (path, sha256) of every file a latest intake output of the run records (one that
+    reads as recorded and validates; the others are errors already)."""
+    found: set[tuple[str, str]] = set()
+    for record in latest.values():
+        if record.schema_ != INTAKE_SCHEMA:
+            continue
+        data = recorded_bytes(run, record)
+        if data is None:
+            continue
+        try:
+            result = IntakeResult.model_validate(parse_any_envelope(data, record.path)["result"])
+        except (BadInputError, ValidationError, KeyError, TypeError):
+            continue
+        found.update((f.path, f.sha256) for f in result.files)
+    return found
 
 
 _WHAT = {FIRSTSEEN_SCHEMA: "timeline", INTAKE_SCHEMA: "intake record", AIGEN_SCHEMA: "record"}

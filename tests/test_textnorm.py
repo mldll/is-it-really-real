@@ -438,12 +438,21 @@ def test_a_quote_repeating_four_words_of_a_parameter_name_is_an_echo(url: str) -
     ],
 )
 def test_ordinary_parameter_names_leave_quotes_alone(url: str) -> None:
-    """Names are read for "inside the name" and 4 shared words only, so a quote that happens to
-    hold a short name (`source`, `page`) is not refused."""
+    """Names are read as values: a quote is refused only when it holds a name of 8 letters or
+    more as words, shares 4 words with one, or lies inside one, so ordinary page text that
+    happens to hold a short name (`source`, `page`) is not refused."""
     assert not quote_echoes_url("The source of the photo is a local news page.", [url])
-    assert not quote_echoes_url("Shared by the utm source campaign of the city.", [url])
+    assert not quote_echoes_url("The photo was shared on the home page of the city.", [url])
 
 
-def test_three_words_of_a_parameter_name_are_not_an_echo() -> None:
-    url = "https://site.example/s?photo_shows_flood=1"
-    assert not quote_echoes_url("The agency says the photo shows flood damage downtown.", [url])
+def test_an_echo_split_over_two_parameter_names_is_refused() -> None:
+    """M6-06 audit: names are read as values, so the request's words spread over two names
+    are an echo as they are over two values."""
+    url = "https://news.example.org/p?the+photo=1&shows+the+flood=2"
+    assert quote_echoes_url("the photo shows the flood", [url])
+
+
+def test_a_short_parameter_name_inside_a_quote_is_not_an_echo() -> None:
+    """As for values, a part under 8 letters inside the quote is no echo."""
+    url = "https://site.example/s?photo_id=1"
+    assert not quote_echoes_url("The agency gave the photo id of the archive picture.", [url])

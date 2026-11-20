@@ -650,7 +650,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         issues.extend(_check_merge(number, merge, run))
     ordered = sorted(copies, key=lambda c: (c.file, int(c.candidate[1:])))
     shown = {(e.file, e.pointer or "", tag) for e in board.evidence for tag in tags[e.id]}
-    uncited, errors = run_timeline_tags(run, shown)
+    uncited, errors = run_timeline_tags(run, shown, board.subject.files)
     issues.extend(
         _warning(
             "PREDICATE_ERROR",

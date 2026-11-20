@@ -176,9 +176,9 @@ The deferred items of ADR-0028 (M6-05); `SKILL.md` wording (M6-01); B-154 (folde
 - **Q7: the final URL too.** A `read` quote is refused when the requested URL, a hop or the
   final URL is recorded as `(URL too long)` (`outputs.UNRECORDED_URL`); the message names the
   hop by its position in the sorted hops of the fetched file.
-- **Q8: names read narrowly.** A parameter name counts as an echo when the quote lies inside it
-  or shares 4 words with it; the "the quote contains a part of 8 letters" rule is not applied to
-  names, so ordinary names (`utm_source`) never refuse a quote.
+- **Q8: names read as values**, as the decision says, after the audit found a request split
+  over two names (`?the+photo=1&shows+the+flood=2`) that a narrower reading let through; cost:
+  a quote holding a long parameter name as words (`utm source`) is refused.
 - **Q9:** the width is shown as `C<n> spans <days> days` or `C<n> spans a radius of <km> km`
   (`:g` formatting); a name-only place claim never warns.
 - **Q11:** item rules receive the board's claims by ID (`ItemView.claims`); a record whose other

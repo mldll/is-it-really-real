@@ -20,6 +20,17 @@ from irr_common.hashing import sha256_file
 
 __all__ = ["RUN_ID_RE", "PathOutsideRunError", "RunDir"]
 
+
+def _subject_inputs(data: bytes, name: str) -> set[tuple[str, str]]:
+    """The subject inputs (`input/...` path, sha256) of the envelope `data`."""
+    document = envelope.parse_any_envelope(data, name)
+    return {
+        (str(ref["path"]), str(ref["sha256"]))
+        for ref in document["inputs"]
+        if str(ref["path"]).casefold().startswith("input/")
+    }
+
+
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # The board's file at the run's top level (`board_model.BOARD_FILE`; not imported: the board
 # model imports this layer). No script output may replace it (SCRIPT-CONTRACT section 9).
@@ -217,6 +228,35 @@ class RunDir:
                 hint="a recorded output of another script stays in the run; choose another --out",
             )
 
+    def check_rerun(self, out: Path, envelope: Envelope[Any]) -> None:
+        """Refuse (RefusedError, exit 4) to replace a recorded output of the same schema with
+        one whose `inputs` leave out a subject file (`input/...`, path and sha256) that the
+        replaced output lists (M6-06 audit, ADR-0028 Q3 (b)): a narrower run (`intake.py
+        --file a` onto the record of a and b, `aigen.py --file a --out` onto b's record) is no
+        re-run, and the conflict check reads only the latest output of each path. A replaced
+        output that cannot be read as recorded is unknown already (a predicate error where the
+        board reads it), so it does not refuse here."""
+        rel = self.relative(out)
+        latest = {key.casefold(): record for key, record in outputs.latest_records(self).items()}
+        previous = latest.get(rel.casefold())
+        if previous is None or previous.schema_ != envelope.schema_:
+            return
+        data = outputs.recorded_bytes(self, previous)
+        if data is None:
+            return
+        try:
+            old = _subject_inputs(data, rel)
+        except (BadInputError, KeyError, TypeError, ValueError):
+            return
+        kept = {(ref.path, ref.sha256) for ref in envelope.inputs}
+        dropped = sorted(path for path, sha in old if (path, sha) not in kept)
+        if dropped:
+            raise RefusedError(
+                f"refusing to replace {rel}: it measured {', '.join(dropped)}, which this "
+                "output does not",
+                hint="write the narrower output to another --out path; the run keeps both",
+            )
+
     def write_output(self, p: str | Path, envelope: Envelope[Any]) -> InputRef:
         """Write `envelope` to `p` (`output_path` rules), then record it in the output ledger.
 
@@ -234,6 +274,7 @@ class RunDir:
         rel = self.relative(out)
         outputs.ledger_file(self)  # refuse a linked ledger before anything is written
         self.check_replace(out, envelope.schema_)
+        self.check_rerun(out, envelope)
         try:
             out.parent.mkdir(parents=True, exist_ok=True)
             write_envelope(out, envelope)

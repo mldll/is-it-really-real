@@ -255,9 +255,10 @@ def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
     part, as text or as consecutive words (`text_words`), or inside the whole query string or
     fragment; when it contains a part of at least 8 letters or digits, as text or as words (an
     echo quoted with the page's own words around it); or when it shares a run of 4 or more
-    consecutive words with the part. A query parameter name is read for the first and the last
-    of these only (inside it, or 4 shared words; ADR-0028 Q8), so a quote naming an ordinary
-    parameter (`utm_source`) is not refused. Comparing words makes `+`, `-`, `_` and a trailing `/`
+    consecutive words with the part. Every query parameter name is read as a value (ADR-0028
+    Q8 (a)), so a request carrying its words in names (`?the+photo=1&shows+the+flood=2`) is no
+    hiding place; the cost: a quote that holds a long parameter name as words (`utm source`) is
+    refused. Comparing words makes `+`, `-`, `_` and a trailing `/`
     in a path no hiding place.
 
     Other path segments are not read: a headline slug that a genuine headline quote repeats is
@@ -272,13 +273,7 @@ def quote_echoes_url(quote: str, urls: Iterable[str]) -> bool:
         whole, values, names = _url_parts(url)
         if any(needle in part for part in (*whole, *values, *names)):
             return True
-        for name in names:  # B-200: the quote inside a name, or 4 shared words; nothing more
-            name_words = text_words(name)
-            if words and _has_run(name_words, words):
-                return True
-            if runs and runs & _word_runs(name_words, ECHO_RUN_WORDS):
-                return True
-        for value in values:
+        for value in (*values, *names):  # B-200: a parameter name is read as a value
             value_words = text_words(value)
             if words and _has_run(value_words, words):
                 return True  # the quote's words inside the part, whatever separates them

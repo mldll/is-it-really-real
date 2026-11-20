@@ -35,7 +35,7 @@ from irr_common.envelope import InputRef
 from irr_common.outputs import LEDGER_PATH
 from irr_common.rundir import RunDir
 
-from tests.conftest import record_fetched_text, write_test_output
+from tests.conftest import record_fetched_text, replace_test_output, write_test_output
 
 TEST_SCHEMA = "irr.test/1"
 SUBJECT_SCHEMA = "irr.test/2"
@@ -329,7 +329,8 @@ def test_an_upstream_output_rewritten_without_the_subject_is_output_untraced(run
     first = write_test_output(run, "out/a.json", {"tags": []})
     write_test_output(run, "out/b.json", {"tags": []}, inputs=[first])
     add(run, file="out/b.json")
-    write_test_output(run, "out/a.json", {"tags": []}, inputs=[])  # re-recorded, new bytes
+    # re-recorded, new bytes (write_output refuses a rewrite that drops the subject, M6-06)
+    replace_test_output(run, "out/a.json", {"tags": []}, inputs=[])
     assert codes(run).get("OUTPUT_UNTRACED") == ["E1"]
 
 
