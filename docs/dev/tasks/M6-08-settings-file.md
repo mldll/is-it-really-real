@@ -1,6 +1,6 @@
 # M6-08: The skill's settings file and the report mode
 
-- Status: in progress
+- Status: done
 - Tags: none
 - Depends on: M6-00
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` sections 3 and 7;
@@ -146,6 +146,15 @@ choice).
   test suite for it (review: the demo test read the checkout's `irr.toml`).
 
 ## Outcome
+
+`irr_common/settings.py` (stdlib only) holds the setting table (`report`: `agent`, `noted`,
+`strict`; `IRR_REPORT`), the file lookup, validation and resolution with sources;
+`board.py init --report` records `Board.settings` (value and source), `board.py show` prints
+it, later scripts read it through `board_store.run_setting`, and `doctor.py` shows
+`settings:report` and the files looked for. Docs: `docs/ARCHITECTURE.md` (Settings, code layout,
+inventory), `docs/dev/DEV-SETUP.md` (test isolation). Deviations: the rule-module guard checks the
+variable name, not the bare setting name (`"report"` also names `report/`); doctor ids are
+`settings:<name>`.
 
 ## Follow-ups
 
