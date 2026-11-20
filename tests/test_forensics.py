@@ -1252,7 +1252,7 @@ def test_the_script_runs_keyframes_in_workers_from_the_command_line(
     done = subprocess.run(  # noqa: S603 - fixed argument list
         [sys.executable, str(SCRIPTS_DIR / "forensics.py"), "--run", str(run.path), "--jobs",
          "2", "--no-reuse", "--out", "notes/cli.json"],
-        capture_output=True, text=True, check=False, timeout=300,
+        capture_output=True, text=True, check=False, timeout=300, cwd=tmp_path,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
     assert result_json(run.path / "notes/cli.json") == result_json(one)

@@ -157,8 +157,11 @@ working directory from a `SettingsContext` parameter, and the autouse fixture
 `isolated_settings` in `tests/conftest.py` points the default context at an empty sandbox under
 pytest's temporary directory, clears the setting variables, points `XDG_CONFIG_HOME` and
 `APPDATA` into the sandbox (for scripts run as subprocesses) and fails any test that reads a
-settings file outside pytest's temporary directory. A test that needs a file writes it under
-`tmp_path` and passes its own context.
+settings file outside pytest's temporary directory. A test that runs Python as a subprocess
+passes `cwd=` (a tmp directory), so the script finds no `irr.toml` of the checkout
+(`tests/test_settings.py` checks every such call; `-I -c` and `-m` runs are exempt). A test that
+needs a file writes it under `tmp_path` and passes its own context. `/irr.toml` is git-ignored,
+so a personal project file in the checkout is never committed.
 
 Real-data validation: real inputs stay in the git-ignored `validation-media/<task-id>/`, and the
 Linux run for private inputs uses a local container, so that step also needs Docker

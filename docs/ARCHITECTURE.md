@@ -268,13 +268,16 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   outside the allowed set (in a file or the variable), or a key named like a secret (`*_key`,
   `*token*`, `*secret*`, `*password*`: API keys stay environment variables) is exit 2 naming the
   file (and line) or variable, the key and the allowed values, and `init` writes nothing; an
-  empty variable counts as unset. `board.py init` records each value and its source (`run`,
-  `env:IRR_REPORT`, `project:irr.toml`, `user:~/...`, `default`) in `board.json`
+  empty variable counts as unset; a file nested too deeply is exit 2 too. `board.py init`
+  records each value and its source (`run`, `env:IRR_REPORT`, `project:irr.toml`, `user:~/...`,
+  `user:$XDG_CONFIG_HOME/...` or `user:%APPDATA%/...` outside home, never an absolute path when
+  avoidable, `default`) in `board.json`
   (`Board.settings`); a board from before loads with the defaults, source
   `default (board written before settings)`. Later scripts read the run's values only
   (`board_store.run_setting`), so a run keeps one behaviour; `board.py show` prints them and
-  `doctor.py` shows what a new run would record and which files it looked for (an invalid
-  source is a failed check, exit 1). No setting changes a rule, cap, gate, tag or verdict: no
+  `doctor.py` shows what a new run would record (`settings:<name>`) and which files it looked
+  for (an invalid source is the failed check `settings`, exit 1). Without a home directory only
+  the project file is read. No setting changes a rule, cap, gate, tag or verdict: no
   board rule module reads one (`tests/test_settings.py`). A later setting is added as a row of
   `settings.SETTINGS` by the task that needs it; `documentation_rows()` gives `SKILL.md`'s table.
 

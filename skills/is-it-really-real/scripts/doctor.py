@@ -124,7 +124,7 @@ class Environment:
     which: Callable[[str], str | None] = shutil.which
     run: Runner = default_run
     cwd: Path = field(default_factory=lambda: user_settings.default_context().cwd)
-    home: Path = field(default_factory=lambda: user_settings.default_context().home)
+    home: Path | None = field(default_factory=lambda: user_settings.default_context().home)
     environ: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
     version_info: tuple[int, int, int] = (
         sys.version_info.major,
@@ -338,7 +338,8 @@ def check_api_keys(env: Environment) -> Check:
 def check_settings(env: Environment) -> list[Check]:
     """Each user setting as a new media run would record it, and the settings files looked for.
 
-    Required: an invalid file or variable is a failed check (status WARN, exit 1), never an
+    One check `settings:<name>` per setting (detail `report: noted (IRR_REPORT)`). Required: an
+    invalid file or variable is one failed check `settings` (status WARN, exit 1), never an
     exception, since `board.py init` would refuse it (exit 2).
     """
     ctx = user_settings.SettingsContext(
@@ -357,7 +358,7 @@ def check_settings(env: Environment) -> list[Check]:
         ]
     checks = [
         Check(
-            id="settings",
+            id=f"settings:{name}",
             required=True,
             status="OK",
             detail=f"{name}: {item.value} ({user_settings.shown_source(item.source)})",

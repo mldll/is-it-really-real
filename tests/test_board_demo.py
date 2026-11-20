@@ -102,11 +102,12 @@ CPU_PROBE = (
 )
 
 
-def test_ac1_demo_script_runs_in_under_10_seconds() -> None:
+def test_ac1_demo_script_runs_in_under_10_seconds(tmp_path: Path) -> None:
     """Under 10 s of CPU time (about 0.2 s measured; its wall time, 2-3 s, is mostly interpreter
     start-up, which a loaded machine stretches). The 120 s timeout only guards against a hang."""
     proc = subprocess.run(  # noqa: S603 - fixed interpreter, fixed probe and script path
         [sys.executable, "-c", CPU_PROBE, str(DEMO)],
+        cwd=tmp_path,  # no irr.toml of the checkout is read (M6-08)
         capture_output=True,
         text=True,
         encoding="utf-8",

@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import tomllib
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,16 +82,18 @@ class SettingsContext:
     Injected so tests never read the developer's own files (`tests/conftest.py`)."""
 
     environ: Mapping[str, str]
-    home: Path
+    home: Path | None  # None when the process has no home directory
     cwd: Path
     platform: str
 
 
 def default_context() -> SettingsContext:
     """The process's own environment, home, working directory and platform."""
-    return SettingsContext(
-        environ=os.environ, home=Path.home(), cwd=Path.cwd(), platform=sys.platform
-    )
+    try:
+        home: Path | None = Path.home()
+    except RuntimeError:  # no HOME, no USERPROFILE and no password entry
+        home = None
+    return SettingsContext(environ=os.environ, home=home, cwd=Path.cwd(), platform=sys.platform)
 
 
 @dataclass(frozen=True)
@@ -129,31 +132,52 @@ def project_file(ctx: SettingsContext) -> Path:
     return ctx.cwd / PROJECT_FILE
 
 
-def user_file(ctx: SettingsContext) -> Path:
-    """The user file: `%APPDATA%` on Windows, else `$XDG_CONFIG_HOME` when it is an absolute
-    path (XDG Base Directory), else `~/.config`."""
+def _user_base(ctx: SettingsContext) -> tuple[Path, str] | None:
+    """The directory holding the user's `is-it-really-real/` folder, and how it is shown."""
     if ctx.platform == "win32":
         appdata = ctx.environ.get("APPDATA", "")
-        base = Path(appdata) if appdata else ctx.home / "AppData" / "Roaming"
-        return base / APP_DIR / USER_FILE
+        if appdata:
+            return Path(appdata), "%APPDATA%"
+        return (ctx.home / "AppData" / "Roaming", "") if ctx.home is not None else None
     xdg = ctx.environ.get("XDG_CONFIG_HOME", "")
-    base = Path(xdg) if xdg and Path(xdg).is_absolute() else ctx.home / ".config"
-    return base / APP_DIR / USER_FILE
+    if xdg and Path(xdg).is_absolute():
+        return Path(xdg), "$XDG_CONFIG_HOME"
+    return (ctx.home / ".config", "") if ctx.home is not None else None
+
+
+def user_file(ctx: SettingsContext) -> Path | None:
+    """The user file: `%APPDATA%` on Windows, else `$XDG_CONFIG_HOME` when it is an absolute
+    path (XDG Base Directory), else `~/.config`; None without any of them (no home)."""
+    base = _user_base(ctx)
+    return None if base is None else base[0] / APP_DIR / USER_FILE
 
 
 def shown_path(path: Path, ctx: SettingsContext, kind: Literal["project", "user"]) -> str:
-    """`path` as sources and messages show it: the project file relative to the working
-    directory, the user file under `~`; else the path as given (with `/`)."""
-    base, prefix = (ctx.cwd, "") if kind == "project" else (ctx.home, "~/")
-    try:
-        return prefix + path.relative_to(base).as_posix()
-    except ValueError:
-        return path.as_posix()
+    """`path` as sources and messages show it, never as an absolute path when avoidable: the
+    project file relative to the working directory; the user file under `~/`, else under
+    `$XDG_CONFIG_HOME/` or `%APPDATA%/` (the variable's name, not its value); else as given."""
+    bases: list[tuple[Path, str]] = []
+    if kind == "project":
+        bases.append((ctx.cwd, ""))
+    else:
+        if ctx.home is not None:
+            bases.append((ctx.home, "~/"))
+        user = _user_base(ctx)
+        if user is not None and user[1]:
+            bases.append((user[0], f"{user[1]}/"))
+    for base, prefix in bases:
+        try:
+            return prefix + path.relative_to(base).as_posix()
+        except ValueError:
+            continue
+    return path.as_posix()
 
 
 def candidate_files(ctx: SettingsContext) -> tuple[tuple[Literal["project", "user"], Path], ...]:
     """The settings files in the order they are consulted (project before user)."""
-    return (("project", project_file(ctx)), ("user", user_file(ctx)))
+    user = user_file(ctx)
+    project: tuple[Literal["project", "user"], Path] = ("project", project_file(ctx))
+    return (project,) if user is None else (project, ("user", user))
 
 
 def _read_bytes(path: Path, limit: int) -> bytes:
@@ -186,6 +210,8 @@ def read_settings_file(path: Path, shown: str) -> tuple[dict[str, object], str] 
         raise SettingsError(f"settings file {shown}: not UTF-8 text") from err
     try:
         return tomllib.loads(text), text
+    except RecursionError as err:  # deeply nested tables or dotted keys
+        raise SettingsError(f"settings file {shown}: nested too deeply") from err
     except tomllib.TOMLDecodeError as err:
         raise SettingsError(
             f"settings file {shown}: not valid TOML: {err}",
@@ -209,15 +235,29 @@ def _table_pattern(key: str) -> str:
     return rf"^\s*\[\s*[\"']?{re.escape(key)}[\"']?\s*\]|{_key_pattern(key)}"
 
 
-def _secret_keys(node: object, prefix: str) -> list[str]:
+def _secret_keys(doc: dict[str, object]) -> list[str]:
+    """Dotted paths of every key named like a secret, in tables and in arrays of tables.
+
+    Iterative, so a deeply nested file cannot exhaust the stack."""
     found: list[str] = []
-    if isinstance(node, dict):
-        for key, value in node.items():
-            dotted = f"{prefix}{key}"
-            if _SECRET_NAME_RE.search(str(key)):
-                found.append(dotted)
-            found.extend(_secret_keys(value, f"{dotted}."))
-    return found
+    stack: list[tuple[object, str]] = [(doc, "")]
+    while stack:
+        node, prefix = stack.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                dotted = f"{prefix}{key}"
+                if _SECRET_NAME_RE.search(str(key)):
+                    found.append(dotted)
+                stack.append((value, f"{dotted}."))
+        elif isinstance(node, list):
+            stack.extend((item, prefix) for item in node)
+    return sorted(found)
+
+
+def _shown_key(key: str) -> str:
+    """A key from the file as messages show it: no control or format characters, bounded."""
+    text = "".join(ch for ch in key if unicodedata.category(ch)[0] != "C")
+    return text if len(text) <= _VALUE_SHOWN_MAX else text[: _VALUE_SHOWN_MAX - 3] + "..."
 
 
 def _shown_value(value: object) -> str:
@@ -234,12 +274,12 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
     text, used only to name the line.
     """
     lines = text.splitlines()
-    secrets = _secret_keys(doc, "")
+    secrets = _secret_keys(doc)
     if secrets:
         key = secrets[0]
         raise SettingsError(
             f"settings file {shown}{_line_of(lines, _key_pattern(key.rsplit('.', 1)[-1]))}: "
-            f"key {key} looks like a secret",
+            f"key {_shown_key(key)} looks like a secret",
             hint=SECRET_HINT,
         )
     tables = ", ".join(f"[{t}]" for t in TABLES)
@@ -250,7 +290,7 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
         if key not in TABLES:
             kind = "table" if isinstance(node, dict) else "key"
             raise SettingsError(
-                f"{where}: unknown {kind} {key}; allowed tables: {tables}",
+                f"{where}: unknown {kind} {_shown_key(key)}; allowed tables: {tables}",
                 hint='settings go in a table, for example `[media]` then `report = "agent"`',
             )
         if not isinstance(node, dict):
@@ -264,7 +304,7 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
             setting = SETTINGS_BY_NAME.get(name)
             if setting is None or key not in setting.tables:
                 raise SettingsError(
-                    f"{at}: unknown key {key}.{name}; allowed keys in [{key}]: "
+                    f"{at}: unknown key {key}.{_shown_key(name)}; allowed keys in [{key}]: "
                     f"{', '.join(known) or '(none)'}"
                 )
             if not isinstance(value, str) or value not in setting.allowed:

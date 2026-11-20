@@ -46,6 +46,7 @@ def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> user_settings.Settin
 
 
 def user_path(ctx: user_settings.SettingsContext) -> Path:
+    assert ctx.home is not None
     return ctx.home / ".config" / "is-it-really-real" / "config.toml"
 
 
@@ -329,7 +330,8 @@ def test_the_user_file_at_xdg_config_home(tmp_path: Path) -> None:
     assert user_settings.user_file(ctx) == path
     got = user_settings.resolve_settings("media", {}, ctx).values["report"]
     assert got.value == "noted"
-    assert got.source == f"user:{path.as_posix()}"
+    # The variable's name, not its value: no absolute local path in the board.
+    assert got.source == "user:$XDG_CONFIG_HOME/is-it-really-real/config.toml"
 
 
 def test_a_relative_xdg_config_home_is_ignored(tmp_path: Path) -> None:
@@ -504,13 +506,15 @@ def test_doctor_shows_a_file_source_and_the_default(tmp_path: Path) -> None:
         next(
             c
             for c in doctor.run_checks(env, network=False, offline=True).checks
-            if c.id == "settings"
+            if c.id == "settings:report"
         ).detail
         == "report: agent (default)"
     )
     write(tmp_path / "irr.toml", '[media]\nreport = "strict"\n')
     check = next(
-        c for c in doctor.run_checks(env, network=False, offline=True).checks if c.id == "settings"
+        c
+        for c in doctor.run_checks(env, network=False, offline=True).checks
+        if c.id == "settings:report"
     )
     assert check.detail == "report: strict (irr.toml)"
 
@@ -549,6 +553,7 @@ def test_doctor_json_holds_the_settings_checks(
 
 def test_the_sandbox_is_not_the_real_home_or_working_directory() -> None:
     ctx = user_settings.default_context()
+    assert ctx.home is not None
     assert ctx.home != Path.home()
     assert ctx.cwd != Path.cwd()
     assert not any(ctx.home.iterdir())
@@ -647,14 +652,26 @@ def test_documentation_rows_cover_every_setting() -> None:
     assert "`IRR_REPORT`" in rows[0]
 
 
-def test_board_default_settings_are_the_marked_defaults() -> None:
-    fields = Board.model_fields["settings"]
-    assert fields.default_factory is not None
+def test_a_board_built_without_settings_holds_the_marked_defaults() -> None:
+    data = {
+        "mode": "media",
+        "run_id": "20260301T120000Z-0000000a",
+        "revision": 1,
+        "subject": {
+            "files": [{"path": "input/a.jpg", "sha256": "0" * 64}],
+            "claimed_context": {"text": "x", "untrusted": True},
+        },
+    }
+    item = Board.model_validate(data).settings["report"]
+    assert (item.value, item.source) == ("agent", user_settings.PRE_SETTINGS_SOURCE)
     assert board_store.run_setting.__doc__
 
 
 def test_settings_module_imports_only_the_standard_library() -> None:
     tree = ast.parse((SCRIPTS_DIR / "irr_common" / "settings.py").read_text(encoding="utf-8"))
+    tree.body.extend(
+        ast.parse((SCRIPTS_DIR / "irr_common" / "cli.py").read_text(encoding="utf-8")).body
+    )
     imported: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -662,3 +679,167 @@ def test_settings_module_imports_only_the_standard_library() -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split(".")[0] if node.module != "irr_common.cli" else "")
     assert imported - {""} <= set(sys.stdlib_module_names)
+
+
+# --- Review follow-ups -----------------------------------------------------------------------
+
+
+def test_a_deeply_nested_file_is_exit_2_not_a_crash(ctx: user_settings.SettingsContext) -> None:
+    write(ctx.cwd / "irr.toml", "[claims]\n" + "a." * 4000 + "b = 1\n")
+    with pytest.raises(user_settings.SettingsError) as exc:
+        user_settings.resolve_settings("media", {}, ctx)
+    assert exc.value.code == ExitCode.BAD_INPUT
+
+
+def test_doctor_reports_a_deeply_nested_file_as_a_failed_check(tmp_path: Path) -> None:
+    env = make_env(tmp_path)
+    env.home = tmp_path / "home"
+    write(tmp_path / "irr.toml", "[claims]\n" + "a." * 4000 + "b = 1\n")
+    result = doctor.run_checks(env, network=False, offline=True)
+    assert not result.required_ok
+    assert next(c for c in result.checks if c.id == "settings").status == "WARN"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[claims]\nx = [{api_key = "AIzaSECRET"}]\n',
+        '[[claims.creds]]\napi_key = "AIzaSECRET"\n',
+    ],
+)
+def test_a_secret_key_inside_an_array_is_refused(
+    text: str, ctx: user_settings.SettingsContext
+) -> None:
+    write(ctx.cwd / "irr.toml", text)
+    with pytest.raises(user_settings.SettingsError, match="looks like a secret") as exc:
+        user_settings.resolve_settings("media", {}, ctx)
+    assert "AIzaSECRET" not in exc.value.message
+
+
+def test_a_key_name_in_a_message_is_cleaned_and_bounded(
+    ctx: user_settings.SettingsContext,
+) -> None:
+    write(ctx.cwd / "irr.toml", '[media]\n"bad\\u001b[31m' + "x" * 500 + '" = "agent"\n')
+    with pytest.raises(user_settings.SettingsError) as exc:
+        user_settings.resolve_settings("media", {}, ctx)
+    assert "\x1b" not in exc.value.message
+    assert len(exc.value.message) < 300
+
+
+def test_the_appdata_folder_outside_home_is_shown_by_its_variable(tmp_path: Path) -> None:
+    appdata = tmp_path / "elsewhere"
+    ctx = user_settings.SettingsContext(
+        environ={"APPDATA": str(appdata)}, home=tmp_path / "home", cwd=tmp_path, platform="win32"
+    )
+    write(appdata / "is-it-really-real" / "config.toml", '[media]\nreport = "noted"\n')
+    got = user_settings.resolve_settings("media", {}, ctx).values["report"]
+    assert got.source == "user:%APPDATA%/is-it-really-real/config.toml"
+
+
+def test_no_home_directory_means_no_user_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = user_settings.SettingsContext(environ={}, home=None, cwd=tmp_path, platform="linux")
+    assert user_settings.user_file(ctx) is None
+    resolution = user_settings.resolve_settings("media", {}, ctx)
+    assert [f.kind for f in resolution.files] == ["project"]
+    assert resolution.values["report"].source == "default"
+
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", staticmethod(no_home))
+    monkeypatch.setattr(user_settings, "default_context", REAL_DEFAULT_CONTEXT)
+    assert user_settings.default_context().home is None
+
+
+REAL_DEFAULT_CONTEXT = user_settings.default_context
+
+
+def test_a_source_too_long_to_record_is_exit_2(
+    tmp_path: Path,
+    subject: Path,
+    ctx: user_settings.SettingsContext,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    long = user_settings.Resolution(
+        values={"report": user_settings.Resolved("agent", "user:" + "x/" * 600)}, files=()
+    )
+    monkeypatch.setattr(user_settings, "resolve_settings", lambda *args: long)
+    root = tmp_path / "runs"
+    code, _, err = init(root, subject, capsys)
+    assert code == ExitCode.BAD_INPUT
+    assert "cannot record the settings" in err
+    assert not root.exists()
+
+
+def test_verdict_and_rank_do_not_depend_on_the_report_mode(
+    tmp_path: Path,
+    subject: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, datetime
+
+    from irr_common import envelope
+
+    monkeypatch.setattr(envelope, "utc_now", lambda: datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC))
+    results: dict[str, list[object]] = {}
+    for mode in ("agent", "noted", "strict"):
+        run = init_run(tmp_path / mode, subject, capsys, "--report", mode)
+        code, _, err = cli(
+            ["claim", "add", "--run", str(run.path), "--kind", "other", "--text", "A claim."],
+            capsys,
+        )
+        assert code == 0, err
+        outs: list[object] = []
+        for command in ("rank", "verdict"):
+            code, out, err = cli([command, "--run", str(run.path), "--json"], capsys)
+            assert code == 0, err
+            outs.append(json.loads(out)["result"])
+        results[mode] = outs
+    assert results["agent"] == results["noted"] == results["strict"]
+
+
+def subprocess_calls(path: Path) -> list[ast.Call]:
+    calls: list[ast.Call] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "run"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "subprocess"
+        ):
+            calls.append(node)
+    return calls
+
+
+def runs_python_without_isolation(call: ast.Call) -> bool:
+    if not call.args or not isinstance(call.args[0], ast.List):
+        return False
+    parts = call.args[0].elts
+    first = parts[0] if parts else None
+    python = (
+        isinstance(first, ast.Attribute)
+        and first.attr == "executable"
+        and isinstance(first.value, ast.Name)
+        and first.value.id == "sys"
+    )
+    # `-I -c` runs inline code; `-m` a tool module (ruff) that needs the checkout's config.
+    isolated = any(isinstance(p, ast.Constant) and p.value in ("-I", "-m") for p in parts)
+    return python and not isolated
+
+
+def test_every_python_subprocess_of_the_tests_sets_its_working_directory() -> None:
+    """A script run as a subprocess reads irr.toml in its working directory (criterion 8): a
+    test must not leave it at pytest's (the developer's checkout)."""
+    tests_dir = Path(__file__).resolve().parent
+    missing = [
+        f"{path.name}:{call.lineno}"
+        for path in sorted(tests_dir.rglob("*.py"))
+        for call in subprocess_calls(path)
+        if runs_python_without_isolation(call) and not any(k.arg == "cwd" for k in call.keywords)
+    ]
+    assert missing == []

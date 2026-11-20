@@ -436,10 +436,13 @@ def cmd_init(args: argparse.Namespace) -> int:
     resolution = user_settings.resolve_settings(
         args.mode, {"report": args.report}, user_settings.default_context()
     )
-    recorded = {
-        name: RecordedSetting(value=item.value, source=item.source)
-        for name, item in resolution.values.items()
-    }
+    try:
+        recorded = {
+            name: RecordedSetting(value=item.value, source=item.source)
+            for name, item in resolution.values.items()
+        }
+    except ValidationError as err:  # e.g. a settings file path too long to record
+        raise BadInputError(f"cannot record the settings: {format_validation_error(err)}") from err
     run = open_run_for_init(args.run, subjects[0])
     # The same content under two names is one subject file (the first name given).
     refs: list[InputRef] = [run.copy_input(path) for path in unique.values()]
