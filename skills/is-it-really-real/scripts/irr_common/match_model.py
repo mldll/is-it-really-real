@@ -182,6 +182,10 @@ class MatchCandidate(BaseModel):
     page_image_index: int | None = None  # a page picture's position in its page's image_urls
     page_origin_basis: PageOriginBasis | None = None
     image_final_url: str | None = None
+    # ADR-0028 Q13 (M6-06): a picture only the page's ClaimReview `claim_review_index` names
+    # (copied from its fetch item); FACTCHECK_MATCH then reads that review's rating only.
+    named_by: Literal["claim_review"] | None = None
+    claim_review_index: int | None = None
     # ADR-0023 sections 4.1 and 4.3 (M4-12): why a `different` row is not confirmed as the same
     # photo (null for every other class), and whether a pixel class was decided near a limit.
     # The board reads neither; both are absent (null, false) in records written before M4-12.

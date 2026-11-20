@@ -62,7 +62,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote, urljoin, urlsplit
 
 import irr_common
@@ -591,6 +591,9 @@ class Request:
     candidate: CandidateRef | None = None
     found_on: str | None = None
     page_image_index: int | None = None  # a page picture: its position in the page's image_urls
+    # ADR-0028 Q13: a picture the page's ClaimReview `claim_review_index` names, not listed
+    named_by: Literal["claim_review"] | None = None
+    claim_review_index: int | None = None
     image: bool = False  # requested as the candidate's own image URL (candidate_requests)
     requested_as: RequestedAs | None = None  # page, image (B-151); None for --url
     engine: bool = False  # the candidate comes from a search engine (B-096 basis `engine`)
@@ -637,6 +640,8 @@ class Fetcher:
             "notes": [],
             "page_image_index": request.page_image_index,
             "requested_as": request.requested_as,
+            "named_by": request.named_by,
+            "claim_review_index": request.claim_review_index,
         }
         values.update(fields)
         return FetchItem.model_validate(values)
@@ -790,11 +795,12 @@ def _sha1_base32(data: bytes) -> str:
 Shared = dict[str, tuple[str, dict[str, Any]]]
 
 
-def _item_order(item: FetchItem) -> tuple[str, str, int]:
+def _item_order(item: FetchItem) -> tuple[str, str, int, int]:
     return (
         item.requested_url,
         item.candidate.id if item.candidate else "",
         -1 if item.page_image_index is None else item.page_image_index,
+        -1 if item.claim_review_index is None else item.claim_review_index,
     )
 
 
@@ -809,7 +815,7 @@ def fetch_one(fetcher: Fetcher, request: Request, shared: Shared) -> tuple[Fetch
     item = fetcher._item(request, outcome, **fields)
     size = fetcher.sizes.get(request.url)
     if (
-        request.page_image_index is not None
+        (request.page_image_index is not None or request.named_by is not None)
         and item.outcome == "fetched"
         and item.kind == "image"
         and size is not None
@@ -863,7 +869,12 @@ def _page_only_pages(
     for request in requests:
         if request.candidate is None:
             continue
-        if request.image or request.found_on is not None or request.page_image_index is not None:
+        if (
+            request.image
+            or request.found_on is not None
+            or request.page_image_index is not None
+            or request.named_by is not None
+        ):
             with_image.add(request.candidate)
         elif request.candidate not in order:
             order.append(request.candidate)
@@ -887,7 +898,12 @@ def page_picture_plan(
     and its page item is a fetched page (`kind` page, `found_on` null). Its queue is the page's
     `image_urls` without `.svg` and `.ico` paths and listed trackers (`is_tracker_picture`),
     each a request with `found_on` set to the
-    page's final URL and `page_image_index` its position in `image_urls`, cut to `2k` entries.
+    page's final URL and `page_image_index` its position in `image_urls`; then (ADR-0028 Q13)
+    the pictures the page's ClaimReviews name that `image_urls` does not hold, in review order,
+    each with `named_by` `claim_review` and `claim_review_index` the naming review (a picture
+    two reviews name, once, for the first), at most `k` of them. The queue holds at most `2k`
+    entries: the named pictures keep their slots at its end, the page's own pictures fill the
+    rest (a real review page lists a dozen pictures of its own, M6-06).
     """
     if k <= 0:
         return []
@@ -904,7 +920,25 @@ def page_picture_plan(
             for index, url in enumerate(page.image_urls)
             if not _skipped(url) and not is_tracker_picture(url)
         ]
-        queues.append(queue[: PAGE_PICTURE_REQUESTS_PER_PAGE * k])
+        named: list[Request] = []
+        seen = set(page.image_urls)
+        for number, review in enumerate(page.claim_reviews):
+            for url in review.image_urls:
+                if url in seen or _skipped(url) or is_tracker_picture(url):
+                    continue
+                seen.add(url)
+                named.append(
+                    Request(
+                        url=url,
+                        candidate=ref,
+                        found_on=page.final_url,
+                        requested_as="image",
+                        named_by="claim_review",
+                        claim_review_index=number,
+                    )
+                )
+        named = named[:k]  # at most k of the page's 2k request slots, after its own pictures
+        queues.append([*queue[: PAGE_PICTURE_REQUESTS_PER_PAGE * k - len(named)], *named])
     return queues
 
 
@@ -931,7 +965,9 @@ def fetch_page_pictures(
 ) -> tuple[list[FetchItem], list[FetchItem]]:
     """The second phase (ADR-0020 section 1): page-picture items in rounds, one entry per queue
     per round; and the first-phase items with the budget note on pages whose queue still held
-    entries when the call's budget ran out."""
+    entries when the call's budget ran out. Once a page has `k` pictures, its remaining own
+    pictures are skipped and only the pictures its ClaimReviews name are still requested
+    (ADR-0028 Q13), within the page's `2k` requests and the call's limits."""
     queues = page_picture_plan(items, requests, k)
     items = with_tracker_notes(items, requests, k)
     positions = [0] * len(queues)
@@ -953,7 +989,10 @@ def fetch_page_pictures(
             pictures.append(item)
             if item.outcome == "fetched" and item.kind == "image":
                 kept[i] += 1
-            if kept[i] >= k or positions[i] >= len(queues[i]):
+            if kept[i] >= k:  # k pictures kept: only those the page's ClaimReviews name remain
+                while positions[i] < len(queues[i]) and queues[i][positions[i]].named_by is None:
+                    positions[i] += 1
+            if positions[i] >= len(queues[i]):
                 active.remove(i)
     starved = {queues[i][0].candidate for i in active} if spent else set()
     if starved:
@@ -1062,6 +1101,11 @@ def page_origin_bases(items: list[FetchItem], requests: list[Request]) -> list[F
         basis: PageOriginBasis | None = None
         if page is not None and item.kind == "image" and item.requested_as == "image":
             listed = {item.requested_url, item.final_url} & set(page.image_urls)
+            if item.claim_review_index is not None and item.claim_review_index < len(
+                page.claim_reviews
+            ):  # ADR-0028 Q13: the page's own markup names the picture
+                named = page.claim_reviews[item.claim_review_index].image_urls
+                listed |= {item.requested_url, item.final_url} & set(named)
             if item.candidate in engines:
                 basis = "engine"
             elif listed:
@@ -1194,7 +1238,9 @@ def summary_lines(doc: Envelope[FetchResult]) -> list[str]:
         lines.append(f"{item.outcome:<17} {kind:<5} {item.final_url or item.requested_url}")
     if len(doc.result.items) > 15:
         lines.append(f"... {len(doc.result.items) - 15} more items in the envelope")
-    pictures = [i for i in doc.result.items if i.page_image_index is not None]
+    pictures = [
+        i for i in doc.result.items if i.page_image_index is not None or i.named_by is not None
+    ]
     pages = {i.candidate for i in pictures} | {
         i.candidate for i in doc.result.items if BUDGET_NOTE in i.notes
     }
@@ -1205,6 +1251,9 @@ def summary_lines(doc: Envelope[FetchResult]) -> list[str]:
             f"page pictures: {fetched} fetched, {small} too small, "
             f"{len(pictures) - fetched - small} not fetched, for {len(pages)} page-only candidates"
         )
+        named = sum(1 for i in pictures if i.named_by is not None)
+        if named:
+            lines.append(f"of them named only by a page's ClaimReview markup: {named}")
     lines.append("note: pages state things; fetching does not check them (text is untrusted)")
     return lines
 

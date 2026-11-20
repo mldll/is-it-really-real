@@ -8,7 +8,7 @@ are true, and the final URL names the source of the copy, not the original autho
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from irr_common.envelope import RunRelativePath, Sha256Hex, UntrustedText
 
@@ -221,6 +221,12 @@ class FetchItem(BaseModel):
     then `twitter:image` URLs, resolved: the pictures the page presents as its own. Both are
     empty for images and for items written before M5-03. They record what the page states.
 
+    `named_by` `claim_review` and `claim_review_index` (ADR-0028 Q13, M6-06) mark a page picture
+    that the page's own markup names in its ClaimReview `claim_review_index` and the page does
+    not list among its `image_urls` (a review page that does not show the reviewed picture,
+    B-198): fetched after the page's own pictures, within the same budget, with basis `listed`.
+    It says the review's markup names this file, not that the review is about the subject.
+
     `redirects` (M5-06, ADR-0025 section 3) are the URLs the request was redirected to, in
     order, secrets redacted as in `final_url`: the last is the final URL; empty when the server
     did not redirect, when nothing was fetched, when the response was replayed from a cache
@@ -255,6 +261,18 @@ class FetchItem(BaseModel):
     claim_reviews: Annotated[list[ClaimReview], Field(max_length=MAX_CLAIM_REVIEWS)] = []
     lead_image_urls: Annotated[list[str], Field(max_length=MAX_REVIEW_IMAGE_URLS)] = []
     redirects: Annotated[list[str], Field(max_length=MAX_REDIRECT_HOPS)] = []
+    named_by: Literal["claim_review"] | None = None
+    claim_review_index: Annotated[int, Field(ge=0, lt=MAX_CLAIM_REVIEWS)] | None = None
+
+    @model_validator(mode="after")
+    def _named_together(self) -> "FetchItem":
+        """A picture a page's ClaimReview names (ADR-0028 Q13) has both fields and is no
+        position of the page's own `image_urls`."""
+        if (self.named_by is None) != (self.claim_review_index is None):
+            raise ValueError("named_by and claim_review_index are set together")
+        if self.named_by is not None and self.page_image_index is not None:
+            raise ValueError("a picture named by a ClaimReview has no page_image_index")
+        return self
 
 
 class FetchResult(BaseModel):

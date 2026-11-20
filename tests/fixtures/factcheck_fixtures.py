@@ -85,6 +85,9 @@ REAL_AOSFATOS_URL = (
     "foto-antiga-da-rua-25-de-marco-cheia-circula-em-posts-como-se-fosse-recente/"
 )
 REAL_AOSFATOS_IMAGE = REAL_AOSFATOS_URL + "opengraph-image?00e45b2b8eeb2e8b"
+# The picture the Aos Fatos review's markup names (the page does not show it). Its response in
+# tests is written, not recorded: M5-07 never fetched it, so a test serves a synthetic picture
+# at this address (ADR-0028 Q13, M6-06).
 REAL_AOSFATOS_REVIEW_IMAGE = (
     "https://static.aosfatos.org/media/images/entries/destaque_foto_antiga_25_de_marco.jpg"
     ".684x465_q85_box-16,0,947,540_crop_upscale.jpg"

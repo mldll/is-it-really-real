@@ -309,11 +309,14 @@ def pages_without_picture(result: FetchResult, ref: InputRef) -> list[PageWithou
     found: list[PageWithoutPicture] = []
     for candidate in sorted(pages, key=_candidate_number):
         own = [item for item in result.items if item.candidate == candidate]
-        if any(i.found_on is not None and i.page_image_index is None for i in own):
+        if any(
+            i.found_on is not None and i.page_image_index is None and i.named_by is None
+            for i in own
+        ):
             continue  # the candidate names an image URL
         if any(i.kind == "image" and i.outcome == "fetched" and i.body is not None for i in own):
             continue
-        pictures = [i for i in own if i.page_image_index is not None]
+        pictures = [i for i in own if i.page_image_index is not None or i.named_by is not None]
         page = page_items.get(candidate)
         reason: PageReason
         if page is None or not page.image_urls:
@@ -561,6 +564,8 @@ def compare_candidate(
         "page_url": source.page_url,
         "image_url": source.item.final_url or source.item.requested_url,
         "page_image_index": source.item.page_image_index,
+        "named_by": source.item.named_by,  # ADR-0028 Q13
+        "claim_review_index": source.item.claim_review_index,
         # B-096, B-112: why the page may stand for the picture, and the picture's own host
         "page_origin_basis": source.item.page_origin_basis if source.page_url else None,
         "image_final_url": source.item.final_url,
@@ -753,6 +758,8 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
         where = c.page_url or c.image_url
         extra = f" mask {c.local_difference.mask.path}" if c.local_difference else ""
         index = f" #{c.page_image_index}" if c.page_image_index is not None else ""
+        if c.named_by is not None:
+            index = f" (named by ClaimReview {c.claim_review_index})"
         label: str = c.cls
         if c.cls == "different":
             label = f"different: {NOT_CONFIRMED} ({c.unmatched_reason})"

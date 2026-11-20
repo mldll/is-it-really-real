@@ -4,15 +4,19 @@
   "publishers": [
     {
       "publisher": "AP Fact Check",
-      "domains": ["apnews.com"],
-      "review_url": "https://apnews.com/ap-fact-check",
-      "checked": "2026-11-16: the section address as known; the site answered 403 to the session, so it was not opened (M5-07 opens it)"
+      "domains": [
+        "apnews.com"
+      ],
+      "review_url": "https://apnews.com/article/election-voting-results-rigged-facts-trump-f8e70e3d60186ae969629644e64a2df6",
+      "checked": "2026-11-20 (M6-06, B-221): a review M5-07 opened on apnews.com (M5-07 results, archived runbook: git show dfc0cee:docs/dev/validation/M5-07-validate-context-and-factchecks.md); the section https://apnews.com/ap-fact-check is the publisher's fact-check section"
     },
     {
       "publisher": "Reuters",
-      "domains": ["reuters.com"],
-      "review_url": "https://www.reuters.com/fact-check/",
-      "checked": "2026-11-16: the section address as known; the site answered 401 to the session, so it was not opened (M5-07 opens it)"
+      "domains": [
+        "reuters.com"
+      ],
+      "review_url": "https://www.reuters.com/fact-check/footage-does-not-show-discovery-new-covid-strain-english-town-2026-11-16/",
+      "checked": "2026-11-20 (M6-06, B-221): a review M5-07 opened on reuters.com (M5-07 results, archived runbook: git show dfc0cee:docs/dev/validation/M5-07-validate-context-and-factchecks.md); the section https://www.reuters.com/fact-check/ is the publisher's fact-check section"
     }
   ]
 }
