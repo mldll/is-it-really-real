@@ -87,8 +87,8 @@ them live.
 ### Task order
 
 M6-06 and M6-07 first (M6-06 waits for the answers; M6-07 can start at once); then M6-03, M6-02,
-M6-01, M6-04, M6-05. M6-06 and M6-03 change `docs/EVIDENCE-RULES.md`, so their PRs wait for the
-maintainer.
+M6-01, M6-04, M6-05. M6-06, M6-03 and M6-02 change `docs/EVIDENCE-RULES.md` (M6-03 and M6-02
+only its list of board-output schemas), so their PRs wait for the maintainer.
 
 ## Outcome
 

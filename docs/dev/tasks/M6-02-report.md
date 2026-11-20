@@ -1,8 +1,8 @@
 # M6-02: `report.py` (report.md and report.json from the board)
 
 - Status: ready
-- Tags: none (rewords a verdict note, B-142, and ADR-0016's sentence: the PR waits for the
-  maintainer if the EVIDENCE-RULES wording changes)
+- Tags: none (adds `irr.report/1` to the board-output schemas of EVIDENCE-RULES section 4 and
+  rewords a verdict note, B-142: the PR waits for the maintainer)
 - Depends on: M6-00, M6-03
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` section 3;
   ADR-0019 section 9 (the skip notice); ADR-0026 section 5 (the Open-Meteo credit);
@@ -41,6 +41,9 @@ steer the reader. A stale verdict is never rendered.
 report.py --run RUN [--search-skipped declined|no-provider|failed] [--out PATH]
 ```
 
+- `--out` names the JSON record (default `report/report.json`); `report.md` is written next to it
+  with the same stem. An `--out` outside `report/` is exit 4.
+
 - Requires a current `report/verdict.json` (`report_inputs.require_current_verdict`, M6-03):
   missing, stale (a recorded input hash differs) or different from the result `check` and
   `derive_verdict` give now: exit 1 "run board.py verdict first", nothing written (B-034).
@@ -66,11 +69,14 @@ report.py --run RUN [--search-skipped declined|no-provider|failed] [--out PATH]
     `unmatched_reason`, `near_threshold` with the fixed sentence (B-180).
   - `searches`: per `irr.revsearch/1` record of the ledger: `engine`, `mode`, `status`,
     `candidates`, `copies` (rows above `different` for those candidates in the latest match
-    record); per `irr.factcheck/1` record: `mode`, `reviews`; `skip_notice` (ADR-0019 section 9's
-    words with the reason: `declined` "the person did not agree to the upload", `no-provider` "no
-    search provider was available", `failed` "every provider ended with an error"; only when the
-    run has no reverse-search record) and `browser_only_notice` (B-148, ADR-0027 section 3 item 7,
-    when every reverse-search record is browser mode and no copy was found).
+    record), `ran` (ADR-0027 section 3 item 7: mode `api`, `browser` or `import` with a usable
+    answer; `links` records and failed searches are listed with `ran: false`); per
+    `irr.factcheck/1` record: `mode`, `reviews`; `skip_notice` (ADR-0019 section 9's words with
+    the reason: `declined` "the person did not agree to the upload", `no-provider` "no search
+    provider was available", `failed` "every provider ended with an error"; only when no search
+    ran; `--search-skipped` is then required, exit 2 without it, and `failed` is exit 2 when the
+    run holds no failed search) and `browser_only_notice` (B-148, when every search that ran was
+    browser mode and no copy was found).
   - `evidence_image`: path and sha256 of `report/evidence.jpg` when `report/evidence.json` is
     recorded with current inputs, else null.
   - `credits`: Open-Meteo ("Weather data by Open-Meteo.com", <https://open-meteo.com/>) when the
@@ -106,9 +112,12 @@ report.py --run RUN [--search-skipped declined|no-provider|failed] [--out PATH]
 6. A claim text and a place name with control and format characters (accepted by `claim add`)
    appear without them (B-023).
 7. A `FACTCHECK_MATCH` note is marked untrusted in `report.json` (B-208).
-8. With no reverse-search record the skip notice appears in ADR-0019's exact words with each
-   `--search-skipped` reason; with browser-mode records only and no copy, the browser-only
-   sentence appears; with an API record it does not (B-104, B-148).
+8. Searches (B-104, B-148), each a separate test: no reverse-search record → the skip notice in
+   ADR-0019's exact words with each `--search-skipped` reason, and exit 2 without the flag; only a
+   `links` record → the skip notice (links are not a search); Bing and Lens both `blocked` → the
+   skip notice with `failed`, never the browser-only sentence; `--search-skipped failed` on a run
+   without a failed search → exit 2; a browser search with candidates and no copy → the
+   browser-only sentence; an `api` record that ran → neither.
 9. A cited match row with `near_threshold` true or an `unmatched_reason` shows them with the
    fixed sentence (B-180).
 10. A run holding an `irr.weather/1` record shows the Open-Meteo credit and link; one without does

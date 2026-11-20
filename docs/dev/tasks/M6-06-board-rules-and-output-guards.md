@@ -25,19 +25,27 @@ before implementation.
   Q9 (`WIDE_CLAIM` warning), Q3 (`SEVERAL_SUBJECTS` warning and the held verdict), Q11 (both
   claim values in `CONTEXT_RULE`), Q12 (`weather` a bound family).
 - `scripts/board.py init`: Q3 (one `--subject`).
-- `irr_common/gates/intake.py`: Q2 (no `C2PA_CAPTURE` without exiftool; `NO_EXIFTOOL` warning
-  from `check`).
+- `irr_common/gates/intake.py`, `board_rules.py`, `board_check.py`: Q2 (a `C2PA_CAPTURE` from a
+  record without exiftool counts in the conflict check only and satisfies no gate, with the
+  `missing:` note; `NO_EXIFTOOL` warning; the conflict check also reads every traced intake
+  record of the subject, cited or not).
+- `board.py evidence add`, `board_check.py`: no item of any kind may cite a file under `report/`
+  (ADR-0028 Q1).
 - `irr_common/gates/firstseen.py`: Q6 (`NEAR_LIMIT_HOLD` for an `edited` row of unknown order).
 - `irr_common/textnorm.py`: Q8 (parameter names read as values).
-- `scripts/fetch.py`: Q13 (ClaimReview pictures in the page-picture queue).
+- `scripts/fetch.py`, `irr_common/fetch_model.py`: Q13 if answered (a): ClaimReview pictures in
+  the page-picture queue with basis `listed` and `named_by: claim_review`; a written response for
+  the Aos Fatos review picture (`REAL_AOSFATOS_REVIEW_IMAGE`, marked as written: the picture was
+  never recorded); ADR-0026 section 6 amended.
 - `irr_common/rundir.py`: Q5 (`write_output` refuses `board.json`, `.irr/`, and a path whose
   latest ledger line names another schema; exit 4), and the per-script refusals that it makes
   redundant kept or removed with a test either way.
 - B-221: `scripts/dev/factchecker-review-domains.json` entries for Reuters and AP Fact Check name
   a review URL (one of M5-07's reviews of each publisher, from the M5-07 results in
   `docs/VALIDATION.md` or a fixture) and today's `checked` date.
-- Docs: `docs/EVIDENCE-RULES.md` (sections 1, 4, 5, 8.1, 9, invariants), `docs/SCRIPT-CONTRACT.md`
-  section 9, `docs/ARCHITECTURE.md` (the `RunDir` note; B-154's folder refusals stay per
+- Docs: `docs/EVIDENCE-RULES.md` (sections 1, 4, 5, 7 (the `C2PA_CAPTURE` row for Q2, the
+  `NEAR_LIMIT_HOLD` row for Q6), 8.0, 8.1, 8.3 (the `SEVERAL_SUBJECTS` hold), 9, invariants),
+  `docs/SCRIPT-CONTRACT.md` section 9, ADR-0026 section 6 (Q13), `docs/ARCHITECTURE.md` (the `RunDir` note; B-154's folder refusals stay per
   script), ADR-0028 status line.
 
 ## Interface
@@ -59,18 +67,29 @@ before implementation.
 
 ## Acceptance criteria
 
-1. Q1: an `observed` item citing a JSON, text or HTML file in the run is refused at add time and
-   is `OBSERVED_NOT_PICTURE` in `check` (a board edited by hand); one citing a subject copy, a
-   keyframe PNG, a crop or a fetched image is accepted; `inferred` unchanged.
+1. Q1: an `observed` item citing a JSON, text or HTML file or a video in the run is refused at add
+   time and is `OBSERVED_NOT_PICTURE` in `check` (a board edited by hand); one citing a subject
+   picture, a keyframe PNG, a crop or a fetched image is accepted; an item of any kind citing
+   `report/evidence.jpg` is refused; `inferred` unchanged; the tests that relied on an `observed`
+   item citing an envelope (`test_copied_renamed_or_edited_intake_gives_no_tags` and others the
+   run finds) are updated to another kind or listed in "Decisions".
 2. Q2: the strict xfail `test_conflict_escaped_by_citing_the_measurement_without_exiftool`
-   passes as a normal test; a signed capture read with exiftool keeps `C2PA_CAPTURE`; `check`
-   warns `NO_EXIFTOOL` for the Pillow-fallback record.
+   passes as a normal test (its tag assertion still holds: the tag stays stored, it only counts
+   for the conflict check); a fallback record that shows both `C2PA_CAPTURE` and `META_AI` still
+   gives `CONFLICT`, never `META_AI` alone (a new test); a capture read with exiftool keeps
+   `AUTHENTIC`; citing only the fallback record while an exiftool record of the subject shows
+   `META_AI` gives `CONFLICT`; `check` warns `NO_EXIFTOOL`.
 3. Q3: `init` with two `--subject` options is exit 2 and writes nothing; the strict xfail
    `test_conflict_escaped_in_a_two_file_subject` is rewritten to load a two-file board written by
-   the earlier code (fixture) and gives `UNVERIFIED` with `SEVERAL_SUBJECTS`.
+   the earlier code (fixture) and gives `UNVERIFIED` with `SEVERAL_SUBJECTS`; the tests that pass
+   several subjects today are rewritten or moved to that fixture (`tests/test_intake.py` near line
+   64, `tests/adversarial/test_board_model_attacks.py` near lines 238-240, the `aigen.py` and
+   `forensics.py` `--file` exit-2 cases).
 4. Q4: a `detector` item whose family differs from the cited plugin result's, or citing a
    `failed` result, is refused and is `DETECTOR_MISMATCH` in `check`; the same for an
-   `irr.forensics/1` row of another method.
+   `irr.forensics/1` row of another method (method keys mapped to family names, `copy_move` →
+   `copy-move`, `jpeg_dq` → `jpeg-dq`) and for a map PNG under `forensics/maps/` named by another
+   method.
 5. Q5: for every script that writes an output (a parametrised test over the scripts' `--out`),
    `--out board.json` and `--out <a recorded output of another schema>` are exit 4 and leave the
    file unchanged; a re-run onto its own schema's output still works where the script allowed it.

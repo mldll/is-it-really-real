@@ -89,7 +89,7 @@ contents:
 | `reading-results.md` | what each script's result fields mean for the next step: copy classes, `unmatched_reason`, `near_threshold`, `NEAR_LIMIT_HOLD`, `PARTIAL_TIMELINE`, `archive_status`, the earliest copy, C2PA states, detector regions, sun rules, weather (B-180) |
 | `evidence-for-agents.md` | kinds, caps, targets, origins, quotes, families, merges; the refusals and violations `board.py` gives and what each means; what never to do (an `observed` stock-agency watermark is not family `watermark`, B-180); claim precision (B-048) |
 | `observation-checklist.md` | what to look at in the picture: dating, place and editing cues, the closed sun vocabulary, how to cut a crop, what an observation can and cannot show |
-| `detector-plugins.md` | kept as it is (M4-05) |
+| `detector-plugins.md` | kept (M4-05); gains a table of contents (it is over 100 lines) |
 
 `references/README.md` lists them. A test reads `SKILL.md` and every reference, checks the
 frontmatter limits, the line counts, the tables of contents, that every linked file exists and no
@@ -148,13 +148,18 @@ in the predicate (ADR-0028 Q2), not by re-running.
    (a relative link) and pointer, `why` (the agent's words, marked so), `quote` (untrusted). For
    a cited `irr.match/1` row: its class, `unmatched_reason` and `near_threshold`, with the fixed
    sentence "a row decided near a limit decides nothing" (B-180).
-7. **Searches run** (B-104, B-148): every reverse-search record of the run (engine, mode `api`,
-   `browser` or `import`, status, candidates, copies found among them) and every fact-check
-   record. With no reverse-search record, ADR-0019 section 9's skip notice in its exact words,
-   with the reason `report.py --search-skipped declined|no-provider|failed` gives (default
-   `no-provider`). With browser mode only and no copy found, the fixed sentence "Only the
-   engines' default views were searched; they show mostly similar pictures, so an earlier copy
-   may exist that this search did not find." (B-148, ADR-0028 Q10).
+7. **Searches run** (B-104, B-148): every reverse-search record of the run (engine, mode
+   `links`, `api`, `browser` or `import`, status, candidates, copies found among them) and every
+   fact-check record. A search **ran** when a record of mode `api`, `browser` or `import` ended
+   with a usable answer (candidates or `no_results`); a `links` record (search links only) and a
+   failed search (`blocked`, `timeout`, `unavailable`, `parse_failed`, `consent`, an API error)
+   are listed but did not run. When no search ran, ADR-0019 section 9's skip notice in its exact
+   words, with the reason `report.py --search-skipped declined|no-provider|failed` gives; the
+   flag is then required (exit 2 without it, so a forgotten flag cannot state a false reason),
+   and `failed` is accepted only when the run holds a failed search. When every search that ran
+   was browser mode and no copy was found, the fixed sentence "Only the engines' default views
+   were searched; they show mostly similar pictures, so an earlier copy may exist that this search
+   did not find." (B-148, ADR-0028 Q10).
 8. **Evidence image**: `report/evidence.jpg` when `report/evidence.json` is a recorded output
    whose inputs are current (section 4), else a line saying it was not made.
 9. **Credits and limits**: "Weather data by Open-Meteo.com" with the link to
@@ -216,12 +221,15 @@ people (hard rule 7), and quotes no untrusted text outside a quote.
 ## Consequences
 
 - An agent follows one checklist, and the report can be compared across agents: the same board
-  gives the same `report.json` (no wall-clock values in `result`).
+  and `verdict.json` give the same `report.json` `result` (no wall-clock values in it; the
+  verdict file's own hash changes with each `board.py verdict`).
 - The report says nothing the board did not allow; a person who wants the agent's own reasoning
   reads the conversation, not the report.
 - `report.py` costs a full `check` (seconds on a large run) and refuses a stale verdict, which
   makes "re-run `board.py verdict`" a frequent hint.
-- Two new schemas (`irr.report/1`, `irr.evidence/1`) are board outputs: never evidence.
+- Two new schemas (`irr.report/1`, `irr.evidence/1`) are board outputs: never evidence. The
+  list of board-output schemas in EVIDENCE-RULES section 4 changes, so M6-02's and M6-03's PRs
+  wait for the maintainer.
 - A new script (`crop.py`) and a new run folder (`crops/`).
 
 ## Alternatives considered

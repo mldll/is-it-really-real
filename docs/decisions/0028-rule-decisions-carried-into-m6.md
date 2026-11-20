@@ -11,12 +11,14 @@
 
 ## Context
 
-The backlog holds 17 items targeted at M6-00, ten of them `[ARCH]` questions found by the M2-M5
+The backlog holds 17 items targeted at M6-00, eight of them tagged `[ARCH]`, found by the M2-M5
 audits. Each is either a gap where a verdict can be higher than the rules intend (a strict xfail
 in `tests/adversarial/` pins most of them) or a guard that one script has and the others lack.
 They are collected here so the maintainer can decide them together, item by item, before M6-06
-implements them. Every recommendation below only lowers a verdict or refuses an input; none adds
-a way to reach a verdict.
+implements them. Every recommendation below except Q13 only lowers a verdict or refuses an
+input. Q13 widens a gate: it lets `FACTCHECK_MATCH`, and through it `OUT_OF_CONTEXT`, hold where
+it cannot today, and is presented with that risk. B-221 (a data correction in
+`scripts/dev/factchecker-review-domains.json`, no rule) is implemented with them in M6-06.
 
 Each question gives the use case, today's behaviour, the options and the recommendation.
 
@@ -26,30 +28,44 @@ Each question gives the use case, today's behaviour, the options and the recomme
 
 - **Use case.** The agent writes "the shop sign is in Polish" as `observed` evidence against a
   place claim and cites `intake/intake.json`, or a fetched `.txt`.
-- **Today.** Any file in the run. The item has origin `agent` and cap 2, so it never decides, but
-  the report would show a JSON file as what was "seen".
+- **Today.** Any file in the run, although EVIDENCE-RULES section 4 says to "cite a crop or zoom
+  file". The item has origin `agent` and cap 3, so it never decides, but the report would show a
+  JSON file as what was "seen".
 - **Options.** (a) any decodable picture in the run (a subject copy under `input/`, a keyframe, a
   crop, a fetched image, a thumbnail); (b) only a `crop.py` crop (ADR-0027 section 5); (c) keep.
 - **Recommendation: (a).** An observation is about pixels, so it cites pixels; requiring a crop
   would refuse "the whole picture shows snow". The rule is a sniffed image type (`media.py`) on
-  the cited file, at add time and in `check` (`OBSERVED_NOT_PICTURE`, a violation). `inferred`
-  items are unchanged (they may cite any file: an inference is about records).
+  the cited file, at add time and in `check` (`OBSERVED_NOT_PICTURE`, a violation). A video
+  subject is not a picture: an observation about a video cites a keyframe or a crop of one.
+  Files under `report/` (the board's outputs, `evidence.jpg` included) are refused for every kind.
+  `inferred` items are unchanged (they may cite any file: an inference is about records).
+  Side effect: `observed` items citing an envelope, which today only carry the
+  `UNTRACED_ENVELOPE` warning, become refusals.
 
 ### Q2 (B-067, B-046). A capture from an intake record made without exiftool
 
-- **Use case.** A signed capture whose XMP also declares `trainedAlgorithmicMedia`. exiftool reads
-  the XMP and gives `META_AI`, which conflicts with `C2PA_CAPTURE` (`CONFLICT`). The agent runs
-  `intake.py` on a machine without exiftool (Pillow fallback, fewer fields, no XMP) and cites
+- **Use case.** A signed capture whose XMP also declares `trainedAlgorithmicMedia` in a structure
+  the Pillow fallback does not read (it reads the first XMP packet only, without structures).
+  With exiftool, intake gives `C2PA_CAPTURE` and `META_AI`: `CONFLICT`, so `UNVERIFIED`. The agent
+  runs `intake.py` again with exiftool off the `PATH` (`--out intake/pillow.json`) and cites only
   that record: `C2PA_CAPTURE` alone, `AUTHENTIC` (strict xfail
   `test_conflict_escaped_by_citing_the_measurement_without_exiftool`).
-- **Options.** (a) the intake predicate gives no `C2PA_CAPTURE` from a record whose
-  `metadata.extractor` is not `exiftool`, and `check` warns `NO_EXIFTOOL` naming the remedy;
-  (b) `verdict` or `report.py` re-runs `intake.py` and compares the gate-relevant fields (B-046);
-  (c) keep, stated gap.
-- **Recommendation: (a).** A capture needs the full reading; the cost is that a person without
-  exiftool cannot reach `AUTHENTIC` through C2PA (`doctor.py` already reports exiftool as
-  required). (b) is rejected in ADR-0027 section 3: a re-run differs by machine and version for
-  reasons that are not tampering.
+- **Constraint.** The fix must not drop the capture from the conflict check: where the fallback
+  does see the declaration (first packet), today's `CONFLICT` must stay, or unsigned metadata
+  would override a signed capture (8.1 step 1).
+- **Options.** (a) a `C2PA_CAPTURE` from a record whose `metadata.extractor` is not `exiftool`
+  counts in the conflict check but satisfies no gate (as a partial timeline's tags do, 8.0), and
+  the verdict notes `missing: AUTHENTIC needs a C2PA_CAPTURE read with exiftool`; `check` warns
+  `NO_EXIFTOOL`; (b) the conflict check also reads every traced intake record of the subject, cited
+  or not (as for timelines, ADR-0025 section 7); (c) `verdict` or `report.py` re-runs `intake.py`
+  (B-046); (d) keep, stated gap.
+- **Recommendation: (a), with (b).** (a) closes the attack; (b) adds that an exiftool record
+  anywhere in the run is seen even when the agent cites only the fallback. Before/after: the xfail
+  case `AUTHENTIC` → `UNVERIFIED` (missing note); a fallback record that sees the declaration
+  `CONFLICT` → `CONFLICT` (unchanged); an exiftool record `AUTHENTIC` → `AUTHENTIC`. Cost: no
+  `AUTHENTIC` through C2PA without exiftool (`doctor.py` already reports it as required). (c) is
+  rejected in ADR-0027 section 3: a re-run differs by machine and version for reasons that are not
+  tampering.
 
 ### Q3 (B-068). A board with several subject files
 
@@ -77,20 +93,25 @@ Each question gives the use case, today's behaviour, the options and the recomme
 - **Options.** (a) a reader of `irr.detectors/1` (like the predicates, file and pointer only)
   that `evidence add` and `check` use: the family must equal the cited result's plugin family and
   the result must be `ok` (`DETECTOR_MISMATCH`, a violation); (b) keep, stated gap.
-- **Recommendation: (a).** The same check for `irr.forensics/1` (the family must be the cited
-  row's method). It is a file rule like the existing ones (ADR-0009), not a predicate.
+- **Recommendation: (a).** The same check for `irr.forensics/1`: the family must be the cited
+  row's method under its family name (method key `copy_move`, `jpeg_dq` → family `copy-move`,
+  `jpeg-dq`; one mapping table with a test), and a `detector` item citing a map or mask PNG under
+  `forensics/maps/` must name that map's method. It is a file rule like the existing ones
+  (ADR-0009), not a predicate.
 
 ### Q5 (B-189, B-206). A script output that replaces `board.json` or another schema's output
 
 - **Use case.** `match.py --out board.json` replaces the board with a match record; `revsearch.py
   --out pages/fetch-1a2b3c4d.json` replaces a recorded fetch output with a revsearch record.
-- **Today.** `context.py`, `fetch.py` and `factcheck.py` refuse some of these themselves; the
-  other scripts were not probed.
+- **Today.** `RunDir.output_path` already refuses `.irr/`; `context.py`, `fetch.py` and
+  `factcheck.py` refuse some of the rest themselves; the other scripts were not probed.
 - **Options.** (a) `RunDir.write_output` refuses (exit 4) `board.json` at the run's top level,
   anything under `.irr/`, and any path whose latest ledger line names another schema; a
   SCRIPT-CONTRACT section 9 rule, tested for every script; (b) each script on its own (today).
 - **Recommendation: (a).** One guard for all scripts, including `report.py`, `evidence.py` and
-  `crop.py`. Replacing an output of the same schema stays allowed (a re-run), except where a
+  `crop.py`. Side files outside the ledger (`pages/*.txt`, masks, crops) are not covered by the
+  schema rule; an `--out` onto one changes its hash, which `check` already reports as a changed
+  cited file, so no verdict is at risk. Replacing an output of the same schema stays allowed (a re-run), except where a
   script already refuses it (`fetch.py`, ADR-0023 amendment 1).
 
 ### Q6 (B-196). An `edited` row of unknown order against a signed capture
@@ -134,7 +155,10 @@ Each question gives the use case, today's behaviour, the options and the recomme
   refuses such claims; (c) keep.
 - **Recommendation: (a).** A wide claim is the context's fault, not the agent's: the claimed
   context may itself be vague ("an old photo of the city"). A warning and the visible width keep
-  the verdict honest without refusing it.
+  the verdict honest without refusing it. Thresholds: 31 days is the longest window `context.py
+  weather` accepts (a claim the context checks cannot test is wide); 50 km is about a metropolitan
+  area, the scale at which a place claim ("in Valencia") still names one place. Both are display
+  thresholds only and may be tuned with M6-05's claims.
 
 ### Q10 (B-148). How far the procedure and the report rely on browser mode alone
 
@@ -151,15 +175,21 @@ Each question gives the use case, today's behaviour, the options and the recomme
 
 ### Q11 (B-202). A context record made for another claim value
 
-- **Use case.** A sun check is made for C1 (time) and C2 (place); the agent later changes C2 by
-  adding a new place claim C3 and cites the old record against C1. The record's place no longer
-  matches any place claim the board tests, but the item rule compares only the target claim's
-  value.
+- **Use case.** Claims cannot be changed through the CLI (only `claim add`), so the board's
+  claims always equal the values a record of this run was made for. The gap is a record made
+  elsewhere: the agent copies a weather record of an earlier run (same place C2, another day C1)
+  into this run and cites it as a `detector` item against the place claim C2. A `detector` item
+  needs no traced output, and the item rule compares only the target claim's value, so the
+  record's other day goes unnoticed. For sun records (`computed` items, which need a traced output
+  of this run) only a claim value edited by hand in `board.json` reaches the gap.
+- **Impact.** Weather items are capped at 3 and only contradict, so the gap never decides a
+  verdict; it can add weight against the place claim from a record about another day.
 - **Options.** (a) the item rule (`CONTEXT_RULE`) compares both claim values the record names
   with the board's claims of those IDs, for weather and sun records alike; (b) a stated gap.
-- **Recommendation: (a).** `check` reads both claims from the board, not from the predicate
-  (I9 keeps predicates blind to the board); a mismatch is the existing `CONTEXT_RULE` violation
-  with the message "made for another value of C<n>".
+- **Recommendation: (a).** Cheap, and it makes the item say what the record is about. `check`
+  reads both claims from the board, not from the predicate (I9 keeps predicates blind to the
+  board); a mismatch is the existing `CONTEXT_RULE` violation with the message "made for another
+  value of C<n>". (b) is defensible given the low impact.
 
 ### Q12 (B-203). The detector family `weather` outside the weather record
 
@@ -173,12 +203,27 @@ Each question gives the use case, today's behaviour, the options and the recomme
 ### Q13 (B-198). A review's ClaimReview names a picture its page does not show
 
 - **Use case.** Aos Fatos (M5-07): the review's markup names the picture, the page's HTML does
-  not display it, so the picture is never fetched and `FACTCHECK_MATCH` cannot hold.
+  not display it, so the picture is never fetched and `FACTCHECK_MATCH` cannot hold although a
+  listed fact-checker rated that picture false-context.
+- **This widens a gate.** ADR-0026 section 6 chose "a fact-check counts when its page shows the
+  picture" and stated the cost "a review page that does not show the picture gives no tag"; the
+  maintainer called a false `OUT_OF_CONTEXT` the worst error of this gate. Fetching the named
+  picture makes `FACTCHECK_MATCH`, and through it `CONTRADICTED` and `OUT_OF_CONTEXT`, reachable
+  for such reviews.
 - **Options.** (a) `fetch.py` adds the pictures the page's ClaimReviews name to the page-picture
-  queue, after the page's own pictures and within the same `--page-pictures` budget; (b) keep.
-- **Recommendation: (a).** ADR-0026 section 6 counts the review's own picture as the ClaimReview's
-  `image`; fetching it is what the rule already intends. The real Aos Fatos fixture's test changes
-  with it (`tests/test_factcheck_real_pages.py`).
+  queue, after the page's own pictures and within the same `--page-pictures` budget, recorded with
+  `page_origin_basis` `listed` (the page's own markup names them) and a new field
+  `named_by: claim_review`; ADR-0026 section 6 is amended; (b) keep ADR-0026 as decided: the
+  review counts only when the page shows the picture.
+- **What still guards (a).** The other conditions of ADR-0026 section 6 stay: a listed IFCN
+  publisher, the page's own rating classed `false_context` with no excluding class, a `NEAR_DUP`
+  row not near a limit, a `time`, `place` or `event` claim. The risk (a) adds: a review that names
+  several pictures in markup (Snopes' "Mixture" covers several) rates them together, and one of
+  them may be the subject's genuine twin; the rating class guards most such pages (`mixed` is
+  excluding).
+- **Recommendation: (a)**, with the risk accepted, or (b) if a false `OUT_OF_CONTEXT` from markup
+  alone weighs more for the maintainer than a missed fact-check. It is the one question here that
+  raises a verdict.
 
 ## Deferred to M6-05 (decided with real end-to-end runs)
 
@@ -190,6 +235,11 @@ maintainer decides afterwards (a new ADR or an amendment here):
 - B-087: bundling the C2PA interim trust list: count real signed files that read `Valid` only.
 - B-143: a note for an unsigned generative-edit declaration: count such files.
 - B-181: runs needing more than `MAX_MATCH_CANDIDATES`: record the candidate counts per run.
+- B-146: Bing's tile variant without addresses: keep the saved pages that show it.
+
+Each of these is ticked in the backlog with a pointer to M6-05 and re-filed there as an open item
+with its data when M6-05's results are recorded (M6-05 acceptance criterion 4), so none is lost
+at the milestone close.
 - B-210 to B-216: the echo and archive gaps of the M5-06 audit: record every redacted query value,
   search route, split query, results page, encoded value, unlisted archive or proxy, and base64
   redirect met in the runs.
@@ -202,16 +252,18 @@ Pending the maintainer's answers. M6-06 implements the answers; every change to
 
 ## Consequences
 
-With the recommendations: five strict xfails become passing tests (B-067, B-068, B-196, B-199 and,
-with Q8, a new one for B-200); `check` gains the warnings `NO_EXIFTOOL`, `SEVERAL_SUBJECTS`,
+With the recommendations: four strict xfails become passing tests (B-067, B-068, B-196, B-199),
+Q8 adds a test for B-200; `check` gains the warnings `NO_EXIFTOOL`, `SEVERAL_SUBJECTS`,
 `WIDE_CLAIM` and the violations `OBSERVED_NOT_PICTURE`, `DETECTOR_MISMATCH`,
 `READ_URL_UNRECORDED`; every script refuses to replace the board or another schema's output.
 Costs, stated: no `AUTHENTIC` through C2PA without exiftool; one subject file per run; a signed
-capture with an undated edited re-share is held.
+capture with an undated edited re-share is held; with Q13, a review's markup alone can name the
+picture that decides `OUT_OF_CONTEXT`.
 
 ## Alternatives considered
 
 Each question lists its options; the main alternative throughout is a stated gap in
 EVIDENCE-RULES (keep the behaviour, document it). It was chosen in M5 where a fix would refuse
-valid evidence (ADR-0025 A6); here every recommended fix refuses only inputs the rules never
-intended to count.
+valid evidence (ADR-0025 A6); here every recommended fix except Q13 refuses only inputs the rules never
+intended to count; Q13 is the one place where the alternative of keeping ADR-0026 as decided is
+the conservative choice.

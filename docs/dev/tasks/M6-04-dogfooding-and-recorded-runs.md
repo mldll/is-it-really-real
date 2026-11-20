@@ -50,7 +50,8 @@ the procedure is complete enough to follow, and keep it so.
 - `docs/dev/tasks/M6-04-...` "Decisions" records, per case, each point where the session had to
   guess because `SKILL.md` or a reference was unclear, and the fix made to them in this task.
 - Docs: `cases/README.md` (the cases, the `report.json` checkpoints), `docs/TESTING.md`
-  (`IRR_COMMAND_LOG`, `record_case.py`).
+  (`IRR_COMMAND_LOG`, `record_case.py`), `docs/ARCHITECTURE.md` ("Run directory": the command
+  log is the one file written outside the run and the cache, and only when the variable is set).
 
 ## Acceptance criteria
 
@@ -62,11 +63,12 @@ the procedure is complete enough to follow, and keep it so.
    the result passes.
 4. `run_case.py` passes on `e2e-0001` to `e2e-0003` offline (through `tests/test_cases.py`), with
    every recording used, and each case's `report.json` checkpoints hold.
-5. Each case's `pipeline` came from `IRR_COMMAND_LOG` of a session that followed `SKILL.md` (the
-   case's `title` says so, and the task's "Decisions" lists that session's guesses); a fix to
-   `SKILL.md` found this way has a key-phrase test (M6-01 criterion 8).
-6. `SKILL.md`'s answer (ADR-0027 section 6) for each case is recorded in the case directory as
-   `answer.md` for a person to read (not checked by tests).
+5. A fix to `SKILL.md` found by a dogfooding session has a key-phrase test (M6-01 criterion 8).
+
+Process checks (done by the session and reported in the PR, not tests): each case's `pipeline`
+came from `IRR_COMMAND_LOG` of a session that followed `SKILL.md` (the case's `title` says so, and
+"Decisions" lists that session's guesses); the agent's answer (ADR-0027 section 6) for each case
+is in the case directory as `answer.md` for a person to read.
 
 ## Out of scope
 

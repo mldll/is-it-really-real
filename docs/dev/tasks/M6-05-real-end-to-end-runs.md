@@ -50,6 +50,9 @@ questions need are collected on the way. The runbook also carries M6's release c
 2. It names every backlog item ADR-0028 defers (B-019, B-087, B-143, B-181, B-210 to B-216), B-146
    and B-147, and every idea above, each with the observation to record.
 3. Verify passes (docs only).
+4. The runbook says that the PR recording the maintainer's results re-files each deferred item
+   (B-019, B-087, B-143, B-146, B-181, B-210 to B-216) as an open backlog item with its data and a
+   new target (a decision task, M6-99 or M7), so none is lost when M6 closes.
 
 ## Out of scope
 

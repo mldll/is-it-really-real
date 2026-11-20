@@ -86,16 +86,16 @@ placeholders in angle brackets (`<run>`, `<sha8>`), which the test replaces with
 1. `SKILL.md` has valid YAML frontmatter: `name` matches `^[a-z0-9-]{1,64}$`, `description` is
    1-1,024 characters and contains no "Under development"; the body is under 300 lines and has no
    `TODO`.
-2. Every file under `references/` is linked from `SKILL.md`, no reference links another
-   reference file, every reference over 100 lines starts with a table of contents whose entries
-   are its `##` headings, and every relative link resolves inside the skill folder (nothing
+2. Every file under `references/` except `README.md` is linked from `SKILL.md`, no reference links
+   another reference file, every reference over 100 lines starts with a table of contents whose
+   entries are its `##` headings (`detector-plugins.md` gains one), and every relative link resolves inside the skill folder (nothing
    outside it, `CLAUDE.md` rule 8).
 3. Every `uv run ${CLAUDE_SKILL_DIR}/scripts/<name>.py ...` line in `SKILL.md` and the references
    names an existing script and parses with that script's argument parser (placeholders replaced;
    the test imports each script's `build_parser`, or runs `--help`-free parsing through the
    module's parser function).
-4. The checklist names every script of the inventory except `doctor.py`'s optional network
-   probes, in the order of ADR-0027 section 1, and the consent question names the upload copy, the
+4. The checklist names every script of the inventory except `keyframes.py` (run by `intake.py`)
+   and `doctor.py` (in "Before you start"), in the order of ADR-0027 section 1, and the consent question names the upload copy, the
    APIs, Bing, the Google check and the person's own browser.
 5. The skip notice in `SKILL.md` equals ADR-0019 section 9's words and `report_text.py`'s (one
    source: the test compares them).

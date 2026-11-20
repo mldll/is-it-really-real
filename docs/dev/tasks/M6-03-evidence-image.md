@@ -36,13 +36,18 @@ the board cites, from the files, never from agent text.
 evidence.py --run RUN [--out PATH]
 ```
 
+- `--out` names the JSON record (default `report/evidence.json`); the picture is written next to
+  it with the same stem and `.jpg`. An `--out` outside `report/` is exit 4.
+
 - Reads `report/verdict.json` and requires it current exactly as `report.py` does (ADR-0027
   section 3; the shared function lives in `irr_common/report_inputs.py`, written here and reused
   by M6-02): missing or stale is exit 1 "run board.py verdict first", nothing written.
 - Panels, in this order, each only when the board cites its material:
   1. **Subject and earliest copy**: the subject's picture (a cited match row's keyframe for a
-     video) and the picture of the earliest `NEAR_DUP`-class candidate of the cited timeline
-     (`firstseen` `result.earliest`), each scaled to fit 760x560, labelled with the archived date
+     video) and the picture of the copy that decides: the candidate a deciding `EARLIER_COPY`
+     (or `ORIGIN_TRACED`, `ORIGIN_AI`) item cites, else the earliest `NEAR_DUP`-class candidate
+     of the cited timeline (`result.earliest` covers whole-subject copies only and is None on a
+     tie, so it is the fallback, not the rule), each scaled to fit 760x560, labelled with the archived date
      (UTC, `YYYY-MM-DD`), the domain, and the match class; without an earliest copy, the
      subject alone with "no earlier copy cited".
   2. **Edit mask**: for each cited `edited` row (at most 2), the copy with its difference mask
@@ -52,7 +57,10 @@ evidence.py --run RUN [--out PATH]
      "archived before C<n>"; at most 20 dots (the earliest 20; "+<n> more" otherwise).
   4. **Forensic regions**: for each cited `detector` item on `irr.forensics/1` (at most 4), the
      method's map next to the analysed picture with its top regions boxed; `copy_move` boxes grown
-     by the keypoints' sizes, both members of a pair joined by a line (B-168); the label
+     on every side by the descriptor radius (`irr.forensics/1` records no keypoint sizes, so the
+     margin is a constant `COPY_MOVE_BOX_MARGIN_PX` exported from `irr_common/forensics.py`, set
+     from M4-03's measurement: 101x102 px boxes for a 120 px block, so about 9 px), both members
+     of a pair joined by a line (B-168); the label
      "<method>: detector, not decisive".
   5. **Crops**: each crop cited by an `observed` item or a `computed` sun item (at most 6), with
      its box drawn on a small copy of its source, labelled "E<n>: looked here".
@@ -75,8 +83,8 @@ evidence.py --run RUN [--out PATH]
 2. A board citing an `edited` row draws panel 2 with the mask's pixels red inside the recorded
    box.
 3. A board citing `copy_move` and `ela` items draws panel 4 with "detector, not decisive" and the
-   `copy_move` box larger than the keypoints' bounding box by their sizes (B-168; geometric test
-   on the recorded boxes).
+   `copy_move` box grown by `COPY_MOVE_BOX_MARGIN_PX` on every side (B-168; geometric test on the
+   recorded boxes); on the M4-03 fixture the grown box covers the copied 120 px block.
 4. A board citing a crop draws panel 5 with the box at the crop's recorded place.
 5. A stale or missing `verdict.json` is exit 1; a board with no drawable citation is exit 1;
    neither writes a file.
