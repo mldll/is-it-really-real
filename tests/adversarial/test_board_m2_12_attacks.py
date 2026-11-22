@@ -39,6 +39,7 @@ from irr_common.cli import run_main
 from irr_common.rundir import RunDir
 
 from tests.conftest import write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
 TEST_SCHEMA = "irr.test/1"
@@ -106,6 +107,7 @@ def new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *claims: str) ->
     run = RunDir.open(Path(line.removeprefix("run: ")))
     for kind in claims:
         ok(["claim", "add", "--run", str(run.path), "--kind", kind, "--text", f"A {kind}."], capsys)
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 

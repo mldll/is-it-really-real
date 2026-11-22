@@ -28,6 +28,7 @@ from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
 from tests.conftest import record_fetch, record_fetched_text, write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 FIXED_NOW = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
 TEST_SCHEMA = "irr.test/1"
@@ -101,6 +102,7 @@ def new_run(tmp_path: Path, capsys: pytest.CaptureFixture[str], *claims: str) ->
             ["claim", "add", "--run", str(run.path), "--kind", kind, "--text", f"A {kind} claim."],
             capsys,
         )
+    write_plain_intake(run)  # every subject file is measured (ADR-0028 Q3 (b) 1, M6-09)
     record_fetched_text(run, "https://example.com/news", PAGE_TEXT, rel="pages/abc.txt")
     record_fetched_text(run, "https://b.org/mirror", PAGE_TEXT, rel="pages/mirror.txt")
     # mirror.org redirects to the example.com page: the object an origin merge cites.
@@ -441,8 +443,8 @@ def test_verdict_is_recorded_in_the_output_ledger(
     run = new_run(tmp_path, capsys, "event")
     code, _, _ = cli(["verdict", "--run", str(run.path), "--out", ".IRR/v.json"], capsys)
     assert code == ExitCode.REFUSED
-    fetches = read_ledger(run)  # the fixture's fetched pages
-    assert {r.schema_ for r in fetches} == {"irr.fetch/1"}
+    fetches = read_ledger(run)  # the fixture's intake record and fetched pages
+    assert {r.schema_ for r in fetches} == {"irr.fetch/1", "irr.intake/1"}
     ok(["verdict", "--run", str(run.path)], capsys)
     path = run.path / VERDICT_FILE
     [record] = read_ledger(run)[len(fetches) :]

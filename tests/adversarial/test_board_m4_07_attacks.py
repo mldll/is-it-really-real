@@ -48,6 +48,7 @@ from irr_common.cli import BadInputError, run_main
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetched_text, write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 TEST_SCHEMA = "irr.test/1"
 FIXTURE = "irr.fixture/1"
@@ -102,7 +103,9 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     code, err = cli(["claim", "add", "--run", str(target), "--kind", "event",
                      "--text", "A flood in X."], capsys)  # fmt: skip
     assert code == 0, err
-    return RunDir.open(target)
+    made = RunDir.open(target)
+    write_plain_intake(made, "intake/plain.json")  # every subject file is measured (M6-09)
+    return made
 
 
 def spec(**fields: Any) -> EvidenceSpec:

@@ -50,6 +50,7 @@ from irr_common.outputs import fetched_file
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetch, record_fetched_text, record_test_file, write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 RUN_ID = "20260304T050607Z-0123abcd"
 TEST_SCHEMA = "irr.test/1"
@@ -103,6 +104,7 @@ def run(tmp_path: Path) -> RunDir:
     )
     board, _ = add_claim(board, "event", "A flood in X.", None)
     save_board(run, board, expected_revision=0)
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 

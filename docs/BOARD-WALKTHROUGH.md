@@ -53,6 +53,10 @@ blocks below no longer match the demo output.
   before the time claim's start. They show how the board uses tags, not how the real predicates
   read real files: the production intake predicate (M2-07) needs a `Trusted` manifest store and
   more, as EVIDENCE-RULES section 7 states.
+- **Intake record.** Each scenario first records a plain `irr.intake/1` output of the subject
+  (`intake/intake.json`: no C2PA store, no AI metadata), which the production intake predicate
+  reads as showing no tags. Every subject file of a board must be measured by intake, or the
+  verdict is `UNVERIFIED` (EVIDENCE-RULES 8.1, ADR-0028 Q3 (b) 1, M6-09).
 
 All six cases share the same subject and claimed context: a photo shared as
 "Flood in X: the old bridge under water on 1 March 2026".
@@ -73,6 +77,7 @@ subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
+# file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind event \
     --text 'The photo shows the old bridge in X under flood water.'
 C1 added (event)
@@ -140,6 +145,7 @@ subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
+# file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \
     --value '{"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"}'
 C1 added (time)
@@ -199,6 +205,7 @@ subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
+# file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind event \
     --text 'The photo shows the old bridge in X under flood water.'
 C1 added (event)
@@ -247,6 +254,7 @@ subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
+# file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind event \
     --text 'The photo shows the old bridge in X under flood water on 1 March 2026.'
 C1 added (event)
@@ -423,6 +431,7 @@ subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
+# file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \
     --value '{"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"}'
 C1 added (time)
@@ -479,6 +488,7 @@ subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
 -> <run>/board.json
+# file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \
     --value '{"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"}'
 C1 added (time)

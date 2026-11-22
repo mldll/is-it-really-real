@@ -49,6 +49,7 @@ from irr_common.outputs import BOARD_SCHEMA_PREFIXES
 from irr_common.rundir import RunDir
 
 from tests.conftest import SCRIPTS_DIR, record_fetched_text, write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 TEST_SCHEMA = "irr.test/1"
 FIXTURE = "irr.fixture/1"  # a production-like schema name, registered only in a test
@@ -107,6 +108,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     code, _, err = cli(["claim", "add", "--run", str(run.path), "--kind", "event",
                         "--text", "A flood in X."], capsys)  # fmt: skip
     assert code == 0, err
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 

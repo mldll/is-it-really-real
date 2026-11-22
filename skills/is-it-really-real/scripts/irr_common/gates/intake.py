@@ -14,6 +14,8 @@ it was made with (`tools.source_types_sha256`, ADR-0022; missing in records made
 must be the installed ones: a skill update under a run, or an intake run against other anchors,
 changes the recomputed tags (`GATES_CHANGED`, ADR-0013 section 8). The source-type sets are
 read from the installed `data/c2pa/source-types.json` at evaluation time.
+`read_files` applies the same conditions to a whole envelope: the board counts a subject file as
+measured by intake only when this predicate reads its record (EVIDENCE-RULES 8.1, M6-09).
 
 The conditions (EVIDENCE-RULES section 7):
 
@@ -49,7 +51,7 @@ signer can sign a false declaration, and metadata can be written by anyone.
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal
@@ -80,6 +82,7 @@ __all__ = [
     "installed_source_types_sha256",
     "installed_trust_sha256",
     "intake_tags",
+    "read_files",
 ]
 
 SCHEMA = "irr.intake/1"
@@ -311,22 +314,48 @@ def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
         return frozenset()
     record = IntakeFile.model_validate(_thaw(ctx.target_object))
     tools = ToolVersions.model_validate(_thaw(ctx.document["result"]["tools"]))
-    inputs = ctx.document["inputs"]
-    if not any(
-        ref["path"] == record.path and ref["sha256"] == record.sha256 for ref in inputs
-    ) or not record.path.startswith("input/"):
-        return frozenset()
-    trust = installed_trust_sha256()
     # The hash and the sets come from one read of the table (M4-08 audit).
     types_sha256, types = c2pa_trust.source_type_snapshot()
-    if (
-        tools.trust_list_sha256 != trust
-        or record.c2pa.trust_list_sha256 != trust
-        or tools.ai_rules_sha256 != installed_ai_rules_sha256()
-        or tools.source_types_sha256 != types_sha256
-    ):
+    if not _reads(ctx.document["inputs"], record, tools, types_sha256):
         return frozenset()
     return _tags(record, ctx, types)
+
+
+def read_files(
+    inputs: Sequence[Mapping[str, Any]], files: Sequence[IntakeFile], tools: ToolVersions
+) -> frozenset[tuple[str, str]]:
+    """The (path, sha256) of every file of an intake envelope (its `inputs`, its result's
+    `files` and `tools`) whose record `intake_tags` reads: a subject input of the envelope,
+    measured with the installed trust anchors, AI rules and source-type table.
+
+    The board's rule "every subject file is measured" (EVIDENCE-RULES 8.1 step 1, M6-09) counts
+    only these, so a record the predicate ignores (it does not trace to the file, or a skill
+    update under the run changed a table) never stands in for intake. A file in the set is
+    read, not found free of AI or signed: what its record shows is the predicate's answer.
+    """
+    types_sha256 = c2pa_trust.source_types_sha256()
+    return frozenset((f.path, f.sha256) for f in files if _reads(inputs, f, tools, types_sha256))
+
+
+def _reads(
+    inputs: Sequence[Mapping[str, Any]],
+    record: IntakeFile,
+    tools: ToolVersions,
+    types_sha256: str,
+) -> bool:
+    """Whether the predicate reads `record` (see the module docstring): its file is a subject
+    input of the envelope, and it was measured with the installed tables."""
+    if not record.path.startswith("input/") or not any(
+        ref["path"] == record.path and ref["sha256"] == record.sha256 for ref in inputs
+    ):
+        return False
+    trust = installed_trust_sha256()
+    return (
+        tools.trust_list_sha256 == trust
+        and record.c2pa.trust_list_sha256 == trust
+        and tools.ai_rules_sha256 == installed_ai_rules_sha256()
+        and tools.source_types_sha256 == types_sha256
+    )
 
 
 register_gate(SCHEMA, intake_tags)

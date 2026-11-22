@@ -30,6 +30,7 @@ from irr_common.rundir import RunDir
 from tests.conftest import record_fetch, record_test_file, write_test_output
 from tests.fixtures.factcheck_fixtures import FULLFACT_URL, QUERY, RECORDINGS, TEST_KEY
 from tests.fixtures.make_fixtures import MediaFixtures
+from tests.test_gates_intake import write_plain_intake
 
 WHY = "A fact-check says the photo is old."
 REVIEW = "/result/reviews/0"  # fullfact.org
@@ -68,7 +69,9 @@ def run(tmp_path: Path, media: MediaFixtures, capsys: Any) -> RunDir:
     argv = ["claim", "add", "--run", str(target), "--kind", "event", "--text",
             "The photo shows the flood in X."]  # fmt: skip
     assert cli(board_cli.main, argv, capsys)[0] == 0
-    return RunDir.open(target)
+    made = RunDir.open(target)
+    write_plain_intake(made, "intake/plain.json")  # every subject file is measured (M6-09)
+    return made
 
 
 @pytest.fixture

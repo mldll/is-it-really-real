@@ -25,6 +25,7 @@ from irr_common.forensics_model import FAMILY_OF_METHOD
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetched_text, write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff\xe0 a jpeg"
@@ -55,6 +56,7 @@ def run(tmp_path: Path, capsys: Any) -> RunDir:
     code, _, err = cli(["claim", "add", "--run", str(run.path), "--kind", "event",
                         "--text", "A flood in X."], capsys)  # fmt: skip
     assert code == 0, err
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 

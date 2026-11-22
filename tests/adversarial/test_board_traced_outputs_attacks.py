@@ -38,6 +38,7 @@ from irr_common.rundir import RunDir
 from irr_common.textnorm import MAX_TEXT_BYTES
 
 from tests.conftest import write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 TEST_SCHEMA = "irr.test/1"
 SUBJECT_SCHEMA = "irr.test/2"
@@ -90,6 +91,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
         capsys,
     )
     assert code == 0, err
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 
