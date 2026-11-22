@@ -1,6 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
+#     "numpy>=1.26",
 #     "pillow>=10.3",
 #     "pydantic>=2.7",
 #     "tldextract==5.4.0",
