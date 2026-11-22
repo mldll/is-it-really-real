@@ -107,5 +107,16 @@ Requiring `aigen.py` or `forensics.py` records (they stay optional).
   (blocks `AUTHENTIC` for files with a damaged manifest or without exiftool and an image Pillow
   opens). Recommendation: (b) for `extractor: none` (no reading of the metadata at all), (a) for
   a C2PA `read_error` alone, decided with M6-05's real runs.
+- **For the maintainer (re-audit, borderline, no test):** after a skill update under a run, an
+  exiftool reading made with the old AI-rules table measures nothing and shows no tags; a new
+  `intake.py` run without exiftool (Pillow fallback, no declaration) then measures the file
+  clean, and `ORIGIN_TRACED` gives `AUTHENTIC`. Consistent with 8.1 ("a record the predicate
+  ignores stands in for nothing"), but M6-06's "citing only a fallback reading never hides what
+  an exiftool reading shows" then holds only for readings made with the installed tables.
+  Option: a sentence in 8.1, or a fallback reading measures a file only when no exiftool
+  reading of it exists in the run.
+- A broken install (unreadable trust list or AI-rules file) raises `RuntimeError` from
+  `read_files` out of `check_board`: no verdict at all (fails closed), unlike predicate failures,
+  which are notes (re-audit, minor).
 - `SKILL.md` (M6-01) says that `intake.py` runs first and that the verdict stays `UNVERIFIED`
   until it has, also after a skill update under a run (reviewer, non-blocking).
