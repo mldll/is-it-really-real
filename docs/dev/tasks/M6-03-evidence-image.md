@@ -1,6 +1,6 @@
 # M6-03: `evidence.py` evidence image
 
-- Status: ready
+- Status: in progress
 - Tags: none
 - Depends on: M6-00, M6-07
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` section 4;
@@ -101,6 +101,39 @@ Any new evidence or judgement; video playback strips; maps of places (no geocodi
 the report (M6-02).
 
 ## Decisions
+
+- **`COPY_MOVE_BOX_MARGIN_PX = 12`, not about 9.** Measured on the M4-03 fixture: the 120 px
+  block at (400, 300) gives the box (411, 309, 101, 102), inset by 11, 9, 8 and 9 px; AC3 needs
+  the grown box to cover the block, which a uniform 9 px does not. The constant lives in the
+  pydantic-only `forensics_model.py` (so `evidence.py` needs no OpenCV in its PEP 723 header)
+  and is re-exported by `irr_common/forensics.py` as the spec names it. It is in analysed
+  pixels: the image divides it by the summary's `scale` for a reduced picture.
+- **The edit mask is laid over the subject, the copy shown beside it.** `match/diffs/*.png` and
+  `local_difference.bbox` are in subject pixels; laying them over a copy that is scaled,
+  rotated or mirrored would misplace them. The panel label says the mask shows where the two
+  pictures differ, not which one was changed.
+- **Panel 1 is drawn when the board cites a match or timeline record.** Without a dated copy
+  it shows the subject alone with "no earlier copy cited". The copy is the deciding
+  `EARLIER_COPY`/`ORIGIN_TRACED`/`ORIGIN_AI` item's candidate, else the earliest dated
+  `NEAR_DUP`-class candidate over every cited timeline (date, file, candidate number), else a
+  cited timeline's `result.earliest`.
+- **Crops are found through the ledger.** A cited PNG is drawn as a crop when a latest recorded
+  `irr.crop/1` output names it (path and sha256); an `observed` item on the whole subject or a
+  keyframe draws nothing. Sun records name their crop in `result.crop`.
+- **Forensic regions boxed: ranks 1-3** (`TOP_RANKS`); `jpeg_dq` (no map, no regions) draws
+  nothing. Maps of `ela`/`noise` cover `blocks x block / scale` of the picture, the
+  `copy_move` mask the whole picture.
+- **Every drawn side file is hashed against the record that names it** (copy pictures, masks,
+  maps, keyframes, crop sources): one changed since is exit 2, nothing written. `check` does
+  not hash these files, so the image must not draw other bytes than the records describe.
+- **`current_verdict` (`irr_common/report_inputs.py`) also checks** that the stored `inputs`
+  equal `verdict_inputs` for the board now and that `params.board_revision` is the board's,
+  besides the result and the input hashes; `verdict_inputs` moved there from `board.py`.
+- **`--out` must be a `.json` name under `report/` and not `report/verdict.json`** (exit 4),
+  so the `.jpg` next to it can never replace another file; both paths pass `check_replace`
+  before the picture is written.
+- **The record keeps every drawn label** (`Panel.labels`, `Mark.label`) so tests and the
+  report can see exactly what text the image holds (AC6) without OCR.
 
 ## Outcome
 

@@ -175,7 +175,9 @@ def test_recorded_output_is_none_for_an_unrecorded_path(run: RunDir) -> None:
     assert recorded_output(run, "match/other.json", ref.sha256, TEST_SCHEMA) is None
 
 
-@pytest.mark.parametrize("schema", ["irr.verdict/1", "irr.board/1", "irr.check/2", "irr.rank/1"])
+@pytest.mark.parametrize(
+    "schema", ["irr.verdict/1", "irr.board/1", "irr.check/2", "irr.rank/1", "irr.evidence/1"]
+)
 def test_recorded_output_is_none_for_the_boards_own_schemas(run: RunDir, schema: str) -> None:
     ref = run.write_output("report/verdict.json", make_env(run, schema=schema))
     assert read_ledger(run)[0].schema_ == schema

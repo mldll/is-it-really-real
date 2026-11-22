@@ -17,6 +17,13 @@ from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex
 
 MAX_REGIONS = 10  # ADR-0021 section 4: at most 10 ranked regions per method
 MAX_PAIRS = 5  # copy_move: at most 5 transforms, two region rows each
+# copy_move boxes bound the inliers' keypoint centres, so they lie inside the copied area by
+# about a descriptor radius (B-168). The record keeps no keypoint sizes, so the evidence image
+# grows each box by this margin (analysed pixels; divided by the summary's `scale` for full-size
+# pixels) on every side. Measured on the M4-03 fixture: a 120 px block at (400, 300) gives the
+# box (411, 309, 101, 102), inset by 11, 9, 8 and 9 px; 12 px covers the block on every side.
+# A grown box shows where the matching area may extend, not where a copy was made.
+COPY_MOVE_BOX_MARGIN_PX = 12
 # Method names as `methods` keys (`_`); board families use `-` (`jpeg-dq`, `copy-move`).
 MethodName = Literal["ela", "noise", "jpeg_dq", "copy_move"]
 METHOD_ORDER: tuple[MethodName, ...] = ("ela", "noise", "jpeg_dq", "copy_move")

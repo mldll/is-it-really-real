@@ -1,0 +1,1068 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "pillow>=10.3",
+#     "pydantic>=2.7",
+#     "tldextract==5.4.0",
+# ]
+# ///
+"""The evidence image of a run (task M6-03; ADR-0027 section 4).
+
+Reads `report/verdict.json` and requires it current (`irr_common.report_inputs`: the board
+derives the same verdict from the same files now; else exit 1 "run board.py verdict first",
+nothing written). Then draws, in fixed panels and each only when the board cites its material:
+
+1. **Subject and earliest copy**: the subject (a match row's keyframe for a video) next to the
+   copy a deciding `EARLIER_COPY`, `ORIGIN_TRACED` or `ORIGIN_AI` item cites, else the earliest
+   dated `NEAR_DUP`-class copy of the cited timelines, else a cited timeline's earliest copy;
+   labelled with the archived date (UTC), the domain and the match class. Without such a copy,
+   the subject alone with "no earlier copy cited".
+2. **Edit mask**: for each cited `edited` row (at most 2), its difference mask in red at 50 %
+   with the region outlined, over the subject (the mask is in subject pixels), next to the copy.
+3. **Timeline**: every dated `NEAR_DUP`-class copy of the cited timelines on a date axis (the
+   earliest 20), the time claims' intervals shaded, the copies archived more than 24 hours
+   before a claim's start marked "archived before C<n>".
+4. **Forensic regions**: for each cited `detector` item on an `irr.forensics/1` method (at most
+   4), the method's map next to the analysed picture with its top regions boxed (`copy_move`
+   boxes grown by `COPY_MOVE_BOX_MARGIN_PX`, the two ends of a pair joined), labelled
+   "<method>: detector, not decisive".
+5. **Crops**: each crop an `observed` item or a sun record cites (at most 6), its box drawn on a
+   small copy of its source, labelled "E<n>: looked here".
+
+Every label comes from a file field or fixed words, never from `why`, quotes or claim texts.
+The picture is written to `report/evidence.jpg` (1600 px wide, JPEG quality 90, no metadata)
+and its record to `report/evidence.json` (`irr.evidence/1`: each panel's evidence IDs, the files
+drawn with their sha256 and their boxes on the canvas; inputs `verdict.json` and every file
+read). With nothing drawable: exit 1, nothing written.
+
+Meaning: the image shows what the board cites; it is not evidence itself, and the board never
+cites it (`BOARD_OUTPUT_CITED`). A drawn copy, mask or region repeats what its file says: a
+mask says where two pictures differ, not which one was changed; a forensic region is a place
+to look, not a finding; a crop shows where the agent looked, not what is there.
+
+Example:
+    uv run scripts/evidence.py --run irr-runs/20260101T000000Z-1a2b3c4d
+"""
+
+import argparse
+import math
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, TypeVar
+
+import irr_common
+from irr_common import envelope, evidence_draw, media, outputs
+from irr_common.board_model import Evidence, TimeValue
+from irr_common.cli import (
+    BadInputError,
+    ExitCode,
+    IrrError,
+    RefusedError,
+    add_run_arguments,
+    print_summary,
+    run_main,
+)
+from irr_common.context_model import CONTEXT_SCHEMA, SunResult
+from irr_common.crop_model import SCHEMA as CROP_SCHEMA
+from irr_common.crop_model import CropResult
+from irr_common.envelope import Envelope, InputRef, read_envelope
+from irr_common.evidence_draw import GAP, LINE, Sheet, ascii_text
+from irr_common.evidence_model import (
+    CANVAS_WIDTH,
+    EVIDENCE_FILE,
+    HINT,
+    NOTHING,
+    SCHEMA,
+    DrawnPicture,
+    EvidenceResult,
+    Mark,
+    MarkKind,
+    Panel,
+    PictureRole,
+    Rect,
+)
+from irr_common.firstseen_model import EARLIER_COPY_MARGIN, FirstseenResult, TimelineCandidate
+from irr_common.forensics_model import (
+    COPY_MOVE_BOX_MARGIN_PX,
+    CopyMoveSummary,
+    ForensicPicture,
+    ForensicsResult,
+    MethodResult,
+    Region,
+)
+from irr_common.gates.match import row_origin
+from irr_common.hashing import sha256_bytes, sha256_file
+from irr_common.intake_model import KeyframesResult
+from irr_common.jsonio import atomic_write_bytes
+from irr_common.match_model import (
+    NEAR_DUP_CLASSES,
+    LocalDifference,
+    MatchCandidate,
+    MatchResult,
+)
+from irr_common.report_inputs import CurrentVerdict, current_verdict
+from irr_common.rundir import RunDir
+from irr_common.sniff import SNIFF_BYTES, sniff_media_type
+from PIL import Image
+from pydantic import BaseModel
+
+TOOL = "evidence"
+REPORT_DIR = "report"
+MATCH_SCHEMA = "irr.match/1"
+FIRSTSEEN_SCHEMA = "irr.firstseen/1"
+FORENSICS_SCHEMA = "irr.forensics/1"
+KEYFRAMES_SCHEMA = "irr.keyframes/1"
+COPY_TAGS = ("EARLIER_COPY", "ORIGIN_TRACED", "ORIGIN_AI")
+MAX_EDITS = 2
+MAX_DOTS = 20
+MAX_FORENSICS = 4
+MAX_CROPS = 6
+TOP_RANKS = 3  # forensic regions (copy_move pairs) of rank 1-3 are boxed
+PICTURE_BOX = (760, 560)  # panels 1 and 2: each picture fits this
+FORENSIC_BOX = (760, 400)
+CROP_SOURCE_BOX = (380, 285)
+LEFT = GAP
+RIGHT = GAP + PICTURE_BOX[0] + GAP + 32  # second column (1600 - 16 - 760 = 824)
+_CANDIDATE = re.compile(r"/result/candidates/(0|[1-9][0-9]*)(?:/.*)?")
+_METHOD = re.compile(r"/result/pictures/(0|[1-9][0-9]*)/methods/([a-z_]+)(?:/.*)?")
+_EARLIEST = "/result/earliest"
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
+
+
+# --- reading the cited files -----------------------------------------------------------------
+
+
+def _number(evidence_or_candidate_id: str) -> int:
+    return int(evidence_or_candidate_id[1:])
+
+
+def verified(run: RunDir, ref: InputRef, named_by: str) -> Path:
+    """The file `ref` names, inside the run and with the recorded sha256; BadInputError (exit 2)
+    when it is missing or changed (a side file `board.py check` does not hash), RefusedError
+    (exit 4) outside the run."""
+    path = run.resolve_inside(ref.path)
+    if not path.is_file() or sha256_file(path) != ref.sha256:
+        raise BadInputError(
+            f"{ref.path} is missing or has changed since {named_by} named it",
+            hint="run the script that wrote it again, then board.py verdict",
+        )
+    return path
+
+
+def load(run: RunDir, ref: InputRef, model: type[ModelT], named_by: str) -> Envelope[ModelT]:
+    return read_envelope(verified(run, ref, named_by), model)
+
+
+@dataclass
+class Cited:
+    """The records the board cites, by path, with the items citing each (by ID number)."""
+
+    run: RunDir
+    current: CurrentVerdict
+    items: list[Evidence]
+    matches: dict[str, Envelope[MatchResult]] = field(default_factory=dict)
+    timelines: dict[str, Envelope[FirstseenResult]] = field(default_factory=dict)
+    forensics: dict[str, Envelope[ForensicsResult]] = field(default_factory=dict)
+    suns: dict[str, Envelope[SunResult]] = field(default_factory=dict)
+    refs: dict[str, InputRef] = field(default_factory=dict)
+    _timeline_matches: dict[str, tuple[InputRef, Envelope[MatchResult]] | None] = field(
+        default_factory=dict
+    )
+    _crops: dict[tuple[str, str], tuple[InputRef, CropResult]] | None = None
+
+    def citing(self, paths: Iterable[str]) -> list[str]:
+        wanted = set(paths)
+        return [e.id for e in self.items if e.file in wanted]
+
+    def timeline_match(self, path: str) -> tuple[InputRef, Envelope[MatchResult]] | None:
+        """The `irr.match/1` record a cited timeline dated (its first recorded match input)."""
+        if path not in self._timeline_matches:
+            latest = outputs.latest_records(self.run)
+            found: tuple[InputRef, Envelope[MatchResult]] | None = None
+            for ref in self.timelines[path].inputs:
+                record = latest.get(ref.path)
+                if record is not None and (record.schema_, record.sha256) == (
+                    MATCH_SCHEMA,
+                    ref.sha256,
+                ):
+                    found = (ref, load(self.run, ref, MatchResult, path))
+                    break
+            self._timeline_matches[path] = found
+        return self._timeline_matches[path]
+
+    def crop_records(self) -> dict[tuple[str, str], tuple[InputRef, CropResult]]:
+        """Every latest recorded `irr.crop/1` output, by the crop PNG it names (path, sha256)."""
+        if self._crops is None:
+            self._crops = {}
+            for path, record in sorted(outputs.latest_records(self.run).items()):
+                if record.schema_ != CROP_SCHEMA:
+                    continue
+                ref = InputRef(path=path, sha256=record.sha256)
+                try:
+                    doc = load(self.run, ref, CropResult, "the output ledger")
+                except BadInputError:
+                    continue  # changed since recorded: no record of that crop
+                key = (doc.result.crop.path, doc.result.crop.sha256)
+                self._crops.setdefault(key, (ref, doc.result))
+        return self._crops
+
+
+def collect(run: RunDir, current: CurrentVerdict) -> Cited:
+    items = sorted(current.board.evidence, key=lambda e: _number(e.id))
+    cited = Cited(run=run, current=current, items=items)
+    stores: dict[str, tuple[dict[str, Any], type[BaseModel]]] = {
+        MATCH_SCHEMA: (cited.matches, MatchResult),
+        FIRSTSEEN_SCHEMA: (cited.timelines, FirstseenResult),
+        FORENSICS_SCHEMA: (cited.forensics, ForensicsResult),
+    }
+    for item in items:
+        ref = InputRef(path=item.file, sha256=item.file_sha256)
+        if item.cited_schema in stores:
+            store, model = stores[item.cited_schema]
+            if item.file not in store:
+                store[item.file] = load(run, ref, model, item.id)
+                cited.refs[item.file] = ref
+        elif item.cited_schema == CONTEXT_SCHEMA and item.file not in cited.suns:
+            try:
+                cited.suns[item.file] = load(run, ref, SunResult, item.id)
+            except BadInputError:
+                continue  # an irr.context/1 record that is not a sun check: no crop to draw
+            cited.refs[item.file] = ref
+    return cited
+
+
+# --- labels from file fields -----------------------------------------------------------------
+
+
+def domain(row: BaseModel) -> str:
+    """The registrable domain the row's origin names (`gates.match.row_origin`), in punycode;
+    "no domain" without one."""
+    origin = row_origin(row.model_dump(mode="json", by_alias=True))
+    if origin is None:
+        return "no domain"
+    name = origin.removeprefix("domain:")
+    try:
+        return name.encode("idna").decode("ascii")
+    except UnicodeError:
+        return ascii_text(name)
+
+
+def day(timestamp: str | None) -> str:
+    return "not archived" if timestamp is None else f"archived {timestamp[:10]}"
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _parse_utc(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+# --- pictures --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Picture:
+    ref: InputRef
+    image: Image.Image
+
+
+def open_picture(run: RunDir, ref: InputRef, named_by: str, *, stored: bool = False) -> Picture:
+    path = verified(run, ref, named_by)
+    opener = media.open_image_stored if stored else media.open_image
+    return Picture(ref, opener(path))
+
+
+def subject_ref(
+    run: RunDir, match_path: str, doc: Envelope[MatchResult], keyframe: int | None
+) -> InputRef:
+    """The picture the match record compared: its subject image, or keyframe `keyframe` (0
+    when None) of a video subject, from the keyframes record among the match inputs."""
+    subject = doc.result.subject
+    path = verified(run, subject, match_path)
+    with path.open("rb") as handle:
+        kind = sniff_media_type(handle.read(SNIFF_BYTES))
+    if kind is None or not kind.startswith("video/"):
+        return subject
+    latest = outputs.latest_records(run)
+    for ref in doc.inputs:
+        record = latest.get(ref.path)
+        if record is None or (record.schema_, record.sha256) != (KEYFRAMES_SCHEMA, ref.sha256):
+            continue
+        frames = load(run, ref, KeyframesResult, match_path)
+        if subject in frames.inputs and frames.result.frames:
+            index = keyframe if keyframe is not None else 0
+            if 0 <= index < len(frames.result.frames):
+                frame = frames.result.frames[index]
+                return InputRef(path=frame.path, sha256=frame.sha256)
+    raise BadInputError(
+        f"{match_path} compares keyframes of {subject.path} that no recorded keyframes record "
+        "names",
+        hint="run intake.py and match.py again, then board.py verdict",
+    )
+
+
+@dataclass
+class Draft:
+    """A panel being laid out: what it read and drew, before it is placed on the canvas."""
+
+    kind: str
+    evidence: list[str]
+    records: list[InputRef]
+    height: int
+    steps: list[Any] = field(default_factory=list)
+    omitted: int = 0  # items left out by a limit (timeline dots past the earliest 20)
+
+
+@dataclass
+class Placed:
+    """What a panel drew on its sheet."""
+
+    pictures: list[DrawnPicture] = field(default_factory=list)
+    marks: list[Mark] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)
+
+    def picture(
+        self, sheet: Sheet, pic: Picture, role: PictureRole, x: int, y: int, box: tuple[int, int]
+    ) -> tuple[int, Rect]:
+        rect = sheet.picture(pic.image, x, y, *box)
+        self.pictures.append(
+            DrawnPicture(
+                path=pic.ref.path,
+                sha256=pic.ref.sha256,
+                role=role,
+                width=pic.image.width,
+                height=pic.image.height,
+                canvas=rect,
+            )
+        )
+        return len(self.pictures) - 1, rect
+
+    def text(self, sheet: Sheet, x: int, y: int, line: str, **kw: Any) -> None:
+        self.labels.append(sheet.text(x, y, line, **kw))
+
+
+def source_to_canvas(rect: Rect, pic: Picture, box: Rect) -> tuple[int, int, int, int]:
+    """Panel-local x, y, w, h of `box` (in the picture's pixels) drawn in `rect` (canvas)."""
+    sx, sy = rect.w / pic.image.width, rect.h / pic.image.height
+    x0, y0 = math.floor(box.x * sx), math.floor(box.y * sy)
+    x1, y1 = math.ceil((box.x + box.w) * sx), math.ceil((box.y + box.h) * sy)
+    return rect.x + x0, rect.y + y0, max(1, x1 - x0), max(1, y1 - y0)
+
+
+def _local(sheet: Sheet, x: int, y: int) -> tuple[int, int]:
+    return x, y - sheet.top
+
+
+# --- panel 1: subject and earliest copy -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CopyChoice:
+    timeline: str
+    candidate: TimelineCandidate
+
+
+def _candidate_at(doc: Envelope[FirstseenResult], pointer: str | None) -> TimelineCandidate | None:
+    result = doc.result
+    if pointer == _EARLIEST:
+        if result.earliest is None:
+            return None
+        return next((c for c in result.candidates if c.id == result.earliest.candidate), None)
+    found = _CANDIDATE.fullmatch(pointer or "")
+    if found is None or int(found.group(1)) >= len(result.candidates):
+        return None
+    return result.candidates[int(found.group(1))]
+
+
+def choose_copy(cited: Cited) -> CopyChoice | None:
+    """The deciding copy item's candidate, else the earliest dated near-duplicate of the cited
+    timelines (by date, file, candidate number), else a cited timeline's earliest copy."""
+    by_id = {e.id: e for e in cited.items}
+    for use in cited.current.verdict.result.deciding_gates:
+        if use.tag not in COPY_TAGS:
+            continue
+        for eid in sorted(use.evidence_ids, key=_number):
+            item = by_id.get(eid)
+            if item is None or item.file not in cited.timelines:
+                continue
+            candidate = _candidate_at(cited.timelines[item.file], item.pointer)
+            if candidate is not None:
+                return CopyChoice(item.file, candidate)
+    dated = sorted(
+        (
+            (c.archived_at, path, _number(c.id), c)
+            for path, doc in cited.timelines.items()
+            for c in doc.result.candidates
+            if c.cls in NEAR_DUP_CLASSES and c.archived_at is not None
+        ),
+        key=lambda row: row[:3],
+    )
+    if dated:
+        return CopyChoice(dated[0][1], dated[0][3])
+    for path, doc in sorted(cited.timelines.items()):
+        candidate = _candidate_at(doc, _EARLIEST)
+        if candidate is not None:
+            return CopyChoice(path, candidate)
+    return None
+
+
+def _row(doc: Envelope[MatchResult], candidate_id: str) -> MatchCandidate | None:
+    return next((c for c in doc.result.candidates if c.id == candidate_id), None)
+
+
+def panel_copy(cited: Cited) -> Draft | None:
+    if not cited.matches and not cited.timelines:
+        return None
+    run = cited.run
+    choice = choose_copy(cited)
+    records: list[InputRef] = []
+    copy: tuple[Picture, str] | None = None
+    match_path: str
+    match_doc: Envelope[MatchResult]
+    keyframe: int | None = None
+    if choice is not None:
+        linked = cited.timeline_match(choice.timeline)
+        row = _row(linked[1], choice.candidate.id) if linked is not None else None
+        if linked is not None and row is not None:
+            match_path, match_doc = linked[0].path, linked[1]
+            records += [cited.refs[choice.timeline], linked[0]]
+            keyframe = row.keyframe
+            label = (
+                f"{row.id} {row.cls} | {day(choice.candidate.archived_at)} | "
+                f"{domain(choice.candidate)}"
+            )
+            copy = (open_picture(run, row.image, match_path), label)
+    if copy is None:
+        if cited.matches:
+            match_path = sorted(cited.matches)[0]
+            match_doc = cited.matches[match_path]
+            records.append(cited.refs[match_path])
+        else:
+            timeline = sorted(cited.timelines)[0]
+            linked = cited.timeline_match(timeline)
+            records.append(cited.refs[timeline])
+            if linked is None:
+                return None
+            match_path, match_doc = linked[0].path, linked[1]
+            records.append(linked[0])
+    subject = open_picture(run, subject_ref(run, match_path, match_doc, keyframe), match_path)
+    title = "1. Subject and earliest copy"
+    paths = [r.path for r in records]
+    height = LINE * 2 + PICTURE_BOX[1] + LINE * 4
+
+    def draw(sheet: Sheet, placed: Placed) -> None:
+        placed.text(sheet, LEFT, 0, title)
+        y = LINE * 2
+        placed.picture(sheet, subject, "subject", LEFT, y, PICTURE_BOX)
+        below = y + PICTURE_BOX[1] + 6
+        frame = f" keyframe {keyframe}" if keyframe is not None else ""
+        placed.text(sheet, LEFT, below, f"subject: {subject.ref.path}{frame}", width=PICTURE_BOX[0])
+        if copy is None:
+            placed.text(sheet, RIGHT, y, "no earlier copy cited")
+            return
+        placed.picture(sheet, copy[0], "copy", RIGHT, y, PICTURE_BOX)
+        placed.text(sheet, RIGHT, below, copy[1], width=PICTURE_BOX[0])
+        placed.text(
+            sheet,
+            RIGHT,
+            below + LINE,
+            f"copy: {copy[0].ref.path}",
+            width=PICTURE_BOX[0],
+            muted=True,
+        )
+        placed.text(
+            sheet, LEFT, below + 2 * LINE,
+            "archived: when the Wayback Machine first stored these bytes, not when the picture "
+            "was taken",
+            muted=True,
+        )  # fmt: skip
+
+    return Draft("copy", cited.citing(paths), records, height, [draw])
+
+
+# --- panel 2: edit masks ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EditRow:
+    """A cited `edited` row with its mask: the items citing it, its match record, the row."""
+
+    ids: list[str]
+    ref: InputRef
+    doc: Envelope[MatchResult]
+    row: MatchCandidate
+    diff: LocalDifference
+
+
+def _cited_row(
+    cited: Cited, item: Evidence
+) -> tuple[InputRef, Envelope[MatchResult], MatchCandidate] | None:
+    """The match row an item cites at `/result/candidates/<i>`: of a match record, or of the
+    match record a cited timeline dated (same candidate ID)."""
+    found = _CANDIDATE.fullmatch(item.pointer or "")
+    if found is None:
+        return None
+    index = int(found.group(1))
+    if item.file in cited.matches:
+        doc = cited.matches[item.file]
+        if index < len(doc.result.candidates):
+            return cited.refs[item.file], doc, doc.result.candidates[index]
+        return None
+    if item.file in cited.timelines:
+        candidates = cited.timelines[item.file].result.candidates
+        linked = cited.timeline_match(item.file)
+        if index < len(candidates) and linked is not None:
+            row = _row(linked[1], candidates[index].id)
+            if row is not None:
+                return linked[0], linked[1], row
+    return None
+
+
+def edited_rows(cited: Cited) -> list[EditRow]:
+    """Cited `edited` rows with a mask (in the order of the first item citing each), at most
+    MAX_EDITS."""
+    rows: dict[tuple[str, str], EditRow] = {}
+    for item in cited.items:
+        found = _cited_row(cited, item)
+        if found is None:
+            continue
+        ref, doc, row = found
+        if row.cls != "edited" or row.local_difference is None:
+            continue
+        key = (ref.path, row.id)
+        if key in rows:
+            rows[key].ids.append(item.id)
+        elif len(rows) < MAX_EDITS:
+            rows[key] = EditRow([item.id], ref, doc, row, row.local_difference)
+    return list(rows.values())
+
+
+def panel_edit(cited: Cited) -> Draft | None:
+    rows = edited_rows(cited)
+    if not rows:
+        return None
+    run = cited.run
+    title = "2. Edit mask"
+    entries = []
+    records: list[InputRef] = []
+    evidence: list[str] = []
+    for edit in rows:
+        named_by = edit.ref.path
+        subject = open_picture(
+            run, subject_ref(run, named_by, edit.doc, edit.row.keyframe), named_by
+        )
+        copy = open_picture(run, edit.row.image, named_by)
+        mask = media.open_image_stored(verified(run, edit.diff.mask, named_by))
+        entries.append((subject, copy, mask, edit))
+        if edit.ref not in records:
+            records.append(edit.ref)
+        evidence += [i for i in edit.ids if i not in evidence]
+    each = PICTURE_BOX[1] + LINE * 3
+    height = LINE * 2 + each * len(entries)
+
+    def draw(sheet: Sheet, placed: Placed) -> None:
+        placed.text(sheet, LEFT, 0, title)
+        y = LINE * 2
+        for subject, copy, mask, edit in entries:
+            row, diff = edit.row, edit.diff
+            index, rect = placed.picture(sheet, subject, "subject", LEFT, y, PICTURE_BOX)
+            lx, ly = _local(sheet, rect.x, rect.y)
+            sheet.mask(mask, lx, ly, rect.w, rect.h)
+            bx, by, bw, bh = diff.bbox
+            box = Rect(x=bx, y=by, w=max(1, bw), h=max(1, bh))
+            cx, cy, cw, ch = source_to_canvas(rect, subject, box)
+            outline = sheet.outline(*_local(sheet, cx, cy), cw, ch)
+            label = f"{row.id} edited: differs here ({diff.blocks} blocks)"
+            placed.marks.append(
+                Mark(kind="mask", picture=index, source=box, canvas=outline, label=label)
+            )
+            placed.picture(sheet, copy, "copy", RIGHT, y, PICTURE_BOX)
+            below = y + PICTURE_BOX[1] + 6
+            placed.text(sheet, LEFT, below, f"subject: {subject.ref.path}; red: {label}",
+                        width=PICTURE_BOX[0])  # fmt: skip
+            placed.text(sheet, RIGHT, below, f"{row.id} {row.cls} | {domain(row)}",
+                        width=PICTURE_BOX[0])  # fmt: skip
+            placed.text(
+                sheet, LEFT, below + LINE,
+                "a mask says where the two pictures differ, not which one was changed",
+                muted=True,
+            )  # fmt: skip
+            y += each
+
+    return Draft("edit", evidence, records, height, [draw])
+
+
+# --- panel 3: timeline -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Dot:
+    timeline: str
+    candidate: TimelineCandidate
+    at: datetime
+    before: tuple[str, ...]
+
+
+def panel_timeline(cited: Cited) -> Draft | None:
+    claims = [
+        (c.id, _utc(c.value.start), _utc(c.value.end))
+        for c in cited.current.board.claims
+        if c.kind == "time" and isinstance(c.value, TimeValue)
+    ]
+    dots: list[Dot] = []
+    undated = 0
+    for path, doc in sorted(cited.timelines.items()):
+        for c in doc.result.candidates:
+            if c.cls not in NEAR_DUP_CLASSES:
+                continue
+            if c.archived_at is None:
+                undated += 1
+                continue
+            at = _parse_utc(c.archived_at)
+            before = tuple(cid for cid, start, _ in claims if start - at > EARLIER_COPY_MARGIN)
+            dots.append(Dot(path, c, at, before))
+    if not dots:
+        return None
+    dots.sort(key=lambda d: (d.at, d.timeline, _number(d.candidate.id)))
+    shown, omitted = dots[:MAX_DOTS], len(dots) - min(len(dots), MAX_DOTS)
+    times = [d.at for d in shown] + [t for _, s, e in claims for t in (s, e)]
+    low, high = min(times).timestamp(), max(times).timestamp()
+    if high - low < 86400:
+        low, high = low - 43200, high + 43200
+    pad = (high - low) * 0.03
+    low, high = low - pad, high + pad
+    x0, x1 = LEFT + 40, CANVAS_WIDTH - GAP - 40
+    axis_y = LINE * 2 + 60
+    legend_y = axis_y + 50
+    legend_rows = math.ceil(len(shown) / 2)
+    extra = (1 if omitted else 0) + (1 if undated else 0)
+    height = legend_y + LINE * (legend_rows + extra + 1)
+    title = "3. Timeline of the copies (archived dates, UTC)"
+    paths = sorted(cited.timelines)
+    records = [cited.refs[p] for p in paths]
+
+    def at_x(seconds: float) -> int:
+        return round(x0 + (seconds - low) / (high - low) * (x1 - x0))
+
+    def draw(sheet: Sheet, placed: Placed) -> None:
+        placed.text(sheet, LEFT, 0, title)
+        for cid, start, end in claims:
+            sx, ex = at_x(start.timestamp()), at_x(end.timestamp())
+            band = sheet.shade(sx, axis_y - 30, max(2, ex - sx + 1), 60)
+            label = f"{cid} claimed {start:%Y-%m-%d} to {end:%Y-%m-%d}"
+            placed.marks.append(
+                Mark(kind="interval", picture=None, source=None, canvas=band, label=label)
+            )
+            room = round(evidence_draw.font().getlength(ascii_text(label)))
+            placed.text(sheet, max(LEFT, min(sx, CANVAS_WIDTH - GAP - room)), axis_y + 32, label)
+        sheet.axis(x0, x1, axis_y)
+        placed.text(
+            sheet, x0, axis_y + 6, datetime.fromtimestamp(low, UTC).strftime("%Y-%m-%d"), muted=True
+        )
+        end_label = datetime.fromtimestamp(high, UTC).strftime("%Y-%m-%d")
+        placed.text(sheet, x1 - 60, axis_y + 6, end_label, muted=True)
+        for n, dot in enumerate(shown, start=1):
+            cx = at_x(dot.at.timestamp())
+            box = sheet.dot(cx, axis_y, 5)
+            c = dot.candidate
+            marks = "".join(f" | archived before {cid}" for cid in dot.before)
+            label = f"{n}: {c.id} {dot.at:%Y-%m-%d} | {domain(c)} | {c.cls}{marks}"
+            placed.marks.append(
+                Mark(kind="dot", picture=None, source=None, canvas=box, label=label)
+            )
+            placed.text(sheet, cx - 3, axis_y - 8 - LINE * (1 + (n - 1) % 2), str(n), width=24)
+        for n, mark in enumerate([m for m in placed.marks if m.kind == "dot"]):
+            column, row = divmod(n, legend_rows)
+            placed.text(sheet, LEFT + column * 784, legend_y + row * LINE, mark.label, width=776)
+        y = legend_y + legend_rows * LINE
+        if omitted:
+            placed.text(sheet, LEFT, y, f"+{omitted} more", muted=True)
+            y += LINE
+        if undated:
+            placed.text(sheet, LEFT, y, f"{undated} near-duplicate copies not archived", muted=True)
+
+    return Draft("timeline", cited.citing(paths), records, height, [draw], omitted)
+
+
+# --- panel 4: forensic regions ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Forensic:
+    ids: list[str]
+    ref: InputRef
+    picture: ForensicPicture
+    method: str
+    result: MethodResult
+    map: InputRef
+
+
+def forensic_methods(cited: Cited) -> list[Forensic]:
+    found: dict[tuple[str, int, str], Forensic] = {}
+    for item in cited.items:
+        if item.kind != "detector" or item.file not in cited.forensics:
+            continue
+        hit = _METHOD.fullmatch(item.pointer or "")
+        if hit is None:
+            continue
+        index, method = int(hit.group(1)), hit.group(2)
+        pictures = cited.forensics[item.file].result.pictures
+        if index >= len(pictures):
+            continue
+        result = next((r for name, r in pictures[index].methods.items() if name == method), None)
+        if result is None or result.status != "ok" or result.map is None:
+            continue
+        map_ref = result.map
+        key = (item.file, index, method)
+        if key in found:
+            found[key].ids.append(item.id)
+        elif len(found) < MAX_FORENSICS:
+            found[key] = Forensic(
+                [item.id], cited.refs[item.file], pictures[index], method, result, map_ref
+            )
+    return list(found.values())
+
+
+def map_extent(
+    entry: Forensic, width: int, height: int, map_size: tuple[int, int]
+) -> tuple[int, int]:
+    """The part of the analysed picture (stored pixels) the map covers: blocks times the block
+    size over the analysed scale for `ela` and `noise`, the whole picture for `copy_move`."""
+    block = entry.result.params.get("block")
+    summary = entry.result.summary
+    if entry.method == "copy_move" or not isinstance(block, int) or not isinstance(summary, dict):
+        return width, height
+    scale = summary.get("scale", 1.0) or 1.0
+    w = min(width, round(map_size[0] * block / scale))
+    h = min(height, round(map_size[1] * block / scale))
+    return max(1, w), max(1, h)
+
+
+def region_box(entry: Forensic, region: Region, width: int, height: int) -> Rect:
+    """The region in stored pixels; a `copy_move` end grown by COPY_MOVE_BOX_MARGIN_PX (in
+    analysed pixels, so divided by the analysed scale) on every side, within the picture."""
+    if entry.method != "copy_move":
+        return Rect(x=region.x, y=region.y, w=region.width, h=region.height)
+    summary = entry.result.summary
+    scale = summary.scale if isinstance(summary, CopyMoveSummary) else 1.0
+    margin = math.ceil(COPY_MOVE_BOX_MARGIN_PX / scale)
+    x0, y0 = max(0, region.x - margin), max(0, region.y - margin)
+    x1 = min(width, region.x + region.width + margin)
+    y1 = min(height, region.y + region.height + margin)
+    return Rect(x=x0, y=y0, w=max(1, x1 - x0), h=max(1, y1 - y0))
+
+
+def panel_forensics(cited: Cited) -> Draft | None:
+    entries = forensic_methods(cited)
+    if not entries:
+        return None
+    run = cited.run
+    loaded = []
+    for entry in entries:
+        ref = InputRef(path=entry.picture.path, sha256=entry.picture.sha256)
+        analysed = open_picture(run, ref, entry.ref.path, stored=True)
+        if analysed.image.size != (entry.picture.width, entry.picture.height):
+            raise BadInputError(
+                f"{entry.picture.path} is not the size {entry.ref.path} records",
+                hint="run forensics.py again, then board.py verdict",
+            )
+        map_pic = open_picture(run, entry.map, entry.ref.path, stored=True)
+        loaded.append((entry, analysed, map_pic))
+    each = FORENSIC_BOX[1] + LINE * 3
+    height = LINE * 2 + each * len(loaded)
+    title = "4. Forensic regions (detectors: a region is a place to look, not a finding)"
+    records: list[InputRef] = []
+    evidence: list[str] = []
+    for entry in entries:
+        if entry.ref not in records:
+            records.append(entry.ref)
+        evidence += [i for i in entry.ids if i not in evidence]
+
+    def draw(sheet: Sheet, placed: Placed) -> None:
+        placed.text(sheet, LEFT, 0, title)
+        y = LINE * 2
+        for entry, analysed, map_pic in loaded:
+            width, height_px = analysed.image.size
+            index, rect = placed.picture(sheet, analysed, "analysed", RIGHT, y, FORENSIC_BOX)
+            ew, eh = map_extent(entry, width, height_px, map_pic.image.size)
+            mw, mh = max(1, round(ew * rect.w / width)), max(1, round(eh * rect.h / height_px))
+            placed.picture(sheet, map_pic, "map", LEFT, y, (mw, mh))
+            regions = [
+                r
+                for r in sorted(
+                    entry.result.regions, key=lambda r: (r.rank, r.direction != "source")
+                )
+                if r.rank <= TOP_RANKS
+            ]
+            ends: dict[int, list[tuple[int, int]]] = {}
+            for region in regions:
+                box = region_box(entry, region, width, height_px)
+                cx, cy, cw, ch = source_to_canvas(rect, analysed, box)
+                local = _local(sheet, cx, cy)
+                drawn = sheet.outline(*local, cw, ch)
+                kind: MarkKind = "pair" if entry.method == "copy_move" else "region"
+                label = f"{region.rank} {region.direction}"
+                placed.marks.append(
+                    Mark(kind=kind, picture=index, source=box, canvas=drawn, label=label)
+                )
+                sheet.text(local[0] + 2, local[1] + 2, label, width=max(8, cw - 4))
+                ends.setdefault(region.rank, []).append((local[0] + cw // 2, local[1] + ch // 2))
+            if entry.method == "copy_move":
+                for centres in ends.values():
+                    if len(centres) == 2:
+                        sheet.join(centres[0], centres[1])
+            below = y + FORENSIC_BOX[1] + 6
+            ids = ", ".join(entry.ids)
+            placed.text(sheet, LEFT, below, f"{entry.method}: detector, not decisive")
+            placed.text(
+                sheet, LEFT, below + LINE,
+                f"{ids} | map of {entry.picture.path} (left) | {len(entry.result.regions)} "
+                f"region(s), top {TOP_RANKS} ranks boxed (right)",
+                muted=True,
+            )  # fmt: skip
+            y += each
+
+    return Draft("forensics", evidence, records, height, [draw])
+
+
+# --- panel 5: crops --------------------------------------------------------------------------
+
+
+def cited_crops(cited: Cited) -> list[tuple[list[str], InputRef, CropResult]]:
+    found: dict[str, tuple[list[str], InputRef, CropResult]] = {}
+    records = cited.crop_records()
+    for item in cited.items:
+        key: tuple[str, str] | None = None
+        if item.kind == "observed":
+            key = (item.file, item.file_sha256)
+        elif item.file in cited.suns:
+            crop = cited.suns[item.file].result.crop
+            key = (crop.path, crop.sha256)
+        if key is None or key not in records:
+            continue
+        ref, result = records[key]
+        if result.crop.path in found:
+            if item.id not in found[result.crop.path][0]:
+                found[result.crop.path][0].append(item.id)
+        elif len(found) < MAX_CROPS:
+            found[result.crop.path] = ([item.id], ref, result)
+    return list(found.values())
+
+
+def panel_crops(cited: Cited) -> Draft | None:
+    crops = cited_crops(cited)
+    if not crops:
+        return None
+    run = cited.run
+    loaded = []
+    for ids, ref, result in crops:
+        source = open_picture(
+            run, InputRef(path=result.source.path, sha256=result.source.sha256), ref.path
+        )
+        if source.image.size != (result.source.width, result.source.height):
+            raise BadInputError(f"{result.source.path} is not the size {ref.path} records")
+        crop = open_picture(
+            run, InputRef(path=result.crop.path, sha256=result.crop.sha256), ref.path
+        )
+        loaded.append((ids, ref, result, source, crop))
+    rows = math.ceil(len(loaded) / 2)
+    each = CROP_SOURCE_BOX[1] + LINE * 3
+    height = LINE * 2 + each * rows
+    title = "5. Crops the agent looked at (where, not what)"
+    records = []
+    evidence: list[str] = []
+    for ids, ref, *_ in loaded:
+        records.append(ref)
+        evidence += [i for i in ids if i not in evidence]
+
+    def draw(sheet: Sheet, placed: Placed) -> None:
+        placed.text(sheet, LEFT, 0, title)
+        for n, (ids, _, result, source, crop) in enumerate(loaded):
+            row, column = divmod(n, 2)
+            x = LEFT + column * 784
+            y = LINE * 2 + row * each
+            index, rect = placed.picture(sheet, source, "source", x, y, CROP_SOURCE_BOX)
+            box = Rect(x=result.box.x, y=result.box.y, w=result.box.w, h=result.box.h)
+            cx, cy, cw, ch = source_to_canvas(rect, source, box)
+            label = f"{', '.join(ids)}: looked here"
+            drawn = sheet.outline(*_local(sheet, cx, cy), cw, ch)
+            placed.marks.append(
+                Mark(kind="crop", picture=index, source=box, canvas=drawn, label=label)
+            )
+            placed.picture(sheet, crop, "crop", x + CROP_SOURCE_BOX[0] + 12, y, CROP_SOURCE_BOX)
+            below = y + CROP_SOURCE_BOX[1] + 6
+            placed.text(sheet, x, below, label, width=776)
+            placed.text(
+                sheet, x, below + LINE,
+                f"{result.source.path} box {box.x},{box.y},{box.w},{box.h}"
+                + (f" zoom {result.zoom}" if result.zoom else ""),
+                width=776, muted=True,
+            )  # fmt: skip
+
+    return Draft("crops", evidence, records, height, [draw])
+
+
+# --- the image and its record ----------------------------------------------------------------
+
+BUILDERS = (panel_copy, panel_edit, panel_timeline, panel_forensics, panel_crops)
+
+
+def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:
+    """The record's path (`--out`, default `report/evidence.json`: RunDir rules, then under
+    `report/`, a `.json` name, not the verdict; else RefusedError, exit 4) and the picture's
+    (same stem, `.jpg`)."""
+    given = out or EVIDENCE_FILE
+    path = run.output_path(given)
+    rel = run.relative(path)
+    parts = rel.split("/")
+    if len(parts) < 2 or parts[0].casefold() != REPORT_DIR:
+        raise RefusedError(
+            f"--out must name a file under {REPORT_DIR}/: {ascii_text(given)[:120]}",
+            hint=f"the evidence image is a board output; use {EVIDENCE_FILE}",
+        )
+    if not rel.casefold().endswith(".json") or rel.casefold() == "report/verdict.json":
+        raise RefusedError(
+            f"--out must name a new .json record next to the verdict, not {rel}",
+            hint=f"use {EVIDENCE_FILE}; the picture is written next to it as .jpg",
+        )
+    return path, path.with_suffix(".jpg")
+
+
+def render(drafts: Sequence[Draft]) -> tuple[Image.Image, list[Panel]]:
+    sheets: list[Sheet] = []
+    panels: list[Panel] = []
+    top = GAP
+    for draft in drafts:
+        sheet = Sheet(top, draft.height)
+        placed = Placed()
+        for step in draft.steps:
+            step(sheet, placed)
+        panels.append(
+            Panel(
+                kind=draft.kind,  # type: ignore[arg-type]
+                evidence=draft.evidence,
+                canvas=Rect(x=0, y=top, w=CANVAS_WIDTH, h=draft.height),
+                pictures=placed.pictures,
+                records=draft.records,
+                marks=placed.marks,
+                labels=placed.labels,
+                omitted=draft.omitted,
+            )
+        )
+        sheets.append(sheet)
+        top += draft.height + GAP
+    return evidence_draw.stack(sheets, top), panels
+
+
+def run_evidence(
+    run: RunDir, out: str | None
+) -> tuple[Envelope[EvidenceResult], Path, list[Panel]]:
+    """Draw the evidence image and write it with its record. The `--out` rules, the current
+    verdict and every file drawn are checked before anything is written."""
+    record_path, image_path = out_paths(run, out)
+    current = current_verdict(run)
+    cited = collect(run, current)
+    drafts = [d for d in (build(cited) for build in BUILDERS) if d is not None]
+    if not drafts:
+        raise IrrError(
+            NOTHING,
+            hint="cite a match or timeline record, a forensic method or a crop",
+            code=ExitCode.CHECK_FAILED,
+        )
+    image, panels = render(drafts)
+    data = evidence_draw.jpeg_bytes(image)
+    image_rel = run.relative(image_path)
+    refs: dict[str, InputRef] = {current.ref.path: current.ref}
+    for panel in panels:
+        for ref in [
+            *panel.records,
+            *(InputRef(path=p.path, sha256=p.sha256) for p in panel.pictures),
+        ]:
+            refs.setdefault(ref.path, ref)
+    doc = Envelope[EvidenceResult](
+        schema_=SCHEMA,
+        tool=TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=[refs[p] for p in sorted(refs)],
+        params={},
+        result=EvidenceResult(
+            image=InputRef(path=image_rel, sha256=sha256_bytes(data)),
+            width=image.width,
+            height=image.height,
+            panels=panels,
+        ),
+    )
+    # The checks `write_output` makes, before the picture is written (nothing left on refusal).
+    outputs.ledger_file(run)
+    run.check_replace(record_path, SCHEMA)
+    run.check_replace(image_path, SCHEMA)
+    run.check_rerun(record_path, doc)
+    if image_rel in refs:
+        raise RefusedError(f"refusing to write the picture over a file it draws: {image_rel}")
+    try:
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(image_path, data)
+    except OSError as err:
+        raise BadInputError(f"cannot write {image_rel}: {err.strerror or err}") from err
+    run.write_output(record_path, doc)
+    return doc, record_path, panels
+
+
+# --- CLI -------------------------------------------------------------------------------------
+
+
+def summary_lines(doc: Envelope[EvidenceResult]) -> list[str]:
+    lines = []
+    for panel in doc.result.panels:
+        ids = ", ".join(panel.evidence) or "no item"
+        files = ", ".join(sorted({p.path for p in panel.pictures}))
+        more = f", +{panel.omitted} more" if panel.omitted else ""
+        lines.append(f"{panel.kind}: {ids}; {len(panel.marks)} mark(s){more}; {files}")
+    image = doc.result.image
+    lines += [f"image: {image.path} ({doc.result.width}x{doc.result.height})", HINT]
+    return lines
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="evidence.py",
+        description=(
+            "Draw the evidence image of a run from a current report/verdict.json: the subject "
+            "next to its earliest cited copy, the difference mask of cited edited rows, the "
+            "cited timelines' copies on a date axis with the claimed times shaded, the maps "
+            "and top regions of cited forensic methods, and the crops cited by observed items "
+            "and sun records. Writes report/evidence.jpg and its record report/evidence.json "
+            "(irr.evidence/1)."
+        ),
+        epilog=(
+            "Meaning: the image shows what the board cites; it is not evidence itself and is "
+            "never cited. Labels come from the cited files and fixed words only. A mask says "
+            "where two pictures differ, not which one was changed; a forensic region is a "
+            "place to look, not a finding; a crop shows where the agent looked. Exit codes: 1 "
+            "a missing or stale verdict (run board.py verdict first) or nothing drawable; 2 a "
+            "drawn file missing or changed since the record that names it; 4 an --out outside "
+            "report/, not .json, or on the verdict or another script's output."
+        ),
+    )
+    add_run_arguments(parser, out_default=EVIDENCE_FILE)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    run = RunDir.open(args.run)
+    doc, path, _ = run_evidence(run, args.out)
+    print_summary(summary_lines(doc), path)
+    return int(ExitCode.OK)
+
+
+if __name__ == "__main__":
+    run_main(main)
