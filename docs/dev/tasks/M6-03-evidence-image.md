@@ -132,6 +132,9 @@ the report (M6-02).
 - **`--out` must be a `.json` name under `report/` and not `report/verdict.json`** (exit 4),
   so the `.jpg` next to it can never replace another file; both paths pass `check_replace`
   before the picture is written.
+- **Every file read is an input.** A video's keyframes record and an edit's mask (laid over
+  the subject, not placed as a picture) are listed in the panel's `records` and the envelope's
+  `inputs`, like the pictures placed; found by the video test added after review.
 - **The record keeps every drawn label** (`Panel.labels`, `Mark.label`) so tests and the
   report can see exactly what text the image holds (AC6) without OCR.
 
@@ -149,7 +152,3 @@ only (`irr_common/report_inputs.py`, shared with M6-02; `verdict_inputs` moved t
 - The `reviewer` and `evidence-auditor` subagents could not run in this session (usage limit);
   the change touches `BOARD_SCHEMA_PREFIXES` and EVIDENCE-RULES section 4. Run both on the
   merged code (or in M6-02, which reuses `report_inputs.current_verdict`).
-- A video subject is drawn from the keyframe its match row names; no test covers a video board
-  (the keyframes path of `subject_ref`).
-- The forensic map of a `noise` reading on a reduced picture is placed by `blocks x block /
-  scale`; only the full-size case is tested.

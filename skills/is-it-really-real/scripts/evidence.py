@@ -281,15 +281,16 @@ def open_picture(run: RunDir, ref: InputRef, named_by: str, *, stored: bool = Fa
 
 def subject_ref(
     run: RunDir, match_path: str, doc: Envelope[MatchResult], keyframe: int | None
-) -> InputRef:
+) -> tuple[InputRef, list[InputRef]]:
     """The picture the match record compared: its subject image, or keyframe `keyframe` (0
-    when None) of a video subject, from the keyframes record among the match inputs."""
+    when None) of a video subject, from the keyframes record among the match inputs; and the
+    records read to find it (the keyframes record for a video), for the output's `inputs`."""
     subject = doc.result.subject
     path = verified(run, subject, match_path)
     with path.open("rb") as handle:
         kind = sniff_media_type(handle.read(SNIFF_BYTES))
     if kind is None or not kind.startswith("video/"):
-        return subject
+        return subject, []
     latest = outputs.latest_records(run)
     for ref in doc.inputs:
         record = latest.get(ref.path)
@@ -300,7 +301,7 @@ def subject_ref(
             index = keyframe if keyframe is not None else 0
             if 0 <= index < len(frames.result.frames):
                 frame = frames.result.frames[index]
-                return InputRef(path=frame.path, sha256=frame.sha256)
+                return InputRef(path=frame.path, sha256=frame.sha256), [ref]
     raise BadInputError(
         f"{match_path} compares keyframes of {subject.path} that no recorded keyframes record "
         "names",
@@ -452,7 +453,9 @@ def panel_copy(cited: Cited) -> Draft | None:
                 return None
             match_path, match_doc = linked[0].path, linked[1]
             records.append(linked[0])
-    subject = open_picture(run, subject_ref(run, match_path, match_doc, keyframe), match_path)
+    subject_at, read = subject_ref(run, match_path, match_doc, keyframe)
+    records += [r for r in read if r not in records]
+    subject = open_picture(run, subject_at, match_path)
     title = "1. Subject and earliest copy"
     paths = [r.path for r in records]
     height = LINE * 2 + PICTURE_BOX[1] + LINE * 4
@@ -555,14 +558,15 @@ def panel_edit(cited: Cited) -> Draft | None:
     evidence: list[str] = []
     for edit in rows:
         named_by = edit.ref.path
-        subject = open_picture(
-            run, subject_ref(run, named_by, edit.doc, edit.row.keyframe), named_by
-        )
+        subject_at, read = subject_ref(run, named_by, edit.doc, edit.row.keyframe)
+        subject = open_picture(run, subject_at, named_by)
         copy = open_picture(run, edit.row.image, named_by)
         mask = media.open_image_stored(verified(run, edit.diff.mask, named_by))
         entries.append((subject, copy, mask, edit))
-        if edit.ref not in records:
-            records.append(edit.ref)
+        # the mask is drawn over the subject, not placed as a picture: listed with the records
+        for ref in (edit.ref, *read, edit.diff.mask):
+            if ref not in records:
+                records.append(ref)
         evidence += [i for i in edit.ids if i not in evidence]
     each = PICTURE_BOX[1] + LINE * 3
     height = LINE * 2 + each * len(entries)

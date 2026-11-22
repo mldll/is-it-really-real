@@ -7,8 +7,11 @@ M4-03 copy-move fixture (AC3), and `crop.py` crops cited by an `observed` item o
 platforms (AC7).
 """
 
+import dataclasses
 import json
+import math
 import shutil
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -26,16 +29,22 @@ from irr_common import media
 from irr_common.board_check import check_board
 from irr_common.board_store import load_board
 from irr_common.cli import run_main
-from irr_common.envelope import Envelope, read_envelope
+from irr_common.envelope import Envelope, InputRef, read_envelope
 from irr_common.evidence_draw import MARK
 from irr_common.evidence_model import HINT, NOTHING, SCHEMA, EvidenceResult, Panel, Rect
-from irr_common.forensics_model import COPY_MOVE_BOX_MARGIN_PX, ForensicsResult
-from irr_common.match_model import MatchResult
+from irr_common.forensics_model import (
+    COPY_MOVE_BOX_MARGIN_PX,
+    CopyMoveSummary,
+    ForensicPicture,
+    ForensicsResult,
+    MethodResult,
+)
+from irr_common.match_model import NEAR_DUP_CLASSES, MatchResult
 from irr_common.report_inputs import VERDICT_FILE, StaleVerdictError, current_verdict
 from irr_common.rundir import RunDir
 from PIL import Image
 
-from tests.conftest import REPO_ROOT, record_fetched_text, record_test_file
+from tests.conftest import REPO_ROOT, need_tool, record_fetched_text, record_test_file
 from tests.context_fixtures import KYIV_NIGHT, KYIV_PLACE, make_crop
 from tests.context_fixtures import make_run as make_sun_run
 from tests.fixtures import forensics_fixtures as ff
@@ -232,6 +241,8 @@ def test_an_edited_row_draws_its_mask_in_red_inside_the_recorded_box(
         max(0, local.y - 4) : local.y + local.h + 4, max(0, local.x - 4) : local.x + local.w + 4
     ] = False
     assert np.abs(drawn[clear] - under[clear]).mean() < 8
+    assert row.local_difference.mask in edit.records
+    assert row.local_difference.mask.path in {i.path for i in doc.inputs}
     assert any("differs here" in label for label in edit.labels)
     assert any("not which one was changed" in label for label in edit.labels)
 
@@ -296,10 +307,115 @@ def test_forensic_items_draw_maps_and_grown_copy_move_boxes(
     assert (column[:, 0] - column[:, 1]).mean() > 80
 
 
+def forensic_entry(method: str, params: dict[str, Any], summary: Any, map_size: int) -> Any:
+    """A cited forensic method as `evidence.py` holds it, on a 4000x3000 picture."""
+    regions: list[dict[str, Any]] = []
+    if isinstance(summary, CopyMoveSummary):
+        box = {"x": 1000, "y": 800, "width": 200, "height": 150}
+        for direction, x in (("source", 1000), ("target", 2000)):
+            regions.append({**box, "x": x, "rank": 1, "score": 40.0, "area_fraction": 0.0025,
+                            "direction": direction})  # fmt: skip
+    result = MethodResult.model_validate(
+        {"status": "ok", "reason": None, "params": params, "summary": summary,
+         "regions": regions, "map": {"path": f"forensics/maps/m-{method}.png", "sha256": "0" * 64}}
+    )  # fmt: skip
+    picture = ForensicPicture.model_validate(
+        {"path": "input/big.jpg", "sha256": "1" * 64, "keyframe": None, "width": 4000,
+         "height": 3000, "coordinates": "stored", "methods": {method: result.model_dump()}}
+    )  # fmt: skip
+    ref = InputRef(path="forensics/f.json", sha256="2" * 64)
+    assert result.map is not None
+    return evidence.Forensic(["E1"], ref, picture, method, result, result.map), map_size
+
+
+def test_a_map_of_a_reduced_picture_covers_its_blocks_at_full_size() -> None:
+    """`noise` on a picture over 40 Mpx runs on an area-reduced copy (`summary.scale` < 1): its
+    map has one pixel per 32 px block of the reduced copy, so it covers `blocks x 32 / scale`
+    full-size pixels, not `blocks x 32`. Placed by the full-size picture, a person sees each
+    region's block where the region is."""
+    summary = {"scale": 0.5, "sigma_median": 1.0, "log_mad": 0.1, "defined_fraction": 1.0,
+               "flagged_fraction": 0.0}  # fmt: skip
+    entry, _ = forensic_entry("noise", {"block": 32}, summary, 0)
+    # 2000x1500 reduced copy: 62x46 whole blocks, 1984x1472 reduced px = 3968x2944 full-size
+    assert evidence.map_extent(entry, 4000, 3000, (62, 46)) == (3968, 2944)
+    full = {**summary, "scale": 1.0}
+    entry, _ = forensic_entry("noise", {"block": 32}, full, 0)
+    assert evidence.map_extent(entry, 4000, 3000, (125, 93)) == (4000, 2976)
+    entry, _ = forensic_entry("ela", {"block": 16}, {"scale": 1.0, "block_median": 1.0,
+                              "block_mad": 1.0, "flagged_fraction": 0.0}, 0)  # fmt: skip
+    assert evidence.map_extent(entry, 4000, 3000, (250, 187)) == (4000, 2992)
+
+
+def test_a_copy_move_margin_on_a_reduced_picture_is_in_full_size_pixels() -> None:
+    """`copy_move` analyses a picture over 2048 px on a reduced copy: the margin (analysed
+    pixels) grows by 1 / scale in the full-size pixels the boxes are given in, and the map (a
+    mask at analysed scale) covers the whole picture."""
+    summary = {"pairs": [{"rank": 1, "source": {"x": 1000, "y": 800, "width": 200, "height": 150},
+                          "target": {"x": 2000, "y": 800, "width": 200, "height": 150},
+                          "inliers": 40, "scale": 1.0, "rotation_deg": 0.0,
+                          "translation": [1000.0, 0.0], "correlation": 0.95, "verified": True}],
+               "keypoints": 8000, "matches": 300, "scale": 0.512}  # fmt: skip
+    entry, _ = forensic_entry("copy_move", {}, CopyMoveSummary.model_validate(summary), 0)
+    margin = math.ceil(COPY_MOVE_BOX_MARGIN_PX / 0.512)  # 24 full-size px
+    source = evidence.region_box(entry, entry.result.regions[0], 4000, 3000)
+    assert source == Rect(x=1000 - margin, y=800 - margin, w=200 + 2 * margin, h=150 + 2 * margin)
+    edge = entry.result.regions[1].model_copy(update={"x": 3790, "y": 2900})
+    clamped = evidence.region_box(entry, edge, 4000, 3000)
+    assert (clamped.x + clamped.w, clamped.y + clamped.h) == (4000, 3000)  # within the picture
+    assert evidence.map_extent(entry, 4000, 3000, (2048, 1536)) == (4000, 3000)
+
+
 def test_the_margin_is_exported_from_the_forensics_module() -> None:
     from irr_common import forensics as fx
 
     assert fx.COPY_MOVE_BOX_MARGIN_PX == COPY_MOVE_BOX_MARGIN_PX == 12
+
+
+# --- a video subject: the keyframe its match row compares ------------------------------------
+
+
+@pytest.mark.slow
+def test_a_video_subject_is_drawn_as_the_keyframe_its_row_compares(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """For a video the subject picture is the keyframe the match row names (`keyframe`), read
+    from the keyframes record among the match record's inputs and hashed against it."""
+    ffmpeg = need_tool("ffmpeg")
+    if media.video is None:
+        pytest.fail("the video fixture is missing although ffmpeg is installed")
+    frame = tmp_path / "frame.png"
+    argv = [ffmpeg, "-v", "error", "-i", str(media.video), "-frames:v", "1", str(frame)]
+    # the test's own ffmpeg (shutil.which) on the fixture video: no untrusted input
+    subprocess.run(argv, check=True, capture_output=True, timeout=60)  # noqa: S603
+    copy_jpg = tmp_path / "frame.jpg"
+    with Image.open(frame) as image:
+        image.convert("RGB").save(copy_jpg, "JPEG", quality=85)
+    video_media = dataclasses.replace(media, camera=media.video)
+    copies = [Copy("https://old-news.com/2015/clip", "https://img.old-news.com/still.jpg",
+                   copy_jpg, archived="20150301120000")]  # fmt: skip
+    run, record = pipeline(tmp_path, capsys, video_media, copies, [("time", TIME)])
+    timeline = json.loads((run.path / record).read_text("utf-8"))["result"]["candidates"]
+    i, row = next((n, c) for n, c in enumerate(timeline) if c["class"] in NEAR_DUP_CLASSES)
+    assert row["keyframe"] is not None
+    add(run, capsys, target="C1", direction="contradicts", kind="computed", strength="20",
+        family="firstseen", file=record, pointer=f"/result/candidates/{i}")  # fmt: skip
+    verdict(run, capsys)
+    doc, _ = draw(run, capsys)
+    copy = panel(doc, "copy")
+    subject = copy.pictures[0]
+    sha8 = load_board(run).subject.files[0].sha256[:8]
+    keyframes = json.loads(
+        (run.path / "intake" / "keyframes" / sha8 / "keyframes.json").read_text("utf-8")
+    )["result"]["frames"]
+    expected = keyframes[row["keyframe"]]
+    assert (subject.role, subject.path, subject.sha256) == (
+        "subject", expected["path"], expected["sha256"]
+    )  # fmt: skip
+    assert f"subject: {expected['path']} keyframe {row['keyframe']}" in copy.labels
+    drawn = area(canvas(run), subject.canvas)
+    assert np.abs(drawn - scaled(run.path / subject.path, subject.canvas)).mean() < 8
+    inputs = {i.path for i in doc.inputs}
+    assert {expected["path"], f"intake/keyframes/{sha8}/keyframes.json"} <= inputs
 
 
 # --- AC4: crops cited by an observed item or a sun record -------------------------------------
