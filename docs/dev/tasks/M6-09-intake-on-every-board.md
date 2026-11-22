@@ -1,6 +1,6 @@
 # M6-09: Every board's subject files measured by intake
 
-- Status: in-progress
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` section 8.1: the PR waits for the maintainer)
 - Depends on: M6-06
 - Read first: `docs/decisions/0028-rule-decisions-carried-into-m6.md` (Q3 (b) 1);
@@ -94,6 +94,15 @@ Requiring `aigen.py` or `forensics.py` records (they stay optional).
   it. A skill update under a run (a new table) therefore asks for a new `intake.py` run.
 
 ## Outcome
+
+`board_timeline.run_timeline_tags` drops the M6-06 condition: a subject file that no latest
+intake output measures is a predicate error in every run (`UNVERIFIED` until `intake.py` has run).
+Deviation (evidence-auditor): "measures" now means a record the intake predicate reads
+(`gates.intake.read_files`, sharing `_reads` with `intake_tags`). Test fixtures (including the
+shared `context_fixtures.make_run` and `gate_records.make_run`) write a plain intake record;
+`board_demo.py` writes one per scenario and the walkthrough blocks are regenerated. EVIDENCE-RULES
+8.1 and I22, TESTING, ARCHITECTURE and ADR-0028's header say it; new tests in
+`test_board_uncited_timelines.py` and `tests/adversarial/test_board_m6_09_attacks.py`.
 
 ## Follow-ups
 
