@@ -83,7 +83,29 @@ Requiring `aigen.py` or `forensics.py` records (they stay optional).
   with no JPEG markers, as the stand-in subject's bytes are) and prints one line for it instead
   of the full result. Every scenario's outcome is unchanged; each walkthrough block gains that
   one line, and the "How to read the output" list says why.
+- **What "measures" means (evidence-auditor finding, fixed).** At first a file counted as measured
+  when any latest intake output that validates listed its path and sha256. The audit showed six
+  ways to reach `AUTHENTIC` through `ORIGIN_TRACED` with a record the intake predicate ignores
+  (its `inputs` do not list the file, or it was made with another trust list, AI-rules table or
+  source-type table, or before M4-08): the record lifted the error, yet its AI declaration showed
+  no `META_AI`. Now `gates.intake.read_files` applies the predicate's own conditions (one helper,
+  `_reads`, shared with `intake_tags`), and `_measured` counts only the files it returns; the
+  error's reason names the conditions. This only lowers verdicts; EVIDENCE-RULES 8.1 and I22 say
+  it. A skill update under a run (a new table) therefore asks for a new `intake.py` run.
 
 ## Outcome
 
 ## Follow-ups
+
+- **For the maintainer (stated gap, strict xfail
+  `test_an_intake_record_that_read_nothing_measures_the_subject` in
+  `tests/adversarial/test_board_m6_09_attacks.py`):** a record the predicate reads counts as
+  measuring whatever intake could read of the file, so a record with no metadata extractor
+  (`extractor: none`) and a C2PA store the SDK could not parse (`read_error`, `Invalid`) lifts
+  the error and `ORIGIN_TRACED` alone gives `AUTHENTIC`. Options: (a) keep (intake ran and
+  recorded what it could; a broken store is not evidence of AI); (b) such a file is not measured
+  (blocks `AUTHENTIC` for files with a damaged manifest or without exiftool and an image Pillow
+  opens). Recommendation: (b) for `extractor: none` (no reading of the metadata at all), (a) for
+  a C2PA `read_error` alone, decided with M6-05's real runs.
+- `SKILL.md` (M6-01) says that `intake.py` runs first and that the verdict stays `UNVERIFIED`
+  until it has, also after a skill update under a run (reviewer, non-blocking).

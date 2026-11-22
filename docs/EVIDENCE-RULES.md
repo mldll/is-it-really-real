@@ -717,12 +717,18 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    that no latest intake output records is a predicate error too ("no latest irr.intake/1
    output of the run measures this subject file"), also in a run that holds no intake output at
    all, so the verdict is `UNVERIFIED` until `intake.py` has run (no verdict, `AUTHENTIC` through
-   `ORIGIN_TRACED` included, rests on a subject whose metadata and C2PA store nobody read);
-   measuring only one file of a two-file subject, or re-running intake for one file onto the
-   record of both, never hides the other; and `RunDir.write_output` refuses an output that
-   replaces a recorded output of its own schema while dropping a subject file its inputs listed
-   (SCRIPT-CONTRACT section 9), so a narrower `intake.py` or `aigen.py` run cannot supersede the
-   record of another file. These tags add no evidence, satisfy no gate and only lower a
+   `ORIGIN_TRACED` included, rests on a subject whose metadata and C2PA store nobody read). A
+   record measures a file only when the intake predicate reads it: the file among the
+   envelope's `inputs`, measured with the installed trust list, AI rules and source-type table
+   (section 7); a record the predicate ignores shows no tags, so it stands in for nothing (a
+   skill update under a run therefore asks for a new `intake.py` run). Measuring only one file
+   of a two-file subject, or re-running intake for one file onto the record of both, never hides
+   the other; and `RunDir.write_output` refuses an output that replaces a recorded output of its
+   own schema while dropping a subject file its inputs listed (SCRIPT-CONTRACT section 9), so a
+   narrower `intake.py` or `aigen.py` run cannot supersede the record of another file. Stated
+   gap: a record the predicate reads counts whatever intake could read of the file (no metadata
+   extractor, or a C2PA store the SDK could not parse; strict xfail
+   `test_an_intake_record_that_read_nothing_measures_the_subject`). These tags add no evidence, satisfy no gate and only lower a
    verdict. Like B-099 and B-100 this is a board rule over the run's ledger, outside the
    predicates (I9): `check` computes it (`uncited_conflict_tags` and `timeline_errors` in
    `check --json`) and `verdict` applies it.
@@ -1023,8 +1029,9 @@ since every such board is reachable through the CLI by not adding the item or me
   that the latest intake or watermark output of the run shows for any subject file, cited or
   not, gives `CONFLICT` against a cited capture-side tag; `AUTHENTIC` is never produced while
   any subject file shows `C2PA_AI_EDIT`; such an output whose tags are unknown gives
-  `UNVERIFIED`, and so does a subject file that no latest intake output of the run measures,
-  also when the run holds no intake output at all (M6-09).
+  `UNVERIFIED`, and so does a subject file that no latest intake output of the run measures (a
+  record the intake predicate does not read measures nothing), also when the run holds no
+  intake output at all (M6-09).
 - **I23** (M6-06, ADR-0028 Q6, Q7, Q8, Q11) An `edited` row of unknown order shows
   `NEAR_LIMIT_HOLD`; a `read` quote of a fetch with an unrecorded URL, or one that shares 4 words
   with a query parameter name, is never accepted; a weather or sun item whose record names

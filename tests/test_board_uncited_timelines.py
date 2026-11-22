@@ -871,8 +871,9 @@ def traced_origin(run: RunDir) -> None:
 def unmeasured_note(name: str) -> str:
     return (
         f"predicate error: input/{name} (a subject file no latest irr.intake/1 output "
-        "measures): no latest irr.intake/1 output of the run measures this subject file: what "
-        "its metadata and C2PA store show is unknown; run intake.py; its conflict tags are "
+        "measures): no latest irr.intake/1 output of the run measures this subject file (one "
+        "that lists it among its inputs, made with the installed trust list and rule tables): "
+        "what its metadata and C2PA store show is unknown; run intake.py; its conflict tags are "
         "unknown, so the verdict is UNVERIFIED until the error is fixed"
     )
 

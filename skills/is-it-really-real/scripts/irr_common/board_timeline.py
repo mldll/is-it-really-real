@@ -25,7 +25,9 @@ every `/result/pictures/<i>/watermarks/<j>` (`WATERMARK_AI`): an AI declaration 
 of any subject file conflicts with a capture of another, and citing a fallback reading of a
 file never hides what an exiftool reading of it shows. Every subject file must be in a latest
 intake output that validates (ADR-0028 Q3 (b) 1; since M6-09 also in a run that holds no intake
-output at all): one that is not is a `TimelineError` named by the file.
+output at all): one that is not is a `TimelineError` named by the file. A record counts only
+when the intake predicate reads it (the file among the envelope's inputs, measured with the
+installed trust list and rule tables): one it ignores shows no tags, so it measures nothing.
 
 This is a board rule over the run's ledger, outside the predicates (which see only the cited
 file, I9). It adds no evidence, satisfies no gate and only lowers a verdict.
@@ -41,6 +43,7 @@ from irr_common.board_rules import UNCITED_CONFLICT_TAGS, TimelineError, Uncited
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
 from irr_common.firstseen_model import FirstseenResult
+from irr_common.gates.intake import read_files
 from irr_common.intake_model import IntakeResult
 from irr_common.outputs import LEDGER_PATH, OutputRecord, read_ledger, recorded_bytes
 from irr_common.rundir import RunDir
@@ -119,7 +122,9 @@ def run_timeline_tags(
                     file=ref.path,
                     output_schema=INTAKE_SCHEMA,
                     reason="no latest irr.intake/1 output of the run measures this subject "
-                    "file: what its metadata and C2PA store show is unknown; run intake.py",
+                    "file (one that lists it among its inputs, made with the installed trust "
+                    "list and rule tables): what its metadata and C2PA store show is unknown; "
+                    "run intake.py",
                 )
             )
     ordered = sorted(tags, key=lambda t: (t.file, _pointer_key(t.pointer), t.tag))
@@ -127,8 +132,10 @@ def run_timeline_tags(
 
 
 def _measured(run: RunDir, latest: Mapping[str, OutputRecord]) -> set[tuple[str, str]]:
-    """The (path, sha256) of every file a latest intake output of the run records (one that
-    reads as recorded and validates; the others are errors already)."""
+    """The (path, sha256) of every file a latest intake output of the run measures: one that
+    reads as recorded and validates (the others are errors already), and whose record of the
+    file the intake predicate reads (`gates.intake.read_files`: the file among the envelope's
+    inputs, measured with the installed tables; M6-09 audit)."""
     found: set[tuple[str, str]] = set()
     for record in latest.values():
         if record.schema_ != INTAKE_SCHEMA:
@@ -137,10 +144,12 @@ def _measured(run: RunDir, latest: Mapping[str, OutputRecord]) -> set[tuple[str,
         if data is None:
             continue
         try:
-            result = IntakeResult.model_validate(parse_any_envelope(data, record.path)["result"])
+            document = parse_any_envelope(data, record.path)
+            result = IntakeResult.model_validate(document["result"])
+            inputs = list(document["inputs"])
+            found.update(read_files(inputs, result.files, result.tools))
         except (BadInputError, ValidationError, KeyError, TypeError):
             continue
-        found.update((f.path, f.sha256) for f in result.files)
     return found
 
 
