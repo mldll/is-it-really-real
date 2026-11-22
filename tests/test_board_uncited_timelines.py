@@ -877,8 +877,14 @@ def unmeasured_note(name: str) -> str:
     )
 
 
-def test_origin_traced_gives_authentic_when_the_subject_is_measured(run: RunDir) -> None:
+@pytest.mark.parametrize(
+    "names", [("subject.jpg",), ("subject.jpg", "original.jpg")], ids=["one-file", "two-files"]
+)
+def test_origin_traced_gives_authentic_when_the_subject_is_measured(
+    tmp_path: Path, names: tuple[str, ...]
+) -> None:
     """M6-09 AC1 (control): the same board as below, with a plain intake record."""
+    run = make_run(tmp_path, names)
     traced_origin(run)
     found = report(run)
     assert found.verdict == "AUTHENTIC"

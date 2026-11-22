@@ -235,29 +235,29 @@ class Demo:
         by intake, or the verdict is `UNVERIFIED` (EVIDENCE-RULES 8.1, ADR-0028 Q3 (b) 1). The
         production intake predicate reads it as showing no tags."""
         subject = self.run.path / "input" / SUBJECT_NAME
-        no_store = {
+        no_store: dict[str, Any] = {
             "present": False, "embedded": None, "remote_url": None, "validation_state": None,
             "failure_codes": [], "read_error": None, "active": None, "ingredients": [],
             "source_types": [], "dropped": 0, "sdk_version": "0.91.0",
             "trust_list_sha256": intake_gate.installed_trust_sha256(), "truncated": False,
         }  # fmt: skip
-        metadata = {
+        metadata: dict[str, Any] = {
             "extractor": "exiftool", "exiftool_version": "12.76", "capture": {},
             "xmp_digital_source_types": [], "ai_declarations": [], "tags": {},
             "truncated": False, "dropped": 0, "notes": [],
         }  # fmt: skip
-        jpeg = {  # the stand-in subject's bytes hold no JPEG markers
+        jpeg: dict[str, Any] = {  # the stand-in subject's bytes hold no JPEG markers
             "is_jpeg": False, "segments": [], "sof": None, "width": None, "height": None,
             "subsampling": None, "quant_tables": [], "estimated_quality": None,
             "restart_interval": None, "trailing_bytes": 0, "hints": [], "parse_error": None,
         }  # fmt: skip
-        measured = {
+        measured: dict[str, Any] = {
             "path": f"input/{SUBJECT_NAME}", "sha256": sha256_file(subject),
             "bytes": subject.stat().st_size, "media_type": "image/jpeg", "image": None,
             "thumbnail": None, "metadata": metadata, "c2pa": no_store, "jpeg": jpeg,
             "keyframes": None, "keyframe_count": None, "notes": [],
         }  # fmt: skip
-        tools = {
+        tools: dict[str, Any] = {
             "exiftool": "12.76", "ffmpeg": None, "c2pa_sdk": "0.91.0",
             "trust_list_sha256": intake_gate.installed_trust_sha256(),
             "ai_rules_sha256": intake_gate.installed_ai_rules_sha256(),

@@ -722,9 +722,10 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    record of both, never hides the other; and `RunDir.write_output` refuses an output that
    replaces a recorded output of its own schema while dropping a subject file its inputs listed
    (SCRIPT-CONTRACT section 9), so a narrower `intake.py` or `aigen.py` run cannot supersede the
-   record of another file. These tags add no evidence, satisfy no gate and only lower a verdict. Like B-099 and B-100
-   this is a board rule over the run's ledger, outside the predicates (I9): `check` computes it
-   (`uncited_conflict_tags` and `timeline_errors` in `check --json`) and `verdict` applies it.
+   record of another file. These tags add no evidence, satisfy no gate and only lower a
+   verdict. Like B-099 and B-100 this is a board rule over the run's ledger, outside the
+   predicates (I9): `check` computes it (`uncited_conflict_tags` and `timeline_errors` in
+   `check --json`) and `verdict` applies it.
    Cost, stated: a stale or partial timeline still in the run can lower a verdict; the remedy
    is a new run.
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
@@ -1017,13 +1018,13 @@ since every such board is reachable through the CLI by not adding the item or me
   `irr.forensics/1` record names the plugin or method of the `ok` result it points at, and one
   citing a forensic map names the map's method; only an item citing an `irr.weather/1` record
   names the family `weather`.
-- **I22** (M6-06, M6-09, ADR-0028 Q2, Q3) A `C2PA_CAPTURE` from an intake record read without exiftool
-  never satisfies a gate; a conflict-side tag (`C2PA_AI`, `META_AI`, `WATERMARK_AI`) that the
-  latest intake or watermark output of the run shows for any subject file, cited or not, gives
-  `CONFLICT` against a cited capture-side tag; `AUTHENTIC` is never produced while any subject
-  file shows `C2PA_AI_EDIT`; such an output whose tags are unknown gives `UNVERIFIED`, and so
-  does a subject file that no latest intake output of the run measures, also when the run holds
-  no intake output at all (M6-09).
+- **I22** (M6-06, M6-09, ADR-0028 Q2, Q3) A `C2PA_CAPTURE` from an intake record read without
+  exiftool never satisfies a gate; a conflict-side tag (`C2PA_AI`, `META_AI`, `WATERMARK_AI`)
+  that the latest intake or watermark output of the run shows for any subject file, cited or
+  not, gives `CONFLICT` against a cited capture-side tag; `AUTHENTIC` is never produced while
+  any subject file shows `C2PA_AI_EDIT`; such an output whose tags are unknown gives
+  `UNVERIFIED`, and so does a subject file that no latest intake output of the run measures,
+  also when the run holds no intake output at all (M6-09).
 - **I23** (M6-06, ADR-0028 Q6, Q7, Q8, Q11) An `edited` row of unknown order shows
   `NEAR_LIMIT_HOLD`; a `read` quote of a fetch with an unrecorded URL, or one that shares 4 words
   with a query parameter name, is never accepted; a weather or sun item whose record names

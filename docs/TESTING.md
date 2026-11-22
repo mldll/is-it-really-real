@@ -192,6 +192,13 @@ warning, so tests of real predicates fail fast; this covers the production `irr.
 predicate since M2-07 (`tests/test_gates_intake.py`, which writes intake records through
 `write_test_output(..., schema="irr.intake/1")` and makes a test CA trusted by monkeypatching
 `irr_common.c2pa_trust.load_trust_anchors`, the one anchor loader). M3-06 and M5-04 add theirs.
+Every subject file of a board must be measured by a latest intake output, or the verdict is
+`UNVERIFIED` (EVIDENCE-RULES 8.1, M6-09). A test board meant to reach a verdict therefore gets a
+plain intake record of its subject (`tests.test_gates_intake.write_plain_intake`: no C2PA store,
+no AI metadata, no tags); the shared run builders `tests/context_fixtures.make_run` and
+`tests/gate_records.make_run` write one. A module that writes its own test output at
+`intake/intake.json` puts the plain record at another path (`intake/plain.json`), since
+`RunDir.write_output` refuses to replace a recorded output of another schema.
 
 ## Markers
 
