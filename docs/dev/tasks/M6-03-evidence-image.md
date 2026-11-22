@@ -1,6 +1,6 @@
 # M6-03: `evidence.py` evidence image
 
-- Status: in progress
+- Status: done
 - Tags: none
 - Depends on: M6-00, M6-07
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` section 4;
@@ -137,4 +137,19 @@ the report (M6-02).
 
 ## Outcome
 
+`evidence.py` draws `report/evidence.jpg` and records `report/evidence.json` (`irr.evidence/1`,
+`irr_common/evidence_model.py`; drawing in `irr_common/evidence_draw.py`) from a current verdict
+only (`irr_common/report_inputs.py`, shared with M6-02; `verdict_inputs` moved there from
+`board.py`). Five fixed panels from cited files, labels from file fields and fixed words only.
+`irr.evidence/` joined `BOARD_SCHEMA_PREFIXES` and EVIDENCE-RULES section 4's list. Deviation:
+`COPY_MOVE_BOX_MARGIN_PX` is 12 px, not "about 9" (Decisions). Tests: `tests/test_evidence_image.py`.
+
 ## Follow-ups
+
+- The `reviewer` and `evidence-auditor` subagents could not run in this session (usage limit);
+  the change touches `BOARD_SCHEMA_PREFIXES` and EVIDENCE-RULES section 4. Run both on the
+  merged code (or in M6-02, which reuses `report_inputs.current_verdict`).
+- A video subject is drawn from the keyframe its match row names; no test covers a video board
+  (the keyframes path of `subject_ref`).
+- The forensic map of a `noise` reading on a reduced picture is placed by `blocks x block /
+  scale`; only the full-size case is tested.

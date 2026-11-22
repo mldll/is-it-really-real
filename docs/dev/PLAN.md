@@ -101,7 +101,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 - [x] M6-07 `crop.py` (crops and zooms of pictures in the run)
 - [x] M6-08 The skill's settings file and the report mode
 - [x] M6-09 Every board's subject files measured by intake (ADR-0028 Q3 (b) 1, without the M6-06 condition)
-- [ ] M6-03 `evidence.py` evidence image
+- [x] M6-03 `evidence.py` evidence image
 - [ ] M6-02 `report.py` (report.md, report.json from the board)
 - [ ] M6-01 `SKILL.md` media procedure and references
 - [ ] M6-04 Dogfooding setup and three recorded end-to-end runs

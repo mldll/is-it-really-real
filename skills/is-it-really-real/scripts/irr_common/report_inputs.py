@@ -79,8 +79,11 @@ def verdict_inputs(board: Board, board_sha: str) -> list[InputRef]:
 
 
 def _stored(run: RunDir) -> tuple[Envelope[VerdictReport], InputRef]:
-    path = run.path / VERDICT_FILE
-    if path.is_symlink() or not path.is_file():
+    lexical = run.path / VERDICT_FILE
+    if lexical.parent.is_symlink() or lexical.is_symlink():
+        raise StaleVerdictError("is reached through a link")
+    path = run.resolve_inside(VERDICT_FILE)  # exit 4 for a path that leads out of the run
+    if not path.is_file():
         raise StaleVerdictError("is missing")
     try:
         data = path.read_bytes()

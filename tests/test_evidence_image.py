@@ -8,6 +8,7 @@ platforms (AC7).
 """
 
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ from irr_common.evidence_draw import MARK
 from irr_common.evidence_model import HINT, NOTHING, SCHEMA, EvidenceResult, Panel, Rect
 from irr_common.forensics_model import COPY_MOVE_BOX_MARGIN_PX, ForensicsResult
 from irr_common.match_model import MatchResult
-from irr_common.report_inputs import VERDICT_FILE
+from irr_common.report_inputs import VERDICT_FILE, StaleVerdictError, current_verdict
 from irr_common.rundir import RunDir
 from PIL import Image
 
@@ -282,7 +283,8 @@ def test_forensic_items_draw_maps_and_grown_copy_move_boxes(
         y1 = min(height, region.y + region.height + m)
         assert mark.source == Rect(x=x0, y=y0, w=x1 - x0, h=y1 - y0)
     grown = [m.source for m in pairs]
-    assert grown[0] is not None and grown[1] is not None
+    assert grown[0] is not None
+    assert grown[1] is not None
     assert contains(grown[0], ff.CM_SOURCE)  # B-168: the grown box covers the block
     assert contains(grown[1], ff.CM_TARGET)
     drawn = canvas(forensic_run)
@@ -399,6 +401,23 @@ def test_a_stale_verdict_is_exit_1_and_writes_nothing(
     assert code == 1
     assert "run board.py verdict first" in err
     assert snapshot(crop_run) == before
+
+
+def test_a_verdict_reached_through_a_link_is_exit_1(
+    crop_run: RunDir, capsys: Any, tmp_path: Path
+) -> None:
+    outside = tmp_path / "elsewhere"
+    shutil.move(crop_run.path / "report", outside)
+    try:
+        (crop_run.path / "report").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    code, _, err = cli(evidence.main, ["--run", str(crop_run.path)], capsys)
+    assert code == 4  # the default --out would lead out of the run: refused first
+    assert "outside the run" in err
+    assert not (outside / "evidence.json").exists()
+    with pytest.raises(StaleVerdictError, match="through a link"):
+        current_verdict(crop_run)
 
 
 def test_a_board_without_drawable_citations_is_exit_1(
