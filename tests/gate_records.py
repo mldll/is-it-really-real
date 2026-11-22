@@ -12,6 +12,7 @@ from irr_common.envelope import InputRef, UntrustedText
 from irr_common.rundir import RunDir
 
 from tests.conftest import write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SUBJECT_BYTES = b"synthetic subject"
@@ -22,7 +23,9 @@ _COUNTER = itertools.count()
 
 def make_run(path: Any) -> RunDir:
     """A run at `path` (its last component the run ID) with claims C1 time (value), C2 time
-    (no value), C3 place, C4 event."""
+    (no value), C3 place, C4 event, its subject measured by a plain intake record (every subject
+    file is measured, ADR-0028 Q3 (b) 1, M6-09)."""
+
     path.mkdir(parents=True)
     run = RunDir.open(path)
     (path / "input").mkdir()
@@ -42,6 +45,7 @@ def make_run(path: Any) -> RunDir:
     ]:
         board, _ = add_claim(board, kind, f"A {kind} claim.", value)  # type: ignore[arg-type]
     save_board(run, board, expected_revision=0)
+    write_plain_intake(run)
     return run
 
 

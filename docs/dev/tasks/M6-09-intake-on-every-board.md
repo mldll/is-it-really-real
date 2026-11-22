@@ -1,6 +1,6 @@
 # M6-09: Every board's subject files measured by intake
 
-- Status: ready
+- Status: in-progress
 - Tags: none (changes `docs/EVIDENCE-RULES.md` section 8.1: the PR waits for the maintainer)
 - Depends on: M6-06
 - Read first: `docs/decisions/0028-rule-decisions-carried-into-m6.md` (Q3 (b) 1);
@@ -56,6 +56,33 @@ No new code names. The predicate-error note for a subject file is the one M6-06 
 Requiring `aigen.py` or `forensics.py` records (they stay optional).
 
 ## Decisions
+
+- **Shared fixtures measure the subject.** Besides the module fixtures the spec names, the shared
+  run builders `tests/context_fixtures.make_run` and `tests/gate_records.make_run` write a plain
+  intake record (`write_plain_intake`), so every test module built on them keeps testing what it
+  tested before (the M5-02 attacks and the sun tests among the spec's list come from there).
+- **An audit beyond the failing tests.** Dropping the condition made 163 tests fail, as
+  measured at M6-06. A temporary hook logged every test that met the new predicate error while
+  passing: about 90 more test functions built boards without intake and asserted a lowered
+  verdict or a refusal, which the new error could satisfy for the wrong reason. Their run
+  fixtures got a plain intake record too (`test_board_citations`, `test_board_detectors`,
+  `test_board_check_attacks`, `test_board_evidence_attacks`, `test_board_invariant_attacks`,
+  `test_board_m3_09_attacks`, `test_board_m4_07_attacks`, `test_board_m4_11_attacks`,
+  `test_board_m5_03_attacks`, `test_board_m5_06_attacks`, `test_board_m5_08_attacks`,
+  `test_gates_aigen_m4_04_attacks`). Left as they are, after reading each: the M6-06 attacks on
+  unmeasured files and `test_malformed_record_makes_the_verdict_unverified` (the error is what
+  they test), the intake copy attack (add-time refusals only), I5, I13 and I14 of
+  `test_board_invariants` (add-time or `check` violations, on unsaved boards), the linked-ledger
+  attack (a refused verdict), `test_verdict_and_rank_do_not_depend_on_the_report_mode` (a board
+  without evidence, compared across modes).
+- **Path of the plain record.** Where a module writes its own test output at
+  `intake/intake.json`, the plain record goes to `intake/plain.json`: `RunDir.write_output`
+  refuses to replace a recorded output of another schema.
+- **The demo's record.** `board_demo.py` builds the record from `IntakeResult` (validated before
+  writing: no C2PA store, exiftool metadata without declarations, a JPEG fingerprint of a file
+  with no JPEG markers, as the stand-in subject's bytes are) and prints one line for it instead
+  of the full result. Every scenario's outcome is unchanged; each walkthrough block gains that
+  one line, and the "How to read the output" list says why.
 
 ## Outcome
 

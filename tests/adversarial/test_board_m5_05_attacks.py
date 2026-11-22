@@ -73,6 +73,7 @@ from tests.test_board_uncited_timelines import (
     uncited_note,
     write_timeline,
 )
+from tests.test_gates_intake import write_plain_intake
 
 C = GateTag
 ROGUE_FAMILIES = ["ELA", "Noise", " ela", "ela ", "error-level", "c2pa", "firstseen", "weather",
@@ -89,7 +90,8 @@ def registry() -> Iterator[None]:
 
 
 def _make_run(tmp_path: Path, kind: str, value: TimeValue | None) -> RunDir:
-    """A run of a synthetic subject with one claim C1 of `kind`."""
+    """A run of a synthetic subject, measured by a plain intake record, with one claim C1 of
+    `kind`."""
     path = tmp_path / RUN_ID
     path.mkdir()
     (path / "input").mkdir()
@@ -101,6 +103,7 @@ def _make_run(tmp_path: Path, kind: str, value: TimeValue | None) -> RunDir:
                   subject=Subject(files=[subject], claimed_context=context))  # fmt: skip
     board, _ = add_claim(board, kind, f"A {kind} claim about the flood.", value)  # type: ignore[arg-type]
     save_board(made, board, expected_revision=0)
+    write_plain_intake(made)  # every subject file is measured (ADR-0028 Q3 (b) 1, M6-09)
     return made
 
 

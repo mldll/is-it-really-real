@@ -12,6 +12,7 @@ from irr_common.cli import ExitCode, run_main
 from irr_common.rundir import RunDir
 
 from tests.conftest import write_page
+from tests.test_gates_intake import write_plain_intake
 
 QUOTE = "the photo was taken on 1 March 2026"
 PAGE_TEXT = f"Local news. Residents said {QUOTE} near the bridge.\n"
@@ -48,6 +49,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     assert code == 0, err
     line = next(x for x in out.splitlines() if x.startswith("run: "))
     run = RunDir.open(Path(line.removeprefix("run: ")))
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     write_page(run, "pages/abc.txt", PAGE_TEXT)
     for argv in (
         ["claim", "add", "--kind", "event", "--text", "A flood in X."],

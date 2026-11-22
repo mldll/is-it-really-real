@@ -34,6 +34,7 @@ from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetched_text, write_test_output
 from tests.gate_records import SUBJECT, evaluate, make_run
+from tests.test_gates_intake import write_plain_intake
 
 POINTER = "/result/pictures/0/watermarks/1"
 SDXL = "101100111110110010010000011110111011000110011110"  # installed payload, 0xb3ec907bb19e
@@ -318,6 +319,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     write_test_output(rd, "aigen/aigen-x.json",
                       record(pic, subject={"path": ref.path, "sha256": ref.sha256}),
                       schema=SCHEMA)  # fmt: skip
+    write_plain_intake(rd, "intake/plain.json")  # every subject file is measured (M6-09)
     return rd
 
 

@@ -20,6 +20,8 @@ import pytest
 from irr_common.cli import run_main
 from irr_common.rundir import RunDir
 
+from tests.test_gates_intake import write_plain_intake
+
 RECORDINGS = Path(__file__).resolve().parent / "fixtures" / "http" / "openmeteo"
 VALENCIA_TIME = {"start": "2024-10-29T00:00Z", "end": "2024-10-29T23:00Z"}
 VALENCIA_PLACE = {"lat": 39.47, "lon": -0.38, "radius_m": 5000.0}
@@ -55,7 +57,9 @@ def make_run(
     place: Any = VALENCIA_PLACE,
     name: str = "20260101T000000Z-0000000a",
 ) -> RunDir:
-    """A run with C1 (time), C2 (place) and C3 (event)."""
+    """A run with C1 (time), C2 (place) and C3 (event), its subject measured by a plain intake
+    record (every subject file is measured, ADR-0028 Q3 (b) 1, M6-09)."""
+
     subject = tmp_path / "src" / "subject.jpg"
     subject.parent.mkdir(exist_ok=True)
     subject.write_bytes(b"fake jpeg bytes")
@@ -70,6 +74,7 @@ def make_run(
     add_claim(run, capsys, "time", "The picture was taken at the stated time.", time)
     add_claim(run, capsys, "place", "The picture was taken at the stated place.", place)
     add_claim(run, capsys, "event", "The picture shows the flood in X.")
+    write_plain_intake(run)
     return run
 
 

@@ -25,6 +25,7 @@ from irr_common.origin import normalize_origin
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetched_text, write_page
+from tests.test_gates_intake import write_plain_intake
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SHA = "a" * 64
@@ -57,6 +58,7 @@ def run(tmp_path: Path) -> RunDir:
         claims=[Claim(id="C1", kind="event", text="A flood in X.")],
     )
     save_board(run, board, expected_revision=0)
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 

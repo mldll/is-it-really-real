@@ -36,6 +36,7 @@ from irr_common.outputs import LEDGER_PATH
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetched_text, replace_test_output, write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 TEST_SCHEMA = "irr.test/1"
 SUBJECT_SCHEMA = "irr.test/2"
@@ -92,6 +93,7 @@ def run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
         capsys,
     )
     assert code == 0, err
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 

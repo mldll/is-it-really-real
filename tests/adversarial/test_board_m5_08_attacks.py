@@ -58,6 +58,7 @@ from irr_common.rundir import RunDir
 from irr_common.visible_text import visible_text
 
 from tests.conftest import record_fetch, record_fetched_text, write_test_output
+from tests.test_gates_intake import write_plain_intake
 
 RUN_ID = "20260304T050607Z-0123abcd"
 SUBJECT_SCHEMA = "irr.test/2"  # declared origin subject, like irr.intake/1
@@ -96,6 +97,7 @@ def run(tmp_path: Path) -> RunDir:
     )
     board, _ = add_claim(board, "event", "A flood in X.", None)
     save_board(run, board, expected_revision=0)
+    write_plain_intake(run, "intake/plain.json")  # every subject file is measured (M6-09)
     return run
 
 

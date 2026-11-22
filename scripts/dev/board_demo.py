@@ -10,7 +10,9 @@ Gate tags need predicates, and the production predicates arrive with their outpu
 M2 and M3. This demo registers stand-ins for the test schemas `irr.test/1` and `irr.test/2` (the
 latter stands in for `irr.intake/1`, declared origin `subject`) (`register_demo_gates`)
 that follow the conditions of docs/EVIDENCE-RULES.md section 7 in simplified form: they show
-how the board uses tags, not how the real predicates will read real files.
+how the board uses tags, not how the real predicates will read real files. Each scenario also
+records a plain `irr.intake/1` output of the subject (`Demo.plain_intake`), since a board whose
+subject files no intake output measures is `UNVERIFIED` (EVIDENCE-RULES 8.1, M6-09).
 
 Output is deterministic: fixed run IDs (`20260301T120000Z-0000000<n>`), fixed file contents,
 and the temporary directory printed as `<run>`. Nothing touches the network.
@@ -47,7 +49,9 @@ from irr_common.board_gates import (  # noqa: E402
 from irr_common.board_model import TimeValue  # noqa: E402
 from irr_common.cli import ExitCode, run_main  # noqa: E402
 from irr_common.envelope import Envelope, InputRef  # noqa: E402
+from irr_common.gates import intake as intake_gate  # noqa: E402
 from irr_common.hashing import sha256_file  # noqa: E402
+from irr_common.intake_model import IntakeResult  # noqa: E402
 from irr_common.rundir import RunDir  # noqa: E402
 
 DEMO_SCHEMA = "irr.test/1"
@@ -56,6 +60,8 @@ DEMO_SCHEMA = "irr.test/1"
 DEMO_INTAKE_SCHEMA = "irr.test/2"
 DEMO_TOOL = "board_demo"
 FETCH_SCHEMA = "irr.fetch/1"  # stand-in fetch outputs: what fetch.py records (ADR-0015)
+INTAKE_SCHEMA = "irr.intake/1"  # the plain intake record every scenario writes (M6-09)
+INTAKE_PATH = "intake/intake.json"
 CREATED_AT = datetime(2026, 3, 2, 8, 0, tzinfo=UTC)
 SUBJECT_NAME = "photo.jpg"
 SUBJECT_BYTES = b"demo subject: stands in for the shared JPEG"
@@ -223,6 +229,57 @@ class Demo:
         self.lines.append(f"#   fetched from {url}{via}, listed by {out} ({FETCH_SCHEMA})")
         return out
 
+    def plain_intake(self) -> None:
+        """Record an `irr.intake/1` output measuring the subject, as `intake.py` would for a
+        file with no C2PA store and no AI metadata: every subject file of a board is measured
+        by intake, or the verdict is `UNVERIFIED` (EVIDENCE-RULES 8.1, ADR-0028 Q3 (b) 1). The
+        production intake predicate reads it as showing no tags."""
+        subject = self.run.path / "input" / SUBJECT_NAME
+        no_store = {
+            "present": False, "embedded": None, "remote_url": None, "validation_state": None,
+            "failure_codes": [], "read_error": None, "active": None, "ingredients": [],
+            "source_types": [], "dropped": 0, "sdk_version": "0.91.0",
+            "trust_list_sha256": intake_gate.installed_trust_sha256(), "truncated": False,
+        }  # fmt: skip
+        metadata = {
+            "extractor": "exiftool", "exiftool_version": "12.76", "capture": {},
+            "xmp_digital_source_types": [], "ai_declarations": [], "tags": {},
+            "truncated": False, "dropped": 0, "notes": [],
+        }  # fmt: skip
+        jpeg = {  # the stand-in subject's bytes hold no JPEG markers
+            "is_jpeg": False, "segments": [], "sof": None, "width": None, "height": None,
+            "subsampling": None, "quant_tables": [], "estimated_quality": None,
+            "restart_interval": None, "trailing_bytes": 0, "hints": [], "parse_error": None,
+        }  # fmt: skip
+        measured = {
+            "path": f"input/{SUBJECT_NAME}", "sha256": sha256_file(subject),
+            "bytes": subject.stat().st_size, "media_type": "image/jpeg", "image": None,
+            "thumbnail": None, "metadata": metadata, "c2pa": no_store, "jpeg": jpeg,
+            "keyframes": None, "keyframe_count": None, "notes": [],
+        }  # fmt: skip
+        tools = {
+            "exiftool": "12.76", "ffmpeg": None, "c2pa_sdk": "0.91.0",
+            "trust_list_sha256": intake_gate.installed_trust_sha256(),
+            "ai_rules_sha256": intake_gate.installed_ai_rules_sha256(),
+            "source_types_sha256": intake_gate.installed_source_types_sha256(),
+        }  # fmt: skip
+        result = IntakeResult.model_validate({"files": [measured], "tools": tools})
+        doc = Envelope[IntakeResult](
+            schema_=INTAKE_SCHEMA,
+            tool=DEMO_TOOL,
+            tool_version="0.0.0",
+            created_at=CREATED_AT,
+            run_id=self.run.run_id,
+            inputs=[InputRef(path=f"input/{SUBJECT_NAME}", sha256=sha256_file(subject))],
+            params={},
+            result=result,
+        )
+        self.run.write_output(INTAKE_PATH, doc)
+        self.lines.append(
+            f"# file {INTAKE_PATH} ({INTAKE_SCHEMA}): the subject measured, no C2PA store, "
+            "no AI metadata"
+        )
+
     def output_file(self, rel: str, result: dict[str, Any], schema: str = DEMO_SCHEMA) -> None:
         """Write an envelope of `schema` for this run whose input is the subject, recorded in
         the output ledger like a script's output (`RunDir.write_output`, ADR-0011)."""
@@ -275,7 +332,8 @@ def call_board(argv: list[str]) -> tuple[int, str]:
 
 
 def start(root: Path, number: int) -> Demo:
-    """Create the subject and run `board.py init` with a fixed run ID."""
+    """Create the subject, run `board.py init` with a fixed run ID and record the subject's
+    plain intake record."""
     subject = root / "src" / SUBJECT_NAME
     subject.parent.mkdir(parents=True, exist_ok=True)
     subject.write_bytes(SUBJECT_BYTES)
@@ -291,6 +349,7 @@ def start(root: Path, number: int) -> Demo:
     demo.lines.extend(
         line.replace(run_path.resolve().as_posix(), RUN_PLACEHOLDER) for line in output.splitlines()
     )
+    demo.plain_intake()
     return demo
 
 

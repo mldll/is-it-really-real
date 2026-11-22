@@ -44,12 +44,13 @@ from irr_common.board_rules import (
 )
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
-from irr_common.envelope import UntrustedText
+from irr_common.envelope import InputRef, UntrustedText
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetched_text, replace_test_output, write_test_output
 from tests.test_board_invariants import EXAMPLES, Scenario, recomputed_tags, scenarios
 from tests.test_board_timeline import AI, CREDIT, T10, T11, T12, cand, rec
+from tests.test_gates_intake import write_plain_intake
 
 C = GateTag
 TEST_SCHEMA = "irr.test/1"
@@ -78,25 +79,37 @@ def registry() -> Iterator[None]:
     clear_gates_for_tests()
 
 
-@pytest.fixture
-def run(tmp_path: Path) -> RunDir:
-    """A run of a synthetic subject with one event claim C1."""
+def make_run(
+    tmp_path: Path, names: tuple[str, ...] = ("subject.jpg",), *, measured: bool = True
+) -> RunDir:
+    """A run of synthetic subject files `names` with one event claim C1; with `measured`, a
+    plain intake record measures every subject file (ADR-0028 Q3 (b) 1, M6-09)."""
     path = tmp_path / RUN_ID
     path.mkdir()
     (path / "input").mkdir()
-    (path / "input" / "subject.jpg").write_bytes(SUBJECT_BYTES)
+    files = []
+    for n, name in enumerate(names):
+        data = SUBJECT_BYTES if n == 0 else SUBJECT_BYTES + name.encode()
+        (path / "input" / name).write_bytes(data)
+        files.append(InputRef(path=f"input/{name}", sha256=hashlib.sha256(data).hexdigest()))
     run = RunDir.open(path)
-    from irr_common.envelope import InputRef
-
-    subject = InputRef(path="input/subject.jpg", sha256=hashlib.sha256(SUBJECT_BYTES).hexdigest())
     claimed = UntrustedText(text="A flood")
     board = Board(
         mode="media", run_id=RUN_ID, revision=0,
-        subject=Subject(files=[subject], claimed_context=claimed),
+        subject=Subject(files=files, claimed_context=claimed),
     )  # fmt: skip
     board, _ = add_claim(board, "event", "A flood in X.", None)
     save_board(run, board, expected_revision=0)
+    if measured:
+        write_plain_intake(run)
     return run
+
+
+@pytest.fixture
+def run(tmp_path: Path) -> RunDir:
+    """A run of a synthetic subject, measured by a plain intake record, with one event claim
+    C1."""
+    return make_run(tmp_path)
 
 
 def spec(**fields: Any) -> EvidenceSpec:
@@ -839,3 +852,69 @@ def test_a_dated_ai_earliest_copy_keeps_origin_ai_beside_an_unavailable_one(run:
     record = rec(cand("M1", "recompressed", T11, ai_statements=[AI]), failed)
     found = evaluate(run, FIRSTSEEN, record, pointer="/result/earliest", family="firstseen")
     assert found.tags == {C.ORIGIN_AI}
+
+
+# --- M6-09: every board's subject files are measured by intake (ADR-0028 Q3 (b) 1) ------------
+
+
+def traced_origin(run: RunDir) -> None:
+    """E1: an attributed earliest copy for H:authentic (`ORIGIN_TRACED`, strength 20) and two
+    outside pages supporting the event claim: `AUTHENTIC` when every subject file is measured."""
+    write_test_output(run, "out/t.json", {"tags": ["ORIGIN_TRACED"]})
+    item = add(run, file="out/t.json", target="H:authentic", origin="domain:site-m1.com")
+    assert item.gate_tags == [C.ORIGIN_TRACED]
+    for host in ("a.example.org", "b.example.net"):
+        add(run, kind="read", quote=QUOTE, strength=10.0, family=None,
+            file=record_fetched_text(run, f"https://{host}/p", PAGE))  # fmt: skip
+
+
+def unmeasured_note(name: str) -> str:
+    return (
+        f"predicate error: input/{name} (a subject file no latest irr.intake/1 output "
+        "measures): no latest irr.intake/1 output of the run measures this subject file: what "
+        "its metadata and C2PA store show is unknown; run intake.py; its conflict tags are "
+        "unknown, so the verdict is UNVERIFIED until the error is fixed"
+    )
+
+
+def test_origin_traced_gives_authentic_when_the_subject_is_measured(run: RunDir) -> None:
+    """M6-09 AC1 (control): the same board as below, with a plain intake record."""
+    traced_origin(run)
+    found = report(run)
+    assert found.verdict == "AUTHENTIC"
+    assert not [n for n in found.notes if n.startswith("predicate error: ")]
+
+
+@pytest.mark.parametrize(
+    "names", [("subject.jpg",), ("subject.jpg", "original.jpg")], ids=["one-file", "two-files"]
+)
+def test_a_run_without_any_intake_output_is_unverified_for_each_subject_file(
+    tmp_path: Path, names: tuple[str, ...]
+) -> None:
+    """M6-09 AC1 (EVIDENCE-RULES 8.1 step 1 "Every subject file is measured", I22): a run that
+    holds no intake output read no metadata or C2PA store of its subject, so `ORIGIN_TRACED`
+    alone, which gives `AUTHENTIC` on a measured run, gives `UNVERIFIED` with a predicate-error
+    note for each subject file."""
+    run = make_run(tmp_path, names, measured=False)
+    traced_origin(run)
+    result, _ = check_board(load_board(run), run)
+    assert [(e.file, e.output_schema) for e in result.run_facts.timeline_errors] == sorted(
+        (f"input/{name}", "irr.intake/1") for name in names
+    )
+    found = report(run)
+    assert found.verdict == "UNVERIFIED"
+    errors = [n for n in found.notes if n.startswith("predicate error: ")]
+    assert errors == sorted(unmeasured_note(name) for name in names)
+
+
+def test_the_cli_verdict_names_the_unmeasured_subject_file(tmp_path: Path, capsys: Any) -> None:
+    """M6-09 AC1 through `board.py verdict`; measuring the subject lifts the error."""
+    run = make_run(tmp_path, measured=False)
+    traced_origin(run)
+    assert board_cli.main(["verdict", "--run", str(run.path)]) == 0
+    out = capsys.readouterr().out
+    assert "verdict: UNVERIFIED" in out
+    assert unmeasured_note("subject.jpg") in out
+    write_plain_intake(run)
+    assert board_cli.main(["verdict", "--run", str(run.path)]) == 0
+    assert "verdict: AUTHENTIC" in capsys.readouterr().out
