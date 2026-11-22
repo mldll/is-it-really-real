@@ -126,15 +126,29 @@ the report (M6-02).
 - **Every drawn side file is hashed against the record that names it** (copy pictures, masks,
   maps, keyframes, crop sources): one changed since is exit 2, nothing written. `check` does
   not hash these files, so the image must not draw other bytes than the records describe.
-- **`current_verdict` (`irr_common/report_inputs.py`) also checks** that the stored `inputs`
-  equal `verdict_inputs` for the board now and that `params.board_revision` is the board's,
-  besides the result and the input hashes; `verdict_inputs` moved there from `board.py`.
-- **`--out` must be a `.json` name under `report/` and not `report/verdict.json`** (exit 4),
-  so the `.jpg` next to it can never replace another file; both paths pass `check_replace`
-  before the picture is written.
-- **Every file read is an input.** A video's keyframes record and an edit's mask (laid over
-  the subject, not placed as a picture) are listed in the panel's `records` and the envelope's
-  `inputs`, like the pictures placed; found by the video test added after review.
+- **`current_verdict` (`irr_common/report_inputs.py`) also checks** that the output ledger's
+  latest line for `report/verdict.json` names these bytes as `irr.verdict/1`, that the stored
+  `warnings` are the ones `check` gives now (`issue_text`, moved from `board.py`), that the
+  stored `inputs` equal `verdict_inputs` for the board now and that `params.board_revision` is
+  the board's, besides the result and the input hashes (the last two closed after the
+  `evidence-auditor` forged a hand-written verdict and one with edited warnings, both then
+  accepted; tests in `tests/adversarial/test_evidence_image_attacks.py`). A `report/` or
+  `verdict.json` reached through a link is not current.
+- **`--out` must be a `.json` name under `report/` (spelled exactly so), whose stem is not
+  `verdict` or `report`** (exit 4): the `.jpg` next to it can never replace another file, and
+  `report.py`'s names (M6-02) stay free. Both paths pass `check_replace` before the picture is
+  written; the picture is removed again if recording the envelope fails.
+- **Panel limits are counted.** Edited rows past 2, forensic methods past 4, crops past 6 and
+  timeline dots past 20 are counted in `Panel.omitted`, and the panel title (or the timeline's
+  last line) says "+n more".
+- **Timeline dates are computed by datetime arithmetic**, clamped to years 1 to 9999 and
+  written with a four-digit year: `datetime.fromtimestamp` refuses negative values on Windows
+  and the 3 % padding can leave the calendar (found by the `reviewer`).
+- **A cited record that no longer validates is exit 2 for the whole image**, not a skipped
+  panel: the verdict that rests on it is current only with a predicate error, and an image
+  quietly missing that panel would read as complete.
+- **Stdout** is one line per panel and the hint, then `-> <record>` (the picture's path is in
+  the record).
 - **The record keeps every drawn label** (`Panel.labels`, `Mark.label`) so tests and the
   report can see exactly what text the image holds (AC6) without OCR.
 
@@ -149,6 +163,9 @@ only (`irr_common/report_inputs.py`, shared with M6-02; `verdict_inputs` moved t
 
 ## Follow-ups
 
-- The `reviewer` and `evidence-auditor` subagents could not run in this session (usage limit);
-  the change touches `BOARD_SCHEMA_PREFIXES` and EVIDENCE-RULES section 4. Run both on the
-  merged code (or in M6-02, which reuses `report_inputs.current_verdict`).
+- Origin merges do not apply the `report/` path rule (`check_not_a_report` runs for evidence
+  items only), and `RunDir.output_path` lets any script write a recorded output under
+  `report/`; the conflict check then reads such firstseen, intake and aigen outputs too. Only
+  more conservative verdicts follow, and `irr.evidence/1` is not involved (`evidence-auditor`).
+- A copy of `report/evidence.jpg` placed elsewhere is a picture an `observed` or `detector`
+  item may cite (a gap EVIDENCE-RULES section 4 already states).

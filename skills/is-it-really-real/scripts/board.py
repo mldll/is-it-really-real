@@ -106,7 +106,7 @@ from irr_common.envelope import (
 )
 from irr_common.hashing import sha256_file
 from irr_common.jsonio import canonical_dumps
-from irr_common.report_inputs import VERDICT_FILE, VERDICT_SCHEMA, verdict_inputs
+from irr_common.report_inputs import VERDICT_FILE, VERDICT_SCHEMA, issue_text, verdict_inputs
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
@@ -608,12 +608,6 @@ def show_lines(board: Board, run: RunDir) -> list[str]:
 def issue_line(issue: CheckIssue) -> str:
     where = f" {issue.evidence_id}" if issue.evidence_id else ""
     return f"{issue.level} {issue.code}{where}: {one_line(issue.message, 400)}"
-
-
-def issue_text(issue: CheckIssue) -> str:
-    """An issue as an envelope warning: `CODE[ E<n>]: message`."""
-    where = f" {issue.evidence_id}" if issue.evidence_id else ""
-    return f"{issue.code}{where}: {issue.message}"
 
 
 def check_counts(result: CheckResult) -> str:

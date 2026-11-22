@@ -31,6 +31,8 @@ nothing written). Then draws, in fixed panels and each only when the board cites
    small copy of its source, labelled "E<n>: looked here".
 
 Every label comes from a file field or fixed words, never from `why`, quotes or claim texts.
+File fields include run paths: the subject's path keeps the name of the file the person gave
+(`input/<name>`), which may hold any text they or the agent chose; it is drawn as ASCII.
 The picture is written to `report/evidence.jpg` (1600 px wide, JPEG quality 90, no metadata)
 and its record to `report/evidence.json` (`irr.evidence/1`: each panel's evidence IDs, the files
 drawn with their sha256 and their boxes on the canvas; inputs `verdict.json` and every file
@@ -50,7 +52,7 @@ import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -112,6 +114,7 @@ from pydantic import BaseModel
 
 TOOL = "evidence"
 REPORT_DIR = "report"
+RESERVED_STEMS = ("verdict", "report")  # board.py verdict, report.py (M6-02)
 MATCH_SCHEMA = "irr.match/1"
 FIRSTSEEN_SCHEMA = "irr.firstseen/1"
 FORENSICS_SCHEMA = "irr.forensics/1"
@@ -135,6 +138,11 @@ ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 # --- reading the cited files -----------------------------------------------------------------
+
+
+def _more(omitted: int) -> str:
+    """The title suffix of a panel whose limit left cited items out."""
+    return f" (+{omitted} more cited, not drawn)" if omitted else ""
 
 
 def _number(evidence_or_candidate_id: str) -> int:
@@ -258,6 +266,29 @@ def day(timestamp: str | None) -> str:
 
 def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _seconds(value: datetime) -> float:
+    """Seconds since 1970 by datetime arithmetic: valid for years 1 to 9999 on every platform
+    (`datetime.fromtimestamp` refuses negative values on Windows)."""
+    return (_utc(value) - _EPOCH).total_seconds()
+
+
+_FIRST_S = _seconds(datetime.min.replace(tzinfo=UTC))
+_LAST_S = _seconds(datetime(9999, 12, 31, tzinfo=UTC))  # a whole day short: float rounding
+
+
+def _instant(seconds: float) -> datetime:
+    """The UTC instant `seconds` after 1970, clamped to years 1 to 9999."""
+    return _EPOCH + timedelta(seconds=min(_LAST_S, max(_FIRST_S, seconds)))
+
+
+def _ymd(value: datetime) -> str:
+    """`YYYY-MM-DD` with a four-digit year on every platform (`%Y` drops zeros on Linux)."""
+    return f"{value.year:04d}-{value.month:02d}-{value.day:02d}"
 
 
 def _parse_utc(value: str) -> datetime:
@@ -529,8 +560,8 @@ def _cited_row(
 
 
 def edited_rows(cited: Cited) -> list[EditRow]:
-    """Cited `edited` rows with a mask (in the order of the first item citing each), at most
-    MAX_EDITS."""
+    """Cited `edited` rows with a mask, in the order of the first item citing each (the panel
+    draws the first MAX_EDITS)."""
     rows: dict[tuple[str, str], EditRow] = {}
     for item in cited.items:
         found = _cited_row(cited, item)
@@ -542,17 +573,18 @@ def edited_rows(cited: Cited) -> list[EditRow]:
         key = (ref.path, row.id)
         if key in rows:
             rows[key].ids.append(item.id)
-        elif len(rows) < MAX_EDITS:
+        else:
             rows[key] = EditRow([item.id], ref, doc, row, row.local_difference)
     return list(rows.values())
 
 
 def panel_edit(cited: Cited) -> Draft | None:
-    rows = edited_rows(cited)
-    if not rows:
+    found = edited_rows(cited)
+    if not found:
         return None
+    rows, omitted = found[:MAX_EDITS], max(0, len(found) - MAX_EDITS)
     run = cited.run
-    title = "2. Edit mask"
+    title = "2. Edit mask" + _more(omitted)
     entries = []
     records: list[InputRef] = []
     evidence: list[str] = []
@@ -600,7 +632,7 @@ def panel_edit(cited: Cited) -> Draft | None:
             )  # fmt: skip
             y += each
 
-    return Draft("edit", evidence, records, height, [draw])
+    return Draft("edit", evidence, records, height, [draw], omitted)
 
 
 # --- panel 3: timeline -----------------------------------------------------------------------
@@ -637,11 +669,11 @@ def panel_timeline(cited: Cited) -> Draft | None:
     dots.sort(key=lambda d: (d.at, d.timeline, _number(d.candidate.id)))
     shown, omitted = dots[:MAX_DOTS], len(dots) - min(len(dots), MAX_DOTS)
     times = [d.at for d in shown] + [t for _, s, e in claims for t in (s, e)]
-    low, high = min(times).timestamp(), max(times).timestamp()
+    low, high = _seconds(min(times)), _seconds(max(times))
     if high - low < 86400:
         low, high = low - 43200, high + 43200
     pad = (high - low) * 0.03
-    low, high = low - pad, high + pad
+    low, high = max(_FIRST_S, low - pad), min(_LAST_S, high + pad)  # years 1 to 9999
     x0, x1 = LEFT + 40, CANVAS_WIDTH - GAP - 40
     axis_y = LINE * 2 + 60
     legend_y = axis_y + 50
@@ -658,26 +690,24 @@ def panel_timeline(cited: Cited) -> Draft | None:
     def draw(sheet: Sheet, placed: Placed) -> None:
         placed.text(sheet, LEFT, 0, title)
         for cid, start, end in claims:
-            sx, ex = at_x(start.timestamp()), at_x(end.timestamp())
+            sx, ex = at_x(_seconds(start)), at_x(_seconds(end))
             band = sheet.shade(sx, axis_y - 30, max(2, ex - sx + 1), 60)
-            label = f"{cid} claimed {start:%Y-%m-%d} to {end:%Y-%m-%d}"
+            label = f"{cid} claimed {_ymd(start)} to {_ymd(end)}"
             placed.marks.append(
                 Mark(kind="interval", picture=None, source=None, canvas=band, label=label)
             )
             room = round(evidence_draw.font().getlength(ascii_text(label)))
             placed.text(sheet, max(LEFT, min(sx, CANVAS_WIDTH - GAP - room)), axis_y + 32, label)
         sheet.axis(x0, x1, axis_y)
-        placed.text(
-            sheet, x0, axis_y + 6, datetime.fromtimestamp(low, UTC).strftime("%Y-%m-%d"), muted=True
-        )
-        end_label = datetime.fromtimestamp(high, UTC).strftime("%Y-%m-%d")
+        placed.text(sheet, x0, axis_y + 6, _ymd(_instant(low)), muted=True)
+        end_label = _ymd(_instant(high))
         placed.text(sheet, x1 - 60, axis_y + 6, end_label, muted=True)
         for n, dot in enumerate(shown, start=1):
-            cx = at_x(dot.at.timestamp())
+            cx = at_x(_seconds(dot.at))
             box = sheet.dot(cx, axis_y, 5)
             c = dot.candidate
             marks = "".join(f" | archived before {cid}" for cid in dot.before)
-            label = f"{n}: {c.id} {dot.at:%Y-%m-%d} | {domain(c)} | {c.cls}{marks}"
+            label = f"{n}: {c.id} {_ymd(dot.at)} | {domain(c)} | {c.cls}{marks}"
             placed.marks.append(
                 Mark(kind="dot", picture=None, source=None, canvas=box, label=label)
             )
@@ -727,7 +757,7 @@ def forensic_methods(cited: Cited) -> list[Forensic]:
         key = (item.file, index, method)
         if key in found:
             found[key].ids.append(item.id)
-        elif len(found) < MAX_FORENSICS:
+        else:
             found[key] = Forensic(
                 [item.id], cited.refs[item.file], pictures[index], method, result, map_ref
             )
@@ -764,9 +794,10 @@ def region_box(entry: Forensic, region: Region, width: int, height: int) -> Rect
 
 
 def panel_forensics(cited: Cited) -> Draft | None:
-    entries = forensic_methods(cited)
-    if not entries:
+    found = forensic_methods(cited)
+    if not found:
         return None
+    entries, omitted = found[:MAX_FORENSICS], max(0, len(found) - MAX_FORENSICS)
     run = cited.run
     loaded = []
     for entry in entries:
@@ -781,7 +812,9 @@ def panel_forensics(cited: Cited) -> Draft | None:
         loaded.append((entry, analysed, map_pic))
     each = FORENSIC_BOX[1] + LINE * 3
     height = LINE * 2 + each * len(loaded)
-    title = "4. Forensic regions (detectors: a region is a place to look, not a finding)"
+    title = "4. Forensic regions (detectors: a region is a place to look, not a finding)" + _more(
+        omitted
+    )
     records: list[InputRef] = []
     evidence: list[str] = []
     for entry in entries:
@@ -833,40 +866,46 @@ def panel_forensics(cited: Cited) -> Draft | None:
             )  # fmt: skip
             y += each
 
-    return Draft("forensics", evidence, records, height, [draw])
+    return Draft("forensics", evidence, records, height, [draw], omitted)
 
 
 # --- panel 5: crops --------------------------------------------------------------------------
 
 
-def cited_crops(cited: Cited) -> list[tuple[list[str], InputRef, CropResult]]:
-    found: dict[str, tuple[list[str], InputRef, CropResult]] = {}
+def cited_crops(cited: Cited) -> list[tuple[list[str], InputRef, CropResult, list[InputRef]]]:
+    """The crops cited by `observed` items (the PNG) and sun records (`result.crop`) that a
+    recorded `irr.crop/1` output names, by the first item citing each: the items, the crop
+    record, its result and the sun records read to find it (the panel draws the first
+    MAX_CROPS)."""
+    found: dict[str, tuple[list[str], InputRef, CropResult, list[InputRef]]] = {}
     records = cited.crop_records()
     for item in cited.items:
         key: tuple[str, str] | None = None
+        via: list[InputRef] = []
         if item.kind == "observed":
             key = (item.file, item.file_sha256)
         elif item.file in cited.suns:
             crop = cited.suns[item.file].result.crop
-            key = (crop.path, crop.sha256)
+            key, via = (crop.path, crop.sha256), [cited.refs[item.file]]
         if key is None or key not in records:
             continue
         ref, result = records[key]
-        if result.crop.path in found:
-            if item.id not in found[result.crop.path][0]:
-                found[result.crop.path][0].append(item.id)
-        elif len(found) < MAX_CROPS:
-            found[result.crop.path] = ([item.id], ref, result)
+        if result.crop.path not in found:
+            found[result.crop.path] = ([], ref, result, [])
+        ids, _, _, read = found[result.crop.path]
+        ids += [] if item.id in ids else [item.id]
+        read += [r for r in via if r not in read]
     return list(found.values())
 
 
 def panel_crops(cited: Cited) -> Draft | None:
-    crops = cited_crops(cited)
-    if not crops:
+    found = cited_crops(cited)
+    if not found:
         return None
+    crops, omitted = found[:MAX_CROPS], max(0, len(found) - MAX_CROPS)
     run = cited.run
     loaded = []
-    for ids, ref, result in crops:
+    for ids, ref, result, _ in crops:
         source = open_picture(
             run, InputRef(path=result.source.path, sha256=result.source.sha256), ref.path
         )
@@ -879,11 +918,11 @@ def panel_crops(cited: Cited) -> Draft | None:
     rows = math.ceil(len(loaded) / 2)
     each = CROP_SOURCE_BOX[1] + LINE * 3
     height = LINE * 2 + each * rows
-    title = "5. Crops the agent looked at (where, not what)"
-    records = []
+    title = "5. Crops the agent looked at (where, not what)" + _more(omitted)
+    records: list[InputRef] = []
     evidence: list[str] = []
-    for ids, ref, *_ in loaded:
-        records.append(ref)
+    for ids, ref, _, read in crops:
+        records += [r for r in (ref, *read) if r not in records]
         evidence += [i for i in ids if i not in evidence]
 
     def draw(sheet: Sheet, placed: Placed) -> None:
@@ -910,7 +949,7 @@ def panel_crops(cited: Cited) -> Draft | None:
                 width=776, muted=True,
             )  # fmt: skip
 
-    return Draft("crops", evidence, records, height, [draw])
+    return Draft("crops", evidence, records, height, [draw], omitted)
 
 
 # --- the image and its record ----------------------------------------------------------------
@@ -919,21 +958,23 @@ BUILDERS = (panel_copy, panel_edit, panel_timeline, panel_forensics, panel_crops
 
 
 def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:
-    """The record's path (`--out`, default `report/evidence.json`: RunDir rules, then under
-    `report/`, a `.json` name, not the verdict; else RefusedError, exit 4) and the picture's
-    (same stem, `.jpg`)."""
+    """The record's path (`--out`, default `report/evidence.json`) and the picture's (same
+    stem, `.jpg`). RunDir rules first; then RefusedError (exit 4) unless it lies under `report/`
+    (spelled exactly so), has a `.json` name and its stem is not `verdict` or `report`, the
+    names of the board's other outputs (`board.py verdict`, `report.py`)."""
     given = out or EVIDENCE_FILE
     path = run.output_path(given)
     rel = run.relative(path)
     parts = rel.split("/")
-    if len(parts) < 2 or parts[0].casefold() != REPORT_DIR:
+    if len(parts) < 2 or parts[0] != REPORT_DIR:
         raise RefusedError(
             f"--out must name a file under {REPORT_DIR}/: {ascii_text(given)[:120]}",
             hint=f"the evidence image is a board output; use {EVIDENCE_FILE}",
         )
-    if not rel.casefold().endswith(".json") or rel.casefold() == "report/verdict.json":
+    if path.suffix.casefold() != ".json" or path.stem.casefold() in RESERVED_STEMS:
         raise RefusedError(
-            f"--out must name a new .json record next to the verdict, not {rel}",
+            f"--out must name a .json record other than report/verdict.* and report/report.*, "
+            f"not {ascii_text(rel)[:120]}",
             hint=f"use {EVIDENCE_FILE}; the picture is written next to it as .jpg",
         )
     return path, path.with_suffix(".jpg")
@@ -1017,7 +1058,11 @@ def run_evidence(
         atomic_write_bytes(image_path, data)
     except OSError as err:
         raise BadInputError(f"cannot write {image_rel}: {err.strerror or err}") from err
-    run.write_output(record_path, doc)
+    try:
+        run.write_output(record_path, doc)
+    except BaseException:
+        image_path.unlink(missing_ok=True)  # no picture without its record
+        raise
     return doc, record_path, panels
 
 
@@ -1031,8 +1076,7 @@ def summary_lines(doc: Envelope[EvidenceResult]) -> list[str]:
         files = ", ".join(sorted({p.path for p in panel.pictures}))
         more = f", +{panel.omitted} more" if panel.omitted else ""
         lines.append(f"{panel.kind}: {ids}; {len(panel.marks)} mark(s){more}; {files}")
-    image = doc.result.image
-    lines += [f"image: {image.path} ({doc.result.width}x{doc.result.height})", HINT]
+    lines.append(HINT)
     return lines
 
 

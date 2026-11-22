@@ -3,10 +3,11 @@
 `board.py verdict` writes `report/verdict.json`; `evidence.py` (M6-03) and `report.py` (M6-02)
 draw and render only from a verdict that is current. `current_verdict` re-runs `check_board`
 and `derive_verdict` read-only (the functions `board.py verdict` uses) and compares them with
-the stored file: no violation, the same `result`, the same `inputs` as `verdict_inputs` gives
-for the board now, and every `inputs` hash equal to its file's. Anything else, a missing file
-included, is `StaleVerdictError` (exit 1, "run board.py verdict first"), and the caller writes
-nothing. Nothing here writes `verdict.json`: one writer per file.
+the stored file: the output ledger's latest line for `report/verdict.json` names these bytes as
+`irr.verdict/1`, no violation, the same `result` and warnings, the same `inputs` as
+`verdict_inputs` gives for the board now, and every `inputs` hash equal to its file's.
+Anything else, a missing file included, is `StaleVerdictError` (exit 1, "run board.py verdict
+first"), and the caller writes nothing. Nothing here writes `verdict.json`: one writer per file.
 
 A current verdict says the stored file is what the rules derive from the board and the cited
 files now, not that the evidence is right. Standard library and pydantic only (no Pillow).
@@ -16,7 +17,8 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from irr_common.board_check import CheckResult, check_board
+from irr_common import outputs
+from irr_common.board_check import CheckIssue, CheckResult, check_board
 from irr_common.board_model import Board, GateTag
 from irr_common.board_rules import VerdictReport, derive_verdict
 from irr_common.board_store import BOARD_FILE, load_board_snapshot
@@ -32,6 +34,7 @@ __all__ = [
     "CurrentVerdict",
     "StaleVerdictError",
     "current_verdict",
+    "issue_text",
     "verdict_inputs",
 ]
 
@@ -62,6 +65,12 @@ class CurrentVerdict:
     ref: InputRef
     check: CheckResult
     tags: dict[str, frozenset[GateTag]]
+
+
+def issue_text(issue: CheckIssue) -> str:
+    """A check issue as a verdict envelope's warning: `CODE[ E<n>]: message`."""
+    where = f" {issue.evidence_id}" if issue.evidence_id else ""
+    return f"{issue.code}{where}: {issue.message}"
 
 
 def verdict_inputs(board: Board, board_sha: str) -> list[InputRef]:
@@ -113,6 +122,9 @@ def current_verdict(run: RunDir) -> CurrentVerdict:
     `StaleVerdictError` (exit 1). A board that cannot be read is BadInputError (exit 2), as
     for `board.py`."""
     doc, ref = _stored(run)
+    record = outputs.latest_records(run).get(VERDICT_FILE)
+    if record is None or (record.sha256, record.schema_) != (ref.sha256, VERDICT_SCHEMA):
+        raise StaleVerdictError("is not the file board.py verdict last recorded")
     snapshot, board_sha = load_board_snapshot(run)
     board = snapshot.result
     result, tags = check_board(board, run)
@@ -126,6 +138,8 @@ def current_verdict(run: RunDir) -> CurrentVerdict:
         raise StaleVerdictError("names a file that has changed since")
     if doc.params.get("board_revision") != board.revision:
         raise StaleVerdictError(f"is not for board revision {board.revision}")
+    if doc.warnings != [issue_text(w) for w in result.warnings]:
+        raise StaleVerdictError("does not carry the warnings board.py check gives now")
     derived = derive_verdict(board, tags, result.predicate_errors, result.run_facts)
     if derived != doc.result:
         raise StaleVerdictError("differs from the verdict the board derives now")

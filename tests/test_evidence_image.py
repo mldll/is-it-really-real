@@ -418,6 +418,37 @@ def test_a_video_subject_is_drawn_as_the_keyframe_its_row_compares(
     assert {expected["path"], f"intake/keyframes/{sha8}/keyframes.json"} <= inputs
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "value",
+    [
+        '{"start": "0001-01-01T00:00Z", "end": "0001-01-02T00:00Z"}',
+        '{"start": "1945-05-08T00:00Z", "end": "1945-05-08T23:59Z"}',
+        '{"start": "9999-12-30T00:00Z", "end": "9999-12-31T23:59Z"}',
+    ],
+    ids=["year-1", "before-1970", "year-9999"],
+)
+def test_claims_at_the_ends_of_the_calendar_are_drawn(
+    tmp_path: Path, capsys: Any, media: MediaFixtures, value: str
+) -> None:
+    """The axis is padded by 3 % of its range: near year 1 or 9999 it is clamped to the
+    calendar, and dates before 1970 are computed without `fromtimestamp` (which refuses
+    negative values on Windows)."""
+    copies = [Copy("https://old-news.com/2015/flood", "https://img.old-news.com/f.jpg",
+                   media.recompressed, archived="20150301120000")]  # fmt: skip
+    run, record = pipeline(tmp_path, capsys, media, copies, [("time", value)])
+    i = candidate_index(run, record, "recompressed")
+    add(run, capsys, target="C1", direction="contradicts", kind="computed", strength="20",
+        family="firstseen", file=record, pointer=f"/result/candidates/{i}")  # fmt: skip
+    verdict(run, capsys)
+    doc, _ = draw(run, capsys)
+    timeline = panel(doc, "timeline")
+    (interval,) = [m for m in timeline.marks if m.kind == "interval"]
+    assert interval.label.startswith(f"C1 claimed {value[11:21]}")
+    (dot,) = [m for m in timeline.marks if m.kind == "dot"]
+    assert (dot.canvas.x < interval.canvas.x) == value.startswith('{"start": "9')
+
+
 # --- AC4: crops cited by an observed item or a sun record -------------------------------------
 
 
@@ -458,6 +489,23 @@ def test_an_observed_crop_is_boxed_at_its_recorded_place(crop_run: RunDir, capsy
     expected = scaled(crop_run.path / cut.path, cut.canvas)
     assert np.abs(area(drawn, cut.canvas) - expected).mean() < 8
     assert "E1: looked here" in crops.labels
+
+
+def test_crops_past_the_limit_are_counted_not_drawn(crop_run: RunDir, capsys: Any) -> None:
+    for n in range(evidence.MAX_CROPS):
+        out = ok(crop.main, ["--run", str(crop_run.path), "--from", "input/camera.jpg",
+                             "--box", f"{10 + 20 * n},10,16,16"], capsys)  # fmt: skip
+        png = next(line.split()[1] for line in out.splitlines() if line.startswith("crop: "))
+        add(crop_run, capsys, target="C1", direction="supports", kind="observed", strength="2",
+            file=png)  # fmt: skip
+    verdict(crop_run, capsys)
+    doc, out = draw(crop_run, capsys)
+    crops = panel(doc, "crops")
+    assert crops.omitted == 1
+    assert len(crops.marks) == evidence.MAX_CROPS
+    assert crops.evidence == [f"E{n}" for n in range(1, evidence.MAX_CROPS + 1)]
+    assert crops.labels[0].endswith("(+1 more cited, not drawn)")
+    assert ", +1 more;" in out
 
 
 def test_a_sun_record_draws_the_crop_it_names(tmp_path: Path, capsys: Any) -> None:
@@ -683,7 +731,8 @@ def test_help_says_what_the_image_does_not_mean(capsys: Any) -> None:
 @pytest.mark.parametrize(
     "out",
     ["board.json", "intake/intake.json", "evidence.json", "report/evidence.jpg",
-     "report/verdict.json", "REPORT/Verdict.json", "../outside.json", "input/e.json"],
+     "report/verdict.json", "REPORT/Verdict.json", "REPORT/e.json", "report/report.json",
+     "report/Report.JSON", "../outside.json", "input/e.json"],
 )  # fmt: skip
 def test_a_refused_out_is_exit_4_and_writes_nothing(
     crop_run: RunDir, capsys: Any, out: str
