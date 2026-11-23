@@ -1,6 +1,6 @@
 # M6-01: `SKILL.md` media procedure and references
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M6-00, M6-02, M6-03, M6-06, M6-07, M6-08
 - Read first: `docs/decisions/0027-agent-procedure-report-and-evidence-image.md` sections 1, 2
@@ -152,6 +152,14 @@ Claims mode (M8); README and installation (M7); translations; new rules (ADR-002
   scalar with no `: ` or ` #` and no indicator character first (no PyYAML in the project).
 
 ## Outcome
+
+`SKILL.md` is a 250-line checklist (frontmatter, hard rules, "Before you start" with times, the
+Open-Meteo terms and the one question, the settings table from `settings.documentation_rows()`,
+11 steps with commands, evidence kinds, the answer); five new references with tables of
+contents, `detector-plugins.md` with one. Code: `match.py`'s `copies:` line (B-116),
+`irr_common/result_page.py` used by `browsersearch.py` (B-115), `doctor.py`'s options in
+`build_parser`. `tests/test_skill_docs.py` holds criteria 1-5, 8 and 9 (every command parsed by
+its script's parser); `tests/test_result_page.py` criterion 7. No deviation from the spec.
 
 ## Follow-ups
 
