@@ -325,23 +325,23 @@ def test_holds_an_older_read_of_a_schema_without_origin_fails_check(run: RunDir)
     assert "READ_NOT_FETCHED" in violations(run)
 
 
-def test_holds_a_watermark_carrier_cannot_corroborate_another_watermark(run: RunDir) -> None:
-    """Holds (8.1 step 2, I15): two `WATERMARK_AI` items, one of them on a `domain:` origin,
-    do not corroborate each other: every carrier's origin is excluded."""
+def test_two_watermark_carriers_of_two_origins_decide(run: RunDir) -> None:
+    """ADR-0029 (replacing "every carrier's origin is excluded"): two `WATERMARK_AI` items, one
+    of them on a `domain:` origin, are two origins, one outside."""
     write_test_output(run, "out/w1.json", {"tags": ["WATERMARK_AI"]})
     write_test_output(run, "out/w2.json", {"tags": ["WATERMARK_AI"]})
     add(run, kind="computed", family="watermark", strength=20.0, target="H:ai_generated",
         file="out/w1.json", origin="subject")  # fmt: skip
     add(run, kind="computed", family="watermark", strength=20.0, target="H:ai_generated",
         file="out/w2.json", origin="domain:example.org")  # fmt: skip
-    assert verdict(run).verdict != "AI_GENERATED"
+    assert verdict(run).verdict == "AI_GENERATED"
 
 
-def test_holds_a_weak_watermark_page_cannot_corroborate_itself(run: RunDir) -> None:
-    """Holds (8.1 step 2: the excluded origins are those of every carrier "of any kind,
-    target, direction or strength"): a `WATERMARK_AI` record cited weakly as `observed` under
-    the outside page's origin is not possible (observed carries `agent`), and a strength-1
-    `computed` carrier with the page's `domain:` origin still excludes that page."""
+def test_a_weak_watermark_carrier_does_not_remove_the_pages_origin(run: RunDir) -> None:
+    """ADR-0029 (replacing "the excluded origins are those of every carrier of any kind"): a
+    strength-1 carrier on the page's origin is no gate item and removes nothing, so the page's
+    `read` item is the second origin of the subject's watermark: adding an item never removes
+    `AI_GENERATED`."""
     write_test_output(run, "out/w.json", {"tags": ["WATERMARK_AI"]})
     write_test_output(run, "out/w2.json", {"tags": ["WATERMARK_AI"]})
     add(run, kind="computed", family="watermark", strength=20.0, target="H:ai_generated",
@@ -351,7 +351,7 @@ def test_holds_a_weak_watermark_page_cannot_corroborate_itself(run: RunDir) -> N
         file="out/w2.json", origin="domain:example.org")  # fmt: skip
     add(run, kind="read", quote=QUOTE, strength=10.0, target="H:ai_generated",
         file=record_fetched_text(run, "https://news.example.org/p", PAGE))  # fmt: skip
-    assert verdict(run).verdict != "AI_GENERATED"
+    assert verdict(run).verdict == "AI_GENERATED"
 
 
 def test_holds_watermark_conflict_with_capture_on_a_strength_one_detector_item(

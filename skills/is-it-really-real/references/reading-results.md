@@ -95,7 +95,7 @@ way. **A row decided near a limit decides nothing**: it gives no gate tag (`NEAR
 where copies hold a verdict back: a flagged row can be the earliest copy, withhold `LOCAL_EDIT`,
 and in a timeline a flagged `edited` row (or a flagged earliest copy with an AI statement)
 shows **`NEAR_LIMIT_HOLD`**, which counts on the side of the AI and edit tags in the conflict
-check and lets no item corroborate an AI declaration. `NEAR_LIMIT_HOLD` also marks an `edited`
+check, and no item of its origin counts as an origin for an AI declaration (ADR-0029). `NEAR_LIMIT_HOLD` also marks an `edited`
 row whose order is unknown (its own archive lookup failed, or a copy was archived in the same
 second), an earliest copy left undecided by a tie with an AI statement, and a copy with an AI
 statement whose lookup failed. It is never a gate; read it as "this run cannot rule the
@@ -184,8 +184,14 @@ page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating
 
 `board.py verdict` and `report/verdict.json` list, besides the statuses:
 
-- `missing: <verdict> needs ...`: what the board lacks for that verdict, with the score it has;
-  the report turns each into a hint of what would settle it.
+- `missing: <verdict> needs ...` (an `UNVERIFIED` verdict): what the board lacks for the
+  closest verdicts, with the score it has; the report turns each into a hint of what would
+  settle it.
+- `open: C<n> (<kind>) is UNVERIFIED: ...` (every verdict): what would support or contradict a
+  time, place or event claim the verdict left open, and which items cite it; `open: <H>
+  reaches the threshold ... but <verdict> needs ...`: a hypothesis whose score is high enough
+  but whose gate is missing (an AI signal from one origin only, say). They decide nothing;
+  the report lists them under "What is missing".
 - `not counted: <tag> (E<n>) ...`: a tag on an item that is not a gate item, or from a partial
   timeline.
 - `conflict: ...`: a capture and an AI or edit tag both shown (cited or not); no verdict.

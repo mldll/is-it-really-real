@@ -73,8 +73,13 @@ def demoted_origin_ai(number: int, origin: str, how: str) -> Item:
 
 
 @pytest.mark.parametrize("how", list(DEMOTIONS))
-def test_the_origin_ai_page_corroborates_meta_ai_when_its_item_is_demoted(how: str) -> None:
-    """8.1 step 2 and I15: the corroborating item's canonical origin "differs from that of every
+def test_the_origin_ai_page_corroborates_meta_ai_whatever_its_item_is_cited_as(how: str) -> None:
+    """Since ADR-0029 (8.1 step 2: two distinct canonical origins, one outside) the page
+    corroborates the subject's `META_AI` whether its `ORIGIN_AI` item is a gate item or
+    demoted: the verdict no longer depends on the kind the agent picks (the monotonicity this
+    attack found broken). The M3-10 text below described the rule ADR-0029 replaced.
+
+    8.1 step 2 and I15: the corroborating item's canonical origin "differs from that of every
     `META_AI` and every `ORIGIN_AI` item"; "nor [can] the page the `ORIGIN_AI` statement was read
     from" corroborate. I15: no `AI_GENERATED` without an outside origin "that no `ORIGIN_AI` or
     `META_AI` item has".
@@ -92,18 +97,22 @@ def test_the_origin_ai_page_corroborates_meta_ai_when_its_item_is_demoted(how: s
     """
     meta = ev(1, "H:ai_generated", kind="computed", strength=20.0, tags=[C.META_AI])
     page = ev(3, "H:ai_generated", kind="read", strength=5.0, origin="domain:b.com")
-    # Control: the ORIGIN_AI item as a gate item excludes domain:b (holds today).
     as_gate = ev(
         2, "H:ai_generated", kind="read", strength=5.0, origin="domain:b.com", tags=[C.ORIGIN_AI]
     )
-    assert verdict(meta, as_gate, page).integrity != "AI_GENERATED"
+    assert verdict(meta, as_gate, page).integrity == "AI_GENERATED"
     report = verdict(meta, demoted_origin_ai(2, "domain:b.com", how), page)
-    assert report.integrity != "AI_GENERATED", report.deciding_gates
+    assert report.integrity == "AI_GENERATED", report.notes
 
 
 @pytest.mark.parametrize("how", ["observed", "strength-1"])
-def test_two_ai_statement_pages_corroborate_each_other_through_a_demoted_item(how: str) -> None:
-    """8.1 step 2, I15 (ADR-0016 section 3: "a phrase on a page can be negated or quoted"): two
+def test_two_ai_statement_pages_are_two_origins_however_one_is_cited(how: str) -> None:
+    """Since ADR-0029 two sites that each state the picture is AI-generated are two outside
+    origins, whether the second site's `ORIGIN_AI` item is a gate item or demoted, so the
+    verdict no longer depends on the kind chosen. The M3-10 text below described the rule
+    ADR-0029 replaced.
+
+    8.1 step 2, I15 (ADR-0016 section 3: "a phrase on a page can be negated or quoted"): two
     pages that each only state "AI-generated" by rule are two `ORIGIN_AI` items, and an
     `ORIGIN_AI` item needs an outside origin that no `ORIGIN_AI` item has; two `ORIGIN_AI`
     gate items on domain:a and domain:b correctly give `UNKNOWN`.
@@ -122,8 +131,10 @@ def test_two_ai_statement_pages_corroborate_each_other_through_a_demoted_item(ho
     )
     page = ev(3, "H:ai_generated", kind="read", strength=5.0, origin="domain:b.com")
     report = verdict(origin_ai, demoted_origin_ai(2, "domain:b.com", how), page)
-    assert (report.integrity, report.confidence) != ("AI_GENERATED", "high"), report.notes
-    assert report.integrity != "AI_GENERATED"
+    assert report.integrity == "AI_GENERATED", report.notes
+    as_gate = ev(2, "H:ai_generated", kind="read", strength=5.0, origin="domain:b.com",
+                 tags=[C.ORIGIN_AI])  # fmt: skip
+    assert verdict(origin_ai, as_gate, page).integrity == "AI_GENERATED"
 
 
 # --- Holds: ORIGIN_AI / META_AI corroboration ---------------------------------------------------
@@ -143,32 +154,26 @@ def test_origin_ai_alone_at_the_kind_cap_is_not_ai_generated() -> None:
     "corroborator",
     [
         {"origin": "agent", "kind": "read"},
-        {"origin": "subject", "kind": "read"},
         {"origin": "domain:a.com", "kind": "read"},  # the ORIGIN_AI page itself
         {"origin": "domain:b.com", "kind": "observed"},
         {"origin": "domain:b.com", "kind": "detector"},
         {"origin": "domain:b.com", "kind": "read", "strength": 1.0},
         {"origin": "domain:b.com", "kind": "read", "direction": "contradicts"},
         {"origin": "domain:b.com", "kind": "read", "target": "H:manipulated"},
-        {"origin": "domain:b.com", "kind": "read", "tags": [C.ORIGIN_AI]},
-        {"origin": "domain:b.com", "kind": "read", "tags": [C.META_AI]},
     ],
     ids=[
         "agent",
-        "subject",
         "own-page",
         "observed",
         "detector",
         "strength-1",
         "contradicts",
         "other-target",
-        "second-origin-ai",
-        "corroborator-meta-ai",
     ],
 )
 def test_origin_ai_bad_corroborators_do_not_decide(corroborator: dict[str, Any]) -> None:
-    """Holds. 8.1 step 2: the corroborator is a supporting gate item for H:ai_generated from an
-    outside origin no `ORIGIN_AI`/`META_AI` item has (a weak-tag carrier is excluded)."""
+    """Holds. 8.1 step 2 (ADR-0029): the second origin is a supporting gate item for
+    H:ai_generated of another canonical origin than the page, never the agent's."""
     c = dict(corroborator)
     strength = float(c.pop("strength", 3.0 if c["kind"] in ("observed", "detector") else 5.0))
     second = ev(
@@ -186,8 +191,32 @@ def test_origin_ai_bad_corroborators_do_not_decide(corroborator: dict[str, Any])
     assert report.integrity != "AI_GENERATED", report.deciding_gates
 
 
+@pytest.mark.parametrize(
+    "corroborator",
+    [
+        {"origin": "subject", "kind": "read"},
+        {"origin": "domain:b.com", "kind": "read", "tags": [C.ORIGIN_AI]},
+        {"origin": "domain:b.com", "kind": "read", "tags": [C.META_AI]},
+    ],
+    ids=["subject", "second-origin-ai", "corroborator-meta-ai"],
+)
+def test_origin_ai_with_a_gate_item_of_a_second_origin_decides(
+    corroborator: dict[str, Any],
+) -> None:
+    """ADR-0029: a supporting gate item of the subject, or of another site carrying an AI tag
+    itself, is the second origin (before ADR-0029 a tag carrier's origin was excluded)."""
+    c = dict(corroborator)
+    second = ev(2, "H:ai_generated", kind=str(c.pop("kind")), strength=5.0,
+                origin=str(c.pop("origin")), tags=list(c.pop("tags", [])))  # fmt: skip
+    report = verdict(
+        ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", tags=[C.ORIGIN_AI]), second
+    )
+    assert report.integrity == "AI_GENERATED"
+
+
 def test_origin_ai_and_meta_ai_with_a_third_outside_origin_decide() -> None:
-    """Holds. 8.1 step 2: one outside item corroborates both weak tags, each gets a gate use."""
+    """Holds. 8.1 step 2 (ADR-0029): each weak tag gets a gate use, corroborated by the items of
+    the other origins."""
     report = verdict(
         ev(1, "H:ai_generated", strength=20.0, tags=[C.META_AI]),
         ev(
@@ -202,8 +231,8 @@ def test_origin_ai_and_meta_ai_with_a_third_outside_origin_decide() -> None:
     )
     assert report.verdict == "AI_GENERATED"
     assert {(u.tag, tuple(u.corroborated_by)) for u in report.deciding_gates} == {
-        (C.META_AI, ("E3",)),
-        (C.ORIGIN_AI, ("E3",)),
+        (C.META_AI, ("E2", "E3")),
+        (C.ORIGIN_AI, ("E1", "E3")),
     }
 
 

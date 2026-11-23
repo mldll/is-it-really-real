@@ -229,7 +229,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py verdict --run <run>
 `check` exits 1 on a violation (`evidence-for-agents.md`, "Refusals and violations"); items
 cannot be removed, so a violation that a new call cannot repair means a new run. `rank` shows
 each target's score (not a verdict). `verdict` writes `report/verdict.json` and prints the
-verdict, the statuses and every `missing:` note: those notes say what would settle the case.
+verdict, the statuses and every `missing:` and `open:` note: those notes say what would settle
+the case. The summary cuts each note at 400 characters; the full text is in
+`report/verdict.json` (`/result/notes`).
 Any later change to the board makes this verdict stale; run `verdict` again before step 10.
 
 ## Step 10: evidence image and report
@@ -260,8 +262,8 @@ these headings:
 1. **What was checked**: the steps that ran, the providers searched, what was skipped and why.
 2. **What the board decided and why**: the board's verdict and confidence, then the deciding
    items by ID (`E1`, `E2`) and what each file shows.
-3. **What is missing**: each `missing:` note of the verdict in plain words, and what would
-   settle it.
+3. **What is missing**: each `missing:` and `open:` note of the verdict in plain words, and
+   what would settle it (`open:` notes name the claims a decided verdict left open).
 4. **The earliest copy**: its archived date, site and match class, or that none was found.
 5. **Limits**: what the run could not show (an engine's default view, a page behind bot
    protection, a partial timeline, detectors that do not decide).

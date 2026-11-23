@@ -331,7 +331,9 @@ def test_watermark_ai_needs_an_outside_corroboration(run: RunDir) -> None:
     assert [g.tag for g in report.deciding_gates] == ["WATERMARK_AI"]
 
 
-def test_watermark_ai_is_not_corroborated_by_the_origin_of_a_meta_ai_item(run: RunDir) -> None:
+def test_watermark_ai_is_corroborated_by_a_meta_ai_items_outside_origin(run: RunDir) -> None:
+    """ADR-0029 (replacing "not corroborated by the origin of a META_AI item"): the subject's
+    watermark and an outside origin's items are two origins."""
     add(run, kind="computed", family="watermark", strength=20.0, target="H:ai_generated",
         file=tagged(run, "out/w.json", "WATERMARK_AI"))  # fmt: skip
     add(run, kind="computed", family="exif", strength=2.0, target="H:ai_generated",
@@ -339,7 +341,7 @@ def test_watermark_ai_is_not_corroborated_by_the_origin_of_a_meta_ai_item(run: R
     add(run, kind="read", quote="made by an image generator", strength=5.0,
         target="H:ai_generated", file=outside_page(run, "news.example.org"),
         origin="domain:example.org")  # fmt: skip
-    assert verdict(run).verdict != "AI_GENERATED"
+    assert verdict(run).verdict == "AI_GENERATED"
 
 
 @pytest.mark.parametrize("capture", ["C2PA_CAPTURE", "ORIGIN_TRACED"])

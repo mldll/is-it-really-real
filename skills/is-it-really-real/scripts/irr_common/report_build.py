@@ -82,6 +82,7 @@ from irr_common.report_text import (
     SkipReason,
     VerdictTerms,
     missing_hint,
+    open_hint,
     skip_notice,
     verdict_details,
     verdict_sentence,
@@ -129,6 +130,7 @@ _CANDIDATE = re.compile(r"/result/candidates/(0|[1-9][0-9]*)(?:/.*)?")
 _NOT_COUNTED = re.compile(
     r"^not counted: (E[1-9][0-9]*(?:, E[1-9][0-9]*)*) (?:carries|carry) (.+)$"
 )
+_OPEN_CLAIM = re.compile(r"^open: (C[1-9][0-9]*) \(")
 _NOTE_KINDS: tuple[tuple[str, NoteKind], ...] = (
     ("conflict: ", "conflict"),
     ("predicate error: ", "predicate_error"),
@@ -136,6 +138,7 @@ _NOTE_KINDS: tuple[tuple[str, NoteKind], ...] = (
     ("FACTCHECK_MATCH (", "factcheck_match"),
     ("not counted: ", "not_counted"),
     ("missing: ", "missing"),
+    ("open: ", "open"),
 )
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -303,13 +306,16 @@ def _why(report: VerdictReport, kinds: dict[str, str]) -> tuple[WhySection, list
         notes.append(Note(kind=kind, text=text, untrusted=kind == "factcheck_match"))
         if kind == "missing":
             missing.append(MissingRow(note=text, hint=missing_hint(raw) or MISSING_FALLBACK))
+        elif kind == "open":
+            missing.append(MissingRow(note=text, hint=open_hint(raw) or MISSING_FALLBACK))
     secondary = [clean(s, NOTE_CHARS) for s in report.secondary_findings]
+    named = {m.group(1) for raw in report.notes if (m := _OPEN_CLAIM.match(raw))}
     if report.verdict != "UNVERIFIED":
         missing += [
             MissingRow(note=CLAIM_OPEN_NOTE.format(claim=cid, kind=kinds.get(cid, "?")),
                        hint=CLAIM_OPEN_HINT)
             for cid, status in sorted(report.claims.items(), key=lambda kv: _number(kv[0]))
-            if status == "UNVERIFIED"
+            if status == "UNVERIFIED" and cid not in named
         ]  # fmt: skip
     return WhySection(deciding=report.deciding_gates, notes=notes, secondary=secondary), missing
 

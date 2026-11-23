@@ -105,7 +105,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 - [x] M6-02 `report.py` (report.md, report.json from the board)
 - [x] M6-01 `SKILL.md` media procedure and references
 - [x] M6-04 Dogfooding setup and three recorded end-to-end runs
-- [ ] M6-10 Open notes in every verdict and two-origin AI corroboration (decided by the maintainer on 2026-11-23, from M6-04)
+- [x] M6-10 Open notes in every verdict and two-origin AI corroboration (decided by the maintainer on 2026-11-23, from M6-04)
 - [ ] M6-05 [MAINTAINER] Real end-to-end runs on fresh items; collect failures
 - [ ] M6-99 Close milestone (harvest decisions and follow-ups, archive specs)
 

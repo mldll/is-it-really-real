@@ -1,6 +1,6 @@
 # M6-10: Open notes in every verdict and two-origin AI corroboration
 
-- Status: ready
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 8.1 and 8.3: the PR waits for the
   maintainer)
 - Depends on: M6-04
@@ -101,6 +101,75 @@ named in `report.md`, "B-100", the evidence image numbering), which are separate
 
 ## Decisions
 
+- **`agent` is no origin.** The maintainer's option B reads "two distinct canonical origins, at
+  least one outside"; an item of origin `agent` (the agent's own reading, real only on
+  `observed` and `inferred` items, which are no gate items) would otherwise be a second origin
+  on a synthetic board. It counts as none, as the replaced rule said ("never `agent`").
+- **`NEAR_LIMIT_HOLD` keeps its exclusion.** Every item of the canonical origin of an item
+  carrying it (any kind, target, direction) supplies no origin, as before: a withheld
+  `ORIGIN_AI` must not become the second origin through another item of its page.
+- **Which tests changed on purpose** (criterion 4), each now asserting the ADR-0029 rule, with
+  a docstring that says so: `test_board_verdict.py` (`ORIGIN_AI` with a subject item, with
+  `META_AI`, two `ORIGIN_AI` sites, two `META_AI` items of two origins; the note wording),
+  `test_board_detectors.py` (watermark with an outside `META_AI` origin),
+  `test_board_fetched_files.py` (a subject item as the second origin),
+  `test_board_invariants.py` (I15 states the new rule), and the attacks
+  `adversarial/test_board_m3_10_attacks.py` (a demoted `ORIGIN_AI` item, two AI-statement
+  pages, a subject or tag-carrying second origin, the corroborators of a third origin),
+  `adversarial/test_board_m4_07_attacks.py` (two watermark carriers, a weak carrier) and
+  `adversarial/test_board_m4_14_attacks.py` (a held `ORIGIN_AI`: now `AI_GENERATED` unheld,
+  no verdict held). No test of another rule changed; the golden reports and the walkthrough
+  outputs gained `open:` notes and the new `missing:` wording, with no verdict changed.
+- **Also changed on purpose:** `tests/test_report.py`
+  (`test_section_4_lists_a_claim_left_unverified_under_a_decided_verdict`: the board's `open:`
+  note replaces the report's own row; plus a test that a `source` claim keeps that row),
+  `tests/test_record_case.py` (the round trip strips the hand-written variants) and
+  `tests/test_skill_docs.py` (the key phrases of the replaced M6-04 sentence).
+- **"Never repeats word for word"** is read literally: an `open:` note restates conditions a
+  `missing:` note of an `UNVERIFIED` verdict also names (`open: H:ai_generated ... needs X`
+  beside `missing: AI_GENERATED needs X`), but never as the same note; the open note says the
+  question is open whatever the verdict, the missing note what the closest verdict lacks.
+- **Monotone, with one exception** (review): an item carrying `NEAR_LIMIT_HOLD` removes its
+  origin, so adding one can remove `AI_GENERATED`; EVIDENCE-RULES, ADR-0029, the docstring and
+  `evidence-for-agents.md` say so. Uncited held rows do not count (the exclusion reads cited
+  items), a gap stated in ADR-0029 "Consequences" for the maintainer.
+- **The open note's items** are grouped by direction, kind and counted origin, not listed per
+  ID: invariant I4 compares notes with the items renumbered.
+- **The report** lists `open:` notes under "What is missing" with `report_text.OPEN_HINTS`; its
+  own open-claim row (`CLAIM_OPEN_NOTE`) stays for an open `source` or `other` claim under a
+  decided verdict, which gets no `open:` note. In mode `agent` the template's sections 1-4 are
+  not in the appendix (ADR-0027), so there the notes are in `report.json` and the agent is told
+  to cover them (`media-method.md`, "Writing the report"); modes `noted` and `strict` show them
+  in `report.md`.
+- **Cases.** The e2e-0002 variants were added by hand after recording (`record_case.py` writes
+  none); the `/result/missing` checkpoints of the e2e cases were re-derived from their replays
+  (the sessions' commands and evidence are unchanged), and every case's main verdict is the
+  same as before.
+- **The M6-04 reference sentence** on tagged items and the `ORIGIN_AI` page is replaced by the
+  two-origin rule; its key-phrase test entry is replaced by "M6-10 open notes and two-origin AI".
+
 ## Outcome
 
+Implemented as decided: `board_rules._ai_generated` (two distinct canonical origins, one
+outside; `agent` and held origins none) and `_open_notes` (every verdict), the `open` note kind
+with its hints in `report_model`, `report_build`, `report_text` and `report_render` (section 4
+only), EVIDENCE-RULES 8.1 step 2, 8.3 "Open notes" and I15, ADR-0029 (accepted) with amendment
+lines in ADR-0013, 0015, 0016 and 0021, the references, four e2e-0002 variants, and the
+regenerated golden reports and walkthrough outputs. Tests: `tests/test_board_open_notes.py`
+(criteria 1-3), `tests/test_cases.py` (1, 3, 5), the changed tests listed under "Decisions" (4),
+`tests/adversarial/test_board_m6_10_attacks.py` (6). Deviations: in mode `agent` the open notes
+are in `report.json` only (criterion 5 says every mode; the draft covers section 4, ADR-0027);
+the "monotone" sentence carries the `NEAR_LIMIT_HOLD` exception; two gaps go to the maintainer
+("Follow-ups").
+
 ## Follow-ups
+
+- [ARCH] (maintainer) A held row counts only when cited: citing a flagged timeline row removes
+  its origin, leaving it out keeps it (review); option: read the uncited `NEAR_LIMIT_HOLD` of
+  the run's latest timelines too, as the conflict check does (ADR-0029 "Consequences").
+- [ARCH] (maintainer) One site counted twice through a row without `page_origin_basis` (audit,
+  ADR-0023 section 2.1's remaining gap, open under the replaced rule too); strict xfail
+  `test_origin_ai_read_from_a_page_without_origin_basis_and_a_quote_of_it_are_one_site`.
+- (any) Allowed by the rules as written, noted by the audit: a supporting gate item that says
+  nothing about AI (a match row) can be the second origin; a strength-1.0001 quote can; a gate
+  item citing a partial timeline counts as an origin though its tag does not.

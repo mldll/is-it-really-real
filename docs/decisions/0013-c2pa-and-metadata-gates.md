@@ -6,6 +6,9 @@
 - Amended by: [ADR-0022](0022-intake-source-type-and-template-revisions.md), 2026-11-06 (section 2:
   source-type sets, malformed action templates)
 - Date: 2026-10-27
+- Amended by: [ADR-0029](0029-open-notes-and-two-origin-ai.md), 2026-11-23 (section 7: an
+  unsigned AI signal needs supporting gate items from two distinct origins, one outside, instead
+  of an outside origin that no AI-tag carrier has)
 
 ## Context
 

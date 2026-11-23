@@ -19,6 +19,9 @@
   origins, decision 7), ADR-0013 sections 7-8 (`META_AI` corroboration, one skill version per
   run), EVIDENCE-RULES sections 3-8
 - Backlog: B-039, B-094; ADR-0011 decision 7 for `forensics`
+- Amended by: [ADR-0029](0029-open-notes-and-two-origin-ai.md), 2026-11-23 (section 6: an
+  unsigned AI signal needs supporting gate items from two distinct origins, one outside, instead
+  of an outside origin that no AI-tag carrier has)
 
 ## Context
 

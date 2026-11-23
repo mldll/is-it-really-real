@@ -600,7 +600,8 @@ def pure_item(number: int, origin: str, **fields: Any) -> Evidence:
     ("other", "verdict"),
     [
         ("agent", "UNVERIFIED"),
-        ("subject", "UNVERIFIED"),
+        ("subject", "AI_GENERATED"),  # ADR-0029: a second origin, the first being outside
+        ("domain:a-site.com", "UNVERIFIED"),  # the META_AI item's own origin
         ("domain:example.org", "AI_GENERATED"),
         ("account:x/someone", "AI_GENERATED"),
         ("service:x", "AI_GENERATED"),

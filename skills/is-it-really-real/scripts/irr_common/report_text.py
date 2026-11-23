@@ -46,6 +46,7 @@ __all__ = [
     "NOTE_LABEL",
     "NOT_MEANING",
     "NO_NOTE",
+    "OPEN_HINTS",
     "OPEN_METEO_CREDIT",
     "OPEN_METEO_URL",
     "SKIP_REASONS",
@@ -62,6 +63,7 @@ __all__ = [
     "load_verdict_terms",
     "missing_hint",
     "mode_line",
+    "open_hint",
     "phrase_spans",
     "seen_text",
     "skip_notice",
@@ -253,8 +255,8 @@ MISSING_HINTS: tuple[tuple[str, str], ...] = (
     (
         r"^missing: AI_GENERATED needs a supporting gate item ",
         "Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI, or one that "
-        "shows META_AI, ORIGIN_AI or WATERMARK_AI together with a supporting gate item from "
-        "another outside source.",
+        "shows META_AI, ORIGIN_AI or WATERMARK_AI together with supporting gate items from a "
+        "second origin, at least one of them an outside source (a page, an account, a dataset).",
     ),
     (
         r"^missing: MANIPULATED needs a supporting gate item ",
@@ -326,8 +328,9 @@ MISSING_HINTS: tuple[tuple[str, str], ...] = (
 )
 _MISSING_RES = tuple((re.compile(p), hint) for p, hint in MISSING_HINTS)
 MISSING_FALLBACK = "See the note: the board names what this verdict lacks."
-# Section 4 for a claim left UNVERIFIED under a verdict other than UNVERIFIED (the board writes
-# `missing:` notes for an UNVERIFIED verdict only).
+# Section 4 for a claim left UNVERIFIED under a verdict other than UNVERIFIED that no `open:`
+# note names (a `source` or `other` claim: the board writes `open:` notes for time, place and
+# event claims, ADR-0029).
 CLAIM_OPEN_NOTE = (
     "claim {claim} ({kind}) is UNVERIFIED: the cited evidence neither supports nor contradicts "
     "it by the rules"
@@ -337,6 +340,43 @@ CLAIM_OPEN_HINT = (
     "signed capture for a time or place claim), CONTRADICTED an earlier copy, a sun "
     "contradiction or a matching fact-check, each with a likelihood ratio of at least 10."
 )
+
+
+# Section 4 for an `open:` note (ADR-0029): what would decide a question the verdict left open.
+OPEN_HINTS: tuple[tuple[str, str], ...] = (
+    (
+        r"^open: C[1-9][0-9]* \((time|place|event)\) is UNVERIFIED: ",
+        "An earlier copy archived before the claimed time, an independent source for the "
+        "claimed time, place or event, or a trusted signed capture would settle it; cite it "
+        "for or against the claim.",
+    ),
+    (
+        r"^open: H:ai_generated reaches the threshold ",
+        "The note names what AI_GENERATED lacks: an AI tag (C2PA_AI, or META_AI, ORIGIN_AI or "
+        "WATERMARK_AI) on a supporting gate item, or supporting gate items from a second origin, "
+        "at least one of them an outside source.",
+    ),
+    (
+        r"^open: H:manipulated reaches the threshold ",
+        "An edited match or timeline row (LOCAL_EDIT) or a signed AI edit (C2PA_AI_EDIT) would "
+        "decide it; a score alone, and detector regions, never do.",
+    ),
+    (
+        r"^open: H:authentic reaches the threshold ",
+        "The note names what AUTHENTIC lacks: a trusted signed capture (C2PA_CAPTURE) or a "
+        "credited earliest copy (ORIGIN_TRACED), or no other hypothesis at the threshold.",
+    ),
+)
+_OPEN_RES = tuple((re.compile(p), hint) for p, hint in OPEN_HINTS)
+
+
+def open_hint(note: str) -> str | None:
+    """The fixed hint of an `open:` note, or None for a form the table does not know (the
+    report then shows `MISSING_FALLBACK`). It says what to look for, not that it exists."""
+    for pattern, hint in _OPEN_RES:
+        if pattern.search(note):
+            return hint
+    return None
 
 
 def missing_hint(note: str) -> str | None:

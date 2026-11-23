@@ -277,7 +277,10 @@ def test_origin_ai_alone_is_not_ai_generated() -> None:
     )
     assert report.scores["H:ai_generated"] > T
     assert (report.integrity, report.verdict) == ("UNKNOWN", "UNVERIFIED")
-    assert any("ORIGIN_AI on E1 has none from an outside origin" in n for n in missing(report))
+    assert any(
+        "ORIGIN_AI on E1; the supporting gate items have domain:a.com as their only origin" in n
+        for n in missing(report)
+    )
 
 
 def test_origin_ai_with_another_outside_origin_is_ai_generated() -> None:
@@ -291,29 +294,37 @@ def test_origin_ai_with_another_outside_origin_is_ai_generated() -> None:
     assert (use.tag, use.evidence_ids, use.corroborated_by) == (C.ORIGIN_AI, ["E1"], ["E2"])
 
 
-@pytest.mark.parametrize("second", ["agent", "subject", "domain:a.com"])
-def test_origin_ai_with_its_own_origin_agent_or_subject_is_not_corroborated(second: str) -> None:
+@pytest.mark.parametrize(
+    ("second", "integrity"),
+    [("agent", "UNKNOWN"), ("domain:a.com", "UNKNOWN"), ("subject", "AI_GENERATED")],
+)
+def test_origin_ai_with_its_own_origin_or_the_agent_is_not_corroborated(
+    second: str, integrity: str
+) -> None:
+    """ADR-0029: the agent is no origin and a second reading of the page is one origin; a
+    supporting gate item of the subject is a second origin (since ADR-0029)."""
     report = verdict(
         ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", family="firstseen",
            tags=[C.ORIGIN_AI]),
         ev(2, "H:ai_generated", kind="read", strength=5.0, origin=second),
     )  # fmt: skip
-    assert report.integrity == "UNKNOWN"
-    assert report.verdict == "UNVERIFIED"
+    assert report.integrity == integrity
 
 
-def test_origin_ai_and_meta_ai_do_not_corroborate_each_other() -> None:
-    """Each needs an outside origin that no META_AI or ORIGIN_AI item has."""
+def test_origin_ai_and_meta_ai_are_two_origins() -> None:
+    """ADR-0029 (replacing "each needs an outside origin that no META_AI or ORIGIN_AI item
+    has"): a page's AI statement and the file's AI declaration are two origins, one outside."""
     report = verdict(
         ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", family="firstseen",
            tags=[C.ORIGIN_AI]),
         ev(2, "H:ai_generated", strength=20.0, origin="subject", family="exif",
            tags=[C.META_AI]),
     )  # fmt: skip
-    assert report.integrity == "UNKNOWN"
+    assert report.integrity == "AI_GENERATED"
 
 
-def test_two_origin_ai_items_of_two_sites_do_not_corroborate_each_other() -> None:
+def test_two_origin_ai_items_of_two_sites_are_two_origins() -> None:
+    """ADR-0029: two sites that each state the picture is AI-generated are two outside origins."""
     report = verdict(
         ev(
             1,
@@ -332,7 +343,7 @@ def test_two_origin_ai_items_of_two_sites_do_not_corroborate_each_other() -> Non
             tags=[C.ORIGIN_AI],
         ),
     )
-    assert report.integrity == "UNKNOWN"
+    assert report.integrity == "AI_GENERATED"
 
 
 def test_c2pa_ai_alone_still_decides() -> None:
@@ -447,7 +458,7 @@ def test_ai_generated_meta_ai_from_the_same_origin_is_not_corroborated(
     )
     assert report.verdict == "UNVERIFIED"
     assert report.integrity == "UNKNOWN"
-    assert any("has none from an outside origin other than subject" in n for n in missing(report))
+    assert any("have subject as their only origin" in n for n in missing(report))
 
 
 def test_ai_generated_meta_ai_corroboration_from_a_merged_origin_is_not_another_origin() -> None:
@@ -471,7 +482,7 @@ def test_ai_generated_meta_ai_alone_is_not_enough() -> None:
     report = verdict(ev(1, "H:ai_generated", tags=[C.META_AI]))
     assert report.verdict == "UNVERIFIED"
     assert any(
-        "META_AI on E1 has none from an outside origin other than subject" in n
+        "META_AI on E1; the supporting gate items have subject as their only origin" in n
         for n in missing(report)
     )
 
@@ -504,16 +515,16 @@ def test_ai_generated_meta_ai_corroboration_must_be_a_supporting_gate_group(
     assert report.verdict == "UNVERIFIED"
 
 
-def test_two_meta_ai_items_need_a_third_origin() -> None:
-    """ADR-0013 section 7: the corroborating origin differs from that of every META_AI item, so
-    two META_AI items do not corroborate each other."""
+def test_two_meta_ai_items_of_two_origins_decide_and_a_third_keeps_it() -> None:
+    """ADR-0029 (replacing ADR-0013 section 7's "two META_AI items do not corroborate each
+    other"): the file's declaration and a page's are two origins; a third origin keeps the
+    verdict and corroborates as well."""
     meta = (
         ev(1, "H:ai_generated", family="exif", tags=[C.META_AI]),
         ev(2, "H:ai_generated", kind="read", strength=2.0, origin="domain:b.com", tags=[C.META_AI]),
     )
     alone = verdict(*meta)
-    assert alone.verdict == "UNVERIFIED"
-    assert any("other than domain:b.com, subject" in n for n in missing(alone))
+    assert alone.verdict == "AI_GENERATED"
     report = verdict(
         *meta, ev(3, "H:ai_generated", kind="read", strength=2.0, origin="domain:c.org")
     )
@@ -1347,7 +1358,7 @@ def test_strength_one_does_not_corroborate_meta_ai() -> None:
     report = verdict(meta, page)
     assert report.verdict == "UNVERIFIED"
     assert any(
-        "META_AI on E1 has none from an outside origin other than subject" in n
+        "META_AI on E1; the supporting gate items have subject as their only origin" in n
         for n in missing(report)
     )
     page_2 = ev(2, "H:ai_generated", kind="read", strength=2.0, origin="domain:b.com")

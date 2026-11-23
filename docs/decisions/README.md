@@ -55,3 +55,4 @@ Each with the reason it was not chosen.
 | [0026](0026-context-and-factcheck-gates.md) | Context and fact-check gates: the sun decides day or night, weather informs, a fact-check counts when its page shows the picture | accepted |
 | [0027](0027-agent-procedure-report-and-evidence-image.md) | Agent integration: `SKILL.md` as a checklist with one-level references, a report from a current verdict in three user-selectable modes, a settings file, an evidence image, and a crop tool | accepted |
 | [0028](0028-rule-decisions-carried-into-m6.md) | Rule decisions carried into M6: observed items cite pictures, captures need exiftool, every subject file counts, output guards, and the open echo and context gaps | accepted |
+| [0029](0029-open-notes-and-two-origin-ai.md) | Open notes in every verdict, and two origins for an unsigned AI signal | accepted |

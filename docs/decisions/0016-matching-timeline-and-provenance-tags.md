@@ -15,6 +15,9 @@
   `ORIGIN_TRACED` pair said more than the predicate checks; the conflict note now says "the
   earliest copy carries a credit, an AI tag says the media is AI-generated" (a credit can name
   the person who generated an AI work)
+- Amended by: [ADR-0029](0029-open-notes-and-two-origin-ai.md), 2026-11-23 (section 3: an
+  unsigned AI signal needs supporting gate items from two distinct origins, one outside, instead
+  of an outside origin that no AI-tag carrier has)
 
 ## Context
 
