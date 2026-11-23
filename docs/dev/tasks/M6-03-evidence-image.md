@@ -152,6 +152,12 @@ the report (M6-02).
 - **The record keeps every drawn label** (`Panel.labels`, `Mark.label`) so tests and the
   report can see exactly what text the image holds (AC6) without OCR.
 
+- **Test-model fix outside the task (I11).** The full gate found, by a random example that
+  fails on `main` too, that `tests/test_board_invariants.py` I11 still dropped `C2PA_AI_EDIT`
+  from items of strength 1, although since M6-06 (ADR-0028 Q3 (b) 3, EVIDENCE-RULES 8.1 step 5)
+  such a tag on any item withholds `AUTHENTIC`. The test's `CONFLICT_TAGS` gains it; the board
+  is unchanged.
+
 ## Outcome
 
 `evidence.py` draws `report/evidence.jpg` and records `report/evidence.json` (`irr.evidence/1`,

@@ -127,6 +127,9 @@ CONFLICT_TAGS = frozenset(
         C.WATERMARK_AI,
         C.LOCAL_EDIT,
         C.NEAR_LIMIT_HOLD,  # M4-14: on the AI and edit side of every pair
+        # M6-06 (ADR-0028 Q3 (b) 3, EVIDENCE-RULES 8.1 step 5): a C2PA_AI_EDIT on an item of any
+        # kind, target, direction or strength withholds AUTHENTIC
+        C.C2PA_AI_EDIT,
     }
 )
 AI_TAGS = frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI})
