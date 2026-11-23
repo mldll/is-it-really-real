@@ -69,8 +69,11 @@ flowchart LR
 
 ## Run directory
 
-Every run writes into one directory; nothing is written elsewhere except the cache and the
-temporary browser profile of `browsersearch.py` (deleted when the browser closes).
+Every run writes into one directory; nothing is written elsewhere except the cache, the
+temporary browser profile of `browsersearch.py` (deleted when the browser closes) and, only
+while the variable `IRR_COMMAND_LOG` names a file (a development aid, unset by default), one
+line per script call appended to that file (`irr_common.cli.log_command`, M6-04; never an
+output of the run, never read by the board).
 
 ```
 irr-runs/<run-id>/

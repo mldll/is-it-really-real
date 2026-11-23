@@ -1,0 +1,15 @@
+{
+  "bytes": 180596,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "180596",
+    "content-type": "image/png"
+  },
+  "key": "2f734566cab7ff2dbf90e1472948f1391f5b5cd9a08aa7a7d116d7c4005eee09",
+  "method": "GET",
+  "recorded_at": "2026-11-23T13:04:10Z",
+  "request_url": "https://gallery.example.net/media/harbour-storm.png",
+  "sha256": "2ad9fc9d3ae2b638ed247610562bd35fd80cca9c7b16cbee7367d480636ca1c4",
+  "status": 200,
+  "url": "https://gallery.example.net/media/harbour-storm.png"
+}

@@ -343,3 +343,33 @@ case marked `"offline": true` with the shared `no_real_network` fixture (`tests/
 so a new case needs no new test code. A case's recordings come from a generator in
 `tests/fixtures/` that runs the same pipeline with `HttpClient(record_dir=...)` over a mock
 transport (`tests/fixtures/case_ooc_0001.py`); a test checks that every recording is used.
+
+Since M6-04 the replay also runs `evidence.py` (when `expected.image` names the evidence image)
+and `report.py` after the verdict, in the case's report mode (`settings.report`, with the
+session's draft `report-draft.md` or note `report-note.txt` and its `search_skipped` reason),
+so a checkpoint can name `report/report.json`. Every skill script that takes `--run` can be a
+pipeline command, a case may place copies of `recorded/` files in the run before the pipeline
+(`files`: a result page the person saved), and the subject may be a committed file under
+`tests/fixtures/` (`watermarks/sdxl-diffusers.png`) as well as a `make_fixtures.py` file.
+
+**Recorded agent sessions (M6-04).** With `IRR_COMMAND_LOG=<file>` set, `irr_common.cli.run_main`
+appends one canonical JSON line per script call: `script`, `argv` (the run directory as
+`{run}`, existing paths inside it as `{run}/<relative path>`, other existing paths absolute,
+everything else as given) and `exit_code`, and nothing else (no environment value, no time, no
+output). Unset (the default, and in every test: `tests/conftest.py` clears it), nothing is
+written; a log that cannot be written gives a warning and never changes the exit code.
+`scripts/dev/record_case.py --run RUN --log FILE --fixture <name> --out cases/<id> --title
+TEXT [--answer FILE]` turns a dogfooding run and its log into `case.json`: claims and evidence
+from `board.json`, the pipeline from the log's successful calls on the run (the runner's own
+`board.py`, `evidence.py` and `report.py` calls dropped; `firstseen.py` pinned to the session's
+`--out`, since its default name hashes a timestamped record), `expected` from
+`report/verdict.json` and checkpoints on `report/report.json` (mode, verdict sentence,
+searches, copies). It refuses a run with an answer not replayed from the case's `recorded/`
+(a request in an envelope that is not recorded, or an offline miss, found by replaying the new
+case before writing it). One log per run: the log cannot tell runs apart.
+
+The recordings of a dogfooding case come from `tests/fixtures/case_<id>.py` over the synthetic
+web of `tests/fixtures/case_web.py`: before the session, `--session` records a reference
+pipeline and every Open-Meteo window an agent could choose; afterwards the default run
+re-records exactly what the case's `case.json` pipeline requests, so every recording is used.
+The session itself is not deterministic and never runs in CI; the recorded commands are.

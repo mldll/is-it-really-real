@@ -1,0 +1,15 @@
+{
+  "bytes": 4782,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "4782",
+    "content-type": "application/json"
+  },
+  "key": "38bc7953c5a20aba03123f703678820183d5a583e399952b7e65f185af8f86b7",
+  "method": "GET",
+  "recorded_at": "2026-11-23T13:02:24Z",
+  "request_url": "https://archive-api.open-meteo.com/v1/archive?end_date=2025-06-01&hourly=temperature_2m%2Cprecipitation%2Crain%2Csnowfall%2Csnow_depth%2Ccloud_cover%2Cweather_code%2Cis_day&latitude=46.5&longitude=6.7&models=best_match&start_date=2025-05-29&timezone=UTC",
+  "sha256": "6b1b4727980193d37a080212cb3429c1e335a319dd818ac81be718950aa80063",
+  "status": 200,
+  "url": "https://archive-api.open-meteo.com/v1/archive?end_date=2025-06-01&hourly=temperature_2m%2Cprecipitation%2Crain%2Csnowfall%2Csnow_depth%2Ccloud_cover%2Cweather_code%2Cis_day&latitude=46.5&longitude=6.7&models=best_match&start_date=2025-05-29&timezone=UTC"
+}

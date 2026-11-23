@@ -1,0 +1,15 @@
+{
+  "bytes": 2,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "2",
+    "content-type": "application/json"
+  },
+  "key": "66441048d53f92dde229bd710bed6b6969eb288a546b630a4650185ae13c4622",
+  "method": "GET",
+  "recorded_at": "2026-11-23T13:04:11Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fgallery.example.net%2Fai-art%2Fharbour-storm",
+  "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fgallery.example.net%2Fai-art%2Fharbour-storm"
+}

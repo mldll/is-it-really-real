@@ -1,0 +1,15 @@
+{
+  "bytes": 2,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "2",
+    "content-type": "application/json"
+  },
+  "key": "decd4016b428e85831b03699eda1c0b5ccbfd514eef699b91c5d7b28d982a0b8",
+  "method": "GET",
+  "recorded_at": "2026-11-23T13:02:24Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fforum.example.net%2Ft%2Fflood-pictures%2F88",
+  "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fforum.example.net%2Ft%2Fflood-pictures%2F88"
+}
