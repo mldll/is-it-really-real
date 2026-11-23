@@ -186,8 +186,8 @@ only contradict a time or place claim; two sessions filed it at 1.5 against the 
 
 Not fixed in the docs (reported for the maintainer, "Follow-ups"): no `missing:` note when
 `H:ai_generated` reaches T without a corroboration, or for the claims of an `UNVERIFIED` run;
-strengths for watermark, `ORIGIN_AI` and unsigned metadata items have no recipe; place radius
-for a small city; the report and evidence image wording below.
+the report and evidence image wording below. (The recipes and the place radius were fixed in
+round 2.)
 
 ## Outcome
 
@@ -231,3 +231,21 @@ session; M6-05 runs the skill with a person on real items.
 - (any) Mode `strict` has no place for "why a step was skipped"; the answer carries it.
 - (any) `board.py rank` labels the origin group of a firstseen item with `schema:irr.match/1`
   (e2e-0002, round 2).
+- (any) No test regenerates a case's recordings with `tests/fixtures/case_<id>.py` and compares
+  them with the committed ones (the drift risk of B-131); `test_the_recorded_requests_are_all_used`
+  and the replay catch a stale or missing answer, not a changed body (reviewer).
+- (any) `record_case.py` and `dogfood.py --help` show the first paragraph of their docstring
+  only; the module docstring says what a written case does not mean (reviewer).
+
+### Review (reviewer subagent)
+
+Blocking, fixed: an argument that is not valid UTF-8 (a file name read with surrogateescape)
+or an error while reading the run made the command log raise, changing the exit code;
+`log_command` now catches `OSError` and `ValueError` around all of its work and writes with
+`backslashreplace` (two tests). Non-blocking, fixed: `record_case.py`'s replay unsets
+`IRR_COMMAND_LOG`, so a replay never writes into the session's log; a round-trip test rebuilds
+e2e-0002 (note, image, pinned timeline name); a `/result/missing` checkpoint (the spec's "what
+is missing" of e2e-0003); `answer.md` files name `<run>` instead of local paths; the
+claims bullets of `evidence-for-agents.md` regrouped; the `NEAR_LIMIT_HOLD` origin added to the
+corroboration row; docstrings on the count-only log checks and on text arguments that name an
+existing path.

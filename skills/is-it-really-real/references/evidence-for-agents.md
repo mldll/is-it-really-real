@@ -33,15 +33,16 @@ made from the claimed context (`board.py claim add`). It is a statement to test,
 - **As precise as the context says, no wider.** "On 29 October 2024" is that day in the place's
   time zone (`2024-10-29T00:00:00+01:00` to `2024-10-29T23:59:59+01:00`), not the month;
   "in Valencia" is the city (radius 15 km), not Spain; size the radius to the place named: a
-  harbour, district or village 1-3 km, a town about 5 km, a city its built-up area (5-15 km). "Yesterday" is the day before the post's
-  date when the context gives it; when it does not, make the widest honest interval and say so
-  in the text. Parts of a day, in the place's time zone: "this afternoon" 12:00-18:00, "last
-  night" 18:00 the day before to 06:00; say the interval in the claim text. The date a post was
-  published is not a claim about the picture: use it only to resolve such words.
+  harbour, district or village 1-3 km, a town about 5 km, a city its built-up area (5-15 km).
+  "Yesterday" is the day before the post's date when the context gives it; when it does not,
+  make the widest honest interval and say so in the text. Parts of a day, in the place's time
+  zone: "this afternoon" 12:00-18:00, "last night" 18:00 the day before to 06:00; say the
+  interval in the claim text. The date a post was published is not a claim about the picture:
+  use it only to resolve such words. A time claim longer than 31 days or a place radius over
+  50 km gives the warning `WIDE_CLAIM`: a verdict says little about such a claim. Never narrow
+  a claim beyond the context to make it testable.
 - **One claim per statement.** "The flood in Lausanne; the river burst its banks" is one event,
-  one `event` claim; every further event claim must also be `SUPPORTED` for `AUTHENTIC`. A time claim longer than 31 days or a place radius over 50 km gives the warning
-  `WIDE_CLAIM`: a verdict says little about such a claim. Never narrow a claim beyond the
-  context to make it testable.
+  one `event` claim; every further event claim must also be `SUPPORTED` for `AUTHENTIC`.
 - **Neutral wording.** "The photo was taken on 29 October 2024", never "Why did the flood
   happen?" or "The fake photo...".
 - **Values.** `time` takes `{"start": ..., "end": ...}` with a time zone (ISO 8601); `place`
@@ -151,7 +152,7 @@ is listed as `not counted`.
 | Verdict or status | Needs a gate item carrying |
 |---|---|
 | `AUTHENTIC` | `C2PA_CAPTURE` (read with exiftool) or `ORIGIN_TRACED`, supporting `H:authentic`, and every time, place and event claim `SUPPORTED` |
-| `AI_GENERATED` | `C2PA_AI`; or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI` plus a supporting gate item from an outside origin (`domain:`, `account:`, `service:`) other than the origin of every item carrying one of these three tags: two tagged items never corroborate each other, and the page an `ORIGIN_AI` statement was read from corroborates nothing once that item is on the board. Without such a source the integrity stays `UNKNOWN` |
+| `AI_GENERATED` | `C2PA_AI`; or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI` plus a supporting gate item from an outside origin (`domain:`, `account:`, `service:`) other than the origin of every item carrying one of these three tags: two tagged items never corroborate each other, and the origin of the page an `ORIGIN_AI` statement was read from (or of an item carrying `NEAR_LIMIT_HOLD`) corroborates nothing once that item is on the board. Without such a source the integrity stays `UNKNOWN` |
 | `MANIPULATED` | `LOCAL_EDIT` or `C2PA_AI_EDIT`, supporting `H:manipulated` |
 | claim `CONTRADICTED` (`OUT_OF_CONTEXT`) | `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH` (the last only for time, place and event claims), contradicting the claim |
 | claim `SUPPORTED` | gate items from two distinct origins, or `C2PA_CAPTURE` (time and place claims) |

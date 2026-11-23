@@ -9,6 +9,6 @@ Verdict: OUT_OF_CONTEXT, confidence medium. The time claim (taken on 2 June 2025
 
 Earliest copy: <https://www.example.org/news/2016/04/river-flood>, a recompressed copy first archived on 2016-04-12 09:30 UTC (a later resized copy on forum.example.net was archived on 2025-06-03, the day of the post). It was found through the Bing result page you saved; nothing was uploaded.
 
-- Evidence image: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0001/irr-runs/20261123T160250Z-3f4254b2/report/evidence.jpg
-- Report: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0001/irr-runs/20261123T160250Z-3f4254b2/report/report.md
-- Run: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0001/irr-runs/20261123T160250Z-3f4254b2
+- Evidence image: <run>/report/evidence.jpg
+- Report: <run>/report/report.md
+- Run: <run>

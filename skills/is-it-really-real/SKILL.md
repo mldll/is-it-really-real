@@ -74,10 +74,10 @@ else during the run. Name only the APIs whose keys `doctor.py` reported as set:
 > minutes. (3) If none of them finds a copy, may I search with my own browser tool in your own
 > browser and account?
 
-Leave out the APIs when no key is set. A "no" to (1) skips step 3; the report then says why (`report.py --search-skipped declined`).
-If the person agrees to some services only, search only those. The APIs are the engines'
-official interfaces, Bing and Google Lens their public web pages; nothing is sent before the
-answer.
+Leave out the APIs when no key is set. A "no" to (1) skips step 3; the report then says why
+(`report.py --search-skipped declined`). If the person agrees to some services only, search only
+those. The APIs are the engines' official interfaces, Bing and Google Lens their public web
+pages; nothing is sent before the answer.
 
 ## Settings
 
@@ -96,8 +96,9 @@ never write their settings files. No setting changes a rule, gate or verdict.
 
 ## Procedure
 
-Keep this checklist in your working notes and tick each step (the reply to the person is "Answer" below). Each step says when to go on; the
-full method, every option and each exit code are in `references/media-method.md`.
+Keep this checklist in your working notes and tick each step (the reply to the person is
+"Answer" below). Each step says when to go on; the full method, every option and each exit code
+are in `references/media-method.md`.
 
 ```text
 - [ ] 1 Board and claims       board.py init, board.py claim add (every time, place, event)
@@ -252,11 +253,12 @@ only supports `H:ai_generated`).
 
 ## Answer
 
-After `report.py`, reply with: the verdict sentence and confidence as `report.py` printed them (`/result/verdict/sentence` in `report/report.json`);
-at most five lines in total of the deciding evidence and of what is missing; the earliest copy, if any;
-the evidence image `report/evidence.jpg`; the paths of `report/report.md` and the run. State
-the board's verdict and no other. Describe media, not people, and quote page text only inside a
-quote. If reverse search did not run, include the skip notice above.
+After `report.py`, reply with: the verdict sentence and confidence as `report.py` printed them
+(`/result/verdict/sentence` in `report/report.json`); at most five lines in total of the
+deciding evidence and of what is missing; the earliest copy, if any; the evidence image
+`report/evidence.jpg`; the paths of `report/report.md` and the run. State the board's verdict
+and no other. Describe media, not people, and quote page text only inside a quote. If reverse
+search did not run, include the skip notice above.
 
 ## References
 

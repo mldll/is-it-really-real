@@ -261,7 +261,12 @@ def test_a_dogfooding_case_reaches_its_answer_and_checks_its_report(case: Path) 
         assert gate in data["expected"]["key_gates"]
     pointers = {p["pointer"] for p in data["checkpoints"]
                 if isinstance(p, dict) and p["file"] == "report/report.json"}  # fmt: skip
-    assert {"/result/verdict/sentence", "/result/searches", "/result/copies"} <= pointers
+    assert {
+        "/result/verdict/sentence",
+        "/result/missing",
+        "/result/searches",
+        "/result/copies",
+    } <= pointers
     assert "dogfooding" in data["title"]
     assert (case / "answer.md").is_file()
 

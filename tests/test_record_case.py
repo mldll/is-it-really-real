@@ -68,8 +68,8 @@ def test_a_kept_run_of_ooc_0001_becomes_an_equivalent_case_that_replays(
     assert made["settings"] == {"report": "strict"}
     assert made["claimed_context"] == source["claimed_context"]
     points = {p["pointer"]: p["equals"] for p in made["checkpoints"] if isinstance(p, dict)}
-    assert set(points) == {"/result/mode", "/result/verdict/sentence", "/result/searches",
-                           "/result/copies"}  # fmt: skip
+    assert set(points) == {"/result/mode", "/result/verdict/sentence", "/result/missing",
+                           "/result/searches", "/result/copies"}  # fmt: skip
     assert points["/result/searches"]["reverse"][0]["copies"] == 1
     assert points["/result/copies"]["timelines"][0]["copies"][0]["archived_at"] == (
         "2015-03-01T12:00:00Z"
@@ -263,3 +263,39 @@ def test_help_calls_are_not_counted_as_board_calls() -> None:
     ]
     assert len(record_case.board_calls(calls, "init")) == 1
     assert len(record_case.board_calls(calls, "evidence", "add")) == 1
+
+
+@pytest.mark.slow
+def test_a_dogfooding_case_round_trips_with_its_note_image_and_timeline_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review finding (M6-04): record_case.py rebuilds e2e-0002 from a replay of it, with the
+    note of mode `noted`, `expected.image` and the firstseen call pinned to the session's
+    `--out` (the log line loses it, as a session's default-named call would)."""
+    source = REPO_ROOT / "cases" / "e2e-0002"
+    log = tmp_path / "commands.jsonl"
+    monkeypatch.setenv("IRR_COMMAND_LOG", str(log))
+    run_case.run_case(source, tmp_path / "runs")
+    monkeypatch.delenv("IRR_COMMAND_LOG")
+    lines = [json.loads(line) for line in log.read_text("utf-8").splitlines()]
+    for entry in lines:
+        if entry["script"] == "firstseen.py":
+            index = entry["argv"].index("--out")
+            del entry["argv"][index : index + 2]
+    log.write_text("".join(json.dumps(e) + "\n" for e in lines), "utf-8")
+    out = tmp_path / "cases" / "e2e-9002"
+    out.mkdir(parents=True)
+    shutil.copytree(source / "recorded", out / "recorded")
+    made_title = "round trip"
+    argv = ["--run", str(tmp_path / "runs" / "main" / RUN), "--log", str(log), "--fixture",
+            "watermarks/sdxl-diffusers.png", "--out", str(out), "--title", made_title]  # fmt: skip
+    assert record_case.main(argv) == 0
+    made = json.loads((out / "case.json").read_text("utf-8"))
+    want = json.loads((source / "case.json").read_text("utf-8"))
+    for key in ("id", "title"):
+        made.pop(key)
+        want.pop(key)
+    assert made == want
+    assert (out / run_case.NOTE_FILE).read_text("utf-8") == (
+        (source / run_case.NOTE_FILE).read_text("utf-8")
+    )

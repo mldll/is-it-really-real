@@ -201,6 +201,20 @@
     },
     {
       "file": "report/report.json",
+      "pointer": "/result/missing",
+      "equals": [
+        {
+          "hint": "Cite gate items for or against the claim: SUPPORTED needs two independent origins (or a signed capture for a time or place claim), CONTRADICTED an earlier copy, a sun contradiction or a matching fact-check, each with a likelihood ratio of at least 10.",
+          "note": "claim C2 (place) is UNVERIFIED: the cited evidence neither supports nor contradicts it by the rules"
+        },
+        {
+          "hint": "Cite gate items for or against the claim: SUPPORTED needs two independent origins (or a signed capture for a time or place claim), CONTRADICTED an earlier copy, a sun contradiction or a matching fact-check, each with a likelihood ratio of at least 10.",
+          "note": "claim C3 (event) is UNVERIFIED: the cited evidence neither supports nor contradicts it by the rules"
+        }
+      ]
+    },
+    {
+      "file": "report/report.json",
       "pointer": "/result/searches",
       "equals": {
         "browser_only_notice": null,

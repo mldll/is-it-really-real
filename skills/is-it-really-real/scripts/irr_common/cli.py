@@ -141,18 +141,21 @@ def log_command(main: Callable[..., object], argv: Sequence[str], exit_code: int
     target = os.environ.get(COMMAND_LOG_ENV)
     if not target:
         return
-    module = sys.modules.get(getattr(main, "__module__", ""))
-    source = str(getattr(module, "__file__", None) or getattr(main, "__name__", "unknown"))
-    line = json.dumps(
-        {"argv": command_argv(argv), "exit_code": exit_code, "script": Path(source).name},
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
     try:
-        with Path(target).open("a", encoding="utf-8", newline="\n") as log:
+        module = sys.modules.get(getattr(main, "__module__", ""))
+        source = str(getattr(module, "__file__", None) or getattr(main, "__name__", "unknown"))
+        line = json.dumps(
+            {"argv": command_argv(argv), "exit_code": exit_code, "script": Path(source).name},
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+        # An argument that is not valid UTF-8 (a file name read with surrogateescape) is
+        # written escaped rather than refused.
+        with Path(target).open("a", encoding="utf-8", errors="backslashreplace",
+                               newline="\n") as log:  # fmt: skip
             log.write(line + "\n")
-    except OSError as err:
+    except (OSError, ValueError) as err:  # the log never changes the script's exit code
         print(f"warning: cannot write {COMMAND_LOG_ENV} {target}: {err}", file=sys.stderr)
 
 
@@ -164,7 +167,9 @@ def command_argv(argv: Sequence[str]) -> list[str]:
     `--flag=value`) that is the run directory becomes `{run}`, an existing path inside it
     `{run}/<relative path>`; another existing path becomes absolute, so the log can be read
     from any directory. Everything else, paths relative to the run included, is kept as
-    given. A path is only recognised when it exists, so text arguments stay as they are.
+    given. A path is only recognised when it exists, so text arguments stay as they are; a text
+    argument that happens to name an existing path (a `--query` word equal to a folder name in
+    the working directory) is written as that path, which only the log sees.
     """
     run = _run_dir(argv)
     return [_logged_arg(arg, run) for arg in argv]

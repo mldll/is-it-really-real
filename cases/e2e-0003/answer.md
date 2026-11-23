@@ -11,8 +11,8 @@ Reverse image search was not run (the person did not agree to the upload). Earli
 
 Earliest copy: none, since no search for copies ran.
 
-- Evidence image: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0003/irr-runs/20261123T160250Z-ee0c4d5a/report/evidence.jpg
-- Report: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0003/irr-runs/20261123T160250Z-ee0c4d5a/report/report.md
-- Run: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0003/irr-runs/20261123T160250Z-ee0c4d5a
+- Evidence image: <run>/report/evidence.jpg
+- Report: <run>/report/report.md
+- Run: <run>
 
 Weather data by Open-Meteo.com.

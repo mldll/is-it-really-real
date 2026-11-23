@@ -9,8 +9,8 @@ Deciding evidence and what is missing:
 
 Earliest copy: https://gallery.example.net/ai-art/harbour-storm (picture https://gallery.example.net/media/harbour-storm.png), identical bytes, first archived by the Wayback Machine on 2023-08-03T10:15:00Z.
 
-Evidence image: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0002/irr-runs/20261123T160250Z-2ad9fc9d/report/evidence.jpg
-Report: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0002/irr-runs/20261123T160250Z-2ad9fc9d/report/report.md
-Run: /tmp/claude-0/-home-user-is-it-really-real/b8ad40bd-1181-515b-b2a2-3a855d438cdb/scratchpad/dogfood/e2e-0002/irr-runs/20261123T160250Z-2ad9fc9d
+Evidence image: <run>/report/evidence.jpg
+Report: <run>/report/report.md
+Run: <run>
 
 Weather data by Open-Meteo.com.

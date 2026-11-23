@@ -333,3 +333,30 @@ def test_a_log_that_cannot_be_written_does_not_change_the_exit_code(
     monkeypatch.setenv("IRR_COMMAND_LOG", str(tmp_path / "missing-dir" / "log.jsonl"))
     assert _run(lambda argv: 0, []) == 0
     assert "warning: cannot write IRR_COMMAND_LOG" in capsys.readouterr().err
+
+
+def test_an_argument_that_is_not_utf8_neither_fails_nor_changes_the_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review finding (M6-04): a file name read with surrogateescape on Linux."""
+    log = tmp_path / "log.jsonl"
+    monkeypatch.setenv("IRR_COMMAND_LOG", str(log))
+    assert _run(lambda argv: 3, ["--why", "caf\udcff"]) == 3
+    lines = _log_lines(log)
+    assert lines[0]["exit_code"] == 3
+    assert lines[0]["argv"][0] == "--why"
+    capsys.readouterr()
+
+
+def test_a_log_error_inside_argv_handling_keeps_the_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import irr_common.cli as cli
+
+    def broken(argv: Any) -> list[str]:
+        raise PermissionError("denied")
+
+    monkeypatch.setenv("IRR_COMMAND_LOG", str(tmp_path / "log.jsonl"))
+    monkeypatch.setattr(cli, "command_argv", broken)
+    assert _run(lambda argv: 4, ["--run", "x"]) == 4
+    assert "warning: cannot write IRR_COMMAND_LOG" in capsys.readouterr().err

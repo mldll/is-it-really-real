@@ -22,8 +22,8 @@ command log (`--log`, the file `IRR_COMMAND_LOG` named while the session ran:
   `--search-skipped` reason;
 - `expected` from `report/verdict.json` (verdict, confidence, deciding gate tags) and `image`
   when a successful `evidence.py` call drew `report/evidence.jpg`;
-- checkpoints on `report/report.json`: the mode, the verdict sentence, the searches and the
-  copies.
+- checkpoints on `report/report.json`: the mode, the verdict sentence, what is missing, the
+  searches and the copies.
 
 It refuses (exit 1) a run whose HTTP answers were not all replayed from `<out>/recorded/`: a
 request in an envelope that is not recorded there or did not come from a recording, and any
@@ -32,8 +32,11 @@ offline miss, found by replaying the new case with `scripts/dev/run_case.py` bef
 written replays.
 
 One log per run: the log cannot tell runs apart (every call's own run is `{run}`), so a log
-holding the calls of two runs is refused when its claim or evidence calls do not match the
-board's. Origin merges are not supported (exit 2).
+holding the calls of two runs is refused when the number of its claim, evidence or firstseen
+calls differs from the board's and the ledger's (a mismatch of content is found by the replay).
+An absolute argument that exists and is neither in the run nor equal to a `recorded/` file is
+refused, also one that is not a path (`--pointer /`): rare in a pipeline, which holds no
+`board.py` call. Origin merges are not supported (exit 2).
 
 A written case says what this build does with these commands on these recorded inputs; it does
 not say the agent would run the same commands again.
@@ -52,6 +55,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -63,8 +67,8 @@ import run_case
 from irr_common.jsonpointer import resolve_pointer
 
 DROPPED_SCRIPTS = frozenset({"board.py", "evidence.py", "report.py", "doctor.py"})
-REPORT_POINTERS = ("/result/mode", "/result/verdict/sentence", "/result/searches",
-                   "/result/copies")  # fmt: skip
+REPORT_POINTERS = ("/result/mode", "/result/verdict/sentence", "/result/missing",
+                   "/result/searches", "/result/copies")  # fmt: skip
 LEDGER = ".irr/outputs.jsonl"
 CASE_LICENSE = "MIT (project; synthetic media and pages written for the case)"
 
@@ -392,10 +396,15 @@ def replay(case: dict[str, Any], extra: dict[str, Path], out: Path) -> None:
         for name, source in extra.items():
             shutil.copyfile(source, trial / name)
         (trial / "case.json").write_text(json.dumps(case), "utf-8")
+        # The replay's own calls never reach the session's log (one log per run).
+        saved = os.environ.pop("IRR_COMMAND_LOG", None)
         try:
             outcomes = run_case.run_case(trial)
         except run_case.CaseError as err:
             raise RefusedRunError(f"the case does not load: {err}") from err
+        finally:
+            if saved is not None:
+                os.environ["IRR_COMMAND_LOG"] = saved
         for outcome in outcomes:
             if outcome.problem is not None:
                 raise RefusedRunError(f"the replay fails: {outcome.problem}")
