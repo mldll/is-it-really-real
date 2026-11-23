@@ -61,7 +61,7 @@ LEDGER_PATH = f"{LEDGER_DIR}/outputs.jsonl"
 MAX_LEDGER_BYTES = 16 * 1024 * 1024
 # The board's own outputs are never evidence (ADR-0011 decision 2, backlog B-036).
 BOARD_SCHEMA_PREFIXES = (
-    "irr.board/", "irr.verdict/", "irr.check/", "irr.rank/", "irr.evidence/"
+    "irr.board/", "irr.verdict/", "irr.check/", "irr.rank/", "irr.evidence/", "irr.report/"
 )  # fmt: skip
 FETCH_SCHEMA = "irr.fetch/1"
 

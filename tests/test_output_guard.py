@@ -31,6 +31,7 @@ import intake
 import keyframes
 import match
 import pytest
+import report
 import revsearch
 from irr_common.cli import RefusedError
 from irr_common.envelope import Envelope
@@ -167,6 +168,8 @@ CALLERS: dict[str, tuple[Caller, str]] = {
     "board.py": (_cli(board.main, "verdict", "--run", "{run}"), "irr.verdict/1"),
     # M6-03: its --out must lie under report/, so both refusals come before the verdict is read
     "evidence.py": (_cli(evidence.main, "--run", "{run}"), "irr.evidence/1"),
+    # M6-02: as evidence.py, its --out must lie under report/ (refused before the verdict)
+    "report.py": (_cli(report.main, "--run", "{run}"), "irr.report/1"),
 }
 
 

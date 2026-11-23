@@ -450,9 +450,9 @@ def check_one_family(board: Board, evidence: Evidence) -> None:
 
 def check_board_output(schema: str | None, canonical: str) -> None:
     """ADR-0011 decision 2 (B-036): the board's own outputs (`irr.board/*`, `irr.verdict/*`,
-    `irr.check/*`, `irr.rank/*`, `irr.evidence/*`) are never evidence, of any kind: a verdict
-    cited back would weigh the board's conclusion as a new fact. Raises BadInputError (exit 2)
-    for one."""
+    `irr.check/*`, `irr.rank/*`, `irr.evidence/*`, `irr.report/*`) are never evidence, of any
+    kind: a verdict cited back would weigh the board's conclusion as a new fact. Raises
+    BadInputError (exit 2) for one."""
     if schema is not None and schema.startswith(BOARD_SCHEMA_PREFIXES):
         raise BadInputError(
             f"{canonical} is the board's own output ({schema}): it is never evidence",

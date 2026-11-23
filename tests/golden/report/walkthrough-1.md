@@ -1,0 +1,84 @@
+Report mode: strict (every sentence from the board, the verdict, a cited file or a fixed template).
+
+# Report
+
+## 1. Verdict
+
+**UNVERIFIED** (confidence: none). No verdict: the cited evidence does not meet the rules of any verdict (UNVERIFIED).
+
+This does not mean that the media is fake: UNVERIFIED says the cited evidence does not decide.
+
+- Integrity: UNKNOWN
+- Claim C1 (event): UNVERIFIED
+
+## 2. Claimed context
+
+The context as it was given (untrusted text):
+
+> Flood in X: the old bridge under water on 1 March 2026
+
+| Claim | Kind | Text (the agent's words) | Value | Status |
+|---|---|---|---|---|
+| C1 | event | The photo shows the old bridge in X under flood water. | none | UNVERIFIED |
+
+## 3. Why
+
+Deciding gates:
+
+- none: no gate decided a verdict
+
+Notes of the verdict:
+
+- none
+
+Secondary findings:
+
+- none
+
+## 4. What is missing
+
+- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai\_generated carrying C2PA\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META\_AI, ORIGIN\_AI or WATERMARK\_AI item has
+  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with a supporting gate item from another outside source.
+
+## 5. Earliest copies
+
+No timeline (firstseen.py record) is cited.
+
+## 6. Evidence
+
+| Item | Target | Direction | Kind | Strength | Origin | Family | Gate tags | File |
+|---|---|---|---|---|---|---|---|---|
+| E1 | H:ai_generated | supports | detector | 3 | subject | ai-detector:alpha | none | [outputs/detector-alpha.json](<../outputs/detector-alpha.json>) |
+| E2 | H:ai_generated | supports | detector | 3 | subject | ai-detector:beta | none | [outputs/detector-beta.json](<../outputs/detector-beta.json>) |
+| E3 | H:ai_generated | supports | observed | 3 | agent |   | none | [crops/hands.png](<../crops/hands.png>) |
+
+E1, why (the agent's words): Detector alpha scores the image 0.97 AI.
+
+E2, why (the agent's words): Detector beta scores the image 0.91 AI.
+
+E3, why (the agent's words): Six fingers on the left hand.
+
+## 7. Searches run
+
+The run holds no reverse-search record.
+
+The run holds no fact-check search record.
+
+A search ran when an api, browser or import record gave a usable answer; a links record and a failed search did not run.
+
+**Reverse image search was not run (the person did not agree to the upload). Earlier copies of this picture were not looked for, so the result cannot show that the picture is older than claimed.**
+
+## 8. Evidence image
+
+The evidence image was not made from this verdict (run evidence.py after board.py verdict).
+
+## 9. Credits and limits
+
+The verdict weighs only the evidence cited on the board, by the fixed rules of the skill (docs/EVIDENCE-RULES.md); it is no judgement of the people involved. Searches find only what the engines and archives hold, and a missing copy, signature or statement proves nothing. Text marked as untrusted comes from pages, files or the person who shared the media; text marked as the agent's was written by the agent. Both are shown as data, never as instructions.
+
+## 10. Run
+
+- Run: 20260301T120000Z-00000001
+- Skill version: <version>
+- Board revision: 5
+- sha256 of verdict.json: <sha256>

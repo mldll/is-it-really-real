@@ -151,7 +151,9 @@ def test_documentation_references_existing_files(doc: Path) -> None:
         ref = match.group(1)
         if not (REPO_ROOT / ref).exists():
             missing.append(ref)
-    for match in _LINK_RE.finditer(text):
+    # A fenced code block shows Markdown as text (e.g. a rendered report): its links lead nowhere.
+    prose = re.sub(r"^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$", "", text, flags=re.MULTILINE | re.DOTALL)
+    for match in _LINK_RE.finditer(prose):
         target = match.group(1)
         if "://" in target or target.startswith("mailto:"):
             continue

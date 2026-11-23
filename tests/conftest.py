@@ -124,6 +124,7 @@ def write_test_output(
     inputs: Sequence[InputRef] | None = None,
     schema: str = "irr.test/1",
     run_id: str | None = None,
+    tool: str = "test",
 ) -> InputRef:
     """Write a test envelope at `rel` through `RunDir.write_output`, so it is a recorded output.
 
@@ -134,7 +135,7 @@ def write_test_output(
     refs = list(load_board(run).subject.files) if inputs is None else list(inputs)
     doc = Envelope[Any](
         schema_=schema,
-        tool="test",
+        tool=tool,
         tool_version="0.0.0",
         created_at=TEST_OUTPUT_CREATED_AT,
         run_id=run.run_id if run_id is None else run_id,

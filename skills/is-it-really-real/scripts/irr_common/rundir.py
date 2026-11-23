@@ -35,6 +35,7 @@ _SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # The board's file at the run's top level (`board_model.BOARD_FILE`; not imported: the board
 # model imports this layer). No script output may replace it (SCRIPT-CONTRACT section 9).
 _BOARD_FILE = "board.json"
+_REPORT_DIR = "report"  # the board's outputs: verdict, evidence image, report (B-225)
 _READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
 
 
@@ -205,10 +206,12 @@ class RunDir:
     def check_replace(self, out: Path, schema: str) -> None:
         """Refuse (RefusedError, exit 4) to write an output of `schema` at `out` (a path
         `output_path` returned) when `out` is the board's `board.json` at the run's top level,
-        or when the output ledger's latest line for that path names another schema (ADR-0028
-        Q5, SCRIPT-CONTRACT section 9); both compared case-insensitively. A ledger that cannot
-        be read refuses too, with its own error (`outputs.read_ledger`: what the path holds is
-        unknown). A re-run onto an output of the
+        when `out` lies under `report/` and `schema` is not one of the board's own
+        (`outputs.BOARD_SCHEMA_PREFIXES`: `board.py verdict`, `evidence.py`, `report.py`; B-225,
+        M6-02), or when the output ledger's latest line for that path names another schema
+        (ADR-0028 Q5, SCRIPT-CONTRACT section 9); all compared case-insensitively. A ledger
+        that cannot be read refuses too, with its own error (`outputs.read_ledger`: what the
+        path holds is unknown). A re-run onto an output of the
         same schema passes (a script may still refuse it, as `fetch.py` does). Side files
         outside the ledger (page texts, masks, crops) are not covered: replacing one changes
         its hash, which `board.py check` reports for any item citing it.
@@ -219,6 +222,13 @@ class RunDir:
             raise RefusedError(
                 f"refusing to write over {_BOARD_FILE}",
                 hint="the board is written only by board.py; choose another --out path",
+            )
+        if folded.split("/", 1)[0] == _REPORT_DIR and not schema.startswith(
+            outputs.BOARD_SCHEMA_PREFIXES
+        ):
+            raise RefusedError(
+                f"refusing to write {schema} under {_REPORT_DIR}/: {rel}",
+                hint=f"{_REPORT_DIR}/ holds the board's outputs only; choose another --out path",
             )
         latest = {key.casefold(): record for key, record in outputs.latest_records(self).items()}
         previous = latest.get(folded)

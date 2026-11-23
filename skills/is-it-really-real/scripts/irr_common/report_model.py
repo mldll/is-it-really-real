@@ -1,0 +1,312 @@
+"""Result model of `report.py` (`irr.report/1`, task M6-02; ADR-0027 section 3).
+
+Pydantic and the pydantic-only `irr_common` models only. `report/report.json` is the template
+report in every mode: the verdict with its fixed sentence, the claimed context and claims, the
+deciding gates and notes, what is missing with a fixed hint, the earliest copies of the cited
+timelines, the evidence items, the searches the run holds, the evidence image, the credits and
+the run. Strings that are not the skill's own are marked: `{"text", "untrusted": true}` for text
+from outside (the claimed context, place names, quotes, page credits and statements, URLs,
+fact-check notes), `{"text", "agent": true}` for the agent's words (claim texts, `why`, the
+draft or note). Both had control and format characters removed, whitespace collapsed (the
+agent's draft keeps its line breaks) and their length bounded before they were stored.
+
+It is a board output like `irr.verdict/1`: never evidence (`BOARD_OUTPUT_CITED`). A report
+repeats what the board, the verdict and the cited files say; it adds no finding.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from irr_common.board_model import Direction, EvidenceKind, GateTag
+from irr_common.board_rules import ClaimStatus, Confidence, GateUse, IntegrityStatus, Verdict
+from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex, UntrustedText
+from irr_common.report_text import ReportMode, SkipReason
+
+SCHEMA = "irr.report/1"
+REPORT_FILE = "report/report.json"
+
+NoteKind = Literal[
+    "conflict", "predicate_error", "context_contra", "factcheck_match", "not_counted", "missing"
+]
+SearchStatus = Literal[
+    "ok", "no_results", "links", "blocked", "consent", "timeout", "parse_failed", "unavailable"
+]
+
+
+class AgentText(BaseModel):
+    """Words the agent wrote (claim texts, `why`, the draft or note): its reading, not the
+    board's."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    text: str
+    agent: Literal[True] = True
+
+
+class VerdictSection(BaseModel):
+    """Section 1: the verdict, its confidence and integrity status from `verdict.json`, the
+    template sentence for them, a fixed sentence per deciding gate tag (`details`, what the
+    verdict rests on) and what the verdict does not mean."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    verdict: Verdict
+    confidence: Confidence
+    sentence: str
+    details: list[str]
+    integrity: IntegrityStatus
+    not_meaning: str
+
+
+class ClaimValueRow(BaseModel):
+    """A claim's value as the board holds it: a time interval (RFC 3339 UTC) or a place
+    (circle and/or name; the name is untrusted)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    start: str | None = None
+    end: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+    radius_m: float | None = None
+    name: UntrustedText | None = None
+
+
+class ClaimRow(BaseModel):
+    """One claim with its status. `width` says how precise the value is (B-048): the length of
+    a time interval in days (`width_unit` "days"), the radius of a place circle in km ("km");
+    None without such a value. A wide value is easy to support and says little."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    kind: str
+    text: AgentText
+    value: ClaimValueRow | None
+    status: ClaimStatus
+    width: float | None
+    width_unit: Literal["days", "km"] | None
+
+
+class ContextSection(BaseModel):
+    """Section 2: the claimed context as given (untrusted) and the claims."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    claimed: UntrustedText
+    claims: list[ClaimRow]
+
+
+class Note(BaseModel):
+    """One note of the verdict, by its kind; `untrusted` for a note that quotes a page
+    (`FACTCHECK_MATCH`, B-208)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: NoteKind
+    text: str
+    untrusted: bool
+
+
+class WhySection(BaseModel):
+    """Section 3: the deciding gate uses, every note of the verdict and the secondary
+    findings, in the verdict's order."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    deciding: list[GateUse]
+    notes: list[Note]
+    secondary: list[str]
+
+
+class MissingRow(BaseModel):
+    """Section 4: a `missing:` note of the verdict and the fixed hint of what would settle it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    note: str
+    hint: str
+
+
+class CopyRow(BaseModel):
+    """A `NEAR_DUP`-class candidate of a cited timeline: when the archive first held its bytes
+    (None: not dated), its URL (the page's, else the picture's; untrusted) and the domain its
+    origin names, its match class, whether it is the record's earliest copy, and the credits and
+    AI statements of its pages (untrusted excerpts). Earliest in the archive, not necessarily
+    the original."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    candidate: str
+    archived_at: str | None
+    url: UntrustedText
+    domain: str
+    match_class: str
+    earliest: bool
+    credits: list[UntrustedText]
+    ai_statements: list[UntrustedText]
+
+
+class TimelineCopies(BaseModel):
+    """The copies of one cited `irr.firstseen/1` record, by date (undated last)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: RunRelativePath
+    copies: list[CopyRow]
+
+
+class VerdictCopy(BaseModel):
+    """A copy the verdict read for B-100 (EVIDENCE-RULES 8.3 step 5): `archived_at` None when
+    its archive lookup failed."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: RunRelativePath
+    candidate: str
+    archived_at: str | None
+
+
+class CopiesSection(BaseModel):
+    """Section 5: the earliest copies of the cited timelines and the copies the verdict
+    read."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    timelines: list[TimelineCopies]
+    verdict_copies: list[VerdictCopy]
+
+
+class TagRow(BaseModel):
+    """A gate tag of an item as `check` recomputed it: whether it can count for a gate where it
+    is, and why not (from the verdict's `not counted:` note, or a fixed reason)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    tag: GateTag
+    counted: bool
+    reason: str | None
+
+
+class MatchRow(BaseModel):
+    """The match row a cited item points at (an `irr.match/1` or `irr.firstseen/1` candidate):
+    its class, why a `different` row was not confirmed, whether it was decided near a limit,
+    and the fixed sentences for both (B-180); `sentence` None when neither applies."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    candidate: str
+    match_class: str
+    unmatched_reason: str | None
+    near_threshold: bool
+    sentence: str | None
+
+
+class EvidenceRow(BaseModel):
+    """One evidence item as the board holds it, with its recomputed tags and, for a cited match
+    or timeline row, that row."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    target: str
+    direction: Direction
+    kind: EvidenceKind
+    strength: float
+    strength_requested: float | None
+    origin: str
+    family: str | None
+    tags: list[TagRow]
+    file: RunRelativePath
+    pointer: str | None
+    why: AgentText
+    quote: UntrustedText | None
+    match: MatchRow | None
+
+
+class RevsearchRow(BaseModel):
+    """One `irr.revsearch/1` record of the run (latest per path). `ran`: a record of mode
+    `api`, `browser` or `import` with a usable answer (candidates or `no_results`); a `links`
+    record and a failed search are listed but did not run. `copies`: rows above `different`
+    among the record's candidates in the run's latest match records."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: RunRelativePath
+    engine: str | None
+    mode: Literal["links", "import", "api", "browser"]
+    status: SearchStatus
+    candidates: int
+    copies: int
+    ran: bool
+
+
+class FactcheckRow(BaseModel):
+    """One `irr.factcheck/1` record of the run: its mode and the number of reviews."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: RunRelativePath
+    mode: Literal["links", "api"]
+    reviews: int
+
+
+class SearchesSection(BaseModel):
+    """Section 7: the searches the run holds; the skip notice of ADR-0019 section 9 when no
+    reverse search ran (with the reason given), and the B-148 sentence when every search that
+    ran was browser mode and no copy was found."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    reverse: list[RevsearchRow]
+    factchecks: list[FactcheckRow]
+    skip_reason: SkipReason | None
+    skip_notice: str | None
+    browser_only_notice: str | None
+
+
+class Credit(BaseModel):
+    """A data credit the report must show: the text and the link."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    text: str
+    url: str
+
+
+class RunSection(BaseModel):
+    """Section 10: the run, the skill version, the board revision and the sha256 of the
+    verdict the report was made from."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    run_id: str
+    skill_version: str
+    board_revision: int
+    verdict_sha256: Sha256Hex
+
+
+class ReportResult(BaseModel):
+    """The template report (ADR-0027 section 3), the same in every mode apart from `mode` and
+    `agent_text` (the draft in `agent` mode, the note in `noted`). `evidence_image` is the
+    picture of a current `report/evidence.json`, None when none was made from this verdict.
+    `tools`: the sha256 of the verdict terms the wording check used."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: ReportMode
+    verdict: VerdictSection
+    claims: dict[str, ClaimStatus]
+    context: ContextSection
+    why: WhySection
+    missing: list[MissingRow]
+    copies: CopiesSection
+    evidence: list[EvidenceRow]
+    searches: SearchesSection
+    evidence_image: InputRef | None
+    credits: list[Credit]
+    limits: str
+    run: RunSection
+    agent_text: AgentText | None
+    tools: dict[str, Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]
