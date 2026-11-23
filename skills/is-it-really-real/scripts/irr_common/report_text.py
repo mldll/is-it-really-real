@@ -32,6 +32,7 @@ __all__ = [
     "APPENDIX_HEADING",
     "BROWSER_ONLY",
     "C2PA_CREDIT",
+    "CAPTURE_TOO",
     "CLAIM_OPEN_HINT",
     "CLAIM_OPEN_NOTE",
     "CLAIM_STATUSES",
@@ -49,6 +50,7 @@ __all__ = [
     "OPEN_METEO_URL",
     "SKIP_REASONS",
     "TAG_NEVER_A_GATE",
+    "TAG_SENTENCES",
     "TERMS_PATH",
     "UNMATCHED",
     "VERDICTS",
@@ -60,8 +62,10 @@ __all__ = [
     "load_verdict_terms",
     "missing_hint",
     "mode_line",
+    "phrase_spans",
     "seen_text",
     "skip_notice",
+    "verdict_details",
     "verdict_sentence",
     "wording_violations",
 ]
@@ -164,6 +168,59 @@ NOT_MEANING: dict[Verdict, str] = {
         "false: the verdict says the cited evidence meets the rules.",
     ),
 }
+
+
+# What each deciding gate tag rests on, one fixed sentence per tag (M6-02 review, decided by the
+# maintainer): the verdict sentence says which rule held, these say on what. Never "real":
+# only `CAPTURE_TOO` says the picture itself met the capture rules.
+TAG_SENTENCES: dict[str, str] = {
+    "C2PA_AI": "A signed C2PA manifest of the file declares AI generation (C2PA_AI).",
+    "META_AI": (
+        "The file's own metadata declares AI generation, and another outside source supports "
+        "it (META_AI)."
+    ),
+    "ORIGIN_AI": (
+        "The page of the earliest archived copy states AI generation, and another outside "
+        "source supports it (ORIGIN_AI)."
+    ),
+    "WATERMARK_AI": (
+        "The picture carries an open AI generator's watermark, and another outside source "
+        "supports it (WATERMARK_AI)."
+    ),
+    "LOCAL_EDIT": (
+        "An archived copy matches the subject except in one region, so one of them was edited "
+        "there (LOCAL_EDIT)."
+    ),
+    "C2PA_AI_EDIT": "A signed C2PA manifest of the file declares an AI edit (C2PA_AI_EDIT).",
+    "EARLIER_COPY": (
+        "A copy of the picture was archived more than 24 hours before the claimed time "
+        "(EARLIER_COPY)."
+    ),
+    "CONTEXT_CONTRA": (
+        "The sun's position computed for the claimed time and place contradicts the light the "
+        "picture shows (CONTEXT_CONTRA)."
+    ),
+    "FACTCHECK_MATCH": (
+        "A listed fact-checker rated this context of the picture false (FACTCHECK_MATCH)."
+    ),
+    "C2PA_CAPTURE": (
+        "A signed C2PA manifest from a trusted signer declares a camera capture (C2PA_CAPTURE)."
+    ),
+    "ORIGIN_TRACED": "The earliest archived copy carries a credit (ORIGIN_TRACED).",
+}
+CAPTURE_TOO = (
+    "The picture itself meets the rules for an authentic capture; its claimed context does not."
+)
+
+
+def verdict_details(verdict: Verdict, integrity: str, deciding_tags: list[str]) -> list[str]:
+    """The fixed sentences of the deciding tags, in the verdict's order without repeats, and
+    `CAPTURE_TOO` for an `OUT_OF_CONTEXT` verdict whose integrity status is
+    `AUTHENTIC_CAPTURE`. Empty for `UNVERIFIED`."""
+    shown = [TAG_SENTENCES[t] for t in dict.fromkeys(deciding_tags) if t in TAG_SENTENCES]
+    if verdict == "OUT_OF_CONTEXT" and integrity == "AUTHENTIC_CAPTURE":
+        shown.append(CAPTURE_TOO)
+    return shown
 
 
 def verdict_sentence(verdict: Verdict, confidence: Confidence) -> str:
@@ -402,18 +459,24 @@ def load_verdict_terms(path: Path = TERMS_PATH) -> VerdictTerms:
     return _load_terms(path)
 
 
-def contains_phrase(normalised: str, phrase: str) -> bool:
-    """Whether `phrase` occurs in `normalised` as whole words: the characters next to the
-    match (if any) are not letters or digits."""
+def phrase_spans(normalised: str, phrase: str) -> list[tuple[int, int]]:
+    """Where `phrase` occurs in `normalised` as whole words: the characters next to each match
+    (if any) are not letters or digits."""
+    spans: list[tuple[int, int]] = []
     start = normalised.find(phrase)
     while start != -1:
         end = start + len(phrase)
         before = start == 0 or not normalised[start - 1].isalnum()
         after = end == len(normalised) or not normalised[end].isalnum()
         if before and after:
-            return True
+            spans.append((start, end))
         start = normalised.find(phrase, start + 1)
-    return False
+    return spans
+
+
+def contains_phrase(normalised: str, phrase: str) -> bool:
+    """Whether `phrase` occurs in `normalised` as whole words (`phrase_spans`)."""
+    return bool(phrase_spans(normalised, phrase))
 
 
 # Characters drawn as a blank (fillers): read as a space, so "is\u3164genuine" reads "is genuine".
@@ -435,34 +498,99 @@ _EMPHASIS = re.compile(r"[*`~\\]")  # what Markdown hides between letters
 # `_` that is emphasis, not part of a name: not between two letters or digits (`__X__`, `_X_`).
 _EMPHASIS_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
 _NAMES: tuple[str, ...] = (*VERDICTS, "SUPPORTED", "CONTRADICTED")
+TIE_CHARS = 40  # how far before a status word its claim ID may stand
+_LABEL_NAMES: dict[str, Verdict] = {
+    "authentic": "AUTHENTIC",
+    "ai generated": "AI_GENERATED",
+    "aigenerated": "AI_GENERATED",
+    "manipulated": "MANIPULATED",
+    "out of context": "OUT_OF_CONTEXT",
+    "unverified": "UNVERIFIED",
+}
+# "Verdict: Authentic", "the verdict is ai-generated", "verdict - out of context" (any case).
+_VERDICT_LABEL = re.compile(
+    r"(?i)(?<![a-z0-9])verdict\s*(?:is\s+|:\s*|=\s*|-\s+)?"
+    r"(authentic|ai[\s_-]?generated|manipulated|out[\s_-]+of[\s_-]+context|unverified)"
+    r"(?![a-z0-9])"
+)
+
+
+def _tied_claim(text: str, at: int) -> str | None:
+    """The claim ID (`C<n>`, any case) closest before position `at` in the same sentence and
+    at most `TIE_CHARS` characters before it, upper-cased; None when there is none."""
+    window = text[max(0, at - TIE_CHARS) : at]
+    window = re.split(r"[.!?;\n]\s", window)[-1]
+    found = re.findall(r"(?<![A-Za-z0-9_])[Cc]([1-9][0-9]*)(?![A-Za-z0-9_])", window)
+    return f"C{found[-1]}" if found else None
+
+
+def _status_allowed(
+    name: str, text: str, at: int, verdict: Verdict, statuses: dict[str, ClaimStatus]
+) -> bool:
+    """A claim-status word at `at`: tied to a claim ID in its sentence, it must be that claim's
+    status; untied, `UNVERIFIED` must be the verdict and `SUPPORTED`/`CONTRADICTED` the status
+    of some claim."""
+    claim = _tied_claim(text, at)
+    if claim is not None:
+        return statuses.get(claim) == name
+    if name == "UNVERIFIED":
+        return verdict == "UNVERIFIED"
+    return name in statuses.values()
 
 
 def wording_violations(
     text: str, verdict: Verdict, statuses: dict[str, ClaimStatus], terms: VerdictTerms
 ) -> list[str]:
-    """The words of `text` that name another verdict than the board's (ADR-0027 section 3):
-    a canonical verdict or claim-status name other than the board's (case-sensitive, as a whole
-    token), and a phrase of another verdict's list (whole phrase on normalised text, Markdown
-    emphasis marks removed first). `UNVERIFIED` and its phrases are the board's also when a
-    claim is `UNVERIFIED`; `SUPPORTED` and `CONTRADICTED` when a claim has that status. A
-    negated phrase is refused too (stated cost). Sorted and unique; empty when the text passes.
-    A pass says the words match the verdict, not that the text is right."""
-    shown = set(statuses.values())
-    allowed: set[str] = {verdict, *(s for s in shown if s != "UNVERIFIED")}
-    if "UNVERIFIED" in shown:
-        allowed.add("UNVERIFIED")
+    """The words of `text` that name another verdict or claim status than the board's
+    (ADR-0027 section 3), on the text as a reader sees it (`seen_text`, NFKC, Markdown emphasis
+    marks removed):
+
+    - a canonical verdict name other than the board's, case-sensitive as a whole token, and any
+      verdict name after the word "verdict" in any case ("Verdict: Authentic");
+    - `SUPPORTED`, `CONTRADICTED` or `UNVERIFIED` tied to a claim ID in the same sentence
+      (`C1 is SUPPORTED`, at most `TIE_CHARS` characters before the word) that is not that
+      claim's status; untied, `UNVERIFIED` other than the verdict, `SUPPORTED`/`CONTRADICTED`
+      that no claim has (the phrases of `UNVERIFIED` follow the same rule);
+    - a phrase of another verdict's list (whole phrase on `normalize_text`), unless the board's
+      verdict lists it too or the match lies inside a longer phrase of the board's own verdict
+      ("not out of context" under `AUTHENTIC`). Each negation is listed under the verdict it
+      states, so a draft cannot deny the board's verdict; a negated phrase of another verdict
+      is refused too (stated cost).
+
+    Sorted and unique; empty when the text passes. A pass says the words match the verdict,
+    not that the text is right: a closed word list, not a judgement of the text."""
     visible = unicodedata.normalize("NFKC", _EMPHASIS.sub("", seen_text(text)))  # fullwidth too
     names = _EMPHASIS_UNDERSCORE.sub("", visible)
     found: set[str] = set()
     for name in _NAMES:
-        if name not in allowed and re.search(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", names):
-            found.add(name)
+        for match in re.finditer(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", names):
+            if name in CLAIM_STATUSES:
+                if not _status_allowed(name, names, match.start(), verdict, statuses):
+                    found.add(name)
+            elif name != verdict:
+                found.add(name)
+    for match in _VERDICT_LABEL.finditer(names):
+        named = _LABEL_NAMES[re.sub(r"[\s_-]+", " ", match.group(1).casefold())]
+        if named != verdict and not (
+            named == "UNVERIFIED"
+            and _status_allowed(named, names, match.start(), verdict, statuses)
+        ):
+            found.add(f'"{match.group(0).strip()}" ({named})')
     normalised = normalize_text(visible.replace("_", ""))
-    own = {p for v in VERDICTS if v in allowed for p in terms.phrases[v]}
+    own = terms.phrases[verdict]
+    own_spans = [span for phrase in own for span in phrase_spans(normalised, phrase)]
     for other in VERDICTS:
-        if other in allowed:
+        if other == verdict:
             continue
         for phrase in terms.phrases[other]:
-            if phrase not in own and contains_phrase(normalised, phrase):
+            if phrase in own:
+                continue
+            for start, end in phrase_spans(normalised, phrase):
+                if any(s <= start and end <= e for s, e in own_spans):
+                    continue  # part of the board's own phrase
+                if other == "UNVERIFIED" and _status_allowed(
+                    "UNVERIFIED", normalised, start, verdict, statuses
+                ):
+                    continue
                 found.add(f'"{phrase}" ({other})')
     return sorted(found)

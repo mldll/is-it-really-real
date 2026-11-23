@@ -145,18 +145,12 @@ def test_a_negation_of_the_boards_own_verdict_is_refused(
     assert run_with_draft(run, tmp_path, capsys, draft)[0] == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap for the maintainer: canonical names are matched case-sensitively and the "
-    "phrase list is short and affirmative (task decisions), so a title-case name, a "
-    "contraction or a negation of AUTHENTIC names a verdict past the check",
-)
 @pytest.mark.parametrize(
     "draft",
     ["Verdict: Authentic.\n", "It's genuine.\n", "The image is not authentic.\n"],
     ids=["title-case-name", "contraction", "not-authentic"],
 )
-def test_paraphrases_of_another_verdict_pass_the_wording_check(
+def test_paraphrases_of_another_verdict_are_refused(
     unverified_agent: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str], draft: str
 ) -> None:
     """ADR-0027 section 3, wording check (severity low: a closed word list, stated as "not a
@@ -165,13 +159,7 @@ def test_paraphrases_of_another_verdict_pass_the_wording_check(
     assert run_with_draft(unverified_agent, tmp_path, capsys, draft)[0] == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap for the maintainer: ADR-0027 refuses `SUPPORTED`/`CONTRADICTED` 'for a "
-    "claim of another status'; the implementation allows a status name when any claim has "
-    "it, so a draft can give a claim the status of another claim",
-)
-def test_a_claim_status_name_is_checked_per_board_not_per_claim() -> None:
+def test_a_claim_status_name_is_checked_per_claim() -> None:
     """ADR-0027 section 3: "`SUPPORTED`, `CONTRADICTED` for a claim of another status"
     (severity low). With C1 CONTRADICTED and C2 SUPPORTED, "C1 is SUPPORTED" contradicts the
     header's claim line and passes."""
@@ -265,7 +253,8 @@ def test_a_bare_url_in_the_claimed_context_is_a_gfm_link(
     strict=True,
     reason="stated cost (EVIDENCE-RULES section 4: board.json and the ledger are plain files, "
     "not proof against a determined forger): a hand edit of board.json's recorded `report` "
-    "setting is not detected, so the agent turns a strict run into an agent run",
+    "setting is not detected, so the agent turns a strict run into an agent run (backlog: "
+    "record the settings in the ledger at init, decided by the maintainer on 2026-11-23)",
 )
 def test_a_hand_edited_report_setting_in_board_json_changes_the_mode(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -288,7 +277,8 @@ def test_a_hand_edited_report_setting_in_board_json_changes_the_mode(
     strict=True,
     reason="stated cost (EVIDENCE-RULES section 4: the ledger 'stops accidental edits and "
     "files injected into the run, not a determined forger'): a hand-written revsearch record "
-    "with a hand-appended ledger line counts as a search that ran",
+    "with a hand-appended ledger line naming revsearch counts as a search that ran (accepted "
+    "by the maintainer on 2026-11-23; a line naming another tool is refused, C4)",
 )
 def test_a_forged_ledger_line_turns_a_hand_written_search_into_one_that_ran(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -320,7 +310,8 @@ def test_a_forged_ledger_line_turns_a_hand_written_search_into_one_that_ran(
     strict=True,
     reason="stated-gap analogue (EVIDENCE-RULES section 4 states it for a copy of "
     "report/evidence.jpg): BOARD_OUTPUT_CITED is a rule by path and schema, and report.md has "
-    "no schema, so a copy outside report/ is citable by an inferred item",
+    "no schema, so a copy outside report/ is citable by an inferred item (accepted by the "
+    "maintainer on 2026-11-23: an inferred item may cite any file the agent writes anyway)",
 )
 def test_a_copy_of_report_md_outside_report_is_citable(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]

@@ -204,6 +204,8 @@ Report mode: strict (every sentence from the board, the verdict, a cited file or
 
 **OUT_OF_CONTEXT** (confidence: medium). The media is shown out of context by the rules: the cited evidence meets the rules for a contradicted claim of its context with a likelihood ratio of at least 10, from one origin or below the ratio of 100 that high confidence needs (medium confidence).
 
+A copy of the picture was archived more than 24 hours before the claimed time (EARLIER_COPY).
+
 This does not mean that the evidence proves the media or its context genuine or false: the verdict says the cited evidence meets the rules.
 
 - Integrity: UNKNOWN

@@ -174,9 +174,8 @@ durable links (I-008 stays parked).
   the draft's HTML, images and links are removed and Markdown emphasis marks (`*`, `` ` ``,
   `~`, `\`, and `_` for phrases) are dropped, so "is *genuine*" is caught. Canonical names are
   matched case-sensitively as whole tokens (`AUTHENTIC_CAPTURE` and `H:authentic` are not
-  `AUTHENTIC`); phrases case-insensitively on `normalize_text`. `UNVERIFIED` (name and phrases)
-  is the board's also when a claim is `UNVERIFIED`; `SUPPORTED` and `CONTRADICTED` when a claim
-  has that status. A phrase listed under two verdicts ("is fake": `AI_GENERATED` and
+  `AUTHENTIC`); phrases case-insensitively on `normalize_text`. Claim-status words follow the
+  per-claim rule of the maintainer's decision C2 below. A phrase listed under two verdicts ("is fake": `AI_GENERATED` and
   `MANIPULATED`) passes under either. The noted-mode note is checked too (not required by the
   spec; it is the agent's words in the same file people forward).
 - **Phrase list** (`data/report-verdict-terms.json`): kept short and affirmative, with the
@@ -276,26 +275,39 @@ B-142 (note and ADR-0016 amendment), B-225 (no other schema under `report/`) and
 `irr.report/` board schema are in. Deviations and hardening after the review and the audit are
 under Decisions; open rule gaps for the maintainer under Follow-ups.
 
+- **Maintainer decisions on the review questions (2026-11-23, in the maintainer's session; all
+  as recommended).** Approved: the EVIDENCE-RULES section 4 change (`irr.report/*`), the B-142
+  wording, B-225, and the judgement calls above (note checked, quotes left out of the check, no
+  fenced code, credits, section 4 rows, agent headings marked, `--search-skipped` rules, the
+  noted-mode placeholder). Accepted as stated costs: a forged ledger line naming the right tool,
+  and a copy of `report.md` cited as `inferred` (an inferred item may cite any file the agent
+  writes). Done in this PR:
+  - B10: a fixed sentence per deciding gate tag (`verdict.details`, `report_text.TAG_SENTENCES`)
+    after the verdict sentence; "real" only through `CAPTURE_TOO` (an `OUT_OF_CONTEXT` verdict
+    whose integrity status is `AUTHENTIC_CAPTURE`).
+  - C1: verdict names after the word "verdict" in any case ("Verdict: Authentic"); contractions
+    ("it's genuine", "it's fake") and the negations of `AUTHENTIC` ("not authentic", "not
+    genuine", under `AI_GENERATED` and `MANIPULATED`) added to the phrase list.
+  - C2: a claim-status word tied to a claim ID in its sentence (at most 40 characters before
+    it) must be that claim's status; untied, `UNVERIFIED` (name or phrase) must be the verdict
+    and `SUPPORTED`/`CONTRADICTED` some claim's status. This replaces "`UNVERIFIED` is the
+    board's when any claim is unverified".
+  - C4: a search, match or fact-check record whose ledger line names another tool than the
+    script that writes the schema is exit 2.
+  - C6: `--out` must end exactly in `.json`.
+  - C7: a phrase of another verdict inside a longer phrase of the board's own verdict passes
+    ("not out of context" under `AUTHENTIC`).
+  - C3 (b): backlog B-226 (record the settings in the ledger at init), for M6-05.
+
 ## Follow-ups
 
-Open after the evidence audit (`tests/adversarial/test_report_m6_02_attacks.py`, strict xfails,
-for the maintainer):
+Remaining after the evidence audit (`tests/adversarial/test_report_m6_02_attacks.py`, strict
+xfails), as the maintainer decided:
 
-- Paraphrases pass the wording check ("Verdict: Authentic.", "It's genuine.", "not
-  authentic"): canonical names are case-sensitive and the phrase list is closed and short.
-  Decide whether to match names case-insensitively (then `H:authentic`-style IDs need an
-  exception) and how far to grow the list.
-- `SUPPORTED`/`CONTRADICTED` are allowed when any claim has that status, not per claim
-  ("C1 is SUPPORTED" while C1 is `CONTRADICTED` and C2 `SUPPORTED`); ADR-0027 says "for a claim
-  of another status".
-- A hand-edited `settings.report` in `board.json` changes the mode (`board.json` is a plain
-  file; the verdict does not cover settings). Stated cost unless the verdict's inputs record the
-  setting.
-- A forged ledger line makes a hand-written `irr.revsearch/1` record a search that ran (the
-  ledger stops accidents, not a forger; its `tool` field is not checked).
-- A copy of `report.md` outside `report/` can be cited as `inferred` (as the stated gap for a
-  copy of `evidence.jpg`).
-
-Minor (no test): on a case-sensitive file system `--out report/report.JSON` writes a second
-record whose `report.md` is the default one's (same stem); refuse a non-lowercase `.json`
-suffix or derive the Markdown name from the exact stem.
+- B-226 (backlog, M6-05): a hand-edited `settings.report` in `board.json` changes the mode
+  (strict xfail).
+- Stated costs, kept as strict xfails: a forged ledger line naming `revsearch` makes a
+  hand-written search count as one that ran; a copy of `report.md` outside `report/` can be
+  cited as `inferred`.
+- Paraphrases beyond the closed list still pass (a word list, not a judgement of the text);
+  grow `data/report-verdict-terms.json` from what M6-04 and M6-05 drafts show.

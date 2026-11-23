@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import report
-from irr_common.board_rules import ClaimStatus
+from irr_common.board_rules import ClaimStatus, Verdict
 from irr_common.report_model import ReportResult
 from irr_common.report_text import (
     AGENT_LINE,
@@ -398,3 +398,39 @@ def test_underscore_emphasis_and_fullwidth_letters_do_not_hide_a_verdict_name(
                                      "declined", "--text", str(path)], capsys)  # fmt: skip
     assert code == 1, err
     assert named in err
+
+
+# --- M6-02 review decisions (maintainer, 2026-11-23): C1, C2, C7 ----------------------------
+
+
+@pytest.mark.parametrize(
+    ("verdict_", "statuses", "draft", "refused"),
+    [
+        # C1: labels in any case, contractions, the negations of AUTHENTIC
+        ("UNVERIFIED", {"C1": "UNVERIFIED"}, "Verdict: Authentic.", True),
+        ("UNVERIFIED", {"C1": "UNVERIFIED"}, "It's genuine.", True),
+        ("UNVERIFIED", {"C1": "UNVERIFIED"}, "The image is not authentic.", True),
+        ("UNVERIFIED", {"C1": "UNVERIFIED"}, "We could not establish an authentic capture.", False),
+        ("UNVERIFIED", {"C1": "UNVERIFIED"}, "H:authentic has no gate.", False),
+        ("AI_GENERATED", {"C1": "UNVERIFIED"}, "Verdict: AI-generated. It's fake.", False),
+        # C2: a status word tied to a claim ID is that claim's status
+        ("OUT_OF_CONTEXT", {"C1": "CONTRADICTED", "C2": "SUPPORTED"}, "Claim C1 is SUPPORTED.",
+         True),
+        ("OUT_OF_CONTEXT", {"C1": "CONTRADICTED", "C2": "SUPPORTED"},
+         "Claim C2 is SUPPORTED; C1 is CONTRADICTED.", False),
+        ("OUT_OF_CONTEXT", {"C1": "CONTRADICTED", "C2": "UNVERIFIED"},
+         "The picture is UNVERIFIED.", True),
+        ("OUT_OF_CONTEXT", {"C1": "CONTRADICTED", "C2": "UNVERIFIED"},
+         "C2 could not be verified.", False),
+        ("UNVERIFIED", {"C1": "UNVERIFIED"}, "C1 is SUPPORTED.", True),
+        # C7: a match inside a longer phrase of the board's own verdict
+        ("AUTHENTIC", {"C1": "SUPPORTED"}, "The picture is not out of context.", False),
+        ("OUT_OF_CONTEXT", {"C1": "CONTRADICTED"}, "The picture is not out of context.", True),
+        ("UNVERIFIED", {"C1": "UNVERIFIED"}, "The picture is not out of context.", True),
+    ],
+)  # fmt: skip
+def test_review_decisions_on_the_wording_check(
+    verdict_: Verdict, statuses: dict[str, ClaimStatus], draft: str, refused: bool
+) -> None:
+    found = wording_violations(draft, verdict_, statuses, load_verdict_terms())
+    assert bool(found) == refused, found

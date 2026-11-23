@@ -191,6 +191,7 @@ def _verdict_lines(r: ReportResult) -> list[str]:
         "",
         f"**{v.verdict}** (confidence: {v.confidence}). {v.sentence}",
         "",
+        *([" ".join(v.details), ""] if v.details else []),
         v.not_meaning,
         "",
         f"- Integrity: {v.integrity}",

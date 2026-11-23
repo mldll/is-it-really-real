@@ -538,7 +538,8 @@ def revsearch(
                    "screenshot": None}  # fmt: skip
     result = {"subject": subject.model_dump(), "upload": None, "links": [], "candidates": rows,
               "engine": engine, "mode": mode, "browser": browser}  # fmt: skip
-    return write_test_output(run, rel, result, schema="irr.revsearch/1")
+    tool = "browsersearch" if mode == "browser" else "revsearch"
+    return write_test_output(run, rel, result, schema="irr.revsearch/1", tool=tool)
 
 
 def match_record(run: RunDir, search: InputRef, classes: list[str]) -> None:
@@ -554,7 +555,7 @@ def match_record(run: RunDir, search: InputRef, classes: list[str]) -> None:
         for i, cls in enumerate(classes, start=1)
     ]  # fmt: skip
     result = {"subject": subject.model_dump(), "candidates": rows, "thresholds": {}, "tools": {}}
-    write_test_output(run, "match/m.json", result, schema="irr.match/1")
+    write_test_output(run, "match/m.json", result, schema="irr.match/1", tool="match")
 
 
 @pytest.fixture
@@ -664,7 +665,8 @@ def test_ac8_fact_check_records_are_listed(
 ) -> None:
     result: dict[str, Any] = {"mode": "links", "query": None, "image_url": None, "language": None,
               "links": [], "reviews": [], "tools": {"factcheckers_sha256": "d" * 64}}  # fmt: skip
-    write_test_output(search_run, "factcheck/links.json", result, schema="irr.factcheck/1")
+    write_test_output(search_run, "factcheck/links.json", result, schema="irr.factcheck/1",
+                      tool="factcheck")  # fmt: skip
     doc, md, _ = make_report(search_run, capsys)
     assert [(f.mode, f.reviews) for f in doc.result.searches.factchecks] == [("links", 0)]
     assert "| factcheck/links.json | links | 0 |" in md
@@ -800,7 +802,8 @@ def test_ac13_the_report_cannot_be_cited(
 @pytest.mark.parametrize(
     ("out", "code"),
     [("search/r.json", 4), ("report/verdict.json", 4), ("report/evidence.json", 4),
-     ("report/r.txt", 4), ("../r.json", 4), ("report/second.json", 0)],
+     ("report/r.txt", 4), ("../r.json", 4), ("report/report.JSON", 4),
+     ("report/second.json", 0)],
 )  # fmt: skip
 def test_ac13_out_must_name_a_record_under_report(
     search_run: RunDir, capsys: pytest.CaptureFixture[str], out: str, code: int
@@ -877,3 +880,62 @@ def test_the_walkthrough_shows_the_golden_report_of_scenario_2() -> None:
     block = re.search(r"<!-- report: scenario 2 -->\n````markdown\n(.*?)\n````", text, re.DOTALL)
     assert block is not None
     assert block.group(1) + "\n" == (GOLDEN / "walkthrough-2.md").read_text("utf-8")
+
+
+# --- M6-02 review decisions (maintainer, 2026-11-23) ------------------------------------------
+
+
+@pytest.mark.parametrize("schema", ["irr.revsearch/1", "irr.match/1", "irr.factcheck/1"])
+def test_c4_a_search_record_from_another_tool_is_exit_2(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str], schema: str
+) -> None:
+    write_test_output(search_run, "search/odd.json", {"anything": True}, schema=schema)
+    before = snapshot(search_run)
+    code, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
+                                     "declined"], capsys)  # fmt: skip
+    assert code == 2
+    assert "was recorded by test" in err
+    assert snapshot(search_run) == before
+
+
+@pytest.mark.parametrize(
+    ("kind", "details"),
+    [("OUT_OF_CONTEXT/medium", ["EARLIER_COPY"]), ("AI_GENERATED/medium", ["C2PA_AI"]),
+     ("MANIPULATED/high", ["LOCAL_EDIT"]), ("AUTHENTIC/medium", ["C2PA_CAPTURE"]),
+     ("UNVERIFIED/conflict", [])],
+)  # fmt: skip
+def test_b10_the_verdict_names_what_each_deciding_tag_rests_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, details: list[str]
+) -> None:
+    from irr_common.report_text import TAG_SENTENCES
+
+    run = board_for(kind, tmp_path, capsys)
+    doc, md, _ = make_report(run, capsys)
+    expected = [TAG_SENTENCES[t] for t in details]
+    assert doc.result.verdict.details == expected
+    for sentence in expected:
+        assert sentence in md
+    assert all("real" not in s.split() for s in doc.result.verdict.details)
+
+
+def test_b10_out_of_context_with_an_authentic_capture_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from irr_common.report_text import CAPTURE_TOO, TAG_SENTENCES
+
+    run = new_run(tmp_path, capsys, "time")
+    computed(run, capsys, ["C2PA_CAPTURE"], target="H:authentic", direction="supports")
+    computed(run, capsys, ["EARLIER_COPY"], origin="domain:a-site.com")
+    verdict(run, capsys)
+    doc, _, _ = make_report(run, capsys)
+    r = doc.result.verdict
+    assert (r.verdict, r.integrity) == ("OUT_OF_CONTEXT", "AUTHENTIC_CAPTURE")
+    assert r.details == [TAG_SENTENCES["EARLIER_COPY"], CAPTURE_TOO]
+
+
+def test_b10_every_tag_that_can_decide_has_a_sentence() -> None:
+    # The tags that can satisfy a gate somewhere (board_rules' own table of where each counts).
+    from irr_common.board_rules import _GATE_PLACES
+    from irr_common.report_text import TAG_SENTENCES
+
+    assert set(TAG_SENTENCES) == {str(t) for t in _GATE_PLACES}

@@ -83,6 +83,7 @@ from irr_common.report_text import (
     VerdictTerms,
     missing_hint,
     skip_notice,
+    verdict_details,
     verdict_sentence,
 )
 from irr_common.revsearch_model import RevsearchResult
@@ -117,6 +118,12 @@ REVSEARCH_SCHEMA = "irr.revsearch/1"
 FACTCHECK_SCHEMA = "irr.factcheck/1"
 # Rows above `different` (ADR-0019 section 9: a copy has been found).
 COPY_CLASSES = frozenset(CLASS_ORDER[: CLASS_ORDER.index("different")])
+# The scripts that write the records the searches section counts (M6-02 review, C4).
+WRITERS: dict[str, frozenset[str]] = {
+    REVSEARCH_SCHEMA: frozenset({"revsearch", "browsersearch"}),
+    MATCH_SCHEMA: frozenset({"match"}),
+    FACTCHECK_SCHEMA: frozenset({"factcheck"}),
+}
 FAILED_STATUSES = frozenset({"blocked", "consent", "timeout", "parse_failed", "unavailable"})
 _CANDIDATE = re.compile(r"/result/candidates/(0|[1-9][0-9]*)(?:/.*)?")
 _NOT_COUNTED = re.compile(
@@ -197,11 +204,21 @@ class _Reader:
 
     def recorded(self, schema: str) -> list[tuple[InputRef, bytes]]:
         """Every latest output of `schema` in the ledger, sorted by path, with its bytes;
-        BadInputError (exit 2) for one that cannot be read as recorded."""
+        BadInputError (exit 2) for one that cannot be read as recorded, or (for the schemas of
+        `WRITERS`) whose ledger line names another tool than the script that writes the
+        schema. The tool check stops a record written by another script or by hand with a
+        careless ledger line, not a determined forger (EVIDENCE-RULES section 4)."""
         found: list[tuple[InputRef, bytes]] = []
         for path, record in sorted(self.latest.items()):
             if record.schema_ != schema:
                 continue
+            writers = WRITERS.get(schema)
+            if writers is not None and record.tool not in writers:
+                raise BadInputError(
+                    f"{path} ({schema}) was recorded by {clean(record.tool, 40)}, not by "
+                    f"{' or '.join(sorted(writers))}",
+                    hint="only the search and match scripts' own records count as searches",
+                )
             data = outputs.recorded_bytes(self.run, record)
             if data is None:
                 raise BadInputError(
@@ -590,6 +607,9 @@ def build_report(
             verdict=report.verdict,
             confidence=report.confidence,
             sentence=verdict_sentence(report.verdict, report.confidence),
+            details=verdict_details(
+                report.verdict, report.integrity, [str(u.tag) for u in report.deciding_gates]
+            ),
             integrity=report.integrity,
             not_meaning=NOT_MEANING[report.verdict],
         ),

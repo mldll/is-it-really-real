@@ -46,13 +46,15 @@ class AgentText(BaseModel):
 
 class VerdictSection(BaseModel):
     """Section 1: the verdict, its confidence and integrity status from `verdict.json`, the
-    template sentence for them and what the verdict does not mean."""
+    template sentence for them, a fixed sentence per deciding gate tag (`details`, what the
+    verdict rests on) and what the verdict does not mean."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     verdict: Verdict
     confidence: Confidence
     sentence: str
+    details: list[str]
     integrity: IntegrityStatus
     not_meaning: str
 

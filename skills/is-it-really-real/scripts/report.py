@@ -101,7 +101,8 @@ def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:
             f"--out must name a file under {REPORT_DIR}/: {clean(given, 120)}",
             hint=f"the report is a board output; use {REPORT_FILE}",
         )
-    if path.suffix.casefold() != ".json" or path.stem.casefold() in RESERVED_STEMS:
+    # Exactly `.json`: `report.JSON` would share `report.md` with `report.json` (C6).
+    if path.suffix != ".json" or path.stem.casefold() in RESERVED_STEMS:
         raise RefusedError(
             "--out must name a .json record other than report/verdict.* and report/evidence.*, "
             f"not {clean(rel, 120)}",
