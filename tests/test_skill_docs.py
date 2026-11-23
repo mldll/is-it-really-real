@@ -378,6 +378,45 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("media-method.md", "look at the thumbnail or **every keyframe** intake made"),
         ("media-method.md", "there is no `--keyframe` option"),
     ],
+    # M6-04: fixes found by the dogfooding sessions (task spec, "Decisions"), one entry per fix
+    "M6-04 saved result page": [
+        ("SKILL.md", "A search the person already ran comes first, since it uploads nothing"),
+        ("SKILL.md", "Never open such a page or pick results out of it yourself"),
+        ("search-strategy.md", "A result page **the person saved themselves**"),
+        ("search-strategy.md", "imported with `revsearch.py import --engine <the engine they used>`"),
+    ],
+    "M6-04 browser mode offline": [
+        ("search-strategy.md", "then the script stops before searching and writes no record"),
+    ],
+    "M6-04 links record": [
+        ("SKILL.md", "`fetch.py` refuses it (exit 2)"),
+        ("SKILL.md", "the step ends with the links; say so in the report's limits"),
+    ],
+    "M6-04 timeline without a match record": [
+        ("SKILL.md", "Skip the step when no match record exists"),
+    ],
+    "M6-04 sun check and crops": [
+        ("SKILL.md", "cite the PNG named on `crop.py`'s `crop:` line"),
+        ("SKILL.md", "on a crop that shows sky, sunlight or shadows"),
+    ],
+    "M6-04 printed paths": [
+        ("SKILL.md", "the `<sha8>` in a name is not always the subject's"),
+    ],
+    "M6-04 checklist and answer": [
+        ("SKILL.md", "Keep this checklist in your working notes"),
+        ("SKILL.md", "as `report.py` printed them (`/result/verdict/sentence`"),
+        ("SKILL.md", "Leave out the APIs when no key is set"),
+    ],
+    "M6-04 claims": [
+        ("evidence-for-agents.md", "\"this afternoon\" 12:00-18:00"),
+        ("evidence-for-agents.md", "The date a post was published is not a claim about the picture"),
+        ("evidence-for-agents.md", "**One claim per statement.**"),
+        ("evidence-for-agents.md", "`EARLIER_COPY` is computed only for a target that is a `time` claim"),
+    ],
+    "M6-04 AI corroboration": [
+        ("evidence-for-agents.md", "two tagged items never corroborate each other"),
+        ("evidence-for-agents.md", "Without such a source the integrity stays `UNKNOWN`"),
+    ],
     "ADR-0027 sections 3, 6": [
         ("SKILL.md", "State the board's verdict and no other"),
         ("media-method.md", "{{quote:E<n>}}"),
