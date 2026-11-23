@@ -2,16 +2,21 @@
 
 Reads `cases/<id>/case.json` (fields: `cases/README.md`), and for the case and each of its
 `variants` (other claims, other expected outcome): creates a run in a temporary directory with
-the case's synthetic subject (`media[].fixture`, a file of `tests/fixtures/make_fixtures.py`),
-adds the claims, runs the `pipeline` commands, adds the `evidence` items, then runs
-`board.py check` and `board.py verdict --json`. Every script runs in this process through
-`run_main`, exactly as its entry point does, with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES`
-pointing at the case's `recorded/` directory: nothing is fetched, and a request without a
-recording (an offline miss) fails the scenario, whatever the verdict.
+the case's synthetic subject (`media[].fixture`: a file of `tests/fixtures/make_fixtures.py`, or
+a committed file under `tests/fixtures/`) in the case's report mode (`settings.report`), adds the
+claims, places the case's `files` (copies of `recorded/` files) in the run, runs the `pipeline`
+commands, adds the `evidence` items, then runs `board.py check` and `board.py verdict --json`,
+`evidence.py` when `expected.image` names the evidence image, and `report.py` (M6-04) with the
+case's draft (`report-draft.md`, mode `agent`) or note (`report-note.txt`, mode `noted`) and
+its `search_skipped` reason. Every script runs in this process through `run_main`, exactly as
+its entry point does, with `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES` pointing at the case's
+`recorded/` directory: nothing is fetched, and a request without a recording (an offline miss)
+fails the scenario, whatever the verdict.
 
 Checks: the verdict, its confidence (when given) and the deciding gate tags (`key_gates`, in
-order) against `expected`; each machine checkpoint `{"file", "pointer", "equals"}` against the
-JSON value at `pointer` in that run file. Text checkpoints are notes for a person and are not
+order) against `expected`; the evidence image exists when `expected.image` names it; each
+machine checkpoint `{"file", "pointer", "equals"}` against the JSON value at `pointer` in that
+run file (also `report/report.json`). Text checkpoints are notes for a person and are not
 checked.
 
 A pass means this build reaches the recorded outcome on these recorded inputs; it does not mean
@@ -34,6 +39,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
@@ -41,7 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = ROOT / "skills" / "is-it-really-real" / "scripts"
@@ -49,11 +55,19 @@ for _path in (SCRIPTS_DIR, ROOT):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+import aigen  # noqa: E402
 import board  # noqa: E402
+import browsersearch  # noqa: E402
+import context  # noqa: E402
+import crop  # noqa: E402
+import evidence  # noqa: E402
+import factcheck  # noqa: E402
 import fetch  # noqa: E402
 import firstseen  # noqa: E402
+import forensics  # noqa: E402
 import intake  # noqa: E402
 import match  # noqa: E402
+import report  # noqa: E402
 import revsearch  # noqa: E402
 from irr_common import http  # noqa: E402
 from irr_common.cli import run_main  # noqa: E402
@@ -62,17 +76,32 @@ from irr_common.jsonpointer import resolve_pointer  # noqa: E402
 from tests.fixtures.make_fixtures import MediaFixtures, make_all  # noqa: E402
 
 SCRIPTS: dict[str, Callable[[list[str] | None], int]] = {
+    "aigen.py": aigen.main,
     "board.py": board.main,
-    "intake.py": intake.main,
-    "revsearch.py": revsearch.main,
+    "browsersearch.py": browsersearch.main,
+    "context.py": context.main,
+    "crop.py": crop.main,
+    "evidence.py": evidence.main,
+    "factcheck.py": factcheck.main,
     "fetch.py": fetch.main,
-    "match.py": match.main,
     "firstseen.py": firstseen.main,
+    "forensics.py": forensics.main,
+    "intake.py": intake.main,
+    "match.py": match.main,
+    "report.py": report.main,
+    "revsearch.py": revsearch.main,
 }
 RUN_ID = "20260101T000000Z-0000000a"
 ENV = ("IRR_OFFLINE", "IRR_HTTP_FIXTURES")
 PLACEHOLDERS = frozenset({"run", "case", "recorded"})
 PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+FIXTURES_DIR = ROOT / "tests" / "fixtures"
+DRAFT_FILE = "report-draft.md"  # the agent's draft of a case in mode `agent`
+NOTE_FILE = "report-note.txt"  # the agent's note of a case in mode `noted`
+# A run-relative path a case may place a file at: no `..`, not the board, its ledger, the
+# subject's copies or the board's outputs.
+PLACED_RE = re.compile(r"^(?!(?:input|report|\.irr)/)(?!board\.json$)(?!.*(?:^|/)\.\.(?:/|$))"
+                       r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$")  # fmt: skip
 
 
 class CaseError(Exception):
@@ -84,7 +113,9 @@ class _Model(BaseModel):
 
 
 class Media(_Model):
-    fixture: str | None = None  # a MediaFixtures field, e.g. "camera"
+    # a MediaFixtures field ("camera") or a committed file under tests/fixtures/
+    # ("watermarks/sdxl-diffusers.png")
+    fixture: str | None = None
     url: str | None = None
     sha256: str | None = None
     license: str
@@ -113,6 +144,28 @@ class Expected(_Model):
     verdict: str
     confidence: str | None = None
     key_gates: list[str]
+    image: str | None = None  # "report/evidence.jpg": evidence.py runs and must draw it
+
+
+class Settings(_Model):
+    report: Literal["agent", "noted", "strict"] = "agent"
+
+
+class PlacedFile(_Model):
+    """A file of `recorded/` copied into the run before the pipeline: a page the person saved
+    and the agent put in the run (`browsersearch.py --from-page`)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    source: Annotated[str, Field(alias="from", pattern=r"^[A-Za-z0-9_.-]+$")]
+    to: str
+
+    @field_validator("to")
+    @classmethod
+    def _placed_path(cls, value: str) -> str:
+        if not PLACED_RE.fullmatch(value):
+            raise ValueError(f"not a path a case may place a file at: {value!r}")
+        return value
 
 
 class Checkpoint(_Model):
@@ -136,8 +189,11 @@ class Case(_Model):
     license: str | None = None
     media: Annotated[list[Media], Field(min_length=1)]
     claimed_context: str
+    settings: Settings = Settings()
     claims: list[Claim] = []
+    files: list[PlacedFile] = []
     pipeline: list[Annotated[list[str], Field(min_length=1)]]
+    search_skipped: Literal["declined", "no-provider", "failed"] | None = None
     evidence: list[EvidenceItem] = []
     expected: Expected
     checkpoints: list[Checkpoint | str] = []
@@ -176,14 +232,43 @@ def load_case(case_dir: Path) -> Case:
         raise CaseError(f"{path}: {err}") from err
     if not case.offline:
         raise CaseError(f"{path}: not an offline case")
-    if len(case.media) != 1 or case.media[0].fixture not in MediaFixtures.__dataclass_fields__:
+    if len(case.media) != 1 or fixture_file(case.media[0].fixture) is False:
         raise CaseError(f"{path}: an offline case needs one media entry naming a fixture")
+    for placed in case.files:
+        if not (case_dir / "recorded" / placed.source).is_file():
+            raise CaseError(f"{path}: files: no recorded/{placed.source}")
+    needed = {"agent": DRAFT_FILE, "noted": NOTE_FILE}.get(case.settings.report)
+    if needed is not None and not (case_dir / needed).is_file():
+        raise CaseError(f"{path}: report mode {case.settings.report} needs {needed} in the case")
     for command in case.pipeline:
         for part in command:
             unknown = set(PLACEHOLDER_RE.findall(part)) - PLACEHOLDERS
             if unknown:
                 raise CaseError(f"{path}: unknown placeholder {sorted(unknown)} in {command}")
     return case
+
+
+def fixture_file(name: str | None) -> Path | Literal[False] | None:
+    """None for a `MediaFixtures` field, the path of a committed fixture file under
+    `tests/fixtures/`, False for neither."""
+    if name is None:
+        return False
+    if name in MediaFixtures.__dataclass_fields__:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_.-]+)+", name) or ".." in name:
+        return False
+    path = FIXTURES_DIR / name
+    return path if path.is_file() else False
+
+
+def subject_file(case: Case, media_dir: Path) -> Path:
+    """The case's subject, generated (or copied) into `media_dir`."""
+    name = case.media[0].fixture or ""  # load_case checked it names a fixture
+    committed = fixture_file(name)
+    if isinstance(committed, Path):
+        media_dir.mkdir(parents=True, exist_ok=True)
+        return Path(shutil.copy2(committed, media_dir / committed.name))
+    return Path(getattr(make_all(media_dir), name))
 
 
 def scenarios(case: Case) -> list[Scenario]:
@@ -284,6 +369,8 @@ def check(run: Path, scenario: Scenario, report: dict[str, Any]) -> str | None:
                             ("key gates", exp.key_gates, gates)):  # fmt: skip
         if want is not None and want != got:
             return f"{name}: expected {want!r}, found {got!r}"
+    if exp.image is not None and not (run / exp.image).is_file():
+        return f"evidence image: {exp.image} was not drawn"
     for point in scenario.checkpoints:
         path = run / point.file
         try:
@@ -301,6 +388,18 @@ def check(run: Path, scenario: Scenario, report: dict[str, Any]) -> str | None:
     return None
 
 
+def report_argv(case: Case, case_dir: Path, run: Path) -> list[str]:
+    """The `report.py` call of the case: its mode's draft or note, and the skip reason."""
+    argv = ["report.py", "--run", str(run)]
+    if case.settings.report == "agent":
+        argv += ["--text", str(case_dir / DRAFT_FILE)]
+    elif case.settings.report == "noted":
+        argv += ["--note", str(case_dir / NOTE_FILE)]
+    if case.search_skipped is not None:
+        argv += ["--search-skipped", case.search_skipped]
+    return argv
+
+
 def run_scenario(
     case: Case, case_dir: Path, scenario: Scenario, subject: Path, work: Path
 ) -> Outcome:
@@ -308,13 +407,17 @@ def run_scenario(
     values = {"run": str(run), "case": str(case_dir), "recorded": str(case_dir / "recorded")}
     try:
         call(["board.py", "init", "--run", str(run), "--subject", str(subject),
-              "--context", case.claimed_context])  # fmt: skip
+              "--context", case.claimed_context, "--report", case.settings.report])  # fmt: skip
         for claim in scenario.claims:
             argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
                     "--text", claim.text]  # fmt: skip
             if claim.value is not None:
                 argv += ["--value", json.dumps(claim.value)]
             call(argv)
+        for placed in case.files:
+            target = run / placed.to
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(case_dir / "recorded" / placed.source, target)
         with record_misses() as misses:
             for command in case.pipeline:
                 call([part.format_map(values) for part in command])
@@ -322,6 +425,9 @@ def run_scenario(
             call(evidence_argv(run, item))
         call(["board.py", "check", "--run", str(run)])
         report = json.loads(call(["board.py", "verdict", "--run", str(run), "--json"]))["result"]
+        if scenario.expected.image is not None:
+            call(["evidence.py", "--run", str(run)])
+        call(report_argv(case, case_dir, run))
     except (CommandFailedError, KeyError, ValueError) as err:
         return Outcome(scenario.id, f"command failed: {err}", None)
     if misses:
@@ -339,8 +445,7 @@ def run_case(case_dir: Path, keep: Path | None = None) -> list[Outcome]:
             keep if keep is not None else Path(stack.enter_context(tempfile.TemporaryDirectory()))
         )
         work.mkdir(parents=True, exist_ok=True)
-        fixture = case.media[0].fixture or ""  # load_case checked it names a fixture
-        subject = Path(getattr(make_all(work / "media"), fixture))
+        subject = subject_file(case, work / "media")
         stack.enter_context(offline_env(case_dir / "recorded"))
         return [run_scenario(case, case_dir, s, subject, work) for s in scenarios(case)]
 

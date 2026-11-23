@@ -211,15 +211,80 @@ def test_keep_leaves_the_runs(tmp_path: Path) -> None:
     assert (keep / "claim-after-capture" / run_case.RUN_ID / "board.json").is_file()
 
 
+def recorded_urls(case: Path) -> set[str]:
+    """The URLs of the case's recorded HTTP answers (its input files are not answers)."""
+    urls = set()
+    for entry in (case / "recorded").glob("*.json"):
+        data = json.loads(entry.read_text("utf-8"))
+        if isinstance(data, dict) and data.get("format") == "irr.http-entry/1":
+            urls.add(data["url"])
+    return urls
+
+
 @pytest.mark.slow
-def test_the_recorded_requests_are_all_used(tmp_path: Path) -> None:
-    """Every recording is replayed by the case: none is stale after a script change."""
+@pytest.mark.parametrize("case", OFFLINE, ids=[p.name for p in OFFLINE])
+def test_the_recorded_requests_are_all_used(case: Path, tmp_path: Path) -> None:
+    """Every recording is replayed by the case: none is stale after a script change
+    (M6-04 criterion 4: every recording used)."""
     keep = tmp_path / "runs"
-    run_case.run_case(OOC, keep)
+    run_case.run_case(case, keep)
     used: set[str] = set()
     for envelope in (keep / "main" / run_case.RUN_ID).rglob("*.json"):
         data = json.loads(envelope.read_text("utf-8"))
         if isinstance(data, dict) and isinstance(data.get("network"), dict):
             used |= {r["url"] for r in data["network"].get("requests", [])}
-    recorded = {json.loads(p.read_text("utf-8"))["url"] for p in (OOC / "recorded").glob("*.json")}
-    assert recorded <= used
+    assert recorded_urls(case) <= used
+
+
+# --- the dogfooding cases (M6-04) -----------------------------------------------------------
+
+E2E = [p for p in OFFLINE if p.name.startswith("e2e-")]
+E2E_EXPECTED = {
+    "e2e-0001": ("OUT_OF_CONTEXT", "EARLIER_COPY"),
+    "e2e-0002": ("AI_GENERATED", "WATERMARK_AI"),
+    "e2e-0003": ("UNVERIFIED", None),
+}
+
+
+def test_the_three_dogfooding_cases_exist() -> None:
+    assert sorted(p.name for p in E2E) == sorted(E2E_EXPECTED)
+
+
+@pytest.mark.parametrize("case", E2E, ids=[p.name for p in E2E])
+def test_a_dogfooding_case_reaches_its_answer_and_checks_its_report(case: Path) -> None:
+    """Criterion 4: the expected outcome of each case, its report.json checkpoints (verdict
+    sentence, searches, copies), its recorded origin and the agent's answer for a person."""
+    data = json.loads((case / "case.json").read_text("utf-8"))
+    verdict, gate = E2E_EXPECTED[case.name]
+    assert data["expected"]["verdict"] == verdict
+    if gate is not None:
+        assert gate in data["expected"]["key_gates"]
+    pointers = {p["pointer"] for p in data["checkpoints"]
+                if isinstance(p, dict) and p["file"] == "report/report.json"}  # fmt: skip
+    assert {
+        "/result/verdict/sentence",
+        "/result/missing",
+        "/result/searches",
+        "/result/copies",
+    } <= pointers
+    assert "dogfooding" in data["title"]
+    assert (case / "answer.md").is_file()
+
+
+def test_the_dogfooding_cases_use_every_report_mode() -> None:
+    modes = {}
+    for case in E2E:
+        data = json.loads((case / "case.json").read_text("utf-8"))
+        modes[data.get("settings", {}).get("report", "agent")] = case
+    assert set(modes) == {"agent", "noted", "strict"}
+    assert (modes["agent"] / run_case.DRAFT_FILE).is_file()
+    assert (modes["noted"] / run_case.NOTE_FILE).is_file()
+
+
+def test_the_case_without_a_search_gives_the_declined_skip_notice() -> None:
+    data = json.loads((CASES / "e2e-0003" / "case.json").read_text("utf-8"))
+    assert data["search_skipped"] == "declined"
+    searches = next(p["equals"] for p in data["checkpoints"]
+                    if isinstance(p, dict) and p["pointer"] == "/result/searches")  # fmt: skip
+    assert searches["skip_reason"] == "declined"
+    assert searches["skip_notice"].startswith("Reverse image search was not run")

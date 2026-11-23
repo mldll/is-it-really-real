@@ -1,0 +1,15 @@
+{
+  "bytes": 97,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "97",
+    "content-type": "application/json"
+  },
+  "key": "f6fa9aee0f1893a261e5441c29eaecb8296827d7480fbb0588d9f53d529ad17b",
+  "method": "GET",
+  "recorded_at": "2026-11-23T16:07:24Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=digest%3AAQ46YOHY5QNMRPJYH6HBXFWXDAHUQRUE&filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fgallery.example.net%2Fmedia%2Fharbour-storm.png",
+  "sha256": "252cc69ad4ea58a10efd5c16bd1bfbf747898e74f9de20f989949e4980c99646",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=digest%3AAQ46YOHY5QNMRPJYH6HBXFWXDAHUQRUE&filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fgallery.example.net%2Fmedia%2Fharbour-storm.png"
+}

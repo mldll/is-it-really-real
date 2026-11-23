@@ -188,6 +188,25 @@ Space requests one second apart (the Internet Archive answers bulk traffic with 
 2026-09) and check the recorded files as `tests/fixtures/http/README.md` asks before
 committing. `uv run pytest -m live tests/test_firstseen.py` runs one public CDX query.
 
+### Dogfooding (M6-04)
+
+A Claude Code session in this repository can run the skill from the working tree:
+
+```bash
+uv run python scripts/dev/dogfood.py install    # copy skills/is-it-really-real/ to .claude/skills/
+uv run python scripts/dev/dogfood.py remove     # delete the copy
+```
+
+The copy (`.claude/skills/is-it-really-real/`, git-ignored) is a plain copy, not a link, so it
+works on Windows; a session started after `install` lists the skill and runs its scripts from
+the copy, so run `install` again after every change to the skill folder (a session already
+running keeps the old copy). To record what the session runs, start it with
+`IRR_COMMAND_LOG=<file>` set (one file per run); offline against a case's recordings, also set
+`IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES=cases/<id>/recorded`. `scripts/dev/record_case.py`
+turns the run and the log into a regression case (`docs/TESTING.md`, "Regression cases"). A
+dogfooding session follows `SKILL.md` alone: it reads nothing of the repository outside the
+skill folder, and the person's answers to the one question are given to it in advance.
+
 ## 4. Continuous integration
 
 `.github/workflows/ci.yml` runs `scripts/dev/verify.sh` in the tier that the repository variable

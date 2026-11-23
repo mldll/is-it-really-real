@@ -13,6 +13,9 @@ htmlcov/
 irr-runs/
 .irr-cache/
 
+# The skill copied for dogfooding sessions (scripts/dev/dogfood.py, M6-04)
+.claude/skills/is-it-really-real/
+
 # Local secrets and personal settings
 .env
 .env.*

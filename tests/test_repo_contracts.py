@@ -138,8 +138,11 @@ def _documentation_files() -> list[Path]:
         *REPO_ROOT.glob("skills/**/*.md"),
         *REPO_ROOT.glob("cases/**/*.md"),
     ]
-    # Working documents may refer to each other and to files they plan to create.
-    return sorted(f for f in files if not any(d in f.parents for d in WORKING_DIRS))
+    # Working documents may refer to each other and to files they plan to create; the
+    # git-ignored copy of the skill for dogfooding sessions (scripts/dev/dogfood.py, M6-04) is
+    # not a document of the repository.
+    skipped = (*WORKING_DIRS, REPO_ROOT / ".claude" / "skills" / "is-it-really-real")
+    return sorted(f for f in files if not any(d in f.parents for d in skipped))
 
 
 @pytest.mark.parametrize("doc", _documentation_files(), ids=lambda p: str(p.relative_to(REPO_ROOT)))

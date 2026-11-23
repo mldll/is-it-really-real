@@ -2,8 +2,11 @@
 
 import argparse
 import io
+import json
+import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from irr_common.cli import (
@@ -17,6 +20,7 @@ from irr_common.cli import (
     run_main,
 )
 from irr_common.rundir import PathOutsideRunError
+from PIL import Image
 
 
 def test_exit_code_values_match_contract() -> None:
@@ -220,3 +224,139 @@ def test_run_main_reconfigures_a_stream_with_an_unknown_encoding(
         run_main(_summary_main, [])
     assert excinfo.value.code == 0
     assert stream.reconfigured == {"encoding": "utf-8", "errors": "replace"}
+
+
+# --- IRR_COMMAND_LOG (M6-04 acceptance criterion 2) -----------------------------------------
+
+
+def _run(main: Any, argv: list[str]) -> int:
+    with pytest.raises(SystemExit) as exc:
+        run_main(main, argv)
+    code = exc.value.code
+    assert isinstance(code, int)
+    return code
+
+
+def _log_lines(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+
+
+def test_the_command_log_gets_one_line_per_call_of_two_scripts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import board
+    import intake
+
+    log = tmp_path / "commands.jsonl"
+    monkeypatch.setenv("IRR_COMMAND_LOG", str(log))
+    monkeypatch.setenv("IRR_GOOGLE_VISION_API_KEY", "secret-value-123")
+    subject = tmp_path / "pic.png"
+    Image.new("RGB", (32, 32), (10, 20, 30)).save(subject)
+    run = tmp_path / "runs" / "20260101T000000Z-0000000a"
+    assert _run(board.main, ["init", "--run", str(run), "--subject", str(subject),
+                             "--context", "A flood"]) == 0  # fmt: skip
+    assert _run(intake.main, ["--run", str(run), "--out", "intake/other.json"]) == 0
+    assert _run(intake.main, ["--run", str(run), "--file", "input/missing.png"]) == 2
+    assert _run(board.main, ["claim", "add", "--run", str(run), "--kind", "nonsense",
+                             "--text", "x"]) == 2  # fmt: skip
+    capsys.readouterr()
+
+    lines = _log_lines(log)
+    assert [(entry["script"], entry["exit_code"]) for entry in lines] == [
+        ("board.py", 0),
+        ("intake.py", 0),
+        ("intake.py", 2),
+        ("board.py", 2),
+    ]
+    assert all(set(entry) == {"script", "argv", "exit_code"} for entry in lines)
+    # the run directory and paths inside it are relative to it; other paths absolute
+    assert lines[0]["argv"] == ["init", "--run", "{run}", "--subject", subject.as_posix(),
+                                "--context", "A flood"]  # fmt: skip
+    assert lines[1]["argv"] == ["--run", "{run}", "--out", "intake/other.json"]
+    assert lines[2]["argv"] == ["--run", "{run}", "--file", "input/missing.png"]
+    text = log.read_text("utf-8")
+    assert "secret-value-123" not in text
+    for name, value in os.environ.items():
+        if len(value) >= 8 and value not in (str(subject), str(run), str(tmp_path)):
+            assert value not in text.replace(tmp_path.as_posix(), ""), name
+    # canonical JSON: sorted keys, no spaces
+    first = text.splitlines()[0]
+    assert first == json.dumps(lines[0], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def test_without_the_variable_nothing_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import board
+    import intake
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("IRR_COMMAND_LOG", raising=False)
+    subject = tmp_path / "pic.png"
+    Image.new("RGB", (32, 32), (10, 20, 30)).save(subject)
+    run = tmp_path / "runs" / "20260101T000000Z-0000000a"
+    before = set(tmp_path.rglob("*"))
+    assert _run(board.main, ["init", "--run", str(run), "--subject", str(subject),
+                             "--context", "A flood"]) == 0  # fmt: skip
+    assert _run(intake.main, ["--run", str(run)]) == 0
+    capsys.readouterr()
+    written = set(tmp_path.rglob("*")) - before
+    assert written
+    assert all(p == run or run in p.parents or p == run.parent for p in written)
+
+
+def test_paths_inside_the_run_named_absolutely_are_logged_relative_to_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from irr_common.cli import command_argv
+
+    run = tmp_path / "run"
+    (run / "search").mkdir(parents=True)
+    (run / "board.json").write_text("{}", "utf-8")
+    (run / "search" / "page.html").write_text("x", "utf-8")
+    outside = tmp_path / "results.txt"
+    outside.write_text("x", "utf-8")
+    monkeypatch.chdir(run)
+    argv = ["--run", str(run), f"--from-page={run / 'search' / 'page.html'}",
+            "--results", "../results.txt", "--why", "The picture shows a river",
+            "--pointer", "/result/candidates/0", "--candidates", "search/x.json"]  # fmt: skip
+    assert command_argv(argv) == [
+        "--run", "{run}", "--from-page={run}/search/page.html", "--results", outside.as_posix(),
+        "--why", "The picture shows a river", "--pointer", "/result/candidates/0",
+        "--candidates", "search/x.json",
+    ]  # fmt: skip
+
+
+def test_a_log_that_cannot_be_written_does_not_change_the_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("IRR_COMMAND_LOG", str(tmp_path / "missing-dir" / "log.jsonl"))
+    assert _run(lambda argv: 0, []) == 0
+    assert "warning: cannot write IRR_COMMAND_LOG" in capsys.readouterr().err
+
+
+def test_an_argument_that_is_not_utf8_neither_fails_nor_changes_the_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review finding (M6-04): a file name read with surrogateescape on Linux."""
+    log = tmp_path / "log.jsonl"
+    monkeypatch.setenv("IRR_COMMAND_LOG", str(log))
+    assert _run(lambda argv: 3, ["--why", "caf\udcff"]) == 3
+    lines = _log_lines(log)
+    assert lines[0]["exit_code"] == 3
+    assert lines[0]["argv"][0] == "--why"
+    capsys.readouterr()
+
+
+def test_a_log_error_inside_argv_handling_keeps_the_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import irr_common.cli as cli
+
+    def broken(argv: Any) -> list[str]:
+        raise PermissionError("denied")
+
+    monkeypatch.setenv("IRR_COMMAND_LOG", str(tmp_path / "log.jsonl"))
+    monkeypatch.setattr(cli, "command_argv", broken)
+    assert _run(lambda argv: 4, ["--run", "x"]) == 4
+    assert "warning: cannot write IRR_COMMAND_LOG" in capsys.readouterr().err

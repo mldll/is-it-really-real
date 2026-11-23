@@ -80,6 +80,12 @@ def settings_sandbox(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def no_command_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A developer's `IRR_COMMAND_LOG` (M6-04) never receives the test suite's script calls."""
+    monkeypatch.delenv("IRR_COMMAND_LOG", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch: pytest.MonkeyPatch, settings_sandbox: Path) -> None:
     """Tests never read the developer's own settings files or variables (M6-08 criterion 8).
 

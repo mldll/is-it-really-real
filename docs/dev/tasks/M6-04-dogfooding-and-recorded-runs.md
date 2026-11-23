@@ -1,6 +1,6 @@
 # M6-04: Dogfooding setup and three recorded end-to-end runs
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M6-01
 - Read first: `skills/is-it-really-real/SKILL.md` and `references/` (M6-01); `cases/README.md`;
@@ -81,6 +81,175 @@ deterministic; the recorded commands are).
 
 ## Decisions
 
+### Tooling (conventional choices, not asked)
+
+- **Command log paths.** The spec says "paths made relative to the run directory"; the log
+  writes them with the case placeholder, `{run}` and `{run}/<relative path>`, so a logged
+  argument cannot be mistaken for a path the script reads relative to the run. A path is
+  recognised only when it exists after the call (text arguments stay as they are); other
+  existing paths are written absolute so `record_case.py` can map them to `{recorded}/` from any
+  directory. The script name is the file of the module that defines `main`, so the in-process
+  calls of `run_case.py` log as the entry points do.
+- **One log per run.** A line has no run ID ("nothing else"), so a log cannot tell two runs
+  apart; `record_case.py` refuses a log whose claim, evidence or firstseen calls do not match
+  the board and the ledger.
+- **What the pipeline keeps.** Every `board.py` call (the runner makes `init`, claims, evidence,
+  `check` and `verdict` itself; `show` and `rank` change nothing), `evidence.py`, `report.py`
+  and `doctor.py` are dropped, and so is any call without `--run {run}` (`--help`). Failed
+  calls are dropped as the spec says; a failed call that still wrote a record (a browser
+  outcome `blocked`) would then differ between the session and the replay, and the replay
+  inside `record_case.py` would refuse the case.
+- **Offline misses.** No envelope records a miss (fetch turns it into `unavailable`, firstseen
+  into an unavailable archive), so `record_case.py` checks the envelopes' requests against
+  `recorded/` and then replays the new case with `run_case.py`, whose miss spy finds the rest;
+  the case is written only when that replay passes.
+- **`firstseen.py` output names.** Its default name hashes the match record, whose envelope
+  holds the time it was written, so a replay names its timeline differently and the session's
+  evidence would cite a missing file. `record_case.py` pins each `firstseen.py` call without
+  `--out` to the session's path from the ledger. The other default names hash the subject, the
+  URL list, the request or the claim values, which a replay reproduces.
+- **Placed files.** A file the agent put in the run (no ledger record) that a pipeline command
+  names and that equals a `recorded/` file becomes a `files` entry, copied in before the
+  pipeline; `run_case.py` refuses a placed path under `input/`, `report/`, `.irr/` or onto
+  `board.json`.
+- **Subjects.** `media[].fixture` may name a committed file under `tests/fixtures/`, since the
+  M4-04 SDXL picture is not a `make_fixtures.py` file; `record_case.py` checks the run's subject
+  has that file's name and sha256 as this environment generates it.
+- **Report modes.** `run_case.py` passes `--report` to `init` explicitly (the settings files and
+  `IRR_REPORT` of the machine never reach a replay). A mode without its draft or note is a
+  malformed case. `ooc-0001` became `strict`, as it has no draft; e2e-0001 is `agent`, e2e-0002
+  `noted`, e2e-0003 `strict`.
+- **Recordings of a dogfooding case** come from a synthetic web (`tests/fixtures/case_web.py`):
+  before the session a reference pipeline and every plausible Open-Meteo window (the archive
+  is asked for 0.1-degree cells and whole days only, so a handful of requests covers the
+  choices an agent can make); afterwards the generator replays `case.json`, so `recorded/`
+  holds exactly what the case uses.
+- **The sessions** were fresh general-purpose subagents of the implementing session, each told
+  to read only the skill copy (`.claude/skills/is-it-really-real/`), to run every command with
+  the case's `env.sh` (`IRR_OFFLINE=1`, `IRR_HTTP_FIXTURES`, `IRR_COMMAND_LOG`), with the
+  person's answer to the one question given in advance and no network or browser tool of their
+  own. They are not a person's session: nobody solved a Google check, and no API key was set.
+- **The AI case needs a second outside source.** In the first e2e-0002 session the board gave
+  `OUT_OF_CONTEXT`, integrity `UNKNOWN`: EVIDENCE-RULES 8.1 step 2 counts no corroboration of
+  `WATERMARK_AI` from the origin of an item carrying `ORIGIN_AI`, and the only outside page
+  was the one the `ORIGIN_AI` statement came from. That is the rule (not changed); the case's
+  repost page on `example.org` now carries its creator's statement as an update, an outside
+  source independent of the gallery, and `evidence-for-agents.md` states the full rule.
+
+### Round 1: guesses of the sessions and the fixes made
+
+Every session ran the procedure to the end. Their guesses, by case (`A` all three):
+
+| Case | Where | Unclear, or guessed | Fix |
+|---|---|---|---|
+| e2e-0001 | `search-strategy.md`, "Saved result pages" | a result page the person saved: `--from-page` refuses a path outside the run, and nothing said how to bring it in; the session read the HTML itself and wrote its own results list (against "the agent does not read the saved result page") | `SKILL.md` step 3 and `search-strategy.md`: copy it unopened into `search/browser/`, parse it with `--from-page`; it comes first, since it uploads nothing |
+| e2e-0002 | `search-strategy.md` | which `--engine` a person's hand-collected list takes | the engine they used, `manual` when unknown or mixed |
+| e2e-0001, e2e-0002 | `search-strategy.md`, browser mode | "the record is still written" for exit 3, but offline browser mode wrote none | exit 3 offline or without a browser writes no record |
+| A | `SKILL.md` step 4 | `fetch.py` on a `links` record (e2e-0003 ran it: exit 2); what step 4 does with links nobody can open | `links` holds no reviews, `fetch.py` refuses it; the step ends there, the limits say so |
+| e2e-0003 | `SKILL.md` step 5 | firstseen with no match record | skip the step when none exists |
+| A | `SKILL.md` step 7 | the sun check when no crop shows sky, sun or shadow (none of the synthetic pictures does) | only on such a crop; otherwise skip it and say why |
+| e2e-0003 | `SKILL.md` step 7 | `crop.py` prints its record last, the cited file is the PNG | cite the PNG on the `crop:` line |
+| A | `SKILL.md` | `<sha8>` in `firstseen-<sha8>` and `factcheck-<sha8>` is not the subject's | copy the printed path; the `<sha8>` is not always the subject's |
+| e2e-0001, e2e-0003 | `SKILL.md`, "Procedure" and "Answer" | "copy this checklist into your answer" against the Answer section | the checklist stays in the working notes |
+| e2e-0001 | `SKILL.md`, "Answer" | "the verdict sentence as `report.md` states them": in mode `agent` it does not | as `report.py` printed it (`/result/verdict/sentence`) |
+| e2e-0001 | `SKILL.md`, the one question | the wording names the APIs when no key is set | leave them out |
+| A | `evidence-for-agents.md`, "Claims" | "this afternoon", "last night"; whether the post date is a claim; one or two event claims for "flood, the river burst its banks" | parts of a day in local time (12:00-18:00, 18:00-06:00), the post date only resolves such words, one claim per event |
+| e2e-0001, e2e-0002 | `evidence-for-agents.md`, targets | an earlier copy cited against the event claim gets `NEAR_DUP` only | `EARLIER_COPY` only for a time claim with a value; cite it there |
+| e2e-0002 | `evidence-for-agents.md`, gate table | integrity `UNKNOWN` with two counted AI tags, and no note saying why | the full corroboration rule (see above) |
+
+### Round 2: the recorded sessions
+
+After the round 1 fixes (and the second outside source of e2e-0002), three new sessions ran on
+a refreshed copy of the skill; their runs and command logs are the three cases. Each followed
+the fixed text: e2e-0001 copied the saved page into the run and parsed it with `--from-page`
+(no upload), e2e-0002 imported the person's list first and reached `AI_GENERATED` (high:
+`WATERMARK_AI` and `ORIGIN_AI`, corroborated by the repost page's statement), e2e-0003 skipped
+the timeline and the sun check and named no API in the one question. No script refused a call
+except `factcheck.py api` without a key (e2e-0002, dropped from the pipeline). Their guesses
+and the fixes:
+
+| Case | Where | Unclear, or guessed | Fix |
+|---|---|---|---|
+| e2e-0001 | `SKILL.md` step 3, `search-strategy.md` | `cp` into `search/browser/` fails in a new run (no `search/` yet); the session ran `mkdir -p` | `mkdir -p <run>/search/browser` first |
+| e2e-0002 | `search-strategy.md` | whether a person's results file must be copied into the run | it can stay where it is; `import` copies it |
+| A | `evidence-for-agents.md`, "Claims" | the radius of a small city or a harbour (15 km of the Valencia example copied, or guessed) | radius by the place named: harbour, district or village 1-3 km, town about 5 km, city 5-15 km |
+| e2e-0002, e2e-0003 | `evidence-for-agents.md`, "Recipes" | strengths for a watermark, an `ORIGIN_AI` statement, unsigned EXIF time and GPS | three recipe rows (10, 10, 2) |
+| e2e-0002, e2e-0003 | `SKILL.md` steps 4 and 7 | "say so in the report" in mode `strict`, which takes no text | in the report text, or in mode `strict` in the answer |
+| e2e-0002, e2e-0003 | `SKILL.md`, "Answer" | "at most five lines": in total or each | in total |
+
+Guesses left as they are: whether the "Posted on ..." line belongs to the verbatim context (all
+three passed it, which the date needs), coordinates and time zones from the agent's own
+knowledge (no geocoder by design), the language of fact-check queries, whether to file an
+observation that the picture shows no scene at all (the synthetic pictures are abstract), and
+whether "no rain during a claimed flood or storm" is a fair use of the weather family (it can
+only contradict a time or place claim; two sessions filed it at 1.5 against the time claim).
+
+Not fixed in the docs (reported for the maintainer, "Follow-ups"): no `missing:` note when
+`H:ai_generated` reaches T without a corroboration, or for the claims of an `UNVERIFIED` run;
+the report and evidence image wording below. (The recipes and the place radius were fixed in
+round 2.)
+
 ## Outcome
 
+Implemented as specified: `scripts/dev/dogfood.py`, the `IRR_COMMAND_LOG` line of
+`irr_common.cli.run_main`, `scripts/dev/record_case.py`, `run_case.py` running every script,
+`evidence.py` and `report.py`, the synthetic web and recorder `tests/fixtures/case_web.py`, and
+the cases `e2e-0001` (`OUT_OF_CONTEXT` via `EARLIER_COPY`, mode `agent`), `e2e-0002`
+(`AI_GENERATED` via `WATERMARK_AI` and `ORIGIN_AI`, mode `noted`) and `e2e-0003` (`UNVERIFIED`,
+search declined, mode `strict`), each with `answer.md`. Tests: `tests/test_irr_common_cli.py`
+(criterion 2), `tests/test_dogfood.py` (1), `tests/test_record_case.py` (3), `tests/test_cases.py`
+(4: every case, every recording used, the report checkpoints, the three modes),
+`tests/test_skill_docs.py` entries "M6-04 ..." (5). Deviations: the log writes paths with the
+`{run}` placeholder, and the AI case gained a second outside page (both under "Decisions").
+e2e-0003 runs no sun check, against the spec's "the sun check run on a crop": the synthetic
+camera picture shows no sky, sunlight or shadow, so no word of the sun vocabulary applies, and
+both sessions of the case (and the two others) skipped it, as the fixed `SKILL.md` now says;
+filing a word the crop does not show would record an observation that is false. A case with a
+sun check needs a fixture with a visible sky (M7-01's benchmark or a new synthetic scene). The
+dogfooding sessions were subagents with the person's answers given in advance, not a person's
+session; M6-05 runs the skill with a person on real items.
+
 ## Follow-ups
+
+- **Decided by the maintainer on 2026-11-23, task M6-10** (spec
+  `docs/dev/tasks/M6-10-open-notes-and-two-origin-ai.md`): `board.py verdict` gives no
+  `missing:` note for a claim left `UNVERIFIED`, for `AUTHENTIC` in a run without a capture, or
+  for `H:ai_generated` at T without an outside corroboration (integrity `UNKNOWN` with two
+  counted AI tags, round 1 of e2e-0002); every session wrote "what is missing" from the
+  references instead. Option C chosen: `open:` notes in every verdict, per open claim and per
+  hypothesis at T without its gate.
+- **Decided by the maintainer on 2026-11-23, task M6-10:** the AI corroboration rule (8.1 step 2)
+  is not monotone: on the e2e-0002 recordings, the watermark with a `read` quote of the gallery
+  page is `AI_GENERATED`, and adding the timeline's `ORIGIN_AI` of the same page gives
+  `OUT_OF_CONTEXT` (demonstrated with four evidence variants in the PR discussion). Option B
+  chosen: two distinct canonical origins, at least one outside, as for `SUPPORTED`. Until M6-10,
+  `evidence-for-agents.md` states the current rule.
+- (any) `report.md`: section 9 names `docs/EVIDENCE-RULES.md`, which an installed skill does not
+  have; section 5 shows the internal ID "B-100"; in mode `agent` a draft heading that equals a
+  template heading is prefixed "(the agent's heading)", which media-method.md does not say; the
+  appendix starts at section 5.
+- (any) `report/evidence.jpg`: panel numbers skip (1, 3, 5), a one-panel image is mostly blank,
+  and a claimed local day is labelled by its UTC dates ("2025-06-01 to 2025-06-02").
+- (any) `evidence.py` and `crop.py` print their record last, while the file a person or an item
+  needs is the picture; print the picture's path too.
+- (any) Mode `strict` has no place for "why a step was skipped"; the answer carries it.
+- (any) `board.py rank` labels the origin group of a firstseen item with `schema:irr.match/1`
+  (e2e-0002, round 2).
+- (any) No test regenerates a case's recordings with `tests/fixtures/case_<id>.py` and compares
+  them with the committed ones (the drift risk of B-131); `test_the_recorded_requests_are_all_used`
+  and the replay catch a stale or missing answer, not a changed body (reviewer).
+- (any) `record_case.py` and `dogfood.py --help` show the first paragraph of their docstring
+  only; the module docstring says what a written case does not mean (reviewer).
+
+### Review (reviewer subagent)
+
+Blocking, fixed: an argument that is not valid UTF-8 (a file name read with surrogateescape)
+or an error while reading the run made the command log raise, changing the exit code;
+`log_command` now catches `OSError` and `ValueError` around all of its work and writes with
+`backslashreplace` (two tests). Non-blocking, fixed: `record_case.py`'s replay unsets
+`IRR_COMMAND_LOG`, so a replay never writes into the session's log; a round-trip test rebuilds
+e2e-0002 (note, image, pinned timeline name); a `/result/missing` checkpoint (the spec's "what
+is missing" of e2e-0003); `answer.md` files name `<run>` instead of local paths; the
+claims bullets of `evidence-for-agents.md` regrouped; the `NEAR_LIMIT_HOLD` origin added to the
+corroboration row; docstrings on the count-only log checks and on text arguments that name an
+existing path.

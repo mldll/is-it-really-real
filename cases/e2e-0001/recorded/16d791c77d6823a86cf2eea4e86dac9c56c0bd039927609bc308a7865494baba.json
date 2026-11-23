@@ -1,0 +1,15 @@
+{
+  "bytes": 97,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "97",
+    "content-type": "application/json"
+  },
+  "key": "16d791c77d6823a86cf2eea4e86dac9c56c0bd039927609bc308a7865494baba",
+  "method": "GET",
+  "recorded_at": "2026-11-23T16:07:17Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=digest%3AIYBY22QDQDMWC63QR2V3MJG6IKYKUTNG&filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fstatic.example.org%2F2016%2F04%2Fflood-river.jpg",
+  "sha256": "ae47fbbe43184247d395d2ca60483093f1d2ea692368eb97184e2fa500923b5b",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=digest%3AIYBY22QDQDMWC63QR2V3MJG6IKYKUTNG&filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fstatic.example.org%2F2016%2F04%2Fflood-river.jpg"
+}

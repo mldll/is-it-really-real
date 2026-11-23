@@ -88,7 +88,8 @@ temporary profile, uploads the copy, reads the results of the engine's default v
 blocked in 3 of 3 searches and Bing failed to parse in 2 of 3. The browser stays identifiable
 as automated; nothing hides it. Outcomes: `ok` and `no_results` (exit 0); `blocked` (a check
 nobody solved), `consent`, `timeout`, `parse_failed` (the page changed), `unavailable` (exit 3,
-the record is still written): go to the next provider. Exit 3 also without a browser. `--limit`
+the record is still written): go to the next provider. Exit 3 also without a browser and
+offline (`IRR_OFFLINE=1`): then the script stops before searching and writes no record. `--limit`
 keeps 1-25 results by rank.
 
 ## The Google check
@@ -134,6 +135,18 @@ text). If you must look at what the engine showed, look only at the top of the s
 first rows of results), never at its footer. `crop.py` refuses pictures under `search/browser/`,
 and no evidence cites them. `--from-page` re-parses a saved page inside the run without a
 browser.
+
+A result page **the person saved themselves** (from their own Bing or Google Lens search) is
+the same kind of file: copy it unopened into the run under `search/browser/` with a name of
+your own (`mkdir -p <run>/search/browser`, then
+`cp <page> <run>/search/browser/bing-person.html`: a new run has no `search/` yet) and parse it
+with `browsersearch.py --engine bing --from-page search/browser/bing-person.html` (no upload, no
+browser). Never open it, and never pick results out of it yourself: `--from-page` reads it and
+the candidate list is what you read. A list of result links the person collected by hand is
+imported with `revsearch.py import --engine <the engine they used>` (`manual` when unknown or
+mixed); the file can stay where it is, since `import` copies it into the run. Either is a
+search that ran, for that engine; it uploads nothing, so it comes before the providers above,
+and they run only while it found no copy.
 
 ## What browser mode alone can show
 

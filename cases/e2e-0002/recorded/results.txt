@@ -1,0 +1,2 @@
+https://gallery.example.net/ai-art/harbour-storm	https://gallery.example.net/media/harbour-storm.png
+https://blog.example.org/2025/10/storm-in-the-harbour	https://blog.example.org/img/storm.jpg

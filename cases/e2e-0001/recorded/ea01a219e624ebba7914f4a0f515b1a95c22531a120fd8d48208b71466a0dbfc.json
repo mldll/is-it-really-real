@@ -1,0 +1,15 @@
+{
+  "bytes": 44691,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "44691",
+    "content-type": "image/jpeg"
+  },
+  "key": "ea01a219e624ebba7914f4a0f515b1a95c22531a120fd8d48208b71466a0dbfc",
+  "method": "GET",
+  "recorded_at": "2026-11-23T16:07:16Z",
+  "request_url": "https://forum.example.net/uploads/flood.jpg",
+  "sha256": "ea6bba4a22ddc933d552820c5d3b99de965553b77d5e0cab53596b9bf8362af7",
+  "status": 200,
+  "url": "https://forum.example.net/uploads/flood.jpg"
+}
