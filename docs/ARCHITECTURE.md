@@ -89,7 +89,7 @@ irr-runs/<run-id>/
   context/                   # weather-<sha8>.json (irr.weather/1, M5-01), sun-<sha8>.json (irr.context/1, M5-02); ADR-0026
   factcheck/                 # factcheck-<sha8>.json (irr.factcheck/1: search links or Fact Check Tools results, discovery only; <sha8> of the request, which never holds the key; M5-03)
   crops/                     # crop-<sha8>.json (irr.crop/1; <sha8> of the PNG's file name), <source sha8>-<x>-<y>-<w>-<h>[-z<N>].png (metadata-free crops, side files; M6-07)
-  report/                    # verdict.json (board.py verdict), report.json (irr.report/1) and report.md (report.py), evidence.json (irr.evidence/1) and evidence.jpg (evidence.py); board outputs, never cited (M6-02, M6-03, planned)
+  report/                    # verdict.json (board.py verdict), report.json (irr.report/1) and report.md (report.py), evidence.json (irr.evidence/1) and evidence.jpg (evidence.py, M6-03); board outputs, never cited (report.py: M6-02, planned)
 ```
 
 - `<run-id>` = UTC timestamp + first 8 hex chars of the subject's sha256.
@@ -101,6 +101,11 @@ irr-runs/<run-id>/
   verdict is recorded in the output ledger like any output; its schema keeps it out of evidence.
   `board.py check --json` and `rank --json` print `irr.check/1` and `irr.rank/1` envelopes and
   write nothing.
+- `evidence.py` writes `report/evidence.json` (`irr.evidence/1`) and its side file
+  `report/evidence.jpg` (same stem) only from a current verdict (`report_inputs.current_verdict`:
+  missing, stale or different is exit 1, nothing written) and only under `report/` (exit 4
+  otherwise). The record is in the output ledger like the verdict; its schema keeps it out of
+  evidence, and no item may cite a file under `report/` (`BOARD_OUTPUT_CITED`).
 - Every script output is written with `RunDir.write_output`, which records it in
   `.irr/outputs.jsonl` (ADR-0011): path, sha256, schema, tool and tool version, one canonical
   JSON line per write; the latest line for a path counts. A file whose bytes or schema differ
@@ -199,6 +204,9 @@ skills/is-it-really-real/
       board_timeline.py      # every latest irr.firstseen/1 output of the run read for the conflict check, cited or not: its ORIGIN_AI, LOCAL_EDIT and NEAR_LIMIT_HOLD, or a predicate error when it cannot be read as recorded; these timelines are not added to the verdict envelope's inputs (M5-05, ADR-0025 section 7); since M6-06 also every latest irr.intake/1 output (C2PA_AI, META_AI, C2PA_AI_EDIT of any subject file) and irr.aigen/1 output (WATERMARK_AI) (ADR-0028 Q2, Q3); a predicate error for each subject file no latest intake output measures (only records the intake predicate reads count, `gates.intake.read_files`), also in a run without any (M6-09)
       board_citations.py     # what an item may cite (M6-06, ADR-0028): an observed item a picture (OBSERVED_NOT_PICTURE), no item a file under report/, a detector item the plugin or method of the ok result it cites (DETECTOR_MISMATCH), weather a bound family
       sniff.py               # media type from a file's first bytes, stdlib only (moved from media.py in M6-06 so the board can tell a picture)
+      report_inputs.py       # the current verdict (B-034): `verdict_inputs` (moved from board.py) and `current_verdict`, which re-runs check and derive_verdict read-only and compares them with report/verdict.json, for evidence.py and report.py (M6-03)
+      evidence_model.py      # irr.evidence/1 result models (panels, drawn pictures, marks, labels), pydantic only (M6-03)
+      evidence_draw.py       # the evidence image's canvas: pictures scaled to fit, boxes, the red mask overlay, timeline marks, ASCII text in Pillow's bitmap font, JPEG bytes (Pillow; evidence.py only) (M6-03)
 ```
 
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without
@@ -209,7 +217,7 @@ connection layer, in `http.py` for address pinning), plus tldextract in
 `origin.py`, numpy and Pillow in `perceptual.py` and `media.py`, Pillow in `metadata.py`,
 c2pa-python in `c2pa_read.py`, OpenCV with numpy in `align.py`, which only `match.py` imports,
 and OpenCV with numpy and Pillow in `forensics.py`, which only `forensics.py` (the script)
-imports, and OpenCV with numpy in `watermark.py`, which only `aigen.py` imports (`tests/test_irr_common_imports.py`), so every script can import it with a small
+imports, and OpenCV with numpy in `watermark.py`, which only `aigen.py` imports, and Pillow in `evidence_draw.py`, which only `evidence.py` imports (`tests/test_irr_common_imports.py`), so every script can import it with a small
 PEP 723 header. Modules that `board.py` loads, directly or through gate predicates, stay free of
 OpenCV, numpy, Pillow and the C2PA SDK (`gates/forensics.py` imports `board_gates` only; `gates/aigen.py` the pydantic-only `aigen_model.py`; `gates/context.py` the pydantic-only `context_model.py` and the standard-library-only `sun.py` (M5-04), never `openmeteo.py`, which imports the HTTP client):
 `hashing.py` hashes files only, `intake_model.py` imports pydantic and the pydantic-only `envelope.py` and `untrusted.py`, and `c2pa_trust.py` (the only reader of the
@@ -240,7 +248,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `factcheck.py` | `links`: the Fact Check Explorer link and one `site:` search link per listed fact-checker of `data/factcheck-sites.json` for a query (default: the first 12 words of the claimed context), no key, no network; `api`: Google Fact Check Tools results with `IRR_FACTCHECK_API_KEY` (header only; the value `proxy` sends no key header), by text or by the image URL of a `NEAR_DUP`-class, not-near-limit row of a recorded match output whose picture a search engine found, or the fetched page of an engine's or an index's result lists (any other URL, an imported candidate's included: exit 4); an `--out` over `board.json` or another script's recorded output is exit 4. `irr.factcheck/1` is discovery only: no gate tag, not quotable, never `computed`; `fetch.py --candidates` fetches the review pages and reads their ClaimReview markup, `match.py` compares their pictures and copies the page's reviews into the rows (`FACTCHECK_MATCH`, M5-04, ADR-0026) | `api` only (text and public URLs, never the subject) | M5 | done (M5-03) |
 | `crop.py` | Cuts a box (in the oriented pixels a person sees) out of a picture of the run (`input/`, `intake/keyframes/`, `pages/images/`, an earlier crop; `search/browser/` refused, B-115), optionally zoomed 2-8 times nearest-neighbour (sides at most 4096 px), into a metadata-free RGB PNG for `observed` items, `context.py sun --crop` and the evidence image; a crop shows where the agent looked, not what is there (`irr.crop/1` in `crops/`, ADR-0027 section 5) | no | M6 | done (M6-07) |
 | `report.py` | Render `report/report.json` (`irr.report/1`) and `report.md` from a current `report/verdict.json` (refused when stale), the board and the cited files: fixed templates, untrusted text marked and escaped, searches run, earliest copies, credits (ADR-0027 section 3) | no | M6 | planned (M6-02) |
-| `evidence.py` | Evidence image `report/evidence.jpg` with its record `report/evidence.json` (`irr.evidence/1`): subject and earliest copy, edit mask, timeline, forensic regions, crops, only what the board cites (ADR-0027 section 4) | no | M6 | planned (M6-03) |
+| `evidence.py` | Evidence image `report/evidence.jpg` (1600 px wide, JPEG quality 90, no metadata) with its record `report/evidence.json` (`irr.evidence/1`: panels, the files drawn with their sha256 and canvas boxes, every label), drawn only from a current `report/verdict.json` (`irr_common/report_inputs.py`) and only from what the board cites: the subject next to its earliest copy, the difference mask of cited `edited` rows, the cited timelines' copies on a date axis with the claimed times shaded, the maps and top regions of cited forensic methods (`copy_move` boxes grown by `COPY_MOVE_BOX_MARGIN_PX`, B-168), the crops of `observed` items and sun records; labels from file fields and fixed words only (ADR-0027 section 4) | no | M6 | done (M6-03) |
 
 ## Cross-cutting concerns
 

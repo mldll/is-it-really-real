@@ -47,6 +47,9 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
+from irr_common.forensics_model import (
+    COPY_MOVE_BOX_MARGIN_PX as COPY_MOVE_BOX_MARGIN_PX,  # re-exported (B-168); pydantic-only home
+)
 from irr_common.jpegfp import ZIGZAG
 
 _cv: Any = cv2  # OpenCV's stubs type results loosely; results are converted where used

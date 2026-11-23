@@ -21,6 +21,7 @@ import board
 import browsersearch
 import context
 import crop
+import evidence
 import factcheck
 import fetch
 import firstseen
@@ -164,6 +165,8 @@ CALLERS: dict[str, tuple[Caller, str]] = {
         "irr.crop/1",
     ),
     "board.py": (_cli(board.main, "verdict", "--run", "{run}"), "irr.verdict/1"),
+    # M6-03: its --out must lie under report/, so both refusals come before the verdict is read
+    "evidence.py": (_cli(evidence.main, "--run", "{run}"), "irr.evidence/1"),
 }
 
 

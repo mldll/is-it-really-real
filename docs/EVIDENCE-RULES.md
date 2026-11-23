@@ -225,7 +225,7 @@ a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`,
 its path) with the file's current sha256 and schema, and that lists a subject file of the board
 (same path and sha256) among its `inputs`, directly or through other traced outputs (at most 16
 levels, cycles excluded). The board's own outputs (`irr.board/*`, `irr.verdict/*`,
-`irr.check/*`, `irr.rank/*`) are never traced outputs and are never evidence of any kind: the
+`irr.check/*`, `irr.rank/*`, `irr.evidence/*`) are never traced outputs and are never evidence of any kind: the
 board's conclusion cited back would count as a new fact. An envelope written or edited by hand,
 or copied from another run, is refused as `computed`. The ledger is a plain file in the run:
 this stops accidental edits and files injected into the run, not a determined forger.

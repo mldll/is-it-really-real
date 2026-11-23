@@ -37,6 +37,7 @@ ALLOWED_IN_MODULE = {  # keyed by path below irr_common
     "forensics.py": {"cv2", "numpy", "PIL"},  # forensics.py only; board.py never loads it
     "watermark.py": {"cv2", "numpy"},  # aigen.py only; board.py never loads it
     "browser.py": {"playwright"},  # browsersearch.py only, imported inside launch (M3-15)
+    "evidence_draw.py": {"PIL"},  # evidence.py only; board.py never loads it (M6-03)
 }
 PYDANTIC_ONLY = (
     "intake_model.py",
@@ -46,6 +47,7 @@ PYDANTIC_ONLY = (
     "forensics_model.py",
     "context_model.py",
     "crop_model.py",
+    "evidence_model.py",
 )
 STDLIB_ONLY = ("jpegfp.py", "sun.py")  # besides irr_common itself (its models)
 

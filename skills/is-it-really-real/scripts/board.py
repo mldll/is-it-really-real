@@ -106,14 +106,13 @@ from irr_common.envelope import (
 )
 from irr_common.hashing import sha256_file
 from irr_common.jsonio import canonical_dumps
+from irr_common.report_inputs import VERDICT_FILE, VERDICT_SCHEMA, issue_text, verdict_inputs
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
 
 CONTEXT_PREVIEW_CHARS = 200
 CHECK_SCHEMA = "irr.check/1"
 RANK_SCHEMA = "irr.rank/1"
-VERDICT_SCHEMA = "irr.verdict/1"
-VERDICT_FILE = "report/verdict.json"
 DESCRIPTION = (
     "Evidence board of a run: create it from the subject media and its claimed context, add "
     "neutral atomic claims and evidence that cites files in the run, and show it. The board "
@@ -611,12 +610,6 @@ def issue_line(issue: CheckIssue) -> str:
     return f"{issue.level} {issue.code}{where}: {one_line(issue.message, 400)}"
 
 
-def issue_text(issue: CheckIssue) -> str:
-    """An issue as an envelope warning: `CODE[ E<n>]: message`."""
-    where = f" {issue.evidence_id}" if issue.evidence_id else ""
-    return f"{issue.code}{where}: {issue.message}"
-
-
 def check_counts(result: CheckResult) -> str:
     return f"{len(result.violations)} violation(s), {len(result.warnings)} warning(s)"
 
@@ -688,20 +681,6 @@ def cmd_rank(args: argparse.Namespace) -> int:
         None,
     )
     return int(ExitCode.OK)
-
-
-def verdict_inputs(board: Board, board_sha: str) -> list[InputRef]:
-    """board.json and every cited file (evidence and merges) with its sha256, sorted by path.
-
-    The recorded hashes are the ones `check` has just verified against the files.
-    """
-    refs = {BOARD_FILE: board_sha}
-    for file, sha256 in [
-        *((e.file, e.file_sha256) for e in board.evidence),
-        *((m.file, m.file_sha256) for m in board.merges),
-    ]:
-        refs.setdefault(file, sha256)
-    return [InputRef(path=path, sha256=sha) for path, sha in sorted(refs.items())]
 
 
 def verdict_lines(report: VerdictReport, board: Board, warnings: list[CheckIssue]) -> list[str]:
