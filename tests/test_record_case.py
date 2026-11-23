@@ -252,3 +252,14 @@ def test_a_noted_case_passes_its_note_and_the_report_checkpoint_holds(tmp_path: 
     outcomes = run_case.run_case(case, tmp_path / "runs")
     assert [o.problem for o in outcomes] == [None]
     assert (tmp_path / "runs" / "main" / RUN / "report" / "evidence.jpg").is_file()
+
+
+def test_help_calls_are_not_counted_as_board_calls() -> None:
+    calls = [
+        record_case.Call("board.py", ["init", "--help"], 0),
+        record_case.Call("board.py", ["init", "--run", "irr-runs", "--subject", "a.jpg"], 0),
+        record_case.Call("board.py", ["evidence", "add", "--help"], 0),
+        record_case.Call("board.py", ["evidence", "add", "--run", "{run}", "--target", "C1"], 0),
+    ]
+    assert len(record_case.board_calls(calls, "init")) == 1
+    assert len(record_case.board_calls(calls, "evidence", "add")) == 1

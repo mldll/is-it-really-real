@@ -1,6 +1,6 @@
 # M6-04: Dogfooding setup and three recorded end-to-end runs
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M6-01
 - Read first: `skills/is-it-really-real/SKILL.md` and `references/` (M6-01); `cases/README.md`;
@@ -157,6 +157,33 @@ Every session ran the procedure to the end. Their guesses, by case (`A` all thre
 | e2e-0001, e2e-0002 | `evidence-for-agents.md`, targets | an earlier copy cited against the event claim gets `NEAR_DUP` only | `EARLIER_COPY` only for a time claim with a value; cite it there |
 | e2e-0002 | `evidence-for-agents.md`, gate table | integrity `UNKNOWN` with two counted AI tags, and no note saying why | the full corroboration rule (see above) |
 
+### Round 2: the recorded sessions
+
+After the round 1 fixes (and the second outside source of e2e-0002), three new sessions ran on
+a refreshed copy of the skill; their runs and command logs are the three cases. Each followed
+the fixed text: e2e-0001 copied the saved page into the run and parsed it with `--from-page`
+(no upload), e2e-0002 imported the person's list first and reached `AI_GENERATED` (high:
+`WATERMARK_AI` and `ORIGIN_AI`, corroborated by the repost page's statement), e2e-0003 skipped
+the timeline and the sun check and named no API in the one question. No script refused a call
+except `factcheck.py api` without a key (e2e-0002, dropped from the pipeline). Their guesses
+and the fixes:
+
+| Case | Where | Unclear, or guessed | Fix |
+|---|---|---|---|
+| e2e-0001 | `SKILL.md` step 3, `search-strategy.md` | `cp` into `search/browser/` fails in a new run (no `search/` yet); the session ran `mkdir -p` | `mkdir -p <run>/search/browser` first |
+| e2e-0002 | `search-strategy.md` | whether a person's results file must be copied into the run | it can stay where it is; `import` copies it |
+| A | `evidence-for-agents.md`, "Claims" | the radius of a small city or a harbour (15 km of the Valencia example copied, or guessed) | radius by the place named: harbour, district or village 1-3 km, town about 5 km, city 5-15 km |
+| e2e-0002, e2e-0003 | `evidence-for-agents.md`, "Recipes" | strengths for a watermark, an `ORIGIN_AI` statement, unsigned EXIF time and GPS | three recipe rows (10, 10, 2) |
+| e2e-0002, e2e-0003 | `SKILL.md` steps 4 and 7 | "say so in the report" in mode `strict`, which takes no text | in the report text, or in mode `strict` in the answer |
+| e2e-0002, e2e-0003 | `SKILL.md`, "Answer" | "at most five lines": in total or each | in total |
+
+Guesses left as they are: whether the "Posted on ..." line belongs to the verbatim context (all
+three passed it, which the date needs), coordinates and time zones from the agent's own
+knowledge (no geocoder by design), the language of fact-check queries, whether to file an
+observation that the picture shows no scene at all (the synthetic pictures are abstract), and
+whether "no rain during a claimed flood or storm" is a fair use of the weather family (it can
+only contradict a time or place claim; two sessions filed it at 1.5 against the time claim).
+
 Not fixed in the docs (reported for the maintainer, "Follow-ups"): no `missing:` note when
 `H:ai_generated` reaches T without a corroboration, or for the claims of an `UNVERIFIED` run;
 strengths for watermark, `ORIGIN_AI` and unsigned metadata items have no recipe; place radius
@@ -164,4 +191,43 @@ for a small city; the report and evidence image wording below.
 
 ## Outcome
 
+Implemented as specified: `scripts/dev/dogfood.py`, the `IRR_COMMAND_LOG` line of
+`irr_common.cli.run_main`, `scripts/dev/record_case.py`, `run_case.py` running every script,
+`evidence.py` and `report.py`, the synthetic web and recorder `tests/fixtures/case_web.py`, and
+the cases `e2e-0001` (`OUT_OF_CONTEXT` via `EARLIER_COPY`, mode `agent`), `e2e-0002`
+(`AI_GENERATED` via `WATERMARK_AI` and `ORIGIN_AI`, mode `noted`) and `e2e-0003` (`UNVERIFIED`,
+search declined, mode `strict`), each with `answer.md`. Tests: `tests/test_irr_common_cli.py`
+(criterion 2), `tests/test_dogfood.py` (1), `tests/test_record_case.py` (3), `tests/test_cases.py`
+(4: every case, every recording used, the report checkpoints, the three modes),
+`tests/test_skill_docs.py` entries "M6-04 ..." (5). Deviations: the log writes paths with the
+`{run}` placeholder, and the AI case gained a second outside page (both under "Decisions").
+e2e-0003 runs no sun check, against the spec's "the sun check run on a crop": the synthetic
+camera picture shows no sky, sunlight or shadow, so no word of the sun vocabulary applies, and
+both sessions of the case (and the two others) skipped it, as the fixed `SKILL.md` now says;
+filing a word the crop does not show would record an observation that is false. A case with a
+sun check needs a fixture with a visible sky (M7-01's benchmark or a new synthetic scene). The
+dogfooding sessions were subagents with the person's answers given in advance, not a person's
+session; M6-05 runs the skill with a person on real items.
+
 ## Follow-ups
+
+- [ARCH] (M6-05) `board.py verdict` gives no `missing:` note for a claim left `UNVERIFIED`, for
+  `AUTHENTIC` in a run without a capture, or for `H:ai_generated` at T without an outside
+  corroboration (integrity `UNKNOWN` with two counted AI tags, round 1 of e2e-0002); every
+  session wrote "what is missing" from the references instead. A rule question
+  (EVIDENCE-RULES section 8.3, the notes): for the maintainer.
+- [ARCH] (any) The AI corroboration rule (8.1 step 2) is not monotone: a `read` item quoting the
+  gallery page corroborates `WATERMARK_AI` until the timeline's `ORIGIN_AI` of the same page is
+  cited, which removes that origin. Stated in `evidence-for-agents.md`; whether it should hold is
+  the maintainer's decision.
+- (any) `report.md`: section 9 names `docs/EVIDENCE-RULES.md`, which an installed skill does not
+  have; section 5 shows the internal ID "B-100"; in mode `agent` a draft heading that equals a
+  template heading is prefixed "(the agent's heading)", which media-method.md does not say; the
+  appendix starts at section 5.
+- (any) `report/evidence.jpg`: panel numbers skip (1, 3, 5), a one-panel image is mostly blank,
+  and a claimed local day is labelled by its UTC dates ("2025-06-01 to 2025-06-02").
+- (any) `evidence.py` and `crop.py` print their record last, while the file a person or an item
+  needs is the picture; print the picture's path too.
+- (any) Mode `strict` has no place for "why a step was skipped"; the answer carries it.
+- (any) `board.py rank` labels the origin group of a firstseen item with `schema:irr.match/1`
+  (e2e-0002, round 2).

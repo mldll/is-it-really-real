@@ -32,7 +32,8 @@ made from the claimed context (`board.py claim add`). It is a statement to test,
   impossible and the integrity status is only a secondary finding.
 - **As precise as the context says, no wider.** "On 29 October 2024" is that day in the place's
   time zone (`2024-10-29T00:00:00+01:00` to `2024-10-29T23:59:59+01:00`), not the month;
-  "in Valencia" is the city (radius 15 km), not Spain. "Yesterday" is the day before the post's
+  "in Valencia" is the city (radius 15 km), not Spain; size the radius to the place named: a
+  harbour, district or village 1-3 km, a town about 5 km, a city its built-up area (5-15 km). "Yesterday" is the day before the post's
   date when the context gives it; when it does not, make the widest honest interval and say so
   in the text. Parts of a day, in the place's time zone: "this afternoon" 12:00-18:00, "last
   night" 18:00 the day before to 06:00; say the interval in the claim text. The date a post was
@@ -176,6 +177,9 @@ Each line is one `board.py evidence add --run <run>` call; leave `--origin` out.
 | a signed capture | `H:authentic` supports; also each matching time or place claim | computed `c2pa`, 20 | `intake/intake.json` `/result/files/<i>` |
 | the earliest copy credits a creator | `H:authentic`, supports | computed `firstseen`, 10-20 | `timeline/firstseen-<sha8>.json` `/result/earliest` |
 | an AI declaration in metadata | `H:ai_generated`, supports | computed `metadata`, 10 | `intake/intake.json` `/result/files/<i>` |
+| an open generator watermark matched (`WATERMARK_AI`) | `H:ai_generated`, supports | computed `watermark`, 10 | `aigen/aigen-<sha8>.json` `/result/pictures/<i>/watermarks/<j>` of the matched check |
+| the earliest copy's page states the picture was AI-generated (`ORIGIN_AI`) | `H:ai_generated`, supports | computed `firstseen`, 10 | `timeline/firstseen-<sha8>.json` `/result/earliest` |
+| unsigned metadata (EXIF time, GPS) agrees with a claim | the claim, supports | computed `metadata`, 2 (anyone can write it; no gate tag) | `intake/intake.json` `/result/files/<i>` |
 | an archived edited copy | `H:manipulated`, supports | computed `firstseen`, 10-20 | `timeline/firstseen-<sha8>.json` `/result/candidates/<i>` of the `edited` row |
 | a fact-checker's false-context review of this picture | the time, place or event claim, contradicts | computed `match`, 10-20 | `match/match-<sha8>.json` `/result/candidates/<i>` of the review picture's row |
 | the sun rules out what a crop shows | the time or place claim, contradicts | computed `sun`, 20 | `context/sun-<sha8>.json` `/result/rules/<i>` with a mismatch |

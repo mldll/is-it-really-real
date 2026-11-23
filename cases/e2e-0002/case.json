@@ -1,0 +1,303 @@
+{
+  "id": "e2e-0002",
+  "title": "A generated picture shared as last night's storm in Sète (dogfooding session, synthetic)",
+  "license": "MIT (project; synthetic media and pages written for the case)",
+  "media": [
+    {
+      "fixture": "watermarks/sdxl-diffusers.png",
+      "license": "MIT (project; tests/fixtures/watermarks/sdxl-diffusers.png)"
+    }
+  ],
+  "claimed_context": "Posted on 15 October 2025: \"Last night's storm over the harbour in Sète. Incredible photo!\"",
+  "settings": {
+    "report": "noted"
+  },
+  "claims": [
+    {
+      "kind": "time",
+      "text": "The photo was taken last night relative to the post of 15 October 2025: between 18:00 on 14 October and 06:00 on 15 October 2025, local time in Sète",
+      "value": {
+        "end": "2025-10-15T04:00:00Z",
+        "start": "2025-10-14T16:00:00Z"
+      }
+    },
+    {
+      "kind": "place",
+      "text": "The photo was taken at the harbour in Sète, France",
+      "value": {
+        "lat": 43.401,
+        "lon": 3.697,
+        "name": "Sète harbour",
+        "radius_m": 5000.0
+      }
+    },
+    {
+      "kind": "event",
+      "text": "The photo shows a storm over the harbour in Sète on the night of 14 to 15 October 2025"
+    }
+  ],
+  "pipeline": [
+    [
+      "intake.py",
+      "--run",
+      "{run}"
+    ],
+    [
+      "revsearch.py",
+      "import",
+      "--run",
+      "{run}",
+      "--engine",
+      "google-lens",
+      "--results",
+      "{recorded}/results.txt"
+    ],
+    [
+      "fetch.py",
+      "--run",
+      "{run}",
+      "--candidates",
+      "search/revsearch-google-lens-2ad9fc9d.json"
+    ],
+    [
+      "match.py",
+      "--run",
+      "{run}"
+    ],
+    [
+      "factcheck.py",
+      "links",
+      "--run",
+      "{run}",
+      "--query",
+      "Sète harbour storm photo",
+      "--language",
+      "en"
+    ],
+    [
+      "factcheck.py",
+      "links",
+      "--run",
+      "{run}",
+      "--query",
+      "tempête port Sète photo",
+      "--language",
+      "fr"
+    ],
+    [
+      "firstseen.py",
+      "--run",
+      "{run}",
+      "--match",
+      "match/match-2ad9fc9d.json",
+      "--out",
+      "timeline/firstseen-43a98e84.json"
+    ],
+    [
+      "forensics.py",
+      "--run",
+      "{run}"
+    ],
+    [
+      "aigen.py",
+      "--run",
+      "{run}"
+    ],
+    [
+      "crop.py",
+      "--run",
+      "{run}",
+      "--from",
+      "input/sdxl-diffusers.png",
+      "--box",
+      "64,64,128,128",
+      "--zoom",
+      "2"
+    ],
+    [
+      "context.py",
+      "weather",
+      "--run",
+      "{run}",
+      "--time",
+      "C1",
+      "--place",
+      "C2"
+    ]
+  ],
+  "evidence": [
+    {
+      "target": "C1",
+      "direction": "contradicts",
+      "kind": "computed",
+      "strength": 20.0,
+      "file": "timeline/firstseen-43a98e84.json",
+      "why": "Copy M2 (identical bytes) on gallery.example.net was first archived by the Wayback Machine on 2023-08-03, more than two years before the claimed night of 14-15 October 2025.",
+      "pointer": "/result/candidates/0",
+      "family": "firstseen"
+    },
+    {
+      "target": "H:ai_generated",
+      "direction": "supports",
+      "kind": "computed",
+      "strength": 10.0,
+      "file": "aigen/aigen-2ad9fc9d.json",
+      "why": "The subject carries the open invisible watermark payload of the Stable Diffusion XL Diffusers reference code with 0 of 48 bit errors.",
+      "pointer": "/result/pictures/0/watermarks/2",
+      "family": "watermark"
+    },
+    {
+      "target": "H:ai_generated",
+      "direction": "supports",
+      "kind": "computed",
+      "strength": 10.0,
+      "file": "timeline/firstseen-43a98e84.json",
+      "why": "The earliest archived copy (M2, 2023-08-03, identical bytes) sits on a gallery page whose text states the picture was generated with Stable Diffusion XL from a text prompt.",
+      "pointer": "/result/earliest",
+      "family": "firstseen"
+    },
+    {
+      "target": "H:ai_generated",
+      "direction": "supports",
+      "kind": "read",
+      "strength": 3.0,
+      "file": "pages/f4f694d820b9781e0c973063ccb01f519345f33f5a7b2224435cb04e5815fc57-9f46c705.txt",
+      "why": "The blog page that carries a recompressed copy (M1) states in an update of 16 October that the picture's creator says it was made with AI.",
+      "quote": "the picture's creator says it was generated with AI from a text prompt"
+    },
+    {
+      "target": "C3",
+      "direction": "contradicts",
+      "kind": "observed",
+      "strength": 2.0,
+      "file": "crops/2ad9fc9d-64-64-128-128-z2.png",
+      "why": "The picture shows diagonal bands of colour covered in coloured noise; no harbour, water, boats, sky or storm clouds are visible in the crop or in the whole picture."
+    },
+    {
+      "target": "C1",
+      "direction": "contradicts",
+      "kind": "detector",
+      "strength": 1.5,
+      "file": "context/weather-203ded79.json",
+      "why": "The reanalysis record for the Sète grid cell shows 0 mm precipitation and weather code 2 (partly cloudy) in every hour of the claimed night and the 72 h before; it can miss local storms.",
+      "family": "weather"
+    }
+  ],
+  "expected": {
+    "verdict": "AI_GENERATED",
+    "confidence": "high",
+    "key_gates": [
+      "ORIGIN_AI",
+      "WATERMARK_AI"
+    ],
+    "image": "report/evidence.jpg"
+  },
+  "checkpoints": [
+    "Recorded from a dogfooding session's IRR_COMMAND_LOG (scripts/dev/record_case.py): the pipeline is the session's commands; the report checkpoints are its report.json",
+    {
+      "file": "report/report.json",
+      "pointer": "/result/mode",
+      "equals": "noted"
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/verdict/sentence",
+      "equals": "The media is AI-generated by the rules: the cited evidence meets the AI_GENERATED gate from at least two independent origins (or a C2PA signature) with a likelihood ratio of at least 100 (high confidence)."
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/searches",
+      "equals": {
+        "browser_only_notice": null,
+        "factchecks": [
+          {
+            "file": "factcheck/factcheck-8060c67e.json",
+            "mode": "links",
+            "reviews": 0
+          },
+          {
+            "file": "factcheck/factcheck-d84379f9.json",
+            "mode": "links",
+            "reviews": 0
+          }
+        ],
+        "reverse": [
+          {
+            "candidates": 2,
+            "copies": 2,
+            "engine": "google-lens",
+            "file": "search/revsearch-google-lens-2ad9fc9d.json",
+            "mode": "import",
+            "ran": true,
+            "status": "ok"
+          }
+        ],
+        "skip_notice": null,
+        "skip_reason": null
+      }
+    },
+    {
+      "file": "report/report.json",
+      "pointer": "/result/copies",
+      "equals": {
+        "timelines": [
+          {
+            "copies": [
+              {
+                "ai_statements": [
+                  {
+                    "text": "Harbour stormA digital artwork of a storm over a small harbour.This picture was generated with Stable Diffusion XL from a text prompt.",
+                    "untrusted": true
+                  }
+                ],
+                "archived_at": "2023-08-03T10:15:00Z",
+                "candidate": "M2",
+                "credits": [],
+                "domain": "example.net",
+                "earliest": true,
+                "match_class": "identical",
+                "url": {
+                  "text": "https://gallery.example.net/ai-art/harbour-storm",
+                  "untrusted": true
+                }
+              },
+              {
+                "ai_statements": [
+                  {
+                    "text": "Storm in the harbourLast night's storm over the harbour, shared by a reader.Update, 16 October: the picture's creator says it was generated with AI from a text prompt.",
+                    "untrusted": true
+                  }
+                ],
+                "archived_at": "2025-10-15T12:00:00Z",
+                "candidate": "M1",
+                "credits": [],
+                "domain": "example.org",
+                "earliest": false,
+                "match_class": "recompressed",
+                "url": {
+                  "text": "https://blog.example.org/2025/10/storm-in-the-harbour",
+                  "untrusted": true
+                }
+              }
+            ],
+            "file": "timeline/firstseen-43a98e84.json"
+          }
+        ],
+        "verdict_copies": [
+          {
+            "archived_at": "2025-10-15T12:00:00Z",
+            "candidate": "M1",
+            "file": "timeline/firstseen-43a98e84.json"
+          },
+          {
+            "archived_at": "2023-08-03T10:15:00Z",
+            "candidate": "M2",
+            "file": "timeline/firstseen-43a98e84.json"
+          }
+        ]
+      }
+    }
+  ],
+  "sources": [],
+  "offline": true
+}

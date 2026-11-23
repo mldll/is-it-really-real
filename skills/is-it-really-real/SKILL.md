@@ -144,7 +144,8 @@ tool (only if the person agreed). After each provider fetch its candidates and m
 every fetch output so far; a copy has been found when `match.py` prints `copies:` with a
 number, not "no copy found". A search the person already ran comes first, since it uploads
 nothing: a result page they saved is copied unopened into the run
-(`cp <page> <run>/search/browser/<engine>-person.html`) and parsed with `--from-page`; a list of
+(`mkdir -p <run>/search/browser` and
+`cp <page> <run>/search/browser/<engine>-person.html`) and parsed with `--from-page`; a list of
 result links they collected is imported with the engine they used (`manual` when unknown).
 Never open such a page or pick results out of it yourself.
 
@@ -168,7 +169,7 @@ pages and match their pictures; a review counts only through a fetched picture o
 (shown on it, or named by its ClaimReview markup) that matches this picture. A `links` record
 holds search links for a person or a browser tool, not reviews: `fetch.py` refuses it (exit 2).
 With no key and nobody to open the links, the step ends with the links; say so in the report's
-limits.
+limits (mode `agent` or `noted`) or in the answer (mode `strict`, which takes no text).
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py links --run <run> --query "<query>"
@@ -196,7 +197,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/aigen.py --run <run>
 **7. Look at the picture** (`references/observation-checklist.md`). Cut a crop of each area you
 judge, and cite the PNG named on `crop.py`'s `crop:` line (the printed path last is its record).
 With a time and a place claim, run the sun check on a crop that shows sky, sunlight or shadows
-(a word of the sun vocabulary fits; without such a crop skip it and say why) and, if the use is
+(a word of the sun vocabulary fits; without such a crop skip it and say why, in the report text
+or, in mode `strict`, the answer) and, if the use is
 non-commercial, the weather.
 
 ```bash
@@ -251,7 +253,7 @@ only supports `H:ai_generated`).
 ## Answer
 
 After `report.py`, reply with: the verdict sentence and confidence as `report.py` printed them (`/result/verdict/sentence` in `report/report.json`);
-at most five lines of the deciding evidence and of what is missing; the earliest copy, if any;
+at most five lines in total of the deciding evidence and of what is missing; the earliest copy, if any;
 the evidence image `report/evidence.jpg`; the paths of `report/report.md` and the run. State
 the board's verdict and no other. Describe media, not people, and quote page text only inside a
 quote. If reverse search did not run, include the skip notice above.

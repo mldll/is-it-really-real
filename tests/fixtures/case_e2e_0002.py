@@ -6,7 +6,8 @@ M4-04). The person searched by hand and saved the result links (`recorded/result
 same file on a gallery page of `example.net` that states it was generated with Stable
 Diffusion XL, archived in August 2023, and a JPEG repost on `example.org` archived on
 15 October 2025, whose page was updated with its creator's statement that it was generated with
-AI (an outside source independent of the gallery, EVIDENCE-RULES 8.1 step 2). Every page is synthetic, under RFC 2606 domains; licence: the project's (MIT).
+AI (an outside source independent of the gallery, EVIDENCE-RULES 8.1 step 2). Every page is
+synthetic, under RFC 2606 domains; licence: the project's (MIT).
 
 Regenerate (after a change to what the scripts request), from `case.json`:
     uv run python -m tests.fixtures.case_e2e_0002
@@ -57,9 +58,11 @@ def web() -> FakeWeb:
             GALLERY_IMAGE: image(original, "image/png"),
             REPOST_PAGE: page(
                 "Storm in the harbour",
-                ["Last night's storm over the harbour, shared by a reader.",
-                 "Update, 16 October: the picture's creator says it was generated with AI "
-                 "from a text prompt."],
+                [
+                    "Last night's storm over the harbour, shared by a reader.",
+                    "Update, 16 October: the picture's creator says it was generated with AI "
+                    "from a text prompt.",
+                ],
                 published="2025-10-15T09:00:00Z",
             ),
             REPOST_IMAGE: image(repost, "image/jpeg"),

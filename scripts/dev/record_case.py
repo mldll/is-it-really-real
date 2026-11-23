@@ -131,7 +131,9 @@ def on_this_run(call: Call) -> bool:
 
 
 def board_calls(calls: list[Call], *words: str) -> list[Call]:
-    return [c for c in calls if c.script == "board.py" and c.argv[: len(words)] == list(words)]
+    """The `board.py <words>` calls that name a run (`--help` and usage errors name none)."""
+    return [c for c in calls if c.script == "board.py" and c.argv[: len(words)] == list(words)
+            and option(c.argv, "--run") is not None]  # fmt: skip
 
 
 def run_path(run: Path, arg: str) -> Path:

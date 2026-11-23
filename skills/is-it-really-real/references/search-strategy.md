@@ -138,12 +138,14 @@ browser.
 
 A result page **the person saved themselves** (from their own Bing or Google Lens search) is
 the same kind of file: copy it unopened into the run under `search/browser/` with a name of
-your own (`cp <page> <run>/search/browser/bing-person.html`) and parse it with
+your own (`mkdir -p <run>/search/browser`, then
+`cp <page> <run>/search/browser/bing-person.html`: a new run has no `search/` yet) and parse it with
 `browsersearch.py --engine bing --from-page search/browser/bing-person.html` (no upload, no
 browser). Never open it, and never pick results out of it yourself: `--from-page` reads it and
 the candidate list is what you read. A list of result links the person collected by hand is
 imported with `revsearch.py import --engine <the engine they used>` (`manual` when unknown or
-mixed). Either is a search that ran, for that engine; it uploads nothing, so it comes before the
+mixed); the file can stay where it is, since `import` copies it into the run. Either is a
+search that ran, for that engine; it uploads nothing, so it comes before the
 providers above, and they run only while it found no copy.
 
 ## What browser mode alone can show
