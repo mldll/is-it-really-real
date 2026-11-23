@@ -1,6 +1,6 @@
 # M6-05: [MAINTAINER] Real end-to-end runs on fresh items; collect failures
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M6-04
 - Read first: `docs/dev/validation/README.md` (runbook template, "Release checks");
@@ -61,6 +61,51 @@ benchmark (M7-01).
 
 ## Decisions
 
+Conventional choices made while writing the runbook (not asked):
+
+- **The agent sees only the skill.** The skill is not loaded with `dogfood.py install` in the
+  repository. The runbook instead copies the published skill folder (`git archive` of
+  `skills/is-it-really-real`) into two work folders outside the repository. A session in the
+  repository would load `CLAUDE.md` and could read the docs and tests, so it would not be "an
+  agent that has only the skill folder". The maintainer's user-level settings and skills still
+  load; using another skill is recorded as a departure.
+- **Two work folders, `nokeys` and `keys`, each with its own HTTP cache.** The keyed run of an
+  item is then live, so its times count. The keyless cache stays the fixture set of the Linux
+  replay.
+- **One session and one `IRR_COMMAND_LOG` file per run.** The log gives the call order and exit
+  codes, which are needed to find departures and refused calls. It holds no times; step times
+  come from the outputs' `created_at`, which include the agent's own reading and thinking, so
+  they are indicative only.
+- **Neutral item IDs R1 to R8 and file names `items/<ID>.<ext>`.** The agent learns nothing from a
+  file name. R1-R3 are out of context, R4-R5 AI-generated, R6 edited, R7 the video, R8 genuine.
+- **Linux replay on a copy of each keyless run.** An agent session cannot be replayed, so the
+  container does three things offline against the Windows cache:
+  - it derives the verdict again from the copied board;
+  - it recomputes `match.py`, `firstseen.py`, `forensics.py --no-reuse`, `aigen.py` and intake
+    into new paths of the copy;
+  - it compares them with `diff`.
+
+  The video's intake runs with `--no-keyframes`, and `keyframes.py` writes to its own folder, so
+  the keyframes that the evidence cites stay as they are.
+- **No helper script.** The spec allows only the runbook. Per-run data comes from
+  `board.py show`, the command log, and short PowerShell lines over the run's JSON. These lines
+  were checked in Windows PowerShell 5.1 on a replayed `e2e-0001` run.
+
 ## Outcome
 
+Runbook written: `docs/dev/validation/M6-05-real-end-to-end-runs.md`. It sets up two work folders
+outside the repository (`nokeys`, `keys`) with the published skill folder, one Claude Code session
+per run, and its command log. It covers: the prompt and the one question's answers; per-run data
+commands for B-019, B-087, B-143, B-146, B-147, B-181 and B-210 to B-216; the ideas I-001 and
+I-017 to I-019; a Linux replay on copies of the keyless runs; empty results tables; M6's release
+checks; and the re-filing of the deferred items (criterion 4). No workflow or live service was
+run. The task stays `awaiting-maintainer` until the maintainer's results are recorded.
+
 ## Follow-ups
+
+- Found while verifying this task: `evidence.py --out REPORT/e.json` was accepted on Windows
+  (`test_a_refused_out_is_exit_4_and_writes_nothing` failed on `main` since M6-03; CI runs only
+  the static tier). Fixed in PR #141 (`fix/evidence-out-spelling-windows`); `report.py`'s same
+  platform difference is B-227.
+- B-226 (`by: M6-05`) is a code item that this runbook task does not cover; it needs a task
+  (or a new target) before M6-99.
