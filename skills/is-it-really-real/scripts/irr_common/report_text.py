@@ -25,6 +25,7 @@ from irr_common.board_rules import ClaimStatus, Confidence, Verdict
 from irr_common.cli import BadInputError
 from irr_common.hashing import sha256_bytes
 from irr_common.textnorm import normalize_text
+from irr_common.untrusted import strip_invisible
 
 __all__ = [
     "AGENT_LINE",
@@ -59,6 +60,7 @@ __all__ = [
     "load_verdict_terms",
     "missing_hint",
     "mode_line",
+    "seen_text",
     "skip_notice",
     "verdict_sentence",
     "wording_violations",
@@ -414,6 +416,21 @@ def contains_phrase(normalised: str, phrase: str) -> bool:
     return False
 
 
+# Characters drawn as a blank (fillers): read as a space, so "is\u3164genuine" reads "is genuine".
+_BLANK_FILLERS = frozenset("\u115f\u1160\u3164\uffa0\u2800")
+
+
+def seen_text(text: str) -> str:
+    """`text` as a reader sees it: control and format characters (Cc, Cf) and the other
+    characters nobody sees (`untrusted.INVISIBLE_CHARS`, private-use and unassigned code
+    points, the combining grapheme joiner U+034F) removed, blank fillers (U+3164 and the like)
+    read as a space; line breaks kept as `\\n`, a tab as four spaces."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n")
+    text = text.replace("\u2029", "\n").replace("\t", "    ")
+    text = "".join(" " if ch in _BLANK_FILLERS else ch for ch in text).replace("\u034f", "")
+    return strip_invisible(text, multiline=True)
+
+
 _EMPHASIS = re.compile(r"[*`~\\]")  # what Markdown hides between letters
 # `_` that is emphasis, not part of a name: not between two letters or digits (`__X__`, `_X_`).
 _EMPHASIS_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
@@ -434,7 +451,7 @@ def wording_violations(
     allowed: set[str] = {verdict, *(s for s in shown if s != "UNVERIFIED")}
     if "UNVERIFIED" in shown:
         allowed.add("UNVERIFIED")
-    visible = unicodedata.normalize("NFKC", _EMPHASIS.sub("", text))  # fullwidth letters too
+    visible = unicodedata.normalize("NFKC", _EMPHASIS.sub("", seen_text(text)))  # fullwidth too
     names = _EMPHASIS_UNDERSCORE.sub("", visible)
     found: set[str] = set()
     for name in _NAMES:

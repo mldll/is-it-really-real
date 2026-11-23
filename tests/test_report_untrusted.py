@@ -174,8 +174,10 @@ def test_escape_and_autolink_units() -> None:
     assert escape("a | b & c") == "a \\| b \\& c"
     assert autolink("https://example.org/a?b=1") == "<https://example.org/a?b=1>"
     assert autolink("javascript:alert(1)") == "javascript:alert(1)"
-    assert autolink("https://example.org/a b") == "https://example.org/a b"
-    assert autolink("https://example.org/<x>") == "https://example.org/\\<x\\>"
+    assert autolink("https://example.org/a b") == "https\\://example.org/a b"  # no GFM link
+    assert autolink("https://example.org/<x>") == "https\\://example.org/\\<x\\>"
+    assert escape("see www.example.org") == "see www\\.example.org"
+    assert autolink("https://example.org/very-long…") == "https\\://example.org/very-long…"
     assert clean("a\u200bb\u202ec\n\td", 100) == "abc d"
     assert clean("x" * 20, 10) == "x" * 9 + "…"
 
@@ -206,6 +208,6 @@ def test_untrusted_copy_urls_credits_and_statements_stay_inert(
     assert not [t for t in tokens if t.type in ("html_inline", "html_block", "image")]
     hrefs = [str(t.attrGet("href")) for t in tokens if t.type == "link_open"]
     assert [h for h in hrefs if not h.startswith("../")] == ["https://b.example/ok"]
-    assert "https://a.example/x\\|y\\|z" in md
+    assert "https\\://a.example/x\\|y\\|z" in md
     titles = [tokens[i + 1].content for i, t in enumerate(tokens) if t.type == "heading_open"]
     assert set(titles) <= OUR_HEADINGS

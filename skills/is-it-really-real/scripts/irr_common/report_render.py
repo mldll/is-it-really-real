@@ -7,11 +7,12 @@ words and file names never become a link, an image, raw HTML, a heading, a list 
 column. Untrusted text is shown in quote blocks or table cells; a URL is an autolink only when
 it is a clean `http(s)` URL (`autolink`). No raw HTML is written.
 
-`clean_draft` prepares the agent's own text for mode `agent`: control and format characters
-removed (line breaks kept), raw HTML, images, links and link definitions removed (clean
-`http(s)` autolinks kept), character references escaped, an unclosed code fence closed, and
-`{{quote:E<n>}}` replaced by item E<n>'s stored quote, escaped and marked as page text. What is
-left is the agent's Markdown; it is shown under the board's header, never as the board's.
+`clean_draft` prepares the agent's own text for mode `agent`: characters nobody sees removed
+(`report_text.seen_text`; line breaks kept), raw HTML, images, links and link definitions
+removed (clean `http(s)` autolinks kept), every `[`, `]`, `<`, `&` and code-fence run left
+escaped, a heading with one of the report's own titles marked as the agent's, and
+`{{quote:E<n>}}` replaced by item E<n>'s stored quote, escaped and marked as page text. What
+is left is the agent's Markdown; it is shown under the board's header, never as the board's.
 """
 
 import posixpath
@@ -29,6 +30,7 @@ from irr_common.report_text import (
     NOTE_HEADING,
     NOTE_LABEL,
     mode_line,
+    seen_text,
 )
 
 __all__ = [
@@ -45,6 +47,7 @@ _LEADING = frozenset("-+!=~")
 _LEADING_NUMBER = re.compile(r"^([0-9]+)([.)])")
 # `|` too: a table splits its cells before an autolink is read.
 _CLEAN_URL = re.compile(r"^https?://[^\s<>\"'`|\\\x00-\x1f\x7f]+$")
+_BARE_LINK = re.compile(r"(?i)://|\bwww\.")
 QUOTE_PLACEHOLDER = re.compile(r"\{\{\s*quote:([^{}]*)\}\}")
 
 
@@ -54,6 +57,8 @@ def escape(text: str, *, line_start: bool = False) -> str:
     or setext marker escaped. Newlines become spaces (marked strings were collapsed to one line
     before they were stored)."""
     out = "".join(f"\\{ch}" if ch in _SPECIAL else ch for ch in text.replace("\n", " "))
+    # GitHub reads a bare `https://` or `www.` in text as a link (GFM extended autolinks).
+    out = _BARE_LINK.sub(lambda m: "\\://" if m.group(0) == "://" else m.group(0)[:3] + "\\.", out)
     if not line_start:
         return out
     number = _LEADING_NUMBER.match(out)
@@ -67,7 +72,7 @@ def escape(text: str, *, line_start: bool = False) -> str:
 def autolink(url: str) -> str:
     """A clean `http(s)` URL (no whitespace, quotes, backslash, angle brackets or controls) as
     an autolink; anything else as escaped text."""
-    if _CLEAN_URL.fullmatch(url):
+    if _CLEAN_URL.fullmatch(url) and not url.endswith("…"):  # a cut URL leads elsewhere
         return f"<{url}>"
     return escape(url)
 
@@ -96,22 +101,57 @@ _IMAGE = re.compile(rf"!\[([^\]\n]*)\](?:{_TARGET}|\[[^\]\n]*\])")
 _LINK = re.compile(rf"\[([^\[\]\n]*)\]{_TARGET}")
 _HTML = re.compile(r"<(?:!--.*?--|[/!?]?[A-Za-z][^<>]*|[/!?][^<>]*)>", re.DOTALL)
 _ENTITY = re.compile(r"&(?=#[0-9]{1,8};|#[xX][0-9A-Fa-f]{1,8};|[A-Za-z][A-Za-z0-9]{1,31};)")
-_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-# A `[` or `]` not already escaped (an even number of backslashes before it).
-_BRACKET = re.compile(r"(?<!\\)((?:\\\\)*)([\[\]])")
+_AUTOLINK_AT = re.compile(r"<https?://[^\s<>\"'`|\\]+>")
 
 
 def strip_controls(text: str) -> str:
-    """`text` without control and format characters (Unicode Cc, Cf), line breaks kept as `\\n`
-    and a tab as four spaces."""
+    """`text` without control and format characters (Unicode Cc, Cf) and the other characters
+    a reader does not see (`untrusted.INVISIBLE_CHARS`, private-use and unassigned code points,
+    the combining grapheme joiner U+034F); line breaks kept as `\\n`, a tab as four spaces and
+    a blank filler (U+3164 and the like) as a space."""
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n")
     text = text.replace("\u2029", "\n").replace("\t", "    ")
-    return "".join(ch for ch in text if ch == "\n" or unicodedata.category(ch) not in ("Cc", "Cf"))
+    return seen_text(text)
 
 
 def _keep_autolink(match: re.Match[str]) -> str:
     inner = match.group(0)[1:-1]
     return match.group(0) if _CLEAN_URL.fullmatch(inner) else ""
+
+
+def _unescaped(chars: str) -> re.Pattern[str]:
+    """A character of `chars` not already escaped (an even number of backslashes before it)."""
+    return re.compile(rf"(?<!\\)((?:\\\\)*)([{re.escape(chars)}])")
+
+
+_BRACKETS = _unescaped("[]")
+_OPEN_ANGLE = _unescaped("<")
+_AMPERSAND = _unescaped("&")
+_FENCE_RUN = re.compile(r"`{3,}|~{3,}")
+_HEADING_TEXT = re.compile(
+    r"^((?:[ \t]*(?:>|[*+-]|[0-9]{1,9}[.)])(?=[ \t]))*[ \t]*)(#{1,6}[ \t]+)?(.*)$"
+)
+_BOARD_TITLES = frozenset(
+    t.casefold()
+    for t in (
+        "Report", APPENDIX_HEADING, NOTE_HEADING, "Verdict", "Claimed context", "Why",
+        "What is missing", "Earliest copies", "Evidence", "Searches run", "Evidence image",
+        "Credits and limits", "Run",
+    )
+)  # fmt: skip
+
+
+def _not_a_board_heading(line: str) -> str:
+    """A draft line whose text is one of the report's own headings (with or without its
+    number) is marked as the agent's, so the draft cannot pass for the board's part."""
+    found = _HEADING_TEXT.match(line)
+    if found is None:
+        return line
+    prefix, hashes, rest = found.group(1), found.group(2) or "", found.group(3)
+    title = re.sub(r"^[0-9]{1,2}\\?\.\s*", "", rest.strip().rstrip("#").strip())
+    if title.casefold() not in _BOARD_TITLES:
+        return line
+    return f"{prefix}{hashes}(the agent's heading) {rest.lstrip()}"
 
 
 def clean_draft(text: str, quote: Callable[[str], str]) -> str:
@@ -122,42 +162,22 @@ def clean_draft(text: str, quote: Callable[[str], str]) -> str:
     text = _IMAGE.sub(lambda m: m.group(1), text)
     while (linked := _LINK.sub(lambda m: m.group(1), text)) != text:
         text = linked
-    text = _HTML.sub(_keep_autolink, text)
-    # Any `<` left that does not open a kept autolink is literal (no raw HTML block can start).
-    text = re.sub(r"<(?!https?://[^\s<>\"'`\\]+>)", r"\\<", text)
-    text = _ENTITY.sub(r"\\&", text)
-    text = QUOTE_PLACEHOLDER.sub(lambda m: quote(m.group(1).strip()), text)
-    # Any bracket left outside code is literal: no link, image or reference form survives,
-    # whatever its nesting, escapes or line breaks.
-    return _outside_fences(text, lambda line: _BRACKET.sub(r"\1\\\2", line)).strip("\n")
-
-
-def _outside_fences(text: str, transform: Callable[[str], str]) -> str:
-    """`transform` applied to every line outside fenced code blocks (CommonMark: a fence closes
-    with the same character, at least as long, and nothing after it), and a fence left open
-    closed at the end, so nothing after the draft is read as code."""
-    out: list[str] = []
-    open_fence: tuple[str, int] | None = None
-    for line in text.split("\n"):
-        fence = _FENCE_LINE.match(line)
-        if open_fence is None:
-            if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
-                open_fence = (fence.group(1)[0], len(fence.group(1)))
-                out.append(line)
-            else:
-                out.append(transform(line))
-            continue
-        if (
-            fence
-            and fence.group(1)[0] == open_fence[0]
-            and len(fence.group(1)) >= open_fence[1]
-            and not fence.group(2).strip()
-        ):
-            open_fence = None
-        out.append(line)
-    if open_fence is not None:
-        out.append(open_fence[0] * open_fence[1])
-    return "\n".join(out)
+    # Removing a tag can join a new one (`<<b>img ...>`): repeat until nothing is removed.
+    while (stripped := _HTML.sub(_keep_autolink, text)) != text:
+        text = stripped
+    # Any `<` left that does not open a kept autolink is literal (no raw HTML block can start);
+    # any `&` too (a character reference would decode to a hidden character).
+    text = _OPEN_ANGLE.sub(
+        lambda m: m.group(0) if _AUTOLINK_AT.match(text, m.end() - 1) else f"{m.group(1)}\\<",
+        text,
+    )
+    text = _AMPERSAND.sub(r"\1\\&", text)
+    # No fenced code: a fence the draft leaves open (in any container) would turn the board's
+    # appendix into code. Every bracket is literal: no link, image or reference form survives.
+    text = _FENCE_RUN.sub(lambda m: "".join(f"\\{ch}" for ch in m.group(0)), text)
+    text = _BRACKETS.sub(r"\1\\\2", text)
+    text = "\n".join(_not_a_board_heading(line) for line in text.split("\n"))
+    return QUOTE_PLACEHOLDER.sub(lambda m: quote(m.group(1).strip()), text).strip("\n")
 
 
 # --- the sections ------------------------------------------------------------------------------

@@ -175,7 +175,7 @@ def unverified(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> RunDir:
     [("This picture is AUTHENTIC.", "AUTHENTIC"),
      ("It was verified authentic by the archive.", '"verified authentic" (AUTHENTIC)'),
      ("The picture is AI-generated.", '"is ai-generated" (AI_GENERATED)'),
-     ("I think this is not AI-generated.", '"not ai-generated" (AI_GENERATED)'),
+     ("I think this is not AI-generated.", '"not ai-generated" (AUTHENTIC)'),
      ("The picture is *genuine*, I think.", '"is genuine" (AUTHENTIC)'),
      ("The claim C1 is SUPPORTED.", "SUPPORTED")],
 )  # fmt: skip
@@ -233,7 +233,7 @@ def test_ac15_unit_whole_phrases_and_tokens_only() -> None:
     assert check("H:authentic has no gate") == []
     assert check("this is genuinely old") == []  # "is genuine" inside a longer word
     assert check("It IS GENUINE.") == ['"is genuine" (AUTHENTIC)']
-    assert check("it is genu\u200bine") == []  # the caller strips format characters first
+    assert check("it is genu\u200bine") == ['"is genuine" (AUTHENTIC)']  # stripped first
     assert check("C1 is UNVERIFIED") == ['"is unverified" (UNVERIFIED)', "UNVERIFIED"]
     assert wording_violations("C2 is UNVERIFIED", "OUT_OF_CONTEXT",
                               {"C1": "CONTRADICTED", "C2": "UNVERIFIED"}, terms) == []  # fmt: skip

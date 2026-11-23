@@ -62,7 +62,7 @@ from irr_common.jsonio import atomic_write_bytes
 from irr_common.report_build import AGENT_TEXT_CHARS, Built, agent, build_report, clean
 from irr_common.report_inputs import current_verdict
 from irr_common.report_model import REPORT_FILE, SCHEMA, AgentText, ReportResult
-from irr_common.report_render import QUOTE_PLACEHOLDER, clean_draft, quotes_of, render
+from irr_common.report_render import clean_draft, quotes_of, render
 from irr_common.report_text import (
     MODES,
     SKIP_REASONS,
@@ -184,8 +184,9 @@ def run_report(
     if mode == "agent" and text is not None:  # check_mode: agent always has a text
         raw = read_text_file(text, "--text", AGENT_TEXT_CHARS)
         quotes = {e.id: (clean(e.quote, 500) if e.quote else None) for e in current.board.evidence}
+        # The words the reader sees, as rendered, without the quotes (page text, marked).
         check_wording(
-            clean_draft(QUOTE_PLACEHOLDER.sub(" ", raw), lambda _: ""),
+            clean_draft(raw, lambda _: ""),
             terms,
             report.verdict,
             dict(report.claims),

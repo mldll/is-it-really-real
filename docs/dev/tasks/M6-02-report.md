@@ -219,13 +219,30 @@ durable links (I-008 stays parked).
 - **B-225** (by: M6-02) done here: `RunDir.check_replace` refuses an output under `report/`
   whose schema is not one of the board's own (`outputs.BOARD_SCHEMA_PREFIXES`). Two tests that
   used `report/x.json` as an arbitrary path now use `out/x.json`.
-- **Draft cleaning, after review.** Every `[` and `]` the cleaning leaves outside fenced code
-  is backslash-escaped (an already escaped one stays as it is), so no link, image or reference
-  form survives, whatever its nesting, escapes, line breaks or titles; a bracket in an inline
-  code span then shows its backslash (stated cost). Fences are tracked as CommonMark does (the
-  same character, at least as long, nothing after it); one left open is closed with its own
-  form. Canonical names are matched after NFKC (fullwidth letters) and after `_` runs that are
-  not between two letters or digits are removed (`__AUTHENTIC__`, `_MANIPULATED_`).
+- **Draft cleaning, after the review and the evidence audit.** Every `[`, `]`, `<` and `&`
+  left after the removals is backslash-escaped unless already escaped (an odd number of
+  backslashes before it), so no link, image, reference, HTML or character-reference form
+  survives, whatever its nesting, escapes, line breaks or titles; HTML removal repeats until
+  nothing is removed (`<<b>img ...>`). **No fenced code in the draft**: every run of three or
+  more backticks or tildes is escaped, because a fence the draft leaves open in any container
+  (a list item, a block quote) would turn the board's appendix into code, and tracking fences
+  across containers needs a full parser (stated cost: the agent's code blocks show as text;
+  brackets in inline code show their backslash). A draft heading (ATX or setext text) with one
+  of the report's own titles, with or without its number, is marked "(the agent's heading)", so
+  the draft cannot pass for the board's appendix. Characters nobody sees are removed
+  (`report_text.seen_text`: Cc, Cf, `untrusted.INVISIBLE_CHARS`, private-use, unassigned,
+  U+034F; blank fillers such as U+3164 read as a space).
+- **Wording check, after the audit.** It reads the draft as rendered (`clean_draft` with every
+  quote left out), so a placeholder whose braces sit inside removed tags hides nothing; the
+  text is first passed through `seen_text`, NFKC (fullwidth letters), and `_` runs that are not
+  between two letters or digits are removed before the name check (`__AUTHENTIC__`,
+  `_MANIPULATED_`). Each negation is listed under the verdict it states ("not ai-generated",
+  "not manipulated", "not out of context" under `AUTHENTIC`), never under the verdict it denies,
+  so a draft cannot deny the board's own verdict; stated cost: under `AUTHENTIC`, "not out of
+  context" is still refused because it holds the `OUT_OF_CONTEXT` phrase "out of context".
+- **Bare URLs in escaped text.** `://` is written `\://` and `www.` as `www\.`, so GitHub's
+  extended autolinks do not turn untrusted text into links; a URL cut with an ellipsis is never
+  an autolink (it would lead to another address).
 - **Limits and names beyond the spec.** `--out` must also be a `.json` name whose stem is not
   `verdict` or `evidence` (as `evidence.py` reserves `verdict` and `report`); draft and note
   files are read up to 64 KiB (exit 2 above, before the character limits); stored strings are
@@ -252,3 +269,25 @@ durable links (I-008 stays parked).
 ## Outcome
 
 ## Follow-ups
+
+Open after the evidence audit (`tests/adversarial/test_report_m6_02_attacks.py`, strict xfails,
+for the maintainer):
+
+- Paraphrases pass the wording check ("Verdict: Authentic.", "It's genuine.", "not
+  authentic"): canonical names are case-sensitive and the phrase list is closed and short.
+  Decide whether to match names case-insensitively (then `H:authentic`-style IDs need an
+  exception) and how far to grow the list.
+- `SUPPORTED`/`CONTRADICTED` are allowed when any claim has that status, not per claim
+  ("C1 is SUPPORTED" while C1 is `CONTRADICTED` and C2 `SUPPORTED`); ADR-0027 says "for a claim
+  of another status".
+- A hand-edited `settings.report` in `board.json` changes the mode (`board.json` is a plain
+  file; the verdict does not cover settings). Stated cost unless the verdict's inputs record the
+  setting.
+- A forged ledger line makes a hand-written `irr.revsearch/1` record a search that ran (the
+  ledger stops accidents, not a forger; its `tool` field is not checked).
+- A copy of `report.md` outside `report/` can be cited as `inferred` (as the stated gap for a
+  copy of `evidence.jpg`).
+
+Minor (no test): on a case-sensitive file system `--out report/report.JSON` writes a second
+record whose `report.md` is the default one's (same stem); refuse a non-lowercase `.json`
+suffix or derive the Markdown name from the exact stem.
