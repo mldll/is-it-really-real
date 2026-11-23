@@ -745,6 +745,69 @@ def test_a_refused_out_is_exit_4_and_writes_nothing(
     assert (crop_run.path / VERDICT_FILE).read_bytes() == verdict_bytes
 
 
+def test_an_absolute_out_spelled_other_than_report_is_exit_4(crop_run: RunDir, capsys: Any) -> None:
+    """`report/` must be spelled exactly so, also where the file system ignores case (Windows,
+    where resolving the path would give the existing folder's spelling)."""
+    before = snapshot(crop_run)
+    out = str(crop_run.path / "REPORT" / "e.json")
+    code, _, _ = cli(evidence.main, ["--run", str(crop_run.path), "--out", out], capsys)
+    assert code == 4
+    assert snapshot(crop_run) == before
+
+
+def test_an_out_that_climbs_back_into_the_run_is_accepted(crop_run: RunDir, capsys: Any) -> None:
+    """Only the in-run tail of `--out` must spell `report`; a prefix that resolves into the run
+    is not read for its spelling."""
+    out = f"../{crop_run.path.name}/report/back.json"
+    ok(evidence.main, ["--run", str(crop_run.path), "--out", out], capsys)
+    assert (crop_run.path / "report" / "back.json").is_file()
+
+
+def test_an_absolute_out_through_a_linked_prefix_is_accepted(
+    crop_run: RunDir, capsys: Any, tmp_path: Path
+) -> None:
+    """The run's prefix may be spelled through a link (a symlink, `/tmp` on macOS): the
+    spelling check reads only the part inside the run."""
+    link = tmp_path / "linked-runs"
+    try:
+        link.symlink_to(crop_run.path.parent, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    out = str(link / crop_run.path.name / "report" / "linked.json")
+    ok(evidence.main, ["--run", str(crop_run.path), "--out", out], capsys)
+    assert (crop_run.path / "report" / "linked.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("given", "spelled"),
+    [("report/e.json", "report"), ("./report/e.json", "report"), ("report/x/../e.json", "report"),
+     ("REPORT/e.json", "REPORT"), ("../{run}/report/e.json", "report"),
+     ("../{run}/REPORT/e.json", "REPORT"), ("{abs}/report/e.json", "report"),
+     ("{abs}/Report/e.json", "Report"), ("e.json", "e.json")],
+)  # fmt: skip
+def test_spelled_first_reads_the_callers_spelling_inside_the_run(
+    crop_run: RunDir, given: str, spelled: str
+) -> None:
+    """Checked on every platform, also where the file system keeps case (Linux)."""
+    text = given.format(run=crop_run.path.name, abs=crop_run.path.as_posix())
+    assert evidence.spelled_first(crop_run, text) == spelled
+
+
+def test_a_link_under_report_that_changes_depth_is_read_by_its_name(
+    crop_run: RunDir, capsys: Any
+) -> None:
+    """`report/lnk` leading to `report/a/b`: the caller spelled `report`, so it is accepted."""
+    deep = crop_run.path / "report" / "a" / "b"
+    deep.mkdir(parents=True)
+    try:
+        (crop_run.path / "report" / "lnk").symlink_to(deep, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    assert evidence.spelled_first(crop_run, "report/lnk/e.json") == "report"
+    ok(evidence.main, ["--run", str(crop_run.path), "--out", "report/lnk/e.json"], capsys)
+    assert (deep / "e.json").is_file()
+
+
 def test_another_out_under_report_writes_the_picture_next_to_it(
     crop_run: RunDir, capsys: Any
 ) -> None:
