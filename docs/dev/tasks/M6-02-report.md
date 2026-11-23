@@ -1,6 +1,6 @@
 # M6-02: `report.py` (report.md and report.json from the board)
 
-- Status: in-progress
+- Status: done
 - Tags: none (adds `irr.report/1` to the board-output schemas of EVIDENCE-RULES section 4 and
   rewords a verdict note, B-142: the PR waits for the maintainer)
 - Depends on: M6-00, M6-03, M6-08
@@ -267,6 +267,14 @@ durable links (I-008 stays parked).
   report shown in `docs/BOARD-WALKTHROUGH.md` (with its relative links) passes.
 
 ## Outcome
+
+`report.py` writes `report/report.json` (`irr.report/1`) and `report/report.md` from a current
+verdict only, in the run's recorded mode (`agent`, `noted`, `strict`); the parts live in
+`irr_common/report_model.py`, `report_text.py` (every fixed sentence, the missing-note hints,
+the wording check), `report_build.py` and `report_render.py`, with `data/report-verdict-terms.json`.
+B-142 (note and ADR-0016 amendment), B-225 (no other schema under `report/`) and the
+`irr.report/` board schema are in. Deviations and hardening after the review and the audit are
+under Decisions; open rule gaps for the maintainer under Follow-ups.
 
 ## Follow-ups
 
