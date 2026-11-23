@@ -118,7 +118,9 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI, ORIGIN_AI or WATERMARK_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
+note: open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) >= 2.303, likelihood ratio >= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C1; score(C1) <= -2.303 (like...
+note: open: H:ai_generated reaches the threshold (it is 2.708 (ratio 15)) but AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
 warning CLAIM_UNTESTED: C1 (event) has no evidence
 warning WEAK_ONLY: H:ai_generated is supported only by weak evidence (E1, E2, E3): observed, inferred or detector items, or items of strength 1, satisfy no gate (EVIDENCE-RULES 8.0)
 -> <run>/report/verdict.json
@@ -321,6 +323,7 @@ confidence: medium
 integrity: AI_GENERATED
 claim C1 (event): UNVERIFIED
 deciding: C2PA_AI for H:ai_generated (E1)
+note: open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) >= 2.303, likelihood ratio >= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C1; score(C1) <= -2.303 (like...
 warning CLAIM_UNTESTED: C1 (event) has no evidence
 -> <run>/report/verdict.json
 ```
@@ -468,7 +471,7 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): SUPPORTED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI, ORIGIN_AI or WATERMARK_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
@@ -494,13 +497,14 @@ verdict: UNVERIFIED
 confidence: none
 integrity: UNKNOWN
 claim C1 (event): UNVERIFIED
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI, ORIGIN_AI or WATERMARK_AI item has
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT
 note: missing: MANIPULATED needs score(H:manipulated) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: AUTHENTIC needs a supporting gate item (computed or read, strength above 1) for H:authentic carrying C2PA_CAPTURE or ORIGIN_TRACED
 note: missing: AUTHENTIC needs score(H:authentic) >= 2.303 (likelihood ratio >= 10); it is 0.000 (ratio 1)
 note: missing: AUTHENTIC needs claim C1 (event) SUPPORTED: score(C1) >= 2.303, likelihood ratio >= 10 (it is 1.386 (ratio 4)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1)
+note: open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) >= 2.303, likelihood ratio >= 10 (it is 1.386 (ratio 4)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C1; score(C1) <= -2.303 (like...
 -> <run>/report/verdict.json
 ```
 
@@ -555,8 +559,9 @@ claim C1 (time): UNVERIFIED
 secondary: H:authentic meets AUTHENTIC_CAPTURE by C2PA_CAPTURE (E1)
 note: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
 note: missing: every verdict needs the conflict resolved: C2PA_CAPTURE and ORIGIN_TRACED cannot hold together with C2PA_AI, ORIGIN_AI, META_AI or WATERMARK_AI, nor C2PA_CAPTURE with LOCAL_EDIT; check which cited file is wrong
-note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META_AI, ORIGIN_AI or WATERMARK_AI item has (META_AI on E2 has none from an outside origin other than subject)
+note: missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:) (META_AI on E2; the supporting gate items have subject as their only origin)
 note: missing: AI_GENERATED needs score(H:ai_generated) >= 2.303 (likelihood ratio >= 10); it is 1.609 (ratio 5)
+note: open: C1 (time) is UNVERIFIED: SUPPORTED needs score(C1) >= 2.303, likelihood ratio >= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0), or a supporting gate item carrying C2PA_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHE...
 warning CLAIM_UNTESTED: C1 (time) has no evidence
 warning INTEGRITY_CONFLICT: conflict: C2PA_CAPTURE (E1) and META_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
 -> <run>/report/verdict.json

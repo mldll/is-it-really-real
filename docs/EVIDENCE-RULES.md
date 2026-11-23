@@ -737,17 +737,21 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
    - `C2PA_AI`, or
-   - `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, plus at least one other supporting gate item for
-     `H:ai_generated` from an outside source, origin `domain:`, `account:` or `service:`
-     (never `agent` or `subject`), whose canonical origin differs from that of every item
-     carrying `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, of any kind, target, direction or
-     strength (ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3, ADR-0021 section 6).
-     Another group of the same origin is not enough: all intake and watermark evidence has
-     origin `subject`, so a second reading of the file (a `read` item quoting `intake.json`,
-     another family, the watermark of the same picture) cannot corroborate it, nor can the
-     agent's own note, nor the page the `ORIGIN_AI` statement was read from; a fetched page or
-     an output about another outside source can. A phrase on a page can be negated or quoted,
-     a watermark copied, and rules cannot read context.
+   - `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with the supporting gate items for
+     `H:ai_generated` coming from at least two distinct canonical origins, at least one of them
+     outside (`domain:`, `account:` or `service:`), as `SUPPORTED` needs two origins (8.2;
+     ADR-0029, decided by the maintainer on 2026-11-23, replacing ADR-0013 section 7, ADR-0015
+     section 6, ADR-0016 section 3 and ADR-0021 section 6). Another group of the same origin is
+     not enough: all intake and watermark evidence has origin `subject`, so a second reading of
+     the file (a `read` item quoting `intake.json`, another family, the watermark of the same
+     picture) is one origin, and so are two readings of one site (the page an `ORIGIN_AI`
+     statement was read from and a quote of it). An item of origin `agent` counts as no origin,
+     and so does every item of the canonical origin of an item carrying `NEAR_LIMIT_HOLD` (of
+     any kind, target or direction). The rule is monotone: adding a supporting gate item never
+     removes `AI_GENERATED`. Stated cost: a picture carrying the open watermark payload and a
+     page of another site saying it was made with AI are two origins, so `AI_GENERATED` from
+     them is as strong as those two sources; a phrase on a page can be negated or quoted, a
+     watermark copied, and rules cannot read context.
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
    `H:manipulated` carries `LOCAL_EDIT` or `C2PA_AI_EDIT` (ADR-0017 section 4).
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
@@ -827,6 +831,20 @@ The verdict output always lists every claim status, the integrity status, all ta
 and which gate tags (with evidence IDs) justified the verdict. Tags that did not count because
 their item is not a gate item (8.0) are listed with that reason. Secondary findings (e.g.
 AI-generated **and** a contradicted time claim) are reported too.
+
+**Open notes** (ADR-0029, decided by the maintainer on 2026-11-23). Every verdict, whatever it
+is, also lists:
+
+- one `open: C<n> (<kind>) is UNVERIFIED: SUPPORTED needs ...; CONTRADICTED needs ...; ...`
+  note per `time`, `place` or `event` claim whose status is `UNVERIFIED`: the conditions of
+  8.2 it misses in each direction and the items that cite it (grouped by direction, kind and
+  counted origin), or "no evidence cites it";
+- one `open: <hypothesis> reaches the threshold (...) but <verdict> needs ...` note per
+  hypothesis whose score is at or beyond T while its status (8.1) does not hold: the condition
+  it misses (for `H:ai_generated`, the second origin; for `H:manipulated`, the edit tag).
+
+An `UNVERIFIED` verdict keeps its `missing:` notes (what the closest verdicts lack) as well.
+Open notes decide nothing: no verdict, status, score, confidence or gate depends on them.
 
 ### 8.4 Confidence
 
@@ -997,9 +1015,10 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I14d** (M5-05) `AUTHENTIC_CAPTURE` (and so `AUTHENTIC`) is never derived while the
   supporting evidence alone of `H:manipulated` or of `H:ai_generated` has a likelihood ratio of
   10 or more, whatever contradicts it (8.1 step 4, ADR-0025 amendment A4).
-- **I15** Without `C2PA_AI` on a supporting gate item, `ORIGIN_AI`, `META_AI` or `WATERMARK_AI`
-  without a supporting gate item of an outside canonical origin that no item carrying one of
-  them has never yields `AI_GENERATED` (8.1 step 2).
+- **I15** Without `C2PA_AI` on a supporting gate item, `AI_GENERATED` needs `ORIGIN_AI`,
+  `META_AI` or `WATERMARK_AI` on a supporting gate item and supporting gate items from at least
+  two distinct canonical origins, at least one outside; `agent` and the origin of an item
+  carrying `NEAR_LIMIT_HOLD` count as none (8.1 step 2, ADR-0029).
 - **I16** An item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or citing
   a detector-only schema, is never anything but `detector` (sections 4 and 5).
 - **I17** An item of a forensic family supports `H:manipulated` and an item of family

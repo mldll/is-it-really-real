@@ -184,8 +184,14 @@ page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating
 
 `board.py verdict` and `report/verdict.json` list, besides the statuses:
 
-- `missing: <verdict> needs ...`: what the board lacks for that verdict, with the score it has;
-  the report turns each into a hint of what would settle it.
+- `missing: <verdict> needs ...` (an `UNVERIFIED` verdict): what the board lacks for the
+  closest verdicts, with the score it has; the report turns each into a hint of what would
+  settle it.
+- `open: C<n> (<kind>) is UNVERIFIED: ...` (every verdict): what would support or contradict a
+  time, place or event claim the verdict left open, and which items cite it; `open: <H>
+  reaches the threshold ... but <verdict> needs ...`: a hypothesis whose score is high enough
+  but whose gate is missing (an AI signal from one origin only, say). They decide nothing;
+  the report lists them under "What is missing".
 - `not counted: <tag> (E<n>) ...`: a tag on an item that is not a gate item, or from a partial
   timeline.
 - `conflict: ...`: a capture and an AI or edit tag both shown (cited or not); no verdict.

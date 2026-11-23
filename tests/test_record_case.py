@@ -272,7 +272,11 @@ def test_a_dogfooding_case_round_trips_with_its_note_image_and_timeline_name(
     """Review finding (M6-04): record_case.py rebuilds e2e-0002 from a replay of it, with the
     note of mode `noted`, `expected.image` and the firstseen call pinned to the session's
     `--out` (the log line loses it, as a session's default-named call would)."""
-    source = REPO_ROOT / "cases" / "e2e-0002"
+    source = tmp_path / "source" / "e2e-0002"
+    shutil.copytree(REPO_ROOT / "cases" / "e2e-0002", source)
+    data = json.loads((source / "case.json").read_text("utf-8"))
+    data.pop("variants", None)  # one run, one log
+    (source / "case.json").write_text(json.dumps(data), "utf-8")
     log = tmp_path / "commands.jsonl"
     monkeypatch.setenv("IRR_COMMAND_LOG", str(log))
     run_case.run_case(source, tmp_path / "runs")
@@ -295,6 +299,7 @@ def test_a_dogfooding_case_round_trips_with_its_note_image_and_timeline_name(
     for key in ("id", "title"):
         made.pop(key)
         want.pop(key)
+    want.pop("variants", None)  # written by hand after recording (M6-10)
     assert made == want
     assert (out / run_case.NOTE_FILE).read_text("utf-8") == (
         (source / run_case.NOTE_FILE).read_text("utf-8")

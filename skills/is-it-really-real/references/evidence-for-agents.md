@@ -152,7 +152,7 @@ is listed as `not counted`.
 | Verdict or status | Needs a gate item carrying |
 |---|---|
 | `AUTHENTIC` | `C2PA_CAPTURE` (read with exiftool) or `ORIGIN_TRACED`, supporting `H:authentic`, and every time, place and event claim `SUPPORTED` |
-| `AI_GENERATED` | `C2PA_AI`; or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI` plus a supporting gate item from an outside origin (`domain:`, `account:`, `service:`) other than the origin of every item carrying one of these three tags: two tagged items never corroborate each other, and the origin of the page an `ORIGIN_AI` statement was read from (or of an item carrying `NEAR_LIMIT_HOLD`) corroborates nothing once that item is on the board. Without such a source the integrity stays `UNKNOWN` |
+| `AI_GENERATED` | `C2PA_AI`; or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with supporting gate items from two distinct origins, at least one outside (`domain:`, `account:`, `service:`): the file's watermark and a page that states it was made with AI are two; the file read twice, or a page and a quote of it, are one; `agent` and the origin of an item carrying `NEAR_LIMIT_HOLD` count as none. Adding an item never removes `AI_GENERATED` |
 | `MANIPULATED` | `LOCAL_EDIT` or `C2PA_AI_EDIT`, supporting `H:manipulated` |
 | claim `CONTRADICTED` (`OUT_OF_CONTEXT`) | `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH` (the last only for time, place and event claims), contradicting the claim |
 | claim `SUPPORTED` | gate items from two distinct origins, or `C2PA_CAPTURE` (time and place claims) |

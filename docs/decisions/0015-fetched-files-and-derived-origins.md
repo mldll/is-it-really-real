@@ -8,6 +8,9 @@
   in the `irr.match/1` group)
 - Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (sections 3-5: the
   agent's own items, archived pages, redirect hubs, pictures and their pages)
+- Amended by: [ADR-0029](0029-open-notes-and-two-origin-ai.md), 2026-11-23 (section 6: an
+  unsigned AI signal needs supporting gate items from two distinct origins, one outside, instead
+  of an outside origin that no AI-tag carrier has)
 
 ## Context
 

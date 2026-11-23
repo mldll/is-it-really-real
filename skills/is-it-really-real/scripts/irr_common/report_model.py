@@ -27,7 +27,13 @@ SCHEMA = "irr.report/1"
 REPORT_FILE = "report/report.json"
 
 NoteKind = Literal[
-    "conflict", "predicate_error", "context_contra", "factcheck_match", "not_counted", "missing"
+    "conflict",
+    "predicate_error",
+    "context_contra",
+    "factcheck_match",
+    "not_counted",
+    "missing",
+    "open",
 ]
 SearchStatus = Literal[
     "ok", "no_results", "links", "blocked", "consent", "timeout", "parse_failed", "unavailable"

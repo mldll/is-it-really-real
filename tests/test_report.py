@@ -862,17 +862,54 @@ def test_ac17_a_setting_changed_after_init_does_not_change_the_mode(
 def test_section_4_lists_a_claim_left_unverified_under_a_decided_verdict(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from irr_common.report_text import CLAIM_OPEN_HINT, CLAIM_OPEN_NOTE
+    """Since M6-10 (ADR-0029) the board's `open:` note names the claim and what would decide
+    it, with the open-claim hint; the report's own row is left for claims no note names."""
+    from irr_common.report_text import OPEN_HINTS
 
     run = new_run(tmp_path, capsys, "time", "event")
     computed(run, capsys, ["EARLIER_COPY"], origin="domain:a-site.com")
     verdict(run, capsys)
     doc, md, _ = make_report(run, capsys)
     assert doc.result.verdict.verdict == "OUT_OF_CONTEXT"
+    [row] = doc.result.missing
+    assert row.note.startswith("open: C2 (event) is UNVERIFIED: SUPPORTED needs ")
+    assert row.hint == OPEN_HINTS[0][1]
+    assert "open: C2 (event) is UNVERIFIED" in md
+
+
+def test_section_4_keeps_its_own_row_for_an_open_source_claim(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """M6-10: the board writes `open:` notes for time, place and event claims only; an open
+    `source` claim under a decided verdict keeps the report's own row."""
+    from irr_common.report_text import CLAIM_OPEN_HINT, CLAIM_OPEN_NOTE
+
+    run = new_run(tmp_path, capsys, "time", "source")
+    computed(run, capsys, ["EARLIER_COPY"], origin="domain:a-site.com")
+    verdict(run, capsys)
+    doc, _, _ = make_report(run, capsys)
+    assert doc.result.verdict.verdict == "OUT_OF_CONTEXT"
     assert [(m.note, m.hint) for m in doc.result.missing] == [
-        (CLAIM_OPEN_NOTE.format(claim="C2", kind="event"), CLAIM_OPEN_HINT)
+        (CLAIM_OPEN_NOTE.format(claim="C2", kind="source"), CLAIM_OPEN_HINT)
     ]
-    assert "claim C2 (event) is UNVERIFIED" in md
+
+
+def test_every_open_note_form_has_exactly_one_hint() -> None:
+    """M6-10 criterion 5: each `open:` form of board_rules.py finds one hint."""
+    from irr_common.report_text import OPEN_HINTS, open_hint
+
+    samples = [
+        "open: C1 (time) is UNVERIFIED: SUPPORTED needs x; CONTRADICTED needs y; no evidence",
+        "open: C2 (place) is UNVERIFIED: SUPPORTED needs x",
+        "open: C3 (event) is UNVERIFIED: SUPPORTED needs x",
+        "open: H:ai_generated reaches the threshold (it is 4.605 (ratio 100)) but AI_GENERATED",
+        "open: H:manipulated reaches the threshold (it is 2.4 (ratio 11)) but MANIPULATED",
+        "open: H:authentic reaches the threshold (it is 3.0 (ratio 20)) but AUTHENTIC",
+    ]
+    for sample in samples:
+        assert len([p for p, _ in OPEN_HINTS if re.search(p, sample)]) == 1, sample
+        assert open_hint(sample)
+    assert open_hint("open: C1 (source) is UNVERIFIED: x") is None
 
 
 def test_the_walkthrough_shows_the_golden_report_of_scenario_2() -> None:

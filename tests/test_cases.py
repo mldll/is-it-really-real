@@ -288,3 +288,55 @@ def test_the_case_without_a_search_gives_the_declined_skip_notice() -> None:
                     if isinstance(p, dict) and p["pointer"] == "/result/searches")  # fmt: skip
     assert searches["skip_reason"] == "declined"
     assert searches["skip_notice"].startswith("Reverse image search was not run")
+
+
+# --- M6-10 (ADR-0029): two-origin AI corroboration and open notes on the cases ----------------
+
+
+def test_the_ai_case_variants_show_that_adding_an_item_keeps_ai_generated() -> None:
+    """M6-10 criterion 1: the watermark with any second origin is AI_GENERATED, and adding the
+    timeline's ORIGIN_AI to the gallery quote keeps it (it gave OUT_OF_CONTEXT before)."""
+    data = json.loads((CASES / "e2e-0002" / "case.json").read_text("utf-8"))
+    expected = {v["id"]: v["expected"]["verdict"] for v in data["variants"]}
+    assert expected == {
+        "watermark-only": "OUT_OF_CONTEXT",
+        "watermark-origin-ai": "AI_GENERATED",
+        "watermark-gallery-quote": "AI_GENERATED",
+        "all-gallery": "AI_GENERATED",
+    }
+    by_id = {v["id"]: v for v in data["variants"]}
+    quote_files = {e["file"] for e in by_id["watermark-gallery-quote"]["evidence"]}
+    assert quote_files <= {e["file"] for e in by_id["all-gallery"]["evidence"]}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("case", "claims"),
+    [("e2e-0001", ["C2", "C3"]), ("e2e-0002", ["C2", "C3"]), ("e2e-0003", ["C1", "C2"])],
+)
+def test_every_mode_shows_the_open_claims_under_what_is_missing(
+    case: str, claims: list[str], tmp_path: Path
+) -> None:
+    """M6-10 criteria 3 and 5: the open claims are `open:` notes of the verdict, rows of
+    `/result/missing` with their hint in every mode, and lines of report.md's "What is missing"
+    in modes noted and strict (in mode agent that section is the agent's draft, ADR-0027)."""
+    keep = tmp_path / "runs"
+    outcomes = run_case.run_case(CASES / case, keep)
+    assert all(o.problem is None for o in outcomes)
+    run = keep / "main" / run_case.RUN_ID
+    verdict = json.loads((run / "report" / "verdict.json").read_text("utf-8"))["result"]
+    opened = [n for n in verdict["notes"] if n.startswith("open: C")]
+    assert [n.split(" ")[1] for n in opened] == claims
+    report = json.loads((run / "report" / "report.json").read_text("utf-8"))["result"]
+    rows = [m for m in report["missing"] if m["note"].startswith("open: C")]
+    assert [r["note"].split(" ")[1] for r in rows] == claims
+    assert all(
+        r["hint"].startswith("An earlier copy archived before the claimed time") for r in rows
+    )
+    md = (run / "report" / "report.md").read_text("utf-8")
+    mode = json.loads((CASES / case / "case.json").read_text("utf-8"))["settings"]["report"]
+    if mode == "agent":  # the draft covers sections 1-4; the appendix starts at section 5
+        assert "## 4. What is missing" not in md
+        return
+    for claim in claims:
+        assert f"open: {claim} (" in md

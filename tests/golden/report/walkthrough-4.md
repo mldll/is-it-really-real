@@ -29,7 +29,7 @@ Deciding gates:
 
 Notes of the verdict:
 
-- none
+- open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 1.386 (ratio 4)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 1.386 (ratio 4); cited by E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11 (supports, read, domain:example.com)
 
 Secondary findings:
 
@@ -37,8 +37,8 @@ Secondary findings:
 
 ## 4. What is missing
 
-- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai\_generated carrying C2PA\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META\_AI, ORIGIN\_AI or WATERMARK\_AI item has
-  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with a supporting gate item from another outside source.
+- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai\_generated carrying C2PA\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
+  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with supporting gate items from a second origin, at least one of them an outside source (a page, an account, a dataset).
 - missing: AI\_GENERATED needs score(H:ai\_generated) \>= 2.303 (likelihood ratio \>= 10); it is 0.000 (ratio 1)
   - What would settle it: Cite more evidence for this hypothesis from another origin or method, or accept that the evidence does not decide it.
 - missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL\_EDIT or C2PA\_AI\_EDIT
@@ -51,6 +51,8 @@ Secondary findings:
   - What would settle it: Cite more evidence for this hypothesis from another origin or method, or accept that the evidence does not decide it.
 - missing: AUTHENTIC needs claim C1 (event) SUPPORTED: score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 1.386 (ratio 4)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1)
   - What would settle it: Support the claim with gate items from two independent origins, or (a time or place claim) with a trusted signed capture.
+- open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 1.386 (ratio 4)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 1.386 (ratio 4); cited by E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11 (supports, read, domain:example.com)
+  - What would settle it: An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.
 
 ## 5. Earliest copies
 

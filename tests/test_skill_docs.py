@@ -422,10 +422,6 @@ PLACED: dict[str, list[tuple[str, str]]] = {
             "`EARLIER_COPY` is computed only for a target that is a `time` claim",
         ),
     ],
-    "M6-04 AI corroboration": [
-        ("evidence-for-agents.md", "two tagged items never corroborate each other"),
-        ("evidence-for-agents.md", "Without such a source the integrity stays `UNKNOWN`"),
-    ],
     "M6-04 round 2": [
         ("SKILL.md", "`mkdir -p <run>/search/browser`"),
         ("search-strategy.md", "a new run has no `search/` yet"),
@@ -435,6 +431,15 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("evidence-for-agents.md", "a harbour, district or village 1-3 km"),
         ("evidence-for-agents.md", "an open generator watermark matched (`WATERMARK_AI`)"),
         ("evidence-for-agents.md", "unsigned metadata (EXIF time, GPS) agrees with a claim"),
+    ],
+    "M6-10 open notes and two-origin AI": [
+        (
+            "evidence-for-agents.md",
+            "with supporting gate items from two distinct origins, at least one outside",
+        ),
+        ("evidence-for-agents.md", "Adding an item never removes `AI_GENERATED`"),
+        ("reading-results.md", "`open: C<n> (<kind>) is UNVERIFIED: ...` (every verdict)"),
+        ("media-method.md", "each `missing:` and `open:` note of the verdict"),
     ],
     "ADR-0027 sections 3, 6": [
         ("SKILL.md", "State the board's verdict and no other"),

@@ -209,12 +209,12 @@
       "pointer": "/result/missing",
       "equals": [
         {
-          "hint": "Cite gate items for or against the claim: SUPPORTED needs two independent origins (or a signed capture for a time or place claim), CONTRADICTED an earlier copy, a sun contradiction or a matching fact-check, each with a likelihood ratio of at least 10.",
-          "note": "claim C2 (place) is UNVERIFIED: the cited evidence neither supports nor contradicts it by the rules"
+          "hint": "An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.",
+          "note": "open: C2 (place) is UNVERIFIED: SUPPORTED needs score(C2) >= 2.303, likelihood ratio >= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0), or a supporting gate item carrying C2PA_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C2; score(C2) <= -2.303 (likelihood ratio <= 1/10); it is 0.000 (ratio 1); no evidence cites it"
         },
         {
-          "hint": "Cite gate items for or against the claim: SUPPORTED needs two independent origins (or a signed capture for a time or place claim), CONTRADICTED an earlier copy, a sun contradiction or a matching fact-check, each with a likelihood ratio of at least 10.",
-          "note": "claim C3 (event) is UNVERIFIED: the cited evidence neither supports nor contradicts it by the rules"
+          "hint": "An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.",
+          "note": "open: C3 (event) is UNVERIFIED: SUPPORTED needs score(C3) >= 2.303, likelihood ratio >= 10 (it is -0.693 (ratio 0.5)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C3; score(C3) <= -2.303 (likelihood ratio <= 1/10); it is -0.693 (ratio 0.5); cited by E5 (contradicts, observed, agent)"
         }
       ]
     },
@@ -313,5 +313,247 @@
     }
   ],
   "sources": [],
-  "offline": true
+  "offline": true,
+  "variants": [
+    {
+      "id": "watermark-only",
+      "title": "The watermark alone (one origin, the file): no AI verdict; the earlier copy decides",
+      "evidence": [
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "computed",
+          "strength": 20.0,
+          "file": "timeline/firstseen-43a98e84.json",
+          "why": "Copy M2 (identical bytes) on gallery.example.net was first archived by the Wayback Machine on 2023-08-03, more than two years before the claimed night of 14-15 October 2025.",
+          "pointer": "/result/candidates/0",
+          "family": "firstseen"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "computed",
+          "strength": 10.0,
+          "file": "aigen/aigen-2ad9fc9d.json",
+          "why": "The subject carries the open invisible watermark payload of the Stable Diffusion XL Diffusers reference code with 0 of 48 bit errors.",
+          "pointer": "/result/pictures/0/watermarks/2",
+          "family": "watermark"
+        },
+        {
+          "target": "C3",
+          "direction": "contradicts",
+          "kind": "observed",
+          "strength": 2.0,
+          "file": "crops/2ad9fc9d-64-64-128-128-z2.png",
+          "why": "The picture shows diagonal bands of colour covered in coloured noise; no harbour, water, boats, sky or storm clouds are visible in the crop or in the whole picture."
+        },
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "detector",
+          "strength": 1.5,
+          "file": "context/weather-203ded79.json",
+          "why": "The reanalysis record for the Sète grid cell shows 0 mm precipitation and weather code 2 (partly cloudy) in every hour of the claimed night and the 72 h before; it can miss local storms.",
+          "family": "weather"
+        }
+      ],
+      "expected": {
+        "verdict": "OUT_OF_CONTEXT",
+        "key_gates": [
+          "EARLIER_COPY"
+        ],
+        "confidence": "medium"
+      }
+    },
+    {
+      "id": "watermark-origin-ai",
+      "title": "The watermark and the gallery's ORIGIN_AI: two origins (ADR-0029)",
+      "evidence": [
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "computed",
+          "strength": 20.0,
+          "file": "timeline/firstseen-43a98e84.json",
+          "why": "Copy M2 (identical bytes) on gallery.example.net was first archived by the Wayback Machine on 2023-08-03, more than two years before the claimed night of 14-15 October 2025.",
+          "pointer": "/result/candidates/0",
+          "family": "firstseen"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "computed",
+          "strength": 10.0,
+          "file": "aigen/aigen-2ad9fc9d.json",
+          "why": "The subject carries the open invisible watermark payload of the Stable Diffusion XL Diffusers reference code with 0 of 48 bit errors.",
+          "pointer": "/result/pictures/0/watermarks/2",
+          "family": "watermark"
+        },
+        {
+          "target": "C3",
+          "direction": "contradicts",
+          "kind": "observed",
+          "strength": 2.0,
+          "file": "crops/2ad9fc9d-64-64-128-128-z2.png",
+          "why": "The picture shows diagonal bands of colour covered in coloured noise; no harbour, water, boats, sky or storm clouds are visible in the crop or in the whole picture."
+        },
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "detector",
+          "strength": 1.5,
+          "file": "context/weather-203ded79.json",
+          "why": "The reanalysis record for the Sète grid cell shows 0 mm precipitation and weather code 2 (partly cloudy) in every hour of the claimed night and the 72 h before; it can miss local storms.",
+          "family": "weather"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "computed",
+          "strength": 10.0,
+          "file": "timeline/firstseen-43a98e84.json",
+          "why": "The earliest archived copy (M2, 2023-08-03, identical bytes) sits on a gallery page whose text states the picture was generated with Stable Diffusion XL from a text prompt.",
+          "pointer": "/result/earliest",
+          "family": "firstseen"
+        }
+      ],
+      "expected": {
+        "verdict": "AI_GENERATED",
+        "key_gates": [
+          "ORIGIN_AI",
+          "WATERMARK_AI"
+        ],
+        "confidence": "high"
+      }
+    },
+    {
+      "id": "watermark-gallery-quote",
+      "title": "The watermark and a quote of the gallery page: two origins",
+      "evidence": [
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "computed",
+          "strength": 20.0,
+          "file": "timeline/firstseen-43a98e84.json",
+          "why": "Copy M2 (identical bytes) on gallery.example.net was first archived by the Wayback Machine on 2023-08-03, more than two years before the claimed night of 14-15 October 2025.",
+          "pointer": "/result/candidates/0",
+          "family": "firstseen"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "computed",
+          "strength": 10.0,
+          "file": "aigen/aigen-2ad9fc9d.json",
+          "why": "The subject carries the open invisible watermark payload of the Stable Diffusion XL Diffusers reference code with 0 of 48 bit errors.",
+          "pointer": "/result/pictures/0/watermarks/2",
+          "family": "watermark"
+        },
+        {
+          "target": "C3",
+          "direction": "contradicts",
+          "kind": "observed",
+          "strength": 2.0,
+          "file": "crops/2ad9fc9d-64-64-128-128-z2.png",
+          "why": "The picture shows diagonal bands of colour covered in coloured noise; no harbour, water, boats, sky or storm clouds are visible in the crop or in the whole picture."
+        },
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "detector",
+          "strength": 1.5,
+          "file": "context/weather-203ded79.json",
+          "why": "The reanalysis record for the Sète grid cell shows 0 mm precipitation and weather code 2 (partly cloudy) in every hour of the claimed night and the 72 h before; it can miss local storms.",
+          "family": "weather"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "read",
+          "strength": 3.0,
+          "file": "pages/14d06964f7964df77bee02c6fa256aae1e6266032049144c2dbd60d8bb6e028c-a8e776e5.txt",
+          "why": "The gallery page states the picture was generated with Stable Diffusion XL.",
+          "quote": "This picture was generated with Stable Diffusion XL from a text prompt."
+        }
+      ],
+      "expected": {
+        "verdict": "AI_GENERATED",
+        "key_gates": [
+          "WATERMARK_AI"
+        ],
+        "confidence": "medium"
+      }
+    },
+    {
+      "id": "all-gallery",
+      "title": "The watermark, the gallery's ORIGIN_AI and a quote of the same page: adding a true item keeps AI_GENERATED (it gave OUT_OF_CONTEXT before ADR-0029)",
+      "evidence": [
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "computed",
+          "strength": 20.0,
+          "file": "timeline/firstseen-43a98e84.json",
+          "why": "Copy M2 (identical bytes) on gallery.example.net was first archived by the Wayback Machine on 2023-08-03, more than two years before the claimed night of 14-15 October 2025.",
+          "pointer": "/result/candidates/0",
+          "family": "firstseen"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "computed",
+          "strength": 10.0,
+          "file": "aigen/aigen-2ad9fc9d.json",
+          "why": "The subject carries the open invisible watermark payload of the Stable Diffusion XL Diffusers reference code with 0 of 48 bit errors.",
+          "pointer": "/result/pictures/0/watermarks/2",
+          "family": "watermark"
+        },
+        {
+          "target": "C3",
+          "direction": "contradicts",
+          "kind": "observed",
+          "strength": 2.0,
+          "file": "crops/2ad9fc9d-64-64-128-128-z2.png",
+          "why": "The picture shows diagonal bands of colour covered in coloured noise; no harbour, water, boats, sky or storm clouds are visible in the crop or in the whole picture."
+        },
+        {
+          "target": "C1",
+          "direction": "contradicts",
+          "kind": "detector",
+          "strength": 1.5,
+          "file": "context/weather-203ded79.json",
+          "why": "The reanalysis record for the Sète grid cell shows 0 mm precipitation and weather code 2 (partly cloudy) in every hour of the claimed night and the 72 h before; it can miss local storms.",
+          "family": "weather"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "computed",
+          "strength": 10.0,
+          "file": "timeline/firstseen-43a98e84.json",
+          "why": "The earliest archived copy (M2, 2023-08-03, identical bytes) sits on a gallery page whose text states the picture was generated with Stable Diffusion XL from a text prompt.",
+          "pointer": "/result/earliest",
+          "family": "firstseen"
+        },
+        {
+          "target": "H:ai_generated",
+          "direction": "supports",
+          "kind": "read",
+          "strength": 3.0,
+          "file": "pages/14d06964f7964df77bee02c6fa256aae1e6266032049144c2dbd60d8bb6e028c-a8e776e5.txt",
+          "why": "The gallery page states the picture was generated with Stable Diffusion XL.",
+          "quote": "This picture was generated with Stable Diffusion XL from a text prompt."
+        }
+      ],
+      "expected": {
+        "verdict": "AI_GENERATED",
+        "key_gates": [
+          "ORIGIN_AI",
+          "WATERMARK_AI"
+        ],
+        "confidence": "high"
+      }
+    }
+  ]
 }

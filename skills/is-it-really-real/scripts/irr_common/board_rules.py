@@ -618,8 +618,10 @@ class VerdictReport(BaseModel):
     whose gate tags are unknown, 8.3 step 0), `CONTEXT_CONTRA (E<n>):` or
     `FACTCHECK_MATCH (E<n>):` (what a contradiction that decides a claim status rests on: the
     sun's range and the crop, or the publisher, the rated claim and the review page; M5-04),
-    `not counted:` (a tag whose item cannot satisfy a gate, and why) or `missing:` (for
-    `UNVERIFIED`: what the closest verdicts lack). The report
+    `not counted:` (a tag whose item cannot satisfy a gate, and why), `missing:` (for
+    `UNVERIFIED`: what the closest verdicts lack) or `open:` (every verdict: what would decide
+    each time, place or event claim left `UNVERIFIED`, and each hypothesis at T whose status
+    does not hold; ADR-0029). The report
     weighs only the cited evidence by the rules: `UNVERIFIED` means the evidence does not
     decide, not that the media is fake, and any other verdict (also with `high` confidence)
     means the cited evidence meets the rules, not that it proves the media or its context
@@ -807,49 +809,55 @@ def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, st
 
 
 def _ai_generated(view: _View) -> _Check:
-    """8.1 step 2: score(H:ai_generated) >= T and an AI gate on a supporting gate item."""
+    """8.1 step 2: score(H:ai_generated) >= T and an AI gate on a supporting gate item.
+
+    `C2PA_AI` decides alone. `META_AI`, `ORIGIN_AI` and `WATERMARK_AI` decide when the
+    supporting gate items for `H:ai_generated` come from at least two distinct canonical
+    origins, at least one of them outside (`domain:`, `account:`, `service:`), as `SUPPORTED`
+    needs two origins (ADR-0029, decided by the maintainer on 2026-11-23; it replaces the rule of
+    ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3 and ADR-0021 section 6, under
+    which an origin of any tag-carrying item could corroborate nothing). The rule is monotone:
+    adding a supporting gate item never removes `AI_GENERATED`. Two readings of one file
+    (origin `subject`) or of one site stay one origin, and an item of origin `agent` (the
+    agent's own reading) counts as no origin. The canonical origin of an item carrying
+    `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`, M4-14), of any kind, target or direction,
+    supplies no origin: no item of it counts among the two.
+    """
     target = "H:ai_generated"
     items = view.gate_items(target, "supports")
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
-    # Corroboration (ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3, ADR-0021
-    # section 6): META_AI, ORIGIN_AI and WATERMARK_AI each need a supporting gate item from an
-    # outside source (`domain:`, `account:` or `service:`) whose canonical origin differs from
-    # that of every item carrying one of them; the subject, the agent's own notes or a second
-    # reading of the same source never count.
-    weak = {tag: view.carrying(items, tag) for tag in _AI_CORROBORATED_TAGS}
-    # The excluded origins are those of every item carrying one of them, of any kind,
-    # target, direction or strength: citing the AI-statement page weakly must not let that page
-    # corroborate itself (M3-10 audit).
-    # A held ORIGIN_AI (NEAR_LIMIT_HOLD, M4-14) excludes its origin as ORIGIN_AI would.
-    carriers_anywhere = [
-        e
+    held = {
+        view.canon.get(e.origin, e.origin)
         for e in view.evidence
-        if view.shown_tags_of(e) & frozenset((*_AI_CORROBORATED_TAGS, GateTag.NEAR_LIMIT_HOLD))
-    ]
-    weak_origins = {view.canon.get(e.origin, e.origin) for e in carriers_anywhere}
-    others = [
-        e
-        for e in items
-        if view.origin_of(e) not in weak_origins and view.origin_of(e).startswith(_OUTSIDE)
-    ]
+        if GateTag.NEAR_LIMIT_HOLD in view.shown_tags_of(e)
+    }
+    counted = [e for e in items if view.origin_of(e) not in held | {"agent"}]
+    origins = {view.origin_of(e) for e in counted}
+    two_origins = len(origins) >= 2 and any(o.startswith(_OUTSIDE) for o in origins)
+    weak = {tag: view.carrying(counted, tag) for tag in _AI_CORROBORATED_TAGS}
     for tag, carriers in weak.items():
-        if carriers and others:
+        if carriers and two_origins:
+            own = {view.origin_of(e) for e in carriers}
+            others = [e for e in counted if view.origin_of(e) not in own]
             uses.append(view.use(target, tag, carriers, others))
     missing: list[str] = []
     if not uses:
         text = (
             "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
             "1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or "
-            "WATERMARK_AI with another supporting gate item from an outside source (domain:, "
-            "account: or service:) whose canonical origin no META_AI, ORIGIN_AI or WATERMARK_AI "
-            "item has"
+            "WATERMARK_AI with supporting gate items from two distinct canonical origins, at "
+            "least one of them outside (domain:, account: or service:)"
         )
-        for tag, carriers in weak.items():
-            if carriers:
-                text += (
-                    f" ({tag} on {', '.join(_ids(carriers))} has none from an outside origin "
-                    f"other than {', '.join(sorted(weak_origins))})"
-                )
+        shown = [f"{tag} on {', '.join(_ids(c))}" for tag, c in weak.items() if c]
+        if shown:
+            text += (
+                f" ({'; '.join(shown)}; the supporting gate items have "
+                f"{_plural(sorted(origins), 'as their only origin', 'as their origins')})"
+            )
+        if held:
+            text += (
+                f"; {', '.join(sorted(held))} supplies no origin (an item carrying NEAR_LIMIT_HOLD)"
+            )
         missing.append(text)
     if view.ratio(target) < _TEN:
         missing.append(_below("AI_GENERATED", view, target))
@@ -1217,6 +1225,67 @@ def _missing(
     return notes
 
 
+_STATUS_OF = {"H:ai_generated": "AI_GENERATED", "H:manipulated": "MANIPULATED",
+              "H:authentic": "AUTHENTIC"}  # fmt: skip
+
+
+def _needs(texts: Iterable[str]) -> list[str]:
+    """The conditions of `missing:` texts (`missing: <status> needs <condition>`)."""
+    return [t.partition(" needs ")[2] for t in texts]
+
+
+def _cited_text(view: _View, target: str) -> str:
+    """The items citing `target`, grouped by direction, kind and counted origin (in that order,
+    so the text does not depend on how the items are numbered)."""
+    groups: dict[tuple[str, str, str], list[Evidence]] = {}
+    for e in view.evidence:
+        if e.target == target:
+            groups.setdefault((e.direction, e.kind, view.origin_of(e)), []).append(e)
+    if not groups:
+        return "no evidence cites it"
+    shown = "; ".join(f"{', '.join(_ids(items))} ({', '.join(key)})"
+                      for key, items in sorted(groups.items()))  # fmt: skip
+    return f"cited by {shown}"
+
+
+def _open_notes(
+    view: _View,
+    claims: Sequence[Claim],
+    statuses: Mapping[str, ClaimStatus],
+    checks: Mapping[str, _Check],
+    contradicted: Mapping[str, _Check],
+    supported: Mapping[str, _Check],
+) -> list[str]:
+    """`open:` notes for every verdict (8.3, ADR-0029, decided by the maintainer on 2026-11-23).
+
+    One per `time`, `place` or `event` claim whose status is `UNVERIFIED`: what `SUPPORTED`
+    and what `CONTRADICTED` need, and the items that cite the claim; then one per hypothesis
+    whose score is at or beyond T while its status does not hold: the condition it misses. A
+    note says what would decide a question the verdict left open; it decides nothing, and no
+    verdict, status, score or gate depends on it.
+    """
+    notes: list[str] = []
+    for claim in claims:
+        if claim.kind not in _AUTHENTIC_CLAIM_KINDS or statuses[claim.id] != "UNVERIFIED":
+            continue
+        for_it = "; ".join(supported[claim.id].missing) or "nothing more"
+        against = "; ".join(_needs(contradicted[claim.id].missing))
+        notes.append(
+            f"open: {claim.id} ({claim.kind}) is UNVERIFIED: SUPPORTED needs {for_it}; "
+            f"CONTRADICTED needs {against or 'nothing more'}; {_cited_text(view, claim.id)}"
+        )
+    for target, status in _STATUS_OF.items():
+        check = checks[target]
+        if check.holds or view.ratio(target) < _TEN:
+            continue
+        needs = "; ".join(_needs(check.missing))
+        notes.append(
+            f"open: {target} reaches the threshold ({_is_text(view, target)}) but {status} "
+            f"needs {needs}"
+        )
+    return notes
+
+
 def describe_run_error(error: TimelineError) -> str:
     """What a run error names: a latest output of the run, or a subject file no latest intake
     output measures (ADR-0028 Q3 (b) 1)."""
@@ -1396,6 +1465,8 @@ def derive_verdict(
                 earlier,
             )
         )
+    checks = {"H:ai_generated": ai, "H:manipulated": manipulated, "H:authentic": authentic}
+    notes.extend(_open_notes(view, claims, statuses, checks, contradicted, supported))
     return VerdictReport(
         verdict=verdict,
         confidence=confidence,

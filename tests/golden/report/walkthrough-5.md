@@ -30,6 +30,7 @@ Deciding gates:
 Notes of the verdict:
 
 - conflict: C2PA\_CAPTURE (E1) and META\_AI (E2) are shown by the cited evidence; the media cannot be both a signed capture and AI-generated, so no verdict is given
+- open: C1 (time) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0), or a supporting gate item carrying C2PA\_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 0.000 (ratio 1); no evidence cites it
 
 Secondary findings:
 
@@ -39,10 +40,12 @@ Secondary findings:
 
 - missing: every verdict needs the conflict resolved: C2PA\_CAPTURE and ORIGIN\_TRACED cannot hold together with C2PA\_AI, ORIGIN\_AI, META\_AI or WATERMARK\_AI, nor C2PA\_CAPTURE with LOCAL\_EDIT; check which cited file is wrong
   - What would settle it: Check which cited file is wrong: no verdict is given while a capture-side tag and an AI or edit tag both show.
-- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai\_generated carrying C2PA\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with another supporting gate item from an outside source (domain:, account: or service:) whose canonical origin no META\_AI, ORIGIN\_AI or WATERMARK\_AI item has (META\_AI on E2 has none from an outside origin other than subject)
-  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with a supporting gate item from another outside source.
+- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai\_generated carrying C2PA\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:) (META\_AI on E2; the supporting gate items have subject as their only origin)
+  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with supporting gate items from a second origin, at least one of them an outside source (a page, an account, a dataset).
 - missing: AI\_GENERATED needs score(H:ai\_generated) \>= 2.303 (likelihood ratio \>= 10); it is 1.609 (ratio 5)
   - What would settle it: Cite more evidence for this hypothesis from another origin or method, or accept that the evidence does not decide it.
+- open: C1 (time) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0), or a supporting gate item carrying C2PA\_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 0.000 (ratio 1); no evidence cites it
+  - What would settle it: An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.
 
 ## 5. Earliest copies
 

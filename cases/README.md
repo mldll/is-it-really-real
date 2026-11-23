@@ -68,7 +68,7 @@ those commands; it does not check that an agent would run the same commands agai
 |---|---|
 | `ooc-0001` | a picture shared as new was archived on another site nine years earlier: `OUT_OF_CONTEXT` through `EARLIER_COPY` (medium); variant `claim-after-capture`: a claimed time 12 hours after the capture is `UNVERIFIED` |
 | `e2e-0001` | dogfooding, mode `agent`: a picture shared as yesterday's flood in Lausanne; the person's saved Bing page (placed in the run, `--from-page`) leads to a copy on `example.org` archived in 2016: `OUT_OF_CONTEXT` through `EARLIER_COPY` (medium) |
-| `e2e-0002` | dogfooding, mode `noted`: the SDXL-watermarked fixture shared as last night's storm in Sète; the person's Google Lens links lead to the gallery page that states it was generated with Stable Diffusion XL (archived 2023) and a repost whose page carries its creator's statement: `AI_GENERATED` through `WATERMARK_AI` and `ORIGIN_AI` (high) |
+| `e2e-0002` | dogfooding, mode `noted`: the SDXL-watermarked fixture shared as last night's storm in Sète; the person's Google Lens links lead to the gallery page that states it was generated with Stable Diffusion XL (archived 2023) and a repost whose page carries its creator's statement: `AI_GENERATED` through `WATERMARK_AI` and `ORIGIN_AI` (high); four variants (M6-10, ADR-0029) show the two-origin rule: the watermark alone is `OUT_OF_CONTEXT` (the earlier copy), with the gallery's `ORIGIN_AI`, a quote of the gallery page, or both, `AI_GENERATED` |
 | `e2e-0003` | dogfooding, mode `strict`: the camera fixture shared as "Geneva this afternoon"; the person declines the upload: `UNVERIFIED`, the skip notice (`declined`), metadata that agrees but decides nothing, weather recorded |
 
 ## Rules

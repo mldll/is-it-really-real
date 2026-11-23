@@ -1,6 +1,6 @@
 # M6-10: Open notes in every verdict and two-origin AI corroboration
 
-- Status: ready
+- Status: in-progress
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 8.1 and 8.3: the PR waits for the
   maintainer)
 - Depends on: M6-04
@@ -100,6 +100,40 @@ Any other rule of 8.1 or 8.2; the report wording follow-ups of M6-04 (`docs/EVID
 named in `report.md`, "B-100", the evidence image numbering), which are separate backlog items.
 
 ## Decisions
+
+- **`agent` is no origin.** The maintainer's option B reads "two distinct canonical origins, at
+  least one outside"; an item of origin `agent` (the agent's own reading, real only on
+  `observed` and `inferred` items, which are no gate items) would otherwise be a second origin
+  on a synthetic board. It counts as none, as the replaced rule said ("never `agent`").
+- **`NEAR_LIMIT_HOLD` keeps its exclusion.** Every item of the canonical origin of an item
+  carrying it (any kind, target, direction) supplies no origin, as before: a withheld
+  `ORIGIN_AI` must not become the second origin through another item of its page.
+- **Which tests changed on purpose** (criterion 4), each now asserting the ADR-0029 rule, with
+  a docstring that says so: `test_board_verdict.py` (`ORIGIN_AI` with a subject item, with
+  `META_AI`, two `ORIGIN_AI` sites, two `META_AI` items of two origins; the note wording),
+  `test_board_detectors.py` (watermark with an outside `META_AI` origin),
+  `test_board_fetched_files.py` (a subject item as the second origin),
+  `test_board_invariants.py` (I15 states the new rule), and the attacks
+  `adversarial/test_board_m3_10_attacks.py` (a demoted `ORIGIN_AI` item, two AI-statement
+  pages, a subject or tag-carrying second origin, the corroborators of a third origin),
+  `adversarial/test_board_m4_07_attacks.py` (two watermark carriers, a weak carrier) and
+  `adversarial/test_board_m4_14_attacks.py` (a held `ORIGIN_AI`: now `AI_GENERATED` unheld,
+  no verdict held). No test of another rule changed; the golden reports and the walkthrough
+  outputs gained `open:` notes and the new `missing:` wording, with no verdict changed.
+- **The open note's items** are grouped by direction, kind and counted origin, not listed per
+  ID: invariant I4 compares notes with the items renumbered.
+- **The report** lists `open:` notes under "What is missing" with `report_text.OPEN_HINTS`; its
+  own open-claim row (`CLAIM_OPEN_NOTE`) stays for an open `source` or `other` claim under a
+  decided verdict, which gets no `open:` note. In mode `agent` the template's sections 1-4 are
+  not in the appendix (ADR-0027), so there the notes are in `report.json` and the agent is told
+  to cover them (`media-method.md`, "Writing the report"); modes `noted` and `strict` show them
+  in `report.md`.
+- **Cases.** The e2e-0002 variants were added by hand after recording (`record_case.py` writes
+  none); the `/result/missing` checkpoints of the e2e cases were re-derived from their replays
+  (the sessions' commands and evidence are unchanged), and every case's main verdict is the
+  same as before.
+- **The M6-04 reference sentence** on tagged items and the `ORIGIN_AI` page is replaced by the
+  two-origin rule; its key-phrase test entry is replaced by "M6-10 open notes and two-origin AI".
 
 ## Outcome
 

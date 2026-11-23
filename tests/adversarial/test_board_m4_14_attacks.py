@@ -467,10 +467,10 @@ def test_a_flagged_row_withholding_a_conflict_tag_always_shows_the_hold(
 # Decided by the maintainer on 2026-11-13 (was a strict [ARCH] xfail).
 def test_a_held_origin_ai_does_not_corroborate_meta_ai() -> None:
     """Invariant (`NEAR_LIMIT_HOLD` "decides no verdict and satisfies no gate"; M4-14 Goal: the
-    build decides no verdict). `test_origin_ai_and_meta_ai_do_not_corroborate_each_other`
-    (tests/test_board_verdict.py): ORIGIN_AI from `domain:a.com` and the subject's META_AI give
-    no verdict. When a flagged row withholds that ORIGIN_AI, the same `domain:a.com` item shows
-    `NEAR_LIMIT_HOLD` instead, is no longer an excluded origin, and corroborates META_AI."""
+    build decides no verdict). Since ADR-0029, ORIGIN_AI from `domain:a.com` and the subject's
+    META_AI are two origins: `AI_GENERATED`. When a flagged row withholds that ORIGIN_AI, the
+    same `domain:a.com` item shows `NEAR_LIMIT_HOLD` instead and supplies no origin: no
+    verdict."""
     from tests.test_board_verdict import ev, verdict
 
     def board(tag: GateTag) -> str:
@@ -481,8 +481,8 @@ def test_a_held_origin_ai_does_not_corroborate_meta_ai() -> None:
                tags=[C.META_AI]),
         ).verdict  # fmt: skip
 
-    require(board(C.ORIGIN_AI) == "UNVERIFIED", "unflagged: no corroboration")
-    assert board(C.NEAR_LIMIT_HOLD) == board(C.ORIGIN_AI)
+    require(board(C.ORIGIN_AI) == "AI_GENERATED", "unflagged: two origins (ADR-0029)")
+    assert board(C.NEAR_LIMIT_HOLD) == "UNVERIFIED"
 
 
 def test_no_hold_without_a_flagged_row(run: RunDir) -> None:

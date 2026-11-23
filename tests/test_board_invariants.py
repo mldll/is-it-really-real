@@ -1565,16 +1565,18 @@ def test_I11_tags_off_gate_items_satisfy_no_gate(scenario: Scenario) -> None:
     assert outcome(derive_verdict(board, only_gates)) == outcome(derive_verdict(board, tags))
 
 
-# --- I15: ORIGIN_AI, META_AI and WATERMARK_AI need an outside corroboration ----------------
+# --- I15: ORIGIN_AI, META_AI and WATERMARK_AI need two origins, one outside (ADR-0029) ------
 
 
 @EXAMPLES
 @given(scenarios())
-def test_I15_corroborated_tags_need_an_outside_corroboration(scenario: Scenario) -> None:
-    """I15 (ADR-0016 section 3, ADR-0015 section 6, ADR-0021 section 6): AI_GENERATED rests on
-    C2PA_AI on a supporting gate item for H:ai_generated, or on ORIGIN_AI, META_AI or
-    WATERMARK_AI corroborated by a supporting gate item whose counted origin is outside
-    (domain:, account:, service:) and differs from that of every item carrying one of them."""
+def test_I15_corroborated_tags_need_two_origins(scenario: Scenario) -> None:
+    """I15 (ADR-0029, replacing ADR-0016 section 3, ADR-0015 section 6, ADR-0021 section 6):
+    AI_GENERATED rests on C2PA_AI on a supporting gate item for H:ai_generated, or on
+    ORIGIN_AI, META_AI or WATERMARK_AI on one, with supporting gate items from at least two
+    distinct canonical origins, at least one outside (domain:, account:, service:); an item of
+    origin `agent`, and every item of an origin some item carrying NEAR_LIMIT_HOLD has, counts
+    as no origin."""
     board = scenario.board()
     tags = recomputed_tags(board, scenario.items)
     report = derive_verdict(board, tags)
@@ -1591,14 +1593,12 @@ def test_I15_corroborated_tags_need_an_outside_corroboration(scenario: Scenario)
     ]
     if any(C.C2PA_AI in tags[e.id] for e in gate):
         return
-    weak = [e for e in gate if tags[e.id] & CORROBORATED_TAGS]
-    # Every item carrying ORIGIN_AI, META_AI or WATERMARK_AI excludes its origin, gate item or
-    # not.
-    weak_origins = {canon[e.origin] for e in board.evidence if tags[e.id] & CORROBORATED_TAGS}
-    assert weak, report.deciding_gates
-    assert any(
-        canon[e.origin] not in weak_origins and canon[e.origin].startswith(OUTSIDE) for e in gate
-    ), report.deciding_gates
+    held = {canon[e.origin] for e in board.evidence if C.NEAR_LIMIT_HOLD in tags[e.id]}
+    counted = [e for e in gate if canon[e.origin] not in held and canon[e.origin] != "agent"]
+    origins = {canon[e.origin] for e in counted}
+    assert any(tags[e.id] & CORROBORATED_TAGS for e in counted), report.deciding_gates
+    assert len(origins) >= 2, report.deciding_gates
+    assert any(o.startswith(OUTSIDE) for o in origins), report.deciding_gates
 
 
 # --- I12: a predicate error on any item gives UNVERIFIED -----------------------------------------
