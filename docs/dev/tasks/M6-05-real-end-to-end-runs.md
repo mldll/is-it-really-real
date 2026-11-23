@@ -1,6 +1,6 @@
 # M6-05: [MAINTAINER] Real end-to-end runs on fresh items; collect failures
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M6-04
 - Read first: `docs/dev/validation/README.md` (runbook template, "Release checks");
@@ -93,4 +93,19 @@ Conventional choices made while writing the runbook (not asked):
 
 ## Outcome
 
+Runbook written: `docs/dev/validation/M6-05-real-end-to-end-runs.md`. It sets up two work folders
+outside the repository (`nokeys`, `keys`) with the published skill folder, one Claude Code session
+per run, and its command log. It covers: the prompt and the one question's answers; per-run data
+commands for B-019, B-087, B-143, B-146, B-147, B-181 and B-210 to B-216; the ideas I-001 and
+I-017 to I-019; a Linux replay on copies of the keyless runs; empty results tables; M6's release
+checks; and the re-filing of the deferred items (criterion 4). No workflow or live service was
+run. The task stays `awaiting-maintainer` until the maintainer's results are recorded.
+
 ## Follow-ups
+
+- Found while verifying this task: `evidence.py --out REPORT/e.json` was accepted on Windows
+  (`test_a_refused_out_is_exit_4_and_writes_nothing` failed on `main` since M6-03; CI runs only
+  the static tier). Fixed in PR #141 (`fix/evidence-out-spelling-windows`); `report.py`'s same
+  platform difference is B-227.
+- B-226 (`by: M6-05`) is a code item that this runbook task does not cover; it needs a task
+  (or a new target) before M6-99.
