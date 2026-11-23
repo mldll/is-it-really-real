@@ -416,7 +416,7 @@ def summary_lines(result: DoctorResult) -> list[str]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    return argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="doctor.py",
         description=(
             "Check whether this machine can run the is-it-really-real skill: Python, uv, "
@@ -432,10 +432,6 @@ def build_parser() -> argparse.ArgumentParser:
             "status, not that requests to its API will succeed."
         ),
     )
-
-
-def main(argv: list[str] | None = None, *, env: Environment | None = None) -> int:
-    parser = build_parser()
     parser.add_argument(
         "--network", action="store_true", help="also probe the external services (GET only)"
     )
@@ -445,7 +441,11 @@ def main(argv: list[str] | None = None, *, env: Environment | None = None) -> in
     parser.add_argument(
         "--offline", action="store_true", help="never use the network (same as IRR_OFFLINE=1)"
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None, *, env: Environment | None = None) -> int:
+    args = build_parser().parse_args(argv)
     env = env or Environment()
     offline = bool(args.offline) or env.environ.get("IRR_OFFLINE") == "1"
     result, log = _run_checks(env, network=args.network, offline=offline)

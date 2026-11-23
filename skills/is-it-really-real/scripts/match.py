@@ -747,6 +747,23 @@ def run_match(
 # --- CLI -------------------------------------------------------------------------------------
 
 
+COPY_CLASSES: tuple[MatchClass, ...] = CLASS_ORDER[: CLASS_ORDER.index("different")]
+
+
+def copies_line(result: MatchResult) -> str:
+    """The summary's copy count (B-116): rows of a class above `different`, per class, and how
+    many of them lie near a limit. ADR-0019 section 9's "found a copy" test, which decides
+    whether the next search provider runs, reads this line. A copy here is a pixel class, not
+    a gate tag: a row near a limit gives no tag, and no class says which copy is older."""
+    counts = {cls: sum(1 for c in result.candidates if c.cls == cls) for cls in COPY_CLASSES}
+    total = sum(counts.values())
+    if total == 0:
+        return "copies: no copy found (no row above different)"
+    shown = ", ".join(f"{cls} {n}" for cls, n in counts.items() if n)
+    near = sum(1 for c in result.candidates if c.cls in COPY_CLASSES and c.near_threshold)
+    return f"copies: {total} ({shown}" + (f"; {near} near a limit)" if near else ")")
+
+
 def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
     result = doc.result
     counts: dict[str, int] = {}
@@ -754,6 +771,7 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
         counts[c.cls] = counts.get(c.cls, 0) + 1
     shown = ", ".join(f"{cls} {counts[cls]}" for cls in CLASS_ORDER if cls in counts) or "none"
     lines = [f"subject: {result.subject.path}", f"candidates: {len(result.candidates)} ({shown})"]
+    lines.append(copies_line(result))
     for c in result.candidates[:10]:
         where = c.page_url or c.image_url
         extra = f" mask {c.local_difference.mask.path}" if c.local_difference else ""

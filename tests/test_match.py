@@ -688,6 +688,19 @@ def test_rows_near_a_limit_are_marked_and_summarised(
         "https://cdn.example.org/other.jpg"
     ) in out
     assert "near a limit: 1 row(s)" in out
+    # B-116: the copy count per class, the rows near a limit among them.
+    assert "copies: 2 (recompressed 2; 1 near a limit)" in out
+
+
+def test_the_summary_says_no_copy_found(tmp_path: Path, media: MediaFixtures, capsys: Any) -> None:
+    """B-116: ADR-0019 section 9's "found a copy" test is read from the summary: with only
+    `different` rows the summary says "no copy found"."""
+    run = make_run(tmp_path, media.camera, capsys)
+    items = [image_item(run, media.different, name="other.jpg")]
+    code, out, err = cli(match.main, ["--run", str(run.path), "--fetch", fetch_output(run, items)],
+                         capsys)  # fmt: skip
+    assert code == 0, err
+    assert "copies: no copy found (no row above different)" in out
 
 
 def test_records_written_before_m4_12_validate() -> None:

@@ -1,0 +1,399 @@
+"""`SKILL.md` and `references/` (M6-01): frontmatter, links, tables of contents, every command
+parses with its script's own parser, the checklist order, the one question, the skip notice,
+the settings table and the placed backlog content (acceptance criteria 1-5, 8, 9)."""
+
+import argparse
+import contextlib
+import importlib
+import io
+import re
+import shlex
+from pathlib import Path
+
+import pytest
+from irr_common import report_text, settings
+from markdown_it import MarkdownIt
+
+from tests.conftest import REPO_ROOT, SCRIPTS_DIR, SKILL_DIR
+
+SKILL_MD = SKILL_DIR / "SKILL.md"
+REFERENCES = SKILL_DIR / "references"
+REFERENCE_FILES = sorted(p for p in REFERENCES.glob("*.md") if p.name != "README.md")
+DOCS = [SKILL_MD, *REFERENCE_FILES]
+ADR_0019 = REPO_ROOT / "docs" / "decisions" / "0019-reverse-search-browser-mode.md"
+COMMAND_PREFIX = "uv run ${CLAUDE_SKILL_DIR}/scripts/"
+FRONTMATTER_KEYS = ("name", "description", "license", "compatibility")
+# ADR-0027 section 1: the scripts in the checklist's order (keyframes.py runs inside intake.py,
+# doctor.py in "Before you start").
+CHECKLIST_ORDER = (
+    "board", "intake", "revsearch", "browsersearch", "fetch", "match", "factcheck",
+    "firstseen", "forensics", "aigen", "crop", "context", "evidence", "report",
+)  # fmt: skip
+NOT_IN_CHECKLIST = {"keyframes", "doctor"}
+# Values for the placeholders the docs use; an unknown placeholder fails the test.
+PLACEHOLDERS = {
+    "run": "irr-runs/20260101T000000Z-1a2b3c4d",
+    "file": "photo.jpg",
+    "claimed context": "Flood in Valencia on 29 October 2024",
+    "mode": "strict",
+    "sha8": "1a2b3c4d",
+    "engine": "bing",
+    "results.txt": "results.txt",
+    "query": "Valencia flood cars",
+    "name": "photo.jpg",
+    "x": "10",
+    "y": "20",
+    "w": "300",
+    "h": "200",
+    "crop": "1a2b3c4d-10-20-300-200",
+    "draft.md": "draft.md",
+    "note.txt": "note.txt",
+    "reason": "declined",
+    "url": "https://example.org/a.jpg",
+    "manifest.json": "detector.json",
+}
+PLACEHOLDER_RE = re.compile(r"<([^<>]+)>")
+LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _flat(text: str) -> str:
+    """Whitespace runs as one space and `>` quote marks dropped, so wrapped lines compare."""
+    text = re.sub(r"^\s*>\s?", "", text, flags=re.MULTILINE)
+    return " ".join(text.split())
+
+
+def _frontmatter(text: str) -> tuple[dict[str, str], str]:
+    assert text.startswith("---\n"), "SKILL.md starts with YAML frontmatter"
+    head, body = text[4:].split("\n---\n", 1)
+    fields: dict[str, str] = {}
+    for line in head.splitlines():
+        key, sep, value = line.partition(": ")
+        assert sep, f"frontmatter line is not 'key: value': {line!r}"
+        fields[key] = value
+    return fields, body
+
+
+def _section(text: str, heading: str) -> str:
+    """The text of a `##` section, up to the next `##` heading."""
+    match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    assert match is not None, f"section {heading!r}"
+    return match.group(1)
+
+
+def _slug(heading: str) -> str:
+    """GitHub's heading anchor: lower case, punctuation except hyphens dropped, spaces to -."""
+    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+
+
+def _commands(path: Path) -> list[str]:
+    """Every `uv run ${CLAUDE_SKILL_DIR}/scripts/...` line of the file's bash blocks."""
+    lines: list[str] = []
+    for token in MarkdownIt().parse(_text(path)):
+        if token.type != "fence" or token.info.strip() != "bash":
+            continue
+        joined = token.content.replace("\\\n", " ")
+        lines += [ln.strip() for ln in joined.splitlines() if ln.strip().startswith("uv run")]
+    return lines
+
+
+ALL_COMMANDS = [(path, line) for path in DOCS for line in _commands(path)]
+
+
+# --- 1. Frontmatter and size ------------------------------------------------------------------
+
+
+def test_frontmatter_is_valid_and_within_the_limits() -> None:
+    fields, body = _frontmatter(_text(SKILL_MD))
+    assert tuple(fields) == FRONTMATTER_KEYS
+    for key, value in fields.items():
+        # A plain YAML scalar: no ": " or " #" inside, no indicator character first.
+        assert value, key
+        assert ": " not in value, key
+        assert " #" not in value, key
+        assert value[0] not in "[]{}>|*&!%@`'\",?:-#", key
+    assert re.fullmatch(r"[a-z0-9-]{1,64}", fields["name"])
+    assert fields["name"] == "is-it-really-real"
+    description = fields["description"]
+    assert 1 <= len(description) <= 1024
+    assert "under development" not in description.lower()
+    for phrase in ("photo", "video", '"is this real?"', '"is this AI?"',
+                   '"is this really from <event>?"', '"where did this first appear?"'):  # fmt: skip
+        assert phrase in description
+    assert not re.search(r"\b(I|you|your|we)\b", description), "third person"
+    assert fields["license"] == "MIT"
+    assert "network for search, fetch and archive steps" in fields["compatibility"]
+    assert len(body.splitlines()) < 300
+    assert "TODO" not in body
+
+
+@pytest.mark.parametrize("path", REFERENCE_FILES, ids=lambda p: p.name)
+def test_no_reference_has_a_todo(path: Path) -> None:
+    assert "TODO" not in _text(path)
+
+
+# --- 2. Links and tables of contents --------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", [*DOCS, REFERENCES / "README.md"], ids=lambda p: p.name)
+def test_every_relative_link_resolves_inside_the_skill_folder(path: Path) -> None:
+    for target in LINK_RE.findall(_text(path)):
+        if target.startswith(("http://", "https://", "#")):
+            continue
+        resolved = (path.parent / target.split("#", 1)[0]).resolve()
+        assert resolved.is_relative_to(SKILL_DIR.resolve()), (path.name, target)
+        assert resolved.exists(), (path.name, target)
+
+
+def test_every_reference_is_linked_from_skill_md() -> None:
+    linked = {
+        (SKILL_DIR / t.split("#", 1)[0]).resolve()
+        for t in LINK_RE.findall(_text(SKILL_MD))
+        if not t.startswith(("http://", "https://", "#"))
+    }
+    assert len(REFERENCE_FILES) >= 6
+    for path in REFERENCE_FILES:
+        assert path.resolve() in linked, path.name
+
+
+@pytest.mark.parametrize("path", [*REFERENCE_FILES, REFERENCES / "README.md"], ids=lambda p: p.name)
+def test_no_reference_links_another_reference(path: Path) -> None:
+    for target in LINK_RE.findall(_text(path)):
+        if target.startswith(("http://", "https://", "#")):
+            continue
+        resolved = (path.parent / target.split("#", 1)[0]).resolve()
+        assert resolved.parent != REFERENCES.resolve(), (path.name, target)
+
+
+@pytest.mark.parametrize("path", REFERENCE_FILES, ids=lambda p: p.name)
+def test_a_long_reference_starts_with_its_table_of_contents(path: Path) -> None:
+    text = _text(path)
+    headings = re.findall(r"^## (.+)$", text, re.M)
+    if len(text.splitlines()) <= 100:
+        return
+    assert headings[0] == "Contents", path.name
+    entries = re.findall(r"^- \[(.+)\]\(#([^)]+)\)$", _section(text, "Contents"), re.M)
+    assert [title for title, _ in entries] == headings[1:], path.name
+    assert [anchor for _, anchor in entries] == [_slug(h) for h in headings[1:]], path.name
+
+
+def test_detector_plugins_gained_a_table_of_contents() -> None:
+    assert re.findall(r"^## (.+)$", _text(REFERENCES / "detector-plugins.md"), re.M)[0] == (
+        "Contents"
+    )
+
+
+# --- 3. Every command parses with its script's parser ---------------------------------------
+
+
+def _parse(line: str) -> None:
+    def value(match: re.Match[str]) -> str:
+        name = match.group(1)
+        assert name in PLACEHOLDERS, f"unknown placeholder <{name}> in: {line}"
+        return PLACEHOLDERS[name]
+
+    words = shlex.split(line)
+    assert words[:2] == ["uv", "run"], line
+    script = words[2]
+    assert script.startswith("${CLAUDE_SKILL_DIR}/scripts/"), line
+    assert script.endswith(".py"), line
+    name = script.removeprefix("${CLAUDE_SKILL_DIR}/scripts/").removesuffix(".py")
+    assert (SCRIPTS_DIR / f"{name}.py").is_file(), f"no script {name}.py: {line}"
+    args = [PLACEHOLDER_RE.sub(value, w) for w in words[3:]]
+    parser: argparse.ArgumentParser = importlib.import_module(name).build_parser()
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            parser.parse_args(args)
+    except SystemExit as exc:
+        pytest.fail(f"{line}\n-> {args}\n{err.getvalue()} (exit {exc.code})")
+
+
+def test_the_docs_hold_commands_of_every_kind() -> None:
+    scripts = {re.sub(r"^uv run \$\{CLAUDE_SKILL_DIR\}/scripts/(\w+)\.py.*", r"\1", line)
+               for _, line in ALL_COMMANDS}  # fmt: skip
+    assert scripts >= set(CHECKLIST_ORDER) | {"doctor"}
+    for path, line in ALL_COMMANDS:
+        assert line.startswith(COMMAND_PREFIX), (path.name, line)
+
+
+@pytest.mark.parametrize(
+    ("path", "line"), ALL_COMMANDS, ids=[f"{p.name}:{i}" for i, (p, _) in enumerate(ALL_COMMANDS)]
+)
+def test_every_command_parses_with_its_scripts_parser(path: Path, line: str) -> None:
+    _parse(line)
+
+
+def test_a_wrong_command_is_caught() -> None:
+    with pytest.raises(pytest.fail.Exception):
+        _parse("uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run> --no-such-option")
+    with pytest.raises(AssertionError, match="unknown placeholder"):
+        _parse("uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <somewhere>")
+    with pytest.raises(AssertionError, match="no script"):
+        _parse("uv run ${CLAUDE_SKILL_DIR}/scripts/nothing.py --run <run>")
+
+
+# --- 4. The checklist and the one question --------------------------------------------------
+
+
+def test_the_procedure_names_every_script_in_the_checklist_order() -> None:
+    procedure = _section(_text(SKILL_MD), "Procedure")
+    inventory = {p.stem for p in SCRIPTS_DIR.glob("*.py")}
+    assert inventory - NOT_IN_CHECKLIST == set(CHECKLIST_ORDER)
+    first = {}
+    for name in CHECKLIST_ORDER:
+        found = re.search(rf"(?<![\w-]){name}\.py\b", procedure)
+        assert found is not None, f"{name}.py is not in the procedure"
+        first[name] = found.start()
+    assert sorted(CHECKLIST_ORDER, key=first.__getitem__) == list(CHECKLIST_ORDER)
+    before = _section(_text(SKILL_MD), "Before you start")
+    assert "doctor.py" in before
+
+
+def test_the_one_question_names_the_copy_the_apis_bing_the_google_check_and_the_browser() -> None:
+    before = _section(_text(SKILL_MD), "Before you start")
+    question = _flat("\n".join(ln for ln in before.splitlines() if ln.startswith(">")))
+    for phrase in ("search/upload/<sha8>.jpg", "APIs", "Bing", "Google Lens", "Google check",
+                   "own browser", "2 minutes", "several tries"):  # fmt: skip
+        assert phrase in question, phrase
+    assert "once per subject" in _flat(before)
+
+
+# --- 5. The skip notice ---------------------------------------------------------------------
+
+
+def test_the_skip_notice_has_one_wording() -> None:
+    reason = report_text.SKIP_REASONS["declined"]
+    notice = report_text.skip_notice("declined").replace(f"({reason})", "(<reason>)")
+    assert notice in _flat(_text(SKILL_MD))
+    assert notice in _flat(_text(REFERENCES / "search-strategy.md"))
+    assert notice in _flat(_text(ADR_0019))
+
+
+def test_the_browser_only_sentence_is_the_reports() -> None:
+    assert report_text.BROWSER_ONLY in _flat(_text(REFERENCES / "search-strategy.md"))
+
+
+# --- 8. Settings ----------------------------------------------------------------------------
+
+
+def test_the_settings_section_copies_the_settings_table() -> None:
+    section = _section(_text(SKILL_MD), "Settings")
+    lines = section.splitlines()
+    assert "| Setting | Values | Default | Variable | What it does |" in lines
+    for row in settings.documentation_rows():
+        assert row in lines, row
+    assert len([ln for ln in lines if ln.startswith("| `")]) == len(settings.SETTINGS)
+    flat = _flat(section)
+    for source in ("board.py init --report <mode>", "/is-it-really-real <mode>",
+                   "environment variable", settings.PROJECT_FILE,
+                   "~/.config/is-it-really-real/config.toml", "$XDG_CONFIG_HOME",
+                   "%APPDATA%", "the default"):  # fmt: skip
+        assert source in flat, source
+    assert "Never change a setting the person did not ask for" in flat
+
+
+# --- 9. Placed backlog content --------------------------------------------------------------
+
+PLACED: dict[str, list[tuple[str, str]]] = {
+    "B-017, B-041, B-048": [
+        ("SKILL.md", "never `other`"),
+        ("SKILL.md", "cannot be `AUTHENTIC`"),
+        ("SKILL.md", "neither a gate nor an independent origin"),
+        ("SKILL.md", "`WIDE_CLAIM`"),
+        ("evidence-for-agents.md", "never `other`"),
+        ("evidence-for-agents.md", "`AUTHENTIC` is impossible"),
+        ("evidence-for-agents.md", "neither a gate, nor an independent origin"),
+        ("evidence-for-agents.md", "`WIDE_CLAIM`"),
+        ("evidence-for-agents.md", "As precise as the context says"),
+    ],
+    "B-069": [
+        ("SKILL.md", "intake 2-3 s per photo, 5-6 s for a 30 s 1080p video"),
+        ("SKILL.md", "15-23 s with Bing, 53-115 s with Google Lens"),
+        ("SKILL.md", "fetch 2-5 minutes for two engines"),
+        ("SKILL.md", "match 10-65 s; firstseen 5-50 s"),
+        ("SKILL.md", "up to 1.5 minutes for `copy_move` on a 16-keyframe video"),
+    ],
+    "B-103": [
+        ("SKILL.md", "each only while no copy has been found"),
+        ("SKILL.md", "Once, after the last `match.py`"),
+        ("search-strategy.md", "A copy has been found when"),
+        ("search-strategy.md", "`firstseen.py` runs **once**, after the last `match.py`"),
+    ],
+    "B-114": [
+        ("search-strategy.md", "The first 1,000 searches a month are free"),
+        ("search-strategy.md", "a billing account is needed"),
+        ("search-strategy.md", "`IRR_GOOGLE_VISION_API_KEY`"),
+        ("search-strategy.md", "`IRR_TINEYE_API_KEY`"),
+        ("search-strategy.md", "`IRR_FACTCHECK_API_KEY`"),
+        ("search-strategy.md", "`api keys` line"),
+    ],
+    "B-115": [
+        ("search-strategy.md", "the agent does not read the saved result page"),
+        ("search-strategy.md", "only at the top of the screenshot"),
+        ("search-strategy.md", "without its footer"),
+    ],
+    "B-147": [
+        ("SKILL.md", "must be solved within 2 minutes"),
+        ("search-strategy.md", "took 40-100 s and up to 5 tries"),
+        ("search-strategy.md", "correct answers were rejected at first"),
+        ("search-strategy.md", "`VERIFY_WAIT_S`, 120 s"),
+    ],
+    "B-148": [
+        ("search-strategy.md", "found the copy the fact-check named in 1 of 5 cases"),
+        ("search-strategy.md", "Ask for the agent's own browser tool"),
+    ],
+    "B-180": [
+        ("reading-results.md", "`unmatched_reason`"),
+        ("reading-results.md", "A row decided near a limit decides nothing"),
+        ("reading-results.md", "`NEAR_LIMIT_HOLD`"),
+        ("evidence-for-agents.md", "Never name family `watermark` on an `observed` item"),
+        ("evidence-for-agents.md", "stock-agency watermark"),
+    ],
+    "B-181": [
+        ("media-method.md", "at most 400 candidate pictures (`MAX_MATCH_CANDIDATES`"),
+        ("media-method.md", "every timeline made from one stays partial (`PARTIAL_TIMELINE`)"),
+        ("media-method.md", "exits 2 as soon as one recorded fetch output changed"),
+    ],
+    "B-197": [
+        ("search-strategy.md", "AFP and Africa Check answered 403"),
+        ("search-strategy.md", "Use 3-5 words"),
+        ("search-strategy.md", "Bing may ignore `site:` in a browser"),
+        ("search-strategy.md", "The API and the Fact Check Explorer can list different reviews"),
+    ],
+    "B-204": [
+        (
+            "SKILL.md",
+            "free for non-commercial use only (fewer than 10,000 calls a day, 5,000 an "
+            "hour, 600 a minute; a site with ads or subscriptions is commercial)",
+        ),
+        ("SKILL.md", '"Weather data by Open-Meteo.com"'),
+        ("reading-results.md", "fewer than 10,000 calls a day, 5,000 an hour, 600 a minute"),
+        ("reading-results.md", '"Weather data by Open-Meteo.com" (CC BY 4.0'),
+    ],
+    "I-017": [
+        ("media-method.md", "look at the thumbnail or **every keyframe** intake made"),
+        ("media-method.md", "there is no `--keyframe` option"),
+    ],
+    "ADR-0027 sections 3, 6": [
+        ("SKILL.md", "State the board's verdict and no other"),
+        ("media-method.md", "{{quote:E<n>}}"),
+        ("media-method.md", "negations included"),
+        ("media-method.md", "at most 800 characters"),
+        ("media-method.md", "What was checked"),
+        ("media-method.md", "What the board decided and why"),
+        ("media-method.md", "What is missing"),
+        ("media-method.md", "The earliest copy"),
+        ("media-method.md", "Limits"),
+    ],
+}
+
+
+@pytest.mark.parametrize("item", sorted(PLACED))
+def test_each_placed_backlog_item_is_where_it_is_named(item: str) -> None:
+    for name, phrase in PLACED[item]:
+        path = SKILL_MD if name == "SKILL.md" else REFERENCES / name
+        assert _flat(phrase) in _flat(_text(path)), (item, name, phrase)

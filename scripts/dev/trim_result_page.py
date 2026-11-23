@@ -38,6 +38,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/is-it-really-real/scripts"))
 
 from irr_common.engines import bing_web, lens_web
+from irr_common.result_page import DROP_IDS
+from irr_common.result_page import DROP_TAGS as FOOTER_TAGS
 
 MAX_BYTES = 200 * 1024
 DROP_WITH_CONTENT = frozenset({"script", "style", "svg", "noscript", "template", "head"})
@@ -46,8 +48,8 @@ VOID = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "l
                   "source", "track", "wbr"})  # fmt: skip
 KEEP_ATTRS = frozenset({"id", "class", "role", "m", "data-im", "data-sv-cpt", "aria-current",
                         "action", "method", "name", "lang"})  # fmt: skip
-DROP_IDS = frozenset({"sfooter", "footcnt", "fbar", "fbarcnt", "id_h", "b_footer"})
-DROP_CONTAINERS = frozenset({"footer"})
+# The same containers browsersearch.py drops when it saves a page (irr_common/result_page.py).
+DROP_CONTAINERS = FOOTER_TAGS
 ADAPTERS = {"bing": bing_web, "google-lens": lens_web}
 RESULTS_BLOCK_ID = "irr-lens-results"
 
