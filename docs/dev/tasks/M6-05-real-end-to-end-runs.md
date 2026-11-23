@@ -61,6 +61,36 @@ benchmark (M7-01).
 
 ## Decisions
 
+Conventional choices made while writing the runbook (not asked):
+
+- **The agent sees only the skill.** The skill is not loaded with `dogfood.py install` in the
+  repository. The runbook instead copies the published skill folder (`git archive` of
+  `skills/is-it-really-real`) into two work folders outside the repository. A session in the
+  repository would load `CLAUDE.md` and could read the docs and tests, so it would not be "an
+  agent that has only the skill folder". The maintainer's user-level settings and skills still
+  load; using another skill is recorded as a departure.
+- **Two work folders, `nokeys` and `keys`, each with its own HTTP cache.** The keyed run of an
+  item is then live, so its times count. The keyless cache stays the fixture set of the Linux
+  replay.
+- **One session and one `IRR_COMMAND_LOG` file per run.** The log gives the call order and exit
+  codes, which are needed to find departures and refused calls. It holds no times; step times
+  come from the outputs' `created_at`, which include the agent's own reading and thinking, so
+  they are indicative only.
+- **Neutral item IDs R1 to R8 and file names `items/<ID>.<ext>`.** The agent learns nothing from a
+  file name. R1-R3 are out of context, R4-R5 AI-generated, R6 edited, R7 the video, R8 genuine.
+- **Linux replay on a copy of each keyless run.** An agent session cannot be replayed, so the
+  container does three things offline against the Windows cache:
+  - it derives the verdict again from the copied board;
+  - it recomputes `match.py`, `firstseen.py`, `forensics.py --no-reuse`, `aigen.py` and intake
+    into new paths of the copy;
+  - it compares them with `diff`.
+
+  The video's intake runs with `--no-keyframes`, and `keyframes.py` writes to its own folder, so
+  the keyframes that the evidence cites stay as they are.
+- **No helper script.** The spec allows only the runbook. Per-run data comes from
+  `board.py show`, the command log, and short PowerShell lines over the run's JSON. These lines
+  were checked in Windows PowerShell 5.1 on a replayed `e2e-0001` run.
+
 ## Outcome
 
 ## Follow-ups
