@@ -745,7 +745,9 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
      not enough: all intake and watermark evidence has origin `subject`, so a second reading of
      the file (a `read` item quoting `intake.json`, another family, the watermark of the same
      picture) is one origin, and so are two readings of one site (the page an `ORIGIN_AI`
-     statement was read from and a quote of it). An item of origin `agent` counts as no origin,
+     statement was read from and a quote of it, when the timeline row has the page's origin;
+     stated gap, ADR-0029 "Consequences": a row without `page_origin_basis` has the picture
+     host's origin while its statement is the page's). An item of origin `agent` counts as no origin,
      and so does every item of the canonical origin of an item carrying `NEAR_LIMIT_HOLD` (of
      any kind, target or direction). Adding a supporting gate item never removes `AI_GENERATED`,
      except an item carrying `NEAR_LIMIT_HOLD`, which removes its origin (a withheld

@@ -86,3 +86,11 @@ which removes its origin. On the table above, after: `OUT_OF_CONTEXT` for the wa
   agent can still be rewarded for leaving out a held row (M6-10 review). Reading the uncited
   `NEAR_LIMIT_HOLD` of the run's latest timelines too, as the conflict check already does
   (8.1 step 1), would close it; that is a rule change.
+- Stated gap, open for the maintainer (M6-10 audit, the remaining gap of ADR-0023 section 2.1):
+  `firstseen.py` reads a fetched page's AI statements whatever the row's `page_origin_basis`,
+  while a row without a basis has the origin of the picture's host. A page that states "made
+  with AI" but does not list the picture, served from another host, then gives `ORIGIN_AI` of
+  the host's origin, and a quote of the page is a second origin: one site counts twice. The
+  replaced rule left the same gap. Options: give such a row the page's origin when its
+  statement comes from the page, or read no page AI statement without a basis (strict xfail
+  `test_origin_ai_read_from_a_page_without_origin_basis_and_a_quote_of_it_are_one_site`).

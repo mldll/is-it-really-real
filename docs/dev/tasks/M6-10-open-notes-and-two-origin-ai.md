@@ -1,6 +1,6 @@
 # M6-10: Open notes in every verdict and two-origin AI corroboration
 
-- Status: in-progress
+- Status: done
 - Tags: none (changes `docs/EVIDENCE-RULES.md` sections 8.1 and 8.3: the PR waits for the
   maintainer)
 - Depends on: M6-04
@@ -150,4 +150,26 @@ named in `report.md`, "B-100", the evidence image numbering), which are separate
 
 ## Outcome
 
+Implemented as decided: `board_rules._ai_generated` (two distinct canonical origins, one
+outside; `agent` and held origins none) and `_open_notes` (every verdict), the `open` note kind
+with its hints in `report_model`, `report_build`, `report_text` and `report_render` (section 4
+only), EVIDENCE-RULES 8.1 step 2, 8.3 "Open notes" and I15, ADR-0029 (accepted) with amendment
+lines in ADR-0013, 0015, 0016 and 0021, the references, four e2e-0002 variants, and the
+regenerated golden reports and walkthrough outputs. Tests: `tests/test_board_open_notes.py`
+(criteria 1-3), `tests/test_cases.py` (1, 3, 5), the changed tests listed under "Decisions" (4),
+`tests/adversarial/test_board_m6_10_attacks.py` (6). Deviations: in mode `agent` the open notes
+are in `report.json` only (criterion 5 says every mode; the draft covers section 4, ADR-0027);
+the "monotone" sentence carries the `NEAR_LIMIT_HOLD` exception; two gaps go to the maintainer
+("Follow-ups").
+
 ## Follow-ups
+
+- [ARCH] (maintainer) A held row counts only when cited: citing a flagged timeline row removes
+  its origin, leaving it out keeps it (review); option: read the uncited `NEAR_LIMIT_HOLD` of
+  the run's latest timelines too, as the conflict check does (ADR-0029 "Consequences").
+- [ARCH] (maintainer) One site counted twice through a row without `page_origin_basis` (audit,
+  ADR-0023 section 2.1's remaining gap, open under the replaced rule too); strict xfail
+  `test_origin_ai_read_from_a_page_without_origin_basis_and_a_quote_of_it_are_one_site`.
+- (any) Allowed by the rules as written, noted by the audit: a supporting gate item that says
+  nothing about AI (a match row) can be the second origin; a strength-1.0001 quote can; a gate
+  item citing a partial timeline counts as an origin though its tag does not.

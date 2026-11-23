@@ -352,8 +352,9 @@ OPEN_HINTS: tuple[tuple[str, str], ...] = (
     ),
     (
         r"^open: H:ai_generated reaches the threshold ",
-        "The AI signals point one way but come from one origin: a supporting gate item from a "
-        "second origin, at least one of them an outside source, would decide it.",
+        "The note names what AI_GENERATED lacks: an AI tag (C2PA_AI, or META_AI, ORIGIN_AI or "
+        "WATERMARK_AI) on a supporting gate item, or supporting gate items from a second origin, "
+        "at least one of them an outside source.",
     ),
     (
         r"^open: H:manipulated reaches the threshold ",

@@ -179,18 +179,17 @@ def test_open_notes_change_no_verdict_status_or_gate(monkeypatch: pytest.MonkeyP
     """With the open notes switched off, every other field of the verdict is the same."""
     import irr_common.board_rules as rules
 
-    boards = [
-        dict(items=[ev(1, "C1", strength=2.0, origin="subject", family="metadata")],
-             claims=("time", "place")),
-        dict(items=[watermark(1), ev(2, AI, strength=10.0, origin="subject", family="metadata",
-                                     tags=[C.META_AI]),
-                    ev(3, "C1", "contradicts", strength=20.0, origin="domain:a.org",
-                       family="firstseen", tags=[C.EARLIER_COPY])], claims=("time", "event")),
-        dict(items=[watermark(1), origin_ai(2)], claims=("event",)),
+    boards: list[tuple[list[Item], tuple[str, ...]]] = [
+        ([ev(1, "C1", strength=2.0, origin="subject", family="metadata")], ("time", "place")),
+        ([watermark(1), ev(2, AI, strength=10.0, origin="subject", family="metadata",
+                           tags=[C.META_AI]),
+          ev(3, "C1", "contradicts", strength=20.0, origin="domain:a.org", family="firstseen",
+             tags=[C.EARLIER_COPY])], ("time", "event")),
+        ([watermark(1), origin_ai(2)], ("event",)),
     ]  # fmt: skip
-    with_notes = [verdict(*b["items"], claims=b["claims"]) for b in boards]  # type: ignore[arg-type]
+    with_notes = [verdict(*items, claims=claims) for items, claims in boards]
     monkeypatch.setattr(rules, "_open_notes", lambda *args, **kwargs: [])
-    without = [verdict(*b["items"], claims=b["claims"]) for b in boards]  # type: ignore[arg-type]
+    without = [verdict(*items, claims=claims) for items, claims in boards]
     for a, b in zip(with_notes, without, strict=True):
         assert opened(a)
         assert not opened(b)
