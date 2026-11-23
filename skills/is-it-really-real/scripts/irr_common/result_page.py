@@ -15,7 +15,8 @@ trim_result_page.py` drops the same containers when it trims a page into a test 
 
 What it does not do: it does not remove everything a page may say about the person (text in
 scripts, a name in an account menu the engine shows), and an element that is never closed is
-kept (cutting to the end of the page could cut the results). The saved page stays an untrusted
+kept, and so are the token attributes after it (cutting to the end of the page could cut the
+results). The saved page stays an untrusted
 local file that the agent does not read (`references/search-strategy.md`).
 
 Standard library only.
@@ -104,18 +105,26 @@ _TAG_NAME = re.compile(r"<[^\s/>]+")
 
 
 def _without_tokens(text: str) -> str:
-    """The raw start tag with each token attribute cut out; every other byte is kept."""
+    """The raw start tag with each token attribute cut out; every other byte is kept. A cut
+    attribute directly followed by `/` or `>` leaves one space, so an unquoted value before it
+    keeps its end (`src=x.png data-ig="1"/>` becomes `src=x.png />`, not `src=x.png/>`)."""
     name = _TAG_NAME.match(text)
     if name is None:
         return text
     out = [text[: name.end()]]
     pos = name.end()
+    unquoted = False  # the last kept attribute ends in an unquoted value
     while True:
         m = _ATTR.match(text, pos)
         if m is None or m.end() == pos:
             break
         if m.group(1).lower() not in TOKEN_ATTRS:
             out.append(text[pos : m.end()])
+            value = m.group(3)
+            unquoted = bool(value) and value[0] not in "\"'"
+        elif unquoted and text[m.end() : m.end() + 1] in ("/", ">"):
+            out.append(" ")
+            unquoted = False
         pos = m.end()
     out.append(text[pos:])
     return "".join(out)

@@ -177,8 +177,8 @@ non-commercial use only (fewer than 10,000 calls a day, 5,000 an hour, 600 a min
 (claim, claimant, publisher, review URL, rating as free text). Discovery only: any site owner
 can publish ClaimReview markup, and a row is not evidence that the review is about this
 picture or right. Fetch the review pages; a review counts only through the match row of its
-page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating, a copy-class
-row not near a limit, against a time, place or event claim).
+page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating, a row of a
+`NEAR_DUP` class (not `edited`) not near a limit, against a time, place or event claim).
 
 ## Verdict notes
 

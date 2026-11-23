@@ -46,7 +46,8 @@ but often tells you which record to look for.
   bollards, power lines.
 - Landscape: mountains, coastline, vegetation; a landmark that can be compared with a
   reference picture of the claimed place (fetched with `fetch.py --url`, then compared by eye:
-  an `observed` item citing a crop of each).
+  an `observed` item citing a crop of each). A fetch after the timeline makes it partial: run
+  `match.py` and `firstseen.py` again before step 8.
 
 ## Event cues
 

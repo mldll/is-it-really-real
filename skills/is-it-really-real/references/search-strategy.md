@@ -23,7 +23,7 @@ browser, and what each search can and cannot show.
 ## The order of providers
 
 After the consent question, the providers run in this order, each only while no copy has been
-found (ADR-0019 section 9):
+found:
 
 1. **APIs** (`revsearch.py api`): Google Cloud Vision and TinEye, each whose key is set. No
    window, no check.
@@ -61,8 +61,8 @@ instead of five.
 Asked once per subject, before any search, as the only question of the run (`SKILL.md` gives
 its wording). It names the upload copy `search/upload/<sha8>.jpg` (the subject re-encoded
 without EXIF, GPS, XMP or C2PA data; for a video its first keyframe), the APIs whose keys are
-set, Bing, and whether the person is at the screen for a Google check, and asks whether the
-agent may search in the person's own browser. Each script still needs `--allow-upload`: pass it
+set, Bing and Google Lens, and whether the person is at the screen for a Google check, and
+asks whether the agent may search in the person's own browser. Each script still needs `--allow-upload`: pass it
 only after a "yes" to the upload. A "no" skips every reverse search: pass
 `--search-skipped declined` to `report.py`. Do not ask again during the search, and do not
 search with a provider the person did not agree to.
@@ -190,11 +190,13 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/f
   query; `links` prints the Explorer link and one `site:` search per listed fact-checker for the
   person or the agent's browser tool. Bing may ignore `site:` in a browser: check that results
   are on the fact-checker's domain.
-- **By picture.** `api --image-url` with the image URL of a copy a search engine found (the
-  only URLs the policy accepts).
+- **By picture.** `api --image-url` with the image URL of a copy a search engine found, or
+  that the fetched page of an engine's or an index's result lists (a `NEAR_DUP`-class row of a
+  match record, not near a limit); any other URL is refused.
 - **Only the page counts.** A record is discovery only. `fetch.py --candidates` fetches the
-  review pages and their pictures, `match.py` compares them, and `FACTCHECK_MATCH` holds only
-  when a listed fact-checker's page shows this picture and rates it false-context. Review pages
+  review pages and their pictures (also a picture only the page's ClaimReview markup names),
+  `match.py` compares them, and `FACTCHECK_MATCH` holds only when a listed fact-checker's page
+  carries this picture and rates it false-context. Review pages
   behind bot protection never reach it: AFP and Africa Check answered 403 to the skill's plain
   requests. Mention such a review in the report's limits; it cannot be cited as `read` either.
 

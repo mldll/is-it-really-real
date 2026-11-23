@@ -5,7 +5,7 @@ record its score. This guide describes the manifest and the plugin protocol. **I
 agent:** an agent never writes, edits or downloads a manifest or a detector. It runs
 `aigen.py --detector` only with a manifest the person named.
 
-The skill bundles no detector and downloads none (ADR-0021 section 7). Plugins are off by
+The skill bundles no detector and downloads none. Plugins are off by
 default: without `--detector`, no plugin runs and no plugin record is written.
 
 ## Contents

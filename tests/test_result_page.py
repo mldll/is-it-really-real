@@ -72,7 +72,7 @@ def test_nested_containers_are_cut_whole_and_the_rest_is_kept_byte_for_byte() ->
     assert result_page.clean(html) == (
         "<html><body><div id='a'>A</div>"
         '<div id="b" title="t &amp; u">B</div>'
-        "<img src=x.png/></body></html>"
+        "<img src=x.png /></body></html>"
     )
 
 

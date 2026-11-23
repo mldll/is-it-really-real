@@ -256,7 +256,7 @@ def test_the_procedure_names_every_script_in_the_checklist_order() -> None:
 def test_the_one_question_names_the_copy_the_apis_bing_the_google_check_and_the_browser() -> None:
     before = _section(_text(SKILL_MD), "Before you start")
     question = _flat("\n".join(ln for ln in before.splitlines() if ln.startswith(">")))
-    for phrase in ("search/upload/<sha8>.jpg", "APIs", "Bing", "Google check",
+    for phrase in ("search/upload/<sha8>.jpg", "APIs", "Bing", "Google Lens", "Google check",
                    "own browser", "2 minutes", "several tries"):  # fmt: skip
         assert phrase in question, phrase
     assert "once per subject" in _flat(before)

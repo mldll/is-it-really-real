@@ -131,7 +131,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 only the image URL of a copy a search engine found (a `NEAR_DUP`-class row of a match record);
 any other URL is refused (exit 4), since it could be a private link to the subject. Review
 pages found by hand go in a results file through `revsearch.py import --engine manual` and the
-same `fetch.py` and `match.py` calls. Query advice: `search-strategy.md`, "Fact-check search".
+same `fetch.py` and `match.py` calls. A review counts through its page's pictures, including a
+picture only its ClaimReview markup names. Query advice: `search-strategy.md`, "Fact-check
+search".
 
 ## Step 5: timeline
 
@@ -275,7 +277,8 @@ Rules the script enforces:
 - **Page text only through placeholders.** Write `{{quote:E<n>}}` where a `read` item's quote
   belongs; `report.py` puts in the stored quote, escaped and marked as page text. An unknown
   placeholder is exit 2.
-- Raw HTML, images and links other than plain `https://` addresses are removed.
+- Raw HTML, images and links are removed, except addresses written as autolinks
+  (`<https://example.org/page>`, `http` or `https` only).
 
 The board's header (verdict, confidence, integrity, every claim's status) comes before the
 draft and the template sections after it; never repeat them by hand.

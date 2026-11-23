@@ -70,8 +70,8 @@ clamped and the clamp is reported.
 | `detector` | 3 | a forensic method, a detector plugin, the weather record | 1.5 for a region you could not explain; 3 at most |
 
 All `detector` items on one target add at most ln 5 in each direction. A target's score is the
-sum of ln(strength) per origin group; the threshold is ln 10 (2.303), so one item of strength
-10 or more, or two independent items, can reach it. **An item of strength 1 adds no weight: it
+sum of ln(strength) per origin group; the threshold is ln 10 (2.303): the counted strengths
+must multiply to at least 10 (one item of 10, or 5 and 2 from two origins; 3 and 3 do not). **An item of strength 1 adds no weight: it
 is neither a gate, nor an independent origin, nor corroboration.** Use it only to show a file
 in the report without weight.
 
@@ -116,7 +116,7 @@ it where the rules fix it and refuses a different one (`ORIGIN_MISMATCH`):
   archive's copy: the archived site's domain);
 - a match or timeline row: the domain of its page (when the page lends it its origin), else of
   the picture's own URL;
-- a candidate of a search record: `service:<engine>`; the weather record: `domain:open-meteo.com`.
+- the weather record: `domain:open-meteo.com`.
 
 Only for a file with no derived origin do you give one (`account:<platform>/<handle>` for a
 social post, `service:<name>` for a dataset). Social platforms count as one origin per domain,
@@ -199,12 +199,13 @@ longer says what it said when cited. Common ones:
 ## Warnings
 
 Warnings do not stop `verdict`; read each one, since several explain a weak verdict:
-`CLAIM_UNTESTED` (a claim without evidence), `WEAK_ONLY` (only weak items), `PARTIAL_TIMELINE`
+`CLAIM_UNTESTED` (a claim without evidence), `NO_CONTEXT_CLAIM` (no time, place or event
+claim: no `AUTHENTIC`), `WEAK_ONLY` (only weak items), `PARTIAL_TIMELINE`
 (a timeline that misses a later fetch: re-run `match.py` and `firstseen.py`, cite the new
 record), `NO_EXIFTOOL` (a capture read without exiftool counts for nothing), `WIDE_CLAIM`,
 `PREDICATE_ERROR` (a record whose tags are unknown: the verdict is `UNVERIFIED` until it is
-fixed), `UNTRACED_ENVELOPE` (a cited envelope that is not a recorded output of this run), a
-clamped strength, and an integrity `CONFLICT`.
+fixed), `UNTRACED_ENVELOPE` (a cited envelope that is not a recorded output of this run),
+`STRENGTH_CLAMPED`, and `INTEGRITY_CONFLICT` (a conflict pair: no verdict).
 
 ## Never do
 

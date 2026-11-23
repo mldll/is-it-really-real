@@ -154,3 +154,11 @@ Claims mode (M8); README and installation (M7); translations; new rules (ADR-002
 ## Outcome
 
 ## Follow-ups
+
+- (M6-05) Check on live saved pages that `result_page.clean` loses no result: every fixture was
+  trimmed, so no test shows that live Google Lens data never sits inside `#fbar` or `#sfooter`.
+  Option: `browsersearch.py` compares `parse(raw)` with `parse(cleaned)` and warns on a
+  difference (reviewer, non-blocking).
+- (any) The references name each other in prose ("see `search-strategy.md`") without links;
+  acceptance criterion 2 covers links only. Reconsider if M6-04's dogfooding shows agents
+  reading nested references.
