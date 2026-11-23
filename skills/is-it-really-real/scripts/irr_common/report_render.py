@@ -43,7 +43,8 @@ __all__ = [
 _SPECIAL = frozenset("\\`*_[]<>#|&")
 _LEADING = frozenset("-+!=~")
 _LEADING_NUMBER = re.compile(r"^([0-9]+)([.)])")
-_CLEAN_URL = re.compile(r"^https?://[^\s<>\"'`\\\x00-\x1f\x7f]+$")
+# `|` too: a table splits its cells before an autolink is read.
+_CLEAN_URL = re.compile(r"^https?://[^\s<>\"'`|\\\x00-\x1f\x7f]+$")
 QUOTE_PLACEHOLDER = re.compile(r"\{\{\s*quote:([^{}]*)\}\}")
 
 
@@ -95,7 +96,9 @@ _IMAGE = re.compile(rf"!\[([^\]\n]*)\](?:{_TARGET}|\[[^\]\n]*\])")
 _LINK = re.compile(rf"\[([^\[\]\n]*)\]{_TARGET}")
 _HTML = re.compile(r"<(?:!--.*?--|[/!?]?[A-Za-z][^<>]*|[/!?][^<>]*)>", re.DOTALL)
 _ENTITY = re.compile(r"&(?=#[0-9]{1,8};|#[xX][0-9A-Fa-f]{1,8};|[A-Za-z][A-Za-z0-9]{1,31};)")
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})", re.MULTILINE)
+_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# A `[` or `]` not already escaped (an even number of backslashes before it).
+_BRACKET = re.compile(r"(?<!\\)((?:\\\\)*)([\[\]])")
 
 
 def strip_controls(text: str) -> str:
@@ -124,9 +127,37 @@ def clean_draft(text: str, quote: Callable[[str], str]) -> str:
     text = re.sub(r"<(?!https?://[^\s<>\"'`\\]+>)", r"\\<", text)
     text = _ENTITY.sub(r"\\&", text)
     text = QUOTE_PLACEHOLDER.sub(lambda m: quote(m.group(1).strip()), text)
-    if len(_FENCE.findall(text)) % 2:
-        text += "\n```"
-    return text.strip("\n")
+    # Any bracket left outside code is literal: no link, image or reference form survives,
+    # whatever its nesting, escapes or line breaks.
+    return _outside_fences(text, lambda line: _BRACKET.sub(r"\1\\\2", line)).strip("\n")
+
+
+def _outside_fences(text: str, transform: Callable[[str], str]) -> str:
+    """`transform` applied to every line outside fenced code blocks (CommonMark: a fence closes
+    with the same character, at least as long, and nothing after it), and a fence left open
+    closed at the end, so nothing after the draft is read as code."""
+    out: list[str] = []
+    open_fence: tuple[str, int] | None = None
+    for line in text.split("\n"):
+        fence = _FENCE_LINE.match(line)
+        if open_fence is None:
+            if fence and not (fence.group(1)[0] == "`" and "`" in fence.group(2)):
+                open_fence = (fence.group(1)[0], len(fence.group(1)))
+                out.append(line)
+            else:
+                out.append(transform(line))
+            continue
+        if (
+            fence
+            and fence.group(1)[0] == open_fence[0]
+            and len(fence.group(1)) >= open_fence[1]
+            and not fence.group(2).strip()
+        ):
+            open_fence = None
+        out.append(line)
+    if open_fence is not None:
+        out.append(open_fence[0] * open_fence[1])
+    return "\n".join(out)
 
 
 # --- the sections ------------------------------------------------------------------------------

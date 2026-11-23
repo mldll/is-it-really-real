@@ -15,6 +15,7 @@ judge the text. Standard library and pydantic only.
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -414,6 +415,8 @@ def contains_phrase(normalised: str, phrase: str) -> bool:
 
 
 _EMPHASIS = re.compile(r"[*`~\\]")  # what Markdown hides between letters
+# `_` that is emphasis, not part of a name: not between two letters or digits (`__X__`, `_X_`).
+_EMPHASIS_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")
 _NAMES: tuple[str, ...] = (*VERDICTS, "SUPPORTED", "CONTRADICTED")
 
 
@@ -431,10 +434,11 @@ def wording_violations(
     allowed: set[str] = {verdict, *(s for s in shown if s != "UNVERIFIED")}
     if "UNVERIFIED" in shown:
         allowed.add("UNVERIFIED")
-    visible = _EMPHASIS.sub("", text)
+    visible = unicodedata.normalize("NFKC", _EMPHASIS.sub("", text))  # fullwidth letters too
+    names = _EMPHASIS_UNDERSCORE.sub("", visible)
     found: set[str] = set()
     for name in _NAMES:
-        if name not in allowed and re.search(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", visible):
+        if name not in allowed and re.search(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", names):
             found.add(name)
     normalised = normalize_text(visible.replace("_", ""))
     own = {p for v in VERDICTS if v in allowed for p in terms.phrases[v]}

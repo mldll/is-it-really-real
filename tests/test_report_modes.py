@@ -344,3 +344,57 @@ def test_ac16_an_unclosed_code_fence_is_closed_before_the_appendix(
     assert len(headings_seen) == 2  # "Report" and the appendix, not swallowed by the fence
     assert (quoted.path / REPORT_JSON).is_file()
     assert (quoted.path / REPORT_MD).is_file()
+
+
+# --- review findings (M6-02): link forms, fences, underscore emphasis -----------------------
+
+
+@pytest.mark.parametrize(
+    "draft",
+    ["[a [b] c](https://evil.example/x)", "[a\\]b](https://evil.example/x)",
+     "[multi\nline](https://evil.example/x)", "[x](https://evil.example/((y)))",
+     '[x](https://evil.example/\n"t")', "[x][fo\\]o]\n\n[fo\\]o]: https://evil.example/ref",
+     "![p [q]](https://evil.example/t.png)", "[x][r]\n\n  [r]:\n  https://evil.example/r"],
+)  # fmt: skip
+def test_no_link_or_image_form_survives_the_draft_cleaning(
+    quoted: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str], draft: str
+) -> None:
+    path = write(tmp_path, "draft.md", f"Before.\n\n{draft}\n\nAfter.")
+    _, md, _ = make_report(quoted, capsys, "--text", str(path))
+    body = md.split(AGENT_LINE, 1)[1].split(f"# {APPENDIX_HEADING}", 1)[0]
+    found = tokens(body)
+    assert not [t for t in found if t[0] == "image"], found
+    assert [href for kind, href in found if kind == "link_open"] == []
+
+
+@pytest.mark.parametrize(
+    "fence", ["````\nx\n```", "```\nx\n~~~", "~~~~\nx\n~~~", "```\nx\n``` trailing"]
+)
+def test_a_fence_the_draft_leaves_open_is_closed_whatever_its_form(
+    quoted: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str], fence: str
+) -> None:
+    path = write(tmp_path, "draft.md", f"Text.\n\n{fence}")
+    _, md, _ = make_report(quoted, capsys, "--text", str(path))
+    h1 = [
+        t for t in MarkdownIt("commonmark").parse(md) if t.type == "heading_open" and t.tag == "h1"
+    ]
+    assert len(h1) == 2
+    assert "## 6. Evidence" in [line for line in md.splitlines() if line.startswith("## ")]
+    parsed_h2 = [t for t in MarkdownIt("commonmark").parse(md) if t.type == "heading_open"]
+    assert len(parsed_h2) == 2 + 6  # "Report", the appendix heading and sections 5-10
+
+
+@pytest.mark.parametrize(
+    ("draft", "named"),
+    [("Verdict: __AUTHENTIC__", "AUTHENTIC"), ("The board says _MANIPULATED_", "MANIPULATED"),
+     ("Verdict: _AI_GENERATED_", "AI_GENERATED"), ("C1: __SUPPORTED__", "SUPPORTED"),
+     ("Verdict: \uff21\uff35\uff34\uff28\uff25\uff2e\uff34\uff29\uff23", "AUTHENTIC")],
+)  # fmt: skip
+def test_underscore_emphasis_and_fullwidth_letters_do_not_hide_a_verdict_name(
+    unverified: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str], draft: str, named: str
+) -> None:
+    path = write(tmp_path, "draft.md", draft)
+    code, _, err = cli(report.main, ["--run", str(unverified.path), "--search-skipped",
+                                     "declined", "--text", str(path)], capsys)  # fmt: skip
+    assert code == 1, err
+    assert named in err

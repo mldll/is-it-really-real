@@ -178,3 +178,34 @@ def test_escape_and_autolink_units() -> None:
     assert autolink("https://example.org/<x>") == "https://example.org/\\<x\\>"
     assert clean("a\u200bb\u202ec\n\td", 100) == "abc d"
     assert clean("x" * 20, 10) == "x" * 9 + "…"
+
+
+def test_untrusted_copy_urls_credits_and_statements_stay_inert(
+    hostile: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Section 5 rendered from hostile copy rows (a URL with `|`, credits and AI statements
+    with Markdown): no link but the clean autolink, no cell split, nothing else active."""
+    from irr_common.envelope import UntrustedText
+    from irr_common.report_model import CopiesSection, CopyRow, TimelineCopies
+    from irr_common.report_render import render
+
+    doc, _, _ = make_report(hostile, capsys)
+    row = CopyRow(
+        candidate="M1", archived_at=None, url=UntrustedText(text="https://a.example/x|y|z"),
+        domain="a.example", match_class="identical", earliest=True,
+        credits=[UntrustedText(text=f"# {HOSTILE}")],
+        ai_statements=[UntrustedText(text=f"1. {HOSTILE}")],
+    )  # fmt: skip
+    clean_row = row.model_copy(update={"url": UntrustedText(text="https://b.example/ok")})
+    copies = CopiesSection(
+        timelines=[TimelineCopies(file="timeline/x.json", copies=[row, clean_row])],
+        verdict_copies=[],
+    )
+    md = render(doc.result.model_copy(update={"copies": copies}), "report")
+    tokens = parsed(md)
+    assert not [t for t in tokens if t.type in ("html_inline", "html_block", "image")]
+    hrefs = [str(t.attrGet("href")) for t in tokens if t.type == "link_open"]
+    assert [h for h in hrefs if not h.startswith("../")] == ["https://b.example/ok"]
+    assert "https://a.example/x\\|y\\|z" in md
+    titles = [tokens[i + 1].content for i, t in enumerate(tokens) if t.type == "heading_open"]
+    assert set(titles) <= OUR_HEADINGS

@@ -210,6 +210,7 @@ def run_report(
     md_rel = run.relative(md_path)
     base = md_rel.rsplit("/", 1)[0]
     markdown = render(built.result, base, draft=draft).encode("utf-8")
+    params["markdown_sha256"] = sha256_bytes(markdown)  # ties report.md to its record
     doc = Envelope[ReportResult](
         schema_=SCHEMA,
         tool=TOOL,
@@ -227,6 +228,7 @@ def run_report(
     run.check_rerun(record_path, doc)
     if md_rel.casefold() in {p.casefold() for p in built.read}:
         raise RefusedError(f"refusing to write report.md over a file it reads: {md_rel}")
+    previous = md_path.read_bytes() if md_path.is_file() else None
     try:
         md_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_bytes(md_path, markdown)
@@ -235,7 +237,11 @@ def run_report(
     try:
         run.write_output(record_path, doc)
     except BaseException:
-        md_path.unlink(missing_ok=True)  # no report.md without its record
+        # No report.md without its record: the earlier pair stays as it was.
+        if previous is None:
+            md_path.unlink(missing_ok=True)
+        else:
+            atomic_write_bytes(md_path, previous)
         raise
     return doc, md_path
 

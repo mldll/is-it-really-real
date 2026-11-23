@@ -219,6 +219,32 @@ durable links (I-008 stays parked).
 - **B-225** (by: M6-02) done here: `RunDir.check_replace` refuses an output under `report/`
   whose schema is not one of the board's own (`outputs.BOARD_SCHEMA_PREFIXES`). Two tests that
   used `report/x.json` as an arbitrary path now use `out/x.json`.
+- **Draft cleaning, after review.** Every `[` and `]` the cleaning leaves outside fenced code
+  is backslash-escaped (an already escaped one stays as it is), so no link, image or reference
+  form survives, whatever its nesting, escapes, line breaks or titles; a bracket in an inline
+  code span then shows its backslash (stated cost). Fences are tracked as CommonMark does (the
+  same character, at least as long, nothing after it); one left open is closed with its own
+  form. Canonical names are matched after NFKC (fullwidth letters) and after `_` runs that are
+  not between two letters or digits are removed (`__AUTHENTIC__`, `_MANIPULATED_`).
+- **Limits and names beyond the spec.** `--out` must also be a `.json` name whose stem is not
+  `verdict` or `evidence` (as `evidence.py` reserves `verdict` and `report`); draft and note
+  files are read up to 64 KiB (exit 2 above, before the character limits); stored strings are
+  bounded besides the spec's three: notes and secondary findings 2,000, claim texts 300, `why`
+  500, place names 200, page statements 500 characters.
+- **Noted mode without `--note`** keeps the "Agent's note" heading with "(no agent's note was
+  given)", so a reader sees that none was given rather than a missing section.
+- **The `OUT_OF_CONTEXT` sentence** is "The media is shown out of context by the rules: the
+  cited evidence meets the rules for a contradicted claim of its context ...", not the ADR's
+  example ("real but older than claimed"): the verdict also follows from a place, event or
+  fact-check contradiction, and the integrity status may be `UNKNOWN`.
+- **`agent_text`** is the draft as rendered: quotes inserted by `{{quote:E<n>}}` are inside it,
+  marked inline as "(E<n>, untrusted page text)" and escaped; the item's own `quote` in
+  `evidence` is the marked source.
+- **`report.md` and its record.** `params.markdown_sha256` ties the side file to
+  `report.json`; when recording fails after `report.md` was written, an earlier `report.md` is
+  put back (none: the new one is removed).
+- **Table cells.** A URL holding `|` is never an autolink (shown escaped): a table splits cells
+  before it reads autolinks.
 - **Dev dependency** `markdown-it-py` (tests only): the parser tests of criteria 5 and 16.
 - **Doc link check** (`tests/test_repo_contracts.py`) skips fenced code blocks, so the rendered
   report shown in `docs/BOARD-WALKTHROUGH.md` (with its relative links) passes.
