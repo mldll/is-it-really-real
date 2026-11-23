@@ -7,7 +7,7 @@
   },
   "key": "85b79a9d2aa497d73f959aaba7661dfc716cafc46f60448d0d954d080c525f3a",
   "method": "GET",
-  "recorded_at": "2026-11-23T13:02:25Z",
+  "recorded_at": "2026-11-23T13:18:41Z",
   "request_url": "https://archive-api.open-meteo.com/v1/archive?end_date=2025-06-01&hourly=temperature_2m%2Cprecipitation%2Crain%2Csnowfall%2Csnow_depth%2Ccloud_cover%2Cweather_code%2Cis_day&latitude=46.5&longitude=6.7&models=best_match&start_date=2025-05-30&timezone=UTC",
   "sha256": "febe087224a52a34dc22345b6efa8c1ba0648bdf6fc55cb373a070edacd3e9d0",
   "status": 200,

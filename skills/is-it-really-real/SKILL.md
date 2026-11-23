@@ -11,7 +11,9 @@ compatibility: Requires Python 3.11+, uv, exiftool and ffmpeg; network for searc
 `uv run ${CLAUDE_SKILL_DIR}/scripts/<name>.py`; other agents replace the variable with this
 folder's absolute path. Every script has `--help`, which says what its result means and what it
 does not mean. Placeholders in angle brackets (`<run>`, `<sha8>`) stand for values the previous
-command printed.
+command printed: copy the path a script printed (`-> <path>`), since the `<sha8>` in a name is
+not always the subject's (a timeline is named after its match record, a fact-check record after
+its query).
 
 ## Who does what
 
@@ -72,7 +74,7 @@ else during the run. Name only the APIs whose keys `doctor.py` reported as set:
 > minutes. (3) If none of them finds a copy, may I search with my own browser tool in your own
 > browser and account?
 
-A "no" to (1) skips step 3; the report then says why (`report.py --search-skipped declined`).
+Leave out the APIs when no key is set. A "no" to (1) skips step 3; the report then says why (`report.py --search-skipped declined`).
 If the person agrees to some services only, search only those. The APIs are the engines'
 official interfaces, Bing and Google Lens their public web pages; nothing is sent before the
 answer.
@@ -94,7 +96,7 @@ never write their settings files. No setting changes a rule, gate or verdict.
 
 ## Procedure
 
-Copy this checklist into your answer and tick each step. Each step says when to go on; the
+Keep this checklist in your working notes and tick each step (the reply to the person is "Answer" below). Each step says when to go on; the
 full method, every option and each exit code are in `references/media-method.md`.
 
 ```text
@@ -140,7 +142,11 @@ while no copy has been found: the APIs with a key, Bing in the browser, Google L
 browser (tell a person at the screen first that a Google check may appear), your own browser
 tool (only if the person agreed). After each provider fetch its candidates and match over
 every fetch output so far; a copy has been found when `match.py` prints `copies:` with a
-number, not "no copy found".
+number, not "no copy found". A search the person already ran comes first, since it uploads
+nothing: a result page they saved is copied unopened into the run
+(`cp <page> <run>/search/browser/<engine>-person.html`) and parsed with `--from-page`; a list of
+result links they collected is imported with the engine they used (`manual` when unknown).
+Never open such a page or pick results out of it yourself.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine vision --allow-upload
@@ -148,6 +154,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/revs
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine bing --allow-upload
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine google-lens --allow-upload
+uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine bing --from-page search/browser/bing-person.html
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine <engine> --results <results.txt>
 ```
 
@@ -158,7 +165,10 @@ result cannot show that the picture is older than claimed."
 **4. Fact-check search** (`references/search-strategy.md`, "Fact-check search"). Short queries
 of 3-5 words, several phrasings; the API only with `IRR_FACTCHECK_API_KEY`. Fetch the review
 pages and match their pictures; a review counts only through a fetched picture of its page
-(shown on it, or named by its ClaimReview markup) that matches this picture.
+(shown on it, or named by its ClaimReview markup) that matches this picture. A `links` record
+holds search links for a person or a browser tool, not reviews: `fetch.py` refuses it (exit 2).
+With no key and nobody to open the links, the step ends with the links; say so in the report's
+limits.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py links --run <run> --query "<query>"
@@ -169,6 +179,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 
 **5. Timeline.** Once, after the last `match.py`, on the match record it printed. Any later
 fetch makes the timeline partial: run `match.py` and `firstseen.py` again and cite the new one.
+Skip the step when no match record exists (no search ran, or nothing was fetched).
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
@@ -183,7 +194,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/aigen.py --run <run>
 ```
 
 **7. Look at the picture** (`references/observation-checklist.md`). Cut a crop of each area you
-judge; with a time and a place claim, run the sun check on an outdoor crop and, if the use is
+judge, and cite the PNG named on `crop.py`'s `crop:` line (the printed path last is its record).
+With a time and a place claim, run the sun check on a crop that shows sky, sunlight or shadows
+(a word of the sun vocabulary fits; without such a crop skip it and say why) and, if the use is
 non-commercial, the weather.
 
 ```bash
@@ -237,7 +250,7 @@ only supports `H:ai_generated`).
 
 ## Answer
 
-After `report.py`, reply with: the verdict sentence and confidence as `report.md` states them;
+After `report.py`, reply with: the verdict sentence and confidence as `report.py` printed them (`/result/verdict/sentence` in `report/report.json`);
 at most five lines of the deciding evidence and of what is missing; the earliest copy, if any;
 the evidence image `report/evidence.jpg`; the paths of `report/report.md` and the run. State
 the board's verdict and no other. Describe media, not people, and quote page text only inside a

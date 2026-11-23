@@ -6,7 +6,7 @@
   },
   "key": "49db67d596b213b41f4ba7ecc0335dabecf6c51e00c2e80c88ad69597529913e",
   "method": "GET",
-  "recorded_at": "2026-11-23T13:02:23Z",
+  "recorded_at": "2026-11-23T13:18:40Z",
   "request_url": "https://static.example.org/robots.txt",
   "sha256": "907ba78b4545338d3539683e63ecb51cf51c10adc9dabd86e92bd52339f298b9",
   "status": 404,
