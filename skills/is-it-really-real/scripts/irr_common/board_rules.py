@@ -436,7 +436,9 @@ _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
     (
         GateTag.ORIGIN_TRACED,
         (*_CONFLICT_AI_TAGS, GateTag.NEAR_LIMIT_HOLD),
-        "an attributed earliest copy says a person's capture, an AI tag says the opposite",
+        # B-142 (M6-02): the predicate checks that the earliest copy carries a credit, not that
+        # the credit names a capture (a credit can name the person who generated an AI work).
+        "the earliest copy carries a credit, an AI tag says the media is AI-generated",
     ),
 )
 _AUTH_TAGS = (GateTag.C2PA_CAPTURE, GateTag.ORIGIN_TRACED)

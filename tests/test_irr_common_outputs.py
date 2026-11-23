@@ -112,9 +112,9 @@ def test_ledger_lines_are_compact_canonical_json(run: RunDir) -> None:
 
 
 def test_write_output_accepts_an_absolute_path_and_records_it_relative(run: RunDir) -> None:
-    ref = run.write_output(run.path / "report" / "x.json", make_env(run))
-    assert ref.path == "report/x.json"
-    assert read_ledger(run)[0].path == "report/x.json"
+    ref = run.write_output(run.path / "out" / "x.json", make_env(run))
+    assert ref.path == "out/x.json"
+    assert read_ledger(run)[0].path == "out/x.json"
 
 
 def test_write_output_reports_a_parent_that_is_a_file(run: RunDir) -> None:
@@ -176,7 +176,8 @@ def test_recorded_output_is_none_for_an_unrecorded_path(run: RunDir) -> None:
 
 
 @pytest.mark.parametrize(
-    "schema", ["irr.verdict/1", "irr.board/1", "irr.check/2", "irr.rank/1", "irr.evidence/1"]
+    "schema",
+    ["irr.verdict/1", "irr.board/1", "irr.check/2", "irr.rank/1", "irr.evidence/1", "irr.report/1"],
 )
 def test_recorded_output_is_none_for_the_boards_own_schemas(run: RunDir, schema: str) -> None:
     ref = run.write_output("report/verdict.json", make_env(run, schema=schema))

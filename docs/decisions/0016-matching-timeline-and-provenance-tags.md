@@ -11,6 +11,10 @@
   tone-mapped comparisons in section 1, step 2
 - Amended by: [ADR-0023](0023-provenance-rule-decisions-from-m3.md), 2026-11-06 (sections 1-3:
   unmatched reasons, the earliest copy, the edit tags)
+- Amended: 2026-11-23 (M6-02, B-142, as ADR-0027 section 3 decided): section 4's reason for the
+  `ORIGIN_TRACED` pair said more than the predicate checks; the conflict note now says "the
+  earliest copy carries a credit, an AI tag says the media is AI-generated" (a credit can name
+  the person who generated an AI work)
 
 ## Context
 
@@ -238,8 +242,10 @@ example an outpainted border) can give `EARLIER_COPY` but is never the earliest 
 The conflict check (8.1 step 1) gains two pairs:
 
 - `ORIGIN_TRACED` together with any of `C2PA_AI`, `ORIGIN_AI`, `META_AI` on any items →
-  `CONFLICT`, as for `C2PA_CAPTURE`. An attributed earliest copy says "a person's capture"; an
-  AI tag says the opposite; neither overrides the other.
+  `CONFLICT`, as for `C2PA_CAPTURE`. The earliest copy carries a credit; an AI tag says the
+  media is AI-generated; neither overrides the other. (Amended in M6-02, B-142: the sentence
+  read "an attributed earliest copy says 'a person's capture'", which the predicate does not
+  check.)
 - `C2PA_CAPTURE` together with `LOCAL_EDIT` → `CONFLICT` (the rest of B-049): a trusted signed
   capture says the subject is an unaltered capture, an archived edited variant says it is the
   later, edited one. Without this pair, 8.1's order would let `MANIPULATED` win silently.

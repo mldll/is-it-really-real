@@ -36,6 +36,7 @@ dev = [
     "cryptography>=44",
     "pytest-xdist>=3.8.0",
     "astral>=3.2",
+    "markdown-it-py>=4.3.0",
 ]
 
 [tool.uv]

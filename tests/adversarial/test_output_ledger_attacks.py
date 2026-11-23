@@ -118,8 +118,8 @@ def test_a_write_refused_for_a_linked_ledger_leaves_no_output(run: RunDir) -> No
     (run.path / "match").mkdir()
     symlink_or_skip(run.path / LEDGER_DIR, run.path / "match", directory=True)
     with pytest.raises(RefusedError):
-        run.write_output("report/x.json", make_env(run))
-    assert not (run.path / "report" / "x.json").exists()
+        run.write_output("out/x.json", make_env(run))
+    assert not (run.path / "out" / "x.json").exists()
 
 
 def cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> int:

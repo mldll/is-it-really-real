@@ -222,7 +222,8 @@ def test_computed_citing_a_recorded_verdict_is_refused(
 
 
 @pytest.mark.parametrize(
-    "schema", ["irr.board/1", "irr.check/1", "irr.rank/1", "irr.verdict/2", "irr.evidence/1"]
+    "schema",
+    ["irr.board/1", "irr.check/1", "irr.rank/1", "irr.verdict/2", "irr.evidence/1", "irr.report/1"],
 )
 def test_computed_citing_any_board_schema_is_refused(run: RunDir, schema: str) -> None:
     write_test_output(run, "out/a.json", {"tags": []}, schema=schema)

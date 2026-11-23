@@ -99,7 +99,7 @@ file, or a file named like a picture whose bytes are none, is refused at add tim
 observation of a video cites a keyframe or a crop of one. `inferred` items may cite any file
 (an inference is about records). **No item of any kind cites a file under `report/`**
 (compared case-insensitively), where the board's outputs live (`report/verdict.json`,
-`report/evidence.jpg`): refused at add time and reported by `check` as `BOARD_OUTPUT_CITED`,
+`report/evidence.jpg`, `report/report.json` and `report.md`): refused at add time and reported by `check` as `BOARD_OUTPUT_CITED`,
 as the board's own schemas are. Stated gaps (M6-06 audit): both are file rules by path and
 first bytes, so a copy of `report/evidence.jpg` placed elsewhere is a picture, and a text file
 starting with an image signature passes as one; an observation is origin `agent`, cap 3, and
@@ -225,8 +225,8 @@ a skill script wrote, recorded in the run's output ledger (`.irr/outputs.jsonl`,
 its path) with the file's current sha256 and schema, and that lists a subject file of the board
 (same path and sha256) among its `inputs`, directly or through other traced outputs (at most 16
 levels, cycles excluded). The board's own outputs (`irr.board/*`, `irr.verdict/*`,
-`irr.check/*`, `irr.rank/*`, `irr.evidence/*`) are never traced outputs and are never evidence of any kind: the
-board's conclusion cited back would count as a new fact. An envelope written or edited by hand,
+`irr.check/*`, `irr.rank/*`, `irr.evidence/*`, `irr.report/*` (M6-02)) are never traced outputs
+and are never evidence of any kind: the board's conclusion cited back would count as a new fact. An envelope written or edited by hand,
 or copied from another run, is refused as `computed`. The ledger is a plain file in the run:
 this stops accidental edits and files injected into the run, not a determined forger.
 

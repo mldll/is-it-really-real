@@ -135,10 +135,11 @@ Playwright.
   output. A re-run onto an output of its own schema is allowed unless the script refuses it
   (`fetch.py`, ADR-0023 amendment 1) or it drops a subject file (`input/...`) that the
   replaced output listed among its inputs (`RunDir.check_rerun`, M6-06: a narrower run is
-  written to another `--out`). `report/verdict.json` (`board.py verdict`) and
-  `report/evidence.json` (`evidence.py`, M6-03) are recorded and covered like any output;
-  `report.py`'s files are not yet (B-225 for M6-02). Side files outside the ledger (page texts, masks, crops)
-  are not covered: replacing one changes its hash, which `board.py check` reports for any item
+  written to another `--out`). `report/verdict.json` (`board.py verdict`),
+  `report/evidence.json` (`evidence.py`, M6-03) and `report/report.json` (`report.py`, M6-02)
+  are recorded and covered like any output, and no output of another schema is written under
+  `report/` (B-225: only the board's own schemas, `outputs.BOARD_SCHEMA_PREFIXES`). Side files
+  outside the ledger (page texts, masks, crops, `report.md`, `evidence.jpg`) are not covered: replacing one changes its hash, which `board.py check` reports for any item
   citing it. `tests/test_output_guard.py` runs every script against the rule.
 - `browsersearch.py` only: the engines' own scripts run inside the browser it drives. The
   browser is isolated from the run (downloads off, a temporary profile for each search that is
