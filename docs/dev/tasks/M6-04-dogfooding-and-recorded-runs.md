@@ -211,15 +211,19 @@ session; M6-05 runs the skill with a person on real items.
 
 ## Follow-ups
 
-- [ARCH] (M6-05) `board.py verdict` gives no `missing:` note for a claim left `UNVERIFIED`, for
-  `AUTHENTIC` in a run without a capture, or for `H:ai_generated` at T without an outside
-  corroboration (integrity `UNKNOWN` with two counted AI tags, round 1 of e2e-0002); every
-  session wrote "what is missing" from the references instead. A rule question
-  (EVIDENCE-RULES section 8.3, the notes): for the maintainer.
-- [ARCH] (any) The AI corroboration rule (8.1 step 2) is not monotone: a `read` item quoting the
-  gallery page corroborates `WATERMARK_AI` until the timeline's `ORIGIN_AI` of the same page is
-  cited, which removes that origin. Stated in `evidence-for-agents.md`; whether it should hold is
-  the maintainer's decision.
+- **Decided by the maintainer on 2026-11-23, task M6-10** (spec
+  `docs/dev/tasks/M6-10-open-notes-and-two-origin-ai.md`): `board.py verdict` gives no
+  `missing:` note for a claim left `UNVERIFIED`, for `AUTHENTIC` in a run without a capture, or
+  for `H:ai_generated` at T without an outside corroboration (integrity `UNKNOWN` with two
+  counted AI tags, round 1 of e2e-0002); every session wrote "what is missing" from the
+  references instead. Option C chosen: `open:` notes in every verdict, per open claim and per
+  hypothesis at T without its gate.
+- **Decided by the maintainer on 2026-11-23, task M6-10:** the AI corroboration rule (8.1 step 2)
+  is not monotone: on the e2e-0002 recordings, the watermark with a `read` quote of the gallery
+  page is `AI_GENERATED`, and adding the timeline's `ORIGIN_AI` of the same page gives
+  `OUT_OF_CONTEXT` (demonstrated with four evidence variants in the PR discussion). Option B
+  chosen: two distinct canonical origins, at least one outside, as for `SUPPORTED`. Until M6-10,
+  `evidence-for-agents.md` states the current rule.
 - (any) `report.md`: section 9 names `docs/EVIDENCE-RULES.md`, which an installed skill does not
   have; section 5 shows the internal ID "B-100"; in mode `agent` a draft heading that equals a
   template heading is prefixed "(the agent's heading)", which media-method.md does not say; the
