@@ -229,7 +229,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py verdict --run <run>
 `check` exits 1 on a violation (`evidence-for-agents.md`, "Refusals and violations"); items
 cannot be removed, so a violation that a new call cannot repair means a new run. `rank` shows
 each target's score (not a verdict). `verdict` writes `report/verdict.json` and prints the
-verdict, the statuses and every `missing:` note: those notes say what would settle the case.
+verdict, the statuses and every `missing:` and `open:` note: those notes say what would settle
+the case. The summary cuts each note at 400 characters; the full text is in
+`report/verdict.json` (`/result/notes`).
 Any later change to the board makes this verdict stale; run `verdict` again before step 10.
 
 ## Step 10: evidence image and report

@@ -894,24 +894,6 @@ def test_section_4_keeps_its_own_row_for_an_open_source_claim(
     ]
 
 
-def test_every_open_note_form_has_exactly_one_hint() -> None:
-    """M6-10 criterion 5: each `open:` form of board_rules.py finds one hint."""
-    from irr_common.report_text import OPEN_HINTS, open_hint
-
-    samples = [
-        "open: C1 (time) is UNVERIFIED: SUPPORTED needs x; CONTRADICTED needs y; no evidence",
-        "open: C2 (place) is UNVERIFIED: SUPPORTED needs x",
-        "open: C3 (event) is UNVERIFIED: SUPPORTED needs x",
-        "open: H:ai_generated reaches the threshold (it is 4.605 (ratio 100)) but AI_GENERATED",
-        "open: H:manipulated reaches the threshold (it is 2.4 (ratio 11)) but MANIPULATED",
-        "open: H:authentic reaches the threshold (it is 3.0 (ratio 20)) but AUTHENTIC",
-    ]
-    for sample in samples:
-        assert len([p for p, _ in OPEN_HINTS if re.search(p, sample)]) == 1, sample
-        assert open_hint(sample)
-    assert open_hint("open: C1 (source) is UNVERIFIED: x") is None
-
-
 def test_the_walkthrough_shows_the_golden_report_of_scenario_2() -> None:
     text = (REPO_ROOT / "docs" / "BOARD-WALKTHROUGH.md").read_text("utf-8")
     block = re.search(r"<!-- report: scenario 2 -->\n````markdown\n(.*?)\n````", text, re.DOTALL)

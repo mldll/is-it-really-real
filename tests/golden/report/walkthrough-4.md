@@ -29,7 +29,7 @@ Deciding gates:
 
 Notes of the verdict:
 
-- open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 1.386 (ratio 4)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 1.386 (ratio 4); cited by E1, E2, E3, E4, E5, E6, E7, E8, E9, E10, E11 (supports, read, domain:example.com)
+- none
 
 Secondary findings:
 

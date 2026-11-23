@@ -8,6 +8,9 @@ time, place or event claim left `UNVERIFIED`, and per hypothesis at or beyond T 
 does not hold.
 """
 
+import re
+
+import pytest
 from irr_common.board_model import GateTag
 from irr_common.board_rules import T, VerdictReport
 
@@ -172,14 +175,61 @@ def test_no_open_note_for_a_decided_claim_a_held_status_or_other_kinds() -> None
     assert opened(report) == []
 
 
-def test_open_notes_change_no_verdict_status_or_gate() -> None:
+def test_open_notes_change_no_verdict_status_or_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the open notes switched off, every other field of the verdict is the same."""
+    import irr_common.board_rules as rules
+
+    boards = [
+        dict(items=[ev(1, "C1", strength=2.0, origin="subject", family="metadata")],
+             claims=("time", "place")),
+        dict(items=[watermark(1), ev(2, AI, strength=10.0, origin="subject", family="metadata",
+                                     tags=[C.META_AI]),
+                    ev(3, "C1", "contradicts", strength=20.0, origin="domain:a.org",
+                       family="firstseen", tags=[C.EARLIER_COPY])], claims=("time", "event")),
+        dict(items=[watermark(1), origin_ai(2)], claims=("event",)),
+    ]  # fmt: skip
+    with_notes = [verdict(*b["items"], claims=b["claims"]) for b in boards]  # type: ignore[arg-type]
+    monkeypatch.setattr(rules, "_open_notes", lambda *args, **kwargs: [])
+    without = [verdict(*b["items"], claims=b["claims"]) for b in boards]  # type: ignore[arg-type]
+    for a, b in zip(with_notes, without, strict=True):
+        assert opened(a)
+        assert not opened(b)
+        assert a.model_copy(update={"notes": []}) == b.model_copy(update={"notes": []})
+        assert [n for n in a.notes if not n.startswith("open:")] == b.notes
+
+
+def test_real_open_notes_of_every_form_find_one_hint() -> None:
+    """Every `open:` form, as derive_verdict writes it, finds exactly one fixed hint."""
+    from irr_common.report_text import OPEN_HINTS, open_hint
+
+    reports = [
+        verdict(ev(1, "C1", strength=2.0, origin="subject", family="metadata"),
+                claims=("time", "place", "event")),
+        verdict(watermark(1)),
+        verdict(ev(1, "H:manipulated", strength=20.0, origin="subject", family="metadata")),
+        verdict(ev(1, "H:authentic", strength=20.0, origin="subject", family="metadata")),
+    ]  # fmt: skip
+    notes = [n for r in reports for n in opened(r)]
+    starts = {n.split(" is UNVERIFIED")[0].split(" reaches")[0] for n in notes}
+    assert {"open: C1 (time)", "open: C2 (place)", "open: C3 (event)", "open: H:ai_generated",
+            "open: H:manipulated", "open: H:authentic"} <= starts  # fmt: skip
+    for note in notes:
+        assert len([p for p, _ in OPEN_HINTS if re.search(p, note)]) == 1, note
+        assert open_hint(note)
+
+
+def test_a_manipulation_score_without_an_edit_tag_is_named() -> None:
+    report = verdict(ev(1, "H:manipulated", strength=20.0, origin="subject", family="metadata"))
+    [note] = [n for n in opened(report) if n.startswith("open: H:manipulated")]
+    assert "MANIPULATED needs a supporting gate item" in note
+    assert "LOCAL_EDIT or C2PA_AI_EDIT" in note
+
+
+def test_a_capture_blocked_by_another_hypothesis_names_that_hypothesis() -> None:
     report = verdict(
-        ev(1, "C1", strength=2.0, origin="subject", family="metadata"), claims=("time", "place")
+        ev(1, "H:authentic", strength=20.0, family="c2pa", tags=[C.C2PA_CAPTURE]),
+        ev(2, "H:manipulated", strength=20.0, origin="subject", family="metadata"),
     )
-    stripped = [n for n in report.notes if not n.startswith("open:")]
-    assert opened(report)
-    assert report.model_copy(update={"notes": stripped}).verdict == report.verdict
-    assert (report.claims, report.integrity) == (
-        {"C1": "UNVERIFIED", "C2": "UNVERIFIED"},
-        "UNKNOWN",
-    )
+    assert report.integrity == "UNKNOWN"
+    [note] = [n for n in opened(report) if n.startswith("open: H:authentic")]
+    assert "AUTHENTIC needs score(H:manipulated) < 2.303" in note

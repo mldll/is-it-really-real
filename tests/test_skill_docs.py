@@ -437,9 +437,14 @@ PLACED: dict[str, list[tuple[str, str]]] = {
             "evidence-for-agents.md",
             "with supporting gate items from two distinct origins, at least one outside",
         ),
-        ("evidence-for-agents.md", "Adding an item never removes `AI_GENERATED`"),
+        (
+            "evidence-for-agents.md",
+            "Adding a supporting gate item never removes `AI_GENERATED`, except one carrying "
+            "`NEAR_LIMIT_HOLD`",
+        ),
         ("reading-results.md", "`open: C<n> (<kind>) is UNVERIFIED: ...` (every verdict)"),
         ("media-method.md", "each `missing:` and `open:` note of the verdict"),
+        ("media-method.md", "The summary cuts each note at 400 characters"),
     ],
     "ADR-0027 sections 3, 6": [
         ("SKILL.md", "State the board's verdict and no other"),

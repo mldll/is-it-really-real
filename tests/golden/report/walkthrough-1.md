@@ -29,8 +29,7 @@ Deciding gates:
 
 Notes of the verdict:
 
-- open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 0.000 (ratio 1); no evidence cites it
-- open: H:ai\_generated reaches the threshold (it is 2.708 (ratio 15)) but AI\_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai\_generated carrying C2PA\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
+- none
 
 Secondary findings:
 

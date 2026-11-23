@@ -120,6 +120,19 @@ named in `report.md`, "B-100", the evidence image numbering), which are separate
   `adversarial/test_board_m4_14_attacks.py` (a held `ORIGIN_AI`: now `AI_GENERATED` unheld,
   no verdict held). No test of another rule changed; the golden reports and the walkthrough
   outputs gained `open:` notes and the new `missing:` wording, with no verdict changed.
+- **Also changed on purpose:** `tests/test_report.py`
+  (`test_section_4_lists_a_claim_left_unverified_under_a_decided_verdict`: the board's `open:`
+  note replaces the report's own row; plus a test that a `source` claim keeps that row),
+  `tests/test_record_case.py` (the round trip strips the hand-written variants) and
+  `tests/test_skill_docs.py` (the key phrases of the replaced M6-04 sentence).
+- **"Never repeats word for word"** is read literally: an `open:` note restates conditions a
+  `missing:` note of an `UNVERIFIED` verdict also names (`open: H:ai_generated ... needs X`
+  beside `missing: AI_GENERATED needs X`), but never as the same note; the open note says the
+  question is open whatever the verdict, the missing note what the closest verdict lacks.
+- **Monotone, with one exception** (review): an item carrying `NEAR_LIMIT_HOLD` removes its
+  origin, so adding one can remove `AI_GENERATED`; EVIDENCE-RULES, ADR-0029, the docstring and
+  `evidence-for-agents.md` say so. Uncited held rows do not count (the exclusion reads cited
+  items), a gap stated in ADR-0029 "Consequences" for the maintainer.
 - **The open note's items** are grouped by direction, kind and counted origin, not listed per
   ID: invariant I4 compares notes with the items renumbered.
 - **The report** lists `open:` notes under "What is missing" with `report_text.OPEN_HINTS`; its

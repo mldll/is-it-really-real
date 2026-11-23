@@ -747,8 +747,9 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
      picture) is one origin, and so are two readings of one site (the page an `ORIGIN_AI`
      statement was read from and a quote of it). An item of origin `agent` counts as no origin,
      and so does every item of the canonical origin of an item carrying `NEAR_LIMIT_HOLD` (of
-     any kind, target or direction). The rule is monotone: adding a supporting gate item never
-     removes `AI_GENERATED`. Stated cost: a picture carrying the open watermark payload and a
+     any kind, target or direction). Adding a supporting gate item never removes `AI_GENERATED`,
+     except an item carrying `NEAR_LIMIT_HOLD`, which removes its origin (a withheld
+     `ORIGIN_AI` decides nothing; only cited items count, ADR-0029 "Consequences"). Stated cost: a picture carrying the open watermark payload and a
      page of another site saying it was made with AI are two origins, so `AI_GENERATED` from
      them is as strong as those two sources; a phrase on a page can be negated or quoted, a
      watermark copied, and rules cannot read context.

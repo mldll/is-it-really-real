@@ -590,9 +590,9 @@ class GateUse(BaseModel):
     `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
     strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
     `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by
-    `META_AI`, `ORIGIN_AI` and `WATERMARK_AI` only: the other supporting gate items for
-    `H:ai_generated` from an outside source whose canonical origin differs from that of every item
-    carrying one of them (8.1 step 2). A gate use says which
+    `META_AI`, `ORIGIN_AI` and `WATERMARK_AI` only: the supporting gate items for
+    `H:ai_generated` of the other counted origins (8.1 step 2, ADR-0029: two distinct canonical
+    origins, one outside), which may include an item of the subject. A gate use says which
     files the rules relied on, not that they are right.
     """
 
@@ -816,8 +816,9 @@ def _ai_generated(view: _View) -> _Check:
     origins, at least one of them outside (`domain:`, `account:`, `service:`), as `SUPPORTED`
     needs two origins (ADR-0029, decided by the maintainer on 2026-11-23; it replaces the rule of
     ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3 and ADR-0021 section 6, under
-    which an origin of any tag-carrying item could corroborate nothing). The rule is monotone:
-    adding a supporting gate item never removes `AI_GENERATED`. Two readings of one file
+    which an origin of any tag-carrying item could corroborate nothing). Adding a supporting
+    gate item never removes `AI_GENERATED`, except an item carrying `NEAR_LIMIT_HOLD` (below),
+    which removes its origin. Two readings of one file
     (origin `subject`) or of one site stay one origin, and an item of origin `agent` (the
     agent's own reading) counts as no origin. The canonical origin of an item carrying
     `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`, M4-14), of any kind, target or direction,
@@ -856,7 +857,8 @@ def _ai_generated(view: _View) -> _Check:
             )
         if held:
             text += (
-                f"; {', '.join(sorted(held))} supplies no origin (an item carrying NEAR_LIMIT_HOLD)"
+                f"; {_plural(sorted(held), 'supplies', 'supply')} no origin (an item carrying "
+                "NEAR_LIMIT_HOLD)"
             )
         missing.append(text)
     if view.ratio(target) < _TEN:
@@ -974,8 +976,8 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
     at least 100 or at most 1/100), else `medium`.
 
     The items that satisfy a `META_AI`, `ORIGIN_AI` or `WATERMARK_AI` gate include its
-    corroborating items, from outside canonical origins no item carrying one of them has (8.1
-    step 2).
+    corroborating items, the supporting gate items of the other counted origins (8.1 step 2,
+    ADR-0029).
     """
     ids = {i for use in uses for i in (*use.evidence_ids, *use.corroborated_by)}
     origins = view.origins(e for e in view.evidence if e.id in ids)

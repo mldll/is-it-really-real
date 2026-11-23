@@ -252,7 +252,7 @@ def _why_lines(r: ReportResult) -> list[str]:
         origins = escape(", ".join(use.origins))
         ids = ", ".join(use.evidence_ids)
         lines.append(f"- {use.tag} for {use.target}: {ids} (origins {origins}{extra})")
-    shown = [n for n in r.why.notes if n.kind != "missing"]
+    shown = [n for n in r.why.notes if n.kind not in ("missing", "open")]  # section 4 lists them
     lines += ["", "Notes of the verdict:", ""]
     if not shown:
         lines.append("- none")

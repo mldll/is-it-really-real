@@ -57,8 +57,9 @@ decides `AI_GENERATED` when the supporting gate items for `H:ai_generated` come 
 two distinct canonical origins, at least one of them outside (`domain:`, `account:`,
 `service:`), as `SUPPORTED` needs two origins. Two readings of one file (`subject`) or of one
 site stay one origin; an item of origin `agent` counts as none, and so does every item of the
-canonical origin of an item carrying `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`, M4-14). The rule
-is monotone. On the table above, after: `OUT_OF_CONTEXT` for the watermark alone, and
+canonical origin of an item carrying `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`, M4-14). Adding
+a supporting gate item never removes `AI_GENERATED`, except an item carrying `NEAR_LIMIT_HOLD`,
+which removes its origin. On the table above, after: `OUT_OF_CONTEXT` for the watermark alone, and
 `AI_GENERATED` for each of the other three.
 
 ## Options weighed
@@ -80,3 +81,8 @@ is monotone. On the table above, after: `OUT_OF_CONTEXT` for the watermark alone
   invariant I15 reads the new rule; the walkthrough's notes and the golden reports gain `open:`
   notes, with no verdict changed.
 - The notes grow longer reports; an agent's draft explains them in its own words.
+- Stated gap, open for the maintainer: the `NEAR_LIMIT_HOLD` exclusion reads cited items only.
+  Citing a flagged timeline row removes its origin, and leaving the row out keeps it, so an
+  agent can still be rewarded for leaving out a held row (M6-10 review). Reading the uncited
+  `NEAR_LIMIT_HOLD` of the run's latest timelines too, as the conflict check already does
+  (8.1 step 1), would close it; that is a rule change.

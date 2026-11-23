@@ -357,13 +357,13 @@ OPEN_HINTS: tuple[tuple[str, str], ...] = (
     ),
     (
         r"^open: H:manipulated reaches the threshold ",
-        "Detector regions never decide: an edited match or timeline row (LOCAL_EDIT) or a "
-        "signed AI edit (C2PA_AI_EDIT) would.",
+        "An edited match or timeline row (LOCAL_EDIT) or a signed AI edit (C2PA_AI_EDIT) would "
+        "decide it; a score alone, and detector regions, never do.",
     ),
     (
         r"^open: H:authentic reaches the threshold ",
-        "A trusted signed capture (C2PA_CAPTURE) or a credited earliest copy (ORIGIN_TRACED) "
-        "would decide it, while no other hypothesis reaches the threshold.",
+        "The note names what AUTHENTIC lacks: a trusted signed capture (C2PA_CAPTURE) or a "
+        "credited earliest copy (ORIGIN_TRACED), or no other hypothesis at the threshold.",
     ),
 )
 _OPEN_RES = tuple((re.compile(p), hint) for p, hint in OPEN_HINTS)

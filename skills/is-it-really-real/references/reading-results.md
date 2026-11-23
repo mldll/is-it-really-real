@@ -95,7 +95,7 @@ way. **A row decided near a limit decides nothing**: it gives no gate tag (`NEAR
 where copies hold a verdict back: a flagged row can be the earliest copy, withhold `LOCAL_EDIT`,
 and in a timeline a flagged `edited` row (or a flagged earliest copy with an AI statement)
 shows **`NEAR_LIMIT_HOLD`**, which counts on the side of the AI and edit tags in the conflict
-check and lets no item corroborate an AI declaration. `NEAR_LIMIT_HOLD` also marks an `edited`
+check, and no item of its origin counts as an origin for an AI declaration (ADR-0029). `NEAR_LIMIT_HOLD` also marks an `edited`
 row whose order is unknown (its own archive lookup failed, or a copy was archived in the same
 second), an earliest copy left undecided by a tie with an AI statement, and a copy with an AI
 statement whose lookup failed. It is never a gate; read it as "this run cannot rule the

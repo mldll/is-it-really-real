@@ -723,8 +723,10 @@ by itself).
 supporting gate item from another canonical origin (since M2-12, ADR-0013 section 7: another
 group of the same origin, such as a second reading of the same file, is not enough), which
 since M3-09 must be an outside origin (`domain:`, `account:` or `service:`, never `agent` or
-`subject`; ADR-0015 section 6), and
-together with a signed `C2PA_CAPTURE` it is a conflict that stops every verdict (ADR-0008).
+`subject`; ADR-0015 section 6), and since M6-10 (ADR-0029) needs supporting gate items from
+two distinct canonical origins, at least one outside (the file's metadata and a page saying the
+picture was made with AI are two); together with a signed `C2PA_CAPTURE` it is a conflict that
+stops every verdict (ADR-0008).
 Scenario 5 shows the conflict.
 
 **Trade-off:** metadata can be added by anyone, so letting it override a signed capture would
