@@ -44,7 +44,7 @@ from typing import Any, Literal
 
 import irr_common
 from irr_common import browser as browser_layer
-from irr_common import envelope
+from irr_common import envelope, result_page
 from irr_common.browser_find import INSTALL_HINT, BrowserChoice, find_browsers
 from irr_common.cli import (
     BadInputError,
@@ -245,11 +245,14 @@ def save_page(
     run: RunDir, session: browser_layer.BrowserSession, engine: str, sha8: str
 ) -> tuple[InputRef | None, InputRef | None, int]:
     """Save the rendered HTML (not above MAX_PAGE_BYTES) and a screenshot, as far as the
-    browser gives them; their references and the HTML's size (0 when not saved)."""
+    browser gives them; their references and the HTML's size (0 when not saved). The HTML is
+    saved without its footer containers and known session-token attributes
+    (`result_page.clean`, B-115: Google's footer names the person's approximate location); the
+    parsers read the same results from it. The screenshot is kept as the browser took it."""
     page = shot = None
     size = 0
     try:
-        html = session.content().encode("utf-8", "replace")
+        html = result_page.clean(session.content()).encode("utf-8", "replace")
     except browser_layer.BrowserNetworkError:
         html = None
     if html is not None and len(html) <= MAX_PAGE_BYTES:

@@ -523,6 +523,30 @@ def test_page_and_screenshot_are_saved_and_listed(harness: Harness, capsys: Any)
     assert "results are leads; fetch.py, match.py and firstseen.py check them" in out
 
 
+def test_the_saved_page_has_no_footer_and_no_session_tokens(harness: Harness, capsys: Any) -> None:
+    """B-115: the page is saved without the footer (Google's location line) and known token
+    attributes; the candidates are read from the saved page and are the same."""
+    page_html = results().html
+    dirty = page_html.replace(
+        "</body>",
+        '<footer><span>From your IP address</span></footer><p data-ved="0ahU">x</p></body>',
+    )
+    assert dirty != page_html
+    harness.play(UPLOAD, Screen(dirty, "https://search.example.com/results?id=1"))
+    code, _, err = search(harness, capsys)
+    assert code == 0, err
+    info = result(harness).browser
+    assert info is not None
+    assert info.page is not None
+    saved = (harness.run.path / info.page.path).read_text("utf-8")
+    assert "From your IP address" not in saved
+    assert "data-ved" not in saved
+    assert "<p>x</p>" in saved
+    assert sha256_file(harness.run.path / info.page.path) == info.page.sha256
+    expected = browsersearch.results_of(fake_web, "bing", "ok", page_html, 25)[1]
+    assert result(harness).candidates == expected
+
+
 def test_network_lists_each_page_and_the_upload(harness: Harness, capsys: Any) -> None:
     harness.play(UPLOAD, results())
     code, _, err = search(harness, capsys)

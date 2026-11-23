@@ -124,6 +124,33 @@ Claims mode (M8); README and installation (M7); translations; new rules (ADR-002
 
 ## Decisions
 
+- **Copy count (B-116).** `match.py` prints `copies: <n> (<class> <k>, ...; <m> near a limit)`
+  or `copies: no copy found (no row above different)`, counted by class as ADR-0019 section 9's
+  stopping test defines a copy; rows near a limit are counted and named, since the stopping
+  test is by class, not by gate tag.
+- **Saved page cleaning (B-115).** `irr_common/result_page.py` (stdlib) cuts `<footer>` and the
+  trimmer's `DROP_IDS` containers with all they hold, and the closed list of token attributes
+  `data-ved`, `data-ei`, `data-ig`, `ping`, `nonce`, out of the raw HTML; every other byte is
+  kept, so the parsers see the page unchanged (tested on every fixture page, clean and with a
+  footer added). An element never closed is kept rather than cutting to the end of the page
+  (the Lens results sit in scripts after the footer). Scripts are not touched (the Lens parser
+  reads them). The trimmer imports the container list (one source). The screenshot is kept as
+  taken; `search-strategy.md` tells the agent to look only at its top.
+- **`doctor.py`'s parser.** `--network`, `--json` and `--offline` moved from `main` into
+  `build_parser`, so the docs test parses doctor commands like every other script's.
+- **`detector-plugins.md`** runs its example as `uv run ${CLAUDE_SKILL_DIR}/scripts/aigen.py`
+  (was `uv run scripts/aigen.py`), so the command test covers it.
+- **Strengths.** `SKILL.md` and `evidence-for-agents.md` give ranges per kind (computed 10-20 for
+  exact records, read 3-5, observed 2-3, inferred 1.5-2, detector 1.5-3), taken from the
+  walkthrough and the regression case; M6-05 counts the strengths agents use (B-019).
+- **Draft headings.** `media-method.md` "Writing the report" gives the agent-mode draft five
+  headings in ADR-0027 section 3's order (what was checked, what the board decided and why,
+  what is missing, the earliest copy, limits).
+- **The one question** is asked after intake (step 2), before step 3, so `doctor.py`'s key line
+  and the upload copy's name are known; its wording is in `SKILL.md`.
+- **YAML frontmatter** is checked without a YAML library: each line `key: value`, a plain
+  scalar with no `: ` or ` #` and no indicator character first (no PyYAML in the project).
+
 ## Outcome
 
 ## Follow-ups

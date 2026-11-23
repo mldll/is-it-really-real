@@ -8,6 +8,14 @@ agent:** an agent never writes, edits or downloads a manifest or a detector. It 
 The skill bundles no detector and downloads none (ADR-0021 section 7). Plugins are off by
 default: without `--detector`, no plugin runs and no plugin record is written.
 
+## Contents
+
+- [What a plugin result means](#what-a-plugin-result-means)
+- [Running](#running)
+- [Manifest (`irr.detector-plugin/1`)](#manifest-irrdetector-plugin1)
+- [Plugin protocol](#plugin-protocol)
+- [Citing a result](#citing-a-result)
+
 ## What a plugin result means
 
 A plugin's score is that program's own reading of how likely the picture is AI-generated. The
@@ -20,7 +28,7 @@ only support `H:ai_generated` and is never a gate, so a plugin alone can never d
 ## Running
 
 ```bash
-uv run scripts/aigen.py --run irr-runs/<run-id> --detector ~/detectors/example-detector.json
+uv run ${CLAUDE_SKILL_DIR}/scripts/aigen.py --run <run> --detector ~/detectors/example-detector.json
 ```
 
 `--detector` can be given up to 8 times. Each manifest is checked, and each program looked up,
