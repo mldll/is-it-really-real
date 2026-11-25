@@ -13,8 +13,11 @@ the Wayback Machine's CDX server is asked for the earliest status-200 capture of
 image URL whose digest equals the SHA-1 of the fetched bytes (`archived_at`), and for the
 earliest capture of its page (`page_first_archived_at`). When the CDX server fails after the
 client's retries, the availability API is asked for the page only, and the candidate's image
-is `unavailable` (not "no capture"). The page's declared publication date and the credits and AI
-statements of its page and image fetch items are carried along. The earliest copy is the
+is `unavailable` (not "no capture"). For a mod_pagespeed image name the original name is looked
+up too (`wayback.pagespeed_original`, M6-14): the earliest capture of those bytes under either
+name dates the candidate, and `archive_url_used` names the URL it came from. The page's
+declared publication date and the credits and AI statements of its page and image fetch items
+are carried along. The earliest copy is the
 candidate with the smallest `archived_at` among copies that show the whole subject; when copies
 that differ (page, image URL or statements) tie for it, there is none (ADR-0018, B-101), while
 one copy listed twice keeps its lowest ID; URLs that differ only in `http`/`https` or a default
@@ -64,6 +67,7 @@ from irr_common.wayback import (
     WaybackUnavailableError,
     closest_snapshot,
     earliest_capture,
+    pagespeed_original,
 )
 
 SCHEMA = "irr.firstseen/1"
@@ -216,18 +220,35 @@ class Archive:
     throttle: Throttle
     cdx_failed: bool = False
 
-    def image(self, url: str, digest: str) -> tuple[str | None, ArchiveStatus]:
+    def image(self, url: str, digest: str) -> tuple[str | None, ArchiveStatus, str | None]:
+        """(`archived_at`, status, the URL the capture was found under) for the image `url`.
+
+        A mod_pagespeed name is looked up under its original name too (M6-14): the earliest
+        capture of these bytes under either name wins, the given name on a same-second tie. A
+        failed lookup of either name is `unavailable`: the other name's capture may be earlier.
+        `digest_mismatch` when either name has captures of other bytes."""
+        names = [url]
+        original = pagespeed_original(url)
+        if original is not None and original != url:
+            names.append(original)
         try:
-            self.throttle.wait(CDX_URL)
-            match = earliest_capture(self.client, url, digest=digest)
-            if match is not None:
-                return match.archived_at, "found"
-            self.throttle.wait(CDX_URL)
-            other = earliest_capture(self.client, url, digest=None)
+            found: list[tuple[str, int, str]] = []
+            for order, name in enumerate(names):
+                self.throttle.wait(CDX_URL)
+                match = earliest_capture(self.client, name, digest=digest)
+                if match is not None:
+                    found.append((match.archived_at, order, name))
+            if found:
+                archived_at, _, used = min(found)
+                return archived_at, "found", used
+            for name in names:
+                self.throttle.wait(CDX_URL)
+                if earliest_capture(self.client, name, digest=None) is not None:
+                    return None, "digest_mismatch", None
         except WaybackUnavailableError:
             self.cdx_failed = True
-            return None, "unavailable"
-        return None, ("digest_mismatch" if other is not None else "none")
+            return None, "unavailable", None
+        return None, "none", None
 
     def page(self, url: str | None) -> str | None:
         if url is None:
@@ -247,7 +268,7 @@ class Archive:
 
 def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
     c = joined.candidate
-    archived_at, status = archive.image(c.image_url, sha1_base32(run, joined))
+    archived_at, status, used = archive.image(c.image_url, sha1_base32(run, joined))
     page = joined.page
     return TimelineCandidate(
         id=c.id,
@@ -274,6 +295,7 @@ def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
         page_image_index=c.page_image_index,
         near_threshold=c.near_threshold,
         named_by=c.named_by,  # B-224: a picture only a ClaimReview names is a page picture
+        archive_url_used=used,
     )
 
 
@@ -307,6 +329,7 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
         mirrored=first.mirrored,
         page_image_index=first.page_image_index,
         near_threshold=first.near_threshold,
+        archive_url_used=first.archive_url_used,
     )
 
 
@@ -391,6 +414,8 @@ def summary_lines(doc: Envelope[FirstseenResult]) -> list[str]:
     ]
     for c in result.candidates[:10]:
         when = c.archived_at or c.archive_status
+        if c.archive_url_used is not None and c.archive_url_used != c.image_url:
+            when += " (archived under the original name)"
         lines.append(f"{c.id} {c.cls} {when}: {(c.page_url or c.image_url)[:120]}")
     if len(result.candidates) > 10:
         lines.append(f"... {len(result.candidates) - 10} more in the envelope")
@@ -410,8 +435,10 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Date the candidates of a match.py record with the Wayback Machine: archived_at is "
             "the earliest capture of the candidate image URL whose content digest equals the "
-            "fetched bytes (the only time the gates use); the earliest capture of its page, the "
-            "page's declared publication date, and its credits and AI statements are shown. "
+            "fetched bytes (the only time the gates use; a mod_pagespeed name is also looked up "
+            "under its original name, and archive_url_used names the URL used); the earliest "
+            "capture of its page, the page's declared publication date, and its credits and AI "
+            "statements are shown. "
             "Picks the earliest archived copy that shows the whole subject; none when different "
             "copies (page, image URL or statements) tie for it. Writes "
             "timeline/firstseen-<sha8>.json."

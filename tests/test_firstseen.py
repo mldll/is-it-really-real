@@ -619,3 +619,216 @@ def test_a_flagged_different_row_is_dated(tmp_path: Path, capsys: Any) -> None:
     flagged = by_id(run_offline(*build(tmp_path / "b", capsys, flagged=("M7",))))
     assert flagged["M7"].cls == "different"
     assert flagged["M7"].near_threshold is True
+
+
+# --- M6-14: mod_pagespeed names (G25) -----------------------------------------------------------
+
+R5_NAME = (
+    "https://img.review-site.org/wp-content/uploads/2024/03/"
+    "xAI,P20Plane,P20on,P20fire-thumb-300x200.jpg.pagespeed.ic.Ab12Cd34Ef.jpg"
+)
+R5_ORIGINAL = "https://img.review-site.org/wp-content/uploads/2024/03/AI%20Plane%20on%20fire-thumb-300x200.jpg"
+
+
+@pytest.mark.parametrize(
+    ("url", "original"),
+    [
+        (R5_NAME, R5_ORIGINAL),
+        ("http://h.example/a/xphoto.jpg.pagespeed.ic.h-_9.webp", "http://h.example/a/photo.jpg"),
+        ("https://h.example/xa,P2fb.png.pagespeed.ce.Q1.png", "https://h.example/a%2fb.png"),
+    ],
+)
+def test_the_original_of_a_pagespeed_name_is_derived(url: str, original: str) -> None:
+    from irr_common.wayback import pagespeed_original
+
+    assert pagespeed_original(url) == original
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://img.site-a.com/a.jpg",  # no suffix
+        "https://h.example/xAI,P20Plane.jpg",  # a leading x, no suffix
+        "https://h.example/AI,P20Plane.jpg.pagespeed.ic.Ab12.jpg",  # no leading x
+        "https://h.example/300x200xphoto.jpg.pagespeed.ic.Ab12.jpg",  # a size prefix
+        "https://h.example/xa,,b.jpg.pagespeed.ic.Ab12.jpg",  # an escape other than ,P<hex>
+        "https://h.example/xa,P2.jpg.pagespeed.ic.Ab12.jpg",  # ,P without two hex digits
+        "https://h.example/xphoto.jpg.pagespeed.ic.Ab12.jpg?v=1",  # a query
+        "https://h.example/xphoto.jpg.pagespeed.ic.Ab12.jpg#f",  # a fragment
+        "https://h.example/xphoto.jpg.pagespeed.IC.Ab12.jpg",  # not a filter code
+        "https://h.example/xphoto.jpg.pagespeed.ic..jpg",  # no hash
+        "https://h.example/x.pagespeed.ic.Ab12.jpg",  # no name
+        "https://h.example/xphoto.jpg.pagespeed.ic.Ab12.jpg/",  # not the file name
+        "ftp://h.example/xphoto.jpg.pagespeed.ic.Ab12.jpg",  # not http(s)
+    ],
+)
+def test_names_outside_the_scheme_derive_nothing(url: str) -> None:
+    from irr_common.wayback import pagespeed_original
+
+    assert pagespeed_original(url) is None
+
+
+def test_a_pagespeed_copy_is_dated_by_its_original_name(tmp_path: Path, capsys: Any) -> None:
+    """AC1 (the keyed R5 shape): the pagespeed name holds only other bytes, the original name
+    holds the candidate's bytes: `found` with that date, and the record names the original."""
+    copy = wf.PAGESPEED_COPIES[0]
+    assert copy.image_url == R5_NAME
+    run, match = build(tmp_path, capsys, [copy])
+    result = run_offline(run, match)
+    (m21,) = result.candidates
+    assert (m21.archive_status, m21.archived_at) == ("found", "2024-03-01T12:00:00Z")
+    assert m21.archive_url_used == R5_ORIGINAL
+    assert m21.image_url == R5_NAME  # the copy keeps its own name; only the lookup changes
+    assert result.earliest is not None
+    assert (result.earliest.candidate, result.earliest.archive_url_used) == ("M21", R5_ORIGINAL)
+
+
+def test_a_re_encoded_pagespeed_copy_stays_undated(tmp_path: Path, capsys: Any) -> None:
+    """AC2: mod_pagespeed re-encoded the picture, so the original's digest differs too:
+    `digest_mismatch`, no date, no URL used."""
+    run, match = build(tmp_path, capsys, [wf.PAGESPEED_COPIES[1]])
+    result = run_offline(run, match)
+    (m22,) = result.candidates
+    assert (m22.archive_status, m22.archived_at, m22.archive_url_used) == (
+        "digest_mismatch",
+        None,
+        None,
+    )
+    assert result.earliest is None
+
+
+def test_a_found_copy_names_the_url_it_was_found_under(
+    scenario: tuple[RunDir, FirstseenResult],
+) -> None:
+    _, result = scenario
+    for c in result.candidates:
+        assert c.archive_url_used == (c.image_url if c.archive_status == "found" else None)
+    assert result.earliest is not None
+    assert result.earliest.archive_url_used == result.earliest.image_url
+
+
+def _recorded_requests(
+    run: RunDir, match: str, handler: Callable[[httpx.Request], httpx.Response]
+) -> tuple[FirstseenResult, list[tuple[str, bool]]]:
+    """Run online against `handler`; the CDX lookups as (url, with a digest filter)."""
+    seen: list[tuple[str, bool]] = []
+
+    def log(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "web.archive.org":
+            filters = request.url.params.get_list("filter")
+            seen.append((request.url.params["url"], any(f.startswith("digest:") for f in filters)))
+        return handler(request)
+
+    client = HttpClient(
+        run.path.parent / ".irr-cache",
+        transport=httpx.MockTransport(log),
+        resolver=lambda host: [wf.PUBLIC_IP],
+        sleep=lambda s: None,
+    )
+    with client:
+        doc, _ = firstseen.run_firstseen(
+            run, match=match, out=None, client=client, throttle=Throttle(enabled=False)
+        )
+    return doc.result, seen
+
+
+def test_names_outside_the_scheme_are_looked_up_once_as_given(tmp_path: Path, capsys: Any) -> None:
+    """AC3: a found copy costs one image lookup, a mismatched one two (with and without the
+    digest), each of the name as given."""
+    run, match = build(tmp_path, capsys, [wf.COPIES[0], wf.COPIES[1]])
+    _, seen = _recorded_requests(run, match, wf.handler)
+    images = [s for s in seen if s[0] not in (wf.COPIES[0].page_url, wf.COPIES[1].page_url)]
+    assert images == [
+        (wf.COPIES[0].image_url, True),
+        (wf.COPIES[1].image_url, True),
+        (wf.COPIES[1].image_url, False),
+    ]
+
+
+def _variant(monkeypatch: pytest.MonkeyPatch, **fields: Any) -> wf.Copy:
+    import dataclasses
+
+    copy = dataclasses.replace(wf.PAGESPEED_COPIES[0], **fields)
+    monkeypatch.setattr(wf, "SCENARIO", (copy,))
+    return copy
+
+
+@pytest.mark.parametrize(
+    ("image_rows", "used", "when"),
+    [
+        ((("20240201000000", "same"),), R5_NAME, "2024-02-01T00:00:00Z"),  # the given is earlier
+        ((("20240301120000", "same"),), R5_NAME, "2024-03-01T12:00:00Z"),  # same second: given
+        ((("20240401000000", "same"),), R5_ORIGINAL, "2024-03-01T12:00:00Z"),  # original earlier
+    ],
+)
+def test_the_earliest_capture_of_either_name_wins(
+    tmp_path: Path,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    image_rows: tuple[tuple[str, str], ...],
+    used: str,
+    when: str,
+) -> None:
+    copy = _variant(monkeypatch, image_rows=image_rows)
+    run, match = build(tmp_path, capsys, [copy])
+    result, seen = _recorded_requests(run, match, wf.handler)
+    (c,) = result.candidates
+    assert (c.archive_status, c.archived_at, c.archive_url_used) == ("found", when, used)
+    assert [s for s in seen if s[0] != copy.page_url] == [(R5_NAME, True), (R5_ORIGINAL, True)]
+
+
+def test_a_failed_lookup_of_the_original_name_is_unavailable(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The given name was found but the original could not be asked: its capture may be
+    earlier, so the copy is `unavailable` (not found with a date that may be too late)."""
+    copy = _variant(monkeypatch, image_rows=(("20240201000000", "same"),))
+    run, match = build(tmp_path, capsys, [copy])
+
+    def original_fails(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "web.archive.org" and request.url.params["url"] == R5_ORIGINAL:
+            raise httpx.ConnectError("reset", request=request)
+        return wf.handler(request)
+
+    result, _ = _recorded_requests(run, match, original_fails)
+    (c,) = result.candidates
+    assert (c.archive_status, c.archived_at, c.archive_url_used) == ("unavailable", None, None)
+    assert result.wayback == "availability_only"
+
+
+def test_captures_under_the_original_name_only_are_a_digest_mismatch(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy = _variant(monkeypatch, image_rows=(), original_rows=(("20240301120000", "other"),))
+    run, match = build(tmp_path, capsys, [copy])
+    result, seen = _recorded_requests(run, match, wf.handler)
+    (c,) = result.candidates
+    assert (c.archive_status, c.archived_at) == ("digest_mismatch", None)
+    assert [s for s in seen if s[0] != copy.page_url] == [
+        (R5_NAME, True), (R5_ORIGINAL, True), (R5_NAME, False), (R5_ORIGINAL, False),
+    ]  # fmt: skip
+
+
+def test_the_url_used_is_set_only_with_a_found_capture() -> None:
+    from pydantic import ValidationError
+
+    values = {
+        "id": "M1", "class": "identical", "covers_subject": True, "page_url": None,
+        "image_url": R5_NAME, "archived_at": None, "archive_status": "digest_mismatch",
+        "page_first_archived_at": None, "declared_published_at": None, "attributions": [],
+        "ai_statements": [], "archive_url_used": R5_ORIGINAL,
+    }  # fmt: skip
+    with pytest.raises(ValidationError, match="archive_url_used"):
+        TimelineCandidate.model_validate(values)
+    found = {**values, "archived_at": "2024-03-01T12:00:00Z", "archive_status": "found"}
+    assert TimelineCandidate.model_validate(found).archive_url_used == R5_ORIGINAL
+    older = {k: v for k, v in found.items() if k != "archive_url_used"}  # written before M6-14
+    assert TimelineCandidate.model_validate(older).archive_url_used is None
+
+
+def test_the_summary_says_when_the_original_name_was_used(tmp_path: Path, capsys: Any) -> None:
+    run, match = build(tmp_path, capsys, [wf.PAGESPEED_COPIES[0]])
+    with offline_client(run) as client:
+        doc, _ = firstseen.run_firstseen(run, match=match, out=None, client=client)
+    text = "\n".join(firstseen.summary_lines(doc))
+    assert "M21 identical 2024-03-01T12:00:00Z (archived under the original name)" in text

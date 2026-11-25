@@ -1,0 +1,15 @@
+{
+  "bytes": 73,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "73",
+    "content-type": "application/json"
+  },
+  "key": "f6e940c7b1a8c1e25ff3fac70d8e59c1a430a8a04b502c33e871b4bf234c4038",
+  "method": "GET",
+  "recorded_at": "2026-11-25T18:12:19Z",
+  "request_url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Freview-site.org%2Ffact-check%2Fship",
+  "sha256": "cf2909f85ee814a358a2cca4ae9146b85a593abee9ed57009eb4a820f6c0d900",
+  "status": 200,
+  "url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Freview-site.org%2Ffact-check%2Fship"
+}

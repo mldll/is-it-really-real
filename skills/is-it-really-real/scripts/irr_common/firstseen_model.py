@@ -100,6 +100,12 @@ class TimelineCandidate(BaseModel):
     records written before M4-14, read as not flagged), and `named_by` (M6-06, B-224: a picture
     only a review page's ClaimReview markup names; a page picture for B-139, null in records
     written before).
+
+    `archive_url_used` (M6-14, G25): the URL whose capture gave `archived_at`, set only with
+    `found`: `image_url`, or the original name of a mod_pagespeed name
+    (`wayback.pagespeed_original`) when its capture of the same bytes is earlier. Null in
+    records written before M6-14, read as `image_url`. It says where the archive stored those
+    bytes, not that the original URL serves them today.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -122,19 +128,23 @@ class TimelineCandidate(BaseModel):
     page_image_index: int | None = None
     near_threshold: bool | None = None
     named_by: Literal["claim_review"] | None = None
+    archive_url_used: str | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":
         # `archived_at` comes from a found capture and from nothing else (ADR-0016 section 2).
         if (self.archived_at is not None) != (self.archive_status == "found"):
             raise ValueError("archived_at is set exactly when archive_status is found")
+        if self.archive_url_used is not None and self.archive_status != "found":
+            raise ValueError("archive_url_used is set only when archive_status is found")
         return self
 
 
 class Earliest(BaseModel):
     """The earliest archived copy that shows the whole subject (ADR-0016 section 2), with what
     its page and image state about credit and AI generation, and the fields copied from its
-    match row (as `TimelineCandidate`). Earliest in the archive, not necessarily the original."""
+    match row (as `TimelineCandidate`, `archive_url_used` included). Earliest in the archive, not
+    necessarily the original."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -150,6 +160,7 @@ class Earliest(BaseModel):
     mirrored: bool | None = None
     page_image_index: int | None = None
     near_threshold: bool | None = None
+    archive_url_used: str | None = None
 
 
 class FirstseenResult(BaseModel):

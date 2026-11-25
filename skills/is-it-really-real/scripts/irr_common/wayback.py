@@ -9,13 +9,18 @@ not apply to them (ADR-0014 decision 6). Formats: `docs/DATA-SOURCES.md` (Waybac
 
 A capture says that the archive stored a URL's response at that time, not when a picture was
 taken or first published; no capture does not mean the URL did not exist.
+
+`pagespeed_original` derives the name a picture had before mod_pagespeed rewrote it (M6-14), so
+`firstseen.py` can look that name up too: a site serves the rewritten name today while the
+archive stored the original.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from irr_common.cli import RefusedError, UnavailableError
 from irr_common.http import HttpClient
@@ -25,6 +30,10 @@ AVAILABILITY_URL = "https://archive.org/wayback/available"
 AVAILABILITY_FROM = "19960101"  # ask for the capture closest to the archive's start
 CDX_FIELDS = "timestamp,statuscode,digest"
 TTL_S = 7 * 86400
+# mod_pagespeed's rewritten file name: `x<escaped original>.pagespeed.<filter>.<hash>.<ext>`
+# (a two-letter filter code such as `ic` or `ce`, a web-safe base-64 hash).
+_PAGESPEED_NAME = re.compile(r"x(?P<name>[^/]+)\.pagespeed\.[a-z]{2}\.[A-Za-z0-9_-]+\.[A-Za-z0-9]+")
+_PAGESPEED_PERCENT = re.compile(r",P([0-9A-Fa-f]{2})")  # `,P20` stands for `%20`
 
 
 class WaybackUnavailableError(UnavailableError):
@@ -69,6 +78,28 @@ def cdx_query_url(url: str, *, digest: str | None, ok_only: bool = True) -> str:
         params.append(("filter", f"digest:{digest}"))
     params.append(("limit", "1"))
     return f"{CDX_URL}?{urlencode(params)}"
+
+
+def pagespeed_original(url: str) -> str | None:
+    """The URL a mod_pagespeed name was rewritten from, or None for any other URL.
+
+    The scheme read (M6-14, G25): an `http(s)` URL without query or fragment whose file name is
+    `x` + the original name + `.pagespeed.<filter>.<hash>.<ext>`, the original name written with
+    `,P<hex>` for each `%<hex>`; the same scheme, host and directory. A name with any other
+    comma escape, a size prefix (`300x200x...`), or no leading `x` derives nothing: it is looked
+    up as given. The derived URL is a name only: it may never have existed or may serve other
+    bytes (mod_pagespeed often re-encodes the picture), so a capture under it counts only when
+    its digest equals the fetched bytes.
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or parts.query or parts.fragment:
+        return None
+    directory, slash, leaf = parts.path.rpartition("/")
+    found = _PAGESPEED_NAME.fullmatch(leaf) if slash else None
+    if found is None or "," in _PAGESPEED_PERCENT.sub("", found["name"]):
+        return None
+    name = _PAGESPEED_PERCENT.sub(lambda m: f"%{m[1]}", found["name"])
+    return urlunsplit((parts.scheme, parts.netloc, f"{directory}/{name}", "", ""))
 
 
 def availability_query_url(url: str) -> str:

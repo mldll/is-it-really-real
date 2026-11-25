@@ -113,12 +113,19 @@ dated by the Wayback Machine. Find the index `<i>` by the row's `id`; it is not 
 - `archive_status`: `found`; `none` (no capture of the URL); `digest_mismatch` (captures, but
   of other bytes); `unavailable` (the archive could not be asked; not "no capture": run
   `firstseen.py` again later and cite the new record).
+- `archive_url_used`: the URL whose capture gave `archived_at`: the copy's `image_url`, or, for
+  a picture served under a mod_pagespeed name (`x<name>.pagespeed.ic.<hash>.jpg`), its original
+  name when the archive holds the same bytes there earlier. When mod_pagespeed re-encoded the
+  picture, the original name holds other bytes and the copy stays undated.
 - `page_first_archived_at`, `declared_published_at`: shown, never gate inputs.
 - `attributions`, `ai_statements`: credits and AI statements of the copy's page and image
   (untrusted excerpts); the page's credits only when the page may stand for the picture.
-- `/result/earliest`: the earliest archived copy that shows the whole subject, or null when
-  copies that differ tie for it or none is archived. Earliest in the archive, not necessarily
-  the original. `wayback: offline` means recorded answers were replayed.
+- `/result/earliest`: the earliest archived candidate that shows the subject, which can be a
+  flagged row (`near_threshold: true`, even a `different` one), or null when copies that differ
+  tie for it or none is archived. Earliest in the archive, not necessarily the original.
+  **To cite a copy, cite its own `/result/candidates/<i>` row** and check its `class` and
+  `near_threshold` first; cite `/result/earliest` only for what the earliest copy states
+  (a credit, an AI statement). `wayback: offline` means recorded answers were replayed.
 - `PARTIAL_TIMELINE` (from `check`): the timeline's match record did not compare every fetch
   output of the run; its `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT` count for the conflict
   check only (`media-method.md`, "Re-running match and timeline").

@@ -1,6 +1,6 @@
 # M6-14: Timeline: rewritten picture names, and citing the earliest copy
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M6-11
 - Read first: M6-11 (G25; G13 as corrected); `scripts/firstseen.py`, `scripts/irr_common/firstseen_model.py`,
@@ -42,6 +42,25 @@ references tell the agent to cite the copy's own row.
 `/result/earliest`'s definition (unchanged, decision of 2026-11-13); other CDN schemes (a follow-up if met).
 
 ## Decisions
+
+- The scheme is read strictly (`wayback.pagespeed_original`): `http(s)`, no query or fragment, a
+  file name `x<name>.pagespeed.<two lower-case letters>.<[A-Za-z0-9_-]+>.<[A-Za-z0-9]+>`, and
+  `,P<two hex digits>` as the only escape (kept as `%<hex>`, case as given). Any other comma
+  escape (such as `,,`), a size prefix (`300x200x...`) or a name without the leading `x` derives
+  nothing and is looked up as given (spec: other forms are a follow-up if met). A wrong
+  derivation can only miss: a capture counts only with the candidate's own digest.
+- Lookups: the digest query of the given name, then of the original; the earliest found wins,
+  the given name on a same-second tie (deterministic, and the name the copy was found under).
+  Without a match, the digest-free queries (given name first) decide `digest_mismatch` versus
+  `none`. Names outside the scheme make exactly the requests they made before, so the existing
+  recordings are unchanged.
+- A failed lookup of either name makes the candidate `unavailable`, even when the other name was
+  found: the failed name's capture could be earlier, and a date that may be too late could make
+  another copy the earliest (the safe reading the gates already apply to `unavailable`).
+- `archive_url_used` is on `TimelineCandidate` and on `Earliest` (copied like every other row
+  field, and `gates/firstseen._check_earliest` compares it), set only with `found`, null in
+  records written before (read as `image_url`). `image_url`, the tie key and origins are
+  unchanged: the derived name is on the same host and directory.
 
 ## Outcome
 
