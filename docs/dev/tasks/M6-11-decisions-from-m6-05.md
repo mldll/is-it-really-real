@@ -62,10 +62,10 @@ maintainer's decision.
 
 | # | Finding (runs) | Recommendation | Decision |
 |---|---|---|---|
-| G3 | R2: an earlier copy with a broadcaster's corner logo is `edited` (2.6 %, 14 blocks), so no EARLIER_COPY | a difference confined to a corner or edge band (a logo, a caption bar) on an earlier copy counts as `near_duplicate` for EARLIER_COPY, never for LOCAL_EDIT | pending |
-| G4 | R3, keys R5/R6 (and M5-07 3 of 8): `FACTCHECK_MATCH` needs the subject to be the review's lead picture; the identical copy in the body does not count | a picture match anywhere on the review page counts when the page's ClaimReview rates the claim | pending |
-| G27 | R4, R5, R6 (keys): ratings "Made With AI", "AI Plane Fire", "Altered Image" give no gate | a FACTCHECK_MATCH variant for AI and edit ratings (supports H:ai_generated / H:manipulated) under the same picture-match condition | pending |
-| G15 | R6: the agency original aligns (235 inliers, 92 %) but at 16.9-19.1 dB is `different`/`near_duplicate`: no LOCAL_EDIT | for a well-aligned pair, compare after a global tone fit and look for a localised difference before `different` | pending |
+| G3 | R2: an earlier copy with a broadcaster's corner logo is `edited` (2.6 %, 14 blocks), so no EARLIER_COPY | a difference confined to a corner or edge band (a logo, a caption bar) on an earlier copy counts as `near_duplicate` for EARLIER_COPY, never for LOCAL_EDIT | approved (round 3): M6-18, ADR amendment |
+| G4 | R3, keys R5/R6 (and M5-07 3 of 8): `FACTCHECK_MATCH` needs the subject to be the review's lead picture; the identical copy in the body does not count | a picture match anywhere on the review page counts when the page's ClaimReview rates the claim | approved (round 3): M6-18, ADR amendment |
+| G27 | R4, R5, R6 (keys): ratings "Made With AI", "AI Plane Fire", "Altered Image" give no gate | a FACTCHECK_MATCH variant for AI and edit ratings (supports H:ai_generated / H:manipulated) under the same picture-match condition | approved (round 3): M6-18, ADR amendment |
+| G15 | R6: the agency original aligns (235 inliers, 92 %) but at 16.9-19.1 dB is `different`/`near_duplicate`: no LOCAL_EDIT | for a well-aligned pair, compare after a global tone fit and look for a localised difference before `different` | approved (round 3): known limit, no change; revisit at M7-01 |
 | G17 | R7: a 2015 page shows a frame of the video between keyframes (`no_keyframe_near`) | for a candidate that partly aligns with a keyframe, sample frames around it and keep the best | pending |
 | G21, G24 | R8: a `Trusted` Pixel capture gives C2PA_CAPTURE for H:authentic only; intake records the signed `signature_time` (and `signed_capture`), unused for the time claim | a `Trusted` capture's signature time supports a time claim of that day (C2PA_CAPTURE on the time claim) | pending |
 | G22 | Linux replay R1: the deciding row `crop` 37.75 dB on Windows, `edited` 32.79 dB on Linux, `near_threshold` false on both; R5: an uncited row `edited` 36.3 dB vs `different` 22.1 dB; R3: one `near_threshold` flag differs | flag rows whose class depends on the alignment (two alignments disagree, or a small residual crosses the `edited` limit) as near a limit | pending |
@@ -169,6 +169,29 @@ Approved as recommended, G2's variant pending.
     profile per search, ADR-0019); Lens in the person's signed-in Chrome showed none (R8, and a re-check on
     2026-11-25). The window stays the fallback for agents without a browser tool. I-010 ("own browser as the
     default provider", rejected 2026-11-05) is accepted for Lens in this form; IDEAS.md records it.
+
+### Round 3 (2026-11-25): rule questions, part 1
+
+Approved as recommended. Rule changes go into **M6-18 Fact-check and overlay rules** (G3, G4, G27), with ADR
+amendments whose exact text the maintainer approves in this task (below, before the task starts).
+
+- **G3.** A difference confined to a corner or an edge band (small, touching the border: a logo, a caption bar, a
+  watermark) gives `near_duplicate` with `overlay: true` on the row. Such a row counts for `NEAR_DUP` and
+  `EARLIER_COPY`, never for `LOCAL_EDIT`. (R2: a broadcaster's branded card, 2.6 % in the lower-left corner.)
+- **G4.** For `FACTCHECK_MATCH`, when the review names no picture, any picture the page shows (a page picture, basis
+  `listed` or `engine`, not near a limit) qualifies, if the page carries exactly one review or all its reviews
+  fall in one rating class; every other condition stays. (R3: a byte-identical copy in the review's body; M5-07:
+  3 of 8.)
+- **G27.** `FACTCHECK_AI` (rating class `ai_generated`, supports `H:ai_generated`, decides `AI_GENERATED` at medium
+  confidence alone) and `FACTCHECK_EDIT` (rating class `altered`, supports `H:manipulated`, decides `MANIPULATED`
+  at medium confidence alone), under `FACTCHECK_MATCH`'s conditions as amended by G4; their own class is not
+  excluding for them. `data/factcheck-ratings.json` classifies the per-article labels met in M6-05 ("Made With
+  AI", "AI Plane Fire", "Altered Image", "AI-Doctored", "Old Photo"). (R4, R5, R6.)
+- **G15.** Known limit, no change: matching after a tone fit was switched off in M4-14 for good reasons, and G27
+  reaches R6 through the fact-check. Revisit with M7-01's benchmark.
+- **Process (option b).** The maintainer approves each rule change's exact ADR amendment and EVIDENCE-RULES wording in
+  this task. The task that implements it may then merge its PR itself when the merged rule text equals the
+  approved text (`docs/dev/WORKFLOW.md` keeps "leave open" for any other change of EVIDENCE-RULES).
 
 ## Outcome
 
