@@ -108,7 +108,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 - [x] M6-10 Open notes in every verdict and two-origin AI corroboration (decided by the maintainer on 2026-11-23, from M6-04)
 - [x] M6-05 [MAINTAINER] Real end-to-end runs on fresh items; collect failures
 - [x] M6-11 [ARCH] Decisions on the M6-05 findings with the maintainer; create the fix tasks
-- [ ] M6-13 Windows and portability fixes from M6-05 (Git Bash pointer, Python 3.11 settings depth)
+- [x] M6-13 Windows and portability fixes from M6-05 (Git Bash pointer, Python 3.11 settings depth)
 - [ ] M6-14 Timeline: rewritten picture names (mod_pagespeed) and citing the earliest copy
 - [ ] M6-15 Board and report input checks; evidence withdraw (ADR-0030 section 8); answer and verdict wording
 - [ ] M6-16 Page text and the evidence image

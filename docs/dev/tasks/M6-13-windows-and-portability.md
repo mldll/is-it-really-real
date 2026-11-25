@@ -1,6 +1,6 @@
 # M6-13: Windows and portability fixes from M6-05
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M6-11
 - Read first: `docs/dev/tasks/M6-11-decisions-from-m6-05.md` (G1, G28); `scripts/board.py`,
@@ -73,6 +73,14 @@ Other Windows path differences (B-227); the release checks (M6-12).
   part of the release checks (M6-12).
 
 ## Outcome
+
+- G1: `board.py evidence add` and `origins merge` read a Git Bash-rewritten `--pointer` back
+  (`irr_common.jsonpointer.msys_rewrite_candidates`, `irr_common.board_evidence.recover_rewritten_pointer`), only when it
+  resolves in the cited `.json` file, with a cleaned note; everything else is refused as before. Tests:
+  `tests/test_board_msys_pointer.py` (including the evidence-auditor's cases).
+- G28: `irr_common/settings.py` checks `MAX_SETTINGS_DEPTH = 32` after parsing; same message on the `RecursionError`
+  path. Passes on Python 3.11, 3.13 and 3.14 (Linux); the Windows suite runs in M6-12.
+- `SKILL.md` step 8, `docs/ARCHITECTURE.md`, `docs/dev/DEV-SETUP.md` and `--help` updated. No deviation from the spec.
 
 ## Follow-ups
 
