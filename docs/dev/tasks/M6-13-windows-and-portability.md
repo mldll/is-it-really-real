@@ -47,7 +47,9 @@ Other Windows path differences (B-227); the release checks (M6-12).
   with `--pointer`) through `board_evidence.recover_rewritten_pointer`; `add_evidence` and `add_merge` stay strict
   for library callers. The pure split is `jsonpointer.msys_rewrite_candidates`.
 - **What counts as an MSYS install prefix.** A drive letter (`C:`), then non-empty folders, the last one named `Git`
-  (any case: Windows paths are case-insensitive); backslashes are read as `/` (AC1). Other names (`PortableGit`,
+  (any case: Windows paths are case-insensitive). The separator is `/`; only a value without any `/` is split at
+  `\` (AC1's backslash form). MSYS writes its prefix with `/`, so a backslash in such a value is part of a key
+  (`.../Git/result/a\b` reads `/result/a\b`, never the other object `/result/a/b`; evidence-auditor). Other names (`PortableGit`,
   `msys64`) are not recognised: M6-05 met only `Git`. With several `Git` folders, every split is tried from the
   left and the first whose rest resolves wins (`C:/Git/Git/result/...` reads `/result/...` unless `/Git/result/...`
   resolves).
@@ -55,8 +57,12 @@ Other Windows path differences (B-227); the release checks (M6-12).
   too large or not valid JSON, the value is passed on unchanged and refused exactly as before (`invalid --pointer`,
   exit 2). A value starting with `/` (also `//server/...`) is a pointer already and is never rewritten.
 - **The note.** Printed on the summary right after the `E<n> added` / `merge added` line; it names the pointer read
-  and the install prefix (printable characters only, at most 120) and suggests `MSYS_NO_PATHCONV=1`. The board
+  and the install prefix, both cleaned as `board.py` cleans board text (no control or format characters, whitespace
+  collapsed, at most 200 and 120 characters; a key of the cited file could otherwise forge a summary line;
+  evidence-auditor) and suggests `MSYS_NO_PATHCONV=1`. The board
   stores the recovered pointer; nothing records that it was rewritten.
+- **Length bound.** A value over 4096 characters (`MAX_REWRITE_CHARS`) is not read as a rewrite; the split is
+  linear per `Git` folder, so a long argument cannot slow the board down (evidence-auditor: 4.5 s for 32 KB before).
 - **Settings depth limit.** `MAX_SETTINGS_DEPTH = 32` tables and arrays below the document (`[media]` is 1). Before,
   the limit was wherever the interpreter raised `RecursionError` (about 1000 levels on 3.14, none on 3.11), not a
   fixed value; 32 is far above a real file (1-3) and below any interpreter's recursion depth, so the explicit check

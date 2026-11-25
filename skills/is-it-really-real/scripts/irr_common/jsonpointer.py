@@ -24,6 +24,9 @@ _ESCAPE_RE = re.compile(r"~(?![01])")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:$")
 # The last folder of a Git for Windows install, which MSYS puts before a rewritten argument.
 _INSTALL_FOLDER = "git"
+# Longer values are not read as rewrites (a real pointer of this board is far shorter); the
+# split costs O(n) per `Git` folder, so the bound keeps it fast.
+MAX_REWRITE_CHARS = 4096
 
 
 class PointerError(ValueError):
@@ -85,22 +88,26 @@ def msys_rewrite_candidates(value: str) -> list[tuple[str, str]]:
 
     Git for Windows (MSYS) converts an argument that starts with `/` into a Windows path under
     its install directory: `/result/x` becomes `C:/Program Files/Git/result/x`. A candidate is
-    every split of `value` (backslashes read as `/`) into a prefix of a drive letter and
-    non-empty folders ending in one named `Git` (any case), and a non-empty rest, which gives
-    the pointer `/<rest>`; the leftmost split comes first. A value that is a pointer already
-    (empty or starting with `/`) gives none.
+    every split of `value` into a prefix of a drive letter and non-empty folders ending in one
+    named `Git` (any case), and a non-empty rest, which gives the pointer `/<rest>`; the
+    leftmost split comes first. The separator is `/`; only a value without any `/` is split at
+    `\\` (the same path written with backslashes). MSYS writes its prefix with `/`, so a
+    backslash in a value that has one is part of a key and stays (`.../Git/result/a\\b` gives
+    `/result/a\\b`). A value that is a pointer already (empty or starting with `/`), or one longer
+    than MAX_REWRITE_CHARS, gives none.
 
     A candidate is only a guess: it does not say the value was rewritten, nor that the pointer
     resolves. The caller must keep one only if it resolves in the cited file.
     """
-    if value == "" or value.startswith("/"):
+    if value == "" or value.startswith("/") or len(value) > MAX_REWRITE_CHARS:
         return []
-    parts = value.replace("\\", "/").split("/")
+    separator = "/" if "/" in value else "\\"
+    parts = value.split(separator)
     if not _DRIVE_RE.fullmatch(parts[0]):
         return []
     found: list[tuple[str, str]] = []
     for index in range(1, len(parts) - 1):
-        if "" in parts[1 : index + 1]:
+        if parts[index] == "":
             break  # an empty folder name (`C://Git`) is no install path
         rest = "/".join(parts[index + 1 :])
         if parts[index].casefold() == _INSTALL_FOLDER and rest != "":

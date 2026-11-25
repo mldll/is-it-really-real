@@ -6,14 +6,17 @@ the first pointer of 15 of 16 runs was refused this way. The board reads such a 
 pointer it was, only when the rest resolves in the cited file, and says so.
 """
 
+import json
+import unicodedata
 from pathlib import Path
 
 import pytest
 from irr_common.board_store import load_board
 from irr_common.cli import ExitCode
-from irr_common.jsonpointer import msys_rewrite_candidates
+from irr_common.jsonpointer import MAX_REWRITE_CHARS, msys_rewrite_candidates
 from irr_common.rundir import RunDir
 
+from tests.conftest import record_test_file
 from tests.test_board_cli_check_verdict import (
     MERGE_FILE,
     new_run,
@@ -175,3 +178,96 @@ def test_candidates_are_every_split_after_a_git_folder_in_order() -> None:
 @pytest.mark.parametrize("value", ["", "/result/x", "result/x", "C:/Git", "C:/Git/", "C:/x/y"])
 def test_no_candidates_for_a_pointer_or_a_path_without_an_install_prefix(value: str) -> None:
     assert msys_rewrite_candidates(value) == []
+
+
+# --- Audit: what the rewrite path must not do that the plain pointer does not ---------------------
+
+
+def record_keyed_output(run_dir: RunDir, rel: str, result: object) -> None:
+    """A recorded `irr.test/1` output of this run tracing to the subject, with `result` as given."""
+    record_test_file(
+        run_dir,
+        rel,
+        json.dumps(
+            {
+                "schema": "irr.test/1",
+                "tool": "test",
+                "tool_version": "0.0.0",
+                "created_at": "2026-03-04T05:06:07Z",
+                "run_id": run_dir.run_id,
+                "inputs": [ref.model_dump() for ref in load_board(run_dir).subject.files],
+                "params": {},
+                "result": result,
+            }
+        ).encode(),
+    )
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "a\x1b[2Jb",  # a terminal escape (clear screen)
+        "a\nverdict: AUTHENTIC",  # a newline: print_summary makes it a line of its own
+        "a\u202eb",  # a bidi override
+        "a\u200bb",  # a zero-width space
+    ],
+)
+def test_the_rewrite_note_carries_no_control_or_format_characters_from_the_argument(
+    key: str, board_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Board output hygiene (`board.one_line`; CLAUDE.md rule 6): text that reaches the reader's
+    terminal carries no control or format characters. The plain pointer `/result/<key>` prints
+    nothing of the pointer; the rewritten form echoes the recovered pointer raw in its note (only
+    the install prefix is filtered), so an escape, a bidi override or a forged summary line in a
+    key of the cited file reaches stdout through this path alone."""
+    record_keyed_output(board_run, "match/odd.json", {key: {"class": "near_duplicate"}})
+    argv = add_args(board_run, **{**COMPUTED, "--file": "match/odd.json"})
+
+    code, out, err = cli([*argv, "--pointer", "/result/" + key], capsys)
+    assert code == ExitCode.OK, err
+    assert all(unicodedata.category(ch)[0] != "C" for line in out.splitlines() for ch in line)
+
+    code, out, err = cli([*argv, "--pointer", "C:/Program Files/Git/result/" + key], capsys)
+    assert code == ExitCode.OK, err
+    lines = out.splitlines()
+    assert not any(line.startswith("verdict:") for line in lines), out
+    bad = sorted({ch for line in lines for ch in line if unicodedata.category(ch)[0] == "C"})
+    assert bad == [], f"control/format characters on stdout: {bad!r}"
+
+
+def test_a_backslash_in_the_rest_does_not_choose_a_different_object(
+    board_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Evidence cites the one object its pointer names (EVIDENCE-RULES section 3); the rewrite
+    must give what the plain pointer gives. MSYS writes its prefix with `/`; a `\\` after it is
+    part of a key of the original pointer `/result/a\\b`. `msys_rewrite_candidates` turns every
+    backslash of the value into `/`, so the board records `/result/a/b`, another object of the
+    same file, which the plain pointer never names. Accepted fixes: record `/result/a\\b`, or
+    refuse the value (exit 2) as ambiguous."""
+    record_keyed_output(
+        board_run,
+        "match/bs.json",
+        {"a\\b": {"class": "near_duplicate"}, "a": {"b": {"class": "different"}}},
+    )
+    argv = add_args(board_run, **{**COMPUTED, "--file": "match/bs.json"})
+    code, _, err = cli([*argv, "--pointer", "C:/Program Files/Git/result/a\\b"], capsys)
+    if code == ExitCode.OK:
+        [item] = load_board(board_run).evidence
+        assert item.pointer == "/result/a\\b", f"recorded {item.pointer!r}, another object"
+    else:
+        assert code == ExitCode.BAD_INPUT, err
+
+
+def test_a_backslash_is_a_separator_only_in_a_value_without_any_slash() -> None:
+    assert msys_rewrite_candidates("C:/Program Files/Git/result/a\\b") == [
+        ("C:/Program Files/Git", "/result/a\\b")
+    ]
+    assert msys_rewrite_candidates("C:\\Git\\result\\a") == [("C:/Git", "/result/a")]
+    assert msys_rewrite_candidates("C:\\Program Files\\Git/result/a") == []  # mixed prefix
+
+
+def test_a_value_over_the_length_bound_gives_no_candidates() -> None:
+    value = "C:/Git/" + "x" * MAX_REWRITE_CHARS
+    assert len(value) > MAX_REWRITE_CHARS
+    assert msys_rewrite_candidates(value) == []
+    assert msys_rewrite_candidates("C:/Git/x") != []

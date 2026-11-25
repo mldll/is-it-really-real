@@ -1091,13 +1091,22 @@ def recover_rewritten_pointer(
             resolve_pointer(document, candidate)
         except PointerError:
             continue
-        shown = "".join(ch for ch in prefix if ch.isprintable())[:120]
         note = (
-            f"--pointer read as {candidate}: Git Bash had rewritten it into a path under "
-            f"{shown}; prefix board.py calls with MSYS_NO_PATHCONV=1"
+            f"--pointer read as {_shown_text(candidate, 200)}: Git Bash had rewritten it into a "
+            f"path under {_shown_text(prefix, 120)}; prefix board.py calls with "
+            "MSYS_NO_PATHCONV=1"
         )
         return candidate, note
     return pointer, None
+
+
+def _shown_text(text: str, limit: int) -> str:
+    """`text` for one terminal line: control and format characters dropped (escapes, newlines,
+    bidi overrides, zero-width), whitespace collapsed, at most `limit` characters (as `board.py`
+    prints board text)."""
+    visible = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch)[0] != "C")
+    flat = " ".join(visible.split())
+    return flat if len(flat) <= limit else flat[: limit - 3] + "..."
 
 
 def check_quote(data: bytes, canonical: str, quote: str, pointer: str | None) -> None:
