@@ -7,9 +7,10 @@
   (R-1 to R-7 as drafted, R-8 with the corrections after the review)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
-  M6-15 (section 8), M6-17 (section 9)
+  M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
-  ADR-0023 sections 3.9 and 4.3, ADR-0026 section 6; EVIDENCE-RULES sections 3, 4, 7, 8.0, 8.1
+  ADR-0023 sections 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
+  sections 3, 4, 7, 8.0, 8.1, 9 (I14e)
 - Merge: a maintainer-role session may merge the implementing PRs when the merged EVIDENCE-RULES wording equals the
   approved wording below (maintainer, M6-11, option b; `docs/dev/WORKFLOW.md`, "Merge policy"); contributor sessions
   and any other change of EVIDENCE-RULES leave the PR open for the maintainer
@@ -59,6 +60,18 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
    can decide; otherwise Google Lens in the person's own browser when (3) allows it (no Google check in a signed-in
    browser, against 13 of 13 in the `browsersearch.py` window), the window when only (2) does; then the own
    browser's further views. `firstseen.py` may run after each stage. I-010 is accepted for Lens.
+10. **An archive outage never eases an AI verdict** (decided by the maintainer on 2026-11-25, option (a), from the
+    evidence-auditor's audit of M6-14). Use case: a real photo, first published with a credit by an agency (M1),
+    later reposted by a site that calls it "AI-generated" (M2). When M1's Wayback lookup fails (`unavailable`, no
+    date), M2 becomes the earliest copy and gives `ORIGIN_AI`; with a second outside origin (a quote of another page
+    calling it AI) the verdict is `AI_GENERATED`, where without the outage M1 is the earliest copy and gives
+    `ORIGIN_TRACED`. B-138 a already withholds `ORIGIN_TRACED` while a whole-subject copy is `unavailable`, and
+    amendment A5 holds when the `unavailable` copy itself carries an AI statement; a copy with a credit or no
+    statement was not covered. Decision: while a whole-subject candidate of the record (`may_be_earliest`) is
+    `unavailable`, `/result/earliest` gives no `ORIGIN_AI`; when the earliest copy carries an AI statement it shows
+    `NEAR_LIMIT_HOLD` instead, which the conflict check reads on the AI side and whose origin 8.1 step 2 does not let
+    corroborate. Rejected: (b) withhold only when the `unavailable` copy carries a credit (leaves the case of a
+    statement-free earliest copy open); (c) keep it as a stated cost.
 
 ## Consequences
 
@@ -72,6 +85,10 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
 - Unchanged: G15 (an original with a colour shift stays `different`; matching after a tone fit stays off, M4-14);
   revisit with M7-01's benchmark if edits without a fact-check matter (B-240). G13: `/result/earliest` keeps the
   decision of 2026-11-13 (a flagged row may be the earliest copy).
+- Section 10, stated cost: a picture that is AI-made and whose earliest copy says so gets no `AI_GENERATED` through
+  `ORIGIN_AI` while any whole-subject copy's lookup failed, until `firstseen.py` runs again with the archive
+  answering; `C2PA_AI` and the fact-check tags still decide alone. Before M6-14 one failed lookup was enough as
+  well; M6-14's second lookup for mod_pagespeed names makes `unavailable` somewhat more frequent.
 - Stated gap: the sweep of every latest timeline (8.1 step 1) reads `irr.firstseen/1` only, so an uncited
   `FACTCHECK_AI` or `FACTCHECK_EDIT` row does not join the conflict check (as an uncited `FACTCHECK_MATCH` row does not).
 
@@ -194,3 +211,22 @@ marks an item withdrawn with a reason and a time; the item stays in `board.json`
 it under "Withdrawn". A withdrawn item adds no score, satisfies no gate, is no origin and no corroboration. Its tags
 still count in the conflict check (8.1 step 1), and a timeline it cites still withholds `AUTHENTIC` (8.3 step 5):
 withdrawing never hides a conflict or an earlier copy. A withdrawn item cannot be withdrawn again or superseded."
+
+### Wording R-9 (section 10, M6-21): an outage never eases an AI verdict
+
+The rule (option (a)) was decided by the maintainer on 2026-11-25; the wording below is proposed and awaits the
+maintainer's word-for-word approval before the M6-21 PR merges (until then it stays open, `docs/dev/WORKFLOW.md`).
+
+EVIDENCE-RULES section 7, `ORIGIN_AI` row, after "kept for a video subject (B-127);": "never while a whole-subject
+candidate of the record (one that may be the earliest copy: `identical`, `recompressed`, `resized`, `crop` with
+`covers_subject`, or a flagged `different` row) is `unavailable`: its date is unknown, so it may be the earliest
+copy, as for `ORIGIN_TRACED` (B-138 a; ADR-0030 section 10);"
+
+EVIDENCE-RULES section 7, `NEAR_LIMIT_HOLD` row, after the amendment A5 clause ("... amendment A5, B-195)"): ", or a
+record whose earliest copy carries an AI statement while a whole-subject candidate's archive lookup failed (the
+`ORIGIN_AI` withheld by ADR-0030 section 10)"
+
+EVIDENCE-RULES section 9, new invariant after I14d: "**I14e** (M6-21) An archive lookup that failed never makes
+`AI_GENERATED` easier to reach: while a whole-subject candidate of a timeline is `unavailable`, its
+`/result/earliest` gives no `ORIGIN_AI`, and shows `NEAR_LIMIT_HOLD` when the earliest copy carries an AI statement
+(ADR-0030 section 10)."

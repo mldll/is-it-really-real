@@ -94,5 +94,5 @@ references tell the agent to cite the copy's own row.
   which withholds `ORIGIN_TRACED` (B-138 a) but not `ORIGIN_AI` from a later dated copy that
   then becomes the earliest; an outage can so move a record from `ORIGIN_TRACED` to `ORIGIN_AI`.
   This was possible before M6-14 (a failed lookup of the given name); the second lookup makes it
-  more frequent. Whether "an outage never eases an AI verdict" should be a rule is the
-  maintainer's decision.
+  more frequent. Decided by the maintainer on 2026-11-25: option (a), ADR-0030 section 10,
+  task M6-21.
