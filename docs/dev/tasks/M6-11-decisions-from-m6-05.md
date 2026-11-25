@@ -33,30 +33,30 @@ maintainer's decision.
 
 | # | Finding (runs) | Recommendation | Decision |
 |---|---|---|---|
-| G1 | Git Bash rewrites `--pointer /result/...` into `C:/Program Files/Git/result/...`: exit 2 on the first pointer in 15 of 16 runs | `board.py` recognises the rewritten form (the MSYS install prefix before `/result`) and reads it as the pointer, with a note; SKILL.md one-line warning | pending |
-| G28 | Windows Python 3.11 release check: 2 `tests/test_settings.py` tests fail; 3.11's `tomllib` parses 4000 nested dotted keys without `RecursionError`, and `irr_common/settings.py` detects a too-deep file only through it | explicit nesting-depth check after parsing (same limit), independent of the interpreter | pending |
-| G25 | keys R5: the review's identical copy came under its PageSpeed name (`xAI,P20Plane,...pagespeed...`): Wayback `digest_mismatch`, no archive date, no ORIGIN_AI (the keyless run had the plain name, archived) | `firstseen.py` derives the original name of known rewrite schemes (mod_pagespeed `x<name>,P20...pagespeed.ic.<hash>`) and looks up both | pending |
-| G13 | R4: `/result/earliest` was a near-limit `different` row (the review's stamped thumbnail, archived 1 s before the real copy); citing it put NEAR_LIMIT_HOLD on the origin | `firstseen.py` picks `earliest` only from near-duplicate classes not near a limit (as the gates read them) | pending |
-| G20 | R4, R7, R9, keys R2/R4/R5: `report.py` refused the first draft (exit 1) and the reason did not reach the transcript | the refusal names the phrase, its line and the rule on stderr | pending |
-| G19 | R7: `board.py evidence add --family <run path>/match` accepted | validate `--family` against the known families | pending |
-| G9 | R3, R5: an agent heading that repeats a board heading is printed "(the agent's heading) ..." | rename only on an exact clash, or reword the marker | pending |
-| G8, G18 | R1, R3-R5: credit excerpts are page chrome (archive lists, footers), repeated; R7: page text glues elements ("2015Updated"), so a quote of the date alone is refused | separate block elements by a space or newline in text extraction; drop repeated and chrome-only credit excerpts | pending |
-| G7, G16 | all runs: panel numbers skip (1, 3, 5); claimed times labelled in UTC (a day off); large blank areas when no earlier copy is cited; R6: the compared original not shown; R8: no panel for the deciding signature, no subject panel | number panels in order; label claims in the claim's offset; a signature panel for C2PA gates; show a cited crop's source | pending |
-| G6 | all runs: answers of 13-16 lines (limit five); the verdict sentence paraphrased in 14 of 16; outside knowledge in 6 | wording proposal in round 1 of this task | pending |
-| G12 | maintainer: "Verdict: No verdict: the cited evidence does not meet the rules of any verdict (UNVERIFIED). Confidence: none." reads as "found nothing" | wording proposal in round 1 of this task | pending |
-| G23 | keys R2: the agent said no API keys were set while the Fact Check key was set | wording proposal in round 1 of this task | pending |
-| G29 | R6: step 4 (`factcheck.py`) skipped because the review had come through Bing | SKILL.md: step 4 runs in every run | pending |
-| G30 | R7 (both runs): `board.py intake --help`, `board.py intake.py` (wrong subcommand forms), exit 2 | `board.py`'s refusal names the script the agent likely meant | pending |
-| G31 | R3, R8: one MCP call outside the skill, not named in the transcript | SKILL.md: no tools outside the skill's scripts and the named browser and search steps | pending |
+| G1 | Git Bash rewrites `--pointer /result/...` into `C:/Program Files/Git/result/...`: exit 2 on the first pointer in 15 of 16 runs | `board.py` recognises the rewritten form (the MSYS install prefix before `/result`) and reads it as the pointer, with a note; SKILL.md one-line warning | approved (round 1): M6-13 |
+| G28 | Windows Python 3.11 release check: 2 `tests/test_settings.py` tests fail; 3.11's `tomllib` parses 4000 nested dotted keys without `RecursionError`, and `irr_common/settings.py` detects a too-deep file only through it | explicit nesting-depth check after parsing (same limit), independent of the interpreter | approved (round 1): M6-13 |
+| G25 | keys R5: the review's identical copy came under its PageSpeed name (`xAI,P20Plane,...pagespeed...`): Wayback `digest_mismatch`, no archive date, no ORIGIN_AI (the keyless run had the plain name, archived) | `firstseen.py` derives the original name of known rewrite schemes (mod_pagespeed `x<name>,P20...pagespeed.ic.<hash>`) and looks up both | approved (round 1): M6-14 |
+| G13 | R4: `/result/earliest` was a near-limit `different` row (the review's stamped thumbnail, archived 1 s before the real copy); citing it put NEAR_LIMIT_HOLD on the origin | `firstseen.py` picks `earliest` only from near-duplicate classes not near a limit (as the gates read them) | approved (round 1): M6-14 |
+| G20 | R4, R7, R9, keys R2/R4/R5: `report.py` refused the first draft (exit 1) and the reason did not reach the transcript | the refusal names the phrase, its line and the rule on stderr | approved (round 1): M6-15 |
+| G19 | R7: `board.py evidence add --family <run path>/match` accepted | validate `--family` against the known families | approved (round 1): M6-15 |
+| G9 | R3, R5: an agent heading that repeats a board heading is printed "(the agent's heading) ..." | rename only on an exact clash, or reword the marker | approved (round 1): M6-15 |
+| G8, G18 | R1, R3-R5: credit excerpts are page chrome (archive lists, footers), repeated; R7: page text glues elements ("2015Updated"), so a quote of the date alone is refused | separate block elements by a space or newline in text extraction; drop repeated and chrome-only credit excerpts | approved (round 1): M6-16 |
+| G7, G16 | all runs: panel numbers skip (1, 3, 5); claimed times labelled in UTC (a day off); large blank areas when no earlier copy is cited; R6: the compared original not shown; R8: no panel for the deciding signature, no subject panel | number panels in order; label claims in the claim's offset; a signature panel for C2PA gates; show a cited crop's source | approved (round 1): M6-16 |
+| G6 | all runs: answers of 13-16 lines (limit five); the verdict sentence paraphrased in 14 of 16; outside knowledge in 6 | wording proposal in round 1 of this task | approved (round 1): M6-15, see Decisions |
+| G12 | maintainer: "Verdict: No verdict: the cited evidence does not meet the rules of any verdict (UNVERIFIED). Confidence: none." reads as "found nothing" | wording proposal in round 1 of this task | approved, option B (round 1): M6-15, see Decisions |
+| G23 | keys R2: the agent said no API keys were set while the Fact Check key was set | wording proposal in round 1 of this task | approved (round 1): M6-15, see Decisions |
+| G29 | R6: step 4 (`factcheck.py`) skipped because the review had come through Bing | SKILL.md: step 4 runs in every run | approved (round 2): M6-17 |
+| G30 | R7 (both runs): `board.py intake --help`, `board.py intake.py` (wrong subcommand forms), exit 2 | `board.py`'s refusal names the script the agent likely meant | approved (round 1): M6-15 |
+| G31 | R3, R8: one MCP call outside the skill, not named in the transcript | SKILL.md: no tools outside the skill's scripts and the named browser and search steps | approved (round 2): M6-17 |
 
 ### B. Procedure in the skill text
 
 | # | Finding (runs) | Recommendation | Decision |
 |---|---|---|---|
-| G2 | R2, R6, R7: the search stops at the first "copy" even when it cannot decide (an `edited` social card, an identical copy on a later review page, an undated copy); Lens or the own browser never ran. keys R2: with Lens run, `OUT_OF_CONTEXT` (high) | "found a copy" for stopping = a near-duplicate row archived before the claimed time (or dated earlier); otherwise go on to the next provider | pending |
-| G26 | keys R5, keys R8: no way to withdraw an evidence item, so agents restarted runs (repeated uploads; R8's final run without its search records) | `board.py evidence withdraw <E>` with a reason, logged and shown in the report | pending |
-| G11, G14 | R3, R4, R5: agents searched the open web (own browser, Claude Code's WebSearch) and imported the reviews they found | name it in `search-strategy.md` as a fact-check step (text only, results imported, pages untrusted) | pending |
-| G10 | I-018 met in R2, R3: a geolocation step could settle the place | keep parked (I-018); note the cases | pending |
+| G2 | R2, R6, R7: the search stops at the first "copy" even when it cannot decide (an `edited` social card, an identical copy on a later review page, an undated copy); Lens or the own browser never ran. keys R2: with Lens run, `OUT_OF_CONTEXT` (high) | "found a copy" for stopping = a near-duplicate row archived before the claimed time (or dated earlier); otherwise go on to the next provider | approved, option 2 (round 2): M6-17; revisits I-010 |
+| G26 | keys R5, keys R8: no way to withdraw an evidence item, so agents restarted runs (repeated uploads; R8's final run without its search records) | `board.py evidence withdraw <E>` with a reason, logged and shown in the report | approved (round 2): M6-15 (command) and M6-17 (rule) |
+| G11, G14 | R3, R4, R5: agents searched the open web (own browser, Claude Code's WebSearch) and imported the reviews they found | name it in `search-strategy.md` as a fact-check step (text only, results imported, pages untrusted) | approved (round 2): M6-17 |
+| G10 | I-018 met in R2, R3: a geolocation step could settle the place | keep parked (I-018); note the cases | approved (round 2): stays parked (I-018) |
 
 ### C. Rule questions
 
@@ -99,6 +99,76 @@ into a `ready` spec (acceptance criteria and out of scope included).
 ## Decisions
 
 Recorded per round with the maintainer.
+
+### Round 1 (2026-11-25): code and wording fixes
+
+Approved as recommended. Tasks:
+
+- **M6-13 Windows and portability** (G1, G28): `board.py` reads a `--pointer` that Git Bash rewrote (the MSYS
+  install prefix before `/result/...`) as the JSON pointer it was, with a note; SKILL.md warns in one line.
+  `irr_common/settings.py` checks the nesting depth itself, so Python 3.11 refuses a too-deep file as 3.14 does.
+- **M6-14 Timeline** (G13, G25): `firstseen.py` takes `earliest` only from near-duplicate classes not near a limit
+  (the rows the gates accept); for known rewritten picture names (mod_pagespeed `x<name>,P20...pagespeed.ic.<hash>`)
+  it also looks up the original name.
+- **M6-15 Board and report input checks, answer and verdict wording** (G19, G20, G30, G9, G6, G12, G23): `--family`
+  validated; a refused draft names the phrase, line and rule; a wrong subcommand names the likely script; the
+  "(the agent's heading)" prefix only on an exact clash; and:
+  - **G12, option B.** UNVERIFIED reads "Not decided" and the report header drops "confidence: none" for UNVERIFIED
+    (`**Verdict: UNVERIFIED** (not decided)`). When the board writes an `open:` note that a claim or hypothesis
+    "reaches the threshold" without its gate, the sentence states the direction mechanically from that note:
+    "Not decided: the evidence points against the claimed time (likelihood ratio 1/1280), but it does not meet the
+    rules for a verdict (UNVERIFIED). Missing: <the note's missing gate, one line>." Otherwise: "Not decided: the
+    evidence found does not meet the rules for any verdict yet (UNVERIFIED). This is no finding that the media is
+    real or fake."
+  - **G6.** `report.py` also writes `report/answer.md`: the verdict sentence; "Deciding evidence" (at most 3 lines
+    from the cited items); "Missing" (at most 2 lines from the board's notes); the earliest copy or "none found";
+    the files; the skip notice when reverse search did not run. Board facts only, no advice. SKILL.md "Answer":
+    relay `answer.md` in the person's language, keep the verdict word as it is, reword lines but add no evidence
+    and no other verdict; at most one line marked "Outside this check:" for outside knowledge, which never
+    contradicts the verdict. The agent may add its own words otherwise (the rule "the board's verdict and no
+    other" stays). The advice seen in M6-05 (2 of 16 answers, both R4, "better not to share it") came from the
+    agent, not the skill text; `answer.md` carries none, and no rule forbids it.
+  - **G23.** With `IRR_FACTCHECK_API_KEY` set the one question adds "I will also search Google's fact-check
+    database by text; no picture is sent."; the agent says "no reverse-search API key is set", never "no API keys".
+- **M6-16 Page text and evidence image** (G8, G18, G7, G16): block elements separated in page text; chrome-only and
+  repeated credit excerpts dropped; panels numbered in order; claim times in the claim's offset; no blank half
+  panels; a panel for a compared original and for a deciding signature.
+
+### Round 2 (2026-11-25): procedure in the skill text
+
+Approved as recommended, G2's variant pending.
+
+- **G26.** `board.py evidence withdraw --run <run> --id <E> --why <text>`: the item stays in `board.json` and the
+  ledger, marked withdrawn; the verdict ignores it; the report lists it under "Withdrawn" with the reason (M6-15).
+  SKILL.md: never start a second run for the same subject; retry a failed search in the same run; withdraw a wrong
+  item instead of starting over (M6-17).
+- **G11, G14.** `search-strategy.md` step 4 names a text-only web search for reviews of the claim (3-5 word queries
+  in the claim's language and in English, with the agent's own web search tool), results imported with
+  `revsearch.py import`, pages untrusted as now. It sends words, not the picture, so it needs no upload consent; the
+  one question announces it with G23's clause: "I will also search the web and Google's fact-check database by
+  text; no picture is sent." (M6-17)
+- **G29.** SKILL.md: step 4 runs in every run, also when a review came through reverse search (M6-17).
+- **G31.** SKILL.md: use the skill's scripts and the browser and web search steps named there, nothing else (M6-17).
+- **G10.** Stays parked under I-018 (cases recorded in IDEAS.md).
+- **G2, option 2** (decided 2026-11-25). The search stops only on a copy that can decide, and Google's check is
+  avoided unless needed:
+  - **The one question stays one question, asked once at the start** (after intake): (1) upload to reverse search,
+    (2) at the screen for a possible Google check, (3) the agent's own browser in the person's browser and account.
+    The answers decide which providers the run uses; nothing is asked later.
+  - **Order:** the APIs whose keys are set; then Bing (`browsersearch.py`, no check); then `match.py` and
+    `firstseen.py`. If the timeline holds a copy that can decide (a near-duplicate class, not near a limit,
+    archived or dated before the claimed time), the search stops. Otherwise Google Lens: **in the person's own
+    browser** when (3) is yes and the agent has a browser tool of its own (results imported with
+    `revsearch.py import`); in the `browsersearch.py` window only when (3) is no and (2) is yes; skipped, with the
+    reason in the report, when both are no. Then `match.py` and `firstseen.py` again; if still nothing can decide
+    and (3) is yes, the own browser's further views (Lens and Bing exact matches, a video's later keyframes), then
+    `match.py` and `firstseen.py` a last time.
+  - `firstseen.py` runs after each stage that added candidates (at most three times), not once; earlier records are
+    superseded by the last (cached Wayback answers make repeats quick).
+  - Data: in M6-05 the `browsersearch.py` window showed Google's check in 13 of 13 Lens searches (a new temporary
+    profile per search, ADR-0019); Lens in the person's signed-in Chrome showed none (R8, and a re-check on
+    2026-11-25). The window stays the fallback for agents without a browser tool. I-010 ("own browser as the
+    default provider", rejected 2026-11-05) is accepted for Lens in this form; IDEAS.md records it.
 
 ## Outcome
 
