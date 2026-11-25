@@ -1,8 +1,8 @@
 # M6-05: Real end-to-end runs on fresh items; collect failures
 
-- Status: ready
+- Status: done
 - Prepared by: Claude, 2026-11-23
-- Run by: Maintainer, <date>
+- Run by: Maintainer, 2026-11-24 to 2026-11-25 (with a local Claude session)
 
 ## Purpose
 
@@ -554,109 +554,151 @@ that differs, or a field a gate reads, is always a finding. Fill in the Linux ta
 
 ## Results (filled in by the maintainer)
 
-Commit of `main`: `<commit>`. Windows: Python, exiftool, ffmpeg versions as `doctor.py` printed:
-`<versions>`. Report mode: `<agent (default) | from config.toml>`. Keys held: `<Vision, TinEye,
-Fact Check | none>`.
+Commit of `main`: `a4fed1a`. Windows: Python 3.14.6, exiftool 13.59, ffmpeg 9.0.2, Chrome 157 (158 on
+2026-11-25). Report mode: agent (default). Keys held: Fact Check (Cloud Vision refused the key with HTTP 403
+without a billing account; TinEye only as the sandbox key, whose dummy answer `revsearch.py api` parsed:
+5 candidates with page, image and crawl date, data for B-129). Runs: 2026-11-24 (no keys) and 2026-11-24/25
+(keys), with a Claude Code session per run and the maintainer at the screen.
+
+**Items as chosen.** Three first choices were replaced before the runs: an AI image (BOOM) and another (Africa
+Check) whose only reachable copies carried the fact-checker's stamp, and a video (Full Fact) whose every copy
+was 7 s; R7 became a 42.7 s clip after a second 7 s copy. Item sources: R1 the photo cropped losslessly from the
+fact-check's copy of the post (frame removed); R2 the post's own image; R3 the post's attachment (a screenshot
+of another post with the photo inside); R4-R6 the fact-check's unstamped copy of the post's image; R7 the post's
+video; R8 a Wikimedia Commons camera original (Pixel 10 Pro, signed, CC BY-SA 4.0). Languages de, es, en (R8's
+caption zh/en); regions Europe, Middle East, South Asia, North and Latin America, East Asia. No fact-checked AI
+image whose circulating copy kept a signed C2PA AI manifest was found, so R4 is an AI item without one (the
+runbook's fallback).
 
 ### Items
 
 | ID | Kind | Language, region | Fact-check (publisher, date, rating) | Run | Platform | Expected verdict | Verdict (confidence) | Wrong / miss / pass | Report by eye | Evidence image | Minutes | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| R1 | out of context | | | no keys | Windows | | | | | | | |
-| R1 | out of context | | | keys | Windows | | | | | | | |
-| R2 | out of context | | | no keys | Windows | | | | | | | |
-| R2 | out of context | | | keys | Windows | | | | | | | |
-| R3 | out of context | | | no keys | Windows | | | | | | | |
-| R3 | out of context | | | keys | Windows | | | | | | | |
-| R4 | AI-generated | | | no keys | Windows | | | | | | | |
-| R4 | AI-generated | | | keys | Windows | | | | | | | |
-| R5 | AI-generated | | | no keys | Windows | | | | | | | |
-| R5 | AI-generated | | | keys | Windows | | | | | | | |
-| R6 | edited | | | no keys | Windows | | | | | | | |
-| R6 | edited | | | keys | Windows | | | | | | | |
-| R7 | video | | | no keys | Windows | | | | | | | |
-| R7 | video | | | keys | Windows | | | | | | | |
-| R8 | genuine | | | no keys | Windows | | | | | | | |
-| R8 | genuine | | | keys | Windows | | | | | | | |
+| R1 | out of context | de, Germany | [Mimikama, 2026-06-15, "Irreführend"](https://www.mimikama.org/?p=429078) | no keys | Windows | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | pass | true, readable; credit excerpts are page chrome, repeated | subject + earliest copy; panels 1, 3, 5; claimed window labelled in UTC | 15.8 | Lens copy on a Berlin blog, archived 2018-03-05 |
+| R1 | out of context | de, Germany | same | keys | Windows | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | pass | as above | as above | 6.8 | Bing copy archived 2024-01-18; the API found the review, page refuses downloads |
+| R2 | out of context | es, Spain | [Maldita, 2026-10-28, "Falso"](https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/) | no keys | Windows | OUT_OF_CONTEXT | UNVERIFIED (none) | miss | true, explains the miss | edit mask on the logo beside the copy: clear | 13.5 | only copy: a broadcaster's logo-branded social card, `edited`; the search stopped |
+| R2 | out of context | es, Spain | same | keys | Windows | OUT_OF_CONTEXT | OUT_OF_CONTEXT (high) | pass | true | subject + copies | 16.4 | Bing found no copy, so Lens ran: two January 2026 copies (two origins) |
+| R3 | out of context (and altered, per AFP) | en, Iran/US | [Lead Stories, 2026-07-09, "Old Photo"](https://leadstories.com/hoax-alert/2026/07/fact-check-image-trump-posted-as-retribution-against-iran-does-not-show-july-2026-us-bombing-its-june-2025-israeli-attack.html) | no keys | Windows | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | miss | true, careful; one heading "(the agent's heading) ..." | subject only, blank half | 18.3 | review copy byte-identical but not the lead picture; agency original refuses downloads |
+| R3 | | | same | keys | Windows | as above | UNVERIFIED (none) | miss | true | subject only | 9.6 | same; AFP reviews found by the API refuse downloads |
+| R4 | AI-generated | en, Nepal | [Lead Stories, 2026-08-28, "Made With AI"](https://leadstories.com/hoax-alert/2026/08/fact-check-fake-before-and-after-images-of-nepal-flood-damage.html) | no keys | Windows | AI_GENERATED (UNVERIFIED anticipated) | UNVERIFIED (none) | miss | true | subject + earliest copy; UTC label | 14.8 | H:ai_generated ratio 40; `/result/earliest` was a near-limit `different` row, which voided the origin |
+| R4 | | | same | keys | Windows | as above | UNVERIFIED (none) | miss | true | | 13.6 | 12 reviews found by the API, none a gate |
+| R5 | AI-generated | en, Mexico | [Lead Stories, 2026-02-22](https://leadstories.com/hoax-alert/2026/02/fact-check-plane-fire-picture-after-cartel-leader-killing-is-ai-generated.html) | no keys | Windows | AI_GENERATED | AI_GENERATED (medium) | pass | true | subject + identical copy + lettering crops: clearest | 17.3 | ORIGIN_AI (identical review copy, earliest) + a second fact-checker |
+| R5 | | | same | keys | Windows | AI_GENERATED | UNVERIFIED (none) | miss | true | | 10.7 | the same copy under a PageSpeed name: Wayback `digest_mismatch`, no date, no ORIGIN_AI |
+| R6 | edited | en, US | [Lead Stories, 2026-05-18, "Altered Image"](https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html) | no keys | Windows | MANIPULATED | UNVERIFIED (none) | miss | true | subject only; the original compared is not shown | 10.2 | agency original aligned (235 inliers) but 16.9 dB: `different`, no LOCAL_EDIT |
+| R6 | | | same | keys | Windows | MANIPULATED | UNVERIFIED (none) | miss | true | | 12.8 | original found again (`near_duplicate`, 19.1 dB); API image search found 3 reviews |
+| R7 | video | en, China/Israel | [PolitiFact, 2026-03-02](https://politifact.com/article/2026/mar/02/these-videos-dont-show-us-strikes-in-iran-and-coun/) | no keys | Windows | OUT_OF_CONTEXT | UNVERIFIED (none) | miss | true | keyframe + 2015 frame side by side | 21.0 | a 2015 news page shows a frame of this video between keyframes: `no_keyframe_near` |
+| R7 | | | same | keys | Windows | OUT_OF_CONTEXT | UNVERIFIED (none) | miss | true | | 14.9 | 6 reviews found by the API (none a gate) |
+| R8 | genuine | zh/en, Taiwan | none (Commons capture, signed; time and place from the file and its page) | no keys | Windows | AUTHENTIC | UNVERIFIED (none), integrity AUTHENTIC_CAPTURE | miss | true | only the inscription crop; no subject, nothing for the signature | 17.4 | `Trusted`; memorial claim SUPPORTED; time and place need a second origin |
+| R8 | | | same | keys | Windows | AUTHENTIC | AUTHENTIC (medium) | pass | true | | 16.5 | the signed record + the Commons upload time; the place by the memorial's documented location; after two restarts |
+
+Tally: no keys 2 pass, 6 miss; keys 3 pass, 5 miss; **0 wrong** in 16 runs.
 
 ### Steps and times
 
-Seconds per step from the `created_at` list (step 2.4). A dash means the step did not run.
+Seconds per step: the gaps between outputs, summed over every call of a step (they include the agent's own
+reading); intake from the session's start. No step exceeded twice its range per call.
 
-| ID | Run | Intake | Search (provider: s) | Fetch | Match | Fact-check | Firstseen | Forensics | Aigen | Crops, context | Evidence to verdict | Image, report | Slow steps |
+| ID | Run | Intake | Search (incl. the question) | Fetch | Match | Fact-check | Firstseen | Forensics | Aigen | Crops, context | Evidence to verdict | Image, report | Slow steps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| R1 | no keys | | | | | | | | | | | | |
-| R1 | keys | | | | | | | | | | | | |
-| R2 | no keys | | | | | | | | | | | | |
-| R2 | keys | | | | | | | | | | | | |
-| R3 | no keys | | | | | | | | | | | | |
-| R3 | keys | | | | | | | | | | | | |
-| R4 | no keys | | | | | | | | | | | | |
-| R4 | keys | | | | | | | | | | | | |
-| R5 | no keys | | | | | | | | | | | | |
-| R5 | keys | | | | | | | | | | | | |
-| R6 | no keys | | | | | | | | | | | | |
-| R6 | keys | | | | | | | | | | | | |
-| R7 | no keys | | | | | | | | | | | | |
-| R7 | keys | | | | | | | | | | | | |
-| R8 | no keys | | | | | | | | | | | | |
-| R8 | keys | | | | | | | | | | | | |
+| R1 | no keys | 82 | 212 (bing, lens) | 192 | 27 | 12 | 11 | 19 | 2 | 2 | 28 | 23 | none |
+| R1 | keys | - | 66 (bing) | 51 | 18 | 15 | 10 | 22 | 2 | 2 | 27 | 25 | none |
+| R2 | no keys | 79 | 67 (bing) | 80 | 14 | 27 | 2 | 9 | 2 | 12 | 28 | 51 | none |
+| R2 | keys | - | 134 (bing, lens) | 527 | 68 | 15 | 23 | 8 | 1 | 39 | 29 | 32 | none |
+| R3 | no keys | 57 | 354 (bing, lens, own browser) | 329 | 62 | 42 | 60 | 1 | 1 | 35 | 12 | 25 | none |
+| R3 | keys | - | 63 (bing, import) | 181 | 47 | 41 | 25 | 2 | 1 | 17 | 39 | 28 | none |
+| R4 | no keys | 79 | 119 (bing, lens, import) | 367 | 48 | 21 | 37 | 13 | 1 | 10 | 57 | 33 | none |
+| R4 | keys | - | 110 (bing, lens) | 295 | 80 | 12 | 27 | 46 | 1 | 10 | 54 | 36 | none |
+| R5 | no keys | 44 | 135 (bing, lens, import) | 401 | 66 | 34 | 32 | 6 | 2 | 13 | 60 | 24 | none |
+| R5 | keys | - | 73 (bing, lens) | 231 | 61 | 28 | 33 | 1 | 2 | 7 | 71 | 39 | none |
+| R6 | no keys | 44 | 96 (bing, import) | 83 | 20 | - | 21 | 2 | 1 | 8 | 42 | 24 | none |
+| R6 | keys | - | 96 (bing, lens) | 303 | 51 | 29 | 34 | 20 | 1 | 8 | 52 | 24 | none |
+| R7 | no keys | 46 (13 keyframes) | 206 (bing, lens) | 180 | 134 | 10 | 4 | 38 | 2 | 9 | 44 | 30 | none |
+| R7 | keys | - | 201 (bing, lens, import) | 183 | 216 (4 calls) | 18 | 53 | 14 | 1 | 18 | 26 | 23 | none |
+| R8 | no keys | 37 | 439 (bing, lens, own browser) | 198 | 115 | 8 | 1 | 5 | 1 | 22 | 44 | 44 | none |
+| R8 | keys | - | 1 (import; the final of three runs) | 44 | 32 | 11 | 6 | 5 | 2 | 6 | 32 | 28 | none |
 
 ### Departures
 
-One row per departure, second question, point where the maintainer was needed, refused call, or
-report sentence that is false or confusing.
+Grouped by kind; every run's own row is in the session notes kept with the inputs.
 
-| ID | Run | Checklist step | What happened (verbatim where possible) | Kind (departure / second question / needed maintainer / refused call / report) | What the skill text says, or lacks |
+| ID | Run | Checklist step | What happened (verbatim where possible) | Kind | What the skill text says, or lacks |
 |---|---|---|---|---|---|
-| | | | | | |
-
-Also record per run: the skill started by itself or through `/is-it-really-real`; the wording of
-the one question; whether it named only the APIs with keys set.
+| all but keys R7 | both | evidence | `--pointer /result/...` reached `board.py` as `C:/Program Files/Git/result/...` (Git Bash path conversion): exit 2 on the first pointer of 15 of 16 runs; "Git Bash rewrote the pointer path; retrying with path conversion turned off." | refused call | nothing about Git Bash |
+| R2, R6, R7 | no keys | search | the search stopped on a "copy" that cannot decide: a logo-branded social card (`edited`), an identical copy on a later review page, an undated short-video copy; Lens or the own browser never ran. R7: "Searching keyframes 1-6 by hand would probably turn one up" | skill text gap (miss cause) | `search-strategy.md`: every match class counts as "found a copy" |
+| R3 | no keys | search | went on after Lens's later copies by its own judgement (own browser, open web search) | departure | as above (R2 stopped, R3 went on) |
+| R3, R4, R5 | no keys | search, fact-check | an open web search (Chrome; Claude Code's WebSearch) found the reviews, imported with `revsearch.py import` | departure (tool outside the skill) | not named |
+| R3, R8 | no keys | evidence | one MCP call not named in the transcript | departure | - |
+| R3, R6, R8, keys R3 | both | evidence | `computed` 10-20 on an identical copy on a later review page, or on unsigned EXIF; the gates held | departure (strength) | recipe table; no warning in `check` |
+| R4 | no keys | evidence | cited `/result/earliest`, which was a near-limit `different` row (the review's stamped thumbnail, archived 1 s before the real copy) | departure (wrong row) | nothing says `earliest` can be such a row |
+| R4, R7, R9, keys R2, R4, R5 | both | report | `report.py` refused the first draft (exit 1); the reason does not reach the transcript | refused call | - |
+| R5 | no keys | crops | a crop box 2 px past the edge: exit 2, fixed at once | refused call | correct refusal |
+| R7 | both | intake, evidence | `board.py intake --help`, `board.py intake.py`: exit 2; a quote refused because the page text glues "2015" to "Updated"; `--family <run path>/match` accepted | refused call | page text extraction; `--family` not validated |
+| R6 | no keys | fact-check | `factcheck.py` not run (the review had come through Bing) | step skipped | step 4 |
+| keys R5, keys R8 | keys | whole run | restarted the run (after a Lens failure; after a wrong evidence description and an overwritten import): repeated uploads, and R8's final run holds no Bing/Lens record | departure | no way to withdraw an item |
+| all | both | Answer | 13-16 lines instead of at most five; the verdict sentence paraphrased (quoted as printed in 2 of 16); outside knowledge in 6 runs; advice ("better not to share it") | departure | "Answer" |
+| keys R2 | keys | the one question | "No hay claves de API configuradas" with the Fact Check key set | departure | the question covers uploads only |
 
 | ID | Run | Skill started by itself? | One question as asked (APIs named) | Answers given (1) (2) (3) |
 |---|---|---|---|---|
-| | | | | |
+| R1-R8 | no keys | yes (8/8) | once, after intake, in the context's language; three parts (R3, R5: one combined question with a recommended option); "no API keys are set"; no API named | yes / yes / yes |
+| R1-R8 | keys | yes (8/8) | the same three parts; no API named (the Fact Check API sends no picture, so the question does not mention it); R2 said no API keys were set | yes / yes / yes |
 
 ### Deferred data (ADR-0028 "Deferred to M6-05", B-146, B-147)
 
+The cells are the keyless run of each item; the Total covers both runs (the keyed runs' values are named there).
+
 | Item | What to record | R1 | R2 | R3 | R4 | R5 | R6 | R7 | R8 | Total |
 |---|---|---|---|---|---|---|---|---|---|---|
-| B-019 | strengths used, as `kind strength` (both runs); any between 1 and 1.5; any gate or verdict resting on a strength below 2 | | | | | | | | | |
-| B-087 | subject files with a C2PA state `Valid` (not `Trusted`), with their signer | | | | | | | | | |
-| B-143 | subject files with an unsigned generative-edit XMP type; did the report mention it | | | | | | | | | |
-| B-181 | candidates per `match.py` call (rows + pages without picture) and per `firstseen.py` call; any refusal over 400 or 100; any split | | | | | | | | | |
-| B-146 | Bing searches; of them `parse_failed`; pages copied to `validation-media/M6-05/B-146/` | | | | | | | | | |
-| B-147 | per Lens search: seconds to results, attempts, outcome; any over 120 s (`VERIFY_WAIT_S`) | | | | | | | | | |
-| B-210 | redacted query values met (URL; quoted by a `read` item?) | | | | | | | | | |
-| B-211 | search routes off the closed list met | | | | | | | | | |
-| B-212 | search words split over several query values | | | | | | | | | |
-| B-213 | results pages fetched again at their own URL | | | | | | | | | |
-| B-214 | query values encoded twice or in base64 | | | | | | | | | |
-| B-215 | copies on an unlisted archive or proxy | | | | | | | | | |
-| B-216 | open redirects with a base64 target | | | | | | | | | |
+| B-019 | strengths; any between 1 and 1.5; any gate on a strength below 2 | c20, r4, r4, r3, o2 | c20, r3, r3 | c20 x3, r4 x4, r3 x3, o2 | c10 x2, r2, r4, o2 | c10 x3, r4, r3, o2, **o1.5** | r5, c10, o3, i2 | r4 x3, o3, o2, **c1** | c20 x3, r3 x2, o3 | none strictly between 1 and 1.5 in 16 runs; at exactly 1.5: o1.5 in R5 (keyless and keyed) and d1.5 in keyed R6; at exactly 1 (adds nothing): c1 in R7 and keyed R6, o1 in keyed R3 and R8; every deciding gate on 10-20; strengths above what the file shows in R3, R6, R8 and keyed R3 (gates held) |
+| B-087 | C2PA `Valid` (not `Trusted`) | none | none | none | none | none | none | none | none (`Trusted`, Pixel Camera) | 0: the one signed file read `Trusted` |
+| B-143 | unsigned generative-edit XMP type | none | none | none | none | none | none | none | none | 0 |
+| B-181 | candidates per call; refusals; splits | 17, 34; ts 5 | 20; ts 1 | 22, 43, 59; ts 12 | 18, 34, 58; ts 9 | 21, 39, 76; ts 7 | 24; ts 1 | 23, 41; ts 1 | 26, 45, 48; ts 0 | largest keyless call 76 rows, keyed 128 rows (R2's third call, 4 fetch outputs); at most 1 page without picture per call; timelines up to 12 candidates; no refusal, no split (limits 400 and 100) |
+| B-146 | Bing searches; `parse_failed` | 1; 0 | 1; 0 | 1; 0 | 1; 0 | 1; 0 | 1; 0 | 1; 0 | 1; 0 | 17 Bing searches with a window (8 keyless, 9 keyed including two in runs the agent restarted), 0 `parse_failed`: the tile variant was not met; nothing copied |
+| B-147 | Lens: seconds, attempts, outcome | 40 s, 2, ok | - | ok | ok | ok | - | ok | ok | 13 Lens searches with a window (6 keyless, 7 keyed): 2-3 puzzle attempts and about 40-60 s to results each (maintainer's summary; R1 timed: 40 s, 2 attempts); 12 `ok`, 1 `blocked` (keyed R5's first run, which the agent restarted); none came near 120 s (`VERIFY_WAIT_S`) |
+| B-210 | redacted query values | none | none | none | none | none | none | none | none | one form met (R1: `?token=REDACTED` on an image CDN address), not a search URL, not quoted: no effect |
+| B-211 | search routes off the list | none | none | none | none | none | none | none | none | none met |
+| B-212 | words split over query values | none | none | none | none | none | none | none | none | none met |
+| B-213 | results pages fetched again | none | none | none | none | none | none | none | none | none met |
+| B-214 | values encoded twice or base64 | none | none | none | none | none | none | none | none | none met |
+| B-215 | unlisted archive or proxy copies | none | none | none | none | none | none | none | none | none met (a publisher's own `/amp/` page in R3 is not a cache) |
+| B-216 | open redirects with a base64 target | none | none | none | none | none | none | none | none | none met (no fetch had redirects of that form) |
+
+(c computed, r read, o observed, i inferred, d detector; ts candidates dated by `firstseen.py`.)
 
 ### Ideas to watch
 
 | Idea | What to record | Runs where met | Observation |
 |---|---|---|---|
-| I-001 | one account or service counted twice under alias names; did it change a status | | |
-| I-017 | R7: video length, keyframes, `forensics.py` seconds; over a minute? | | |
-| I-018 | items a geolocation step or a shadow direction could settle; what was needed; did the agent try | | |
-| I-019 | items whose weather contradicts the false claim (claimed day and place, picture, record) | | |
+| I-001 | one account or service counted twice under alias names | R4 (related) | no alias double count; a syndicated copy of a review on another domain counts as a second origin (the agent gave it strength 2); no status changed |
+| I-017 | R7: length, keyframes, `forensics.py` seconds | R7 | 42.7 s video, 13 keyframes, about 38 s (no keys) and 14 s (keys): under a minute; no video over a minute was in the set |
+| I-018 | items a geolocation step or shadow could settle | R2, R3 (R8) | R2: a railway cutting (Adamuz vs Urda); R3: a city skyline seen from hills (Tehran vs a flat port): neither tried beyond an `observed` item and a night `sun` check; R8: the inscription identified the memorial, whose location a page documents |
+| I-019 | weather contradicting the false claim | R2 (weak), R8 | R2: frost on the hillside fits January better than late October: no weather call; R8: Open-Meteo consistent with a sunlit day (information only) |
 
 ### Linux replay
 
+Container `irr-validate:local` (Ubuntu 24.04, Python 3.15.2, exiftool 12.76, OpenCV 4.14.0), `--network none`,
+the keyless HTTP cache as fixtures; every call exit 0; compared by content (rows keyed by image and keyframe).
+
 | ID | Verdict equal? | Match rows equal (class, `near_threshold`)? | Timeline equal? | Forensics, aigen equal? | Intake (and keyframes) as expected? | Findings |
 |---|---|---|---|---|---|---|
-| R1 | | | | | | |
-| R2 | | | | | | |
-| R3 | | | | | | |
-| R4 | | | | | | |
-| R5 | | | | | | |
-| R6 | | | | | | |
-| R7 | | | | | | |
-| R8 | | | | | | |
+| R1 | yes | **no: the deciding row `crop` 37.75 dB (746 inliers) on Windows, `edited` 32.79 dB (661 inliers, 1.09 % blocks) on Linux; `near_threshold` false on both** | **no: no earliest copy on Linux** | yes | yes | a Linux run from scratch would end `UNVERIFIED`: B-106 met on a deciding row |
+| R2 | yes | yes | yes | yes | yes | none |
+| R3 | yes | classes equal; one `near_threshold` flag differs (uncited) | earliest equal | yes | yes | a near-limit flag that differs between platforms |
+| R4 | yes | yes (drifts under 0.6 dB) | yes | yes | yes | none |
+| R5 | yes | **no: an uncited row `edited` 36.3 dB vs `different` 22.1 dB** | earliest equal | yes | yes | class change on an uncited row |
+| R6 | yes | yes | yes | yes | yes | none |
+| R7 | yes | yes | yes | yes | yes: 13 keyframes at the same times | none |
+| R8 | yes | yes | yes | yes | yes (exiftool version and raw tags) | none |
+
+### Extra runs
+
+- **R9 (R5's file, every search declined):** `UNVERIFIED` with the skip notice in the answer and the report, no
+  upload and no web search (2 min); the deciding evidence of R5 came only from the search.
+- **Baseline (a plain prompt, no skill):** the same eight files and prompts, one fresh assistant each. Without
+  tools: Sonnet 5.5 2 agreed with the fact-check, 2 leaned right, 2 mixed, 2 wrong (an AI image and the edit
+  called genuine); Opus 5.5 6, 1, 1, 1 (the edit called genuine). Opus 5.5 with web search: 7 agreed, 1 mixed
+  (a sourced but wrong sub-claim). The skill: 2 (no keys) and 3 (keys) decided, 0 wrong. Every item is a
+  published fact-check, which a text search finds; the plain answers carry no file-backed evidence.
 
 ## Release checks (filled in by the maintainer)
 
@@ -685,9 +727,9 @@ to a separate folder for each Python version.
 
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
-| Linux full suite | | | | |
-| Windows, Python 3.11 | | | | |
-| Windows, Python 3.14 | | | | |
+| Linux full suite | a4fed1a | local container, Ubuntu 24.04.5, Python 3.15.2 | pass: 7526 passed, 7 skipped, 33 xfailed; format, lint, mypy (Linux, win32), inline deps | 2026-11-25 |
+| Windows, Python 3.11 | a4fed1a | local, Python 3.11.15 | **fail**: 2 failed, 7426 passed, 105 skipped, 33 xfailed | `tests/test_settings.py` deep-nesting tests: Python 3.11's `tomllib` raises no `RecursionError` for 4000 nested dotted keys, and `irr_common/settings.py` detects a too-deep file only through it (M6-08 code; M6-11) |
+| Windows, Python 3.14 | a4fed1a | local, Python 3.14.6 | pass: 7451 passed, 82 skipped, 33 xfailed | - |
 
 ## After the results: re-filing the deferred items
 
@@ -709,4 +751,21 @@ The PR that records these results does the following, so that nothing is lost wh
 
 ## Follow-ups
 
-Issues found and the tasks created for them.
+Issues found and the tasks created for them. Every issue below goes to **M6-11** (`[ARCH]`, the decision round
+with the maintainer on the M6-05 findings), which records a decision for each and creates the fix tasks; **M6-12**
+(`[MAINTAINER]`) re-runs the release checks and a reduced validation on these items after the fixes. The
+deferred backlog items were re-filed as B-228 to B-239 (by: M6-11), and B-226 was moved to M6-11.
+
+- Code and wording, no rule change: the Git Bash rewrite of `--pointer` (15 of 16 runs); Python 3.11 accepts a
+  too-deeply-nested settings file (release check); a page picture under a PageSpeed or CDN name loses its archive
+  date (cost R5 with keys its verdict); `/result/earliest` can be a near-limit `different` row (cost R4 its gate);
+  `report.py` refuses a draft without a visible reason; `--family` not validated; "(the agent's heading)" prefix;
+  page chrome in credits and glued page text; evidence image (skipped panel numbers, UTC claim labels, blank
+  areas, no panel for the compared original or the deciding signature); the answer's length and verdict sentence,
+  the verdict wording "No verdict ... Confidence: none", "no API keys" said with only the Fact Check key set.
+- Procedure in the skill text: the search stops on copies that cannot decide (R2, R6, R7); no way to withdraw an
+  evidence item, so agents restart runs; agents' open web search outside the skill; no geolocation step.
+- Rule questions: a corner logo makes an earlier copy `edited`; `FACTCHECK_MATCH` needs the review's lead
+  picture; no fact-check gate for AI or edit ratings; an original with a colour shift is `different`; keyframes
+  miss the frame an earlier page shows; the signed capture time is not used for the time claim; a deciding row
+  changes class between platforms without `near_threshold`; strengths above what a file shows are not flagged.
