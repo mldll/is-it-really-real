@@ -141,7 +141,8 @@ and `uv`; [ADR 0006](../decisions/0006-windows-runtime-support.md)), while devel
 `winget install --id OliverBetz.ExifTool -e`, `winget install --id Gyan.FFmpeg -e` and
 `winget install --id astral-sh.uv -e`; `doctor.py` prints these hints on Windows. In Git
 Bash, an argument such as `--pointer /result/...` is rewritten into a Windows path: use
-PowerShell, or set `MSYS_NO_PATHCONV=1` (M3-08).
+PowerShell, or set `MSYS_NO_PATHCONV=1` (M3-08). `board.py` also reads the rewritten form back
+when the pointer resolves, and prints a note (M6-13).
 
 Pinned libraries with a reason (M3): OpenCV is `opencv-python-headless==4.14.0.94`, because
 4.12.0.88 caps numpy below 2.3 and would downgrade numpy; its ORB and RANSAC results differ in

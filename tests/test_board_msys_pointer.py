@@ -271,3 +271,17 @@ def test_a_value_over_the_length_bound_gives_no_candidates() -> None:
     assert len(value) > MAX_REWRITE_CHARS
     assert msys_rewrite_candidates(value) == []
     assert msys_rewrite_candidates("C:/Git/x") != []
+
+
+def test_the_leftmost_split_wins_when_several_resolve(
+    board_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    record_keyed_output(
+        board_run,
+        "match/two.json",
+        {"Git": {"result": {"class": "near_duplicate"}}, "result": {"class": "different"}},
+    )
+    argv = add_args(board_run, **{**COMPUTED, "--file": "match/two.json"})
+    code, _, err = cli([*argv, "--pointer", "C:/Git/result/Git/result"], capsys)
+    assert code == ExitCode.OK, err
+    assert load_board(board_run).evidence[0].pointer == "/result/Git/result"

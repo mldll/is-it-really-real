@@ -75,3 +75,9 @@ Other Windows path differences (B-227); the release checks (M6-12).
 ## Outcome
 
 ## Follow-ups
+
+- (reviewer, non-blocking) When a recovered pointer is refused later (quote not found, an item rule), the error names
+  the recovered pointer and the rewrite note is not printed, so the agent sees a pointer it did not type. Option: put
+  the note in the error hint too.
+- (reviewer, non-blocking) Other MSYS path mappings are still refused (`/tmp/...` becomes the user's Temp folder,
+  `/c/...` becomes `C:/...`); belongs with B-227 (other Windows path differences).

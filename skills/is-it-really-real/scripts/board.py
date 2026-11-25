@@ -264,7 +264,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--why", required=True, metavar="TEXT", help=f"what the evidence shows (1-{WHY_MAX} chars)"
     )
     evidence_add.add_argument(
-        "--pointer", metavar="P", help="RFC 6901 pointer into a .json file (e.g. /result/x/0)"
+        "--pointer",
+        metavar="P",
+        help="RFC 6901 pointer into a .json file (e.g. /result/x/0); a Git Bash rewrite "
+        "(C:/.../Git/result/x/0) is read back when it resolves, with a note",
     )
     evidence_add.add_argument(
         "--quote", metavar="Q", help="verbatim text from the file (required for kind read)"
@@ -314,7 +317,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--pointer",
         required=True,
         metavar="PTR",
-        help="JSON pointer to the linking object (e.g. /result/items/0)",
+        help="JSON pointer to the linking object (e.g. /result/items/0); a Git Bash "
+        "rewrite is read back as for evidence add",
     )
     origins_merge.add_argument(
         "--why", required=True, metavar="TEXT", help=f"what shows the copy (1-{WHY_MAX} chars)"

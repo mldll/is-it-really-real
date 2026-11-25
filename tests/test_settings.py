@@ -740,6 +740,17 @@ def test_arrays_and_inline_tables_count_as_levels(
         user_settings.resolve_settings("media", {}, ctx)
 
 
+def test_arrays_at_the_limit_are_accepted(ctx: user_settings.SettingsContext) -> None:
+    # `[claims]` is level 1, `x = [...]` adds one level per array.
+    limit = user_settings.MAX_SETTINGS_DEPTH
+    arrays = "[" * (limit - 1) + "1" + "]" * (limit - 1)
+    write(ctx.cwd / "irr.toml", f"[claims]\nx = {arrays}\n")
+    user_settings.resolve_settings("media", {}, ctx)
+    write(ctx.cwd / "irr.toml", f"[claims]\nx = [{arrays}]\n")
+    with pytest.raises(user_settings.SettingsError, match="nested too deeply"):
+        user_settings.resolve_settings("media", {}, ctx)
+
+
 def test_the_depth_limit_is_the_same_on_the_recursion_error_path(
     ctx: user_settings.SettingsContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
