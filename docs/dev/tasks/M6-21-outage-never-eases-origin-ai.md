@@ -1,8 +1,8 @@
 # M6-21: An archive outage never eases an AI verdict (ADR-0030 section 10)
 
 - Status: ready
-- Tags: none (rule decided by the maintainer on 2026-11-25, option (a); the PR stays open for the maintainer until the
-  EVIDENCE-RULES wording R-9 is approved word for word, then a maintainer-role session may merge when it equals it)
+- Tags: none (rule decided by the maintainer on 2026-11-25, option (a); wording R-9 approved word for word on
+  2026-11-25: a maintainer-role session may merge when EVIDENCE-RULES equals it, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-14
 - Read first: ADR-0030 section 10 and wording R-9; ADR-0025 amendment A5; ADR-0028 Q6; EVIDENCE-RULES section 7
   (`ORIGIN_AI`, `ORIGIN_TRACED`, `NEAR_LIMIT_HOLD` rows), 8.1 steps 1-2, section 9 (I14b-I14d);
