@@ -4,9 +4,9 @@ Report mode: strict (every sentence from the board, the verdict, a cited file or
 
 ## 1. Verdict
 
-**UNVERIFIED** (confidence: none). No verdict: the cited evidence does not meet the rules of any verdict (UNVERIFIED).
+**Verdict: UNVERIFIED** (not decided). Not decided: the evidence found does not meet the rules for any verdict yet (UNVERIFIED). This is no finding that the media is real or fake.
 
-This does not mean that the media is fake: UNVERIFIED says the cited evidence does not decide.
+UNVERIFIED does not mean that nothing was found: the evidence the run found and what it lacks are listed below.
 
 - Integrity: UNKNOWN
 - Claim C1 (event): UNVERIFIED

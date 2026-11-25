@@ -10,6 +10,10 @@ Commands:
                   (`--report`, else IRR_REPORT, irr.toml, the user's config.toml, the default)
     claim add     add a neutral, atomic claim `C<n>` (kind time, place, event, source or other)
     evidence add  add an evidence item `E<n>` citing a file in the run (EVIDENCE-RULES 3-5)
+    evidence withdraw
+                  mark an item withdrawn with a reason (ADR-0030 section 8): it stays on the
+                  board, adds no score, gate, origin or corroboration; its tags still count in
+                  the conflict check and a timeline it cites still withholds AUTHENTIC
     origins merge declare that one origin copies another, citing a file that shows it
     show          print the board; `--json` prints the stored envelope
     check         re-check every cited file and recompute gate tags; exit 1 on any violation
@@ -17,7 +21,10 @@ Commands:
     verdict       run `check`; without violations write `report/verdict.json` (irr.verdict/1)
 
 Output: `<run>/board.json`, an envelope whose `result` is the board. Every change increments
-its `revision`; a change is refused if the file changed since it was read. `verdict` writes
+its `revision`; a change is refused if the file changed since it was read. `init` also writes
+`<run>/board/init.json` (`irr.board-init/1`, the recorded settings) and `evidence withdraw`
+`<run>/board/withdraw-E<n>.json` (`irr.board-withdraw/1`), both in the output ledger.
+`verdict` writes
 `<run>/report/verdict.json`; `check --json` and `rank --json` print an envelope
 (`irr.check/1`, `irr.rank/1`) and write nothing.
 
@@ -38,11 +45,14 @@ Example:
         --quote "taken on 1 March 2026" --origin domain:example.com --why "The page dates it."
     uv run scripts/board.py origins merge --run irr-runs/<run-id> --into domain:example.com \\
         --from domain:mirror.example --file pages/def.txt --why "Reposts the article verbatim."
+    uv run scripts/board.py evidence withdraw --run irr-runs/<run-id> --id E1 \\
+        --why "The quote is from another picture on the page."
     uv run scripts/board.py check --run irr-runs/<run-id>
     uv run scripts/board.py verdict --run irr-runs/<run-id>
 """
 
 import argparse
+import difflib
 import json
 import re
 import sys
@@ -58,8 +68,10 @@ from irr_common.board_evidence import (
     EvidenceSpec,
     add_evidence,
     add_merge,
+    normalize_family,
     recover_rewritten_pointer,
 )
+from irr_common.board_gates import TEST_SCHEMA_PREFIX, family_known, known_families
 from irr_common.board_model import (
     CONTEXT_MAX,
     WHY_MAX,
@@ -75,6 +87,7 @@ from irr_common.board_model import (
     add_claim,
     format_validation_error,
     parse_claim_value,
+    withdraw_evidence,
 )
 from irr_common.board_rules import (
     RankResult,
@@ -88,11 +101,18 @@ from irr_common.board_rules import (
 from irr_common.board_store import (
     BOARD_FILE,
     BOARD_TOOL,
+    INIT_FILE,
+    INIT_SCHEMA,
+    WITHDRAW_SCHEMA,
+    InitRecord,
+    WithdrawRecord,
     board_path,
     load_board,
     load_board_envelope,
     load_board_snapshot,
     save_board,
+    withdraw_file,
+    write_board_record,
 )
 from irr_common.cli import (
     BadInputError,
@@ -125,7 +145,8 @@ DESCRIPTION = (
     "a finding."
 )
 EPILOG = (
-    "Commands: init, claim add, evidence add, origins merge, show, check, rank, verdict. Every "
+    "Commands: init, claim add, evidence add, evidence withdraw, origins merge, show, check, "
+    "rank, verdict. Every "
     "change writes <run>/board.json (irr.board/1) with the revision increased by one, and is "
     "refused (exit 2) if the file changed since it was read. A valid board does not mean any "
     "claim is true or that cited files are unchanged (board.py check); statuses and the "
@@ -275,7 +296,29 @@ def build_parser() -> argparse.ArgumentParser:
     evidence_add.add_argument(
         "--family",
         metavar="F",
-        help="method family, required for detector and computed (e.g. match, exif, ela)",
+        help="method family, required for detector and computed: one a skill script's output "
+        "declares (" + shown_families() + ")",
+    )
+    evidence_withdraw = evidence_commands.add_parser(
+        "withdraw",
+        help="withdraw an evidence item E<n>",
+        description=(
+            "Mark one evidence item withdrawn with a reason, instead of starting a new run "
+            "(ADR-0030 section 8). The item stays in board.json, marked withdrawn with the "
+            "reason and the time, and the withdrawal is recorded in the output ledger "
+            "(board/withdraw-E<n>.json); the report lists it under Withdrawn. A withdrawn item "
+            "adds no score, satisfies no gate, is no origin and no corroboration; its tags still "
+            "count in the conflict check and a timeline it cites still withholds AUTHENTIC, so "
+            "withdrawing never hides a conflict or an earlier copy. Refused (exit 2) for an ID "
+            "that is not on the board, an item already withdrawn, or an empty reason."
+        ),
+    )
+    evidence_withdraw.add_argument(
+        "--run", type=Path, required=True, metavar="DIR", help="run directory"
+    )
+    evidence_withdraw.add_argument("--id", required=True, metavar="E<n>", help="the item")
+    evidence_withdraw.add_argument(
+        "--why", required=True, metavar="TEXT", help=f"why it is withdrawn (1-{WHY_MAX} chars)"
     )
 
     origins = commands.add_parser("origins", help="manage origins")
@@ -461,7 +504,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         subject=Subject(files=refs, claimed_context=claimed_context),
         settings=recorded,
     )
-    save_board(run, board, expected_revision=0)
+    saved = save_board(run, board, expected_revision=0)
+    write_board_record(
+        run, INIT_FILE, INIT_SCHEMA, saved, InitRecord(mode=saved.mode, settings=saved.settings)
+    )
     print_summary(
         [
             f"run: {run.path.as_posix()}",
@@ -513,6 +559,19 @@ def cmd_evidence_add(args: argparse.Namespace) -> int:
     except ValidationError as err:
         raise BadInputError(f"invalid evidence: {format_validation_error(err)}") from err
     updated, result = add_evidence(board, run, spec)
+    schema = result.evidence.cited_schema or ""
+    # Test schemas (`irr.test/<n>`) take any family, as `board_gates.declared_families` says.
+    if (
+        args.family is not None
+        and not schema.startswith(TEST_SCHEMA_PREFIX)
+        and not family_known(normalize_family(args.family))
+    ):
+        raise BadInputError(
+            f"unknown family {one_line(args.family, 100)!r}: --family names a method family, "
+            "not a path or a script",
+            hint="known families: " + shown_families() + "; "
+            "observed, read and inferred items take no family",
+        )
     saved = save_board(run, updated, expected_revision=board.revision)
     item = result.evidence
     print_summary(
@@ -522,6 +581,42 @@ def cmd_evidence_add(args: argparse.Namespace) -> int:
             *result.notes,
             f"{describe_evidence(item)}",
             f"board revision {saved.revision}",
+        ],
+        board_path(run),
+    )
+    return int(ExitCode.OK)
+
+
+def shown_families() -> str:
+    """The families `--family` accepts, as one line: `c2pa, ..., ai-detector:<name>`."""
+    return ", ".join([*(f for f in known_families() if not f.endswith(":*")), "ai-detector:<name>"])
+
+
+def cmd_evidence_withdraw(args: argparse.Namespace) -> int:
+    run = RunDir.open(args.run)
+    board = load_board(run)
+    at = envelope.utc_now().isoformat().replace("+00:00", "Z")
+    updated, item = withdraw_evidence(board, args.id, args.why, at)
+    path = withdraw_file(item.id)
+    run.output_path(path)  # refusals before the board changes
+    saved = save_board(run, updated, expected_revision=board.revision)
+    withdrawal = item.withdrawn
+    if withdrawal is None:  # pragma: no cover - withdraw_evidence always sets it
+        raise RefusedError(f"{item.id} was not withdrawn")
+    write_board_record(
+        run,
+        path,
+        WITHDRAW_SCHEMA,
+        saved,
+        WithdrawRecord(evidence_id=item.id, withdrawn=withdrawal, board_revision=saved.revision),
+    )
+    print_summary(
+        [
+            f"{item.id} withdrawn: {one_line(withdrawal.why, 200)}",
+            "it adds no score, gate, origin or corroboration; its tags still count in the "
+            "conflict check and a timeline it cites still withholds AUTHENTIC",
+            f"board revision {saved.revision}",
+            "next: board.py verdict --run <run>",
         ],
         board_path(run),
     )
@@ -581,9 +676,14 @@ def describe_evidence(item: Evidence) -> str:
     )
     family = f" family {item.family}" if item.family is not None else ""
     gates = f" gates {','.join(item.gate_tags)}" if item.gate_tags else ""
+    withdrawn = (
+        f" WITHDRAWN {item.withdrawn.at}: {one_line(item.withdrawn.why, 200)}"
+        if item.withdrawn is not None
+        else ""
+    )
     return (
         f"{item.id} {item.direction} {item.target} {item.kind} {item.strength:g}{requested} "
-        f"{one_line(item.origin, 200)} {one_line(item.file, 300)}{family}{gates}"
+        f"{one_line(item.origin, 200)} {one_line(item.file, 300)}{family}{gates}{withdrawn}"
     )
 
 
@@ -772,13 +872,64 @@ def cmd_show(args: argparse.Namespace) -> int:
     return int(ExitCode.OK)
 
 
+COMMANDS: dict[str, tuple[str, ...]] = {
+    "init": (),
+    "claim": ("add",),
+    "evidence": ("add", "withdraw"),
+    "origins": ("merge",),
+    "show": (),
+    "check": (),
+    "rank": (),
+    "verdict": (),
+}
+SCRIPTS_DIR = Path(__file__).resolve().parent
+
+
+def check_command(argv: list[str]) -> None:
+    """Refuse (BadInputError, exit 2) a command word that board.py does not know, with a hint
+    naming what was likely meant (M6-15, G30): another skill script (`board.py intake.py`,
+    `board.py intake --help`), or the closest command. Options and known commands pass on to
+    argparse, which handles everything else."""
+    words = [a for a in argv if not a.startswith("-")][:2]
+    if not words or argv[0].startswith("-"):
+        return
+    command = words[0]
+    if command in COMMANDS:
+        subs = COMMANDS[command]
+        if subs and len(words) > 1 and argv[1] == words[1] and words[1] not in subs:
+            close = difflib.get_close_matches(words[1], subs, n=1)
+            raise BadInputError(
+                f"unknown command: board.py {command} {one_line(words[1], 60)}",
+                hint=f"did you mean board.py {command} {close[0]}?"
+                if close
+                else f"board.py {command} takes {', '.join(subs)}",
+            )
+        return
+    stem = command.removesuffix(".py")
+    if re.fullmatch(r"[a-z]+", stem) and stem != "board" and (SCRIPTS_DIR / f"{stem}.py").is_file():
+        raise BadInputError(
+            f"{command} is not a board.py command: {stem}.py is a script of its own",
+            hint=f"run it as uv run ${{CLAUDE_SKILL_DIR}}/scripts/{stem}.py (see {stem}.py --help)",
+        )
+    close = difflib.get_close_matches(command, list(COMMANDS), n=1)
+    raise BadInputError(
+        f"unknown command: board.py {one_line(command, 60)}",
+        hint=(f"did you mean board.py {close[0]}? " if close else "")
+        + "commands: "
+        + ", ".join(f"{c} {s}".strip() for c, subs in COMMANDS.items() for s in subs or ("",)),
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
+    check_command(list(sys.argv[1:] if argv is None else argv))
     args = build_parser().parse_args(argv)
     if args.command == "init":
         return cmd_init(args)
     if args.command == "claim":
         return cmd_claim_add(args)
     if args.command == "evidence":
+        if args.evidence_command == "withdraw":
+            return cmd_evidence_withdraw(args)
         return cmd_evidence_add(args)
     if args.command == "origins":
         return cmd_origins_merge(args)

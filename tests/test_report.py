@@ -266,9 +266,15 @@ def test_ac3_each_verdict_renders_its_sentence_and_what_it_does_not_mean(
     r = doc.result
     assert (r.verdict.verdict, r.verdict.confidence) == (expected, confidence)
     sentence = VERDICT_SENTENCES[(expected, confidence)]  # type: ignore[index]  # parametrised as plain strings
-    assert r.verdict.sentence == sentence
     assert r.verdict.not_meaning == NOT_MEANING[expected]  # type: ignore[index]  # parametrised as plain strings
-    assert f"**{expected}** (confidence: {confidence}). {sentence}" in md
+    if expected == "UNVERIFIED":  # G12 (M6-15): "not decided", a direction when a note shows one
+        sentence = r.verdict.sentence
+        assert sentence.startswith("Not decided: ")
+        assert f"**Verdict: UNVERIFIED** (not decided). {sentence}" in md
+        assert "confidence" not in md.split("## 2.")[0]
+    else:
+        assert r.verdict.sentence == sentence
+        assert f"**{expected}** (confidence: {confidence}). {sentence}" in md
     assert NOT_MEANING[expected] in md  # type: ignore[index]  # parametrised as plain strings
     assert sentence in out
     kinds = {n.kind for n in r.why.notes}

@@ -4,9 +4,9 @@ Report mode: strict (every sentence from the board, the verdict, a cited file or
 
 ## 1. Verdict
 
-**UNVERIFIED** (confidence: none). No verdict: the cited evidence does not meet the rules of any verdict (UNVERIFIED).
+**Verdict: UNVERIFIED** (not decided). Not decided: the evidence points to AI generation (likelihood ratio 15), but it does not meet the rules for a verdict (UNVERIFIED). Missing: a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:).
 
-This does not mean that the media is fake: UNVERIFIED says the cited evidence does not decide.
+UNVERIFIED does not mean that nothing was found: the evidence the run found and what it lacks are listed below.
 
 - Integrity: UNKNOWN
 - Claim C1 (event): UNVERIFIED

@@ -7,12 +7,21 @@ carries the same provenance fields as every other output. Every save increments 
 
 import hashlib
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import irr_common
 from irr_common import envelope
-from irr_common.board_model import BOARD_FILE, Board, RecordedSetting, next_id
+from irr_common.board_model import (
+    BOARD_FILE,
+    Board,
+    EvidenceId,
+    Mode,
+    RecordedSetting,
+    Withdrawal,
+    next_id,
+)
 from irr_common.cli import BadInputError
 from irr_common.envelope import (
     Envelope,
@@ -26,11 +35,21 @@ from irr_common.rundir import RunDir
 
 BOARD_SCHEMA = "irr.board/1"
 BOARD_TOOL = "board"
+# The board's records in the output ledger (B-226, ADR-0030 section 8): never evidence
+# (`outputs.BOARD_SCHEMA_PREFIXES`).
+INIT_FILE = "board/init.json"
+INIT_SCHEMA = "irr.board-init/1"
+WITHDRAW_SCHEMA = "irr.board-withdraw/1"
 
 # next_id is re-exported: the M1-01 interface places it here, the model defines it.
 __all__ = [
     "BOARD_FILE",
     "BOARD_SCHEMA",
+    "INIT_FILE",
+    "INIT_SCHEMA",
+    "WITHDRAW_SCHEMA",
+    "InitRecord",
+    "WithdrawRecord",
     "board_path",
     "load_board",
     "load_board_envelope",
@@ -39,6 +58,8 @@ __all__ = [
     "run_setting",
     "save_board",
     "subject_file",
+    "withdraw_file",
+    "write_board_record",
 ]
 
 
@@ -195,3 +216,51 @@ def run_setting(run: RunDir, name: str) -> RecordedSetting:
     bug. The value chooses presentation or procedure; it says nothing about the verdict.
     """
     return load_board(run).settings[name]
+
+
+class InitRecord(BaseModel):
+    """The `result` of `board/init.json` (`irr.board-init/1`): the board's mode and settings as
+    `board.py init` recorded them (B-226). `report.py` compares them with `board.json`, so a
+    hand edit of the recorded settings is caught; a forged ledger line is not (EVIDENCE-RULES
+    section 4)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: Mode
+    settings: dict[str, RecordedSetting]
+
+
+class WithdrawRecord(BaseModel):
+    """The `result` of `board/withdraw-E<n>.json` (`irr.board-withdraw/1`): which item
+    `board.py evidence withdraw` withdrew, when and why, and the board revision it saved
+    (ADR-0030 section 8). It records the agent's act, not that the item was wrong."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    evidence_id: EvidenceId
+    withdrawn: Withdrawal
+    board_revision: Annotated[int, Field(strict=True, ge=1)]
+
+
+def withdraw_file(evidence_id: str) -> str:
+    """The run-relative path of the withdraw record of `evidence_id`."""
+    return f"board/withdraw-{evidence_id}.json"
+
+
+def write_board_record(
+    run: RunDir, path: str, schema: str, board: Board, result: "InitRecord | WithdrawRecord"
+) -> InputRef:
+    """Write one of the board's ledger records (`InitRecord`, `WithdrawRecord`) at `path`, with
+    the subject files as inputs, and record it in the output ledger (`RunDir.write_output`)."""
+    doc = Envelope[InitRecord | WithdrawRecord](
+        schema_=schema,
+        tool=BOARD_TOOL,
+        tool_version=irr_common.__version__,
+        created_at=envelope.utc_now(),
+        run_id=run.run_id,
+        inputs=list(board.subject.files),
+        params={},
+        warnings=[],
+        result=result,
+    )
+    return run.write_output(path, doc)

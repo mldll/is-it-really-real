@@ -65,6 +65,7 @@ from irr_common.board_model import (
     OriginMerge,
     PlaceValue,
     TimeValue,
+    active_evidence,
 )
 from irr_common.board_rules import (
     GATE_KINDS,
@@ -580,7 +581,8 @@ def _board_warnings(
             )
         )
     issues.extend(_wide_claims(board))
-    cited = {e.target for e in board.evidence}
+    active = active_evidence(board)  # a withdrawn item tests and supports nothing
+    cited = {e.target for e in active}
     for claim in board.claims:
         if claim.id not in cited:
             issues.append(
@@ -588,7 +590,7 @@ def _board_warnings(
             )
     claim_ids = [c.id for c in board.claims]
     for target in [*claim_ids, *HYPOTHESIS_IDS]:
-        support = [e for e in board.evidence if e.target == target and e.direction == "supports"]
+        support = [e for e in active if e.target == target and e.direction == "supports"]
         if support and all(e.kind not in GATE_KINDS or e.strength <= 1.0 for e in support):
             ids = ", ".join(e.id for e in sorted(support, key=lambda e: int(e.id[1:])))
             issues.append(

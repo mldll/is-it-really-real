@@ -249,19 +249,14 @@ def test_a_bare_url_in_the_claimed_context_is_a_gfm_link(
 # --- (1) what the report states -----------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stated cost (EVIDENCE-RULES section 4: board.json and the ledger are plain files, "
-    "not proof against a determined forger): a hand edit of board.json's recorded `report` "
-    "setting is not detected, so the agent turns a strict run into an agent run (backlog: "
-    "record the settings in the ledger at init, decided by the maintainer on 2026-11-23)",
-)
 def test_a_hand_edited_report_setting_in_board_json_changes_the_mode(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """ADR-0027 section 3: the mode is "recorded in board.json by board.py init, so one run has
     one mode" (AC17; severity low). Editing the recorded value and running board.py verdict
-    again lets the agent write its own text into a run the person set to strict."""
+    again let the agent write its own text into a run the person set to strict; since M6-15
+    (B-226, decided by the maintainer on 2026-11-23) init records the settings in the ledger
+    (board/init.json) and report.py refuses the mismatch (exit 1)."""
     run = board_for("UNVERIFIED/missing", tmp_path / "run", capsys, mode="strict")
     path = run.path / "board.json"
     doc = json.loads(path.read_text("utf-8"))
@@ -269,7 +264,7 @@ def test_a_hand_edited_report_setting_in_board_json_changes_the_mode(
     path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", "utf-8")
     ok(board.main, ["verdict", "--run", str(run.path)], capsys)
     code, md = run_with_draft(run, tmp_path, capsys, "My own reading of the picture.\n")
-    assert code != 0
+    assert code == 1
     assert not md.startswith("Report mode: agent")
 
 

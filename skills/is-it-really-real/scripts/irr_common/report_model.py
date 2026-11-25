@@ -209,9 +209,20 @@ class MatchRow(BaseModel):
     sentence: str | None
 
 
+class WithdrawnRow(BaseModel):
+    """When and why the agent withdrew an item (`board.py evidence withdraw`, ADR-0030 section
+    8); the reason is the agent's words."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    at: str
+    why: AgentText
+
+
 class EvidenceRow(BaseModel):
     """One evidence item as the board holds it, with its recomputed tags and, for a cited match
-    or timeline row, that row."""
+    or timeline row, that row. `withdrawn` is set for an item the agent withdrew: it adds no
+    score, gate, origin or corroboration, and its tags count for the conflict check only."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -229,6 +240,7 @@ class EvidenceRow(BaseModel):
     why: AgentText
     quote: UntrustedText | None
     match: MatchRow | None
+    withdrawn: WithdrawnRow | None = None
 
 
 class RevsearchRow(BaseModel):

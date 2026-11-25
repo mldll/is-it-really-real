@@ -99,11 +99,13 @@ __all__ = [
     "evaluate_gate_bytes",
     "evaluate_gates",
     "evaluate_uncited",
+    "family_known",
     "forget_schema_for_tests",
     "gate_notes",
     "has_item_rule",
     "has_origin_resolver",
     "item_rule_refusal",
+    "known_families",
     "merge_links",
     "origin_group",
     "read_citable",
@@ -336,6 +338,22 @@ def declared_detector_families(schema: str) -> frozenset[str] | None:
     if schema in _DETECTOR_FAMILIES:
         return _DETECTOR_FAMILIES[schema]
     return None if schema.startswith(TEST_SCHEMA_PREFIX) else frozenset()
+
+
+def known_families() -> list[str]:
+    """Every family a production schema declares, for `computed` or for `detector`
+    (`ai-detector:*` admits every `ai-detector:<name>`), sorted: the families `board.py
+    evidence add --family` accepts (M6-15, G19). Test schemas are not included."""
+    importlib.import_module("irr_common.gates")
+    declared = [*_FAMILIES.items(), *_DETECTOR_FAMILIES.items()]
+    return sorted({f for schema, v in declared if not schema.startswith(TEST_SCHEMA_PREFIX)
+                   for f in v})  # fmt: skip
+
+
+def family_known(family: str) -> bool:
+    """Whether `family` (canonical spelling) is one of `known_families`, or an
+    `ai-detector:<name>` that `ai-detector:*` admits."""
+    return detector_family_declared(frozenset(known_families()), family)
 
 
 def detector_family_declared(declared: frozenset[str] | None, family: str | None) -> bool:

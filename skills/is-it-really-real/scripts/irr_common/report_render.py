@@ -29,16 +29,22 @@ from irr_common.report_text import (
     NO_NOTE,
     NOTE_HEADING,
     NOTE_LABEL,
+    SKIP_LINE,
+    WITHDRAWN_HEADING,
+    WITHDRAWN_SENTENCE,
     mode_line,
     seen_text,
 )
 
 __all__ = [
+    "ANSWER_EVIDENCE_LINES",
+    "ANSWER_MISSING_LINES",
     "QUOTE_PLACEHOLDER",
     "autolink",
     "clean_draft",
     "escape",
     "render",
+    "render_answer",
     "strip_controls",
 ]
 
@@ -131,25 +137,26 @@ _FENCE_RUN = re.compile(r"`{3,}|~{3,}")
 _HEADING_TEXT = re.compile(
     r"^((?:[ \t]*(?:>|[*+-]|[0-9]{1,9}[.)])(?=[ \t]))*[ \t]*)(#{1,6}[ \t]+)?(.*)$"
 )
+# The report's own headings exactly as `render` writes them (G9, M6-15).
 _BOARD_TITLES = frozenset(
-    t.casefold()
-    for t in (
-        "Report", APPENDIX_HEADING, NOTE_HEADING, "Verdict", "Claimed context", "Why",
-        "What is missing", "Earliest copies", "Evidence", "Searches run", "Evidence image",
-        "Credits and limits", "Run",
+    (
+        "Report", APPENDIX_HEADING, NOTE_HEADING, "1. Verdict", "2. Claimed context", "3. Why",
+        "4. What is missing", "5. Earliest copies", "6. Evidence", "7. Searches run",
+        "8. Evidence image", "9. Credits and limits", "10. Run", WITHDRAWN_HEADING,
     )
 )  # fmt: skip
 
 
 def _not_a_board_heading(line: str) -> str:
-    """A draft line whose text is one of the report's own headings (with or without its
-    number) is marked as the agent's, so the draft cannot pass for the board's part."""
+    """A draft line whose text equals one of the report's own headings exactly (as `render`
+    writes it, with its number; G9, M6-15) is marked as the agent's, so the draft cannot pass
+    for the board's part. Any other heading, also "Verdict" or "Evidence", stays as written."""
     found = _HEADING_TEXT.match(line)
     if found is None:
         return line
     prefix, hashes, rest = found.group(1), found.group(2) or "", found.group(3)
-    title = re.sub(r"^[0-9]{1,2}\\?\.\s*", "", rest.strip().rstrip("#").strip())
-    if title.casefold() not in _BOARD_TITLES:
+    title = re.sub(r"^([0-9]{1,2})\\\.", r"\1.", rest.strip().rstrip("#").strip())
+    if title not in _BOARD_TITLES:
         return line
     return f"{prefix}{hashes}(the agent's heading) {rest.lstrip()}"
 
@@ -189,7 +196,7 @@ def _verdict_lines(r: ReportResult) -> list[str]:
     return [
         "## 1. Verdict",
         "",
-        f"**{v.verdict}** (confidence: {v.confidence}). {v.sentence}",
+        f"{_verdict_mark(r)} {v.sentence}",
         "",
         *([" ".join(v.details), ""] if v.details else []),
         v.not_meaning,
@@ -351,8 +358,9 @@ def _evidence_lines(r: ReportResult, base: str) -> list[str]:
     ]
     for e in r.evidence:
         where = _file_link(e.file, base) + (f" at {escape(e.pointer)}" if e.pointer else "")
+        shown_id = f"{e.id} (withdrawn)" if e.withdrawn is not None else e.id
         lines.append(
-            f"| {e.id} | {e.target} | {e.direction} | {e.kind} | {_strength(e)} | "
+            f"| {shown_id} | {e.target} | {e.direction} | {e.kind} | {_strength(e)} | "
             f"{_cell(e.origin)} | {_cell(e.family or '')} | {_cell(_tags(e))} | {where} |"
         )
     lines.append("")
@@ -366,6 +374,14 @@ def _evidence_lines(r: ReportResult, base: str) -> list[str]:
             if m.sentence:
                 line += f"; {m.sentence}"
             lines += [line, ""]
+    gone = [e for e in r.evidence if e.withdrawn is not None]
+    if gone:
+        lines += [f"### {WITHDRAWN_HEADING}", "", WITHDRAWN_SENTENCE, ""]
+        for e, w in ((e, e.withdrawn) for e in gone if e.withdrawn is not None):
+            lines.append(
+                f"- {e.id}, withdrawn {escape(w.at)} (the agent's reason): {escape(w.why.text)}"
+            )
+        lines.append("")
     return lines[:-1]
 
 
@@ -435,11 +451,25 @@ def _run_lines(r: ReportResult) -> list[str]:
     ]
 
 
+def _verdict_mark(r: ReportResult) -> str:
+    """`**AUTHENTIC** (confidence: high).`, or `**Verdict: UNVERIFIED** (not decided).`: the
+    word confidence only for a decided verdict (G12, M6-15)."""
+    v = r.verdict
+    if v.verdict == "UNVERIFIED":
+        return "**Verdict: UNVERIFIED** (not decided)."
+    return f"**{v.verdict}** (confidence: {v.confidence})."
+
+
 def _agent_header(r: ReportResult) -> list[str]:
     v = r.verdict
     kinds = {c.id: c.kind for c in r.context.claims}
+    mark = (
+        _verdict_mark(r)
+        if v.verdict == "UNVERIFIED"
+        else f"**Verdict: {v.verdict}** (confidence: {v.confidence})."
+    )
     return [
-        f"**Verdict: {v.verdict}** (confidence: {v.confidence}). Integrity: {v.integrity}.",
+        f"{mark} Integrity: {v.integrity}.",
         "",
         *(f"- Claim {cid} ({kinds.get(cid, '?')}): {s}" for cid, s in r.claims.items()),
         *([""] if r.claims else []),
@@ -496,3 +526,85 @@ def quotes_of(evidence: Mapping[str, str | None]) -> Callable[[str], str]:
         return f"“{escape(quote)}” ({eid}, untrusted page text)"
 
     return fill
+
+
+# --- report/answer.md (G6, M6-15) ------------------------------------------------------------
+
+ANSWER_EVIDENCE_LINES = 3
+ANSWER_MISSING_LINES = 2
+ANSWER_LINE_CHARS = 300
+
+
+def _short(text: str, limit: int = ANSWER_LINE_CHARS) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+
+
+def _answer_items(r: ReportResult) -> tuple[str, list[EvidenceRow]]:
+    """The heading and items of the answer's evidence lines: the items of the deciding gates
+    (gate items, then corroborations, in the verdict's order), or for `UNVERIFIED` the
+    strongest items that are not withdrawn (strength, then ID), at most
+    `ANSWER_EVIDENCE_LINES`."""
+    by_id = {e.id: e for e in r.evidence}
+    if r.why.deciding:
+        ids = [i for use in r.why.deciding for i in (*use.evidence_ids, *use.corroborated_by)]
+        rows = [by_id[i] for i in dict.fromkeys(ids) if i in by_id]
+        return "Deciding evidence:", rows[:ANSWER_EVIDENCE_LINES]
+    active = [e for e in r.evidence if e.withdrawn is None]
+    rows = sorted(active, key=lambda e: (-e.strength, int(e.id[1:])))
+    return "Strongest evidence (it decides nothing):", rows[:ANSWER_EVIDENCE_LINES]
+
+
+def _answer_item(e: EvidenceRow) -> str:
+    counted = [t.tag for t in e.tags if t.counted]
+    tags = f", {', '.join(counted)}" if counted else ""
+    head = f"{e.id} ({e.kind}, {e.origin}, strength {e.strength:g}{tags}) {e.direction} {e.target}"
+    return escape(_short(f"{head}: {e.why.text}"), line_start=True)
+
+
+def _code(path: str) -> str:
+    """A path as a code span, so it can be copied as it is; escaped text when it holds a
+    backtick or a character nobody sees."""
+    if "`" in path or any(unicodedata.category(c)[0] == "C" for c in path):
+        return escape(path)
+    return f"`{path}`"
+
+
+def _earliest(r: ReportResult) -> str:
+    for timeline in r.copies.timelines:
+        for c in timeline.copies:
+            if c.earliest:
+                when = f"archived {c.archived_at}" if c.archived_at else "not dated"
+                return f"{c.candidate}, {when}, {escape(c.domain)}"
+    return "none found"
+
+
+def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:
+    """`report/answer.md`, from the report's result only: the verdict and its sentence; at most
+    `ANSWER_EVIDENCE_LINES` evidence lines (`_answer_items`) and `ANSWER_MISSING_LINES` lines of
+    what is missing (the first rows of section 4); the earliest copy of the cited timelines or
+    "none found"; the files; the skip notice when no reverse search ran. Board facts only, no
+    advice: the agent relays it in the person's language (SKILL.md, "Answer")."""
+    heading, items = _answer_items(r)
+    missing = [
+        escape(_short(re.sub(r"^(?:missing|open): ", "", m.note)), line_start=True)
+        for m in r.missing[:ANSWER_MISSING_LINES]
+    ]
+    image = r.evidence_image.path if r.evidence_image is not None else None
+    lines = [
+        f"{_verdict_mark(r)} {r.verdict.sentence}",
+        "",
+        heading,
+        *([f"- {_answer_item(e)}" for e in items] or ["- none"]),
+        "",
+        "Missing:",
+        *([f"- {m}" for m in missing] or ["- nothing the board lists"]),
+        "",
+        f"Earliest copy: {_earliest(r)}",
+        "",
+        f"Files: {_code(image) if image else 'no evidence image'}, {_code(report_md)}, "
+        f"run {_code(run_dir)}",
+    ]
+    if r.searches.skip_notice:
+        lines += ["", SKIP_LINE.format(notice=r.searches.skip_notice)]
+    return "\n".join(lines) + "\n"

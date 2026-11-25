@@ -407,7 +407,7 @@ PLACED: dict[str, list[tuple[str, str]]] = {
     ],
     "M6-04 checklist and answer": [
         ("SKILL.md", "Keep this checklist in your working notes"),
-        ("SKILL.md", "as `report.py` printed them (`/result/verdict/sentence`"),
+        ("SKILL.md", "relay `report/answer.md` in the person's language"),
         ("SKILL.md", "Leave out the APIs when no key is set"),
     ],
     "M6-04 claims": [
@@ -427,7 +427,6 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("search-strategy.md", "a new run has no `search/` yet"),
         ("search-strategy.md", "since `import` copies it into the run"),
         ("SKILL.md", "or in the answer (mode `strict`, which takes no text)"),
-        ("SKILL.md", "at most five lines in total"),
         ("evidence-for-agents.md", "a harbour, district or village 1-3 km"),
         ("evidence-for-agents.md", "an open generator watermark matched (`WATERMARK_AI`)"),
         ("evidence-for-agents.md", "unsigned metadata (EXIF time, GPS) agrees with a claim"),
@@ -449,6 +448,17 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("reading-results.md", "`open: C<n> (<kind>) is UNVERIFIED: ...` (every verdict)"),
         ("media-method.md", "each `missing:` and `open:` note of the verdict"),
         ("media-method.md", "The summary cuts each note at 400 characters"),
+    ],
+    "M6-15 answer and the one question": [
+        ("SKILL.md", "keep the verdict word"),
+        ("SKILL.md", "add no evidence and no other\nverdict"),
+        ("SKILL.md", 'At most one line "Outside this check: ..."'),
+        ("SKILL.md", "never contradicts the verdict"),
+        ("SKILL.md", 'say "no reverse-search API key is set", never "no API\nkeys"'),
+        ("SKILL.md", "I will also search the web and Google's fact-check database for"),
+        ("SKILL.md", "fact-checks by text; no picture is sent."),
+        ("SKILL.md", "only when `IRR_FACTCHECK_API_KEY` is set"),
+        ("evidence-for-agents.md", "board.py evidence withdraw"),
     ],
     "M6-14": [
         ("reading-results.md", "`archive_url_used`: the URL whose capture gave `archived_at`"),

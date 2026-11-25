@@ -38,6 +38,7 @@ from irr_common.board_model import (
     EvidenceKind,
     GateTag,
     TimeValue,
+    active_evidence,
 )
 from irr_common.firstseen_model import EARLIER_COPY_MARGIN, UtcTimestamp
 
@@ -284,10 +285,11 @@ def _scale_detectors(parts: list[_Parts]) -> list[Fraction]:
 
 
 def _parts_by_target(board: Board) -> dict[str, list[_Parts]]:
-    """The groups of section 5, by target, in no particular order."""
+    """The groups of section 5, by target, in no particular order. A withdrawn item adds no
+    score (ADR-0030 section 8): only `active_evidence` is grouped."""
     keys = group_keys(board)
     buckets: dict[tuple[str, Direction, str, str], list[Evidence]] = {}
-    for item in board.evidence:
+    for item in active_evidence(board):
         buckets.setdefault(keys[item.id], []).append(item)
     by_target: dict[str, list[_Parts]] = {}
     for key, items in buckets.items():
@@ -667,7 +669,12 @@ def _uses_text(uses: Iterable[GateUse]) -> str:
 
 @dataclass(frozen=True)
 class _View:
-    """The board as section 8 reads it: evidence by ID number, recomputed tags, scores."""
+    """The board as section 8 reads it: evidence by ID number, recomputed tags, scores.
+
+    `evidence` holds the items that are not withdrawn: only they satisfy a gate, count as an
+    origin or corroborate. `everything` holds every item, withdrawn ones too: what only
+    withholds or lowers a verdict reads it (the conflict check, `NEAR_LIMIT_HOLD`, a shown
+    `C2PA_AI_EDIT`; ADR-0030 section 8: withdrawing never hides a conflict)."""
 
     evidence: tuple[Evidence, ...]
     tags: Mapping[str, frozenset[GateTag]]
@@ -678,6 +685,7 @@ class _View:
     partial: frozenset[str] = frozenset()
     support: Mapping[str, Fraction] = field(default_factory=dict)
     no_exiftool: frozenset[str] = frozenset()
+    everything: tuple[Evidence, ...] = ()
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -787,10 +795,10 @@ def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, st
     parts: list[str] = []
     ordered = sorted(uncited, key=lambda u: (u.file, u.pointer, u.tag))
     for capture_tag, against, reason in _CONFLICT_PAIRS:
-        capture = view.showing(view.evidence, capture_tag)
+        capture = view.showing(view.everything, capture_tag)
         if not capture:
             continue
-        other = [(tag, c) for tag in against if (c := view.showing(view.evidence, tag))]
+        other = [(tag, c) for tag in against if (c := view.showing(view.everything, tag))]
         if other:
             shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in other)
             parts.append(
@@ -829,7 +837,7 @@ def _ai_generated(view: _View) -> _Check:
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
     held = {
         view.canon.get(e.origin, e.origin)
-        for e in view.evidence
+        for e in view.everything
         if GateTag.NEAR_LIMIT_HOLD in view.shown_tags_of(e)
     }
     counted = [e for e in items if view.origin_of(e) not in held | {"agent"}]
@@ -1133,7 +1141,9 @@ def _ai_edits_shown(view: _View, uncited: Sequence[UncitedTag]) -> list[str]:
     still needs a cited gate item (8.1 step 3). A verdict-time board check like B-100: it adds
     no evidence and only lowers a verdict."""
     shown = [
-        f"{e.file} ({e.id})" for e in view.evidence if GateTag.C2PA_AI_EDIT in view.shown_tags_of(e)
+        f"{e.file} ({e.id})"
+        for e in view.everything
+        if GateTag.C2PA_AI_EDIT in view.shown_tags_of(e)
     ]
     shown.extend(
         f"{u.file} at {u.pointer} (not cited)"
@@ -1318,7 +1328,11 @@ def derive_verdict(
     on the board are ignored, in both arguments. Thresholds compare the exact
     `likelihood_ratios` (score >= T is a ratio >= 10); the reported scores come from
     `score_targets`. A gate counts only on gate items (section 8.0); the conflict check
-    considers every item. The function performs no I/O, does not check cited files
+    considers every item. A withdrawn item (ADR-0030 section 8) adds no score, satisfies no
+    gate and is no origin or corroboration; its tags still count in the conflict check (and as
+    `NEAR_LIMIT_HOLD` or a shown `C2PA_AI_EDIT`), a predicate error on it still holds the
+    verdict, and a timeline it cites still withholds `AUTHENTIC` (`facts`). The function
+    performs no I/O, does not check cited files
     (`board.py check` does, and a verdict of a board with violations means nothing) and gives
     the same report for the same board, tags and errors, whatever the order of the board's
     lists.
@@ -1338,7 +1352,7 @@ def derive_verdict(
     target_scores = score_targets(board)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
     view = _View(
-        evidence=tuple(sorted(board.evidence, key=lambda e: _id_number(e.id))),
+        evidence=tuple(sorted(active_evidence(board), key=lambda e: _id_number(e.id))),
         tags={e.id: frozenset(tags.get(e.id, frozenset())) for e in board.evidence},
         canon=canonical_origins(board),
         scores={t: s.score for t, s in target_scores.items()},
@@ -1347,6 +1361,7 @@ def derive_verdict(
         partial=facts.partial_timelines,
         support=supporting_ratios(board),
         no_exiftool=facts.no_exiftool,
+        everything=tuple(sorted(board.evidence, key=lambda e: _id_number(e.id))),
     )
     conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)

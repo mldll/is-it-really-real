@@ -61,6 +61,7 @@ from irr_common.report_model import (
     VerdictCopy,
     VerdictSection,
     WhySection,
+    WithdrawnRow,
 )
 from irr_common.report_text import (
     BROWSER_ONLY,
@@ -78,12 +79,14 @@ from irr_common.report_text import (
     OPEN_METEO_URL,
     TAG_NEVER_A_GATE,
     UNMATCHED,
+    WITHDRAWN_TAG,
     ReportMode,
     SkipReason,
     VerdictTerms,
     missing_hint,
     open_hint,
     skip_notice,
+    unverified_sentence,
     verdict_details,
     verdict_sentence,
 )
@@ -442,6 +445,8 @@ def _evidence(
         tags = []
         for tag in sorted(current.tags.get(item.id, frozenset())):
             reason = TAG_NEVER_A_GATE.get(tag) or reasons.get((item.id, str(tag)))
+            if item.withdrawn is not None:
+                reason = WITHDRAWN_TAG
             tags.append(TagRow(tag=tag, counted=reason is None, reason=reason))
         rows.append(
             EvidenceRow(
@@ -459,6 +464,11 @@ def _evidence(
                 why=agent(item.why, WHY_CHARS),
                 quote=untrusted(item.quote, QUOTE_CHARS) if item.quote is not None else None,
                 match=_cited_row(item, matches, timelines),
+                withdrawn=(
+                    WithdrawnRow(at=item.withdrawn.at, why=agent(item.withdrawn.why, WHY_CHARS))
+                    if item.withdrawn is not None
+                    else None
+                ),
             )
         )
     return rows
@@ -612,7 +622,11 @@ def build_report(
         verdict=VerdictSection(
             verdict=report.verdict,
             confidence=report.confidence,
-            sentence=verdict_sentence(report.verdict, report.confidence),
+            sentence=(
+                unverified_sentence(report.notes, report.scores)
+                if report.verdict == "UNVERIFIED"
+                else verdict_sentence(report.verdict, report.confidence)
+            ),
             details=verdict_details(
                 report.verdict, report.integrity, [str(u.tag) for u in report.deciding_gates]
             ),

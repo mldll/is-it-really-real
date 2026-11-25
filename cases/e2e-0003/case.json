@@ -168,7 +168,7 @@
     {
       "file": "report/report.json",
       "pointer": "/result/verdict/sentence",
-      "equals": "No verdict: the cited evidence does not meet the rules of any verdict (UNVERIFIED)."
+      "equals": "Not decided: the evidence found does not meet the rules for any verdict yet (UNVERIFIED). This is no finding that the media is real or fake."
     },
     {
       "file": "report/report.json",
