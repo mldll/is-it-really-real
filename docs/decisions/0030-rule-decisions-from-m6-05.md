@@ -214,8 +214,9 @@ withdrawing never hides a conflict or an earlier copy. A withdrawn item cannot b
 
 ### Wording R-9 (section 10, M6-21): an outage never eases an AI verdict
 
-The rule (option (a)) was decided by the maintainer on 2026-11-25; the wording below is proposed and awaits the
-maintainer's word-for-word approval before the M6-21 PR merges (until then it stays open, `docs/dev/WORKFLOW.md`).
+The rule (option (a)) was decided by the maintainer on 2026-11-25, and the wording below was approved word for word
+by the maintainer on 2026-11-25 (after PR #147): a maintainer-role session may merge the M6-21 PR when the merged
+EVIDENCE-RULES wording equals it, as for R-1 to R-8.
 
 EVIDENCE-RULES section 7, `ORIGIN_AI` row, after "kept for a video subject (B-127);": "never while a whole-subject
 candidate of the record (one that may be the earliest copy: `identical`, `recompressed`, `resized`, `crop` with
