@@ -645,6 +645,21 @@ def test_the_original_of_a_pagespeed_name_is_derived(url: str, original: str) ->
 
 
 @pytest.mark.parametrize(
+    "netloc",
+    ["user:pw@h.example", "h.example:8443", "a\\@h.example", "[2001:db8::1]", "H.Example"],
+)
+def test_the_derived_name_keeps_the_scheme_host_and_directory(netloc: str) -> None:
+    from urllib.parse import urlsplit
+
+    from irr_common.wayback import pagespeed_original
+
+    url = f"https://{netloc}/d/e/xa,P2E,P2E,P2Fb.jpg.pagespeed.ic.Ab12.jpg"
+    derived = pagespeed_original(url)
+    assert derived == f"https://{netloc}/d/e/a%2E%2E%2Fb.jpg"
+    assert urlsplit(derived).netloc == urlsplit(url).netloc
+
+
+@pytest.mark.parametrize(
     "url",
     [
         "https://img.site-a.com/a.jpg",  # no suffix
@@ -660,6 +675,8 @@ def test_the_original_of_a_pagespeed_name_is_derived(url: str, original: str) ->
         "https://h.example/x.pagespeed.ic.Ab12.jpg",  # no name
         "https://h.example/xphoto.jpg.pagespeed.ic.Ab12.jpg/",  # not the file name
         "ftp://h.example/xphoto.jpg.pagespeed.ic.Ab12.jpg",  # not http(s)
+        "https://h.example/x..pagespeed.ic.Ab12.jpg",  # the original name would be "."
+        "https://h.example/x...pagespeed.ic.Ab12.jpg",  # the original name would be ".."
     ],
 )
 def test_names_outside_the_scheme_derive_nothing(url: str) -> None:
@@ -832,3 +849,38 @@ def test_the_summary_says_when_the_original_name_was_used(tmp_path: Path, capsys
         doc, _ = firstseen.run_firstseen(run, match=match, out=None, client=client)
     text = "\n".join(firstseen.summary_lines(doc))
     assert "M21 identical 2024-03-01T12:00:00Z (archived under the original name)" in text
+
+
+def test_a_pagespeed_row_beside_its_original_row_does_not_tie_it(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of M6-14: one page lists the picture under its original name (an og:image) and
+    under its mod_pagespeed name (an <img>), same bytes. The original's row carries the capture;
+    the pagespeed row is not dated by it too, else the two rows (image URLs differ) would tie
+    at the same second and the record would lose its earliest copy."""
+    import dataclasses
+
+    rewritten = wf.PAGESPEED_COPIES[0]
+    plain = dataclasses.replace(
+        rewritten,
+        id="M1",
+        cls="recompressed",
+        image_url=R5_ORIGINAL,
+        image_rows=(),
+        original_rows=(),
+    )
+    monkeypatch.setattr(wf, "SCENARIO", (rewritten,))  # serves both names from one archive
+    monkeypatch.setattr(wf.Copy, "data", property(lambda self: b"one picture"))
+    run, match = build(tmp_path, capsys, [plain, rewritten])
+    result, seen = _recorded_requests(run, match, wf.handler)
+    found = by_id(result)
+    assert (found["M1"].archive_status, found["M1"].archived_at) == (
+        "found",
+        "2024-03-01T12:00:00Z",
+    )
+    assert found["M1"].archive_url_used == R5_ORIGINAL
+    assert (found["M21"].archive_status, found["M21"].archive_url_used) == ("digest_mismatch", None)
+    assert (R5_ORIGINAL, True) in seen
+    assert [s for s in seen if s[0] == R5_ORIGINAL] == [(R5_ORIGINAL, True)]  # M1's own lookup
+    assert result.earliest is not None
+    assert result.earliest.candidate == "M1"

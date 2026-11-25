@@ -219,6 +219,8 @@ class Archive:
     client: HttpClient
     throttle: Throttle
     cdx_failed: bool = False
+    # `tie_url` of the image URLs of the candidates dated in this call (M6-14 review)
+    candidate_urls: frozenset[str] = frozenset()
 
     def image(self, url: str, digest: str) -> tuple[str | None, ArchiveStatus, str | None]:
         """(`archived_at`, status, the URL the capture was found under) for the image `url`.
@@ -226,10 +228,17 @@ class Archive:
         A mod_pagespeed name is looked up under its original name too (M6-14): the earliest
         capture of these bytes under either name wins, the given name on a same-second tie. A
         failed lookup of either name is `unavailable`: the other name's capture may be earlier.
-        `digest_mismatch` when either name has captures of other bytes."""
+        `digest_mismatch` when either name has captures of other bytes. The original name is
+        not looked up when another candidate of the call has it as its own image URL: that row
+        carries the capture, and dating both rows by it would tie them (their image URLs
+        differ), leaving no earliest copy where the record had one before M6-14."""
         names = [url]
         original = pagespeed_original(url)
-        if original is not None and original != url:
+        if (
+            original is not None
+            and original != url
+            and tie_url(original) not in self.candidate_urls
+        ):
             names.append(original)
         try:
             found: list[tuple[str, int, str]] = []
@@ -376,7 +385,11 @@ def run_firstseen(
             f"{len(dated)} candidates to date; at most {MAX_TIMELINE_CANDIDATES} per call",
             hint="run match.py on fewer fetch outputs",
         )
-    archive = Archive(client, throttle or Throttle(enabled=not client.offline))
+    archive = Archive(
+        client,
+        throttle or Throttle(enabled=not client.offline),
+        candidate_urls=frozenset(u for c in dated if (u := tie_url(c.image_url)) is not None),
+    )
     timeline = [date(run, archive, join(c, fetches[c.fetch])) for c in dated]
     timeline.sort(key=lambda c: (c.archived_at or "~", _number(c.id)))
     mode: Literal["cdx", "availability_only", "offline"] = "cdx"

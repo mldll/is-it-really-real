@@ -111,8 +111,9 @@ dated by the Wayback Machine. Find the index `<i>` by the row's `id`; it is not 
   first stored those bytes, not when the picture was taken or first published. The only time
   the gates use.
 - `archive_status`: `found`; `none` (no capture of the URL); `digest_mismatch` (captures, but
-  of other bytes); `unavailable` (the archive could not be asked; not "no capture": run
-  `firstseen.py` again later and cite the new record).
+  of other bytes); `unavailable` (the archive could not be asked, for a mod_pagespeed name also
+  when only the lookup of its original name failed; not "no capture": run `firstseen.py` again
+  later and cite the new record).
 - `archive_url_used`: the URL whose capture gave `archived_at`: the copy's `image_url`, or, for
   a picture served under a mod_pagespeed name (`x<name>.pagespeed.ic.<hash>.jpg`), its original
   name when the archive holds the same bytes there earlier. When mod_pagespeed re-encoded the

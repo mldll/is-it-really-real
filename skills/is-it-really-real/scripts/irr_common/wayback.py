@@ -86,10 +86,11 @@ def pagespeed_original(url: str) -> str | None:
     The scheme read (M6-14, G25): an `http(s)` URL without query or fragment whose file name is
     `x` + the original name + `.pagespeed.<filter>.<hash>.<ext>`, the original name written with
     `,P<hex>` for each `%<hex>`; the same scheme, host and directory. A name with any other
-    comma escape, a size prefix (`300x200x...`), or no leading `x` derives nothing: it is looked
-    up as given. The derived URL is a name only: it may never have existed or may serve other
-    bytes (mod_pagespeed often re-encodes the picture), so a capture under it counts only when
-    its digest equals the fetched bytes.
+    comma escape, a size prefix (`300x200x...`), no leading `x`, or an original name `.` or
+    `..` derives nothing: it is looked up as given. Scheme, host and directory are kept as
+    given. The derived URL is a name only: it may never have existed or may serve other bytes
+    (mod_pagespeed often re-encodes the picture), so a capture under it counts only when its
+    digest equals the fetched bytes.
     """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or parts.query or parts.fragment:
@@ -99,6 +100,8 @@ def pagespeed_original(url: str) -> str | None:
     if found is None or "," in _PAGESPEED_PERCENT.sub("", found["name"]):
         return None
     name = _PAGESPEED_PERCENT.sub(lambda m: f"%{m[1]}", found["name"])
+    if name in (".", ".."):  # not a file name mod_pagespeed writes (M6-14 audit)
+        return None
     return urlunsplit((parts.scheme, parts.netloc, f"{directory}/{name}", "", ""))
 
 
