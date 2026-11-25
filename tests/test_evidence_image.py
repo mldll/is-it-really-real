@@ -275,7 +275,7 @@ def test_forensic_items_draw_maps_and_grown_copy_move_boxes(
     forensic_run: RunDir, capsys: Any
 ) -> None:
     doc, _ = draw(forensic_run, capsys)
-    assert [p.kind for p in doc.result.panels] == ["forensics"]
+    assert [p.kind for p in doc.result.panels] == ["copy", "forensics"]  # M6-16: subject first
     found = panel(doc, "forensics")
     assert found.evidence == ["E1", "E2"]
     assert "copy_move: detector, not decisive" in found.labels
@@ -471,7 +471,7 @@ def crop_run(tmp_path: Path, capsys: Any, media: MediaFixtures) -> RunDir:
 
 def test_an_observed_crop_is_boxed_at_its_recorded_place(crop_run: RunDir, capsys: Any) -> None:
     doc, _ = draw(crop_run, capsys)
-    assert [p.kind for p in doc.result.panels] == ["crops"]
+    assert [p.kind for p in doc.result.panels] == ["copy", "crops"]  # M6-16: subject first
     crops = panel(doc, "crops")
     (mark,) = crops.marks
     assert (mark.kind, mark.label) == ("crop", "E1: looked here")
@@ -710,7 +710,8 @@ def test_the_envelope_and_the_summary(crop_run: RunDir, capsys: Any) -> None:
     assert not doc.network.used
     lines = out.splitlines()
     assert len(lines) <= 25
-    assert lines[0].startswith("crops: E1;")
+    assert lines[0].startswith("copy: no item;")  # the subject, shown for orientation
+    assert lines[1].startswith("crops: E1;")
     assert lines[-2] == HINT
     assert lines[-1] == f"-> {(crop_run.path / 'report' / 'evidence.json').as_posix()}"
     assert [i.path for i in doc.inputs] == sorted(i.path for i in doc.inputs)

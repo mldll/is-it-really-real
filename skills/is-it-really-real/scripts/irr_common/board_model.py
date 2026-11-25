@@ -14,16 +14,18 @@ from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     ValidationError,
     field_serializer,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -143,17 +145,54 @@ Origin = Annotated[str, Field(min_length=1, max_length=ORIGIN_MAX), AfterValidat
 Family = Annotated[str, Field(max_length=FAMILY_MAX, pattern=FAMILY_RE)]
 
 
+# A UTC offset other than zero, as `isoformat` writes it (seconds dropped), e.g. `+02:00`.
+OFFSET_RE = r"^[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+
+
+def _offset_of(value: object) -> str | None:
+    """The non-zero whole-minute UTC offset `value` (an ISO-8601 string or a datetime) is
+    written in, or None (UTC, no offset, seconds in the offset, or not a time)."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    offset = value.utcoffset()
+    if offset is None or not offset or offset.total_seconds() % 60:
+        return None
+    minutes = round(offset.total_seconds() // 60)
+    sign, minutes = ("-", -minutes) if minutes < 0 else ("+", minutes)
+    return f"{sign}{minutes // 60:02d}:{minutes % 60:02d}"
+
+
 class TimeValue(BaseModel):
     """A claimed time interval `[start, end]`, both timezone-aware, stored in UTC.
 
-    An instant is `start == end`. The value states what the claim says; it is not evidence
-    that the media was made at that time.
+    An instant is `start == end`. `offset` is the UTC offset `start` was given in (M6-16), so
+    the claim can be shown as the person stated it (the evidence image labels the window in it);
+    None when it was given in UTC, or for a claim stored before the offset was kept. No rule
+    reads it: the interval is compared in UTC. The value states what the claim says; it is not
+    evidence that the media was made at that time.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     start: datetime
     end: datetime
+    offset: Annotated[str, Field(pattern=OFFSET_RE)] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keep_offset(cls, data: Any) -> Any:
+        # A stored value already names its offset (its times are in UTC); a new one takes it
+        # from `start` as given, before the conversion to UTC.
+        if isinstance(data, dict) and "offset" not in data:
+            offset = _offset_of(data.get("start"))
+            if offset is not None:
+                return {**data, "offset": offset}
+        return data
 
     @field_validator("start", "end", mode="before")
     @classmethod
@@ -188,6 +227,14 @@ class TimeValue(BaseModel):
     @field_serializer("start", "end")
     def _serialise(self, value: datetime) -> str:
         return value.isoformat().replace("+00:00", "Z")
+
+    @model_serializer(mode="wrap")
+    def _without_unknown_offset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # A claim in UTC (or stored before M6-16) is written as before: no `offset` key.
+        data = handler(self)
+        if isinstance(data, dict) and data.get("offset") is None:
+            data.pop("offset", None)
+        return data
 
 
 class PlaceValue(BaseModel):
@@ -528,6 +575,11 @@ def parse_claim_value(kind: ClaimKind, raw: object) -> ClaimValue | None:
         raise BadInputError(f"invalid claim value: kind {kind} takes no value")
     if not isinstance(raw, dict):
         raise BadInputError(f"invalid {kind} value: must be a JSON object")
+    if kind == "time" and "offset" in raw:
+        raise BadInputError(
+            "invalid time value: offset is not given; it is taken from start",
+            hint='write start and end in the claim\'s own offset, e.g. "2026-05-10T00:00+02:00"',
+        )
     try:
         return model.model_validate(raw)
     except ValidationError as err:

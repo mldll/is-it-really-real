@@ -328,7 +328,15 @@ def page_dates(facts: PageFacts, headers: dict[str, str]) -> list[PageDate]:
 
 
 def page_attributions(facts: PageFacts, rules: list[TextRule]) -> list[Statement]:
-    """Credits the page states: `meta author`, JSON-LD people fields, then the credit rules."""
+    """Credits the page states: `meta author`, JSON-LD people fields, then the credit rules.
+
+    The rules read the page's text without its chrome (`PageFacts.content_text`: navigation,
+    and footers and sidebars outside an article, M6-16), so an archive list or a footer's
+    copyright line is no credit; a credit inside chrome so marked is not found either. Each rule
+    keeps its statement, so two rules can give the same excerpt (`firstseen.py` lists an
+    excerpt once per candidate). An empty list means no rule matched, not that the page names
+    no author.
+    """
     found: list[Statement] = []
     for key, value in facts.metas:
         if key == "author" and value.strip():
@@ -336,7 +344,7 @@ def page_attributions(facts: PageFacts, rules: list[TextRule]) -> list[Statement
     for node in _walk_jsonld(facts.jsonld):
         for key in JSONLD_PEOPLE:
             found += [_statement(f"jsonld:{key}", name) for name in _names(node.get(key))]
-    found += match_rules(facts.text, rules)
+    found += match_rules(facts.content_text, rules)
     unique = {(s.rule, s.excerpt.text): s for s in found if s.excerpt.text}
     return [unique[key] for key in sorted(unique)]
 
@@ -729,6 +737,7 @@ class Fetcher:
         claim_reviews, review_notes = page_claim_reviews(facts, response.url)
         notes += review_notes
         facts.text = text  # both rule sets read the same (possibly cut) text
+        facts.content_text = facts.content_text[:MAX_TEXT_CHARS]
         attributions = page_attributions(facts, self.credit_rules)
         ai = match_rules(text, self.ai_rules)
         if len(attributions) > MAX_STATEMENTS:

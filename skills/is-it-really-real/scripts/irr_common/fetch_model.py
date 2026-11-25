@@ -135,6 +135,19 @@ class Statement(BaseModel):
     excerpt: UntrustedText
 
 
+def unique_excerpts(statements: list[Statement]) -> list[Statement]:
+    """`statements` in their order, without empty excerpts and without an excerpt already
+    listed (the first statement with a given excerpt text is kept)."""
+    seen: set[str] = set()
+    kept = []
+    for statement in statements:
+        text = statement.excerpt.text
+        if text and text not in seen:
+            seen.add(text)
+            kept.append(statement)
+    return kept
+
+
 class CandidateRef(BaseModel):
     """The candidate a URL came from: unique across imports and fetches. A reverse-search
     candidate of an `irr.revsearch/1` record, or (M5-03) a review of an `irr.factcheck/1`

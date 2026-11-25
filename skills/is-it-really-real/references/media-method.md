@@ -244,9 +244,10 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run>
 uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --search-skipped no-provider
 ```
 
-- `evidence.py` draws only what the board cites (`report/evidence.jpg`); exit 1 "nothing to
-  draw" when no item cites a picture, a match row, a timeline or a forensic map: the report then
-  says the image was not made.
+- `evidence.py` draws only what the board cites (`report/evidence.jpg`), the subject first; a
+  cited crop of a fetched picture also shows that picture next to the subject, and a deciding
+  C2PA tag adds the signature as text; exit 1 "nothing to draw" when no item cites a picture, a
+  match row, a timeline or a forensic map: the report then says the image was not made.
 - `report.py` writes `report/report.json`, `report/report.md` and `report/answer.md` (the
   answer to relay, SKILL.md "Answer") in the run's mode: `agent` needs `--text`, `noted` takes
   `--note`, `strict` neither (exit 2 for a wrong one).

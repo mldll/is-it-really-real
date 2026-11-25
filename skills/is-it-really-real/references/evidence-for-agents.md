@@ -45,7 +45,9 @@ made from the claimed context (`board.py claim add`). It is a statement to test,
   one `event` claim; every further event claim must also be `SUPPORTED` for `AUTHENTIC`.
 - **Neutral wording.** "The photo was taken on 29 October 2024", never "Why did the flood
   happen?" or "The fake photo...".
-- **Values.** `time` takes `{"start": ..., "end": ...}` with a time zone (ISO 8601); `place`
+- **Values.** `time` takes `{"start": ..., "end": ...}` with a time zone (ISO 8601), written in
+  the claim's own offset (`2026-05-10T00:00+02:00`, not its UTC equivalent): the evidence image
+  labels the window in it; `place`
   takes `{"lat": ..., "lon": ..., "radius_m": ...}` and/or `{"name": ...}`: give coordinates
   whenever you can, since the C2PA match and the sun and weather checks need them (the name is
   not geocoded). `event`, `source` and `other` take no value.
