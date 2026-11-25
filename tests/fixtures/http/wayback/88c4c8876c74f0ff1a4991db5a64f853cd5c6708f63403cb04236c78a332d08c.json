@@ -1,0 +1,15 @@
+{
+  "bytes": 102,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "102",
+    "content-type": "text/plain"
+  },
+  "key": "88c4c8876c74f0ff1a4991db5a64f853cd5c6708f63403cb04236c78a332d08c",
+  "method": "GET",
+  "recorded_at": "2026-11-25T18:12:19Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fimg.review-site.org%2Fwp-content%2Fuploads%2F2024%2F03%2FAI%2520Ship%2520on%2520fire.jpg",
+  "sha256": "03279a9ccdc98830cbdaf946e8d076231b25b04cc679996fda0b9e9bd016743b",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Fimg.review-site.org%2Fwp-content%2Fuploads%2F2024%2F03%2FAI%2520Ship%2520on%2520fire.jpg"
+}

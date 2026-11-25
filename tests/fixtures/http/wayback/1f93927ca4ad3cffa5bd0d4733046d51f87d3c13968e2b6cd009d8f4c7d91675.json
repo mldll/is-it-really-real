@@ -1,0 +1,15 @@
+{
+  "bytes": 237,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "237",
+    "content-type": "application/json"
+  },
+  "key": "1f93927ca4ad3cffa5bd0d4733046d51f87d3c13968e2b6cd009d8f4c7d91675",
+  "method": "GET",
+  "recorded_at": "2026-11-25T18:12:19Z",
+  "request_url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Freview-site.org%2Ffact-check%2Fplane",
+  "sha256": "cb359e4e35b9cf8a8c288ff7b69d6967faacd3c4ea04626e47eb8e2516b0cbf5",
+  "status": 200,
+  "url": "https://archive.org/wayback/available?timestamp=19960101&url=https%3A%2F%2Freview-site.org%2Ffact-check%2Fplane"
+}

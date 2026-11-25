@@ -465,3 +465,18 @@ def test_a_picture_only_a_claimreview_names_gives_no_local_edit(run: RunDir) -> 
     plain = record(candidate("M1", "edited", "2014-01-01T00:00:00Z"),
                    candidate("M2", "identical", "2015-01-01T00:00:00Z"))  # fmt: skip
     assert GateTag.LOCAL_EDIT in tags_at(run, plain, "/result/candidates/0", "H:manipulated")
+
+
+def test_an_earliest_copy_with_another_url_used_is_a_predicate_error(run: RunDir) -> None:
+    """M6-14: `/result/earliest` copies its row's `archive_url_used` like every other field."""
+    used = "https://a-site.com/M1-original.jpg"
+    row = candidate("M1", "identical", "2020-01-01T00:00:00Z", archive_url_used=used)
+    good = record(row, top=earliest(archive_url_used=used, attributions=[]))
+    assert (
+        evaluate(run, SCHEMA, good, pointer="/result/earliest", family="firstseen").warnings == ()
+    )
+    bad = record(row, top=earliest(archive_url_used=None))
+    found = evaluate(run, SCHEMA, bad, pointer="/result/earliest", family="firstseen")
+    assert found.tags == frozenset()
+    assert found.warnings
+    assert "raised ValueError" in found.warnings[0]

@@ -450,6 +450,19 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("media-method.md", "each `missing:` and `open:` note of the verdict"),
         ("media-method.md", "The summary cuts each note at 400 characters"),
     ],
+    "M6-14": [
+        ("reading-results.md", "`archive_url_used`: the URL whose capture gave `archived_at`"),
+        (
+            "reading-results.md",
+            "the earliest archived candidate that shows the subject, which can be a flagged row",
+        ),
+        ("reading-results.md", "To cite a copy, cite its own `/result/candidates/<i>` row"),
+        (
+            "evidence-for-agents.md",
+            "to cite a copy, cite its own `/result/candidates/<i>` row "
+            "and check its `class` and `near_threshold` first",
+        ),
+    ],
     "ADR-0027 sections 3, 6": [
         ("SKILL.md", "State the board's verdict and no other"),
         ("media-method.md", "{{quote:E<n>}}"),

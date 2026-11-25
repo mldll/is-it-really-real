@@ -1,0 +1,15 @@
+{
+  "bytes": 102,
+  "format": "irr.http-entry/1",
+  "headers": {
+    "content-length": "102",
+    "content-type": "text/plain"
+  },
+  "key": "84b36f27f01e6994eca7d34e85abd1a77fb52cb9c564f7874aefc50b4a76ddb2",
+  "method": "GET",
+  "recorded_at": "2026-11-25T18:12:19Z",
+  "request_url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Freview-site.org%2Ffact-check%2Fplane",
+  "sha256": "03988b3a0fdc3ede25373a06c85b427a997c622f9496c4d46dd37ff0011a1c36",
+  "status": 200,
+  "url": "https://web.archive.org/cdx/search/cdx?filter=statuscode%3A200&fl=timestamp%2Cstatuscode%2Cdigest&limit=1&matchType=exact&output=json&url=https%3A%2F%2Freview-site.org%2Ffact-check%2Fplane"
+}

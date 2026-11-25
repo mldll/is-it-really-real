@@ -189,6 +189,10 @@ Each line is one `board.py evidence add --run <run>` call; leave `--origin` out.
 | a forensic region you could not explain | `H:manipulated`, supports | detector `ela` (or the method's family), 1.5 | `forensics/forensics-<sha8>.json` `/result/pictures/0/methods/ela` |
 | heavy rain in the hours of a claimed dry day | the time or place claim, contradicts | detector `weather`, 2-3 | `context/weather-<sha8>.json` |
 
+`/result/earliest` is the earliest archived candidate that shows the subject, which can be a
+flagged row (even a flagged `different` one); to cite a copy, cite its own
+`/result/candidates/<i>` row and check its `class` and `near_threshold` first.
+
 ## Refusals and violations
 
 `evidence add` refuses an item (exit 2, nothing written) and names the reason; fix the call,

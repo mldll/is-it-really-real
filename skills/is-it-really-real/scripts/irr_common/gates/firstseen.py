@@ -217,6 +217,7 @@ def _check_earliest(result: FirstseenResult) -> None:
         or earliest.mirrored != expected.mirrored
         or earliest.page_image_index != expected.page_image_index
         or bool(earliest.near_threshold) != bool(expected.near_threshold)  # B-106 (M4-14 audit)
+        or earliest.archive_url_used != expected.archive_url_used  # M6-14
     ):
         raise ValueError("the earliest copy does not match the record's candidates")
 
