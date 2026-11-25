@@ -286,6 +286,20 @@ class Subject(BaseModel):
         return value
 
 
+UtcTime = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")]
+
+
+class Withdrawal(BaseModel):
+    """Why and when `board.py evidence withdraw` withdrew an item (ADR-0030 section 8): the
+    agent's reason (`why`) and the UTC time (`at`). A withdrawal says the agent took the item
+    back, not that the cited file is wrong."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    at: UtcTime
+    why: Why
+
+
 class Evidence(BaseModel):
     """One evidence item for or against one target, citing one file (EVIDENCE-RULES section 3).
 
@@ -301,6 +315,11 @@ class Evidence(BaseModel):
     computed by the board (`board_gates`), never taken from the agent; stored tags are a record
     of the add; `check` and `verdict` recompute them from the current files and report stored
     tags that differ (`board_check`, `GATES_CHANGED`).
+
+    `withdrawn` is set by `board.py evidence withdraw` (ADR-0030 section 8): the item stays on
+    the board and is still checked, but adds no score, satisfies no gate and is no origin or
+    corroboration (`active_evidence`); its tags still count in the conflict check and a timeline
+    it cites still withholds `AUTHENTIC` (`board_rules`).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -326,6 +345,7 @@ class Evidence(BaseModel):
     # cited output later stops tracing, the error still counts (8.3 step 0). False on boards
     # written before the field existed; their items are re-checked as usual.
     predicate_error_at_add: bool = False
+    withdrawn: Withdrawal | None = None
 
     @field_validator("gate_tags")
     @classmethod
@@ -462,6 +482,13 @@ class Board(BaseModel):
         return self
 
 
+def active_evidence(board: Board) -> list[Evidence]:
+    """The items of `board` that are not withdrawn (ADR-0030 section 8), in board order: the
+    items that may add score, satisfy a gate or count as an origin or a corroboration. The
+    conflict check and the timeline rule read every item (EVIDENCE-RULES section 3)."""
+    return [e for e in board.evidence if e.withdrawn is None]
+
+
 def next_id(prefix: Literal["C", "E"], existing: Iterable[str]) -> str:
     """Return the next ID `<prefix><n>`: one more than the highest existing number, from 1.
 
@@ -523,3 +550,34 @@ def add_claim(
     except ValidationError as err:
         raise BadInputError(f"invalid claim: {format_validation_error(err)}") from err
     return board.model_copy(update={"claims": [*board.claims, claim]}), claim
+
+
+def withdraw_evidence(board: Board, evidence_id: str, why: str, at: str) -> tuple[Board, Evidence]:
+    """Return a copy of `board` with item `evidence_id` marked withdrawn (reason `why`, UTC time
+    `at`), and that item (ADR-0030 section 8).
+
+    The item stays on the board with every other field unchanged; the revision is not touched
+    (`save_board` does that). Raises BadInputError (exit 2) for an ID that is not on the board,
+    an item already withdrawn (a withdrawal is never repeated or replaced), or a reason that is
+    blank or longer than `WHY_MAX`. Withdrawing takes weight away, never a conflict or an
+    earlier copy (`Evidence`).
+    """
+    item = next((e for e in board.evidence if e.id == evidence_id), None)
+    if item is None:
+        known = ", ".join(e.id for e in board.evidence) or "none"
+        raise BadInputError(
+            f"no evidence item {evidence_id} on the board",
+            hint=f"the board's items: {known} (board.py show)",
+        )
+    if item.withdrawn is not None:
+        raise BadInputError(
+            f"{evidence_id} was already withdrawn at {item.withdrawn.at}",
+            hint="a withdrawal is final; add a new item with board.py evidence add",
+        )
+    try:
+        withdrawal = Withdrawal(at=at, why=why)
+    except ValidationError as err:
+        raise BadInputError(f"invalid --why: {format_validation_error(err)}") from err
+    updated = item.model_copy(update={"withdrawn": withdrawal})
+    evidence = [updated if e.id == evidence_id else e for e in board.evidence]
+    return board.model_copy(update={"evidence": evidence}), updated

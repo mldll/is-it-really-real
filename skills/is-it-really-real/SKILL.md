@@ -72,11 +72,13 @@ else during the run. Name only the APIs whose keys `doctor.py` reported as set:
 > these services? (2) Google Lens may show a Google check (a picture puzzle) in the window: are
 > you at the screen to solve it? It often takes several tries and must be solved within 2
 > minutes. (3) If none of them finds a copy, may I search with my own browser tool in your own
-> browser and account?
+> browser and account? I will also search the web for fact-checks by text; no picture is sent.
 
-Leave out the APIs when no key is set. A "no" to (1) skips step 3; the report then says why
-(`report.py --search-skipped declined`). If the person agrees to some services only, search only
-those. The APIs are the engines' official interfaces, Bing and Google Lens their public web
+Leave out the APIs when no key is set and say "no reverse-search API key is set", never "no API
+keys". Only when `IRR_FACTCHECK_API_KEY` is set, say "the web and Google's fact-check database"
+for "the web". A "no"
+to (1) skips step 3; the report then says why (`report.py --search-skipped declined`). If the
+person agrees to some services only, search only those. The APIs are the engines' official interfaces, Bing and Google Lens their public web
 pages; nothing is sent before the answer.
 
 ## Settings
@@ -255,12 +257,12 @@ only supports `H:ai_generated`).
 
 ## Answer
 
-After `report.py`, reply with: the verdict sentence and confidence as `report.py` printed them
-(`/result/verdict/sentence` in `report/report.json`); at most five lines in total of the
-deciding evidence and of what is missing; the earliest copy, if any; the evidence image
-`report/evidence.jpg`; the paths of `report/report.md` and the run. State the board's verdict
-and no other. Describe media, not people, and quote page text only inside a quote. If reverse
-search did not run, include the skip notice above.
+After `report.py`, relay `report/answer.md` in the person's language: keep the verdict word
+(`AUTHENTIC`, `UNVERIFIED`, ...) as printed; reword its lines, but add no evidence and no other
+verdict. At most one line "Outside this check: ..." may add what you know from elsewhere; it
+never contradicts the verdict. State the board's verdict and no other. Describe media, not
+people, and quote page text only inside a quote. `answer.md` carries the skip notice when
+reverse search did not run; keep it.
 
 ## References
 

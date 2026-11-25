@@ -36,6 +36,8 @@ _SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # model imports this layer). No script output may replace it (SCRIPT-CONTRACT section 9).
 _BOARD_FILE = "board.json"
 _REPORT_DIR = "report"  # the board's outputs: verdict, evidence image, report (B-225)
+_BOARD_RECORDS_DIR = "board"  # board.py's init and withdraw records (B-226, ADR-0030 section 8)
+_BOARD_RECORD_SCHEMAS = ("irr.board-init/", "irr.board-withdraw/")
 _READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
 
 
@@ -208,7 +210,9 @@ class RunDir:
         `output_path` returned) when `out` is the board's `board.json` at the run's top level,
         when `out` lies under `report/` and `schema` is not one of the board's own
         (`outputs.BOARD_SCHEMA_PREFIXES`: `board.py verdict`, `evidence.py`, `report.py`; B-225,
-        M6-02), or when the output ledger's latest line for that path names another schema
+        M6-02), when `out` lies under `board/` and `schema` is not one of board.py's own records
+        (`irr.board-init/1`, `irr.board-withdraw/1`; B-226, ADR-0030 section 8), or when the
+        output ledger's latest line for that path names another schema
         (ADR-0028 Q5, SCRIPT-CONTRACT section 9); all compared case-insensitively. A ledger
         that cannot be read refuses too, with its own error (`outputs.read_ledger`: what the
         path holds is unknown). A re-run onto an output of the
@@ -229,6 +233,13 @@ class RunDir:
             raise RefusedError(
                 f"refusing to write {schema} under {_REPORT_DIR}/: {rel}",
                 hint=f"{_REPORT_DIR}/ holds the board's outputs only; choose another --out path",
+            )
+        if folded.split("/", 1)[0] == _BOARD_RECORDS_DIR and not schema.startswith(
+            _BOARD_RECORD_SCHEMAS
+        ):
+            raise RefusedError(
+                f"refusing to write {schema} under {_BOARD_RECORDS_DIR}/: {rel}",
+                hint=f"{_BOARD_RECORDS_DIR}/ holds board.py's own records; choose another --out",
             )
         latest = {key.casefold(): record for key, record in outputs.latest_records(self).items()}
         previous = latest.get(folded)

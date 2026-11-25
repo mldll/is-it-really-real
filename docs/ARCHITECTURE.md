@@ -78,6 +78,7 @@ output of the run, never read by the board).
 ```
 irr-runs/<run-id>/
   board.json                 # the evidence board (decide layer): irr.board/1 envelope, revision per save
+  board/                     # board.py's ledger records: init.json (irr.board-init/1, the settings init recorded; B-226), withdraw-E<n>.json (irr.board-withdraw/1, one per withdrawn item; ADR-0030 section 8); board schemas, never evidence; no other schema is written under board/ (M6-15)
   .irr/outputs.jsonl         # output ledger: one line per output written (path, sha256, schema, tool)
   input/                     # read-only copies of the subject media
   intake/                    # intake.json, intake.md (written by intake.py after board.py init)
@@ -92,7 +93,7 @@ irr-runs/<run-id>/
   context/                   # weather-<sha8>.json (irr.weather/1, M5-01), sun-<sha8>.json (irr.context/1, M5-02); ADR-0026
   factcheck/                 # factcheck-<sha8>.json (irr.factcheck/1: search links or Fact Check Tools results, discovery only; <sha8> of the request, which never holds the key; M5-03)
   crops/                     # crop-<sha8>.json (irr.crop/1; <sha8> of the PNG's file name), <source sha8>-<x>-<y>-<w>-<h>[-z<N>].png (metadata-free crops, side files; M6-07)
-  report/                    # verdict.json (board.py verdict), report.json (irr.report/1) and report.md (report.py), evidence.json (irr.evidence/1) and evidence.jpg (evidence.py, M6-03); board outputs, never cited; no other schema is written under report/ (B-225)
+  report/                    # verdict.json (board.py verdict), report.json (irr.report/1), report.md and answer.md (report.py; answer.md since M6-15), evidence.json (irr.evidence/1) and evidence.jpg (evidence.py, M6-03); board outputs, never cited; no other schema is written under report/ (B-225)
 ```
 
 - `<run-id>` = UTC timestamp + first 8 hex chars of the subject's sha256.
@@ -103,7 +104,12 @@ irr-runs/<run-id>/
   earlier file in place, whose `inputs` hashes name the board and files it came from). The
   verdict is recorded in the output ledger like any output; its schema keeps it out of evidence.
   `board.py check --json` and `rank --json` print `irr.check/1` and `irr.rank/1` envelopes and
-  write nothing.
+  write nothing. `board.py init` also records the run's mode and settings in
+  `board/init.json` and `board.py evidence withdraw` each withdrawal in
+  `board/withdraw-E<n>.json` (both recorded outputs of board schemas; M6-15). A withdrawn item
+  stays on the board (`Evidence.withdrawn`): scores, gates, origins and corroborations read
+  `board_model.active_evidence`, the conflict check, `NEAR_LIMIT_HOLD`, a shown `C2PA_AI_EDIT`
+  and the cited timelines every item (ADR-0030 section 8).
 - `evidence.py` writes `report/evidence.json` (`irr.evidence/1`) and its side file
   `report/evidence.jpg` (same stem) only from a current verdict (`report_inputs.current_verdict`:
   missing, stale or different is exit 1, nothing written) and only under `report/` (exit 4
@@ -117,7 +123,13 @@ irr-runs/<run-id>/
   `irr_common/report_render.py` renders the Markdown from the record only, escaping every
   string that is not a template. In mode `agent` the agent's draft sits under the board's
   header and is refused (exit 1) when it names another verdict than the board's
-  (`data/report-verdict-terms.json`).
+  (`data/report-verdict-terms.json`; stderr names each phrase, its line and the rule, M6-15).
+  It also writes `report/answer.md` (`render_answer`, its sha256 in the record's params): the
+  verdict and sentence, at most 3 evidence and 2 missing lines, the earliest copy, the files
+  and the skip notice, which the agent relays (SKILL.md, "Answer"; M6-15). It refuses (exit 1)
+  a `board.json` whose settings differ from `board/init.json` or whose withdrawals differ from
+  the withdraw records (B-226). An `UNVERIFIED` verdict reads "Not decided", with the
+  direction of an `open:` note at the threshold when there is one (`unverified_sentence`).
 - Every script output is written with `RunDir.write_output`, which records it in
   `.irr/outputs.jsonl` (ADR-0011): path, sha256, schema, tool and tool version, one canonical
   JSON line per write; the latest line for a path counts. A file whose bytes or schema differ
@@ -251,7 +263,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
 | `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode, the browser for `browsersearch.py` and whether API keys are set (informational), each user setting with its value and source and the settings files looked for (an invalid source fails the check, M6-08); optional network probes (`--network`) | optional | M0 | done |
-| `board.py` | Evidence board CLI: init (records the run's settings, `--report`, M6-08), claims, evidence, origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations) | no | M1 | done |
+| `board.py` | Evidence board CLI: init (records the run's settings, `--report`, M6-08, also in `board/init.json`, M6-15), claims, evidence (add with a known `--family`; withdraw, ADR-0030 section 8), origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations); a wrong command or a script name as a command gets a hint (M6-15) | no | M1 | done |
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), by the view's drift along a pan (a `change` frame after a shift of 0.7 of the frame) and with fill frames in the middle of every gap over 5 s up to `--max-frames` (ADR-0023 section 4.6 as amended); change and fill frames at the sharpest moment within 0.5 s; deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done (gap fill M4-12, change frames M4-15) |
 | `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision) (ADR-0014) | API mode only (opt-in upload) | M3 | done (manual mode M3-01; API mode M3-05) |
@@ -264,7 +276,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 | `context.py` | `weather`: Open-Meteo reanalysis for a place claim's coordinates (sent rounded to 0.1 degrees) during a time claim's interval and the 72 hours before it, hourly values and a summary (`irr.weather/1`; information; `detector` evidence of family `weather` that only contradicts the check's time or place claim, never a gate); `sun`: the sun's geometric elevation over every minute of the claimed interval (at most 7 days) and every point of the place circle, the agent's observations of a crop (closed vocabulary) and, for `direct-sunlight` and `night-sky`, whether the sun rules the observation out (`irr.context/1`, `context/sun-<sha8>.json`; `computed` evidence of family `sun` that only contradicts the check's time or place claim at a rule that gives `CONTEXT_CONTRA`, recomputed by the board, M5-04, ADR-0026) | `weather` only (rounded place and dates, no key, no media); `sun` is a local computation | M5 | `weather` done (M5-01); `sun` done (M5-02) |
 | `factcheck.py` | `links`: the Fact Check Explorer link and one `site:` search link per listed fact-checker of `data/factcheck-sites.json` for a query (default: the first 12 words of the claimed context), no key, no network; `api`: Google Fact Check Tools results with `IRR_FACTCHECK_API_KEY` (header only; the value `proxy` sends no key header), by text or by the image URL of a `NEAR_DUP`-class, not-near-limit row of a recorded match output whose picture a search engine found, or the fetched page of an engine's or an index's result lists (any other URL, an imported candidate's included: exit 4); an `--out` over `board.json` or another script's recorded output is exit 4. `irr.factcheck/1` is discovery only: no gate tag, not quotable, never `computed`; `fetch.py --candidates` fetches the review pages and reads their ClaimReview markup, `match.py` compares their pictures and copies the page's reviews into the rows (`FACTCHECK_MATCH`, M5-04, ADR-0026) | `api` only (text and public URLs, never the subject) | M5 | done (M5-03) |
 | `crop.py` | Cuts a box (in the oriented pixels a person sees) out of a picture of the run (`input/`, `intake/keyframes/`, `pages/images/`, an earlier crop; `search/browser/` refused, B-115), optionally zoomed 2-8 times nearest-neighbour (sides at most 4096 px), into a metadata-free RGB PNG for `observed` items, `context.py sun --crop` and the evidence image; a crop shows where the agent looked, not what is there (`irr.crop/1` in `crops/`, ADR-0027 section 5) | no | M6 | done (M6-07) |
-| `report.py` | Render `report/report.json` (`irr.report/1`) and `report.md` from a current `report/verdict.json` (refused when stale), the board and the cited files, in the run's report mode (`agent`: the agent's draft under the board's header, refused when it names another verdict; `noted`: the template report with the agent's note; `strict`: templates only): fixed templates, untrusted text marked and escaped, what is missing with hints, searches run and the skip notice, earliest copies, the evidence image, credits (ADR-0027 section 3) | no | M6 | done (M6-02) |
+| `report.py` | Render `report/report.json` (`irr.report/1`) and `report.md` from a current `report/verdict.json` (refused when stale), the board and the cited files, in the run's report mode (`agent`: the agent's draft under the board's header, refused when it names another verdict; `noted`: the template report with the agent's note; `strict`: templates only): fixed templates, untrusted text marked and escaped, what is missing with hints, searches run and the skip notice, earliest copies, the evidence image, credits (ADR-0027 section 3); `report/answer.md` for the agent's answer, "Not decided" wording, the settings and withdrawals checked against board.py's records (M6-15) | no | M6 | done (M6-02) |
 | `evidence.py` | Evidence image `report/evidence.jpg` (1600 px wide, JPEG quality 90, no metadata) with its record `report/evidence.json` (`irr.evidence/1`: panels, the files drawn with their sha256 and canvas boxes, every label), drawn only from a current `report/verdict.json` (`irr_common/report_inputs.py`) and only from what the board cites: the subject next to its earliest copy, the difference mask of cited `edited` rows, the cited timelines' copies on a date axis with the claimed times shaded, the maps and top regions of cited forensic methods (`copy_move` boxes grown by `COPY_MOVE_BOX_MARGIN_PX`, B-168), the crops of `observed` items and sun records; labels from file fields and fixed words only (ADR-0027 section 4) | no | M6 | done (M6-03) |
 
 ## Cross-cutting concerns

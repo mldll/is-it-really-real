@@ -1,6 +1,6 @@
 # M6-15: Board and report input checks; answer and verdict wording
 
-- Status: ready
+- Status: done
 - Tags: none (includes ADR-0030 section 8, R-8: a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
@@ -84,6 +84,89 @@ The search procedure (M6-17); the evidence image (M6-16).
 
 ## Decisions
 
+- **Ledger records (B-226, G26).** `board.py init` writes `board/init.json` (`irr.board-init/1`:
+  mode and settings) and `evidence withdraw` writes `board/withdraw-E<n>.json`
+  (`irr.board-withdraw/1`: ID, `{at, why}`, the saved revision), both through
+  `RunDir.write_output`, so each is a ledger line. Both schemas join `BOARD_SCHEMA_PREFIXES`
+  (never evidence), and `check_replace` refuses any other schema under `board/`.
+- **report.py fails closed on the records.** A run without a recorded `board/init.json` (one
+  made before M6-15, or a removed ledger line) is exit 1, as is a settings mismatch. It also
+  compares every withdrawal on the board with its record and the reverse, so a hand edit that
+  un-withdraws an item, changes the reason or withdraws by hand is exit 1. `board.py
+  check`/`verdict` do not compare them: that would be a new violation code, a rule change
+  (follow-up).
+- **What reads every item, withdrawn ones too.** The conflict check (R-8), the cited timelines'
+  copies (R-8, computed by `check` from every item), and, beyond the R-8 text, the
+  `NEAR_LIMIT_HOLD` origin removal of 8.1 step 2, a shown `C2PA_AI_EDIT` (ADR-0028 Q3 (b) 3) and
+  a predicate error on a withdrawn item. All of these only withhold or lower a verdict, as R-8's
+  "withdrawing never hides a conflict or an earlier copy" intends. A withdrawn contradicting item
+  lowers nothing (it adds no score in either direction). `CLAIM_UNTESTED` and `WEAK_ONLY` read
+  the items that are not withdrawn.
+- **"Superseded".** The board has no `--supersedes` option, so "cannot be superseded" holds by
+  construction; a withdrawal is final, and a corrected item is a new `evidence add`.
+- **G19.** Known families are those a production schema declares (computed and detector) plus
+  `ai-detector:<name>`; an item citing a test schema (`irr.test/<n>`) takes any family, as
+  `declared_families` does. The check runs in the CLI after `add_evidence`'s own refusals, so
+  the refusal for a computed item's undeclared family stays the more specific one. `exif` and
+  `wayback`, which the old help text named, are refused now.
+- **G30.** `board.py` checks the command words before argparse: a word that names a skill script
+  (`intake.py`, `intake`) is exit 2 with `uv run ${CLAUDE_SKILL_DIR}/scripts/<name>.py`; other
+  unknown commands and subcommands get the closest command (difflib).
+- **G12.** The direction comes from the verdict's `open:` notes only: a hypothesis note "reaches
+  the threshold", or a claim note whose `CONTRADICTED needs` (or `SUPPORTED needs`) names no
+  score condition. Several notes: the one with the largest |score|. The ratio is read from the
+  verdict's scores (`1/1280`, `300`). The board's notes are unchanged. Header
+  `**Verdict: UNVERIFIED** (not decided).` in section 1 and in the agent header; `report.py`'s
+  summary prints `verdict: UNVERIFIED (not decided)` instead of a confidence. NOT_MEANING for
+  UNVERIFIED: "UNVERIFIED does not mean that nothing was found: ...".
+- **G6.** `answer.md` starts with the verdict mark and the sentence. Under `UNVERIFIED` the
+  evidence lines are headed "Strongest evidence (it decides nothing):" instead of "Deciding
+  evidence:", so no line calls an item deciding when nothing decided. The `missing:`/`open:`
+  prefixes are dropped, lines are cut at 300 characters, and paths are code spans. Another
+  `--out` writes `<stem>-answer.md`; the stem `answer` is reserved. The sha256 is in the record's
+  params, as `report.md`'s is.
+- **G9.** An exact clash means that the heading text equals a heading `render` writes, with its
+  number ("6. Evidence", "From the board and the cited files", "Withdrawn"), case-sensitive; an
+  escaped `6\.` counts. "Verdict" or "Evidence" alone stays as written.
+- **G20.** Each refused phrase is reported with the first line of the draft (or note) that shows
+  it when checked alone, else "across lines", and the rule in words.
+- **Fixtures.** The golden reports were regenerated (only the UNVERIFIED sentence and the line
+  saying what it does not mean changed). The `e2e-0003` checkpoint has the new sentence. The
+  cases' recorded `answer.md` files stay as recorded (M6-04 agent answers). The placement tests
+  of the M6-04 answer wording now hold the G6 and G23 wording.
+
 ## Outcome
 
+All deliverables implemented: `board.py evidence withdraw` (R-8 word for word in EVIDENCE-RULES
+section 3, ADR-0011 amended), the `board/init.json` and `board/withdraw-E<n>.json` ledger
+records with `report.py`'s checks (B-226; the strict xfail is a passing test), `--family` and
+command hints, wording findings with line and rule, exact heading clashes, "Not decided"
+sentences and headers, `report/answer.md`, and the SKILL.md "Answer" and one-question texts.
+Tests: `tests/test_board_withdraw.py`, `tests/test_report_m6_15.py`.
+
+AC8: the `evidence-auditor` found no withdrawal sequence that reaches a forbidden verdict (12
+attempts held: both sides of a conflict withdrawn, a withdrawn capture against an uncited AI
+tag, a withdrawn predicate error, a withdrawn changed file, a withdrawn second origin, merged
+origins, a withdrawn `NEAR_LIMIT_HOLD`, shuffled order, re-verification, a forged hand
+withdrawal, re-running init). Two attacks succeeded and were fixed: a withdrawal replaced by
+un-withdrawing by hand and withdrawing again (the CLI now refuses an ID the ledger records,
+and `report.py` refuses a withdraw path recorded twice), and the report's sentence for a
+withdrawn item's tags ("conflict check only"). Its tests are in
+`tests/adversarial/test_board_m6_15_attacks.py`. The reviewer's non-blocking findings were
+fixed except those listed below. `report.py` refuses a board that changed between its two
+reads.
+
 ## Follow-ups
+
+- `board.py check` and `verdict` do not compare withdrawals with their ledger records; only
+  `report.py` does (exit 1). A check violation for it would change EVIDENCE-RULES section 9.
+- `board.py verdict`'s summary still prints `confidence: none` for UNVERIFIED (the report and
+  answer no longer do).
+- `evidence.py` draws withdrawn items' panels without marking them and does not run
+  `check_board_records` (M6-16).
+- A withdraw record names the ID, time and reason, not the item's content: a hand edit that
+  swaps a withdrawn and an active item's contents is not caught (hand edits of item contents
+  are not caught anyway; outside B-226).
+- A failure between `save_board` and the record's write leaves a withdrawn item without its
+  record: the run fails closed (report exit 1) and needs a new run.
+- M6-17: SKILL.md procedure "withdraw a wrong item instead of starting over" (G26 procedure part).

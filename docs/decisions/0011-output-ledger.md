@@ -8,6 +8,13 @@
   without a declared origin must name one family (`FAMILY_SPLIT`, EVIDENCE-RULES section 5). A
   per-file key counted one method's outputs from one origin twice, and joining groups that
   share either key was not monotonic.
+- Amended by ADR-0030 section 8 (maintainer, 2026-11-25; implemented in M6-15): an evidence item
+  can be withdrawn (`board.py evidence withdraw`) instead of the run being restarted; it stays on
+  the board and in the ledger (`board/withdraw-E<n>.json`, `irr.board-withdraw/1`, a board
+  schema that is never evidence), adds no score, gate, origin or corroboration, and its tags
+  still count in the conflict check. `board.py init` also records the run's settings in the
+  ledger (`board/init.json`, `irr.board-init/1`; B-226), which `report.py` compares with
+  `board.json`.
 - Date: 2026-10-27
 
 ## Context

@@ -443,8 +443,8 @@ def test_verdict_is_recorded_in_the_output_ledger(
     run = new_run(tmp_path, capsys, "event")
     code, _, _ = cli(["verdict", "--run", str(run.path), "--out", ".IRR/v.json"], capsys)
     assert code == ExitCode.REFUSED
-    fetches = read_ledger(run)  # the fixture's intake record and fetched pages
-    assert {r.schema_ for r in fetches} == {"irr.fetch/1", "irr.intake/1"}
+    fetches = read_ledger(run)  # init's record, the fixture's intake record, fetched pages
+    assert {r.schema_ for r in fetches} == {"irr.board-init/1", "irr.fetch/1", "irr.intake/1"}
     ok(["verdict", "--run", str(run.path)], capsys)
     path = run.path / VERDICT_FILE
     [record] = read_ledger(run)[len(fetches) :]

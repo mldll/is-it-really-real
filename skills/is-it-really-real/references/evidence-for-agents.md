@@ -112,7 +112,8 @@ outputs are never evidence. An observation of a video cites a keyframe or a crop
 | `irr.detectors/1` | `aigen/detectors-<sha8>.json` at `/result/pictures/<i>/detectors/<j>` | `ai-detector:<name>` (detector, `H:ai_generated` supports only) |
 | `irr.weather/1` | `context/weather-<sha8>.json` | `weather` (detector, contradicts its own time or place claim only) |
 
-`observed`, `read` and `inferred` items take no family; leave `--family` out.
+`observed`, `read` and `inferred` items take no family; leave `--family` out. Any other
+`--family` (a path, a script name, `exif`) is refused with the list of known families.
 
 ## Origins
 
@@ -211,6 +212,13 @@ longer says what it said when cited. Common ones:
 | `CONTEXT_RULE` | a sun or weather record cited to support, for another claim, or made for another claim value | cite it only against its own time or place claim; a sun rule only where it shows a mismatch |
 | `OBSERVED_NOT_PICTURE`, `BOARD_OUTPUT_CITED` | an observation cites a non-picture, or any item cites `report/` | cite a crop, keyframe or the subject |
 | `MERGE_UNSUPPORTED` | a merge whose object does not link both origins, or a redirect hub or open redirect | do not merge |
+
+**A wrong item is withdrawn, never the run restarted.** `board.py evidence withdraw --run <run>
+--id E<n> --why "<what was wrong>"` keeps the item on the board and in the ledger with the
+reason; it then adds no score, gate, origin or corroboration, but its tags still count in the
+conflict check and a timeline it cites still withholds `AUTHENTIC`. Its file is still checked:
+withdrawing an item whose file changed does not clear the violation. A withdrawal is final: add
+a corrected item with `evidence add`, then run `verdict` again.
 
 ## Warnings
 

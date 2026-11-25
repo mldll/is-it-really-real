@@ -247,12 +247,15 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --sea
 - `evidence.py` draws only what the board cites (`report/evidence.jpg`); exit 1 "nothing to
   draw" when no item cites a picture, a match row, a timeline or a forensic map: the report then
   says the image was not made.
-- `report.py` writes `report/report.json` and `report/report.md` in the run's mode: `agent`
-  needs `--text`, `noted` takes `--note`, `strict` neither (exit 2 for a wrong one).
+- `report.py` writes `report/report.json`, `report/report.md` and `report/answer.md` (the
+  answer to relay, SKILL.md "Answer") in the run's mode: `agent` needs `--text`, `noted` takes
+  `--note`, `strict` neither (exit 2 for a wrong one).
 - `--search-skipped declined|no-provider|failed` is required when no reverse search ran (and
   refused when one did): `declined` the person said no to the upload, `no-provider` no key, no
   browser and no browser tool, `failed` every provider ended with an error.
-- Exit 1 "run board.py verdict first": the verdict is missing or older than the board.
+- Exit 1 "run board.py verdict first": the verdict is missing or older than the board. Exit 1
+  also when `board.json` was edited by hand (its settings or withdrawals differ from what
+  `board.py` recorded): start a new run.
 
 ## Writing the report
 
@@ -270,7 +273,8 @@ these headings:
 
 Rules the script enforces:
 
-- **State the board's verdict and no other.** The draft is refused (exit 1, the words named)
+- **State the board's verdict and no other.** The draft is refused (exit 1; stderr names each
+  phrase with its line in the draft and the rule)
   when it names another verdict or claim status than the board's (`AUTHENTIC`,
   `AI_GENERATED`, `MANIPULATED`, `OUT_OF_CONTEXT`, `UNVERIFIED`; `SUPPORTED`, `CONTRADICTED`)
   or a phrase of another verdict ("is genuine", "is AI-generated", "was manipulated", "is an
@@ -283,7 +287,9 @@ Rules the script enforces:
   (`<https://example.org/page>`, `http` or `https` only).
 
 The board's header (verdict, confidence, integrity, every claim's status) comes before the
-draft and the template sections after it; never repeat them by hand.
+draft and the template sections after it; never repeat them by hand. A draft heading that
+equals one of the report's own headings exactly ("6. Evidence", "From the board and the cited
+files") is shown as "(the agent's heading) ..."; other headings stay as written.
 
 **Mode `noted`**: the template report with your note after its "What is missing" section:
 plain text, at most 800 characters, headed as the agent's reading and not part of the verdict.

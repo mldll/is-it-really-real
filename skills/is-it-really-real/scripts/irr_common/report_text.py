@@ -14,8 +14,10 @@ judge the text. Standard library and pydantic only.
 """
 
 import json
+import math
 import re
 import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -49,16 +51,22 @@ __all__ = [
     "OPEN_HINTS",
     "OPEN_METEO_CREDIT",
     "OPEN_METEO_URL",
+    "SKIP_LINE",
     "SKIP_REASONS",
     "TAG_NEVER_A_GATE",
     "TAG_SENTENCES",
     "TERMS_PATH",
     "UNMATCHED",
+    "UNVERIFIED_SENTENCE",
     "VERDICTS",
     "VERDICT_SENTENCES",
+    "WITHDRAWN_HEADING",
+    "WITHDRAWN_SENTENCE",
+    "WITHDRAWN_TAG",
     "ReportMode",
     "SkipReason",
     "VerdictTerms",
+    "WordingFinding",
     "contains_phrase",
     "load_verdict_terms",
     "missing_hint",
@@ -67,8 +75,10 @@ __all__ = [
     "phrase_spans",
     "seen_text",
     "skip_notice",
+    "unverified_sentence",
     "verdict_details",
     "verdict_sentence",
+    "wording_findings",
     "wording_violations",
 ]
 
@@ -154,15 +164,17 @@ VERDICT_SENTENCES: dict[tuple[Verdict, Confidence], str] = {
         f"{_MEDIUM}."
     ),
     ("UNVERIFIED", "none"): (
-        "No verdict: the cited evidence does not meet the rules of any verdict (UNVERIFIED)."
+        "Not decided: the evidence found does not meet the rules for any verdict yet "
+        "(UNVERIFIED). This is no finding that the media is real or fake."
     ),
 }
+UNVERIFIED_SENTENCE = VERDICT_SENTENCES[("UNVERIFIED", "none")]
 
 # The `VerdictReport` docstring's wording (board_rules): what a verdict does not mean.
 NOT_MEANING: dict[Verdict, str] = {
     "UNVERIFIED": (
-        "This does not mean that the media is fake: UNVERIFIED says the cited evidence does not "
-        "decide."
+        "UNVERIFIED does not mean that nothing was found: the evidence the run found and what "
+        "it lacks are listed below."
     ),
     **dict.fromkeys(
         ("AI_GENERATED", "MANIPULATED", "OUT_OF_CONTEXT", "AUTHENTIC"),
@@ -227,8 +239,94 @@ def verdict_details(verdict: Verdict, integrity: str, deciding_tags: list[str]) 
 
 def verdict_sentence(verdict: Verdict, confidence: Confidence) -> str:
     """The template sentence of a verdict and confidence; KeyError for a pair the rules never
-    give (UNVERIFIED is always `none`, every other verdict `high` or `medium`)."""
+    give (UNVERIFIED is always `none`, every other verdict `high` or `medium`). For an
+    `UNVERIFIED` verdict the report uses `unverified_sentence`, which may state a direction."""
     return VERDICT_SENTENCES[(verdict, confidence)]
+
+
+# G12 (M6-15, decided by the maintainer): an UNVERIFIED verdict whose `open:` note shows a claim
+# or hypothesis at the threshold without its gate states the direction of that note.
+_OPEN_CLAIM_NOTE = re.compile(r"^open: (C[1-9][0-9]*) \((time|place|event)\) is UNVERIFIED: ")
+_OPEN_HYPOTHESIS_NOTE = re.compile(
+    r"^open: (H:[a-z_]+) reaches the threshold \(.*?\)\) but [A-Z_]+ needs (.+)$"
+)
+_POINTS_TO: dict[str, str] = {
+    "H:ai_generated": "points to AI generation",
+    "H:manipulated": "points to an edit",
+    "H:authentic": "points to an unedited capture",
+}
+_CITED_TAIL = re.compile(r"; (?:cited by .*|no evidence cites it)$")
+MISSING_LINE_CHARS = 300
+
+
+def _ratio_words(score: float, against: bool) -> str:
+    """The likelihood ratio of a score as the sentence shows it: `300`, `1/1280`."""
+    size = -score if against else score
+    if size > 690:  # beyond what exp() gives as a float
+        value = "more than 1e300"
+    else:
+        ratio = math.exp(size)
+        value = str(round(ratio)) if ratio >= 100 else f"{ratio:.3g}"
+    return f"1/{value}" if against else value
+
+
+def _one_line(text: str) -> str:
+    flat = " ".join(text.split())
+    if len(flat) > MISSING_LINE_CHARS:
+        flat = flat[: MISSING_LINE_CHARS - 1].rstrip() + "…"
+    return flat if flat.endswith((".", "…")) else flat + "."
+
+
+def _direction(note: str) -> tuple[str, str, str] | None:
+    """(target, direction words, missing conditions) of an `open:` note whose claim or
+    hypothesis is at the threshold without its gate, else None. Read mechanically from the
+    note: a claim note whose `SUPPORTED needs` (or `CONTRADICTED needs`) names no score
+    condition has the score; a hypothesis note always does."""
+    found = _OPEN_HYPOTHESIS_NOTE.match(note)
+    if found is not None:
+        target = found.group(1)
+        words = _POINTS_TO.get(target)
+        return (target, words, found.group(2)) if words else None
+    found = _OPEN_CLAIM_NOTE.match(note)
+    if found is None:
+        return None
+    claim, kind = found.group(1), found.group(2)
+    rest = note[found.end() :]
+    for_it, sep, against = rest.partition("; CONTRADICTED needs ")
+    for_it = for_it.removeprefix("SUPPORTED needs ")
+    against = _CITED_TAIL.sub("", against)
+    if not sep:
+        return None
+    if "score(" not in against:
+        return claim, f"points against the claimed {kind}", against
+    if "score(" not in for_it:
+        return claim, f"points to the claimed {kind}", for_it
+    return None
+
+
+def unverified_sentence(notes: Sequence[str], scores: Mapping[str, float]) -> str:
+    """The sentence of an `UNVERIFIED` verdict (G12, M6-15). When an `open:` note shows a claim
+    or hypothesis at the threshold without its gate (the one with the largest |score|; the
+    first in note order on a tie), the sentence states that direction, its likelihood ratio
+    and the note's missing conditions on one line; otherwise `UNVERIFIED_SENTENCE`. A direction
+    is what the cited evidence weighs toward, never a verdict: the rules for one are not met."""
+    best: tuple[float, str, str, str] | None = None
+    for note in notes:
+        found = _direction(note)
+        if found is None:
+            continue
+        target, words, missing = found
+        score = scores.get(target, 0.0)
+        if best is None or abs(score) > best[0]:
+            best = (abs(score), target, words, missing)
+    if best is None:
+        return UNVERIFIED_SENTENCE
+    _, target, words, missing = best
+    ratio = _ratio_words(scores.get(target, 0.0), words.startswith("points against"))
+    return (
+        f"Not decided: the evidence {words} (likelihood ratio {ratio}), but it does not meet "
+        f"the rules for a verdict (UNVERIFIED). Missing: {_one_line(missing)}"
+    )
 
 
 # --- 4. What is missing -------------------------------------------------------------------------
@@ -399,6 +497,21 @@ UNMATCHED: dict[str, str] = {
     "safeguard_rejected": "not confirmed: a safeguard refused the class a fallback reached",
     "pixels_differ": "not confirmed: aligned, but the pixels differ",
 }
+# Section 6 for withdrawn items (ADR-0030 section 8).
+WITHDRAWN_HEADING = "Withdrawn"
+WITHDRAWN_SENTENCE = (
+    "The agent withdrew these items: they add no score, satisfy no gate and are no origin or "
+    "corroboration; their tags still count in the conflict check, and a timeline they cite still "
+    "withholds AUTHENTIC."
+)
+# The answer's last line when no reverse search ran (`report_render.render_answer`).
+SKIP_LINE = "{notice}"
+# The tags of a withdrawn item (ADR-0030 section 8).
+WITHDRAWN_TAG = (
+    "the item is withdrawn; its tags decide no gate, but still count in the conflict check, a "
+    "timeline it cites still withholds AUTHENTIC, and NEAR_LIMIT_HOLD or C2PA_AI_EDIT still "
+    "withhold what they withhold"
+)
 # Tags that never satisfy a gate wherever they are (EVIDENCE-RULES sections 7-8).
 TAG_NEVER_A_GATE: dict[str, str] = {
     "NEAR_DUP": "feeds the predicates of other tags; it decides no status by itself",
@@ -634,3 +747,58 @@ def wording_violations(
                     continue
                 found.add(f'"{phrase}" ({other})')
     return sorted(found)
+
+
+@dataclass(frozen=True)
+class WordingFinding:
+    """One refused word or phrase of the agent's text (G20, M6-15): as `wording_violations`
+    names it, the first line of the draft that shows it on its own (None when it shows only
+    across a line break), and the rule it breaks."""
+
+    phrase: str
+    line: int | None
+    rule: str
+
+    def text(self) -> str:
+        where = f"line {self.line}" if self.line is not None else "across lines"
+        return f"{where}: {self.phrase}: {self.rule}"
+
+
+def _rule_of(violation: str) -> str:
+    """The rule a `wording_violations` entry breaks, in words."""
+    if violation in CLAIM_STATUSES:
+        return (
+            f"{violation} names a claim status the claim does not have (tied to a claim ID in "
+            "its sentence), or, without a claim ID, no claim's status or not the verdict"
+        )
+    if violation in VERDICTS:
+        return "a verdict name other than the board's verdict"
+    quoted, _, named = violation.rpartition(" (")
+    named = named.rstrip(")")
+    if quoted.strip('"').casefold().startswith("verdict"):
+        return f"the word verdict followed by another verdict ({named})"
+    return (
+        f"a phrase listed for {named} in data/report-verdict-terms.json (a negation of it is "
+        "refused too)"
+    )
+
+
+def wording_findings(
+    raw: str,
+    prepare: Callable[[str], str],
+    verdict: Verdict,
+    statuses: dict[str, ClaimStatus],
+    terms: VerdictTerms,
+) -> list[WordingFinding]:
+    """The `wording_violations` of `prepare(raw)` (the text as the report shows it), each with
+    the first line of `raw` that shows it when that line is checked alone (`prepare` applied
+    to it) and the rule it breaks. Empty when the text passes. The line helps the agent find
+    the words; the check itself is `wording_violations` on the whole text."""
+    found = wording_violations(prepare(raw), verdict, statuses, terms)
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    per_line = [set(wording_violations(prepare(line), verdict, statuses, terms)) for line in lines]
+    findings: list[WordingFinding] = []
+    for violation in found:
+        line = next((n for n, seen in enumerate(per_line, start=1) if violation in seen), None)
+        findings.append(WordingFinding(violation, line, _rule_of(violation)))
+    return sorted(findings, key=lambda f: (f.line is None, f.line or 0, f.phrase))

@@ -76,6 +76,12 @@ or final URL was too long to record (section 4, `READ_URL_UNRECORDED`).
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
 kept as `strength_requested`.
 
+**Withdrawn items** (ADR-0030 section 8). `board.py evidence withdraw`
+marks an item withdrawn with a reason and a time; the item stays in `board.json` and the ledger, and the report lists
+it under "Withdrawn". A withdrawn item adds no score, satisfies no gate, is no origin and no corroboration. Its tags
+still count in the conflict check (8.1 step 1), and a timeline it cites still withholds `AUTHENTIC` (8.3 step 5):
+withdrawing never hides a conflict or an earlier copy. A withdrawn item cannot be withdrawn again or superseded.
+
 ## 4. Evidence kinds and caps
 
 | Kind | Meaning | Cap (max strength) |
