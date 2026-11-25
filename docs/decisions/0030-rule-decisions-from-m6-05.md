@@ -1,0 +1,196 @@
+# 0030. Rule decisions from the M6-05 real end-to-end runs
+
+- Status: accepted
+- Approved: maintainer, 2026-11-25 (M6-11 decision rounds 3-5, with the use cases of the M6-05 runs, the
+  recommendation and the result before and after); the exact EVIDENCE-RULES wording is approved in
+  `docs/dev/tasks/M6-11-decisions-from-m6-05.md`, "Rule texts for approval"
+  (R-1 to R-7 as drafted, R-8 with the corrections after the review)
+- Date: 2026-11-25
+- Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
+  M6-15 (section 8), M6-17 (section 9)
+- Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
+  ADR-0023 sections 3.9 and 4.3, ADR-0026 section 6; EVIDENCE-RULES sections 3, 4, 7, 8.0, 8.1
+- Merge: a maintainer-role session may merge the implementing PRs when the merged EVIDENCE-RULES wording equals the
+  approved wording below (maintainer, M6-11, option b; `docs/dev/WORKFLOW.md`, "Merge policy"); contributor sessions
+  and any other change of EVIDENCE-RULES leave the PR open for the maintainer
+
+## Context
+
+M6-05 ran the skill as a user would on 8 fresh fact-checked items, each without keys and with the Fact Check key (16
+runs). No verdict was wrong, but 6 of 8 (no keys) and 5 of 8 (keys) ended `UNVERIFIED` where the fact-check
+decided. In most misses the run had found the deciding material and a rule or a matching detail kept it from a gate.
+The maintainer's aim: the expected verdict with no misses, by surgical changes; the evidence model stays.
+
+## Decision
+
+1. **A border overlay is no edit** (R2: an earlier copy that is a broadcaster's social card with a logo in a
+   corner was `edited`). A pair that would be `edited` whose differing blocks all lie in one connected region that
+   touches the border and covers at most 5 % of the overlap is `near_duplicate` with `overlay: true`. It counts for
+   `NEAR_DUP` and `EARLIER_COPY`; it never gives `LOCAL_EDIT`. The overlay test comes before section 5's flag; a row
+   near a limit by the existing flags is never re-classed.
+2. **A review's own picture** (R3, and 3 of 8 in M5-07: the subject shown in the review's body while the lead
+   picture was the fact-checker's stamped card). For `FACTCHECK_MATCH`, when the review names no picture, any
+   picture the page shows (basis `listed` or `engine`) qualifies besides the lead picture, when the page carries
+   exactly one review or all its reviews fall in one rating class.
+3. **Fact-check ratings of AI and edits** (R4, R5, R6: a listed fact-checker's review shows the subject and rates it
+   AI-made or altered). `FACTCHECK_AI` (class `ai_generated`, supports `H:ai_generated`) and `FACTCHECK_EDIT`
+   (class `altered`, supports `H:manipulated`) under `FACTCHECK_MATCH`'s conditions, with mirrored excluding classes;
+   8.1 step 2 accepts `FACTCHECK_AI` as `C2PA_AI`, step 3 `FACTCHECK_EDIT` as `LOCAL_EDIT`; they conflict with a
+   signed capture or a traced origin as the tags they stand beside. The ratings table classifies the labels met.
+4. **A frame of a video** (R7: a 2015 news page shows a frame between two keyframes). A candidate that matches no
+   keyframe is compared with frames sampled every 0.25 s within 2 s of the keyframe nearest to it by perceptual
+   hash (at most 17); a match to such a frame counts as a keyframe match does.
+5. **Alignment stability** (the Linux replay of R1: a deciding row `crop` 37.75 dB on Windows, `edited` 32.79 dB on
+   Linux, unflagged). A deterministic least-squares refinement on the RANSAC inliers; an `edited` row that is not an
+   overlay and whose difference covers at most 1.5 % of the overlap while the rest meets its copy limit is near a
+   limit.
+6. **The signature time of a camera capture** (R8: a `Trusted` capture that signs no capture time). For a capture
+   manifest as `C2PA_CAPTURE` defines it, the signature time stands in, as an upper bound of the capture, for a time
+   claim's match; a manifest with ingredients gets none; place claims are unchanged.
+7. **Strength floor and clamps** (R3, R6, R8; B-019/B-228: `nextafter(1, 2)` as a gate item). A gate item and an
+   independent origin need strength at least 1.5. Two clamps to 2 (`STRENGTH_CLAMPED`): a `match` or `firstseen`
+   item against a time claim that carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH`; a `c2pa` item on a time or
+   place claim without a `C2PA_CAPTURE` for it.
+8. **A withdrawn evidence item** (keyed R5 and R8: restarted runs because a wrong item could not be taken back).
+   `board.py evidence withdraw` keeps the item and its reason; it adds no score, gate, origin or corroboration, but its
+   tags still count in the conflict check and a timeline it cites still withholds `AUTHENTIC`.
+9. **Search order (procedure, no EVIDENCE-RULES change; amends ADR-0019 section 9).** The one question is asked
+   once; answer (1) gates every reverse search. The APIs whose keys are set, Bing, then `match.py` and `firstseen.py`; stop only on a copy that
+   can decide; otherwise Google Lens in the person's own browser when (3) allows it (no Google check in a signed-in
+   browser, against 13 of 13 in the `browsersearch.py` window), the window when only (2) does; then the own
+   browser's further views. `firstseen.py` may run after each stage. I-010 is accepted for Lens.
+
+## Consequences
+
+- On the M6-05 data the projected verdicts reach the expected ones for all 8 items (with the procedure changes of
+  M6-17 for R2 and R7, and the timeline fixes of M6-14 for R4 and R5); M6-12 checks it.
+- New stated costs: a real edit confined to a small region at the border is read as an overlay (it still withholds
+  nothing it withheld before as an `edited` row only through `LOCAL_EDIT`); a review page with one review lends its
+  rating to every picture it shows; a fact-checker's AI or edit rating decides at medium confidence alone, as its
+  false-context rating already did; a device that signs long after capture would stretch a time claim's match
+  (camera captures sign at once).
+- Unchanged: G15 (an original with a colour shift stays `different`; matching after a tone fit stays off, M4-14);
+  revisit with M7-01's benchmark if edits without a fact-check matter (B-240). G13: `/result/earliest` keeps the
+  decision of 2026-11-13 (a flagged row may be the earliest copy).
+- Stated gap: the sweep of every latest timeline (8.1 step 1) reads `irr.firstseen/1` only, so an uncited
+  `FACTCHECK_AI` or `FACTCHECK_EDIT` row does not join the conflict check (as an uncited `FACTCHECK_MATCH` row does not).
+
+## Approved wording
+
+The EVIDENCE-RULES wording below was approved word for word by the maintainer on 2026-11-25; the implementing
+tasks copy it.
+
+### Wording R-1 (G3, M6-18): an overlay at the border is no edit
+
+**ADR-0030 "Rule decisions from M6-05"**, section 1. Context: R2, an earlier copy that is a broadcaster's social card
+(a logo in a corner) was `edited` and decided nothing.
+
+`match.py` (ADR-0016 section 1 amended): a pair that would be `edited` whose differing blocks all lie in one connected
+region that touches the picture's border and covers at most 5 % of the overlap is classed `near_duplicate`, with
+`overlay: true` and the region's box on the row. The overlay test is decided before the near-limit tests of ADR-0030 section 5; a row near a limit by
+the existing flags (within 1.5 dB of a PSNR limit, 0.2 points of the region minimum, the tone-mapped fallback) is never
+re-classed.
+
+EVIDENCE-RULES, the `NEAR_DUP` row, appended: "A `near_duplicate` row with `overlay: true` (a difference confined to
+one region at the border, at most 5 % of the overlap: a logo, a caption bar, a watermark; ADR-0030 section 1) counts
+like any `NEAR_DUP` class."
+EVIDENCE-RULES, the `LOCAL_EDIT` row, appended to the conditions: "and the candidate is not a row with `overlay:
+true` (a border overlay is a publisher's mark, not an edit of the scene; ADR-0030 section 1)".
+
+### Wording R-2 (G4, M6-18): a review's own picture
+
+**ADR-0030 section 2** (amends ADR-0026 section 6). Context: R3, M5-07 (3 of 8): the subject was shown in the
+review's body, while the lead picture was the fact-checker's stamped card.
+
+EVIDENCE-RULES, the `FACTCHECK_MATCH` row: "or, when R names none, a lead picture of the page (`og:image`,
+`twitter:image`)" becomes "or, when R names none, a lead picture of the page (`og:image`, `twitter:image`) or any
+other picture the page shows (a page picture with basis `listed` or `engine`), the latter only when the page carries
+exactly one review or all its reviews fall in one rating class (ADR-0030 section 2)".
+
+### Wording R-3 (G27, M6-18): fact-check ratings of AI and of edits
+
+**ADR-0030 section 3** (amends ADR-0026 section 6 and 8.1 steps 2-3). Context: R4, R5, R6: a listed fact-checker's
+review shows the subject and rates it AI-made or altered; no gate read it.
+
+EVIDENCE-RULES, two new rows after `FACTCHECK_MATCH`:
+- "`FACTCHECK_AI` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as
+  amended by ADR-0030 section 2), except that R's rating is in the class `ai_generated` and the excluding classes
+  are `false_context`, `altered`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:ai_generated` only |
+  M6"
+- "`FACTCHECK_EDIT` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as
+  amended by ADR-0030 section 2), except that R's rating is in the class `altered` and the excluding classes are
+  `false_context`, `ai_generated`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:manipulated` only |
+  M6"
+
+8.1 step 2, first bullet: "`C2PA_AI`, or" becomes "`C2PA_AI` or `FACTCHECK_AI`, or".
+8.1 step 3: "carries `LOCAL_EDIT` or `C2PA_AI_EDIT`" becomes "carries `LOCAL_EDIT`, `C2PA_AI_EDIT` or
+`FACTCHECK_EDIT`".
+Conflict pairs (8.1 step 1): `C2PA_CAPTURE` and `ORIGIN_TRACED` against `FACTCHECK_AI` as against `ORIGIN_AI`;
+`C2PA_CAPTURE` against `FACTCHECK_EDIT` as against `LOCAL_EDIT`.
+"What a contradiction rests on" gains the same note form for `FACTCHECK_AI` and `FACTCHECK_EDIT`.
+`data/factcheck-ratings.json`: "Made With AI", "AI Plane Fire", "AI-Doctored" in `ai_generated`; "Altered Image" in
+`altered`; "Old Photo" in `false_context` (the labels met in M6-05).
+Confidence (8.4): unchanged (one review is one origin: medium; with a second origin's gate item, high).
+
+### Wording R-4 (G17, M6-19): a frame of a video, not only a keyframe
+
+**ADR-0030 section 4** (amends ADR-0023 section 3.9). Context: R7, a 2015 news page shows a frame of the video
+between two keyframes (`no_keyframe_near`).
+
+`match.py`: for a video subject, a candidate that matches no keyframe is compared with frames sampled around the
+keyframe nearest to it by perceptual hash (every 0.25 s within 2 s, at most 17 frames); the best is kept with its
+time (`frame_time_s`, `keyframe: null`, `sampled_from` the keyframe index). Same thresholds and flags as a
+keyframe.
+EVIDENCE-RULES, the `EARLIER_COPY` row: "a candidate matching one keyframe of a video counts" becomes "a candidate
+matching one frame of a video counts (a keyframe, or a frame `match.py` sampled near one; ADR-0030 section 4)".
+
+### Wording R-5 (G22, M6-19): alignment stability
+
+**ADR-0030 section 5** (amends ADR-0023 section 4.3). Context: the Linux replay of R1, a deciding row `crop` on
+Windows and `edited` on Linux, unflagged.
+
+`match.py`: after RANSAC, the transform is refined by a least-squares fit on the inliers (deterministic), and the
+classes are decided on the refined transform.
+EVIDENCE-RULES, "Rows near a limit", the sentence "its class was decided within 1.5 dB of a PSNR limit or 0.2
+points of the region minimum, or by the tone-mapped fallback" gains: ", or it is an `edited` row that is not an overlay
+row (its difference does not touch the border; ADR-0030 section 1) whose differing blocks cover at most 1.5 % of the overlap while the PSNR outside them meets its copy class's limit (a residual of
+the alignment can cross the `edited` limit on another build; ADR-0030 section 5)".
+
+### Wording R-6 (G21, G24, M6-20): the signature time of a camera capture
+
+**ADR-0030 section 6** (amends ADR-0013 section 4 and ADR-0017). Context: R8, a `Trusted` Pixel capture whose
+manifest signs no capture time; its signature time is the moment of capture.
+
+EVIDENCE-RULES, "Claim-value match" of `C2PA_CAPTURE` for a time claim: after "(each `c2pa.created` action's `when`,
+and the EXIF assertion's `DateTimeOriginal` with `OffsetTimeOriginal`)" add: "; when the active manifest signs no
+capture time, its signature time (`signature_time`, the time the signer put on the claim signature) stands in for
+it, as an upper bound of the capture: the claim's `[start, end]` must contain it. This holds only for the active
+manifest of a capture as `C2PA_CAPTURE` defines it (a `c2pa.created` action with a capture source type and no
+`parentOf` ingredient); a manifest with ingredients or edits gets no time match from its signature time (ADR-0030
+section 6)".
+Place claims: unchanged (no signed GPS, no `C2PA_CAPTURE` for the place).
+
+### Wording R-7 (G5, B-228, M6-20): strength clamps and the floor
+
+**ADR-0030 section 7** (amends ADR-0007 and ADR-0008, resolves B-019/B-228). Context: R3, R6, R8 strengths above
+what the cited file shows; `nextafter(1, 2)` as a gate item.
+
+EVIDENCE-RULES 8.0: "and a strength above 1" becomes "and a strength of at least 1.5"; "on items of strength 1"
+becomes "on items of strength below 1.5"; the last sentence becomes "An item of strength below 1.5 is neither a
+gate, nor an independent origin, nor corroboration (ADR-0030 section 7; strength 1 adds no weight, ln 1 = 0)."
+EVIDENCE-RULES section 4, after "Strength above the kind's cap is clamped": "Two more clamps, to 2, reported as
+`STRENGTH_CLAMPED` with the reason (ADR-0030 section 7): an item of family `match` or `firstseen` whose target is
+a time claim and that carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH` (its row shows no earlier existence
+and no review of the claim); an item of family `c2pa` whose target is a time or place claim and that
+carries no `C2PA_CAPTURE` for it (the claim's value is not signed)."
+
+### Wording R-8 (G26, M6-15): a withdrawn evidence item
+
+**ADR-0030 section 8** (amends ADR-0011). Context: keyed R5 and R8, agents restarted the run because a wrong item
+could not be taken back.
+
+EVIDENCE-RULES section 3, new paragraph: "**Withdrawn items** (ADR-0030 section 8). `board.py evidence withdraw`
+marks an item withdrawn with a reason and a time; the item stays in `board.json` and the ledger, and the report lists
+it under "Withdrawn". A withdrawn item adds no score, satisfies no gate, is no origin and no corroboration. Its tags
+still count in the conflict check (8.1 step 1), and a timeline it cites still withholds `AUTHENTIC` (8.3 step 5):
+withdrawing never hides a conflict or an earlier copy. A withdrawn item cannot be withdrawn again or superseded."

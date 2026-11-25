@@ -112,7 +112,11 @@ Goal: `main` reads as one commit per task or fix, so the maintainer can review t
   PR). Changes requested by the maintainer go in a new PR.
 - `[MAINTAINER]`: the runbook PR is merged; the task stays `awaiting-maintainer` until the maintainer's results
   are recorded.
-- Exception: a PR that changes `docs/EVIDENCE-RULES.md` stays open until the maintainer approves it.
+- Exception: a PR that changes `docs/EVIDENCE-RULES.md` stays open until the maintainer approves it. Only
+  exception to that: a PR implementing an ADR whose EVIDENCE-RULES wording the maintainer approved word for word
+  in an `[ARCH]` task (ADR-0030: M6-15, M6-18, M6-19, M6-20) may be merged by a maintainer-role session
+  (`claim.sh role` prints `maintainer`) when the merged wording equals the approved text; contributor sessions
+  leave it open.
 - If a session cannot merge, it leaves the PR open and says so.
 
 ## Working in parallel
