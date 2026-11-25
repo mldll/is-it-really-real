@@ -43,6 +43,29 @@ Other Windows path differences (B-227); the release checks (M6-12).
 
 ## Decisions
 
+- **Where the rewrite is undone.** At the CLI edge (`board.py evidence add` and `origins merge`, the only commands
+  with `--pointer`) through `board_evidence.recover_rewritten_pointer`; `add_evidence` and `add_merge` stay strict
+  for library callers. The pure split is `jsonpointer.msys_rewrite_candidates`.
+- **What counts as an MSYS install prefix.** A drive letter (`C:`), then non-empty folders, the last one named `Git`
+  (any case: Windows paths are case-insensitive); backslashes are read as `/` (AC1). Other names (`PortableGit`,
+  `msys64`) are not recognised: M6-05 met only `Git`. With several `Git` folders, every split is tried from the
+  left and the first whose rest resolves wins (`C:/Git/Git/result/...` reads `/result/...` unless `/Git/result/...`
+  resolves).
+- **When a candidate is kept.** Only when it resolves in the cited `.json` file. If the file is missing, not `.json`,
+  too large or not valid JSON, the value is passed on unchanged and refused exactly as before (`invalid --pointer`,
+  exit 2). A value starting with `/` (also `//server/...`) is a pointer already and is never rewritten.
+- **The note.** Printed on the summary right after the `E<n> added` / `merge added` line; it names the pointer read
+  and the install prefix (printable characters only, at most 120) and suggests `MSYS_NO_PATHCONV=1`. The board
+  stores the recovered pointer; nothing records that it was rewritten.
+- **Settings depth limit.** `MAX_SETTINGS_DEPTH = 32` tables and arrays below the document (`[media]` is 1). Before,
+  the limit was wherever the interpreter raised `RecursionError` (about 1000 levels on 3.14, none on 3.11), not a
+  fixed value; 32 is far above a real file (1-3) and below any interpreter's recursion depth, so the explicit check
+  decides on every Python. The `RecursionError` path stays for files far deeper and gives the same message
+  (`nested too deeply (more than 32 levels)`), which is what AC4 tests.
+- **AC3 interpreters.** Run in this (Linux) session with `uv run --isolated --python 3.11` and `--python 3.14`: both
+  tests failed on 3.11 before the change and pass on 3.11, 3.13 and 3.14 after. The Windows suite in Git Bash is
+  part of the release checks (M6-12).
+
 ## Outcome
 
 ## Follow-ups

@@ -76,7 +76,12 @@ from irr_common.board_model import (
 from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import check_run_relative_path, parse_any_envelope, parse_json_bytes
-from irr_common.jsonpointer import PointerError, parse_pointer, resolve_pointer
+from irr_common.jsonpointer import (
+    PointerError,
+    msys_rewrite_candidates,
+    parse_pointer,
+    resolve_pointer,
+)
 from irr_common.origin import domain_origin, host_domain, normalize_origin, url_names_domain
 from irr_common.outputs import (
     BOARD_SCHEMA_PREFIXES,
@@ -127,6 +132,7 @@ __all__ = [
     "normalize_family",
     "normalize_origin",
     "read_cited_file",
+    "recover_rewritten_pointer",
     "required_origin",
     "resolve_cited_file",
 ]
@@ -1050,6 +1056,48 @@ def check_pointer(data: bytes, canonical: str, pointer: str) -> None:
         resolve_pointer(parse_json_bytes(data, canonical), pointer)
     except PointerError as err:
         raise BadInputError(f"{canonical}: {err}") from err
+
+
+def recover_rewritten_pointer(
+    run: RunDir, file: str, pointer: str | None
+) -> tuple[str | None, str | None]:
+    """Undo Git Bash's rewrite of a `--pointer` argument; return the pointer and a note.
+
+    On Windows, Git Bash turns `/result/candidates/0` into
+    `C:/Program Files/Git/result/candidates/0` before the script sees it (M6-05: the first
+    pointer of 15 of 16 runs). A value that is not a pointer but splits into such an install
+    prefix and a rest (`msys_rewrite_candidates`) is read as `/<rest>` when that resolves in the
+    cited `.json` file `file`; the first split that resolves wins, and the note names the
+    prefix and the pointer read. Anything else, including a cited file that cannot be read or
+    parsed here, returns `pointer` unchanged and no note, so the usual checks refuse it as
+    before. A recovered pointer says only that it resolves, not that the agent meant that
+    object; the stored item keeps the recovered pointer and is checked like any other.
+    """
+    if pointer is None:
+        return None, None
+    candidates = msys_rewrite_candidates(pointer)
+    if not candidates:
+        return pointer, None
+    try:
+        path, canonical = resolve_cited_file(run, file)
+        if Path(canonical).suffix.lower() != ".json":
+            return pointer, None
+        _, data = read_cited_file(path, canonical, keep=True)
+        document = parse_json_bytes(data or b"", canonical)
+    except (BadInputError, RefusedError):
+        return pointer, None
+    for prefix, candidate in candidates:
+        try:
+            resolve_pointer(document, candidate)
+        except PointerError:
+            continue
+        shown = "".join(ch for ch in prefix if ch.isprintable())[:120]
+        note = (
+            f"--pointer read as {candidate}: Git Bash had rewritten it into a path under "
+            f"{shown}; prefix board.py calls with MSYS_NO_PATHCONV=1"
+        )
+        return candidate, note
+    return pointer, None
 
 
 def check_quote(data: bytes, canonical: str, quote: str, pointer: str | None) -> None:

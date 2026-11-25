@@ -210,7 +210,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/context.py weather --run <run> --time C1 --pl
 
 **8. Evidence** (`references/evidence-for-agents.md`, `references/reading-results.md`). One
 item per finding, citing the file and pointer that show it; the board derives origins and gate
-tags. Add items only now, after every search and timeline is final.
+tags. Add items only now, after every search and timeline is final. On Windows Git Bash, prefix
+`board.py` calls with `MSYS_NO_PATHCONV=1` (it turns `/result/...` into `C:/Program Files/Git/result/...`);
+the board also reads the rewritten form and says so.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py evidence add --run <run> --target C1 --direction contradicts --kind computed --strength 20 --family firstseen --file timeline/firstseen-<sha8>.json --pointer /result/candidates/0 --why "The same picture was archived in 2015"

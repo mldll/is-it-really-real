@@ -41,6 +41,10 @@ SECRET_HINT = f"API keys stay environment variables (e.g. {_ENV_HINT}), never in
 # `*_key` (also `-key`, `apikey`), `*token*`, `*secret*`, `*password*`: names of secrets.
 _SECRET_NAME_RE = re.compile(r"(?:^|[_-])key$|apikey|token|secret|password", re.IGNORECASE)
 _VALUE_SHOWN_MAX = 40
+# Tables and arrays below the document (`[media]` is 1, `report = "agent"` in it adds none). A
+# real file uses 1-3; the limit is checked after parsing, so it is the same on every Python
+# (3.11's tomllib parses thousands of dotted keys without RecursionError, 3.14's does not).
+MAX_SETTINGS_DEPTH = 32
 
 SourceKind = Literal["run", "env", "project", "user", "default"]
 
@@ -189,7 +193,8 @@ def read_settings_file(path: Path, shown: str) -> tuple[dict[str, object], str] 
     """Read and parse one settings file: the document and its text; None when it does not exist.
 
     Raises SettingsError (exit 2) when it is not a regular file, cannot be read (permissions),
-    is over 64 KiB, is not UTF-8 or is not valid TOML. The content is not validated here.
+    is over 64 KiB, is not UTF-8, is not valid TOML or nests tables and arrays more than
+    MAX_SETTINGS_DEPTH levels deep. The content is not validated here.
     """
     try:
         if not path.exists():
@@ -211,9 +216,9 @@ def read_settings_file(path: Path, shown: str) -> tuple[dict[str, object], str] 
     except UnicodeDecodeError as err:
         raise SettingsError(f"settings file {shown}: not UTF-8 text") from err
     try:
-        return tomllib.loads(text), text
-    except RecursionError as err:  # deeply nested tables or dotted keys
-        raise SettingsError(f"settings file {shown}: nested too deeply") from err
+        doc = tomllib.loads(text)
+    except RecursionError as err:  # nested far deeper than the limit (interpreter-dependent)
+        raise _too_deep(shown) from err
     except tomllib.TOMLDecodeError as err:
         raise SettingsError(
             f"settings file {shown}: not valid TOML: {err}",
@@ -221,6 +226,37 @@ def read_settings_file(path: Path, shown: str) -> tuple[dict[str, object], str] 
         ) from err
     except ValueError as err:  # an integer over Python's digit limit (int_max_str_digits)
         raise SettingsError(f"settings file {shown}: a value is too large") from err
+    if nesting_depth(doc) > MAX_SETTINGS_DEPTH:
+        raise _too_deep(shown)
+    return doc, text
+
+
+def _too_deep(shown: str) -> SettingsError:
+    """The refusal of a file nested deeper than MAX_SETTINGS_DEPTH, the same on both paths."""
+    return SettingsError(
+        f"settings file {shown}: nested too deeply (more than {MAX_SETTINGS_DEPTH} levels)"
+    )
+
+
+def nesting_depth(doc: Mapping[str, object]) -> int:
+    """How many tables and arrays lie below the document at its deepest point.
+
+    `{"media": {"report": "agent"}}` is 1. Iterative, so a parsed document of any depth is
+    measured without exhausting the stack. Says nothing about whether the content is valid.
+    """
+    deepest = 0
+    stack: list[tuple[object, int]] = [(value, 1) for value in doc.values()]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            children: list[object] = list(node.values())
+        elif isinstance(node, list):
+            children = list(node)
+        else:
+            continue
+        deepest = max(deepest, depth)
+        stack.extend((child, depth + 1) for child in children)
+    return deepest
 
 
 def _key_parts(text: str) -> list[str]:
