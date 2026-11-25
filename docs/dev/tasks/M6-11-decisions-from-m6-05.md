@@ -66,10 +66,10 @@ maintainer's decision.
 | G4 | R3, keys R5/R6 (and M5-07 3 of 8): `FACTCHECK_MATCH` needs the subject to be the review's lead picture; the identical copy in the body does not count | a picture match anywhere on the review page counts when the page's ClaimReview rates the claim | approved (round 3): M6-18, ADR amendment |
 | G27 | R4, R5, R6 (keys): ratings "Made With AI", "AI Plane Fire", "Altered Image" give no gate | a FACTCHECK_MATCH variant for AI and edit ratings (supports H:ai_generated / H:manipulated) under the same picture-match condition | approved (round 3): M6-18, ADR amendment |
 | G15 | R6: the agency original aligns (235 inliers, 92 %) but at 16.9-19.1 dB is `different`/`near_duplicate`: no LOCAL_EDIT | for a well-aligned pair, compare after a global tone fit and look for a localised difference before `different` | approved (round 3): known limit, no change; revisit at M7-01 |
-| G17 | R7: a 2015 page shows a frame of the video between keyframes (`no_keyframe_near`) | for a candidate that partly aligns with a keyframe, sample frames around it and keep the best | pending |
-| G21, G24 | R8: a `Trusted` Pixel capture gives C2PA_CAPTURE for H:authentic only; intake records the signed `signature_time` (and `signed_capture`), unused for the time claim | a `Trusted` capture's signature time supports a time claim of that day (C2PA_CAPTURE on the time claim) | pending |
-| G22 | Linux replay R1: the deciding row `crop` 37.75 dB on Windows, `edited` 32.79 dB on Linux, `near_threshold` false on both; R5: an uncited row `edited` 36.3 dB vs `different` 22.1 dB; R3: one `near_threshold` flag differs | flag rows whose class depends on the alignment (two alignments disagree, or a small residual crosses the `edited` limit) as near a limit | pending |
-| G5 | R3, R6, R8, keys R3: `computed` 10-20 on an identical copy on a later review page or on unsigned EXIF (gates held) | `check` warns when a `match`-family item cites a row that is later than the claim, or a c2pa item cites unsigned fields | pending |
+| G17 | R7: a 2015 page shows a frame of the video between keyframes (`no_keyframe_near`) | for a candidate that partly aligns with a keyframe, sample frames around it and keep the best | approved (round 4): M6-19, ADR amendment |
+| G21, G24 | R8: a `Trusted` Pixel capture gives C2PA_CAPTURE for H:authentic only; intake records the signed `signature_time` (and `signed_capture`), unused for the time claim | a `Trusted` capture's signature time supports a time claim of that day (C2PA_CAPTURE on the time claim) | approved (round 4): M6-20, ADR amendment |
+| G22 | Linux replay R1: the deciding row `crop` 37.75 dB on Windows, `edited` 32.79 dB on Linux, `near_threshold` false on both; R5: an uncited row `edited` 36.3 dB vs `different` 22.1 dB; R3: one `near_threshold` flag differs | flag rows whose class depends on the alignment (two alignments disagree, or a small residual crosses the `edited` limit) as near a limit | approved (round 4): M6-19, ADR amendment |
+| G5 | R3, R6, R8, keys R3: `computed` 10-20 on an identical copy on a later review page or on unsigned EXIF (gates held) | `check` warns when a `match`-family item cites a row that is later than the claim, or a c2pa item cites unsigned fields | approved (round 4): M6-20, ADR amendment |
 
 ### D. Deferred items
 
@@ -192,6 +192,27 @@ amendments whose exact text the maintainer approves in this task (below, before 
 - **Process (option b).** The maintainer approves each rule change's exact ADR amendment and EVIDENCE-RULES wording in
   this task. The task that implements it may then merge its PR itself when the merged rule text equals the
   approved text (`docs/dev/WORKFLOW.md` keeps "leave open" for any other change of EVIDENCE-RULES).
+
+### Round 4 (2026-11-25): rule questions, part 2
+
+Approved as recommended; ADR amendment texts approved in this task before the tasks start (option b).
+
+- **G17 (M6-19).** When a candidate matches no keyframe of a video, `match.py` samples frames around the keyframe
+  nearest to it by perceptual hash (about +-2 s at 4 frames a second, at most about 20 per candidate), matches
+  them and keeps the best with its time. EVIDENCE-RULES: "a candidate matching one keyframe" becomes "one frame (a
+  keyframe or a sampled frame)". (R7: a 2015 news page's frame of the video between keyframes.)
+- **G22 (M6-19).** After RANSAC, the alignment is refined deterministically (least squares on the inliers), so the
+  platforms agree; "Rows near a limit" also flags an `edited` row whose differing area is small (about 1.5 % or
+  less) while its PSNR outside that area meets a copy threshold. (Linux replay R1: `crop` on Windows, `edited` on
+  Linux, unflagged.)
+- **G21, G24 (M6-20).** For a `Trusted` camera-capture manifest (a `c2pa.created` action with a capture source type,
+  no ingredients), the signature time counts as a signed upper bound of the capture time: `C2PA_CAPTURE` supports a
+  time claim whose window contains it. `references/evidence-for-agents.md`: a place claim can rest on a landmark
+  identified in the picture, a page that documents the landmark's location and the file's GPS (no rule change).
+  (R8: a `Trusted` Pixel capture with no signed capture time or GPS.)
+- **G5 (M6-20).** The board clamps to strength 2 (`STRENGTH_CLAMPED`): a `match` or `firstseen` item against a time
+  claim whose cited row has no archive date or a later one; a `c2pa` item on a time or place claim with no signed
+  value for it. (R3, R6, R8: strengths above what the file shows; they now feed G12's sentence.)
 
 ## Outcome
 
