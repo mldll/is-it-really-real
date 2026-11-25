@@ -1,6 +1,6 @@
 # M6-15: Board and report input checks; answer and verdict wording
 
-- Status: in-progress
+- Status: done
 - Tags: none (includes ADR-0030 section 8, R-8: a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
@@ -137,10 +137,36 @@ The search procedure (M6-17); the evidence image (M6-16).
 
 ## Outcome
 
+All deliverables implemented: `board.py evidence withdraw` (R-8 word for word in EVIDENCE-RULES
+section 3, ADR-0011 amended), the `board/init.json` and `board/withdraw-E<n>.json` ledger
+records with `report.py`'s checks (B-226; the strict xfail is a passing test), `--family` and
+command hints, wording findings with line and rule, exact heading clashes, "Not decided"
+sentences and headers, `report/answer.md`, and the SKILL.md "Answer" and one-question texts.
+Tests: `tests/test_board_withdraw.py`, `tests/test_report_m6_15.py`.
+
+AC8: the `evidence-auditor` found no withdrawal sequence that reaches a forbidden verdict (12
+attempts held: both sides of a conflict withdrawn, a withdrawn capture against an uncited AI
+tag, a withdrawn predicate error, a withdrawn changed file, a withdrawn second origin, merged
+origins, a withdrawn `NEAR_LIMIT_HOLD`, shuffled order, re-verification, a forged hand
+withdrawal, re-running init). Two attacks succeeded and were fixed: a withdrawal replaced by
+un-withdrawing by hand and withdrawing again (the CLI now refuses an ID the ledger records,
+and `report.py` refuses a withdraw path recorded twice), and the report's sentence for a
+withdrawn item's tags ("conflict check only"). Its tests are in
+`tests/adversarial/test_board_m6_15_attacks.py`. The reviewer's non-blocking findings were
+fixed except those listed below. `report.py` refuses a board that changed between its two
+reads.
+
 ## Follow-ups
 
 - `board.py check` and `verdict` do not compare withdrawals with their ledger records; only
   `report.py` does (exit 1). A check violation for it would change EVIDENCE-RULES section 9.
 - `board.py verdict`'s summary still prints `confidence: none` for UNVERIFIED (the report and
   answer no longer do).
+- `evidence.py` draws withdrawn items' panels without marking them and does not run
+  `check_board_records` (M6-16).
+- A withdraw record names the ID, time and reason, not the item's content: a hand edit that
+  swaps a withdrawn and an active item's contents is not caught (hand edits of item contents
+  are not caught anyway; outside B-226).
+- A failure between `save_board` and the record's write leaves a withdrawn item without its
+  record: the run fails closed (report exit 1) and needs a new run.
 - M6-17: SKILL.md procedure "withdraw a wrong item instead of starting over" (G26 procedure part).

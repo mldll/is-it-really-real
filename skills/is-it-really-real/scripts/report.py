@@ -277,7 +277,6 @@ def run_report(
     record_path, md_path = out_paths(run, out)
     answer_path = answer_path_of(md_path)
     board = load_board(run)
-    check_board_records(run, board)
     recorded = board.settings["report"].value
     modes: dict[str, ReportMode] = {m: m for m in MODES}
     if recorded not in modes:  # pragma: no cover - the board model allows only these
@@ -285,6 +284,10 @@ def run_report(
     mode = modes[recorded]
     check_mode(mode, text, note)
     current = current_verdict(run)
+    # The board the verdict was checked against; the mode came from the same board.
+    if current.board != board:
+        raise RecordMismatchError("board.json changed while report.py read it", hint="run again")
+    check_board_records(run, current.board)
     terms = load_verdict_terms()
     report = current.verdict.result
     stored: AgentText | None = None
