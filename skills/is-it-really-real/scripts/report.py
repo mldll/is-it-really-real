@@ -150,6 +150,16 @@ def check_board_records(run: RunDir, board: Board) -> None:
             f"({', '.join(changed) or 'mode'})",
             hint=hint,
         )
+    lines: dict[str, int] = {}
+    for line in outputs.read_ledger(run):
+        if line.schema_ == WITHDRAW_SCHEMA:
+            lines[line.path] = lines.get(line.path, 0) + 1
+    repeated = sorted(path for path, count in lines.items() if count > 1)
+    if repeated:
+        raise RecordMismatchError(
+            f"the ledger records {repeated[0]} {lines[repeated[0]]} times: a withdrawal is final",
+            hint=hint,
+        )
     recorded: dict[str, WithdrawRecord] = {}
     for path, record in sorted(outputs.latest_records(run).items()):
         if record.schema_ != WITHDRAW_SCHEMA:
