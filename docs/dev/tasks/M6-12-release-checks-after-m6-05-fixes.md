@@ -1,21 +1,50 @@
 # M6-12: [MAINTAINER] Release checks and a reduced re-validation after the M6-05 fixes
 
-- Status: outline
+- Status: ready
 - Tags: [MAINTAINER]
-- Depends on: M6-11 and the fix tasks it creates
-- Read first: `docs/dev/validation/M6-05-real-end-to-end-runs.md`; `docs/dev/tasks/M6-11-decisions-from-m6-05.md`
+- Depends on: M6-13, M6-14, M6-15, M6-16, M6-17, M6-18, M6-19, M6-20
+- Read first: `docs/dev/validation/M6-05-real-end-to-end-runs.md` (items, results, expected verdicts);
+  `docs/dev/tasks/M6-11-decisions-from-m6-05.md` (the fixes and which M6-05 item each must fix); ADR-0030
 
 ## Goal
 
-After the M6-05 fixes are merged, confirm on one commit of `main` that the gaps are closed: the milestone's
-release checks (Linux full suite, Windows on Python 3.11 and the newest Python) and a reduced re-validation on
-the M6-05 items already on the maintainer's machine (`validation-media/M6-05/`, the `nokeys` and `keys` work
-folders), without new items. Each item is expected to reach its expected verdict, or to have a recorded reason.
+Confirm on one commit of `main`, after every M6-05 fix is merged, that the gaps are closed: each M6-05 item reaches
+its expected verdict, the platforms agree, and the release checks pass. Two tiers (decided by the maintainer in
+M6-11): an offline re-check of all 16 M6-05 runs that a local Claude session runs without the maintainer, and four
+live sessions only for the items whose fix changes what the agent does.
 
-## Deliverables (sketch; M6-11's last step turns this into a `ready` runbook)
+## Deliverables (by the implementing session)
 
-- Runbook `docs/dev/validation/M6-12-<slug>.md`: the release checks; the eight items re-run (with the Fact Check
-  key; one keyless run where a fix concerns the keyless path); the Linux replay of R1; the expected verdict per
-  item from M6-05 and the fix that should reach it.
+- Runbook `docs/dev/validation/M6-12-<slug>.md` from the template, with:
+  - **Tier A (local Claude session, no maintainer time):** copies of the 16 M6-05 runs (`$HOME\irr-m6-05\nokeys` and
+    `keys`) re-measured with the new skill: `match.py` and `firstseen.py` into new paths, `board.py verdict` on the
+    copy, and for each item the tags the fixed rules now give on the rows M6-05 found (R1 the deciding copy on
+    Windows and in the Linux container; R2 the branded copy (overlay); R3 the review's body copy (FACTCHECK_MATCH);
+    R4 the earliest copy and the review (ORIGIN_AI, FACTCHECK_AI); R5 the pagespeed name (archive date) and the
+    review (FACTCHECK_AI); R6 the review (FACTCHECK_EDIT); R7 the 2015 frame (sampled frame); R8 the signature time).
+    A cited item that the new tags need is added in the copy by the session, citing the row the M6-05 agent found,
+    and recorded as such.
+  - **Tier B (the maintainer, one session each, with the Fact Check key, a fresh work folder with the new skill):**
+    R2 (search order, Lens in the person's browser, the overlay), R5 (text web search, FACTCHECK_AI, the pagespeed
+    name), R7 (sampled video frames), R8 (signature time, landmark place, `answer.md`). Prompts from the M6-05
+    items' `case.md`; the one question answered yes / yes / yes.
+  - The Linux replay of the four tier-B runs; the release checks (Linux full suite, Windows 3.11 and the newest
+    Python), run by the session one after another on an idle machine.
+  - Results tables: per item the expected verdict, tier A's tags and verdict, tier B's verdict, answer and image by
+    eye, time, departures; the release checks.
 
-Acceptance criteria and out of scope: written by M6-11's last step, when the fix tasks are known.
+## Acceptance criteria
+
+1. The runbook has exact commands for both tiers, the replay and the release checks, and empty results tables.
+2. Each M6-05 item names the fix that should reach its expected verdict and the observation that shows it.
+3. Verify passes (docs only).
+
+## Out of scope
+
+New items; the benchmark (M7-01); fixing what the re-validation finds (follow-up tasks).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups

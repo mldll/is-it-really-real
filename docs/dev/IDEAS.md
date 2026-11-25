@@ -605,10 +605,13 @@ rule is accepted that lets engine-hosted thumbnails lead to the pages that carry
 
 ### I-010 The agent's own browser tool as the default reverse-search provider
 
-- Status: rejected (maintainer, 2026-11-05, M3-16 session); the agent's browser tool stays the
-  fallback of ADR-0019 section 9, step 5
+- Status: accepted in part (maintainer, 2026-11-25, M6-11: for Google Lens; ADR-0030 section 9); rejected for
+  the other engines (maintainer, 2026-11-05, M3-16 session)
 - Origin: M3-16 (Lens puzzles in every visible search; browser mode found far fewer earlier
   copies than M3-08's searches)
+- M6-11 (maintainer, 2026-11-25): accepted for Google Lens: when the person allows the agent's own browser, Lens
+  runs there (no Google check in the person's signed-in browser, against 13 of 13 checks in the `browsersearch.py`
+  window in M6-05); the window stays the fallback; Bing keeps `browsersearch.py`. Implemented by M6-17.
 
 **Problem.** `browsersearch.py` reads the engines' default views, which hold mostly similar
 pictures (M3-16: Bing 83 of 88 fetched candidates `different`). Google Lens shows a picture
