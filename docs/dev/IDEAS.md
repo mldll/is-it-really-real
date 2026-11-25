@@ -27,6 +27,7 @@ are never reused.
 - M6-00 (2026-11-20): stays parked; M6-05 records any account or service counted twice under alias names.
 - Related: backlog B-013 (origins derived from cited files, M3-00);
   `tests/adversarial/test_board_evidence_attacks.py::test_platform_and_service_aliases_have_one_key`
+- M6-05 (2026-11-25): no alias double count in 16 runs; a related case: a syndicated copy of a fact-check review on another domain (a news portal) counts as a second origin of the same review (the agent gave it strength 2 and said it repeats the source); no status changed.
 
 **Problem.** Origins are typed by the agent. Since the M1-02 follow-up fix, platform and
 service names must be words joined by hyphens (`x`, `open-meteo`), which refuses domain and
@@ -383,6 +384,7 @@ region in 1 of 14 edited files. The maintainer kept it parked (2026-11-12).
   built instead, `fix/forensics-parallel-reuse`)
 - Origin: M4-03 (run time of `copy_move` on a video's keyframes)
 - M6-00 (2026-11-20): step 1's trigger is decided without it: the agent looks at every keyframe intake made and `forensics.py` runs on all of them (M6-01); stays parked, and M6-05 records video run times.
+- M6-05 (2026-11-25): one video in the set, 42.7 s with 13 keyframes: `forensics.py` about 38 s (keyless run) and 14 s (keyed run): under a minute; no video over a minute was met, so the trigger did not fire.
 
 **Problem.** `copy_move` costs about 3.5 s per 1920x1080 keyframe on one thread: SIFT keeps
 8000 keypoints (1.6 s) and matches them all against each other (1.9 s; the matching grows
@@ -433,6 +435,7 @@ decision with numbers.
   recorded as information only; ADR-0026 section 2)
 - Origin: M5-00 (Q2, the row "Shadow direction": not decisive)
 - M6-00 (2026-11-20): stays parked; M6-05 records any case a geolocation step or a shadow direction could settle.
+- M6-05 (2026-11-25): met in two items where the place, not the time, was in question: a railway cutting (two crash sites about 200 km apart) and a city skyline seen from hills (a capital vs a flat port); neither was settled; the agents tried only an `observed` item and a night `sun` check. Also M6-11's G10.
 
 **Problem.** A photo whose shadows fall to the north-west at the claimed time, when the sun stood
 in the south-west, has the wrong time or place, but `context.py sun` records `--shadow-azimuth`
@@ -457,6 +460,7 @@ bearing source (a map-matching script) exists. (M5-07: no case used a shadow dir
   only; ADR-0026 section 2)
 - Origin: M5-00 (Q2, the rows "Lying snow" and "Rain, clouds, a flood": not decisive)
 - M6-00 (2026-11-20): stays parked; M6-05 records any case where the weather contradicts a false claim.
+- M6-05 (2026-11-25): weakly met once: frost on a hillside in a photo claimed for late October fits its true January date better; no weather call was made. Elsewhere the weather record was consistent and information only.
 
 **Problem.** A photo showing lying snow claimed for a day that the reanalysis shows warm and
 snow-free has the wrong context, but weather never gives a gate tag.

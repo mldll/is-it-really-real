@@ -1,6 +1,6 @@
 # M6-05: [MAINTAINER] Real end-to-end runs on fresh items; collect failures
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [MAINTAINER]
 - Depends on: M6-04
 - Read first: `docs/dev/validation/README.md` (runbook template, "Release checks");
@@ -93,19 +93,36 @@ Conventional choices made while writing the runbook (not asked):
 
 ## Outcome
 
-Runbook written: `docs/dev/validation/M6-05-real-end-to-end-runs.md`. It sets up two work folders
-outside the repository (`nokeys`, `keys`) with the published skill folder, one Claude Code session
-per run, and its command log. It covers: the prompt and the one question's answers; per-run data
-commands for B-019, B-087, B-143, B-146, B-147, B-181 and B-210 to B-216; the ideas I-001 and
-I-017 to I-019; a Linux replay on copies of the keyless runs; empty results tables; M6's release
-checks; and the re-filing of the deferred items (criterion 4). No workflow or live service was
-run. The task stays `awaiting-maintainer` until the maintainer's results are recorded.
+Runbook written (PR #142); the maintainer ran it on 2026-11-24 and 2026-11-25 with a local Claude session, and the
+results are recorded in `docs/dev/validation/M6-05-real-end-to-end-runs.md`: 8 fresh items, each run without keys
+and with the Fact Check key (16 runs), plus an extra declined-search run and a plain-prompt baseline. 0 wrong
+verdicts; 2 of 8 decided without keys and 3 of 8 with the key; the misses are traced to named causes, none to the
+search finding nothing. Linux replay: 8/8 verdicts equal, one deciding match row changes class between platforms.
+Release checks: Linux full suite and Windows 3.14 pass; Windows 3.11 fails 2 settings tests (Python 3.11's
+`tomllib`). Items replaced before the runs (stamped-only copies, 7 s videos) are listed in the runbook.
+
+## Decisions from the results
+
+Answers to the questions earlier specs left for this validation (the data is in the runbook's "Deferred data"):
+
+- B-019, B-087, B-143, B-146, B-181, B-210 to B-216: data recorded; none of them was met in a way that changes a
+  verdict. Re-filed as B-228 to B-239 with the data, targeted at M6-11 (the runbook's step "re-filing").
+- B-147 (`VERIFY_WAIT_S` = 120 s): every Lens search with a window took 2-3 puzzle attempts and about 40-60 s to
+  results (one `blocked` in a run the agent restarted); none came near 120 s. Data for the maintainer's decision
+  in M6-11 (recommended: keep 120 s). B-147 stays ticked (placed in M6-01).
+- B-226 was targeted at this task, but it is a code item the runbook does not cover: moved to M6-11.
+- Ideas: I-001 not met (a syndicated review copy on another domain counts as a second origin; no status changed);
+  I-017 not triggered (42.7 s video, `forensics.py` 14-38 s); I-018 met in two items (a railway cutting, a
+  skyline) where a geolocation step could settle the place; I-019 weakly met once (frost in a late-October claim).
+  Each is recorded under its idea in `docs/dev/IDEAS.md`; I-018 is also M6-11's G10.
 
 ## Follow-ups
 
-- Found while verifying this task: `evidence.py --out REPORT/e.json` was accepted on Windows
-  (`test_a_refused_out_is_exit_4_and_writes_nothing` failed on `main` since M6-03; CI runs only
-  the static tier). Fixed in PR #141 (`fix/evidence-out-spelling-windows`); `report.py`'s same
-  platform difference is B-227.
-- B-226 (`by: M6-05`) is a code item that this runbook task does not cover; it needs a task
-  (or a new target) before M6-99.
+- All findings of the runs (28 in the maintainer's working list, grouped in the runbook's "Follow-ups": code and
+  wording fixes, procedure changes, rule questions) - by: M6-11, which records a decision for each with the
+  maintainer and creates the fix tasks.
+- The Windows 3.11 release check failure (`tests/test_settings.py`, deep nesting) - by: M6-11 (a fix task before
+  M6-12).
+- Re-run of the release checks and a reduced validation after the fixes - by: M6-12.
+- Found while verifying this task: `evidence.py --out REPORT/e.json` was accepted on Windows; fixed in PR #141.
+  `report.py`'s same platform difference is B-227.
