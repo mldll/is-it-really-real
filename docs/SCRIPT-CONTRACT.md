@@ -138,8 +138,10 @@ Playwright.
   written to another `--out`). `report/verdict.json` (`board.py verdict`),
   `report/evidence.json` (`evidence.py`, M6-03) and `report/report.json` (`report.py`, M6-02)
   are recorded and covered like any output, and no output of another schema is written under
-  `report/` (B-225: only the board's own schemas, `outputs.BOARD_SCHEMA_PREFIXES`). Side files
-  outside the ledger (page texts, masks, crops, `report.md`, `evidence.jpg`) are not covered: replacing one changes its hash, which `board.py check` reports for any item
+  `report/` (B-225: only the board's own schemas, `outputs.BOARD_SCHEMA_PREFIXES`); under
+  `board/` only `board.py`'s records (`irr.board-init/1`, `irr.board-withdraw/1`; M6-15). Side
+  files outside the ledger (page texts, masks, crops, `report.md`, `answer.md`, `evidence.jpg`)
+  are not covered: replacing one changes its hash, which `board.py check` reports for any item
   citing it. `tests/test_output_guard.py` runs every script against the rule.
 - `browsersearch.py` only: the engines' own scripts run inside the browser it drives. The
   browser is isolated from the run (downloads off, a temporary profile for each search that is

@@ -571,12 +571,14 @@ def _code(path: str) -> str:
 
 
 def _earliest(r: ReportResult) -> str:
-    for timeline in r.copies.timelines:
-        for c in timeline.copies:
-            if c.earliest:
-                when = f"archived {c.archived_at}" if c.archived_at else "not dated"
-                return f"{c.candidate}, {when}, {escape(c.domain)}"
-    return "none found"
+    """The earliest copy of the cited timelines: of each timeline's earliest copy, the one
+    archived first (an undated one last; then by timeline path), named with its timeline."""
+    found = [(t.file, c) for t in r.copies.timelines for c in t.copies if c.earliest]
+    if not found:
+        return "none found"
+    file, c = min(found, key=lambda fc: (fc[1].archived_at is None, fc[1].archived_at or "", fc[0]))
+    when = f"archived {c.archived_at}" if c.archived_at else "not dated"
+    return f"{c.candidate} of {_code(file)}, {when}, {escape(c.domain)}"
 
 
 def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:

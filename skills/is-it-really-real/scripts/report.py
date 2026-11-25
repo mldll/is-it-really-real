@@ -188,9 +188,11 @@ def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:
             hint=f"the report is a board output; use {REPORT_FILE}",
         )
     # Exactly `.json`: `report.JSON` would share `report.md` with `report.json` (C6).
-    if path.suffix != ".json" or path.stem.casefold() in RESERVED_STEMS:
+    stem = path.stem.casefold()
+    if path.suffix != ".json" or stem in RESERVED_STEMS or stem.endswith("-answer"):
         raise RefusedError(
-            "--out must name a .json record other than report/verdict.* and report/evidence.*, "
+            "--out must name a .json record other than report/verdict.*, report/evidence.*, "
+            "report/answer.* and report/*-answer.* (answer.md is written next to the record), "
             f"not {clean(rel, 120)}",
             hint=f"use {REPORT_FILE}; report.md is written next to it",
         )
@@ -418,7 +420,9 @@ def build_parser() -> argparse.ArgumentParser:
             "over 800 characters, an unknown {{quote:...}}, --search-skipped missing when no "
             "reverse search ran (or given when one ran, or 'failed' without a failed search), "
             "a cited or recorded file changed since; 4 an --out outside report/, not .json, or "
-            "on the verdict, the evidence image or another script's output."
+            "on the verdict, the evidence image, an answer file (stem answer or *-answer) or "
+            "another script's output. report/answer.md (<stem>-answer.md for another --out) "
+            "is written next to report.md: the answer for the agent to relay."
         ),
     )
     add_run_arguments(parser, out_default=REPORT_FILE)

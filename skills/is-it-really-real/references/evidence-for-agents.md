@@ -216,8 +216,9 @@ longer says what it said when cited. Common ones:
 **A wrong item is withdrawn, never the run restarted.** `board.py evidence withdraw --run <run>
 --id E<n> --why "<what was wrong>"` keeps the item on the board and in the ledger with the
 reason; it then adds no score, gate, origin or corroboration, but its tags still count in the
-conflict check and a timeline it cites still withholds `AUTHENTIC`. A withdrawal is final: add a
-corrected item with `evidence add`, then run `verdict` again.
+conflict check and a timeline it cites still withholds `AUTHENTIC`. Its file is still checked:
+withdrawing an item whose file changed does not clear the violation. A withdrawal is final: add
+a corrected item with `evidence add`, then run `verdict` again.
 
 ## Warnings
 

@@ -507,7 +507,11 @@ WITHDRAWN_SENTENCE = (
 # The answer's last line when no reverse search ran (`report_render.render_answer`).
 SKIP_LINE = "{notice}"
 # The tags of a withdrawn item (ADR-0030 section 8).
-WITHDRAWN_TAG = "the item is withdrawn; its tags count for the conflict check only"
+WITHDRAWN_TAG = (
+    "the item is withdrawn; its tags decide no gate, but still count in the conflict check, a "
+    "timeline it cites still withholds AUTHENTIC, and NEAR_LIMIT_HOLD or C2PA_AI_EDIT still "
+    "withhold what they withhold"
+)
 # Tags that never satisfy a gate wherever they are (EVIDENCE-RULES sections 7-8).
 TAG_NEVER_A_GATE: dict[str, str] = {
     "NEAR_DUP": "feeds the predicates of other tags; it decides no status by itself",

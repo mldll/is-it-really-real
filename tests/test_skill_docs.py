@@ -455,9 +455,12 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("SKILL.md", 'At most one line "Outside this check: ..."'),
         ("SKILL.md", "never contradicts the verdict"),
         ("SKILL.md", 'say "no reverse-search API key is set", never "no API\nkeys"'),
-        ("SKILL.md", "I will also search the web and Google's fact-check database for"),
-        ("SKILL.md", "fact-checks by text; no picture is sent."),
-        ("SKILL.md", "only when `IRR_FACTCHECK_API_KEY` is set"),
+        ("SKILL.md", "I will also search the web for fact-checks by text; no picture is sent."),
+        (
+            "SKILL.md",
+            "Only when `IRR_FACTCHECK_API_KEY` is set, say \"the web and Google's "
+            'fact-check database"',
+        ),
         ("evidence-for-agents.md", "board.py evidence withdraw"),
     ],
     "M6-14": [

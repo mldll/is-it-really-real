@@ -228,7 +228,8 @@ def test_answer_md_names_the_earliest_copy_and_the_evidence_image(
     answer = (run / ANSWER_MD).read_text("utf-8")
     doc = read_envelope(run / REPORT_JSON, ReportResult)
     earliest = next(c for t in doc.result.copies.timelines for c in t.copies if c.earliest)
-    assert f"Earliest copy: {earliest.candidate}, archived {earliest.archived_at}" in answer
+    assert f"Earliest copy: {earliest.candidate} of `" in answer
+    assert f"`, archived {earliest.archived_at}, " in answer
     image = doc.result.evidence_image
     shown = f"`{image.path}`" if image is not None else "no evidence image"
     assert f"Files: {shown}, `report/report.md`, run `{run.as_posix()}`" in answer
@@ -243,6 +244,9 @@ def test_answer_md_follows_another_out_and_answer_is_a_reserved_stem(
                      "--search-skipped", "declined"], capsys)  # fmt: skip
     assert (run.path / "report" / "second-answer.md").is_file()
     code, _, _ = cli(report.main, ["--run", str(run.path), "--out", "report/answer.json",
+                                   "--search-skipped", "declined"], capsys)  # fmt: skip
+    assert code == 4
+    code, _, _ = cli(report.main, ["--run", str(run.path), "--out", "report/x-answer.json",
                                    "--search-skipped", "declined"], capsys)  # fmt: skip
     assert code == 4
 
@@ -309,6 +313,18 @@ def test_a_refused_draft_names_phrase_line_and_rule_on_stderr(
     assert rule in line
     assert not (run.path / REPORT_MD).exists()
     assert not (run.path / ANSWER_MD).exists()
+
+
+def test_a_phrase_split_over_two_lines_is_named_across_lines(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = board_for("UNVERIFIED/missing", tmp_path, capsys, mode="agent")
+    draft = tmp_path / "draft.md"
+    draft.write_text("It is a genuine\nphoto of the flood.\n", "utf-8")
+    code, _, err = cli(report.main, ["--run", str(run.path), "--text", str(draft),
+                                     "--search-skipped", "declined"], capsys)  # fmt: skip
+    assert code == 1
+    assert '--text across lines: "genuine photo" (AUTHENTIC)' in err
 
 
 def test_a_refused_note_names_its_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -379,3 +395,21 @@ def test_a_run_without_its_init_record_makes_report_exit_1(
                        capsys)  # fmt: skip
     assert code == 1
     assert "no recorded board/init.json" in err
+
+
+def test_a_hand_edited_setting_is_named_when_report_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """B-226: the strict run's recorded setting changed by hand in board.json."""
+    run = board_for("UNVERIFIED/missing", tmp_path, capsys, mode="strict")
+    path = run.path / "board.json"
+    doc = json.loads(path.read_text("utf-8"))
+    doc["result"]["settings"]["report"]["value"] = "agent"
+    path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", "utf-8")
+    verdict(run, capsys)
+    draft = tmp_path / "draft.md"
+    draft.write_text("My own reading.\n", "utf-8")
+    code, _, err = cli(report.main, ["--run", str(run.path), "--text", str(draft),
+                                     "--search-skipped", "declined"], capsys)  # fmt: skip
+    assert code == 1
+    assert "board.json's settings differ from those board.py init recorded (report)" in err

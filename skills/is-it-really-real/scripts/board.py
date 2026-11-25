@@ -504,6 +504,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         subject=Subject(files=refs, claimed_context=claimed_context),
         settings=recorded,
     )
+    # The record's refusals before the board is written, so a refused record leaves no board.
+    run.check_replace(run.output_path(INIT_FILE), INIT_SCHEMA)
     saved = save_board(run, board, expected_revision=0)
     write_board_record(
         run, INIT_FILE, INIT_SCHEMA, saved, InitRecord(mode=saved.mode, settings=saved.settings)
@@ -598,7 +600,8 @@ def cmd_evidence_withdraw(args: argparse.Namespace) -> int:
     at = envelope.utc_now().isoformat().replace("+00:00", "Z")
     updated, item = withdraw_evidence(board, args.id, args.why, at)
     path = withdraw_file(item.id)
-    run.output_path(path)  # refusals before the board changes
+    # The record's refusals before the board changes, so a refused record changes nothing.
+    run.check_replace(run.output_path(path), WITHDRAW_SCHEMA)
     saved = save_board(run, updated, expected_revision=board.revision)
     withdrawal = item.withdrawn
     if withdrawal is None:  # pragma: no cover - withdraw_evidence always sets it

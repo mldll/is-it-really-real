@@ -72,11 +72,11 @@ else during the run. Name only the APIs whose keys `doctor.py` reported as set:
 > these services? (2) Google Lens may show a Google check (a picture puzzle) in the window: are
 > you at the screen to solve it? It often takes several tries and must be solved within 2
 > minutes. (3) If none of them finds a copy, may I search with my own browser tool in your own
-> browser and account? I will also search the web and Google's fact-check database for
-> fact-checks by text; no picture is sent.
+> browser and account? I will also search the web for fact-checks by text; no picture is sent.
 
 Leave out the APIs when no key is set and say "no reverse-search API key is set", never "no API
-keys". Say "and Google's fact-check database" only when `IRR_FACTCHECK_API_KEY` is set. A "no"
+keys". Only when `IRR_FACTCHECK_API_KEY` is set, say "the web and Google's fact-check database"
+for "the web". A "no"
 to (1) skips step 3; the report then says why (`report.py --search-skipped declined`). If the
 person agrees to some services only, search only those. The APIs are the engines' official interfaces, Bing and Google Lens their public web
 pages; nothing is sent before the answer.
