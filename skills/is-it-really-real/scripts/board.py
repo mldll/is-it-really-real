@@ -54,7 +54,12 @@ import irr_common
 from irr_common import envelope
 from irr_common import settings as user_settings
 from irr_common.board_check import CheckIssue, CheckResult, check_board
-from irr_common.board_evidence import EvidenceSpec, add_evidence, add_merge
+from irr_common.board_evidence import (
+    EvidenceSpec,
+    add_evidence,
+    add_merge,
+    recover_rewritten_pointer,
+)
 from irr_common.board_model import (
     CONTEXT_MAX,
     WHY_MAX,
@@ -259,7 +264,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--why", required=True, metavar="TEXT", help=f"what the evidence shows (1-{WHY_MAX} chars)"
     )
     evidence_add.add_argument(
-        "--pointer", metavar="P", help="RFC 6901 pointer into a .json file (e.g. /result/x/0)"
+        "--pointer",
+        metavar="P",
+        help="RFC 6901 pointer into a .json file (e.g. /result/x/0); a Git Bash rewrite "
+        "(C:/.../Git/result/x/0) is read back when it resolves, with a note",
     )
     evidence_add.add_argument(
         "--quote", metavar="Q", help="verbatim text from the file (required for kind read)"
@@ -309,7 +317,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--pointer",
         required=True,
         metavar="PTR",
-        help="JSON pointer to the linking object (e.g. /result/items/0)",
+        help="JSON pointer to the linking object (e.g. /result/items/0); a Git Bash "
+        "rewrite is read back as for evidence add",
     )
     origins_merge.add_argument(
         "--why", required=True, metavar="TEXT", help=f"what shows the copy (1-{WHY_MAX} chars)"
@@ -487,6 +496,7 @@ def cmd_claim_add(args: argparse.Namespace) -> int:
 def cmd_evidence_add(args: argparse.Namespace) -> int:
     run = RunDir.open(args.run)
     board = load_board(run)
+    pointer, rewrite_note = recover_rewritten_pointer(run, args.file, args.pointer)
     try:
         spec = EvidenceSpec(
             target=args.target,
@@ -494,7 +504,7 @@ def cmd_evidence_add(args: argparse.Namespace) -> int:
             kind=args.kind,
             strength=args.strength,
             file=args.file,
-            pointer=args.pointer,
+            pointer=pointer,
             quote=args.quote,
             origin=args.origin,
             family=args.family,
@@ -508,6 +518,7 @@ def cmd_evidence_add(args: argparse.Namespace) -> int:
     print_summary(
         [
             f"{item.id} added",
+            *([rewrite_note] if rewrite_note is not None else []),
             *result.notes,
             f"{describe_evidence(item)}",
             f"board revision {saved.revision}",
@@ -520,13 +531,14 @@ def cmd_evidence_add(args: argparse.Namespace) -> int:
 def cmd_origins_merge(args: argparse.Namespace) -> int:
     run = RunDir.open(args.run)
     board = load_board(run)
+    pointer, rewrite_note = recover_rewritten_pointer(run, args.file, args.pointer)
     updated, merge = add_merge(
         board,
         run,
         into=args.into,
         from_=args.from_,
         file=args.file,
-        pointer=args.pointer,
+        pointer=pointer,
         why=args.why,
     )
     saved = save_board(run, updated, expected_revision=board.revision)
@@ -535,6 +547,7 @@ def cmd_origins_merge(args: argparse.Namespace) -> int:
     print_summary(
         [
             f"merge added: {describe_merge(merge)}",
+            *([rewrite_note] if rewrite_note is not None else []),
             f"one origin now: {one_line(canon[merge.into], 200)} ({len(members)} origins)",
             f"board revision {saved.revision}",
         ],

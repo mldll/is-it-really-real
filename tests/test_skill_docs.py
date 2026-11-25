@@ -432,6 +432,10 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("evidence-for-agents.md", "an open generator watermark matched (`WATERMARK_AI`)"),
         ("evidence-for-agents.md", "unsigned metadata (EXIF time, GPS) agrees with a claim"),
     ],
+    "M6-13 Git Bash pointer": [
+        ("SKILL.md", "On Windows Git Bash, prefix `board.py` calls with `MSYS_NO_PATHCONV=1`"),
+        ("SKILL.md", "the board also reads the rewritten form and says so"),
+    ],
     "M6-10 open notes and two-origin AI": [
         (
             "evidence-for-agents.md",

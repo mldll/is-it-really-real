@@ -4,6 +4,7 @@ import ast
 import json
 import os
 import sys
+import tomllib
 from pathlib import Path
 
 import board
@@ -698,6 +699,73 @@ def test_doctor_reports_a_deeply_nested_file_as_a_failed_check(tmp_path: Path) -
     result = doctor.run_checks(env, network=False, offline=True)
     assert not result.required_ok
     assert next(c for c in result.checks if c.id == "settings").status == "WARN"
+
+
+def nested(levels: int) -> str:
+    """A file whose deepest value lies `levels` tables below the document (`[claims]` is 1)."""
+    return "[claims]\n" + "a." * (levels - 1) + "b = 1\n"
+
+
+def test_the_depth_limit_is_set_by_the_check_not_the_interpreter(
+    ctx: user_settings.SettingsContext,
+) -> None:
+    # M6-13 (G28): Python 3.11's tomllib parses 4000 dotted keys without RecursionError, so a
+    # limit read only from that error differed between interpreters.
+    limit = user_settings.MAX_SETTINGS_DEPTH
+    tomllib.loads(nested(limit + 1))  # parses on every supported Python: the check decides
+    write(ctx.cwd / "irr.toml", nested(limit))
+    assert user_settings.resolve_settings("media", {}, ctx).values["report"].value == "agent"
+    write(ctx.cwd / "irr.toml", nested(limit + 1))
+    with pytest.raises(user_settings.SettingsError) as exc:
+        user_settings.resolve_settings("media", {}, ctx)
+    assert exc.value.code == ExitCode.BAD_INPUT
+    assert (
+        exc.value.message == f"settings file irr.toml: nested too deeply (more than {limit} levels)"
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "[" * 40 + "1" + "]" * 40,  # arrays count as levels
+        "{a = " * 40 + "1" + "}" * 40,  # inline tables too
+        "[" + "{a = [" * 20 + "1" + "]}" * 20 + "]",
+    ],
+)
+def test_arrays_and_inline_tables_count_as_levels(
+    value: str, ctx: user_settings.SettingsContext
+) -> None:
+    write(ctx.cwd / "irr.toml", f"[claims]\nx = {value}\n")
+    with pytest.raises(user_settings.SettingsError, match="nested too deeply"):
+        user_settings.resolve_settings("media", {}, ctx)
+
+
+def test_arrays_at_the_limit_are_accepted(ctx: user_settings.SettingsContext) -> None:
+    # `[claims]` is level 1, `x = [...]` adds one level per array.
+    limit = user_settings.MAX_SETTINGS_DEPTH
+    arrays = "[" * (limit - 1) + "1" + "]" * (limit - 1)
+    write(ctx.cwd / "irr.toml", f"[claims]\nx = {arrays}\n")
+    user_settings.resolve_settings("media", {}, ctx)
+    write(ctx.cwd / "irr.toml", f"[claims]\nx = [{arrays}]\n")
+    with pytest.raises(user_settings.SettingsError, match="nested too deeply"):
+        user_settings.resolve_settings("media", {}, ctx)
+
+
+def test_the_depth_limit_is_the_same_on_the_recursion_error_path(
+    ctx: user_settings.SettingsContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(ctx.cwd / "irr.toml", nested(user_settings.MAX_SETTINGS_DEPTH + 1))
+    with pytest.raises(user_settings.SettingsError) as checked:
+        user_settings.resolve_settings("media", {}, ctx)
+
+    def recursion(_text: str) -> object:
+        raise RecursionError
+
+    monkeypatch.setattr(tomllib, "loads", recursion)
+    with pytest.raises(user_settings.SettingsError) as raised:
+        user_settings.resolve_settings("media", {}, ctx)
+    assert raised.value.message == checked.value.message
+    assert f"more than {user_settings.MAX_SETTINGS_DEPTH} levels" in raised.value.message
 
 
 @pytest.mark.parametrize(
