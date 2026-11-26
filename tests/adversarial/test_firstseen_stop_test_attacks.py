@@ -101,8 +101,13 @@ def test_a_credited_hotlink_of_the_original_name_takes_the_ai_labelled_copys_dat
     assert len(list((search.run.path / "timeline").glob("*.json"))) == 1
     result = read_envelope(search.run.path / only, FirstseenResult).result
     rows = {c.image_url: (c.archive_status, c.archived_at) for c in result.candidates}
-    # The one capture of these bytes, under the original name, dates the blog row only.
     assert rows[ORIGINAL] == ("found", "2024-05-17T13:30:00Z")
+    if result.earliest is None:
+        # The fix: the gallery row is dated by the same capture too, so the two copies (other
+        # pages, other statements) tie and the record names no earliest copy; there is nothing
+        # at /result/earliest to cite (the board refuses it, exit 2), so no ORIGIN_TRACED.
+        assert {c.image_url: c.archive_status for c in result.candidates}[PAGESPEED] == "found"
+        return
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
                family="firstseen", file=only, pointer="/result/earliest")  # fmt: skip
     _supported_context(search)

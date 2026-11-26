@@ -249,29 +249,33 @@ class Archive:
     client: HttpClient
     throttle: Throttle
     cdx_failed: bool = False
-    # (`tie_url` of the image URL, CDX digest of the fetched bytes) of the candidates dated in
-    # this call (M6-14 review; B-243: with the digest)
-    candidate_copies: frozenset[tuple[str, str]] = frozenset()
+    # (`tie_url` of the page URL or None, `tie_url` of the image URL, CDX digest of the fetched
+    # bytes) of the candidates dated in this call (M6-14 review; B-243: the page and the digest)
+    candidate_copies: frozenset[tuple[str | None, str, str]] = frozenset()
 
-    def image(self, url: str, digest: str) -> tuple[str | None, ArchiveStatus, str | None]:
+    def image(
+        self, url: str, digest: str, page_url: str | None = None
+    ) -> tuple[str | None, ArchiveStatus, str | None]:
         """(`archived_at`, status, the URL the capture was found under) for the image `url`.
 
         A mod_pagespeed name is looked up under its original name too (M6-14): the earliest
         capture of these bytes under either name wins, the given name on a same-second tie. A
         failed lookup of either name is `unavailable`: the other name's capture may be earlier.
         `digest_mismatch` when either name has captures of other bytes. The original name is
-        not looked up when another candidate of the call has it as its own image URL **with the
-        same bytes** (the same digest): that row's own lookup finds the same capture, and dating
-        both rows by it would tie them (their image URLs differ), leaving no earliest copy where
-        the record had one before M6-14. A row at the original name with other bytes (a hotlink
-        the site now serves differently) carries no capture of these bytes, so the name is
-        looked up (B-243: skipping it lost an AI-labelled copy's date)."""
+        not looked up only when another candidate of the call is the same copy under the original
+        name: the same page (`page_url`), that name as its image URL and the same bytes (the same
+        digest), as when one page lists both names. That row's own lookup finds the same capture,
+        and dating both rows by it would tie one copy with itself (their image URLs differ),
+        leaving no earliest copy where the record had one before M6-14. A row at the original
+        name on another page, or with other bytes, is another copy: the name is looked up, so
+        both rows are dated by the capture and the tie and hold rules apply (B-243: skipping it
+        lost an AI-labelled copy's date, or let another page's copy take it alone)."""
         names = [url]
         original = pagespeed_original(url)
         if (
             original is not None
             and original != url
-            and (tie_url(original), digest) not in self.candidate_copies
+            and (tie_url(page_url), tie_url(original), digest) not in self.candidate_copies
         ):
             names.append(original)
         try:
@@ -312,7 +316,7 @@ class Archive:
 def date(archive: Archive, joined: Joined, digest: str) -> TimelineCandidate:
     """The timeline row of `joined`, whose fetched image bytes have the CDX `digest`."""
     c = joined.candidate
-    archived_at, status, used = archive.image(c.image_url, digest)
+    archived_at, status, used = archive.image(c.image_url, digest, c.page_url)
     page = joined.page
     return TimelineCandidate(
         id=c.id,
@@ -425,7 +429,7 @@ def _timeline(
         client,
         throttle or Throttle(enabled=not client.offline),
         candidate_copies=frozenset(
-            (u, digest)
+            (tie_url(j.candidate.page_url), u, digest)
             for j, digest in zip(joined, digests, strict=True)
             if (u := tie_url(j.candidate.image_url)) is not None
         ),

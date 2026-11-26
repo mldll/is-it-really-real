@@ -136,8 +136,11 @@ before/after for each):
 - **D2c: without a time claim value nothing stops the search** (Decision 1 stopped on any archived
   copy; a later stage can still change the earliest copy).
 - **D3, B-243: fixed.** `firstseen.Archive.image` skips a mod_pagespeed name's original-name
-  lookup only when another candidate has that URL **with the same bytes**; a hotlink with other
-  bytes no longer takes the AI-labelled copy's date
+  lookup only when another candidate is the same copy under that URL (**the same page and the same
+  bytes**, as when one page lists both names); a hotlink with other bytes no longer takes the
+  AI-labelled copy's date, and one on another page with the same bytes ties with it (no earliest
+  copy, the A3 hold) instead of taking the date alone (evidence-auditor,
+  `tests/adversarial/test_firstseen_stop_test_attacks.py`)
   (`test_one_timeline_over_every_copy_keeps_the_ai_labelled_copys_date`, both variants).
 
 ## Outcome
@@ -168,5 +171,12 @@ carries the amendment.
   `unavailable`) turns `ORIGIN_AI` into `ORIGIN_TRACED` (strict xfail
   `test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture`; within a run the
   7-day cache returns the same answers).
+- Stated gap, maintainer to decide (evidence-auditor on fix/search-stop-test; strict xfail
+  `test_a_capture_with_only_stop_tested_copies_hides_an_earlier_edited_variant`): no rule makes a
+  recorded timeline mandatory. An agent that skips step 5 after stop tests leaves the run with no
+  timeline, so an earlier `edited` variant's `LOCAL_EDIT` never meets a signed capture. Before
+  B-242 the same was possible by skipping `firstseen.py`; now the only recorded timeline is step
+  5's. Option: `verdict` refuses (or answers `UNVERIFIED`) while the run holds fetched pictures
+  and no recorded timeline covers them (an EVIDENCE-RULES change, [ARCH]).
 - Done (see "Decisions after the merge", D2). Wording drift to confirm: the stop test's margin
   and a page's declared date.
