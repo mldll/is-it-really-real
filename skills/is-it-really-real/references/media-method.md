@@ -117,7 +117,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-
   copy, not near a limit, archived or dated more than 24 hours before the claimed time): the
   search stops. "none": the next stage runs (Google Lens in the person's own browser or in the
   window, then the own browser's further views).
-- A stage that failed (exit 3) is retried once in the same run; never start a new run for it.
+- A stage that failed (exit 3) is retried once in the same run when a retry can help (not for
+  a missing key or browser); never start a new run for it.
 - A video is searched by its first keyframe; when the claimed scene is in a later one, crop it
   (`crop.py --from intake/keyframes/<sha8>/kf-0003.png ...`) and say so in the report: the
   search providers take the subject's upload copy, so a later keyframe is searched through the

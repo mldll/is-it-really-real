@@ -37,7 +37,7 @@ fetched. Stages run in table order; a stage runs only when every condition of it
 | 2 | Bing in the window (`browsersearch.py --engine bing`) | (1) yes | `fetch.py`, `match.py`, `firstseen.py` (timeline 1); stop test |
 | 3 | Google Lens in the person's own browser (`revsearch.py import --engine google-lens`) | (1) yes, own browser, none can decide | `fetch.py`, `match.py`, `firstseen.py` (timeline 2); stop test |
 | 3 | Google Lens in the window (`browsersearch.py --engine google-lens`) | (1) yes, (2) yes, no own browser, none can decide | `fetch.py`, `match.py`, `firstseen.py` (timeline 2); stop test |
-| 3 | none: Google Lens is skipped, with the reason in the report | (1) yes, (2) no, no own browser, none can decide | step 4 |
+| 3 | none: Google Lens is skipped; say why in the report's text or limits | (1) yes, (2) no, no own browser, none can decide | step 4 |
 | 4 | the own browser's further views: Lens and Bing exact matches, a video's later keyframes | (1) yes, own browser, none can decide | `fetch.py`, `match.py`; the last timeline is step 5's |
 
 Then step 4 (fact-check search) runs in every run, and step 5 runs the last `firstseen.py` of
@@ -54,8 +54,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine goog
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine google-lens --allow-upload
 ```
 
-A stage that ended with an error (exit 3: no key, `blocked`, `parse_failed`, `timeout`)
-added no candidates; the next stage of the table runs as if it found nothing.
+A stage that ended with an error (exit 3) is retried once in the same run when a retry can
+help (`blocked`, `timeout`, a network error; not a missing key or browser); if it fails again,
+it added no candidates and the next stage of the table runs as if it found nothing.
 
 ## A copy that can decide
 
@@ -127,7 +128,8 @@ temporary profile, uploads the copy, reads the results of the engine's default v
 blocked in 3 of 3 searches and Bing failed to parse in 2 of 3. The browser stays identifiable
 as automated; nothing hides it. Outcomes: `ok` and `no_results` (exit 0); `blocked` (a check
 nobody solved), `consent`, `timeout`, `parse_failed` (the page changed), `unavailable` (exit 3,
-the record is still written): retry once in the same run, else go on to the next stage. Exit 3 also without a browser and
+the record is still written): retry once in the same run (not for a missing browser), else go
+on to the next stage. Exit 3 also without a browser and
 offline (`IRR_OFFLINE=1`): then the script stops before searching and writes no record. `--limit`
 keeps 1-25 results by rank.
 
@@ -153,7 +155,9 @@ browser and account, signed in, where Google showed no check in M6-05. It has tw
 - **Stage 3, Google Lens first**, when Bing and the APIs found no copy that can decide: upload
   `search/upload/<sha8>.jpg` to Google Lens when the tool can attach a local file, else search
   by URL when the subject has a public one (`revsearch.py links --run <run> --image-url <url>`
-  prints the search links). Import the results with `--engine google-lens`.
+  prints the search links). Import the results with `--engine google-lens`. When the tool can
+  attach no file and the subject has no public URL, the own browser cannot run Lens: go on as
+  with no own browser (the window when (2) is "yes").
 - **Stage 4, the further views**, when still no copy can decide: Lens's and Bing's exact-match
   views ("exact matches", "pages with this image"), which `browsersearch.py` does not read, and
   for a video its later keyframes or a crop of the claimed scene as search inputs
@@ -197,7 +201,7 @@ the candidate list is what you read. A list of result links the person collected
 imported with `revsearch.py import --engine <the engine they used>` (`manual` when unknown or
 mixed); the file can stay where it is, since `import` copies it into the run. Either is a
 search that ran, for that engine; it uploads nothing, so it comes before the providers above,
-and they run only while it found no copy.
+and they run only while it found no copy that can decide.
 
 ## What browser mode alone can show
 

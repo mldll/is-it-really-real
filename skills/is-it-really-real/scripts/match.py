@@ -752,8 +752,8 @@ COPY_CLASSES: tuple[MatchClass, ...] = CLASS_ORDER[: CLASS_ORDER.index("differen
 
 def copies_line(result: MatchResult) -> str:
     """The summary's copy count (B-116): rows of a class above `different`, per class, and how
-    many of them lie near a limit. ADR-0019 section 9's "found a copy" test, which decides
-    whether the next search provider runs, reads this line. A copy here is a pixel class, not
+    many of them lie near a limit. Since M6-17 it is not the search's stop test (that is
+    `firstseen.py`'s "copies that can decide", ADR-0030 section 9). A copy here is a pixel class, not
     a gate tag: a row near a limit gives no tag, and no class says which copy is older."""
     counts = {cls: sum(1 for c in result.candidates if c.cls == cls) for cls in COPY_CLASSES}
     total = sum(counts.values())

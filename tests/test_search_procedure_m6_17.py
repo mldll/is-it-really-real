@@ -510,11 +510,14 @@ def test_a_bing_only_edited_copy_reaches_google_lens(tmp_path: Path, capsys: Any
     def after(search_: str) -> bool:  # Bing's timeline holds only the edited card
         return can_decide if "bing" in search_ else False
 
-    with_browser = stages_run({1: True, 2: False, 3: True}, browser_tool=True, decides_after=after)
+    with_browser = stages_run({1: True, 2: True, 3: True}, browser_tool=True, decides_after=after)
     assert any("Google Lens in the person's own browser" in s for s in with_browser)
     assert any("further views" in s for s in with_browser)
+    assert not any("browsersearch.py --engine google-lens" in s for s in with_browser)
+    assert not any("skipped" in s for s in with_browser)
     window = stages_run({1: True, 2: True, 3: False}, browser_tool=True, decides_after=after)
     assert any("browsersearch.py --engine google-lens" in s for s in window)
+    assert not any("own browser" in s or "further views" in s for s in window)
     no_tool = stages_run({1: True, 2: True, 3: True}, browser_tool=False, decides_after=after)
     assert any("browsersearch.py --engine google-lens" in s for s in no_tool)
     neither = stages_run({1: True, 2: False, 3: False}, browser_tool=True, decides_after=after)
@@ -550,7 +553,7 @@ def test_skill_md_states_the_stages_and_the_stop_test() -> None:
         'in the person\'s own browser with your browser tool when (3) is "yes" (results imported '
         "with `revsearch.py import --engine google-lens`)",
         'in the window when (3) is "no" and (2) is "yes"',
-        'skipped, with the reason in the report, when both are "no"',
+        'skipped (say why in the report), when both are "no"',
         "Lens and Bing exact matches, a video's later keyframes as search inputs",
         "at most three times per run; cite only the last record",
     ):

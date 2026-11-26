@@ -158,7 +158,7 @@ dated more than a day before the claimed time). An `edited` copy, a copy near a 
 one dated later never stops the search, nor does `match.py`'s `copies:` line alone. (b)
 Otherwise Google Lens: in the person's own browser with your browser tool when (3) is "yes"
 (results imported with `revsearch.py import --engine google-lens`); in the window when (3) is
-"no" and (2) is "yes" (warn of the Google check first); skipped, with the reason in the report,
+"no" and (2) is "yes" (warn of the Google check first); skipped (say why in the report),
 when both are "no". Then `fetch.py`, `match.py`, `firstseen.py` and the same test. (c) If still
 no copy can decide and (3) is "yes": the own browser's further views (Lens and Bing exact
 matches, a video's later keyframes as search inputs), then `fetch.py` and `match.py`. Retry a
