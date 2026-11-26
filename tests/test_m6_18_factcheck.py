@@ -119,6 +119,13 @@ def test_r3_every_other_condition_still_holds(run: RunDir, fields: dict[str, Any
         ("Satire: made with AI", "satire"),
         ("Altered and AI-generated", "ai_generated"),
         ("Half true", "mixed"),
+        # Negations the M6-18 review met: a denial of an edit or an AI origin gives no tag.
+        ("This photo hasn't been altered", "ambiguous"),
+        ("We couldn't find evidence it was AI-generated", "ambiguous"),
+        ("It can't have been made with AI", "ambiguous"),
+        ("It cannot have been made with AI", "ambiguous"),
+        ("Experts don't think it is a deepfake", "ambiguous"),
+        ("This photo hasnt been taken out of context", "ambiguous"),
     ],
 )
 def test_the_labels_met_in_m6_05_and_the_precedence(rating: str, expected: str) -> None:

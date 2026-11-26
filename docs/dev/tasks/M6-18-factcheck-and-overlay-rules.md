@@ -103,6 +103,68 @@ Video frames and alignment (M6-19); signature time and clamps (M6-20).
    hold every condition of `FACTCHECK_MATCH`), a sentence under the conflict table, I11 and I15
    name the new tags (I15 would otherwise be false), and the new invariant I25 (a deliverable).
 
+9. **Contracted negations** (reviewer and evidence-auditor, finding B1). Under R-3 a class decides
+   alone, so a denial missing from `ambiguous` was a wrong verdict ("This photo hasn't been
+   altered" gave `FACTCHECK_EDIT`, "We couldn't find evidence it was AI-generated" gave
+   `FACTCHECK_AI`). Added to `ambiguous`: hasn't, haven't, hadn't, couldn't, can't, cannot,
+   don't, won't, wouldn't, shouldn't, each with and without the apostrophe. Only tags are
+   withheld by this. "without" and "nothing" were left out: "Shared without context" is a
+   false-context label.
+
 ## Outcome
 
+Implemented R-1 to R-3 with tests for every acceptance criterion (`tests/test_m6_18_overlay.py`,
+`tests/test_m6_18_factcheck.py`; R-2 flips four tests that pinned "a second picture of the page
+gives no tag"). The approved EVIDENCE-RULES sentences are in the file word for word (AC6). Besides
+them, the document restates the rules where it lists tags (Decision 8): the "Rows near a limit" list,
+a sentence under the conflict table, the display condition of the notes, I11, I15 and the new I25.
+These edits go beyond the approved wording, so the PR is left for the maintainer (ADR-0030,
+"Merge").
+
+Reviewer: changes required. Its finding on negations is fixed (Decision 9). The `ORIGIN_TRACED`
+finding is a question for the maintainer (Follow-ups 1). Its non-blocking items are in
+Follow-ups.
+
+Evidence-auditor (AC5): every adversarial suite that existed before passes. The audit file is
+`tests/adversarial/test_board_m6_18_attacks.py`. Its bug B1 is fixed (Decision 9), and its
+tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
+
 ## Follow-ups
+
+1. **[maintainer] An overlay row no longer withholds `ORIGIN_TRACED`** (B-138 a and b;
+   `test_an_overlay_copy_withholds_origin_traced_as_the_edited_row_did`). While classed `edited`,
+   a stamped copy archived no later than the credited earliest copy, or one whose lookup failed,
+   withheld `ORIGIN_TRACED`. As `near_duplicate` it does not, so `AUTHENTIC` can pass where it
+   could not before. R-1 says the row "counts like any `NEAR_DUP` class". ADR-0030's
+   Consequences ("withholds nothing it withheld before as an `edited` row only through
+   `LOCAL_EDIT`") can be read either way. Options:
+   - (a) Overlay rows withhold `ORIGIN_TRACED` as `edited` rows do. This is stricter, and changes
+     the `ORIGIN_TRACED` row's text. Recommended: it never eases a verdict.
+   - (b) Accept it as a stated cost.
+2. **[maintainer] Denials without a listed negation word** (auditor Q1,
+   `test_a_lexical_denial_gives_no_factcheck_tag`). "Wrongly labelled as AI-generated", "Falsely
+   claimed to be altered", "... are unfounded", "AI-generated? Nope." still give `FACTCHECK_AI` or
+   `FACTCHECK_EDIT`. Adding "incorrect" or "untrue" to `ambiguous` would also withhold
+   false-context ratings such as "Incorrect".
+3. **[maintainer] A review of another page** (auditor Q3, reviewer non-blocking 1;
+   `test_a_body_picture_takes_no_rating_of_a_review_about_another_page`). A page's only
+   ClaimReview whose `url` is another article of the same fact-checker lends its rating to every
+   body picture under R-2. The rule checks the publisher, not the page. An option is to require
+   R's `url`, compared after `tie_url`, to be the page's own final URL for the R-2 alternative.
+4. The 5 % limit and the border test carry no near-limit margin. A row at 4.9 % can be `edited`
+   on another OpenCV build. This is within R-1 ("the existing flags"); review it beside M6-19's
+   1.5 % flag.
+5. EVIDENCE-RULES 8.3 step 0 does not list `FACTCHECK_AI` or `FACTCHECK_EDIT` among the tags whose
+   loss could let a stronger verdict through. These are examples, but the list should be
+   completed with the maintainer's next wording change.
+6. `MatchCandidate` ties `overlay_box` to `overlay` but not `overlay` to `near_duplicate`. A
+   hand-written `identical` row with `overlay: true` validates. `LOCAL_EDIT` still refuses it, so
+   this is harmless.
+7. `scripts/dev/factcheck_tables.py` (`why_no_factcheck`) explains only `FACTCHECK_MATCH`. For an AI
+   or edit review the dev table says "no false_context review".
+8. For a video, `match.best` ranks an `edited` keyframe before an overlay `near_duplicate` one.
+   It can also drop `overlay` when that row ties with a hash-only `near_duplicate`. The class
+   itself is unchanged.
+9. Two domains of one publisher (AP `ap.org` and `apnews.com`; Reuters) count as two origins, so
+   two reviews of one publisher give `high` confidence. This was already the case for
+   `FACTCHECK_MATCH`.
