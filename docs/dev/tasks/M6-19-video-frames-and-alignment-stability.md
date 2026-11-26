@@ -47,6 +47,46 @@ Keyframe extraction changes (B-105 era); fact-check rules (M6-18).
 
 ## Decisions
 
+- **"Matches no keyframe"** = the best keyframe outcome is `different` (an `edited` or hash-only
+  `near_duplicate` keyframe row is a match). Only then are frames sampled.
+- **Sampled times:** the keyframe's `pts_s` + k x 0.25 s for k = -8..8 without 0 (16 frames; 17
+  with the keyframe's own, compared already), inside `[0, duration)`. A decoded frame whose
+  bytes equal a keyframe's is not compared again. `frame_time_s` is the time asked for (the
+  frame is the first at or after it, within one frame interval).
+- **Which sampled frame is kept:** the first class of ADR-0016's table, then a row not near a
+  limit, then the highest deciding PSNR, the smallest hash distances, the earliest time. With
+  no sampled copy the keyframe row (`different`, its reason) is kept unchanged.
+- **Row fields:** `keyframe: null`, `sampled_from`, `frame_time_s` and also `sampled_frame`
+  (the PNG's path and sha256, as masks are referenced): optional fields, the schema stays
+  `irr.match/1`; a validator ties the three together and requires `keyframe` null.
+- **Cost bound:** at most 16 extra comparisons per candidate; frames are decoded once per call
+  and time (at most 16 per keyframe some candidate is nearest to), one ffmpeg call each with a
+  60 s timeout, 600 s for all decodes of a call (exit 3 beyond). ffmpeg is looked up only when a
+  frame is needed: a missing one is exit 3 then, never for a still or a video whose candidates
+  all match a keyframe.
+- **ffmpeg guards** moved to `irr_common/video_frames.py` (`DEMUXERS`, `INPUT_GUARD`, unchanged;
+  `keyframes.py` re-exports them) so both scripts read only the subject file the same way;
+  `keyframes.py`'s own extraction is not changed (out of scope).
+- **Board consequences of "counts as a keyframe match does" (section 4):** a row with
+  `sampled_from` makes the record a video's for `ORIGIN_TRACED` (B-127), and two rows link
+  (B-098) only for the same keyframe, `sampled_from` and `frame_time_s`; `firstseen.py` copies
+  both fields to its rows and earliest copy, and the predicate checks them. The two
+  EVIDENCE-RULES sentences that named `keyframe` alone (the `ORIGIN_TRACED` video clause, the
+  B-098 link sentence) name the sampled frame too.
+- **RANSAC seeds (AC3):** OpenCV's RANSAC draws its samples with an RNG of its own, which
+  `cv2.setRNGSeed` does not reach (measured: identical results for seeds 0-7). A seed is
+  simulated by the order of the matched points: two orders gave transforms 0.54 px apart on the
+  rotated crop fixture, and the refined transform is identical. The refinement is a closed-form
+  least-squares similarity (centred sums, numpy only), refitted on the inliers of all matches
+  until the inlier set is stable (at most 20 rounds); fewer than 25 inliers give no geometry.
+- **Small residual (R-5):** "its copy class's limit" = the whole class of the pair's relation:
+  30 dB for `same_size` and `scaled`, 28 dB for `similarity`. Decided after the overlay test,
+  only for an `edited` row (`align.small_residual`, `NEAR_EDIT_AREA` 0.015).
+- **AC6** (the Windows suite agrees on the matching fixtures' classes) cannot run in a Linux
+  container; it is part of M6-12's release checks (the Windows suite). On Linux every M3/M4
+  matching fixture keeps its class and flag (the synthetic edit, 2 % of the overlap, stays
+  `edited` unflagged).
+
 ## Outcome
 
 ## Follow-ups

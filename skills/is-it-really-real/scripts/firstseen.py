@@ -299,6 +299,9 @@ def _row_fields(joined: Joined) -> dict[str, Any]:
         "near_threshold": c.near_threshold,
         "named_by": c.named_by,  # B-224: a picture only a ClaimReview names is a page picture
         "overlay": c.overlay,  # ADR-0030 section 1: a border overlay never gives LOCAL_EDIT
+        # ADR-0030 section 4: a frame sampled near a keyframe (a video row, B-127)
+        "sampled_from": c.sampled_from,
+        "frame_time_s": c.frame_time_s,
     }
 
 
@@ -446,6 +449,8 @@ def earliest(candidates: Sequence[TimelineCandidate]) -> Earliest | None:
         page_image_index=first.page_image_index,
         near_threshold=first.near_threshold,
         archive_url_used=first.archive_url_used,
+        sampled_from=first.sampled_from,
+        frame_time_s=first.frame_time_s,
     )
 
 

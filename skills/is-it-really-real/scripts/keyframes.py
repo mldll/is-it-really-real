@@ -72,6 +72,8 @@ from irr_common.perceptual import hamming, image_hashes
 from irr_common.rundir import RunDir
 from irr_common.tools import ToolOutputError, install_hint, run_tool
 from irr_common.untrusted import bounded_text, matches
+from irr_common.video_frames import DEMUXERS as DEMUXERS
+from irr_common.video_frames import INPUT_GUARD as INPUT_GUARD
 from numpy.typing import NDArray
 
 SCHEMA = "irr.keyframes/1"
@@ -109,14 +111,8 @@ _clock = time.monotonic  # the pass-2 budget clock (tests replace it)
 FRAME_NAME = "kf-{index:04d}.png"
 DEFAULT_OUT = "intake/keyframes/{sha8}/keyframes.json"
 
-# Demuxer forced per sniffed container; options passed before `-i`. `enable_drefs` (off by
-# default) would let a QuickTime file reference other files: it stays off explicitly.
-DEMUXERS: dict[str, tuple[str, ...]] = {
-    "video/mp4": ("-enable_drefs", "0", "-f", "mov"),
-    "video/quicktime": ("-enable_drefs", "0", "-f", "mov"),
-    "video/webm": ("-f", "matroska"),
-}
-INPUT_GUARD = ("-protocol_whitelist", "file")
+# Demuxer forced per sniffed container and the protocol guard: shared with `match.py`'s frame
+# sampling (`irr_common.video_frames`, M6-19).
 
 FFMPEG_MIN_VERSION = (5, 1)
 # libavutil's log text for a frame refused by `-max_pixels` (pinned by the mixed-resolution test).

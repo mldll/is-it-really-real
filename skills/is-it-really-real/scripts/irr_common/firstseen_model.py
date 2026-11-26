@@ -101,7 +101,10 @@ class TimelineCandidate(BaseModel):
     only a review page's ClaimReview markup names; a page picture for B-139, null in records
     written before), and `overlay` (M6-18, ADR-0030 section 1: a border overlay re-classed
     `near_duplicate`, which never gives `LOCAL_EDIT` but withholds `ORIGIN_TRACED` as an
-    `edited` row does, ADR-0030 section 11; null in records written before, read as false).
+    `edited` row does, ADR-0030 section 11; null in records written before, read as false),
+    and `sampled_from` with `frame_time_s` (M6-19, ADR-0030 section 4: the row matched a frame
+    of a video sampled near that keyframe, not a keyframe; a video row as one with a `keyframe`
+    is; null in records written before and in every other row).
 
     `archive_url_used` (M6-14, G25): the URL whose capture gave `archived_at`, set only with
     `found`: `image_url`, or the original name of a mod_pagespeed name
@@ -132,6 +135,8 @@ class TimelineCandidate(BaseModel):
     named_by: Literal["claim_review"] | None = None
     archive_url_used: str | None = None
     overlay: bool | None = None
+    sampled_from: int | None = None
+    frame_time_s: float | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":
@@ -164,6 +169,8 @@ class Earliest(BaseModel):
     page_image_index: int | None = None
     near_threshold: bool | None = None
     archive_url_used: str | None = None
+    sampled_from: int | None = None
+    frame_time_s: float | None = None
 
 
 class FirstseenResult(BaseModel):

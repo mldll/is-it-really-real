@@ -13,6 +13,10 @@
 - Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) section 11, 2026-11-26: in sections
   3.2 and 3.3 (B-138 a, b) an overlay row (`overlay: true`) withholds `ORIGIN_TRACED` as an
   `edited` row does
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) sections 4-5, 2026-11-25
+  (implemented by M6-19): in section 3.9 a frame `match.py` sampled near a keyframe counts as a
+  keyframe match does; in section 4.3 the RANSAC transform is refined by least squares, and a
+  small `edited` residual is near a limit
 - Amends: ADR-0015 sections 3-5 (derived origins, merges), ADR-0016 sections 1-3 (classes, the
   earliest copy, the provenance tags), ADR-0018 decisions 1-4, ADR-0020 section 3 (the
   `LOCAL_EDIT` risk of page pictures)
@@ -137,6 +141,11 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    footage existed earlier). For a video subject no earliest copy gives `ORIGIN_TRACED` (a still's
    credit names who published the still, not the video); `ORIGIN_AI` is kept. A video made later
    from an old still is then reported `OUT_OF_CONTEXT`, not `MANIPULATED`.
+   *Amended by ADR-0030 section 4 (M6-19):* a candidate that matches no keyframe is compared
+   with frames sampled every 0.25 s within 2 s of the keyframe nearest to it by perceptual hash
+   (at most 17); a match to such a frame (`keyframe: null`, `sampled_from`, `frame_time_s`)
+   counts as a keyframe match does: it may give `EARLIER_COPY`, and its record is a video's
+   (no `ORIGIN_TRACED`).
 10. **Mirrored copies (B-137, first part).** A candidate with `mirrored: true` is never the
     earliest copy for `ORIGIN_TRACED`; it still gives `NEAR_DUP` and `EARLIER_COPY`.
 
@@ -162,7 +171,12 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    tone map decided or refused, and such a row gives no gate tag; "Amendment (2026-11-12, M4-14)"). Windows and Linux OpenCV builds differ by up to
    1.3 dB (M3-08), documented in `docs/DATA-SOURCES.md`. M4-12 counts how many rows cited in
    M3-08 would carry the flag; "no gate tags from such rows" is the alternative kept for that
-   count.
+   count. *Amended by ADR-0030 section 5 (M6-19):* RANSAC's transform is refined by a
+   deterministic least-squares fit on its inliers, repeated until the inlier set is stable, and
+   the classes are decided on the refined transform; an `edited` row that is no border overlay,
+   whose differing blocks cover at most 1.5 % of the overlap while the PSNR outside them meets
+   its copy class's limit, is also near a limit (the Linux replay of M6-05 R1: `crop` on
+   Windows, `edited` on Linux).
 4. **Accepted limits (B-136).** Clustered inliers on tone-changed copies, edits hidden in clipped
    highlights, the contrast-1.3 margin, a centre watermark with corner logos, a wide patterned
    border: accepted and listed in `docs/VALIDATION.md`; revisited with M6-05.

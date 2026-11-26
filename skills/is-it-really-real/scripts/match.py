@@ -20,7 +20,14 @@ decodable image). An `edited` candidate gets a mask of the differing region. A p
 be `edited` whose one differing region touches the border of the compared overlap and covers
 at most 5 % of it (a logo, a caption bar, a watermark) is `near_duplicate` with `overlay: true`
 and the region's box (`overlay_box`); a row near a limit is never re-classed (ADR-0030 section
-1, M6-18). A candidate
+1, M6-18). For a video subject, a candidate that matches no keyframe is compared with frames
+decoded every 0.25 s within 2 s of the keyframe nearest to it by perceptual hash (at most 17
+with the keyframe, into `match/frames/`; `FrameSampler`), and the best that reaches a class
+above `different` gives the row (`keyframe` null, `sampled_from`, `frame_time_s`,
+`sampled_frame`; ADR-0030 section 4, M6-19). The similarity transform is RANSAC's refined by
+least squares on its inliers, and an `edited` row that is no overlay, whose difference covers
+at most 1.5 % while the rest meets its copy limit, is near a limit (ADR-0030 section 5). A
+candidate
 turned by a quarter turn or mirrored is classed as its upright copy would be, and its
 alignment records `quarter_turns` and `mirrored` (M3-12). A pair that gets no pixel class
 from the plain comparison is compared again with a much larger candidate first reduced by area
@@ -60,6 +67,8 @@ Example:
 import argparse
 import importlib.metadata
 import math
+import shutil
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -87,7 +96,7 @@ from irr_common.fetch_model import (
     FetchResult,
 )
 from irr_common.hashing import sha256_bytes, sha256_file
-from irr_common.intake_model import KeyframesResult
+from irr_common.intake_model import Keyframe, KeyframesResult
 from irr_common.jsonio import atomic_write_bytes
 from irr_common.match_model import (
     CLASS_ORDER,
@@ -107,6 +116,8 @@ from irr_common.media import open_image, sniff_media_type
 from irr_common.outputs import FETCH_SCHEMA, latest_records, recorded_output
 from irr_common.perceptual import dhash, hamming, is_flat, phash
 from irr_common.rundir import RunDir
+from irr_common.tools import install_hint
+from irr_common.video_frames import DEMUXERS, FRAME_TIMEOUT_S, decode_frame
 from PIL import Image
 
 SCHEMA = "irr.match/1"
@@ -119,7 +130,22 @@ DEFAULT_OUT = "match/match-{sha8}.json"
 # ADR-0028 Q3 (b): by subject and candidate, so one subject's run never overwrites another's
 # mask (masks written before are read by the path in their record).
 MASK_PATH = "match/diffs/{subject_sha8}-{sha8}.png"
-RESERVED_DIR = "match/diffs/"  # masks only; --out may not point there
+RESERVED_DIRS = ("match/diffs/", "match/frames/")  # masks and sampled frames; never --out
+# ADR-0030 section 4 (M6-19): a candidate that matches no keyframe of a video is compared with
+# frames every 0.25 s within 2 s of the keyframe nearest to it by perceptual hash: 17 times with
+# the keyframe's own, so at most 16 frames are decoded and compared per candidate (the keyframe
+# was compared already). Frames are decoded once per call and time (`FrameSampler`): a call
+# decodes at most 16 frames per keyframe that some candidate is nearest to, and stops with
+# exit 3 after `FRAMES_BUDGET_S` of decoding in total.
+FRAME_PATH = "match/frames/{subject_sha8}/f-{ms:08d}.png"
+SAMPLE_STEP_S = 0.25
+SAMPLE_STEPS = 8  # 8 x 0.25 s = 2 s on each side
+SAMPLE_OFFSETS_S: tuple[float, ...] = tuple(
+    k * SAMPLE_STEP_S for k in range(-SAMPLE_STEPS, SAMPLE_STEPS + 1) if k != 0
+)
+MAX_SAMPLED_FRAMES = 2 * SAMPLE_STEPS + 1  # ADR-0030 s4: at most 17, the keyframe's time included
+FRAMES_BUDGET_S = 600.0  # all frame decodes of one call together (as keyframes.py's pass 2)
+_clock = time.monotonic  # the decode budget clock (tests replace it)
 OPENCV_HINT = (
     "install the skill's dependencies (uv runs scripts with their header: "
     "opencv-python-headless==4.14.0.94)"
@@ -131,8 +157,9 @@ PHASH_MAX = 8  # ADR-0016 s1: `near_duplicate`
 DHASH_MAX = 10  # ADR-0016 s1: `near_duplicate`
 NOT_CONFIRMED = "not confirmed as the same photo"  # what `different` means (ADR-0023 s4.1)
 NEAR_NOTE = (
-    "1.5 dB of a PSNR limit or 0.2 points of the 0.5 % region minimum, or by the tone-mapped "
-    "fallback (no gate tag)"
+    "1.5 dB of a PSNR limit or 0.2 points of the 0.5 % region minimum, by the tone-mapped "
+    "fallback, or as an edited row whose difference covers at most 1.5 % while the rest meets "
+    "its copy limit (no gate tag)"
 )
 
 
@@ -178,7 +205,9 @@ def recorded(run: RunDir, rel: str, schema: str, hint: str) -> tuple[Path, Input
 
 @dataclass(frozen=True)
 class Picture:
-    """One subject picture: the image itself, or keyframe `keyframe` of a video."""
+    """One subject picture: the image itself, keyframe `keyframe` of a video, or a frame
+    sampled near keyframe `sampled_from` at `frame_time_s` (ADR-0030 section 4; `frame` its PNG
+    in the run)."""
 
     keyframe: int | None
     sha256: str
@@ -187,6 +216,9 @@ class Picture:
     phash: str
     dhash: str
     flat: bool
+    sampled_from: int | None = None
+    frame_time_s: float | None = None
+    frame: InputRef | None = None
 
 
 def _picture(align: Any, path: Path, keyframe: int | None, sha: str) -> Picture:
@@ -195,15 +227,33 @@ def _picture(align: Any, path: Path, keyframe: int | None, sha: str) -> Picture:
     return Picture(keyframe, sha, image, grey, phash(image), dhash(image), is_flat(image))
 
 
+@dataclass(frozen=True)
+class Video:
+    """A video subject: the file, its sniffed container, its duration and its keyframes."""
+
+    path: Path
+    media_type: str
+    duration_s: float
+    keyframes: tuple[Keyframe, ...]
+
+
 def subject_pictures(
     run: RunDir, align: Any, ref: InputRef
 ) -> tuple[list[Picture], list[InputRef]]:
     """The pictures to compare with (the image, or every keyframe) and the inputs they add."""
+    pictures, extra, _ = subject_media(run, align, ref)
+    return pictures, extra
+
+
+def subject_media(
+    run: RunDir, align: Any, ref: InputRef
+) -> tuple[list[Picture], list[InputRef], Video | None]:
+    """As `subject_pictures`, with the video (None for a still) that frames are sampled from."""
     path = run.resolve_inside(ref.path)
     with path.open("rb") as handle:
         media_type = sniff_media_type(handle.read(64))
     if media_type is None or not media_type.startswith("video/"):
-        return [_picture(align, path, None, ref.sha256)], []
+        return [_picture(align, path, None, ref.sha256)], [], None
     hint = "run intake.py first: it extracts the keyframes of a video subject"
     rel = KEYFRAMES_PATH.format(sha8=ref.sha256[:8])
     kf_path, kf_ref = recorded(run, rel, KEYFRAMES_SCHEMA, hint)
@@ -216,7 +266,104 @@ def subject_pictures(
         if not frame_path.is_file() or sha256_file(frame_path) != frame.sha256:
             raise BadInputError(f"keyframe {frame.path} is missing or changed", hint=hint)
         pictures.append(_picture(align, frame_path, index, frame.sha256))
-    return pictures, [kf_ref]
+    video = None
+    if media_type in DEMUXERS:
+        video = Video(path, media_type, doc.result.video.duration_s, tuple(doc.result.frames))
+    return pictures, [kf_ref], video
+
+
+class FrameSampler:
+    """Frames of a video subject near its keyframes (ADR-0030 section 4, M6-19).
+
+    `pictures(index)` gives the frames at `SAMPLE_OFFSETS_S` around keyframe `index` (within
+    the video, a frame that decodes, not one of the keyframes' own files), each decoded once per
+    `match.py` call into `match/frames/<subject sha8>/` with ffmpeg (`irr_common.video_frames`:
+    the subject file only, list-form arguments, a timeout per call). ffmpeg is looked for the
+    first time a frame is needed: a missing one is exit 3. A sampled frame is a sample; one that
+    matches says the copy shows the video near that time."""
+
+    def __init__(
+        self, run: RunDir, align: Any, video: Video, subject_sha: str, keyframes: Sequence[Picture]
+    ) -> None:
+        self.run, self.align, self.video, self.subject_sha = run, align, video, subject_sha
+        self.keyframes = list(keyframes)
+        self.known = {p.sha256 for p in keyframes}
+        self.frames: dict[int, Picture | None] = {}
+        self.ffmpeg: str | None = None
+        self.deadline: float | None = None
+        self.decoded = 0
+
+    def nearest(self, image: Image.Image, flat: bool) -> int:
+        """The keyframe nearest to `image` by perceptual hash: the smallest pHash distance, then
+        dHash distance, then index (dHash alone when either picture is flat)."""
+        p_hash, d_hash = (None if flat else phash(image)), dhash(image)
+
+        def key(pic: Picture) -> tuple[int, int, int]:
+            p_dist = 0 if p_hash is None or pic.flat else hamming(pic.phash, p_hash)
+            return (p_dist, hamming(pic.dhash, d_hash), pic.keyframe or 0)
+
+        found = min(self.keyframes, key=key)
+        return found.keyframe or 0
+
+    def times(self, index: int) -> list[float]:
+        """The times sampled around keyframe `index`, inside the video, in time order."""
+        centre = self.video.keyframes[index].pts_s
+        found = [round(centre + off, 3) for off in SAMPLE_OFFSETS_S]
+        return [t for t in found if 0.0 <= t < self.video.duration_s]
+
+    def pictures(self, index: int) -> list[Picture]:
+        found: list[Picture] = []
+        for time_s in self.times(index):
+            picture = self._frame(time_s, index)
+            if picture is not None:
+                found.append(picture)
+        return found
+
+    def _tool(self) -> str:
+        if self.ffmpeg is None:
+            path = shutil.which("ffmpeg")
+            if path is None:
+                raise UnavailableError(
+                    "ffmpeg not found: frames near a keyframe cannot be decoded",
+                    hint=install_hint("ffmpeg"),
+                )
+            self.ffmpeg = path
+            self.deadline = _clock() + FRAMES_BUDGET_S
+        return self.ffmpeg
+
+    def _frame(self, time_s: float, index: int) -> Picture | None:
+        ms = round(time_s * 1000)
+        if ms in self.frames:
+            cached = self.frames[ms]
+            return None if cached is None else replace(cached, sampled_from=index)
+        ffmpeg = self._tool()
+        remaining = (self.deadline or 0.0) - _clock()
+        if remaining <= 0:
+            raise UnavailableError(
+                f"decoding frames near the keyframes took longer than {FRAMES_BUDGET_S:.0f}s",
+                hint="compare fewer candidates per call (split the --fetch outputs)",
+            )
+        rel = FRAME_PATH.format(subject_sha8=self.subject_sha[:8], ms=ms)
+        final = self.run.output_path(rel)
+        final.parent.mkdir(parents=True, exist_ok=True)
+        tmp = final.with_name(f".tmp-{final.name}")
+        try:
+            ok = decode_frame(ffmpeg, self.video.path, self.video.media_type, time_s, tmp,
+                              min(FRAME_TIMEOUT_S, remaining))  # fmt: skip
+            if ok:
+                tmp.replace(final)
+        finally:
+            tmp.unlink(missing_ok=True)
+        self.decoded += 1 if ok else 0
+        picture: Picture | None = None
+        if ok:
+            sha = sha256_file(final)
+            if sha not in self.known:  # a keyframe's own frame was compared already
+                base = _picture(self.align, final, None, sha)
+                frame = InputRef(path=self.run.relative(final), sha256=sha)
+                picture = replace(base, frame_time_s=time_s, frame=frame)
+        self.frames[ms] = picture
+        return None if picture is None else replace(picture, sampled_from=index)
 
 
 @dataclass(frozen=True)
@@ -356,6 +503,10 @@ class Outcome:
     reason: UnmatchedReason | None = None  # class `different` only (B-134)
     near_threshold: bool = False  # see align.near_threshold and match_model (B-106)
     overlay: bool = False  # a border overlay re-classed `near_duplicate` (ADR-0030 section 1)
+    size: tuple[int, int] | None = None  # the subject picture's size (the mask's)
+    sampled_from: int | None = None  # ADR-0030 section 4: a frame sampled near this keyframe ...
+    frame_time_s: float | None = None  # ... at this time
+    frame: InputRef | None = None  # ... decoded into the run
 
     @property
     def hash_close(self) -> bool:
@@ -375,7 +526,9 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
     p_dist = None if flat else hamming(picture.phash, phash(image))
     d_dist = hamming(picture.dhash, dhash(image))
     if sha == picture.sha256:
-        return Outcome("identical", picture.keyframe, p_dist, d_dist, flat, None, None)
+        return Outcome("identical", picture.keyframe, p_dist, d_dist, flat, None, None,
+                       size=picture.image.size, sampled_from=picture.sampled_from,
+                       frame_time_s=picture.frame_time_s, frame=picture.frame)  # fmt: skip
     pair = align.align_pair(picture.grey, grey)
     geo, cmp = pair if pair is not None else (None, None)
     cls: MatchClass | None = None
@@ -388,6 +541,10 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
         # the existing flags is never re-classed.
         if cls == "edited" and not near and align.is_overlay(geo, cmp):
             cls, overlay = "near_duplicate", True
+        # ADR-0030 section 5: an `edited` row that is no overlay, with a small difference while
+        # the rest meets its copy limit, is near a limit.
+        if cls == "edited" and align.small_residual(geo, cmp):
+            near = True
     reason: UnmatchedReason | None = None
     if cls is None:
         close = p_dist is not None and p_dist <= PHASH_MAX and d_dist <= DHASH_MAX
@@ -400,8 +557,9 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
         # give it a pixel class (M4-14 audit), so the hash class keeps the flag.
     box = overlap_box(geo, picture.grey.shape, grey.shape) if geo is not None else None
     return Outcome(
-        cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box, reason, near, overlay
-    )
+        cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box, reason, near, overlay,
+        picture.image.size, picture.sampled_from, picture.frame_time_s, picture.frame,
+    )  # fmt: skip
 
 
 def overlap_box(
@@ -554,6 +712,7 @@ def compare_candidate(
     reuse: dict[str, Outcome | None] | None = None,
     *,
     subject_sha: str,
+    sampler: "FrameSampler | None" = None,
 ) -> MatchCandidate:
     """Compare one fetched image with every subject picture; keep the best class.
 
@@ -587,7 +746,7 @@ def compare_candidate(
     if reuse is not None and body.sha256 in reuse:
         cached = reuse[body.sha256]
     else:
-        cached = _best_outcome(align, path, body.sha256, pictures)
+        cached = _best_outcome(align, path, body.sha256, pictures, sampler)
         if reuse is not None:
             reuse[body.sha256] = cached
     if cached is None:  # not an image, or over the pixel limit
@@ -604,8 +763,10 @@ def compare_candidate(
     outcome = cached
     local = None
     if outcome.cls == "edited":
-        subject = next(p for p in pictures if p.keyframe == outcome.keyframe)
-        local = write_mask(run, align, outcome, body.sha256, subject.image.size, subject_sha)
+        size = outcome.size
+        if size is None:  # an Outcome made without one (tests): the subject picture's
+            size = next(p for p in pictures if p.keyframe == outcome.keyframe).image.size
+        local = write_mask(run, align, outcome, body.sha256, size, subject_sha)
     return MatchCandidate(
         **common,
         cls=outcome.cls,
@@ -619,17 +780,63 @@ def compare_candidate(
         near_threshold=outcome.near_threshold,
         overlay=outcome.overlay,
         overlay_box=outcome.comparison.bbox if outcome.overlay else None,
+        sampled_from=outcome.sampled_from,
+        frame_time_s=outcome.frame_time_s,
+        sampled_frame=outcome.frame,
     )
 
 
-def _best_outcome(align: Any, path: Path, sha: str, pictures: Sequence[Picture]) -> Outcome | None:
-    """The best outcome of one body over every subject picture; None when it does not decode."""
+def _best_outcome(
+    align: Any,
+    path: Path,
+    sha: str,
+    pictures: Sequence[Picture],
+    sampler: "FrameSampler | None" = None,
+) -> Outcome | None:
+    """The best outcome of one body over every subject picture; None when it does not decode.
+
+    For a video (`sampler`), a body that every keyframe gives `different` is compared with the
+    frames sampled around the keyframe nearest to it (ADR-0030 section 4); the best of them that
+    reaches a class above `different` is kept (the earliest time on a tie), else the keyframes'
+    outcome."""
     try:
         image = open_image(path).convert("RGB")
     except (BadInputError, RefusedError):  # not an image, or over the pixel limit
         return None
     grey = align.luminance(np.asarray(image))
-    return best([classify(align, p, sha, image, grey) for p in pictures])
+    found = best([classify(align, p, sha, image, grey) for p in pictures])
+    if sampler is None or found.cls != "different":
+        return found
+    index = sampler.nearest(image, is_flat(image))
+    sampled = [classify(align, p, sha, image, grey) for p in sampler.pictures(index)]
+    copies = [o for o in sampled if o.cls != "different"]
+    if not copies:
+        return found
+    return min(copies, key=_sampled_rank)
+
+
+def _deciding_psnr(outcome: Outcome) -> float:
+    """The PSNR a pixel class was decided on (over the unflagged blocks for `edited` and an
+    overlay), 0 without a comparison."""
+    cmp = outcome.comparison
+    if cmp is None:
+        return math.inf if outcome.cls == "identical" else 0.0
+    return float(cmp.psnr_unflagged_db if outcome.cls == "edited" or outcome.overlay
+                 else cmp.psnr_db)  # fmt: skip
+
+
+def _sampled_rank(outcome: Outcome) -> tuple[int, bool, float, int, int, float]:
+    """The best sampled frame (ADR-0030 section 4): the first class of ADR-0016's table, then a
+    row not near a limit, then the highest deciding PSNR, the smallest hash distances, the
+    earliest time."""
+    return (
+        CLASS_ORDER.index(outcome.cls),
+        outcome.near_threshold,
+        -_deciding_psnr(outcome),
+        outcome.phash_distance if outcome.phash_distance is not None else 64,
+        outcome.dhash_distance,
+        outcome.frame_time_s or 0.0,
+    )
 
 
 def thresholds(align: Any) -> dict[str, float]:
@@ -648,6 +855,7 @@ def thresholds(align: Any) -> dict[str, float]:
         "flat_energy_ratio": 1e-6,
         "max_region": align.MAX_REGION,
         "max_rotation_deg": align.MAX_ROTATION_DEG,
+        "near_edit_area": align.NEAR_EDIT_AREA,
         "near_psnr_db": align.NEAR_PSNR_DB,
         "near_region": align.NEAR_REGION,
         "min_inliers": float(align.MIN_INLIERS),
@@ -661,6 +869,10 @@ def thresholds(align: Any) -> dict[str, float]:
         "ransac_reproj_px": align.RANSAC_REPROJ_PX,
         "reduced_side": float(align.REDUCED_SIDE),
         "refine_max_share": align.REFINE_MAX_SHARE,
+        "refine_rounds": float(align.REFINE_ROUNDS),
+        "sample_max_frames": float(MAX_SAMPLED_FRAMES),
+        "sample_span_s": SAMPLE_STEPS * SAMPLE_STEP_S,
+        "sample_step_s": SAMPLE_STEP_S,
         "support_cell_inliers": float(align.SUPPORT_CELL_INLIERS),
         "support_cells": float(align.SUPPORT_CELLS),
         "support_inner_band": align.SUPPORT_INNER_BAND,
@@ -692,8 +904,9 @@ def tools() -> dict[str, str]:
 
 def out_path(run: RunDir, out: str | None, ref: InputRef) -> Path:
     path = run.output_path(out or DEFAULT_OUT.format(sha8=ref.sha256[:8]))
-    if run.relative(path).casefold().startswith(RESERVED_DIR):
-        raise RefusedError(f"--out may not point into {RESERVED_DIR}: {out}")
+    for reserved in RESERVED_DIRS:
+        if run.relative(path).casefold().startswith(reserved):
+            raise RefusedError(f"--out may not point into {reserved}: {out}")
     return path
 
 
@@ -723,14 +936,17 @@ def run_match(
     _, intake_ref = recorded(
         run, INTAKE_PATH, INTAKE_SCHEMA, "run intake.py first: match.py lists its record"
     )
-    pictures, extra = subject_pictures(run, align, ref)
+    pictures, extra, video = subject_media(run, align, ref)
+    sampler = FrameSampler(run, align, video, ref.sha256, pictures) if video else None
     if fetches is None:
         fetches = every_fetch_output(run)
     missing: list[PageWithoutPicture] = []
     sources, fetch_refs = candidate_sources(run, fetches, missing)
     cache: dict[str, Outcome | None] | None = {} if reuse else None
     candidates = [
-        compare_candidate(run, align, n, source, pictures, cache, subject_sha=ref.sha256)
+        compare_candidate(
+            run, align, n, source, pictures, cache, subject_sha=ref.sha256, sampler=sampler
+        )
         for n, source in enumerate(sources, start=1)
     ]
     missing.sort(key=lambda m: (m.fetch.path, _candidate_number(m.candidate)))
@@ -801,6 +1017,8 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
         mark = " (near a limit)" if c.near_threshold else ""
         if c.overlay:
             mark += " (overlay at the border)"
+        if c.sampled_from is not None and c.frame_time_s is not None:
+            mark += f" (frame at {c.frame_time_s:.3f} s, sampled near keyframe {c.sampled_from})"
         lines.append(f"{c.id} {label}{mark}{index}: {where[:120]}{extra}")
     if len(result.candidates) > 10:
         lines.append(f"... {len(result.candidates) - 10} more in the envelope")
@@ -845,7 +1063,10 @@ def build_parser() -> argparse.ArgumentParser:
             "is compared again with a much larger candidate reduced by area averaging, and "
             "with its tones mapped onto the subject's by one gain and offset (alignment "
             "tone_gain, tone_offset); these fallbacks give only recompressed, resized or crop. "
-            "Writes match/match-<sha8>.json."
+            "For a video, a candidate that matches no keyframe is compared with frames decoded "
+            "with ffmpeg every 0.25 s within 2 s of the keyframe nearest to it (at most 17, into "
+            "match/frames/); a match gives the row keyframe null, sampled_from, frame_time_s and "
+            "sampled_frame. Writes match/match-<sha8>.json."
         ),
         epilog=(
             "Meaning: a class says how two pictures relate pixel by pixel. edited says the two "
@@ -854,7 +1075,9 @@ def build_parser() -> argparse.ArgumentParser:
             "heavily cropped copy, or one turned by another angle, can land there). "
             "near_threshold true: the class was decided within 1.5 dB of its PSNR limit or 0.2 "
             "points of the 0.5 % region minimum, or by the tone-mapped fallback (decided, "
-            "refused or nearly reached), where another OpenCV build can decide the other way; "
+            "refused or nearly reached), or as an edited row (no overlay) whose difference covers "
+            "at most 1.5 % while the rest meets its copy limit, where another OpenCV build can "
+            "decide the other way; "
             "it does not say the class is wrong, and such a row gives no gate tag. "
             "quarter_turns and mirrored say how a copy lies over the subject, "
             "not which one was turned or mirrored. A pixel class (recompressed, resized, crop, "
@@ -870,7 +1093,9 @@ def build_parser() -> argparse.ArgumentParser:
             "the picture. Exit codes: 2 a --fetch file that is "
             "not a recorded irr.fetch/1 output of this run, no recorded fetch output at all, a "
             "missing intake record or keyframes, a changed fetched file; 3 OpenCV not "
-            "installed; 4 an --out path outside the rules or under match/diffs/."
+            "installed, or ffmpeg missing, failing or over its time budget when a video's frames "
+            "are needed; 4 an --out path outside the rules or under match/diffs/ or "
+            "match/frames/, or a decoded frame over the pixel limit."
         ),
     )
     add_run_arguments(parser, out_default=None)
