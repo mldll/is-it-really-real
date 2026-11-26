@@ -141,6 +141,8 @@ def publisher_for(url: object) -> Publisher | None:
 def _compile(by_language: dict[str, Any]) -> re.Pattern[str]:
     """One whole-word alternation over every language's patterns (a trailing * a prefix)."""
     parts: list[str] = []
+    if not by_language or not any(by_language.values()):
+        raise _broken(RATINGS_PATH, "holds an empty pattern list")
     for patterns in by_language.values():
         for raw in patterns:
             prefix = raw.endswith("*")
@@ -161,7 +163,7 @@ def _ratings() -> tuple[tuple[str, ...], dict[str, re.Pattern[str]], re.Pattern[
     classes: dict[str, Any] = data["classes"]
     if set(classes) != {FALSE_CONTEXT, *excluding} or set(classes) != RATING_CLASSES:
         raise _broken(RATINGS_PATH, "names other classes than false_context and `excluding`")
-    if not isinstance(data.get("denials"), dict) or not data["denials"]:
+    if not isinstance(data.get("denials"), dict):
         raise _broken(RATINGS_PATH, "has no `denials` patterns")
     compiled = {name: _compile(by_language) for name, by_language in classes.items()}
     return excluding, compiled, _compile(data["denials"]), sha256_bytes(blob)

@@ -11,7 +11,7 @@
   M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
   ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
-  sections 3, 4, 7, 8.0, 8.1, 9 (I14e)
+  sections 3, 4, 7, 8.0, 8.1, 9 (I14b, I14e, I25)
 - Merge: a maintainer-role session may merge the implementing PRs when the merged EVIDENCE-RULES wording equals the
   approved wording below (maintainer, M6-11, option b; `docs/dev/WORKFLOW.md`, "Merge policy"); contributor sessions
   and any other change of EVIDENCE-RULES leave the PR open for the maintainer
@@ -111,9 +111,9 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
   M6-17 for R2 and R7, and the timeline fixes of M6-14 for R4 and R5); M6-12 checks it.
 - New stated costs: a real edit confined to a small region at the border is read as an overlay (it still withholds
   nothing it withheld before as an `edited` row only through `LOCAL_EDIT`); a review page with one review lends its
-  rating to every picture it shows; a fact-checker's AI or edit rating decides at medium confidence alone, as its
-  false-context rating already did; a device that signs long after capture would stretch a time claim's match
-  (camera captures sign at once).
+  rating to every picture it shows (narrowed by section 11 (3) to a review of the page itself); a fact-checker's AI
+  or edit rating decides at medium confidence alone, as its false-context rating already did; a device that signs
+  long after capture would stretch a time claim's match (camera captures sign at once).
 - Unchanged: G15 (an original with a colour shift stays `different`; matching after a tone fit stays off, M4-14);
   revisit with M7-01's benchmark if edits without a fact-check matter (B-240). G13: `/result/earliest` keeps the
   decision of 2026-11-13 (a flagged row may be the earliest copy).

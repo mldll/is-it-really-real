@@ -115,6 +115,7 @@ Video frames and alignment (M6-19); signature time and clamps (M6-20).
 10. **Follow-up round** (maintainer, 2026-11-26, after PR #154; ADR-0030 section 11). Decision 8's
    restating edits are accepted as merged. Follow-up 1: option (a), an overlay row withholds
    `ORIGIN_TRACED` exactly where an `edited` row does (`gates/firstseen._edited_or_overlay`).
+   First round (superseded for Follow-ups 2 and 3 by the second round below):
    Follow-up 2: denial phrases in `ambiguous` (ratings table version 3). The phrases are
    "wrongly", "falsely" and "incorrectly", each followed by "labelled", "labeled", "described",
    "claimed" or "called"; then "unfounded" and "nope". The question offered bare "wrongly"; the
@@ -129,7 +130,8 @@ Video frames and alignment (M6-19); signature time and clamps (M6-20).
    follow-up: each phrase is also listed with a hyphen ("wrongly-labelled"; normalisation keeps
    dashes, auditor), `scripts/dev/factcheck_tables.why_no_factcheck` applies the same-page
    condition (reviewer, blocking), and the cost on false-context ratings that use a listed
-   phrase is stated in ADR-0030 and pinned by a test (reviewer, blocking).
+   phrase was stated in ADR-0030 and pinned by a test (reviewer, blocking); the second round
+   removed both the phrases and that cost.
    Second round (maintainer, 2026-11-26, from the decision brief with the measured before and
    after): items 2 and 3 changed to option (a). The phrases left `ambiguous`; the table's new
    `denials` list ("wrongly", "falsely", "incorrectly", "mistakenly", "erroneously",
@@ -180,12 +182,12 @@ maintainer's approval of it; then this task is done.
    - (a) Overlay rows withhold `ORIGIN_TRACED` as `edited` rows do. This is stricter, and changes
      the `ORIGIN_TRACED` row's text. Recommended: it never eases a verdict.
    - (b) Accept it as a stated cost.
-2. **Decided: denial phrases, ADR-0030 section 11 (2).** **Denials without a listed negation word** (auditor Q1,
+2. **Decided: a denial list for AI and edit ratings (second round; see Follow-up 10), ADR-0030 section 11 (2).** **Denials without a listed negation word** (auditor Q1,
    `test_a_lexical_denial_gives_no_factcheck_tag`). "Wrongly labelled as AI-generated", "Falsely
    claimed to be altered", "... are unfounded", "AI-generated? Nope." still give `FACTCHECK_AI` or
    `FACTCHECK_EDIT`. Adding "incorrect" or "untrue" to `ambiguous` would also withhold
    false-context ratings such as "Incorrect".
-3. **Decided: require the same page, ADR-0030 section 11 (3).** **A review of another page** (auditor Q3, reviewer non-blocking 1;
+3. **Decided: require the same page, compared by `page_key` (second round; see Follow-up 11), ADR-0030 section 11 (3).** **A review of another page** (auditor Q3, reviewer non-blocking 1;
    `test_a_body_picture_takes_no_rating_of_a_review_about_another_page`). A page's only
    ClaimReview whose `url` is another article of the same fact-checker lends its rating to every
    body picture under R-2. The rule checks the publisher, not the page. An option is to require

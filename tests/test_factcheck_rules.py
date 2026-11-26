@@ -497,3 +497,32 @@ def test_the_table_hashes_name_the_files() -> None:
 
     assert factcheck_rules.factcheckers_sha256() == sha256_bytes(FACTCHECKERS_PATH.read_bytes())
     assert factcheck_rules.ratings_sha256() == sha256_bytes(RATINGS_PATH.read_bytes())
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda d: d.update(denials={"en": []}), "empty pattern list"),
+        (lambda d: d.pop("denials"), "no `denials`"),
+        (lambda d: d["classes"]["altered"].update({k: [] for k in d["classes"]["altered"]}),
+         "empty pattern list"),
+    ],
+    ids=["empty-denials", "no-denials", "empty-class"],
+)  # fmt: skip
+def test_a_table_with_an_empty_list_is_a_broken_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: Any, message: str
+) -> None:
+    """ADR-0030 section 11 (2): an empty `denials` or class list would compile to an empty
+    alternation that matches almost anywhere; the table is refused instead."""
+    data = json.loads(RATINGS_PATH.read_text(encoding="utf-8"))
+    edit(data)
+    path = tmp_path / "factcheck-ratings.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(factcheck_rules, "RATINGS_PATH", path)
+    factcheck_rules._ratings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match=message):
+            classify_rating("Made With AI")
+    finally:
+        monkeypatch.undo()
+        factcheck_rules._ratings.cache_clear()
