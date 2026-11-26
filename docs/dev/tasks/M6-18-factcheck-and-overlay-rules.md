@@ -1,6 +1,6 @@
 # M6-18: Fact-check and overlay rules (ADR-0030 sections 1-3)
 
-- Status: ready
+- Status: in-progress
 - Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
@@ -53,6 +53,55 @@ picture qualifies for `FACTCHECK_MATCH` when the page has one review or one rati
 Video frames and alignment (M6-19); signature time and clamps (M6-20).
 
 ## Decisions
+
+1. **"Touches the border"** is read on the compared overlap's block grid: a flagged block in the
+   grid's outer row or column, or next to (4 neighbours) a block outside the overlap (the edge of
+   a warped crop; `align.touches_border`). For a whole-frame copy this is the picture's border;
+   for a crop it is the crop's edge. The 5 % is the share of the overlap's valid blocks (the same
+   `area` as the 0.5 % region minimum). The overlay test runs only on a row `pixel_class` gives
+   `edited` (so one connected region, 0.5-50 %, PSNR of the unflagged blocks at least 28 dB) and
+   that `near_threshold` does not flag.
+2. **An overlay row has no mask** (`local_difference` null): only `edited` rows write masks;
+   `overlay_box` (the region's box in subject pixels) shows where the mark is, and its
+   `alignment.psnr_db` is the PSNR over the unflagged blocks (as for `edited`, the comparison the
+   class rests on). `match.py` records `overlay_max_area` among its thresholds and marks the row
+   "(overlay at the border)" in its summary. `MatchCandidate` refuses a box without the flag and
+   the flag without a box (a predicate error for a hand-written record); `firstseen.py` copies
+   `overlay` onto the timeline row (null in older records), and `LOCAL_EDIT` refuses an overlay
+   row also when its class says `edited`.
+3. **Rating precedence.** `classify_rating` gives one class per rating, the first excluding class
+   that matches. With the M5 order (`altered`, `ai_generated`, ..., `ambiguous` last) "This is
+   not AI-generated" was `ai_generated` and "AI-Doctored" `altered`: harmless while only
+   `FACTCHECK_MATCH` read the classes, but it would give `FACTCHECK_AI` on a denial and file
+   "AI-Doctored" against the approved table. The order of `excluding` in
+   `data/factcheck-ratings.json` is now `satire`, `mixed`, `true`, `ambiguous`, `ai_generated`,
+   `altered`: the classes that give no tag first (their relative order kept, so "Half true" stays
+   `mixed`), then `ai_generated` before `altered`. `FACTCHECK_MATCH` is unchanged (it needs class
+   `false_context`, which no excluding word allows); a rating with an AI and an edit word
+   ("Altered and AI-generated") is `ai_generated`. Cost: a rating such as "Fake: AI-generated"
+   is `ambiguous` ("fake" is an ambiguous word) and gives no tag. Table version 2.
+4. **The approved labels.** "Made With AI", "AI Plane Fire" and "AI-Doctored" are new
+   `ai_generated` patterns; "Altered Image" (`altered`) and "Old Photo" (`false_context`) were
+   already matched by `altered` and `old photo`, so no pattern was added for them (tests pin all
+   five).
+5. **R-2's "any other picture the page shows"** is any row carrying the page's reviews (every
+   such row's picture came from the page with basis `listed` or `engine`), except a `named_by`
+   row (a picture only the markup names, which the page does not show, ADR-0028 Q13). "All its
+   reviews fall in one rating class" compares `classify_rating` of every review, so an
+   unclassified rating (None) beside a classified one is two classes.
+6. **The notes.** `FACTCHECK_AI` and `FACTCHECK_EDIT` notes are shown when the tag decides
+   `AI_GENERATED` or `MANIPULATED` (deciding or secondary), in the form of the Interface; the
+   `FACTCHECK_MATCH` note keeps "on a page whose own picture is this one". The report gains the
+   note kinds `factcheck_ai` and `factcheck_edit` (untrusted, like `factcheck_match`), the tag
+   sentences and the missing-hint wording.
+7. **Stale hashes.** No committed fixture, recording, case or walkthrough stores
+   `tools.factcheck_ratings_sha256` (tests write it from the installed table at run time), so
+   nothing needed regenerating for the new table; the walkthrough's output blocks, the three
+   golden reports and the e2e-0003 checkpoint were refreshed for the new missing-note wording.
+8. **EVIDENCE-RULES beyond the approved blocks**, restating the approved rules where the document
+   lists tags (no rule of its own): the "Rows near a limit" list names the two new tags (they
+   hold every condition of `FACTCHECK_MATCH`), a sentence under the conflict table, I11 and I15
+   name the new tags (I15 would otherwise be false), and the new invariant I25 (a deliverable).
 
 ## Outcome
 

@@ -103,6 +103,9 @@ class GateTag(StrEnum):
     WATERMARK_AI = "WATERMARK_AI"  # an open generator watermark (ADR-0021 section 6, M4-04)
     CONTEXT_CONTRA = "CONTEXT_CONTRA"
     FACTCHECK_MATCH = "FACTCHECK_MATCH"
+    # A listed fact-checker's review rates its own picture AI-made or altered (ADR-0030 s3).
+    FACTCHECK_AI = "FACTCHECK_AI"
+    FACTCHECK_EDIT = "FACTCHECK_EDIT"
 
 
 ClaimId = Annotated[str, Field(pattern=r"^C[1-9][0-9]*$")]

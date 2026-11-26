@@ -543,20 +543,22 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `C2PA_AI` | `irr.intake/1` | a `Trusted` store whose `parentOf` provenance chain is complete (every manifest on it without failure codes, ending in a manifest without a `parentOf` ingredient) and whose root has a `c2pa.created` action with an AI-generated source type | M2 |
 | `C2PA_AI_EDIT` | `irr.intake/1` | a `Trusted` store with a whole summary whose `parentOf` chain is complete or open and has a manifest recording a generative edit, with no failures on the manifests from the active one down to it (ADR-0017 section 4) | M3 |
 | `META_AI` | `irr.intake/1` | the file's own metadata declares AI generation by a rule of `data/ai-metadata.json`, or a `c2pa.created` action with an AI-generated source type in a store that is not `Trusted`, in a manifest of a `Trusted` store that has its own failure codes, or anywhere in a `Trusted` store whose summary is cut or partly refused; generative edits never count | M2, M3 |
-| `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class); never from a row near a limit ("Rows near a limit" below, M4-14) | M3 |
-| `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at` and no `page_image_index` and no `named_by` (a picture `fetch.py` took from a page's own list, often a stamped social card, never gives it; ADR-0023 section 3.7, B-139; nor does a picture only a review page's ClaimReview markup names, often the fact-checker's stamped copy, decided by the maintainer on 2026-11-20, B-224), no candidate of a `NEAR_DUP` class has an `archived_at` at the same time or earlier (copies archived in the same second have no known order; ADR-0023 section 3.4, B-138 c), and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
+| `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class); never from a row near a limit ("Rows near a limit" below, M4-14). A `near_duplicate` row with `overlay: true` (a difference confined to one region at the border, at most 5 % of the overlap: a logo, a caption bar, a watermark; ADR-0030 section 1) counts like any `NEAR_DUP` class. | M3 |
+| `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at` and no `page_image_index` and no `named_by` (a picture `fetch.py` took from a page's own list, often a stamped social card, never gives it; ADR-0023 section 3.7, B-139; nor does a picture only a review page's ClaimReview markup names, often the fact-checker's stamped copy, decided by the maintainer on 2026-11-20, B-224), and the candidate is not a row with `overlay: true` (a border overlay is a publisher's mark, not an edit of the scene; ADR-0030 section 1), no candidate of a `NEAR_DUP` class has an `archived_at` at the same time or earlier (copies archived in the same second have no known order; ADR-0023 section 3.4, B-138 c), and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag; a candidate matching one keyframe of a video counts (that footage existed earlier, ADR-0023 section 3.9), and so does a `mirrored` one (section 3.10); it counts from any timeline, also one that does not cover the run (a subset can hide an earlier copy, never invent one); a cited timeline that shows such a copy withholds `AUTHENTIC` even when no item cites it against the claim (8.3 step 5, B-100); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with `page_origin_basis` `engine` or `listed` (never from a page-less copy, one whose page may not stand for the picture, or one that only shares the page's registrable domain, `same_domain`, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with `engine` or `listed`; ADR-0023 sections 2.1 and 2.3, B-096, B-112; ADR-0025 section 6, B-163); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`: a still's credit names who published the still, not the video, B-127); no `edited` candidate has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2); kept for a video subject (B-127); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); also, at `/result/earliest`, a record whose earliest copy is left undecided by a tie between differing copies one of which carries an AI statement (ADR-0025 amendment A3, B-192), or a record with a whole-subject candidate that carries an AI statement and whose archive lookup failed (`archive_status: unavailable`; amendment A5, B-195), with or without a flagged row; also, at `/result/candidates/<i>`, an `edited` candidate (not a page picture) without `LOCAL_EDIT` whose order is unknown: its own archive lookup failed, or no copy is dated before it while a copy was archived in the same second or a copy's lookup failed (ADR-0028 Q6, B-196: an archive outage never turns `CONFLICT` into `AUTHENTIC`; an edited row archived after a dated copy, or whose lookup found no capture, holds nothing); it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4, M5 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` (pointer `/result/rules/<k>`) | the sun record (`check: sun`) validates; the target is the record's time claim (`claims.time`) or place claim (`claims.place`) and the claim's current value equals the record's `claim_values` entry for that role (another target, or another value, gives none; the other claim's value is the record's); and, recomputed with `irr_common/sun.py` from `claim_values` (the stored `elevation`, `extreme_deg` and `mismatch` are never read), the rule at `<k>` rules its observation out: `direct-sunlight` when the highest geometric elevation over every minute of the interval and every point of the circle is at or below -2 degrees, `night-sky` when the lowest is at or above +10 degrees (ADR-0026 sections 2 and 4); an interval longer than 7 days gives none; a record that does not validate at such a pointer is a predicate error. Weather never gives it (section 4) | M5 |
-| `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6), all of them (`page_claim_reviews_complete`: false when the page holds more than 5 reviews, a malformed JSON-LD block or a review that could not be read) and no rating cut at 300 characters (an excluding word could be lost); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`); R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). A picture that only the page's ClaimReview markup names (a review page that does not show it, B-198: `fetch.py` fetches it as a page picture with basis `listed`, `named_by: claim_review` and `claim_review_index` the naming review; ADR-0028 Q13, ADR-0026 section 6 as amended) meets every condition above, and R is that review only: a picture one review names never takes another review's rating on the same page. It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
+| `FACTCHECK_MATCH` | `irr.match/1` (pointer `/result/candidates/<i>`) | the row gives `NEAR_DUP` (a `NEAR_DUP` class, not near a limit) and carries its page's reviews (`page_claim_reviews`, which `match.py` writes only for a picture from a fetched page with basis `listed` or `engine`, never `same_domain`, ADR-0025 section 6), all of them (`page_claim_reviews_complete`: false when the page holds more than 5 reviews, a malformed JSON-LD block or a review that could not be read) and no rating cut at 300 characters (an excluding word could be lost); the record's `tools.factcheckers_sha256` and `tools.factcheck_ratings_sha256` are the installed tables' hashes; no review of the page falls in an excluding rating class (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous` of `data/factcheck-ratings.json`: a page that also rates the picture otherwise is no clear verdict); and one review R of the page qualifies: the row's requested or final image URL, compared after `tie_url`, is a picture R names (`image`, `itemReviewed.appearance`) or, when R names none, a lead picture of the page (`og:image`, `twitter:image`) or any other picture the page shows (a page picture with basis `listed` or `engine`), the latter only when the page carries exactly one review or all its reviews fall in one rating class (ADR-0030 section 2); R's rating (`alternateName`, else `name`) is in the class `false_context`; the page's final URL is a listed fact-checker's (`data/factcheckers.json`, `publisher_for`) and R's own `url` is on the same table entry (a review without `url`, an archived copy of a review page, an unlisted site give none) (ADR-0026 section 6). A picture that only the page's ClaimReview markup names (a review page that does not show it, B-198: `fetch.py` fetches it as a page picture with basis `listed`, `named_by: claim_review` and `claim_review_index` the naming review; ADR-0028 Q13, ADR-0026 section 6 as amended) meets every condition above, and R is that review only: a picture one review names never takes another review's rating on the same page. It counts only against a time, place or event claim (8.2); `irr.factcheck/1` is discovery only and gives no tag | M5 |
+| `FACTCHECK_AI` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2), except that R's rating is in the class `ai_generated` and the excluding classes are `false_context`, `altered`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:ai_generated` only | M6 |
+| `FACTCHECK_EDIT` | `irr.match/1` (pointer `/result/candidates/<i>`) | every condition of `FACTCHECK_MATCH` (as amended by ADR-0030 section 2), except that R's rating is in the class `altered` and the excluding classes are `false_context`, `ai_generated`, `satire`, `mixed`, `true` and `ambiguous`; it supports `H:manipulated` only | M6 |
 
 **Rows near a limit** (ADR-0023 section 4.3 as amended on 2026-11-12, B-106). An `irr.match/1`
 or `irr.firstseen/1` candidate, or a firstseen earliest copy, with `near_threshold: true` gives
-none of `NEAR_DUP`, `EARLIER_COPY`, `LOCAL_EDIT`, `ORIGIN_TRACED`, `ORIGIN_AI` and
-`FACTCHECK_MATCH`: its class was
+none of `NEAR_DUP`, `EARLIER_COPY`, `LOCAL_EDIT`, `ORIGIN_TRACED`, `ORIGIN_AI`,
+`FACTCHECK_MATCH`, `FACTCHECK_AI` and `FACTCHECK_EDIT`: its class was
 decided within 1.5 dB of a PSNR limit or 0.2 points of the region minimum, or by the
 tone-mapped fallback, where another OpenCV build can decide it otherwise (M4-06). It still
 withholds every tag the conditions above let other candidates withhold (an earlier
@@ -622,12 +624,16 @@ present but not an array.
 Test-only schemas (`irr.test/1`) may register arbitrary tags for unit tests of the board.
 
 **What a contradiction rests on** (M5-04). `check` builds, from the cited file, a note for each
-`CONTEXT_CONTRA` and `FACTCHECK_MATCH` an item carries (`register_gate_note`), and the verdict
-shows the note of each such tag that decides a claim status: `CONTEXT_CONTRA (E<n>): the sun
+`CONTEXT_CONTRA`, `FACTCHECK_MATCH`, `FACTCHECK_AI` and `FACTCHECK_EDIT` an item carries
+(`register_gate_note`), and the verdict shows the note of each such tag that decides a claim
+status (`FACTCHECK_AI` and `FACTCHECK_EDIT`: that decides `AI_GENERATED` or `MANIPULATED`):
+`CONTEXT_CONTRA (E<n>): the sun
 was between <min> and <max> degrees over the claimed time and place; the crop <path, at most 120
 characters> shows <observation>`; `FACTCHECK_MATCH (E<n>): <publisher> rates "<claim reviewed,
 at most 200 characters>" as "<rating, at most 120 characters>" on a page whose own picture is
-this one (<page URL>)`. External and agent-chosen text in a note is cleaned of invisible
+this one (<page URL>)`; `FACTCHECK_AI (E<n>): <publisher> rates "<claim reviewed>" as
+"<rating>" on a page that shows this picture (<URL>)`, the same for `FACTCHECK_EDIT` (ADR-0030
+section 3). External and agent-chosen text in a note is cleaned of invisible
 characters, put on one line and cut; when several reviews qualify, the first in page order is
 shown. A note is display: it gives, removes and weighs nothing.
 
@@ -682,8 +688,11 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
 
    | Capture side | Against |
    |---|---|
-   | `C2PA_CAPTURE` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `LOCAL_EDIT` |
-   | `ORIGIN_TRACED` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI` |
+   | `C2PA_CAPTURE` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI`, `LOCAL_EDIT`, `FACTCHECK_EDIT` |
+   | `ORIGIN_TRACED` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI` |
+
+   `FACTCHECK_AI` forms the pairs `ORIGIN_AI` forms, and `FACTCHECK_EDIT` the pair `LOCAL_EDIT`
+   forms (ADR-0030 section 3).
 
    Unsigned AI metadata or an unsigned watermark does not override a signed capture, an attributed earliest copy does
    not override an AI tag, and an archived edited variant does not silently make a signed
@@ -742,7 +751,7 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    is a new run.
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
-   - `C2PA_AI`, or
+   - `C2PA_AI` or `FACTCHECK_AI`, or
    - `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with the supporting gate items for
      `H:ai_generated` coming from at least two distinct canonical origins, at least one of them
      outside (`domain:`, `account:` or `service:`), as `SUPPORTED` needs two origins (8.2;
@@ -762,7 +771,8 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
      them is as strong as those two sources; a phrase on a page can be negated or quoted, a
      watermark copied, and rules cannot read context.
 3. **`MANIPULATED`:** `score(H:manipulated) >= T` and a supporting gate item for
-   `H:manipulated` carries `LOCAL_EDIT` or `C2PA_AI_EDIT` (ADR-0017 section 4).
+   `H:manipulated` carries `LOCAL_EDIT`, `C2PA_AI_EDIT` or `FACTCHECK_EDIT` (ADR-0017 section 4;
+   ADR-0030 section 3).
 4. **`AUTHENTIC_CAPTURE`:** `score(H:authentic) >= T`, a supporting gate item for `H:authentic`
    carries `C2PA_CAPTURE` or `ORIGIN_TRACED`, and `score(H:manipulated) < T` and
    `score(H:ai_generated) < T`, each counting its **supporting evidence alone** (its supporting
@@ -981,8 +991,8 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength 1, or
   by items for another target or direction, never satisfy a gate (section 8.0); they count only
   for the conflict check, which reads every item for both pairs (`C2PA_CAPTURE` and
-  `ORIGIN_TRACED` against the AI tags `C2PA_AI`, `ORIGIN_AI`, `META_AI` and `WATERMARK_AI`,
-  `C2PA_CAPTURE` against `LOCAL_EDIT`; 8.0, exception).
+  `ORIGIN_TRACED` against the AI tags `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI` and
+  `FACTCHECK_AI`, `C2PA_CAPTURE` against `LOCAL_EDIT` and `FACTCHECK_EDIT`; 8.0, exception).
 - **I12** A board with a predicate error on any item yields `UNVERIFIED` (8.3 step 0).
 - **I13** A `read` item that is accepted (and passes `check`) cites a fetched `.txt` or a
   recorded output of this run whose schema is neither the board's own nor `irr.revsearch/1`,
@@ -1024,9 +1034,9 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I14d** (M5-05) `AUTHENTIC_CAPTURE` (and so `AUTHENTIC`) is never derived while the
   supporting evidence alone of `H:manipulated` or of `H:ai_generated` has a likelihood ratio of
   10 or more, whatever contradicts it (8.1 step 4, ADR-0025 amendment A4).
-- **I15** Without `C2PA_AI` on a supporting gate item, `AI_GENERATED` needs `ORIGIN_AI`,
-  `META_AI` or `WATERMARK_AI` on a supporting gate item and supporting gate items from at least
-  two distinct canonical origins, at least one outside; `agent` and the origin of an item
+- **I15** Without `C2PA_AI` or `FACTCHECK_AI` on a supporting gate item, `AI_GENERATED` needs
+  `ORIGIN_AI`, `META_AI` or `WATERMARK_AI` on a supporting gate item and supporting gate items from
+  at least two distinct canonical origins, at least one outside; `agent` and the origin of an item
   carrying `NEAR_LIMIT_HOLD` count as none (8.1 step 2, ADR-0029).
 - **I16** An item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or citing
   a detector-only schema, is never anything but `detector` (sections 4 and 5).
@@ -1067,3 +1077,12 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I24** (M6-06, ADR-0028 Q13) `FACTCHECK_MATCH` on a row of a picture only a page's ClaimReview
   names holds only when every condition of section 7 holds and the naming review's own rating is
   `false_context`.
+- **I25** (M6-18, ADR-0030 sections 1-3) A row with `overlay: true` never gives `LOCAL_EDIT`, and
+  a row near a limit is never re-classed as an overlay; a picture of a review page other than
+  its lead pictures, that the review does not name, takes the review's rating only when the
+  page carries one review or all its reviews fall in one rating class; `FACTCHECK_MATCH`,
+  `FACTCHECK_AI` and `FACTCHECK_EDIT` never meet on one row (each one's excluding classes are
+  every other class), and a page that also carries a review of another class gives none of
+  them; `FACTCHECK_AI` decides `AI_GENERATED` and `FACTCHECK_EDIT` decides `MANIPULATED` alone
+  (at medium confidence from one origin), and each gives `CONFLICT` against `C2PA_CAPTURE`
+  (and `FACTCHECK_AI` against `ORIGIN_TRACED`) on any items.

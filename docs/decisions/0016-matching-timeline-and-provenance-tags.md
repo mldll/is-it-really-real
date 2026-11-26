@@ -18,6 +18,12 @@
 - Amended by: [ADR-0029](0029-open-notes-and-two-origin-ai.md), 2026-11-23 (section 3: an
   unsigned AI signal needs supporting gate items from two distinct origins, one outside, instead
   of an outside origin that no AI-tag carrier has)
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) sections 1-3, 2026-11-25 (implemented
+  in M6-18): section 1, a pair that would be `edited` whose one differing region touches the
+  border of the overlap and covers at most 5 % of it is `near_duplicate` with `overlay: true`
+  (counts for `NEAR_DUP` and `EARLIER_COPY`, never `LOCAL_EDIT`; a row near a limit is never
+  re-classed); section 4, `FACTCHECK_AI` forms the pairs `ORIGIN_AI` forms and `FACTCHECK_EDIT`
+  the pair `LOCAL_EDIT` forms
 
 ## Context
 

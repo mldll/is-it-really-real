@@ -125,14 +125,19 @@ CONFLICT_TAGS = frozenset(
         C.ORIGIN_AI,
         C.META_AI,
         C.WATERMARK_AI,
+        C.FACTCHECK_AI,  # M6-18 (ADR-0030 section 3): as ORIGIN_AI
         C.LOCAL_EDIT,
+        C.FACTCHECK_EDIT,  # M6-18 (ADR-0030 section 3): as LOCAL_EDIT
         C.NEAR_LIMIT_HOLD,  # M4-14: on the AI and edit side of every pair
         # M6-06 (ADR-0028 Q3 (b) 3, EVIDENCE-RULES 8.1 step 5): a C2PA_AI_EDIT on an item of any
         # kind, target, direction or strength withholds AUTHENTIC
         C.C2PA_AI_EDIT,
     }
 )
-AI_TAGS = frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI})
+AI_TAGS = frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI, C.FACTCHECK_AI})
+# 8.1 step 2: the AI tags that decide alone (FACTCHECK_AI: ADR-0030 section 3).
+STRONG_AI_TAGS = frozenset({C.C2PA_AI, C.FACTCHECK_AI})
+EDIT_TAGS = frozenset({C.LOCAL_EDIT, C.FACTCHECK_EDIT})
 # 8.1 step 2: the AI tags that decide only with an outside corroboration (ADR-0021 section 6).
 CORROBORATED_TAGS = frozenset({C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI})
 OUTSIDE = ("domain:", "account:", "service:")
@@ -140,17 +145,18 @@ OUTSIDE = ("domain:", "account:", "service:")
 
 def shows_conflict(shown: frozenset[GateTag]) -> bool:
     """8.1 step 1 written out (ADR-0016 section 4): C2PA_CAPTURE or ORIGIN_TRACED with an AI
-    tag or NEAR_LIMIT_HOLD, or C2PA_CAPTURE with LOCAL_EDIT (M4-14: the hold sits on the AI and
-    edit side of every pair)."""
+    tag or NEAR_LIMIT_HOLD, or C2PA_CAPTURE with LOCAL_EDIT or FACTCHECK_EDIT (M4-14: the hold
+    sits on the AI and edit side of every pair; ADR-0030 section 3)."""
     against = AI_TAGS | {C.NEAR_LIMIT_HOLD}
     capture = bool(shown & {C.C2PA_CAPTURE, C.ORIGIN_TRACED}) and bool(shown & against)
-    return capture or {C.C2PA_CAPTURE, C.LOCAL_EDIT} <= shown
+    return capture or (C.C2PA_CAPTURE in shown and bool(shown & EDIT_TAGS))
 
 
 # Section 8: the tags a supporting gate item for each hypothesis can satisfy a gate with.
 SUPPORT_GATES: Mapping[str, frozenset[GateTag]] = {
-    "H:ai_generated": frozenset({C.C2PA_AI, C.ORIGIN_AI, C.META_AI, C.WATERMARK_AI}),
-    "H:manipulated": frozenset({C.LOCAL_EDIT, C.C2PA_AI_EDIT}),  # C2PA_AI_EDIT: ADR-0017
+    "H:ai_generated": AI_TAGS,
+    # C2PA_AI_EDIT: ADR-0017; FACTCHECK_EDIT: ADR-0030 section 3
+    "H:manipulated": frozenset({C.LOCAL_EDIT, C.C2PA_AI_EDIT, C.FACTCHECK_EDIT}),
     "H:authentic": frozenset({C.C2PA_CAPTURE, C.ORIGIN_TRACED}),
 }
 
@@ -1572,7 +1578,8 @@ def test_I11_tags_off_gate_items_satisfy_no_gate(scenario: Scenario) -> None:
 @given(scenarios())
 def test_I15_corroborated_tags_need_two_origins(scenario: Scenario) -> None:
     """I15 (ADR-0029, replacing ADR-0016 section 3, ADR-0015 section 6, ADR-0021 section 6):
-    AI_GENERATED rests on C2PA_AI on a supporting gate item for H:ai_generated, or on
+    AI_GENERATED rests on C2PA_AI or FACTCHECK_AI (ADR-0030 section 3) on a supporting gate
+    item for H:ai_generated, or on
     ORIGIN_AI, META_AI or WATERMARK_AI on one, with supporting gate items from at least two
     distinct canonical origins, at least one outside (domain:, account:, service:); an item of
     origin `agent`, and every item of an origin some item carrying NEAR_LIMIT_HOLD has, counts
@@ -1591,7 +1598,7 @@ def test_I15_corroborated_tags_need_two_origins(scenario: Scenario) -> None:
         and e.kind in GATE_KINDS
         and e.strength > 1.0
     ]
-    if any(C.C2PA_AI in tags[e.id] for e in gate):
+    if any(tags[e.id] & STRONG_AI_TAGS for e in gate):
         return
     held = {canon[e.origin] for e in board.evidence if C.NEAR_LIMIT_HOLD in tags[e.id]}
     counted = [e for e in gate if canon[e.origin] not in held and canon[e.origin] != "agent"]

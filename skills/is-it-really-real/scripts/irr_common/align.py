@@ -85,6 +85,10 @@ ECC_EPS = 1e-6
 # mark to decide a class or a gate.
 NEAR_PSNR_DB = 1.5
 NEAR_REGION = 0.002  # 0.2 percentage points of the overlap
+# A border overlay (ADR-0030 section 1, M6-18): an `edited` pair whose one region touches the
+# border of the compared overlap and covers at most 5 % of it is a publisher's mark (a logo, a
+# caption bar, a watermark), classed `near_duplicate` with `overlay: true` by `match.py`.
+OVERLAY_MAX_AREA = 0.05
 # The tone-mapped fallback depends on the build as a whole (M4-06, ADR-0023 section 4.3 as amended
 # on 2026-11-12): the same pair had ORB support over 6 grid cells on Windows and 3 on Linux, and
 # 0 flagged regions on Windows and 2 on Linux. Every row it decided or refused is marked.
@@ -518,6 +522,32 @@ def pixel_class(geo: Geometry, cmp: Comparison) -> PixelClass | None:
     if cmp.local_difference and cmp.psnr_unflagged_db >= PSNR_CROP_DB:
         return "edited"
     return None
+
+
+def touches_border(cmp: Comparison) -> bool:
+    """True when a flagged block lies at the border of the compared overlap: in the outer row
+    or column of the block grid, or next to (4 neighbours) a block outside the overlap (the
+    edge of a warped candidate). It says where the difference lies, not what it is."""
+    flagged, valid = cmp.flagged, cmp.valid
+    if not flagged.any():
+        return False
+    inside = np.pad(valid, 1, constant_values=False)
+    edge = ~(inside[:-2, 1:-1] & inside[2:, 1:-1] & inside[1:-1, :-2] & inside[1:-1, 2:])
+    return bool((flagged & edge).any())
+
+
+def is_overlay(geo: Geometry, cmp: Comparison) -> bool:
+    """True when `cmp` gives `edited` (one region of 0.5-50 %, `PSNR_CROP_DB` over the unflagged
+    blocks) and that region touches the overlap's border (`touches_border`) and covers at most
+    `OVERLAY_MAX_AREA` of it (ADR-0030 section 1): a difference confined to one region at the
+    border, as a logo, a caption bar or a watermark a publisher adds. `match.py` classes such a
+    pair `near_duplicate` with `overlay: true` unless it is near a limit (`near_threshold`, the
+    flags existing before ADR-0030; such a row stays `edited`). It says the pictures agree
+    outside one border region, not that the region is a logo: a real edit confined there reads
+    the same (the stated cost of ADR-0030)."""
+    return (
+        pixel_class(geo, cmp) == "edited" and cmp.area <= OVERLAY_MAX_AREA and touches_border(cmp)
+    )
 
 
 def _homogeneous(matrix: NDArray[np.float64]) -> NDArray[np.float64]:

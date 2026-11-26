@@ -221,7 +221,7 @@ def test_a_manipulation_score_without_an_edit_tag_is_named() -> None:
     report = verdict(ev(1, "H:manipulated", strength=20.0, origin="subject", family="metadata"))
     [note] = [n for n in opened(report) if n.startswith("open: H:manipulated")]
     assert "MANIPULATED needs a supporting gate item" in note
-    assert "LOCAL_EDIT or C2PA_AI_EDIT" in note
+    assert "LOCAL_EDIT, C2PA_AI_EDIT or FACTCHECK_EDIT" in note  # ADR-0030 section 3
 
 
 def test_a_capture_blocked_by_another_hypothesis_names_that_hypothesis() -> None:

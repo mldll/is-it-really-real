@@ -37,7 +37,9 @@ TABLE: dict[str, Any] = json.loads(FACTCHECKERS_PATH.read_text(encoding="utf-8")
 RATINGS: dict[str, Any] = json.loads(RATINGS_PATH.read_text(encoding="utf-8"))
 ANSWER: dict[str, Any] = json.loads(IFCN_ANSWER.read_text(encoding="utf-8"))
 PUBLISHERS: dict[str, dict[str, Any]] = {entry["name"]: entry for entry in TABLE["publishers"]}
-EXCLUDING = ("altered", "ai_generated", "satire", "mixed", "true", "ambiguous")
+# The table's order (ADR-0030 section 3, M6-18): the classes that give no tag first, then
+# `ai_generated` (FACTCHECK_AI), then `altered` (FACTCHECK_EDIT).
+EXCLUDING = ("satire", "mixed", "true", "ambiguous", "ai_generated", "altered")
 
 # --- AC7: the publisher table ----------------------------------------------------------------
 

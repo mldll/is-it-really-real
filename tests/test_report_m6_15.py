@@ -82,7 +82,7 @@ def test_r6_shape_a_hypothesis_at_ratio_300_without_an_edit_tag_points_to_an_edi
         "Not decided: the evidence points to an edit (likelihood ratio 300), but it does not "
         "meet the rules for a verdict (UNVERIFIED). Missing: a supporting gate item"
     )
-    assert "LOCAL_EDIT or C2PA_AI_EDIT" in sentence
+    assert "LOCAL_EDIT, C2PA_AI_EDIT or FACTCHECK_EDIT" in sentence  # ADR-0030 section 3
     assert sentence in out
     assert "confidence" not in out
 

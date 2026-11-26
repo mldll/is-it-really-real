@@ -298,6 +298,7 @@ def _row_fields(joined: Joined) -> dict[str, Any]:
         "page_image_index": c.page_image_index,
         "near_threshold": c.near_threshold,
         "named_by": c.named_by,  # B-224: a picture only a ClaimReview names is a page picture
+        "overlay": c.overlay,  # ADR-0030 section 1: a border overlay never gives LOCAL_EDIT
     }
 
 

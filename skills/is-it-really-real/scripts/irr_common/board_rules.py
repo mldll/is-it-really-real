@@ -416,12 +416,22 @@ _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_
 # corroboration (ADR-0013 section 7, ADR-0016 section 3, ADR-0021 section 6): a phrase on a page,
 # unsigned metadata or an unsigned watermark can be negated, quoted, copied or wrong, and rules
 # cannot read context.
-_AI_STRONG_TAGS = (GateTag.C2PA_AI,)
+# ADR-0030 section 3: a listed fact-checker's AI rating of its own picture decides alone too.
+_AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.FACTCHECK_AI)
 _AI_CORROBORATED_TAGS = (GateTag.META_AI, GateTag.ORIGIN_AI, GateTag.WATERMARK_AI)
 # 8.1 step 2: origins of outside sources, the only ones that corroborate (ADR-0015 section 6).
 _OUTSIDE = ("domain:", "account:", "service:")
-# 8.1 step 1: tags that conflict with C2PA_CAPTURE and ORIGIN_TRACED (ADR-0008, ADR-0016 s4).
-_CONFLICT_AI_TAGS = (GateTag.C2PA_AI, GateTag.ORIGIN_AI, GateTag.META_AI, GateTag.WATERMARK_AI)
+# 8.1 step 3: the edit gates (ADR-0017 section 4; FACTCHECK_EDIT, ADR-0030 section 3).
+_EDIT_TAGS = (GateTag.LOCAL_EDIT, GateTag.C2PA_AI_EDIT, GateTag.FACTCHECK_EDIT)
+# 8.1 step 1: tags that conflict with C2PA_CAPTURE and ORIGIN_TRACED (ADR-0008, ADR-0016 s4;
+# FACTCHECK_AI as ORIGIN_AI, ADR-0030 section 3).
+_CONFLICT_AI_TAGS = (
+    GateTag.C2PA_AI,
+    GateTag.ORIGIN_AI,
+    GateTag.META_AI,
+    GateTag.WATERMARK_AI,
+    GateTag.FACTCHECK_AI,
+)
 # 8.1 step 1: the conflict pairs (capture side, tags against it, why both cannot hold).
 _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
     (
@@ -431,9 +441,10 @@ _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
     ),
     (
         GateTag.C2PA_CAPTURE,
-        (GateTag.LOCAL_EDIT, GateTag.NEAR_LIMIT_HOLD),
+        (GateTag.LOCAL_EDIT, GateTag.FACTCHECK_EDIT, GateTag.NEAR_LIMIT_HOLD),
+        # FACTCHECK_EDIT as LOCAL_EDIT (ADR-0030 section 3).
         "the media cannot be both an unaltered signed capture and the later, edited variant of "
-        "an archived copy",
+        "an archived copy or a picture a fact-checker rates altered",
     ),
     (
         GateTag.ORIGIN_TRACED,
@@ -465,6 +476,8 @@ _GATE_PLACES: dict[GateTag, str] = {
     GateTag.WATERMARK_AI: "supporting H:ai_generated",
     GateTag.LOCAL_EDIT: "supporting H:manipulated",
     GateTag.C2PA_AI_EDIT: "supporting H:manipulated",
+    GateTag.FACTCHECK_AI: "supporting H:ai_generated",
+    GateTag.FACTCHECK_EDIT: "supporting H:manipulated",
     GateTag.ORIGIN_TRACED: "supporting H:authentic",
     GateTag.EARLIER_COPY: "contradicting a claim",
     GateTag.CONTEXT_CONTRA: "contradicting a claim",
@@ -784,7 +797,8 @@ def _below(status: str, view: _View, target: str) -> str:
 
 def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, str]:
     """8.1 step 1: a conflict pair (`_CONFLICT_PAIRS`: C2PA_CAPTURE or ORIGIN_TRACED with
-    C2PA_AI, ORIGIN_AI, META_AI or WATERMARK_AI; C2PA_CAPTURE with LOCAL_EDIT) on any items,
+    C2PA_AI, ORIGIN_AI, META_AI, WATERMARK_AI or FACTCHECK_AI; C2PA_CAPTURE with LOCAL_EDIT or
+    FACTCHECK_EDIT) on any items,
     whatever their
     kind, target, direction and strength (8.0, exception; ADR-0013 section 6, ADR-0016 section
     4): tags come from the cited files, so the kind the agent chose never hides a conflict.
@@ -819,7 +833,8 @@ def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, st
 def _ai_generated(view: _View) -> _Check:
     """8.1 step 2: score(H:ai_generated) >= T and an AI gate on a supporting gate item.
 
-    `C2PA_AI` decides alone. `META_AI`, `ORIGIN_AI` and `WATERMARK_AI` decide when the
+    `C2PA_AI` and `FACTCHECK_AI` (ADR-0030 section 3) decide alone. `META_AI`, `ORIGIN_AI` and
+    `WATERMARK_AI` decide when the
     supporting gate items for `H:ai_generated` come from at least two distinct canonical
     origins, at least one of them outside (`domain:`, `account:`, `service:`), as `SUPPORTED`
     needs two origins (ADR-0029, decided by the maintainer on 2026-11-23; it replaces the rule of
@@ -853,9 +868,9 @@ def _ai_generated(view: _View) -> _Check:
     if not uses:
         text = (
             "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
-            "1) for H:ai_generated carrying C2PA_AI, or carrying META_AI, ORIGIN_AI or "
-            "WATERMARK_AI with supporting gate items from two distinct canonical origins, at "
-            "least one of them outside (domain:, account: or service:)"
+            "1) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, "
+            "ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical "
+            "origins, at least one of them outside (domain:, account: or service:)"
         )
         shown = [f"{tag} on {', '.join(_ids(c))}" for tag, c in weak.items() if c]
         if shown:
@@ -875,15 +890,15 @@ def _ai_generated(view: _View) -> _Check:
 
 
 def _manipulated(view: _View) -> _Check:
-    """8.1 step 3: score(H:manipulated) >= T and LOCAL_EDIT or C2PA_AI_EDIT (ADR-0017 section
-    4) on a supporting gate item."""
+    """8.1 step 3: score(H:manipulated) >= T and LOCAL_EDIT, C2PA_AI_EDIT (ADR-0017 section 4)
+    or FACTCHECK_EDIT (ADR-0030 section 3) on a supporting gate item."""
     target = "H:manipulated"
-    uses = view.tag_uses(target, "supports", (GateTag.LOCAL_EDIT, GateTag.C2PA_AI_EDIT))
+    uses = view.tag_uses(target, "supports", _EDIT_TAGS)
     missing: list[str] = []
     if not uses:
         missing.append(
             "missing: MANIPULATED needs a supporting gate item (computed or read, strength above "
-            "1) for H:manipulated carrying LOCAL_EDIT or C2PA_AI_EDIT"
+            "1) for H:manipulated carrying LOCAL_EDIT, C2PA_AI_EDIT or FACTCHECK_EDIT"
         )
     if view.ratio(target) < _TEN:
         missing.append(_below("MANIPULATED", view, target))
@@ -996,7 +1011,8 @@ def _confidence(view: _View, uses: Sequence[GateUse], ratio: Fraction) -> Confid
 
 def _tag_notes(found: Iterable[TagNote], checks: Iterable[_Check]) -> list[str]:
     """`<tag> (E<n>): <text>` for each `CONTEXT_CONTRA` or `FACTCHECK_MATCH` that decides a
-    claim status (deciding or secondary), in evidence order: what the contradiction rests on."""
+    claim status, or `FACTCHECK_AI` or `FACTCHECK_EDIT` that decides `AI_GENERATED` or
+    `MANIPULATED` (deciding or secondary), in evidence order: what the contradiction rests on."""
     used = {(eid, use.tag) for check in checks if check.holds for use in check.uses
             for eid in use.evidence_ids}  # fmt: skip
     chosen = sorted(
@@ -1080,7 +1096,7 @@ def _counts_at(tag: GateTag, item: Evidence, claims: Mapping[str, Claim]) -> boo
     if target == "H:ai_generated":
         return tag in (*_AI_STRONG_TAGS, *_AI_CORROBORATED_TAGS)
     if target == "H:manipulated":
-        return tag in (GateTag.LOCAL_EDIT, GateTag.C2PA_AI_EDIT)
+        return tag in _EDIT_TAGS
     if target == "H:authentic":
         return tag in _AUTH_TAGS
     claim = claims.get(target)
@@ -1188,8 +1204,9 @@ def _missing(
     if conflict:
         notes.append(
             "missing: every verdict needs the conflict resolved: C2PA_CAPTURE and ORIGIN_TRACED "
-            "cannot hold together with C2PA_AI, ORIGIN_AI, META_AI or WATERMARK_AI, nor "
-            "C2PA_CAPTURE with LOCAL_EDIT; check which cited file is wrong"
+            "cannot hold together with C2PA_AI, ORIGIN_AI, META_AI, WATERMARK_AI or "
+            "FACTCHECK_AI, nor C2PA_CAPTURE with LOCAL_EDIT or FACTCHECK_EDIT; check which "
+            "cited file is wrong"
         )
     claims = list(view.claims.values())
     # Relevant scores as exact likelihood ratios (the order of ratios is the order of scores).
@@ -1466,7 +1483,7 @@ def derive_verdict(
         "error is fixed"
         for t in timeline_errors
     )
-    notes.extend(_tag_notes(facts.tag_notes, contradicted.values()))
+    notes.extend(_tag_notes(facts.tag_notes, [*contradicted.values(), ai, manipulated]))
     notes.extend(_not_counted(view))
     if verdict == "UNVERIFIED":
         notes.extend(

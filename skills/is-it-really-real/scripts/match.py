@@ -16,7 +16,11 @@ keyframe of a video) in three fixed steps: geometry (same size, scaled, or a
 similarity transform found with ORB and RANSAC), a block comparison of the aligned overlap, and
 the first class of ADR-0016's table that applies: `identical`, `recompressed`, `resized`,
 `crop`, `edited`, `near_duplicate`, `different` (`undecodable` for a body that is not a
-decodable image). An `edited` candidate gets a mask of the differing region. A candidate
+decodable image). An `edited` candidate gets a mask of the differing region. A pair that would
+be `edited` whose one differing region touches the border of the compared overlap and covers
+at most 5 % of it (a logo, a caption bar, a watermark) is `near_duplicate` with `overlay: true`
+and the region's box (`overlay_box`); a row near a limit is never re-classed (ADR-0030 section
+1, M6-18). A candidate
 turned by a quarter turn or mirrored is classed as its upright copy would be, and its
 alignment records `quarter_turns` and `mirrored` (M3-12). A pair that gets no pixel class
 from the plain comparison is compared again with a much larger candidate first reduced by area
@@ -351,6 +355,7 @@ class Outcome:
     box: tuple[int, int, int, int] | None = None  # the overlap on the subject (x, y, w, h)
     reason: UnmatchedReason | None = None  # class `different` only (B-134)
     near_threshold: bool = False  # see align.near_threshold and match_model (B-106)
+    overlay: bool = False  # a border overlay re-classed `near_duplicate` (ADR-0030 section 1)
 
     @property
     def hash_close(self) -> bool:
@@ -375,9 +380,14 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
     geo, cmp = pair if pair is not None else (None, None)
     cls: MatchClass | None = None
     near = False
+    overlay = False
     if geo is not None and cmp is not None:
         cls = align.pixel_class(geo, cmp)
         near = bool(align.near_threshold(geo, cmp))
+        # ADR-0030 section 1: decided before any later near-limit test; a row near a limit by
+        # the existing flags is never re-classed.
+        if cls == "edited" and not near and align.is_overlay(geo, cmp):
+            cls, overlay = "near_duplicate", True
     reason: UnmatchedReason | None = None
     if cls is None:
         close = p_dist is not None and p_dist <= PHASH_MAX and d_dist <= DHASH_MAX
@@ -389,7 +399,9 @@ def classify(align: Any, picture: Picture, sha: str, image: Image.Image, grey: A
         # ... unless the tone map refused or nearly reached the pair: another build can then
         # give it a pixel class (M4-14 audit), so the hash class keeps the flag.
     box = overlap_box(geo, picture.grey.shape, grey.shape) if geo is not None else None
-    return Outcome(cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box, reason, near)
+    return Outcome(
+        cls, picture.keyframe, p_dist, d_dist, flat, geo, cmp, box, reason, near, overlay
+    )
 
 
 def overlap_box(
@@ -459,7 +471,8 @@ def alignment(outcome: Outcome) -> Alignment | None:
     geo, cmp = outcome.geometry, outcome.comparison
     if geo is None or cmp is None:
         return None
-    psnr = cmp.psnr_unflagged_db if outcome.cls == "edited" else cmp.psnr_db
+    # `edited` and a border overlay were decided over the unflagged blocks (ADR-0030 section 1).
+    psnr = cmp.psnr_unflagged_db if outcome.cls == "edited" or outcome.overlay else cmp.psnr_db
     return Alignment(
         relation=geo.relation,
         scale=round(geo.scale, 4),
@@ -604,6 +617,8 @@ def compare_candidate(
         flat=outcome.flat,
         unmatched_reason=outcome.reason,
         near_threshold=outcome.near_threshold,
+        overlay=outcome.overlay,
+        overlay_box=outcome.comparison.bbox if outcome.overlay else None,
     )
 
 
@@ -639,6 +654,7 @@ def thresholds(align: Any) -> dict[str, float]:
         "min_overlap": align.MIN_OVERLAP,
         "min_region": align.MIN_REGION,
         "orb_features": float(align.ORB_FEATURES),
+        "overlay_max_area": align.OVERLAY_MAX_AREA,
         "phash_max": float(PHASH_MAX),
         "psnr_crop_db": align.PSNR_CROP_DB,
         "psnr_same_db": align.PSNR_SAME_DB,
@@ -783,6 +799,8 @@ def summary_lines(doc: Envelope[MatchResult]) -> list[str]:
         if c.cls == "different":
             label = f"different: {NOT_CONFIRMED} ({c.unmatched_reason})"
         mark = " (near a limit)" if c.near_threshold else ""
+        if c.overlay:
+            mark += " (overlay at the border)"
         lines.append(f"{c.id} {label}{mark}{index}: {where[:120]}{extra}")
     if len(result.candidates) > 10:
         lines.append(f"... {len(result.candidates) - 10} more in the envelope")
@@ -817,7 +835,9 @@ def build_parser() -> argparse.ArgumentParser:
             "30 dB PSNR), resized (same aspect ratio), crop (a similarity transform, rotation "
             "up to 2 degrees, at least 20 % overlap), edited (aligned, one region of 0.5-50 % "
             "differs; a mask is written to match/diffs/), near_duplicate (not aligned, but the "
-            "perceptual hashes are close), different (not confirmed as the same photo; "
+            "perceptual hashes are close; or, with overlay true and overlay_box, an edited pair "
+            "whose one region touches the border and covers at most 5 %: a logo, a caption "
+            "bar, a watermark), different (not confirmed as the same photo; "
             "unmatched_reason says why: no_keyframe_near, not_aligned, safeguard_rejected, "
             "pixels_differ), undecodable (the body is not a decodable "
             "image). A candidate turned by a quarter turn or mirrored is classed as its upright "

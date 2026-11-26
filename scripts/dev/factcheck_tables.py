@@ -225,11 +225,18 @@ def why_no_factcheck(candidate: MatchCandidate, document: Json) -> str | None:
     ]
     if not on_entry:
         return "no false_context review whose own URL is on the page's publisher entry"
+    # ADR-0030 section 2: any picture the page shows, with one review or one rating class.
+    shown = candidate.named_by is None and (len(reviews) == 1 or len(set(classes)) == 1)
     for review in on_entry:
-        named = {tie_url(u) for u in review.image_urls} if review.image_urls else lead
-        if picture & named:
+        if review.image_urls:
+            if picture & {tie_url(u) for u in review.image_urls}:
+                return None
+        elif shown or picture & lead:
             return None
-    return "the picture is not the review's own (review image or lead picture)"
+    return (
+        "the picture is not the review's own (review image, lead picture, or a picture the page "
+        "shows while it carries one review or one rating class)"
+    )
 
 
 def tag_cell(candidate: MatchCandidate, document: Json) -> str:

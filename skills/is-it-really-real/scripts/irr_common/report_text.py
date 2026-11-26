@@ -217,6 +217,13 @@ TAG_SENTENCES: dict[str, str] = {
     "FACTCHECK_MATCH": (
         "A listed fact-checker rated this context of the picture false (FACTCHECK_MATCH)."
     ),
+    "FACTCHECK_AI": (
+        "A listed fact-checker's review shows this picture and rates it AI-generated "
+        "(FACTCHECK_AI)."
+    ),
+    "FACTCHECK_EDIT": (
+        "A listed fact-checker's review shows this picture and rates it altered (FACTCHECK_EDIT)."
+    ),
     "C2PA_CAPTURE": (
         "A signed C2PA manifest from a trusted signer declares a camera capture (C2PA_CAPTURE)."
     ),
@@ -352,14 +359,16 @@ MISSING_HINTS: tuple[tuple[str, str], ...] = (
     ),
     (
         r"^missing: AI_GENERATED needs a supporting gate item ",
-        "Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI, or one that "
-        "shows META_AI, ORIGIN_AI or WATERMARK_AI together with supporting gate items from a "
-        "second origin, at least one of them an outside source (a page, an account, a dataset).",
+        "Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI or "
+        "FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with "
+        "supporting gate items from a second origin, at least one of them an outside source "
+        "(a page, an account, a dataset).",
     ),
     (
         r"^missing: MANIPULATED needs a supporting gate item ",
         "Cite, as computed evidence for H:manipulated, an edited match or timeline row "
-        "(LOCAL_EDIT) or a signed AI edit (C2PA_AI_EDIT).",
+        "(LOCAL_EDIT), a signed AI edit (C2PA_AI_EDIT) or a fact-checker's altered rating of "
+        "its own picture (FACTCHECK_EDIT).",
     ),
     (
         r"^missing: AUTHENTIC needs a supporting gate item ",
