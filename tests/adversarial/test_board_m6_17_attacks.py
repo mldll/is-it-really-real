@@ -1,4 +1,5 @@
-"""Adversarial tests for task M6-17 (`firstseen.py` runs after each search stage; the
+"""Adversarial tests for task M6-17 (`firstseen.py` after each search stage, since B-242 as the
+unrecorded stop test; the
 `RunDir.check_rerun_inputs` guard for `irr.firstseen/1`; EVIDENCE-RULES 8.1 step 1 "Every latest
 timeline of the run", B-183, invariant I14c).
 

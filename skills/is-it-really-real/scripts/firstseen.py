@@ -528,9 +528,9 @@ def board_time_claims(run: RunDir) -> list[TimeValue]:
 
 def deciding_line(result: FirstseenResult, time_claims: Sequence[TimeValue]) -> str:
     """The summary line the search's stop test reads (SKILL.md step 3)."""
-    found = deciding_copies(result, time_claims)
     if not time_claims:
         return "copies that can decide: none (no time claim value: the search does not stop early)"
+    found = deciding_copies(result, time_claims)
     if not found:
         return "copies that can decide: none (go on to the next search stage)"
     shown = ", ".join(f"{c.id} {c.cls}" for c in found[:5])
@@ -599,10 +599,10 @@ def build_parser() -> argparse.ArgumentParser:
             "Requests are spaced one second apart per host; on CDX failures the availability API "
             "gives page captures only. Exit codes: 2 a --match file that is not a recorded "
             "irr.match/1 output of this run, changed fetch outputs, fetch outputs made with "
-            "different rule files, over 100 candidates, no board in the run; 4 an --out path "
-            "outside the rules, or replacing a timeline of another match record. 'copies that can "
-            "decide: none' does not mean no copy exists; a number does not mean the copy is "
-            "evidence: the board decides what it counts for."
+            "different rule files, over 100 candidates, no board in the run, --stop-test with "
+            "--out; 4 an --out path outside the rules, or replacing a timeline of another match "
+            "record. 'copies that can decide: none' does not mean no copy exists; a number does "
+            "not mean the copy is evidence: the board decides what it counts for."
         ),
     )
     add_run_arguments(parser, out_default=None)

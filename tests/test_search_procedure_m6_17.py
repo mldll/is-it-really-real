@@ -3,10 +3,10 @@ section 9; M6-11 G2 option 2, G11/G14, G26, G29, G31).
 
 1. `SKILL.md` and the references state the stages, the stop test and the mapping of the one
    question's three answers (repository contract tests on the text).
-2. `firstseen.py` run three times in one run (after each search stage): each timeline keeps its
-   own path; the last covers every fetch output, so citing it gives no `PARTIAL_TIMELINE`; a
-   recorded stage timeline's conflict-side tags would still count, so the stages use
-   `--stop-test`, which records nothing (B-242), and a
+2. `firstseen.py` after each search stage runs as the unrecorded stop test (`--stop-test`,
+   B-242), and the run records one timeline after the last `match.py`: it covers every fetch
+   output, so citing it gives no `PARTIAL_TIMELINE`; a recorded stage timeline would keep its own
+   path and its conflict-side tags would count; and a
    timeline replaces a recorded one only as a re-run on the same match record.
 3. The stop test is code (`firstseen.deciding_copies`, the summary line `copies that can
    decide:`): a synthetic dogfood-style run whose only Bing copy is `edited` cannot decide, and
@@ -114,6 +114,12 @@ ARCHIVED = {"archived_at": "2015-03-01T12:00:00Z", "archive_status": "found"}
         # archived later than the claim (R6: a copy on a later review page)
         ({"class": "identical", "archived_at": "2024-06-01T00:00:00Z", "archive_status": "found"},
          False),
+        # D2b, the margin's edge: exactly 24 hours before the claim's start cannot decide,
+        # one second more can (EARLIER_COPY_MARGIN, as the gate)
+        ({"class": "identical", "archived_at": "2024-05-16T12:00:00Z", "archive_status": "found"},
+         False),
+        ({"class": "identical", "archived_at": "2024-05-16T11:59:59Z", "archive_status": "found"},
+         True),
         # within the 24 hours of EARLIER_COPY_MARGIN
         ({"class": "identical", "archived_at": "2024-05-17T00:00:00Z", "archive_status": "found"},
          False),
@@ -130,6 +136,32 @@ def test_only_a_near_duplicate_dated_before_the_claim_can_decide(
     assert bool(firstseen.deciding_copies(result, [CLAIM])) is decides
     line = firstseen.deciding_line(result, [CLAIM])
     assert line.startswith("copies that can decide: " + ("1 (M1" if decides else "none"))
+
+
+def test_the_stop_test_is_exactly_the_rows_that_give_earlier_copy(
+    tmp_path: Path, capsys: Any
+) -> None:
+    """D2a/D2b: `deciding_copies` picks the candidates the production predicate tags
+    EARLIER_COPY against the claim, no more and no fewer (the wayback scenario, M1-M8, and the
+    claim at several times)."""
+    from irr_common.gates import firstseen as gate
+
+    run, record = build(tmp_path, capsys)
+    with offline_client(run) as client:
+        result = firstseen.run_firstseen(run, match=record, out=None, client=client)[0].result
+    for start in (
+        "2014-01-02T00:00Z",
+        "2015-06-01T00:00Z",
+        "2019-05-02T12:00Z",
+        "2024-05-17T12:00Z",
+    ):
+        claim = TimeValue.model_validate({"start": start, "end": "2030-01-01T00:00Z"})
+        tagged = [
+            c.id
+            for c in result.candidates
+            if "EARLIER_COPY" in {str(t) for t in gate._candidate_tags(result, c, claim)}
+        ]
+        assert [c.id for c in firstseen.deciding_copies(result, [claim])] == tagged, start
 
 
 def test_without_a_time_claim_no_copy_stops_the_search() -> None:
@@ -214,7 +246,7 @@ def test_the_stop_test_records_nothing(tmp_path: Path, capsys: Any) -> None:
     assert exc.value.code == 2
 
 
-# --- 2. Three timelines in one run --------------------------------------------------------------
+# --- 2. The stop test after each stage, one recorded timeline -------------------------------------
 
 
 @dataclass(frozen=True)
@@ -379,13 +411,16 @@ def _ai_repost_then_agency(
     with `record_stages` every stage's (as M6-17 first did), else only step 5's."""
     repost = Copy(image=media.resized, **_repost())
     review = Copy("https://checker.org/review", "https://checker.org/r.jpg", media.crop)
+    paths: list[str] = []  # the recorded timelines, in write order
     for engine, copy in (("bing", repost), ("google-lens", _agency(media))):
-        _, lines = search.stage(engine, [copy], record=record_stages)
+        path, lines = search.stage(engine, [copy], record=record_stages)
         assert _stop(lines).startswith("copies that can decide: none")  # all dated after C1
-    search.recorded("manual", [review])  # step 5: the run's recorded timeline
-    return sorted(
-        search.run.relative(p) for p in (search.run.path / "timeline").glob("firstseen-*.json")
-    )
+        if path is not None:
+            paths.append(path)
+    paths.append(search.recorded("manual", [review])[0])  # step 5: the run's recorded timeline
+    on_disk = (search.run.path / "timeline").glob("firstseen-*.json")
+    assert sorted(paths) == sorted(search.run.relative(p) for p in on_disk)
+    return paths
 
 
 def test_the_stop_test_after_each_stage_and_one_recorded_timeline(
@@ -445,7 +480,7 @@ def test_a_recorded_stage_timeline_still_counts_in_the_conflict_check(
     search = Search(tmp_path, capsys, media, CONTEXT)
     paths = _ai_repost_then_agency(search, media, record_stages=True)
     assert len(paths) == 3
-    last = max(paths, key=lambda p: (search.run.path / p).stat().st_mtime_ns)
+    last = paths[-1]
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
                family="firstseen", file=last, pointer="/result/earliest")  # fmt: skip
     _supported_context(search)
@@ -638,8 +673,8 @@ def test_skill_md_states_the_stages_and_the_stop_test() -> None:
         "else Google Lens (own browser or window), then the own browser's further views",
         "`firstseen.py --stop-test` on its record (it records nothing). **Stop** when it prints "
         "`copies that can decide:` with a number",
-        "a copy only its page dates, one archived later or never, and any copy without a time "
-        "claim never stop the search",
+        "a copy only its page dates, or one archived later or never never stops the search, nor "
+        "does any copy when the board has no time claim",
         "nor does `match.py`'s `copies:` line alone.",
         'in the person\'s own browser with your browser tool when (3) is "yes" (results imported '
         "with `revsearch.py import --engine google-lens`)",

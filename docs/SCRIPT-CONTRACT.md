@@ -77,6 +77,9 @@ definition, `write_output` and the board store for `board.json` to call it).
 
 - stdout: a human summary of at most 25 lines, ending with `-> <output path>`. A script that
   writes no file (`doctor.py`) omits that line; its envelope (`--json`) goes to stdout instead.
+  `firstseen.py --stop-test` (B-242) is the other case: a summary only, no file and no ledger
+  line, so its Wayback requests are logged by no envelope (only the cache keeps them); it is
+  the search's stop test, never evidence.
 - stderr: diagnostics and actionable error messages ("exiftool not found: install
   libimage-exiftool-perl (docs/dev/DEV-SETUP.md)").
 

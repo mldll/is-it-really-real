@@ -25,7 +25,8 @@ COMMAND_PREFIX = "uv run ${CLAUDE_SKILL_DIR}/scripts/"
 FRONTMATTER_KEYS = ("name", "description", "license", "compatibility")
 # ADR-0027 section 1: the scripts in the checklist's order (keyframes.py runs inside intake.py,
 # doctor.py in "Before you start"). Since M6-17 (ADR-0030 section 9) `firstseen.py` runs in
-# step 3, after each search stage, so it comes before `factcheck.py`.
+# step 3, after each search stage (as the unrecorded stop test, B-242), so it comes before
+# `factcheck.py`.
 CHECKLIST_ORDER = (
     "board", "intake", "revsearch", "browsersearch", "fetch", "match", "firstseen",
     "factcheck", "forensics", "aigen", "crop", "context", "evidence", "report",

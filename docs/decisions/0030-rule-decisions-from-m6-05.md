@@ -59,7 +59,9 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
    once; answer (1) gates every reverse search. The APIs whose keys are set, Bing, then `match.py` and `firstseen.py`; stop only on a copy that
    can decide; otherwise Google Lens in the person's own browser when (3) allows it (no Google check in a signed-in
    browser, against 13 of 13 in the `browsersearch.py` window), the window when only (2) does; then the own
-   browser's further views. `firstseen.py` may run after each stage. I-010 is accepted for Lens.
+   browser's further views. `firstseen.py` may run after each stage (since B-242 as an unrecorded
+   stop test, `--stop-test`, with one recorded timeline per run; ADR-0019 section 9 amendment).
+   I-010 is accepted for Lens.
 10. **An archive outage never eases an AI verdict** (decided by the maintainer on 2026-11-25, option (a), from the
     evidence-auditor's audit of M6-14). Use case: a real photo, first published with a credit by an agency (M1),
     later reposted by a site that calls it "AI-generated" (M2). When M1's Wayback lookup fails (`unavailable`, no

@@ -155,8 +155,8 @@ keys are set, then Bing (`browsersearch.py`); `fetch.py` on each record, `match.
 fetch output so far, `firstseen.py --stop-test` on its record (it records nothing). **Stop**
 when it prints `copies that can decide:` with a number (a near-duplicate copy, not near a limit,
 archived more than a day before the claimed time). An `edited` copy, a copy near a limit, a copy
-only its page dates, one archived later or never, and any copy without a time claim never stop
-the search, nor does `match.py`'s `copies:` line alone. (b)
+only its page dates, or one archived later or never never stops the search, nor does any copy
+when the board has no time claim, nor does `match.py`'s `copies:` line alone. (b)
 Otherwise Google Lens: in the person's own browser with your browser tool when (3) is "yes"
 (results imported with `revsearch.py import --engine google-lens`); in the window when (3) is
 "no" and (2) is "yes" (warn of the Google check first); skipped (say why in the report),
@@ -206,8 +206,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 
 **5. Timeline.** The run's one recorded `firstseen.py` (without `--stop-test`), on the record
 the last `match.py` printed, after steps 3 and 4; cite only this record. Skip the step when no
-match record exists (no search ran, or nothing was fetched). Any later fetch makes the timeline partial: run `match.py` and
-`firstseen.py` again and cite the new one.
+match record exists. A fetch after it makes the timeline partial: run `match.py` and
+`firstseen.py` again and cite the new one (the earlier one's conflict tags still count).
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json

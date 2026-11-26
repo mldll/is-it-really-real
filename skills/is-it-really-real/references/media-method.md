@@ -171,10 +171,11 @@ the timeline (a fact-check page, a page found while looking) makes it partial: `
 (without `--fetch`) and `firstseen.py` again and cite the new timeline. `EARLIER_COPY` and
 `NEAR_DUP` count from any timeline. `match.py` writes `match/match-<subject sha8>.json` each
 time; when an item already cites that record, write the re-run elsewhere
-(`--out match/match-2.json`) so the cited file does not change. Each timeline is named after its
-match record (`timeline/firstseen-<match sha8>.json`), so the timelines of step 3's stages do not
-replace each other; an earlier one that no item cites decides nothing, and its conflict-side
-tags still count (`evidence-for-agents.md`).
+(`--out match/match-2.json`) so the cited file does not change. Such a late re-run is the one
+exception to one recorded timeline per run: each timeline is named after its match record
+(`timeline/firstseen-<match sha8>.json`), so the earlier one stays a latest record of its own
+path; it decides nothing uncited, but its conflict-side tags still count
+(`evidence-for-agents.md`). Fetch everything before step 5 to avoid it.
 
 `match.py` without `--fetch` exits 2 as soon as one recorded fetch output changed (a file edited
 or deleted under `pages/`): the run's record is then broken for good, and the remedy is a new

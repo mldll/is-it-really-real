@@ -45,8 +45,10 @@ stop tests write and record nothing, so the board never reads a stage's timeline
 stage timeline would stay a latest record of its own path, and its conflict-side tags
 (`ORIGIN_AI`, `LOCAL_EDIT`, `NEAR_LIMIT_HOLD`) would count against what the full timeline shows
 (in a run where Bing found only a repost labelled AI and Lens the agency's earlier credited
-copy, that gave `CONFLICT` instead of `AUTHENTIC`). Cached Wayback answers make the repeats
-quick.
+copy, that gave `CONFLICT` instead of `AUTHENTIC`). The one exception is a fetch after step 5:
+`match.py` and `firstseen.py` run again and the new timeline is cited, while the earlier one's
+conflict-side tags still count; so fetch everything before step 5. Cached Wayback answers make
+the repeats quick.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine vision --allow-upload

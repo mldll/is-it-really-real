@@ -57,7 +57,7 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
 
 ## Decisions
 
-1. **The stop test is code, not prose** (`CLAUDE.md` rule 2; acceptance criterion 3, "a helper
+1. (Superseded in part by "Decisions after the merge", D2a and D2c: a page's date and the no-time-claim case.) **The stop test is code, not prose** (`CLAUDE.md` rule 2; acceptance criterion 3, "a helper
    that decides the next step from a timeline"). `firstseen.deciding_copies` and the summary line
    `copies that can decide: <n> (...)` / `none`: a near-duplicate class, not `near_threshold`,
    archived (`archived_at`) or dated by its page (`declared_published_at`) more than 24 hours
@@ -68,7 +68,7 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
    spec assumes one). Summary only: the `irr.firstseen/1` result and every gate are unchanged.
    `firstseen.py` now reads the board's time claims before any request (no board: exit 2), so its
    PEP 723 header gains `tldextract` (the board model imports it).
-2. **Each stage's timeline keeps its own path** (acceptance criterion 2; changed after the
+2. (Superseded by "Decisions after the merge", D1: the stages record nothing.) **Each stage's timeline keeps its own path** (acceptance criterion 2; changed after the
    review). A first draft named the timeline after the match record's *file*, so each stage's
    timeline superseded the one before at one path (EVIDENCE-RULES 8.1 step 1: only the latest line
    of each path counts). The evidence-auditor broke it three ways
@@ -81,7 +81,7 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
    This only lowers a verdict, never raises one. Its cost:
    `test_an_earlier_stages_timeline_still_counts_in_the_conflict_check` (Bing's repost labelled
    AI, then the agency's earlier credited copy) gives `CONFLICT` where the last timeline alone
-   would give `AUTHENTIC` (strict xfail `test_the_last_complete_timeline_would_decide_alone`);
+   would give `AUTHENTIC` (was the strict xfail `test_the_last_complete_timeline_would_decide_alone`; now `test_one_recorded_timeline_lets_the_last_stage_decide`);
    the report's limits say so. Whether the last, complete timeline may supersede the earlier
    ones is a rule question for the maintainer (Follow-ups). Criterion 2 holds as "the last record
    is the one cited, and citing it gives no `PARTIAL_TIMELINE`"; the check still reads every
@@ -95,7 +95,7 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
    replaced by `aigen.py --file <other file> --out`, `AUTHENTIC` against `WATERMARK_AI`). This closes the `--out` form of the auditor's attacks. SCRIPT-CONTRACT section 9 and
    ARCHITECTURE say so; EVIDENCE-RULES is unchanged (its stated gap, "a newer record at the same
    path supersedes", now needs the same match record).
-4. **At most three `firstseen.py` runs**: after Bing (stage 2), after Google Lens (stage 3), and
+4. (Superseded by "Decisions after the merge", D1: one recorded timeline per run.) **At most three `firstseen.py` runs**: after Bing (stage 2), after Google Lens (stage 3), and
    step 5's last one after step 4 and the own browser's further views (stage 4 has no timeline of
    its own), so the count holds when step 4 fetched pages. Step 5 is not needed when nothing was
    fetched since the last timeline.
@@ -147,7 +147,7 @@ The skill text states the decided search: the one question with three answers an
 the stop test (`search-strategy.md` "The procedure"), Lens in the person's own browser first, the
 text search for reviews in every run, run hygiene (hard rules 8, 9). The stop test is code:
 `firstseen.deciding_copies`, the summary line `copies that can decide`. Deviation: each stage's
-timeline keeps its own path (Decision 2) and `RunDir.check_rerun` fails closed for timeline,
+timeline keeps its own path (Decision 2; since D1 the stages record nothing) and `RunDir.check_rerun` fails closed for timeline,
 intake and watermark records (Decision 3), after the evidence-auditor's attacks; ADR-0019
 carries the amendment.
 
@@ -156,12 +156,12 @@ carries the amendment.
 - Done (see "Decisions after the merge"). B-242 [ARCH] May the last timeline of a run, which covers every fetch output, supersede an earlier
   stage's timeline in the conflict check (EVIDENCE-RULES 8.1 step 1)? Today every stage's timeline
   counts, so an earlier stage's `ORIGIN_AI` can withhold `AUTHENTIC` through `ORIGIN_TRACED`
-  (strict xfail `test_the_last_complete_timeline_would_decide_alone`). Any rule must survive the
+  (was the strict xfail `test_the_last_complete_timeline_would_decide_alone`; now `test_one_recorded_timeline_lets_the_last_stage_decide`). Any rule must survive the
   three attacks in `tests/adversarial/test_board_m6_17_attacks.py`. Data: M6-12.
 - Done (see "Decisions after the merge"). B-243, pre-existing (M6-14): `firstseen.Archive.image` skips a mod_pagespeed row's original-name lookup
   when another candidate names that URL, even when that row's bytes differ (`digest_mismatch`); a
   single timeline over every copy then loses the AI-labelled copy's date and gives `AUTHENTIC`
-  (strict xfail `test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date`). Fix: skip
+  (was the strict xfail `test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date`; now `test_one_timeline_over_every_copy_keeps_the_ai_labelled_copys_date`). Fix: skip
   only when the other row's own lookup found a capture of this digest.
 - Stated gap (EVIDENCE-RULES 8.1 step 1, "a newer record at the same path supersedes"): a re-run
   on the same match record after the archive lost a capture (CDX `[]`, `none`, not
