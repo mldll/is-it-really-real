@@ -53,7 +53,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import irr_common
 from irr_common import envelope
@@ -239,6 +239,40 @@ def _credits(*lists: Sequence[Statement]) -> list[Statement]:
     return unique_excerpts([s for statements in lists for s in statements])
 
 
+def row_statements(joined: Joined) -> tuple[list[Statement], list[Statement]]:
+    """The timeline row's (`attributions`, `ai_statements`): the page's credits only with an
+    engine pairing or a listed picture (B-096, B-163), then the image's; AI statements of both."""
+    c, page = joined.candidate, joined.page
+    attributions = _credits(
+        page.attributions if page and lends_credit(c.page_origin_basis) else [],
+        joined.image.attributions,
+    )
+    return attributions, _statements(page.ai_statements if page else [], joined.image.ai_statements)
+
+
+class CopyKey(NamedTuple):
+    """What makes a row the copy it is, as the tie rule compares rows (`tie`, `_copy_key`:
+    page URL, image URL, credits, AI statements; URLs as `tie_url` spells them), plus the CDX
+    digest of its fetched bytes. Statements as their JSON, so the key is hashable."""
+
+    page: str | None
+    image: str | None
+    digest: str
+    attributions: tuple[str, ...]
+    ai_statements: tuple[str, ...]
+
+
+def copy_key(joined: Joined, digest: str) -> CopyKey:
+    attributions, ai_statements = row_statements(joined)
+    return CopyKey(
+        page=tie_url(joined.candidate.page_url),
+        image=tie_url(joined.candidate.image_url),
+        digest=digest,
+        attributions=tuple(s.model_dump_json() for s in attributions),
+        ai_statements=tuple(s.model_dump_json() for s in ai_statements),
+    )
+
+
 # --- Wayback -------------------------------------------------------------------------------
 
 
@@ -249,12 +283,12 @@ class Archive:
     client: HttpClient
     throttle: Throttle
     cdx_failed: bool = False
-    # (`tie_url` of the page URL or None, `tie_url` of the image URL, CDX digest of the fetched
-    # bytes) of the candidates dated in this call (M6-14 review; B-243: the page and the digest)
-    candidate_copies: frozenset[tuple[str | None, str, str]] = frozenset()
+    # `copy_key` of each candidate dated in this call (M6-14 review; B-243: the whole copy key,
+    # page, statements and bytes, not the image URL alone)
+    candidate_copies: frozenset[CopyKey] = frozenset()
 
     def image(
-        self, url: str, digest: str, page_url: str | None = None
+        self, url: str, digest: str, key: CopyKey | None = None
     ) -> tuple[str | None, ArchiveStatus, str | None]:
         """(`archived_at`, status, the URL the capture was found under) for the image `url`.
 
@@ -263,19 +297,23 @@ class Archive:
         failed lookup of either name is `unavailable`: the other name's capture may be earlier.
         `digest_mismatch` when either name has captures of other bytes. The original name is
         not looked up only when another candidate of the call is the same copy under the original
-        name: the same page (`page_url`), that name as its image URL and the same bytes (the same
-        digest), as when one page lists both names. That row's own lookup finds the same capture,
+        name: its `copy_key` equals this row's `key` (the same page, credits and AI statements, as
+        the tie rule compares them, and the same bytes) with that name as its image URL, as when
+        one page lists both names. That row's own lookup finds the same capture,
         and dating both rows by it would tie one copy with itself (their image URLs differ),
         leaving no earliest copy where the record had one before M6-14. A row at the original
-        name on another page, or with other bytes, is another copy: the name is looked up, so
-        both rows are dated by the capture and the tie and hold rules apply (B-243: skipping it
-        lost an AI-labelled copy's date, or let another page's copy take it alone)."""
+        name on another page, with other statements (one page fetched twice that changed) or
+        with other bytes is another copy: the name is looked up, so both rows are dated by the
+        capture and the tie and hold rules apply (B-243: skipping it lost an AI-labelled copy's
+        date, or let another copy take it alone). Without `key` the name is always looked up."""
         names = [url]
         original = pagespeed_original(url)
         if (
             original is not None
             and original != url
-            and (tie_url(page_url), tie_url(original), digest) not in self.candidate_copies
+            and not (
+                key is not None and key._replace(image=tie_url(original)) in self.candidate_copies
+            )
         ):
             names.append(original)
         try:
@@ -316,7 +354,8 @@ class Archive:
 def date(archive: Archive, joined: Joined, digest: str) -> TimelineCandidate:
     """The timeline row of `joined`, whose fetched image bytes have the CDX `digest`."""
     c = joined.candidate
-    archived_at, status, used = archive.image(c.image_url, digest, c.page_url)
+    archived_at, status, used = archive.image(c.image_url, digest, copy_key(joined, digest))
+    attributions, ai_statements = row_statements(joined)
     page = joined.page
     return TimelineCandidate(
         id=c.id,
@@ -331,11 +370,8 @@ def date(archive: Archive, joined: Joined, digest: str) -> TimelineCandidate:
         page_first_archived_at=archive.page(c.page_url),
         declared_published_at=declared_published(joined.page),
         # B-096, B-163: the page's credits only with an engine pairing or a listed picture
-        attributions=_credits(
-            page.attributions if page and lends_credit(c.page_origin_basis) else [],
-            joined.image.attributions,
-        ),
-        ai_statements=_statements(page.ai_statements if page else [], joined.image.ai_statements),
+        attributions=attributions,
+        ai_statements=ai_statements,
         page_origin_basis=c.page_origin_basis if page else None,
         image_final_url=c.image_final_url,
         keyframe=c.keyframe,
@@ -429,9 +465,7 @@ def _timeline(
         client,
         throttle or Throttle(enabled=not client.offline),
         candidate_copies=frozenset(
-            (tie_url(j.candidate.page_url), u, digest)
-            for j, digest in zip(joined, digests, strict=True)
-            if (u := tie_url(j.candidate.image_url)) is not None
+            copy_key(j, digest) for j, digest in zip(joined, digests, strict=True)
         ),
     )
     timeline = [date(archive, j, digest) for j, digest in zip(joined, digests, strict=True)]

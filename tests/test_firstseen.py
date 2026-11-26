@@ -857,13 +857,15 @@ def test_a_pagespeed_row_beside_its_original_row_does_not_tie_it(
     """Review of M6-14: one page lists the picture under its original name (an og:image) and
     under its mod_pagespeed name (an <img>), same bytes. The original's row carries the capture;
     the pagespeed row is not dated by it too, else the two rows (image URLs differ) would tie
-    at the same second and the record would lose its earliest copy."""
+    at the same second and the record would lose its earliest copy. Both rows come from the one
+    page and the same bytes, so they carry the same statements (the row is `M2`: `build` gives
+    `M1` statements of its own); B-243 skips the lookup only for such a row, the same copy."""
     import dataclasses
 
     rewritten = wf.PAGESPEED_COPIES[0]
     plain = dataclasses.replace(
         rewritten,
-        id="M1",
+        id="M2",
         cls="recompressed",
         image_url=R5_ORIGINAL,
         image_rows=(),
@@ -874,13 +876,13 @@ def test_a_pagespeed_row_beside_its_original_row_does_not_tie_it(
     run, match = build(tmp_path, capsys, [plain, rewritten])
     result, seen = _recorded_requests(run, match, wf.handler)
     found = by_id(result)
-    assert (found["M1"].archive_status, found["M1"].archived_at) == (
+    assert (found["M2"].archive_status, found["M2"].archived_at) == (
         "found",
         "2024-03-01T12:00:00Z",
     )
-    assert found["M1"].archive_url_used == R5_ORIGINAL
+    assert found["M2"].archive_url_used == R5_ORIGINAL
     assert (found["M21"].archive_status, found["M21"].archive_url_used) == ("digest_mismatch", None)
     assert (R5_ORIGINAL, True) in seen
-    assert [s for s in seen if s[0] == R5_ORIGINAL] == [(R5_ORIGINAL, True)]  # M1's own lookup
+    assert [s for s in seen if s[0] == R5_ORIGINAL] == [(R5_ORIGINAL, True)]  # M2's own lookup
     assert result.earliest is not None
-    assert result.earliest.candidate == "M1"
+    assert result.earliest.candidate == "M2"
