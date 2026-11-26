@@ -46,7 +46,14 @@ import irr_common
 from irr_common import envelope
 from irr_common.cli import BadInputError, ExitCode, add_run_arguments, print_summary, run_main
 from irr_common.envelope import Envelope, InputRef, read_envelope
-from irr_common.fetch_model import FetchItem, FetchResult, PageDate, Statement, lends_credit
+from irr_common.fetch_model import (
+    FetchItem,
+    FetchResult,
+    PageDate,
+    Statement,
+    lends_credit,
+    unique_excerpts,
+)
 from irr_common.firstseen_model import (
     MAX_TIMELINE_CANDIDATES,
     ArchiveStatus,
@@ -209,6 +216,13 @@ def _statements(*lists: Sequence[Statement]) -> list[Statement]:
     return seen
 
 
+def _credits(*lists: Sequence[Statement]) -> list[Statement]:
+    """The credits of the lists in order, each excerpt text once (M6-16): a page and its
+    picture stating the same credit give one statement, under the first rule listed. AI
+    statements keep every rule (`_statements`): a gate reads their rule IDs."""
+    return unique_excerpts([s for statements in lists for s in statements])
+
+
 # --- Wayback -------------------------------------------------------------------------------
 
 
@@ -292,7 +306,7 @@ def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
         page_first_archived_at=archive.page(c.page_url),
         declared_published_at=declared_published(joined.page),
         # B-096, B-163: the page's credits only with an engine pairing or a listed picture
-        attributions=_statements(
+        attributions=_credits(
             page.attributions if page and lends_credit(c.page_origin_basis) else [],
             joined.image.attributions,
         ),

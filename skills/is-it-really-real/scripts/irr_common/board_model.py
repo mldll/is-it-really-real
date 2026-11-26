@@ -14,16 +14,18 @@ from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     ValidationError,
     field_serializer,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -143,11 +145,34 @@ Origin = Annotated[str, Field(min_length=1, max_length=ORIGIN_MAX), AfterValidat
 Family = Annotated[str, Field(max_length=FAMILY_MAX, pattern=FAMILY_RE)]
 
 
+# A UTC offset other than zero, as `isoformat` writes it (seconds dropped), e.g. `+02:00`.
+OFFSET_RE = r"^[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+
+
+def offset_of(value: object) -> str | None:
+    """The non-zero whole-minute UTC offset `value` (an ISO-8601 string or a datetime) is
+    written in, or None (UTC, no offset, seconds in the offset, or not a time)."""
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    offset = value.utcoffset()
+    if offset is None or not offset or offset.total_seconds() % 60:
+        return None
+    minutes = round(offset.total_seconds() // 60)
+    sign, minutes = ("-", -minutes) if minutes < 0 else ("+", minutes)
+    return f"{sign}{minutes // 60:02d}:{minutes % 60:02d}"
+
+
 class TimeValue(BaseModel):
     """A claimed time interval `[start, end]`, both timezone-aware, stored in UTC.
 
-    An instant is `start == end`. The value states what the claim says; it is not evidence
-    that the media was made at that time.
+    An instant is `start == end`. The offset the times were written in is not part of the value
+    (records compare values as stored); the claim keeps it for display (`Claim.offset`). The
+    value states what the claim says; it is not evidence that the media was made at that time.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -229,7 +254,10 @@ class Claim(BaseModel):
     """One neutral, atomic statement about the subject's context (EVIDENCE-RULES section 2).
 
     A claim is a statement to test, not a finding: it says nothing about whether it is true.
-    Only `time` claims take a `TimeValue` and only `place` claims a `PlaceValue`.
+    Only `time` claims take a `TimeValue` and only `place` claims a `PlaceValue`. `offset` is
+    the UTC offset a time claim's `start` was written in (M6-16, `+HH:MM`), so the claim can be
+    shown as stated (the evidence image labels its window in it); None when it was written in
+    UTC, or for a claim added before M6-16, and then left out of the JSON. No rule reads it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -238,6 +266,15 @@ class Claim(BaseModel):
     kind: ClaimKind
     text: Annotated[str, Field(min_length=1, max_length=CLAIM_TEXT_MAX)]
     value: ClaimValue | None = None
+    offset: Annotated[str, Field(pattern=OFFSET_RE)] | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_unknown_offset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # A claim without an offset is written as before M6-16: no `offset` key.
+        data = handler(self)
+        if isinstance(data, dict) and data.get("offset") is None:
+            data.pop("offset", None)
+        return data
 
     @field_validator("text")
     @classmethod
@@ -251,6 +288,8 @@ class Claim(BaseModel):
         expected = {"time": TimeValue, "place": PlaceValue}.get(self.kind)
         if self.value is not None and (expected is None or not isinstance(self.value, expected)):
             raise ValueError(f"kind {self.kind} does not take a {type(self.value).__name__}")
+        if self.offset is not None and not isinstance(self.value, TimeValue):
+            raise ValueError("only a time claim with a value takes an offset")
         return self
 
 
@@ -535,7 +574,7 @@ def parse_claim_value(kind: ClaimKind, raw: object) -> ClaimValue | None:
 
 
 def add_claim(
-    board: Board, kind: ClaimKind, text: str, value: ClaimValue | None
+    board: Board, kind: ClaimKind, text: str, value: ClaimValue | None, offset: str | None = None
 ) -> tuple[Board, Claim]:
     """Return a copy of `board` with a new claim `C<n>` appended, and that claim.
 
@@ -546,7 +585,7 @@ def add_claim(
     # Evidence targets count too: a claim removed by hand must not hand its ID to a new claim.
     claim_id = next_id("C", [*(c.id for c in board.claims), *(e.target for e in board.evidence)])
     try:
-        claim = Claim(id=claim_id, kind=kind, text=text, value=value)
+        claim = Claim(id=claim_id, kind=kind, text=text, value=value, offset=offset)
     except ValidationError as err:
         raise BadInputError(f"invalid claim: {format_validation_error(err)}") from err
     return board.model_copy(update={"claims": [*board.claims, claim]}), claim

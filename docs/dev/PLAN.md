@@ -111,7 +111,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 - [x] M6-13 Windows and portability fixes from M6-05 (Git Bash pointer, Python 3.11 settings depth)
 - [x] M6-14 Timeline: rewritten picture names (mod_pagespeed) and citing the earliest copy
 - [x] M6-15 Board and report input checks; evidence withdraw (ADR-0030 section 8); answer and verdict wording
-- [ ] M6-16 Page text and the evidence image
+- [x] M6-16 Page text and the evidence image
 - [ ] M6-17 Search procedure and run hygiene (Lens in the person's browser, no stop on undecidable copies)
 - [ ] M6-18 Fact-check and overlay rules (ADR-0030 sections 1-3)
 - [ ] M6-19 Video frames and alignment stability (ADR-0030 sections 4-5)

@@ -84,8 +84,10 @@ from irr_common.board_model import (
     OriginMerge,
     RecordedSetting,
     Subject,
+    TimeValue,
     add_claim,
     format_validation_error,
+    offset_of,
     parse_claim_value,
     withdraw_evidence,
 )
@@ -217,7 +219,14 @@ def build_parser() -> argparse.ArgumentParser:
     claim_add.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
     claim_add.add_argument("--kind", required=True, choices=get_args(ClaimKind))
     claim_add.add_argument("--text", required=True, help="the claim as a neutral statement")
-    claim_add.add_argument("--value", metavar="JSON", help="structured value (time, place)")
+    claim_add.add_argument(
+        "--value",
+        metavar="JSON",
+        help=(
+            "structured value (time, place); write a time in the claim's own offset: the "
+            "offset of start is kept on the claim for display (no rule reads it)"
+        ),
+    )
 
     evidence = commands.add_parser("evidence", help="manage evidence")
     evidence_commands = evidence.add_subparsers(
@@ -534,7 +543,13 @@ def cmd_claim_add(args: argparse.Namespace) -> int:
         except json.JSONDecodeError as err:
             raise BadInputError(f"--value is not valid JSON: {err}") from err
     value = parse_claim_value(args.kind, raw)
-    updated, claim = add_claim(board, args.kind, args.text, value)
+    # M6-16: the offset start was written in, kept on the claim for display only
+    offset = (
+        offset_of(raw.get("start"))
+        if isinstance(value, TimeValue) and isinstance(raw, dict)
+        else None
+    )
+    updated, claim = add_claim(board, args.kind, args.text, value, offset)
     saved = save_board(run, updated, expected_revision=board.revision)
     print_summary(
         [f"{claim.id} added ({claim.kind})", f"board revision {saved.revision}"], board_path(run)

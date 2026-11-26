@@ -17,9 +17,25 @@ lets a page leave out are implied as a browser does for the common cases (`head`
 first body content, `p` at a block start, `li`, `dt`, `dd`, `tr`, `td`, `th` and `option` at
 their next sibling), and `<tag/>` on an element that is not void is an open start tag, as in a
 browser (so `<div hidden/>` hides what follows and `<script/>` still hides its body). Block
-elements end a line, whitespace runs collapse, and invisible characters are removed last
+elements end a line; two inline elements that follow each other with no text between them
+(`</span><span>`) are separated by a space where a letter or digit meets a letter or digit, so
+separate items never glue into one word (M6-16: "14 Aug 2015Updated"), while punctuation still
+joins (`<span>AI</span><span>-generated</span>` reads "AI-generated", as the AI-statement rules
+expect); text that runs into an inline element (`un<b>true</b>`) stays one word, as a reader
+sees it. Known limit: `<b>un</b><b>true</b>` reads "un true". Whitespace runs collapse, and
+invisible characters are removed last
 (`untrusted.strip_invisible`; it drops unassigned code points, so the result can differ between
 Python versions with different Unicode tables).
+
+`content_text` is the same text without the page's chrome (M6-16), the text the credit rules
+read in `fetch.py`: a `nav` element, an element with `role` `navigation`, `menu` or `menubar`, or
+a `class` name or `id` in `NAV_NAMES`, anywhere; and, outside an `article` (or `role="article"`),
+a `footer` or `aside` element, an element with `role` `contentinfo` or `complementary`, or a
+`class` name or `id` in `SIDE_NAMES`. Names are compared whole and lower-cased (`site-footer`
+is a marker, `has-sidebar` is not), and `html`, `body` and `main` are never chrome, so a layout
+class on a wrapper cannot empty the page. Chrome is decided by these fixed markers only: a site
+that marks its archive list or footer otherwise keeps it in `content_text`, and a credit inside
+an element so marked is dropped with it.
 
 Known limitations (the text is untrusted data either way): stylesheet rules are not evaluated (a
 class hidden by CSS stays visible); only literal inline styles are read (`display:/**/none`,
@@ -46,7 +62,8 @@ BLOCK_TAGS = frozenset(
         "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt",
         "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
         "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table", "td",
-        "th", "tr", "ul", "body", "html", "title",
+        "th", "tr", "ul", "body", "html", "title", "caption", "center", "details", "dialog",
+        "fieldset", "hgroup", "legend", "menu", "search", "summary", "tbody", "tfoot", "thead",
     }
 )  # fmt: skip
 HEAD_TAGS = frozenset({"title", "meta", "link", "base", "style", "script", "noscript", "template"})
@@ -74,6 +91,21 @@ VOID_TAGS = frozenset(
         "param", "source", "track", "wbr",
     }
 )  # fmt: skip
+# Page chrome (see the module docstring): markers of navigation anywhere, and of footers and
+# sidebars outside an article.
+NAV_ROLES = frozenset({"navigation", "menu", "menubar"})
+NAV_NAMES = frozenset(
+    {
+        "nav", "navbar", "navigation", "menu", "main-menu", "primary-menu", "main-navigation",
+        "site-navigation", "breadcrumb", "breadcrumbs",
+    }
+)  # fmt: skip
+SIDE_TAGS = frozenset({"footer", "aside"})
+SIDE_ROLES = frozenset({"contentinfo", "complementary"})
+SIDE_NAMES = frozenset(
+    {"footer", "site-footer", "footer-widgets", "sidebar", "widget", "widget-area", "colophon"}
+)
+NEVER_CHROME = frozenset({"html", "body", "main"})
 MAX_COLLECTED = 200  # meta values, JSON-LD blocks, times and images kept per page
 MAX_JSONLD_CHARS = 200_000
 LAZY_ATTRS = ("data-src", "data-lazy-src", "data-original")
@@ -90,6 +122,7 @@ class PageFacts:
     """What one parse of a page collected; every string is untrusted data from the page."""
 
     text: str = ""
+    content_text: str = ""  # `text` without the page's chrome (navigation, footers, sidebars)
     title: str | None = None
     metas: list[tuple[str, str]] = field(
         default_factory=list
@@ -207,6 +240,30 @@ def _style_hides(style: str) -> bool:
     return color is not None and color == background
 
 
+def _names(attrs: dict[str, str | None]) -> set[str]:
+    """The element's `class` names and its `id`, lower-cased, each whole."""
+    found = {n.lower() for n in (attrs.get("class") or "").split()}
+    found.update(n.lower() for n in (attrs.get("id") or "").split())
+    return found
+
+
+def _chrome(tag: str, attrs: dict[str, str | None], in_article: bool) -> bool:
+    """Whether the element is page chrome by the fixed markers of the module docstring."""
+    if tag in NEVER_CHROME:
+        return False
+    roles = set((attrs.get("role") or "").lower().split())
+    names = _names(attrs)
+    if tag == "nav" or roles & NAV_ROLES or names & NAV_NAMES:
+        return True
+    if in_article:
+        return False
+    return tag in SIDE_TAGS or bool(roles & SIDE_ROLES) or bool(names & SIDE_NAMES)
+
+
+def _article(tag: str, attrs: dict[str, str | None]) -> bool:
+    return tag == "article" or "article" in (attrs.get("role") or "").lower().split()
+
+
 def _hides(tag: str, attrs: dict[str, str | None]) -> bool:
     if tag in HIDDEN_TAGS or "hidden" in attrs:
         return True
@@ -219,16 +276,34 @@ class _Parser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.facts = PageFacts()
-        self._stack: list[tuple[str, bool]] = []  # (tag, hidden)
+        # (tag, hidden, chrome, in an article)
+        self._stack: list[tuple[str, bool, bool, bool]] = []
         self._parts: list[str] = []
+        self._content: list[str] = []  # the same parts without the page's chrome
+        self._after_inline_end = False  # the last event was the end tag of an inline element
+        # `</x><y>` was seen and no text since: the next visible text gets a space before it
+        # when it would otherwise join two words (letter or digit on both sides)
+        self._pending_space = False
         self._title: list[str] | None = None
         self._jsonld: list[str] | None = None
 
     def _hidden(self) -> bool:
         return bool(self._stack) and self._stack[-1][1]
 
+    def _emit(self, text: str) -> None:
+        """Add visible text (or a separator) to the text, and to the content text outside chrome."""
+        self._parts.append(text)
+        if not (self._stack and self._stack[-1][2]):
+            self._content.append(text)
+
+    def _separator(self, text: str) -> None:
+        """A line end or a space between elements: added to both texts, so content text keeps
+        its lines apart where chrome between them was dropped."""
+        self._parts.append(text)
+        self._content.append(text)
+
     def _pop(self) -> None:
-        open_tag, _ = self._stack.pop()
+        open_tag = self._stack.pop()[0]
         if open_tag == "title" and self._title is not None and self.facts.title is None:
             self.facts.title = "".join(self._title)
         if open_tag == "script" and self._jsonld is not None:
@@ -274,15 +349,24 @@ class _Parser(HTMLParser):
                 lazy = (values.get(name) or "").strip()
                 if lazy and len(facts.lazy_images) < MAX_COLLECTED:
                     facts.lazy_images.append(lazy)
-        elif tag == "source" and any(name == "picture" for name, _ in self._stack):
+        elif tag == "source" and any(entry[0] == "picture" for entry in self._stack):
             self._srcset(values)
         self._imply_end_tags(tag)
         if tag in BLOCK_TAGS:
-            self._parts.append("\n")
+            self._separator("\n")
+            self._pending_space = False
+        elif self._after_inline_end:
+            self._pending_space = True  # `</span><span>`: two items, not one word
+        self._after_inline_end = False
         if tag in VOID_TAGS:
             return
-        hidden = self._hidden() or _hides(tag, values)
-        self._stack.append((tag, hidden))
+        parent = self._stack[-1] if self._stack else None
+        hidden = (parent is not None and parent[1]) or _hides(tag, values)
+        in_article = (parent is not None and parent[3]) or _article(tag, values)
+        chrome = (parent is not None and parent[2]) or _chrome(
+            tag, values, parent is not None and parent[3]
+        )
+        self._stack.append((tag, hidden, chrome, in_article))
         if tag == "title" and self._title is None:
             self._title = []
         if tag == "script" and (values.get("type") or "").strip().lower() == "application/ld+json":
@@ -298,7 +382,7 @@ class _Parser(HTMLParser):
         # Browsers ignore the `/` on HTML elements that are not void: `<div hidden/>` opens a
         # hidden div. Inside SVG or MathML `<x/>` closes the element, but only when that cannot
         # change what is visible (HTML elements such as `div` break out of MathML in a browser).
-        in_foreign = any(name in FOREIGN_TAGS for name, _ in self._stack[:-1])
+        in_foreign = any(entry[0] in FOREIGN_TAGS for entry in self._stack[:-1])
         parent_hidden = len(self._stack) > 1 and self._stack[-2][1]
         if in_foreign and self._stack[-1][1] == parent_hidden:
             self._pop()
@@ -309,8 +393,11 @@ class _Parser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         if tag in BLOCK_TAGS:
-            self._parts.append("\n")
-        if not any(open_tag == tag for open_tag, _ in self._stack):
+            self._separator("\n")
+        self._after_inline_end = tag not in BLOCK_TAGS
+        if tag in BLOCK_TAGS:
+            self._pending_space = False
+        if not any(entry[0] == tag for entry in self._stack):
             return  # an end tag that closes nothing is ignored
         while self._stack:
             open_tag = self._stack[-1][0]
@@ -323,19 +410,36 @@ class _Parser(HTMLParser):
             self._title.append(data)
         if self._jsonld is not None:
             self._jsonld.append(data)
-        if not self._hidden():
-            self._parts.append(data)
+        self._after_inline_end = False
+        if not self._hidden() and data:
+            if self._pending_space and data[0].isalnum() and self._last_char().isalnum():
+                self._separator(" ")
+            self._pending_space = False
+            self._emit(data)
+
+    def _last_char(self) -> str:
+        """The last character of the visible text so far ("" at the start)."""
+        for part in reversed(self._parts):
+            if part:
+                return part[-1]
+        return ""
 
     def close(self) -> None:
         super().close()
         if self._title is not None and self.facts.title is None:
             self.facts.title = "".join(self._title)
-        lines = []
-        for line in strip_invisible("".join(self._parts), multiline=True).split("\n"):
-            collapsed = " ".join(line.split())
-            if collapsed:
-                lines.append(collapsed)
-        self.facts.text = "\n".join(lines)
+        self.facts.text = _lines(self._parts)
+        self.facts.content_text = _lines(self._content)
+
+
+def _lines(parts: list[str]) -> str:
+    """The parts as lines: invisible characters removed, whitespace collapsed, no empty line."""
+    lines = []
+    for line in strip_invisible("".join(parts), multiline=True).split("\n"):
+        collapsed = " ".join(line.split())
+        if collapsed:
+            lines.append(collapsed)
+    return "\n".join(lines)
 
 
 def parse_page(html: str) -> PageFacts:

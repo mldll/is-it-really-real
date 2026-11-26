@@ -236,6 +236,17 @@ ASCII; other characters as `?`, URLs shown by domain), so no font file is needed
 fixed (1600 px wide, height by panel count); JPEG quality 90. The image is for people: the board
 never cites it (`irr.evidence/1` is a board-output schema, like `irr.verdict/1`).
 
+*Amended in M6-16 (decided by the maintainer in M6-11, G7 and G16, from the M6-05 runs):* panels
+are numbered 1..n in the order drawn, never by their fixed place; the subject panel comes first
+whenever another panel is drawn (the board's first subject file when no match is cited), and
+without a copy the subject is drawn at its fitted size with its labels beside it, never next to
+an empty box; a claim's window is labelled in the offset the claim was given in
+(`Claim.offset`), UTC in a note; two panels join after the subject: the **compared picture**
+(a fetched picture under `pages/images/` that a cited crop was cut from, next to the subject,
+with the crops' boxes) and the **signature** (text from the intake record of each C2PA tag that
+decides the verdict or the integrity status: state, signer, signature time, source types; the
+signer's names are certificate text, drawn but recorded in `irr.evidence/1` only as untrusted text).
+
 ### 5. `crop.py` cuts crops and zooms
 
 `crop.py --run RUN --from FILE --box X,Y,W,H [--zoom N]` cuts a box from a picture in the run

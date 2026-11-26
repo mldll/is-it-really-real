@@ -235,6 +235,8 @@ def test_claim_add_stores_structured_values(
     claims = json.loads((run.path / BOARD_FILE).read_text(encoding="utf-8"))["result"]["claims"]
     assert claims[0]["value"] == {"start": "2026-02-28T23:00:00Z", "end": "2026-03-01T22:59:59Z"}
     assert claims[1]["value"] == {"lat": 48.85, "lon": 2.35, "radius_m": 2000.0, "name": None}
+    assert claims[0]["offset"] == "+01:00"  # M6-16: kept on the claim for display only
+    assert "offset" not in claims[1]
 
 
 # --- AC3: invalid values exit 2 with a precise message; nothing written -----------------------

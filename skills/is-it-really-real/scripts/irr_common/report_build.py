@@ -357,8 +357,9 @@ def _copies(
                         domain=_domain(c),
                         match_class=c.cls,
                         earliest=c.id == earliest,
-                        credits=[
-                            untrusted(s.excerpt.text, STATEMENT_CHARS) for s in c.attributions
+                        credits=[  # each excerpt once (M6-16), also from older timelines
+                            untrusted(text, STATEMENT_CHARS)
+                            for text in dict.fromkeys(s.excerpt.text for s in c.attributions)
                         ],
                         ai_statements=[
                             untrusted(s.excerpt.text, STATEMENT_CHARS) for s in c.ai_statements
