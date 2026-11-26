@@ -68,12 +68,16 @@ def bounded_text(value: str, max_chars: int) -> Bounded:
 
 # Invisible in rendered text, or used to hide or disguise text (B-056): control, format,
 # private-use and unassigned characters and line or paragraph separators by category, plus the
-# variation selectors and the "filler" letters some fonts draw as nothing.
+# variation selectors, the "filler" letters some fonts draw as nothing, and the default-ignorable
+# nonspacing marks that render as nothing (U+034F combining grapheme joiner, U+17B4-17B5 Khmer
+# inherent vowels, U+180B-180D and U+180F Mongolian free variation selectors): one inside a word
+# hid "wrongly" from the ratings table's denials (ADR-0030 section 11, M6-18 audit).
 INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn", "Zl", "Zp"})
 INVISIBLE_CHARS = frozenset(
     {chr(c) for c in range(0xFE00, 0xFE10)}
     | {chr(c) for c in range(0xE0100, 0xE01F0)}
     | {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
+    | {"\u034f", "\u17b4", "\u17b5", "\u180b", "\u180c", "\u180d", "\u180f"}
 )
 
 

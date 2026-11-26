@@ -589,3 +589,140 @@ def test_held_origin_traced_stands_where_no_overlay_or_edited_row_withholds_it(
     lookup found no capture (`none`), and a `near_duplicate` row that is not an overlay row,
     leave the tag."""
     assert C.ORIGIN_TRACED in _earliest_tags(run, later)
+
+
+# --- ADR-0030 section 11, second round: spelling tricks and page_key ---------------------------
+
+# Default-ignorable combining marks that `strip_invisible` keeps (category Mn): the combining
+# grapheme joiner and two Mongolian and Khmer marks. Each renders as nothing, so the word
+# reads whole; `irr_common.textnorm._word_char` already names the joiner an invisible joiner.
+INVISIBLE_MARKS = [chr(0x034F), chr(0x180B), chr(0x17B4)]
+
+
+@pytest.mark.parametrize("mark", INVISIBLE_MARKS, ids=["cgj", "mongolian-fvs1", "khmer-aq"])
+@pytest.mark.parametrize(
+    ("rating", "tag"),
+    [
+        ("Wrong{}ly labelled as AI-generated", C.FACTCHECK_AI),
+        ("Mis{}labelled as AI-generated", C.FACTCHECK_AI),
+        ("Claims it was digitally altered are base{}less", C.FACTCHECK_EDIT),
+        ("This photo has{}n't been altered", C.FACTCHECK_EDIT),
+    ],
+    ids=["wrongly", "mislabelled", "baseless", "hasnt"],
+)
+def test_an_invisible_mark_inside_a_denial_word_gives_no_factcheck_tag(
+    run: RunDir, rating: str, tag: GateTag, mark: str
+) -> None:
+    """ADR-0030 section 11 (2) and R-3 / I25 with `data/factcheck-ratings.json` "matching" ("A
+    rating is cleaned (invisible characters removed)"): a denial word with an invisible
+    combining mark inside it reads as the denial, yet the mark survives the cleaning, the
+    denial or negation pattern misses, and the rating gives `FACTCHECK_AI` or `FACTCHECK_EDIT`
+    (bug: `strip_invisible` keeps default-ignorable marks of category Mn)."""
+    text = rating.format(mark)
+    found = factcheck_tags(tags_of(run, row(review(text))))
+    assert found == set(), f"{text!r} is {classify_rating(text)} and gives {found}"
+
+
+def test_an_invisible_mark_inside_a_denial_word_never_decides_ai_generated(
+    tmp_path: Any, capsys: Any
+) -> None:
+    """8.1 step 2 with ADR-0030 section 11 (2): "Wrong<CGJ>ly labelled as AI-generated", which
+    shows as "Wrongly labelled as AI-generated", decides `AI_GENERATED` alone (bug)."""
+    rating = "Wrong" + chr(0x034F) + "ly labelled as AI-generated"
+    result = board_verdict(tmp_path, capsys, rating, AI)
+    assert result["verdict"] == "UNVERIFIED", result["deciding_gates"]
+
+
+@pytest.mark.parametrize(
+    "rating",
+    ["Mis-labelled as AI-generated", "Mis" + chr(0x2010) + "labelled as AI-generated",
+     "Mis labelled as AI-generated", "Mis-labeled as digitally altered"],
+    ids=["hyphen-minus", "hyphen", "space", "edit"],
+)  # fmt: skip
+def test_a_split_spelling_of_mislabelled_gives_no_factcheck_tag(run: RunDir, rating: str) -> None:
+    """ADR-0030 section 11 (2) / I25: "Mis-labelled as AI-generated" is a common spelling of
+    the listed denial `mislabel*`; the table lists the split spellings `mis-label*` and
+    `mis label*` too (the same word, from the evidence-auditor's attack)."""
+    assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="ADR-0030 section 11 (2) decided English denial words only; the table's other "
+    "languages have no `denials`, while its promise covers every denial",
+)
+@pytest.mark.parametrize(
+    "rating",
+    [
+        "Faussement présenté comme généré par IA",
+        "Fälschlicherweise als KI-generiert bezeichnet",
+        "Falsamente etiquetado como generado por IA",
+        "Erroneamente descrito como gerado por IA",
+    ],
+    ids=["fr", "de", "es", "pt"],
+)
+def test_a_denial_in_another_language_gives_no_factcheck_ai(run: RunDir, rating: str) -> None:
+    """R-3 with the table's "matching" promise ("a sentence that denies ... an AI origin or an
+    edit gives no tag") and ADR-0030 section 11 (2): the `ai_generated` class reads French,
+    German, Spanish and Portuguese, but `denials` holds English words only, so a French
+    "Faussement présenté comme généré par IA" (wrongly presented as AI-generated) gives
+    `FACTCHECK_AI`."""
+    assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
+
+
+@pytest.mark.parametrize(
+    "rating",
+    ["Old photo falsely described as recent", "Unfounded claim: old photo",
+     "Old photo wrongly dated", "Miscaptioned: incorrectly dated", "Nope: old photo"],
+)  # fmt: skip
+def test_held_a_false_context_rating_with_a_denial_word_keeps_factcheck_match(
+    run: RunDir, rating: str
+) -> None:
+    """ADR-0030 section 11 (2): `denials` is never read for `false_context`, so such a rating
+    still gives `FACTCHECK_MATCH` to the lead and the body picture."""
+    assert factcheck_tags(tags_of(run, row(review(rating)))) == {C.FACTCHECK_MATCH}
+    assert factcheck_tags(tags_of(run, body(review(rating)))) == {C.FACTCHECK_MATCH}
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        PAGE.replace("/online/", "/online/./"),
+        PAGE.replace("/online/", "/x/../online/"),
+        PAGE.removesuffix("/") + "%2F",
+        PAGE.replace("/online/", "%2Fonline/"),
+        PAGE + "%23review",
+        PAGE + "?",
+        PAGE + "?#x",
+        PAGE.replace("fullfact.org", "fullfact.org:8443"),
+        PAGE.replace("fullfact.org", "fullfact.org:"),
+        PAGE.replace("fullfact.org", "fullfact.org:0443"),
+        PAGE.replace("https://", "https://user@"),
+        PAGE.replace("https://", "https://fullfact.org:443@"),
+        PAGE.replace("https://fullfact.org", "http://fullfact.org:443"),
+        PAGE.replace("/", "\\").replace("https:\\\\", "https://"),
+        PAGE.replace("fullfact.org", "fullfact.org."),
+        PAGE + ";x",
+        PAGE + " ",
+        "https:" + PAGE.removeprefix("https://"),
+    ],
+    ids=["dot-segment", "dot-dot", "encoded-trailing-slash", "encoded-slash", "encoded-hash",
+         "empty-query", "empty-query-fragment", "port", "empty-port", "padded-port",
+         "userinfo", "userinfo-port", "http-on-443", "backslashes", "trailing-dot-host",
+         "path-parameter", "trailing-space", "no-authority"],
+)  # fmt: skip
+def test_held_page_key_never_merges_what_section_11_does_not_name(run: RunDir, url: str) -> None:
+    """ADR-0030 section 11 (3) / I25: `page_key` merges only the scheme spelling and default
+    port (`tie_url`), the fragment and repeated or trailing slashes. A review `url` that
+    differs in anything else (dot segments, percent-encoding, an empty query, a port, userinfo,
+    backslashes, a trailing dot) is another page: the body picture takes no rating."""
+    assert page_key(url) != page_key(PAGE)
+    for rating in ("Made With AI", "Altered Image", "Old Photo"):
+        assert factcheck_tags(tags_of(run, body(review(rating, url=url)))) == set()
+
+
+def test_held_a_review_url_without_a_page_url_lends_nothing() -> None:
+    """ADR-0030 section 11 (3): `page_key(None)` is None, but `factcheck_review` refuses a row
+    without a final page URL and skips a review without a `url` before comparing keys, so two
+    missing URLs are never one page."""
+    assert page_key(None) is None

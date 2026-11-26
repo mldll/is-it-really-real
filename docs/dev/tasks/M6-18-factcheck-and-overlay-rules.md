@@ -216,3 +216,17 @@ maintainer's approval of it; then this task is done.
 11. **Decided (second round, option (a)), ADR-0030 section 11 (3).** The same-page comparison
     was exact after `tie_url`, and the recorded Snopes page failed it (`//fact-check/`);
     `page_key` merges the fragment and repeated and trailing slashes.
+12. Second-round audit. Two findings were fixed:
+    - Three invisible nonspacing marks survived cleaning, so `Wrong͏ly labelled as
+      AI-generated` (U+034F inside the word) decided `AI_GENERATED`. `untrusted.INVISIBLE_CHARS`
+      now strips U+034F, U+17B4-17B5, U+180B-180D and U+180F, for every untrusted text.
+    - The split spellings of the listed `mislabel*` ("mis-label*", "mis label*") were missed.
+      They are added to the table.
+13. **[maintainer] Denials in the table's other languages.** These are strict xfail
+    `test_a_denial_in_another_language_gives_no_factcheck_ai`. `denials` holds English words,
+    while the `ai_generated` class reads five more languages. "Faussement présenté comme généré
+    par IA" and "Fälschlicherweise als KI-generiert bezeichnet" give `FACTCHECK_AI`.
+    - Option: add the plain equivalents (fr faussement, à tort; de fälschlicherweise,
+      irrtümlich; es falsamente, erróneamente; pt falsamente, erroneamente).
+    - Like the English words, they would be read only for AI and edit ratings.
+

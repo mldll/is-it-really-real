@@ -89,7 +89,8 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
        through `FACTCHECK_AI`. Decision (second round, option (a), after the review and audit of the first
        implementation): the ratings table (version 3) has a list `denials` ("wrongly", "falsely",
        "incorrectly", "mistakenly", "erroneously", "mislabel*", "untrue", "incorrect", "baseless", "unfounded",
-       "nope"), read only for a rating whose class would be `ai_generated` or `altered`: such a rating that also
+       "nope"; "mislabel*" also split as "mis-label*" and "mis label*"), read only for a rating whose class
+       would be `ai_generated` or `altered`: such a rating that also
        holds a denial word is `ambiguous`. A false-context rating with the same words keeps its class ("Unfounded
        claim: old photo", "Old photo falsely described as recent"). "false" is no denial word, as "False:
        AI-generated" is a common AI rating. Rejected: (b) the first round's phrases in `ambiguous` (they took
