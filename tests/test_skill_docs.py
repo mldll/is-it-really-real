@@ -318,13 +318,13 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("SKILL.md", "match 10-65 s; firstseen 5-50 s"),
         ("SKILL.md", "up to 1.5 minutes for `copy_move` on a 16-keyframe video"),
     ],
-    # B-103 as amended by ADR-0030 section 9 (M6-17): the stop test is a copy that can decide,
-    # and `firstseen.py` runs after each stage instead of once.
+    # B-103 as amended by ADR-0030 section 9 (M6-17, B-242): the stop test is a copy that can
+    # decide (`firstseen.py --stop-test` after each stage), and the run records one timeline.
     "B-103": [
-        ("SKILL.md", "**Stop** when `firstseen.py` prints `copies that can decide:` with a number"),
-        ("SKILL.md", "at most three times per run; cite only the last record"),
-        ("search-strategy.md", "The stop test is `firstseen.py`'s summary line"),
-        ("search-strategy.md", "`firstseen.py` runs\nat most three times in steps 3-5"),
+        ("SKILL.md", "**Stop**\nwhen it prints `copies that can decide:` with a number"),
+        ("SKILL.md", "The run's one recorded `firstseen.py` (without `--stop-test`)"),
+        ("search-strategy.md", "The stop test is the summary line `copies that can decide:`"),
+        ("search-strategy.md", "step 5 records the run's one timeline"),
     ],
     "B-114": [
         ("search-strategy.md", "The first 1,000 searches a month are free"),

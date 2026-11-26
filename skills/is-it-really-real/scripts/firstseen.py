@@ -25,14 +25,15 @@ one copy listed twice keeps its lowest ID; URLs that differ only in `http`/`http
 port are one copy (ADR-0023 section 3.6, B-107).
 
 The summary's line "copies that can decide" (`deciding_copies`, M6-17) is the reverse search's
-stop test (`SKILL.md` step 3, ADR-0019 section 9 as amended by ADR-0030 section 9): the script
-may run after each search stage that added candidates, at most three times per run, and the
-last record is the one to cite. Each timeline keeps its own path (named after its match
-record's bytes), so an earlier stage's timeline stays a latest record and its conflict-side tags
-still count (EVIDENCE-RULES 8.1 step 1): repeating the script never hides a conflict, and may
-leave one that the last timeline alone would not show. `RunDir.check_rerun` refuses (exit 4) a
-timeline written with `--out` onto one of another match record or fetch outputs, or onto one it
-cannot read as recorded.
+stop test (`SKILL.md` step 3, ADR-0019 section 9 as amended by ADR-0030 section 9). The stages
+after Bing and Google Lens use `--stop-test` (`stop_test`, B-242), which writes and records
+nothing, so the run's one recorded timeline is made after the last `match.py` and is the one to
+cite. Each recorded timeline keeps its own path (named after its match record's bytes), so a
+recorded stage timeline would stay a latest record and its conflict-side tags would count
+(EVIDENCE-RULES 8.1 step 1): recording more never hides a conflict, and may leave one that the
+last timeline alone would not show. `RunDir.check_rerun` refuses (exit 4) a timeline written
+with `--out` onto one of another match record or fetch outputs, or onto one it cannot read as
+recorded.
 
 Meaning: `archived_at` is when an archive first stored those exact bytes, not when the picture
 was taken or first published; the earliest copy is the earliest one in the archive, not
@@ -248,8 +249,9 @@ class Archive:
     client: HttpClient
     throttle: Throttle
     cdx_failed: bool = False
-    # `tie_url` of the image URLs of the candidates dated in this call (M6-14 review)
-    candidate_urls: frozenset[str] = frozenset()
+    # (`tie_url` of the image URL, CDX digest of the fetched bytes) of the candidates dated in
+    # this call (M6-14 review; B-243: with the digest)
+    candidate_copies: frozenset[tuple[str, str]] = frozenset()
 
     def image(self, url: str, digest: str) -> tuple[str | None, ArchiveStatus, str | None]:
         """(`archived_at`, status, the URL the capture was found under) for the image `url`.
@@ -258,15 +260,18 @@ class Archive:
         capture of these bytes under either name wins, the given name on a same-second tie. A
         failed lookup of either name is `unavailable`: the other name's capture may be earlier.
         `digest_mismatch` when either name has captures of other bytes. The original name is
-        not looked up when another candidate of the call has it as its own image URL: that row
-        carries the capture, and dating both rows by it would tie them (their image URLs
-        differ), leaving no earliest copy where the record had one before M6-14."""
+        not looked up when another candidate of the call has it as its own image URL **with the
+        same bytes** (the same digest): that row's own lookup finds the same capture, and dating
+        both rows by it would tie them (their image URLs differ), leaving no earliest copy where
+        the record had one before M6-14. A row at the original name with other bytes (a hotlink
+        the site now serves differently) carries no capture of these bytes, so the name is
+        looked up (B-243: skipping it lost an AI-labelled copy's date)."""
         names = [url]
         original = pagespeed_original(url)
         if (
             original is not None
             and original != url
-            and tie_url(original) not in self.candidate_urls
+            and (tie_url(original), digest) not in self.candidate_copies
         ):
             names.append(original)
         try:
@@ -304,9 +309,10 @@ class Archive:
             return None
 
 
-def date(run: RunDir, archive: Archive, joined: Joined) -> TimelineCandidate:
+def date(archive: Archive, joined: Joined, digest: str) -> TimelineCandidate:
+    """The timeline row of `joined`, whose fetched image bytes have the CDX `digest`."""
     c = joined.candidate
-    archived_at, status, used = archive.image(c.image_url, sha1_base32(run, joined))
+    archived_at, status, used = archive.image(c.image_url, digest)
     page = joined.page
     return TimelineCandidate(
         id=c.id,
@@ -391,19 +397,16 @@ def make_client(run: RunDir, offline: bool) -> HttpClient:
     return HttpClient(run.path.parent / ".irr-cache", offline=offline or None)
 
 
-def run_firstseen(
+def _timeline(
     run: RunDir,
-    *,
-    match: str,
-    out: str | None,
+    doc: Envelope[MatchResult],
+    match_ref: InputRef,
+    fetches: dict[InputRef, FetchResult],
     client: HttpClient,
-    throttle: Throttle | None = None,
-) -> tuple[Envelope[FirstseenResult], Path]:
-    doc, match_ref = load_match(run, match)
-    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
-    fetches = load_fetches(run, doc)
-    # Before any request: only a re-run on the same match record replaces a timeline (M6-17).
-    run.check_rerun_inputs(out_path, SCHEMA, [match_ref, *fetches])
+    throttle: Throttle | None,
+) -> Envelope[FirstseenResult]:
+    """Date the candidates of the match record `doc` and build the timeline envelope (nothing
+    is written)."""
     rules = rules_sha256(fetches, {c.fetch for c in doc.result.candidates})
     # A flagged `different` row is dated too: it withholds as a copy (M4-14).
     dated = [
@@ -416,12 +419,18 @@ def run_firstseen(
             f"{len(dated)} candidates to date; at most {MAX_TIMELINE_CANDIDATES} per call",
             hint="run match.py on fewer fetch outputs",
         )
+    joined = [join(c, fetches[c.fetch]) for c in dated]
+    digests = [sha1_base32(run, j) for j in joined]
     archive = Archive(
         client,
         throttle or Throttle(enabled=not client.offline),
-        candidate_urls=frozenset(u for c in dated if (u := tie_url(c.image_url)) is not None),
+        candidate_copies=frozenset(
+            (u, digest)
+            for j, digest in zip(joined, digests, strict=True)
+            if (u := tie_url(j.candidate.image_url)) is not None
+        ),
     )
-    timeline = [date(run, archive, join(c, fetches[c.fetch])) for c in dated]
+    timeline = [date(archive, j, digest) for j, digest in zip(joined, digests, strict=True)]
     timeline.sort(key=lambda c: (c.archived_at or "~", _number(c.id)))
     mode: Literal["cdx", "availability_only", "offline"] = "cdx"
     if client.offline:
@@ -431,7 +440,7 @@ def run_firstseen(
     result = FirstseenResult(
         candidates=timeline, earliest=earliest(timeline), rules_sha256=rules, wayback=mode
     )
-    out_doc = Envelope[FirstseenResult](
+    return Envelope[FirstseenResult](
         schema_=SCHEMA,
         tool=TOOL,
         tool_version=irr_common.__version__,
@@ -442,8 +451,39 @@ def run_firstseen(
         network=client.log,
         result=result,
     )
+
+
+def run_firstseen(
+    run: RunDir,
+    *,
+    match: str,
+    out: str | None,
+    client: HttpClient,
+    throttle: Throttle | None = None,
+) -> tuple[Envelope[FirstseenResult], Path]:
+    """Date the match record's candidates and write the timeline (a recorded output)."""
+    doc, match_ref = load_match(run, match)
+    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
+    fetches = load_fetches(run, doc)
+    # Before any request: only a re-run on the same match record replaces a timeline (M6-17).
+    run.check_rerun_inputs(out_path, SCHEMA, [match_ref, *fetches])
+    out_doc = _timeline(run, doc, match_ref, fetches, client, throttle)
     run.write_output(out_path, out_doc)
     return out_doc, out_path
+
+
+def stop_test(
+    run: RunDir, *, match: str, client: HttpClient, throttle: Throttle | None = None
+) -> Envelope[FirstseenResult]:
+    """`--stop-test` (B-242): date the match record's candidates as `run_firstseen` does and
+    return the timeline without writing or recording anything. The search stages after Bing
+    and after Google Lens use it for the stop test, so the board reads only the run's one
+    recorded timeline (step 5), which covers every fetch output: a stage's timeline over fewer
+    copies would otherwise stay a latest record and its conflict-side tags would count
+    (EVIDENCE-RULES 8.1 step 1). It is not evidence and cannot be cited."""
+    doc, match_ref = load_match(run, match)
+    fetches = load_fetches(run, doc)
+    return _timeline(run, doc, match_ref, fetches, client, throttle)
 
 
 # --- The search's stop test (M6-17, ADR-0030 section 9) -------------------------------------
@@ -453,37 +493,29 @@ def _utc(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
-def _dates(c: TimelineCandidate) -> list[datetime]:
-    """The archive date and the page's declared publication date of `c`, where known."""
-    dates = [_utc(c.archived_at)] if c.archived_at is not None else []
-    if c.declared_published_at is not None and c.declared_published_at.value is not None:
-        dates.append(_utc(c.declared_published_at.value))
-    return dates
-
-
 def deciding_copies(
     result: FirstseenResult, time_claims: Sequence[TimeValue]
 ) -> list[TimelineCandidate]:
     """The candidates that let the reverse search stop (SKILL.md step 3, ADR-0019 section 9 as
     amended by ADR-0030 section 9): a near-duplicate class (`identical`, `recompressed`,
-    `resized`, `crop`, `near_duplicate`), not `near_threshold`, archived or dated by its page
-    more than 24 hours (`EARLIER_COPY_MARGIN`) before the start of one of `time_claims`; with no
-    time claim value, any such candidate that is archived or dated. In record order.
+    `resized`, `crop`, `near_duplicate`), not `near_threshold`, whose `archived_at` is more
+    than 24 hours (`EARLIER_COPY_MARGIN`) before the start of one of `time_claims`: exactly the
+    rows that give `EARLIER_COPY` against such a claim. In record order.
 
     It is the search procedure's test only: it says the search may stop, not that the copy is
-    evidence or what it shows. An `edited` copy, a copy near a limit, an undated copy or a copy
-    dated after the claim never stops it. The board alone decides what a copy counts for (a
-    page's declared date is no gate input, ADR-0016)."""
+    evidence or what it shows. An `edited` copy, a copy near a limit, a copy the archive never
+    stored or stored later, and a copy dated only by its own page (a page's declared date is no
+    gate input, ADR-0016, so it cannot contradict a time claim) never stop it. With no time claim
+    value nothing stops it (an empty list): no copy gives `EARLIER_COPY` then, and a later stage
+    can still change which copy is the earliest. The board alone decides what a copy counts
+    for."""
     found: list[TimelineCandidate] = []
     for c in result.candidates:
-        if c.cls not in NEAR_DUP_CLASSES or c.near_threshold:
+        if c.cls not in NEAR_DUP_CLASSES or c.near_threshold or c.archived_at is None:
             continue
-        dates = _dates(c)
-        if not dates:
-            continue
-        if not time_claims or any(
-            claim.start - d > EARLIER_COPY_MARGIN for claim in time_claims for d in dates
-        ):
+        archived = _utc(c.archived_at)
+        # Written as a difference, as the gate does: `start - 24 h` overflows in year 1.
+        if any(claim.start - archived > EARLIER_COPY_MARGIN for claim in time_claims):
             found.append(c)
     return found
 
@@ -497,6 +529,8 @@ def board_time_claims(run: RunDir) -> list[TimeValue]:
 def deciding_line(result: FirstseenResult, time_claims: Sequence[TimeValue]) -> str:
     """The summary line the search's stop test reads (SKILL.md step 3)."""
     found = deciding_copies(result, time_claims)
+    if not time_claims:
+        return "copies that can decide: none (no time claim value: the search does not stop early)"
     if not found:
         return "copies that can decide: none (go on to the next search stage)"
     shown = ", ".join(f"{c.id} {c.cls}" for c in found[:5])
@@ -547,14 +581,13 @@ def build_parser() -> argparse.ArgumentParser:
             "statements are shown. "
             "Picks the earliest archived copy that shows the whole subject; none when different "
             "copies (page, image URL or statements) tie for it. Writes "
-            "timeline/firstseen-<sha8>.json, named after the match record's bytes, so each "
-            "stage's timeline has its own path; an --out onto a timeline of another match record "
-            "is refused (exit 4). The summary line 'copies that can decide' is the "
-            "reverse search's stop test: a near-duplicate copy, not near a limit, archived or "
-            "dated by its page more than 24 hours before a time claim of the board (with no time "
-            "claim value: archived or dated at all). Run it after "
-            "each search stage that added candidates (at most three times per run), each time "
-            "on the match record match.py just printed; cite the last record."
+            "timeline/firstseen-<sha8>.json, named after the match record's bytes; an --out onto "
+            "a timeline of another match record is refused (exit 4). The summary line 'copies "
+            "that can decide' is the reverse search's stop test: a near-duplicate copy, not near "
+            "a limit, archived more than 24 hours before a time claim of the board (a page's own "
+            "date does not count; with no time claim value, nothing stops the search). After "
+            "Bing and after Google Lens run it with --stop-test, which records nothing; the run "
+            "has one recorded timeline, made after the last match.py, and that is the one cited."
         ),
         epilog=(
             "Meaning: archived_at is when an archive first stored those exact bytes, not when "
@@ -579,14 +612,29 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--offline", action="store_true", help="use recorded or cached responses only"
     )
+    parser.add_argument(
+        "--stop-test",
+        action="store_true",
+        help="print the summary with the stop test only; writes and records nothing (no --out)",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.stop_test and args.out is not None:
+        raise BadInputError(
+            "--stop-test writes nothing, so it takes no --out",
+            hint="drop --out, or drop --stop-test to record the timeline",
+        )
     run = RunDir.open(args.run)
     time_claims = board_time_claims(run)  # before any request: no board is exit 2
     with make_client(run, args.offline) as client:
+        if args.stop_test:
+            doc = stop_test(run, match=args.match, client=client)
+            lines = summary_lines(doc, time_claims)
+            print_summary([*lines, "timeline: not recorded (--stop-test); cite none"], None)
+            return int(ExitCode.OK)
         doc, path = run_firstseen(run, match=args.match, out=args.out, client=client)
     print_summary(summary_lines(doc, time_claims), path)
     return int(ExitCode.OK)

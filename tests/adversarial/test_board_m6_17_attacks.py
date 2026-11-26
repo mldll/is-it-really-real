@@ -200,13 +200,23 @@ class ArchivedSearch(Search):
 
     captures: dict[str, tuple[str, bytes]]
 
-    def stage(self, engine: str, copies: Sequence[Copy]) -> tuple[str, list[str]]:
+    def stage(
+        self, engine: str, copies: Sequence[Copy], *, record: bool = True
+    ) -> tuple[str | None, list[str]]:
         self.fetch(engine, copies)
         _, match_path = match.run_match(self.run, fetches=None, file=None, out=None)
         archive = HttpClient(self.tmp / f"wayback-cache-{engine}",
                              transport=httpx.MockTransport(_archive(self.captures)),
                              resolver=lambda host: [PUBLIC_IP], sleep=lambda s: None)  # fmt: skip
         with archive:
+            if not record:
+                doc = firstseen.stop_test(
+                    self.run,
+                    match=self.run.relative(match_path),
+                    client=archive,
+                    throttle=Throttle(enabled=False),
+                )
+                return None, firstseen.summary_lines(doc)
             doc, path = firstseen.run_firstseen(self.run, match=self.run.relative(match_path),
                                                 out=None, client=archive,
                                                 throttle=Throttle(enabled=False))  # fmt: skip
@@ -233,7 +243,9 @@ def test_a_later_stage_takes_the_archive_date_from_an_ai_labelled_copy(
     (`none`, no hold), the agency copy is the earliest (`ORIGIN_TRACED`). Timeline 2 keeps every
     fetch output, so in the draft it superseded timeline 1 at the one default path. No new
     information dated anything: the capture of the gallery's bytes is the same. With each
-    timeline at its own path, timeline 1 stays a latest record and gives CONFLICT.
+    timeline at its own path, timeline 1 stays a latest record and gives CONFLICT. Since B-243
+    the original name is skipped only for a row with the same bytes, so the gallery row keeps its
+    date in timeline 2 as well.
     """
     search = ArchivedSearch(tmp_path, capsys, media, CONTEXT)
     original = "https://gallery-site.com/a.jpg"
@@ -246,20 +258,20 @@ def test_a_later_stage_takes_the_archive_date_from_an_ai_labelled_copy(
         original: ("20240517133000", media.resized.read_bytes()),
         agency.image_url: ("20240517140000", agency.image.read_bytes()),
     }
-    first, _ = search.stage("bing", [gallery, agency])
+    first, _ = search.recorded("bing", [gallery, agency])
     timeline = read_envelope(search.run.path / first, FirstseenResult)
     earliest = timeline.result.earliest
     assert earliest is not None
     assert earliest.image_url == gallery.image_url
     assert earliest.archive_url_used == original
     assert earliest.ai_statements  # ORIGIN_AI
-    second, _ = search.stage("google-lens", [blog])
+    second, _ = search.recorded("google-lens", [blog])
     assert second != first  # each stage's timeline keeps its own path
     rows = {
         c.image_url: c.archive_status
         for c in read_envelope(search.run.path / second, FirstseenResult).result.candidates
     }
-    assert (rows[gallery.image_url], rows[original]) == ("none", "digest_mismatch")
+    assert (rows[gallery.image_url], rows[original]) == ("found", "digest_mismatch")  # B-243
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
                family="firstseen", file=second, pointer="/result/earliest")  # fmt: skip
     _supported_context(search)
@@ -267,20 +279,17 @@ def test_a_later_stage_takes_the_archive_date_from_an_ai_labelled_copy(
     assert result["verdict"] != "AUTHENTIC", result["notes"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="pre-existing (M6-14): Archive.image skips a mod_pagespeed row's original-name lookup "
-    "when another candidate names that URL, even when that row's bytes differ; one firstseen.py "
-    "call over every copy then loses the AI-labelled copy's date (M6-17 follow-up)",
-)
-def test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date(
-    tmp_path: Path, capsys: Any, media: MediaFixtures
+@pytest.mark.parametrize("stop_test_stage", [False, True])
+def test_one_timeline_over_every_copy_keeps_the_ai_labelled_copys_date(
+    tmp_path: Path, capsys: Any, media: MediaFixtures, stop_test_stage: bool
 ) -> None:
     """The single-call form of the attack above (EVIDENCE-RULES 8.1 step 1, ADR-0016 section
     2, M6-14): every copy fetched before one `match.py` and one `firstseen.py`. The gallery's
     bytes were archived under the original name before the agency copy, so its AI statement
     should make it the earliest copy (`ORIGIN_AI`, a conflict with the traced origin); the
-    blog's hotlink of the original name with other bytes makes the gallery row undated."""
+    blog's hotlink of the original name with other bytes made the gallery row undated before
+    B-243. With `stop_test_stage` Bing's stage ran only the unrecorded stop test (`--stop-test`,
+    the procedure after B-242), so this one timeline is all the board reads."""
     search = ArchivedSearch(tmp_path, capsys, media, CONTEXT)
     original = "https://gallery-site.com/a.jpg"
     gallery = Copy("https://gallery-site.com/art",
@@ -292,8 +301,11 @@ def test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date(
         original: ("20240517133000", media.resized.read_bytes()),
         agency.image_url: ("20240517140000", agency.image.read_bytes()),
     }
-    search.fetch("bing", [gallery, agency])
-    only, _ = search.stage("google-lens", [blog])  # the run's only timeline
+    if stop_test_stage:
+        search.stage("bing", [gallery, agency], record=False)
+    else:
+        search.fetch("bing", [gallery, agency])
+    only, _ = search.recorded("google-lens", [blog])  # the run's only timeline
     assert len(list((search.run.path / "timeline").glob("*.json"))) == 1
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
                family="firstseen", file=only, pointer="/result/earliest")  # fmt: skip
@@ -380,7 +392,7 @@ def test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture(
         gallery.image_url: ("20240517133000", media.resized.read_bytes()),
         agency.image_url: ("20240517140000", agency.image.read_bytes()),
     }
-    first, _ = search.stage("bing", [gallery, agency])
+    first, _ = search.recorded("bing", [gallery, agency])
     earliest = read_envelope(search.run.path / first, FirstseenResult).result.earliest
     assert earliest is not None
     assert earliest.ai_statements  # ORIGIN_AI

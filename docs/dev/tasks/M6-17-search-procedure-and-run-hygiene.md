@@ -117,6 +117,29 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
    vocabulary (`(n) yes|no`, `own browser`, `no own browser`, `none can decide`), which the test
    walks for each set of answers. SKILL.md keeps the short form (300-line body limit).
 
+## Decisions after the merge (maintainer, 2026-11-26; fix/search-stop-test)
+
+The maintainer approved the recommendations given after the PR (the case, options and
+before/after for each):
+
+- **D1, B-242: option (b), no rule change.** The stages after Bing and Google Lens run
+  `firstseen.py --stop-test` (`firstseen.stop_test`), which prints the summary with the stop line
+  and writes and records nothing; the run records one timeline, after the last `match.py`.
+  Bing's repost labelled AI then sits in no timeline of its own, and the agency's earlier
+  credited copy decides (`AUTHENTIC` instead of `CONFLICT`,
+  `test_one_recorded_timeline_lets_the_last_stage_decide`).
+- **D2a: a page's own date no longer stops the search.** Decision 1 above accepted it, but a time
+  claim becomes `CONTRADICTED` only through `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`,
+  and `EARLIER_COPY` needs an archive date: a copy dated only by its page cannot decide (and the
+  date can be forged). The stop test is now exactly the rows that give `EARLIER_COPY`.
+- **D2b: the 24-hour margin stays** (the gate's margin).
+- **D2c: without a time claim value nothing stops the search** (Decision 1 stopped on any archived
+  copy; a later stage can still change the earliest copy).
+- **D3, B-243: fixed.** `firstseen.Archive.image` skips a mod_pagespeed name's original-name
+  lookup only when another candidate has that URL **with the same bytes**; a hotlink with other
+  bytes no longer takes the AI-labelled copy's date
+  (`test_one_timeline_over_every_copy_keeps_the_ai_labelled_copys_date`, both variants).
+
 ## Outcome
 
 The skill text states the decided search: the one question with three answers and their mapping
@@ -130,12 +153,12 @@ carries the amendment.
 
 ## Follow-ups
 
-- B-242 [ARCH] May the last timeline of a run, which covers every fetch output, supersede an earlier
+- Done (see "Decisions after the merge"). B-242 [ARCH] May the last timeline of a run, which covers every fetch output, supersede an earlier
   stage's timeline in the conflict check (EVIDENCE-RULES 8.1 step 1)? Today every stage's timeline
   counts, so an earlier stage's `ORIGIN_AI` can withhold `AUTHENTIC` through `ORIGIN_TRACED`
   (strict xfail `test_the_last_complete_timeline_would_decide_alone`). Any rule must survive the
   three attacks in `tests/adversarial/test_board_m6_17_attacks.py`. Data: M6-12.
-- B-243, pre-existing (M6-14): `firstseen.Archive.image` skips a mod_pagespeed row's original-name lookup
+- Done (see "Decisions after the merge"). B-243, pre-existing (M6-14): `firstseen.Archive.image` skips a mod_pagespeed row's original-name lookup
   when another candidate names that URL, even when that row's bytes differ (`digest_mismatch`); a
   single timeline over every copy then loses the AI-labelled copy's date and gives `AUTHENTIC`
   (strict xfail `test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date`). Fix: skip
@@ -145,6 +168,5 @@ carries the amendment.
   `unavailable`) turns `ORIGIN_AI` into `ORIGIN_TRACED` (strict xfail
   `test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture`; within a run the
   7-day cache returns the same answers).
-- Wording drift to confirm: the stop test uses `EARLIER_COPY`'s 24-hour margin where G2 says
-  "before the claimed time", and accepts a page's declared date (a forged `datePublished` can stop
-  the search early; it never gives the board a tag).
+- Done (see "Decisions after the merge", D2). Wording drift to confirm: the stop test's margin
+  and a page's declared date.

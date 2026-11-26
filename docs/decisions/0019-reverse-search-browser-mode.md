@@ -332,21 +332,24 @@ section 3); in the person's own signed-in Chrome it showed none (R8, and a re-ch
   gates every reverse search, Lens in the person's own browser included; answer (3) alone allows
   no upload (`CLAUDE.md` rule 7).
 - **Order and stop test:** the APIs whose keys are set; Bing (`browsersearch.py`); `match.py`;
-  `firstseen.py`. The search stops when the timeline holds a copy that can decide: a
-  near-duplicate class, not near a limit, archived or dated more than 24 hours before the
-  claimed time (`firstseen.py`'s summary line "copies that can decide", M6-17). Otherwise Google
+  `firstseen.py --stop-test`. The search stops when the timeline holds a copy that can decide:
+  a near-duplicate class, not near a limit, archived more than 24 hours before the claimed time,
+  i.e. a row that gives `EARLIER_COPY` (`firstseen.py`'s summary line "copies that can decide",
+  M6-17; a page's own date does not count, and without a time claim value nothing stops the
+  search, as decided by the maintainer after M6-17). Otherwise Google
   Lens: in the person's own browser when (3) is yes and the agent has a browser tool (results
   imported with `revsearch.py import --engine google-lens`); in the `browsersearch.py` window
   only when (3) is no and (2) is yes; skipped, with the reason in the report, when both are no.
-  Then `match.py` and `firstseen.py`; if still nothing can decide and (3) is yes, the own
-  browser's further views (Lens and Bing exact matches, a video's later keyframes as search
-  inputs), then `match.py` and `firstseen.py` a last time.
-- **`firstseen.py` runs after each stage that added candidates** (at most three times per run),
-  not once; the last record is cited. Each timeline keeps its own path, so an earlier stage's
-  conflict-side tags still count in the conflict check (they only lower a verdict); a timeline
-  replaces a recorded one only as a re-run on the same match record, never one that cannot be
-  read as recorded (`RunDir.check_rerun`, exit 4). Whether the last, complete timeline may
-  supersede the earlier ones is left to the maintainer (M6-17 follow-up).
+  Then `match.py` and `firstseen.py --stop-test`; if still nothing can decide and (3) is yes,
+  the own browser's further views (Lens and Bing exact matches, a video's later keyframes as
+  search inputs), then `match.py`.
+- **One recorded timeline per run** (B-242, decided by the maintainer after M6-17): the stop
+  tests after Bing and Google Lens run `firstseen.py --stop-test`, which writes and records
+  nothing, and the run records one timeline, after the last `match.py`, which is cited. A
+  recorded stage timeline would stay a latest record of its own path and its conflict-side tags
+  would count against the full timeline (EVIDENCE-RULES 8.1 step 1). A timeline replaces a
+  recorded one only as a re-run on the same match record, never one that cannot be read as
+  recorded (`RunDir.check_rerun`, exit 4).
 - **The agent's own browser tool** is no longer only the last resort: Google Lens runs there
   first when allowed (I-010, accepted for Lens); the window stays the fallback for agents
   without a browser tool and for a person who declines (3). Bing keeps `browsersearch.py`.

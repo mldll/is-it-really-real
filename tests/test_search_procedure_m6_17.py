@@ -4,8 +4,9 @@ section 9; M6-11 G2 option 2, G11/G14, G26, G29, G31).
 1. `SKILL.md` and the references state the stages, the stop test and the mapping of the one
    question's three answers (repository contract tests on the text).
 2. `firstseen.py` run three times in one run (after each search stage): each timeline keeps its
-   own path; the last covers every fetch output, so citing it gives no `PARTIAL_TIMELINE`; an
-   earlier timeline's conflict-side tags still count (they only lower a verdict), and a
+   own path; the last covers every fetch output, so citing it gives no `PARTIAL_TIMELINE`; a
+   recorded stage timeline's conflict-side tags would still count, so the stages use
+   `--stop-test`, which records nothing (B-242), and a
    timeline replaces a recorded one only as a re-run on the same match record.
 3. The stop test is code (`firstseen.deciding_copies`, the summary line `copies that can
    decide:`): a synthetic dogfood-style run whose only Bing copy is `edited` cannot decide, and
@@ -116,10 +117,10 @@ ARCHIVED = {"archived_at": "2015-03-01T12:00:00Z", "archive_status": "found"}
         # within the 24 hours of EARLIER_COPY_MARGIN
         ({"class": "identical", "archived_at": "2024-05-17T00:00:00Z", "archive_status": "found"},
          False),
-        # dated by its page before the claim
+        # dated only by its page (D2a): no gate reads a page's own date, so it cannot decide
         ({"class": "resized", "declared_published_at": {"source": "jsonld_date_published",
           "value": "2015-06-01T10:00:00Z", "raw": {"text": "2015-06-01", "untrusted": True}}},
-         True),
+         False),
     ],
 )  # fmt: skip
 def test_only_a_near_duplicate_dated_before_the_claim_can_decide(
@@ -131,11 +132,16 @@ def test_only_a_near_duplicate_dated_before_the_claim_can_decide(
     assert line.startswith("copies that can decide: " + ("1 (M1" if decides else "none"))
 
 
-def test_without_a_time_claim_any_archived_near_duplicate_can_decide() -> None:
-    late = {"class": "identical", "archived_at": "2024-06-01T00:00:00Z", "archive_status": "found"}
-    assert [c.id for c in firstseen.deciding_copies(_timeline(late), [])] == ["M1"]
-    assert firstseen.deciding_copies(_timeline({"class": "identical"}), []) == []
-    assert firstseen.deciding_copies(_timeline({"class": "edited", **ARCHIVED}), []) == []
+def test_without_a_time_claim_no_copy_stops_the_search() -> None:
+    """D2c: without a time claim value no copy gives EARLIER_COPY, and a later stage can still
+    change which copy is the earliest (its credit or AI statement), so nothing stops early."""
+    for row in ({"class": "identical", **ARCHIVED},
+                {"class": "identical", "archived_at": "2024-06-01T00:00:00Z",
+                 "archive_status": "found"}):  # fmt: skip
+        assert firstseen.deciding_copies(_timeline(row), []) == []
+        assert firstseen.deciding_line(_timeline(row), []).startswith(
+            "copies that can decide: none (no time claim"
+        )
 
 
 def test_the_summary_prints_the_stop_test_after_the_earliest_copy(
@@ -147,9 +153,10 @@ def test_the_summary_prints_the_stop_test_after_the_earliest_copy(
     lines = firstseen.summary_lines(doc, [CLAIM])
     stop = next(ln for ln in lines if ln.startswith("copies that can decide"))
     # M4 near_duplicate (2014), M3 crop (2015) and M1 recompressed (2019) are archived before
-    # 2024; M2's archived bytes differ, but its page states 2015; M5 is edited
-    assert stop.startswith("copies that can decide: 4 (")
+    # 2024; M2's archived bytes differ (its page's stated 2015 does not count); M5 is edited
+    assert stop.startswith("copies that can decide: 3 (")
     assert "M5" not in stop
+    assert "M2" not in stop
     assert len(lines) <= 24  # with `-> <path>`: the contract's 25 lines
     assert not any("copies that can decide" in ln for ln in firstseen.summary_lines(doc))
 
@@ -177,9 +184,34 @@ def test_the_help_says_the_stop_test_and_the_repeats(capsys: Any) -> None:
     with pytest.raises(SystemExit):
         firstseen.build_parser().parse_args(["--help"])
     text = " ".join(capsys.readouterr().out.split())
-    for phrase in ("copies that can decide", "at most three times per run",
-                   "cite the last record", "does not mean no copy exists"):  # fmt: skip
+    for phrase in ("copies that can decide", "--stop-test", "records nothing",
+                   "one recorded timeline", "does not mean no copy exists",
+                   "with no time claim value, nothing stops the search"):  # fmt: skip
         assert phrase in text, phrase
+
+
+def test_the_stop_test_records_nothing(tmp_path: Path, capsys: Any) -> None:
+    """D1(b): `--stop-test` dates the copies and prints the summary with the stop line, and
+    writes no file and no ledger line, so the board never reads a stage's timeline."""
+    from irr_common.outputs import read_ledger
+
+    run, record = build(tmp_path, capsys, [wf.COPIES[0]])
+    cli(board.main, ["claim", "add", "--run", str(run.path), "--kind", "time",
+                     "--text", "A time.", "--value", TIME], capsys)  # fmt: skip
+    ledger = list(read_ledger(run))
+    files = sorted(p for p in run.path.rglob("*") if p.is_file())
+    out = cli(firstseen.main, ["--run", str(run.path), "--match", record, "--offline",
+                               "--stop-test"], capsys)  # fmt: skip
+    assert "copies that can decide: " in out
+    assert "not recorded (--stop-test)" in out
+    assert "->" not in out
+    assert list(read_ledger(run)) == ledger
+    assert sorted(p for p in run.path.rglob("*") if p.is_file()) == files
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(firstseen.main, ["--run", str(run.path), "--match", record, "--offline",
+                                  "--stop-test", "--out", "timeline/x.json"])  # fmt: skip
+    assert exc.value.code == 2
 
 
 # --- 2. Three timelines in one run --------------------------------------------------------------
@@ -254,20 +286,35 @@ class Search:
             fetch.run_fetch(self.run, requests, client=client, inputs=[rev_ref], params={},
                             out=None, throttle=Throttle(enabled=False))  # fmt: skip
 
-    def stage(self, engine: str, copies: Sequence[Copy]) -> tuple[str, list[str]]:
-        """Run one stage; return the timeline path and firstseen's summary lines."""
+    def stage(
+        self, engine: str, copies: Sequence[Copy], *, record: bool = True
+    ) -> tuple[str | None, list[str]]:
+        """Run one stage; return the timeline path (None with `record=False`, the
+        `--stop-test` form) and firstseen's summary lines."""
         self.fetch(engine, copies)
         _, match_path = match.run_match(self.run, fetches=None, file=None, out=None)
         archive = HttpClient(self.tmp / "wayback-cache",
                              transport=httpx.MockTransport(_archive(self.copies)),
                              resolver=lambda host: [PUBLIC_IP], sleep=lambda s: None)  # fmt: skip
+        claims = firstseen.board_time_claims(self.run)
         with archive:
+            if not record:
+                doc = firstseen.stop_test(
+                    self.run,
+                    match=self.run.relative(match_path),
+                    client=archive,
+                    throttle=Throttle(enabled=False),
+                )
+                return None, firstseen.summary_lines(doc, claims)
             doc, path = firstseen.run_firstseen(self.run, match=self.run.relative(match_path),
                                                 out=None, client=archive,
                                                 throttle=Throttle(enabled=False))  # fmt: skip
-        return self.run.relative(path), firstseen.summary_lines(
-            doc, firstseen.board_time_claims(self.run)
-        )
+        return self.run.relative(path), firstseen.summary_lines(doc, claims)
+
+    def recorded(self, engine: str, copies: Sequence[Copy]) -> tuple[str, list[str]]:
+        path, lines = self.stage(engine, copies)
+        assert path is not None
+        return path, lines
 
     def candidate(self, record: str, image_url: str) -> int:
         doc = json.loads((self.run.path / record).read_text(encoding="utf-8"))
@@ -323,41 +370,45 @@ def _supported_context(search: Search) -> None:
 CONTEXT = [("time", TIME), ("place", PLACE)]
 
 
-def _ai_repost_then_agency(search: Search, media: MediaFixtures) -> list[str]:
-    """Bing finds only a repost labelled AI (timeline 1: its earliest copy shows ORIGIN_AI);
-    Google Lens the agency's earlier credited copy (timeline 2: ORIGIN_TRACED); step 4 a review
-    page with an undated copy (timeline 3). No copy could decide, so all three ran."""
+def _ai_repost_then_agency(
+    search: Search, media: MediaFixtures, *, record_stages: bool
+) -> list[str]:
+    """Bing finds only a repost labelled AI (its timeline: the earliest copy shows ORIGIN_AI);
+    Google Lens the agency's earlier credited copy (ORIGIN_TRACED); step 4 a review page with an
+    undated copy. No copy could decide, so every stage ran. Returns the recorded timelines:
+    with `record_stages` every stage's (as M6-17 first did), else only step 5's."""
     repost = Copy(image=media.resized, **_repost())
     review = Copy("https://checker.org/review", "https://checker.org/r.jpg", media.crop)
-    paths = []
-    for engine, copy in (("bing", repost), ("google-lens", _agency(media)), ("manual", review)):
-        path, lines = search.stage(engine, [copy])
+    for engine, copy in (("bing", repost), ("google-lens", _agency(media))):
+        _, lines = search.stage(engine, [copy], record=record_stages)
         assert _stop(lines).startswith("copies that can decide: none")  # all dated after C1
-        paths.append(path)
-    return paths
+    search.recorded("manual", [review])  # step 5: the run's recorded timeline
+    return sorted(
+        search.run.relative(p) for p in (search.run.path / "timeline").glob("firstseen-*.json")
+    )
 
 
-def test_three_timelines_in_one_run_the_last_covers_the_run(
+def test_the_stop_test_after_each_stage_and_one_recorded_timeline(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
-    """Acceptance criterion 2: three `firstseen.py` runs in one run (an edited card from Bing,
-    the archived original from Google Lens, a review page in step 4). Each keeps its own path;
-    the last covers every fetch output, so citing it gives no PARTIAL_TIMELINE, and the earlier
-    ones lower nothing here."""
+    """Acceptance criterion 2 as decided after M6-17 (D1 b): the stop test runs after Bing and
+    after Google Lens (`--stop-test`, nothing recorded); step 5 records the run's one timeline,
+    which covers every fetch output, so citing it gives no PARTIAL_TIMELINE."""
     search = Search(tmp_path, capsys, media, [("time", TIME)])
     card = Copy("https://card-site.com/post", "https://card-site.com/card.jpg", media.edited,
                 archived="20160101000000")  # fmt: skip
     original = Copy("https://old-news.com/2014/flood", "https://img.old-news.com/f.jpg",
                     media.recompressed, archived="20140301120000")  # fmt: skip
     review = Copy("https://checker.org/review", "https://checker.org/r.jpg", media.resized)
-    first, lines = search.stage("bing", [card])
+    first, lines = search.stage("bing", [card], record=False)
+    assert first is None
     assert _stop(lines).startswith("copies that can decide: none")  # R2: only the edited card
-    second, lines = search.stage("google-lens", [original])
+    _, lines = search.stage("google-lens", [original], record=False)
     assert _stop(lines).startswith("copies that can decide: 1 (")
-    last, _ = search.stage("manual", [review])
-    assert len({first, second, last}) == 3  # each stage's timeline keeps its own path
+    last, _ = search.recorded("manual", [review])
+    assert list((search.run.path / "timeline").glob("*.json")) == [search.run.path / last]
     timeline = json.loads((search.run.path / last).read_text(encoding="utf-8"))["result"]
-    assert len(timeline["candidates"]) == 3  # the last covers every fetch output
+    assert len(timeline["candidates"]) == 3  # it covers every fetch output
     i = search.candidate(last, original.image_url)
     search.add(target="C1", direction="contradicts", kind="computed", strength="20",
                family="firstseen", file=last, pointer=f"/result/candidates/{i}")  # fmt: skip
@@ -367,40 +418,40 @@ def test_three_timelines_in_one_run_the_last_covers_the_run(
     assert report["deciding_gates"][0]["tag"] == "EARLIER_COPY"
 
 
-def test_an_earlier_stages_timeline_still_counts_in_the_conflict_check(
+def test_one_recorded_timeline_lets_the_last_stage_decide(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
-    """Each timeline keeps its own path, so timeline 1's ORIGIN_AI (the repost was the earliest
-    copy it knew) stays a latest record and conflicts with the traced origin the last timeline
-    shows (EVIDENCE-RULES 8.1 step 1, B-183): repeating `firstseen.py` never hides a conflict,
-    and may leave one. Conservative by design (it only lowers a verdict); whether the last,
-    complete timeline may supersede the earlier ones is the maintainer's decision (follow-up)."""
+    """B-242, D1 (b): with the stop test unrecorded, Bing's repost labelled AI is in no
+    timeline of its own; the run's one timeline shows the agency's earlier credited copy, so the
+    traced origin decides (it was CONFLICT when every stage's timeline was recorded)."""
     search = Search(tmp_path, capsys, media, CONTEXT)
-    paths = _ai_repost_then_agency(search, media)
-    assert len(set(paths)) == 3
+    paths = _ai_repost_then_agency(search, media, record_stages=False)
+    assert len(paths) == 1
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
-               family="firstseen", file=paths[-1], pointer="/result/earliest")  # fmt: skip
+               family="firstseen", file=paths[0], pointer="/result/earliest")  # fmt: skip
     _supported_context(search)
     assert "PARTIAL_TIMELINE" not in search.warnings()
     report = search.verdict()
-    assert report["integrity"] == "CONFLICT"
-    assert any(paths[0] in n and "not cited" in n for n in report["notes"])
+    assert report["verdict"] == "AUTHENTIC", report["notes"]
+    assert "ORIGIN_TRACED" in [g["tag"] for g in report["deciding_gates"]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="open question for the maintainer (M6-17 follow-up): may the last timeline, which "
-    "covers every fetch output, supersede an earlier stage's timeline in the conflict check?",
-)
-def test_the_last_complete_timeline_would_decide_alone(
+def test_a_recorded_stage_timeline_still_counts_in_the_conflict_check(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
+    """Why the stages use `--stop-test`: a recorded stage timeline stays a latest record, and its
+    ORIGIN_AI conflicts with the traced origin of the last timeline (EVIDENCE-RULES 8.1 step 1,
+    B-183). Recording more never hides a conflict; it may leave one."""
     search = Search(tmp_path, capsys, media, CONTEXT)
-    paths = _ai_repost_then_agency(search, media)
+    paths = _ai_repost_then_agency(search, media, record_stages=True)
+    assert len(paths) == 3
+    last = max(paths, key=lambda p: (search.run.path / p).stat().st_mtime_ns)
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
-               family="firstseen", file=paths[-1], pointer="/result/earliest")  # fmt: skip
+               family="firstseen", file=last, pointer="/result/earliest")  # fmt: skip
     _supported_context(search)
-    assert search.verdict()["verdict"] == "AUTHENTIC"
+    report = search.verdict()
+    assert report["integrity"] == "CONFLICT"
+    assert any("not cited" in n for n in report["notes"])
 
 
 def test_citing_a_timeline_made_before_a_later_fetch_is_partial(
@@ -409,8 +460,8 @@ def test_citing_a_timeline_made_before_a_later_fetch_is_partial(
     """The other side: a timeline cited before a later stage fetched more is partial (B-099),
     so the procedure cites only the last one."""
     search = Search(tmp_path, capsys, media, [("place", PLACE)])
-    record, lines = search.stage("bing", [_agency(media)])
-    assert _stop(lines).startswith("copies that can decide: 1 (")  # no time claim: archived
+    record, lines = search.recorded("bing", [_agency(media)])
+    assert _stop(lines).startswith("copies that can decide: none (no time claim")  # D2c
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
                family="firstseen", file=record, pointer="/result/earliest")  # fmt: skip
     assert "PARTIAL_TIMELINE" not in search.warnings()
@@ -585,15 +636,18 @@ def test_skill_md_states_the_stages_and_the_stop_test() -> None:
     for phrase in (
         'stop if "copies that can decide:" has a number',
         "else Google Lens (own browser or window), then the own browser's further views",
-        "**Stop** when `firstseen.py` prints `copies that can decide:` with a number",
-        "An `edited` copy, a copy near a limit, an undated copy or one dated later never stops "
-        "the search, nor does `match.py`'s `copies:` line alone.",
+        "`firstseen.py --stop-test` on its record (it records nothing). **Stop** when it prints "
+        "`copies that can decide:` with a number",
+        "a copy only its page dates, one archived later or never, and any copy without a time "
+        "claim never stop the search",
+        "nor does `match.py`'s `copies:` line alone.",
         'in the person\'s own browser with your browser tool when (3) is "yes" (results imported '
         "with `revsearch.py import --engine google-lens`)",
         'in the window when (3) is "no" and (2) is "yes"',
         'skipped (say why in the report), when both are "no"',
         "Lens and Bing exact matches, a video's later keyframes as search inputs",
-        "at most three times per run; cite only the last record",
+        "The run's one recorded `firstseen.py` (without `--stop-test`)",
+        "cite only this record",
     ):
         assert _flat(phrase) in procedure, phrase
 
@@ -631,10 +685,12 @@ def test_search_strategy_states_the_mapping_and_the_own_browsers_new_role() -> N
         "**Stage 4, the further views**",
         "13 of 13 Lens searches",
         "Google Lens runs in the window only when the agent cannot use the person's own browser",
-        "`firstseen.py` runs at most three times in steps 3-5",
-        "only the last record is cited",
-        "Each timeline keeps its own path, so an earlier stage's conflict-side tags",
-        "they can only lower a verdict",
+        "step 5 records the run's one timeline",
+        "Only that record is cited",
+        "the board never reads a stage's timeline",
+        "**A page's own date does not count.**",
+        "**Without a time claim value nothing stops the search**",
+        "exactly the rows that give `EARLIER_COPY`",
     ):
         assert _flat(phrase) in text, phrase
     assert "runs **once**" not in text
@@ -642,8 +698,8 @@ def test_search_strategy_states_the_mapping_and_the_own_browsers_new_role() -> N
 
 def test_media_method_and_firstseen_no_longer_say_once() -> None:
     method = _flat(_section(_text(METHOD), "Step 5: timeline"))
-    assert "at most three times in steps 3-5" in method
-    assert "Each timeline keeps its own path" in method
+    assert "The run's one recorded `firstseen.py` (without `--stop-test`)" in method
+    assert "Never record a stage's timeline" in method
     assert not method.startswith("Once,")
     assert "it is not the stop test" in _flat(_text(METHOD))
 
