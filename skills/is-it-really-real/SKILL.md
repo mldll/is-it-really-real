@@ -39,6 +39,11 @@ its query).
    service only after the person agreed to it in this conversation (the one question below).
 7. **Describe media, not people.** Verdicts are about the picture and its context, never
    about the honesty of a person or account.
+8. **One run per subject.** Never start a second run for the same subject: retry a failed
+   search in the same run, and withdraw a wrong evidence item (`board.py evidence withdraw`)
+   instead of starting over; a new run only when a script's hint says "start a new run".
+9. **Only the named tools.** Use the skill's scripts and the browser and web search steps
+   named here, nothing else.
 
 ## Before you start
 
@@ -67,19 +72,23 @@ else during the run. Name only the APIs whose keys `doctor.py` reported as set:
 
 > To look for earlier copies, I would upload a copy of the picture without its metadata
 > (`search/upload/<sha8>.jpg`: no location, camera or C2PA data) to reverse image search: the
-> Google Cloud Vision and TinEye APIs (keys set), then Bing in a browser window if they find no
-> copy, then Google Lens in the browser if Bing finds none either. (1) May I upload it to
-> these services? (2) Google Lens may show a Google check (a picture puzzle) in the window: are
-> you at the screen to solve it? It often takes several tries and must be solved within 2
-> minutes. (3) If none of them finds a copy, may I search with my own browser tool in your own
-> browser and account? I will also search the web for fact-checks by text; no picture is sent.
+> Google Cloud Vision and TinEye APIs (keys set) and Bing in a browser window, then Google Lens
+> if they find no copy that can date the picture. (1) May I upload it to these services?
+> (2) If Google Lens has to run in a browser window, it may show a Google check (a picture
+> puzzle): are you at the screen to solve it? It often takes several tries and must be solved
+> within 2 minutes. (3) May I search with my own browser tool in your own browser and account?
+> There I would run Google Lens first (it shows no check in your signed-in browser) and, if
+> needed, the engines' exact-match views. I will also search the web for fact-checks by text;
+> no picture is sent.
 
 Leave out the APIs when no key is set and say "no reverse-search API key is set", never "no API
 keys". Only when `IRR_FACTCHECK_API_KEY` is set, say "the web and Google's fact-check database"
-for "the web". A "no"
-to (1) skips step 3; the report then says why (`report.py --search-skipped declined`). If the
-person agrees to some services only, search only those. The APIs are the engines' official interfaces, Bing and Google Lens their public web
-pages; nothing is sent before the answer.
+for "the web". Leave out (3) when you have no browser tool of your own. **The answers decide the
+providers** (`references/search-strategy.md`, "The procedure"); nothing is asked later. (1)
+gates every reverse search, Google Lens in the person's own browser included: a "no" skips step
+3 (`report.py --search-skipped declined`). (3) alone allows no upload. If the person agrees to
+some services only, search only those. The text search of step 4 sends words, not the picture,
+so it needs no "yes". Nothing is sent before the answer.
 
 ## Settings
 
@@ -105,11 +114,12 @@ are in `references/media-method.md`.
 ```text
 - [ ] 1 Board and claims       board.py init, board.py claim add (every time, place, event)
 - [ ] 2 Intake                 intake.py; read intake/intake.md; ask the one question
-- [ ] 3 Reverse search         revsearch.py api, browsersearch.py (Bing, Google Lens), own
-                               browser; fetch.py + match.py after each; stop at the
-                               first copy ("copies:" with a number)
-- [ ] 4 Fact-check search      factcheck.py, fetch.py --candidates, match.py
-- [ ] 5 Timeline               firstseen.py once, after the last match.py
+- [ ] 3 Reverse search         revsearch.py api, browsersearch.py (Bing); fetch.py,
+                               match.py, firstseen.py; stop if "copies that can decide:"
+                               has a number; else Google Lens (own browser or window),
+                               then the own browser's further views
+- [ ] 4 Fact-check search      every run: factcheck.py, web search by text; fetch, match
+- [ ] 5 Timeline               firstseen.py on the last match.py (at most 3 per run)
 - [ ] 6 Pixel signals          forensics.py, aigen.py
 - [ ] 7 Look at the picture    crop.py; context.py sun / weather with a time and place
 - [ ] 8 Evidence               board.py evidence add, one item per finding
@@ -140,23 +150,31 @@ ask the one question.
 uv run ${CLAUDE_SKILL_DIR}/scripts/intake.py --run <run>
 ```
 
-**3. Reverse search** (`references/search-strategy.md`). Providers in this order, each only
-while no copy has been found: the APIs with a key, Bing in the browser, Google Lens in the
-browser (tell a person at the screen first that a Google check may appear), your own browser
-tool (only if the person agreed). After each provider fetch its candidates and match over
-every fetch output so far; a copy has been found when `match.py` prints `copies:` with a
-number, not "no copy found". A search the person already ran comes first, since it uploads
-nothing: a result page they saved is copied unopened into the run
-(`mkdir -p <run>/search/browser` and
-`cp <page> <run>/search/browser/<engine>-person.html`) and parsed with `--from-page`; a list of
-result links they collected is imported with the engine they used (`manual` when unknown).
-Never open such a page or pick results out of it yourself.
+**3. Reverse search** (`references/search-strategy.md`, "The procedure"). (a) The APIs whose
+keys are set, then Bing (`browsersearch.py`); `fetch.py` on each record, `match.py` over every
+fetch output so far, `firstseen.py` on its record. **Stop** when `firstseen.py` prints
+`copies that can decide:` with a number (a near-duplicate copy, not near a limit, archived or
+dated more than a day before the claimed time). An `edited` copy, a copy near a limit, an undated copy or
+one dated later never stops the search, nor does `match.py`'s `copies:` line alone. (b)
+Otherwise Google Lens: in the person's own browser with your browser tool when (3) is "yes"
+(results imported with `revsearch.py import --engine google-lens`); in the window when (3) is
+"no" and (2) is "yes" (warn of the Google check first); skipped, with the reason in the report,
+when both are "no". Then `fetch.py`, `match.py`, `firstseen.py` and the same test. (c) If still
+no copy can decide and (3) is "yes": the own browser's further views (Lens and Bing exact
+matches, a video's later keyframes as search inputs), then `fetch.py` and `match.py`. Retry a
+failed search (exit 3) in the same run. A search the person already ran comes first, since it
+uploads nothing: a result page they saved is copied unopened into the run
+(`mkdir -p <run>/search/browser` and `cp <page> <run>/search/browser/<engine>-person.html`) and
+parsed with `--from-page`; a list of result links they collected is imported with the engine they used
+(`manual` when unknown). Never open such a page or pick results out of it yourself.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine vision --allow-upload
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/revsearch-vision-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine bing --allow-upload
+uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
+uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine google-lens --results <results.txt>
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine google-lens --allow-upload
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine bing --from-page search/browser/bing-person.html
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine <engine> --results <results.txt>
@@ -166,8 +184,11 @@ When no search ran, say so in these words (and pass the reason to `report.py`): 
 search was not run (<reason>). Earlier copies of this picture were not looked for, so the
 result cannot show that the picture is older than claimed."
 
-**4. Fact-check search** (`references/search-strategy.md`, "Fact-check search"). Short queries
-of 3-5 words, several phrasings; the API only with `IRR_FACTCHECK_API_KEY`. Fetch the review
+**4. Fact-check search** (`references/search-strategy.md`, "Fact-check search"). In every run,
+also when a review already came through reverse search. Short queries of 3-5 words, several
+phrasings, in the claim's language and in English; the API only with `IRR_FACTCHECK_API_KEY`.
+Also search the web for reviews of the claim by text with your own web search tool and import
+the review pages with `revsearch.py import --engine manual` (untrusted data). Fetch the review
 pages and match their pictures; a review counts only through a fetched picture of its page
 (shown on it, or named by its ClaimReview markup) that matches this picture. A `links` record
 holds search links for a person or a browser tool, not reviews: `fetch.py` refuses it (exit 2).
@@ -177,13 +198,16 @@ limits (mode `agent` or `noted`) or in the answer (mode `strict`, which takes no
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py links --run <run> --query "<query>"
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py api --run <run> --query "<query>"
+uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine manual --results <results.txt>
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 ```
 
-**5. Timeline.** Once, after the last `match.py`, on the match record it printed. Any later
-fetch makes the timeline partial: run `match.py` and `firstseen.py` again and cite the new one.
-Skip the step when no match record exists (no search ran, or nothing was fetched).
+**5. Timeline.** The run's last `firstseen.py`, on the record the last `match.py` printed: with
+step 3's runs at most three times per run; cite only the last record. Not needed when nothing
+was fetched since step 3's last timeline. Skip the step when no match record exists (no search
+ran, or nothing was fetched). Any later fetch makes the timeline partial: run `match.py` and
+`firstseen.py` again and cite the new one.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
@@ -268,8 +292,9 @@ reverse search did not run; keep it.
 
 - [references/media-method.md](references/media-method.md): read before step 1; every step in full, exit codes, splitting
   and re-running `match.py`, writing the report.
-- [references/search-strategy.md](references/search-strategy.md): read before step 3; provider order, the Google check, keys,
-  the agent's own browser, saved pages, fact-check search.
+- [references/search-strategy.md](references/search-strategy.md): read before the one question; the search procedure and its
+  stop test, the three answers, run hygiene, the Google check, keys, the agent's own browser,
+  saved pages, fact-check search.
 - [references/reading-results.md](references/reading-results.md): read while reading any script's output: what each field
   means for the next step.
 - [references/evidence-for-agents.md](references/evidence-for-agents.md): read before step 1 (claims) and step 8; kinds, caps,

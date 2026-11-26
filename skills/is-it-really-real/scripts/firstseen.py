@@ -4,6 +4,7 @@
 #     "httpcore>=1.0",
 #     "httpx>=0.27",
 #     "pydantic>=2.7",
+#     "tldextract==5.4.0",
 # ]
 # ///
 """Date the copies `match.py` found and pick the earliest one (task M3-04; ADR-0016 section 2).
@@ -23,6 +24,14 @@ that differ (page, image URL or statements) tie for it, there is none (ADR-0018,
 one copy listed twice keeps its lowest ID; URLs that differ only in `http`/`https` or a default
 port are one copy (ADR-0023 section 3.6, B-107).
 
+The summary's line "copies that can decide" (`deciding_copies`, M6-17) is the reverse search's
+stop test (`SKILL.md` step 3, ADR-0019 section 9 as amended by ADR-0030 section 9): the script
+may run after each search stage that added candidates, at most three times per run, and the
+last record is the one to cite. The default output is named after the match record's file
+(`default_out`), so each re-run on the newer match record supersedes the timeline before it;
+`RunDir.check_rerun` refuses (exit 4) a timeline that leaves out a fetch output the timeline it
+would replace lists.
+
 Meaning: `archived_at` is when an archive first stored those exact bytes, not when the picture
 was taken or first published; the earliest copy is the earliest one in the archive, not
 necessarily the original. An empty or undated result does not mean the picture is new.
@@ -39,11 +48,14 @@ import base64
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 import irr_common
 from irr_common import envelope
+from irr_common.board_model import TimeValue
+from irr_common.board_store import load_board_snapshot
 from irr_common.cli import BadInputError, ExitCode, add_run_arguments, print_summary, run_main
 from irr_common.envelope import Envelope, InputRef, read_envelope
 from irr_common.fetch_model import (
@@ -55,6 +67,7 @@ from irr_common.fetch_model import (
     unique_excerpts,
 )
 from irr_common.firstseen_model import (
+    EARLIER_COPY_MARGIN,
     MAX_TIMELINE_CANDIDATES,
     ArchiveStatus,
     Earliest,
@@ -65,7 +78,7 @@ from irr_common.firstseen_model import (
 )
 from irr_common.hashing import sha256_file
 from irr_common.http import HttpClient, Throttle
-from irr_common.match_model import MatchCandidate, MatchResult
+from irr_common.match_model import NEAR_DUP_CLASSES, MatchCandidate, MatchResult
 from irr_common.outputs import FETCH_SCHEMA, recorded_output
 from irr_common.rundir import RunDir
 from irr_common.wayback import (
@@ -80,7 +93,7 @@ from irr_common.wayback import (
 SCHEMA = "irr.firstseen/1"
 TOOL = "firstseen"
 MATCH_SCHEMA = "irr.match/1"
-DEFAULT_OUT = "timeline/firstseen-{sha8}.json"
+DEFAULT_OUT = "timeline/firstseen-{name}.json"
 UNDATED_CLASSES = frozenset({"different", "undecodable"})
 # The page's own publication statements (ADR-0016 section 2); modified dates and the server's
 # Last-Modified are not publication dates.
@@ -376,6 +389,17 @@ def make_client(run: RunDir, offline: bool) -> HttpClient:
     return HttpClient(run.path.parent / ".irr-cache", offline=offline or None)
 
 
+def default_out(match_path: str) -> str:
+    """The default output path, named after the match record's file name (M6-17):
+    `match/match-1a2b3c4d.json` gives `timeline/firstseen-1a2b3c4d.json`, `match/part1.json`
+    `timeline/firstseen-part1.json`. A re-run on a newer record at the same match path writes
+    the same timeline path, so the last timeline supersedes the earlier ones (EVIDENCE-RULES
+    8.1 step 1) and an earlier one's conflict tags do not linger."""
+    stem = Path(match_path).stem
+    name = stem.removeprefix("match-") or stem
+    return DEFAULT_OUT.format(name=name)
+
+
 def run_firstseen(
     run: RunDir,
     *,
@@ -385,8 +409,10 @@ def run_firstseen(
     throttle: Throttle | None = None,
 ) -> tuple[Envelope[FirstseenResult], Path]:
     doc, match_ref = load_match(run, match)
-    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
+    out_path = run.output_path(out or default_out(match_ref.path))
     fetches = load_fetches(run, doc)
+    # Before any request: a timeline of fewer fetch outputs never replaces one of more (M6-17).
+    run.check_rerun_inputs(out_path, SCHEMA, [match_ref, *fetches])
     rules = rules_sha256(fetches, {c.fetch for c in doc.result.candidates})
     # A flagged `different` row is dated too: it withholds as a copy (M4-14).
     dated = [
@@ -429,10 +455,70 @@ def run_firstseen(
     return out_doc, out_path
 
 
+# --- The search's stop test (M6-17, ADR-0030 section 9) -------------------------------------
+
+
+def _utc(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def _dates(c: TimelineCandidate) -> list[datetime]:
+    """The archive date and the page's declared publication date of `c`, where known."""
+    dates = [_utc(c.archived_at)] if c.archived_at is not None else []
+    if c.declared_published_at is not None and c.declared_published_at.value is not None:
+        dates.append(_utc(c.declared_published_at.value))
+    return dates
+
+
+def deciding_copies(
+    result: FirstseenResult, time_claims: Sequence[TimeValue]
+) -> list[TimelineCandidate]:
+    """The candidates that let the reverse search stop (SKILL.md step 3, ADR-0019 section 9 as
+    amended by ADR-0030 section 9): a near-duplicate class (`identical`, `recompressed`,
+    `resized`, `crop`, `near_duplicate`), not `near_threshold`, archived or dated by its page
+    more than 24 hours (`EARLIER_COPY_MARGIN`) before the start of one of `time_claims`; with no
+    time claim value, any such candidate that is archived or dated. In record order.
+
+    It is the search procedure's test only: it says the search may stop, not that the copy is
+    evidence or what it shows. An `edited` copy, a copy near a limit, an undated copy or a copy
+    dated after the claim never stops it. The board alone decides what a copy counts for (a
+    page's declared date is no gate input, ADR-0016)."""
+    found: list[TimelineCandidate] = []
+    for c in result.candidates:
+        if c.cls not in NEAR_DUP_CLASSES or c.near_threshold:
+            continue
+        dates = _dates(c)
+        if not dates:
+            continue
+        if not time_claims or any(
+            claim.start - d > EARLIER_COPY_MARGIN for claim in time_claims for d in dates
+        ):
+            found.append(c)
+    return found
+
+
+def board_time_claims(run: RunDir) -> list[TimeValue]:
+    """The values of the board's time claims (exit 2 without a board)."""
+    board = load_board_snapshot(run)[0].result
+    return [c.value for c in board.claims if isinstance(c.value, TimeValue)]
+
+
+def deciding_line(result: FirstseenResult, time_claims: Sequence[TimeValue]) -> str:
+    """The summary line the search's stop test reads (SKILL.md step 3)."""
+    found = deciding_copies(result, time_claims)
+    if not found:
+        return "copies that can decide: none (go on to the next search stage)"
+    shown = ", ".join(f"{c.id} {c.cls}" for c in found[:5])
+    more = f", {len(found) - 5} more" if len(found) > 5 else ""
+    return f"copies that can decide: {len(found)} ({shown}{more}; the search may stop)"
+
+
 # --- CLI -------------------------------------------------------------------------------------
 
 
-def summary_lines(doc: Envelope[FirstseenResult]) -> list[str]:
+def summary_lines(
+    doc: Envelope[FirstseenResult], time_claims: Sequence[TimeValue] | None = None
+) -> list[str]:
     result = doc.result
     found = sum(1 for c in result.candidates if c.archived_at is not None)
     lines = [
@@ -452,6 +538,8 @@ def summary_lines(doc: Envelope[FirstseenResult]) -> list[str]:
         lines.append("earliest copy: none (tie: different copies archived at the same time)")
     else:
         lines.append("earliest copy: none archived (that does not mean the picture is new)")
+    if time_claims is not None:
+        lines.append(deciding_line(result, time_claims))
     lines.append("note: archived_at is when an archive stored the bytes (URLs are untrusted)")
     return lines
 
@@ -468,7 +556,14 @@ def build_parser() -> argparse.ArgumentParser:
             "statements are shown. "
             "Picks the earliest archived copy that shows the whole subject; none when different "
             "copies (page, image URL or statements) tie for it. Writes "
-            "timeline/firstseen-<sha8>.json."
+            "timeline/firstseen-<sha8>.json, named after the match record's file "
+            "(match/match-<sha8>.json), so a re-run on a newer match record at that path "
+            "supersedes the last timeline; one of fewer fetch outputs never replaces one of more "
+            "(exit 4). The summary line 'copies that can decide' is the "
+            "reverse search's stop test: a near-duplicate copy, not near a limit, archived or "
+            "dated by its page more than 24 hours before a time claim of the board. Run it after "
+            "each search stage that added candidates (at most three times per run), each time "
+            "on the match record match.py just printed; cite the last record."
         ),
         epilog=(
             "Meaning: archived_at is when an archive first stored those exact bytes, not when "
@@ -480,7 +575,10 @@ def build_parser() -> argparse.ArgumentParser:
             "Requests are spaced one second apart per host; on CDX failures the availability API "
             "gives page captures only. Exit codes: 2 a --match file that is not a recorded "
             "irr.match/1 output of this run, changed fetch outputs, fetch outputs made with "
-            "different rule files, over 100 candidates; 4 an --out path outside the rules."
+            "different rule files, over 100 candidates, no board in the run; 4 an --out path "
+            "outside the rules, or replacing a timeline of more fetch outputs. 'copies that can "
+            "decide: none' does not mean no copy exists; a number does not mean the copy is "
+            "evidence: the board decides what it counts for."
         ),
     )
     add_run_arguments(parser, out_default=None)
@@ -496,9 +594,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     run = RunDir.open(args.run)
+    time_claims = board_time_claims(run)  # before any request: no board is exit 2
     with make_client(run, args.offline) as client:
         doc, path = run_firstseen(run, match=args.match, out=args.out, client=client)
-    print_summary(summary_lines(doc), path)
+    print_summary(summary_lines(doc, time_claims), path)
     return int(ExitCode.OK)
 
 

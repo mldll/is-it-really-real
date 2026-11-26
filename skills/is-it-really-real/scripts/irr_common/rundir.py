@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import stat
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,12 @@ from irr_common.envelope import RUN_ID_RE, Envelope, InputRef, write_envelope
 from irr_common.hashing import sha256_file
 
 __all__ = ["RUN_ID_RE", "PathOutsideRunError", "RunDir"]
+
+
+def _all_inputs(data: bytes, name: str) -> set[tuple[str, str]]:
+    """Every input (path, sha256) of the envelope `data`."""
+    document = envelope.parse_any_envelope(data, name)
+    return {(str(ref["path"]), str(ref["sha256"])) for ref in document["inputs"]}
 
 
 def _subject_inputs(data: bytes, name: str) -> set[tuple[str, str]]:
@@ -38,6 +45,8 @@ _BOARD_FILE = "board.json"
 _REPORT_DIR = "report"  # the board's outputs: verdict, evidence image, report (B-225)
 _BOARD_RECORDS_DIR = "board"  # board.py's init and withdraw records (B-226, ADR-0030 section 8)
 _BOARD_RECORD_SCHEMAS = ("irr.board-init/", "irr.board-withdraw/")
+# A timeline must keep every fetch output the timeline it replaces lists (`check_rerun`).
+_TIMELINE_SCHEMA = "irr.firstseen/1"
 _READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
 
 
@@ -254,22 +263,37 @@ class RunDir:
         one whose `inputs` leave out a subject file (`input/...`, path and sha256) that the
         replaced output lists (M6-06 audit, ADR-0028 Q3 (b)): a narrower run (`intake.py
         --file a` onto the record of a and b, `aigen.py --file a --out` onto b's record) is no
-        re-run, and the conflict check reads only the latest output of each path. A replaced
-        output that cannot be read as recorded is unknown already (a predicate error where the
-        board reads it), so it does not refuse here."""
+        re-run, and the conflict check reads only the latest output of each path. For a
+        timeline (`irr.firstseen/1`) the same holds for every recorded fetch output the
+        replaced timeline lists (M6-17): a timeline of fewer fetch outputs never supersedes one
+        of more, so repeating `firstseen.py` after each search stage cannot hide what an
+        earlier, broader timeline showed. A replaced output that cannot be read as recorded is
+        unknown already (a predicate error where the board reads it), so it does not refuse
+        here."""
+        self.check_rerun_inputs(out, envelope.schema_, envelope.inputs)
+
+    def check_rerun_inputs(self, out: Path, schema: str, inputs: Sequence[InputRef]) -> None:
+        """`check_rerun` for an output of `schema` with `inputs` that is not built yet (a
+        script can refuse before its network work)."""
         rel = self.relative(out)
         latest = {key.casefold(): record for key, record in outputs.latest_records(self).items()}
         previous = latest.get(rel.casefold())
-        if previous is None or previous.schema_ != envelope.schema_:
+        if previous is None or previous.schema_ != schema:
             return
         data = outputs.recorded_bytes(self, previous)
         if data is None:
             return
         try:
             old = _subject_inputs(data, rel)
+            if schema == _TIMELINE_SCHEMA:
+                old |= {
+                    (path, sha)
+                    for path, sha in _all_inputs(data, rel)
+                    if outputs.recorded_output(self, path, sha, outputs.FETCH_SCHEMA) is not None
+                }
         except (BadInputError, KeyError, TypeError, ValueError):
             return
-        kept = {(ref.path, ref.sha256) for ref in envelope.inputs}
+        kept = {(ref.path, ref.sha256) for ref in inputs}
         dropped = sorted(path for path, sha in old if (path, sha) not in kept)
         if dropped:
             raise RefusedError(
