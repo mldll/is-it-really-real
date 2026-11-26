@@ -5,7 +5,8 @@
 1. **Geometry** (`geometry`), without looking at differences: `same_size` (equal pixel size),
    `scaled` (aspect ratios within 1 %; the larger is resampled to the smaller), or
    `similarity` (rotation at most 2 degrees, found with ORB features and RANSAC, at least 25
-   inliers; the smaller covers at least 20 % of the larger's area). The transform maps the
+   inliers, refined by least squares on the inliers until they are stable, ADR-0030 section 5;
+   the smaller covers at least 20 % of the larger's area). The transform maps the
    candidate into the subject's pixels. A candidate that does not align this way is tried
    turned upright (when ORB finds it turned by a quarter turn, within the same 2 degrees) and
    mirrored left to right (M3-12); the geometry then records `quarter_turns` and `mirrored`,
@@ -47,6 +48,7 @@ MIN_OVERLAP = 0.20  # ADR-0016 s1: the smaller covers at least 20 % of the large
 ORB_FEATURES = 2000  # ADR-0016 s1
 RANSAC_REPROJ_PX = 3.0  # ADR-0016 s1
 RANSAC_SEED = 0  # ADR-0016 s1: fixed OpenCV RNG seed
+REFINE_ROUNDS = 20  # ADR-0030 s5: least-squares refits of the RANSAC transform at most
 MIN_INLIERS = 25  # ADR-0016 s1
 BLOCK_PX = 16  # ADR-0016 s1: block size on the reduced overlap
 REDUCED_SIDE = 512  # ADR-0016 s1: the overlap's longer side is reduced to this
@@ -89,6 +91,10 @@ NEAR_REGION = 0.002  # 0.2 percentage points of the overlap
 # border of the compared overlap and covers at most 5 % of it is a publisher's mark (a logo, a
 # caption bar, a watermark), classed `near_duplicate` with `overlay: true` by `match.py`.
 OVERLAY_MAX_AREA = 0.05
+# A small residual (ADR-0030 section 5, M6-19): an `edited` pair that is not a border overlay,
+# whose flagged blocks cover at most 1.5 % of the overlap while the rest meets its whole class's
+# PSNR floor, is near a limit (`small_residual`).
+NEAR_EDIT_AREA = 0.015
 # The tone-mapped fallback depends on the build as a whole (M4-06, ADR-0023 section 4.3 as amended
 # on 2026-11-12): the same pair had ORB support over 6 grid cells on Windows and 3 on Linux, and
 # 0 flagged regions on Windows and 2 on Linux. Every row it decided or refused is marked.
@@ -281,7 +287,29 @@ def _estimate(subject: Grey, candidate: Grey) -> tuple[NDArray[np.float64], int]
 def _estimate_points(
     subject: Grey, candidate: Grey
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
-    """As `_estimate`, with the inliers' positions in subject pixels instead of their count."""
+    """As `_estimate`, with the inliers' positions in subject pixels instead of their count.
+
+    The transform is RANSAC's, refined by `refine_similarity` (ADR-0030 section 5): the result
+    depends on the matched points, not on which samples RANSAC drew."""
+    found = _matches(subject, candidate)
+    if found is None:
+        return None
+    src, dst = found
+    matrix = _ransac(src, dst)
+    if matrix is None:
+        return None
+    refined = refine_similarity(src, dst, matrix)
+    if refined is None:
+        return None
+    matrix, keep = refined
+    return matrix, dst[keep]
+
+
+def _matches(
+    subject: Grey, candidate: Grey
+) -> tuple[NDArray[np.float64], NDArray[np.float64]] | None:
+    """ORB matches candidate -> subject (cross-checked, sorted by distance), as point pairs in
+    full-size pixels (candidate, subject); None with fewer than `MIN_INLIERS` of them."""
     _configure()
     s_img, s_factor = _reduced(subject, FEATURE_SIDE)
     c_img, c_factor = _reduced(candidate, FEATURE_SIDE)
@@ -296,6 +324,13 @@ def _estimate_points(
         return None
     src = np.array([c_kp[m.queryIdx].pt for m in matches], dtype=np.float64) / c_factor
     dst = np.array([s_kp[m.trainIdx].pt for m in matches], dtype=np.float64) / s_factor
+    return src, dst
+
+
+def _ransac(src: NDArray[np.float64], dst: NDArray[np.float64]) -> NDArray[np.float64] | None:
+    """OpenCV's RANSAC similarity transform src -> dst, or None (ADR-0016 section 1). Which
+    samples it draws depends on the build and on the order of the points; `refine_similarity`
+    removes that dependence."""
     _cv.setRNGSeed(RANSAC_SEED)
     matrix, mask = _cv.estimateAffinePartial2D(
         src,
@@ -306,12 +341,60 @@ def _estimate_points(
         confidence=0.995,
         refineIters=10,
     )
-    if matrix is None or mask is None:
+    if matrix is None or mask is None or int(np.asarray(mask).sum()) < MIN_INLIERS:
         return None
-    keep = np.asarray(mask, dtype=bool).ravel()
-    if int(keep.sum()) < MIN_INLIERS:
-        return None
-    return np.asarray(matrix, dtype=np.float64), dst[keep]
+    return np.asarray(matrix, dtype=np.float64)
+
+
+def _residuals(
+    matrix: NDArray[np.float64], src: NDArray[np.float64], dst: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    return np.asarray(np.hypot(*(_apply(matrix, src) - dst).T), dtype=np.float64)
+
+
+def least_squares_similarity(
+    src: NDArray[np.float64], dst: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """The similarity transform (rotation, one scale, translation; no mirror) that maps `src`
+    onto `dst` with the least summed squared distance, in closed form: centred sums, no
+    iterative solver, so the result is the same wherever numpy runs (to rounding)."""
+    src_mean, dst_mean = src.mean(axis=0), dst.mean(axis=0)
+    a0, b0 = src - src_mean, dst - dst_mean
+    norm = float((a0**2).sum())
+    if norm == 0.0:
+        raise ValueError("the source points coincide")
+    a = float((a0[:, 0] * b0[:, 0] + a0[:, 1] * b0[:, 1]).sum()) / norm
+    b = float((a0[:, 0] * b0[:, 1] - a0[:, 1] * b0[:, 0]).sum()) / norm
+    rot = np.array([[a, -b], [b, a]], dtype=np.float64)
+    shift = dst_mean - rot @ src_mean
+    return np.hstack([rot, shift[:, None]])
+
+
+def refine_similarity(
+    src: NDArray[np.float64], dst: NDArray[np.float64], matrix: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]] | None:
+    """`matrix` (src -> dst) refined deterministically (ADR-0030 section 5, M6-19): the inliers
+    are every point pair within `RANSAC_REPROJ_PX` of the transform, the transform is refitted to
+    them by least squares (`least_squares_similarity`), and both steps repeat until the inlier
+    set stops changing (at most `REFINE_ROUNDS` rounds). The inliers are taken from all pairs
+    each round, so two RANSAC solutions near the same transform reach the same fixed point,
+    whichever samples they drew. Returns the transform and the inlier mask, or None with fewer
+    than `MIN_INLIERS` inliers. It refines where the pictures lie over each other; it does not
+    say they agree."""
+    keep = _residuals(matrix, src, dst) <= RANSAC_REPROJ_PX
+    fitted = keep
+    for _ in range(REFINE_ROUNDS):
+        if int(keep.sum()) < MIN_INLIERS:
+            return None
+        try:
+            matrix = least_squares_similarity(src[keep], dst[keep])
+        except ValueError:
+            return None
+        fitted = keep  # the inliers `matrix` was fitted to
+        keep = _residuals(matrix, src, dst) <= RANSAC_REPROJ_PX
+        if bool((keep == fitted).all()):
+            break
+    return matrix, fitted
 
 
 def _subject_detail(subject: Grey) -> NDArray[np.float64]:
@@ -548,6 +631,21 @@ def is_overlay(geo: Geometry, cmp: Comparison) -> bool:
     return (
         pixel_class(geo, cmp) == "edited" and cmp.area <= OVERLAY_MAX_AREA and touches_border(cmp)
     )
+
+
+def small_residual(geo: Geometry, cmp: Comparison) -> bool:
+    """True when `cmp` gives `edited` with a difference too small to rest on (ADR-0030 section
+    5, M6-19): its flagged blocks cover at most `NEAR_EDIT_AREA` of the overlap while the PSNR
+    outside them meets the floor of the whole class of its relation (`PSNR_SAME_DB` for
+    `same_size` and `scaled`, `PSNR_CROP_DB` for `similarity`). A residual of the alignment can
+    cross the `edited` limit on another build (the Linux replay of M6-05 R1: `crop` on Windows,
+    `edited` on Linux), so `match.py` marks such a row near a limit; it reads this only for a row
+    that is not a border overlay (`is_overlay` is decided first). It says the class has little
+    margin, not that the region is no edit."""
+    if pixel_class(geo, cmp) != "edited" or cmp.area > NEAR_EDIT_AREA:
+        return False
+    floor = PSNR_CROP_DB if geo.relation == "similarity" else PSNR_SAME_DB
+    return cmp.psnr_unflagged_db >= floor
 
 
 def _homogeneous(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -927,7 +1025,8 @@ def near_threshold(geo: Geometry, cmp: Comparison) -> bool:
     B-106): its deciding PSNR (over the overlap for a whole class, over the unflagged blocks for
     `edited`) within `NEAR_PSNR_DB` of the class's floor, the PSNR of the unflagged blocks within
     `NEAR_PSNR_DB` of `FALLBACK_PSNR_DB` (the limit for laying the pictures over), or one flagged
-    region within `NEAR_REGION` of `MIN_REGION`. Also true, with or without a pixel class, for
+    region within `NEAR_REGION` of `MIN_REGION` (`match.py` adds `small_residual` for an `edited`
+    row that is no overlay, ADR-0030 section 5). Also true, with or without a pixel class, for
     every pair the tone-mapped fallback decided (`fallback == "tone"`) or refused or nearly
     reached (`tone_near`): that fallback rests on ORB's support and on flagged blocks, which
     differ between OpenCV builds beyond any margin (M4-06: 6 against 3 grid cells, 0 against 2

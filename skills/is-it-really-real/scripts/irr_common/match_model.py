@@ -154,7 +154,9 @@ class MatchCandidate(BaseModel):
     `recompressed` to `edited`, `different`, and a hash-only `near_duplicate` whose pixel
     comparison the tone map refused or nearly reached) says the class was decided within 1.5 dB
     of its PSNR limit or within 0.2 percentage points of the 0.5 % region minimum, or by the
-    tone-mapped fallback (decided, refused or nearly reached), where another OpenCV build can
+    tone-mapped fallback (decided, refused or nearly reached), or that an `edited` row that is no
+    overlay differs over at most 1.5 % of the overlap while the rest meets its copy class's limit
+    (ADR-0030 section 5, M6-19), where another OpenCV build can
     decide the other way; it does not say the class is wrong. Such a row gives no gate tag
     (ADR-0023 section 4.3 as amended on 2026-11-12).
 
@@ -165,6 +167,15 @@ class MatchCandidate(BaseModel):
     `edited`). False, with no box, in records written before M6-18 (the schema stays
     `irr.match/1`: the fields are optional). It says the pictures agree outside one border
     region, not that the region is a publisher's mark.
+
+    `sampled_from`, `frame_time_s`, `sampled_frame` (ADR-0030 section 4, M6-19): for a video
+    subject, a candidate that matched no keyframe is compared with frames decoded every 0.25 s
+    within 2 s of the keyframe nearest to it by perceptual hash; when one of them gives a class
+    above `different`, the row is that frame's (`keyframe` null, `sampled_from` that keyframe's
+    index, `frame_time_s` the time asked for, rounded to 3 decimals: the frame shown is the
+    first at or after it, and `sampled_frame` the PNG under `match/frames/`). Same thresholds
+    and flags as a keyframe. It says the copy shows the video near that time, not that the
+    video was made from it or that no other frame shows it.
 
     `page_origin_basis` is copied from the image's fetch item (ADR-0023 section 2.1, B-096): why
     the row may carry its page's origin; with null, or without a fetched page, the row carries
@@ -217,11 +228,25 @@ class MatchCandidate(BaseModel):
     # ADR-0030 section 1 (M6-18): a border overlay (see the class docstring).
     overlay: bool = False
     overlay_box: tuple[int, int, int, int] | None = None
+    # ADR-0030 section 4 (M6-19): a frame sampled near keyframe `sampled_from` (see the class
+    # docstring); all three null in records written before M6-19 and in every keyframe row.
+    sampled_from: Annotated[int, Field(strict=True, ge=0)] | None = None
+    frame_time_s: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    sampled_frame: InputRef | None = None
 
     @model_validator(mode="after")
     def _overlay_box_with_overlay(self) -> "MatchCandidate":
         if (self.overlay_box is not None) != self.overlay:
             raise ValueError("overlay_box is set exactly when overlay is true")
+        return self
+
+    @model_validator(mode="after")
+    def _sampled_frame_fields(self) -> "MatchCandidate":
+        sampled = (self.sampled_from, self.frame_time_s, self.sampled_frame)
+        if any(v is None for v in sampled) != all(v is None for v in sampled):
+            raise ValueError("sampled_from, frame_time_s and sampled_frame are set together")
+        if self.sampled_from is not None and self.keyframe is not None:
+            raise ValueError("a sampled frame row has keyframe null")
         return self
 
 

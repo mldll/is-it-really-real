@@ -90,10 +90,21 @@ undated overlay row withholds `ORIGIN_TRACED`; a real edit confined to such a re
 the same, so look at `overlay_box` in a crop when it matters. A row near a limit is never an
 overlay row (it stays `edited`). No class says which copy is older. `pages_without_picture` lists page-only candidates not compared and why.
 
+**Sampled frames** (video subjects). A copy that matches no keyframe is also compared with
+frames `match.py` decodes every 0.25 s within 2 s of the keyframe nearest to it (at most 17,
+into `match/frames/`). A row matched that way has `keyframe: null`, `sampled_from` (the
+keyframe it was sampled near), `frame_time_s` (the time asked for; the frame is the first at or
+after it) and `sampled_frame` (the PNG): it counts as a keyframe match does (`EARLIER_COPY`; a
+video's record, so no `ORIGIN_TRACED`). It says the copy shows the video near that time; a
+copy unlike every sampled frame keeps its keyframe row (`different`), which does not mean the
+video does not show it elsewhere.
+
 ## Rows near a limit
 
 `near_threshold: true` marks a row decided within 1.5 dB of a PSNR limit or 0.2 points of the
-region minimum, or by the tone-mapped fallback: another OpenCV build can decide it the other
+region minimum, or by the tone-mapped fallback, or an `edited` row (not an overlay) whose
+difference covers at most 1.5 % of the overlap while the rest meets its copy limit (a small
+residual of the alignment, ADR-0030 section 5): another OpenCV build can decide it the other
 way. **A row decided near a limit decides nothing**: it gives no gate tag (`NEAR_DUP`,
 `EARLIER_COPY`, `LOCAL_EDIT`, `ORIGIN_TRACED`, `ORIGIN_AI`, `FACTCHECK_MATCH`, `FACTCHECK_AI`,
 `FACTCHECK_EDIT`). It still counts
