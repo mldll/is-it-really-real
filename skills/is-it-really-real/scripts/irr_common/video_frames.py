@@ -38,7 +38,8 @@ def file_url(path: Path) -> str:
 
 
 def frame_args(ffmpeg: str, path: Path, media_type: str, time_s: float, target: Path) -> list[str]:
-    """The ffmpeg arguments that write the first frame of the first video stream at or after
+    """The ffmpeg arguments that write the first frame of the first video stream (`0:V:0`: not
+    cover art, as `keyframes.py` chooses the stream) at or after
     `time_s` (input-side seek: accurate) as an RGB PNG to `target`, rotation applied."""
     return [
         ffmpeg, "-nostdin", "-hide_banner", "-v", "error",
@@ -46,7 +47,7 @@ def frame_args(ffmpeg: str, path: Path, media_type: str, time_s: float, target: 
         *INPUT_GUARD, *DEMUXERS[media_type],
         "-max_pixels", str(MAX_FRAME_PIXELS),
         "-i", file_url(path),
-        "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1",
+        "-map", "0:V:0", "-an", "-sn", "-dn", "-frames:v", "1",
         "-pix_fmt", "rgb24", "-map_metadata", "-1",
         "-fflags", "+bitexact", "-flags:v", "+bitexact",
         "-c:v", "png", "-f", "image2", "-update", "1", "-y",

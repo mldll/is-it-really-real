@@ -295,12 +295,16 @@ class FrameSampler:
 
     def nearest(self, image: Image.Image, flat: bool) -> int:
         """The keyframe nearest to `image` by perceptual hash: the smallest pHash distance, then
-        dHash distance, then index (dHash alone when either picture is flat)."""
+        dHash distance, then index. A flat picture has no pHash: for a flat `image` every
+        keyframe is ranked by dHash alone; otherwise flat keyframes (a black first frame) come
+        after every keyframe with a pHash, ranked by dHash among themselves."""
         p_hash, d_hash = (None if flat else phash(image)), dhash(image)
 
-        def key(pic: Picture) -> tuple[int, int, int]:
-            p_dist = 0 if p_hash is None or pic.flat else hamming(pic.phash, p_hash)
-            return (p_dist, hamming(pic.dhash, d_hash), pic.keyframe or 0)
+        def key(pic: Picture) -> tuple[bool, int, int, int]:
+            no_phash = p_hash is None or pic.flat
+            p_dist = 0 if no_phash else hamming(pic.phash, p_hash or "")
+            return (pic.flat and p_hash is not None, p_dist, hamming(pic.dhash, d_hash),
+                    pic.keyframe or 0)  # fmt: skip
 
         found = min(self.keyframes, key=key)
         return found.keyframe or 0
@@ -1066,7 +1070,9 @@ def build_parser() -> argparse.ArgumentParser:
             "For a video, a candidate that matches no keyframe is compared with frames decoded "
             "with ffmpeg every 0.25 s within 2 s of the keyframe nearest to it (at most 17, into "
             "match/frames/); a match gives the row keyframe null, sampled_from, frame_time_s and "
-            "sampled_frame. Writes match/match-<sha8>.json."
+            "sampled_frame: the copy shows the video near that time, not that the video was "
+            "made from it or that no other frame shows it; a copy unlike every sampled frame "
+            "was not found elsewhere in the video either way. Writes match/match-<sha8>.json."
         ),
         epilog=(
             "Meaning: a class says how two pictures relate pixel by pixel. edited says the two "

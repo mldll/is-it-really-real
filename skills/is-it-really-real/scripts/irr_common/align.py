@@ -382,6 +382,7 @@ def refine_similarity(
     than `MIN_INLIERS` inliers. It refines where the pictures lie over each other; it does not
     say they agree."""
     keep = _residuals(matrix, src, dst) <= RANSAC_REPROJ_PX
+    fitted = keep
     for _ in range(REFINE_ROUNDS):
         if int(keep.sum()) < MIN_INLIERS:
             return None
@@ -389,13 +390,11 @@ def refine_similarity(
             matrix = least_squares_similarity(src[keep], dst[keep])
         except ValueError:
             return None
-        again = _residuals(matrix, src, dst) <= RANSAC_REPROJ_PX
-        if bool((again == keep).all()):
+        fitted = keep  # the inliers `matrix` was fitted to
+        keep = _residuals(matrix, src, dst) <= RANSAC_REPROJ_PX
+        if bool((keep == fitted).all()):
             break
-        keep = again
-    if int(keep.sum()) < MIN_INLIERS:
-        return None
-    return matrix, keep
+    return matrix, fitted
 
 
 def _subject_detail(subject: Grey) -> NDArray[np.float64]:

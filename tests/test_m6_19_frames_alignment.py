@@ -30,6 +30,7 @@ from irr_common.firstseen_model import TimelineCandidate
 from irr_common.gates.match import copy_links
 from irr_common.hashing import sha256_file
 from irr_common.match_model import MatchCandidate
+from irr_common.perceptual import dhash, is_flat, phash
 from irr_common.rundir import RunDir
 from irr_common.video_frames import decode_frame
 from PIL import Image
@@ -565,3 +566,74 @@ def test_ffmpeg_reads_only_the_subject_file(tmp_path: Path) -> None:
     assert args[args.index("-i") + 1].startswith("file:")
     assert args[args.index("-ss") + 1] == "1.250000"
     assert all(isinstance(a, str) for a in args)  # list form: no shell is involved
+
+
+# --- Review follow-ups: the nearest keyframe, the budget, the pixel limit, determinism ----------
+
+
+def _keyframe(index: int, pixels: Any, *, sha: str) -> match.Picture:
+    image = Image.fromarray(pixels)
+    return match.Picture(index, sha, image, align.luminance(pixels), phash(image),
+                         dhash(image), is_flat(image))  # fmt: skip
+
+
+def test_a_flat_first_keyframe_is_never_nearer_than_a_real_one() -> None:
+    """A black frame 0 has no pHash; it must not win over the keyframe the copy shows."""
+    black = np.zeros((SIZE[1], SIZE[0], 3), dtype=np.uint8)
+    scene = make_scene(29, SIZE)
+    frames = [_keyframe(0, black, sha="0" * 64), _keyframe(1, scene, sha="1" * 64)]
+    sampler = match.FrameSampler.__new__(match.FrameSampler)
+    sampler.keyframes = frames
+    copy = Image.fromarray(scene).crop((8, 6, 312, 234)).resize(SIZE)
+    assert sampler.nearest(copy, is_flat(copy)) == 1
+    flat_copy = Image.fromarray(black)
+    assert sampler.nearest(flat_copy, True) == 0  # a flat copy: dHash alone
+
+
+@pytest.mark.slow
+@requires_tool("ffmpeg", "ffprobe")
+def test_the_decode_budget_is_exit_3(
+    faded: tuple[RunDir, list[dict[str, Any]], Path],
+    tmp_path: Path,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, _, video = faded
+    copy = frame_copy(video, COPY_AT_S, tmp_path / "news-2015.jpg")
+    ticks = iter([0.0] + [match.FRAMES_BUDGET_S + 1.0] * 100)
+    monkeypatch.setattr(match, "_clock", lambda: next(ticks))
+    rel = fetch_output(run, [image_item(run, copy)])
+    code, _, err = cli(match.main, ["--run", str(run.path), "--fetch", rel], capsys)
+    assert code == 3
+    assert "longer than" in err
+
+
+@pytest.mark.slow
+@requires_tool("ffmpeg", "ffprobe")
+def test_a_frame_over_the_pixel_limit_is_exit_4(
+    faded: tuple[RunDir, list[dict[str, Any]], Path],
+    tmp_path: Path,
+    capsys: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, _, video = faded
+    copy = frame_copy(video, COPY_AT_S, tmp_path / "news-2015.jpg")
+    monkeypatch.setattr(video_frames, "MAX_FRAME_PIXELS", SIZE[0] * SIZE[1] - 1)
+    rel = fetch_output(run, [image_item(run, copy)])
+    code, _, err = cli(match.main, ["--run", str(run.path), "--fetch", rel], capsys)
+    assert code == 4
+    assert "pixels" in err
+    assert not list((run.path / "match" / "frames").rglob("*.png"))
+
+
+@pytest.mark.slow
+@requires_tool("ffmpeg", "ffprobe")
+def test_two_runs_on_a_video_give_the_same_rows(
+    faded: tuple[RunDir, list[dict[str, Any]], Path], tmp_path: Path, capsys: Any
+) -> None:
+    run, _, video = faded
+    copy = frame_copy(video, COPY_AT_S, tmp_path / "news-2015.jpg")
+    rel = fetch_output(run, [image_item(run, copy)])
+    first = result_of(run_match(run, capsys, rel)).model_dump(mode="json")
+    second = result_of(run_match(run, capsys, rel)).model_dump(mode="json")
+    assert first == second
