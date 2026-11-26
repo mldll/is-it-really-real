@@ -1,7 +1,7 @@
 # M6-18: Fact-check and overlay rules (ADR-0030 sections 1-3)
 
-- Status: awaiting-maintainer (implementation merged in PR #154; the maintainer accepted Decision 8 and decided
-  Follow-ups 1-3 on 2026-11-26, ADR-0030 section 11; the follow-up PR #155 waits for the approval of wording R-10)
+- Status: done (implementation merged in PR #154; the maintainer accepted Decision 8, decided Follow-ups 1-3 and
+  13 on 2026-11-26, ADR-0030 section 11, and approved wording R-10 on 2026-11-26, PR #155)
 - Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
@@ -167,8 +167,8 @@ Follow-up PR (ADR-0030 section 11, decided by the maintainer on 2026-11-26): ove
 same-page condition for R-2's body pictures (`gates/match.py`, `scripts/dev/factcheck_tables.py`).
 In a second round the denials moved to a `denials` list read only for AI and edit ratings,
 and the same-page comparison ignores fragments and repeated or trailing slashes. The
-EVIDENCE-RULES wording is drafted as ADR-0030 "Wording R-10". The PR waits for the
-maintainer's approval of it; then this task is done.
+EVIDENCE-RULES wording is ADR-0030 "Wording R-10", approved by the maintainer on 2026-11-26
+(PR #155).
 
 ## Follow-ups
 

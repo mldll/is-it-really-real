@@ -4,7 +4,8 @@
 - Approved: maintainer, 2026-11-25 (M6-11 decision rounds 3-5, with the use cases of the M6-05 runs, the
   recommendation and the result before and after); the exact EVIDENCE-RULES wording is approved in
   `docs/dev/tasks/M6-11-decisions-from-m6-05.md`, "Rule texts for approval"
-  (R-1 to R-7 as drafted, R-8 with the corrections after the review)
+  (R-1 to R-7 as drafted, R-8 with the corrections after the review); section 11 and its wording R-10 approved by
+  the maintainer on 2026-11-26 (PR #155)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
@@ -276,8 +277,8 @@ EVIDENCE-RULES section 9, new invariant after I14d: "**I14e** (M6-21) An archive
 ### Wording R-10 (section 11, M6-18 follow-up): overlay rows, denials, the page's own review
 
 The rules were decided by the maintainer on 2026-11-26 (after PR #154, with a second round on items 2 and 3); the
-wording below is drafted for the maintainer's approval word for word, and the PR that carries it stays open until
-then. Each item gives the text that is added (in quotes) and where.
+wording below was approved word for word by the maintainer on 2026-11-26 (PR #155). Each item gives the text that
+is added (in quotes) and where.
 
 EVIDENCE-RULES section 7, `ORIGIN_TRACED` row:
 - "no `edited` candidate has an `archived_at`" becomes "no `edited` candidate and no row with `overlay: true` has an
