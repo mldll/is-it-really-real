@@ -24,7 +24,10 @@ Check, in this order:
    matches `uv` deps, envelope schema and version, stdout summary, exit codes, determinism,
    `--help` text that states what results do **not** mean.
 4. **Evidence rules:** any change to caps, gates, thresholds or verdict derivation must match
-   `docs/EVIDENCE-RULES.md` exactly; a change to that file needs maintainer approval.
+   `docs/EVIDENCE-RULES.md` exactly. A change to that file must implement rules the maintainer
+   decided (`docs/dev/WORKFLOW.md`, "Merge policy"). Check that the PR's "EVIDENCE-RULES edits"
+   table lists every edit of the diff, that each one maps to a recorded decision, and that none
+   goes beyond it. An edit with no decision behind it is blocking.
 5. **Security and robustness:** path traversal out of the run directory, unbounded downloads,
    decompression bombs (image size limits), shell injection in subprocess calls (lists, no
    `shell=True`), timeouts on every external call.

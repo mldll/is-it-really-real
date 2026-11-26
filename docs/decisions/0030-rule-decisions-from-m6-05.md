@@ -14,8 +14,9 @@
   ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
   sections 3, 4, 7, 8.0, 8.1, 9 (I14b, I14e, I25)
 - Merge: a maintainer-role session may merge the implementing PRs when the merged EVIDENCE-RULES wording equals the
-  approved wording below (maintainer, M6-11, option b; `docs/dev/WORKFLOW.md`, "Merge policy"); contributor sessions
-  and any other change of EVIDENCE-RULES leave the PR open for the maintainer
+  approved wording below (maintainer, M6-11, option b); since 2026-11-26 `docs/dev/WORKFLOW.md`, "Merge policy"
+  applies instead: the decisions of this ADR are approved, and a PR whose every EVIDENCE-RULES edit maps to them
+  may be merged by a maintainer-role session; contributor sessions leave the PR open for the maintainer
 
 ## Context
 

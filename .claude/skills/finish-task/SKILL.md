@@ -31,6 +31,9 @@ description: Close the current development task - update PLAN.md and the task sp
    - Verification: the final lines of `scripts/dev/verify.sh` output (and of the re-verify,
      with the tier `reverify_tier.sh` printed)
    - Reviewer findings: blocking (should be none) and non-blocking
+   - EVIDENCE-RULES edits (only when the PR changes `docs/EVIDENCE-RULES.md`): a table with
+     each edit (section, old text, new text) and the decided item it implements (ADR section or
+     task-spec decision, with the date the maintainer decided it)
    - Needs maintainer attention: decisions, risks, or validation to run (or "none")
    No attribution trailers or "Generated with" lines in the commit or the PR body.
 
@@ -73,7 +76,12 @@ description: Close the current development task - update PLAN.md and the task sp
      Without them GitHub writes its default message, which appends a `Co-authored-by:` trailer
      for every commit author other than the merger, and cloud-session commits are authored by
      Claude. The message carries no attribution lines.
-   - A PR that changes `docs/EVIDENCE-RULES.md`: leave open for the maintainer.
+   - A PR that changes `docs/EVIDENCE-RULES.md`: merge in a maintainer-role session only as
+     `docs/dev/WORKFLOW.md`, "Merge policy" allows it. That needs every edit mapped to a rule the
+     maintainer decided (the PR body's "EVIDENCE-RULES edits" table), the `evidence-auditor` with
+     nothing blocking, and no edit beyond the decisions. Otherwise ask the maintainer (use case,
+     options, behaviour before and after, a recommendation), record the answer, or leave the PR
+     open. Contributor sessions leave it open.
    - Contributor sessions (`claim.sh role` prints `contributor`) follow the same policy for the
      tasks they may take. A PR that changes `CLAUDE.md`, `.claude/`, `.github/`,
      `docs/dev/WORKFLOW.md` or an ADR's status: leave open for the maintainer.
