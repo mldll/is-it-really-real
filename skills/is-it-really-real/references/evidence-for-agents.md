@@ -155,8 +155,8 @@ is listed as `not counted`.
 | Verdict or status | Needs a gate item carrying |
 |---|---|
 | `AUTHENTIC` | `C2PA_CAPTURE` (read with exiftool) or `ORIGIN_TRACED`, supporting `H:authentic`, and every time, place and event claim `SUPPORTED` |
-| `AI_GENERATED` | `C2PA_AI`; or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with supporting gate items from two distinct origins, at least one outside (`domain:`, `account:`, `service:`): the file's watermark and a page that states it was made with AI are two; the file read twice, or a page and a quote of it, are one; `agent` and the origin of an item carrying `NEAR_LIMIT_HOLD` count as none. Adding a supporting gate item never removes `AI_GENERATED`, except one carrying `NEAR_LIMIT_HOLD` |
-| `MANIPULATED` | `LOCAL_EDIT` or `C2PA_AI_EDIT`, supporting `H:manipulated` |
+| `AI_GENERATED` | `C2PA_AI` or `FACTCHECK_AI` (a listed fact-checker's review that shows this picture rates it AI-made); or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with supporting gate items from two distinct origins, at least one outside (`domain:`, `account:`, `service:`): the file's watermark and a page that states it was made with AI are two; the file read twice, or a page and a quote of it, are one; `agent` and the origin of an item carrying `NEAR_LIMIT_HOLD` count as none. Adding a supporting gate item never removes `AI_GENERATED`, except one carrying `NEAR_LIMIT_HOLD` |
+| `MANIPULATED` | `LOCAL_EDIT`, `C2PA_AI_EDIT` or `FACTCHECK_EDIT` (a listed fact-checker's review that shows this picture rates it altered), supporting `H:manipulated` |
 | claim `CONTRADICTED` (`OUT_OF_CONTEXT`) | `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH` (the last only for time, place and event claims), contradicting the claim |
 | claim `SUPPORTED` | gate items from two distinct origins, or `C2PA_CAPTURE` (time and place claims) |
 
@@ -186,6 +186,8 @@ Each line is one `board.py evidence add --run <run>` call; leave `--origin` out.
 | unsigned metadata (EXIF time, GPS) agrees with a claim | the claim, supports | computed `metadata`, 2 (anyone can write it; no gate tag) | `intake/intake.json` `/result/files/<i>` |
 | an archived edited copy | `H:manipulated`, supports | computed `firstseen`, 10-20 | `timeline/firstseen-<sha8>.json` `/result/candidates/<i>` of the `edited` row |
 | a fact-checker's false-context review of this picture | the time, place or event claim, contradicts | computed `match`, 10-20 | `match/match-<sha8>.json` `/result/candidates/<i>` of the review picture's row |
+| a fact-checker's review of this picture rates it AI-made (`FACTCHECK_AI`) | `H:ai_generated`, supports | computed `match`, 10-20 | `match/match-<sha8>.json` `/result/candidates/<i>` of the review picture's row |
+| a fact-checker's review of this picture rates it altered (`FACTCHECK_EDIT`) | `H:manipulated`, supports | computed `match`, 10-20 | `match/match-<sha8>.json` `/result/candidates/<i>` of the review picture's row |
 | the sun rules out what a crop shows | the time or place claim, contradicts | computed `sun`, 20 | `context/sun-<sha8>.json` `/result/rules/<i>` with a mismatch |
 | a page states the date or place | the claim, supports or contradicts | read, 3-5, `--quote` | `pages/<sha256>-<url8>.txt` |
 | you see snow where the claim says summer | the claim, contradicts | observed, 2-3 | `crops/<crop>.png` |

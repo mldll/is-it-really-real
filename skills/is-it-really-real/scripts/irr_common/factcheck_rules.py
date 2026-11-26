@@ -4,7 +4,8 @@ fact-checkers, and which class a review's rating text falls in.
 Two data files, each closed and dated: `data/factcheckers.json` (IFCN signatories with status
 `Verified Signatory` or `In Renewal`, built by `scripts/dev/refresh_factcheckers.py`) and
 `data/factcheck-ratings.json` (rating classes over normalised text, several languages).
-`factcheck.py` uses them for display; the `FACTCHECK_MATCH` predicate of M5-04 decides with them.
+`factcheck.py` uses them for display; the `FACTCHECK_MATCH` predicate of M5-04 and the
+`FACTCHECK_AI` and `FACTCHECK_EDIT` predicates of M6-18 (ADR-0030 section 3) decide with them.
 
 Meaning: a listed publisher is a signatory of the IFCN Code of Principles on the table's date;
 it says nothing about whether one review is right. A rating class is a match of fixed patterns
@@ -26,9 +27,12 @@ from irr_common.textnorm import normalize_text
 from irr_common.untrusted import strip_invisible
 
 __all__ = [
+    "AI_GENERATED",
+    "ALTERED",
     "FACTCHECKERS_PATH",
     "FALSE_CONTEXT",
     "RATINGS_PATH",
+    "RATING_CLASSES",
     "SITES_PATH",
     "Publisher",
     "classify_rating",
@@ -43,6 +47,13 @@ FACTCHECKERS_PATH = DATA_DIR / "factcheckers.json"
 RATINGS_PATH = DATA_DIR / "factcheck-ratings.json"
 SITES_PATH = DATA_DIR / "factcheck-sites.json"
 FALSE_CONTEXT = "false_context"
+AI_GENERATED = "ai_generated"  # FACTCHECK_AI (ADR-0030 section 3)
+ALTERED = "altered"  # FACTCHECK_EDIT (ADR-0030 section 3)
+# Every class of the table (ADR-0026 section 6, ADR-0030 section 3): a tag's excluding classes
+# are all of them but its own.
+RATING_CLASSES = frozenset(
+    {FALSE_CONTEXT, ALTERED, AI_GENERATED, "satire", "mixed", "true", "ambiguous"}
+)
 LISTED_STATUSES = frozenset({"Verified Signatory", "In Renewal"})
 MAX_RATING_CHARS = 2000  # a longer rating is not classified (None)
 _HOST_RE = re.compile(r"^[a-z0-9.-]+$")
@@ -133,7 +144,7 @@ def _ratings() -> tuple[tuple[str, ...], dict[str, re.Pattern[str]], str]:
     data: Any = json.loads(blob)
     excluding = tuple(data["excluding"])
     classes: dict[str, Any] = data["classes"]
-    if set(classes) != {FALSE_CONTEXT, *excluding}:
+    if set(classes) != {FALSE_CONTEXT, *excluding} or set(classes) != RATING_CLASSES:
         raise _broken(RATINGS_PATH, "names other classes than false_context and `excluding`")
     compiled: dict[str, re.Pattern[str]] = {}
     for name, by_language in classes.items():
@@ -161,8 +172,10 @@ def classify_rating(text: object) -> str | None:
 
     `false_context` when a false-context pattern matches (false, misleading, out of context,
     miscaptioned, old photo, ...) and no excluding pattern does; else the first excluding class
-    that matches (`altered`, `ai_generated`, `satire`, `mixed`, `true`, `ambiguous`), so "False:
-    AI-generated image" is `ai_generated` and "This is not an old photo" is `ambiguous`; None
+    that matches, in the table's order (`satire`, `mixed`, `true`, `ambiguous`, `ai_generated`,
+    `altered`: the classes that give no tag first, ADR-0030 section 3), so "False: AI-generated
+    image" is `ai_generated`, "AI-Doctored" is `ai_generated`, "This is not an old photo" and
+    "This is not AI-generated" are `ambiguous`; None
     for an empty, unknown or over-long rating, or a value that is not a string. The text is
     cleaned (invisible characters removed) and normalised as quotes are; patterns match whole
     words or phrases, in every language of the table at once.

@@ -99,7 +99,9 @@ class TimelineCandidate(BaseModel):
     `page_image_index` and `near_threshold` (B-106: such a row gives no gate tag; null in
     records written before M4-14, read as not flagged), and `named_by` (M6-06, B-224: a picture
     only a review page's ClaimReview markup names; a page picture for B-139, null in records
-    written before).
+    written before), and `overlay` (M6-18, ADR-0030 section 1: a border overlay re-classed
+    `near_duplicate`, which never gives `LOCAL_EDIT`; null in records written before, read as
+    false).
 
     `archive_url_used` (M6-14, G25): the URL whose capture gave `archived_at`, set only with
     `found`: `image_url`, or the original name of a mod_pagespeed name
@@ -129,6 +131,7 @@ class TimelineCandidate(BaseModel):
     near_threshold: bool | None = None
     named_by: Literal["claim_review"] | None = None
     archive_url_used: str | None = None
+    overlay: bool | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":

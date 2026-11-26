@@ -162,11 +162,13 @@ def test_the_first_qualifying_review_supplies_the_note(run: RunDir) -> None:
 # --- AC6: the review's own picture, one clear rating, the page's own picture ----------------------
 
 
-def test_a_second_picture_of_the_page_gives_no_tag(run: RunDir) -> None:
-    """The subject only as a picture the page lists (not the lead, not named by the review)."""
+def test_a_second_picture_of_a_page_with_one_review_gives_the_tag(run: RunDir) -> None:
+    """The subject only as a picture the page lists (not the lead, not named by the review):
+    the page's one review names no picture, so the picture takes its rating (ADR-0030 section
+    2, M6-18; before, no tag)."""
     second = row(image_url=SECOND, image_final_url=SECOND, image_requested_url=SECOND,
                  page_image_index=3)  # fmt: skip
-    assert tags_of(run, second) == {C.NEAR_DUP}
+    assert tags_of(run, second) == {C.NEAR_DUP, C.FACTCHECK_MATCH}
 
 
 def test_a_review_naming_another_picture_does_not_fall_back_to_the_lead(run: RunDir) -> None:

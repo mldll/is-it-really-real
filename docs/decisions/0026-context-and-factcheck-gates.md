@@ -9,6 +9,12 @@
 - Stand: ADR-0004 (gated verdicts), ADR-0007 (gate items and tag inputs), ADR-0016 (matching and
   the earliest copy), ADR-0023 (rows near a limit), ADR-0025; EVIDENCE-RULES sections 4, 5, 7, 8.2
 - Backlog: B-007, B-166
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) sections 1-3, 2026-11-25 (implemented
+  in M6-18): section 6, when the review names no picture, any picture the page shows qualifies
+  besides its lead picture when the page carries one review or all its reviews fall in one
+  rating class; `FACTCHECK_AI` (rating class `ai_generated`, supports `H:ai_generated`) and
+  `FACTCHECK_EDIT` (class `altered`, supports `H:manipulated`) under the same conditions, with
+  mirrored excluding classes; a border overlay row counts as a `NEAR_DUP` class
 
 ## Context
 

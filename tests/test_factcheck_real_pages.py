@@ -169,11 +169,12 @@ def test_maldita_bulo_on_its_lead_picture_gives_factcheck_match(
     assert tags_of(run, capsys, match_rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]
 
 
-def test_maldita_another_picture_of_the_page_gives_no_tag(
+def test_maldita_another_picture_of_the_page_gives_the_tag(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
     """The same review, the crop at a picture the page shows in its body (not its lead
-    picture): the review names no picture, so only the lead picture is its own: no tag."""
+    picture): the review names no picture and is the page's only review, so every picture the
+    page shows takes its rating (ADR-0030 section 2, M6-18; before, only the lead picture)."""
     run = start(tmp_path, capsys, media)
     rel = imported_candidates(run, tmp_path, capsys, REAL_MALDITA_URL)
     rows, match_rel, document = fetch_and_match(
@@ -181,10 +182,8 @@ def test_maldita_another_picture_of_the_page_gives_no_tag(
     )
     index, row = row_for(rows, MALDITA_BODY_IMAGE)
     assert (row.cls, row.page_origin_basis) == ("crop", "listed")
-    assert ft.why_no_factcheck(row, document) == (
-        "the picture is not the review's own (review image or lead picture)"
-    )
-    assert tags_of(run, capsys, match_rel, index) == ["NEAR_DUP"]
+    assert ft.why_no_factcheck(row, document) is None
+    assert tags_of(run, capsys, match_rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]
 
 
 def test_correctiv_has_no_markup_and_gives_no_tag(
@@ -222,7 +221,8 @@ def test_aos_fatos_the_lead_picture_is_not_the_reviews_own(
     assert review.image_urls == [REAL_AOSFATOS_REVIEW_IMAGE]
     assert REAL_AOSFATOS_REVIEW_IMAGE not in (row.page_lead_image_urls or [])
     assert ft.why_no_factcheck(row, document) == (
-        "the picture is not the review's own (review image or lead picture)"
+        "the picture is not the review's own (review image, lead picture, or a picture the page "
+        "shows while it carries one review or one rating class)"
     )
     assert tags_of(run, capsys, match_rel, index) == ["NEAR_DUP"]
 

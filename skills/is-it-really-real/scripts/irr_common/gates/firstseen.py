@@ -22,9 +22,11 @@ then `GATES_CHANGED`):
   a time claim with a value: any other target gets none, B-043); `LOCAL_EDIT` for an `edited`
   candidate with an `archived_at`, no `page_image_index` and no `named_by` (a page picture, or a
   picture a review page's ClaimReview names, is often a stamped social card or a fact-checker's
-  stamped copy, B-139, B-224) when no near-duplicate candidate of the record was archived at
-  the same time or earlier (a same-second tie has no order, B-138 c) and none is `unavailable`
-  (a failed lookup is not "no capture"; ADR-0018, B-102);
+  stamped copy, B-139, B-224) and not `overlay` (a border overlay is a publisher's mark, ADR-0030
+  section 1; `match.py` classes it `near_duplicate`, so it is a copy here) when no
+  near-duplicate candidate of the record was archived at the same time or earlier (a
+  same-second tie has no order, B-138 c) and none is `unavailable` (a failed lookup is not "no
+  capture"; ADR-0018, B-102);
 - at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
   `ORIGIN_TRACED` when it has attributions, a fetched page with `page_origin_basis` `engine`
   or `listed` (never from a page-less copy, one whose page may not stand for it, or one that
@@ -132,6 +134,7 @@ def _candidate_tags(
     elif (
         candidate.page_image_index is None  # B-139: a page picture gives no LOCAL_EDIT
         and candidate.named_by is None  # B-224: nor does a picture a review's markup names
+        and not candidate.overlay  # ADR-0030 section 1: a border overlay is no edit
         and _shows_later_edit(result, candidate)
         and not any(_copy_like(c) and c.archive_status == "unavailable" for c in result.candidates)
     ):

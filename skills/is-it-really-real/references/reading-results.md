@@ -74,7 +74,7 @@ evidence that the page does not exist.
 | `resized` | same picture at another size |
 | `crop` | a part of the subject or the subject inside a larger picture (`covers_subject` says which) |
 | `edited` | aligned, but one region (0.5-50 %) differs; a mask in `match/diffs/` |
-| `near_duplicate` | not aligned, but the perceptual hashes are close |
+| `near_duplicate` | not aligned, but the perceptual hashes are close; or, with `overlay: true`, aligned except one region at the border of at most 5 % (`overlay_box`: a logo, a caption bar, a watermark; no mask) |
 | `different` | not confirmed as the same photo; `unmatched_reason` says why |
 | `undecodable` | the body is not a decodable picture |
 
@@ -83,15 +83,19 @@ evidence that the page does not exist.
 a safeguard against look-alikes), `pixels_differ` (aligned, but too much differs). `different`
 does not prove the picture unrelated: a heavy crop or a copy turned by another angle can land
 there. `quarter_turns` and `mirrored` say how a copy lies over the subject, not which one was
-turned. `edited` says the two differ in one region, not which one was changed. No class says
-which copy is older. `pages_without_picture` lists page-only candidates not compared and why.
+turned. `edited` says the two differ in one region, not which one was changed. An `overlay`
+row is a copy with a publisher's mark at the border: it counts as a copy (`NEAR_DUP`,
+`EARLIER_COPY`) and never as an edit (`LOCAL_EDIT`); a real edit confined to such a region reads
+the same, so look at `overlay_box` in a crop when it matters. A row near a limit is never an
+overlay row (it stays `edited`). No class says which copy is older. `pages_without_picture` lists page-only candidates not compared and why.
 
 ## Rows near a limit
 
 `near_threshold: true` marks a row decided within 1.5 dB of a PSNR limit or 0.2 points of the
 region minimum, or by the tone-mapped fallback: another OpenCV build can decide it the other
 way. **A row decided near a limit decides nothing**: it gives no gate tag (`NEAR_DUP`,
-`EARLIER_COPY`, `LOCAL_EDIT`, `ORIGIN_TRACED`, `ORIGIN_AI`, `FACTCHECK_MATCH`). It still counts
+`EARLIER_COPY`, `LOCAL_EDIT`, `ORIGIN_TRACED`, `ORIGIN_AI`, `FACTCHECK_MATCH`, `FACTCHECK_AI`,
+`FACTCHECK_EDIT`). It still counts
 where copies hold a verdict back: a flagged row can be the earliest copy, withhold `LOCAL_EDIT`,
 and in a timeline a flagged `edited` row (or a flagged earliest copy with an AI statement)
 shows **`NEAR_LIMIT_HOLD`**, which counts on the side of the AI and edit tags in the conflict
@@ -186,7 +190,13 @@ non-commercial use only (fewer than 10,000 calls a day, 5,000 an hour, 600 a min
 can publish ClaimReview markup, and a row is not evidence that the review is about this
 picture or right. Fetch the review pages; a review counts only through the match row of its
 page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating, a row of a
-`NEAR_DUP` class (not `edited`) not near a limit, against a time, place or event claim).
+`NEAR_DUP` class (not `edited`) not near a limit, against a time, place or event claim). The
+picture is the one the review names, else a lead picture of the page, or any other picture the
+page shows when the page carries one review or all its reviews have one rating class. A rating
+of AI generation gives `FACTCHECK_AI` (supports `H:ai_generated`, decides `AI_GENERATED` alone),
+a rating of an edit `FACTCHECK_EDIT` (supports `H:manipulated`, decides `MANIPULATED` alone), on
+the same conditions; a page that also rates the picture in another class gives none of the
+three, and a rating with a negation ("not AI-generated") gives none.
 
 ## Verdict notes
 
@@ -204,8 +214,9 @@ page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating
   timeline.
 - `conflict: ...`: a capture and an AI or edit tag both shown (cited or not); no verdict.
 - `predicate error: ...`: a record whose tags are unknown; `UNVERIFIED` until fixed.
-- `CONTEXT_CONTRA (E<n>): ...` and `FACTCHECK_MATCH (E<n>): ...`: what a deciding
-  contradiction rests on (the review's claim and rating are quoted page text).
+- `CONTEXT_CONTRA (E<n>): ...`, `FACTCHECK_MATCH (E<n>): ...`, `FACTCHECK_AI (E<n>): ...` and
+  `FACTCHECK_EDIT (E<n>): ...`: what a deciding contradiction, AI or edit rating rests on (the
+  review's claim and rating are quoted page text).
 
 A verdict other than `UNVERIFIED` means the cited evidence meets the rules; it does not prove
 the media or its context genuine or false. `UNVERIFIED` means the evidence does not decide,

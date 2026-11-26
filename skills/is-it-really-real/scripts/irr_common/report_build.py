@@ -139,10 +139,15 @@ _NOTE_KINDS: tuple[tuple[str, NoteKind], ...] = (
     ("predicate error: ", "predicate_error"),
     ("CONTEXT_CONTRA (", "context_contra"),
     ("FACTCHECK_MATCH (", "factcheck_match"),
+    ("FACTCHECK_AI (", "factcheck_ai"),
+    ("FACTCHECK_EDIT (", "factcheck_edit"),
     ("not counted: ", "not_counted"),
     ("missing: ", "missing"),
     ("open: ", "open"),
 )
+
+# Notes that quote a review page's markup (B-208, ADR-0030 section 3).
+_QUOTING_KINDS = frozenset({"factcheck_match", "factcheck_ai", "factcheck_edit"})
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -306,7 +311,7 @@ def _why(report: VerdictReport, kinds: dict[str, str]) -> tuple[WhySection, list
     for raw in report.notes:
         kind = note_kind(raw)
         text = clean(raw, NOTE_CHARS)
-        notes.append(Note(kind=kind, text=text, untrusted=kind == "factcheck_match"))
+        notes.append(Note(kind=kind, text=text, untrusted=kind in _QUOTING_KINDS))
         if kind == "missing":
             missing.append(MissingRow(note=text, hint=missing_hint(raw) or MISSING_FALLBACK))
         elif kind == "open":

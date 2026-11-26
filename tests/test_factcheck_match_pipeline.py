@@ -216,11 +216,13 @@ def test_the_tag_counts_against_a_source_claim_for_nothing(
     )
 
 
-def test_the_subject_as_a_second_picture_of_the_page_gives_no_tag(
+def test_the_subject_shown_in_the_body_of_a_page_with_one_review_gives_the_tag(
     tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
 ) -> None:
-    """AC6: the review page also shows the subject, but not as its lead picture and not as a
-    picture the ClaimReview names (a side-by-side original): no tag."""
+    """M6-18 AC3 (R3, ADR-0030 section 2): the review page shows the subject in its body, not
+    as its lead picture (the stamped `og:image`) and not as a picture the ClaimReview names; the
+    page carries one review, which names no picture, so the body picture takes its rating
+    (before M6-18: no tag)."""
     html = page_bytes("fullfact-ceasefire-photo.html").decode("utf-8")
     html = html.replace('<img src="/static/img', f'<img src="{SECOND}"><img src="/static/img', 1)
     pages = {FULLFACT_URL: html.encode("utf-8")}
@@ -228,7 +230,45 @@ def test_the_subject_as_a_second_picture_of_the_page_gives_no_tag(
     index, row = row_of(rows, SECOND)
     assert (row.cls, row.page_origin_basis) == ("crop", "listed")
     assert row.page_claim_reviews is not None
+    assert len(row.page_claim_reviews) == 1
+    assert row.page_claim_reviews[0].image_urls == []
+    assert SECOND not in (row.page_lead_image_urls or [])
+    assert tags_of(run, capsys, rel, index) == ["FACTCHECK_MATCH", "NEAR_DUP"]
+
+
+SECOND_REVIEW = """,
+ {
+  "@context": "http://schema.org",
+  "@type": "ClaimReview",
+  "claimReviewed": "Another claim about the same events.",
+  "reviewRating": {"@type": "Rating", "alternateName": "Unproven"},
+  "url": "https://fullfact.org/online/another-review/",
+  "datePublished": "2025-01-22"
+ }
+]"""
+
+
+def test_the_body_picture_of_a_page_with_two_rating_classes_gives_no_tag(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, media: MediaFixtures
+) -> None:
+    """M6-18 AC3: the same page with a second review whose rating is in another class (none):
+    the body picture takes neither rating; the lead picture still takes the false-context one
+    (ADR-0030 section 2 widens only the pictures a review naming none covers)."""
+    html = page_bytes("fullfact-ceasefire-photo.html").decode("utf-8")
+    html = html.replace('<img src="/static/img', f'<img src="{SECOND}"><img src="/static/img', 1)
+    end = '"third-party-fact-check"\n  ]\n }\n]'
+    assert html.count(end) == 1
+    html = html.replace(end, end.removesuffix("\n]") + SECOND_REVIEW)
+    pages = {FULLFACT_URL: html.encode("utf-8")}
+    pictures = {SECOND: media.crop, FULLFACT_IMAGE: media.crop}
+    run, rows, rel = pipeline(tmp_path, capsys, monkeypatch, media, pictures, pages)
+    index, row = row_of(rows, SECOND)
+    assert row.page_claim_reviews is not None
+    assert len(row.page_claim_reviews) == 2
+    assert row.page_claim_reviews_complete is True
     assert tags_of(run, capsys, rel, index) == ["NEAR_DUP"]
+    lead, _ = row_of(rows, FULLFACT_IMAGE)
+    assert tags_of(run, capsys, rel, lead) == ["FACTCHECK_MATCH", "NEAR_DUP"]
 
 
 def test_a_same_domain_picture_carries_no_review(tmp_path: Path) -> None:

@@ -8,7 +8,7 @@ older, who published it first, or which of the two was changed.
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.fetch_model import (
@@ -158,6 +158,14 @@ class MatchCandidate(BaseModel):
     decide the other way; it does not say the class is wrong. Such a row gives no gate tag
     (ADR-0023 section 4.3 as amended on 2026-11-12).
 
+    `overlay` (ADR-0030 section 1, M6-18): the pair would be `edited`, but its one differing
+    region touches the border of the compared overlap and covers at most 5 % of it (a logo, a
+    caption bar, a watermark), so the row is `near_duplicate`; `overlay_box` is that region's
+    box (x, y, w, h, subject pixels). A row near a limit is never re-classed (it stays
+    `edited`). False, with no box, in records written before M6-18 (the schema stays
+    `irr.match/1`: the fields are optional). It says the pictures agree outside one border
+    region, not that the region is a publisher's mark.
+
     `page_origin_basis` is copied from the image's fetch item (ADR-0023 section 2.1, B-096): why
     the row may carry its page's origin; with null, or without a fetched page, the row carries
     the origin of `image_final_url`, the picture's final URL (section 2.3, B-112). Both are null
@@ -206,6 +214,15 @@ class MatchCandidate(BaseModel):
     # False when the page holds reviews its fetch item does not list (more than 5, a malformed
     # JSON-LD block, a review that could not be read): no rule can read all of them.
     page_claim_reviews_complete: bool | None = None
+    # ADR-0030 section 1 (M6-18): a border overlay (see the class docstring).
+    overlay: bool = False
+    overlay_box: tuple[int, int, int, int] | None = None
+
+    @model_validator(mode="after")
+    def _overlay_box_with_overlay(self) -> "MatchCandidate":
+        if (self.overlay_box is not None) != self.overlay:
+            raise ValueError("overlay_box is set exactly when overlay is true")
+        return self
 
 
 PageReason = Literal["no_image_urls", "not_requested", "below_floor", "not_fetched"]
