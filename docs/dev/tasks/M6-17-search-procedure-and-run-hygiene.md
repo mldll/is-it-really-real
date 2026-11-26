@@ -89,9 +89,10 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
 3. **A timeline replaces a recorded one only as a re-run.** `RunDir.check_rerun` (M6-06's "a
    narrower run is no re-run") now refuses (exit 4, before any request: `firstseen.py` calls
    `check_rerun_inputs` early) an `irr.firstseen/1` output that leaves out any input of the
-   timeline it replaces (its match record and fetch outputs), and, for timelines only, a replaced
-   timeline that cannot be read as recorded (fail closed: replacing it would remove its predicate
-   error). This closes the `--out` form of the auditor's attacks. SCRIPT-CONTRACT section 9 and
+   timeline it replaces (its match record and fetch outputs), and any write onto a timeline,
+   intake or watermark record that cannot be read as recorded (fail closed: replacing it would
+   remove its predicate error; the auditor's re-audit showed it for a deleted watermark record
+   replaced by `aigen.py --file <other file> --out`, `AUTHENTIC` against `WATERMARK_AI`). This closes the `--out` form of the auditor's attacks. SCRIPT-CONTRACT section 9 and
    ARCHITECTURE say so; EVIDENCE-RULES is unchanged (its stated gap, "a newer record at the same
    path supersedes", now needs the same match record).
 4. **At most three `firstseen.py` runs**: after Bing (stage 2), after Google Lens (stage 3), and
@@ -130,8 +131,11 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
   single timeline over every copy then loses the AI-labelled copy's date and gives `AUTHENTIC`
   (strict xfail `test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date`). Fix: skip
   only when the other row's own lookup found a capture of this digest.
-- Pre-existing (M6-06): `RunDir.check_rerun` still returns early for an unreadable replaced intake
-  or aigen output (the timeline case now fails closed); consider failing closed for them too.
+- Stated gap (EVIDENCE-RULES 8.1 step 1, "a newer record at the same path supersedes"): a re-run
+  on the same match record after the archive lost a capture (CDX `[]`, `none`, not
+  `unavailable`) turns `ORIGIN_AI` into `ORIGIN_TRACED` (strict xfail
+  `test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture`; within a run the
+  7-day cache returns the same answers).
 - Wording drift to confirm: the stop test uses `EARLIER_COPY`'s 24-hour margin where G2 says
   "before the claimed time", and accepts a page's declared date (a forged `datePublished` can stop
   the search early; it never gives the board a tag).

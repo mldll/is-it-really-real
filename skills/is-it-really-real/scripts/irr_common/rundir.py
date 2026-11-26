@@ -47,6 +47,9 @@ _BOARD_RECORDS_DIR = "board"  # board.py's init and withdraw records (B-226, ADR
 _BOARD_RECORD_SCHEMAS = ("irr.board-init/", "irr.board-withdraw/")
 # A timeline must keep every input of the timeline it replaces (`check_rerun`).
 _TIMELINE_SCHEMA = "irr.firstseen/1"
+# The records the board reads for the conflict check, cited or not (`board_timeline`): one that
+# cannot be read as recorded is a predicate error, so `check_rerun` never lets a write replace it.
+_FAIL_CLOSED_SCHEMAS = frozenset({_TIMELINE_SCHEMA, "irr.intake/1", "irr.aigen/1"})
 _READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
 
 
@@ -267,11 +270,12 @@ class RunDir:
         timeline (`irr.firstseen/1`, M6-17) the same holds for every input the replaced timeline
         lists, its match record and fetch outputs: only a re-run on the same match record
         replaces a timeline, so no `--out` lets a timeline of fewer fetch outputs or of another
-        subject file supersede one that shows a conflict; and a replaced timeline that cannot
-        be read as recorded is refused too: replacing it would remove the predicate error it is
-        (fail closed). For
-        other schemas a replaced output that cannot be read as recorded does not refuse here
-        (a predicate error where the board reads it)."""
+        subject file supersede one that shows a conflict. A replaced timeline, intake or
+        watermark record (the records the board reads for the conflict check, cited or not)
+        that cannot be read as recorded is refused too: replacing it would remove the predicate
+        error it is (fail closed; M6-17 audit). For other schemas a replaced output that cannot
+        be read as recorded does not refuse here (the board reads them only when cited, and a
+        cited file that changed is a violation whatever replaces it)."""
         self.check_rerun_inputs(out, envelope.schema_, envelope.inputs)
 
     def check_rerun_inputs(self, out: Path, schema: str, inputs: Sequence[InputRef]) -> None:
@@ -284,10 +288,10 @@ class RunDir:
             return
         data = outputs.recorded_bytes(self, previous)
         if data is None:
-            if schema == _TIMELINE_SCHEMA:
+            if schema in _FAIL_CLOSED_SCHEMAS:
                 raise RefusedError(
                     f"refusing to replace {rel}: it no longer holds the bytes the ledger records",
-                    hint="write the timeline to another --out path; the run keeps both",
+                    hint="write the output to another --out path; the run keeps both",
                 )
             return
         try:
@@ -295,10 +299,10 @@ class RunDir:
             if schema == _TIMELINE_SCHEMA:  # a re-run keeps its match record and fetch outputs
                 old |= _all_inputs(data, rel)
         except (BadInputError, KeyError, TypeError, ValueError) as err:
-            if schema == _TIMELINE_SCHEMA:
+            if schema in _FAIL_CLOSED_SCHEMAS:
                 raise RefusedError(
                     f"refusing to replace {rel}: it cannot be read as recorded",
-                    hint="write the timeline to another --out path; the run keeps both",
+                    hint="write the output to another --out path; the run keeps both",
                 ) from err
             return
         kept = {(ref.path, ref.sha256) for ref in inputs}

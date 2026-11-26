@@ -141,8 +141,8 @@ irr-runs/<run-id>/
   Q5, SCRIPT-CONTRACT section 9): no script replaces the board or another script's recorded
   output; a re-run onto an output of its own schema is allowed (`fetch.py` still refuses it)
   unless it drops a subject file the replaced output listed, or, for a timeline, any input
-  (match record, fetch output) of the replaced timeline or a timeline that cannot be read as
-  recorded (`RunDir.check_rerun`, M6-17).
+  (match record, fetch output) of the replaced timeline; no write replaces a timeline, intake or
+  watermark record that cannot be read as recorded (`RunDir.check_rerun`, M6-17).
   The checks some scripts make earlier (`intake.py`, `context.py`, `factcheck.py`, `board.py
   verdict` refuse `board.json`; `factcheck.py` another schema's output) are kept: they refuse
   before any network or pixel work. The board

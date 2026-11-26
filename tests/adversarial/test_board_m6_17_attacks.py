@@ -110,7 +110,7 @@ def test_a_timeline_of_the_other_subject_file_supersedes_its_ai_statement(
     a, b = load_board(run).subject.files
     f1, f2 = _fetch(run, "pages/fetch-1.json"), _fetch(run, "pages/fetch-2.json")
     ma = _match(run, "match/match-aaaa.json", [a, f1, f2])
-    mb = _match(run, "other/match-aaaa.json", [b, f1, f2])  # same stem as a's match record
+    mb = _match(run, "other/match-aaaa.json", [b, f1, f2])
     path = "timeline/firstseen-a.json"
     write_test_output(run, path, AI_EARLIEST, schema=FIRSTSEEN, inputs=[ma, f1, f2])
     _capture_and_context(run)
@@ -138,10 +138,10 @@ def test_a_narrower_timeline_supersedes_one_whose_file_was_damaged(
     Attack: a timeline over F1 and F2 shows `ORIGIN_AI`; the board says CONFLICT. The agent
     clears `timeline/` (or an editor re-indents the file, or a backup hard-links it): the board
     now says UNVERIFIED (predicate error), as the rules require. Then `match.py --fetch F1`
-    rewrites the default match path and `firstseen.py --out` writes the old timeline path:
-    `check_rerun_inputs` returns early when the replaced record cannot be read as recorded
-    ("unknown already ... so it does not refuse here"), so the narrower timeline over F1 only
-    becomes the latest line of the path. Its tags are known and clean: the predicate error and
+    rewrites the default match path and `firstseen.py --out` writes the old timeline path. The
+    draft's `check_rerun_inputs` returned early when the replaced record could not be read as
+    recorded ("unknown already ... so it does not refuse here"), so the narrower timeline over F1
+    only became the latest line of the path; it now fails closed. Its tags are known and clean: the predicate error and
     the conflict are both gone, and the capture gives AUTHENTIC. The old record being unknown
     is exactly why it must not be superseded by one of fewer inputs.
     """
