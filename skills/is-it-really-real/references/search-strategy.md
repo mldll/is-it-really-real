@@ -42,8 +42,10 @@ fetched. Stages run in table order; a stage runs only when every condition of it
 
 Then step 4 (fact-check search) runs in every run, and step 5 runs the last `firstseen.py` of
 the run (timeline 3) when anything was fetched after the last timeline. So `firstseen.py` runs
-at most three times per run; each record supersedes the one before, and only the last is
-cited. Cached Wayback answers make the repeats quick.
+at most three times in steps 3-5 (a fetch after step 5 adds a run), and only the last record
+is cited. Each timeline keeps its own path, so an earlier stage's conflict-side tags
+(`ORIGIN_AI`, `LOCAL_EDIT`, `NEAR_LIMIT_HOLD`) still count in the conflict check: they can only
+lower a verdict. Cached Wayback answers make the repeats quick.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine vision --allow-upload

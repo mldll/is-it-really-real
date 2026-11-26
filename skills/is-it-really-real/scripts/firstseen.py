@@ -27,10 +27,12 @@ port are one copy (ADR-0023 section 3.6, B-107).
 The summary's line "copies that can decide" (`deciding_copies`, M6-17) is the reverse search's
 stop test (`SKILL.md` step 3, ADR-0019 section 9 as amended by ADR-0030 section 9): the script
 may run after each search stage that added candidates, at most three times per run, and the
-last record is the one to cite. The default output is named after the match record's file
-(`default_out`), so each re-run on the newer match record supersedes the timeline before it;
-`RunDir.check_rerun` refuses (exit 4) a timeline that leaves out a fetch output the timeline it
-would replace lists.
+last record is the one to cite. Each timeline keeps its own path (named after its match
+record's bytes), so an earlier stage's timeline stays a latest record and its conflict-side tags
+still count (EVIDENCE-RULES 8.1 step 1): repeating the script never hides a conflict, and may
+leave one that the last timeline alone would not show. `RunDir.check_rerun` refuses (exit 4) a
+timeline written with `--out` onto one of another match record or fetch outputs, or onto one it
+cannot read as recorded.
 
 Meaning: `archived_at` is when an archive first stored those exact bytes, not when the picture
 was taken or first published; the earliest copy is the earliest one in the archive, not
@@ -93,7 +95,7 @@ from irr_common.wayback import (
 SCHEMA = "irr.firstseen/1"
 TOOL = "firstseen"
 MATCH_SCHEMA = "irr.match/1"
-DEFAULT_OUT = "timeline/firstseen-{name}.json"
+DEFAULT_OUT = "timeline/firstseen-{sha8}.json"
 UNDATED_CLASSES = frozenset({"different", "undecodable"})
 # The page's own publication statements (ADR-0016 section 2); modified dates and the server's
 # Last-Modified are not publication dates.
@@ -389,17 +391,6 @@ def make_client(run: RunDir, offline: bool) -> HttpClient:
     return HttpClient(run.path.parent / ".irr-cache", offline=offline or None)
 
 
-def default_out(match_path: str) -> str:
-    """The default output path, named after the match record's file name (M6-17):
-    `match/match-1a2b3c4d.json` gives `timeline/firstseen-1a2b3c4d.json`, `match/part1.json`
-    `timeline/firstseen-part1.json`. A re-run on a newer record at the same match path writes
-    the same timeline path, so the last timeline supersedes the earlier ones (EVIDENCE-RULES
-    8.1 step 1) and an earlier one's conflict tags do not linger."""
-    stem = Path(match_path).stem
-    name = stem.removeprefix("match-") or stem
-    return DEFAULT_OUT.format(name=name)
-
-
 def run_firstseen(
     run: RunDir,
     *,
@@ -409,9 +400,9 @@ def run_firstseen(
     throttle: Throttle | None = None,
 ) -> tuple[Envelope[FirstseenResult], Path]:
     doc, match_ref = load_match(run, match)
-    out_path = run.output_path(out or default_out(match_ref.path))
+    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
     fetches = load_fetches(run, doc)
-    # Before any request: a timeline of fewer fetch outputs never replaces one of more (M6-17).
+    # Before any request: only a re-run on the same match record replaces a timeline (M6-17).
     run.check_rerun_inputs(out_path, SCHEMA, [match_ref, *fetches])
     rules = rules_sha256(fetches, {c.fetch for c in doc.result.candidates})
     # A flagged `different` row is dated too: it withholds as a copy (M4-14).
@@ -556,12 +547,12 @@ def build_parser() -> argparse.ArgumentParser:
             "statements are shown. "
             "Picks the earliest archived copy that shows the whole subject; none when different "
             "copies (page, image URL or statements) tie for it. Writes "
-            "timeline/firstseen-<sha8>.json, named after the match record's file "
-            "(match/match-<sha8>.json), so a re-run on a newer match record at that path "
-            "supersedes the last timeline; one of fewer fetch outputs never replaces one of more "
-            "(exit 4). The summary line 'copies that can decide' is the "
+            "timeline/firstseen-<sha8>.json, named after the match record's bytes, so each "
+            "stage's timeline has its own path; an --out onto a timeline of another match record "
+            "is refused (exit 4). The summary line 'copies that can decide' is the "
             "reverse search's stop test: a near-duplicate copy, not near a limit, archived or "
-            "dated by its page more than 24 hours before a time claim of the board. Run it after "
+            "dated by its page more than 24 hours before a time claim of the board (with no time "
+            "claim value: archived or dated at all). Run it after "
             "each search stage that added candidates (at most three times per run), each time "
             "on the match record match.py just printed; cite the last record."
         ),
@@ -576,7 +567,7 @@ def build_parser() -> argparse.ArgumentParser:
             "gives page captures only. Exit codes: 2 a --match file that is not a recorded "
             "irr.match/1 output of this run, changed fetch outputs, fetch outputs made with "
             "different rule files, over 100 candidates, no board in the run; 4 an --out path "
-            "outside the rules, or replacing a timeline of more fetch outputs. 'copies that can "
+            "outside the rules, or replacing a timeline of another match record. 'copies that can "
             "decide: none' does not mean no copy exists; a number does not mean the copy is "
             "evidence: the board decides what it counts for."
         ),

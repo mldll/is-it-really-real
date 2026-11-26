@@ -3,9 +3,10 @@ section 9; M6-11 G2 option 2, G11/G14, G26, G29, G31).
 
 1. `SKILL.md` and the references state the stages, the stop test and the mapping of the one
    question's three answers (repository contract tests on the text).
-2. `firstseen.py` run three times in one run (after each search stage): every run writes the
-   same timeline path, so the last record supersedes the earlier ones; citing it gives no
-   `PARTIAL_TIMELINE`, and what an earlier, narrower timeline showed lowers nothing.
+2. `firstseen.py` run three times in one run (after each search stage): each timeline keeps its
+   own path; the last covers every fetch output, so citing it gives no `PARTIAL_TIMELINE`; an
+   earlier timeline's conflict-side tags still count (they only lower a verdict), and a
+   timeline replaces a recorded one only as a re-run on the same match record.
 3. The stop test is code (`firstseen.deciding_copies`, the summary line `copies that can
    decide:`): a synthetic dogfood-style run whose only Bing copy is `edited` cannot decide, and
    the procedure table of `search-strategy.md` then reaches Google Lens.
@@ -322,13 +323,10 @@ def _supported_context(search: Search) -> None:
 CONTEXT = [("time", TIME), ("place", PLACE)]
 
 
-def test_three_timelines_in_one_run_the_last_supersedes_the_others(
-    tmp_path: Path, capsys: Any, media: MediaFixtures
-) -> None:
+def _ai_repost_then_agency(search: Search, media: MediaFixtures) -> list[str]:
     """Bing finds only a repost labelled AI (timeline 1: its earliest copy shows ORIGIN_AI);
-    Google Lens finds the agency's earlier credited copy (timeline 2: ORIGIN_TRACED); step 4 a
-    review page with an undated copy (timeline 3). No copy could decide, so all three ran."""
-    search = Search(tmp_path, capsys, media, CONTEXT)
+    Google Lens the agency's earlier credited copy (timeline 2: ORIGIN_TRACED); step 4 a review
+    page with an undated copy (timeline 3). No copy could decide, so all three ran."""
     repost = Copy(image=media.resized, **_repost())
     review = Copy("https://checker.org/review", "https://checker.org/r.jpg", media.crop)
     paths = []
@@ -336,45 +334,73 @@ def test_three_timelines_in_one_run_the_last_supersedes_the_others(
         path, lines = search.stage(engine, [copy])
         assert _stop(lines).startswith("copies that can decide: none")  # all dated after C1
         paths.append(path)
-    assert len(set(paths)) == 1  # one path: each record supersedes the one before
-    last = paths[-1]
+    return paths
+
+
+def test_three_timelines_in_one_run_the_last_covers_the_run(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """Acceptance criterion 2: three `firstseen.py` runs in one run (an edited card from Bing,
+    the archived original from Google Lens, a review page in step 4). Each keeps its own path;
+    the last covers every fetch output, so citing it gives no PARTIAL_TIMELINE, and the earlier
+    ones lower nothing here."""
+    search = Search(tmp_path, capsys, media, [("time", TIME)])
+    card = Copy("https://card-site.com/post", "https://card-site.com/card.jpg", media.edited,
+                archived="20160101000000")  # fmt: skip
+    original = Copy("https://old-news.com/2014/flood", "https://img.old-news.com/f.jpg",
+                    media.recompressed, archived="20140301120000")  # fmt: skip
+    review = Copy("https://checker.org/review", "https://checker.org/r.jpg", media.resized)
+    first, lines = search.stage("bing", [card])
+    assert _stop(lines).startswith("copies that can decide: none")  # R2: only the edited card
+    second, lines = search.stage("google-lens", [original])
+    assert _stop(lines).startswith("copies that can decide: 1 (")
+    last, _ = search.stage("manual", [review])
+    assert len({first, second, last}) == 3  # each stage's timeline keeps its own path
     timeline = json.loads((search.run.path / last).read_text(encoding="utf-8"))["result"]
     assert len(timeline["candidates"]) == 3  # the last covers every fetch output
+    i = search.candidate(last, original.image_url)
+    search.add(target="C1", direction="contradicts", kind="computed", strength="20",
+               family="firstseen", file=last, pointer=f"/result/candidates/{i}")  # fmt: skip
+    assert "PARTIAL_TIMELINE" not in search.warnings()
+    report = search.verdict()
+    assert (report["verdict"], report["claims"]) == ("OUT_OF_CONTEXT", {"C1": "CONTRADICTED"})
+    assert report["deciding_gates"][0]["tag"] == "EARLIER_COPY"
+
+
+def test_an_earlier_stages_timeline_still_counts_in_the_conflict_check(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """Each timeline keeps its own path, so timeline 1's ORIGIN_AI (the repost was the earliest
+    copy it knew) stays a latest record and conflicts with the traced origin the last timeline
+    shows (EVIDENCE-RULES 8.1 step 1, B-183): repeating `firstseen.py` never hides a conflict,
+    and may leave one. Conservative by design (it only lowers a verdict); whether the last,
+    complete timeline may supersede the earlier ones is the maintainer's decision (follow-up)."""
+    search = Search(tmp_path, capsys, media, CONTEXT)
+    paths = _ai_repost_then_agency(search, media)
+    assert len(set(paths)) == 3
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
-               family="firstseen", file=last, pointer="/result/earliest")  # fmt: skip
+               family="firstseen", file=paths[-1], pointer="/result/earliest")  # fmt: skip
     _supported_context(search)
     assert "PARTIAL_TIMELINE" not in search.warnings()
     report = search.verdict()
-    # timeline 1's ORIGIN_AI (the repost was the earliest copy it knew) is superseded: no
-    # conflict with the traced origin
-    assert report["verdict"] == "AUTHENTIC", report["notes"]
-    assert report["claims"] == {"C1": "SUPPORTED", "C2": "SUPPORTED"}
-    assert "ORIGIN_TRACED" in [g["tag"] for g in report["deciding_gates"]]
+    assert report["integrity"] == "CONFLICT"
+    assert any(paths[0] in n and "not cited" in n for n in report["notes"])
 
 
-def test_a_timeline_kept_at_another_path_still_counts_in_the_conflict_check(
+@pytest.mark.xfail(
+    strict=True,
+    reason="open question for the maintainer (M6-17 follow-up): may the last timeline, which "
+    "covers every fetch output, supersede an earlier stage's timeline in the conflict check?",
+)
+def test_the_last_complete_timeline_would_decide_alone(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
-    """Why every stage writes the one default path: an earlier timeline written elsewhere
-    (`--out`) stays a latest record of its own path, and its ORIGIN_AI still counts (B-183)."""
     search = Search(tmp_path, capsys, media, CONTEXT)
-    repost = Copy(image=media.resized, **_repost())
-    search.fetch("bing", [repost])
-    _, match_path = match.run_match(search.run, fetches=None, file=None, out=None)
-    archive = HttpClient(tmp_path / "wayback-cache",
-                         transport=httpx.MockTransport(_archive(search.copies)),
-                         resolver=lambda host: [PUBLIC_IP], sleep=lambda s: None)  # fmt: skip
-    with archive:
-        firstseen.run_firstseen(search.run, match=search.run.relative(match_path),
-                                out="timeline/kept.json", client=archive,
-                                throttle=Throttle(enabled=False))  # fmt: skip
-    last, _ = search.stage("google-lens", [_agency(media)])
+    paths = _ai_repost_then_agency(search, media)
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
-               family="firstseen", file=last, pointer="/result/earliest")  # fmt: skip
+               family="firstseen", file=paths[-1], pointer="/result/earliest")  # fmt: skip
     _supported_context(search)
-    report = search.verdict()
-    assert report["integrity"] == "CONFLICT"
-    assert any("timeline/kept.json" in n for n in report["notes"])
+    assert search.verdict()["verdict"] == "AUTHENTIC"
 
 
 def test_citing_a_timeline_made_before_a_later_fetch_is_partial(
@@ -393,40 +419,52 @@ def test_citing_a_timeline_made_before_a_later_fetch_is_partial(
     assert "PARTIAL_TIMELINE" in search.warnings()
 
 
-def test_a_timeline_of_fewer_fetch_outputs_never_replaces_one_of_more(
-    tmp_path: Path, capsys: Any, media: MediaFixtures
+def _firstseen_cli(search: Search, record: str, out: str, capsys: Any) -> tuple[int, str]:
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(firstseen.main, ["--run", str(search.run.path), "--match", record,
+                                  "--out", out, "--offline"])  # fmt: skip
+    code = exc.value.code
+    assert isinstance(code, int)
+    return code, capsys.readouterr().err
+
+
+@pytest.mark.parametrize("damage", [None, "edited", "deleted"])
+def test_a_timeline_replaces_a_recorded_one_only_as_a_re_run(
+    tmp_path: Path, capsys: Any, media: MediaFixtures, damage: str | None
 ) -> None:
-    """The guard that makes one path safe: a narrower match record at the same path (`match.py
-    --fetch` one output) cannot give a timeline that supersedes the broader one (exit 4,
-    nothing written), so an earlier timeline's conflict tags cannot be hidden this way."""
+    """`RunDir.check_rerun` for timelines (M6-17): an `--out` onto a recorded timeline is
+    refused (exit 4, before any request, nothing written) unless it keeps every input of it,
+    the match record and the fetch outputs; a narrower match record (`match.py --fetch` one
+    output) or a damaged old timeline is refused, so no conflict can be hidden this way."""
     search = Search(tmp_path, capsys, media, CONTEXT)
-    repost = Copy(image=media.resized, **_repost())
-    search.fetch("bing", [repost])
+    search.fetch("bing", [Copy(image=media.resized, **_repost())])
     search.fetch("google-lens", [_agency(media)])
     _, broad = match.run_match(search.run, fetches=None, file=None, out=None)
+    broad_rel = search.run.relative(broad)
     archive = HttpClient(tmp_path / "wayback-cache",
                          transport=httpx.MockTransport(_archive(search.copies)),
                          resolver=lambda host: [PUBLIC_IP], sleep=lambda s: None)  # fmt: skip
     with archive:
-        _, timeline = firstseen.run_firstseen(search.run, match=search.run.relative(broad),
-                                              out=None, client=archive,
+        _, timeline = firstseen.run_firstseen(search.run, match=broad_rel, out=None,
+                                              client=archive,
                                               throttle=Throttle(enabled=False))  # fmt: skip
-    before = timeline.read_bytes()
+    out = search.run.relative(timeline)
+    if damage == "edited":
+        timeline.write_bytes(timeline.read_bytes().replace(b"\n", b"\n "))
+    elif damage == "deleted":
+        timeline.unlink()
+    before = timeline.read_bytes() if timeline.exists() else None
     fetches = sorted(p.name for p in (search.run.path / "pages").glob("fetch-*.json"))
-    _, narrow = match.run_match(search.run, fetches=[f"pages/{fetches[0]}"], file=None, out=None)
-    assert narrow == broad  # match.py writes its one default path
-    code = None
-    capsys.readouterr()
-    with pytest.raises(SystemExit) as exc:
-        run_main(firstseen.main, ["--run", str(search.run.path), "--match",
-                                  search.run.relative(narrow), "--offline"])  # fmt: skip
-    code = exc.value.code
+    _, narrow = match.run_match(search.run, fetches=[f"pages/{fetches[0]}"], file=None,
+                                out="match/match-narrow.json")  # fmt: skip
+    code, err = _firstseen_cli(search, search.run.relative(narrow), out, capsys)
     assert code == 4
-    assert "refusing to replace" in capsys.readouterr().err
-    assert timeline.read_bytes() == before
-    # the same record re-run (same fetch outputs) is a re-run and allowed
-    assert firstseen.default_out("match/match-1a2b3c4d.json") == "timeline/firstseen-1a2b3c4d.json"
-    assert firstseen.default_out("match/part1.json") == "timeline/firstseen-part1.json"
+    assert "refusing to replace" in err
+    assert (timeline.read_bytes() if timeline.exists() else None) == before
+    if damage is None:  # the same match record again is a re-run: allowed
+        code, err = _firstseen_cli(search, broad_rel, out, capsys)
+        assert code == 0, err
 
 
 # --- 3. The procedure table reaches Google Lens -------------------------------------------------
@@ -593,8 +631,10 @@ def test_search_strategy_states_the_mapping_and_the_own_browsers_new_role() -> N
         "**Stage 4, the further views**",
         "13 of 13 Lens searches",
         "Google Lens runs in the window only when the agent cannot use the person's own browser",
-        "`firstseen.py` runs at most three times per run",
-        "only the last is cited",
+        "`firstseen.py` runs at most three times in steps 3-5",
+        "only the last record is cited",
+        "Each timeline keeps its own path, so an earlier stage's conflict-side tags",
+        "they can only lower a verdict",
     ):
         assert _flat(phrase) in text, phrase
     assert "runs **once**" not in text
@@ -602,7 +642,8 @@ def test_search_strategy_states_the_mapping_and_the_own_browsers_new_role() -> N
 
 def test_media_method_and_firstseen_no_longer_say_once() -> None:
     method = _flat(_section(_text(METHOD), "Step 5: timeline"))
-    assert "at most three times per run" in method
+    assert "at most three times in steps 3-5" in method
+    assert "Each timeline keeps its own path" in method
     assert not method.startswith("Once,")
     assert "it is not the stop test" in _flat(_text(METHOD))
 

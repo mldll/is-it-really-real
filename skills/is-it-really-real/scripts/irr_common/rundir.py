@@ -45,7 +45,7 @@ _BOARD_FILE = "board.json"
 _REPORT_DIR = "report"  # the board's outputs: verdict, evidence image, report (B-225)
 _BOARD_RECORDS_DIR = "board"  # board.py's init and withdraw records (B-226, ADR-0030 section 8)
 _BOARD_RECORD_SCHEMAS = ("irr.board-init/", "irr.board-withdraw/")
-# A timeline must keep every fetch output the timeline it replaces lists (`check_rerun`).
+# A timeline must keep every input of the timeline it replaces (`check_rerun`).
 _TIMELINE_SCHEMA = "irr.firstseen/1"
 _READ_ONLY = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH
 
@@ -264,12 +264,13 @@ class RunDir:
         replaced output lists (M6-06 audit, ADR-0028 Q3 (b)): a narrower run (`intake.py
         --file a` onto the record of a and b, `aigen.py --file a --out` onto b's record) is no
         re-run, and the conflict check reads only the latest output of each path. For a
-        timeline (`irr.firstseen/1`) the same holds for every recorded fetch output the
-        replaced timeline lists (M6-17): a timeline of fewer fetch outputs never supersedes one
-        of more, so repeating `firstseen.py` after each search stage cannot hide what an
-        earlier, broader timeline showed. A replaced output that cannot be read as recorded is
-        unknown already (a predicate error where the board reads it), so it does not refuse
-        here."""
+        timeline (`irr.firstseen/1`, M6-17) the same holds for every input the replaced timeline
+        lists, its match record and fetch outputs: only a re-run on the same match record
+        replaces a timeline, so no `--out` lets a timeline of fewer fetch outputs or of another
+        subject file supersede one that shows a conflict; and a replaced timeline that cannot be read as recorded is
+        refused too: replacing it would remove the predicate error it is (fail closed). For
+        other schemas a replaced output that cannot be read as recorded does not refuse here
+        (a predicate error where the board reads it)."""
         self.check_rerun_inputs(out, envelope.schema_, envelope.inputs)
 
     def check_rerun_inputs(self, out: Path, schema: str, inputs: Sequence[InputRef]) -> None:
@@ -282,16 +283,22 @@ class RunDir:
             return
         data = outputs.recorded_bytes(self, previous)
         if data is None:
+            if schema == _TIMELINE_SCHEMA:
+                raise RefusedError(
+                    f"refusing to replace {rel}: it no longer holds the bytes the ledger records",
+                    hint="write the timeline to another --out path; the run keeps both",
+                )
             return
         try:
             old = _subject_inputs(data, rel)
+            if schema == _TIMELINE_SCHEMA:  # a re-run keeps its match record and fetch outputs
+                old |= _all_inputs(data, rel)
+        except (BadInputError, KeyError, TypeError, ValueError) as err:
             if schema == _TIMELINE_SCHEMA:
-                old |= {
-                    (path, sha)
-                    for path, sha in _all_inputs(data, rel)
-                    if outputs.recorded_output(self, path, sha, outputs.FETCH_SCHEMA) is not None
-                }
-        except (BadInputError, KeyError, TypeError, ValueError):
+                raise RefusedError(
+                    f"refusing to replace {rel}: it cannot be read as recorded",
+                    hint="write the timeline to another --out path; the run keeps both",
+                ) from err
             return
         kept = {(ref.path, ref.sha256) for ref in inputs}
         dropped = sorted(path for path, sha in old if (path, sha) not in kept)

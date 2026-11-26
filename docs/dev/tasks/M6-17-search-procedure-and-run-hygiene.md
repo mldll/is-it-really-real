@@ -68,23 +68,32 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
    spec assumes one). Summary only: the `irr.firstseen/1` result and every gate are unchanged.
    `firstseen.py` now reads the board's time claims before any request (no board: exit 2), so its
    PEP 723 header gains `tldextract` (the board model imports it).
-2. **One timeline path per match path** (acceptance criterion 2). Before, a timeline was named
-   after its match record's *content* hash, so each stage's timeline had its own path; every one
-   stays a latest record of its path, and the conflict check (EVIDENCE-RULES 8.1 step 1, B-183)
-   reads them all. Test: Bing finds only a repost labelled AI (timeline 1: `ORIGIN_AI` at
-   `/result/earliest`), Google Lens the agency's earlier credited copy (timeline 2:
-   `ORIGIN_TRACED`): with the old names the verdict was `UNVERIFIED` (conflict with the uncited
-   `ORIGIN_AI` of timeline 1), with one path it is `AUTHENTIC`. `firstseen.default_out` now names
-   the timeline after the match record's file (`match/match-<sha8>.json` gives
-   `timeline/firstseen-<sha8>.json`, as before for the subject's sha8), so each re-run on the
-   newer match record supersedes the one before ("a newer record at the same path supersedes the
-   older one", 8.1 step 1, unchanged).
-3. **The guard that keeps one path safe.** Superseding by path alone would let a narrower timeline
-   (`match.py --fetch <one output>` onto the default match path) replace a broader one and hide its
-   `LOCAL_EDIT` against a signed capture. `RunDir.check_rerun` (M6-06's "a narrower run is no
-   re-run") now also refuses (exit 4, before any request) an `irr.firstseen/1` output that leaves
-   out a recorded fetch output the timeline it replaces lists. SCRIPT-CONTRACT section 9 and
-   ARCHITECTURE say so; EVIDENCE-RULES is unchanged.
+2. **Each stage's timeline keeps its own path** (acceptance criterion 2; changed after the
+   review). A first draft named the timeline after the match record's *file*, so each stage's
+   timeline superseded the one before at one path (EVIDENCE-RULES 8.1 step 1: only the latest line
+   of each path counts). The evidence-auditor broke it three ways
+   (`tests/adversarial/test_board_m6_17_attacks.py`): a two-file subject's other timeline, a
+   damaged old timeline (the guard returned early) and a later stage that loses an AI-labelled
+   copy's archive date without new information each gave `AUTHENTIC` against a conflict, and an
+   item citing the timeline was overwritten by the next stage (`FILE_CHANGED`, no way forward).
+   So the name stays the match record's *bytes* (`timeline/firstseen-<match sha8>.json`, as
+   before): every stage's timeline stays a latest record and its conflict-side tags still count.
+   This only lowers a verdict, never raises one. Its cost:
+   `test_an_earlier_stages_timeline_still_counts_in_the_conflict_check` (Bing's repost labelled
+   AI, then the agency's earlier credited copy) gives `CONFLICT` where the last timeline alone
+   would give `AUTHENTIC` (strict xfail `test_the_last_complete_timeline_would_decide_alone`);
+   the report's limits say so. Whether the last, complete timeline may supersede the earlier
+   ones is a rule question for the maintainer (Follow-ups). Criterion 2 holds as "the last record
+   is the one cited, and citing it gives no `PARTIAL_TIMELINE`"; the check still reads every
+   stage's timeline for conflicts.
+3. **A timeline replaces a recorded one only as a re-run.** `RunDir.check_rerun` (M6-06's "a
+   narrower run is no re-run") now refuses (exit 4, before any request: `firstseen.py` calls
+   `check_rerun_inputs` early) an `irr.firstseen/1` output that leaves out any input of the
+   timeline it replaces (its match record and fetch outputs), and, for timelines only, a replaced
+   timeline that cannot be read as recorded (fail closed: replacing it would remove its predicate
+   error). This closes the `--out` form of the auditor's attacks. SCRIPT-CONTRACT section 9 and
+   ARCHITECTURE say so; EVIDENCE-RULES is unchanged (its stated gap, "a newer record at the same
+   path supersedes", now needs the same match record).
 4. **At most three `firstseen.py` runs**: after Bing (stage 2), after Google Lens (stage 3), and
    step 5's last one after step 4 and the own browser's further views (stage 4 has no timeline of
    its own), so the count holds when step 4 fetched pages. Step 5 is not needed when nothing was
@@ -110,3 +119,19 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
 ## Outcome
 
 ## Follow-ups
+
+- [ARCH] May the last timeline of a run, which covers every fetch output, supersede an earlier
+  stage's timeline in the conflict check (EVIDENCE-RULES 8.1 step 1)? Today every stage's timeline
+  counts, so an earlier stage's `ORIGIN_AI` can withhold `AUTHENTIC` through `ORIGIN_TRACED`
+  (strict xfail `test_the_last_complete_timeline_would_decide_alone`). Any rule must survive the
+  three attacks in `tests/adversarial/test_board_m6_17_attacks.py`. Data: M6-12.
+- Pre-existing (M6-14): `firstseen.Archive.image` skips a mod_pagespeed row's original-name lookup
+  when another candidate names that URL, even when that row's bytes differ (`digest_mismatch`); a
+  single timeline over every copy then loses the AI-labelled copy's date and gives `AUTHENTIC`
+  (strict xfail `test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date`). Fix: skip
+  only when the other row's own lookup found a capture of this digest.
+- Pre-existing (M6-06): `RunDir.check_rerun` still returns early for an unreadable replaced intake
+  or aigen output (the timeline case now fails closed); consider failing closed for them too.
+- Wording drift to confirm: the stop test uses `EARLIER_COPY`'s 24-hour margin where G2 says
+  "before the claimed time", and accepts a page's declared date (a forged `datePublished` can stop
+  the search early; it never gives the board a tag).

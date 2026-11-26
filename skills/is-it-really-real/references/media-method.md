@@ -155,8 +155,11 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-
 
 The run's last `firstseen.py`, after the last `match.py` of steps 3 and 4, on the record that
 call printed. With the runs of step 3 (after Bing, after Google Lens) it runs at most three
-times per run; each record supersedes the one before, only the last is cited, and a timeline
-that already covers every fetch output needs no repeat. It asks the Wayback Machine when each copy's exact bytes were first archived and picks the earliest copy
+times in steps 3-5 (a fetch after step 5 adds one, below); only the last is cited, and a
+timeline that already covers every fetch output needs no repeat. Each timeline keeps its own
+path, so an earlier stage's timeline stays a latest record: its conflict-side tags still count
+in the conflict check and can withhold a verdict the last timeline alone would allow (they only
+lower a verdict; say so in the report's limits). It asks the Wayback Machine when each copy's exact bytes were first archived and picks the earliest copy
 that shows the whole subject. Exit 2: the match record is not recorded, a fetch output changed
 since, or the record holds over 100 copies to date (`MAX_TIMELINE_CANDIDATES`: run `match.py`
 on fewer fetch outputs, below).

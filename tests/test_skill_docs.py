@@ -324,7 +324,7 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("SKILL.md", "**Stop** when `firstseen.py` prints `copies that can decide:` with a number"),
         ("SKILL.md", "at most three times per run; cite only the last record"),
         ("search-strategy.md", "The stop test is `firstseen.py`'s summary line"),
-        ("search-strategy.md", "`firstseen.py` runs\nat most three times per run"),
+        ("search-strategy.md", "`firstseen.py` runs\nat most three times in steps 3-5"),
     ],
     "B-114": [
         ("search-strategy.md", "The first 1,000 searches a month are free"),

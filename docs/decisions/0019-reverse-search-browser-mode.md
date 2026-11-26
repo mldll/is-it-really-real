@@ -342,9 +342,11 @@ section 3); in the person's own signed-in Chrome it showed none (R8, and a re-ch
   browser's further views (Lens and Bing exact matches, a video's later keyframes as search
   inputs), then `match.py` and `firstseen.py` a last time.
 - **`firstseen.py` runs after each stage that added candidates** (at most three times per run),
-  not once; the last record is cited. Its default output is named after the match record's file,
-  so each run supersedes the one before at one path, and a timeline of fewer fetch outputs never
-  replaces one of more (`RunDir.check_rerun`, exit 4).
+  not once; the last record is cited. Each timeline keeps its own path, so an earlier stage's
+  conflict-side tags still count in the conflict check (they only lower a verdict); a timeline
+  replaces a recorded one only as a re-run on the same match record, never one that cannot be
+  read as recorded (`RunDir.check_rerun`, exit 4). Whether the last, complete timeline may
+  supersede the earlier ones is left to the maintainer (M6-17 follow-up).
 - **The agent's own browser tool** is no longer only the last resort: Google Lens runs there
   first when allowed (I-010, accepted for Lens); the window stays the fallback for agents
   without a browser tool and for a person who declines (3). Bing keeps `browsersearch.py`.
