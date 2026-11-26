@@ -267,8 +267,9 @@ class RunDir:
         timeline (`irr.firstseen/1`, M6-17) the same holds for every input the replaced timeline
         lists, its match record and fetch outputs: only a re-run on the same match record
         replaces a timeline, so no `--out` lets a timeline of fewer fetch outputs or of another
-        subject file supersede one that shows a conflict; and a replaced timeline that cannot be read as recorded is
-        refused too: replacing it would remove the predicate error it is (fail closed). For
+        subject file supersede one that shows a conflict; and a replaced timeline that cannot
+        be read as recorded is refused too: replacing it would remove the predicate error it is
+        (fail closed). For
         other schemas a replaced output that cannot be read as recorded does not refuse here
         (a predicate error where the board reads it)."""
         self.check_rerun_inputs(out, envelope.schema_, envelope.inputs)
