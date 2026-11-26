@@ -859,14 +859,15 @@ def test_a_pagespeed_row_beside_its_original_row_does_not_tie_it(
     the pagespeed row is not dated by it too, else the two rows (image URLs differ) would tie
     at the same second and the record would lose its earliest copy. Both rows come from the one
     page and the same bytes, so they carry the same statements (the row is `M2`: `build` gives
-    `M1` statements of its own); B-243 skips the lookup only for such a row, the same copy."""
+    `M1` statements of its own, and it keeps the pagespeed row's class: the same bytes match
+    alike); B-243 skips the lookup only for such a row, which differs in nothing but its image
+    URL."""
     import dataclasses
 
     rewritten = wf.PAGESPEED_COPIES[0]
     plain = dataclasses.replace(
         rewritten,
-        id="M2",
-        cls="recompressed",
+        id="M2",  # the same class as the pagespeed row: the same bytes
         image_url=R5_ORIGINAL,
         image_rows=(),
         original_rows=(),

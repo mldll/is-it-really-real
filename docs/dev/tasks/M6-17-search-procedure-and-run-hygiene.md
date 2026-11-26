@@ -136,13 +136,15 @@ before/after for each):
 - **D2c: without a time claim value nothing stops the search** (Decision 1 stopped on any archived
   copy; a later stage can still change the earliest copy).
 - **D3, B-243: fixed.** `firstseen.Archive.image` skips a mod_pagespeed name's original-name
-  lookup only when another candidate is the same copy under that URL (the tie rule's copy key,
-  **page, credits and AI statements, and the same bytes**, as when one page lists both names;
-  `firstseen.CopyKey`); a hotlink with other bytes no longer takes the
+  lookup only when another candidate is the same copy under that URL: **every field of its
+  timeline row except the image URL and what dating sets is equal, and so are the bytes**, as when
+  one page lists both names (`firstseen.CopyKey`; field lists missed `page_image_index` in a third
+  audit, so the key now takes every field); a hotlink with other bytes no longer takes the
   AI-labelled copy's date, and one on another page with the same bytes ties with it (no earliest
   copy, the A3 hold) instead of taking the date alone, as does one page fetched twice with other
   statements (evidence-auditor, `tests/adversarial/test_firstseen_stop_test_attacks.py`; the
-  M6-14 test's same-page row is `M2`, since the test helper gives `M1` statements of its own)
+  M6-14 test's same-page row is `M2`, since the test helper gives `M1` statements of its own, and
+  keeps the pagespeed row's class)
   (`test_one_timeline_over_every_copy_keeps_the_ai_labelled_copys_date`, both variants).
 
 ## Outcome
