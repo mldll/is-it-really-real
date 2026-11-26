@@ -92,7 +92,8 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
        "nope"; "mislabel*" also split as "mis-label*" and "mis label*"), read only for a rating whose class
        would be `ai_generated` or `altered`: such a rating that also
        holds a denial word is `ambiguous`. A false-context rating with the same words keeps its class ("Unfounded
-       claim: old photo", "Old photo falsely described as recent"). "false" is no denial word, as "False:
+       claim: old photo", "Old photo falsely described as recent"). The words are English only (a stated
+       cost; the maintainer kept the other languages out for now). "false" is no denial word, as "False:
        AI-generated" is a common AI rating. Rejected: (b) the first round's phrases in `ambiguous` (they took
        `FACTCHECK_MATCH` from false-context ratings that use them and missed "mislabelled", "mistakenly
        labelled", "... baseless"); (c) no denial handling.
@@ -123,7 +124,9 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
   answering; `C2PA_AI` and the fact-check tags still decide alone. Before M6-14 one failed lookup was enough as
   well; M6-14's second lookup for mod_pagespeed names makes `unavailable` somewhat more frequent.
 - Section 11, stated costs: a denial without a denial word ("Claims it was AI-generated are false") still gives
-  `FACTCHECK_AI` or `FACTCHECK_EDIT`; a real AI or edit rating that holds a denial word ("Incorrect: the image is
+  `FACTCHECK_AI` or `FACTCHECK_EDIT`; so does a denial in another language of the ratings table, as `denials`
+  holds English words only ("Faussement présenté comme généré par IA"; decided by the maintainer on 2026-11-26,
+  for now); a real AI or edit rating that holds a denial word ("Incorrect: the image is
   AI-generated") gives no tag (the safe side); a page whose own review gives its `url` with another query or host
   spelling lends no rating to a body picture; a real edit at the border read as an overlay withholds
   `ORIGIN_TRACED` but never gives `LOCAL_EDIT`.

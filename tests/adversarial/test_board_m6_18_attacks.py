@@ -646,11 +646,6 @@ def test_a_split_spelling_of_mislabelled_gives_no_factcheck_tag(run: RunDir, rat
     assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADR-0030 section 11 (2) decided English denial words only; the table's other "
-    "languages have no `denials`, while its promise covers every denial",
-)
 @pytest.mark.parametrize(
     "rating",
     [
@@ -661,13 +656,13 @@ def test_a_split_spelling_of_mislabelled_gives_no_factcheck_tag(run: RunDir, rat
     ],
     ids=["fr", "de", "es", "pt"],
 )
-def test_a_denial_in_another_language_gives_no_factcheck_ai(run: RunDir, rating: str) -> None:
-    """R-3 with the table's "matching" promise ("a sentence that denies ... an AI origin or an
-    edit gives no tag") and ADR-0030 section 11 (2): the `ai_generated` class reads French,
-    German, Spanish and Portuguese, but `denials` holds English words only, so a French
-    "Faussement présenté comme généré par IA" (wrongly presented as AI-generated) gives
-    `FACTCHECK_AI`."""
-    assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
+def test_a_denial_in_another_language_still_gives_factcheck_ai(run: RunDir, rating: str) -> None:
+    """ADR-0030 section 11 (2), stated cost (accepted by the maintainer on 2026-11-26): the
+    `ai_generated` class reads French, German, Spanish and Portuguese, but `denials` holds
+    English words only, so a French "Faussement présenté comme généré par IA" (wrongly
+    presented as AI-generated) still gives `FACTCHECK_AI`. Adding the other languages' denial
+    words flips this test."""
+    assert factcheck_tags(tags_of(run, row(review(rating)))) == {C.FACTCHECK_AI}
 
 
 @pytest.mark.parametrize(
