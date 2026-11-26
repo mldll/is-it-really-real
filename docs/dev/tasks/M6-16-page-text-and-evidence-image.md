@@ -1,6 +1,6 @@
 # M6-16: Page text and the evidence image
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M6-11
 - Read first: M6-11 (G7, G8, G16, G18); `scripts/fetch.py`, `scripts/irr_common/visible_text.py`,
@@ -100,6 +100,14 @@ Report wording (M6-15).
 - Tests were written alongside the implementation, not strictly before it.
 
 ## Outcome
+
+Page text (`irr_common/visible_text.py`): more block elements and a space where two adjacent inline
+elements join letters or digits; `content_text` (text without marked chrome) for the credit rules in
+`fetch.py`; `firstseen.py` and `report.py` list each credit excerpt once per candidate. The claim
+keeps the offset its time was written in (`Claim.offset`, display only). `evidence.py`: panels
+numbered at render, claim windows in their own offset, the subject panel always first and never
+next to an empty box, new `compared` and `signature` panels. Deviation: the offset lives on the
+claim, not on its value (see Decisions); `docs/EVIDENCE-RULES.md` is unchanged.
 
 ## Follow-ups
 
