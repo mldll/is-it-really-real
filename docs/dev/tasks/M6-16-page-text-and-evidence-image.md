@@ -47,7 +47,9 @@ Report wording (M6-15).
   markup is unknown. Two changes cover the likely causes: more block elements (`caption`, `center`,
   `details`, `dialog`, `fieldset`, `hgroup`, `legend`, `menu`, `search`, `summary`, `tbody`,
   `tfoot`, `thead`), and a space between two inline elements that follow each other with no text
-  between them (`</span><span>`). Text running into an inline element (`un<b>true</b>`) stays one
+  between them (`</span><span>`), only where a letter or digit meets a letter or digit: the audit
+  showed that `<span>AI</span><span>-generated</span>` otherwise read "AI -generated" and lost its
+  AI statement, which could lift a conflict. Text running into an inline element (`un<b>true</b>`) stays one
   word, so the quote word-boundary check keeps its strength; `<b>un</b><b>true</b>` now reads
   "un true" (rare, accepted).
 - **G8, chrome by fixed markers.** `PageFacts.content_text` drops `nav`, `role` navigation/menu/

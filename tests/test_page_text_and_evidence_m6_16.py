@@ -83,6 +83,15 @@ def test_adjacent_elements_never_glue(body: str) -> None:
     assert "Updated: 1:20pm, 14 Aug 2015" in text
 
 
+def test_punctuation_between_inline_siblings_still_joins() -> None:
+    """Only a letter or digit meeting a letter or digit is separated: an AI statement split
+    over two spans still reads as the rule expects (M6-16 audit)."""
+    assert parse_page("<p><span>AI</span><span>-generated</span> image</p>").text == (
+        "AI-generated image"
+    )
+    assert parse_page("<p><b>2015</b><i>Updated</i></p>").text == "2015 Updated"
+
+
 def test_text_running_into_an_inline_element_stays_one_word() -> None:
     """Only element after element is separated: `un<b>true</b>` reads "untrue", as a reader
     sees it, so no quote can take "true" out of it."""

@@ -18,9 +18,12 @@ first body content, `p` at a block start, `li`, `dt`, `dd`, `tr`, `td`, `th` and
 their next sibling), and `<tag/>` on an element that is not void is an open start tag, as in a
 browser (so `<div hidden/>` hides what follows and `<script/>` still hides its body). Block
 elements end a line; two inline elements that follow each other with no text between them
-(`</span><span>`) are separated by a space, so separate items never glue into one word (M6-16:
-"14 Aug 2015Updated"); text that runs into an inline element (`un<b>true</b>`) stays one word, as
-a reader sees it. Whitespace runs collapse, and invisible characters are removed last
+(`</span><span>`) are separated by a space where a letter or digit meets a letter or digit, so
+separate items never glue into one word (M6-16: "14 Aug 2015Updated"), while punctuation still
+joins (`<span>AI</span><span>-generated</span>` reads "AI-generated", as the AI-statement rules
+expect); text that runs into an inline element (`un<b>true</b>`) stays one word, as a reader
+sees it. Known limit: `<b>un</b><b>true</b>` reads "un true". Whitespace runs collapse, and
+invisible characters are removed last
 (`untrusted.strip_invisible`; it drops unassigned code points, so the result can differ between
 Python versions with different Unicode tables).
 
@@ -278,6 +281,9 @@ class _Parser(HTMLParser):
         self._parts: list[str] = []
         self._content: list[str] = []  # the same parts without the page's chrome
         self._after_inline_end = False  # the last event was the end tag of an inline element
+        # `</x><y>` was seen and no text since: the next visible text gets a space before it
+        # when it would otherwise join two words (letter or digit on both sides)
+        self._pending_space = False
         self._title: list[str] | None = None
         self._jsonld: list[str] | None = None
 
@@ -348,8 +354,9 @@ class _Parser(HTMLParser):
         self._imply_end_tags(tag)
         if tag in BLOCK_TAGS:
             self._separator("\n")
+            self._pending_space = False
         elif self._after_inline_end:
-            self._separator(" ")  # `</span><span>`: two items, not one word
+            self._pending_space = True  # `</span><span>`: two items, not one word
         self._after_inline_end = False
         if tag in VOID_TAGS:
             return
@@ -388,6 +395,8 @@ class _Parser(HTMLParser):
         if tag in BLOCK_TAGS:
             self._separator("\n")
         self._after_inline_end = tag not in BLOCK_TAGS
+        if tag in BLOCK_TAGS:
+            self._pending_space = False
         if not any(entry[0] == tag for entry in self._stack):
             return  # an end tag that closes nothing is ignored
         while self._stack:
@@ -402,8 +411,18 @@ class _Parser(HTMLParser):
         if self._jsonld is not None:
             self._jsonld.append(data)
         self._after_inline_end = False
-        if not self._hidden():
+        if not self._hidden() and data:
+            if self._pending_space and data[0].isalnum() and self._last_char().isalnum():
+                self._separator(" ")
+            self._pending_space = False
             self._emit(data)
+
+    def _last_char(self) -> str:
+        """The last character of the visible text so far ("" at the start)."""
+        for part in reversed(self._parts):
+            if part:
+                return part[-1]
+        return ""
 
     def close(self) -> None:
         super().close()
