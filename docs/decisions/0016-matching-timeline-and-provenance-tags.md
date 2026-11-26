@@ -24,6 +24,9 @@
   (counts for `NEAR_DUP` and `EARLIER_COPY`, never `LOCAL_EDIT`; a row near a limit is never
   re-classed); section 4, `FACTCHECK_AI` forms the pairs `ORIGIN_AI` forms and `FACTCHECK_EDIT`
   the pair `LOCAL_EDIT` forms
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) section 11, 2026-11-26: an overlay row
+  withholds `ORIGIN_TRACED` as an `edited` row does (archived no later than the earliest copy, or
+  `unavailable`)
 
 ## Context
 

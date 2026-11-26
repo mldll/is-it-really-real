@@ -24,7 +24,7 @@ from irr_common.rundir import RunDir
 
 from tests.gate_records import RUN_ID, make_run
 from tests.test_board_verdict import Item, ev, make_board, registry, verdict  # noqa: F401
-from tests.test_gates_factcheck_match import review, row, tags_of
+from tests.test_gates_factcheck_match import PAGE, review, row, tags_of
 from tests.test_gates_firstseen import CREDIT, candidate, earliest, record, tags_at
 from tests.test_m6_18_factcheck import board_verdict, body, factcheck_tags
 
@@ -92,28 +92,38 @@ def test_a_contracted_denial_never_decides_ai_generated(tmp_path: Any, capsys: A
     assert result["verdict"] == "UNVERIFIED", result["deciding_gates"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="maintainer question (ADR-0030 section 3, ratings table 'matching'): denials worded "
-    "without a listed negation ('wrongly', 'falsely', 'incorrectly', 'unfounded', 'untrue', "
-    "'nope') are classed ai_generated or altered and decide alone; adding such words to "
-    "`ambiguous` would also withhold ratings such as 'Incorrect' or 'Untrue' that mean false "
-    "context, so which words to add (or a stated cost) is a rule choice",
-)
 @pytest.mark.parametrize(
     "rating",
     [
         "Wrongly labelled as AI-generated",
         "Falsely claimed to be AI-generated",
         "Incorrectly described as a deepfake",
+        "Falsely labeled as digitally altered",
         "Claims it was digitally altered are unfounded",
-        "Made with AI? Untrue",
         "AI-generated? Nope.",
     ],
 )
 def test_a_lexical_denial_gives_no_factcheck_tag(run: RunDir, rating: str) -> None:
-    """R-3 with the table's promise that a denial of an AI origin or an edit gives no tag."""
+    """R-3 with the table's promise that a denial of an AI origin or an edit gives no tag
+    (ADR-0030 section 11 (2), decided by the maintainer on 2026-11-26: the denial phrases are
+    `ambiguous`)."""
     assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
+
+
+@pytest.mark.parametrize(
+    ("rating", "cls"),
+    [
+        ("Made with AI? Untrue", "ai_generated"),
+        ("Falsely attributed: old photo", "false_context"),
+        ("Miscaptioned", "false_context"),
+        ("Incorrect", None),
+    ],
+)
+def test_the_denial_phrases_leave_other_ratings_their_class(rating: str, cls: str | None) -> None:
+    """ADR-0030 section 11 (2), stated cost: bare "untrue", "incorrect", "wrongly" and "falsely"
+    are not `ambiguous`, so "Made with AI? Untrue" still gives `FACTCHECK_AI`, and a
+    false-context rating with "falsely attributed" keeps its class."""
+    assert classify_rating(rating) == cls
 
 
 # --- R-3: what held ------------------------------------------------------------------------
@@ -214,19 +224,11 @@ def test_held_a_review_naming_another_picture_lends_nothing_to_the_body_with_one
     assert factcheck_tags(tags_of(run, body(*two))) == set()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="maintainer question (ADR-0030 section 2 with section 3): R-2 lends the one review's "
-    "rating to every picture the page shows, and 'R's own url is on the same table entry' is "
-    "a publisher check, not a page check; so a page whose only ClaimReview reviews another "
-    "article of the same publisher (a related-article card, a roundup) lends that article's "
-    "AI rating to a body picture, which now decides AI_GENERATED alone; the stated cost names "
-    "'a review page with one review', not a page whose one review is about another page",
-)
 def test_a_body_picture_takes_no_rating_of_a_review_about_another_page(run: RunDir) -> None:
-    """R-2 / I25: a picture of the page other than its lead pictures, that the review does not
-    name, takes the review's rating. Attack: the page's one review has its own `url` on another
-    article of the same fact-checker; the body picture gets `FACTCHECK_AI` from it."""
+    """R-2 / I25 with ADR-0030 section 11 (3), decided by the maintainer on 2026-11-26: a
+    picture of the page other than its lead pictures takes the review's rating only when the
+    review's own `url` is the page's final URL. Attack: the page's one review has its own `url`
+    on another article of the same fact-checker."""
     elsewhere = "https://fullfact.org/online/another-article-about-an-ai-image/"
     assert factcheck_tags(tags_of(run, body(review("Made With AI", url=elsewhere)))) == set()
 
@@ -363,15 +365,6 @@ def test_the_controls_an_edited_row_withholds_origin_traced(run: RunDir) -> None
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="maintainer question (ADR-0030 section 1 against ADR-0023 sections 3.2-3.3): R-1 "
-    "says an overlay row 'counts like any NEAR_DUP class', and no NEAR_DUP-class row withholds "
-    "ORIGIN_TRACED, so a broadcaster's stamped copy archived before the credited earliest copy "
-    "(B-138 b), or one whose lookup failed (B-138 a), no longer withholds it as it did while "
-    "classed `edited`; ADR-0030's Consequences ('it still withholds nothing it withheld before "
-    "as an edited row only through LOCAL_EDIT') can be read either way",
-)
 @pytest.mark.parametrize(
     "overlay",
     [
@@ -383,9 +376,10 @@ def test_the_controls_an_edited_row_withholds_origin_traced(run: RunDir) -> None
 def test_an_overlay_copy_withholds_origin_traced_as_the_edited_row_did(
     run: RunDir, overlay: dict[str, Any]
 ) -> None:
-    """ORIGIN_TRACED (B-138 a, b) with R-1: an earlier (or undated) copy of the picture with a
-    logo at the border says the credited earliest copy may not be the first publication; while
-    the copy was `edited` this withheld `ORIGIN_TRACED`, so `AUTHENTIC` through it."""
+    """ORIGIN_TRACED (B-138 a, b) with R-1 and ADR-0030 section 11 (1), decided by the
+    maintainer on 2026-11-26: an earlier (or undated) copy of the picture with a logo at the
+    border says the credited earliest copy may not be the first publication; it withholds
+    `ORIGIN_TRACED` as it did while classed `edited`."""
     assert C.ORIGIN_TRACED not in _earliest_tags(run, overlay)
 
 
@@ -402,3 +396,17 @@ def test_held_an_overlay_row_of_unknown_order_holds_nothing_because_it_never_edi
     found = tags_at(run, rec, "/result/candidates/0", "H:authentic", direction="supports")
     assert C.NEAR_LIMIT_HOLD not in found
     assert C.LOCAL_EDIT not in found
+
+
+@pytest.mark.parametrize("rating", ["Made With AI", "Altered Image"])
+def test_held_the_review_of_the_page_itself_still_lends_its_rating(
+    run: RunDir, rating: str
+) -> None:
+    """ADR-0030 section 11 (3): the review's `url` and the page's final URL are compared after
+    `tie_url`, so the page's own review spelled with `http` still lends its rating to a body
+    picture, and a review of another page still tags the lead picture (R-2 changes only the
+    body-picture alternative)."""
+    own = "http://" + PAGE.removeprefix("https://")
+    assert factcheck_tags(tags_of(run, body(review(rating, url=own)))) != set()
+    elsewhere = "https://fullfact.org/online/another-article-about-an-ai-image/"
+    assert factcheck_tags(tags_of(run, row(review(rating, url=elsewhere)))) != set()

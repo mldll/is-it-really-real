@@ -7,7 +7,8 @@
   (R-1 to R-7 as drafted, R-8 with the corrections after the review)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
-  M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14)
+  M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
+  M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
   ADR-0023 sections 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
   sections 3, 4, 7, 8.0, 8.1, 9 (I14e)
@@ -74,6 +75,27 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
     `NEAR_LIMIT_HOLD` instead, which the conflict check reads on the AI side and whose origin 8.1 step 2 does not let
     corroborate. Rejected: (b) withhold only when the `unavailable` copy carries a credit (leaves the case of a
     statement-free earliest copy open); (c) keep it as a stated cost.
+11. **Three follow-ups of sections 1-3** (decided by the maintainer on 2026-11-26, after PR #154, from the M6-18
+    reviewer's and evidence-auditor's findings; the recommended option each time).
+    1. *An overlay row withholds `ORIGIN_TRACED` as an `edited` row did.* Use case: a broadcaster's social card
+       (a logo in a corner) archived before the credited earliest copy says that copy may not be the first
+       publication. While classed `edited` it withheld `ORIGIN_TRACED` (B-138 b; B-138 a when its lookup
+       failed); section 1 made it `near_duplicate`, which withholds nothing, so `AUTHENTIC` could pass where it
+       could not before. Decision: (a) an overlay row withholds `ORIGIN_TRACED` exactly where an `edited` row
+       does. Rejected: (b) accept it as a stated cost. Section 1's "counts like any `NEAR_DUP` class" is
+       otherwise unchanged (`NEAR_DUP`, `EARLIER_COPY`, never `LOCAL_EDIT`).
+    2. *Denials without a listed negation word.* Use case: a review rating "Wrongly labelled as AI-generated"
+       decided `AI_GENERATED` alone through `FACTCHECK_AI`. Decision: the ratings table (version 3) classes
+       denial phrases as `ambiguous`: "wrongly", "falsely" and "incorrectly" each followed by "labelled",
+       "labeled", "described", "claimed" or "called"; "unfounded"; "nope". Bare "wrongly", "falsely",
+       "incorrect" and "untrue" are not added, so a false-context rating such as "Falsely attributed: old
+       photo" keeps its class. Rejected: also adding the bare words (withholds genuine false-context ratings);
+       a stated gap.
+    3. *Only a review of the page itself lends its rating to a body picture.* Use case: a page whose one
+       ClaimReview reviews another article of the same fact-checker (a related-article card, a roundup) lent
+       that article's AI rating to every picture the page shows. Decision: section 2's alternative ("any other
+       picture the page shows") holds only when R's own `url`, compared after `tie_url`, is the page's final
+       URL. A picture R names and the page's lead pictures are unchanged. Rejected: a stated gap.
 
 ## Consequences
 
@@ -91,6 +113,10 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
   `ORIGIN_AI` while any whole-subject copy's lookup failed, until `firstseen.py` runs again with the archive
   answering; `C2PA_AI` and the fact-check tags still decide alone. Before M6-14 one failed lookup was enough as
   well; M6-14's second lookup for mod_pagespeed names makes `unavailable` somewhat more frequent.
+- Section 11, stated costs: a denial worded otherwise than the listed phrases ("Made with AI? Untrue", "Claims
+  it was AI-generated are false") still gives `FACTCHECK_AI` or `FACTCHECK_EDIT`; a page whose own review gives
+  its `url` with another spelling (a trailing slash, a query, a fragment) lends no rating to a body picture; a
+  real edit at the border read as an overlay withholds `ORIGIN_TRACED` but never gives `LOCAL_EDIT`.
 - Stated gap: the sweep of every latest timeline (8.1 step 1) reads `irr.firstseen/1` only, so an uncited
   `FACTCHECK_AI` or `FACTCHECK_EDIT` row does not join the conflict check (as an uncited `FACTCHECK_MATCH` row does not).
 
@@ -233,3 +259,33 @@ EVIDENCE-RULES section 9, new invariant after I14d: "**I14e** (M6-21) An archive
 `AI_GENERATED` easier to reach: while a whole-subject candidate of a timeline is `unavailable`, its
 `/result/earliest` gives no `ORIGIN_AI`, and shows `NEAR_LIMIT_HOLD` when the earliest copy carries an AI statement
 (ADR-0030 section 10)."
+
+### Wording R-10 (section 11, M6-18 follow-up): overlay rows, denials, the page's own review
+
+The rules were decided by the maintainer on 2026-11-26 (after PR #154); the wording below is drafted for the
+maintainer's approval word for word, and the PR that carries it stays open until then.
+
+EVIDENCE-RULES section 7, `ORIGIN_TRACED` row: "no `edited` candidate has an `archived_at` no later than the
+earliest copy's, whatever other candidates show (B-138 b); and no `edited` or whole-subject candidate is
+`unavailable` (... ADR-0023 sections 3.2, 3.3, 3.9, 3.10)." becomes "no `edited` candidate and no row with
+`overlay: true` has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and
+no `edited` candidate, row with `overlay: true` or whole-subject candidate is `unavailable` (... ADR-0023 sections
+3.2, 3.3, 3.9, 3.10; an overlay row withholds the tag as it did while classed `edited`, ADR-0030 section 11)."
+
+EVIDENCE-RULES section 7, `FACTCHECK_MATCH` row, after "fall in one rating class (ADR-0030 section 2)": "and R's own
+`url`, compared after `tie_url`, is the page's final URL (a review of another article of the same fact-checker lends
+its rating to no picture but the ones it names or the page's lead pictures; ADR-0030 section 11)".
+
+EVIDENCE-RULES section 7, "Rows near a limit": "an `edited` candidate withholds `ORIGIN_TRACED`" becomes "an
+`edited` candidate or an overlay row withholds `ORIGIN_TRACED`".
+
+EVIDENCE-RULES section 9, I14b: "`ORIGIN_TRACED` is never given while an `edited` or whole-subject candidate is
+`unavailable` or an `edited` candidate was archived no later than the earliest copy," becomes "`ORIGIN_TRACED` is
+never given while an `edited` candidate, an overlay row or a whole-subject candidate is `unavailable` or an `edited`
+candidate or an overlay row was archived no later than the earliest copy (ADR-0030 section 11),".
+
+EVIDENCE-RULES section 9, I25: "only when the page carries one review or all its reviews fall in one rating class;"
+becomes "only when the page carries one review or all its reviews fall in one rating class and the review's own
+`url` is the page's final URL (ADR-0030 section 11);".
+
+The denial phrases are data (`data/factcheck-ratings.json` version 3) and need no EVIDENCE-RULES wording.

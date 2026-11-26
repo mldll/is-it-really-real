@@ -1,6 +1,7 @@
 # M6-18: Fact-check and overlay rules (ADR-0030 sections 1-3)
 
-- Status: awaiting-maintainer (implementation complete; the PR changes EVIDENCE-RULES beyond the approved wording, Decision 8, and Follow-ups 1-3 are questions for the maintainer)
+- Status: awaiting-maintainer (implementation merged in PR #154; the maintainer accepted Decision 8 and decided
+  Follow-ups 1-3 on 2026-11-26, ADR-0030 section 11; the follow-up PR waits for the approval of wording R-10)
 - Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
@@ -111,6 +112,21 @@ Video frames and alignment (M6-19); signature time and clamps (M6-20).
    withheld by this. "without" and "nothing" were left out: "Shared without context" is a
    false-context label.
 
+10. **Follow-up round** (maintainer, 2026-11-26, after PR #154; ADR-0030 section 11). Decision 8's
+   restating edits are accepted as merged. Follow-up 1: option (a), an overlay row withholds
+   `ORIGIN_TRACED` exactly where an `edited` row does (`gates/firstseen._edited_or_overlay`).
+   Follow-up 2: denial phrases in `ambiguous` (ratings table version 3). The phrases are
+   "wrongly", "falsely" and "incorrectly", each followed by "labelled", "labeled", "described",
+   "claimed" or "called"; then "unfounded" and "nope". The question offered bare "wrongly"; the
+   phrases are used instead, so a later false-context pattern such as "falsely attributed" is
+   not withheld. "Made with AI? Untrue" stays a stated cost.
+   Follow-up 3: the R-2 body-picture alternative requires `tie_url(R.url) ==
+   tie_url(page_final_url)`; a picture R names and the lead pictures are unchanged. The three
+   strict xfails are now tests. New tests:
+   `test_the_denial_phrases_leave_other_ratings_their_class` and
+   `test_held_the_review_of_the_page_itself_still_lends_its_rating`. The EVIDENCE-RULES wording
+   is drafted as ADR-0030 "Wording R-10" for approval.
+
 ## Outcome
 
 Implemented R-1 to R-3 with tests for every acceptance criterion (`tests/test_m6_18_overlay.py`,
@@ -131,7 +147,7 @@ tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
 
 ## Follow-ups
 
-1. **[maintainer] An overlay row no longer withholds `ORIGIN_TRACED`** (B-138 a and b;
+1. **Decided (a), ADR-0030 section 11 (1).** **An overlay row no longer withholds `ORIGIN_TRACED`** (B-138 a and b;
    `test_an_overlay_copy_withholds_origin_traced_as_the_edited_row_did`). While classed `edited`,
    a stamped copy archived no later than the credited earliest copy, or one whose lookup failed,
    withheld `ORIGIN_TRACED`. As `near_duplicate` it does not, so `AUTHENTIC` can pass where it
@@ -141,12 +157,12 @@ tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
    - (a) Overlay rows withhold `ORIGIN_TRACED` as `edited` rows do. This is stricter, and changes
      the `ORIGIN_TRACED` row's text. Recommended: it never eases a verdict.
    - (b) Accept it as a stated cost.
-2. **[maintainer] Denials without a listed negation word** (auditor Q1,
+2. **Decided: denial phrases, ADR-0030 section 11 (2).** **Denials without a listed negation word** (auditor Q1,
    `test_a_lexical_denial_gives_no_factcheck_tag`). "Wrongly labelled as AI-generated", "Falsely
    claimed to be altered", "... are unfounded", "AI-generated? Nope." still give `FACTCHECK_AI` or
    `FACTCHECK_EDIT`. Adding "incorrect" or "untrue" to `ambiguous` would also withhold
    false-context ratings such as "Incorrect".
-3. **[maintainer] A review of another page** (auditor Q3, reviewer non-blocking 1;
+3. **Decided: require the same page, ADR-0030 section 11 (3).** **A review of another page** (auditor Q3, reviewer non-blocking 1;
    `test_a_body_picture_takes_no_rating_of_a_review_about_another_page`). A page's only
    ClaimReview whose `url` is another article of the same fact-checker lends its rating to every
    body picture under R-2. The rule checks the publisher, not the page. An option is to require

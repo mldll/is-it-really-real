@@ -44,7 +44,9 @@ ADR-0030 section 2 (M6-18): when R names no picture, the row's picture qualifies
 picture of the page or as any other picture the page shows (every row carrying page reviews
 came from the page with basis `listed` or `engine`), the latter only when the page carries
 exactly one review or all its reviews fall in one rating class (a picture ClaimReview markup
-only names, `named_by`, is not one the page shows).
+only names, `named_by`, is not one the page shows), and only when R's own `url` is the page's
+final URL, both compared after `tie_url` (ADR-0030 section 11: a review of another article of
+the same fact-checker lends its rating to no body picture).
 
 ADR-0030 section 3 (M6-18): `FACTCHECK_AI` and `FACTCHECK_EDIT` under every condition of
 `FACTCHECK_MATCH`, with R's rating in the class `ai_generated` (`FACTCHECK_AI`) or `altered`
@@ -237,6 +239,8 @@ def factcheck_review(
     lead = {tie_url(u) for u in candidate.page_lead_image_urls}
     # ADR-0030 section 2: any picture the page shows, with one review or one rating class.
     shown = candidate.named_by is None and (len(reviews) == 1 or len(set(classes)) == 1)
+    # ADR-0030 section 11 (3): only a review of this page lends its rating to a body picture.
+    own_page = tie_url(candidate.page_final_url)
     for number, (review, cls) in enumerate(zip(reviews, classes, strict=True)):
         if candidate.named_by is not None and number != candidate.claim_review_index:
             continue  # ADR-0028 Q13 (5): a named picture takes its own review's rating only
@@ -248,7 +252,7 @@ def factcheck_review(
         if review.image_urls:
             if picture & {tie_url(u) for u in review.image_urls}:
                 return publisher, review
-        elif shown or picture & lead:
+        elif picture & lead or (shown and tie_url(review.url) == own_page):
             return publisher, review
     return None
 

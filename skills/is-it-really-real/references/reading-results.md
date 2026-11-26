@@ -85,7 +85,8 @@ does not prove the picture unrelated: a heavy crop or a copy turned by another a
 there. `quarter_turns` and `mirrored` say how a copy lies over the subject, not which one was
 turned. `edited` says the two differ in one region, not which one was changed. An `overlay`
 row is a copy with a publisher's mark at the border: it counts as a copy (`NEAR_DUP`,
-`EARLIER_COPY`) and never as an edit (`LOCAL_EDIT`); a real edit confined to such a region reads
+`EARLIER_COPY`) and never as an edit (`LOCAL_EDIT`), but, as an `edited` row did, an earlier or
+undated overlay row withholds `ORIGIN_TRACED`; a real edit confined to such a region reads
 the same, so look at `overlay_box` in a crop when it matters. A row near a limit is never an
 overlay row (it stays `edited`). No class says which copy is older. `pages_without_picture` lists page-only candidates not compared and why.
 
@@ -192,11 +193,13 @@ picture or right. Fetch the review pages; a review counts only through the match
 page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating, a row of a
 `NEAR_DUP` class (not `edited`) not near a limit, against a time, place or event claim). The
 picture is the one the review names, else a lead picture of the page, or any other picture the
-page shows when the page carries one review or all its reviews have one rating class. A rating
+page shows when the page carries one review or all its reviews have one rating class, and the
+review's own URL is that page's (a review of another article lends nothing to a body picture). A rating
 of AI generation gives `FACTCHECK_AI` (supports `H:ai_generated`, decides `AI_GENERATED` alone),
 a rating of an edit `FACTCHECK_EDIT` (supports `H:manipulated`, decides `MANIPULATED` alone), on
 the same conditions; a page that also rates the picture in another class gives none of the
-three, and a rating with a negation ("not AI-generated") gives none.
+three, and a rating with a negation or a denial ("not AI-generated", "wrongly labelled as
+AI-generated", "unfounded") gives none.
 
 ## Verdict notes
 
