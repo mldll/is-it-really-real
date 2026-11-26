@@ -100,8 +100,8 @@ class TimelineCandidate(BaseModel):
     records written before M4-14, read as not flagged), and `named_by` (M6-06, B-224: a picture
     only a review page's ClaimReview markup names; a page picture for B-139, null in records
     written before), and `overlay` (M6-18, ADR-0030 section 1: a border overlay re-classed
-    `near_duplicate`, which never gives `LOCAL_EDIT`; null in records written before, read as
-    false).
+    `near_duplicate`, which never gives `LOCAL_EDIT` but withholds `ORIGIN_TRACED` as an
+    `edited` row does, ADR-0030 section 11; null in records written before, read as false).
 
     `archive_url_used` (M6-14, G25): the URL whose capture gave `archived_at`, set only with
     `found`: `image_url`, or the original name of a mod_pagespeed name

@@ -10,6 +10,9 @@
   implemented by M4-14)
 - Amended: maintainer, 2026-11-13 (ADR-0025 sections 3-7): echoes, other web archives, open
   redirects, credits on `same_domain`, every latest timeline in the conflict check
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) section 11, 2026-11-26: in sections
+  3.2 and 3.3 (B-138 a, b) an overlay row (`overlay: true`) withholds `ORIGIN_TRACED` as an
+  `edited` row does
 - Amends: ADR-0015 sections 3-5 (derived origins, merges), ADR-0016 sections 1-3 (classes, the
   earliest copy, the provenance tags), ADR-0018 decisions 1-4, ADR-0020 section 3 (the
   `LOCAL_EDIT` risk of page pictures)

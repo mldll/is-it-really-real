@@ -21,6 +21,7 @@ import pytest
 from irr_common.cli import run_main
 from irr_common.factcheck_rules import classify_rating
 from irr_common.fetch_model import FetchItem, FetchResult
+from irr_common.gates.match import page_key
 from irr_common.hashing import sha256_file
 from irr_common.http import HttpClient, Throttle
 from irr_common.rundir import RunDir
@@ -187,6 +188,8 @@ def test_snopes_states_mixture(run: RunDir, tmp_path: Path) -> None:
     assert found.rating.alternate_name is not None
     assert found.rating.alternate_name.text == "Mixture"
     assert found.url == "https://www.snopes.com//fact-check/hurricane-milton-from-space/"
+    # ADR-0030 section 11 (3): the doubled slash still names the page itself.
+    assert page_key(found.url) == page_key(SNOPES_URL)
     assert found.date_published == "2024-10-10T12:24:29Z"
     assert found.author is not None
     assert found.author.url == "https://www.snopes.com"

@@ -33,9 +33,10 @@ then `GATES_CHANGED`):
   only shares the page's registrable domain, whatever the picture's own metadata credits;
   ADR-0023, B-096, B-112; ADR-0025 section 6, B-163), it is not `mirrored` (B-137), the record's
   subject is not a video (no candidate carries a `keyframe`: a still's credit does not name who
-  published the video, B-127), no `edited` candidate was archived at the same time as the
-  earliest copy or earlier (B-138 b), and no `edited` or whole-subject candidate is
-  `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a). A tie
+  published the video, B-127), no `edited` candidate or overlay row (`overlay: true`, ADR-0030
+  section 11) was archived at the same time as the earliest copy or earlier (B-138 b), and no
+  `edited` candidate, overlay row or whole-subject candidate is `unavailable` (its date could
+  withhold the tag or name another earliest copy, B-138 a). A tie
   between different copies leaves no earliest copy (ADR-0018, B-101); URLs are compared for ties
   as `firstseen_model.tie_url` spells them (B-107). Such a tie among which one copy carries an
   AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (ADR-0025 amendment A3, B-192), as
@@ -166,14 +167,24 @@ def _copy_like(c: TimelineCandidate) -> bool:
     return c.cls in NEAR_DUP_CLASSES or flagged_different(c)
 
 
+def _edited_or_overlay(c: TimelineCandidate) -> bool:
+    """An `edited` candidate, or a border overlay row (`overlay: true`, classed
+    `near_duplicate`): ADR-0030 section 11 (1) keeps the overlay row withholding
+    `ORIGIN_TRACED` as it did while classed `edited`. It does not make the row an edit
+    anywhere else (it still never gives `LOCAL_EDIT`). It reads the flag whatever the class, so a
+    hand-written whole-subject row with the flag withholds too (the safe side)."""
+    return c.cls == "edited" or c.overlay is True
+
+
 def _withholds_origin_traced(result: FirstseenResult, earliest_at: str) -> bool:
-    """ADR-0023 sections 3.2, 3.3 and 3.9: an `edited` candidate archived no later than the
-    earliest copy (B-138 b), an `edited` or whole-subject candidate whose lookup failed (B-138
-    a), or a video subject (a candidate with a `keyframe`, B-127)."""
+    """ADR-0023 sections 3.2, 3.3 and 3.9: an `edited` candidate or an overlay row (ADR-0030
+    section 11) archived no later than the earliest copy (B-138 b), such a candidate or a
+    whole-subject candidate whose lookup failed (B-138 a), or a video subject (a candidate with a
+    `keyframe`, B-127)."""
     first = _utc(earliest_at)
     return any(
-        (c.cls == "edited" and c.archived_at is not None and _utc(c.archived_at) <= first)
-        or ((c.cls == "edited" or _whole(c)) and c.archive_status == "unavailable")
+        (_edited_or_overlay(c) and c.archived_at is not None and _utc(c.archived_at) <= first)
+        or ((_edited_or_overlay(c) or _whole(c)) and c.archive_status == "unavailable")
         or c.keyframe is not None
         for c in result.candidates
     )

@@ -4,13 +4,15 @@
 - Approved: maintainer, 2026-11-25 (M6-11 decision rounds 3-5, with the use cases of the M6-05 runs, the
   recommendation and the result before and after); the exact EVIDENCE-RULES wording is approved in
   `docs/dev/tasks/M6-11-decisions-from-m6-05.md`, "Rule texts for approval"
-  (R-1 to R-7 as drafted, R-8 with the corrections after the review)
+  (R-1 to R-7 as drafted, R-8 with the corrections after the review); section 11 and its wording R-10 approved by
+  the maintainer on 2026-11-26 (PR #155)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
-  M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14)
+  M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
+  M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
-  ADR-0023 sections 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
-  sections 3, 4, 7, 8.0, 8.1, 9 (I14e)
+  ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
+  sections 3, 4, 7, 8.0, 8.1, 9 (I14b, I14e, I25)
 - Merge: a maintainer-role session may merge the implementing PRs when the merged EVIDENCE-RULES wording equals the
   approved wording below (maintainer, M6-11, option b; `docs/dev/WORKFLOW.md`, "Merge policy"); contributor sessions
   and any other change of EVIDENCE-RULES leave the PR open for the maintainer
@@ -74,6 +76,37 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
     `NEAR_LIMIT_HOLD` instead, which the conflict check reads on the AI side and whose origin 8.1 step 2 does not let
     corroborate. Rejected: (b) withhold only when the `unavailable` copy carries a credit (leaves the case of a
     statement-free earliest copy open); (c) keep it as a stated cost.
+11. **Three follow-ups of sections 1-3** (decided by the maintainer on 2026-11-26, after PR #154, from the M6-18
+    reviewer's and evidence-auditor's findings; the recommended option each time).
+    1. *An overlay row withholds `ORIGIN_TRACED` as an `edited` row did.* Use case: a broadcaster's social card
+       (a logo in a corner) archived before the credited earliest copy says that copy may not be the first
+       publication. While classed `edited` it withheld `ORIGIN_TRACED` (B-138 b; B-138 a when its lookup
+       failed); section 1 made it `near_duplicate`, which withholds nothing, so `AUTHENTIC` could pass where it
+       could not before. Decision: (a) an overlay row withholds `ORIGIN_TRACED` exactly where an `edited` row
+       does. Rejected: (b) accept it as a stated cost. Section 1's "counts like any `NEAR_DUP` class" is
+       otherwise unchanged (`NEAR_DUP`, `EARLIER_COPY`, never `LOCAL_EDIT`).
+    2. *Denials of an AI origin or an edit.* Use case: a real photo is shared as "AI"; a fact-checker rates it
+       "Wrongly labelled as AI-generated", and before this section that rating decided `AI_GENERATED` alone
+       through `FACTCHECK_AI`. Decision (second round, option (a), after the review and audit of the first
+       implementation): the ratings table (version 3) has a list `denials` ("wrongly", "falsely",
+       "incorrectly", "mistakenly", "erroneously", "mislabel*", "untrue", "incorrect", "baseless", "unfounded",
+       "nope"; "mislabel*" also split as "mis-label*" and "mis label*"), read only for a rating whose class
+       would be `ai_generated` or `altered`: such a rating that also
+       holds a denial word is `ambiguous`. A false-context rating with the same words keeps its class ("Unfounded
+       claim: old photo", "Old photo falsely described as recent"). The words are English only (a stated
+       cost; the maintainer kept the other languages out for now). "false" is no denial word, as "False:
+       AI-generated" is a common AI rating. Rejected: (b) the first round's phrases in `ambiguous` (they took
+       `FACTCHECK_MATCH` from false-context ratings that use them and missed "mislabelled", "mistakenly
+       labelled", "... baseless"); (c) no denial handling.
+    3. *Only a review of the page itself lends its rating to a body picture.* Use case: a page whose one
+       ClaimReview reviews another article of the same fact-checker (a related-article card, a roundup) lent
+       that article's AI rating to every picture the page shows. Decision: section 2's alternative ("any other
+       picture the page shows") holds only when R's own `url` is the page's final URL, both compared after
+       `tie_url` with the fragment dropped and repeated and trailing slashes in the path merged
+       (`gates.match.page_key`; second round, option (a): Snopes' markup writes `https://www.snopes.com//fact-check/
+       ...` for its page `/fact-check/...`, while the five M6-05 review pages and four of five recorded real
+       pages match exactly). The host and the query stay exact. A picture R names and the page's lead pictures
+       are unchanged. Rejected: the exact comparison after `tie_url` (fails Snopes); a stated gap.
 
 ## Consequences
 
@@ -81,9 +114,9 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
   M6-17 for R2 and R7, and the timeline fixes of M6-14 for R4 and R5); M6-12 checks it.
 - New stated costs: a real edit confined to a small region at the border is read as an overlay (it still withholds
   nothing it withheld before as an `edited` row only through `LOCAL_EDIT`); a review page with one review lends its
-  rating to every picture it shows; a fact-checker's AI or edit rating decides at medium confidence alone, as its
-  false-context rating already did; a device that signs long after capture would stretch a time claim's match
-  (camera captures sign at once).
+  rating to every picture it shows (narrowed by section 11 (3) to a review of the page itself); a fact-checker's AI
+  or edit rating decides at medium confidence alone, as its false-context rating already did; a device that signs
+  long after capture would stretch a time claim's match (camera captures sign at once).
 - Unchanged: G15 (an original with a colour shift stays `different`; matching after a tone fit stays off, M4-14);
   revisit with M7-01's benchmark if edits without a fact-check matter (B-240). G13: `/result/earliest` keeps the
   decision of 2026-11-13 (a flagged row may be the earliest copy).
@@ -91,6 +124,13 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
   `ORIGIN_AI` while any whole-subject copy's lookup failed, until `firstseen.py` runs again with the archive
   answering; `C2PA_AI` and the fact-check tags still decide alone. Before M6-14 one failed lookup was enough as
   well; M6-14's second lookup for mod_pagespeed names makes `unavailable` somewhat more frequent.
+- Section 11, stated costs: a denial without a denial word ("Claims it was AI-generated are false") still gives
+  `FACTCHECK_AI` or `FACTCHECK_EDIT`; so does a denial in another language of the ratings table, as `denials`
+  holds English words only ("Faussement présenté comme généré par IA"; decided by the maintainer on 2026-11-26,
+  for now); a real AI or edit rating that holds a denial word ("Incorrect: the image is
+  AI-generated") gives no tag (the safe side); a page whose own review gives its `url` with another query or host
+  spelling lends no rating to a body picture; a real edit at the border read as an overlay withholds
+  `ORIGIN_TRACED` but never gives `LOCAL_EDIT`.
 - Stated gap: the sweep of every latest timeline (8.1 step 1) reads `irr.firstseen/1` only, so an uncited
   `FACTCHECK_AI` or `FACTCHECK_EDIT` row does not join the conflict check (as an uncited `FACTCHECK_MATCH` row does not).
 
@@ -233,3 +273,45 @@ EVIDENCE-RULES section 9, new invariant after I14d: "**I14e** (M6-21) An archive
 `AI_GENERATED` easier to reach: while a whole-subject candidate of a timeline is `unavailable`, its
 `/result/earliest` gives no `ORIGIN_AI`, and shows `NEAR_LIMIT_HOLD` when the earliest copy carries an AI statement
 (ADR-0030 section 10)."
+
+### Wording R-10 (section 11, M6-18 follow-up): overlay rows, denials, the page's own review
+
+The rules were decided by the maintainer on 2026-11-26 (after PR #154, with a second round on items 2 and 3); the
+wording below was approved word for word by the maintainer on 2026-11-26 (PR #155). Each item gives the text that
+is added (in quotes) and where.
+
+EVIDENCE-RULES section 7, `ORIGIN_TRACED` row:
+- "no `edited` candidate has an `archived_at`" becomes "no `edited` candidate and no row with `overlay: true` has an
+  `archived_at`";
+- "and no `edited` or whole-subject candidate is `unavailable`" becomes "and no `edited` candidate, row with
+  `overlay: true` or whole-subject candidate is `unavailable`";
+- "ADR-0023 sections 3.2, 3.3, 3.9, 3.10)." becomes "ADR-0023 sections 3.2, 3.3, 3.9, 3.10; an overlay row
+  withholds the tag as it did while classed `edited`, ADR-0030 section 11)."
+
+EVIDENCE-RULES section 7, `FACTCHECK_MATCH` row, after "fall in one rating class (ADR-0030 section 2)": "and R's own
+`url` is the page's final URL, both compared after `tie_url` with the fragment dropped and repeated and trailing
+slashes in the path merged (a review of another article of the same fact-checker lends its rating to no picture but
+the ones it names or the page's lead pictures; ADR-0030 section 11)".
+
+EVIDENCE-RULES section 7, `FACTCHECK_AI` row, after "it supports `H:ai_generated` only": "; a rating that would be
+`ai_generated` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is
+`ambiguous` (a denial of the AI origin; ADR-0030 section 11)".
+
+EVIDENCE-RULES section 7, `FACTCHECK_EDIT` row, after "it supports `H:manipulated` only": "; a rating that would be
+`altered` and also holds a word of the table's `denials` ("wrongly", "mislabelled", "unfounded", ...) is `ambiguous`
+(a denial of the edit; ADR-0030 section 11)".
+
+EVIDENCE-RULES section 7, "Rows near a limit": "an `edited` candidate withholds `ORIGIN_TRACED`" becomes "an
+`edited` candidate or an overlay row withholds `ORIGIN_TRACED`".
+
+EVIDENCE-RULES section 9, I14b: "`ORIGIN_TRACED` is never given while an `edited` or whole-subject candidate is
+`unavailable` or an `edited` candidate was archived no later than the earliest copy," becomes "`ORIGIN_TRACED` is
+never given while an `edited` candidate, an overlay row or a whole-subject candidate is `unavailable` or an `edited`
+candidate or an overlay row was archived no later than the earliest copy (ADR-0030 section 11),".
+
+EVIDENCE-RULES section 9, I25: "only when the page carries one review or all its reviews fall in one rating class;"
+becomes "only when the page carries one review or all its reviews fall in one rating class and the review's own
+`url` is the page's final URL (ADR-0030 section 11); a rating of class `ai_generated` or `altered` that holds a
+denial word gives neither `FACTCHECK_AI` nor `FACTCHECK_EDIT`;".
+
+The denial words themselves are data (`data/factcheck-ratings.json` version 3, `denials`).

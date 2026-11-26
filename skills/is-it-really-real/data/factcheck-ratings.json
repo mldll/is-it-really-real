@@ -1,9 +1,9 @@
 {
   "schema": "irr.factcheck-ratings/1",
-  "version": 2,
+  "version": 3,
   "source": "docs/decisions/0026-context-and-factcheck-gates.md, section 6 (project data): closed rating classes for the rating a review page's own ClaimReview markup states",
-  "checked": "2026-11-16 (M5-03): seed patterns; the rating strings of the recorded review pages (Full Fact's sentence, Snopes' \"Mixture\") are covered. M5-07 adds the rating strings of other publishers' real pages; the reviewer of M5-03 added mixed ratings (\"partially false\" and its forms in the other languages) and more negations, all excluding. M5-04 audit: negations \"wasn't\", \"isnt\", \"neither ... nor\" and their kin (en, fr, de), all ambiguous. M5-08: bulo (es, Maldita) and distorcido (pt, Aos Fatos), both seen as the ratings of old photos shown as recent on real review pages in M5-07. 2026-11-26 (M6-18, ADR-0030 section 3): the labels met on real review pages in M6-05: \"Made With AI\", \"AI Plane Fire\" and \"AI-Doctored\" (ai_generated), \"Altered Image\" (altered, by the existing pattern) and \"Old Photo\" (false_context, by the existing pattern); the English negations hasn't, haven't, hadn't, couldn't, can't, cannot, don't, won't, wouldn't, shouldn't (with and without apostrophe) added to ambiguous (M6-18 review: \"This photo hasn't been altered\" must give no tag); the order of `excluding` changed so that the satire, mixed, true and ambiguous classes (ambiguous: negations and authenticity words) win over ai_generated and altered, and ai_generated over altered, now that FACTCHECK_AI and FACTCHECK_EDIT read those two classes.",
-  "matching": "A rating is cleaned (invisible characters removed) and normalised as quotes are (irr_common.textnorm.normalize_text: NFKC, casefold, quotes and dashes unified, whitespace collapsed). A pattern matches as a whole word or phrase (no letter, digit or underscore next to it); a trailing * matches any word that starts with the pattern. Patterns of every language are tried on every rating; the language keys only say where a pattern comes from. A match in an excluding class wins over false_context: the first class of `excluding` that matches is the rating's class. The order of `excluding` runs from the classes that give no tag to those that do (satire, mixed, true, ambiguous, then ai_generated, then altered), so a rating that also holds a negation or an authenticity word is ambiguous: a sentence that denies a false context, an AI origin or an edit gives no tag (ADR-0030 section 3).",
+  "checked": "2026-11-16 (M5-03): seed patterns; the rating strings of the recorded review pages (Full Fact's sentence, Snopes' \"Mixture\") are covered. M5-07 adds the rating strings of other publishers' real pages; the reviewer of M5-03 added mixed ratings (\"partially false\" and its forms in the other languages) and more negations, all excluding. M5-04 audit: negations \"wasn't\", \"isnt\", \"neither ... nor\" and their kin (en, fr, de), all ambiguous. M5-08: bulo (es, Maldita) and distorcido (pt, Aos Fatos), both seen as the ratings of old photos shown as recent on real review pages in M5-07. 2026-11-26 (M6-18, ADR-0030 section 3): the labels met on real review pages in M6-05: \"Made With AI\", \"AI Plane Fire\" and \"AI-Doctored\" (ai_generated), \"Altered Image\" (altered, by the existing pattern) and \"Old Photo\" (false_context, by the existing pattern); the English negations hasn't, haven't, hadn't, couldn't, can't, cannot, don't, won't, wouldn't, shouldn't (with and without apostrophe) added to ambiguous (M6-18 review: \"This photo hasn't been altered\" must give no tag); the order of `excluding` changed so that the satire, mixed, true and ambiguous classes (ambiguous: negations and authenticity words) win over ai_generated and altered, and ai_generated over altered, now that FACTCHECK_AI and FACTCHECK_EDIT read those two classes. 2026-11-26 (ADR-0030 section 11, decided by the maintainer after M6-18): the `denials` list, read only for a rating whose class would be ai_generated or altered (such a rating that also holds a denial word is ambiguous: \"Wrongly labelled as AI-generated\", \"Mislabelled as AI-generated\", \"Claims it was digitally altered are baseless\" give no tag), so false-context ratings with the same words (\"Unfounded claim: old photo\", \"Old photo falsely described as recent\") keep their class; \"false\" is not a denial word (\"False: AI-generated\" is an AI rating), so \"Claims it was AI-generated are false\" still gives FACTCHECK_AI (stated cost). M6-18 audit: \"mislabel*\" also as \"mis-label*\" and \"mis label*\" (the split spellings of the same word).",
+  "matching": "A rating is cleaned (invisible characters removed) and normalised as quotes are (irr_common.textnorm.normalize_text: NFKC, casefold, quotes and dashes unified, whitespace collapsed). A pattern matches as a whole word or phrase (no letter, digit or underscore next to it); a trailing * matches any word that starts with the pattern. Patterns of every language are tried on every rating; the language keys only say where a pattern comes from. A match in an excluding class wins over false_context: the first class of `excluding` that matches is the rating's class. The order of `excluding` runs from the classes that give no tag to those that do (satire, mixed, true, ambiguous, then ai_generated, then altered), so a rating that also holds a negation or an authenticity word is ambiguous: a sentence that denies a false context, an AI origin or an edit gives no tag (ADR-0030 section 3). A rating whose class is ai_generated or altered and that also matches a pattern of `denials` is ambiguous instead (ADR-0030 section 11); `denials` is never read for any other class, and holds English words only: a denial in another language of the table gives FACTCHECK_AI or FACTCHECK_EDIT (stated cost, maintainer, 2026-11-26).",
   "excluding": [
     "satire",
     "mixed",
@@ -12,6 +12,23 @@
     "ai_generated",
     "altered"
   ],
+  "denials": {
+    "en": [
+      "wrongly",
+      "falsely",
+      "incorrectly",
+      "mistakenly",
+      "erroneously",
+      "mislabel*",
+      "mis-label*",
+      "mis label*",
+      "untrue",
+      "incorrect",
+      "baseless",
+      "unfounded",
+      "nope"
+    ]
+  },
   "classes": {
     "false_context": {
       "en": [

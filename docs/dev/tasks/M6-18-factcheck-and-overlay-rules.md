@@ -1,6 +1,7 @@
 # M6-18: Fact-check and overlay rules (ADR-0030 sections 1-3)
 
-- Status: awaiting-maintainer (implementation complete; the PR changes EVIDENCE-RULES beyond the approved wording, Decision 8, and Follow-ups 1-3 are questions for the maintainer)
+- Status: done (implementation merged in PR #154; the maintainer accepted Decision 8, decided Follow-ups 1-3 and
+  13 on 2026-11-26, ADR-0030 section 11, and approved wording R-10 on 2026-11-26, PR #155)
 - Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
@@ -111,6 +112,37 @@ Video frames and alignment (M6-19); signature time and clamps (M6-20).
    withheld by this. "without" and "nothing" were left out: "Shared without context" is a
    false-context label.
 
+10. **Follow-up round** (maintainer, 2026-11-26, after PR #154; ADR-0030 section 11). Decision 8's
+   restating edits are accepted as merged. Follow-up 1: option (a), an overlay row withholds
+   `ORIGIN_TRACED` exactly where an `edited` row does (`gates/firstseen._edited_or_overlay`).
+   First round (superseded for Follow-ups 2 and 3 by the second round below):
+   Follow-up 2: denial phrases in `ambiguous` (ratings table version 3). The phrases are
+   "wrongly", "falsely" and "incorrectly", each followed by "labelled", "labeled", "described",
+   "claimed" or "called"; then "unfounded" and "nope". The question offered bare "wrongly"; the
+   phrases are used instead, so a later false-context pattern such as "falsely attributed" is
+   not withheld. "Made with AI? Untrue" stays a stated cost.
+   Follow-up 3: the R-2 body-picture alternative requires `tie_url(R.url) ==
+   tie_url(page_final_url)`; a picture R names and the lead pictures are unchanged. The three
+   strict xfails are now tests. New tests:
+   `test_the_denial_phrases_leave_other_ratings_their_class` and
+   `test_held_the_review_of_the_page_itself_still_lends_its_rating`. The EVIDENCE-RULES wording
+   is drafted as ADR-0030 "Wording R-10" for approval. After the review and audit of the
+   follow-up: each phrase is also listed with a hyphen ("wrongly-labelled"; normalisation keeps
+   dashes, auditor), `scripts/dev/factcheck_tables.why_no_factcheck` applies the same-page
+   condition (reviewer, blocking), and the cost on false-context ratings that use a listed
+   phrase was stated in ADR-0030 and pinned by a test (reviewer, blocking); the second round
+   removed both the phrases and that cost.
+   Second round (maintainer, 2026-11-26, from the decision brief with the measured before and
+   after): items 2 and 3 changed to option (a). The phrases left `ambiguous`; the table's new
+   `denials` list ("wrongly", "falsely", "incorrectly", "mistakenly", "erroneously",
+   "mislabel*", "untrue", "incorrect", "baseless", "unfounded", "nope") makes a rating of class
+   `ai_generated` or `altered` `ambiguous`, and is never read for another class
+   (`factcheck_rules.classify_rating`). The same-page check compares `gates.match.page_key`
+   (fragment dropped, repeated and trailing slashes merged). Checked on real data: the five
+   M6-05 review pages (R2-R6, fetched 2026-11-26) carry one review each whose `url` is the page's
+   own, and the recorded Snopes page writes `//fact-check/`. R-10 was redrafted from the
+   resulting EVIDENCE-RULES diff.
+
 ## Outcome
 
 Implemented R-1 to R-3 with tests for every acceptance criterion (`tests/test_m6_18_overlay.py`,
@@ -127,11 +159,20 @@ Follow-ups.
 
 Evidence-auditor (AC5): every adversarial suite that existed before passes. The audit file is
 `tests/adversarial/test_board_m6_18_attacks.py`. Its bug B1 is fixed (Decision 9), and its
-tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
+tests pass. Q1-Q3 were strict xfails for the maintainer (Follow-ups 1-3); decided on 2026-11-26
+(Decision 10), they are now tests.
+
+Follow-up PR (ADR-0030 section 11, decided by the maintainer on 2026-11-26): overlay rows withhold
+`ORIGIN_TRACED` (`gates/firstseen.py`), denial phrases in the ratings table (version 3), and the
+same-page condition for R-2's body pictures (`gates/match.py`, `scripts/dev/factcheck_tables.py`).
+In a second round the denials moved to a `denials` list read only for AI and edit ratings,
+and the same-page comparison ignores fragments and repeated or trailing slashes. The
+EVIDENCE-RULES wording is ADR-0030 "Wording R-10", approved by the maintainer on 2026-11-26
+(PR #155).
 
 ## Follow-ups
 
-1. **[maintainer] An overlay row no longer withholds `ORIGIN_TRACED`** (B-138 a and b;
+1. **Decided (a), ADR-0030 section 11 (1).** **An overlay row no longer withholds `ORIGIN_TRACED`** (B-138 a and b;
    `test_an_overlay_copy_withholds_origin_traced_as_the_edited_row_did`). While classed `edited`,
    a stamped copy archived no later than the credited earliest copy, or one whose lookup failed,
    withheld `ORIGIN_TRACED`. As `near_duplicate` it does not, so `AUTHENTIC` can pass where it
@@ -141,12 +182,12 @@ tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
    - (a) Overlay rows withhold `ORIGIN_TRACED` as `edited` rows do. This is stricter, and changes
      the `ORIGIN_TRACED` row's text. Recommended: it never eases a verdict.
    - (b) Accept it as a stated cost.
-2. **[maintainer] Denials without a listed negation word** (auditor Q1,
+2. **Decided: a denial list for AI and edit ratings (second round; see Follow-up 10), ADR-0030 section 11 (2).** **Denials without a listed negation word** (auditor Q1,
    `test_a_lexical_denial_gives_no_factcheck_tag`). "Wrongly labelled as AI-generated", "Falsely
    claimed to be altered", "... are unfounded", "AI-generated? Nope." still give `FACTCHECK_AI` or
    `FACTCHECK_EDIT`. Adding "incorrect" or "untrue" to `ambiguous` would also withhold
    false-context ratings such as "Incorrect".
-3. **[maintainer] A review of another page** (auditor Q3, reviewer non-blocking 1;
+3. **Decided: require the same page, compared by `page_key` (second round; see Follow-up 11), ADR-0030 section 11 (3).** **A review of another page** (auditor Q3, reviewer non-blocking 1;
    `test_a_body_picture_takes_no_rating_of_a_review_about_another_page`). A page's only
    ClaimReview whose `url` is another article of the same fact-checker lends its rating to every
    body picture under R-2. The rule checks the publisher, not the page. An option is to require
@@ -168,3 +209,24 @@ tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
 9. Two domains of one publisher (AP `ap.org` and `apnews.com`; Reuters) count as two origins, so
    two reviews of one publisher give `high` confidence. This was already the case for
    `FACTCHECK_MATCH`.
+10. **Decided (second round, option (a)), ADR-0030 section 11 (2).** The denial list
+    itself. The first round's phrases in `ambiguous` took `FACTCHECK_MATCH` from false-context
+    ratings that use them and missed other wordings; the `denials` list is read only for
+    `ai_generated` and `altered`.
+11. **Decided (second round, option (a)), ADR-0030 section 11 (3).** The same-page comparison
+    was exact after `tie_url`, and the recorded Snopes page failed it (`//fact-check/`);
+    `page_key` merges the fragment and repeated and trailing slashes.
+12. Second-round audit. Two findings were fixed:
+    - Three invisible nonspacing marks survived cleaning, so `Wrong͏ly labelled as
+      AI-generated` (U+034F inside the word) decided `AI_GENERATED`. `untrusted.INVISIBLE_CHARS`
+      now strips U+034F, U+17B4-17B5, U+180B-180D and U+180F, for every untrusted text.
+    - The split spellings of the listed `mislabel*` ("mis-label*", "mis label*") were missed.
+      They are added to the table.
+13. **Decided: English only for now, a stated cost** (maintainer, 2026-11-26). **Denials in the
+    table's other languages** (pinned by `test_a_denial_in_another_language_still_gives_factcheck_ai`). `denials` holds English words,
+    while the `ai_generated` class reads five more languages. "Faussement présenté comme généré
+    par IA" and "Fälschlicherweise als KI-generiert bezeichnet" give `FACTCHECK_AI`.
+    - The option kept for later: add the plain equivalents (fr faussement, à tort; de fälschlicherweise,
+      irrtümlich; es falsamente, erróneamente; pt falsamente, erroneamente).
+    - Like the English words, they would be read only for AI and edit ratings.
+

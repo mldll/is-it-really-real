@@ -55,7 +55,7 @@ from irr_common.factcheck_rules import (  # noqa: E402 - needs the sys.path inse
 )
 from irr_common.fetch_model import RATING_CHARS  # noqa: E402 - needs the sys.path insert
 from irr_common.firstseen_model import tie_url  # noqa: E402 - needs the sys.path insert
-from irr_common.gates.match import factcheck_review  # noqa: E402 - needs the sys.path insert
+from irr_common.gates.match import factcheck_review, page_key  # noqa: E402 - needs the sys.path insert
 from irr_common.match_model import (  # noqa: E402 - needs the sys.path insert
     NEAR_DUP_CLASSES,
     MatchCandidate,
@@ -231,11 +231,14 @@ def why_no_factcheck(candidate: MatchCandidate, document: Json) -> str | None:
         if review.image_urls:
             if picture & {tie_url(u) for u in review.image_urls}:
                 return None
-        elif shown or picture & lead:
+        elif picture & lead or (
+            shown and page_key(review.url) == page_key(candidate.page_final_url)
+        ):
             return None
     return (
         "the picture is not the review's own (review image, lead picture, or a picture the page "
-        "shows while it carries one review or one rating class)"
+        "shows while it carries one review or one rating class and the review's own url is the "
+        "page's, ADR-0030 section 11)"
     )
 
 
