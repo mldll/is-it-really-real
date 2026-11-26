@@ -49,11 +49,13 @@ Example:
 import argparse
 import base64
 import hashlib
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
+from urllib.parse import urlsplit
 
 import irr_common
 from irr_common import envelope
@@ -92,6 +94,7 @@ from irr_common.wayback import (
     earliest_capture,
     pagespeed_original,
 )
+from pydantic import BaseModel
 
 SCHEMA = "irr.firstseen/1"
 TOOL = "firstseen"
@@ -250,26 +253,70 @@ def row_statements(joined: Joined) -> tuple[list[Statement], list[Statement]]:
     return attributions, _statements(page.ai_statements if page else [], joined.image.ai_statements)
 
 
-class CopyKey(NamedTuple):
-    """What makes a row the copy it is, as the tie rule compares rows (`tie`, `_copy_key`:
-    page URL, image URL, credits, AI statements; URLs as `tie_url` spells them), plus the CDX
-    digest of its fetched bytes. Statements as their JSON, so the key is hashable."""
+# The row fields `copy_key` leaves out: the candidate's own ID and image URLs (the names the
+# skip compares) and what dating sets (`date`).
+_NOT_IN_COPY_KEY = frozenset(
+    {"id", "image_url", "image_final_url", "page_url", "archived_at", "archive_status",
+     "page_first_archived_at", "archive_url_used"}
+)  # fmt: skip
 
-    page: str | None
+
+class CopyKey(NamedTuple):
+    """When two rows are the same copy under two image names (B-243, after three audits):
+    `image` is the row's image URL as `tie_url` spells it; `rest` is **every other field** of
+    its timeline row except the ID and what dating sets (`_NOT_IN_COPY_KEY`), as canonical JSON,
+    with the page URL as `tie_url` spells it, the host of the picture's final URL (the row's
+    origin without a page basis) and the CDX digest of the fetched bytes. Two rows whose `rest`
+    is equal differ for every predicate only in their image URL, so one row's capture stands in
+    for both; a field added to `TimelineCandidate` later is compared too."""
+
     image: str | None
-    digest: str
-    attributions: tuple[str, ...]
-    ai_statements: tuple[str, ...]
+    rest: str
+
+
+def _row_fields(joined: Joined) -> dict[str, Any]:
+    """The timeline row of `joined` without what dating sets (`archived_at`, `archive_status`,
+    `page_first_archived_at`, `archive_url_used`)."""
+    c, page = joined.candidate, joined.page
+    attributions, ai_statements = row_statements(joined)
+    return {
+        "id": c.id,
+        "cls": c.cls,
+        # Whole-frame classes cover the subject by definition; a crop only when aligned so.
+        "covers_subject": c.cls in ("identical", "recompressed", "resized")
+        or bool(c.alignment and c.alignment.covers_subject),
+        "page_url": c.page_url,
+        "image_url": c.image_url,
+        "declared_published_at": declared_published(page),
+        # B-096, B-163: the page's credits only with an engine pairing or a listed picture
+        "attributions": attributions,
+        "ai_statements": ai_statements,
+        "page_origin_basis": c.page_origin_basis if page else None,
+        "image_final_url": c.image_final_url,
+        "keyframe": c.keyframe,
+        "mirrored": c.alignment.mirrored if c.alignment is not None else False,
+        "page_image_index": c.page_image_index,
+        "near_threshold": c.near_threshold,
+        "named_by": c.named_by,  # B-224: a picture only a ClaimReview names is a page picture
+    }
 
 
 def copy_key(joined: Joined, digest: str) -> CopyKey:
-    attributions, ai_statements = row_statements(joined)
+    fields = _row_fields(joined)
+    rest = {
+        k: (v.model_dump(mode="json") if isinstance(v, BaseModel) else v)
+        for k, v in fields.items()
+        if k not in _NOT_IN_COPY_KEY
+    }
+    rest["attributions"] = [a.model_dump(mode="json") for a in fields["attributions"]]
+    rest["ai_statements"] = [a.model_dump(mode="json") for a in fields["ai_statements"]]
+    final = fields["image_final_url"]
+    rest["page"] = tie_url(fields["page_url"])
+    rest["image_final_host"] = (urlsplit(final).hostname or "") if final else None
+    rest["digest"] = digest
     return CopyKey(
-        page=tie_url(joined.candidate.page_url),
-        image=tie_url(joined.candidate.image_url),
-        digest=digest,
-        attributions=tuple(s.model_dump_json() for s in attributions),
-        ai_statements=tuple(s.model_dump_json() for s in ai_statements),
+        image=tie_url(fields["image_url"]),
+        rest=json.dumps(rest, sort_keys=True, ensure_ascii=False, default=str),
     )
 
 
@@ -297,15 +344,16 @@ class Archive:
         failed lookup of either name is `unavailable`: the other name's capture may be earlier.
         `digest_mismatch` when either name has captures of other bytes. The original name is
         not looked up only when another candidate of the call is the same copy under the original
-        name: its `copy_key` equals this row's `key` (the same page, credits and AI statements, as
-        the tie rule compares them, and the same bytes) with that name as its image URL, as when
-        one page lists both names. That row's own lookup finds the same capture,
+        name: its `copy_key` equals this row's `key` with that name as its image URL, i.e. the two
+        rows differ in nothing but the image URL (every other row field and the bytes equal), as
+        when one page lists both names. That row's own lookup finds the same capture,
         and dating both rows by it would tie one copy with itself (their image URLs differ),
         leaving no earliest copy where the record had one before M6-14. A row at the original
-        name on another page, with other statements (one page fetched twice that changed) or
-        with other bytes is another copy: the name is looked up, so both rows are dated by the
-        capture and the tie and hold rules apply (B-243: skipping it lost an AI-labelled copy's
-        date, or let another copy take it alone). Without `key` the name is always looked up."""
+        name that differs in anything else (another page, other statements, a page picture
+        beside an engine row, other bytes) is another copy: the name is looked up, so both rows
+        are dated by the capture and the tie and hold rules apply (B-243: skipping it lost an
+        AI-labelled copy's date, or let another copy take it alone). Without `key` the name is
+        always looked up."""
         names = [url]
         original = pagespeed_original(url)
         if (
@@ -355,31 +403,14 @@ def date(archive: Archive, joined: Joined, digest: str) -> TimelineCandidate:
     """The timeline row of `joined`, whose fetched image bytes have the CDX `digest`."""
     c = joined.candidate
     archived_at, status, used = archive.image(c.image_url, digest, copy_key(joined, digest))
-    attributions, ai_statements = row_statements(joined)
-    page = joined.page
-    return TimelineCandidate(
-        id=c.id,
-        cls=c.cls,
-        # Whole-frame classes cover the subject by definition; a crop only when aligned so.
-        covers_subject=c.cls in ("identical", "recompressed", "resized")
-        or bool(c.alignment and c.alignment.covers_subject),
-        page_url=c.page_url,
-        image_url=c.image_url,
-        archived_at=archived_at,
-        archive_status=status,
-        page_first_archived_at=archive.page(c.page_url),
-        declared_published_at=declared_published(joined.page),
-        # B-096, B-163: the page's credits only with an engine pairing or a listed picture
-        attributions=attributions,
-        ai_statements=ai_statements,
-        page_origin_basis=c.page_origin_basis if page else None,
-        image_final_url=c.image_final_url,
-        keyframe=c.keyframe,
-        mirrored=c.alignment.mirrored if c.alignment is not None else False,
-        page_image_index=c.page_image_index,
-        near_threshold=c.near_threshold,
-        named_by=c.named_by,  # B-224: a picture only a ClaimReview names is a page picture
-        archive_url_used=used,
+    return TimelineCandidate.model_validate(
+        {
+            **_row_fields(joined),
+            "archived_at": archived_at,
+            "archive_status": status,
+            "page_first_archived_at": archive.page(c.page_url),
+            "archive_url_used": used,
+        }
     )
 
 

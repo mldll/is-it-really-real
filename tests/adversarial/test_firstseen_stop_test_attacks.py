@@ -10,11 +10,14 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import fetch
 import firstseen
 import httpx
 import match
 import pytest
+import revsearch
 from irr_common.board_gates import GateContext, GateTag, clear_gates_for_tests, register_gate
+from irr_common.board_store import load_board
 from irr_common.envelope import read_envelope
 from irr_common.firstseen_model import FirstseenResult
 from irr_common.http import HttpClient, Throttle
@@ -23,7 +26,7 @@ from tests.adversarial.test_board_m6_17_attacks import ArchivedSearch, _archive
 from tests.conftest import write_test_output
 from tests.fixtures.make_fixtures import MediaFixtures
 from tests.test_board_uncited_timelines import add
-from tests.test_fetch import PUBLIC_IP
+from tests.test_fetch import PUBLIC_IP, Site, html
 from tests.test_search_procedure_m6_17 import CONTEXT, Copy, _agency, _supported_context
 
 TEST_SCHEMA = "irr.test/1"
@@ -244,3 +247,83 @@ def test_one_page_fetched_twice_with_other_statements_hands_over_the_date(
         {u: (c.archive_status, c.archived_at) for u, c in rows.items()},
         found["deciding_gates"],
     )
+
+
+# --- 4. Merged copy-key skip (93d32ad): fields the copy key leaves out ------------------------
+
+
+def _fetch_lines(search: ArchivedSearch, engine: str, lines: list[str], pages: dict[str, Any],
+                 images: dict[str, Path]) -> None:  # fmt: skip
+    """One stage of `search` from raw import lines (`PAGE` or `PAGE<TAB>IMAGE`)."""
+    results = search.tmp / f"results-{engine}.txt"
+    results.write_text("".join(f"{ln}\n" for ln in lines), "utf-8")
+    subject = load_board(search.run).subject.files[0]
+    _, rev = revsearch.import_results(search.run, subject, engine=engine, results=results,
+                                      out=None)  # fmt: skip
+    requests, rev_ref = fetch.candidate_requests(search.run, search.run.relative(rev), 10)
+    routes: dict[str, Any] = dict(pages)
+    for url, image in images.items():
+        routes[url] = httpx.Response(200, content=image.read_bytes(),
+                                     headers={"content-type": "image/jpeg"})  # fmt: skip
+    with Site(routes).client(search.tmp / engine) as client:
+        fetch.run_fetch(search.run, requests, client=client, inputs=[rev_ref], params={},
+                        out=None, throttle=Throttle(enabled=False), page_pictures=4)  # fmt: skip
+
+
+def test_a_page_picture_under_the_original_name_takes_the_edited_rows_date(
+    tmp_path: Path, capsys: Any, media: MediaFixtures
+) -> None:
+    """EVIDENCE-RULES section 7 `LOCAL_EDIT` (an `edited` candidate with an `archived_at`, not a
+    page picture, no `NEAR_DUP` copy archived no later) with M6-14 (a mod_pagespeed row is dated
+    by a capture of its bytes under the original name), 8.1 step 1 (`C2PA_CAPTURE` against
+    `LOCAL_EDIT`, every latest timeline), I14b, I14c.
+
+    The copy key (page, image, digest, credits, AI statements) leaves out `page_image_index`
+    (and `named_by`), which `LOCAL_EDIT` reads (B-139, B-224). Bing pairs a page with the
+    edited picture under its mod_pagespeed name (an engine row, not a page picture); a later
+    stage lists the same page only, and `fetch.py` takes its pictures, among them the original
+    name (`og:image`), same bytes: a page picture with the same copy key. The engine row skips
+    the original-name lookup, so the 2016 capture dates only the page picture, which gives no
+    `LOCAL_EDIT`; the engine row is undated and gives none either. Dated by M6-14, the engine row
+    shows `LOCAL_EDIT` (archived 2016, before every unedited copy) and the signed capture gives
+    CONFLICT; with the skip it gives AUTHENTIC. Fix: put `page_image_index`/`named_by` (or
+    "is a page picture") in the key, or let a skipped row take the other row's date.
+    """
+    search = ArchivedSearch(tmp_path, capsys, media, CONTEXT)
+    page = "https://gallery-site.com/art"
+    agency = _agency(media)
+    search.captures = {
+        ORIGINAL: ("20160101000000", media.edited.read_bytes()),
+        agency.image_url: ("20240517140000", agency.image.read_bytes()),
+    }
+    _fetch_lines(search, "bing", [f"{page}\t{PAGESPEED}"], {page: html_page(PAGESPEED, ORIGINAL)},
+                 {PAGESPEED: media.edited, ORIGINAL: media.edited})  # fmt: skip
+    search.fetch("bing-2", [agency])
+    _fetch_lines(search, "google-lens", [page], {page: html_page(PAGESPEED, ORIGINAL)},
+                 {PAGESPEED: media.edited, ORIGINAL: media.edited})  # fmt: skip
+    _, match_path = match.run_match(search.run, fetches=None, file=None, out=None)
+    archive = HttpClient(tmp_path / "wayback-cache-step5",
+                         transport=httpx.MockTransport(_archive(search.captures)),
+                         resolver=lambda host: [PUBLIC_IP], sleep=lambda s: None)  # fmt: skip
+    with archive:
+        firstseen.run_firstseen(search.run, match=search.run.relative(match_path), out=None,
+                                client=archive, throttle=Throttle(enabled=False))  # fmt: skip
+    [only] = list((search.run.path / "timeline").glob("*.json"))
+    result = read_envelope(only, FirstseenResult).result
+    rows = [(c.id, c.cls, c.image_url, c.page_image_index, c.archive_status, c.archived_at)
+            for c in result.candidates]  # fmt: skip
+    engine_row = next(c for c in result.candidates if c.image_url == PAGESPEED
+                      and c.page_image_index is None)  # fmt: skip
+    assert engine_row.cls == "edited", rows
+    assert any(c.image_url == ORIGINAL and c.page_image_index is not None
+               and c.archived_at is not None for c in result.candidates), rows  # fmt: skip
+    write_test_output(search.run, "out/c.json", {"tags": ["C2PA_CAPTURE"]})
+    add(search.run, family="c2pa", target="H:authentic", origin="subject")
+    _supported_context(search)
+    found = search.verdict()
+    assert found["verdict"] != "AUTHENTIC", (rows, found["notes"])
+
+
+def html_page(img: str, og: str) -> httpx.Response:
+    return html(f'<p>A photo of the flood.</p><img src="{img}">',
+                f'<meta property="og:image" content="{og}">')  # fmt: skip
