@@ -150,6 +150,12 @@ Evidence-auditor (AC5): every adversarial suite that existed before passes. The 
 tests pass. Q1-Q3 were strict xfails for the maintainer (Follow-ups 1-3); decided on 2026-11-26
 (Decision 10), they are now tests.
 
+Follow-up PR (ADR-0030 section 11, decided by the maintainer on 2026-11-26): overlay rows withhold
+`ORIGIN_TRACED` (`gates/firstseen.py`), denial phrases in the ratings table (version 3), and the
+same-page condition for R-2's body pictures (`gates/match.py`, `scripts/dev/factcheck_tables.py`).
+The EVIDENCE-RULES wording is drafted as ADR-0030 "Wording R-10". The PR waits for the
+maintainer's approval of it and of the phrase list (Follow-up 10); then this task is done.
+
 ## Follow-ups
 
 1. **Decided (a), ADR-0030 section 11 (1).** **An overlay row no longer withholds `ORIGIN_TRACED`** (B-138 a and b;
