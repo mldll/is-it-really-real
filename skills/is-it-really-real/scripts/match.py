@@ -802,7 +802,10 @@ def _best_outcome(
     For a video (`sampler`), a body that every keyframe gives `different` is compared with the
     frames sampled around the keyframe nearest to it (ADR-0030 section 4); the best of them that
     reaches a class above `different` is kept (the earliest time on a tie), else the keyframes'
-    outcome."""
+    outcome. A flagged `different` outcome (the keyframes' or a sampled frame's: another build
+    can class it as a copy) never gives way to an unflagged `edited` one: a chosen `edited`
+    frame then keeps the flag, so it gives no `LOCAL_EDIT` another build would not give
+    ("Rows near a limit", B-106)."""
     try:
         image = open_image(path).convert("RGB")
     except (BadInputError, RefusedError):  # not an image, or over the pixel limit
@@ -816,7 +819,11 @@ def _best_outcome(
     copies = [o for o in sampled if o.cls != "different"]
     if not copies:
         return found
-    return min(copies, key=_sampled_rank)
+    chosen = min(copies, key=_sampled_rank)
+    flagged = found.near_threshold or any(o.near_threshold for o in sampled if o.cls == "different")
+    if chosen.cls == "edited" and flagged and not chosen.near_threshold:
+        chosen = replace(chosen, near_threshold=True)
+    return chosen
 
 
 def _deciding_psnr(outcome: Outcome) -> float:

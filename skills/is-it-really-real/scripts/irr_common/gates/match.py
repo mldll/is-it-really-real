@@ -139,9 +139,10 @@ def _intersect(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bo
 
 def _same_picture(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     """B-098: two near-duplicate rows show one picture only for the same keyframe (or the same
-    frame sampled near one, ADR-0030 section 4), and two crops only when their overlap boxes on
-    the subject intersect (a missing box links nothing)."""
-    for key in ("keyframe", "sampled_from", "frame_time_s"):
+    frame sampled near one, ADR-0030 section 4: the same `frame_time_s`, whichever keyframe each
+    row was sampled near), and two crops only when their overlap boxes on the subject intersect
+    (a missing box links nothing)."""
+    for key in ("keyframe", "frame_time_s"):
         if a.get(key) != b.get(key):
             return False
     if a.get("class") == "crop" and b.get("class") == "crop":

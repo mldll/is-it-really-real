@@ -69,7 +69,8 @@ Keyframe extraction changes (B-105 era); fact-check rules (M6-18).
   `keyframes.py`'s own extraction is not changed (out of scope).
 - **Board consequences of "counts as a keyframe match does" (section 4):** a row with
   `sampled_from` makes the record a video's for `ORIGIN_TRACED` (B-127), and two rows link
-  (B-098) only for the same keyframe, `sampled_from` and `frame_time_s`; `firstseen.py` copies
+  (B-098) only for the same keyframe and `frame_time_s` (the same frame, whichever keyframe each
+  row was sampled near: evidence-auditor finding); `firstseen.py` copies
   both fields to its rows and earliest copy, and the predicate checks them. The two
   EVIDENCE-RULES sentences that named `keyframe` alone (the `ORIGIN_TRACED` video clause, the
   B-098 link sentence) name the sampled frame too.
@@ -87,6 +88,39 @@ Keyframe extraction changes (B-105 era); fact-check rules (M6-18).
   matching fixture keeps its class and flag (the synthetic edit, 2 % of the overlap, stays
   `edited` unflagged).
 
+- **A flagged outcome never gives way to an unflagged edit** (evidence-auditor finding): when the
+  chosen sampled frame is `edited` while the keyframes' outcome or a sampled frame's is a
+  flagged `different` (another build can class it as a copy), the row keeps `near_threshold`,
+  so it gives no `LOCAL_EDIT` another build would not give ("Rows near a limit", B-106).
+- **The nearest keyframe** (reviewer finding): a flat keyframe (a black first frame) has no
+  pHash; it ranks after every keyframe with one, so it never wins over the keyframe the copy
+  shows. Frames are decoded from `0:V:0` (the first video stream that is not cover art).
+- **Hardening:** `TimelineCandidate` and `Earliest` tie `sampled_from` and `frame_time_s` as
+  `MatchCandidate` does (both or neither, `keyframe` null with them, non-negative).
+
 ## Outcome
 
 ## Follow-ups
+
+- [ARCH] (evidence-auditor, strict xfail `test_held_a_small_residual_row_withholds_the_same_tags_on_either_build`):
+  a flagged small-residual `edited` row archived first does not withhold `LOCAL_EDIT` of a later
+  `edited` row ("Rows near a limit" lets only a flagged `different` row withhold as a copy), so
+  that row gives `LOCAL_EDIT` on the build where the copy is `edited` and not where it is `crop`.
+  Should a small-residual row count as a copy wherever copies withhold?
+- [ARCH] (evidence-auditor, strict xfail `test_held_an_edited_keyframe_row_is_checked_against_the_frames_between_keyframes`):
+  "matches no keyframe" is read as "the best keyframe outcome is `different`"; a frame between
+  keyframes that differs from the nearest keyframe by motion in one region stays `edited` and can
+  give `LOCAL_EDIT`. Should `edited` and hash-only keyframe rows also be compared with sampled
+  frames, the better class kept? (Related, reviewer: a sampled frame lies up to 0.125 s from the
+  copy's real frame, so motion in that gap can read as an unflagged `edited` row.)
+- [ARCH] (evidence-auditor): `match/frames/` is not in the subject-file origin table of
+  EVIDENCE-RULES section 5 step 4; a detector item citing a sampled frame gets an agent-named
+  origin (the stated cost "a copy placed elsewhere", bounded by the detector cap ln 5). Adding
+  `match/frames/` with group `schema:irr.intake/1` would be the consistent amendment.
+- Pre-existing (evidence-auditor): `match.best` over keyframes lets an unflagged `edited` keyframe
+  beat a flagged `different` one, the pattern fixed here for sampled frames.
+- (reviewer) `match.py` `tools` records no ffmpeg version, and no 5.1 minimum is checked for frame
+  decoding; a sampled frame's bytes depend on the ffmpeg build (as keyframes' do, recorded by
+  intake).
+- AC6 (the Windows suite agrees on the matching fixtures' classes, the refinement included) is
+  checked in M6-12's release checks (Windows suite).

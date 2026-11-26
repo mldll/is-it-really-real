@@ -637,3 +637,23 @@ def test_two_runs_on_a_video_give_the_same_rows(
     first = result_of(run_match(run, capsys, rel)).model_dump(mode="json")
     second = result_of(run_match(run, capsys, rel)).model_dump(mode="json")
     assert first == second
+
+
+def test_firstseen_rows_tie_the_sampled_fields_together() -> None:
+    """As `MatchCandidate` does (audit hardening): a hand-written timeline row or earliest copy
+    with half the fields, or with a keyframe as well, is refused."""
+    from irr_common.firstseen_model import Earliest
+
+    row = cand("M1", "recompressed", "2011-01-01T00:00:00Z")
+    TimelineCandidate.model_validate({**row, "sampled_from": 0, "frame_time_s": 1.25})
+    top: dict[str, Any] = {
+        "candidate": "M1", "archived_at": "2011-01-01T00:00:00Z", "page_url": None,
+        "image_url": "https://a.example/a.jpg", "attributions": [], "ai_statements": [],
+    }  # fmt: skip
+    for bad in ({"frame_time_s": 1.25}, {"sampled_from": 0},
+                {"sampled_from": 0, "frame_time_s": 1.25, "keyframe": 0},
+                {"sampled_from": -1, "frame_time_s": 1.25}):  # fmt: skip
+        with pytest.raises(ValueError, match=r"sampled|keyframe|greater"):
+            TimelineCandidate.model_validate({**row, **bad})
+        with pytest.raises(ValueError, match=r"sampled|keyframe|greater"):
+            Earliest.model_validate({**top, **bad})

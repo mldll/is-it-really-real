@@ -135,8 +135,8 @@ class TimelineCandidate(BaseModel):
     named_by: Literal["claim_review"] | None = None
     archive_url_used: str | None = None
     overlay: bool | None = None
-    sampled_from: int | None = None
-    frame_time_s: float | None = None
+    sampled_from: Annotated[int, Field(strict=True, ge=0)] | None = None
+    frame_time_s: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
 
     @model_validator(mode="after")
     def _dated_only_when_found(self) -> "TimelineCandidate":
@@ -145,6 +145,7 @@ class TimelineCandidate(BaseModel):
             raise ValueError("archived_at is set exactly when archive_status is found")
         if self.archive_url_used is not None and self.archive_status != "found":
             raise ValueError("archive_url_used is set only when archive_status is found")
+        _check_sampled(self.keyframe, self.sampled_from, self.frame_time_s)
         return self
 
 
@@ -169,8 +170,22 @@ class Earliest(BaseModel):
     page_image_index: int | None = None
     near_threshold: bool | None = None
     archive_url_used: str | None = None
-    sampled_from: int | None = None
-    frame_time_s: float | None = None
+    sampled_from: Annotated[int, Field(strict=True, ge=0)] | None = None
+    frame_time_s: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+
+    @model_validator(mode="after")
+    def _sampled_fields(self) -> "Earliest":
+        _check_sampled(self.keyframe, self.sampled_from, self.frame_time_s)
+        return self
+
+
+def _check_sampled(keyframe: int | None, sampled_from: int | None, time_s: float | None) -> None:
+    """ADR-0030 section 4, as `MatchCandidate` ties them: `sampled_from` and `frame_time_s` are
+    set together, and a sampled row has `keyframe` null."""
+    if (sampled_from is None) != (time_s is None):
+        raise ValueError("sampled_from and frame_time_s are set together")
+    if sampled_from is not None and keyframe is not None:
+        raise ValueError("a sampled frame row has keyframe null")
 
 
 class FirstseenResult(BaseModel):
