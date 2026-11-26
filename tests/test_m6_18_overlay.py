@@ -258,3 +258,28 @@ def test_the_model_ties_the_box_to_the_flag() -> None:
     for bad in ({"overlay": True}, {"overlay_box": [0, 0, 5, 5]}):
         with pytest.raises(ValueError, match="overlay_box"):
             MatchCandidate.model_validate({**base, **bad})
+
+
+def test_a_logo_at_the_corner_of_a_cropped_card_is_an_overlay(
+    media: MediaFixtures, tmp_path: Path
+) -> None:
+    """A social card is often a crop: the border is the crop's edge, where the overlap ends
+    (a similarity alignment)."""
+    x0, y0, x1, y1 = media.crop_box
+    pixels = camera_pixels(media)[y0:y1, x0:x1]
+    path = tmp_path / "cropped-card.png"
+    Image.fromarray(logo(pixels, (0, 0, 100, 80))).save(path)
+    pair = align.align_pair(grey(media.camera), grey(path))
+    assert pair is not None
+    geo, cmp = pair
+    assert geo.relation == "similarity"
+    assert align.pixel_class(geo, cmp) == "edited"
+    assert align.touches_border(cmp)
+    assert cmp.area <= align.OVERLAY_MAX_AREA
+    assert align.is_overlay(geo, cmp)
+    centre = tmp_path / "cropped-centre.png"
+    Image.fromarray(logo(pixels, (260, 190, 100, 80))).save(centre)
+    pair = align.align_pair(grey(media.camera), grey(centre))
+    assert pair is not None
+    assert align.pixel_class(*pair) == "edited"
+    assert not align.is_overlay(*pair)
