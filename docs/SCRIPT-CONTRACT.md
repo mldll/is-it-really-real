@@ -135,7 +135,11 @@ Playwright.
   output. A re-run onto an output of its own schema is allowed unless the script refuses it
   (`fetch.py`, ADR-0023 amendment 1) or it drops a subject file (`input/...`) that the
   replaced output listed among its inputs (`RunDir.check_rerun`, M6-06: a narrower run is
-  written to another `--out`). `report/verdict.json` (`board.py verdict`),
+  written to another `--out`), and for a timeline (`irr.firstseen/1`) any input (match record,
+  fetch output) the replaced timeline listed; nor does any write replace a timeline, intake or
+  watermark record that cannot be read as recorded (M6-17: only a re-run on the same match record
+  replaces a timeline, and replacing a damaged record the board reads for the conflict check
+  never removes its predicate error). `report/verdict.json` (`board.py verdict`),
   `report/evidence.json` (`evidence.py`, M6-03) and `report/report.json` (`report.py`, M6-02)
   are recorded and covered like any output, and no output of another schema is written under
   `report/` (B-225: only the board's own schemas, `outputs.BOARD_SCHEMA_PREFIXES`); under

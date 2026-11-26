@@ -8,7 +8,7 @@ and every file over 100 lines starts with a table of contents of its `##` headin
 | File | Content |
 |---|---|
 | `media-method.md` | Every step of the `SKILL.md` checklist in full: commands and options, decisions between steps, exit codes, re-running and splitting `match.py`, writing the report |
-| `search-strategy.md` | The reverse search order and the consent question, the APIs and keys, Bing and Google Lens in the browser, the Google check, the agent's own browser, saved result pages, what browser mode alone can show, fact-check search |
+| `search-strategy.md` | The reverse search procedure (stages, the stop test "copies that can decide"), the consent question and its three answers, run hygiene (one run per subject, only the named tools), the APIs and keys, Bing and Google Lens in the browser, the Google check, the agent's own browser (Google Lens first), saved result pages, what browser mode alone can show, fact-check search including the text search for reviews |
 | `reading-results.md` | What each script's result fields mean for the next step |
 | `evidence-for-agents.md` | Claims, targets, kinds, caps and strengths, citations, families, origins, quotes, gate items, merges, recipes, refusals, violations and warnings |
 | `observation-checklist.md` | What to look at in the picture, cutting crops, the sun vocabulary, what an observation can show |

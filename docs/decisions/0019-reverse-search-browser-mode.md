@@ -16,6 +16,10 @@
   no copy has been found (a candidate classed above `different`), not only after a provider
   gave no usable answer; Google Lens runs only when it is needed, also with the person at the
   screen (section 9)
+- Amended by: ADR-0030 section 9 (2026-11-25, M6-11 G2 option 2, decided by the maintainer;
+  implemented by M6-17): the search stops only on a copy that can decide; Google Lens runs in the
+  person's own browser when allowed, the window stays the fallback (section 9, "Amended
+  2026-11-25" below)
 - Date: 2026-11-03
 - Supersedes: ADR-0014 decision 2 (no browser automation)
 - Amends: ADR-0014 decision 1 (manual mode stays available but is no longer the default)
@@ -313,6 +317,39 @@ the schema stays major 1.
   entry point, so a name imported elsewhere cannot escape it), and a test checks that guard. CI runs no browser.
 
 ### 9. Order of providers (procedure in `SKILL.md`, M6-01)
+
+Amended 2026-11-25 by ADR-0030 section 9 (M6-11, G2 option 2; implemented by M6-17). The
+M6-05 runs stopped at the first copy even when it could not decide (R2: a broadcaster's
+`edited` social card; R6: an identical copy on a later review page; R7: an undated copy), and
+Google Lens never ran; with Lens run, R2 reached `OUT_OF_CONTEXT`. In the `browsersearch.py`
+window Google showed its check in 13 of 13 Lens searches (a new temporary profile per search,
+section 3); in the person's own signed-in Chrome it showed none (R8, and a re-check on
+2026-11-25). This amendment replaces the steps below where they differ:
+
+- **The one question** stays one question, asked once after intake: (1) the upload, (2) the
+  person at the screen for a possible Google check, (3) the agent's own browser in the person's
+  browser and account. The answers decide the providers; nothing is asked later. Answer (1)
+  gates every reverse search, Lens in the person's own browser included; answer (3) alone allows
+  no upload (`CLAUDE.md` rule 7).
+- **Order and stop test:** the APIs whose keys are set; Bing (`browsersearch.py`); `match.py`;
+  `firstseen.py`. The search stops when the timeline holds a copy that can decide: a
+  near-duplicate class, not near a limit, archived or dated more than 24 hours before the
+  claimed time (`firstseen.py`'s summary line "copies that can decide", M6-17). Otherwise Google
+  Lens: in the person's own browser when (3) is yes and the agent has a browser tool (results
+  imported with `revsearch.py import --engine google-lens`); in the `browsersearch.py` window
+  only when (3) is no and (2) is yes; skipped, with the reason in the report, when both are no.
+  Then `match.py` and `firstseen.py`; if still nothing can decide and (3) is yes, the own
+  browser's further views (Lens and Bing exact matches, a video's later keyframes as search
+  inputs), then `match.py` and `firstseen.py` a last time.
+- **`firstseen.py` runs after each stage that added candidates** (at most three times per run),
+  not once; the last record is cited. Each timeline keeps its own path, so an earlier stage's
+  conflict-side tags still count in the conflict check (they only lower a verdict); a timeline
+  replaces a recorded one only as a re-run on the same match record, never one that cannot be
+  read as recorded (`RunDir.check_rerun`, exit 4). Whether the last, complete timeline may
+  supersede the earlier ones is left to the maintainer (M6-17 follow-up).
+- **The agent's own browser tool** is no longer only the last resort: Google Lens runs there
+  first when allowed (I-010, accepted for Lens); the window stays the fallback for agents
+  without a browser tool and for a person who declines (3). Bing keeps `browsersearch.py`.
 
 Amended 2026-11-05, after M3-17. The recordings showed that Google's page asks an automated
 browser to solve a verification challenge after most uploads, so a search with Google Lens in

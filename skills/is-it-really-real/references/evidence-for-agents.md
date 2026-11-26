@@ -54,7 +54,7 @@ made from the claimed context (`board.py claim add`). It is a statement to test,
 - **`source`** is a statement about who made or first published the picture ("photographed by
   the agency's staff"). `other` is for statements of none of these kinds; it is rare.
 - Claims cannot be edited or removed. A wrong claim is left untested (it stays `UNVERIFIED`);
-  for a clean report start a new run.
+  say so in the report, and never start a new run for it (`SKILL.md`, rule 8).
 
 ## Targets and directions
 

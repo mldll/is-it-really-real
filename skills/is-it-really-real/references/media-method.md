@@ -94,14 +94,17 @@ Then ask the one question (`SKILL.md`, "Before you start").
 
 ## Step 3: reverse search
 
-The order, the "found a copy" test and the agent's own browser are in `search-strategy.md`.
-Each provider is followed by `fetch.py` on its record and `match.py` over every fetch output:
+The stages, the stop test ("copies that can decide") and the agent's own browser are in
+`search-strategy.md`, "The procedure". Each stage is followed by `fetch.py` on its records and
+`match.py` over every fetch output, and the Bing and Google Lens stages by `firstseen.py` on
+that match record:
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine tineye --allow-upload
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/revsearch-tineye-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/browsersearch-bing-<sha8>.json --top 25
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
+uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
 ```
 
 - `fetch.py --candidates` fetches the top 20 candidates (`--top`, at most 50) and, for a
@@ -109,8 +112,13 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
   Each call writes a new `pages/fetch-<sha8>.json` (a repeated call `-2`, `-3`); it never
   replaces one.
 - `match.py` without `--fetch` compares every recorded fetch output of the run, so its record
-  covers the run. Read its `copies:` line: a number means a copy was found and the search
-  stops; "no copy found" means the next provider runs.
+  covers the run. Its `copies:` line counts copies by class; it is not the stop test.
+- `firstseen.py` on that record prints `copies that can decide:`. A number (a near-duplicate
+  copy, not near a limit, archived or dated more than 24 hours before the claimed time): the
+  search stops. "none": the next stage runs (Google Lens in the person's own browser or in the
+  window, then the own browser's further views).
+- A stage that failed (exit 3) is retried once in the same run when a retry can help (not for
+  a missing key or browser); never start a new run for it.
 - A video is searched by its first keyframe; when the claimed scene is in a later one, crop it
   (`crop.py --from intake/keyframes/<sha8>/kf-0003.png ...`) and say so in the report: the
   search providers take the subject's upload copy, so a later keyframe is searched through the
@@ -126,8 +134,12 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/f
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 ```
 
-`links` writes search links (no key, no network) for a person or the agent's browser tool;
-`api` asks Google's Fact Check Tools index with `IRR_FACTCHECK_API_KEY`. `--image-url` takes
+Step 4 runs in every run, also when a review came through reverse search. `links` writes
+search links (no key, no network) for a person or the agent's browser tool; `api` asks Google's
+Fact Check Tools index with `IRR_FACTCHECK_API_KEY`. The agent's own web search tool also
+searches for reviews of the claim by text (3-5 word queries in the claim's language and in
+English; `search-strategy.md`, "Fact-check search"), and the review pages it finds are imported
+with `revsearch.py import --engine manual`. `--image-url` takes
 only the image URL of a copy a search engine found (a `NEAR_DUP`-class row of a match record);
 any other URL is refused (exit 4), since it could be a private link to the subject. Review
 pages found by hand go in a results file through `revsearch.py import --engine manual` and the
@@ -141,8 +153,13 @@ search".
 uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
 ```
 
-Once, after the last `match.py` of steps 3 and 4, on the record that call printed. It asks the
-Wayback Machine when each copy's exact bytes were first archived and picks the earliest copy
+The run's last `firstseen.py`, after the last `match.py` of steps 3 and 4, on the record that
+call printed. With the runs of step 3 (after Bing, after Google Lens) it runs at most three
+times in steps 3-5 (a fetch after step 5 adds one, below); only the last is cited, and a
+timeline that already covers every fetch output needs no repeat. Each timeline keeps its own
+path, so an earlier stage's timeline stays a latest record: its conflict-side tags still count
+in the conflict check and can withhold a verdict the last timeline alone would allow (they only
+lower a verdict; say so in the report's limits). It asks the Wayback Machine when each copy's exact bytes were first archived and picks the earliest copy
 that shows the whole subject. Exit 2: the match record is not recorded, a fetch output changed
 since, or the record holds over 100 copies to date (`MAX_TIMELINE_CANDIDATES`: run `match.py`
 on fewer fetch outputs, below).
@@ -156,7 +173,10 @@ the timeline (a fact-check page, a page found while looking) makes it partial: `
 (without `--fetch`) and `firstseen.py` again and cite the new timeline. `EARLIER_COPY` and
 `NEAR_DUP` count from any timeline. `match.py` writes `match/match-<subject sha8>.json` each
 time; when an item already cites that record, write the re-run elsewhere
-(`--out match/match-2.json`) so the cited file does not change.
+(`--out match/match-2.json`) so the cited file does not change. Each timeline is named after its
+match record (`timeline/firstseen-<match sha8>.json`), so the timelines of step 3's stages do not
+replace each other; an earlier one that no item cites decides nothing, and its conflict-side
+tags still count (`evidence-for-agents.md`).
 
 `match.py` without `--fetch` exits 2 as soon as one recorded fetch output changed (a file edited
 or deleted under `pages/`): the run's record is then broken for good, and the remedy is a new
@@ -227,7 +247,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py verdict --run <run>
 ```
 
 `check` exits 1 on a violation (`evidence-for-agents.md`, "Refusals and violations"); items
-cannot be removed, so a violation that a new call cannot repair means a new run. `rank` shows
+cannot be removed, so withdraw an item that a new call cannot repair
+(`board.py evidence withdraw --run <run> --id <E> --why <text>`) instead of starting a new run. `rank` shows
 each target's score (not a verdict). `verdict` writes `report/verdict.json` and prints the
 verdict, the statuses and every `missing:` and `open:` note: those notes say what would settle
 the case. The summary cuts each note at 400 characters; the full text is in
