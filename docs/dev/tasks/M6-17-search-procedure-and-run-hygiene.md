@@ -1,6 +1,6 @@
 # M6-17: Search procedure and run hygiene
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M6-11; M6-15 (the `evidence withdraw` command and the one-question clause)
 - Read first: M6-11 (G2 option 2, G11/G14, G26 rule, G29, G31; I-010 note in IDEAS.md); `SKILL.md`,
@@ -119,14 +119,23 @@ Rule changes (M6-18 to M6-20); headless or profile changes of the window (ADR-00
 
 ## Outcome
 
+The skill text states the decided search: the one question with three answers and their mapping
+(`SKILL.md`, `references/search-strategy.md` "The consent question"), the stages as a table with
+the stop test (`search-strategy.md` "The procedure"), Lens in the person's own browser first, the
+text search for reviews in every run, run hygiene (hard rules 8, 9). The stop test is code:
+`firstseen.deciding_copies`, the summary line `copies that can decide`. Deviation: each stage's
+timeline keeps its own path (Decision 2) and `RunDir.check_rerun` fails closed for timeline,
+intake and watermark records (Decision 3), after the evidence-auditor's attacks; ADR-0019
+carries the amendment.
+
 ## Follow-ups
 
-- [ARCH] May the last timeline of a run, which covers every fetch output, supersede an earlier
+- B-242 [ARCH] May the last timeline of a run, which covers every fetch output, supersede an earlier
   stage's timeline in the conflict check (EVIDENCE-RULES 8.1 step 1)? Today every stage's timeline
   counts, so an earlier stage's `ORIGIN_AI` can withhold `AUTHENTIC` through `ORIGIN_TRACED`
   (strict xfail `test_the_last_complete_timeline_would_decide_alone`). Any rule must survive the
   three attacks in `tests/adversarial/test_board_m6_17_attacks.py`. Data: M6-12.
-- Pre-existing (M6-14): `firstseen.Archive.image` skips a mod_pagespeed row's original-name lookup
+- B-243, pre-existing (M6-14): `firstseen.Archive.image` skips a mod_pagespeed row's original-name lookup
   when another candidate names that URL, even when that row's bytes differ (`digest_mismatch`); a
   single timeline over every copy then loses the AI-labelled copy's date and gives `AUTHENTIC`
   (strict xfail `test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date`). Fix: skip

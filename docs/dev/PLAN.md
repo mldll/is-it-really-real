@@ -112,7 +112,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 - [x] M6-14 Timeline: rewritten picture names (mod_pagespeed) and citing the earliest copy
 - [x] M6-15 Board and report input checks; evidence withdraw (ADR-0030 section 8); answer and verdict wording
 - [x] M6-16 Page text and the evidence image
-- [ ] M6-17 Search procedure and run hygiene (Lens in the person's browser, no stop on undecidable copies)
+- [x] M6-17 Search procedure and run hygiene (Lens in the person's browser, no stop on undecidable copies)
 - [ ] M6-18 Fact-check and overlay rules (ADR-0030 sections 1-3)
 - [ ] M6-19 Video frames and alignment stability (ADR-0030 sections 4-5)
 - [ ] M6-20 C2PA signature time, strength floor and clamps (ADR-0030 sections 6-7)
@@ -302,5 +302,7 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-239 (M6-05) [ARCH] An open redirect with a base64 target merges two sites (was B-216). M6-05 data: none met; strict xfail `test_an_open_redirect_with_a_base64_target_merges_two_sites` - by: M7-01 (M6-11: keep the strict xfail; benchmark data)
 - [ ] B-240 (M6-11, G15) An original with a colour or tone shift (an agency still re-graded with a logo) matches as `different`/`near_duplicate`, so a located edit against it gives no `LOCAL_EDIT` (M6-05 R6; matching after a tone fit stays off, M4-14); revisit with M7-01's benchmark if edit cases without a fact-check matter - by: M7-01
 - [ ] B-241 (M6-11 verify) `tests/test_browsersearch.py::test_results_that_never_settle_are_read_at_the_deadline` asserts more than 5 page reads inside a 0.2 s wall-clock deadline; it failed once in a full Windows run under load (1 of 7452) and passed 3 of 3 alone and 67 of 67 in its file; count reads with a fake clock instead of wall time - by: any
+- [ ] B-242 (M6-17) [ARCH] May a run's last timeline, which covers every fetch output, supersede an earlier search stage's timeline in the conflict check (EVIDENCE-RULES 8.1 step 1)? Every stage's timeline counts today, so an earlier stage's `ORIGIN_AI` can withhold `AUTHENTIC` through `ORIGIN_TRACED`; strict xfail `test_the_last_complete_timeline_would_decide_alone`; any rule must survive `tests/adversarial/test_board_m6_17_attacks.py` - by: M6-12 (data for the decision)
+- [ ] B-243 (M6-17 audit) `firstseen.Archive.image` skips a mod_pagespeed row's original-name lookup when another candidate names that URL, even when that row's bytes differ (`digest_mismatch`): one timeline over every copy loses an AI-labelled copy's date and gives `AUTHENTIC`; skip only when the other row's lookup found a capture of this digest; strict xfail `test_one_timeline_over_every_copy_loses_the_ai_labelled_copys_date` - by: M6-99
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.
