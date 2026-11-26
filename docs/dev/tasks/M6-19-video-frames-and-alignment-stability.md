@@ -1,8 +1,8 @@
 # M6-19: Video frames and alignment stability (ADR-0030 sections 4-5)
 
 - Status: ready
-- Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
-  approved wording, `docs/dev/WORKFLOW.md`)
+- Tags: none (rules decided and wording approved in M6-11; a maintainer-role session may merge when every
+  EVIDENCE-RULES edit maps to ADR-0030 sections 4-5, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-11, M6-18 (the overlay test comes before this task's near-limit flag)
 - Read first: ADR-0030; M6-11 R-4, R-5; EVIDENCE-RULES `EARLIER_COPY`, "Rows near a limit"; `scripts/match.py`,
   `scripts/irr_common/align.py`, `perceptual.py`, `media.py`, `keyframes.py`; ADR-0023 sections 3.9 and 4.3
@@ -38,7 +38,8 @@ Windows and Linux.
    limit: `edited` with `near_threshold: true`, no `LOCAL_EDIT`, no `EARLIER_COPY`.
 5. A border logo of 1.5 % or less (the R2 shape) is an overlay row (`near_duplicate`), not flagged.
 6. The Linux suite (container) and the Windows suite agree on the classes of the matching fixtures.
-7. EVIDENCE-RULES equals the approved wording; the `evidence-auditor` subagent run.
+7. EVIDENCE-RULES carries the approved wording of R-4 and R-5, and every other edit maps to ADR-0030 sections 4-5
+   (the PR's "EVIDENCE-RULES edits" table); the `evidence-auditor` subagent run.
 
 ## Out of scope
 

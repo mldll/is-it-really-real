@@ -112,11 +112,25 @@ Goal: `main` reads as one commit per task or fix, so the maintainer can review t
   PR). Changes requested by the maintainer go in a new PR.
 - `[MAINTAINER]`: the runbook PR is merged; the task stays `awaiting-maintainer` until the maintainer's results
   are recorded.
-- Exception: a PR that changes `docs/EVIDENCE-RULES.md` stays open until the maintainer approves it. Only
-  exception to that: a PR implementing an ADR whose EVIDENCE-RULES wording the maintainer approved word for word
-  in an `[ARCH]` task (ADR-0030: M6-15, M6-18, M6-19, M6-20) may be merged by a maintainer-role session
-  (`claim.sh role` prints `maintainer`) when the merged wording equals the approved text; contributor sessions
-  leave it open.
+- **A PR that changes `docs/EVIDENCE-RULES.md`: the maintainer approves decisions, not words** (decided by
+  the maintainer on 2026-11-26, after M6-18).
+  - A change to a rule, cap, gate, threshold or verdict derivation is the maintainer's decision. Claude
+    presents a use case, the options and the behaviour before and after each, with a recommendation; the
+    maintainer chooses explicitly. Claude records the choice when it is made, "decided by the maintainer on
+    <date>", in the ADR, or in the task spec until the ADR's next amendment. Claude then writes the wording.
+  - A maintainer-role session (`claim.sh role` prints `maintainer`) merges such a PR under the policy above
+    when, in addition:
+    - the `evidence-auditor` reports nothing blocking;
+    - the PR body's "EVIDENCE-RULES edits" table maps every edit to a decided item (an ADR section or a
+      task-spec decision). An edit that restates a decided rule elsewhere in the document (a tag list, an
+      invariant, a cross-reference), rewords it without changing what it allows, or records a stated cost
+      that review found counts as covered;
+    - no edit goes beyond the decisions.
+  - Beyond the decisions means: a new or changed rule, cap, gate or threshold that no decision covers;
+    anything that makes a verdict easier to reach than the decision says; or a rule question that review
+    raised. For such an edit Claude asks the maintainer first, in the same form, and records the answer.
+    Until then the PR stays open.
+  - Contributor sessions leave every PR that changes EVIDENCE-RULES open for the maintainer.
 - If a session cannot merge, it leaves the PR open and says so.
 
 ## Working in parallel

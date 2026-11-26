@@ -2,7 +2,8 @@
 
 - Status: ready
 - Tags: none (rule decided by the maintainer on 2026-11-25, option (a); wording R-9 approved word for word on
-  2026-11-25: a maintainer-role session may merge when EVIDENCE-RULES equals it, `docs/dev/WORKFLOW.md`)
+  2026-11-25: a maintainer-role session may merge when every EVIDENCE-RULES edit maps to ADR-0030 section 10,
+  `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-14
 - Read first: ADR-0030 section 10 and wording R-9; ADR-0025 amendment A5; ADR-0028 Q6; EVIDENCE-RULES section 7
   (`ORIGIN_AI`, `ORIGIN_TRACED`, `NEAR_LIMIT_HOLD` rows), 8.1 steps 1-2, section 9 (I14b-I14d);

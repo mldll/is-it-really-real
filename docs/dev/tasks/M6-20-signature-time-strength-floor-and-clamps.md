@@ -1,8 +1,8 @@
 # M6-20: C2PA signature time, strength floor and clamps (ADR-0030 sections 6-7)
 
 - Status: ready
-- Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
-  approved wording, `docs/dev/WORKFLOW.md`)
+- Tags: none (rules decided and wording approved in M6-11; a maintainer-role session may merge when every
+  EVIDENCE-RULES edit maps to ADR-0030 sections 6-7, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-11
 - Read first: ADR-0030; M6-11 R-6, R-7, B-228; EVIDENCE-RULES 8.0, section 4 (clamps), "Claim-value match";
   `scripts/irr_common/gates/intake.py`, `intake_model.py` (`signed_capture_spans`), `c2pa_read.py`
@@ -40,7 +40,8 @@ R3, R6, R8 are clamped, so G12's sentence (M6-15) states honest ratios.
 4. (R3, R8) A `match` or `firstseen` item against a time claim that carries neither `EARLIER_COPY` nor
    `FACTCHECK_MATCH` is clamped to 2 and reported; one carrying either tag is not. A `c2pa` item on a time or place
    claim without `C2PA_CAPTURE` for it is clamped to 2; one with the tag is not.
-5. The adversarial suites pass; the `evidence-auditor` subagent run; EVIDENCE-RULES equals the approved wording.
+5. The adversarial suites pass; the `evidence-auditor` subagent run; EVIDENCE-RULES carries the approved wording
+   of R-6 and R-7, and every other edit maps to ADR-0030 sections 6-7 (the PR's "EVIDENCE-RULES edits" table).
 
 ## Out of scope
 
