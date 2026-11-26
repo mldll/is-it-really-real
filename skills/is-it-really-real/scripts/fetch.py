@@ -333,10 +333,10 @@ def page_attributions(facts: PageFacts, rules: list[TextRule]) -> list[Statement
     The rules read the page's text without its chrome (`PageFacts.content_text`: navigation,
     and footers and sidebars outside an article, M6-16; on a page whose visible text was cut,
     the cut text, so credits are never read past what the AI rules read), so an archive list or
-    a footer's copyright line is no credit; a credit inside chrome so marked is not found either. Each rule
-    keeps its statement, so two rules can give the same excerpt (`firstseen.py` lists an
-    excerpt once per candidate). An empty list means no rule matched, not that the page names
-    no author.
+    a footer's copyright line is no credit; a credit inside chrome so marked is not found
+    either. Each rule keeps its statement, so two rules can give the same excerpt
+    (`firstseen.py` lists an excerpt once per candidate). An empty list means no rule
+    matched, not that the page names no author.
     """
     found: list[Statement] = []
     for key, value in facts.metas:
