@@ -171,7 +171,8 @@ def _edited_or_overlay(c: TimelineCandidate) -> bool:
     """An `edited` candidate, or a border overlay row (`overlay: true`, classed
     `near_duplicate`): ADR-0030 section 11 (1) keeps the overlay row withholding
     `ORIGIN_TRACED` as it did while classed `edited`. It does not make the row an edit
-    anywhere else (it still never gives `LOCAL_EDIT`)."""
+    anywhere else (it still never gives `LOCAL_EDIT`). It reads the flag whatever the class, so a
+    hand-written whole-subject row with the flag withholds too (the safe side)."""
     return c.cls == "edited" or c.overlay is True
 
 

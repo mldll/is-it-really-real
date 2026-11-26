@@ -231,11 +231,12 @@ def why_no_factcheck(candidate: MatchCandidate, document: Json) -> str | None:
         if review.image_urls:
             if picture & {tie_url(u) for u in review.image_urls}:
                 return None
-        elif shown or picture & lead:
+        elif picture & lead or (shown and tie_url(review.url) == tie_url(candidate.page_final_url)):
             return None
     return (
         "the picture is not the review's own (review image, lead picture, or a picture the page "
-        "shows while it carries one review or one rating class)"
+        "shows while it carries one review or one rating class and the review's own url is the "
+        "page's, ADR-0030 section 11)"
     )
 
 

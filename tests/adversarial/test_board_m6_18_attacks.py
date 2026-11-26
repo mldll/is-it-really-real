@@ -117,12 +117,16 @@ def test_a_lexical_denial_gives_no_factcheck_tag(run: RunDir, rating: str) -> No
         ("Falsely attributed: old photo", "false_context"),
         ("Miscaptioned", "false_context"),
         ("Incorrect", None),
+        ("Old photo wrongly dated", "false_context"),
+        ("Photo falsely claimed to show the 2024 floods", "ambiguous"),
+        ("Unfounded claim: old photo", "ambiguous"),
     ],
 )
 def test_the_denial_phrases_leave_other_ratings_their_class(rating: str, cls: str | None) -> None:
     """ADR-0030 section 11 (2), stated cost: bare "untrue", "incorrect", "wrongly" and "falsely"
     are not `ambiguous`, so "Made with AI? Untrue" still gives `FACTCHECK_AI`, and a
-    false-context rating with "falsely attributed" keeps its class."""
+    false-context rating with "falsely attributed" or "wrongly dated" keeps its class; a
+    false-context rating that uses a listed phrase is `ambiguous` (the stated cost)."""
     assert classify_rating(rating) == cls
 
 
@@ -410,3 +414,149 @@ def test_held_the_review_of_the_page_itself_still_lends_its_rating(
     assert factcheck_tags(tags_of(run, body(review(rating, url=own)))) != set()
     elsewhere = "https://fullfact.org/online/another-article-about-an-ai-image/"
     assert factcheck_tags(tags_of(run, row(review(rating, url=elsewhere)))) != set()
+
+
+# --- ADR-0030 section 11: attacks on the follow-up change -------------------------------------
+
+HYPHENS = ["-", chr(0x2010), chr(0x2011)]  # hyphen-minus, hyphen, non-breaking hyphen
+
+
+@pytest.mark.parametrize("hyphen", HYPHENS, ids=["hyphen-minus", "hyphen", "nb-hyphen"])
+@pytest.mark.parametrize(
+    ("rating", "tag"),
+    [
+        ("Wrongly{}labelled as AI-generated", C.FACTCHECK_AI),
+        ("Falsely{}labeled as AI-generated", C.FACTCHECK_AI),
+        ("Incorrectly{}described as a deepfake", C.FACTCHECK_AI),
+        ("Wrongly{}labelled as digitally altered", C.FACTCHECK_EDIT),
+    ],
+    ids=["wrongly-labelled-ai", "falsely-labeled-ai", "incorrectly-described-ai",
+         "wrongly-labelled-edit"],
+)  # fmt: skip
+def test_a_hyphenated_denial_phrase_gives_no_factcheck_tag(
+    run: RunDir, rating: str, tag: GateTag, hyphen: str
+) -> None:
+    """ADR-0030 section 11 (2) with R-3 / I25: "wrongly", "falsely" and "incorrectly" followed
+    by "labelled", "labeled", "described", "claimed" or "called" are `ambiguous`. The same
+    phrase written as a hyphenated compound ("Wrongly-labelled as AI-generated", a common
+    spelling) is classed `ai_generated` or `altered` and gives `FACTCHECK_AI` or
+    `FACTCHECK_EDIT` (bug: the table's phrases contain a space and normalisation keeps the
+    hyphen, so the decided denial is missed)."""
+    text = rating.format(hyphen)
+    found = factcheck_tags(tags_of(run, row(review(text))))
+    assert found == set(), f"{text!r} is {classify_rating(text)} and gives {found}"
+
+
+def test_a_hyphenated_denial_phrase_never_decides_ai_generated(tmp_path: Any, capsys: Any) -> None:
+    """8.1 step 2 with ADR-0030 section 11 (2): a listed fact-checker's page rating its picture
+    "Wrongly-labelled as AI-generated" decides `AI_GENERATED` (medium) alone through
+    `FACTCHECK_AI` (bug), the use case section 11 (2) was decided to close."""
+    result = board_verdict(tmp_path, capsys, "Wrongly-labelled as AI-generated", AI)
+    assert result["verdict"] == "UNVERIFIED", result["deciding_gates"]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="ADR-0030 section 11 (2) lists closed denial phrases; whether other denial wordings "
+    "(mislabelled, erroneously/mistakenly labelled, wrongly identified/flagged, a trailing "
+    "'wrongly') must also be `ambiguous` is a question for the maintainer",
+)
+@pytest.mark.parametrize(
+    "rating",
+    [
+        "Mislabelled as AI-generated",
+        "Mislabeled as AI-generated",
+        "Erroneously labelled as AI-generated",
+        "Mistakenly labelled as AI-generated",
+        "Wrongly identified as AI-generated",
+        "Wrongly flagged as AI-generated",
+        "Labelled AI-generated wrongly",
+        "Claims it was digitally altered are baseless",
+    ],
+)
+def test_a_denial_outside_the_decided_phrases_gives_no_factcheck_tag(
+    run: RunDir, rating: str
+) -> None:
+    """R-3 with the table's promise ("matching": a sentence that denies an AI origin or an edit
+    gives no tag) against ADR-0030 section 11 (2)'s closed phrase list: these denials are classed
+    `ai_generated` or `altered` and decide `AI_GENERATED` or `MANIPULATED` alone. The approved
+    wording names only the listed phrases, so this is a rule question, not a bug."""
+    assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        PAGE + "#review",
+        PAGE.removesuffix("/"),
+        PAGE + "?amp=1",
+        PAGE.replace("fullfact.org", "FullFact.org"),
+        "https://fullfact.org/online/",
+    ],
+    ids=["fragment", "no-slash", "query", "host-case", "parent"],
+)
+@pytest.mark.parametrize("rating", ["Made With AI", "Altered Image", "Old Photo"])
+def test_held_a_review_url_that_differs_after_tie_url_lends_nothing_to_a_body_picture(
+    run: RunDir, url: str, rating: str
+) -> None:
+    """ADR-0030 section 11 (3) / I25: R's `url` is compared with the page's final URL after
+    `tie_url` only (scheme and default port), so any other spelling is another page: the body
+    picture takes no rating (fail closed), and the lead picture still takes it."""
+    assert factcheck_tags(tags_of(run, body(review(rating, url=url)))) == set()
+    assert factcheck_tags(tags_of(run, row(review(rating, url=url)))) != set()
+
+
+def test_held_two_reviews_of_one_class_lend_the_body_picture_only_through_the_page_own(
+    run: RunDir,
+) -> None:
+    """ADR-0030 sections 2 and 11 (3): with two reviews of one class, the body picture takes
+    the rating only when one of them is the page's own review; two reviews of other articles
+    lend it nothing, whatever their order."""
+    elsewhere = "https://fullfact.org/online/another-article-about-an-ai-image/"
+    other = review("AI-generated", url=elsewhere, claim="Another claim.")
+    own = review("Made With AI")
+    assert factcheck_tags(tags_of(run, body(other, own))) == {C.FACTCHECK_AI}
+    assert factcheck_tags(tags_of(run, body(own, other))) == {C.FACTCHECK_AI}
+    both = (other, review("Made With AI", url=elsewhere + "x/"))
+    assert factcheck_tags(tags_of(run, body(*both))) == set()
+
+
+@pytest.mark.parametrize(
+    "overlay",
+    [
+        candidate("M2", "near_duplicate", "2021-01-01T00:00:00Z", overlay=True),
+        candidate("M2", "different", "2019-01-01T00:00:00Z", overlay=True),
+        candidate("M2", "crop", None, overlay=True, covers_subject=False,
+                  archive_status="unavailable"),
+        candidate("M2", "near_duplicate", "2019-01-01T00:00:00Z", overlay=True,
+                  near_threshold=True),
+    ],
+    ids=["same-second", "other-class-earlier", "partial-crop-unavailable", "flagged-earlier"],
+)  # fmt: skip
+def test_held_any_overlay_row_no_later_or_undated_withholds_origin_traced(
+    run: RunDir, overlay: dict[str, Any]
+) -> None:
+    """ADR-0030 section 11 (1) / I14b: an overlay row archived in the same second as the
+    earliest copy, an overlay row whatever class a hand-written record gives it, and one near a
+    limit (which still withholds what it would withhold) all withhold `ORIGIN_TRACED`."""
+    assert C.ORIGIN_TRACED not in _earliest_tags(run, overlay)
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        candidate("M2", "near_duplicate", "2022-01-01T00:00:00Z", overlay=True),
+        candidate("M2", "near_duplicate", None, overlay=True),  # lookup found no capture
+        candidate("M2", "near_duplicate", "2019-01-01T00:00:00Z", overlay=False),
+        candidate("M2", "near_duplicate", "2019-01-01T00:00:00Z"),  # written before M6-18
+    ],
+    ids=["overlay-later", "overlay-none", "not-overlay-earlier", "overlay-null-earlier"],
+)
+def test_held_origin_traced_stands_where_no_overlay_or_edited_row_withholds_it(
+    run: RunDir, later: dict[str, Any]
+) -> None:
+    """Regression check on ADR-0030 section 11 (1): the change withholds `ORIGIN_TRACED` only
+    where an `edited` row would. An overlay row archived after the earliest copy, or whose
+    lookup found no capture (`none`), and a `near_duplicate` row that is not an overlay row,
+    leave the tag."""
+    assert C.ORIGIN_TRACED in _earliest_tags(run, later)

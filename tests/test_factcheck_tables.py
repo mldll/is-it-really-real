@@ -84,6 +84,7 @@ def test_the_diagnostic_agrees_with_the_predicate_on_every_row(
     off_site = review.model_copy(update={"url": "https://www.snopes.com/fact-check/x/"})
     no_url = review.model_copy(update={"url": None})
     other_picture = review.model_copy(update={"image_urls": ["https://fullfact.org/other.jpg"]})
+    other_article = review.model_copy(update={"url": "https://fullfact.org/online/another/"})
     long_rating = review.model_copy(
         update={"rating_alternate_name": UntrustedText(text="x" * ft.RATING_CHARS)}
     )
@@ -100,6 +101,9 @@ def test_the_diagnostic_agrees_with_the_predicate_on_every_row(
         ({"page_claim_reviews": [off_site]}, "no false_context review whose own URL"),
         ({"page_claim_reviews": [no_url]}, "no false_context review whose own URL"),
         ({"page_claim_reviews": [other_picture]}, "the picture is not the review's own"),
+        # ADR-0030 section 11 (3): a body picture, and the one review is of another article
+        ({"page_lead_image_urls": ["https://fullfact.org/lead.jpg"],
+          "page_claim_reviews": [other_article]}, "the picture is not the review's own"),
     ]  # fmt: skip
     for update, reason in cases:
         row = good.model_copy(update=update)
@@ -108,6 +112,11 @@ def test_the_diagnostic_agrees_with_the_predicate_on_every_row(
         assert why.startswith(reason), (update, why)
         holds = not row.near_threshold and row.cls in ft.NEAR_DUP_CLASSES
         assert not (holds and ft.factcheck_review(row, doc) is not None), update
+    body_picture = good.model_copy(
+        update={"page_lead_image_urls": ["https://fullfact.org/lead.jpg"]}
+    )
+    assert ft.why_no_factcheck(body_picture, doc) is None  # the page's own review: R-2 holds
+    assert ft.factcheck_review(body_picture, doc) is not None
 
 
 def test_sun_and_weather_records_are_tabled(

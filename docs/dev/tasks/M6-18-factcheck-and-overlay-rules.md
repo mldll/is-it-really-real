@@ -125,7 +125,11 @@ Video frames and alignment (M6-19); signature time and clamps (M6-20).
    strict xfails are now tests. New tests:
    `test_the_denial_phrases_leave_other_ratings_their_class` and
    `test_held_the_review_of_the_page_itself_still_lends_its_rating`. The EVIDENCE-RULES wording
-   is drafted as ADR-0030 "Wording R-10" for approval.
+   is drafted as ADR-0030 "Wording R-10" for approval. After the review and audit of the
+   follow-up: each phrase is also listed with a hyphen ("wrongly-labelled"; normalisation keeps
+   dashes, auditor), `scripts/dev/factcheck_tables.why_no_factcheck` applies the same-page
+   condition (reviewer, blocking), and the cost on false-context ratings that use a listed
+   phrase is stated in ADR-0030 and pinned by a test (reviewer, blocking).
 
 ## Outcome
 
@@ -143,7 +147,8 @@ Follow-ups.
 
 Evidence-auditor (AC5): every adversarial suite that existed before passes. The audit file is
 `tests/adversarial/test_board_m6_18_attacks.py`. Its bug B1 is fixed (Decision 9), and its
-tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
+tests pass. Q1-Q3 were strict xfails for the maintainer (Follow-ups 1-3); decided on 2026-11-26
+(Decision 10), they are now tests.
 
 ## Follow-ups
 
@@ -184,3 +189,23 @@ tests pass. Q1-Q3 are strict xfails for the maintainer (Follow-ups 1-3).
 9. Two domains of one publisher (AP `ap.org` and `apnews.com`; Reuters) count as two origins, so
    two reviews of one publisher give `high` confidence. This was already the case for
    `FACTCHECK_MATCH`.
+10. **[maintainer] The denial phrase list itself** (follow-up review). The question settled the
+    approach ("add denial phrases"); the exact list (ADR-0030 section 11 (2)) is for the
+    maintainer to confirm with wording R-10. Costs, both pinned by tests:
+    - Some false-context ratings that use a listed phrase are now `ambiguous` and give no
+      `FACTCHECK_MATCH`: "Photo falsely claimed to show the 2024 floods", "Unfounded claim: old
+      photo".
+    - Denials outside the list still decide alone. These are strict xfail
+      `test_a_denial_outside_the_decided_phrases_gives_no_factcheck_tag`: "Mislabelled as
+      AI-generated", "Erroneously labelled", "Mistakenly labelled", "Wrongly identified as",
+      "Wrongly flagged as", "... baseless".
+
+    Ambiguous excludes every class, so no table-only change can both withhold the AI and edit
+    tags on a denial and keep false-context ratings. That would need an excluding class that
+    withholds only `FACTCHECK_AI` and `FACTCHECK_EDIT`, which is a rule change.
+11. The same-page comparison is exact after `tie_url`. A real page whose ClaimReview `url` differs
+    from the page's final URL by a trailing slash, a fragment or `www.` lends nothing to a body
+    picture (fails closed; the evidence-auditor's
+    `test_held_a_review_url_that_differs_after_tie_url_lends_nothing_to_a_body_picture`). M6-12's
+    re-validation shows whether real pages lose tags this way.
+

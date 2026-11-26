@@ -10,7 +10,7 @@
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
   M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
-  ADR-0023 sections 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
+  ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
   sections 3, 4, 7, 8.0, 8.1, 9 (I14e)
 - Merge: a maintainer-role session may merge the implementing PRs when the merged EVIDENCE-RULES wording equals the
   approved wording below (maintainer, M6-11, option b; `docs/dev/WORKFLOW.md`, "Merge policy"); contributor sessions
@@ -89,7 +89,8 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
        denial phrases as `ambiguous`: "wrongly", "falsely" and "incorrectly" each followed by "labelled",
        "labeled", "described", "claimed" or "called"; "unfounded"; "nope". Bare "wrongly", "falsely",
        "incorrect" and "untrue" are not added, so a false-context rating such as "Falsely attributed: old
-       photo" keeps its class. Rejected: also adding the bare words (withholds genuine false-context ratings);
+       photo" keeps its class, and each phrase is also listed with a hyphen ("wrongly-labelled"). Rejected:
+       also adding the bare words (withholds genuine false-context ratings);
        a stated gap.
     3. *Only a review of the page itself lends its rating to a body picture.* Use case: a page whose one
        ClaimReview reviews another article of the same fact-checker (a related-article card, a roundup) lent
@@ -114,9 +115,12 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
   answering; `C2PA_AI` and the fact-check tags still decide alone. Before M6-14 one failed lookup was enough as
   well; M6-14's second lookup for mod_pagespeed names makes `unavailable` somewhat more frequent.
 - Section 11, stated costs: a denial worded otherwise than the listed phrases ("Made with AI? Untrue", "Claims
-  it was AI-generated are false") still gives `FACTCHECK_AI` or `FACTCHECK_EDIT`; a page whose own review gives
-  its `url` with another spelling (a trailing slash, a query, a fragment) lends no rating to a body picture; a
-  real edit at the border read as an overlay withholds `ORIGIN_TRACED` but never gives `LOCAL_EDIT`.
+  it was AI-generated are false", "Mislabelled as AI-generated") still gives `FACTCHECK_AI` or `FACTCHECK_EDIT`;
+  `ambiguous` wins over `false_context`, so a false-context rating that uses a listed phrase ("Photo falsely
+  claimed to show the 2024 floods", "Old photo falsely described as recent", "Unfounded claim: old photo") gives
+  no `FACTCHECK_MATCH` any more; a page whose own review gives its `url` with another spelling (a trailing
+  slash, a query, a fragment) lends no rating to a body picture; a real edit at the border read as an overlay
+  withholds `ORIGIN_TRACED` but never gives `LOCAL_EDIT`.
 - Stated gap: the sweep of every latest timeline (8.1 step 1) reads `irr.firstseen/1` only, so an uncited
   `FACTCHECK_AI` or `FACTCHECK_EDIT` row does not join the conflict check (as an uncited `FACTCHECK_MATCH` row does not).
 
