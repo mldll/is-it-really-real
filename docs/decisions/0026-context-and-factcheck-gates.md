@@ -16,8 +16,9 @@
   `FACTCHECK_EDIT` (class `altered`, supports `H:manipulated`) under the same conditions, with
   mirrored excluding classes; a border overlay row counts as a `NEAR_DUP` class
 - Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) section 11, 2026-11-26: the page-picture
-  alternative of section 6 holds only when the review's own `url` is the page's final URL; the
-  ratings table classes denial phrases ("wrongly labelled", "unfounded") as `ambiguous`
+  alternative of section 6 holds only when the review's own `url` is the page's final URL (a
+  fragment and doubled or trailing slashes aside); an AI or edit rating that holds a denial word
+  of the ratings table ("wrongly", "mislabelled", "unfounded") is `ambiguous`
 
 ## Context
 

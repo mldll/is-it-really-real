@@ -194,12 +194,14 @@ page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating
 `NEAR_DUP` class (not `edited`) not near a limit, against a time, place or event claim). The
 picture is the one the review names, else a lead picture of the page, or any other picture the
 page shows when the page carries one review or all its reviews have one rating class, and the
-review's own URL is that page's (a review of another article lends nothing to a body picture). A rating
+review's own URL is that page's (a fragment or a doubled or trailing slash aside; a review of
+another article lends nothing to a body picture). A rating
 of AI generation gives `FACTCHECK_AI` (supports `H:ai_generated`, decides `AI_GENERATED` alone),
 a rating of an edit `FACTCHECK_EDIT` (supports `H:manipulated`, decides `MANIPULATED` alone), on
 the same conditions; a page that also rates the picture in another class gives none of the
-three, and a rating with a negation or a denial ("not AI-generated", "wrongly labelled as
-AI-generated", "unfounded") gives none.
+three, and a rating with a negation ("not AI-generated") gives none. An AI or edit rating that also
+denies it ("wrongly labelled as AI-generated", "mislabelled", "unfounded") gives none either;
+such words do not stop a false-context rating.
 
 ## Verdict notes
 

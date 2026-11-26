@@ -1,7 +1,7 @@
 # M6-18: Fact-check and overlay rules (ADR-0030 sections 1-3)
 
 - Status: awaiting-maintainer (implementation merged in PR #154; the maintainer accepted Decision 8 and decided
-  Follow-ups 1-3 on 2026-11-26, ADR-0030 section 11; the follow-up PR waits for the approval of wording R-10)
+  Follow-ups 1-3 on 2026-11-26, ADR-0030 section 11; the follow-up PR #155 waits for the approval of wording R-10)
 - Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
@@ -130,6 +130,16 @@ Video frames and alignment (M6-19); signature time and clamps (M6-20).
    dashes, auditor), `scripts/dev/factcheck_tables.why_no_factcheck` applies the same-page
    condition (reviewer, blocking), and the cost on false-context ratings that use a listed
    phrase is stated in ADR-0030 and pinned by a test (reviewer, blocking).
+   Second round (maintainer, 2026-11-26, from the decision brief with the measured before and
+   after): items 2 and 3 changed to option (a). The phrases left `ambiguous`; the table's new
+   `denials` list ("wrongly", "falsely", "incorrectly", "mistakenly", "erroneously",
+   "mislabel*", "untrue", "incorrect", "baseless", "unfounded", "nope") makes a rating of class
+   `ai_generated` or `altered` `ambiguous`, and is never read for another class
+   (`factcheck_rules.classify_rating`). The same-page check compares `gates.match.page_key`
+   (fragment dropped, repeated and trailing slashes merged). Checked on real data: the five
+   M6-05 review pages (R2-R6, fetched 2026-11-26) carry one review each whose `url` is the page's
+   own, and the recorded Snopes page writes `//fact-check/`. R-10 was redrafted from the
+   resulting EVIDENCE-RULES diff.
 
 ## Outcome
 
@@ -153,8 +163,10 @@ tests pass. Q1-Q3 were strict xfails for the maintainer (Follow-ups 1-3); decide
 Follow-up PR (ADR-0030 section 11, decided by the maintainer on 2026-11-26): overlay rows withhold
 `ORIGIN_TRACED` (`gates/firstseen.py`), denial phrases in the ratings table (version 3), and the
 same-page condition for R-2's body pictures (`gates/match.py`, `scripts/dev/factcheck_tables.py`).
-The EVIDENCE-RULES wording is drafted as ADR-0030 "Wording R-10". The PR waits for the
-maintainer's approval of it and of the phrase list (Follow-up 10); then this task is done.
+In a second round the denials moved to a `denials` list read only for AI and edit ratings,
+and the same-page comparison ignores fragments and repeated or trailing slashes. The
+EVIDENCE-RULES wording is drafted as ADR-0030 "Wording R-10". The PR waits for the
+maintainer's approval of it; then this task is done.
 
 ## Follow-ups
 
@@ -195,23 +207,10 @@ maintainer's approval of it and of the phrase list (Follow-up 10); then this tas
 9. Two domains of one publisher (AP `ap.org` and `apnews.com`; Reuters) count as two origins, so
    two reviews of one publisher give `high` confidence. This was already the case for
    `FACTCHECK_MATCH`.
-10. **[maintainer] The denial phrase list itself** (follow-up review). The question settled the
-    approach ("add denial phrases"); the exact list (ADR-0030 section 11 (2)) is for the
-    maintainer to confirm with wording R-10. Costs, both pinned by tests:
-    - Some false-context ratings that use a listed phrase are now `ambiguous` and give no
-      `FACTCHECK_MATCH`: "Photo falsely claimed to show the 2024 floods", "Unfounded claim: old
-      photo".
-    - Denials outside the list still decide alone. These are strict xfail
-      `test_a_denial_outside_the_decided_phrases_gives_no_factcheck_tag`: "Mislabelled as
-      AI-generated", "Erroneously labelled", "Mistakenly labelled", "Wrongly identified as",
-      "Wrongly flagged as", "... baseless".
-
-    Ambiguous excludes every class, so no table-only change can both withhold the AI and edit
-    tags on a denial and keep false-context ratings. That would need an excluding class that
-    withholds only `FACTCHECK_AI` and `FACTCHECK_EDIT`, which is a rule change.
-11. The same-page comparison is exact after `tie_url`. A real page whose ClaimReview `url` differs
-    from the page's final URL by a trailing slash, a fragment or `www.` lends nothing to a body
-    picture (fails closed; the evidence-auditor's
-    `test_held_a_review_url_that_differs_after_tie_url_lends_nothing_to_a_body_picture`). M6-12's
-    re-validation shows whether real pages lose tags this way.
-
+10. **Decided (second round, option (a)), ADR-0030 section 11 (2).** The denial list
+    itself. The first round's phrases in `ambiguous` took `FACTCHECK_MATCH` from false-context
+    ratings that use them and missed other wordings; the `denials` list is read only for
+    `ai_generated` and `altered`.
+11. **Decided (second round, option (a)), ADR-0030 section 11 (3).** The same-page comparison
+    was exact after `tie_url`, and the recorded Snopes page failed it (`//fact-check/`);
+    `page_key` merges the fragment and repeated and trailing slashes.

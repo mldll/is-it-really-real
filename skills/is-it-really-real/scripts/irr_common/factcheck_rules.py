@@ -138,33 +138,38 @@ def publisher_for(url: object) -> Publisher | None:
     return found
 
 
+def _compile(by_language: dict[str, Any]) -> re.Pattern[str]:
+    """One whole-word alternation over every language's patterns (a trailing * a prefix)."""
+    parts: list[str] = []
+    for patterns in by_language.values():
+        for raw in patterns:
+            prefix = raw.endswith("*")
+            text = normalize_text(raw.removesuffix("*"))
+            if not text or text != raw.removesuffix("*"):
+                raise _broken(RATINGS_PATH, f"holds the pattern {raw!r}, not normalised")
+            parts.append(re.escape(text) + (r"\w*" if prefix else ""))
+    # Longest first, so the alternation is stable; whole words or phrases only.
+    parts = sorted(set(parts), key=lambda p: (-len(p), p))
+    return re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)")
+
+
 @functools.cache
-def _ratings() -> tuple[tuple[str, ...], dict[str, re.Pattern[str]], str]:
+def _ratings() -> tuple[tuple[str, ...], dict[str, re.Pattern[str]], re.Pattern[str], str]:
     blob = RATINGS_PATH.read_bytes()
     data: Any = json.loads(blob)
     excluding = tuple(data["excluding"])
     classes: dict[str, Any] = data["classes"]
     if set(classes) != {FALSE_CONTEXT, *excluding} or set(classes) != RATING_CLASSES:
         raise _broken(RATINGS_PATH, "names other classes than false_context and `excluding`")
-    compiled: dict[str, re.Pattern[str]] = {}
-    for name, by_language in classes.items():
-        parts: list[str] = []
-        for patterns in by_language.values():
-            for raw in patterns:
-                prefix = raw.endswith("*")
-                text = normalize_text(raw.removesuffix("*"))
-                if not text or text != raw.removesuffix("*"):
-                    raise _broken(RATINGS_PATH, f"holds the pattern {raw!r}, not normalised")
-                parts.append(re.escape(text) + (r"\w*" if prefix else ""))
-        # Longest first, so the alternation is stable; whole words or phrases only.
-        parts = sorted(set(parts), key=lambda p: (-len(p), p))
-        compiled[name] = re.compile(r"(?<!\w)(?:" + "|".join(parts) + r")(?!\w)")
-    return excluding, compiled, sha256_bytes(blob)
+    if not isinstance(data.get("denials"), dict) or not data["denials"]:
+        raise _broken(RATINGS_PATH, "has no `denials` patterns")
+    compiled = {name: _compile(by_language) for name, by_language in classes.items()}
+    return excluding, compiled, _compile(data["denials"]), sha256_bytes(blob)
 
 
 def ratings_sha256() -> str:
     """The sha256 of `data/factcheck-ratings.json`."""
-    return _ratings()[2]
+    return _ratings()[3]
 
 
 def classify_rating(text: object) -> str | None:
@@ -175,7 +180,11 @@ def classify_rating(text: object) -> str | None:
     that matches, in the table's order (`satire`, `mixed`, `true`, `ambiguous`, `ai_generated`,
     `altered`: the classes that give no tag first, ADR-0030 section 3), so "False: AI-generated
     image" is `ai_generated`, "AI-Doctored" is `ai_generated`, "This is not an old photo" and
-    "This is not AI-generated" are `ambiguous`; None
+    "This is not AI-generated" are `ambiguous`. A rating whose class would be `ai_generated` or
+    `altered` and that also holds a word of the table's `denials` ("wrongly", "mislabelled",
+    "unfounded", ...) is `ambiguous` (ADR-0030 section 11): "Wrongly labelled as AI-generated"
+    gives no tag, while "Unfounded claim: old photo" stays `false_context` (denials are never
+    read for it). None
     for an empty, unknown or over-long rating, or a value that is not a string. The text is
     cleaned (invisible characters removed) and normalised as quotes are; patterns match whole
     words or phrases, in every language of the table at once.
@@ -188,9 +197,11 @@ def classify_rating(text: object) -> str | None:
     clean = normalize_text(strip_invisible(text.replace("\n", " ").replace("\t", " ")))
     if not clean:
         return None
-    excluding, compiled, _ = _ratings()
+    excluding, compiled, denials, _ = _ratings()
     for name in excluding:
         if compiled[name].search(clean):
+            if name in (AI_GENERATED, ALTERED) and denials.search(clean):
+                return "ambiguous"  # ADR-0030 section 11: a denial of an AI origin or an edit
             return name
     return FALSE_CONTEXT if compiled[FALSE_CONTEXT].search(clean) else None
 

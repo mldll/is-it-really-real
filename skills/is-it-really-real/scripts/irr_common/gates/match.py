@@ -45,8 +45,8 @@ picture of the page or as any other picture the page shows (every row carrying p
 came from the page with basis `listed` or `engine`), the latter only when the page carries
 exactly one review or all its reviews fall in one rating class (a picture ClaimReview markup
 only names, `named_by`, is not one the page shows), and only when R's own `url` is the page's
-final URL, both compared after `tie_url` (ADR-0030 section 11: a review of another article of
-the same fact-checker lends its rating to no body picture).
+final URL, both compared as `page_key` spells them (ADR-0030 section 11: a review of another
+article of the same fact-checker lends its rating to no body picture).
 
 ADR-0030 section 3 (M6-18): `FACTCHECK_AI` and `FACTCHECK_EDIT` under every condition of
 `FACTCHECK_MATCH`, with R's rating in the class `ai_generated` (`FACTCHECK_AI`) or `altered`
@@ -200,6 +200,26 @@ def _tables_installed(document: Mapping[str, Any]) -> bool:
     )
 
 
+def page_key(url: str | None) -> str | None:
+    """`url` as ADR-0030 section 11 (3) compares a review's own URL with its page's: as
+    `tie_url` spells it, with the `#fragment` dropped, repeated slashes in the path merged into
+    one and a trailing slash dropped (Snopes' markup writes `https://www.snopes.com//fact-check/
+    ...` for its page `/fact-check/...`). The host and the query stay as written: a query can
+    name another article (`?p=123`). Two URLs with one key are taken as one page; it does not
+    say they serve the same bytes."""
+    tied = tie_url(url)
+    if tied is None:
+        return None
+    tied = tied.split("#", 1)[0]
+    scheme, sep, rest = tied.partition("://")
+    if not sep:
+        return tied
+    location, mark, query = rest.partition("?")
+    host, slash, path = location.partition("/")
+    path = re.sub(r"/{2,}", "/", "/" + path).rstrip("/") if slash else ""
+    return f"{scheme}://{host}{path}" + (mark + query if mark else "")
+
+
 def factcheck_review(
     candidate: MatchCandidate, document: Mapping[str, Any], wanted: str = FALSE_CONTEXT
 ) -> tuple[Publisher, PageClaimReview] | None:
@@ -240,7 +260,7 @@ def factcheck_review(
     # ADR-0030 section 2: any picture the page shows, with one review or one rating class.
     shown = candidate.named_by is None and (len(reviews) == 1 or len(set(classes)) == 1)
     # ADR-0030 section 11 (3): only a review of this page lends its rating to a body picture.
-    own_page = tie_url(candidate.page_final_url)
+    own_page = page_key(candidate.page_final_url)
     for number, (review, cls) in enumerate(zip(reviews, classes, strict=True)):
         if candidate.named_by is not None and number != candidate.claim_review_index:
             continue  # ADR-0028 Q13 (5): a named picture takes its own review's rating only
@@ -252,7 +272,7 @@ def factcheck_review(
         if review.image_urls:
             if picture & {tie_url(u) for u in review.image_urls}:
                 return publisher, review
-        elif picture & lead or (shown and tie_url(review.url) == own_page):
+        elif picture & lead or (shown and page_key(review.url) == own_page):
             return publisher, review
     return None
 

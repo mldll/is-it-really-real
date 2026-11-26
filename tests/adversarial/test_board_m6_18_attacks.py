@@ -20,6 +20,7 @@ import pytest
 from irr_common.board_gates import GateTag
 from irr_common.board_model import withdraw_evidence
 from irr_common.factcheck_rules import classify_rating
+from irr_common.gates.match import page_key
 from irr_common.rundir import RunDir
 
 from tests.gate_records import RUN_ID, make_run
@@ -101,32 +102,39 @@ def test_a_contracted_denial_never_decides_ai_generated(tmp_path: Any, capsys: A
         "Falsely labeled as digitally altered",
         "Claims it was digitally altered are unfounded",
         "AI-generated? Nope.",
+        "Made with AI? Untrue",
     ],
 )
 def test_a_lexical_denial_gives_no_factcheck_tag(run: RunDir, rating: str) -> None:
     """R-3 with the table's promise that a denial of an AI origin or an edit gives no tag
-    (ADR-0030 section 11 (2), decided by the maintainer on 2026-11-26: the denial phrases are
-    `ambiguous`)."""
+    (ADR-0030 section 11 (2), decided by the maintainer on 2026-11-26: a rating of class
+    `ai_generated` or `altered` that holds a word of the table's `denials` is `ambiguous`)."""
     assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
 
 
 @pytest.mark.parametrize(
     ("rating", "cls"),
     [
-        ("Made with AI? Untrue", "ai_generated"),
         ("Falsely attributed: old photo", "false_context"),
         ("Miscaptioned", "false_context"),
         ("Incorrect", None),
         ("Old photo wrongly dated", "false_context"),
-        ("Photo falsely claimed to show the 2024 floods", "ambiguous"),
-        ("Unfounded claim: old photo", "ambiguous"),
+        ("Old photo falsely described as recent", "false_context"),
+        ("Unfounded claim: old photo", "false_context"),
+        ("Wrongly labelled as a 2024 photo: old photo", "false_context"),
+        ("Made With AI", "ai_generated"),
+        ("Altered Image", "altered"),
+        ("False: AI-generated image", "ai_generated"),
+        ("Claims it was AI-generated are false", "ai_generated"),
+        ("Incorrect: the image is AI-generated", "ambiguous"),
     ],
 )
 def test_the_denial_phrases_leave_other_ratings_their_class(rating: str, cls: str | None) -> None:
-    """ADR-0030 section 11 (2), stated cost: bare "untrue", "incorrect", "wrongly" and "falsely"
-    are not `ambiguous`, so "Made with AI? Untrue" still gives `FACTCHECK_AI`, and a
-    false-context rating with "falsely attributed" or "wrongly dated" keeps its class; a
-    false-context rating that uses a listed phrase is `ambiguous` (the stated cost)."""
+    """ADR-0030 section 11 (2): the `denials` words are read only for a rating whose class would
+    be `ai_generated` or `altered`, so a false-context rating with the same words keeps its
+    class and `FACTCHECK_MATCH`. "false" is no denial word ("False: AI-generated image" is an AI
+    rating), so "Claims it was AI-generated are false" still gives `FACTCHECK_AI` (stated cost),
+    and a real AI rating that holds a denial word gives no tag (stated cost, the safe side)."""
     assert classify_rating(rating) == cls
 
 
@@ -436,12 +444,9 @@ HYPHENS = ["-", chr(0x2010), chr(0x2011)]  # hyphen-minus, hyphen, non-breaking 
 def test_a_hyphenated_denial_phrase_gives_no_factcheck_tag(
     run: RunDir, rating: str, tag: GateTag, hyphen: str
 ) -> None:
-    """ADR-0030 section 11 (2) with R-3 / I25: "wrongly", "falsely" and "incorrectly" followed
-    by "labelled", "labeled", "described", "claimed" or "called" are `ambiguous`. The same
-    phrase written as a hyphenated compound ("Wrongly-labelled as AI-generated", a common
-    spelling) is classed `ai_generated` or `altered` and gives `FACTCHECK_AI` or
-    `FACTCHECK_EDIT` (bug: the table's phrases contain a space and normalisation keeps the
-    hyphen, so the decided denial is missed)."""
+    """ADR-0030 section 11 (2) with R-3 / I25: a denial written as a hyphenated compound
+    ("Wrongly-labelled as AI-generated", a common spelling) gives no tag either (the evidence
+    auditor found that phrases with a space missed it; the denial words match at a hyphen)."""
     text = rating.format(hyphen)
     found = factcheck_tags(tags_of(run, row(review(text))))
     assert found == set(), f"{text!r} is {classify_rating(text)} and gives {found}"
@@ -449,18 +454,12 @@ def test_a_hyphenated_denial_phrase_gives_no_factcheck_tag(
 
 def test_a_hyphenated_denial_phrase_never_decides_ai_generated(tmp_path: Any, capsys: Any) -> None:
     """8.1 step 2 with ADR-0030 section 11 (2): a listed fact-checker's page rating its picture
-    "Wrongly-labelled as AI-generated" decides `AI_GENERATED` (medium) alone through
-    `FACTCHECK_AI` (bug), the use case section 11 (2) was decided to close."""
+    "Wrongly-labelled as AI-generated" never decides `AI_GENERATED`, the use case section 11 (2)
+    was decided to close."""
     result = board_verdict(tmp_path, capsys, "Wrongly-labelled as AI-generated", AI)
     assert result["verdict"] == "UNVERIFIED", result["deciding_gates"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ADR-0030 section 11 (2) lists closed denial phrases; whether other denial wordings "
-    "(mislabelled, erroneously/mistakenly labelled, wrongly identified/flagged, a trailing "
-    "'wrongly') must also be `ambiguous` is a question for the maintainer",
-)
 @pytest.mark.parametrize(
     "rating",
     [
@@ -477,11 +476,32 @@ def test_a_hyphenated_denial_phrase_never_decides_ai_generated(tmp_path: Any, ca
 def test_a_denial_outside_the_decided_phrases_gives_no_factcheck_tag(
     run: RunDir, rating: str
 ) -> None:
-    """R-3 with the table's promise ("matching": a sentence that denies an AI origin or an edit
-    gives no tag) against ADR-0030 section 11 (2)'s closed phrase list: these denials are classed
-    `ai_generated` or `altered` and decide `AI_GENERATED` or `MANIPULATED` alone. The approved
-    wording names only the listed phrases, so this is a rule question, not a bug."""
+    """R-3 with ADR-0030 section 11 (2) as decided on 2026-11-26 (option (a), after the
+    evidence-auditor's question): denial words rather than phrases, so these wordings give no
+    tag either."""
     assert factcheck_tags(tags_of(run, row(review(rating)))) == set()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        PAGE + "?amp=1",
+        PAGE.replace("fullfact.org", "FullFact.org"),
+        "https://fullfact.org/online/",
+        "https://fullfact.org/online/palestinians-celebrating-ceasefire-old-photo-2021-x/",
+    ],
+    ids=["query", "host-case", "parent", "longer-path"],
+)
+@pytest.mark.parametrize("rating", ["Made With AI", "Altered Image", "Old Photo"])
+def test_held_a_review_url_that_differs_after_tie_url_lends_nothing_to_a_body_picture(
+    run: RunDir, url: str, rating: str
+) -> None:
+    """ADR-0030 section 11 (3) / I25: R's `url` is compared with the page's final URL as
+    `page_key` spells them (`tie_url`, no fragment, repeated and trailing slashes merged); a
+    URL that still differs (a query, the host's case, another path) is another page: the body
+    picture takes no rating (fail closed), and the lead picture still takes it."""
+    assert factcheck_tags(tags_of(run, body(review(rating, url=url)))) == set()
+    assert factcheck_tags(tags_of(run, row(review(rating, url=url)))) != set()
 
 
 @pytest.mark.parametrize(
@@ -489,21 +509,30 @@ def test_a_denial_outside_the_decided_phrases_gives_no_factcheck_tag(
     [
         PAGE + "#review",
         PAGE.removesuffix("/"),
-        PAGE + "?amp=1",
-        PAGE.replace("fullfact.org", "FullFact.org"),
-        "https://fullfact.org/online/",
+        PAGE.replace("/online/", "//online/"),
+        PAGE + "/",
+        "http://" + PAGE.removeprefix("https://") + "#x",
     ],
-    ids=["fragment", "no-slash", "query", "host-case", "parent"],
+    ids=["fragment", "no-slash", "double-slash", "two-trailing", "http-and-fragment"],
 )
 @pytest.mark.parametrize("rating", ["Made With AI", "Altered Image", "Old Photo"])
-def test_held_a_review_url_that_differs_after_tie_url_lends_nothing_to_a_body_picture(
-    run: RunDir, url: str, rating: str
-) -> None:
-    """ADR-0030 section 11 (3) / I25: R's `url` is compared with the page's final URL after
-    `tie_url` only (scheme and default port), so any other spelling is another page: the body
-    picture takes no rating (fail closed), and the lead picture still takes it."""
-    assert factcheck_tags(tags_of(run, body(review(rating, url=url)))) == set()
-    assert factcheck_tags(tags_of(run, row(review(rating, url=url)))) != set()
+def test_a_review_url_spelled_otherwise_is_the_page_own(run: RunDir, url: str, rating: str) -> None:
+    """ADR-0030 section 11 (3), decided on 2026-11-26 (option (a)): a fragment, repeated
+    slashes (Snopes writes `//fact-check/`) and a trailing slash do not make R's `url` another
+    page, so the body picture takes the rating."""
+    assert factcheck_tags(tags_of(run, body(review(rating, url=url)))) != set()
+
+
+def test_page_key() -> None:
+    """`page_key` merges only what section 11 (3) names; the host and the query stay."""
+    assert (
+        page_key("https://www.snopes.com//fact-check/x/") == "https://www.snopes.com/fact-check/x"
+    )
+    assert page_key("http://a.org:80/x//y/#c") == "https://a.org/x/y"
+    assert page_key("https://a.org/") == page_key("https://a.org") == "https://a.org"
+    assert page_key("https://a.org/?p=1") == "https://a.org?p=1" != page_key("https://a.org/?p=2")
+    assert page_key("https://A.org/x") != page_key("https://a.org/x")
+    assert page_key(None) is None
 
 
 def test_held_two_reviews_of_one_class_lend_the_body_picture_only_through_the_page_own(
