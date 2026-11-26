@@ -96,15 +96,15 @@ Then ask the one question (`SKILL.md`, "Before you start").
 
 The stages, the stop test ("copies that can decide") and the agent's own browser are in
 `search-strategy.md`, "The procedure". Each stage is followed by `fetch.py` on its records and
-`match.py` over every fetch output, and the Bing and Google Lens stages by `firstseen.py` on
-that match record:
+`match.py` over every fetch output, and the Bing and Google Lens stages by
+`firstseen.py --stop-test` on that match record (it records nothing):
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine tineye --allow-upload
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/revsearch-tineye-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/browsersearch-bing-<sha8>.json --top 25
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
-uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
+uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json --stop-test
 ```
 
 - `fetch.py --candidates` fetches the top 20 candidates (`--top`, at most 50) and, for a
@@ -113,9 +113,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-
   replaces one.
 - `match.py` without `--fetch` compares every recorded fetch output of the run, so its record
   covers the run. Its `copies:` line counts copies by class; it is not the stop test.
-- `firstseen.py` on that record prints `copies that can decide:`. A number (a near-duplicate
-  copy, not near a limit, archived or dated more than 24 hours before the claimed time): the
-  search stops. "none": the next stage runs (Google Lens in the person's own browser or in the
+- `firstseen.py --stop-test` on that record prints `copies that can decide:`. A number (a
+  near-duplicate copy, not near a limit, archived more than 24 hours before the claimed time):
+  the search stops. Without a time claim value it is always "none". "none": the next stage runs (Google Lens in the person's own browser or in the
   window, then the own browser's further views).
 - A stage that failed (exit 3) is retried once in the same run when a retry can help (not for
   a missing key or browser); never start a new run for it.
@@ -153,13 +153,11 @@ search".
 uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
 ```
 
-The run's last `firstseen.py`, after the last `match.py` of steps 3 and 4, on the record that
-call printed. With the runs of step 3 (after Bing, after Google Lens) it runs at most three
-times in steps 3-5 (a fetch after step 5 adds one, below); only the last is cited, and a
-timeline that already covers every fetch output needs no repeat. Each timeline keeps its own
-path, so an earlier stage's timeline stays a latest record: its conflict-side tags still count
-in the conflict check and can withhold a verdict the last timeline alone would allow (they only
-lower a verdict; say so in the report's limits). It asks the Wayback Machine when each copy's exact bytes were first archived and picks the earliest copy
+The run's one recorded `firstseen.py` (without `--stop-test`), after the last `match.py` of
+steps 3 and 4, on the record that call printed; it is the timeline to cite. Step 3's stop tests
+record nothing. Never record a stage's timeline: every recorded timeline stays a latest record
+of its own path, and its conflict-side tags count in the conflict check, so one made over fewer
+copies can withhold a verdict the full timeline allows. It asks the Wayback Machine when each copy's exact bytes were first archived and picks the earliest copy
 that shows the whole subject. Exit 2: the match record is not recorded, a fetch output changed
 since, or the record holds over 100 copies to date (`MAX_TIMELINE_CANDIDATES`: run `match.py`
 on fewer fetch outputs, below).
@@ -173,10 +171,11 @@ the timeline (a fact-check page, a page found while looking) makes it partial: `
 (without `--fetch`) and `firstseen.py` again and cite the new timeline. `EARLIER_COPY` and
 `NEAR_DUP` count from any timeline. `match.py` writes `match/match-<subject sha8>.json` each
 time; when an item already cites that record, write the re-run elsewhere
-(`--out match/match-2.json`) so the cited file does not change. Each timeline is named after its
-match record (`timeline/firstseen-<match sha8>.json`), so the timelines of step 3's stages do not
-replace each other; an earlier one that no item cites decides nothing, and its conflict-side
-tags still count (`evidence-for-agents.md`).
+(`--out match/match-2.json`) so the cited file does not change. Such a late re-run is the one
+exception to one recorded timeline per run: each timeline is named after its match record
+(`timeline/firstseen-<match sha8>.json`), so the earlier one stays a latest record of its own
+path; it decides nothing uncited, but its conflict-side tags still count
+(`evidence-for-agents.md`). Fetch everything before step 5 to avoid it.
 
 `match.py` without `--fetch` exits 2 as soon as one recorded fetch output changed (a file edited
 or deleted under `pages/`): the run's record is then broken for good, and the remedy is a new

@@ -115,11 +115,11 @@ are in `references/media-method.md`.
 - [ ] 1 Board and claims       board.py init, board.py claim add (every time, place, event)
 - [ ] 2 Intake                 intake.py; read intake/intake.md; ask the one question
 - [ ] 3 Reverse search         revsearch.py api, browsersearch.py (Bing); fetch.py,
-                               match.py, firstseen.py; stop if "copies that can decide:"
+                               match.py, firstseen.py --stop-test; stop if "copies that can decide:"
                                has a number; else Google Lens (own browser or window),
                                then the own browser's further views
 - [ ] 4 Fact-check search      every run: factcheck.py, web search by text; fetch, match
-- [ ] 5 Timeline               firstseen.py on the last match.py (at most 3 per run)
+- [ ] 5 Timeline               firstseen.py on the last match.py (the one recorded timeline)
 - [ ] 6 Pixel signals          forensics.py, aigen.py
 - [ ] 7 Look at the picture    crop.py; context.py sun / weather with a time and place
 - [ ] 8 Evidence               board.py evidence add, one item per finding
@@ -152,14 +152,15 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/intake.py --run <run>
 
 **3. Reverse search** (`references/search-strategy.md`, "The procedure"). (a) The APIs whose
 keys are set, then Bing (`browsersearch.py`); `fetch.py` on each record, `match.py` over every
-fetch output so far, `firstseen.py` on its record. **Stop** when `firstseen.py` prints
-`copies that can decide:` with a number (a near-duplicate copy, not near a limit, archived or
-dated more than a day before the claimed time). An `edited` copy, a copy near a limit, an undated copy or
-one dated later never stops the search, nor does `match.py`'s `copies:` line alone. (b)
+fetch output so far, `firstseen.py --stop-test` on its record (it records nothing). **Stop**
+when it prints `copies that can decide:` with a number (a near-duplicate copy, not near a limit,
+archived more than a day before the claimed time). An `edited` copy, a copy near a limit, a copy
+only its page dates, or one archived later or never never stops the search, nor does any copy
+when the board has no time claim, nor does `match.py`'s `copies:` line alone. (b)
 Otherwise Google Lens: in the person's own browser with your browser tool when (3) is "yes"
 (results imported with `revsearch.py import --engine google-lens`); in the window when (3) is
 "no" and (2) is "yes" (warn of the Google check first); skipped (say why in the report),
-when both are "no". Then `fetch.py`, `match.py`, `firstseen.py` and the same test. (c) If still
+when both are "no". Then `fetch.py`, `match.py`, `firstseen.py --stop-test` again. (c) If still
 no copy can decide and (3) is "yes": the own browser's further views (Lens and Bing exact
 matches, a video's later keyframes as search inputs), then `fetch.py` and `match.py`. Retry a
 failed search (exit 3) in the same run. A search the person already ran comes first, since it
@@ -173,7 +174,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine vision 
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates search/revsearch-vision-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine bing --allow-upload
-uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
+uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json --stop-test
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine google-lens --results <results.txt>
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine google-lens --allow-upload
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine bing --from-page search/browser/bing-person.html
@@ -203,11 +204,10 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/f
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 ```
 
-**5. Timeline.** The run's last `firstseen.py`, on the record the last `match.py` printed: with
-step 3's runs at most three times per run; cite only the last record. Not needed when nothing
-was fetched since step 3's last timeline. Skip the step when no match record exists (no search
-ran, or nothing was fetched). Any later fetch makes the timeline partial: run `match.py` and
-`firstseen.py` again and cite the new one.
+**5. Timeline.** The run's one recorded `firstseen.py` (without `--stop-test`), on the record
+the last `match.py` printed, after steps 3 and 4; cite only this record. Skip the step when no
+match record exists. A fetch after it makes the timeline partial: run `match.py` and
+`firstseen.py` again and cite the new one (the earlier one's conflict tags still count).
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json

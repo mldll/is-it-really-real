@@ -26,32 +26,35 @@ agent's own browser, and what each search can and cannot show.
 ADR-0019 section 9 as amended by ADR-0030 section 9. The answers to the one question (below)
 decide which stages run; nothing is asked later. In the table, **own browser** means: answer (3)
 is "yes" and the agent has a browser tool of its own; **no own browser**: (3) is "no", or the
-agent has no browser tool. **None can decide** means: the last `firstseen.py` printed
-`copies that can decide: none`, or no timeline exists yet because nothing was found or
-fetched. Stages run in table order; a stage runs only when every condition of its row holds.
+agent has no browser tool. **None can decide** means: the last `firstseen.py --stop-test`
+printed `copies that can decide: none`, or nothing was found or fetched yet. Stages run in table order; a stage runs only when every condition of its row holds.
 
 | Stage | Search | Runs when | Then |
 |---|---|---|---|
 | 0 | none: reverse search is skipped (`report.py --search-skipped declined`) | (1) no | step 4 |
 | 1 | the APIs (`revsearch.py api`), each whose key is set | (1) yes | `fetch.py` on each record |
-| 2 | Bing in the window (`browsersearch.py --engine bing`) | (1) yes | `fetch.py`, `match.py`, `firstseen.py` (timeline 1); stop test |
-| 3 | Google Lens in the person's own browser (`revsearch.py import --engine google-lens`) | (1) yes, own browser, none can decide | `fetch.py`, `match.py`, `firstseen.py` (timeline 2); stop test |
-| 3 | Google Lens in the window (`browsersearch.py --engine google-lens`) | (1) yes, (2) yes, no own browser, none can decide | `fetch.py`, `match.py`, `firstseen.py` (timeline 2); stop test |
+| 2 | Bing in the window (`browsersearch.py --engine bing`) | (1) yes | `fetch.py`, `match.py`, `firstseen.py --stop-test`; stop test |
+| 3 | Google Lens in the person's own browser (`revsearch.py import --engine google-lens`) | (1) yes, own browser, none can decide | `fetch.py`, `match.py`, `firstseen.py --stop-test`; stop test |
+| 3 | Google Lens in the window (`browsersearch.py --engine google-lens`) | (1) yes, (2) yes, no own browser, none can decide | `fetch.py`, `match.py`, `firstseen.py --stop-test`; stop test |
 | 3 | none: Google Lens is skipped; say why in the report's text or limits | (1) yes, (2) no, no own browser, none can decide | step 4 |
-| 4 | the own browser's further views: Lens and Bing exact matches, a video's later keyframes | (1) yes, own browser, none can decide | `fetch.py`, `match.py`; the last timeline is step 5's |
+| 4 | the own browser's further views: Lens and Bing exact matches, a video's later keyframes | (1) yes, own browser, none can decide | `fetch.py`, `match.py`; the timeline is step 5's |
 
-Then step 4 (fact-check search) runs in every run, and step 5 runs the last `firstseen.py` of
-the run (timeline 3) when anything was fetched after the last timeline. So `firstseen.py` runs
-at most three times in steps 3-5 (a fetch after step 5 adds a run), and only the last record
-is cited. Each timeline keeps its own path, so an earlier stage's conflict-side tags
-(`ORIGIN_AI`, `LOCAL_EDIT`, `NEAR_LIMIT_HOLD`) still count in the conflict check: they can only
-lower a verdict. Cached Wayback answers make the repeats quick.
+Then step 4 (fact-check search) runs in every run, and step 5 records the run's one timeline:
+`firstseen.py` without `--stop-test`, after the last `match.py`. Only that record is cited. The
+stop tests write and record nothing, so the board never reads a stage's timeline: a recorded
+stage timeline would stay a latest record of its own path, and its conflict-side tags
+(`ORIGIN_AI`, `LOCAL_EDIT`, `NEAR_LIMIT_HOLD`) would count against what the full timeline shows
+(in a run where Bing found only a repost labelled AI and Lens the agency's earlier credited
+copy, that gave `CONFLICT` instead of `AUTHENTIC`). The one exception is a fetch after step 5:
+`match.py` and `firstseen.py` run again and the new timeline is cited, while the earlier one's
+conflict-side tags still count; so fetch everything before step 5. Cached Wayback answers make
+the repeats quick.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine vision --allow-upload
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py api --run <run> --engine tineye --allow-upload --limit 50
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine bing --allow-upload
-uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json
+uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json --stop-test
 uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine google-lens --results <results.txt>
 uv run ${CLAUDE_SKILL_DIR}/scripts/browsersearch.py --run <run> --engine google-lens --allow-upload
 ```
@@ -62,19 +65,27 @@ it added no candidates and the next stage of the table runs as if it found nothi
 
 ## A copy that can decide
 
-The stop test is `firstseen.py`'s summary line `copies that can decide:`. It gives a number
-for a timeline row that is a near-duplicate class (`identical`, `recompressed`, `resized`,
-`crop`, `near_duplicate`), is not near a limit (`near_threshold`), and was archived, or is
-dated by its page, more than 24 hours before the start of a time claim of the board (with no
-time claim value: archived or dated at all). Then the search stops. "copies that can decide:
-none" means the next stage of the table runs.
+The stop test is the summary line `copies that can decide:` of `firstseen.py --stop-test`. It
+gives a number for a timeline row that is a near-duplicate class (`identical`, `recompressed`,
+`resized`, `crop`, `near_duplicate`), is not near a limit (`near_threshold`), and was archived
+more than 24 hours before the start of a time claim of the board: exactly the rows that give
+`EARLIER_COPY`, the gate that contradicts a time claim. Then the search stops. "copies that can
+decide: none" means the next stage of the table runs.
+
+- **A page's own date does not count.** A copy the archive never stored but whose page states
+  an earlier date gives no `EARLIER_COPY` (a page's declared date is no gate input and can be
+  forged), so it cannot decide; the search goes on.
+- **The 24 hours** are the gate's margin: a copy archived on the claimed day can never
+  contradict the claim, so stopping on it would end the search with nothing that decides.
+- **Without a time claim value nothing stops the search** (`none (no time claim value ...)`):
+  no copy gives `EARLIER_COPY` then, and a later stage can still change which copy is the
+  earliest and what its page states.
 
 `match.py`'s `copies:` line alone is not the stop test: in the M6-05 runs the search stopped at
 copies that could not decide (a broadcaster's `edited` social card, an identical copy on a later
 review page, an undated copy), and Google Lens never ran; with Lens run, one of them reached
 `OUT_OF_CONTEXT`. A copy that can decide stops the search only: whether it counts as evidence
-is the board's decision (a row near a limit gives no gate tag, `reading-results.md`; a page's
-declared date is no gate input).
+is the board's decision (a row near a limit gives no gate tag, `reading-results.md`).
 
 ## The consent question
 
