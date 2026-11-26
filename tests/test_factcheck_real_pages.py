@@ -222,7 +222,8 @@ def test_aos_fatos_the_lead_picture_is_not_the_reviews_own(
     assert REAL_AOSFATOS_REVIEW_IMAGE not in (row.page_lead_image_urls or [])
     assert ft.why_no_factcheck(row, document) == (
         "the picture is not the review's own (review image, lead picture, or a picture the page "
-        "shows while it carries one review or one rating class)"
+        "shows while it carries one review or one rating class and the review's own url is the "
+        "page's, ADR-0030 section 11)"
     )
     assert tags_of(run, capsys, match_rel, index) == ["NEAR_DUP"]
 
