@@ -1,6 +1,6 @@
 # M6-18: Fact-check and overlay rules (ADR-0030 sections 1-3)
 
-- Status: in-progress
+- Status: awaiting-maintainer (implementation complete; the PR changes EVIDENCE-RULES beyond the approved wording, Decision 8, and Follow-ups 1-3 are questions for the maintainer)
 - Tags: none (rule texts approved in M6-11; a maintainer-role session may merge when EVIDENCE-RULES equals the
   approved wording, `docs/dev/WORKFLOW.md`)
 - Depends on: M6-11
