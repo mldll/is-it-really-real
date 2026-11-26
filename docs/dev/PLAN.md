@@ -114,7 +114,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 - [x] M6-16 Page text and the evidence image
 - [x] M6-17 Search procedure and run hygiene (Lens in the person's browser, no stop on undecidable copies)
 - [x] M6-18 Fact-check and overlay rules (ADR-0030 sections 1-3)
-- [ ] M6-19 Video frames and alignment stability (ADR-0030 sections 4-5)
+- [x] M6-19 Video frames and alignment stability (ADR-0030 sections 4-5)
 - [ ] M6-20 C2PA signature time, strength floor and clamps (ADR-0030 sections 6-7)
 - [ ] M6-21 An archive outage never eases an AI verdict (ADR-0030 section 10; decided by the maintainer on 2026-11-25, from M6-14)
 - [ ] M6-12 [MAINTAINER] Release checks and a reduced re-validation after the M6-05 fixes

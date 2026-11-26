@@ -1,6 +1,6 @@
 # M6-19: Video frames and alignment stability (ADR-0030 sections 4-5)
 
-- Status: ready
+- Status: done
 - Tags: none (rules decided and wording approved in M6-11; a maintainer-role session may merge when every
   EVIDENCE-RULES edit maps to ADR-0030 sections 4-5, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-11, M6-18 (the overlay test comes before this task's near-limit flag)
@@ -99,6 +99,14 @@ Keyframe extraction changes (B-105 era); fact-check rules (M6-18).
   `MatchCandidate` does (both or neither, `keyframe` null with them, non-negative).
 
 ## Outcome
+
+`match.py` samples frames every 0.25 s within 2 s of the nearest keyframe for a video candidate
+that matches no keyframe (`FrameSampler`, `irr_common/video_frames.py`, `match/frames/`; rows
+`sampled_from`, `frame_time_s`, `sampled_frame`), copied by `firstseen.py` and read by the board
+as a video row. `align.py` refines RANSAC's transform by least squares (`refine_similarity`) and
+flags small `edited` residuals (`small_residual`). EVIDENCE-RULES carries R-4 and R-5 plus two
+consequential sentences (section 4); ADR-0023 has the amendment notes. Deviation: AC6 (Windows)
+moves to M6-12; the RANSAC "seed" of AC3 is simulated by the match order (Decisions).
 
 ## Follow-ups
 
