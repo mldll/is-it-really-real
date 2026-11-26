@@ -141,9 +141,9 @@ def test_a_narrower_timeline_supersedes_one_whose_file_was_damaged(
     rewrites the default match path and `firstseen.py --out` writes the old timeline path. The
     draft's `check_rerun_inputs` returned early when the replaced record could not be read as
     recorded ("unknown already ... so it does not refuse here"), so the narrower timeline over F1
-    only became the latest line of the path; it now fails closed. Its tags are known and clean: the predicate error and
-    the conflict are both gone, and the capture gives AUTHENTIC. The old record being unknown
-    is exactly why it must not be superseded by one of fewer inputs.
+    only became the latest line of the path. Its tags were known and clean: the predicate error
+    and the conflict were both gone, and the capture gave AUTHENTIC. The old record being unknown
+    is exactly why it must not be superseded; the guard now fails closed.
     """
     run = make_run(tmp_path)
     [subject] = load_board(run).subject.files
