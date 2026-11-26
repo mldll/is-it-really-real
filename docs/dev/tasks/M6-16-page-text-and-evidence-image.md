@@ -51,9 +51,15 @@ Report wording (M6-15).
   word, so the quote word-boundary check keeps its strength; `<b>un</b><b>true</b>` now reads
   "un true" (rare, accepted).
 - **G8, chrome by fixed markers.** `PageFacts.content_text` drops `nav`, `role` navigation/menu/
-  menubar and `class`/`id` tokens nav/navbar/navigation/menu/breadcrumb(s) anywhere, and `footer`,
-  `aside`, `role` contentinfo/complementary and tokens footer/sidebar/widget/colophon outside an
-  `article`. `header` is not chrome (article headers without `<article>` are common). Only credit
+  menubar and whole `class` names or `id`s in `NAV_NAMES` anywhere, and `footer`, `aside`, `role`
+  contentinfo/complementary and names in `SIDE_NAMES` (footer, site-footer, sidebar, widget,
+  colophon, ...) outside an `article`. Names are compared whole and `html`, `body`, `main` are
+  never chrome: the first version matched parts of names, and a WordPress body class such as
+  `ast-no-sidebar` emptied the whole page's credits (review finding). `header` is not chrome
+  (article headers without `<article>` are common). On a page whose visible text was cut at
+  1,000,000 characters, the credit rules read the cut text, chrome included: otherwise a credit
+  past the AI rules' cut could give `ORIGIN_TRACED` without the `ORIGIN_AI` of a statement next
+  to it (audit finding, `tests/adversarial/test_board_m6_16_attacks.py`). Only credit
   rules read it; the `.txt` (quotes) and the AI-statement rules keep the full visible text, so no
   AI statement can be hidden by marking it as chrome. Consequence: a page whose only credit match
   was a footer copyright line no longer gives `ORIGIN_TRACED`.
@@ -61,10 +67,13 @@ Report wording (M6-15).
   on a short page every rule's 300-character window is the same text); `firstseen.py` keeps each
   credit excerpt once per candidate (first rule listed) and `report.py` shows each excerpt once
   (also for older timelines). AI statements keep the exact old dedupe: gates read their rule IDs.
-- **G7, the claim's own offset.** The board stored only UTC, so the offset is now kept:
-  `TimeValue.offset` (`+HH:MM`, taken from `start` before conversion; None for UTC, omitted from
-  the JSON then, so boards written before stay byte-identical). No rule reads it. `board.py claim
-  add` refuses a given `offset`. Labels read "C1 claimed 2026-05-10 to 2026-05-10 (+02:00)", with
+- **G7, the claim's own offset.** The board stored only UTC, so the offset is now kept on the
+  claim, not on its value: `Claim.offset` (`+HH:MM`, taken by `board.py claim add` from `start`
+  before conversion; None for UTC, omitted from the JSON then, so boards written before stay
+  byte-identical). A first version put it on `TimeValue`; verify showed that sun and weather
+  records compare and copy the value as stored, so an offset there changed `GATES_CHANGED` and
+  `CONTEXT_RULE` results for the same instant. No rule reads `Claim.offset`; a given `offset`
+  key in `--value` is refused like any unknown key. Labels read "C1 claimed 2026-05-10 to 2026-05-10 (+02:00)", with
   "C1 in UTC: ..." in a note; a claim in UTC reads "(UTC)".
 - **G7/G16, the subject panel.** The subject panel (kind `copy`, kept for schema compatibility)
   comes first whenever any other panel is drawn; with nothing else drawable the exit stays 1
@@ -77,6 +86,13 @@ Report wording (M6-15).
   `signature`: intake records cited at `/result/files/<i>` by an item that is not withdrawn and
   carries a C2PA tag that a deciding gate use names or whose integrity status is the verdict's
   integrity (R8: `UNVERIFIED` with `AUTHENTIC_CAPTURE`); at most 4, in two columns.
+- **Signer names are untrusted.** The signature panel draws the certificate's common name and
+  issuer, but `irr.evidence/1` records them only in `Panel.untrusted` (`UntrustedText`), the label
+  reading `signer: [untrusted 0] | [untrusted 1]` (SCRIPT-CONTRACT, CLAUDE.md rule 6). State,
+  signature time and source types are pattern-checked fields and stay plain labels.
+- **EVIDENCE-RULES unchanged.** The claim's offset is display data outside the rules, documented
+  in `board_model.Claim`, ADR-0027's amendment and the agent reference; `docs/EVIDENCE-RULES.md`
+  is not edited (a change there needs the maintainer's approval).
 - **AC4.** No platform-dependent input enters the panel list (run-relative paths, dates formatted
   by hand); the Windows suite of M6-12's release checks covers the rendering.
 - Tests were written alongside the implementation, not strictly before it.
@@ -84,3 +100,12 @@ Report wording (M6-15).
 ## Outcome
 
 ## Follow-ups
+
+- Without a copy, the subject panel and a `compared` panel both draw the subject; merging the
+  compared picture into the subject panel's right column would save a panel (non-blocking).
+- A `compared` panel for a video subject without recorded keyframes draws the subject's label
+  without a picture on the left (rare: a crop of a fetched picture with no intake keyframes).
+- A credit excerpt from `content_text` can differ from the `.txt` where inline chrome sat inside
+  the sentence; a `read` quote must then quote the `.txt` (the excerpt is never quoted itself).
+- `docs/EVIDENCE-RULES.md` section 7 (`ORIGIN_TRACED`) could say that credit lines are read
+  without page chrome; left for the maintainer (a rules-document change).

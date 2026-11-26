@@ -32,7 +32,7 @@ numbered 1..n in the order drawn (M6-16):
   with the region outlined, over the subject (the mask is in subject pixels), next to the copy.
 - **Timeline**: every dated `NEAR_DUP`-class copy of the cited timelines on a date axis (the
   earliest 20), the time claims' intervals shaded and labelled in the offset each claim was
-  given in (`TimeValue.offset`; UTC in a note below), the copies archived more than 24 hours
+  given in (`Claim.offset`; UTC in a note below), the copies archived more than 24 hours
   before a claim's start marked "archived before C<n>".
 - **Forensic regions**: for each cited `detector` item on an `irr.forensics/1` method (at most
   4), the method's map next to the analysed picture with its top regions boxed (`copy_move`
@@ -86,7 +86,7 @@ from irr_common.cli import (
 from irr_common.context_model import CONTEXT_SCHEMA, SunResult
 from irr_common.crop_model import SCHEMA as CROP_SCHEMA
 from irr_common.crop_model import CropResult
-from irr_common.envelope import Envelope, InputRef, read_envelope
+from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
 from irr_common.evidence_draw import GAP, LINE, Sheet, ascii_text, fit_size
 from irr_common.evidence_model import (
     CANVAS_WIDTH,
@@ -330,7 +330,7 @@ def _in_offset(value: datetime, offset: str) -> datetime | None:
 
 def claim_window(cid: str, start: datetime, end: datetime, offset: str | None) -> str:
     """The label of a time claim's window: its days in the offset the claim was given in
-    (`TimeValue.offset`, M6-16), else in UTC; the offset named in brackets."""
+    (`Claim.offset`, M6-16), else in UTC; the offset named in brackets."""
     if offset is not None:
         local = (_in_offset(start, offset), _in_offset(end, offset))
         if local[0] is not None and local[1] is not None:
@@ -410,6 +410,7 @@ class Placed:
     pictures: list[DrawnPicture] = field(default_factory=list)
     marks: list[Mark] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)
+    untrusted: list[UntrustedText] = field(default_factory=list)
 
     def picture(
         self, sheet: Sheet, pic: Picture, role: PictureRole, x: int, y: int, box: tuple[int, int]
@@ -787,23 +788,28 @@ def _source_type(uri: str) -> str:
     return uri.rstrip("/").rsplit("/", 1)[-1]
 
 
-def signature_lines(file: IntakeFile) -> list[str]:
-    """What the intake record states about the file's signature: state, signer, signature time
-    and source types (text from the certificate and the manifest, not a verified identity
-    unless the state is `Trusted`)."""
+def signature_lines(file: IntakeFile) -> tuple[list[str], list[UntrustedText]]:
+    """What the intake record states about the file's signature: the lines drawn (state,
+    signer, signature time, source types) and the certificate texts the signer line holds. The
+    signer's common name and issuer come from the file's certificate (external text, not a
+    verified identity unless the state is `Trusted`): drawn, but recorded only as untrusted
+    text (`Panel.untrusted`), the label naming them `[untrusted n]`."""
     c2pa = file.c2pa
     active = c2pa.active
-    name = active.signer_common_name if active else None
-    issuer = active.signer_issuer.text if active and active.signer_issuer else None
-    signer = name.text if name is not None and name.text else "no common name"
+    texts = [
+        t
+        for t in ((active.signer_common_name, active.signer_issuer) if active else ())
+        if t is not None and t.text
+    ]
     signed = (active.signature_time if active else None) or "not recorded"
     types = ", ".join(dict.fromkeys(_source_type(t) for t in c2pa.source_types)) or "none"
-    return [
+    lines = [
         f"state: {c2pa.validation_state or 'no store'}",
-        f"signer: {signer}" + (f" | issuer: {issuer}" if issuer else ""),
+        "signer: " + (" | ".join(t.text for t in texts) or "not named"),
         f"signature time: {signed}",
         f"source types: {types}",
     ]
+    return lines, texts
 
 
 def panel_signature(cited: Cited) -> Draft | None:
@@ -817,6 +823,8 @@ def panel_signature(cited: Cited) -> Draft | None:
     records: list[InputRef] = []
     evidence: list[str] = []
     blocks: list[list[str]] = []
+    records_as: list[str] = []
+    untrusted: list[UntrustedText] = []
     for ids, tags, path, index in chosen:
         ref = InputRef(path=path, sha256=next(e.file_sha256 for e in cited.items if e.file == path))
         doc = load(cited.run, ref, IntakeResult, ids[0])
@@ -826,9 +834,12 @@ def panel_signature(cited: Cited) -> Draft | None:
         if ref not in records:
             records.append(ref)
         evidence += [i for i in ids if i not in evidence]
-        blocks.append(
-            [f"{', '.join(ids)}: {', '.join(tags)} | {file.path}", *signature_lines(file)]
-        )
+        lines, texts = signature_lines(file)
+        names = " | ".join(f"[untrusted {len(untrusted) + n}]" for n in range(len(texts)))
+        untrusted.extend(texts)
+        recorded = f"signer: {names}" if texts else lines[1]
+        blocks.append([f"{', '.join(ids)}: {', '.join(tags)} | {file.path}", *lines])
+        records_as.append(recorded)
     if not blocks:
         return None
     rows = math.ceil(len(blocks) / 2)
@@ -840,7 +851,10 @@ def panel_signature(cited: Cited) -> Draft | None:
             row, column = divmod(n, 2)
             x, y = LEFT + column * 784, LINE * 2 + row * each
             for k, line in enumerate(block):
-                placed.text(sheet, x, y + k * LINE, line, width=776, muted=k > 0)
+                drawn = sheet.text(x, y + k * LINE, line, width=776, muted=k > 0)
+                # the signer line holds certificate text: recorded by reference (`untrusted`)
+                placed.labels.append(records_as[n] if k == 2 else drawn)
+        placed.untrusted.extend(untrusted)
         placed.text(
             sheet, LEFT, LINE * 2 + rows * each,
             "a signature says who signed the manifest and what it declares, not that the picture "
@@ -978,7 +992,7 @@ class Dot:
 
 def panel_timeline(cited: Cited) -> Draft | None:
     claims = [
-        (c.id, _utc(c.value.start), _utc(c.value.end), c.value.offset)
+        (c.id, _utc(c.value.start), _utc(c.value.end), c.offset)
         for c in cited.current.board.claims
         if c.kind == "time" and isinstance(c.value, TimeValue)
     ]
@@ -1359,6 +1373,7 @@ def render(drafts: Sequence[Draft]) -> tuple[Image.Image, list[Panel]]:
                 records=draft.records,
                 marks=placed.marks,
                 labels=placed.labels,
+                untrusted=placed.untrusted,
                 omitted=draft.omitted,
             )
         )
@@ -1448,18 +1463,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="evidence.py",
         description=(
-            "Draw the evidence image of a run from a current report/verdict.json: the subject "
-            "next to its earliest cited copy, the difference mask of cited edited rows, the "
-            "cited timelines' copies on a date axis with the claimed times shaded, the maps "
-            "and top regions of cited forensic methods, and the crops cited by observed items "
-            "and sun records. Writes report/evidence.jpg and its record report/evidence.json "
+            "Draw the evidence image of a run from a current report/verdict.json, panels "
+            "numbered in the order drawn: the subject first (next to its earliest cited copy "
+            "when there is one), a fetched picture a cited crop was cut from next to the "
+            "subject, the signature of a deciding C2PA tag (text from the intake record), the "
+            "difference mask of cited edited rows, the cited timelines' copies on a date axis "
+            "with the claimed times shaded (in each claim's own offset), the maps and top "
+            "regions of cited forensic methods, and the crops cited by observed items and sun "
+            "records. Writes report/evidence.jpg and its record report/evidence.json "
             "(irr.evidence/1)."
         ),
         epilog=(
             "Meaning: the image shows what the board cites; it is not evidence itself and is "
             "never cited. Labels come from the cited files and fixed words only. A mask says "
             "where two pictures differ, not which one was changed; a forensic region is a "
-            "place to look, not a finding; a crop shows where the agent looked. Exit codes: 1 "
+            "place to look, not a finding; a crop shows where the agent looked; a compared "
+            "picture is what the agent compared, not proof that the two are one picture; a "
+            "signature says who signed the manifest and what it declares, not that the picture "
+            "shows what is claimed (the signer's names are recorded as untrusted text). "
+            "Exit codes: 1 "
             "a missing or stale verdict (run board.py verdict first) or nothing drawable; 2 a "
             "drawn file missing or changed since the record that names it; 4 an --out outside "
             "report/, not .json, or on the verdict or another script's output."

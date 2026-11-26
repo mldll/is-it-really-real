@@ -85,7 +85,6 @@ def test_time_value_normalises_to_utc() -> None:
     assert value.model_dump(mode="json") == {
         "start": "2026-03-01T08:00:00Z",
         "end": "2026-03-01T12:00:00Z",
-        "offset": "+02:00",  # M6-16: the offset start was given in, for display
     }
 
 

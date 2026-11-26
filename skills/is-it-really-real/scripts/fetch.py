@@ -331,8 +331,9 @@ def page_attributions(facts: PageFacts, rules: list[TextRule]) -> list[Statement
     """Credits the page states: `meta author`, JSON-LD people fields, then the credit rules.
 
     The rules read the page's text without its chrome (`PageFacts.content_text`: navigation,
-    and footers and sidebars outside an article, M6-16), so an archive list or a footer's
-    copyright line is no credit; a credit inside chrome so marked is not found either. Each rule
+    and footers and sidebars outside an article, M6-16; on a page whose visible text was cut,
+    the cut text, so credits are never read past what the AI rules read), so an archive list or
+    a footer's copyright line is no credit; a credit inside chrome so marked is not found either. Each rule
     keeps its statement, so two rules can give the same excerpt (`firstseen.py` lists an
     excerpt once per candidate). An empty list means no rule matched, not that the page names
     no author.
@@ -736,8 +737,12 @@ class Fetcher:
             notes.append("more image URLs on the page than are listed")
         claim_reviews, review_notes = page_claim_reviews(facts, response.url)
         notes += review_notes
-        facts.text = text  # both rule sets read the same (possibly cut) text
-        facts.content_text = facts.content_text[:MAX_TEXT_CHARS]
+        facts.text = text  # the AI rules read the (possibly cut) visible text
+        if truncated:
+            # Credits are never read where the AI rules did not read (an ORIGIN_TRACED without
+            # the ORIGIN_AI a statement past the cut would give): a cut page's credit rules read
+            # the cut visible text, chrome included (M6-16 audit).
+            facts.content_text = text
         attributions = page_attributions(facts, self.credit_rules)
         ai = match_rules(text, self.ai_rules)
         if len(attributions) > MAX_STATEMENTS:

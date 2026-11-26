@@ -149,7 +149,7 @@ Family = Annotated[str, Field(max_length=FAMILY_MAX, pattern=FAMILY_RE)]
 OFFSET_RE = r"^[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]$"
 
 
-def _offset_of(value: object) -> str | None:
+def offset_of(value: object) -> str | None:
     """The non-zero whole-minute UTC offset `value` (an ISO-8601 string or a datetime) is
     written in, or None (UTC, no offset, seconds in the offset, or not a time)."""
     if isinstance(value, str):
@@ -170,29 +170,15 @@ def _offset_of(value: object) -> str | None:
 class TimeValue(BaseModel):
     """A claimed time interval `[start, end]`, both timezone-aware, stored in UTC.
 
-    An instant is `start == end`. `offset` is the UTC offset `start` was given in (M6-16), so
-    the claim can be shown as the person stated it (the evidence image labels the window in it);
-    None when it was given in UTC, or for a claim stored before the offset was kept. No rule
-    reads it: the interval is compared in UTC. The value states what the claim says; it is not
-    evidence that the media was made at that time.
+    An instant is `start == end`. The offset the times were written in is not part of the value
+    (records compare values as stored); the claim keeps it for display (`Claim.offset`). The
+    value states what the claim says; it is not evidence that the media was made at that time.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     start: datetime
     end: datetime
-    offset: Annotated[str, Field(pattern=OFFSET_RE)] | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _keep_offset(cls, data: Any) -> Any:
-        # A stored value already names its offset (its times are in UTC); a new one takes it
-        # from `start` as given, before the conversion to UTC.
-        if isinstance(data, dict) and "offset" not in data:
-            offset = _offset_of(data.get("start"))
-            if offset is not None:
-                return {**data, "offset": offset}
-        return data
 
     @field_validator("start", "end", mode="before")
     @classmethod
@@ -227,14 +213,6 @@ class TimeValue(BaseModel):
     @field_serializer("start", "end")
     def _serialise(self, value: datetime) -> str:
         return value.isoformat().replace("+00:00", "Z")
-
-    @model_serializer(mode="wrap")
-    def _without_unknown_offset(self, handler: SerializerFunctionWrapHandler) -> Any:
-        # A claim in UTC (or stored before M6-16) is written as before: no `offset` key.
-        data = handler(self)
-        if isinstance(data, dict) and data.get("offset") is None:
-            data.pop("offset", None)
-        return data
 
 
 class PlaceValue(BaseModel):
@@ -276,7 +254,10 @@ class Claim(BaseModel):
     """One neutral, atomic statement about the subject's context (EVIDENCE-RULES section 2).
 
     A claim is a statement to test, not a finding: it says nothing about whether it is true.
-    Only `time` claims take a `TimeValue` and only `place` claims a `PlaceValue`.
+    Only `time` claims take a `TimeValue` and only `place` claims a `PlaceValue`. `offset` is
+    the UTC offset a time claim's `start` was written in (M6-16, `+HH:MM`), so the claim can be
+    shown as stated (the evidence image labels its window in it); None when it was written in
+    UTC, or for a claim added before M6-16, and then left out of the JSON. No rule reads it.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -285,6 +266,15 @@ class Claim(BaseModel):
     kind: ClaimKind
     text: Annotated[str, Field(min_length=1, max_length=CLAIM_TEXT_MAX)]
     value: ClaimValue | None = None
+    offset: Annotated[str, Field(pattern=OFFSET_RE)] | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_unknown_offset(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # A claim without an offset is written as before M6-16: no `offset` key.
+        data = handler(self)
+        if isinstance(data, dict) and data.get("offset") is None:
+            data.pop("offset", None)
+        return data
 
     @field_validator("text")
     @classmethod
@@ -298,6 +288,8 @@ class Claim(BaseModel):
         expected = {"time": TimeValue, "place": PlaceValue}.get(self.kind)
         if self.value is not None and (expected is None or not isinstance(self.value, expected)):
             raise ValueError(f"kind {self.kind} does not take a {type(self.value).__name__}")
+        if self.offset is not None and not isinstance(self.value, TimeValue):
+            raise ValueError("only a time claim with a value takes an offset")
         return self
 
 
@@ -575,11 +567,6 @@ def parse_claim_value(kind: ClaimKind, raw: object) -> ClaimValue | None:
         raise BadInputError(f"invalid claim value: kind {kind} takes no value")
     if not isinstance(raw, dict):
         raise BadInputError(f"invalid {kind} value: must be a JSON object")
-    if kind == "time" and "offset" in raw:
-        raise BadInputError(
-            "invalid time value: offset is not given; it is taken from start",
-            hint='write start and end in the claim\'s own offset, e.g. "2026-05-10T00:00+02:00"',
-        )
     try:
         return model.model_validate(raw)
     except ValidationError as err:
@@ -587,7 +574,7 @@ def parse_claim_value(kind: ClaimKind, raw: object) -> ClaimValue | None:
 
 
 def add_claim(
-    board: Board, kind: ClaimKind, text: str, value: ClaimValue | None
+    board: Board, kind: ClaimKind, text: str, value: ClaimValue | None, offset: str | None = None
 ) -> tuple[Board, Claim]:
     """Return a copy of `board` with a new claim `C<n>` appended, and that claim.
 
@@ -598,7 +585,7 @@ def add_claim(
     # Evidence targets count too: a claim removed by hand must not hand its ID to a new claim.
     claim_id = next_id("C", [*(c.id for c in board.claims), *(e.target for e in board.evidence)])
     try:
-        claim = Claim(id=claim_id, kind=kind, text=text, value=value)
+        claim = Claim(id=claim_id, kind=kind, text=text, value=value, offset=offset)
     except ValidationError as err:
         raise BadInputError(f"invalid claim: {format_validation_error(err)}") from err
     return board.model_copy(update={"claims": [*board.claims, claim]}), claim

@@ -26,12 +26,13 @@ Python versions with different Unicode tables).
 
 `content_text` is the same text without the page's chrome (M6-16), the text the credit rules
 read in `fetch.py`: a `nav` element, an element with `role` `navigation`, `menu` or `menubar`, or
-a `class` or `id` token in `NAV_TOKENS`, anywhere; and, outside an `article` (or `role="article"`),
+a `class` name or `id` in `NAV_NAMES`, anywhere; and, outside an `article` (or `role="article"`),
 a `footer` or `aside` element, an element with `role` `contentinfo` or `complementary`, or a
-`class` or `id` token in `SIDE_TOKENS`. A token is a run of letters and digits of the attribute,
-lower-cased (`site-footer` has the token `footer`). Chrome is decided by these fixed markers
-only: a site that marks its archive list or footer otherwise keeps it in `content_text`, and a
-credit inside an element so marked is dropped with it.
+`class` name or `id` in `SIDE_NAMES`. Names are compared whole and lower-cased (`site-footer`
+is a marker, `has-sidebar` is not), and `html`, `body` and `main` are never chrome, so a layout
+class on a wrapper cannot empty the page. Chrome is decided by these fixed markers only: a site
+that marks its archive list or footer otherwise keeps it in `content_text`, and a credit inside
+an element so marked is dropped with it.
 
 Known limitations (the text is untrusted data either way): stylesheet rules are not evaluated (a
 class hidden by CSS stays visible); only literal inline styles are read (`display:/**/none`,
@@ -90,11 +91,18 @@ VOID_TAGS = frozenset(
 # Page chrome (see the module docstring): markers of navigation anywhere, and of footers and
 # sidebars outside an article.
 NAV_ROLES = frozenset({"navigation", "menu", "menubar"})
-NAV_TOKENS = frozenset({"nav", "navbar", "navigation", "menu", "breadcrumb", "breadcrumbs"})
+NAV_NAMES = frozenset(
+    {
+        "nav", "navbar", "navigation", "menu", "main-menu", "primary-menu", "main-navigation",
+        "site-navigation", "breadcrumb", "breadcrumbs",
+    }
+)  # fmt: skip
 SIDE_TAGS = frozenset({"footer", "aside"})
 SIDE_ROLES = frozenset({"contentinfo", "complementary"})
-SIDE_TOKENS = frozenset({"footer", "sidebar", "widget", "colophon"})
-_TOKEN = re.compile(r"[^\W_]+")
+SIDE_NAMES = frozenset(
+    {"footer", "site-footer", "footer-widgets", "sidebar", "widget", "widget-area", "colophon"}
+)
+NEVER_CHROME = frozenset({"html", "body", "main"})
 MAX_COLLECTED = 200  # meta values, JSON-LD blocks, times and images kept per page
 MAX_JSONLD_CHARS = 200_000
 LAZY_ATTRS = ("data-src", "data-lazy-src", "data-original")
@@ -229,23 +237,24 @@ def _style_hides(style: str) -> bool:
     return color is not None and color == background
 
 
-def _tokens(attrs: dict[str, str | None]) -> set[str]:
-    """The lower-cased letter-and-digit runs of the element's `class` and `id`."""
-    found: set[str] = set()
-    for name in ("class", "id"):
-        found.update(t.lower() for t in _TOKEN.findall(attrs.get(name) or ""))
+def _names(attrs: dict[str, str | None]) -> set[str]:
+    """The element's `class` names and its `id`, lower-cased, each whole."""
+    found = {n.lower() for n in (attrs.get("class") or "").split()}
+    found.update(n.lower() for n in (attrs.get("id") or "").split())
     return found
 
 
 def _chrome(tag: str, attrs: dict[str, str | None], in_article: bool) -> bool:
     """Whether the element is page chrome by the fixed markers of the module docstring."""
+    if tag in NEVER_CHROME:
+        return False
     roles = set((attrs.get("role") or "").lower().split())
-    tokens = _tokens(attrs)
-    if tag == "nav" or roles & NAV_ROLES or tokens & NAV_TOKENS:
+    names = _names(attrs)
+    if tag == "nav" or roles & NAV_ROLES or names & NAV_NAMES:
         return True
     if in_article:
         return False
-    return tag in SIDE_TAGS or bool(roles & SIDE_ROLES) or bool(tokens & SIDE_TOKENS)
+    return tag in SIDE_TAGS or bool(roles & SIDE_ROLES) or bool(names & SIDE_NAMES)
 
 
 def _article(tag: str, attrs: dict[str, str | None]) -> bool:

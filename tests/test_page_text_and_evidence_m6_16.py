@@ -15,11 +15,12 @@ from typing import Any
 
 import board
 import crop
+import evidence
 import firstseen
 import numpy as np
 import pytest
 from irr_common import report_build
-from irr_common.board_model import TimeValue, parse_claim_value
+from irr_common.board_model import Claim, TimeValue, offset_of, parse_claim_value
 from irr_common.cli import BadInputError
 from irr_common.envelope import Envelope, UntrustedText
 from irr_common.evidence_draw import GAP, LINE
@@ -28,6 +29,7 @@ from irr_common.firstseen_model import FirstseenResult
 from irr_common.report_inputs import current_verdict
 from irr_common.rundir import RunDir
 from irr_common.visible_text import parse_page
+from pydantic import ValidationError
 
 from tests.fixtures.c2pa_fixtures import SigningCa
 from tests.fixtures.make_fixtures import MediaFixtures
@@ -149,12 +151,28 @@ def test_a_credit_inside_an_article_is_read_also_in_its_footer(
 
 def test_content_text_drops_only_marked_chrome() -> None:
     facts = parse_page(
-        '<body><p>Before</p><nav><a>Home</a></nav><div class="menu-item">Menu</div>'
+        '<body><p>Before</p><nav><a>Home</a></nav><div class="main-menu">Menu</div>'
         '<main><aside class="sidebar">Side</aside><p>Main</p></main>'
-        '<div role="contentinfo">Info</div><div class="footnote">Kept</div></body>'
+        '<div role="contentinfo">Info</div><div class="footnote menu-item">Kept</div></body>'
     )
     assert facts.text.splitlines() == ["Before", "Home", "Menu", "Side", "Main", "Info", "Kept"]
     assert facts.content_text.splitlines() == ["Before", "Main", "Kept"]
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        '<body class="ast-no-sidebar"><article><p>Photo: Jane Doe</p></article></body>',
+        '<body class="has-sidebar sidebar"><p>Photo: Jane Doe</p></body>',
+        '<html class="nav-open menu"><body><p>Photo: Jane Doe</p></body></html>',
+        '<div class="layout-with-sidebar"><article><p>Photo: Jane Doe</p></article></div>',
+        '<main class="site-footer"><p>Photo: Jane Doe</p></main>',
+    ],
+    ids=["no-sidebar-body", "sidebar-body", "nav-open-html", "layout-wrapper", "main"],
+)
+def test_a_layout_class_on_a_wrapper_never_empties_the_content(page: str) -> None:
+    """Markers are whole class names, and `html`, `body` and `main` are never chrome."""
+    assert parse_page(page).content_text == "Photo: Jane Doe"
 
 
 def statement(rule: str, text: str) -> Statement:
@@ -236,36 +254,33 @@ def test_a_claim_window_is_labelled_in_its_own_offset(
     assert interval.label == "C1 claimed 2026-05-10 to 2026-05-10 (+02:00)"
     assert "C1 in UTC: 2026-05-09 22:00 to 2026-05-10 21:59" in timeline.labels
     stored = json.loads((run.path / "board.json").read_text("utf-8"))["result"]["claims"][0]
-    assert stored["value"] == {
-        "start": "2026-05-09T22:00:00Z", "end": "2026-05-10T21:59:00Z", "offset": "+02:00"
-    }  # fmt: skip
+    assert stored["value"] == {"start": "2026-05-09T22:00:00Z", "end": "2026-05-10T21:59:00Z"}
+    assert stored["offset"] == "+02:00"  # on the claim: records compare the value as before
 
 
 def test_a_claim_in_utc_is_labelled_utc_and_stored_as_before() -> None:
     value = parse_claim_value("time", {"start": "2024-05-17T12:00Z", "end": "2024-05-17T13:00Z"})
     assert isinstance(value, TimeValue)
-    assert value.offset is None
-    assert value.model_dump(mode="json") == {
-        "start": "2024-05-17T12:00:00Z", "end": "2024-05-17T13:00:00Z"
+    claim = Claim(id="C1", kind="time", text="On 17 May.", value=value)
+    assert claim.model_dump(mode="json") == {
+        "id": "C1", "kind": "time", "text": "On 17 May.",
+        "value": {"start": "2024-05-17T12:00:00Z", "end": "2024-05-17T13:00:00Z"},
     }  # fmt: skip
-    import evidence
-
-    assert evidence.claim_window("C1", value.start, value.end, value.offset) == (
+    assert evidence.claim_window("C1", value.start, value.end, claim.offset) == (
         "C1 claimed 2024-05-17 to 2024-05-17 (UTC)"
     )
 
 
 def test_the_offset_is_taken_from_start_never_given() -> None:
-    with pytest.raises(BadInputError, match="taken from start"):
+    with pytest.raises(BadInputError, match="offset"):
         parse_claim_value(
             "time", {"start": "2026-05-10T00:00Z", "end": "2026-05-10T01:00Z", "offset": "+02:00"}
         )
-    value = TimeValue.model_validate(
-        {"start": "2026-05-10T00:00-05:30", "end": "2026-05-10T23:59+01:00"}
-    )
-    assert value.offset == "-05:30"  # the start's offset; the end is compared in UTC anyway
-    stored = TimeValue.model_validate(value.model_dump(mode="json"))
-    assert stored == value
+    assert offset_of("2026-05-10T00:00-05:30") == "-05:30"
+    assert offset_of("2026-05-10T00:00+00:00") is None
+    assert offset_of("2026-05-10T00:00+01:00:30") is None  # seconds: labelled in UTC
+    with pytest.raises(ValidationError, match="only a time claim"):
+        Claim(id="C1", kind="event", text="A flood.", offset="+02:00")
 
 
 def test_the_subject_alone_leaves_no_empty_picture_box(
@@ -315,7 +330,13 @@ def test_a_deciding_signature_gets_a_panel_next_to_the_subject(
     assert signature.labels[0] == "2. Signature (C2PA, from the intake record)"
     assert signature.labels[1] == f"E1: C2PA_CAPTURE | {subject}"
     assert "state: Trusted" in signature.labels
-    assert "signer: IRR Gate Test Root Signer | issuer: IRR Test" in signature.labels
+    # certificate text is drawn, but recorded only as untrusted text (CLAUDE.md rule 6)
+    assert "signer: [untrusted 0] | [untrusted 1]" in signature.labels
+    assert [(t.text, t.untrusted) for t in signature.untrusted] == [
+        ("IRR Gate Test Root Signer", True), ("IRR Test", True)
+    ]  # fmt: skip
+    assert not any("IRR Gate Test Root Signer" in label for p in doc.result.panels
+                   for label in p.labels)  # fmt: skip
     assert any(lab.startswith("signature time: ") for lab in signature.labels)
     assert "source types: digitalCapture" in signature.labels
     assert [r.path for r in signature.records] == ["intake/intake.json"]

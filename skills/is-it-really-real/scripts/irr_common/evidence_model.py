@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex
+from irr_common.envelope import InputRef, RunRelativePath, Sha256Hex, UntrustedText
 
 SCHEMA = "irr.evidence/1"
 EVIDENCE_FILE = "report/evidence.json"
@@ -79,8 +79,10 @@ class Panel(BaseModel):
     cited match or timeline: none, the subject is shown for orientation), its box on the canvas,
     the pictures and records it read (`records`: the JSON files its labels come from), the
     marks drawn over them, every text line drawn (`labels`, in drawing order; the first is the
-    title, numbered by the panel's place in the image) and the number of items left out by a
-    limit (`omitted`: timeline dots past the earliest 20)."""
+    title, numbered by the panel's place in the image; a line holding text from outside the
+    run's own records names it `[untrusted n]` instead), the external texts drawn (`untrusted`:
+    a signature panel's certificate names, M6-16) and the number of items left out by a limit
+    (`omitted`: timeline dots past the earliest 20)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -91,6 +93,7 @@ class Panel(BaseModel):
     records: list[InputRef]
     marks: list[Mark]
     labels: list[str]
+    untrusted: list[UntrustedText] = Field(default_factory=list)
     omitted: Annotated[int, Field(ge=0)] = 0
 
 
