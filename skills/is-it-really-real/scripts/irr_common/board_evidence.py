@@ -54,6 +54,7 @@ from irr_common.board_gates import (
 )
 from irr_common.board_model import (
     BOARD_FILE,
+    CLAMP_STRENGTH,
     DETECTOR_FAMILIES,
     FAMILY_MAX,
     FAMILY_RE,
@@ -68,10 +69,12 @@ from irr_common.board_model import (
     EvidenceKind,
     GateTag,
     OriginMerge,
+    clamp_text,
     format_validation_error,
     is_blank,
     is_detector_family,
     next_id,
+    strength_clamp,
 )
 from irr_common.board_rules import canonical_origins
 from irr_common.cli import BadInputError, RefusedError
@@ -1154,7 +1157,8 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     (`board_gates.evaluate_gate_bytes`); its notes (an untraced envelope) and predicate errors are
     added to the result's notes, and a predicate error is recorded on the item
     (`predicate_error_at_add`, ADR-0015 section 7). Last, the item rule of the cited record's
-    schema may refuse the item (`check_item_rule`, `CONTEXT_RULE`).
+    schema may refuse the item (`check_item_rule`, `CONTEXT_RULE`), and the clamps of ADR-0030
+    section 7 lower its strength to 2 from the tags just computed (`_apply_clamp`).
     The input board is not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
@@ -1259,8 +1263,35 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         )
         notes = [*notes, *gates.notes, *gates.warnings]
         check_item_rule(data, evidence, board, gates.tags)
+    evidence, clamp_note = _apply_clamp(board, evidence, spec.strength)
+    if clamp_note is not None:
+        notes = [n for n in notes if not n.startswith(f"strength {spec.strength:g} clamped to")]
+        notes.append(clamp_note)
     updated = board.model_copy(update={"evidence": [*board.evidence, evidence]})
-    return updated, AddResult(evidence=evidence, clamped=requested is not None, notes=notes)
+    clamped = evidence.strength_requested is not None
+    return updated, AddResult(evidence=evidence, clamped=clamped, notes=notes)
+
+
+def _apply_clamp(board: Board, item: Evidence, requested: float) -> tuple[Evidence, str | None]:
+    """The two clamps of ADR-0030 section 7 (EVIDENCE-RULES section 4) on an item whose gate
+    tags were just computed (`gate_tags`; none when the file was not read): above
+    `CLAMP_STRENGTH`, a clamped item stores that strength, the requested one and the reason
+    (`strength_clamp`). Returns the item and a note, or the item unchanged and None."""
+    kind = next((c.kind for c in board.claims if c.id == item.target), None)
+    reason = strength_clamp(item.family, kind, item.gate_tags)
+    if reason is None or item.strength <= CLAMP_STRENGTH:
+        return item, None
+    clamped = item.model_copy(
+        update={"strength": CLAMP_STRENGTH, "strength_requested": requested, "clamp": reason}
+    )
+    try:  # re-validate: model_copy does not
+        clamped = Evidence.model_validate(clamped.model_dump())
+    except ValidationError as err:  # pragma: no cover - strength_clamp gives only valid reasons
+        raise BadInputError(f"invalid evidence: {format_validation_error(err)}") from err
+    return clamped, (
+        f"strength {requested:g} clamped to {CLAMP_STRENGTH:g}: "
+        f"{clamp_text(reason, item, kind)} (EVIDENCE-RULES section 4, ADR-0030 section 7)"
+    )
 
 
 def add_merge(

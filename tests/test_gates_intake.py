@@ -1515,7 +1515,10 @@ def test_ac1_to_ac3_on_a_signed_capture(
     added = add_item(run, capsys, "H:authentic")
     assert ("gates" not in added) if expected is None else (expected in added)
     assert "C2PA_CAPTURE" not in added
-    assert "C2PA_CAPTURE" not in add_item(run, capsys, "C1")
+    add_item(run, capsys, "C1")
+    on_time = load_board(run).evidence[-1]
+    assert GateTag.C2PA_CAPTURE not in on_time.gate_tags
+    assert (on_time.strength, on_time.clamp) == (2.0, "unsigned_value")  # ADR-0030 section 7
     assert verdict(run, capsys)["verdict"] != "AUTHENTIC"
 
 

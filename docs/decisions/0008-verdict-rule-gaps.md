@@ -2,6 +2,9 @@
 
 - Status: accepted
 - Date: 2026-10-27
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md), 2026-11-25 (section 7, resolving Q3 / B-019 / B-228: an item of
+  strength below 1.5 is neither a gate, nor an independent origin, nor corroboration; implemented
+  by M6-20)
 
 ## Context
 

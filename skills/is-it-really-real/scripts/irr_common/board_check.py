@@ -58,6 +58,8 @@ from irr_common.board_evidence import (
 )
 from irr_common.board_gates import evaluate_gate_bytes, gate_notes
 from irr_common.board_model import (
+    CLAMP_STRENGTH,
+    GATE_FLOOR,
     HYPOTHESIS_IDS,
     Board,
     Evidence,
@@ -66,6 +68,8 @@ from irr_common.board_model import (
     PlaceValue,
     TimeValue,
     active_evidence,
+    clamp_text,
+    strength_clamp,
 )
 from irr_common.board_rules import (
     GATE_KINDS,
@@ -120,6 +124,7 @@ ViolationCode = Literal[
     "READ_URL_UNRECORDED",
     "OBSERVED_NOT_PICTURE",
     "DETECTOR_MISMATCH",
+    "STRENGTH_UNCLAMPED",
 ]
 WarningCode = Literal[
     "CLAIM_UNTESTED",
@@ -163,7 +168,8 @@ class CheckIssue(BaseModel):
     of the cited record's schema refuses the item: a weather record cited otherwise than to
     contradict its own time or place claim, a sun record cited otherwise than by a `computed`
     item of family `sun` contradicting its own claim at a rule with a mismatch; ADR-0026
-    sections 2 and 3); `FAMILY_UNDECLARED` also
+    sections 2 and 3), `STRENGTH_UNCLAMPED` (an item above strength 2 that a clamp of ADR-0030
+    section 7 lowers by the tags its file shows now: a hand edit); `FAMILY_UNDECLARED` also
     reports a detector family on another kind and a `detector` item naming an undeclared
     detector family. Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`,
     `INTEGRITY_CONFLICT`,
@@ -439,6 +445,26 @@ def _check_evidence(
     return issues, gate_tags, copies, notes
 
 
+def _unclamped(item: Evidence, board: Board, gate_tags: frozenset[GateTag]) -> list[CheckIssue]:
+    """`STRENGTH_UNCLAMPED`: an item above strength 2 that a clamp of ADR-0030 section 7 lowers
+    to 2 by the tags its file shows now (`strength_clamp`). `evidence add` stores the clamp,
+    so only a hand edit of `board.json` reaches this (the model checks the kind caps itself,
+    but not tags, which need the cited file)."""
+    kind = next((c.kind for c in board.claims if c.id == item.target), None)
+    reason = strength_clamp(item.family, kind, gate_tags)
+    if reason is None or item.strength <= CLAMP_STRENGTH:
+        return []
+    return [
+        _violation(
+            "STRENGTH_UNCLAMPED",
+            item.id,
+            f"{item.id} has strength {item.strength:g}, above {CLAMP_STRENGTH:g}, as "
+            f"{clamp_text(reason, item, kind)}; strengths are clamped when an item is added "
+            "(EVIDENCE-RULES section 4, ADR-0030 section 7): a hand edit of board.json",
+        )
+    ]
+
+
 def _no_exiftool(item: Evidence, data: bytes, canonical: str) -> list[CheckIssue]:
     """ADR-0028 Q2 (B-067): the warning `NO_EXIFTOOL` for an item citing an intake record whose
     `metadata.extractor` is not `exiftool` (the record at `/result/files/<i>`, or any record of
@@ -591,27 +617,34 @@ def _board_warnings(
     claim_ids = [c.id for c in board.claims]
     for target in [*claim_ids, *HYPOTHESIS_IDS]:
         support = [e for e in active if e.target == target and e.direction == "supports"]
-        if support and all(e.kind not in GATE_KINDS or e.strength <= 1.0 for e in support):
+        if support and all(e.kind not in GATE_KINDS or e.strength < GATE_FLOOR for e in support):
             ids = ", ".join(e.id for e in sorted(support, key=lambda e: int(e.id[1:])))
             issues.append(
                 _warning(
                     "WEAK_ONLY",
                     None,
                     f"{target} is supported only by weak evidence ({ids}): observed, inferred "
-                    "or detector items, or items of strength 1, satisfy no gate (EVIDENCE-RULES "
+                    "or detector items, or items of strength below 1.5, satisfy no gate "
+                    "(EVIDENCE-RULES "
                     "8.0)",
                 )
             )
+    kinds = {c.id: c.kind for c in board.claims}
     for item in board.evidence:
-        if item.strength_requested is not None:
-            issues.append(
-                _warning(
-                    "STRENGTH_CLAMPED",
-                    item.id,
-                    f"strength {item.strength_requested:g} was clamped to {item.strength:g}, "
-                    f"the cap of {item.kind} evidence",
-                )
+        if item.strength_requested is None:
+            continue
+        why = (
+            f"the cap of {item.kind} evidence"
+            if item.clamp is None
+            else f"{clamp_text(item.clamp, item, kinds.get(item.target))} (ADR-0030 section 7)"
+        )
+        issues.append(
+            _warning(
+                "STRENGTH_CLAMPED",
+                item.id,
+                f"strength {item.strength_requested:g} was clamped to {item.strength:g}, {why}",
             )
+        )
     report = derive_verdict(board, tags, facts=facts)
     if report.integrity == "CONFLICT":
         note = next(n for n in report.notes if n.startswith("conflict: "))
@@ -644,6 +677,8 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                 )
             )
         item_issues, tags[item.id], item_copies, item_notes = _check_evidence(item, board, run)
+        if not any(i.level == "violation" for i in item_issues):
+            item_issues.extend(_unclamped(item, board, tags[item.id]))
         issues.extend(item_issues)
         copies.update(item_copies)
         notes.extend(item_notes)

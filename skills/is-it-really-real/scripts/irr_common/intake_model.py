@@ -292,6 +292,31 @@ def signed_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime,
     return [span for span in map(_span, _capture_texts(summary)) if span is not None]
 
 
+def signs_capture_time(summary: "C2paManifestSummary") -> bool:
+    """Whether the manifest signs a capture time at all: a `c2pa.created` action with a `when`,
+    or an EXIF assertion with a `DateTimeOriginal`, in any form (without a zone, or with zones
+    that disagree, B-061, included).
+
+    False means the manifest is silent on the capture time; only then may its signature time
+    stand in for it (ADR-0030 section 6, `gates.intake`). True says nothing about whether the
+    time is usable for a claim (`signed_capture_spans` decides that).
+    """
+    if any(a.action == "c2pa.created" and a.when is not None for a in summary.actions):
+        return True
+    capture = summary.signed_capture
+    return capture is not None and capture.datetime_original is not None
+
+
+def signature_span(summary: "C2paManifestSummary") -> tuple[datetime, datetime] | None:
+    """The manifest's signature time (`signature_time`, the time the signer put on the claim
+    signature) as the microsecond interval `[floor, ceil]` that holds it exactly (`_span`), or
+    None when there is none or it has no valid RFC 3339 zone. It is an upper bound of a
+    capture's time only for a capture manifest that signs no capture time (ADR-0030 section 6);
+    it is the signing device's clock, not proof of when the picture was taken unless the
+    signer is trusted."""
+    return None if summary.signature_time is None else _span(summary.signature_time)
+
+
 def signed_capture_times(summary: "C2paManifestSummary") -> list[datetime]:
     """The signed capture times of `signed_capture_spans`, each truncated to the microsecond
     (its floor); compare with a claim through the spans, which are exact."""

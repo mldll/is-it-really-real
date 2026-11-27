@@ -248,13 +248,18 @@ def test_a_merge_cannot_split_the_corroborator_from_the_origin_ai_page() -> None
         assert report.integrity != "AI_GENERATED"
 
 
-def test_origin_ai_with_a_strength_just_above_one_corroborator_is_medium_below_2t() -> None:
-    """Holds. 8.4: a corroborated ORIGIN_AI below 2T is `medium`, never `high`."""
+@pytest.mark.parametrize(("strength", "expected"), [(1.0001, "UNVERIFIED"), (1.5, "AI_GENERATED")])
+def test_origin_ai_with_a_corroborator_at_the_floor_is_medium_below_2t(
+    strength: float, expected: str
+) -> None:
+    """Holds. 8.4: a corroborated ORIGIN_AI below 2T is `medium`, never `high`. Since ADR-0030
+    section 7 (M6-20) a corroborator needs strength at least 1.5: one of 1.0001 is none."""
     report = verdict(
         ev(1, "H:ai_generated", strength=20.0, origin="domain:a.com", tags=[C.ORIGIN_AI]),
-        ev(2, "H:ai_generated", kind="read", strength=1.0001, origin="domain:b.com"),
+        ev(2, "H:ai_generated", kind="read", strength=strength, origin="domain:b.com"),
     )
-    assert (report.verdict, report.confidence) == ("AI_GENERATED", "medium")
+    assert report.verdict == expected
+    assert report.confidence == ("medium" if expected == "AI_GENERATED" else "none")
 
 
 def test_c2pa_ai_alone_still_decides() -> None:

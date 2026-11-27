@@ -6,6 +6,9 @@
 - Amends: ADR-0013 sections 1-4
 - Amended by: [ADR-0022](0022-intake-source-type-and-template-revisions.md), 2026-11-06 (section 1:
   `capture_compatible` without `minorHumanEdits`)
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md), 2026-11-25 (sections 6-7: the signature time of a capture
+  manifest without ingredients or edits stands in for an unsigned capture time; unsigned C2PA
+  values are clamped to strength 2; implemented by M6-20)
 
 ## Context
 

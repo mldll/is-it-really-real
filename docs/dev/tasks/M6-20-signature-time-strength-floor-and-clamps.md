@@ -1,6 +1,6 @@
 # M6-20: C2PA signature time, strength floor and clamps (ADR-0030 sections 6-7)
 
-- Status: ready
+- Status: in-progress
 - Tags: none (rules decided and wording approved in M6-11; a maintainer-role session may merge when every
   EVIDENCE-RULES edit maps to ADR-0030 sections 6-7, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-11
@@ -48,6 +48,41 @@ R3, R6, R8 are clamped, so G12's sentence (M6-15) states honest ratios.
 Signed GPS from other devices; the trust list (B-229).
 
 ## Decisions
+
+- **"Signs no capture time"** (R-6) means: no `c2pa.created` action with a `when` and no EXIF
+  `DateTimeOriginal` in any form (`intake_model.signs_capture_time`). A zone-less `DateTimeOriginal`,
+  or one whose zone disagrees with `OffsetTimeOriginal` (B-061), is a signed capture time the match
+  cannot use; the signature time does not stand in for it (the stricter reading: a manifest that
+  signs a time the match rejects is not silent about the time).
+- **"Ingredients or edits"** (R-6): the signature time matches only for an active manifest with no
+  ingredient of any relationship (with or without a manifest) and no action other than
+  `c2pa.created` (`gates.intake._bare_capture`). `C2PA_CAPTURE` for `H:authentic` keeps the
+  ADR-0017 conditions (a `componentOf` ingredient or an edit action still gives it there). The
+  Pixel camera manifests seen in M2-08 hold one `c2pa.created` action and no ingredients.
+- **Placement of the R-6 text in EVIDENCE-RULES.** The approved sentence is copied word for word,
+  but placed at the end of the time-claim clause (after "... or that does not parse is left out")
+  instead of directly after the parenthesis "(each `c2pa.created` action's `when`, ...)": there it
+  would have split the clause's verb "lies in `[start, end]`" from its subject.
+- **The clamps are applied at add time** (`board_evidence._apply_clamp`), from the tags just
+  computed, as the kind-cap clamp is: the stored item keeps strength 2, `strength_requested` and
+  the reason (`Evidence.clamp`: `no_earlier_copy`, `unsigned_value`); `check` reports
+  `STRENGTH_CLAMPED` with the reason, and the report's evidence table shows it. Since `check`
+  refuses stored tags that differ from the recomputed ones (`GATES_CHANGED`), the stored clamp
+  stays consistent. A hand edit of `board.json` that raises a clamped strength again is the new
+  violation `STRENGTH_UNCLAMPED` (EVIDENCE-RULES section 9): the model can check the kind caps but
+  not tags. The clamp reads the family whatever the kind and direction, as the wording says; a
+  requested strength at or below 2 is stored unchanged.
+- **Wording of the floor in notes.** `missing:` and `open:` notes say "strength at least 1.5";
+  `not counted:` keeps "at strength 1, which adds no weight" for strength 1 and says "which is
+  below the gate floor 1.5" for a strength in between; `WEAK_ONLY` says "items of strength below
+  1.5".
+- **Landmark recipe** (G21): `observed` crop (no origin, shown in the report), `read` page 5,
+  `computed metadata` GPS 2, as the existing unsigned-metadata recipe gives 2: the page and the file
+  are two origins with ratio 10. The R8 test board uses these strengths.
+- Tests whose defaults happened to cite a tagless `match` item on a time claim at 8
+  (`tests/test_board_gates.py`) now default to strength 2; two tests that asserted the old
+  behaviour (a corroborator of 1.0001, `test_board_m3_10_attacks.py`; the signed-capture edit
+  table, `test_gates_intake.py`) assert the new one.
 
 ## Outcome
 

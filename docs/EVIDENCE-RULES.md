@@ -74,7 +74,11 @@ a weather record (section 4), a `read` item quoting a fetch whose requested URL,
 or final URL was too long to record (section 4, `READ_URL_UNRECORDED`).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
-kept as `strength_requested`.
+kept as `strength_requested`. Two more clamps, to 2, reported as
+`STRENGTH_CLAMPED` with the reason (ADR-0030 section 7): an item of family `match` or `firstseen` whose target is
+a time claim and that carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH` (its row shows no earlier existence
+and no review of the claim); an item of family `c2pa` whose target is a time or place claim and that
+carries no `C2PA_CAPTURE` for it (the claim's value is not signed).
 
 **Withdrawn items** (ADR-0030 section 8). `board.py evidence withdraw`
 marks an item withdrawn with a reason and a time; the item stays in `board.json` and the ledger, and the report lists
@@ -621,7 +625,12 @@ present but not an array.
   capture time of the active manifest that carries a valid RFC 3339 zone (each `c2pa.created`
   action's `when`, and the EXIF assertion's `DateTimeOriginal` with `OffsetTimeOriginal`) lies
   in `[start, end]`, compared exactly (fractions to the nanosecond), and there is at least one;
-  a time without a zone, with an offset outside RFC 3339 or that does not parse is left out; for a place claim with coordinates, the signed GPS
+  a time without a zone, with an offset outside RFC 3339 or that does not parse is left out; when the active manifest signs no
+  capture time, its signature time (`signature_time`, the time the signer put on the claim signature) stands in for
+  it, as an upper bound of the capture: the claim's `[start, end]` must contain it. This holds only for the active
+  manifest of a capture as `C2PA_CAPTURE` defines it (a `c2pa.created` action with a capture source type and no
+  `parentOf` ingredient); a manifest with ingredients or edits gets no time match from its signature time (ADR-0030
+  section 6); for a place claim with coordinates, the signed GPS
   position lies within `radius_m` of the point (haversine on a sphere of radius 6 371 008.8 m).
   Other claims (no value, a name-only place, `event`, `source`, `other`) get no
   `C2PA_CAPTURE`; hypothesis targets get it without comparison.
@@ -647,13 +656,13 @@ shown. A note is display: it gives, removes and weighs nothing.
 ### 8.0 Gate items
 
 A **gate item** for a target and a direction is an evidence item of kind `computed` or `read`
-with that target and that direction and a strength above 1. A gate below is satisfied only by a
+with that target and that direction and a strength of at least 1.5. A gate below is satisfied only by a
 tag carried by a gate item for the status's target in the stated direction ("supporting" or
-"contradicting"). Tags on `observed`, `inferred` or `detector` items, on items of strength 1, or
+"contradicting"). Tags on `observed`, `inferred` or `detector` items, on items of strength below 1.5, or
 on items for another target or direction, never satisfy a gate; the verdict output lists them
 with a note. This keeps the kind caps of section 4 binding: weak evidence cannot borrow the
-authority of a measured file (ADR-0007). An item of strength 1 adds no weight (ln 1 = 0), so it
-is neither a gate, nor an independent origin, nor corroboration (ADR-0008).
+authority of a measured file (ADR-0007). An item of strength below 1.5 is neither a
+gate, nor an independent origin, nor corroboration (ADR-0030 section 7; strength 1 adds no weight, ln 1 = 0).
 
 A `C2PA_CAPTURE` from an intake record read without exiftool (`metadata.extractor` not
 `exiftool`) satisfies no gate either (ADR-0028 Q2): `check` warns `NO_EXIFTOOL`, the verdict
@@ -923,12 +932,15 @@ cited file (`GATES_CHANGED`, ADR-0009); an `observed` item citing anything but a
 method's, or that cites a result that is not `ok`, or a map of another method
 (`DETECTOR_MISMATCH`, section 4); the family `weather` on an item citing anything but a weather
 record (`FAMILY_UNDECLARED`); a `read` item quoting a fetch with a URL too long to record
-(`READ_URL_UNRECORDED`, section 4); a weather or sun item whose record names another value of
+(`READ_URL_UNRECORDED`, section 4); an item above strength 2 that a clamp of section 4 lowers to 2
+by the tags its file shows now, which only a hand edit of `board.json` reaches (`STRENGTH_UNCLAMPED`,
+ADR-0030 section 7); a weather or sun item whose record names another value of
 its other claim (`CONTEXT_RULE`, "made for another value of C<n>").
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
 board; targets supported only by `observed`, `inferred` or `detector` items; integrity
-`CONFLICT`; strengths that were clamped; a predicate error on an item (`PREDICATE_ERROR`, section
+`CONFLICT`; strengths that were clamped (`STRENGTH_CLAMPED`, with the cap or the clamp of ADR-0030
+section 7 that lowered them); a predicate error on an item (`PREDICATE_ERROR`, section
 7: the verdict is `UNVERIFIED`, 8.3 step 0); an envelope of a schema with predicates that is not
 a traced output of this run (`UNTRACED_ENVELOPE`: no tags, known to be none, so the verdict is
 not held); an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` comes from a timeline that
@@ -993,7 +1005,7 @@ since every such board is reachable through the CLI by not adding the item or me
   status is decided by section 8.
 - **I10** `AUTHENTIC` is never produced while any `time`, `place` or `event` claim is not
   `SUPPORTED`, nor on a board without such a claim.
-- **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength 1, or
+- **I11** Tags carried by `observed`, `inferred` or `detector` items, by items of strength below 1.5 (ADR-0030 section 7), or
   by items for another target or direction, never satisfy a gate (section 8.0); they count only
   for the conflict check, which reads every item for both pairs (`C2PA_CAPTURE` and
   `ORIGIN_TRACED` against the AI tags `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI` and

@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from irr_common.board_gates import origin_group, subject_side_group
 from irr_common.board_model import (
+    GATE_FLOOR,
     HYPOTHESIS_IDS,
     Board,
     Claim,
@@ -603,7 +604,7 @@ class GateUse(BaseModel):
     """A gate tag that satisfied a gate of the verdict, and the gate items carrying it.
 
     `target` is the status's target and `evidence_ids` the gate items (`computed` or `read`,
-    strength above 1) for that target, in the gate's direction, that carry `tag` (section 8.0);
+    strength at least 1.5) for that target, in the gate's direction, that carry `tag` (section 8.0);
     `origins` are their counted origins (`counted_origin`). `corroborated_by` is used by
     `META_AI`, `ORIGIN_AI` and `WATERMARK_AI` only: the supporting gate items for
     `H:ai_generated` of the other counted origins (8.1 step 2, ADR-0029: two distinct canonical
@@ -726,12 +727,13 @@ class _View:
 
     def gate_items(self, target: str, direction: Direction) -> list[Evidence]:
         """Section 8.0: the `computed` or `read` items for `target` in `direction` with a
-        strength above 1 (an item of strength 1 adds no weight, ADR-0008)."""
+        strength of at least `GATE_FLOOR` (1.5; ADR-0030 section 7: a weaker item is neither a
+        gate, nor an independent origin, nor corroboration)."""
         return [
             e
             for e in self.evidence
             if e.kind in GATE_KINDS
-            and e.strength > 1.0
+            and e.strength >= GATE_FLOOR
             and e.target == target
             and e.direction == direction
         ]
@@ -867,8 +869,8 @@ def _ai_generated(view: _View) -> _Check:
     missing: list[str] = []
     if not uses:
         text = (
-            "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above "
-            "1) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, "
+            "missing: AI_GENERATED needs a supporting gate item (computed or read, strength at "
+            "least 1.5) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, "
             "ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical "
             "origins, at least one of them outside (domain:, account: or service:)"
         )
@@ -897,8 +899,8 @@ def _manipulated(view: _View) -> _Check:
     missing: list[str] = []
     if not uses:
         missing.append(
-            "missing: MANIPULATED needs a supporting gate item (computed or read, strength above "
-            "1) for H:manipulated carrying LOCAL_EDIT, C2PA_AI_EDIT or FACTCHECK_EDIT"
+            "missing: MANIPULATED needs a supporting gate item (computed or read, strength at "
+            "least 1.5) for H:manipulated carrying LOCAL_EDIT, C2PA_AI_EDIT or FACTCHECK_EDIT"
         )
     if view.ratio(target) < _TEN:
         missing.append(_below("MANIPULATED", view, target))
@@ -915,8 +917,8 @@ def _authentic_capture(view: _View) -> _Check:
     missing: list[str] = []
     if not uses:
         missing.append(
-            "missing: AUTHENTIC needs a supporting gate item (computed or read, strength above 1) "
-            "for H:authentic carrying C2PA_CAPTURE or ORIGIN_TRACED"
+            "missing: AUTHENTIC needs a supporting gate item (computed or read, strength at least "
+            "1.5) for H:authentic carrying C2PA_CAPTURE or ORIGIN_TRACED"
         )
         fallback = [e for e in view.gate_items(target, "supports") if e.id in view.no_exiftool]
         if view.showing(fallback, GateTag.C2PA_CAPTURE):
@@ -956,7 +958,7 @@ def _contradicted(view: _View, claim: Claim) -> _Check:
     if not uses:
         missing.append(
             "missing: OUT_OF_CONTEXT needs a contradicting gate item (computed or read, strength "
-            f"above 1) with {_or_list(tags)} for claim {claim.id}"
+            f"at least 1.5) with {_or_list(tags)} for claim {claim.id}"
         )
     if view.ratio(claim.id) > 1 / _TEN:
         missing.append(
@@ -984,7 +986,7 @@ def _supported(view: _View, claim: Claim) -> _Check:
         )
     if len(origins) < 2 and not uses:
         text = (
-            "supporting gate items (computed or read, strength above 1) from two distinct "
+            "supporting gate items (computed or read, strength at least 1.5) from two distinct "
             f"canonical origins (it has {len(origins)})"
         )
         if claim.kind in _C2PA_CLAIM_KINDS:
@@ -1024,9 +1026,9 @@ def _tag_notes(found: Iterable[TagNote], checks: Iterable[_Check]) -> list[str]:
 
 def _not_counted(view: _View) -> list[str]:
     """`not counted:` notes for tags that cannot satisfy a gate where they are (section 8.0):
-    on a weak kind, at strength 1, for a target not on the board, at a target or direction
-    where the tag decides nothing, or (`ORIGIN_TRACED`, `ORIGIN_AI`, `LOCAL_EDIT`) from a
-    timeline that does not cover every fetch output of the run (B-099).
+    on a weak kind, below strength 1.5 (`GATE_FLOOR`), for a target not on the board, at a
+    target or direction where the tag decides nothing, or (`ORIGIN_TRACED`, `ORIGIN_AI`,
+    `LOCAL_EDIT`) from a timeline that does not cover every fetch output of the run (B-099).
 
     Items with the same tag, target, direction and reason share one note. NEAR_DUP gets none:
     no gate uses it anywhere (it feeds the predicates of other tags).
@@ -1053,10 +1055,16 @@ def _not_counted(view: _View) -> list[str]:
                 )
             elif item.target.startswith("C") and item.target not in view.claims:
                 reason = f"{where}, which is not a claim on the board"
-            elif counts and item.strength <= 1.0:
+            elif counts and item.strength < GATE_FLOOR:
                 extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""
+                weight = (
+                    "adds no weight"
+                    if item.strength == 1.0
+                    else f"is below the gate floor {GATE_FLOOR:g}"
+                )
                 reason = (
-                    f"{where} at strength 1, which adds no weight and counts for no gate{extra}"
+                    f"{where} at strength {item.strength:g}, which {weight} and counts for no "
+                    f"gate{extra}"
                 )
             elif not counts:
                 extra = " (it still counts for the conflict check)" if tag in _CONFLICT_TAGS else ""

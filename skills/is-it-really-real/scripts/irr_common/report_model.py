@@ -234,6 +234,8 @@ class EvidenceRow(BaseModel):
     kind: EvidenceKind
     strength: float
     strength_requested: float | None
+    # Why a strength was clamped to 2 (ADR-0030 section 7); None for a kind-cap clamp.
+    clamp: Literal["no_earlier_copy", "unsigned_value"] | None = None
     origin: str
     family: str | None
     tags: list[TagRow]

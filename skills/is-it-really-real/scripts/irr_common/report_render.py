@@ -335,9 +335,17 @@ def _copies_lines(r: ReportResult) -> list[str]:
     return lines
 
 
+# ADR-0030 section 7: why a strength was clamped to 2, in the evidence table.
+_CLAMP_WORDS = {
+    "no_earlier_copy": "clamped: no earlier copy or review of the claim",
+    "unsigned_value": "clamped: the claim's value is not signed",
+}
+
+
 def _strength(e: EvidenceRow) -> str:
     if e.strength_requested is not None:
-        return f"{e.strength:g} (requested {e.strength_requested:g}, capped)"
+        why = "capped" if e.clamp is None else _CLAMP_WORDS[e.clamp]
+        return f"{e.strength:g} (requested {e.strength_requested:g}, {why})"
     return f"{e.strength:g}"
 
 

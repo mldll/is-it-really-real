@@ -300,14 +300,6 @@ def test_signed_capture_and_ai_metadata_stop_the_verdict_whatever_kind_cites_the
     assert report.verdict == "UNVERIFIED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap, [ARCH] for the maintainer (backlog B-019, ADR-0008 Q3, revisit with "
-    "M6-05 real-data validation): 'strength above 1' has no margin, so an item whose strength "
-    "adds 2.2e-16 to the score (rated as worthless as 1.0) is a gate item, an independent "
-    "origin and a META_AI corroboration; every ADR-0008 example is reproduced with "
-    "nextafter(1, 2) in place of 1.0",
-)
 @pytest.mark.parametrize("case", ["tag-carrier", "second-origin", "meta-ai-corroboration"])
 def test_strength_just_above_one_adds_no_weight_and_decides_nothing(case: str) -> None:
     """Section 8.0, I11 and ADR-0008 Decision 3 ("an item of strength 1 adds no weight, so it is
@@ -319,7 +311,9 @@ def test_strength_just_above_one_adds_no_weight_and_decides_nothing(case: str) -
     - second-origin: a place claim with a weather check (20) and a blog post is `SUPPORTED`;
     - meta-ai-corroboration: `META_AI` (10) and a page from another origin give
       `AI_GENERATED`.
-    The report shows the item's contribution as 2.2e-16 and no `not counted:` note.
+    The report showed the item's contribution as 2.2e-16 and no `not counted:` note. Closed by
+    the floor of ADR-0030 section 7 (B-019, B-228, M6-20): a gate item, an independent origin
+    and a corroboration need strength at least 1.5.
     """
     claims: tuple[str, ...] = ("time",)
     tags: dict[str, list[GateTag]] = {}

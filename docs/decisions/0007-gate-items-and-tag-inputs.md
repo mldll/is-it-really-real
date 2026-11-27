@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Date: 2026-10-26
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md), 2026-11-25 (section 7: a gate item needs strength at least 1.5,
+  not above 1; implemented by M6-20)
 
 ## Context
 
