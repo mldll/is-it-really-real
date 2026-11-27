@@ -92,6 +92,9 @@ CLAMP_STRENGTH = 2.0
 ClampReason = Literal["no_earlier_copy", "unsigned_value"]
 MATCH_FAMILIES = frozenset({"match", "firstseen"})
 INTAKE_SCHEMA = "irr.intake/1"
+# The schemas of the intake origin group (`board_gates.origin_group`), whose records the clamp
+# `unsigned_value` reads (ADR-0030 section 12, wording R-11b).
+INTAKE_GROUP_SCHEMAS = frozenset({INTAKE_SCHEMA, "irr.keyframes/1"})
 
 
 class GateTag(StrEnum):
@@ -428,7 +431,7 @@ class Evidence(BaseModel):
             applies = (
                 self.family in MATCH_FAMILIES
                 if self.clamp == "no_earlier_copy"
-                else self.cited_schema == INTAKE_SCHEMA
+                else self.cited_schema in INTAKE_GROUP_SCHEMAS
             )
             if not applies or not self.target.startswith("C"):
                 raise ValueError(f"clamp {self.clamp} does not apply to this item")
@@ -568,23 +571,24 @@ def strength_clamp(
     """The clamp of EVIDENCE-RULES section 3 (ADR-0030 sections 7 and 12, wording R-11) for an
     item of `family` citing a record of `cited_schema` in `direction`, whose target is a claim of
     `claim_kind` (None for a hypothesis), that carries `tags`; `signs_value` says whether the
-    cited record signs a value of the claim's kind (`board_gates.signs_claim_value`). None when no
-    clamp applies.
+    cited record signs values of the claim's kind that all lie outside it
+    (`board_gates.signs_claim_value`). None when no clamp applies.
 
     A clamp spares an item only when its record shows the claim's value in the item's own
     direction. `no_earlier_copy`: family `match` or `firstseen` on a time claim, unless it
     contradicts and carries `EARLIER_COPY` or `FACTCHECK_MATCH`. `unsigned_value`: an item of any
-    kind or family citing an `irr.intake/1` record on a time or place claim, unless it supports
-    and carries `C2PA_CAPTURE`, or it contradicts without `C2PA_CAPTURE` and the record signs a
-    value of the claim's kind (a signed value outside the claim). A clamp says the file shows
-    no more than strength 2 for the claim in that direction, not that the item is wrong.
+    kind or family citing a record of the intake group (`INTAKE_GROUP_SCHEMAS`) on a time or
+    place claim, unless it supports and carries `C2PA_CAPTURE`, or it contradicts while the
+    record signs values of the claim's kind, every one outside the claim (R-11b). A clamp says
+    the file shows no more than strength 2 for the claim in that direction, not that the item is
+    wrong.
     """
     shown = frozenset(tags)
     against = direction == "contradicts"
     spared = against and bool(shown & {GateTag.EARLIER_COPY, GateTag.FACTCHECK_MATCH})
     if family in MATCH_FAMILIES and claim_kind == "time" and not spared:
         return "no_earlier_copy"
-    if cited_schema == INTAKE_SCHEMA and claim_kind in ("time", "place"):
+    if cited_schema in INTAKE_GROUP_SCHEMAS and claim_kind in ("time", "place"):
         matches = GateTag.C2PA_CAPTURE in shown
         if not ((not against and matches) or (against and not matches and signs_value)):
             return "unsigned_value"
@@ -617,8 +621,10 @@ def clamp_text(reason: ClampReason, item: "Evidence", claim_kind: str | None) ->
             "value matches the claim (C2PA_CAPTURE)"
         )
     return (
-        f"an item citing an intake record against {kind} claim {item.target} whose record signs "
-        f"no {kind} value (a value the manifest does not sign, as EXIF or XMP, is not signed)"
+        f"an item citing an intake record against {kind} claim {item.target} whose record does "
+        f"not sign a {kind} outside the claim (every signed value must lie outside it; a value "
+        "the manifest does not sign, as EXIF or XMP, or a record that also declares AI, signs "
+        "nothing)"
     )
 
 

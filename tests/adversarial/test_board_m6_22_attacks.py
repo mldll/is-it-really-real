@@ -118,15 +118,9 @@ def test_a_non_tracing_intake_record_with_a_weak_earlier_copy_is_no_out_of_conte
     assert report.verdict != "OUT_OF_CONTEXT", report.notes
 
 
-# === Rule gaps (strict xfail): the wording allows what the principle forbids ===============
+# === Former rule gaps of R-11, closed by R-11b (ADR-0030 section 12.4) ======================
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap (wording R-11 / ADR-0030 section 6): a bare capture's signature time is an "
-    "upper bound of the capture, so one after the claim's end does not contradict the claim; "
-    "R-11 counts it as a signed value outside the claim and the contradiction keeps 20",
-)
 def test_a_signature_time_after_the_claim_is_no_signed_contradiction(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -148,12 +142,6 @@ def test_holds_a_signature_time_before_the_claim_keeps_its_weight_against_it(
     assert (item.strength, item.clamp) == (20.0, None)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap (wording R-11): a manifest that signs two capture times, one inside the "
-    "claim and one outside, has no C2PA_CAPTURE and signs a value, so the contradiction keeps "
-    "20 while the same record also shows the claim's value",
-)
 def test_a_record_that_also_signs_the_claimed_time_gives_no_full_contradiction(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -170,13 +158,6 @@ def test_a_record_that_also_signs_the_claimed_time_gives_no_full_contradiction(
     assert (against.strength, against.clamp) == (2.0, "unsigned_value")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap (wording R-11 vs ADR-0013 sections 5-6): the spared contradiction rests on "
-    "a signed capture whose record also declares AI in the file's metadata (META_AI, a conflict "
-    "pair with C2PA_CAPTURE for H:authentic); the claim item carries no C2PA_CAPTURE, so no "
-    "pair is shown and a weak EARLIER_COPY row reaches OUT_OF_CONTEXT instead of CONFLICT",
-)
 def test_a_signed_value_from_a_conflicting_record_cannot_decide_out_of_context(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -191,18 +172,13 @@ def test_a_signed_value_from_a_conflicting_record_cannot_decide_out_of_context(
                  sha256=subject.sha256)  # fmt: skip
     write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
     against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
-    assert (against.gate_tags, against.strength) == (["META_AI"], 20.0)
+    # R-11b (ADR-0030 section 12.4 (a)): a record that also declares AI signs no value.
+    assert (against.gate_tags, against.strength) == (["META_AI"], 2.0)
     weak_earlier_copy(run, media)
     report = run_verdict(run)
     assert report.verdict == "UNVERIFIED", report.notes
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap (wording R-11): clamp (2) names irr.intake/1 only; irr.keyframes/1 counts "
-    "in the intake group and records the container creation_time, which anyone can set, and a "
-    "read item quoting it for a time claim keeps 10",
-)
 def test_a_container_creation_time_is_no_signed_value(tmp_path: Path, media: MediaFixtures) -> None:
     """EVIDENCE-RULES section 3, last sentence of clamp (2): "A time or GPS position that the
     manifest does not sign (EXIF or XMP of the file) is never a signed value, whatever family

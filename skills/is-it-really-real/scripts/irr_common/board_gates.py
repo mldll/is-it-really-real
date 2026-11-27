@@ -583,8 +583,9 @@ def register_signed_value(schema: str, signed: SignedValue) -> None:
 
 
 def signs_claim_value(data: bytes, evidence: Evidence, board: Board, run: RunDir) -> bool:
-    """Whether the record `evidence` cites (`data`, the bytes it hashed) signs a value of its
-    target claim's kind, by the function its schema registered (`register_signed_value`).
+    """Whether the record `evidence` cites (`data`, the bytes it hashed) signs values of its
+    target claim's kind that all lie outside the claim (ADR-0030 section 12, wordings R-11 and
+    R-11b), by the function its schema registered (`register_signed_value`).
 
     False, as for its tags (`evaluate_gate_bytes`), for an envelope of another run or one that
     is not a traced output of `run` (`untraced_reason`): such a record carries no

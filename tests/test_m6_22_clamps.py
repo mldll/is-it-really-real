@@ -142,14 +142,20 @@ def test_a_record_that_signs_no_usable_time_is_clamped_both_ways(
         assert (item.strength, item.clamp) == (2.0, "unsigned_value"), direction
 
 
-def test_a_signature_time_outside_the_claim_is_a_signed_value(
-    tmp_path: Path, media: MediaFixtures
+@pytest.mark.parametrize(
+    ("signature", "kept"),
+    [("2025-11-19T15:59:59Z", True), (OTHER_DAY, False), ("2025-11-20T06:12:00Z", False)],
+    ids=["before-the-claim", "after-the-claim", "inside-the-claim"],
+)
+def test_a_signature_time_counts_against_the_claim_only_before_it(
+    tmp_path: Path, media: MediaFixtures, signature: str, kept: bool
 ) -> None:
     """ADR-0030 section 6: a bare capture that signs no time has its signature time as the
-    capture's upper bound, which is a signed value of the time claim's kind."""
-    run = signed_run(tmp_path, media, captured(None, signature=OTHER_DAY))
+    capture's upper bound; R-11b: it rules the claim out only when it lies before the claim's
+    start (one after the claim is consistent with a capture in it)."""
+    run = signed_run(tmp_path, media, captured(None, signature=signature))
     item = add(run, target="C1", direction="contradicts", family="c2pa", **INTAKE)
-    assert (item.strength, item.clamp) == (20.0, None)
+    assert (item.strength, item.clamp) == ((20.0, None) if kept else (2.0, "unsigned_value"))
 
 
 def test_a_signed_gps_outside_the_place_keeps_its_weight_against_it(
@@ -325,3 +331,69 @@ def test_a_hand_edit_that_undoes_the_new_clamp_is_a_violation(
     save_board(run, board, expected_revision=board.revision)
     result, _ = check_board(load_board(run), run)
     assert [v.code for v in result.violations] == ["STRENGTH_UNCLAMPED"]
+
+
+# --- R-11b (ADR-0030 section 12.4) ------------------------------------------------------------
+
+
+def test_a_reading_without_exiftool_signs_no_value(tmp_path: Path, media: MediaFixtures) -> None:
+    """R-11b (a): the Pillow fallback can miss an AI declaration that would conflict."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    [subject] = load_board(run).subject.files
+    rec = record(store("Trusted", captured()), path=subject.path, sha256=subject.sha256)
+    rec["metadata"]["extractor"] = "pillow"
+    rec["metadata"]["exiftool_version"] = None
+    write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
+    item = add(run, target="C1", direction="contradicts", family="c2pa", **INTAKE)
+    assert (item.strength, item.clamp) == (2.0, "unsigned_value")
+
+
+def test_a_signed_time_the_match_cannot_read_takes_the_contradiction(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (c), "every one outside the claim": a usable signed `when` outside the claim and a
+    signed `DateTimeOriginal` without a zone (which could lie inside it) is no contradiction."""
+    active = {**captured(), "signed_capture": signed(exif="2025:11:20 14:12:00")}
+    run = signed_run(tmp_path, media, active)
+    item = add(run, target="C1", direction="contradicts", family="c2pa", **INTAKE)
+    assert (item.strength, item.clamp) == (2.0, "unsigned_value")
+
+
+def test_every_signed_time_outside_the_claim_keeps_the_contradiction(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    active = {**captured(), "signed_capture": signed(exif="2025:11:21 14:12:00", offset="+08:00")}
+    run = signed_run(tmp_path, media, active)
+    item = add(run, target="C1", direction="contradicts", family="c2pa", **INTAKE)
+    assert (item.strength, item.clamp) == (20.0, None)
+
+
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+def test_a_keyframes_record_is_clamped_both_ways(
+    tmp_path: Path, media: MediaFixtures, direction: str
+) -> None:
+    """R-11b (d): `irr.keyframes/1` is in the intake group; its container `creation_time` is
+    no signed value."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    video = {
+        "duration_s": 3.0, "width": 64, "height": 48, "codec": "h264", "fps": 25.0,
+        "rotation": 0, "creation_time": {"text": "2025-11-20T06:12:00Z", "untrusted": True},
+        "ffmpeg_version": "6.1.1",
+    }  # fmt: skip
+    keyframes = {"video": video, "frames": [], "dropped_duplicates": 0, "capped": False}
+    rel = "intake/keyframes/0123abcd/keyframes.json"
+    write_test_output(run, rel, keyframes, schema="irr.keyframes/1")
+    item = add(run, target="C1", direction=direction, kind="read", family=None, strength=10.0,
+               file=rel, pointer="/result/video", origin=None,
+               quote="2025-11-20T06:12:00Z")  # fmt: skip
+    assert (item.strength, item.clamp) == (2.0, "unsigned_value")
+
+
+def test_the_intake_group_is_the_registered_one() -> None:
+    """`board_model.INTAKE_GROUP_SCHEMAS` names every schema whose items count in the intake
+    origin group (the model cannot import the registry)."""
+    from irr_common.board_gates import all_registered_schemas, origin_group
+    from irr_common.board_model import INTAKE_GROUP_SCHEMAS
+
+    group = {s for s in all_registered_schemas() if origin_group(s) == "irr.intake/1"}
+    assert group == INTAKE_GROUP_SCHEMAS
