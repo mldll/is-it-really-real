@@ -398,11 +398,13 @@ def signs_value(ctx: GateContext) -> bool:
             return (
                 spans is not None
                 and bool(spans)
-                and all(hi < value.start or lo > value.end for lo, hi in spans)
+                # `[lo, hi]` holds the signed time exactly and the claim's ends are whole
+                # microseconds: before `start` iff `lo < start`, after `end` iff `hi > end`.
+                and all(lo < value.start or hi > value.end for lo, hi in spans)
             )
         signature = signature_span(active) if _bare_capture(record.c2pa, active) else None
         # An upper bound of the capture: only one before the claim's start rules the claim out.
-        return signature is not None and signature[1] < value.start
+        return signature is not None and signature[0] < value.start
     signed = active.signed_capture
     if (
         value.lat is None

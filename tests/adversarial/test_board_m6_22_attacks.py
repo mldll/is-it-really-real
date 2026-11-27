@@ -571,7 +571,7 @@ def test_holds_two_signed_times_disagreeing_on_the_zone_clamp_the_contradiction(
 
 
 @pytest.mark.parametrize(("edge", "expected"), [(0, (True, False)), (-1, (False, True))],
-                         ids=["at-radius", "just-inside-radius"])  # fmt: skip
+                         ids=["at-radius", "one-float-beyond-radius"])  # fmt: skip
 def test_holds_a_signed_position_at_exactly_the_radius(
     tmp_path: Path, media: MediaFixtures, edge: int, expected: tuple[bool, bool]
 ) -> None:
@@ -674,8 +674,8 @@ def test_holds_a_hand_edited_cited_schema_does_not_escape_the_clamp(
 def two_file_run(
     tmp_path: Path,
     media: MediaFixtures,
-    first: dict[str, Any],
-    second: dict[str, Any],
+    first: dict[str, Any] | None,
+    second: dict[str, Any] | None,
     *,
     second_declares_ai: bool = False,
 ) -> RunDir:
@@ -684,8 +684,8 @@ def two_file_run(
     declaration in file 1's own metadata when `second_declares_ai`)."""
     run = RunDir.create(tmp_path / "runs", media.camera, run_id=RUN_ID)
     files = [run.copy_input(media.camera), run.copy_input(media.no_meta)]
-    board = Board(mode="media", run_id=RUN_ID, revision=0,
-                  subject=Subject(files=files, claimed_context=UntrustedText(text="X")))  # fmt: skip
+    subject = Subject(files=files, claimed_context=UntrustedText(text="X"))
+    board = Board(mode="media", run_id=RUN_ID, revision=0, subject=subject)
     board, _ = add_claim(board, "time", "A time claim.", TimeValue.model_validate(DAY))
     save_board(run, board, expected_revision=0)
     recs = [
@@ -703,6 +703,24 @@ def ai_beside_capture(tmp_path: Path, media: MediaFixtures, ai: str) -> RunDir:
     second = store("Trusted", manifest("urn:ai", act(dst=AI))) if ai == "c2pa-ai" else None
     return two_file_run(tmp_path, media, store("Trusted", captured(AFTER)), second,
                         second_declares_ai=ai == "meta-ai")  # fmt: skip
+
+
+def weak_earlier_copy_of_file_0(
+    run: RunDir, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`weak_earlier_copy` on a two-file subject: `match.py` compares with subject file 0."""
+    import match
+
+    from tests.adversarial import test_board_m3_06_attacks as m3_06
+
+    first = load_board(run).subject.files[0].path
+
+    def run_match(run_: RunDir, *fetches: str, out: str | None = None) -> str:
+        _, path = match.run_match(run_, fetches=list(fetches), file=first, out=out)
+        return run_.relative(path)
+
+    monkeypatch.setattr(m3_06, "run_match", run_match)
+    weak_earlier_copy(run, media)
 
 
 @pytest.mark.parametrize("ai", ["meta-ai", "c2pa-ai"])
@@ -724,7 +742,7 @@ def test_holds_a_capture_of_one_file_conflicts_with_an_ai_file_for_h_authentic(
 )
 @pytest.mark.parametrize("ai", ["meta-ai", "c2pa-ai"])
 def test_a_signed_capture_of_one_file_beside_an_ai_file_cannot_decide_out_of_context(
-    tmp_path: Path, media: MediaFixtures, ai: str
+    tmp_path: Path, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch, ai: str
 ) -> None:
     """R-11b (3), ADR-0030 section 12.4 (a), and EVIDENCE-RULES 8.1 step 1 ("a capture of one
     subject file conflicts with an AI declaration or a watermark of another"): file 0 is a clean
@@ -734,7 +752,7 @@ def test_a_signed_capture_of_one_file_beside_an_ai_file_cannot_decide_out_of_con
     gives `OUT_OF_CONTEXT`: the case 12.4 (a) closed for one file, open across files."""
     run = ai_beside_capture(tmp_path, media, ai)
     against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
-    weak_earlier_copy(run, media)
+    weak_earlier_copy_of_file_0(run, media, monkeypatch)
     report = run_verdict(run)
     assert kept(against) is False or report.verdict != "OUT_OF_CONTEXT", report.notes
 
@@ -744,7 +762,7 @@ def test_a_signed_capture_of_one_file_beside_an_ai_file_cannot_decide_out_of_con
     reason="rule gap: R-11b (2) 'every one outside the claim' is per record, not per subject",
 )
 def test_one_subject_file_signing_the_claimed_time_holds_back_a_contradiction_of_another(
-    tmp_path: Path, media: MediaFixtures
+    tmp_path: Path, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """R-11b (2) and ADR-0030 section 12.4 (c): "a record contradicts only when every signed
     value lies outside the claim", and EVIDENCE-RULES section 1: every rule covers all subject
@@ -754,5 +772,196 @@ def test_one_subject_file_signing_the_claimed_time_holds_back_a_contradiction_of
     run = two_file_run(tmp_path, media, store("Trusted", captured(AFTER)),
                        store("Trusted", captured(INSIDE)))  # fmt: skip
     against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    weak_earlier_copy_of_file_0(run, media, monkeypatch)
+    report = run_verdict(run)
+    assert kept(against) is False or report.verdict != "OUT_OF_CONTEXT", report.notes
+
+
+# --- A second reading of the cited file --------------------------------------------------------
+
+
+def two_readings(tmp_path: Path, media: MediaFixtures) -> RunDir:
+    """A run with two latest intake outputs of the one subject file: `intake/intake.json`, a
+    clean signed capture of the next day, and `intake/second.json`, the same store whose
+    reading also found an AI declaration in the file's own metadata (another exiftool version,
+    say)."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    [subject] = load_board(run).subject.files
+    path, sha256 = subject.path, subject.sha256
+    clean = record(store("Trusted", captured(AFTER)), path=path, sha256=sha256)
+    declared = record(store("Trusted", captured(AFTER)), [declaration()], path=path, sha256=sha256)
+    write_test_output(run, "intake/intake.json", result(clean), schema="irr.intake/1")
+    write_test_output(run, "intake/second.json", result(declared), schema="irr.intake/1")
+    return run
+
+
+def test_holds_an_uncited_second_reading_declaring_ai_conflicts_for_h_authentic(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Premise of the gap below (EVIDENCE-RULES 8.1 step 1, "citing only a fallback reading of
+    a file never hides what an exiftool reading of it shows"): the clean reading cited for
+    `H:authentic` meets the uncited `META_AI` of the second reading."""
+    run = two_readings(tmp_path, media)
+    probe = add(run, target="H:authentic", **ADD_INTAKE)
+    assert probe.gate_tags == ["C2PA_CAPTURE"]
+    assert run_verdict(run).integrity == "CONFLICT"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap: R-11b (3) reads the cited record only, not every latest intake output "
+    "of the cited file, which the conflict check reads",
+)
+def test_a_clean_reading_beside_one_that_declares_ai_cannot_decide_out_of_context(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (3), ADR-0030 section 12.4 (a): a record that declares AI signs no value. Here the
+    file's second latest reading declares AI; citing the clean reading against the time claim
+    keeps 20 and, with a weak earlier copy, gives `OUT_OF_CONTEXT`, where citing it for
+    `H:authentic` gives `CONFLICT`."""
+    run = two_readings(tmp_path, media)
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
     weak_earlier_copy(run, media)
-    assert kept(against) is False or run_verdict(run).verdict != "OUT_OF_CONTEXT"
+    report = run_verdict(run)
+    assert kept(against) is False or report.verdict != "OUT_OF_CONTEXT", report.notes
+
+
+# --- A partial exiftool reading ---------------------------------------------------------------
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap: R-11b (3) refuses a reading without exiftool, not an exiftool reading "
+    "that reported an error (tags may be incomplete), which can miss the same AI declaration",
+)
+def test_an_exiftool_reading_with_an_error_signs_no_value(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (3), the reason given in `gates/intake.py`: "a conflicting or partial reading signs
+    nothing". exiftool exits 1 on a file it cannot fully read and its tags are kept with the
+    note "tags may be incomplete" (`metadata._exiftool_tags`); the record is still
+    `extractor: exiftool`, so a contradiction citing it keeps 20."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    [subject] = load_board(run).subject.files
+    rec = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
+    rec["metadata"]["notes"] = [
+        "exiftool reported an error reading the file; tags may be incomplete"
+    ]
+    write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    assert kept(against) is False
+
+
+# --- A record of a file that is not a subject file, in a traced envelope ------------------------
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap (pre-existing, needs a hand-written intake envelope): EVIDENCE-RULES "
+    "section 7 defines the record's file as 'a subject file of the envelope (among its inputs, "
+    "under input/)', not a subject file of the board",
+)
+def test_a_record_of_a_non_subject_input_in_a_traced_envelope_signs_no_value(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Clamp (2): "the cited file would carry C2PA_CAPTURE for H:authentic", and section 1: the
+    subject is the board's subject files. An intake envelope whose inputs are the subject and
+    another file under `input/` traces to the subject; the record of the other file (not a
+    subject file of the board) at `/result/files/1` carries `C2PA_CAPTURE` for `H:authentic`
+    and keeps 20 against the time claim. `intake.py` measures the board's subject files only,
+    so this needs an envelope written by hand into the ledger (the ledger stops accidents, not
+    a forger)."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    [subject] = load_board(run).subject.files
+    other = run.copy_input(media.recompressed)
+    plain = record(path=subject.path, sha256=subject.sha256)
+    signed_other = record(store("Trusted", captured(AFTER)), path=other.path, sha256=other.sha256)
+    inputs = [subject, InputRef(path=other.path, sha256=other.sha256)]
+    write_test_output(run, "intake/intake.json", result(plain, signed_other), inputs=inputs,
+                      schema="irr.intake/1")  # fmt: skip
+    fields = {**ADD_INTAKE, "pointer": "/result/files/1"}
+    probe = add(run, target="H:authentic", **fields)
+    against = add(run, target="C1", direction="contradicts", **fields)
+    assert (probe.gate_tags, kept(against)) == ([], False)
+
+
+# --- Holds: kept contradictions of several files count once -----------------------------------
+
+
+def test_holds_kept_contradictions_of_two_subject_files_are_one_group(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """EVIDENCE-RULES section 5: every intake record has origin `subject` in the intake group,
+    so two subject files each signing a time outside the claim count once (ln 20), not twice."""
+    import math
+
+    run = two_file_run(tmp_path, media, store("Trusted", captured(AFTER)),
+                       store("Trusted", captured(AFTER)))  # fmt: skip
+    first = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    second = add(run, target="C1", direction="contradicts",
+                 **{**ADD_INTAKE, "pointer": "/result/files/1"})  # fmt: skip
+    assert (kept(first), kept(second)) == (True, True)
+    score = run_verdict(run).scores["C1"]
+    assert math.isclose(score, -math.log(20.0)), score
+
+
+def test_holds_a_read_item_cannot_quote_an_unrecorded_intake_summary(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Clamp (2) is keyed on the cited schema: a `read` item quoting a summary of the record in
+    a plain `.txt` (no schema) would escape it at 10, but only a fetched `.txt` or a recorded
+    output can be quoted (`READ_NOT_FETCHED`)."""
+    run = signed_run(tmp_path, media, captured(None))
+    summary = run.path / "intake" / "summary.txt"
+    summary.write_text(f"Signed capture time: {AFTER}\n", encoding="utf-8")
+    with pytest.raises(BadInputError) as refused:
+        add(run, target="C1", direction="contradicts", kind="read", family=None,
+            strength=10.0, file="intake/summary.txt", origin="subject", quote=AFTER)  # fmt: skip
+    assert "fetched" in refused.value.message, refused.value.message
+
+
+# --- An open AI watermark on the signed capture ------------------------------------------------
+
+
+def watermarked_capture(tmp_path: Path, media: MediaFixtures) -> RunDir:
+    """A run whose one subject file is a clean signed capture of the next day (intake) and
+    carries a matched open AI watermark (a recorded `irr.aigen/1` output, not cited)."""
+    from tests.test_gates_aigen import picture as aigen_picture
+    from tests.test_gates_aigen import record as aigen_record
+
+    run = signed_run(tmp_path, media, captured(AFTER))
+    [subject] = load_board(run).subject.files
+    ident = {"path": subject.path, "sha256": subject.sha256}
+    marked = aigen_record(aigen_picture(**ident), subject=ident)
+    write_test_output(run, "aigen/aigen.json", marked, schema="irr.aigen/1")
+    return run
+
+
+def test_holds_a_watermarked_capture_conflicts_for_h_authentic(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Premise of the gap below (EVIDENCE-RULES 8.1 step 1): `C2PA_CAPTURE` and an uncited
+    `WATERMARK_AI` of the same file are a conflict pair."""
+    run = watermarked_capture(tmp_path, media)
+    probe = add(run, target="H:authentic", **ADD_INTAKE)
+    assert probe.gate_tags == ["C2PA_CAPTURE"]
+    assert run_verdict(run).integrity == "CONFLICT"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap: R-11b (3) lists C2PA_AI, C2PA_AI_EDIT and META_AI, not WATERMARK_AI, "
+    "which 'counts exactly like META_AI' and pairs with C2PA_CAPTURE (EVIDENCE-RULES section 7)",
+)
+def test_a_watermarked_signed_capture_cannot_decide_out_of_context(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (3), ADR-0030 section 12.4 (a): a signed capture that also declares AI signs no
+    value. An open AI watermark on the same picture counts exactly like `META_AI` (section 7),
+    yet the capture's signed time outside the claim keeps 20 and, with a weak earlier copy,
+    gives `OUT_OF_CONTEXT`, while the same record cited for `H:authentic` gives `CONFLICT`."""
+    run = watermarked_capture(tmp_path, media)
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    weak_earlier_copy(run, media)
+    report = run_verdict(run)
+    assert kept(against) is False or report.verdict != "OUT_OF_CONTEXT", report.notes
