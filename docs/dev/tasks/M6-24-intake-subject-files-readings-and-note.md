@@ -1,6 +1,6 @@
 # M6-24: Intake records of the board's subject files, every reading's AI side, the spared contradiction's note; the hold's conflict reason and refusal hint (ADR-0030 sections 13-14)
 
-- Status: in-progress
+- Status: done
 - Tags: none (rules decided by the maintainer on 2026-11-27, after PR #162; a maintainer-role session may merge when
   every EVIDENCE-RULES edit maps to ADR-0030 section 14, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-22, M6-23
@@ -78,6 +78,11 @@ Other intake tags' behaviour on several subject files (ADR-0028 Q3); a new tag f
   decision's scope); `C2PA_CAPTURE`'s pairs keep their reasons.
 - B-252: `board_gates.register_origin_hint` / `origin_hint`; `gates/firstseen.earliest_hint` names each row
   `_traced_held` marks when the record has no earliest copy.
+- After the review and audit, the maintainer decided four questions on 2026-11-27 (ADR-0030 section 14.4, the
+  recommended option each time): every reading of the same bytes must pass; the uncited reading keeps reading
+  every file; an unreadable latest intake output withholds every signed value; a hand edit of the subject files
+  goes to the backlog (B-253). `_other_readings_clean` became `_reading_signs`, applied to the cited record and to
+  every latest record with its sha256; three of the auditor's strict xfails are now plain tests.
 - Tests changed because the decisions change what they pin: `test_second_file_record_is_tagged_at_its_own_index`
   (`tests/test_gates_intake.py`: a non-subject record gives no tags, B-247), the `second-reading` case of
   `test_holds_r11c_a_spared_contradiction_conflicts_only_where_h_authentic_does` (no longer spared, B-248), the
@@ -85,4 +90,19 @@ Other intake tags' behaviour on several subject files (ADR-0028 Q3); a new tag f
 
 ## Outcome
 
+B-247: `GateContext.subject_files` and `gates/intake._of_subject` limit intake tags and signed values to the
+board's subject files (the uncited reading keeps reading every file, ADR-0030 section 14.4 (b)). B-248, widened by
+section 14.4 (a) and (c): a record signs a value only when every latest reading of the same bytes, under any path,
+signs it (`gates/intake._reading_signs`), and not while a latest intake output cannot be read
+(`board_gates._latest_documents`). B-249 and B-251: the conflict note explains a spared contradiction and gives a
+pair against `NEAR_LIMIT_HOLD` the hold's reason. B-252: `register_origin_hint` and `firstseen.earliest_hint` name
+the failed credited rows in a refused `/result/earliest` citation. EVIDENCE-RULES sections 3, 7, 8.1 step 1, 9 and
+I9 follow. Tests: `tests/test_board_m6_24.py`, `tests/adversarial/test_board_m6_24_attacks.py` (the auditor's;
+one strict `[ARCH]` xfail, B-253), and the five former strict xfails of M6-22 and M6-23.
+
 ## Follow-ups
+
+- B-253 ([ARCH], backlog): a hand edit of `board.json`'s `subject.files` after `init` is not detected by `check`.
+- Reviewer (non-blocking, kept): the B-249 clause sits right before ", so no verdict is given".
+- Auditor (not attacked): place claims (same reading check as time claims) and `irr.keyframes/1` (no signed-value
+  function).

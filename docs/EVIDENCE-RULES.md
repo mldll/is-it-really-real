@@ -87,12 +87,15 @@ time counts only when it lies before the claim's start: it bounds the capture fr
 board with more than one subject file no contradicting item is spared. A record signs a value of a
 claim's kind when the cited file would carry `C2PA_CAPTURE` for `H:authentic`, carries none of
 `C2PA_AI`, `C2PA_AI_EDIT` and `META_AI`, and was read with exiftool without an error (no note that
-its tags may be incomplete), and so does every other latest intake output's reading of the same file
-(path and sha256; ADR-0030 section 14.2: one file is one subject, whichever reading is cited; a
-latest intake output that cannot be read as recorded signs nothing), and its active manifest signs, for a time claim, a capture time with a
+its tags may be incomplete), and its active manifest signs, for a time claim, a capture time with a
 valid RFC 3339 zone or, under the claim-value match of section 7, a signature time that stands in
 for one, and, for a place claim with coordinates, a GPS position. A time or GPS position that the
 manifest does not sign (EXIF or XMP of the file) is never a signed value, whatever family cites it.
+A record signs such a value only when every latest intake output's reading of the same bytes (the
+same sha256, under any path) would itself sign it: a reading the predicate reads, of a subject
+file of the board, meeting every condition above and signing values all outside the claim (one
+file is one subject, whichever reading is cited); while a latest intake output of the run cannot
+be read as recorded, no record signs a value (ADR-0030 sections 14.2 and 14.4 (a), (c)).
 
 **Withdrawn items** (ADR-0030 section 8). `board.py evidence withdraw`
 marks an item withdrawn with a reason and a time; the item stays in `board.json` and the ledger, and the report lists
@@ -631,7 +634,8 @@ present but not an array.
 - No tags from a record whose file is not a subject input of the envelope (path and sha256
   among its `inputs`, under `input/`) or is not a subject file of the board (`board.subject.files`;
   ADR-0030 section 14.1: an envelope written by hand may list another file; the uncited reading of
-  8.1 step 1, whose tags only lower a verdict, reads the envelope's inputs), or that was measured
+  8.1 step 1, whose tags only lower a verdict, reads the envelope's inputs, ADR-0030 section 14.4
+  (b)), or that was measured
   with other trust anchors, AI rules
   or source-type table than the installed ones (`tools.trust_list_sha256`,
   `tools.ai_rules_sha256`, `tools.source_types_sha256`; a record without the last, made before

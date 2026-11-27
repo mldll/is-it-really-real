@@ -387,9 +387,11 @@ def signs_value(ctx: GateContext, readings: Sequence[Mapping[str, Any]] = ()) ->
     (`all_capture_spans`) and lies outside `[start, end]`; or, for a capture alone that signs no
     time, its signature time (an upper bound of the capture, ADR-0030 section 6) lies before
     `start`. For a place claim with coordinates: the signed GPS position lies beyond `radius_m`.
-    Every other latest reading of the same file (`readings`: the run's latest intake outputs, the
-    same path and sha256) must also show none of the AI side and be read with exiftool without
-    an error (ADR-0030 section 14.2, B-248): one file is one subject, whichever reading is cited.
+    Every latest reading of the same bytes (`readings`: the run's latest intake outputs, every
+    record with the same sha256, under any path) must pass the same test (ADR-0030 sections 14.2
+    and 14.4 (a), B-248): one file is one subject, whichever reading is cited; a reading the
+    predicate cannot read, or of another path than a subject file's, signs nothing, so it
+    withholds the value.
     False for any other target, pointer or record, and for a record the predicate does not read;
     raises (as `intake_tags` does) when the record does not validate. EXIF and XMP values the
     manifest does not sign are never signed values. True says the signed record places the
@@ -401,11 +403,35 @@ def signs_value(ctx: GateContext, readings: Sequence[Mapping[str, Any]] = ()) ->
     if not isinstance(value, TimeValue | PlaceValue):
         return False
     record = IntakeFile.model_validate(_thaw(ctx.target_object))
-    tools = ToolVersions.model_validate(_thaw(ctx.document["result"]["tools"]))
     types_sha256, types = c2pa_trust.source_type_snapshot()
-    if not _reads(ctx.document["inputs"], record, tools, types_sha256) or not _of_subject(
-        ctx, record
-    ):
+    if not _reading_signs(ctx, ctx.document, record, value, types, types_sha256):
+        return False
+    # ADR-0030 section 14.4 (a), B-248: every latest reading of the same bytes, under any path,
+    # must itself sign values outside the claim; one file is one subject, whichever is cited.
+    for document in readings:
+        for raw in document["result"]["files"]:
+            other = IntakeFile.model_validate(_thaw(raw))
+            if other.sha256 == record.sha256 and not _reading_signs(
+                ctx, document, other, value, types, types_sha256
+            ):
+                return False
+    return True
+
+
+def _reading_signs(
+    ctx: GateContext,
+    document: Mapping[str, Any],
+    record: IntakeFile,
+    value: TimeValue | PlaceValue,
+    types: Mapping[str, frozenset[str]],
+    types_sha256: str,
+) -> bool:
+    """Whether one reading (`record` in `document`) signs values of `value`'s kind, every one
+    outside it (see `signs_value`): read by the predicate, of a subject file of the board, with
+    `C2PA_CAPTURE` for `H:authentic`, no AI side, exiftool without an error. `types` and
+    `types_sha256` come from one read of the source-type table (M4-08 audit)."""
+    tools = ToolVersions.model_validate(_thaw(document["result"]["tools"]))
+    if not _reads(document["inputs"], record, tools, types_sha256) or not _of_subject(ctx, record):
         return False
     active = record.c2pa.active
     if active is None or not _signed_capture(record, types):
@@ -416,8 +442,6 @@ def signs_value(ctx: GateContext, readings: Sequence[Mapping[str, Any]] = ()) ->
         or _tags(record, ctx, types) & _AI_SIDE
     ):
         return False  # R-11b, R-11c: a conflicting or partial reading signs nothing
-    if not _other_readings_clean(ctx, record, readings, types, types_sha256):
-        return False  # ADR-0030 section 14.2 (B-248): another reading of the file shows the AI side
     if isinstance(value, TimeValue):
         if signs_capture_time(active):
             spans = all_capture_spans(active)
@@ -442,38 +466,6 @@ def signs_value(ctx: GateContext, readings: Sequence[Mapping[str, Any]] = ()) ->
     ):
         return False
     return haversine_m(value.lat, value.lon, signed.gps_lat, signed.gps_lon) > value.radius_m
-
-
-def _other_readings_clean(
-    ctx: GateContext,
-    record: IntakeFile,
-    readings: Sequence[Mapping[str, Any]],
-    types: Mapping[str, frozenset[str]],
-    types_sha256: str,
-) -> bool:
-    """Whether no latest reading of `record`'s file (the same path and sha256) was read without
-    exiftool or with its error note, whatever tables it was made with, or shows the AI side
-    (`C2PA_AI`, `C2PA_AI_EDIT`, `META_AI`, read as `intake_tags` reads it). A reading the
-    predicate does not read (other tables, or a file it does not list among its inputs) shows no
-    AI side, so only the first condition can withhold through it. `types` and `types_sha256`
-    come from one read of the source-type table (M4-08 audit). Raises when a reading does not
-    validate (the caller then clamps)."""
-    for document in readings:
-        tools = ToolVersions.model_validate(_thaw(document["result"]["tools"]))
-        for raw in document["result"]["files"]:
-            other = IntakeFile.model_validate(_thaw(raw))
-            if (other.path, other.sha256) != (record.path, record.sha256):
-                continue
-            if (
-                other.metadata.extractor != "exiftool"
-                or NOTE_EXIFTOOL_ERROR in other.metadata.notes
-            ):
-                return False
-            if _reads(document["inputs"], other, tools, types_sha256) and (
-                _tags(other, ctx, types) & _AI_SIDE
-            ):
-                return False
-    return True
 
 
 def read_files(

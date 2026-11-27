@@ -271,13 +271,8 @@ def test_holds_a_reading_replaced_by_another_schema_gives_no_out_of_context(
     assert contradiction_and_verdict(run, media)[1] != "OUT_OF_CONTEXT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: section 3 names the same file by its path string and sha256, so a "
-    "reading of the subject's bytes under another path spelling or name withholds nothing, "
-    "while 8.1 step 1 reads its C2PA_AI_EDIT as the subject's (ADR-0030 section 14.2: one file "
-    "is one subject)",
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 14.4 (a), was a strict xfail):
+# the same bytes under any path.
 @pytest.mark.parametrize("kind", ["C2PA_AI_EDIT", "no-exiftool"])
 @pytest.mark.parametrize("spelling", ["dot-segment", "other-name"])
 def test_a_reading_of_the_same_bytes_under_another_path_still_withholds(
@@ -302,13 +297,8 @@ def test_a_reading_of_the_same_bytes_under_another_path_still_withholds(
     assert held is False or verdict != "OUT_OF_CONTEXT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] a latest reading of the subject file that the predicate does not read "
-    "(other AI rules or trust list, or the file not among its inputs) withholds nothing "
-    "(section 7 gives it no tags), though what it shows under the installed tables is unknown, "
-    "not clean; should section 3 treat it as a reading that cannot be read (signs nothing)?",
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 14.4 (a), was a strict xfail):
+# a reading the predicate cannot read signs nothing.
 @pytest.mark.parametrize("unread", ["other-tables", "not-among-inputs"])
 def test_a_reading_the_predicate_does_not_read_still_withholds(
     tmp_path: Path, media: MediaFixtures, unread: str
@@ -352,13 +342,8 @@ def test_a_second_reading_without_the_signed_capture_withholds_the_value(
     assert held is False or verdict != "OUT_OF_CONTEXT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: section 3 asks 'every one outside the claim' of the cited reading only; "
-    "a second reading of the same file signing the claimed day (it would support C1) leaves "
-    "the contradiction at 20 and OUT_OF_CONTEXT (ADR-0030 section 14.2: one file is one "
-    "subject, whichever reading is cited)",
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 14.4 (a), was a strict xfail):
+# every reading signs outside the claim.
 def test_a_second_reading_signing_the_claimed_day_holds_back_the_contradiction(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -482,7 +467,8 @@ def test_holds_the_uncited_reading_of_a_non_subject_file_still_lowers(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="[ARCH] I9 says the board's subject files are fixed at init, but nothing pins them: "
+    reason="[ARCH] backlog B-253 (ADR-0030 section 14.4 (d)): "
+    "I9 says the board's subject files are fixed at init, but nothing pins them: "
     "a hand edit of board.json that adds an input/ file to the subject makes that file's "
     "record carry C2PA_CAPTURE and check reports nothing (the board file stops accidents, not "
     "a forger, as the ledger in section 4)",

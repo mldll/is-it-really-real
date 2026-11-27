@@ -253,6 +253,24 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
 
     Each only clamps more or changes wording. Implemented by M6-24; Claude writes the EVIDENCE-RULES
     wording.
+    4. *Four questions of the M6-24 review and audit* (decided by the maintainer on 2026-11-27, the
+       recommended option each time). (a) *Every reading must pass*: a record signs a value only when
+       every latest intake output's reading of the same bytes (the same sha256, under any path) would
+       itself sign it: it is a reading the predicate reads of a subject file of the board, carries
+       `C2PA_CAPTURE` for `H:authentic`, shows no AI side, was read with exiftool without an error, and
+       signs values all outside the claim. Use cases (M6-24 audit): a second reading without a trusted
+       signature, the same bytes recorded under `input/./<name>`, a reading made with other rule
+       tables, and a reading that signs the claimed day each let a clean cited reading keep 20 and
+       reach `OUT_OF_CONTEXT`. Rejected: keep the narrow check (AI side and exiftool, by path). (b) *The
+       uncited reading keeps reading every file*: 14.1 applies to cited records; the conflict check's
+       uncited reading of every latest intake output (8.1 step 1) keeps reading every file its
+       envelope lists, as its tags only lower a verdict. Rejected: apply 14.1 there too (a
+       hand-written AI record of another file would then stop no verdict). (c) *An unreadable reading*:
+       while a latest intake output cannot be read as recorded (changed, missing, linked), no record
+       signs a value (what it shows is unknown; the run is `UNVERIFIED` anyway by 8.3 step 0).
+       Rejected: skip that output. (d) *A hand edit of the subject files* (`board.json`'s
+       `subject.files` changed after `init`) is not detected by `check`; it needs a forger: backlog
+       B-253, strict `[ARCH]` xfail. Each only clamps more.
 
 ## Consequences
 
