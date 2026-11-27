@@ -92,6 +92,15 @@ for claims of other kinds; signed GPS from other devices.
   None). A signed GPS position counts against a place claim when its haversine distance exceeds
   `radius_m`. `INTAKE_GROUP_SCHEMAS` is spelled in `board_model` (which cannot import the
   registry) and a test keeps it equal to the registered intake origin group.
+- **Wording R-11c** (approved by the maintainer on 2026-11-27, after the re-audit; ADR-0030
+  section 12.5). (A) is a run fact like `no_exiftool`: `check` lists the spared contradictions
+  (`CheckResult.signed_contradictions`, `board_evidence.spared_contradiction`, computed only for
+  an item without a violation) and `derive_verdict` reads them as showing `C2PA_CAPTURE` in
+  `_conflict` only (no gate reads them); a withdrawn item counts too, as the conflict check reads
+  every item. (B) is a keyword of `strength_clamp` (`one_subject_file`). (C) compares the
+  reading's notes with `intake_model.NOTE_EXIFTOOL_ERROR` (a test keeps it equal to
+  `metadata.NOTE_EXIFTOOL_ERROR`; the gate module may not import Pillow). Gap 6 of the re-audit
+  (a non-subject input of a hand-written envelope) is pre-existing: B-247, strict xfail kept.
 - **Not changed:** EVIDENCE-RULES section 9's `STRENGTH_UNCLAMPED` text ("by the tags its file
   shows now", "ADR-0030 section 7"); the check now also reads the signed value. R-11 and R-11b
   did not cover it: a wording follow-up.
