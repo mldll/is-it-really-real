@@ -43,6 +43,11 @@ the same `GateContext`, what an item's tag rests on (the sun's computed range an
 review and its publisher). `check` builds the notes of every item's computed tags
 (`gate_notes`) and the verdict shows them; a note never gives or removes a tag.
 
+A schema may register whether a cited record signs a value of the target claim's kind
+(`register_signed_value`, ADR-0030 section 12; `irr.intake/1` only): `signs_claim_value` reads
+it from the same `GateContext`, and the clamps of EVIDENCE-RULES section 3 spare a contradicting
+item whose record signs a value outside the claim. It gives no tag and never raises a strength.
+
 Production predicates live in `irr_common.gates` (one module per output schema, registered when
 imported), added by the milestones that create their schemas. Test-only predicates use schema
 `irr.test/1` and are registered inside tests only (and by the developer walkthrough
@@ -117,9 +122,11 @@ __all__ = [
     "register_merge_links",
     "register_origin",
     "register_origin_resolver",
+    "register_signed_value",
     "registered_schemas",
     "resolve_origin",
     "restore_schema_for_tests",
+    "signs_claim_value",
     "strict_gates_for_tests",
     "subject_side_group",
     "thaw",
@@ -219,6 +226,8 @@ class ItemView:
 ItemRule = Callable[[ItemView, GateContext, frozenset[GateTag]], str | None]
 # (context) -> one line saying what a tag of the item rests on (`register_gate_note`).
 GateNote = Callable[[GateContext], str]
+# Whether the cited record signs a value of the target claim's kind (ADR-0030 section 12).
+SignedValue = Callable[[GateContext], bool]
 # (document, target_object, pointer) -> origin key or None; both read-only views (`_freeze`).
 OriginResolver = Callable[[Mapping[str, Any], Any, str | None], str | None]
 # (document, target_object, pointer) -> the origin pairs the object links.
@@ -256,6 +265,7 @@ _ORIGINS: dict[str, tuple[str, str]] = {}
 _RESOLVERS: dict[str, tuple[OriginResolver, str]] = {}
 _MERGE_LINKS: dict[str, MergeLinker] = {}
 _ITEM_RULES: dict[str, ItemRule] = {}
+_SIGNED_VALUES: dict[str, SignedValue] = {}
 _GATE_NOTES: dict[str, dict[GateTag, GateNote]] = {}
 _STRICT = False
 _BOM = b"\xef\xbb\xbf"
@@ -562,6 +572,53 @@ def gate_notes(
     return tuple(notes)
 
 
+def register_signed_value(schema: str, signed: SignedValue) -> None:
+    """Register for output schema `schema` the function that says whether a cited record signs
+    a value of the target claim's kind (ADR-0030 section 12, wording R-11: a contradicting item
+    citing such a record without `C2PA_CAPTURE` is not clamped). One per schema; a new
+    registration replaces the previous one. Raises ValueError for a schema that is not an `irr`
+    schema name."""
+    _check_schema(schema)
+    _SIGNED_VALUES[schema] = signed
+
+
+def signs_claim_value(data: bytes, evidence: Evidence, board: Board, run: RunDir) -> bool:
+    """Whether the record `evidence` cites (`data`, the bytes it hashed) signs values of its
+    target claim's kind that all lie outside the claim (ADR-0030 section 12, wordings R-11 and
+    R-11b), by the function its schema registered (`register_signed_value`).
+
+    False, as for its tags (`evaluate_gate_bytes`), for an envelope of another run or one that
+    is not a traced output of `run` (`untraced_reason`): such a record carries no
+    `C2PA_CAPTURE`, so it signs nothing for the board (M6-22 audit). False also for a file that
+    is not an `irr` envelope, a schema without such a function, a pointer
+    that cannot be followed, or a function that raises or returns anything but a bool: then a
+    clamp applies, which only lowers a strength. Like a tag it reads the file, the pointer, the
+    target and its value only (I9), never the agent's fields.
+    """
+    if data.startswith(_BOM):
+        data = data[len(_BOM) :]
+    try:
+        document = parse_any_envelope(data, evidence.file)
+    except BadInputError:
+        return False
+    schema = str(document["schema"])
+    importlib.import_module("irr_common.gates")
+    signed = _SIGNED_VALUES.get(schema)
+    if signed is None or document["run_id"] != board.run_id:
+        return False
+    digest = hashlib.sha256(data).hexdigest()
+    if untraced_reason(run, board, evidence.file, digest, schema) is not None:
+        return False
+    try:
+        context = _gate_context(document, schema, evidence, board)
+        answer = signed(context)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:
+        return False
+    return answer is True
+
+
 def item_rule_refusal(
     data: bytes, evidence: Evidence, board: Board, tags: frozenset[GateTag]
 ) -> str | None:
@@ -659,7 +716,7 @@ def all_registered_schemas() -> list[str]:
 
 _ALL_REGISTRIES: tuple[dict[str, Any], ...] = (
     _REGISTRY, _FAMILIES, _DETECTOR_FAMILIES, _ORIGINS, _RESOLVERS, _MERGE_LINKS, _ITEM_RULES,
-    _GATE_NOTES,
+    _GATE_NOTES, _SIGNED_VALUES,
 )  # fmt: skip
 
 
@@ -762,6 +819,7 @@ def clear_gates_for_tests() -> None:
         _MERGE_LINKS,
         _ITEM_RULES,
         _GATE_NOTES,
+        _SIGNED_VALUES,
     )
     for registry in registries:
         for schema in [s for s in registry if s.startswith(TEST_SCHEMA_PREFIX)]:

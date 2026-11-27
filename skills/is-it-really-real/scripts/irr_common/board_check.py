@@ -49,12 +49,14 @@ from irr_common.board_evidence import (
     check_merge_source,
     check_pointer,
     check_quote,
+    clamp_reason,
     envelope_schema,
     family_splits,
     needs_content,
     read_cited_file,
     required_origin,
     resolve_cited_file,
+    spared_contradiction,
 )
 from irr_common.board_gates import evaluate_gate_bytes, gate_notes
 from irr_common.board_model import (
@@ -69,7 +71,6 @@ from irr_common.board_model import (
     TimeValue,
     active_evidence,
     clamp_text,
-    strength_clamp,
 )
 from irr_common.board_rules import (
     GATE_KINDS,
@@ -218,6 +219,9 @@ class CheckResult(BaseModel):
     timeline_errors: list[TimelineError] = Field(default_factory=list)
     # M6-06 (ADR-0028 Q2): items whose C2PA_CAPTURE comes from a reading without exiftool.
     no_exiftool: list[str] = Field(default_factory=list)
+    # M6-22 (ADR-0030 section 12, R-11c): contradictions clamp (2) spares; the conflict check
+    # reads them as showing C2PA_CAPTURE.
+    signed_contradictions: list[str] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -256,6 +260,7 @@ class CheckResult(BaseModel):
             uncited_tags=tuple(self.uncited_conflict_tags),
             timeline_errors=tuple(self.timeline_errors),
             no_exiftool=frozenset(self.no_exiftool),
+            signed_contradictions=frozenset(self.signed_contradictions),
         )
 
 
@@ -278,7 +283,7 @@ def _tags_text(tags: frozenset[GateTag]) -> str:
 
 def _check_evidence(
     item: Evidence, board: Board, run: RunDir
-) -> tuple[list[CheckIssue], frozenset[GateTag], list[TimelineCopy], list[TagNote]]:
+) -> tuple[list[CheckIssue], frozenset[GateTag], list[TimelineCopy], list[TagNote], bool]:
     """The file rules for one item, its tags recomputed from the verified bytes, for a cited
     `irr.firstseen/1` record its dated or failed-lookup near-duplicate copies (B-100), and the
     notes of its tags (`board_gates.gate_notes`, M5-04).
@@ -293,12 +298,12 @@ def _check_evidence(
         sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     except CitedFileError as err:
         code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "FILE_MISSING"
-        return [_violation(code, eid, err.message)], frozenset(), [], []
+        return [_violation(code, eid, err.message)], frozenset(), [], [], False
     except RefusedError as err:  # over the size limit: intake checked it, so it grew since
         message = f"{item.file} changed: {err.message}"
-        return [_violation("FILE_CHANGED", eid, message)], frozenset(), [], []
+        return [_violation("FILE_CHANGED", eid, message)], frozenset(), [], [], False
     except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
-        return [_violation("FILE_MISSING", eid, err.message)], frozenset(), [], []
+        return [_violation("FILE_MISSING", eid, err.message)], frozenset(), [], [], False
     if sha256 != item.file_sha256:
         return (
             [
@@ -312,6 +317,7 @@ def _check_evidence(
             frozenset(),
             [],
             [],
+            False,
         )
     issues: list[CheckIssue] = []
     gate_tags: frozenset[GateTag] = frozenset()
@@ -442,16 +448,21 @@ def _check_evidence(
                 "start a new run",
             )
         )
-    return issues, gate_tags, copies, notes
+    spared = False
+    if not any(i.level == "violation" for i in issues):
+        issues.extend(_unclamped(item, board, run, data))
+        spared = spared_contradiction(board, run, item, data)
+    return issues, gate_tags, copies, notes, spared
 
 
-def _unclamped(item: Evidence, board: Board, gate_tags: frozenset[GateTag]) -> list[CheckIssue]:
-    """`STRENGTH_UNCLAMPED`: an item above strength 2 that a clamp of ADR-0030 section 7 lowers
-    to 2 by the tags its file shows now (`strength_clamp`). `evidence add` stores the clamp,
-    so only a hand edit of `board.json`, or an item added by an older skill version, reaches
-    this (the model checks the kind caps itself, but not tags, which need the cited file)."""
+def _unclamped(item: Evidence, board: Board, run: RunDir, data: bytes | None) -> list[CheckIssue]:
+    """`STRENGTH_UNCLAMPED`: an item above strength 2 that a clamp of ADR-0030 sections 7 and 12
+    lowers to 2 by what its file shows now (`board_evidence.clamp_reason`; the stored tags equal
+    the recomputed ones, or `GATES_CHANGED` was reported first). `evidence add` stores the
+    clamp, so only a hand edit of `board.json`, or an item added by an older skill version,
+    reaches this (the model checks the kind caps itself, but not tags, which need the file)."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
-    reason = strength_clamp(item.family, kind, gate_tags)
+    reason = clamp_reason(board, run, item, data)
     if reason is None or item.strength <= CLAMP_STRENGTH:
         return []
     return [
@@ -460,7 +471,8 @@ def _unclamped(item: Evidence, board: Board, gate_tags: frozenset[GateTag]) -> l
             item.id,
             f"{item.id} has strength {item.strength:g}, above {CLAMP_STRENGTH:g}, as "
             f"{clamp_text(reason, item, kind)}; strengths are clamped when an item is added "
-            "(EVIDENCE-RULES section 4, ADR-0030 section 7): a hand edit of board.json, or an "
+            "(EVIDENCE-RULES section 3, ADR-0030 sections 7 and 12): a hand edit of board.json, "
+            "or an "
             "item added before the clamp existed; withdraw it and add it again",
         )
     ]
@@ -637,7 +649,10 @@ def _board_warnings(
         why = (
             f"the cap of {item.kind} evidence"
             if item.clamp is None
-            else f"{clamp_text(item.clamp, item, kinds.get(item.target))} (ADR-0030 section 7)"
+            else (
+                f"{clamp_text(item.clamp, item, kinds.get(item.target))} (ADR-0030 sections 7 "
+                "and 12)"
+            )
         )
         issues.append(
             _warning(
@@ -669,6 +684,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     tags: dict[str, frozenset[GateTag]] = {}
     copies: set[TimelineCopy] = set()
     notes: list[TagNote] = []
+    signed_contradictions: list[str] = []
     known = {c.id for c in board.claims}
     for item in board.evidence:
         if item.target.startswith("C") and item.target not in known:
@@ -677,9 +693,11 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                     "TARGET_UNKNOWN", item.id, f"target {item.target} is not a claim on the board"
                 )
             )
-        item_issues, tags[item.id], item_copies, item_notes = _check_evidence(item, board, run)
-        if not any(i.level == "violation" for i in item_issues):
-            item_issues.extend(_unclamped(item, board, tags[item.id]))
+        item_issues, tags[item.id], item_copies, item_notes, spared = _check_evidence(
+            item, board, run
+        )
+        if spared:
+            signed_contradictions.append(item.id)
         issues.extend(item_issues)
         copies.update(item_copies)
         notes.extend(item_notes)
@@ -717,6 +735,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         uncited_tags=tuple(uncited),
         timeline_errors=tuple(errors),
         no_exiftool=frozenset(fallback),
+        signed_contradictions=frozenset(signed_contradictions),
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
@@ -726,5 +745,6 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         uncited_conflict_tags=uncited,
         timeline_errors=errors,
         no_exiftool=fallback,
+        signed_contradictions=sorted(signed_contradictions, key=lambda eid: int(eid[1:])),
     )
     return result, tags

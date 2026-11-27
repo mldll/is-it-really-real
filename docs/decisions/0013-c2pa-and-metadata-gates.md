@@ -11,8 +11,9 @@
   of an outside origin that no AI-tag carrier has)
 - Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md), 2026-11-25 (this ADR's section 4: the signature time
   of a capture manifest that signs no capture time matches a time claim as an upper bound,
-  ADR-0030 section 6; a `c2pa` item on a time or place claim without `C2PA_CAPTURE` is clamped to
-  strength 2, ADR-0030 section 7; implemented by M6-20)
+  ADR-0030 section 6; an item citing an intake record on a time or place claim is clamped to
+  strength 2 unless the record shows the claim's value in the item's direction, ADR-0030
+  sections 7 and 12; implemented by M6-20 and M6-22)
 
 ## Context
 

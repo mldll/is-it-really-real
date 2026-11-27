@@ -77,6 +77,9 @@ TagValue = (
     | MetaText
 )
 AiRule = Literal["xmp-digital-source-type", "png-parameters", "png-prompt-workflow"]
+# The note `irr_common.metadata` adds when exiftool reported an error: its tags may be incomplete
+# (a reading that signs no value for the clamps of EVIDENCE-RULES section 3, wording R-11c).
+NOTE_EXIFTOOL_ERROR = "exiftool reported an error reading the file; tags may be incomplete"
 # Fixed messages `irr_common.metadata` may add to a result; never text from the file.
 MetadataNote = Literal[
     "XMP packet larger than 1 MiB not parsed",
@@ -305,6 +308,19 @@ def signs_capture_time(summary: "C2paManifestSummary") -> bool:
         return True
     capture = summary.signed_capture
     return capture is not None and capture.datetime_original is not None
+
+
+def all_capture_spans(summary: "C2paManifestSummary") -> list[tuple[datetime, datetime]] | None:
+    """`signed_capture_spans` when every capture time the manifest signs is usable (a valid
+    RFC 3339 zone, parsed; a `DateTimeOriginal` that agrees with `OffsetTimeOriginal`), else None:
+    a signed time left out could lie anywhere, so a rule that needs *every* signed time
+    (ADR-0030 section 12, wording R-11b: a record contradicts a claim only when all its signed
+    times lie outside it) cannot use the others alone. Empty when the manifest signs none."""
+    signed = sum(1 for a in summary.actions if a.action == "c2pa.created" and a.when is not None)
+    capture = summary.signed_capture
+    signed += int(capture is not None and capture.datetime_original is not None)
+    spans = signed_capture_spans(summary)
+    return spans if len(spans) == signed else None
 
 
 def signature_span(summary: "C2paManifestSummary") -> tuple[datetime, datetime] | None:

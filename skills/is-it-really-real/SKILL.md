@@ -275,9 +275,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --sea
 | `detector` | 3 | a forensic, plugin or weather record | regions and scores: 1.5-3 |
 
 `computed` and `read` items of strength 1.5 or more satisfy a gate; one below is neither a gate
-nor an independent origin. Clamped to 2: a match or timeline row on a time claim with no earlier
-copy or review, a C2PA record on a time or place claim it signs no value for. Never set an origin the
-board derives, nor family `watermark` for a stock-agency watermark (only for `H:ai_generated`).
+nor an independent origin. Clamped to 2: a match or timeline row on a time claim unless it is an
+earlier copy or review against it; an intake item on a time or place claim unless signed so. Never
+set an origin the board derives, nor family `watermark` for a stock watermark (`H:ai_generated`).
 
 ## Answer
 

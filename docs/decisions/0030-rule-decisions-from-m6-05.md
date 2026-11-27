@@ -6,7 +6,9 @@
   `docs/dev/tasks/M6-11-decisions-from-m6-05.md`, "Rule texts for approval"
   (R-1 to R-7 as drafted, R-8 with the corrections after the review); section 11 and its wording R-10 approved by
   the maintainer on 2026-11-26 (PR #155); section 12 decided by the maintainer on 2026-11-27 (after
-  PR #158, the recommended option (a) of each question), its wording R-11 awaiting approval
+  PR #158, the recommended option (a) of each question), its wording R-11 approved
+  by the maintainer on 2026-11-27 (after PR #159), and its amendments R-11b and R-11c the same
+  day (after the M6-22 evidence-auditor and its re-audit)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
@@ -142,8 +144,35 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
        Rejected: (b) leave it (it only lowers or withholds a verdict).
 
     One principle covers the three: a clamp applies unless the cited record shows the claim's
-    value (signed, or as an earlier copy or review) in the item's own direction. Implemented by
-    M6-22 once wording R-11 is approved.
+    value (signed, or as an earlier copy or review) in the item's own direction.
+    4. *Four cases where wording R-11 kept a contradiction the principle does not* (decided by
+       the maintainer on 2026-11-27, from the M6-22 evidence-auditor; wording R-11b). (a) A
+       signed capture whose file metadata also declares AI, cited only against the time claim,
+       kept 20 and with a weak earlier copy (1.5) gave `OUT_OF_CONTEXT`, while citing the same
+       record for `H:authentic` gives a conflict: a record carrying `C2PA_AI`, `C2PA_AI_EDIT` or
+       `META_AI`, or read without exiftool, signs no value. (b) A signature time after the
+       claim is consistent with a capture in it (it bounds the capture from above): it counts
+       against the claim only before the claim's start. (c) A manifest that signs one time
+       inside the claim and one outside showed the claimed time too: a record contradicts only
+       when every signed value lies outside the claim. (d) A video's container `creation_time`
+       (`irr.keyframes/1`, in the intake group, which anyone can set) escaped clamp (2): the
+       clamp covers every record of the intake group. Each only clamps more.
+    5. *A kept contradiction beside an AI signal elsewhere* (decided by the maintainer on
+       2026-11-27, from the M6-22 re-audit; wording R-11c). R-11b read the AI side of the cited
+       record only: a clean signed capture of one subject file beside a file that declares AI,
+       an uncited second reading that declares AI, or an uncited open watermark
+       (`WATERMARK_AI`) still let a kept contradiction and a weak earlier copy reach
+       `OUT_OF_CONTEXT`, while the same record cited for `H:authentic` gives a conflict.
+       Decision: (A) a contradicting item that clamp (2) spares counts as showing
+       `C2PA_CAPTURE` in the conflict check, which already reads every subject file's latest
+       intake output, every latest timeline and every watermark record; (B) on a board with
+       more than one subject file no contradiction is spared (one file signing the claimed day
+       beside another signing another day showed the claim too; checking every file's reading
+       was the rejected, larger alternative); (C) an exiftool reading with the error note
+       ("tags may be incomplete") signs no value, as a reading without exiftool does. A record
+       of an envelope input that is not a subject file of the board (a hand-written envelope)
+       still gets intake tags: pre-existing, backlog B-247. Implemented by
+    M6-22 (wording R-11, approved by the maintainer on 2026-11-27).
 
 ## Consequences
 
@@ -364,7 +393,8 @@ The denial words themselves are data (`data/factcheck-ratings.json` version 3, `
 
 ### Wording R-11 (section 12, M6-22): the clamps by direction and for every intake citation
 
-**Proposed, awaiting the maintainer's approval** (the rule was decided on 2026-11-27). It
+**Approved word for word by the maintainer on 2026-11-27** (after PR #159; the rule was decided
+the same day). It
 replaces the clamp sentence of wording R-7 in EVIDENCE-RULES section 3 ("Two more clamps, to 2,
 ... (the claim's value is not signed)."); the rest of R-7 (the floor of 8.0) is unchanged.
 
@@ -389,3 +419,31 @@ never a signed value, whatever family cites it."
 EVIDENCE-RULES section 9, the `STRENGTH_UNCLAMPED` violation: "a clamp of section 4" becomes "a
 clamp of section 3"; the warnings' "the clamp of ADR-0030 section 7" becomes "a clamp of ADR-0030
 sections 7 and 12".
+
+### Wording R-11b (section 12.4, M6-22): three amendments of R-11
+
+**Approved by the maintainer on 2026-11-27** (after the M6-22 evidence-auditor). Three edits of
+the R-11 text in EVIDENCE-RULES section 3:
+
+1. "cites an `irr.intake/1` record" becomes "cites a record of the intake group (`irr.intake/1`,
+   `irr.keyframes/1`)".
+2. ", or it contradicts the claim, carries no `C2PA_CAPTURE` for it, and the record signs a value
+   of the claim's kind (a signed value outside the claim)" becomes ", or it contradicts the claim
+   and the record signs a value of the claim's kind, every one outside the claim (a signature
+   time standing in for a capture time counts only when it lies before the claim's start: it
+   bounds the capture from above)".
+3. "A record signs a value of a claim's kind when the cited file would carry `C2PA_CAPTURE` for
+   `H:authentic`" gains ", carries none of `C2PA_AI`, `C2PA_AI_EDIT` and `META_AI`, and was read
+   with exiftool".
+
+### Wording R-11c (section 12.5, M6-22): the conflict check and two more cases
+
+**Approved by the maintainer on 2026-11-27** (after the M6-22 re-audit).
+
+1. EVIDENCE-RULES 8.1 step 1, after "and `FACTCHECK_EDIT` the pair `LOCAL_EDIT` forms (ADR-0030
+   section 3).": "A contradicting item that clamp (2) of section 3 spares counts as showing
+   `C2PA_CAPTURE` in the conflict check (ADR-0030 section 12)."
+2. EVIDENCE-RULES section 3, clamp (2), after "(... it bounds the capture from above)": "; on a
+   board with more than one subject file no contradicting item is spared".
+3. EVIDENCE-RULES section 3: "and was read with exiftool" becomes "and was read with exiftool
+   without an error (no note that its tags may be incomplete)".

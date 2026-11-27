@@ -586,8 +586,9 @@ class RunFacts:
     (`TimelineError`), predicate errors of the run (8.3 step 0); since M6-06 also the latest
     intake and watermark records, whose uncited `C2PA_AI_EDIT` withholds `AUTHENTIC` (ADR-0028
     Q3). `no_exiftool`: items whose `C2PA_CAPTURE` comes from an intake record read without
-    exiftool; it counts for the conflict check only (ADR-0028 Q2). The default is a run without
-    any.
+    exiftool; it counts for the conflict check only (ADR-0028 Q2). `signed_contradictions`:
+    the contradictions clamp (2) of EVIDENCE-RULES section 3 spares, which the conflict check reads
+    as showing `C2PA_CAPTURE` (ADR-0030 section 12, R-11c). The default is a run without any.
     """
 
     partial_timelines: frozenset[str] = frozenset()
@@ -598,6 +599,9 @@ class RunFacts:
     # ADR-0028 Q2 (a): items whose C2PA_CAPTURE comes from an intake record read without
     # exiftool (warning NO_EXIFTOOL): it counts for the conflict check only.
     no_exiftool: frozenset[str] = frozenset()
+    # ADR-0030 section 12 (R-11c): contradictions clamp (2) spares, which rest on a signed
+    # capture: the conflict check reads them as showing C2PA_CAPTURE.
+    signed_contradictions: frozenset[str] = frozenset()
 
 
 class GateUse(BaseModel):
@@ -700,6 +704,7 @@ class _View:
     support: Mapping[str, Fraction] = field(default_factory=dict)
     no_exiftool: frozenset[str] = frozenset()
     everything: tuple[Evidence, ...] = ()
+    signed_contradictions: frozenset[str] = frozenset()
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -807,11 +812,17 @@ def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, st
     `uncited` are the conflict-side tags of the run's latest timelines that no item shows
     (ADR-0025 section 7, B-183): they pair with a cited capture-side tag as if cited, so not
     citing a record never hides a conflict either. The note names every pair that holds, and
-    the file and pointer of each uncited tag."""
+    the file and pointer of each uncited tag. A contradiction that clamp (2) of section 3
+    spares (`view.signed_contradictions`) counts as showing `C2PA_CAPTURE` (ADR-0030 section 12,
+    wording R-11c): it rests on a signed capture."""
     parts: list[str] = []
     ordered = sorted(uncited, key=lambda u: (u.file, u.pointer, u.tag))
     for capture_tag, against, reason in _CONFLICT_PAIRS:
         capture = view.showing(view.everything, capture_tag)
+        if capture_tag == GateTag.C2PA_CAPTURE:  # R-11c: a spared contradiction is a capture
+            spared = [e for e in view.everything if e.id in view.signed_contradictions]
+            by_id = {e.id: e for e in (*capture, *spared)}
+            capture = sorted(by_id.values(), key=lambda e: _id_number(e.id))
         if not capture:
             continue
         other = [(tag, c) for tag in against if (c := view.showing(view.everything, tag))]
@@ -1387,6 +1398,7 @@ def derive_verdict(
         support=supporting_ratios(board),
         no_exiftool=facts.no_exiftool,
         everything=tuple(sorted(board.evidence, key=lambda e: _id_number(e.id))),
+        signed_contradictions=facts.signed_contradictions,
     )
     conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)

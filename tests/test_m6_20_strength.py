@@ -2,11 +2,11 @@
 board of ADR-0030 section 6 (AC2).
 
 EVIDENCE-RULES 8.0: a gate item has a strength of at least 1.5; an item of strength below 1.5
-is neither a gate, nor an independent origin, nor corroboration. Section 4: two more clamps,
-to 2, reported as `STRENGTH_CLAMPED` with the reason: an item of family `match` or `firstseen`
-whose target is a time claim and that carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH`; an
-item of family `c2pa` whose target is a time or place claim and that carries no `C2PA_CAPTURE`
-for it.
+is neither a gate, nor an independent origin, nor corroboration. Section 3: two more clamps,
+to 2, reported as `STRENGTH_CLAMPED` with the reason, as amended by ADR-0030 section 12 (wording
+R-11, `tests/test_m6_22_clamps.py`): a `match` or `firstseen` item on a time claim unless it
+contradicts with `EARLIER_COPY` or `FACTCHECK_MATCH`; an item citing an intake record on a time
+or place claim unless the record shows the claim's value in the item's direction.
 """
 
 import math
@@ -141,8 +141,9 @@ def test_missing_notes_name_the_floor() -> None:
         ("match", "time", [], "no_earlier_copy"),
         ("firstseen", "time", [], "no_earlier_copy"),
         ("firstseen", "time", [C.NEAR_DUP, C.ORIGIN_TRACED], "no_earlier_copy"),
-        ("firstseen", "time", [C.EARLIER_COPY], None),
-        ("match", "time", [C.FACTCHECK_MATCH], None),
+        # Supporting: a contradiction tag spares only a contradiction (ADR-0030 section 12).
+        ("firstseen", "time", [C.EARLIER_COPY], "no_earlier_copy"),
+        ("match", "time", [C.FACTCHECK_MATCH], "no_earlier_copy"),
         ("match", "place", [], None),
         ("firstseen", "event", [], None),
         ("firstseen", None, [], None),
@@ -152,15 +153,20 @@ def test_missing_notes_name_the_floor() -> None:
         ("c2pa", "place", [C.C2PA_CAPTURE], None),
         ("c2pa", "event", [], None),
         ("c2pa", None, [], None),
-        ("metadata", "time", [], None),
-        (None, "time", [], None),
+        ("metadata", "time", [], "unsigned_value"),  # since ADR-0030 section 12: any family
+        (None, "time", [], "unsigned_value"),
         ("wayback", "time", [], None),
     ],
 )
 def test_strength_clamp(
     family: str | None, kind: str | None, tags: list[GateTag], expected: str | None
 ) -> None:
-    assert strength_clamp(family, kind, tags) == expected
+    """Supporting items; the `c2pa`, `metadata` and family-less rows cite an intake record (the
+    clamp reads the cited schema since ADR-0030 section 12, `tests/test_m6_22_clamps.py`)."""
+    schema = "irr.intake/1" if family in ("c2pa", "metadata", None) else "irr.match/1"
+    found = strength_clamp(family=family, cited_schema=schema, direction="supports",
+                           claim_kind=kind, tags=tags, signs_value=False)  # fmt: skip
+    assert found == expected
 
 
 def _item(**fields: Any) -> dict[str, Any]:
@@ -209,14 +215,12 @@ def _cite(run: RunDir, tags: list[str], **fields: Any) -> Evidence:
     [
         ("match", "C1", [], "no_earlier_copy"),
         ("firstseen", "C1", ["NEAR_DUP"], "no_earlier_copy"),
-        ("firstseen", "C1", ["EARLIER_COPY"], None),
-        ("match", "C1", ["FACTCHECK_MATCH"], None),
+        ("firstseen", "C1", ["EARLIER_COPY"], "against-only"),
+        ("match", "C1", ["FACTCHECK_MATCH"], "against-only"),
         ("match", "C2", [], None),
         ("match", "C3", [], None),
-        ("c2pa", "C1", [], "unsigned_value"),
-        ("c2pa", "C2", [], "unsigned_value"),
-        ("c2pa", "C1", ["C2PA_CAPTURE"], None),
-        ("c2pa", "C3", [], None),
+        # A c2pa family on a record that is not an intake record: no clamp (ADR-0030 s12).
+        ("c2pa", "C1", [], None),
         ("c2pa", "H:authentic", [], None),
     ],
 )
@@ -232,6 +236,8 @@ def test_add_clamps_to_two_and_check_reports_the_reason(
 ) -> None:
     run = _run(tmp_path, media)
     item = _cite(run, tags, family=family, target=target, direction=direction)
+    if clamp == "against-only":  # ADR-0030 section 12: the tag spares only a contradiction
+        clamp = None if direction == "contradicts" else "no_earlier_copy"
     if clamp is None:
         assert (item.strength, item.strength_requested, item.clamp) == (20.0, None, None)
         return
@@ -241,10 +247,10 @@ def test_add_clamps_to_two_and_check_reports_the_reason(
     [warning] = [i for i in result.issues if i.code == "STRENGTH_CLAMPED"]
     assert warning.evidence_id == "E1"
     assert warning.message.startswith("strength 20 was clamped to 2, ")
-    expected = "carries neither EARLIER_COPY nor FACTCHECK_MATCH" if clamp == "no_earlier_copy" \
-        else "carries no C2PA_CAPTURE for it"  # fmt: skip
+    expected = ("carries neither EARLIER_COPY nor FACTCHECK_MATCH" if direction == "contradicts"
+                else "an earlier copy or a review of the claim only contradicts it")  # fmt: skip
     assert expected in warning.message
-    assert "ADR-0030 section 7" in warning.message
+    assert "ADR-0030 sections 7 and 12" in warning.message
 
 
 @pytest.mark.parametrize(("requested", "stored"), [(2.0, 2.0), (1.5, 1.5), (30.0, 2.0)])
@@ -284,16 +290,18 @@ def test_a_hand_edit_that_undoes_a_clamp_is_a_violation(
     result, _ = check_board(load_board(run), run)
     [violation] = result.violations
     assert violation.code == "STRENGTH_UNCLAMPED"
-    assert "carries neither EARLIER_COPY nor FACTCHECK_MATCH" in violation.message
+    assert "an earlier copy or a review of the claim only contradicts it" in violation.message
 
 
 def test_the_report_names_the_clamp(tmp_path: Path, media: MediaFixtures, test_tags: None) -> None:
     from irr_common.report_render import _strength
 
     run = _run(tmp_path, media)
-    item = _cite(run, [], family="c2pa", target="C2")
+    item = _cite(run, [], target="C1")
     row = build_row(item)
-    assert _strength(row) == "2 (requested 20, clamped: the claim's value is not signed)"
+    assert (
+        _strength(row) == "2 (requested 20, clamped: no earlier copy or review against the claim)"
+    )
 
 
 def build_row(item: Evidence) -> Any:

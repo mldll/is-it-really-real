@@ -71,10 +71,22 @@ output supports only its own hypothesis, and no detector item may have target `H
 The strength is a likelihood ratio of at least 1 in the stated direction: how much more likely
 the cited file is if the target holds than if it does not. A strength above the kind's cap is
 clamped and the clamp is reported. Two more clamps lower a strength to 2 (`STRENGTH_CLAMPED`,
-with the reason): a `match` or `firstseen` item against or for a time claim whose cited row
-carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH` (a later copy shows nothing about the
-time), and a `c2pa` item on a time or place claim without `C2PA_CAPTURE` for it (the record
-signs no value for that claim). Cite such a row at 2, or not at all.
+with the reason), unless the cited record shows the claim's value in the item's own direction:
+- a `match` or `firstseen` item on a time claim, unless it contradicts the claim and carries
+  `EARLIER_COPY` or `FACTCHECK_MATCH` (a later copy shows nothing about the time, and an earlier
+  copy or a review never supports it);
+- any item citing `intake/intake.json` or a video's `keyframes.json` on a time or place claim,
+  whatever its kind or family (`c2pa`, `metadata`, `jpeg`, a `read` quote), unless it supports
+  the claim with `C2PA_CAPTURE` (a signed matching value), or contradicts it while the signed
+  record places the capture outside it: every signed capture time on another day (a signature
+  time only when it lies before the claim, as it is an upper bound), or signed GPS elsewhere.
+  That holds only for a one-file subject and a clean reading (exiftool without errors, no AI
+  declaration); such a contradiction counts as a signed capture in the conflict check, so an AI
+  declaration, an AI picture's signature, a watermark or an AI rating anywhere in the run stops
+  the verdict. EXIF, XMP and a video's container time weigh 2
+  at most, in either direction.
+
+Cite such a row at 2, or not at all.
 
 | Kind | Cap | Meaning | Strengths to use |
 |---|---|---|---|
@@ -183,11 +195,12 @@ Each line is one `board.py evidence add --run <run>` call; leave `--origin` out.
 |---|---|---|---|
 | a copy archived before the claimed time | `C<time>`, contradicts | computed `firstseen`, 20 | `timeline/firstseen-<sha8>.json` `/result/candidates/<i>` (the candidate `firstseen.py` dated) |
 | a signed capture | `H:authentic` supports; also each time or place claim the record signs a matching value for (`C2PA_CAPTURE` on that claim: a signed time or GPS, or for a capture without ingredients or edits that signs no time, its signature time inside the claimed time) | computed `c2pa`, 20 (2 at most on a claim without `C2PA_CAPTURE`) | `intake/intake.json` `/result/files/<i>` |
+| a signed capture time or GPS position outside the claimed time or place | that claim, contradicts | computed `c2pa`, 20 | `intake/intake.json` `/result/files/<i>` |
 | the earliest copy credits a creator | `H:authentic`, supports | computed `firstseen`, 10-20 | `timeline/firstseen-<sha8>.json` `/result/earliest` |
 | an AI declaration in metadata | `H:ai_generated`, supports | computed `metadata`, 10 | `intake/intake.json` `/result/files/<i>` |
 | an open generator watermark matched (`WATERMARK_AI`) | `H:ai_generated`, supports | computed `watermark`, 10 | `aigen/aigen-<sha8>.json` `/result/pictures/<i>/watermarks/<j>` of the matched check |
 | the earliest copy's page states the picture was AI-generated (`ORIGIN_AI`) | `H:ai_generated`, supports | computed `firstseen`, 10 | `timeline/firstseen-<sha8>.json` `/result/earliest` |
-| unsigned metadata (EXIF time, GPS) agrees with a claim | the claim, supports | computed `metadata`, 2 (anyone can write it; no gate tag) | `intake/intake.json` `/result/files/<i>` |
+| unsigned metadata (EXIF time, GPS) agrees with a claim | the claim, supports | computed `metadata`, 2 (anyone can write it; no gate tag; clamped to 2 above it) | `intake/intake.json` `/result/files/<i>` |
 | an archived edited copy | `H:manipulated`, supports | computed `firstseen`, 10-20 | `timeline/firstseen-<sha8>.json` `/result/candidates/<i>` of the `edited` row |
 | a fact-checker's false-context review of this picture | the time, place or event claim, contradicts | computed `match`, 10-20 | `match/match-<sha8>.json` `/result/candidates/<i>` of the review picture's row |
 | a fact-checker's review of this picture rates it AI-made (`FACTCHECK_AI`) | `H:ai_generated`, supports | computed `match`, 10-20 | `match/match-<sha8>.json` `/result/candidates/<i>` of the review picture's row |
