@@ -534,8 +534,8 @@ TAG_NEVER_A_GATE: dict[str, str] = {
 # (`archive_status: unavailable`; ADR-0030 section 10, ADR-0025 amendment A5, ADR-0028 Q6).
 NEAR_LIMIT_HOLD_LOOKUP = (
     "an archive lookup of this timeline failed, so a copy's order is unknown; it counts for the "
-    "conflict check only. Run firstseen.py again once the archive answers, and cite the new "
-    "record"
+    "conflict check only. Run firstseen.py again when the archive can be reached, and cite the "
+    "new record"
 )
 
 # --- 7. Searches ---------------------------------------------------------------------------

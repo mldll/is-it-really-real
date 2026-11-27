@@ -753,7 +753,7 @@ def test_m6_21_a_hold_from_a_failed_lookup_says_to_run_firstseen_again(
     assert not row.counted
     expected = NEAR_LIMIT_HOLD_LOOKUP if failed else TAG_NEVER_A_GATE["NEAR_LIMIT_HOLD"]
     assert row.reason == expected
-    assert ("Run firstseen.py again once the archive answers" in md) is failed
+    assert ("Run firstseen.py again when the archive can be reached" in md) is failed
     assert (
         "a copy of unknown order or a failed archive lookup" in TAG_NEVER_A_GATE["NEAR_LIMIT_HOLD"]
     )

@@ -226,6 +226,7 @@ def _records(draw: st.DrawFn) -> tuple[list[dict[str, Any]], int]:
             "near_threshold": cls == "different" or draw(st.integers(0, 5)) == 0,
             "attributions": draw(st.sampled_from([[], [CREDIT]])),
             "ai_statements": draw(st.sampled_from([[], [AI]])),
+            "overlay": cls == "near_duplicate" and draw(st.booleans()),
         }
         if dated:
             row = cand(f"M{n}", cls, draw(st.sampled_from(_DATES)), **fields)
@@ -286,11 +287,9 @@ def test_i14e_a_failed_lookup_never_moves_the_verdict_to_ai_generated(
     tmp_path_factory: pytest.TempPathFactory, case: tuple[list[dict[str, Any]], int]
 ) -> None:
     """I14e (verdict level): over generated records, the use case's board (the earliest copy
-    cited for `H:ai_generated`, an outside quote) is `AI_GENERATED` with the failed lookup only
-    if it was so with the lookup answered."""
+    cited for `H:ai_generated`, an outside quote) is never `AI_GENERATED` with the failed
+    lookup, whatever it was with the lookup answered."""
     rows, i = case
     before = _verdict(make_run(tmp_path_factory.mktemp("before")), rec(*rows))
     after = _verdict(make_run(tmp_path_factory.mktemp("after")), rec(*_fail(rows, i)))
-    if after == "AI_GENERATED":
-        assert before == "AI_GENERATED"
-    assert after != "AI_GENERATED"
+    assert after != "AI_GENERATED", before

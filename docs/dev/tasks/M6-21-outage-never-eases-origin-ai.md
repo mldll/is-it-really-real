@@ -72,3 +72,14 @@ later copy with an AI statement become the earliest copy and give `ORIGIN_AI`, s
 ## Outcome
 
 ## Follow-ups
+
+- [ARCH] (evidence-auditor) I14e's first sentence ("An archive lookup that failed never makes `AI_GENERATED` easier
+  to reach") is wider than its mechanism: a cited credited earliest copy (`ORIGIN_TRACED`) and `META_AI` of the
+  subject give `CONFLICT`; when that copy's lookup fails, B-138 a withholds `ORIGIN_TRACED`, nothing holds it on the
+  capture side, and `META_AI` plus an outside page give `AI_GENERATED` (section 10's own use case with `META_AI` in
+  place of `ORIGIN_AI`; it needs the agent to cite the credited copy, since an uncited `ORIGIN_TRACED` never forms a
+  conflict). Options: a capture-side hold for a withheld `ORIGIN_TRACED`, or narrowing I14e's first sentence to
+  `ORIGIN_AI`. Strict xfail `test_i14e_a_failed_credited_first_copy_turns_conflict_into_ai_generated` in
+  `tests/adversarial/test_board_m6_21_attacks.py`.
+- (reviewer, non-blocking) The I14e property generators flag every `different` row (an unflagged `different` row is
+  not a timeline row); overlay rows were added to the generator after review.
