@@ -256,8 +256,10 @@ def build_parser() -> argparse.ArgumentParser:
             "ok result it cites; the family weather is for weather records only; a read item "
             "may not quote a fetch whose URL was too long to record. A strength above the "
             "kind's cap "
-            "(computed 20, read 10, observed 3, inferred 2, detector 3) is clamped and reported. "
-            "Gate tags "
+            "(computed 20, read 10, observed 3, inferred 2, detector 3) is clamped and reported; "
+            "so is a strength above 2 on a match or firstseen item for a time claim whose row "
+            "carries neither EARLIER_COPY nor FACTCHECK_MATCH, and on a c2pa item for a time or "
+            "place claim without C2PA_CAPTURE (clamped to 2, ADR-0030 section 7). Gate tags "
             "are computed from the cited file (a recorded output of this run that traces to the "
             "subject), never set by the agent. Accepted evidence is a checked citation, not a "
             "finding: weight and verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
@@ -278,7 +280,9 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         type=float,
         metavar="S",
-        help="likelihood ratio >= 1 in the stated direction (capped by kind)",
+        help="likelihood ratio >= 1 in the stated direction (capped by kind; at most 2 where "
+        "the cited row shows no signed value or earlier copy for the claim); a gate item "
+        "needs at least 1.5",
     )
     evidence_add.add_argument(
         "--file", required=True, metavar="REL", help="cited file, relative to the run directory"
@@ -397,7 +401,8 @@ def build_parser() -> argparse.ArgumentParser:
             "pointer resolves, a quote occurs, a computed item cites a recorded output of this "
             "run that traces to the subject with a declared family, the origin is the one the "
             "cited schema declares, the target is on the board, and the stored gate tags equal "
-            "the tags the file shows now. Violations exit 1 and make verdict refuse; warnings "
+            "the tags the file shows now, and no strength above 2 escapes a clamp of ADR-0030 "
+            "section 7. Violations exit 1 and make verdict refuse; warnings "
             "(untested claims, no time, place or event claim, weak-only support, an integrity "
             "conflict, clamped strengths, predicate errors) exit 0. Passing the check does not "
             "mean the evidence is right or that a verdict is reached; it means the cited files "

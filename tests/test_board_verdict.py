@@ -660,7 +660,7 @@ def test_claim_contradicted_missed_without_a_gate() -> None:
     assert report.claims == {"C1": "UNVERIFIED"}
     assert (
         "missing: OUT_OF_CONTEXT needs a contradicting gate item (computed or read, strength "
-        "above 1) with EARLIER_COPY, "
+        "at least 1.5) with EARLIER_COPY, "
         "CONTEXT_CONTRA or FACTCHECK_MATCH for claim C1" in report.notes
     )
 

@@ -115,7 +115,8 @@ def spec(**overrides: Any) -> EvidenceSpec:
         "target": "C1",
         "direction": "contradicts",
         "kind": "computed",
-        "strength": 8.0,
+        # 2: a tagless match item on the time claim C1 is clamped above it (ADR-0030 s7).
+        "strength": 2.0,
         "file": "match/test.json",
         "origin": "subject",
         "family": "match",

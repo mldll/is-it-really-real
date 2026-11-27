@@ -28,7 +28,9 @@ The conditions (EVIDENCE-RULES section 7):
   retired `minorHumanEdits` and the composites outside `ai_involved` block it, ADR-0022), the
   active manifest has no `parentOf` ingredient, and no manifest has
   failure codes or recorded failures of manifest-less ingredients (ADR-0017 sections 1-2); for a
-  claim target the signed time or place must also match the claim's value.
+  claim target the signed time or place must also match the claim's value. A manifest that
+  signs no capture time, has no ingredient and records no action but `c2pa.created` matches a
+  time claim through its signature time, an upper bound of the capture (ADR-0030 section 6).
 - `C2PA_AI_EDIT`: a `Trusted` store whose `parentOf` chain is complete or open, with a manifest
   on the chain that records a generative edit (an action with an AI-involved type that is not
   AI-generated, such as `compositeWithTrainedAlgorithmicMedia` or `compositeSynthetic`, or an
@@ -70,7 +72,9 @@ from irr_common.intake_model import (
     IntakeFile,
     ToolVersions,
     haversine_m,
+    signature_span,
     signed_capture_spans,
+    signs_capture_time,
 )
 
 __all__ = [
@@ -189,9 +193,27 @@ def _chain(c2pa: C2paResult) -> tuple[ChainState, list[C2paManifestSummary]]:
         chain.append(found[0])
 
 
+def _bare_capture(c2pa: C2paResult, active: C2paManifestSummary) -> bool:
+    """ADR-0030 section 6: the active manifest records the capture and nothing else, so its
+    signature time is the capture's upper bound: no ingredient of any relationship (with or
+    without a manifest) and no action other than `c2pa.created` (an edit is signed after the
+    capture, so its signature time is the edit's)."""
+    return (
+        not active.ingredients_without_manifest
+        and not any(item.parent_label == active.label for item in c2pa.ingredients)
+        and all(a.action == _CREATED for a in active.actions)
+    )
+
+
 def _capture_matches(record: IntakeFile, ctx: GateContext) -> bool:
     """For a claim target, whether the signed capture of the active manifest matches the
-    claim's value (ADR-0013 section 4); always true for a hypothesis target."""
+    claim's value (ADR-0013 section 4); always true for a hypothesis target.
+
+    For a time claim, when the active manifest signs no capture time (`signs_capture_time`),
+    its signature time stands in as an upper bound of the capture, only for a manifest that
+    records the capture alone (`_bare_capture`; the other `C2PA_CAPTURE` conditions are
+    checked by the caller): the claim's `[start, end]` must contain it (ADR-0030 section 6).
+    """
     if not ctx.target.startswith("C"):
         return True
     active = record.c2pa.active
@@ -200,6 +222,9 @@ def _capture_matches(record: IntakeFile, ctx: GateContext) -> bool:
         return False
     if isinstance(value, TimeValue):
         spans = signed_capture_spans(active)
+        if not signs_capture_time(active) and _bare_capture(record.c2pa, active):
+            signature = signature_span(active)
+            spans = [] if signature is None else [signature]
         return bool(spans) and all(value.start <= lo and hi <= value.end for lo, hi in spans)
     if isinstance(value, PlaceValue):
         signed = active.signed_capture

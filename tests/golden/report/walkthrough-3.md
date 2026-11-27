@@ -39,7 +39,7 @@ Secondary findings:
 
 ## 4. What is missing
 
-- open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 0); CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 0.000 (ratio 1); no evidence cites it
+- open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength at least 1.5) from two distinct canonical origins (it has 0); CONTRADICTED needs a contradicting gate item (computed or read, strength at least 1.5) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 0.000 (ratio 1); no evidence cites it
   - What would settle it: An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.
 
 ## 5. Earliest copies

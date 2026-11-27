@@ -462,6 +462,7 @@ def _evidence(
                 kind=item.kind,
                 strength=item.strength,
                 strength_requested=item.strength_requested,
+                clamp=item.clamp,
                 origin=item.origin,
                 family=item.family,
                 tags=tags,

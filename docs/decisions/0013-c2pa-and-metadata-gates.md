@@ -9,6 +9,10 @@
 - Amended by: [ADR-0029](0029-open-notes-and-two-origin-ai.md), 2026-11-23 (section 7: an
   unsigned AI signal needs supporting gate items from two distinct origins, one outside, instead
   of an outside origin that no AI-tag carrier has)
+- Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md), 2026-11-25 (this ADR's section 4: the signature time
+  of a capture manifest that signs no capture time matches a time claim as an upper bound,
+  ADR-0030 section 6; a `c2pa` item on a time or place claim without `C2PA_CAPTURE` is clamped to
+  strength 2, ADR-0030 section 7; implemented by M6-20)
 
 ## Context
 

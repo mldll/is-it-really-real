@@ -56,6 +56,7 @@ from irr_common.board_gates import (
     register_origin_resolver,
 )
 from irr_common.board_model import (
+    GATE_FLOOR,
     KIND_CAPS,
     Board,
     Claim,
@@ -358,6 +359,8 @@ def _strengths(kind: EvidenceKind) -> st.SearchStrategy[float]:
     return st.one_of(
         st.just(1.0),
         st.just(cap),
+        # The gate floor of ADR-0030 section 7 and its neighbours.
+        st.sampled_from([1.4, math.nextafter(GATE_FLOOR, 1.0), GATE_FLOOR]),
         st.sampled_from([s for s in (2.0, 5.0, 9.99, 10.0) if s <= cap]),
         st.floats(min_value=1.0, max_value=cap),
     )
@@ -1298,16 +1301,16 @@ def contra_tags_for(board: Board, claim_id: str) -> frozenset[GateTag]:
 def contradicting_gate_items(
     board: Board, tags: Mapping[str, frozenset[GateTag]], claim_id: str
 ) -> list[Evidence]:
-    """Section 8.0 and 8.2 written out: contradicting computed or read items of strength
-    above 1 for the claim that carry EARLIER_COPY, CONTEXT_CONTRA or (for a time, place or
-    event claim) FACTCHECK_MATCH."""
+    """Section 8.0 and 8.2 written out: contradicting computed or read items of strength at
+    least 1.5 (ADR-0030 section 7) for the claim that carry EARLIER_COPY, CONTEXT_CONTRA or
+    (for a time, place or event claim) FACTCHECK_MATCH."""
     return [
         e
         for e in board.evidence
         if e.target == claim_id
         and e.direction == "contradicts"
         and e.kind in GATE_KINDS
-        and e.strength > 1.0
+        and e.strength >= GATE_FLOOR
         and tags[e.id] & contra_tags_for(board, claim_id)
     ]
 
@@ -1510,7 +1513,7 @@ def test_I10_authentic_needs_every_context_claim_supported(
             if e.target == claim.id
             and e.direction == "supports"
             and e.kind in GATE_KINDS
-            and e.strength > 1.0
+            and e.strength >= GATE_FLOOR
         ]
         assert ratios[claim.id] >= 10
         assert len({canon[e.origin] for e in gate_items}) >= 2 or (
@@ -1545,7 +1548,7 @@ def counting_tags(
     """Section 8.0 written out: the tags of `item` that can satisfy a gate where it is, plus
     those the conflict check reads (on any item, ADR-0013 section 6)."""
     keep = tags & CONFLICT_TAGS
-    if item.kind not in GATE_KINDS or item.strength <= 1.0:
+    if item.kind not in GATE_KINDS or item.strength < GATE_FLOOR:
         return keep
     claim = claims.get(item.target)
     if item.direction == "contradicts":
@@ -1560,8 +1563,8 @@ def counting_tags(
 @EXAMPLES
 @given(scenarios())
 def test_I11_tags_off_gate_items_satisfy_no_gate(scenario: Scenario) -> None:
-    """I11: tags on observed, inferred or detector items, on items of strength 1, or on items
-    for a target or direction where they decide nothing change no status, verdict, confidence
+    """I11: tags on observed, inferred or detector items, on items of strength below 1.5, or on
+    items for a target or direction where they decide nothing change no status, verdict, confidence
     or deciding gate other than through the conflict check: removing them (keeping the conflict
     tags of every item) gives the same result."""
     board = scenario.board()
@@ -1596,7 +1599,7 @@ def test_I15_corroborated_tags_need_two_origins(scenario: Scenario) -> None:
         if e.target == "H:ai_generated"
         and e.direction == "supports"
         and e.kind in GATE_KINDS
-        and e.strength > 1.0
+        and e.strength >= GATE_FLOOR
     ]
     if any(tags[e.id] & STRONG_AI_TAGS for e in gate):
         return

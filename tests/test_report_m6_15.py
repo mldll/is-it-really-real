@@ -61,7 +61,7 @@ def test_r3_shape_a_claim_at_the_threshold_without_a_gate_points_against_it(
     assert sentence == (
         "Not decided: the evidence points against the claimed time (likelihood ratio 1/20), but "
         "it does not meet the rules for a verdict (UNVERIFIED). Missing: a contradicting gate "
-        "item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or "
+        "item (computed or read, strength at least 1.5) with EARLIER_COPY, CONTEXT_CONTRA or "
         "FACTCHECK_MATCH for claim C1."
     )
     assert f"**Verdict: UNVERIFIED** (not decided). {sentence}" in md
@@ -132,13 +132,13 @@ def test_a_decided_header_keeps_its_confidence(
         ([], {}, UNVERIFIED_SENTENCE),
         (
             ["open: C2 (place) is UNVERIFIED: SUPPORTED needs supporting gate items (computed or "
-             "read, strength above 1) from two distinct canonical origins (it has 1), or a "
+             "read, strength at least 1.5) from two distinct canonical origins (it has 1), or a "
              "supporting gate item carrying C2PA_CAPTURE; CONTRADICTED needs a contradicting "
              "gate item; score(C2) <= -2.303; cited by E1 (supports, read, domain:a.com)"],
             {"C2": 2.995732273553991},
             "Not decided: the evidence points to the claimed place (likelihood ratio 20), but it "
             "does not meet the rules for a verdict (UNVERIFIED). Missing: supporting gate items "
-            "(computed or read, strength above 1) from two distinct canonical origins (it has "
+            "(computed or read, strength at least 1.5) from two distinct canonical origins (it has "
             "1), or a supporting gate item carrying C2PA_CAPTURE.",
         ),
         (

@@ -79,6 +79,20 @@ KIND_CAPS: dict[str, float] = {
     "inferred": 2.0,
     "detector": 3.0,
 }
+# ADR-0030 section 7 (B-019, B-228): a gate item, an independent origin and a corroboration
+# need at least this strength (EVIDENCE-RULES 8.0); a weaker item still adds its ln to a score.
+GATE_FLOOR = 1.5
+# ADR-0030 section 7: the strength the two clamps of EVIDENCE-RULES section 4 store.
+CLAMP_STRENGTH = 2.0
+# Why a strength was clamped to `CLAMP_STRENGTH` (EVIDENCE-RULES section 4, `strength_clamp`):
+# `no_earlier_copy`, a `match` or `firstseen` item on a time claim that carries neither
+# `EARLIER_COPY` nor `FACTCHECK_MATCH`; `unsigned_value`, a `c2pa` item on a time or place
+# claim that carries no `C2PA_CAPTURE` for it.
+ClampReason = Literal["no_earlier_copy", "unsigned_value"]
+CLAMP_FAMILIES: dict[str, frozenset[str]] = {
+    "no_earlier_copy": frozenset({"match", "firstseen"}),
+    "unsigned_value": frozenset({"c2pa"}),
+}
 
 
 class GateTag(StrEnum):
@@ -372,6 +386,9 @@ class Evidence(BaseModel):
     kind: EvidenceKind
     strength: Strength
     strength_requested: Strength | None = None
+    # Set when a clamp of ADR-0030 section 7 lowered the strength to `CLAMP_STRENGTH`; None
+    # for a kind-cap clamp (and on boards from before the field).
+    clamp: ClampReason | None = None
     file: CitedPath
     file_sha256: Sha256Hex
     # Required, also when None: a board from before the field cannot pass as one without it.
@@ -400,7 +417,18 @@ class Evidence(BaseModel):
         cap = KIND_CAPS[self.kind]
         if self.strength > cap:
             raise ValueError(f"strength {self.strength:g} is above the cap {cap:g} of {self.kind}")
-        if self.strength_requested is not None and not (
+        if self.clamp is not None:
+            if not (
+                self.strength == CLAMP_STRENGTH
+                and self.strength_requested is not None
+                and self.strength_requested > CLAMP_STRENGTH
+            ):
+                raise ValueError(
+                    f"a clamp keeps strength {CLAMP_STRENGTH:g} and the higher strength_requested"
+                )
+            if self.family not in CLAMP_FAMILIES[self.clamp] or not self.target.startswith("C"):
+                raise ValueError(f"clamp {self.clamp} does not apply to this item")
+        elif self.strength_requested is not None and not (
             self.strength == cap and self.strength_requested > cap
         ):
             raise ValueError("strength_requested is kept only when the strength was clamped")
@@ -522,6 +550,51 @@ class Board(BaseModel):
             if duplicates:
                 raise ValueError(f"duplicate {label} ID: {', '.join(duplicates)}")
         return self
+
+
+def strength_clamp(
+    family: str | None, claim_kind: str | None, tags: Iterable[GateTag]
+) -> ClampReason | None:
+    """The clamp of ADR-0030 section 7 (EVIDENCE-RULES section 4) for an item of `family` whose
+    target is a claim of `claim_kind` (None for a hypothesis) and that carries `tags`, or None.
+
+    `no_earlier_copy`: family `match` or `firstseen`, a time claim, neither `EARLIER_COPY` nor
+    `FACTCHECK_MATCH` (the cited row shows no earlier existence and no review of the claim).
+    `unsigned_value`: family `c2pa`, a time or place claim, no `C2PA_CAPTURE` (the claim's
+    value is not signed). The clamp applies whatever the item's kind and direction; it says the
+    file shows no more than strength 2 for the claim, not that the item is wrong.
+    """
+    shown = frozenset(tags)
+    if (
+        family in CLAMP_FAMILIES["no_earlier_copy"]
+        and claim_kind == "time"
+        and not shown & {GateTag.EARLIER_COPY, GateTag.FACTCHECK_MATCH}
+    ):
+        return "no_earlier_copy"
+    if (
+        family in CLAMP_FAMILIES["unsigned_value"]
+        and claim_kind in ("time", "place")
+        and GateTag.C2PA_CAPTURE not in shown
+    ):
+        return "unsigned_value"
+    return None
+
+
+CLAMP_TEXT: dict[str, str] = {
+    "no_earlier_copy": (
+        "a {family} item on time claim {target} that carries neither EARLIER_COPY nor "
+        "FACTCHECK_MATCH (its row shows no earlier existence and no review of the claim)"
+    ),
+    "unsigned_value": (
+        "a c2pa item on {kind} claim {target} that carries no C2PA_CAPTURE for it (the claim's "
+        "value is not signed)"
+    ),
+}
+
+
+def clamp_text(reason: ClampReason, item: "Evidence", claim_kind: str | None) -> str:
+    """Why `item` was clamped, for notes and `STRENGTH_CLAMPED` (ADR-0030 section 7)."""
+    return CLAMP_TEXT[reason].format(family=item.family, target=item.target, kind=claim_kind or "a")
 
 
 def active_evidence(board: Board) -> list[Evidence]:

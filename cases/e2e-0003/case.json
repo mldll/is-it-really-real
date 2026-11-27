@@ -176,7 +176,7 @@
       "equals": [
         {
           "hint": "Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI or FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with supporting gate items from a second origin, at least one of them an outside source (a page, an account, a dataset).",
-          "note": "missing: AI_GENERATED needs a supporting gate item (computed or read, strength above 1) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)"
+          "note": "missing: AI_GENERATED needs a supporting gate item (computed or read, strength at least 1.5) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)"
         },
         {
           "hint": "Cite more evidence for this hypothesis from another origin or method, or accept that the evidence does not decide it.",
@@ -184,7 +184,7 @@
         },
         {
           "hint": "Cite, as computed evidence for H:manipulated, an edited match or timeline row (LOCAL_EDIT), a signed AI edit (C2PA_AI_EDIT) or a fact-checker's altered rating of its own picture (FACTCHECK_EDIT).",
-          "note": "missing: MANIPULATED needs a supporting gate item (computed or read, strength above 1) for H:manipulated carrying LOCAL_EDIT, C2PA_AI_EDIT or FACTCHECK_EDIT"
+          "note": "missing: MANIPULATED needs a supporting gate item (computed or read, strength at least 1.5) for H:manipulated carrying LOCAL_EDIT, C2PA_AI_EDIT or FACTCHECK_EDIT"
         },
         {
           "hint": "Cite more evidence for this hypothesis from another origin or method, or accept that the evidence does not decide it.",
@@ -192,11 +192,11 @@
         },
         {
           "hint": "An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.",
-          "note": "open: C1 (time) is UNVERIFIED: SUPPORTED needs score(C1) >= 2.303, likelihood ratio >= 10 (it is 0.693 (ratio 2)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1), or a supporting gate item carrying C2PA_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C1; score(C1) <= -2.303 (likelihood ratio <= 1/10); it is 0.693 (ratio 2); cited by E1 (supports, computed, subject)"
+          "note": "open: C1 (time) is UNVERIFIED: SUPPORTED needs score(C1) >= 2.303, likelihood ratio >= 10 (it is 0.693 (ratio 2)); supporting gate items (computed or read, strength at least 1.5) from two distinct canonical origins (it has 1), or a supporting gate item carrying C2PA_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength at least 1.5) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C1; score(C1) <= -2.303 (likelihood ratio <= 1/10); it is 0.693 (ratio 2); cited by E1 (supports, computed, subject)"
         },
         {
           "hint": "An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.",
-          "note": "open: C2 (place) is UNVERIFIED: SUPPORTED needs score(C2) >= 2.303, likelihood ratio >= 10 (it is 0.693 (ratio 2)); supporting gate items (computed or read, strength above 1) from two distinct canonical origins (it has 1), or a supporting gate item carrying C2PA_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength above 1) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C2; score(C2) <= -2.303 (likelihood ratio <= 1/10); it is 0.693 (ratio 2); cited by E2 (supports, computed, subject)"
+          "note": "open: C2 (place) is UNVERIFIED: SUPPORTED needs score(C2) >= 2.303, likelihood ratio >= 10 (it is 0.693 (ratio 2)); supporting gate items (computed or read, strength at least 1.5) from two distinct canonical origins (it has 1), or a supporting gate item carrying C2PA_CAPTURE; CONTRADICTED needs a contradicting gate item (computed or read, strength at least 1.5) with EARLIER_COPY, CONTEXT_CONTRA or FACTCHECK_MATCH for claim C2; score(C2) <= -2.303 (likelihood ratio <= 1/10); it is 0.693 (ratio 2); cited by E2 (supports, computed, subject)"
         }
       ]
     },

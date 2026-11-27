@@ -70,7 +70,11 @@ output supports only its own hypothesis, and no detector item may have target `H
 
 The strength is a likelihood ratio of at least 1 in the stated direction: how much more likely
 the cited file is if the target holds than if it does not. A strength above the kind's cap is
-clamped and the clamp is reported.
+clamped and the clamp is reported. Two more clamps lower a strength to 2 (`STRENGTH_CLAMPED`,
+with the reason): a `match` or `firstseen` item against or for a time claim whose cited row
+carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH` (a later copy shows nothing about the
+time), and a `c2pa` item on a time or place claim without `C2PA_CAPTURE` for it (the record
+signs no value for that claim). Cite such a row at 2, or not at all.
 
 | Kind | Cap | Meaning | Strengths to use |
 |---|---|---|---|
@@ -82,9 +86,9 @@ clamped and the clamp is reported.
 
 All `detector` items on one target add at most ln 5 in each direction. A target's score is the
 sum of ln(strength) per origin group; the threshold is ln 10 (2.303): the counted strengths
-must multiply to at least 10 (one item of 10, or 5 and 2 from two origins; 3 and 3 do not). **An item of strength 1 adds no weight: it
-is neither a gate, nor an independent origin, nor corroboration.** Use it only to show a file
-in the report without weight.
+must multiply to at least 10 (one item of 10, or 5 and 2 from two origins; 3 and 3 do not). **An item of strength below 1.5 is
+neither a gate, nor an independent origin, nor corroboration** (strength 1 adds no weight at
+all). Use strength 1 only to show a file in the report without weight.
 
 ## What each kind may cite
 
@@ -148,7 +152,7 @@ only through `{{quote:E<n>}}`.
 ## Gate items and gate tags
 
 A gate tag is computed by the board from the cited file at the pointer; you never set one. A
-tag satisfies a gate only on a **gate item**: kind `computed` or `read`, strength above 1, for
+tag satisfies a gate only on a **gate item**: kind `computed` or `read`, strength at least 1.5, for
 the status's target and direction. The same tag on an `observed`, `inferred` or `detector` item
 is listed as `not counted`.
 
@@ -178,7 +182,7 @@ Each line is one `board.py evidence add --run <run>` call; leave `--origin` out.
 | Finding | Target, direction | Kind, family | File and pointer |
 |---|---|---|---|
 | a copy archived before the claimed time | `C<time>`, contradicts | computed `firstseen`, 20 | `timeline/firstseen-<sha8>.json` `/result/candidates/<i>` (the candidate `firstseen.py` dated) |
-| a signed capture | `H:authentic` supports; also each matching time or place claim | computed `c2pa`, 20 | `intake/intake.json` `/result/files/<i>` |
+| a signed capture | `H:authentic` supports; also each time or place claim the record signs a matching value for (`C2PA_CAPTURE` on that claim: a signed time or GPS, or for a capture without ingredients or edits that signs no time, its signature time inside the claimed time) | computed `c2pa`, 20 (2 at most on a claim without `C2PA_CAPTURE`) | `intake/intake.json` `/result/files/<i>` |
 | the earliest copy credits a creator | `H:authentic`, supports | computed `firstseen`, 10-20 | `timeline/firstseen-<sha8>.json` `/result/earliest` |
 | an AI declaration in metadata | `H:ai_generated`, supports | computed `metadata`, 10 | `intake/intake.json` `/result/files/<i>` |
 | an open generator watermark matched (`WATERMARK_AI`) | `H:ai_generated`, supports | computed `watermark`, 10 | `aigen/aigen-<sha8>.json` `/result/pictures/<i>/watermarks/<j>` of the matched check |
@@ -190,6 +194,7 @@ Each line is one `board.py evidence add --run <run>` call; leave `--origin` out.
 | a fact-checker's review of this picture rates it altered (`FACTCHECK_EDIT`) | `H:manipulated`, supports | computed `match`, 10-20 | `match/match-<sha8>.json` `/result/candidates/<i>` of the review picture's row |
 | the sun rules out what a crop shows | the time or place claim, contradicts | computed `sun`, 20 | `context/sun-<sha8>.json` `/result/rules/<i>` with a mismatch |
 | a page states the date or place | the claim, supports or contradicts | read, 3-5, `--quote` | `pages/<sha256>-<url8>.txt` |
+| a landmark in the picture places it (a place claim with coordinates) | the place claim, supports | observed, 2-3 (the crop that shows the landmark: origin `agent`, never a gate or an origin; for the report); read, 5 (a page that documents where the landmark stands); computed `metadata`, 2 (the file's unsigned GPS, when it lies within the radius): the page and the file are two origins, ratio 10 | `crops/<crop>.png`; `pages/<sha256>-<url8>.txt`; `intake/intake.json` `/result/files/<i>` |
 | you see snow where the claim says summer | the claim, contradicts | observed, 2-3 | `crops/<crop>.png` |
 | a forensic region you could not explain | `H:manipulated`, supports | detector `ela` (or the method's family), 1.5 | `forensics/forensics-<sha8>.json` `/result/pictures/0/methods/ela` |
 | heavy rain in the hours of a claimed dry day | the time or place claim, contradicts | detector `weather`, 2-3 | `context/weather-<sha8>.json` |
@@ -216,6 +221,7 @@ longer says what it said when cited. Common ones:
 | `CONTEXT_RULE` | a sun or weather record cited to support, for another claim, or made for another claim value | cite it only against its own time or place claim; a sun rule only where it shows a mismatch |
 | `OBSERVED_NOT_PICTURE`, `BOARD_OUTPUT_CITED` | an observation cites a non-picture, or any item cites `report/` | cite a crop, keyframe or the subject |
 | `MERGE_UNSUPPORTED` | a merge whose object does not link both origins, or a redirect hub or open redirect | do not merge |
+| `STRENGTH_UNCLAMPED` | an item above 2 that a clamp lowers to 2 (a hand edit of `board.json`) | never edit `board.json`; withdraw the item and add it again |
 
 **A wrong item is withdrawn, never the run restarted.** `board.py evidence withdraw --run <run>
 --id E<n> --why "<what was wrong>"` keeps the item on the board and in the ledger with the
@@ -233,7 +239,8 @@ claim: no `AUTHENTIC`), `WEAK_ONLY` (only weak items), `PARTIAL_TIMELINE`
 record), `NO_EXIFTOOL` (a capture read without exiftool counts for nothing), `WIDE_CLAIM`,
 `PREDICATE_ERROR` (a record whose tags are unknown: the verdict is `UNVERIFIED` until it is
 fixed), `UNTRACED_ENVELOPE` (a cited envelope that is not a recorded output of this run),
-`STRENGTH_CLAMPED`, and `INTEGRITY_CONFLICT` (a conflict pair: no verdict).
+`STRENGTH_CLAMPED` (a strength above the kind's cap, or above 2 on a row that shows no signed
+value or earlier copy for the claim), and `INTEGRITY_CONFLICT` (a conflict pair: no verdict).
 
 ## Never do
 
