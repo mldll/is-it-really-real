@@ -448,8 +448,8 @@ def _check_evidence(
 def _unclamped(item: Evidence, board: Board, gate_tags: frozenset[GateTag]) -> list[CheckIssue]:
     """`STRENGTH_UNCLAMPED`: an item above strength 2 that a clamp of ADR-0030 section 7 lowers
     to 2 by the tags its file shows now (`strength_clamp`). `evidence add` stores the clamp,
-    so only a hand edit of `board.json` reaches this (the model checks the kind caps itself,
-    but not tags, which need the cited file)."""
+    so only a hand edit of `board.json`, or an item added by an older skill version, reaches
+    this (the model checks the kind caps itself, but not tags, which need the cited file)."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
     reason = strength_clamp(item.family, kind, gate_tags)
     if reason is None or item.strength <= CLAMP_STRENGTH:
@@ -460,7 +460,8 @@ def _unclamped(item: Evidence, board: Board, gate_tags: frozenset[GateTag]) -> l
             item.id,
             f"{item.id} has strength {item.strength:g}, above {CLAMP_STRENGTH:g}, as "
             f"{clamp_text(reason, item, kind)}; strengths are clamped when an item is added "
-            "(EVIDENCE-RULES section 4, ADR-0030 section 7): a hand edit of board.json",
+            "(EVIDENCE-RULES section 4, ADR-0030 section 7): a hand edit of board.json, or an "
+            "item added before the clamp existed; withdraw it and add it again",
         )
     ]
 

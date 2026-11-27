@@ -259,10 +259,11 @@ def test_a_clamp_only_lowers(
     assert item.strength_requested == (requested if requested > 2 else None)
 
 
-def test_observed_and_inferred_items_are_clamped_by_family_too(
+def test_an_inferred_item_at_its_cap_of_two_is_not_clamped(
     tmp_path: Path, media: MediaFixtures, test_tags: None
 ) -> None:
-    """The clamp reads the family, whatever the kind; `observed` (cap 3) is clamped to 2."""
+    """The clamp reads the family whatever the kind, but lowers only strengths above 2: an
+    `inferred` item at its cap of 2 is stored unchanged."""
     run = _run(tmp_path, media)
     rel = "out/pic.json"
     write_test_output(run, rel, {"tags": []})
