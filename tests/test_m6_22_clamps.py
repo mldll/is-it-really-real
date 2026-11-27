@@ -409,7 +409,7 @@ def test_the_exiftool_error_note_is_the_metadata_modules() -> None:
 
 def test_a_two_file_board_spares_no_contradiction() -> None:
     """R-11c (B)."""
-    fields = {"family": "c2pa", "cited_schema": "irr.intake/1", "direction": "contradicts",
+    fields: dict[str, Any] = {"family": "c2pa", "cited_schema": "irr.intake/1", "direction": "contradicts",
               "claim_kind": "time", "tags": [], "signs_value": True}  # fmt: skip
     assert strength_clamp(**fields) is None
     assert strength_clamp(**fields, one_subject_file=False) == "unsigned_value"
