@@ -118,16 +118,15 @@ def unsigned_day_run(tmp_path: Path, media: MediaFixtures) -> RunDir:
     ],
     ids=["metadata", "jpeg", "read"],
 )
-def test_another_family_on_the_same_intake_record_escapes_the_unsigned_value_clamp(
+def test_another_family_on_the_same_intake_record_is_clamped_too(
     tmp_path: Path, media: MediaFixtures, how: dict[str, Any]
 ) -> None:
-    """EVIDENCE-RULES section 4 (R-7 "an item of family c2pa whose target is a time or place
-    claim and that carries no C2PA_CAPTURE for it (the claim's value is not signed)") and
+    """Holds since ADR-0030 section 12 (B-244, M6-22; was a strict xfail against R-7, which
+    clamped family c2pa only). EVIDENCE-RULES section 3 and
     ADR-0030 section 7's purpose (R8: strengths above what the cited file shows). The R8 board
     signed a day after the claimed day is `UNVERIFIED` (E2 clamped: 2 x 1.5 < 10); one more item
-    on the same intake record for C1 under another family (or kind) at 20 is not clamped, lifts
-    the subject group back to 20 and makes C1 `SUPPORTED` and the verdict `AUTHENTIC`, though
-    the record signs no time in the claimed day."""
+    on the same intake record for C1 under another family (or kind) at 20 is clamped too, so
+    the verdict is not `AUTHENTIC` while the record signs no time in the claimed day."""
     run = unsigned_day_run(tmp_path, media)
     before = run_verdict(run)
     if (before.verdict, before.claims["C1"]) != ("UNVERIFIED", "UNVERIFIED"):
@@ -142,14 +141,13 @@ def test_another_family_on_the_same_intake_record_escapes_the_unsigned_value_cla
     assert report.claims["C1"] != "SUPPORTED"
 
 
-def test_a_supporting_item_on_an_earlier_copy_escapes_the_no_earlier_copy_clamp(
+def test_a_supporting_item_on_an_earlier_copy_is_clamped(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
-    """EVIDENCE-RULES section 4 (R-7, the `no_earlier_copy` clamp: "its row shows no earlier
-    existence and no review of the claim"). Two copies on two sites archived years before the
-    claimed hour each carry `EARLIER_COPY`; cited as *supporting* the time claim at 20 they
-    escape the clamp, and with two origins the claim is `SUPPORTED` by the very rows that
-    contradict it. (AUTHENTIC stays withheld by B-100; the claim status is what is reached.)"""
+    """Holds since ADR-0030 section 12 (B-245, M6-22; was a strict xfail against R-7, whose
+    tags spared an item in either direction). Two copies on two sites archived years before the
+    claimed hour each carry `EARLIER_COPY`; cited as *supporting* the time claim at 20 they are
+    clamped to 2, so the claim is not `SUPPORTED` by the very rows that contradict it."""
     run = make_run(tmp_path, media.camera, [("time", TIME)])
     copies: list[tuple[str, Path, str, list[FetchItem]]] = [
         ("a.jpg", media.recompressed, SITE_A, []),

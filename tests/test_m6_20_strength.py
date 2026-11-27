@@ -2,11 +2,11 @@
 board of ADR-0030 section 6 (AC2).
 
 EVIDENCE-RULES 8.0: a gate item has a strength of at least 1.5; an item of strength below 1.5
-is neither a gate, nor an independent origin, nor corroboration. Section 4: two more clamps,
-to 2, reported as `STRENGTH_CLAMPED` with the reason: an item of family `match` or `firstseen`
-whose target is a time claim and that carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH`; an
-item of family `c2pa` whose target is a time or place claim and that carries no `C2PA_CAPTURE`
-for it.
+is neither a gate, nor an independent origin, nor corroboration. Section 3: two more clamps,
+to 2, reported as `STRENGTH_CLAMPED` with the reason, as amended by ADR-0030 section 12 (wording
+R-11, `tests/test_m6_22_clamps.py`): a `match` or `firstseen` item on a time claim unless it
+contradicts with `EARLIER_COPY` or `FACTCHECK_MATCH`; an item citing an intake record on a time
+or place claim unless the record shows the claim's value in the item's direction.
 """
 
 import math

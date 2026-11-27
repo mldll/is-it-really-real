@@ -385,7 +385,7 @@ class Evidence(BaseModel):
     kind: EvidenceKind
     strength: Strength
     strength_requested: Strength | None = None
-    # Set when a clamp of ADR-0030 section 7 lowered the strength to `CLAMP_STRENGTH`; None
+    # Set when a clamp of ADR-0030 sections 7 and 12 lowered the strength to `CLAMP_STRENGTH`; None
     # for a kind-cap clamp (and on boards from before the field).
     clamp: ClampReason | None = None
     file: CitedPath

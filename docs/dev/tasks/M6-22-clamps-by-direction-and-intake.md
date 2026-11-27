@@ -67,6 +67,26 @@ for claims of other kinds; signed GPS from other devices.
 
 ## Decisions
 
+- **One computation for `evidence add` and `check`.** Whether a record signs a value is a
+  function the schema registers (`board_gates.register_signed_value`; `gates.intake.signs_value`),
+  read from the cited bytes through `board_gates.signs_claim_value` and combined with the item's
+  fields in `board_evidence.clamp_reason`; `check` runs it inside `_check_evidence`, where the
+  bytes are, and only for an item without another violation (a `GATES_CHANGED` item is not
+  re-clamped from stale tags). `signs_claim_value` answers False for an envelope of another run,
+  one that is not a traced output (as its tags are empty; M6-22 audit), a pointer that cannot be
+  followed, or any error: then the clamp applies, which only lowers a strength.
+- **"Would carry `C2PA_CAPTURE` for `H:authentic`"** is `gates.intake._signed_capture`, every
+  `C2PA_CAPTURE` condition but the claim-value match, refactored out of `_tags` (no change to the
+  tags).
+- **AC2's `observed`/`inferred` items are vacuous:** an `observed` item cites a picture only
+  (`OBSERVED_NOT_PICTURE`), never `intake.json`, and `inferred` is capped at 2.
+- **An `observed` item of family `c2pa` on a picture** (M6-20's clamp by family) is no longer
+  clamped: R-11 keys the clamp on the cited schema. It stays capped at 3 and is never a gate. A
+  board from M6-20 that stored `clamp: unsigned_value` on such an item no longer loads (the model
+  checks the cited schema); runs are short-lived and the skill version is one per run.
+- **Re-wrapped** the EVIDENCE-RULES section 3 paragraph that R-11 joined onto an existing line (no
+  wording change).
+
 ## Outcome
 
 ## Follow-ups

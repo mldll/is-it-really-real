@@ -73,21 +73,21 @@ not `ok` (section 4, `DETECTOR_MISMATCH`), the family `weather` on an item citin
 a weather record (section 4), a `read` item quoting a fetch whose requested URL, a redirect hop
 or final URL was too long to record (section 4, `READ_URL_UNRECORDED`).
 
-Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
-kept as `strength_requested`. Two more clamps, to 2, reported as `STRENGTH_CLAMPED` with the reason (ADR-0030 sections 7 and
-12). Each spares an item only when its cited record shows the claim's value in the item's own
-direction. (1) An item of family `match` or `firstseen` whose target is a time claim, unless it
-contradicts the claim and carries `EARLIER_COPY` or `FACTCHECK_MATCH` (its row shows an earlier
-existence or a review of the claim, which only contradict it). (2) An item of any kind or family
-that cites an `irr.intake/1` record and whose target is a time or place claim, unless it supports
-the claim and carries `C2PA_CAPTURE` for it (the record signs a value that matches the claim), or
-it contradicts the claim, carries no `C2PA_CAPTURE` for it, and the record signs a value of the
-claim's kind (a signed value outside the claim). A record signs a value of a claim's kind when
-the cited file would carry `C2PA_CAPTURE` for `H:authentic` and its active manifest signs, for a
-time claim, a capture time with a valid RFC 3339 zone or, under the claim-value match of section
-7, a signature time that stands in for one, and, for a place claim with coordinates, a GPS
-position. A time or GPS position that the manifest does not sign (EXIF or XMP of the file) is
-never a signed value, whatever family cites it.
+Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is kept
+as `strength_requested`. Two more clamps, to 2, reported as `STRENGTH_CLAMPED` with the reason
+(ADR-0030 sections 7 and 12). Each spares an item only when its cited record shows the claim's value
+in the item's own direction. (1) An item of family `match` or `firstseen` whose target is a time
+claim, unless it contradicts the claim and carries `EARLIER_COPY` or `FACTCHECK_MATCH` (its row
+shows an earlier existence or a review of the claim, which only contradict it). (2) An item of any
+kind or family that cites an `irr.intake/1` record and whose target is a time or place claim, unless
+it supports the claim and carries `C2PA_CAPTURE` for it (the record signs a value that matches the
+claim), or it contradicts the claim, carries no `C2PA_CAPTURE` for it, and the record signs a value
+of the claim's kind (a signed value outside the claim). A record signs a value of a claim's kind
+when the cited file would carry `C2PA_CAPTURE` for `H:authentic` and its active manifest signs, for
+a time claim, a capture time with a valid RFC 3339 zone or, under the claim-value match of section
+7, a signature time that stands in for one, and, for a place claim with coordinates, a GPS position.
+A time or GPS position that the manifest does not sign (EXIF or XMP of the file) is never a signed
+value, whatever family cites it.
 
 **Withdrawn items** (ADR-0030 section 8). `board.py evidence withdraw`
 marks an item withdrawn with a reason and a time; the item stays in `board.json` and the ledger, and the report lists

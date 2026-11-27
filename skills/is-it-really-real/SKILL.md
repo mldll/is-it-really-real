@@ -276,7 +276,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --sea
 
 `computed` and `read` items of strength 1.5 or more satisfy a gate; one below is neither a gate
 nor an independent origin. Clamped to 2: a match or timeline row on a time claim unless it is an
-earlier copy or review against it; an intake item on a time or place claim unless signed. Never
+earlier copy or review against it; an intake item on a time or place claim unless signed so. Never
 set an origin the board derives, nor family `watermark` for a stock watermark (`H:ai_generated`).
 
 ## Answer

@@ -105,11 +105,30 @@ def test_the_same_signed_time_cited_for_the_claim_is_clamped(
     [
         (captured(None), "Trusted"),  # signs no time, no signature time
         (captured(None, signature="2025-11-21T06:12:00Z", plain=["parentOf"]), "Trusted"),
+        # A capture with an edit action: C2PA_CAPTURE for H:authentic holds, but its signature
+        # time is the edit's, so it stands in for no capture time (`_bare_capture`).
+        (
+            {
+                **manifest("urn:active", act(dst=CAPTURE), act("c2pa.color_adjustments")),
+                "signature_time": "2025-11-21T06:12:00Z",
+            },
+            "Trusted",
+        ),
+        # A componentOf ingredient without a manifest: the same.
+        (captured(None, signature="2025-11-21T06:12:00Z", plain=["componentOf"]), "Trusted"),
         (captured("2025-11-21 14:12:00"), "Trusted"),  # no zone: not usable
         (captured(), "Valid"),  # not trusted
         (captured(), "Invalid"),
     ],
-    ids=["no-time", "signature-of-an-edit-chain", "no-zone", "valid", "invalid"],
+    ids=[
+        "no-time",
+        "signature-of-an-edit-chain",
+        "signature-of-an-edit",
+        "signature-with-an-ingredient",
+        "no-zone",
+        "valid",
+        "invalid",
+    ],
 )
 def test_a_record_that_signs_no_usable_time_is_clamped_both_ways(
     tmp_path: Path, media: MediaFixtures, active: dict[str, Any], state: str
