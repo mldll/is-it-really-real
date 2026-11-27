@@ -8,12 +8,14 @@
   the maintainer on 2026-11-26 (PR #155); section 12 decided by the maintainer on 2026-11-27 (after
   PR #158, the recommended option (a) of each question), its wording R-11 approved
   by the maintainer on 2026-11-27 (after PR #159), and its amendments R-11b and R-11c the same
-  day (after the M6-22 evidence-auditor and its re-audit)
+  day (after the M6-22 evidence-auditor and its re-audit); section 13 decided by the maintainer on
+  2026-11-27 (after PR #161, option (a))
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
   M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154), M6-22
-  (section 12; decided by the maintainer on 2026-11-27 after PR #158)
+  (section 12; decided by the maintainer on 2026-11-27 after PR #158), M6-23 (section 13; decided by the
+  maintainer on 2026-11-27 after PR #161)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
   ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
   sections 3, 4, 7, 8.0, 8.1, 9 (I14b, I14e, I25)
@@ -173,6 +175,40 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
        of an envelope input that is not a subject file of the board (a hand-written envelope)
        still gets intake tags: pre-existing, backlog B-247. Implemented by
     M6-22 (wording R-11, approved by the maintainer on 2026-11-27).
+13. **A failed lookup never removes the capture side of a conflict** (decided by the maintainer on
+    2026-11-27 after PR #161, option (a), from the M6-21 evidence-auditor; B-250). Use case: section
+    10's, with the subject's own unsigned AI metadata (`META_AI`) in place of the repost's
+    `ORIGIN_AI`. The agency's credited first publication (M1), cited at `/result/earliest`, gives
+    `ORIGIN_TRACED`, which conflicts with `META_AI`: `CONFLICT`. When M1's Wayback lookup fails,
+    B-138 a withholds `ORIGIN_TRACED`, the M6-21 hold on the later copy removes only that copy's
+    origin, and `META_AI` (origin subject) with one outside page saying AI reaches `AI_GENERATED`.
+    The same happens when M1 is the only copy (then no earliest copy is left to cite), and when the
+    failed row is an `edited` or overlay row. An outage thus makes `AI_GENERATED` easier to reach,
+    which I14e's first sentence forbids. The path needs the agent to cite the credited copy: an
+    uncited `ORIGIN_TRACED` never forms a conflict, so without the citation the board is
+    `AI_GENERATED` with or without the outage. Decision (a): **a capture-side hold**. A new tag,
+    `TRACED_HOLD`, shows where a failed archive lookup (`archive_status: unavailable`) withholds,
+    or may withhold, `ORIGIN_TRACED`:
+    1. at `/result/earliest`, when the earliest copy meets every condition of `ORIGIN_TRACED` and
+       only the failed-lookup clause of B-138 a (an `edited` candidate, an overlay row or a
+       whole-subject candidate is `unavailable`) withholds it;
+    2. at `/result/earliest` and at the candidate's own `/result/candidates/<i>`, when a
+       whole-subject candidate (`may_be_earliest`) whose lookup failed carries an attribution and
+       would meet the conditions of `ORIGIN_TRACED` as the earliest copy, apart from those its
+       unknown date decides (a page with basis `engine` or `listed`, no AI statement, not
+       `mirrored`, not flagged, the record's subject not a video): it may be the earliest copy.
+
+    It decides no verdict, satisfies no gate and adds no origin. The conflict check (8.1 step 1)
+    reads it on the capture side with the pairs `ORIGIN_TRACED` forms (against `C2PA_AI`,
+    `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI`, and against `NEAR_LIMIT_HOLD`, which
+    stands for a withheld `ORIGIN_AI`), on cited items only, as for `ORIGIN_TRACED`: an uncited
+    timeline's capture side never lowers a verdict, so the uncited reading of 8.1 step 1 stays
+    conflict-side. Consequence: section 10's use case without `META_AI` (the later copy saying AI
+    and holding, the failed credited copy holding on the capture side) is `CONFLICT` when the agent
+    cites the earliest copy, where M6-21 gave `UNKNOWN`: the run cannot tell which publication came
+    first; both are not `AI_GENERATED`, and the change only lowers a verdict. Rejected: (b) narrow
+    I14e's first sentence to `ORIGIN_AI` (keeps the easing as a stated cost). Implemented by M6-23;
+    Claude writes the EVIDENCE-RULES wording (`docs/dev/WORKFLOW.md`, "Merge policy").
 
 ## Consequences
 

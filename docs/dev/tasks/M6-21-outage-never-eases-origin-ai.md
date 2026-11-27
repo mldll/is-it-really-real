@@ -89,6 +89,7 @@ spec.
   place of `ORIGIN_AI`; it needs the agent to cite the credited copy, since an uncited `ORIGIN_TRACED` never forms a
   conflict). Options: a capture-side hold for a withheld `ORIGIN_TRACED`, or narrowing I14e's first sentence to
   `ORIGIN_AI`. Strict xfail `test_i14e_a_failed_credited_first_copy_turns_conflict_into_ai_generated` in
-  `tests/adversarial/test_board_m6_21_attacks.py`.
+  `tests/adversarial/test_board_m6_21_attacks.py`. Decided by the maintainer on 2026-11-27: option (a), a
+  capture-side hold `TRACED_HOLD` (ADR-0030 section 13, B-250); task M6-23.
 - (reviewer, non-blocking) The I14e property generators flag every `different` row (an unflagged `different` row is
   not a timeline row); overlay rows were added to the generator after review.
