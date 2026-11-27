@@ -19,19 +19,30 @@ from typing import Any
 
 import pytest
 from irr_common.board_check import check_board
+from irr_common.board_model import Board, PlaceValue, Subject, TimeValue, add_claim
 from irr_common.board_store import load_board, save_board
-from irr_common.envelope import InputRef
+from irr_common.cli import BadInputError
+from irr_common.envelope import InputRef, UntrustedText
 from irr_common.gates import intake as intake_gate
+from irr_common.intake_model import haversine_m
 from irr_common.rundir import RunDir
 
 from tests.adversarial.test_board_m3_04_attacks import FakeArchive
-from tests.adversarial.test_board_m3_06_attacks import SITE_A, add, at, make_run, timeline
+from tests.adversarial.test_board_m3_06_attacks import (
+    RUN_ID,
+    SITE_A,
+    add,
+    at,
+    make_run,
+    timeline,
+)
 from tests.adversarial.test_board_m3_06_attacks import verdict as run_verdict
 from tests.conftest import write_test_output
 from tests.fixtures.make_fixtures import MediaFixtures
 from tests.test_gates_intake import (
     AI,
     CAPTURE,
+    COMPOSITE,
     act,
     declaration,
     manifest,
@@ -437,3 +448,311 @@ def test_holds_the_order_of_items_does_not_change_the_verdict(
         report = run_verdict(run)
         verdicts.append((report.verdict, report.claims, report.scores))
     assert verdicts[0] == verdicts[1]
+
+
+# === R-11b re-audit ===========================================================================
+#
+# Wording R-11b (ADR-0030 section 12.4): (1) clamp (2) covers every record of the intake group;
+# (2) a contradicting item is spared only when the record signs values of the claim's kind,
+# every one outside the claim, a stand-in signature time only before the claim's start;
+# (3) a record that carries `C2PA_AI`, `C2PA_AI_EDIT` or `META_AI`, or was read without
+# exiftool, signs no value.
+
+START, END = "2025-11-19T16:00:00Z", "2025-11-20T15:59:59Z"  # DAY
+NS_BEFORE = "2025-11-19T15:59:59.999999999Z"  # 1 ns before START
+NS_AFTER = "2025-11-20T15:59:59.000000001Z"  # 1 ns after END
+US_BEFORE = "2025-11-19T15:59:59.999999Z"  # 1 us before START
+US_AFTER = "2025-11-20T15:59:59.000001Z"  # 1 us after END
+END_NS_ZEROS = "2025-11-20T15:59:59.000000000Z"  # END written with nine digits
+MEMORIAL = (25.033, 121.5654)  # the centre of `signed_run`'s place claim C2
+
+
+def kept(item: Any) -> bool:
+    """Whether `item` kept its requested 20 (no clamp); asserts it is one or the other."""
+    assert (item.strength, item.clamp) in ((20.0, None), (2.0, "unsigned_value")), item
+    return item.clamp is None
+
+
+def both_ways(run: RunDir, target: str = "C1") -> tuple[bool, bool]:
+    """(kept supporting, kept contradicting) for a `c2pa` item citing file 0 of the record."""
+    supporting = add(run, target=target, **ADD_INTAKE)
+    against = add(run, target=target, direction="contradicts", **ADD_INTAKE)
+    return kept(supporting), kept(against)
+
+
+# --- Bugs (conservative): a signed time outside the claim by less than a microsecond ----------
+
+
+@pytest.mark.parametrize("when", [NS_BEFORE, NS_AFTER], ids=["1ns-before", "1ns-after"])
+def test_a_signed_time_one_nanosecond_outside_the_claim_keeps_the_contradiction(
+    tmp_path: Path, media: MediaFixtures, when: str
+) -> None:
+    """EVIDENCE-RULES section 3, clamp (2), R-11b (2): a contradicting item is spared when "the
+    record signs a value of the claim's kind, every one outside the claim". A signed time 1 ns
+    before the claim's start, or 1 ns after its end, lies outside the claim. `signs_value`
+    tests "outside" with the wrong ends of the microsecond interval of `_span`
+    (`hi < start or lo > end`); with a whole-microsecond claim the exact test is
+    `lo < start or hi > end`. The record is clamped both ways: the claim's `C2PA_CAPTURE` test is
+    exact, so the record shows neither the claim nor its contradiction. Only lowers a strength
+    (never a forbidden verdict), but it is not the approved wording."""
+    run = signed_run(tmp_path, media, captured(when))
+    assert both_ways(run) == (False, True)
+
+
+def test_a_signature_time_one_nanosecond_before_the_claim_keeps_the_contradiction(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (2): "a signature time standing in for a capture time counts only when it lies
+    before the claim's start". 1 ns before the start lies before it; `signs_value` compares the
+    interval's ceiling (`signature[1] < start`), which equals the start, so the item is clamped."""
+    run = signed_run(tmp_path, media, captured(None, signature=NS_BEFORE))
+    assert both_ways(run) == (False, True)
+
+
+# --- Holds: the edges of a time claim ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        (START, (True, False)),
+        (END, (True, False)),
+        (END_NS_ZEROS, (True, False)),
+        (US_BEFORE, (False, True)),
+        (US_AFTER, (False, True)),
+    ],
+    ids=["at-start", "at-end", "at-end-nine-digits", "1us-before", "1us-after"],
+)
+def test_holds_a_signed_time_at_the_edges_of_the_claim(
+    tmp_path: Path, media: MediaFixtures, when: str, expected: tuple[bool, bool]
+) -> None:
+    """Clamp (2): a time on the claim's closed interval spares support only; one a whole
+    microsecond outside spares the contradiction only. Never both."""
+    run = signed_run(tmp_path, media, captured(when))
+    assert both_ways(run) == expected
+
+
+@pytest.mark.parametrize("when", [NS_BEFORE, NS_AFTER], ids=["1ns-before", "1ns-after"])
+def test_holds_a_time_one_nanosecond_outside_never_supports_the_claim(
+    tmp_path: Path, media: MediaFixtures, when: str
+) -> None:
+    """The safe half of the nanosecond case: no `C2PA_CAPTURE`, so support is clamped."""
+    run = signed_run(tmp_path, media, captured(when))
+    supporting = add(run, target="C1", **ADD_INTAKE)
+    assert (supporting.gate_tags, kept(supporting)) == ([], False)
+
+
+@pytest.mark.parametrize(
+    ("signature", "expected"),
+    [(START, (True, False)), (US_BEFORE, (False, True)), (END, (True, False))],
+    ids=["at-start", "1us-before", "at-end"],
+)
+def test_holds_a_signature_time_at_the_edges_of_the_claim(
+    tmp_path: Path, media: MediaFixtures, signature: str, expected: tuple[bool, bool]
+) -> None:
+    """R-11b (2): a stand-in signature time at the start is inside the claim (support only);
+    one a microsecond before contradicts only."""
+    run = signed_run(tmp_path, media, captured(None, signature=signature))
+    assert both_ways(run) == expected
+
+
+def test_holds_two_signed_times_disagreeing_on_the_zone_clamp_the_contradiction(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (2), "every one": a `DateTimeOriginal` whose own zone disagrees with
+    `OffsetTimeOriginal` (B-061) is left out of the spans but still signed, so the record cannot
+    show every signed time outside the claim."""
+    active = {**captured(), "signed_capture": signed(exif=INSIDE, offset="+08:00")}
+    run = signed_run(tmp_path, media, active)
+    assert both_ways(run) == (False, False)
+
+
+# --- Holds: a place claim at exactly its radius -----------------------------------------------
+
+
+@pytest.mark.parametrize(("edge", "expected"), [(0, (True, False)), (-1, (False, True))],
+                         ids=["at-radius", "just-inside-radius"])  # fmt: skip
+def test_holds_a_signed_position_at_exactly_the_radius(
+    tmp_path: Path, media: MediaFixtures, edge: int, expected: tuple[bool, bool]
+) -> None:
+    """Clamp (2) for a place claim: `C2PA_CAPTURE` matches at `distance <= radius_m` and the
+    contradiction is spared at `distance > radius_m`, from one `haversine_m` call each. A radius
+    equal to the distance is a match only; the next float below it a contradiction only."""
+    import math
+
+    gps = (25.04, 121.5654)
+    distance = haversine_m(*MEMORIAL, *gps)
+    radius = distance if edge == 0 else math.nextafter(distance, 0.0)
+    place = PlaceValue(lat=MEMORIAL[0], lon=MEMORIAL[1], radius_m=radius)
+    run = signed_run(tmp_path, media, captured(capture=signed(lat=gps[0], lon=gps[1])),
+                     place=place)  # fmt: skip
+    assert both_ways(run, "C2") == expected
+
+
+# --- Holds: AI-side tags of the cited record (R-11b (3)) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("active", "ingredients"),
+    [
+        # A generative edit recorded on the active capture manifest itself.
+        (manifest("urn:active", act(dst=CAPTURE, when=AFTER), act("c2pa.edited", dst=COMPOSITE)),
+         []),
+        # A chain: the active capture's parent manifest records the generative edit.
+        (manifest("urn:active", act(dst=CAPTURE, when=AFTER)),
+         [manifest("urn:parent", act(dst=CAPTURE), act("c2pa.edited", dst=COMPOSITE),
+                   relationship="parentOf", parent="urn:active")]),
+        # An AI component placed into the capture.
+        (manifest("urn:active", act(dst=CAPTURE, when=AFTER)),
+         [manifest("urn:part", act(dst=AI), relationship="componentOf", parent="urn:active")]),
+    ],
+    ids=["edit-on-active", "edit-on-chain", "ai-component"],
+)  # fmt: skip
+def test_holds_a_record_with_a_generative_edit_signs_no_value(
+    tmp_path: Path,
+    media: MediaFixtures,
+    active: dict[str, Any],
+    ingredients: list[dict[str, Any]],
+) -> None:
+    """R-11b (3): a record carrying `C2PA_AI_EDIT` signs nothing. Every such record also fails
+    `C2PA_CAPTURE` for `H:authentic` (an AI-involved type is not capture-compatible; a chain
+    means a `parentOf` ingredient), so the AI-side test is a second, redundant barrier."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    [subject] = load_board(run).subject.files
+    rec = record(store("Trusted", active, ingredients), path=subject.path, sha256=subject.sha256)
+    write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    assert kept(against) is False
+
+
+# --- Holds: a keyframes record of another file ------------------------------------------------
+
+
+@pytest.mark.parametrize("traced", [True, False], ids=["traced", "of-another-file"])
+@pytest.mark.parametrize("direction", ["supports", "contradicts"])
+def test_holds_a_keyframes_record_of_another_file_is_clamped(
+    tmp_path: Path, media: MediaFixtures, traced: bool, direction: str
+) -> None:
+    """R-11b (1): `irr.keyframes/1` registers no signed-value function, so every item citing
+    one on a time claim is clamped, whatever video it describes."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    other = run.copy_input(media.recompressed)
+    video = {
+        "duration_s": 3.0, "width": 64, "height": 48, "codec": "h264", "fps": 25.0,
+        "rotation": 0, "creation_time": {"text": AFTER, "untrusted": True},
+        "ffmpeg_version": "6.1.1",
+    }  # fmt: skip
+    keyframes = {"video": video, "frames": [], "dropped_duplicates": 0, "capped": False}
+    rel = "intake/keyframes/0123abcd/keyframes.json"
+    inputs = None if traced else [InputRef(path=other.path, sha256=other.sha256)]
+    write_test_output(run, rel, keyframes, schema="irr.keyframes/1", inputs=inputs)
+    item = add(run, target="C1", direction=direction, kind="read", family=None, strength=10.0,
+               file=rel, pointer="/result/video", origin=None, quote=AFTER)  # fmt: skip
+    assert (item.strength, item.clamp) == (2.0, "unsigned_value")
+
+
+# --- Holds: add and check -----------------------------------------------------------------
+
+
+def test_holds_a_hand_edited_cited_schema_does_not_escape_the_clamp(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """A hand edit that drops `cited_schema` to lift clamp (2) leaves a board that no longer
+    loads (a `computed` item citing an envelope needs its schema), so no verdict uses it."""
+    run = signed_run(tmp_path, media, captured(None))
+    item = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    assert kept(item) is False
+    hand_edit(run, item.id, cited_schema=None, strength=20.0, strength_requested=None,
+              clamp=None)  # fmt: skip
+    with pytest.raises(BadInputError, match="cited_schema is needed"):
+        load_board(run)
+
+
+# --- Several subject files -------------------------------------------------------------------
+
+
+def two_file_run(
+    tmp_path: Path,
+    media: MediaFixtures,
+    first: dict[str, Any],
+    second: dict[str, Any],
+    *,
+    second_declares_ai: bool = False,
+) -> RunDir:
+    """A run whose subject is two files (`media.camera`, `media.no_meta`) with the day claim C1
+    and one intake record of both: file 0's C2PA store `first`, file 1's `second` (and an AI
+    declaration in file 1's own metadata when `second_declares_ai`)."""
+    run = RunDir.create(tmp_path / "runs", media.camera, run_id=RUN_ID)
+    files = [run.copy_input(media.camera), run.copy_input(media.no_meta)]
+    board = Board(mode="media", run_id=RUN_ID, revision=0,
+                  subject=Subject(files=files, claimed_context=UntrustedText(text="X")))  # fmt: skip
+    board, _ = add_claim(board, "time", "A time claim.", TimeValue.model_validate(DAY))
+    save_board(run, board, expected_revision=0)
+    recs = [
+        record(first, path=files[0].path, sha256=files[0].sha256),
+        record(second, [declaration()] if second_declares_ai else [], path=files[1].path,
+               sha256=files[1].sha256),
+    ]  # fmt: skip
+    write_test_output(run, "intake/intake.json", result(*recs), schema="irr.intake/1")
+    return run
+
+
+def ai_beside_capture(tmp_path: Path, media: MediaFixtures, ai: str) -> RunDir:
+    """`two_file_run` with file 0 a clean signed capture of the next day and file 1 declaring
+    AI in its own metadata (`meta-ai`) or a signed AI picture (`c2pa-ai`)."""
+    second = store("Trusted", manifest("urn:ai", act(dst=AI))) if ai == "c2pa-ai" else None
+    return two_file_run(tmp_path, media, store("Trusted", captured(AFTER)), second,
+                        second_declares_ai=ai == "meta-ai")  # fmt: skip
+
+
+@pytest.mark.parametrize("ai", ["meta-ai", "c2pa-ai"])
+def test_holds_a_capture_of_one_file_conflicts_with_an_ai_file_for_h_authentic(
+    tmp_path: Path, media: MediaFixtures, ai: str
+) -> None:
+    """Premise of the gap below (EVIDENCE-RULES 8.1 step 1): file 0 cited for `H:authentic`
+    carries `C2PA_CAPTURE`, and the uncited AI tag of file 1 makes it `CONFLICT`."""
+    run = ai_beside_capture(tmp_path, media, ai)
+    probe = add(run, target="H:authentic", **ADD_INTAKE)
+    assert probe.gate_tags == ["C2PA_CAPTURE"]
+    assert run_verdict(run).integrity == "CONFLICT"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap: R-11b (3) reads the AI-side tags of the cited record only, while 8.1 "
+    "step 1 makes a capture of one subject file conflict with an AI declaration of another",
+)
+@pytest.mark.parametrize("ai", ["meta-ai", "c2pa-ai"])
+def test_a_signed_capture_of_one_file_beside_an_ai_file_cannot_decide_out_of_context(
+    tmp_path: Path, media: MediaFixtures, ai: str
+) -> None:
+    """R-11b (3), ADR-0030 section 12.4 (a), and EVIDENCE-RULES 8.1 step 1 ("a capture of one
+    subject file conflicts with an AI declaration or a watermark of another"): file 0 is a clean
+    signed capture of the next day, file 1 of the same subject declares AI (`META_AI`) or is a
+    signed AI picture (`C2PA_AI`). Citing file 0 for `H:authentic` gives `CONFLICT` (holds test
+    above); citing it only against the time claim keeps 20 and, with a weak earlier copy (1.5),
+    gives `OUT_OF_CONTEXT`: the case 12.4 (a) closed for one file, open across files."""
+    run = ai_beside_capture(tmp_path, media, ai)
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    weak_earlier_copy(run, media)
+    report = run_verdict(run)
+    assert kept(against) is False or report.verdict != "OUT_OF_CONTEXT", report.notes
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap: R-11b (2) 'every one outside the claim' is per record, not per subject",
+)
+def test_one_subject_file_signing_the_claimed_time_holds_back_a_contradiction_of_another(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (2) and ADR-0030 section 12.4 (c): "a record contradicts only when every signed
+    value lies outside the claim", and EVIDENCE-RULES section 1: every rule covers all subject
+    files. File 0 signs the next day, file 1 of the same subject signs the claimed day (it would
+    carry `C2PA_CAPTURE` for C1). A contradiction citing file 0 keeps 20 and, with a weak
+    earlier copy, gives `OUT_OF_CONTEXT` while the subject signs the claimed time too."""
+    run = two_file_run(tmp_path, media, store("Trusted", captured(AFTER)),
+                       store("Trusted", captured(INSIDE)))  # fmt: skip
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    weak_earlier_copy(run, media)
+    assert kept(against) is False or run_verdict(run).verdict != "OUT_OF_CONTEXT"
