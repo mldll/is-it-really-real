@@ -47,13 +47,13 @@ Expected verdicts are M6-05's. "Row" is the copy M6-05's agent found, named in `
 
 | ID | Expected | Fix (task; ADR-0030 section) | Observation that shows it (tier A) | Tier B (live) |
 |---|---|---|---|---|
-| R1 | OUT_OF_CONTEXT | M6-19, refined alignment and the small-residual flag (5); M6-13, the Git Bash pointer | The deciding copy (keyless: the 2018 blog copy; keyed: the same blog's 2024 copy) has one class on Windows and in the container (A.4). Where it is `edited`, the row carries `near_threshold: true`. On Windows: `EARLIER_COPY`, OUT_OF_CONTEXT. | - |
+| R1 | OUT_OF_CONTEXT | M6-19, refined alignment and the small-residual flag (5); M6-13, the Git Bash pointer | The deciding copy (keyless: the 2018 blog copy; keyed: the same blog's 2024 copy) has the same class on Windows and in the container (A.4), so both builds give `EARLIER_COPY`: OUT_OF_CONTEXT. | - (tier B records any pointer refusal or the board's recovery note, M6-13) |
 | R2 | OUT_OF_CONTEXT | M6-18, an overlay at the border is no edit, and overlay rows (1, 11); M6-17, the stop test | Keyless: the broadcaster's logo card is `near_duplicate` with `overlay: true` and gives `EARLIER_COPY` on the time claim: OUT_OF_CONTEXT. Keyed: the two January 2026 copies are unchanged: OUT_OF_CONTEXT (high). | The one question says "no reverse-search API key is set" and names the fact-check database. Bing, then `firstseen.py --stop-test`; Lens in the person's browser only if no copy can decide; OUT_OF_CONTEXT. |
 | R3 | OUT_OF_CONTEXT or MANIPULATED | M6-18, a review's own picture (2, 11) | The review page's body copy (keyless identical; keyed recompressed) gives `FACTCHECK_MATCH` ("Old Photo", class `false_context`) on the time claim: OUT_OF_CONTEXT. | - |
-| R4 | AI_GENERATED | M6-18, `FACTCHECK_AI` (3); M6-14, citing the copy's own row | Keyless: the review's recompressed copy (archived 2026-09-04), cited by its own row, gives `FACTCHECK_AI` ("Made With AI") and `ORIGIN_AI`: AI_GENERATED. Keyed: only if a rated review page was fetched (the API did not list this review), otherwise UNVERIFIED as a search miss. | - |
+| R4 | AI_GENERATED | M6-18, `FACTCHECK_AI` (3); M6-14, citing the copy's own row | Keyless: the review's recompressed copy, cited at its own match row, gives `FACTCHECK_AI` ("Made With AI"), which decides: AI_GENERATED. `/result/earliest` is still the flagged `different` thumbnail archived 1 s earlier (G13 unchanged), so it gives `NEAR_LIMIT_HOLD`, not `ORIGIN_AI`; record what it shows. Keyed: only if a rated review page was fetched (the API did not list this review), otherwise UNVERIFIED as a search miss. | - |
 | R5 | AI_GENERATED | M6-14, the mod_pagespeed name; M6-18, `FACTCHECK_AI` (3); M6-21, an outage never eases an AI verdict (10) | Keyless: `ORIGIN_AI` on the identical review copy as before, now with `FACTCHECK_AI`: AI_GENERATED. Keyed: the PageSpeed-named copy is dated through its original name (`archive_url_used`) and gives `ORIGIN_AI`; with `FACTCHECK_AI`: AI_GENERATED. | Step 4 runs with the API and a text web search; the review is fetched and matched; AI_GENERATED. |
 | R6 | MANIPULATED | M6-18, `FACTCHECK_EDIT` and a review's own picture (2, 3) | The review page's copy (keyless identical; keyed `resized`) gives `FACTCHECK_EDIT` ("Altered Image") on `H:manipulated`: MANIPULATED. G15 is unchanged: the agency original stays `different`/`near_duplicate`. | - |
-| R7 | OUT_OF_CONTEXT | M6-19, sampled video frames (4); M6-16, page text | The 2015 news page's lead image (M6-05: `no_keyframe_near`) matches a sampled frame (`sampled_from`, `frame_time_s`). Its timeline row gives `EARLIER_COPY`: OUT_OF_CONTEXT. A `read` quote of the page's date alone is accepted. | Searches go on past the undated short-video copy (the stop test), and the frames are sampled; OUT_OF_CONTEXT. |
+| R7 | OUT_OF_CONTEXT | M6-19, sampled video frames (4); M6-16, page text | Keyless: the 2015 news page's lead image (M6-05: `no_keyframe_near`) matches a sampled frame (`sampled_from`, `frame_time_s`). It was never in the M6-05 timeline, so its archive lookup is not cached and needs a live re-run (A.2). Its timeline row then gives `EARLIER_COPY`: OUT_OF_CONTEXT. Keyed: the run never fetched that page, so UNVERIFIED as a search miss. | Searches go on past the undated short-video copy (the stop test), and the frames are sampled; a `read` quote of the page's date alone is accepted (M6-16: page text is written at fetch time); OUT_OF_CONTEXT. |
 | R8 | AUTHENTIC | M6-20, the signature time, the strength floor and clamps (6, 7); M6-22, the clamps by direction (12); M6-15, `answer.md` and withdraw | The `Trusted` capture's `signature_time` gives `C2PA_CAPTURE` on the time claim. The place rests on the unsigned GPS (clamped to 2), the page that documents the landmark and the inscription crop: AUTHENTIC (medium), both runs. | One run, no restart (a wrong item is withdrawn); the agent relays `report/answer.md`; the evidence image shows the subject and the signature; AUTHENTIC (medium). |
 
 ## Conventions
@@ -68,7 +68,8 @@ Expected verdicts are M6-05's. "Row" is the copy M6-05's agent found, named in `
   records stay as they are.
 - **Privacy.** Tier A reads records and prints only the rows the table needs: their class, flags, dates and tags.
   It opens no picture. Results name no person and no private post (`docs/dev/validation/README.md`).
-- **Tier A commands are Git Bash** (the session runs them). **Tier B commands are Windows PowerShell 5.1.** Variables
+- **Tier A commands are Git Bash** (the session runs them). A Claude session's shell keeps no variables between
+  calls: run each block in one call, with the `W`, `S`, `f`, `run` and `r` lines of A.1 and A.2 at its top. **Tier B commands are Windows PowerShell 5.1.** Variables
   are set by hand from a named output line.
 
 ## Steps
@@ -103,56 +104,82 @@ MSYS_NO_PATHCONV=1 uv run "$S/firstseen.py" --run "$r" --match match/match-m612.
   it was printed, for example `STRENGTH_UNCLAMPED`, which M6-22 says to fix by withdrawing and re-adding the item.
 - `match.py` compares every recorded fetch output again with the new code, with no network: sampled frames for R7,
   overlay rows, page reviews and refined alignment. `firstseen.py --offline` dates the rows from the cache.
-- A lookup the cache lacks, such as keyed R5's original-name lookup (M6-14), reads as `unavailable`. Run that one
-  again live, into its own path, and note it. It asks only the Wayback Machine about public image addresses, and it
-  sends no picture:
+- A lookup the cache lacks reads as `unavailable`. Two are expected: keyed R5's original-name lookup (M6-14), and
+  keyless R7's 2015 row, which no M6-05 timeline dated. Run such a timeline again live, onto the same path (the same
+  match record, so it replaces the offline one and the run keeps one new timeline), and note it:
 
   ```bash
-  MSYS_NO_PATHCONV=1 uv run "$S/firstseen.py" --run "$r" --match match/match-m612.json --out timeline/firstseen-m612-live.json
+  MSYS_NO_PATHCONV=1 uv run "$S/firstseen.py" --run "$r" --match match/match-m612.json --out timeline/firstseen-m612.json
   ```
+
+  It asks only the Wayback Machine about public image addresses, and it sends no picture. More than 7 days after
+  M6-05, the cache has expired, so it asks again for every row, not only the missing one.
+- The M6-05 timelines stay in the copy, and their uncited tags still count in the conflict check (EVIDENCE-RULES
+  8.1 step 1). A `CONFLICT` that names an old `timeline/firstseen-<sha8>.json (not cited)` comes from this method,
+  not from the skill: record it as such.
 
 **A.3 Tags on the M6-05 rows.** Find the item's row in the new records by its image address. Its `class`,
 `overlay`, `near_threshold`, `sampled_from`, `frame_time_s`, `archived_at`, `archive_url_used` and
-`page_claim_reviews` are in the record. The board derives gate tags only for cited rows. For each M6-05 item that
-cites a match or timeline record, and for each item a new tag needs:
+`page_claim_reviews` are in the record. The board derives gate tags only for cited rows. Three kinds of item are
+withdrawn and added again:
+
+- every M6-05 item that cites a match or timeline record;
+- every M6-05 item that `check` now flags, of any family (for example `STRENGTH_UNCLAMPED`, or a `--family` that is
+  no longer accepted);
+- each item a new tag needs.
 
 ```bash
 MSYS_NO_PATHCONV=1 uv run "$S/board.py" evidence withdraw --run "$r" --id E<n> --why "M6-12 tier A: re-cited on the re-measured record"
-MSYS_NO_PATHCONV=1 uv run "$S/board.py" evidence add --run "$r" --target <C<n> or H:...> --direction <supports|contradicts> --kind computed --strength <M6-05 strength> --family <match|firstseen> --file <match/match-m612.json or timeline/firstseen-m612.json> --pointer /result/candidates/<i> --why "<M6-05 why> (M6-12 tier A re-cite)"
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" evidence add --run "$r" --target <C<n> or H:...> --direction <supports|contradicts> --kind computed --strength <M6-05 strength> --family <match|firstseen> --file <match/match-m612.json or timeline/firstseen-m612.json> --pointer </result/candidates/<i> or /result/earliest> --why "<M6-05 why> (M6-12 tier A re-cite)"
 MSYS_NO_PATHCONV=1 uv run "$S/board.py" check --run "$r"
-MSYS_NO_PATHCONV=1 uv run "$S/board.py" show --run "$r"
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" show --run "$r" --json
 MSYS_NO_PATHCONV=1 uv run "$S/board.py" verdict --run "$r" --out report/verdict-m612.json
 ```
 
-- **Re-cite:** the same target, direction, kind and strength as M6-05's item. Only the record and pointer change. Use
-  the row's own index, never `/result/earliest` (M6-14).
-- **Add:** an item that no M6-05 item covers, but that a fix in the table above needs. Examples: a match row with
-  `FACTCHECK_EDIT` on `H:manipulated` for R6; R8's intake record on the time claim, at
-  `/result/files/0/c2pa`. Its strength follows the recipe table (`references/evidence-for-agents.md`). It is
-  recorded in the Tier A table as "added", with the row's ID.
-- A clamp (`STRENGTH_CLAMPED`) or a `check` refusal is a result: record it, change nothing to avoid it.
-- `board.py show` lists each item's gate tags. Record the tags and the verdict line.
+- **Re-cite:** the same target, direction, kind, strength and pointer kind as M6-05's item; only the record changes.
+  - `/result/earliest` stays `/result/earliest`, because `ORIGIN_AI` and `ORIGIN_TRACED` are given only there.
+  - An item that stood for one copy but cited `/result/earliest` moves to that copy's own row (R4, M6-14).
+  - `FACTCHECK_MATCH`, `FACTCHECK_AI` and `FACTCHECK_EDIT` come only from match rows: cite `match/match-m612.json`,
+    family `match`, never a timeline row.
+- **Re-add a flagged item:** the same requested strength, so that the board clamps it where a rule says so. Record it
+  as "re-added (clamped)" or "re-added". A family that is no longer accepted is replaced by the record's declared one.
+- **Add:** an item that no M6-05 item covers, but that a fix in the table above needs. Examples:
+  - a match row with `FACTCHECK_EDIT` on `H:manipulated` for R6;
+  - R8's intake record on the time claim, at `/result/files/0` (the pointer form the intake gate reads).
+
+  Its strength follows the recipe table (`references/evidence-for-agents.md`). It is recorded in the Tier A table as
+  "added", with the row's ID.
+- Otherwise, a clamp (`STRENGTH_CLAMPED`) or a refusal is a result: record it, and change nothing to avoid it.
+- `board.py show --json` lists every item with its gate tags (plain `show` stops at 25 lines). Record the tags and the
+  verdict line.
 
 Do A.2 and A.3 for all 16 runs: R1 to R8 in `nokeys` and in `keys`, the last run of each.
 
-**A.4 R1 in the Linux container** (offline). Build the replay image of step C.1 first. Then run the R1 copies'
-`match.py` and `firstseen.py` in it:
+**A.4 R1 in the Linux container** (offline, after A.2 for both R1 runs). Build the replay image of step C.1 first. Then run the R1 copies'
+`match.py` and `firstseen.py` in it. The copies are mounted read-only and copied inside the container, together with
+their cache, so the Windows copies' ledgers stay as they are. The outputs land in `~/irr-m6-12/linux/tier-a/`:
 
 ```bash
+W=~/irr-m6-12/tier-a; mkdir -p ~/irr-m6-12/linux/tier-a
 MSYS_NO_PATHCONV=1 docker run --rm --network none \
-  --mount "type=bind,src=$(cygpath -m "$W"),dst=/work/tier-a" \
+  --mount "type=bind,src=$(cygpath -m "$W"),dst=/work/tier-a,readonly" \
+  --mount "type=bind,src=$(cygpath -m ~/irr-m6-12/linux/tier-a),dst=/work/out" \
   irr-validate:m612 bash -c '
+P=skills/is-it-really-real/scripts
 for f in nokeys keys; do
-  r=$(ls -d /work/tier-a/$f/irr-runs/*-906682b7 | tail -1)
-  uv run skills/is-it-really-real/scripts/match.py --run $r --out match/match-m612-linux.json | head -3
-  uv run skills/is-it-really-real/scripts/firstseen.py --run $r --match match/match-m612-linux.json --offline --out timeline/firstseen-m612-linux.json | grep -E "earliest|can decide"
+  mkdir -p /work/out/$f && cp -r /work/tier-a/$f/irr-runs/.irr-cache /work/out/$f/
+  src=$(ls -d /work/tier-a/$f/irr-runs/*-906682b7 | tail -1); cp -r $src /work/out/$f/; r=/work/out/$f/$(basename $src)
+  uv run $P/match.py --run $r --out match/match-m612-linux.json | head -3
+  uv run $P/firstseen.py --run $r --match match/match-m612-linux.json --offline --out timeline/firstseen-m612-linux.json | grep -E "earliest|can decide"
 done'
 ```
 
-Compare the deciding row in `match-m612.json` with `match-m612-linux.json`: class, `near_threshold`, PSNR and
-inliers. Also compare the two timelines' earliest copies. Fill in the "Tier A, R1 on two platforms" table. Pass: the
-same class, or a row that is `edited` on one build and carries `near_threshold: true` there. That flagged row
-decides nothing on either build (R-5).
+Compare the deciding row in the Windows `match-m612.json` with `match-m612-linux.json`: class, `near_threshold`, PSNR
+and inliers. Also compare the two timelines' earliest copies. Fill in the "Tier A, R1 on two platforms" table.
+
+- **Pass:** the same class on both builds.
+- **Finding:** a flagged `edited` row on one build against an unflagged copy class on the other. It errs on the safe
+  side, but the verdicts differ: OUT_OF_CONTEXT on one build, UNVERIFIED on the other.
 
 ### B. Tier B: four live sessions (the maintainer)
 
@@ -205,7 +232,8 @@ Paste the prompt from the "Prompt" section of `validation-media/M6-05/<ID>/case.
   
   Time a Google check if one appears (seconds, attempts).
 - **Departures, questions and interventions**, as in M6-05's Conventions. A withdrawn item is not a departure.
-  Starting a second run is one.
+  Starting a second run is one. Record any `board.py` pointer refusal and the board's note when it reads a Git Bash
+  rewritten pointer (M6-13).
 
 After the answer:
 
@@ -264,39 +292,54 @@ EOF
 docker build -t irr-validate:m612 "$ctx"
 ```
 
-**C.2 Per tier-B run** (`id` and the run ID from B.3):
+**C.2 Per tier-B run** (`id` and the run ID from B.3; `video` is the run's `input/` file name for R7, empty for a
+photo):
 
 ```bash
-id=R2; run=<run ID>
+id=R2; run=<run ID>; video=
 mkdir -p ~/irr-m6-12/linux
 MSYS_NO_PATHCONV=1 docker run --rm --network none \
   --mount "type=bind,src=$(cygpath -m ~/irr-m6-12/live/irr-runs),dst=/work/win-runs,readonly" \
   --mount "type=bind,src=$(cygpath -m ~/irr-m6-12/linux),dst=/work/irr-runs" \
-  -e IRR_OFFLINE=1 -e IRR_HTTP_FIXTURES=/work/win-runs/.irr-cache -e run=$run \
+  -e IRR_OFFLINE=1 -e IRR_HTTP_FIXTURES=/work/win-runs/.irr-cache -e run=$run -e video=$video \
   irr-validate:m612 bash -c '
 cp -r win-runs/$run irr-runs/ && r=irr-runs/$run && P=skills/is-it-really-real/scripts
-uv run $P/board.py verdict --run $r --out report/verdict-linux.json && diff $r/report/verdict.json $r/report/verdict-linux.json
-m=$(ls -t $r/match/match-*.json | head -1)
+uv run $P/board.py verdict --run $r --out report/verdict-linux.json
 uv run $P/match.py --run $r --out match/match-linux.json
 uv run $P/firstseen.py --run $r --match match/match-linux.json --out timeline/firstseen-linux.json
 uv run $P/forensics.py --run $r --no-reuse --out forensics/forensics-linux.json
 uv run $P/aigen.py --run $r --out aigen/aigen-linux.json
-echo "windows match record: $m"'
+if [ -z "$video" ]; then
+  uv run $P/intake.py --run $r --out intake/intake-linux.json
+else
+  uv run $P/intake.py --run $r --no-keyframes --out intake/intake-linux.json
+  uv run $P/keyframes.py --run $r --file input/$video --out linux/keyframes/keyframes.json
+fi'
 ```
 
-For a photo, add `uv run $P/intake.py --run $r --out intake/intake-linux.json`. For R7, add
-`intake.py --no-keyframes` and `keyframes.py --file input/<video> --out linux/keyframes/keyframes.json`, as M6-05
-step 6.3 does. The match record to compare is the run's last one: the one its cited timeline names.
+**C.3 Compare** (Git Bash). The Windows match record to compare is the one the cited timeline read: its path is in
+that timeline's `inputs`. Take the Windows file names from `ls $L/match $L/timeline $L/forensics $L/aigen`:
 
-**C.3 Compare** the record pairs under `~/irr-m6-12/linux/<run ID>/`. Expected differences: as in
+```bash
+L=~/irr-m6-12/linux/$run
+diff $L/report/verdict.json $L/report/verdict-linux.json
+diff $L/match/match-<sha8>.json $L/match/match-linux.json
+diff $L/timeline/firstseen-<sha8>.json $L/timeline/firstseen-linux.json
+diff $L/forensics/forensics-<sha8>.json $L/forensics/forensics-linux.json
+diff $L/aigen/aigen-<sha8>.json $L/aigen/aigen-linux.json
+diff $L/intake/intake.json $L/intake/intake-linux.json
+```
+
+Expected differences: as in
 `docs/dev/validation/README.md` ("Comparing the platforms", "Replaying a run that used the network"). They now include
 the bytes of sampled frames (ffmpeg builds differ). A class or `near_threshold` change on a cited row, or a changed
 field that a gate reads, is a finding. Fill in the Linux table.
 
 ### D. Release checks (local Claude session, one after another, idle machine)
 
-The template's checks (`docs/dev/validation/README.md`), on the same commit, logs in `~/irr-m6-12/release/`. They
-also cover M6-13 and M6-19's open Windows criteria: the Python 3.11 settings depth, and the classes of the matching
+The template's checks (`docs/dev/validation/README.md`), on the same commit, from the repository root (Git Bash),
+logs in `~/irr-m6-12/release/`. Windows runs Python 3.11 and 3.14 (3.14 is the newest installed; the Linux container
+uses what `uv` resolves, recorded in its log). They also cover M6-13 and M6-19's open Windows criteria: the Python 3.11 settings depth, and the classes of the matching
 fixtures on Windows with the refinement.
 
 ```bash
@@ -355,13 +398,13 @@ Commit of `main`: ``. Windows: Python , exiftool , ffmpeg , Chrome . Report mode
 | R3 | no keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | | | | | | | |
 | R3 | keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | | | | | | | |
 | R4 | no keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
-| R4 | keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
+| R4 | keys | AI_GENERATED (search miss expected) | UNVERIFIED (none) | | | | | | | |
 | R5 | no keys | AI_GENERATED | AI_GENERATED (medium) | | | | | | | |
 | R5 | keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
 | R6 | no keys | MANIPULATED | UNVERIFIED (none) | | | | | | | |
 | R6 | keys | MANIPULATED | UNVERIFIED (none) | | | | | | | |
 | R7 | no keys | OUT_OF_CONTEXT | UNVERIFIED (none) | | | | | | | |
-| R7 | keys | OUT_OF_CONTEXT | UNVERIFIED (none) | | | | | | | |
+| R7 | keys | OUT_OF_CONTEXT (search miss expected) | UNVERIFIED (none) | | | | | | | |
 | R8 | no keys | AUTHENTIC | UNVERIFIED (none) | | | | | | | |
 | R8 | keys | AUTHENTIC | AUTHENTIC (medium) | | | | | | | |
 

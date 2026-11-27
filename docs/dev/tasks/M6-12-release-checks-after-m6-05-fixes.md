@@ -20,7 +20,7 @@ live sessions only for the items whose fix changes what the agent does.
     `keys`) re-measured with the new skill: `match.py` and `firstseen.py` into new paths, `board.py verdict` on the
     copy, and for each item the tags the fixed rules now give on the rows M6-05 found (R1 the deciding copy on
     Windows and in the Linux container; R2 the branded copy (overlay); R3 the review's body copy (FACTCHECK_MATCH);
-    R4 the earliest copy and the review (ORIGIN_AI, FACTCHECK_AI); R5 the pagespeed name (archive date) and the
+    R4 the review's copy at its own match row (FACTCHECK_AI; `/result/earliest` stays the flagged thumbnail, G13); R5 the pagespeed name (archive date) and the
     review (FACTCHECK_AI); R6 the review (FACTCHECK_EDIT); R7 the 2015 frame (sampled frame); R8 the signature time).
     A cited item that the new tags need is added in the copy by the session, citing the row the M6-05 agent found,
     and recorded as such.
@@ -46,14 +46,22 @@ New items; the benchmark (M7-01); fixing what the re-validation finds (follow-up
 ## Decisions
 
 - Runbook: `docs/dev/validation/M6-12-release-checks-after-m6-05-fixes.md`. Tier A replays each copy's own HTTP
-  cache (`firstseen.py --offline`); only a lookup the cache lacks (keyed R5's original-name lookup, M6-14) runs again
-  live, into its own path. It asks only the Wayback Machine about public image addresses and sends no picture.
+  cache (`firstseen.py --offline`); only a timeline whose lookups the cache lacks (keyed R5's original-name lookup, M6-14;
+  keyless R7's 2015 row, never dated in M6-05) runs again live, onto the same path. It asks only the Wayback Machine about public image addresses and sends no picture.
 - Tier A also runs R1's re-measurement in the Linux container (step A.4), the M6-19 check the spec names for R1.
   The release checks cover M6-13's and M6-19's Windows criteria (the Python 3.11 settings depth, and the classes
   of the matching fixtures with the refinement).
 - Tier A sees the board's tags only on cited rows, so it re-cites M6-05's items on the re-measured records (withdraw
   and add, with the same target, direction, kind and strength). It adds an item only where a fix needs one that no
   M6-05 item covers, and records it as added.
+- Re-cites keep the pointer kind (`/result/earliest` stays there, since `ORIGIN_AI` and `ORIGIN_TRACED` are given only
+  there); fact-check tags are read from match rows only. M6-05 items that `check` now flags (`STRENGTH_UNCLAMPED`, a
+  family no longer accepted) are withdrawn and re-added with the same requested strength, so the board clamps them.
+- R1 passes on two platforms only with the same class on both builds: a flagged `edited` row against an unflagged copy
+  class still splits the verdicts.
+- Tier A cannot show M6-16's page text (pages are written at fetch time), so R7's date quote moves to tier B. Keyed R4
+  and keyed R7 never fetched the deciding page, so their expected result there is a search miss.
+- "The newest Python" on Windows is 3.14, the newest installed on the machine (as in M6-05).
 
 ## Outcome
 
