@@ -75,11 +75,15 @@ with the reason), unless the cited record shows the claim's value in the item's 
 - a `match` or `firstseen` item on a time claim, unless it contradicts the claim and carries
   `EARLIER_COPY` or `FACTCHECK_MATCH` (a later copy shows nothing about the time, and an earlier
   copy or a review never supports it);
-- any item citing `intake/intake.json` on a time or place claim, whatever its kind or family
-  (`c2pa`, `metadata`, `jpeg`, a `read` quote), unless it supports the claim with `C2PA_CAPTURE`
-  (a signed matching value), or contradicts it while the record signs a value outside it (a
-  signed capture time on another day, signed GPS elsewhere). EXIF and XMP that the manifest does
-  not sign weigh 2 at most, in either direction.
+- any item citing `intake/intake.json` or a video's `keyframes.json` on a time or place claim,
+  whatever its kind or family (`c2pa`, `metadata`, `jpeg`, a `read` quote), unless it supports
+  the claim with `C2PA_CAPTURE` (a signed matching value), or contradicts it while the signed
+  record places the capture outside it: every signed capture time on another day (a signature
+  time only when it lies before the claim, as it is an upper bound), or signed GPS elsewhere.
+  That holds only for a one-file subject and a clean reading (exiftool without errors, no AI
+  declaration); such a contradiction counts as a signed capture in the conflict check, so an AI
+  signal anywhere in the run stops the verdict. EXIF, XMP and a video's container time weigh 2
+  at most, in either direction.
 
 Cite such a row at 2, or not at all.
 

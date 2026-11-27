@@ -397,3 +397,19 @@ def test_the_intake_group_is_the_registered_one() -> None:
 
     group = {s for s in all_registered_schemas() if origin_group(s) == "irr.intake/1"}
     assert group == INTAKE_GROUP_SCHEMAS
+
+
+def test_the_exiftool_error_note_is_the_metadata_modules() -> None:
+    """R-11c (C): the gate reads the note `irr_common.metadata` writes (the gate module may not
+    import that module, which needs Pillow)."""
+    from irr_common import intake_model, metadata
+
+    assert intake_model.NOTE_EXIFTOOL_ERROR == metadata.NOTE_EXIFTOOL_ERROR
+
+
+def test_a_two_file_board_spares_no_contradiction() -> None:
+    """R-11c (B)."""
+    fields = {"family": "c2pa", "cited_schema": "irr.intake/1", "direction": "contradicts",
+              "claim_kind": "time", "tags": [], "signs_value": True}  # fmt: skip
+    assert strength_clamp(**fields) is None
+    assert strength_clamp(**fields, one_subject_file=False) == "unsigned_value"

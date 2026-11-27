@@ -77,6 +77,9 @@ TagValue = (
     | MetaText
 )
 AiRule = Literal["xmp-digital-source-type", "png-parameters", "png-prompt-workflow"]
+# The note `irr_common.metadata` adds when exiftool reported an error: its tags may be incomplete
+# (a reading that signs no value for the clamps of EVIDENCE-RULES section 3, wording R-11c).
+NOTE_EXIFTOOL_ERROR = "exiftool reported an error reading the file; tags may be incomplete"
 # Fixed messages `irr_common.metadata` may add to a result; never text from the file.
 MetadataNote = Literal[
     "XMP packet larger than 1 MiB not parsed",

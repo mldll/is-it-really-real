@@ -60,6 +60,7 @@ from irr_common.board_model import (
     FAMILY_MAX,
     FAMILY_RE,
     HYPOTHESIS_IDS,
+    INTAKE_GROUP_SCHEMAS,
     KIND_CAPS,
     QUOTE_MAX,
     QUOTE_MIN_CHARS,
@@ -1294,6 +1295,22 @@ def clamp_reason(
         claim_kind=kind,
         tags=item.gate_tags,
         signs_value=signed,
+        one_subject_file=len(board.subject.files) == 1,
+    )
+
+
+def spared_contradiction(board: Board, run: RunDir, item: Evidence, data: bytes | None) -> bool:
+    """Whether `item` is a contradiction that clamp (2) of EVIDENCE-RULES section 3 spares: it
+    contradicts a time or place claim citing a record of the intake group that signs values of
+    the claim's kind outside it (`clamp_reason` gives none). Such an item rests on a signed
+    capture, so the conflict check reads it as showing `C2PA_CAPTURE` (8.1 step 1, ADR-0030
+    section 12, wording R-11c): an AI signal anywhere in the run then is a conflict."""
+    kind = next((c.kind for c in board.claims if c.id == item.target), None)
+    return (
+        item.direction == "contradicts"
+        and item.cited_schema in INTAKE_GROUP_SCHEMAS
+        and kind in ("time", "place")
+        and clamp_reason(board, run, item, data) is None
     )
 
 

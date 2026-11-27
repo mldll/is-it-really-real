@@ -72,6 +72,7 @@ from irr_common.board_gates import (
 )
 from irr_common.board_model import GateTag, PlaceValue, TimeValue
 from irr_common.intake_model import (
+    NOTE_EXIFTOOL_ERROR,
     C2paManifestSummary,
     C2paResult,
     IntakeFile,
@@ -368,7 +369,8 @@ def signs_value(ctx: GateContext) -> bool:
 
     The record must carry `C2PA_CAPTURE` for `H:authentic` (`_signed_capture`, read as
     `intake_tags` reads it), none of `C2PA_AI`, `C2PA_AI_EDIT` and `META_AI`, and be read with
-    exiftool. For a time claim with a value: every capture time the manifest signs is usable
+    exiftool without an error (R-11c). For a time claim with a value: every capture time the
+    manifest signs is usable
     (`all_capture_spans`) and lies outside `[start, end]`; or, for a capture alone that signs no
     time, its signature time (an upper bound of the capture, ADR-0030 section 6) lies before
     `start`. For a place claim with coordinates: the signed GPS position lies beyond `radius_m`.
@@ -390,8 +392,12 @@ def signs_value(ctx: GateContext) -> bool:
     active = record.c2pa.active
     if active is None or not _signed_capture(record, types):
         return False
-    if record.metadata.extractor != "exiftool" or _tags(record, ctx, types) & _AI_SIDE:
-        return False  # R-11b: a conflicting or partial reading signs nothing
+    if (
+        record.metadata.extractor != "exiftool"
+        or NOTE_EXIFTOOL_ERROR in record.metadata.notes
+        or _tags(record, ctx, types) & _AI_SIDE
+    ):
+        return False  # R-11b, R-11c: a conflicting or partial reading signs nothing
     if isinstance(value, TimeValue):
         if signs_capture_time(active):
             spans = all_capture_spans(active)

@@ -735,11 +735,6 @@ def test_holds_a_capture_of_one_file_conflicts_with_an_ai_file_for_h_authentic(
     assert run_verdict(run).integrity == "CONFLICT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: R-11b (3) reads the AI-side tags of the cited record only, while 8.1 "
-    "step 1 makes a capture of one subject file conflict with an AI declaration of another",
-)
 @pytest.mark.parametrize("ai", ["meta-ai", "c2pa-ai"])
 def test_a_signed_capture_of_one_file_beside_an_ai_file_cannot_decide_out_of_context(
     tmp_path: Path, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch, ai: str
@@ -757,10 +752,6 @@ def test_a_signed_capture_of_one_file_beside_an_ai_file_cannot_decide_out_of_con
     assert kept(against) is False or report.verdict != "OUT_OF_CONTEXT", report.notes
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: R-11b (2) 'every one outside the claim' is per record, not per subject",
-)
 def test_one_subject_file_signing_the_claimed_time_holds_back_a_contradiction_of_another(
     tmp_path: Path, media: MediaFixtures, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -807,11 +798,6 @@ def test_holds_an_uncited_second_reading_declaring_ai_conflicts_for_h_authentic(
     assert run_verdict(run).integrity == "CONFLICT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: R-11b (3) reads the cited record only, not every latest intake output "
-    "of the cited file, which the conflict check reads",
-)
 def test_a_clean_reading_beside_one_that_declares_ai_cannot_decide_out_of_context(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -829,11 +815,6 @@ def test_a_clean_reading_beside_one_that_declares_ai_cannot_decide_out_of_contex
 # --- A partial exiftool reading ---------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: R-11b (3) refuses a reading without exiftool, not an exiftool reading "
-    "that reported an error (tags may be incomplete), which can miss the same AI declaration",
-)
 def test_an_exiftool_reading_with_an_error_signs_no_value(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -859,7 +840,7 @@ def test_an_exiftool_reading_with_an_error_signs_no_value(
     strict=True,
     reason="rule gap (pre-existing, needs a hand-written intake envelope): EVIDENCE-RULES "
     "section 7 defines the record's file as 'a subject file of the envelope (among its inputs, "
-    "under input/)', not a subject file of the board",
+    "under input/)', not a subject file of the board (backlog B-247)",
 )
 def test_a_record_of_a_non_subject_input_in_a_traced_envelope_signs_no_value(
     tmp_path: Path, media: MediaFixtures
@@ -888,11 +869,12 @@ def test_a_record_of_a_non_subject_input_in_a_traced_envelope_signs_no_value(
 # --- Holds: kept contradictions of several files count once -----------------------------------
 
 
-def test_holds_kept_contradictions_of_two_subject_files_are_one_group(
+def test_holds_no_contradiction_is_kept_on_a_two_file_board(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
-    """EVIDENCE-RULES section 5: every intake record has origin `subject` in the intake group,
-    so two subject files each signing a time outside the claim count once (ln 20), not twice."""
+    """R-11c (B), ADR-0030 section 12.5: on a board with more than one subject file no
+    contradicting item is spared, even when every file signs a time outside the claim; the
+    clamped items of the intake group count once (ln 2)."""
     import math
 
     run = two_file_run(tmp_path, media, store("Trusted", captured(AFTER)),
@@ -900,9 +882,9 @@ def test_holds_kept_contradictions_of_two_subject_files_are_one_group(
     first = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
     second = add(run, target="C1", direction="contradicts",
                  **{**ADD_INTAKE, "pointer": "/result/files/1"})  # fmt: skip
-    assert (kept(first), kept(second)) == (True, True)
+    assert (kept(first), kept(second)) == (False, False)
     score = run_verdict(run).scores["C1"]
-    assert math.isclose(score, -math.log(20.0)), score
+    assert math.isclose(score, -math.log(2.0)), score
 
 
 def test_holds_a_read_item_cannot_quote_an_unrecorded_intake_summary(
@@ -948,11 +930,6 @@ def test_holds_a_watermarked_capture_conflicts_for_h_authentic(
     assert run_verdict(run).integrity == "CONFLICT"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: R-11b (3) lists C2PA_AI, C2PA_AI_EDIT and META_AI, not WATERMARK_AI, "
-    "which 'counts exactly like META_AI' and pairs with C2PA_CAPTURE (EVIDENCE-RULES section 7)",
-)
 def test_a_watermarked_signed_capture_cannot_decide_out_of_context(
     tmp_path: Path, media: MediaFixtures
 ) -> None:

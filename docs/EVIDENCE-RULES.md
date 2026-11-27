@@ -83,13 +83,14 @@ kind or family that cites a record of the intake group (`irr.intake/1`, `irr.key
 target is a time or place claim, unless it supports the claim and carries `C2PA_CAPTURE` for it (the
 record signs a value that matches the claim), or it contradicts the claim and the record signs a
 value of the claim's kind, every one outside the claim (a signature time standing in for a capture
-time counts only when it lies before the claim's start: it bounds the capture from above). A record
-signs a value of a claim's kind when the cited file would carry `C2PA_CAPTURE` for `H:authentic`,
-carries none of `C2PA_AI`, `C2PA_AI_EDIT` and `META_AI`, and was read with exiftool, and its active
-manifest signs, for a time claim, a capture time with a valid RFC 3339 zone or, under the
-claim-value match of section 7, a signature time that stands in for one, and, for a place claim with
-coordinates, a GPS position. A time or GPS position that the manifest does not sign (EXIF or XMP of
-the file) is never a signed value, whatever family cites it.
+time counts only when it lies before the claim's start: it bounds the capture from above); on a
+board with more than one subject file no contradicting item is spared. A record signs a value of a
+claim's kind when the cited file would carry `C2PA_CAPTURE` for `H:authentic`, carries none of
+`C2PA_AI`, `C2PA_AI_EDIT` and `META_AI`, and was read with exiftool without an error (no note that
+its tags may be incomplete), and its active manifest signs, for a time claim, a capture time with a
+valid RFC 3339 zone or, under the claim-value match of section 7, a signature time that stands in
+for one, and, for a place claim with coordinates, a GPS position. A time or GPS position that the
+manifest does not sign (EXIF or XMP of the file) is never a signed value, whatever family cites it.
 
 **Withdrawn items** (ADR-0030 section 8). `board.py evidence withdraw`
 marks an item withdrawn with a reason and a time; the item stays in `board.json` and the ledger, and the report lists
@@ -717,7 +718,8 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    | `ORIGIN_TRACED` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI` |
 
    `FACTCHECK_AI` forms the pairs `ORIGIN_AI` forms, and `FACTCHECK_EDIT` the pair `LOCAL_EDIT`
-   forms (ADR-0030 section 3).
+   forms (ADR-0030 section 3). A contradicting item that clamp (2) of section 3 spares counts as
+   showing `C2PA_CAPTURE` in the conflict check (ADR-0030 section 12).
 
    Unsigned AI metadata or an unsigned watermark does not override a signed capture, an attributed earliest copy does
    not override an AI tag, and an archived edited variant does not silently make a signed

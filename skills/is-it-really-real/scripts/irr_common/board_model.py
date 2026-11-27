@@ -567,12 +567,14 @@ def strength_clamp(
     claim_kind: str | None,
     tags: Iterable[GateTag],
     signs_value: bool,
+    one_subject_file: bool = True,
 ) -> ClampReason | None:
     """The clamp of EVIDENCE-RULES section 3 (ADR-0030 sections 7 and 12, wording R-11) for an
     item of `family` citing a record of `cited_schema` in `direction`, whose target is a claim of
     `claim_kind` (None for a hypothesis), that carries `tags`; `signs_value` says whether the
     cited record signs values of the claim's kind that all lie outside it
-    (`board_gates.signs_claim_value`). None when no clamp applies.
+    (`board_gates.signs_claim_value`); `one_subject_file` whether the board's subject is one file
+    (R-11c: on a board with several, no contradiction is spared). None when no clamp applies.
 
     A clamp spares an item only when its record shows the claim's value in the item's own
     direction. `no_earlier_copy`: family `match` or `firstseen` on a time claim, unless it
@@ -590,7 +592,8 @@ def strength_clamp(
         return "no_earlier_copy"
     if cited_schema in INTAKE_GROUP_SCHEMAS and claim_kind in ("time", "place"):
         matches = GateTag.C2PA_CAPTURE in shown
-        if not ((not against and matches) or (against and not matches and signs_value)):
+        spared_against = against and not matches and signs_value and one_subject_file
+        if not ((not against and matches) or spared_against):
             return "unsigned_value"
     return None
 
