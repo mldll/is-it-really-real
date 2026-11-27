@@ -962,8 +962,9 @@ method's, or that cites a result that is not `ok`, or a map of another method
 (`DETECTOR_MISMATCH`, section 4); the family `weather` on an item citing anything but a weather
 record (`FAMILY_UNDECLARED`); a `read` item quoting a fetch with a URL too long to record
 (`READ_URL_UNRECORDED`, section 4); an item above strength 2 that a clamp of section 3 lowers to 2
-by the tags its file shows now: a hand edit of `board.json`, or an item added before the clamp
-existed (`STRENGTH_UNCLAMPED`, ADR-0030 section 7); a weather or sun item whose record names another value of
+by the tags its file shows now: a hand edit of `board.json`, an item added before the clamp
+existed, or a contradiction kept before another latest intake reading of its file showed the AI
+side (`STRENGTH_UNCLAMPED`, ADR-0030 sections 7 and 14.2); a weather or sun item whose record names another value of
 its other claim (`CONTEXT_RULE`, "made for another value of C<n>").
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the

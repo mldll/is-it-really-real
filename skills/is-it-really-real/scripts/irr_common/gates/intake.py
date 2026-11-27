@@ -416,7 +416,7 @@ def signs_value(ctx: GateContext, readings: Sequence[Mapping[str, Any]] = ()) ->
         or _tags(record, ctx, types) & _AI_SIDE
     ):
         return False  # R-11b, R-11c: a conflicting or partial reading signs nothing
-    if not _other_readings_clean(ctx, record, readings, types):
+    if not _other_readings_clean(ctx, record, readings, types, types_sha256):
         return False  # ADR-0030 section 14.2 (B-248): another reading of the file shows the AI side
     if isinstance(value, TimeValue):
         if signs_capture_time(active):
@@ -449,12 +449,15 @@ def _other_readings_clean(
     record: IntakeFile,
     readings: Sequence[Mapping[str, Any]],
     types: Mapping[str, frozenset[str]],
+    types_sha256: str,
 ) -> bool:
-    """Whether no latest reading of `record`'s file (the same path and sha256) shows the AI side
-    (`C2PA_AI`, `C2PA_AI_EDIT`, `META_AI`, read as `intake_tags` reads it) or was read without
-    exiftool or with its error note. A reading the predicate does not read (other tables, or a
-    file it does not list among its inputs) gives no tags, so it withholds nothing here either.
-    Raises when a reading does not validate (the caller then clamps)."""
+    """Whether no latest reading of `record`'s file (the same path and sha256) was read without
+    exiftool or with its error note, whatever tables it was made with, or shows the AI side
+    (`C2PA_AI`, `C2PA_AI_EDIT`, `META_AI`, read as `intake_tags` reads it). A reading the
+    predicate does not read (other tables, or a file it does not list among its inputs) shows no
+    AI side, so only the first condition can withhold through it. `types` and `types_sha256`
+    come from one read of the source-type table (M4-08 audit). Raises when a reading does not
+    validate (the caller then clamps)."""
     for document in readings:
         tools = ToolVersions.model_validate(_thaw(document["result"]["tools"]))
         for raw in document["result"]["files"]:
@@ -466,7 +469,6 @@ def _other_readings_clean(
                 or NOTE_EXIFTOOL_ERROR in other.metadata.notes
             ):
                 return False
-            types_sha256 = c2pa_trust.source_types_sha256()
             if _reads(document["inputs"], other, tools, types_sha256) and (
                 _tags(other, ctx, types) & _AI_SIDE
             ):

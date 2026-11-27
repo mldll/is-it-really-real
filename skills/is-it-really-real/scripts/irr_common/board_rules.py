@@ -437,8 +437,8 @@ _CONFLICT_AI_TAGS = (
 # AI tag or a withheld edit, so "an AI tag says" would not be true of it.
 _HOLD_REASON = (
     "NEAR_LIMIT_HOLD marks an AI or edit tag withheld by a row near a limit, a copy of unknown "
-    "order or a failed archive lookup, so this run cannot rule out an AI-labelled copy or a "
-    "later edit"
+    "order or a failed archive lookup: this run cannot rule out an AI-labelled copy or a later "
+    "edit"
 )
 # 8.1 step 1: the conflict pairs (capture side, tags against it, why both cannot hold).
 _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
@@ -830,7 +830,10 @@ def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, st
     citing a record never hides a conflict either. The note names every pair that holds, and
     the file and pointer of each uncited tag. A contradiction that clamp (2) of section 3
     spares (`view.signed_contradictions`) counts as showing `C2PA_CAPTURE` (ADR-0030 section 12,
-    wording R-11c): it rests on a signed capture."""
+    wording R-11c): it rests on a signed capture, and the note ends with why it counts (ADR-0030
+    section 14.3, B-249). A pair of `ORIGIN_TRACED` or `TRACED_HOLD` against `NEAR_LIMIT_HOLD`
+    gives the hold's reason (`_HOLD_REASON`, ADR-0030 section 13, B-251), as the hold may stand
+    for a withheld edit."""
     parts: list[str] = []
     ordered = sorted(uncited, key=lambda u: (u.file, u.pointer, u.tag))
     named_spared: dict[str, Evidence] = {}

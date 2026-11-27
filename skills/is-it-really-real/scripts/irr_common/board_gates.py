@@ -606,7 +606,9 @@ def signs_claim_value(data: bytes, evidence: Evidence, board: Board, run: RunDir
     is not an `irr` envelope, a schema without such a function, a pointer
     that cannot be followed, or a function that raises or returns anything but a bool: then a
     clamp applies, which only lowers a strength. Like a tag it reads the file, the pointer, the
-    target and its value only (I9), never the agent's fields.
+    target and its value and the board's subject files (I9), and besides every latest output of
+    the schema in the run (ADR-0030 section 14.2; while one cannot be read as recorded, it is
+    False), never the agent's fields.
     """
     if data.startswith(_BOM):
         data = data[len(_BOM) :]
