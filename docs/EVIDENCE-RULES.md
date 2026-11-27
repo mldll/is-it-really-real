@@ -717,15 +717,15 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    |---|---|
    | `C2PA_CAPTURE` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI`, `LOCAL_EDIT`, `FACTCHECK_EDIT` |
    | `ORIGIN_TRACED` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI` |
-   | `TRACED_HOLD` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI`, `NEAR_LIMIT_HOLD` |
+   | `TRACED_HOLD` | `C2PA_AI`, `ORIGIN_AI`, `META_AI`, `WATERMARK_AI`, `FACTCHECK_AI` |
 
    `FACTCHECK_AI` forms the pairs `ORIGIN_AI` forms, and `FACTCHECK_EDIT` the pair `LOCAL_EDIT`
    forms (ADR-0030 section 3). A contradicting item that clamp (2) of section 3 spares counts as
    showing `C2PA_CAPTURE` in the conflict check (ADR-0030 section 12). `TRACED_HOLD` (an
    `ORIGIN_TRACED` that a failed archive lookup withholds) forms the pairs `ORIGIN_TRACED` forms,
-   and also pairs with `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`): an item may carry both, and
-   then the run cannot tell whether the credited or the AI-labelled copy came first (ADR-0030
-   section 13).
+   the one against `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`) included: an item may carry both,
+   and then the run cannot tell whether the credited or the AI-labelled copy came first
+   (ADR-0030 section 13).
 
    Unsigned AI metadata or an unsigned watermark does not override a signed capture, an attributed earliest copy does
    not override an AI tag, and an archived edited variant does not silently make a signed

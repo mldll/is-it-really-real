@@ -25,7 +25,6 @@ from irr_common.board_gates import GateTag, clear_gates_for_tests, register_gate
 from irr_common.board_rules import VerdictReport
 from irr_common.cli import BadInputError
 from irr_common.firstseen_model import TimelineCandidate, may_be_earliest
-from irr_common.gates import firstseen as gate
 from irr_common.rundir import RunDir
 
 from tests.conftest import record_fetched_text, write_test_output
@@ -189,6 +188,7 @@ def test_a_credited_earliest_copy_withheld_only_by_an_outage_holds(
 @pytest.mark.parametrize(
     "rows",
     [(M1_FOUND, cand("M3", "edited", T10)),
+     (M1_FOUND, cand("M3", "edited", T10), _failed("M4")),
      (cand("M1", "recompressed", T10, attributions=[CREDIT], mirrored=True), _failed("M3")),
      (cand("M1", "recompressed", T10, attributions=[CREDIT], page_url=None,
            page_origin_basis=None), _failed("M3")),
@@ -199,13 +199,14 @@ def test_a_credited_earliest_copy_withheld_only_by_an_outage_holds(
      (cand("M1", "recompressed", T10, attributions=[CREDIT], near_threshold=True),
       _failed("M3")),
      (cand("M1", "recompressed", T10), _failed("M3"))],
-    ids=["earlier-edited-no-outage", "mirrored", "page-less", "same-domain", "video", "flagged",
+    ids=["earlier-edited-no-outage", "earlier-edited-and-an-outage", "mirrored", "page-less", "same-domain", "video", "flagged",
          "uncredited"],
 )  # fmt: skip
 def test_no_hold_where_ordinary_conditions_withhold_origin_traced(
     gate_run: RunDir, rows: tuple[dict[str, Any], ...]
 ) -> None:
-    """AC3: a dated earlier `edited` row (B-138 b, a known order), a mirrored, page-less or
+    """AC3: a dated earlier `edited` row (B-138 b, a known order, also beside a failed whole
+    row: the known order withholds the tag whatever the outage), a mirrored, page-less or
     `same_domain` earliest copy, a video subject, a flagged earliest copy or one without a
     credit gives neither `ORIGIN_TRACED` nor `TRACED_HOLD` at `/result/earliest`."""
     found = earliest_tags(gate_run, rec(*rows))
@@ -328,19 +329,15 @@ def _rows(draw: st.DrawFn, failed: bool) -> list[dict[str, Any]]:
 def test_without_an_outage_no_tag_changes(
     gate_run: RunDir, rows: list[dict[str, Any]], data: st.DataObject
 ) -> None:
-    """AC6: without an `unavailable` candidate, every pointer's tags equal the predicate's with
-    the M6-23 placements switched off."""
+    """AC6: without an `unavailable` candidate no pointer shows `TRACED_HOLD` (the other tags
+    are pinned by the existing suites, which pass unchanged on such records)."""
     record = rec(*rows)
     pointer = data.draw(st.sampled_from(
         ["/result/earliest", *(f"/result/candidates/{i}" for i in range(len(rows)))]
     ))  # fmt: skip
     if pointer == "/result/earliest" and record["earliest"] is None:
         return
-    found = tags(gate_run, record, pointer, "H:authentic")
-    assert C.TRACED_HOLD not in found
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(gate, "_traced_held", lambda *_: False)
-        assert tags(gate_run, record, pointer, "H:authentic") == found
+    assert C.TRACED_HOLD not in tags(gate_run, record, pointer, "H:authentic")
 
 
 def _whole_dated(rows: list[dict[str, Any]]) -> list[int]:
@@ -369,15 +366,18 @@ def _ai_side(run: RunDir, kind: str) -> None:
 def _verdict(
     run: RunDir, record: dict[str, Any], cite: str | None, ai: str | None
 ) -> VerdictReport:
-    """A board over `record`: the credited copy cited (the earliest copy, or the first credited
-    row when there is no earliest copy) for `cite`, an AI declaration `ai` (or the earliest
-    copy's `ORIGIN_AI`), and an outside AI page."""
+    """A board over `record`: the credited copy cited for `cite` (the earliest copy; when there
+    is none, the credited copy whose lookup failed, as the same copy the agent cited before the
+    outage, else the first credited row), an AI declaration `ai` (or the earliest copy's
+    `ORIGIN_AI`), and an outside AI page."""
     write_timeline(run, record)
     if cite is not None:
-        pointers = ["/result/earliest"] + [
-            f"/result/candidates/{i}" for i, c in enumerate(record["candidates"])
-            if c["attributions"]
-        ]  # fmt: skip
+        rows = list(enumerate(record["candidates"]))
+        credited = [
+            i for i, c in rows if c["attributions"] and c["archive_status"] == "unavailable"
+        ]
+        credited += [i for i, c in rows if c["attributions"] and i not in credited]
+        pointers = ["/result/earliest", *(f"/result/candidates/{i}" for i in credited)]
         for pointer in pointers:
             try:
                 add(run, file=TIMELINE, pointer=pointer, target=cite)

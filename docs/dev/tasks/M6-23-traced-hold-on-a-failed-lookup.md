@@ -76,7 +76,7 @@ Reading capture-side tags of uncited timelines; retrying failed lookups in `firs
 
 - The maintainer confirmed on 2026-11-27 (after PR #162) that `TRACED_HOLD` pairs with `NEAR_LIMIT_HOLD` (ADR-0030
   section 13), and that M6-23 lands before M6-12.
-- `GateTag.TRACED_HOLD` sits after `NEAR_LIMIT_HOLD` in the enum and in the EVIDENCE-RULES section 7 table
+- `GateTag.TRACED_HOLD` is defined in `board_model.py` (re-exported by `board_gates`, which the spec names); it sits after `NEAR_LIMIT_HOLD` in the enum and in the EVIDENCE-RULES section 7 table
   (`test_gate_tags_are_exactly_the_rules_table`). `gates/firstseen.py` splits `_withholds_origin_traced` into
   `_order_withholds` (B-138 b, video) and `_outage_withholds` (B-138 a); `_traced_held` places the tag;
   `_could_trace` lists the conditions placement 2 needs. A failed `different` row flagged near a limit is
@@ -96,6 +96,14 @@ Reading capture-side tags of uncited timelines; retrying failed lookups in `firs
   xfail is now a plain test, and the 126-shape I14e property holds with no exemption, citing a credited row when
   there is no earliest copy). `tests/test_board_invariants.py`'s written-out 8.1 step 1 oracle gained the new
   pair.
+- The AC7 property cites the same credited copy before and after the outage (the earliest copy; without one, the
+  credited row whose lookup failed). A random run found that citing another credited row instead (a partial crop
+  that could never trace) leaves no hold, so `META_AI` and an outside page give `AI_GENERATED`: the stated cost
+  of section 13 (the capture side counts only where the agent cites it, as for an uncited `ORIGIN_TRACED`), not a
+  new path; `references/evidence-for-agents.md` tells the agent to cite the credited copy's own row.
+- Reviewer: the AC6 property no longer patches `_traced_held` (equal by construction); it asserts that no pointer
+  shows `TRACED_HOLD` without a failed lookup. The B-138 b guard of placement 1 has its own case
+  (`earlier-edited-and-an-outage`).
 
 ## Outcome
 

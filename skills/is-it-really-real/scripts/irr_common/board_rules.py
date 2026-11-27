@@ -811,8 +811,9 @@ def _below(status: str, view: _View, target: str) -> str:
 
 
 def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, str]:
-    """8.1 step 1: a conflict pair (`_CONFLICT_PAIRS`: C2PA_CAPTURE or ORIGIN_TRACED with
-    C2PA_AI, ORIGIN_AI, META_AI, WATERMARK_AI or FACTCHECK_AI; C2PA_CAPTURE with LOCAL_EDIT or
+    """8.1 step 1: a conflict pair (`_CONFLICT_PAIRS`: C2PA_CAPTURE, ORIGIN_TRACED or TRACED_HOLD
+    (an ORIGIN_TRACED withheld by a failed lookup, ADR-0030 section 13) with C2PA_AI, ORIGIN_AI,
+    META_AI, WATERMARK_AI, FACTCHECK_AI or NEAR_LIMIT_HOLD; C2PA_CAPTURE with LOCAL_EDIT or
     FACTCHECK_EDIT) on any items,
     whatever their
     kind, target, direction and strength (8.0, exception; ADR-0013 section 6, ADR-0016 section
