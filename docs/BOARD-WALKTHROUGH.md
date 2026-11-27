@@ -825,3 +825,9 @@ the strict xfail now passes. The same decision clamps to 2 a `match` or `firstse
 time claim whose row carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH`, and a `c2pa` item on
 a time or place claim without `C2PA_CAPTURE` (strengths of 10-20 on rows that showed nothing
 about the claim in R3, R6 and R8).
+
+**Decision (2026-11-27, ADR-0030 section 12, implemented by M6-22):** a clamp spares an item only
+when its record shows the claim's value in the item's own direction. An earlier copy or a review
+spares only a contradiction; every item citing an intake record is clamped (not only family
+`c2pa`), unless it supports with `C2PA_CAPTURE` or contradicts with a signed value outside the
+claim, which keeps its weight against the claim (B-244 to B-246).

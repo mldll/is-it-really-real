@@ -49,6 +49,7 @@ from irr_common.board_evidence import (
     check_merge_source,
     check_pointer,
     check_quote,
+    clamp_reason,
     envelope_schema,
     family_splits,
     needs_content,
@@ -69,7 +70,6 @@ from irr_common.board_model import (
     TimeValue,
     active_evidence,
     clamp_text,
-    strength_clamp,
 )
 from irr_common.board_rules import (
     GATE_KINDS,
@@ -442,16 +442,19 @@ def _check_evidence(
                 "start a new run",
             )
         )
+    if not any(i.level == "violation" for i in issues):
+        issues.extend(_unclamped(item, board, data))
     return issues, gate_tags, copies, notes
 
 
-def _unclamped(item: Evidence, board: Board, gate_tags: frozenset[GateTag]) -> list[CheckIssue]:
-    """`STRENGTH_UNCLAMPED`: an item above strength 2 that a clamp of ADR-0030 section 7 lowers
-    to 2 by the tags its file shows now (`strength_clamp`). `evidence add` stores the clamp,
-    so only a hand edit of `board.json`, or an item added by an older skill version, reaches
-    this (the model checks the kind caps itself, but not tags, which need the cited file)."""
+def _unclamped(item: Evidence, board: Board, data: bytes | None) -> list[CheckIssue]:
+    """`STRENGTH_UNCLAMPED`: an item above strength 2 that a clamp of ADR-0030 sections 7 and 12
+    lowers to 2 by what its file shows now (`board_evidence.clamp_reason`; the stored tags equal
+    the recomputed ones, or `GATES_CHANGED` was reported first). `evidence add` stores the
+    clamp, so only a hand edit of `board.json`, or an item added by an older skill version,
+    reaches this (the model checks the kind caps itself, but not tags, which need the file)."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
-    reason = strength_clamp(item.family, kind, gate_tags)
+    reason = clamp_reason(board, item, data)
     if reason is None or item.strength <= CLAMP_STRENGTH:
         return []
     return [
@@ -460,7 +463,8 @@ def _unclamped(item: Evidence, board: Board, gate_tags: frozenset[GateTag]) -> l
             item.id,
             f"{item.id} has strength {item.strength:g}, above {CLAMP_STRENGTH:g}, as "
             f"{clamp_text(reason, item, kind)}; strengths are clamped when an item is added "
-            "(EVIDENCE-RULES section 4, ADR-0030 section 7): a hand edit of board.json, or an "
+            "(EVIDENCE-RULES section 3, ADR-0030 sections 7 and 12): a hand edit of board.json, "
+            "or an "
             "item added before the clamp existed; withdraw it and add it again",
         )
     ]
@@ -637,7 +641,10 @@ def _board_warnings(
         why = (
             f"the cap of {item.kind} evidence"
             if item.clamp is None
-            else f"{clamp_text(item.clamp, item, kinds.get(item.target))} (ADR-0030 section 7)"
+            else (
+                f"{clamp_text(item.clamp, item, kinds.get(item.target))} (ADR-0030 sections 7 "
+                "and 12)"
+            )
         )
         issues.append(
             _warning(
@@ -678,8 +685,6 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                 )
             )
         item_issues, tags[item.id], item_copies, item_notes = _check_evidence(item, board, run)
-        if not any(i.level == "violation" for i in item_issues):
-            item_issues.extend(_unclamped(item, board, tags[item.id]))
         issues.extend(item_issues)
         copies.update(item_copies)
         notes.extend(item_notes)

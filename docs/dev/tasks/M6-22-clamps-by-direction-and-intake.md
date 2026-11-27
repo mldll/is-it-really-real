@@ -1,8 +1,6 @@
 # M6-22: Clamps by direction and for every intake citation (ADR-0030 section 12)
 
-- Status: blocked
-- Blocked by: the maintainer's approval of wording R-11 (ADR-0030, "Wording R-11"); the rule
-  itself was decided on 2026-11-27
+- Status: in-progress (wording R-11 approved by the maintainer on 2026-11-27)
 - Tags: none (a maintainer-role session may merge when every EVIDENCE-RULES edit maps to ADR-0030
   section 12 and wording R-11, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-20

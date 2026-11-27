@@ -106,17 +106,9 @@ def unsigned_day_run(tmp_path: Path, media: MediaFixtures) -> RunDir:
     return run
 
 
-# --- Rule gaps (strict xfail) ----------------------------------------------------------------
+# --- Former rule gaps, closed by ADR-0030 section 12 (B-244, B-245; M6-22) --------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] R-7 clamps only family c2pa on a time or place claim without C2PA_CAPTURE; "
-    "an item of family metadata or jpeg, or a read item, citing the same intake record is not "
-    "clamped and counts in the same schema:irr.intake/1 group (ADR-0011 decision 5), so the "
-    "group keeps strength 20 and the clamp of the c2pa item changes nothing",
-)
 @pytest.mark.parametrize(
     "how",
     [
@@ -150,13 +142,6 @@ def test_another_family_on_the_same_intake_record_escapes_the_unsigned_value_cla
     assert report.claims["C1"] != "SUPPORTED"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] R-7 spares a match or firstseen item that carries EARLIER_COPY or "
-    "FACTCHECK_MATCH whatever its direction: an item that supports a time claim with a row "
-    "showing an earlier copy keeps strength 20, though the row shows the opposite of the claim",
-)
 def test_a_supporting_item_on_an_earlier_copy_escapes_the_no_earlier_copy_clamp(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -243,24 +228,32 @@ def _cite(run: RunDir, tags: list[str], **fields: Any) -> Any:
 
 @pytest.mark.parametrize(
     ("family", "target", "requested", "clamp"),
-    [("firstseen", "C1", 3.0, "no_earlier_copy"), ("c2pa", "C3", 5.0, "unsigned_value")],
+    [("firstseen", "C1", 3.0, "no_earlier_copy"), ("c2pa", "C3", 5.0, None)],
 )
 def test_an_observed_item_is_clamped_below_its_kind_cap(
-    tmp_path: Path, media: MediaFixtures, family: str, target: str, requested: float, clamp: str
+    tmp_path: Path,
+    media: MediaFixtures,
+    family: str,
+    target: str,
+    requested: float,
+    clamp: str | None,
 ) -> None:
     """Holds. Section 4 (R-7, the clamp applies whatever the kind): an `observed` item (cap 3)
     citing the subject picture under family `firstseen` on the time claim, or `c2pa` on a place
     claim, is stored at 2 with the clamp's reason and the agent's request; above the cap the
-    request is kept as asked, not as capped."""
+    request is kept as asked, not as capped. Since ADR-0030 section 12 the `unsigned_value`
+    clamp reads the cited schema (an intake record), not the family: `c2pa` on the subject
+    picture is only capped at 3, and as an `observed` item it is never a gate."""
     run = _test_run(tmp_path, media)
     [subject] = load_board(run).subject.files
     item = add(run, target=target, kind="observed", strength=requested, family=family,
                file=subject.path, origin=None)  # fmt: skip
-    assert (item.strength, item.strength_requested, item.clamp) == (2.0, requested, clamp)
+    stored = 2.0 if clamp is not None else 3.0
+    assert (item.strength, item.strength_requested, item.clamp) == (stored, requested, clamp)
     result, _ = check_board(load_board(run), run)
     assert not result.violations, [i.message for i in result.violations]
     [warning] = [i for i in result.issues if i.code == "STRENGTH_CLAMPED"]
-    assert "ADR-0030 section 7" in warning.message
+    assert ("ADR-0030 sections 7 and 12" in warning.message) is (clamp is not None)
 
 
 def test_a_hand_edit_of_the_claim_kind_is_caught(

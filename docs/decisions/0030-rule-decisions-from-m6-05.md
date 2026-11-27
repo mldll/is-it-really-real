@@ -6,7 +6,8 @@
   `docs/dev/tasks/M6-11-decisions-from-m6-05.md`, "Rule texts for approval"
   (R-1 to R-7 as drafted, R-8 with the corrections after the review); section 11 and its wording R-10 approved by
   the maintainer on 2026-11-26 (PR #155); section 12 decided by the maintainer on 2026-11-27 (after
-  PR #158, the recommended option (a) of each question), its wording R-11 awaiting approval
+  PR #158, the recommended option (a) of each question), its wording R-11 approved
+  by the maintainer on 2026-11-27 (after PR #159)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
@@ -143,7 +144,7 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
 
     One principle covers the three: a clamp applies unless the cited record shows the claim's
     value (signed, or as an earlier copy or review) in the item's own direction. Implemented by
-    M6-22 once wording R-11 is approved.
+    M6-22 (wording R-11, approved by the maintainer on 2026-11-27).
 
 ## Consequences
 
@@ -364,7 +365,8 @@ The denial words themselves are data (`data/factcheck-ratings.json` version 3, `
 
 ### Wording R-11 (section 12, M6-22): the clamps by direction and for every intake citation
 
-**Proposed, awaiting the maintainer's approval** (the rule was decided on 2026-11-27). It
+**Approved word for word by the maintainer on 2026-11-27** (after PR #159; the rule was decided
+the same day). It
 replaces the clamp sentence of wording R-7 in EVIDENCE-RULES section 3 ("Two more clamps, to 2,
 ... (the claim's value is not signed)."); the rest of R-7 (the floor of 8.0) is unchanged.
 

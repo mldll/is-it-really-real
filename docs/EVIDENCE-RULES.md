@@ -74,11 +74,20 @@ a weather record (section 4), a `read` item quoting a fetch whose requested URL,
 or final URL was too long to record (section 4, `READ_URL_UNRECORDED`).
 
 Strength above the kind's cap is **clamped** and the clamp is reported; the requested value is
-kept as `strength_requested`. Two more clamps, to 2, reported as
-`STRENGTH_CLAMPED` with the reason (ADR-0030 section 7): an item of family `match` or `firstseen` whose target is
-a time claim and that carries neither `EARLIER_COPY` nor `FACTCHECK_MATCH` (its row shows no earlier existence
-and no review of the claim); an item of family `c2pa` whose target is a time or place claim and that
-carries no `C2PA_CAPTURE` for it (the claim's value is not signed).
+kept as `strength_requested`. Two more clamps, to 2, reported as `STRENGTH_CLAMPED` with the reason (ADR-0030 sections 7 and
+12). Each spares an item only when its cited record shows the claim's value in the item's own
+direction. (1) An item of family `match` or `firstseen` whose target is a time claim, unless it
+contradicts the claim and carries `EARLIER_COPY` or `FACTCHECK_MATCH` (its row shows an earlier
+existence or a review of the claim, which only contradict it). (2) An item of any kind or family
+that cites an `irr.intake/1` record and whose target is a time or place claim, unless it supports
+the claim and carries `C2PA_CAPTURE` for it (the record signs a value that matches the claim), or
+it contradicts the claim, carries no `C2PA_CAPTURE` for it, and the record signs a value of the
+claim's kind (a signed value outside the claim). A record signs a value of a claim's kind when
+the cited file would carry `C2PA_CAPTURE` for `H:authentic` and its active manifest signs, for a
+time claim, a capture time with a valid RFC 3339 zone or, under the claim-value match of section
+7, a signature time that stands in for one, and, for a place claim with coordinates, a GPS
+position. A time or GPS position that the manifest does not sign (EXIF or XMP of the file) is
+never a signed value, whatever family cites it.
 
 **Withdrawn items** (ADR-0030 section 8). `board.py evidence withdraw`
 marks an item withdrawn with a reason and a time; the item stays in `board.json` and the ledger, and the report lists
@@ -932,15 +941,15 @@ cited file (`GATES_CHANGED`, ADR-0009); an `observed` item citing anything but a
 method's, or that cites a result that is not `ok`, or a map of another method
 (`DETECTOR_MISMATCH`, section 4); the family `weather` on an item citing anything but a weather
 record (`FAMILY_UNDECLARED`); a `read` item quoting a fetch with a URL too long to record
-(`READ_URL_UNRECORDED`, section 4); an item above strength 2 that a clamp of section 4 lowers to 2
+(`READ_URL_UNRECORDED`, section 4); an item above strength 2 that a clamp of section 3 lowers to 2
 by the tags its file shows now: a hand edit of `board.json`, or an item added before the clamp
 existed (`STRENGTH_UNCLAMPED`, ADR-0030 section 7); a weather or sun item whose record names another value of
 its other claim (`CONTEXT_RULE`, "made for another value of C<n>").
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
 board; targets supported only by `observed`, `inferred` or `detector` items; integrity
-`CONFLICT`; strengths that were clamped (`STRENGTH_CLAMPED`, with the cap or the clamp of ADR-0030
-section 7 that lowered them); a predicate error on an item (`PREDICATE_ERROR`, section
+`CONFLICT`; strengths that were clamped (`STRENGTH_CLAMPED`, with the cap or a clamp of ADR-0030
+sections 7 and 12 that lowered them); a predicate error on an item (`PREDICATE_ERROR`, section
 7: the verdict is `UNVERIFIED`, 8.3 step 0); an envelope of a schema with predicates that is not
 a traced output of this run (`UNTRACED_ENVELOPE`: no tags, known to be none, so the verdict is
 not held); an item whose `ORIGIN_TRACED`, `ORIGIN_AI` or `LOCAL_EDIT` comes from a timeline that

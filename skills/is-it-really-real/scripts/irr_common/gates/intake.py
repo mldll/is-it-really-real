@@ -47,6 +47,10 @@ value could hide an AI source type or a failure. `META_AI` still comes from such
 cut can only hide a declaration, never add one. Imports the intake models and data tables
 only, never the C2PA SDK, Pillow or numpy, so `board.py` loads it without them.
 
+`signs_value` (registered with `register_signed_value`) says whether a record signs a value of a
+time or place claim's kind at all, inside or outside the claim: the clamps of EVIDENCE-RULES
+section 3 spare a contradicting item only then (ADR-0030 section 12).
+
 A tag says what the record shows, not that the picture is genuine or synthetic: a trusted
 signer can sign a false declaration, and metadata can be written by anyone.
 """
@@ -64,6 +68,7 @@ from irr_common.board_gates import (
     register_families,
     register_gate,
     register_origin,
+    register_signed_value,
 )
 from irr_common.board_model import GateTag, PlaceValue, TimeValue
 from irr_common.intake_model import (
@@ -87,6 +92,7 @@ __all__ = [
     "installed_trust_sha256",
     "intake_tags",
     "read_files",
+    "signs_value",
 ]
 
 SCHEMA = "irr.intake/1"
@@ -261,15 +267,33 @@ def _has_parent(c2pa: C2paResult, summary: C2paManifestSummary) -> bool:
     )
 
 
+def _signed_capture(record: IntakeFile, types: Mapping[str, frozenset[str]]) -> bool:
+    """Every condition of `C2PA_CAPTURE` but the claim-value match (ADR-0017 sections 1-2): a
+    `Trusted`, whole store with a walkable chain whose active manifest records a capture, every
+    source type capture-compatible, no `parentOf` ingredient of the active manifest and no
+    failure anywhere. What `H:authentic` gets the tag for."""
+    c2pa = record.c2pa
+    manifests = _manifests(c2pa)
+    all_types = set(c2pa.source_types) | {
+        a.digital_source_type for m in manifests for a in m.actions if a.digital_source_type
+    }
+    return (
+        c2pa.validation_state == "Trusted"
+        and not c2pa.truncated
+        and c2pa.dropped == 0
+        and _chain(c2pa)[0] != "broken"
+        and c2pa.active is not None
+        and _created_with(c2pa.active, types["capture"])
+        and all_types <= types["capture_compatible"]
+        and not _has_parent(c2pa, c2pa.active)
+        and all(_healthy(m) for m in manifests)
+    )
+
+
 def _tags(
     record: IntakeFile, ctx: GateContext, types: Mapping[str, frozenset[str]]
 ) -> frozenset[GateTag]:
-    ai_generated, ai_involved, capture, compatible = (
-        types["ai_generated"],
-        types["ai_involved"],
-        types["capture"],
-        types["capture_compatible"],
-    )
+    ai_generated, ai_involved = types["ai_generated"], types["ai_involved"]
     c2pa = record.c2pa
     manifests = _manifests(c2pa)
     trusted = c2pa.validation_state == "Trusted"
@@ -294,20 +318,7 @@ def _tags(
                 tags.add(GateTag.C2PA_AI_EDIT)
                 break
 
-    all_types = set(c2pa.source_types) | {
-        a.digital_source_type for m in manifests for a in m.actions if a.digital_source_type
-    }
-    if (
-        trusted
-        and whole
-        and state != "broken"
-        and c2pa.active is not None
-        and _created_with(c2pa.active, capture)
-        and all_types <= compatible
-        and not _has_parent(c2pa, c2pa.active)
-        and all(_healthy(m) for m in manifests)
-        and _capture_matches(record, ctx)
-    ):
+    if _signed_capture(record, types) and _capture_matches(record, ctx):
         tags.add(GateTag.C2PA_CAPTURE)
 
     declared_ai = (
@@ -344,6 +355,48 @@ def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
     if not _reads(ctx.document["inputs"], record, tools, types_sha256):
         return frozenset()
     return _tags(record, ctx, types)
+
+
+def signs_value(ctx: GateContext) -> bool:
+    """Whether the intake record at `/result/files/<i>` signs a value of the target claim's kind
+    (EVIDENCE-RULES section 3, ADR-0030 section 12, wording R-11): the record would carry
+    `C2PA_CAPTURE` for `H:authentic` (`_signed_capture`, read as `intake_tags` reads it) and its
+    active manifest signs, for a time claim with a value, a capture time with a valid RFC 3339
+    zone (`signed_capture_spans`) or, for a capture alone that signs no time, a signature time
+    that stands in for one (ADR-0030 section 6); for a place claim with coordinates, a GPS
+    position. False for any other target, pointer or record, and for a record the predicate does
+    not read; raises (as `intake_tags` does) when the record does not validate.
+
+    A signed value may lie inside or outside the claim; `C2PA_CAPTURE` says which. EXIF and XMP
+    values of the file that the manifest does not sign are never signed values. True says the
+    record states a signed value, not that the signer's clock or GPS was right.
+    """
+    if ctx.pointer is None or not _FILE_POINTER.fullmatch(ctx.pointer):
+        return False
+    value = ctx.claim_value
+    if not isinstance(value, TimeValue | PlaceValue):
+        return False
+    record = IntakeFile.model_validate(_thaw(ctx.target_object))
+    tools = ToolVersions.model_validate(_thaw(ctx.document["result"]["tools"]))
+    types_sha256, types = c2pa_trust.source_type_snapshot()
+    if not _reads(ctx.document["inputs"], record, tools, types_sha256):
+        return False
+    active = record.c2pa.active
+    if active is None or not _signed_capture(record, types):
+        return False
+    if isinstance(value, TimeValue):
+        if signs_capture_time(active):
+            return bool(signed_capture_spans(active))
+        return _bare_capture(record.c2pa, active) and signature_span(active) is not None
+    signed = active.signed_capture
+    return (
+        value.lat is not None
+        and value.lon is not None
+        and value.radius_m is not None
+        and signed is not None
+        and signed.gps_lat is not None
+        and signed.gps_lon is not None
+    )
 
 
 def read_files(
@@ -384,5 +437,6 @@ def _reads(
 
 
 register_gate(SCHEMA, intake_tags)
+register_signed_value(SCHEMA, signs_value)
 register_families(SCHEMA, FAMILIES)
 register_origin(SCHEMA, "subject")

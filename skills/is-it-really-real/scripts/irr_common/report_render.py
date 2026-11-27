@@ -335,10 +335,10 @@ def _copies_lines(r: ReportResult) -> list[str]:
     return lines
 
 
-# ADR-0030 section 7: why a strength was clamped to 2, in the evidence table.
+# ADR-0030 sections 7 and 12: why a strength was clamped to 2, in the evidence table.
 _CLAMP_WORDS = {
-    "no_earlier_copy": "clamped: no earlier copy or review of the claim",
-    "unsigned_value": "clamped: the claim's value is not signed",
+    "no_earlier_copy": "clamped: no earlier copy or review against the claim",
+    "unsigned_value": "clamped: no signed value of the claim in this direction",
 }
 
 

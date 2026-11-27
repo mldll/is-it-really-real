@@ -82,17 +82,16 @@ KIND_CAPS: dict[str, float] = {
 # ADR-0030 section 7 (B-019, B-228): a gate item, an independent origin and a corroboration
 # need at least this strength (EVIDENCE-RULES 8.0); a weaker item still adds its ln to a score.
 GATE_FLOOR = 1.5
-# ADR-0030 section 7: the strength the two clamps of EVIDENCE-RULES section 4 store.
+# ADR-0030 sections 7 and 12: the strength the two clamps of EVIDENCE-RULES section 3 store.
 CLAMP_STRENGTH = 2.0
-# Why a strength was clamped to `CLAMP_STRENGTH` (EVIDENCE-RULES section 4, `strength_clamp`):
-# `no_earlier_copy`, a `match` or `firstseen` item on a time claim that carries neither
-# `EARLIER_COPY` nor `FACTCHECK_MATCH`; `unsigned_value`, a `c2pa` item on a time or place
-# claim that carries no `C2PA_CAPTURE` for it.
+# Why a strength was clamped to `CLAMP_STRENGTH` (EVIDENCE-RULES section 3, ADR-0030 sections 7
+# and 12, `strength_clamp`): `no_earlier_copy`, a `match` or `firstseen` item on a time claim that
+# does not contradict it with `EARLIER_COPY` or `FACTCHECK_MATCH`; `unsigned_value`, an item citing
+# an intake record on a time or place claim whose record does not show the claim's value in the
+# item's direction.
 ClampReason = Literal["no_earlier_copy", "unsigned_value"]
-CLAMP_FAMILIES: dict[str, frozenset[str]] = {
-    "no_earlier_copy": frozenset({"match", "firstseen"}),
-    "unsigned_value": frozenset({"c2pa"}),
-}
+MATCH_FAMILIES = frozenset({"match", "firstseen"})
+INTAKE_SCHEMA = "irr.intake/1"
 
 
 class GateTag(StrEnum):
@@ -426,7 +425,12 @@ class Evidence(BaseModel):
                 raise ValueError(
                     f"a clamp keeps strength {CLAMP_STRENGTH:g} and the higher strength_requested"
                 )
-            if self.family not in CLAMP_FAMILIES[self.clamp] or not self.target.startswith("C"):
+            applies = (
+                self.family in MATCH_FAMILIES
+                if self.clamp == "no_earlier_copy"
+                else self.cited_schema == INTAKE_SCHEMA
+            )
+            if not applies or not self.target.startswith("C"):
                 raise ValueError(f"clamp {self.clamp} does not apply to this item")
         elif self.strength_requested is not None and not (
             self.strength == cap and self.strength_requested > cap
@@ -553,48 +557,69 @@ class Board(BaseModel):
 
 
 def strength_clamp(
-    family: str | None, claim_kind: str | None, tags: Iterable[GateTag]
+    *,
+    family: str | None,
+    cited_schema: str | None,
+    direction: str,
+    claim_kind: str | None,
+    tags: Iterable[GateTag],
+    signs_value: bool,
 ) -> ClampReason | None:
-    """The clamp of ADR-0030 section 7 (EVIDENCE-RULES section 4) for an item of `family` whose
-    target is a claim of `claim_kind` (None for a hypothesis) and that carries `tags`, or None.
+    """The clamp of EVIDENCE-RULES section 3 (ADR-0030 sections 7 and 12, wording R-11) for an
+    item of `family` citing a record of `cited_schema` in `direction`, whose target is a claim of
+    `claim_kind` (None for a hypothesis), that carries `tags`; `signs_value` says whether the
+    cited record signs a value of the claim's kind (`board_gates.signs_claim_value`). None when no
+    clamp applies.
 
-    `no_earlier_copy`: family `match` or `firstseen`, a time claim, neither `EARLIER_COPY` nor
-    `FACTCHECK_MATCH` (the cited row shows no earlier existence and no review of the claim).
-    `unsigned_value`: family `c2pa`, a time or place claim, no `C2PA_CAPTURE` (the claim's
-    value is not signed). The clamp applies whatever the item's kind and direction; it says the
-    file shows no more than strength 2 for the claim, not that the item is wrong.
+    A clamp spares an item only when its record shows the claim's value in the item's own
+    direction. `no_earlier_copy`: family `match` or `firstseen` on a time claim, unless it
+    contradicts and carries `EARLIER_COPY` or `FACTCHECK_MATCH`. `unsigned_value`: an item of any
+    kind or family citing an `irr.intake/1` record on a time or place claim, unless it supports
+    and carries `C2PA_CAPTURE`, or it contradicts without `C2PA_CAPTURE` and the record signs a
+    value of the claim's kind (a signed value outside the claim). A clamp says the file shows
+    no more than strength 2 for the claim in that direction, not that the item is wrong.
     """
     shown = frozenset(tags)
-    if (
-        family in CLAMP_FAMILIES["no_earlier_copy"]
-        and claim_kind == "time"
-        and not shown & {GateTag.EARLIER_COPY, GateTag.FACTCHECK_MATCH}
-    ):
+    against = direction == "contradicts"
+    spared = against and bool(shown & {GateTag.EARLIER_COPY, GateTag.FACTCHECK_MATCH})
+    if family in MATCH_FAMILIES and claim_kind == "time" and not spared:
         return "no_earlier_copy"
-    if (
-        family in CLAMP_FAMILIES["unsigned_value"]
-        and claim_kind in ("time", "place")
-        and GateTag.C2PA_CAPTURE not in shown
-    ):
-        return "unsigned_value"
+    if cited_schema == INTAKE_SCHEMA and claim_kind in ("time", "place"):
+        matches = GateTag.C2PA_CAPTURE in shown
+        if not ((not against and matches) or (against and not matches and signs_value)):
+            return "unsigned_value"
     return None
 
 
-CLAMP_TEXT: dict[str, str] = {
-    "no_earlier_copy": (
-        "a {family} item on time claim {target} that carries neither EARLIER_COPY nor "
-        "FACTCHECK_MATCH (its row shows no earlier existence and no review of the claim)"
-    ),
-    "unsigned_value": (
-        "a c2pa item on {kind} claim {target} that carries no C2PA_CAPTURE for it (the claim's "
-        "value is not signed)"
-    ),
-}
-
-
 def clamp_text(reason: ClampReason, item: "Evidence", claim_kind: str | None) -> str:
-    """Why `item` was clamped, for notes and `STRENGTH_CLAMPED` (ADR-0030 section 7)."""
-    return CLAMP_TEXT[reason].format(family=item.family, target=item.target, kind=claim_kind or "a")
+    """Why `item` was clamped, for notes and `STRENGTH_CLAMPED` (ADR-0030 sections 7 and 12),
+    in the item's direction."""
+    kind = claim_kind or "a"
+    if reason == "no_earlier_copy":
+        if item.direction == "supports":
+            return (
+                f"a {item.family} item for time claim {item.target} (an earlier copy or a review "
+                "of the claim only contradicts it)"
+            )
+        return (
+            f"a {item.family} item against time claim {item.target} that carries neither "
+            "EARLIER_COPY nor FACTCHECK_MATCH (its row shows no earlier existence and no review "
+            "of the claim)"
+        )
+    if item.direction == "supports":
+        return (
+            f"an item citing an intake record for {kind} claim {item.target} that carries no "
+            "C2PA_CAPTURE for it (the record signs no value that matches the claim)"
+        )
+    if GateTag.C2PA_CAPTURE in item.gate_tags:
+        return (
+            f"an item citing an intake record against {kind} claim {item.target} whose signed "
+            "value matches the claim (C2PA_CAPTURE)"
+        )
+    return (
+        f"an item citing an intake record against {kind} claim {item.target} whose record signs "
+        f"no {kind} value (a value the manifest does not sign, as EXIF or XMP, is not signed)"
+    )
 
 
 def active_evidence(board: Board) -> list[Evidence]:

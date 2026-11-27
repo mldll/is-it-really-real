@@ -49,6 +49,7 @@ from irr_common.board_gates import (
     origin_group,
     read_citable,
     resolve_origin,
+    signs_claim_value,
     subject_side_group,
     untraced_reason,
 )
@@ -64,6 +65,7 @@ from irr_common.board_model import (
     QUOTE_MIN_CHARS,
     WHY_MAX,
     Board,
+    ClampReason,
     Direction,
     Evidence,
     EvidenceKind,
@@ -1158,7 +1160,8 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     added to the result's notes, and a predicate error is recorded on the item
     (`predicate_error_at_add`, ADR-0015 section 7). Last, the item rule of the cited record's
     schema may refuse the item (`check_item_rule`, `CONTEXT_RULE`), and the clamps of ADR-0030
-    section 7 lower its strength to 2 from the tags just computed (`_apply_clamp`).
+    sections 7 and 12 lower its strength to 2 from the tags just computed and the cited record
+    (`_apply_clamp`).
     The input board is not changed and its revision is not touched (`save_board` does that).
     """
     _check_target(board, spec.target)
@@ -1263,7 +1266,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         )
         notes = [*notes, *gates.notes, *gates.warnings]
         check_item_rule(data, evidence, board, gates.tags)
-    evidence, clamp_note = _apply_clamp(board, evidence, spec.strength)
+    evidence, clamp_note = _apply_clamp(board, evidence, spec.strength, data)
     if clamp_note is not None:
         notes = [n for n in notes if not n.startswith(f"strength {spec.strength:g} clamped to")]
         notes.append(clamp_note)
@@ -1272,13 +1275,33 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     return updated, AddResult(evidence=evidence, clamped=clamped, notes=notes)
 
 
-def _apply_clamp(board: Board, item: Evidence, requested: float) -> tuple[Evidence, str | None]:
-    """The two clamps of ADR-0030 section 7 (EVIDENCE-RULES section 4) on an item whose gate
-    tags were just computed (`gate_tags`; none when the file was not read): above
-    `CLAMP_STRENGTH`, a clamped item stores that strength, the requested one and the reason
-    (`strength_clamp`). Returns the item and a note, or the item unchanged and None."""
+def clamp_reason(board: Board, item: Evidence, data: bytes | None) -> ClampReason | None:
+    """The clamp of EVIDENCE-RULES section 3 (ADR-0030 sections 7 and 12) for `item`, whose
+    `gate_tags` hold the tags computed from `data`, the bytes of its cited file (None when they
+    were not read: no tags, no signed value): `strength_clamp` with the item's fields, its
+    claim's kind and whether the cited record signs a value of that kind
+    (`board_gates.signs_claim_value`). Shared by `evidence add` and `check`."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
-    reason = strength_clamp(item.family, kind, item.gate_tags)
+    signed = data is not None and kind in ("time", "place") and signs_claim_value(data, item, board)
+    return strength_clamp(
+        family=item.family,
+        cited_schema=item.cited_schema,
+        direction=item.direction,
+        claim_kind=kind,
+        tags=item.gate_tags,
+        signs_value=signed,
+    )
+
+
+def _apply_clamp(
+    board: Board, item: Evidence, requested: float, data: bytes | None
+) -> tuple[Evidence, str | None]:
+    """The two clamps of ADR-0030 sections 7 and 12 (EVIDENCE-RULES section 3) on an item whose
+    gate tags were just computed from `data` (`clamp_reason`): above `CLAMP_STRENGTH`, a
+    clamped item stores that strength, the requested one and the reason. Returns the item and a
+    note, or the item unchanged and None."""
+    kind = next((c.kind for c in board.claims if c.id == item.target), None)
+    reason = clamp_reason(board, item, data)
     if reason is None or item.strength <= CLAMP_STRENGTH:
         return item, None
     clamped = item.model_copy(
@@ -1290,7 +1313,8 @@ def _apply_clamp(board: Board, item: Evidence, requested: float) -> tuple[Eviden
         raise BadInputError(f"invalid evidence: {format_validation_error(err)}") from err
     return clamped, (
         f"strength {requested:g} clamped to {CLAMP_STRENGTH:g}: "
-        f"{clamp_text(reason, item, kind)} (EVIDENCE-RULES section 4, ADR-0030 section 7)"
+        f"{clamp_text(reason, item, kind)} (EVIDENCE-RULES section 3, ADR-0030 sections 7 "
+        "and 12)"
     )
 
 
