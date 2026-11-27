@@ -74,6 +74,9 @@ Reading capture-side tags of uncited timelines; retrying failed lookups in `firs
 
 ## Decisions
 
+- The maintainer confirmed on 2026-11-27 (after PR #162) that `TRACED_HOLD` pairs with `NEAR_LIMIT_HOLD` (ADR-0030
+  section 13), and that M6-23 lands before M6-12.
+
 ## Outcome
 
 ## Follow-ups
