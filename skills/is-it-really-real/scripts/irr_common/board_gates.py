@@ -194,6 +194,11 @@ class GateContext:
     target claim's value only): `why`, `family`, `origin`, `strength`, `direction` and `kind`,
     which the agent chooses freely; the target claim's text and kind, which the agent writes
     (the value's type gives the kind where a value exists); and the board's other claims.
+
+    `subject_files` holds the `(path, sha256)` of the board's subject files, fixed at `init`
+    (not the agent's choice after it), so a predicate can refuse a record of another file
+    (ADR-0030 section 14.1, B-247); None where no board is read (`evaluate_uncited`, whose tags
+    only lower a verdict).
     """
 
     schema: str
@@ -202,6 +207,7 @@ class GateContext:
     pointer: str | None
     target: str
     claim_value: ClaimValue | None
+    subject_files: frozenset[tuple[str, str]] | None = None
 
 
 GatePredicate = Callable[[GateContext], frozenset[GateTag]]
@@ -227,7 +233,9 @@ ItemRule = Callable[[ItemView, GateContext, frozenset[GateTag]], str | None]
 # (context) -> one line saying what a tag of the item rests on (`register_gate_note`).
 GateNote = Callable[[GateContext], str]
 # Whether the cited record signs a value of the target claim's kind (ADR-0030 section 12).
-SignedValue = Callable[[GateContext], bool]
+# The cited record's context and every latest output of its schema in the run (parsed, read-only),
+# so a reading of the same file elsewhere can withhold the signed value (ADR-0030 section 14.2).
+SignedValue = Callable[[GateContext, Sequence[Mapping[str, Any]]], bool]
 # (document, target_object, pointer) -> origin key or None; both read-only views (`_freeze`).
 OriginResolver = Callable[[Mapping[str, Any], Any, str | None], str | None]
 # (document, target_object, pointer) -> the origin pairs the object links.
@@ -609,14 +617,43 @@ def signs_claim_value(data: bytes, evidence: Evidence, board: Board, run: RunDir
     digest = hashlib.sha256(data).hexdigest()
     if untraced_reason(run, board, evidence.file, digest, schema) is not None:
         return False
+    readings = _latest_documents(run, schema)
+    if readings is None:
+        return False  # a latest reading cannot be read: what it shows is unknown
     try:
         context = _gate_context(document, schema, evidence, board)
-        answer = signed(context)
+        answer = signed(context, readings)
     except KeyboardInterrupt:
         raise
     except BaseException:
         return False
     return answer is True
+
+
+def _latest_documents(run: RunDir, schema: str) -> list[Mapping[str, Any]] | None:
+    """Every latest output of `schema` in `run` (the last ledger line of each path), parsed and
+    read-only, in path order; None when the ledger, or one of them, cannot be read as recorded
+    (ADR-0030 section 14.2: a reading whose content is unknown may show the AI side)."""
+    try:
+        latest = outputs.latest_records(run)
+    except (BadInputError, RefusedError):
+        return None
+    found: list[Mapping[str, Any]] = []
+    for path in sorted(latest):
+        record = latest[path]
+        if record.schema_ != schema:
+            continue
+        data = outputs.recorded_bytes(run, record)
+        if data is None:
+            return None
+        try:
+            document = parse_any_envelope(data, path)
+        except BadInputError:
+            return None
+        if document.get("schema") != schema:
+            return None
+        found.append(_freeze(document))
+    return found
 
 
 def item_rule_refusal(
@@ -679,7 +716,8 @@ def _gate_context(
     # Only the target claim's value: neither its wording nor another claim may change this
     # item's tags (I9).
     value = next((c.value for c in board.claims if c.id == evidence.target), None)
-    return _context_at(document, schema, evidence.pointer, evidence.target, value)
+    files = frozenset((f.path, f.sha256) for f in board.subject.files)
+    return _context_at(document, schema, evidence.pointer, evidence.target, value, files)
 
 
 def _context_at(
@@ -688,6 +726,7 @@ def _context_at(
     pointer: str | None,
     target: str,
     claim_value: ClaimValue | None,
+    subject_files: frozenset[tuple[str, str]] | None = None,
 ) -> GateContext:
     target_object = document["result"] if pointer is None else resolve_pointer(document, pointer)
     return GateContext(
@@ -697,6 +736,7 @@ def _context_at(
         pointer=pointer,
         target=target,
         claim_value=claim_value,
+        subject_files=subject_files,
     )
 
 

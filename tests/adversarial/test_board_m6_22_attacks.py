@@ -836,12 +836,7 @@ def test_an_exiftool_reading_with_an_error_signs_no_value(
 # --- A record of a file that is not a subject file, in a traced envelope ------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap (pre-existing, needs a hand-written intake envelope): EVIDENCE-RULES "
-    "section 7 defines the record's file as 'a subject file of the envelope (among its inputs, "
-    "under input/)', not a subject file of the board (backlog B-247)",
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 14.1, B-247; was a strict xfail).
 def test_a_record_of_a_non_subject_input_in_a_traced_envelope_signs_no_value(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
@@ -1112,8 +1107,12 @@ def test_holds_r11c_a_spared_contradiction_conflicts_only_where_h_authentic_does
     }
     build = builds[scene]
     spared_run = build(tmp_path / "a")
-    add(spared_run, target="C1", direction="contradicts", **ADD_INTAKE)
+    item = add(spared_run, target="C1", direction="contradicts", **ADD_INTAKE)
     report = run_verdict(spared_run)
+    if scene == "second-reading":  # ADR-0030 section 14.2 (B-248): no longer spared at all
+        assert kept(item) is False
+        assert report.integrity == "UNKNOWN"
+        return
     expected = h_authentic_probe(build(tmp_path / "b")) == "CONFLICT"
     assert (report.integrity == "CONFLICT") == expected
     assert report.integrity in ("CONFLICT", "UNKNOWN"), report.integrity
@@ -1217,13 +1216,7 @@ def test_holds_r11c_an_uncited_ai_edit_withholds_authentic_for_the_clean_reading
     assert (report.integrity, report.verdict) == ("AUTHENTIC_CAPTURE", "UNVERIFIED")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap: R-11b (a) lets a record carrying C2PA_AI_EDIT sign no value, but only the "
-    "cited record; R-11c (A) reads a spared contradiction in the conflict check, where "
-    "C2PA_AI_EDIT forms no pair, so a generative edit shown by another latest reading of the "
-    "same file neither clamps the contradiction nor stops OUT_OF_CONTEXT",
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 14.2, B-248; was a strict xfail).
 def test_r11c_an_uncited_ai_edit_of_the_cited_file_stops_out_of_context(
     tmp_path: Path, media: MediaFixtures
 ) -> None:

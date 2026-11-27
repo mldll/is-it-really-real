@@ -771,10 +771,14 @@ def test_only_a_whole_file_record_is_tagged(table_run: RunDir, pointer: str | No
 
 
 def test_second_file_record_is_tagged_at_its_own_index(table_run: RunDir) -> None:
+    """The record at `/result/files/<i>` is the one read. A record of an envelope input that is
+    not a subject file of the board gives no tags (ADR-0030 section 14.1, B-247)."""
     other = InputRef(path="input/other.png", sha256="b" * 64)
-    doc = result(record(), record(ai_store(), path=other.path, sha256=other.sha256))
-    found = evaluate(table_run, doc, pointer="/result/files/1", inputs=[SUBJECT, other])
+    doc = result(record(ai_store(), path=other.path, sha256=other.sha256), record(ai_store()))
+    found = evaluate(table_run, doc, pointer="/result/files/1", inputs=[other, SUBJECT])
     assert found.tags == {C.C2PA_AI}
+    found = evaluate(table_run, doc, pointer="/result/files/0", inputs=[other, SUBJECT])
+    assert found.tags == NONE
 
 
 def test_malformed_record_is_a_predicate_error(table_run: RunDir) -> None:
