@@ -5,11 +5,13 @@
   recommendation and the result before and after); the exact EVIDENCE-RULES wording is approved in
   `docs/dev/tasks/M6-11-decisions-from-m6-05.md`, "Rule texts for approval"
   (R-1 to R-7 as drafted, R-8 with the corrections after the review); section 11 and its wording R-10 approved by
-  the maintainer on 2026-11-26 (PR #155)
+  the maintainer on 2026-11-26 (PR #155); section 12 decided by the maintainer on 2026-11-27 (after
+  PR #158, the recommended option (a) of each question), its wording R-11 awaiting approval
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
-  M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154)
+  M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154), M6-22
+  (section 12; decided by the maintainer on 2026-11-27 after PR #158)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
   ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
   sections 3, 4, 7, 8.0, 8.1, 9 (I14b, I14e, I25)
@@ -109,6 +111,40 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
        pages match exactly). The host and the query stay exact. A picture R names and the page's lead pictures
        are unchanged. Rejected: the exact comparison after `tie_url` (fails Snopes); a stated gap.
 
+12. **The clamps by direction and for every intake citation** (decided by the maintainer on
+    2026-11-27 after PR #158, from the M6-20 evidence-auditor and a re-check of section 7; the
+    recommended option (a) of each question). Section 7's clamps, implemented word for word,
+    left three cases:
+    1. *A signed time that contradicts the claim* (B-246, introduced by section 7). Use case: a
+       genuine signed capture whose camera signed 21 November, shared as "20 November", with two
+       pages that repeat the wrong day. The agent cites the signed time against the time claim at
+       20; section 7 clamps it to 2, because `C2PA_CAPTURE` (a *matching* signed value) is
+       missing, which the wording read as "the claim's value is not signed". Before section 7:
+       5 x 4 / 20 = 1, `UNVERIFIED`; after it: 5 x 4 / 2 = 10, `AUTHENTIC` (medium). Decision
+       (a): an intake record that signs a value of the claim's kind outside the claim keeps its
+       strength against the claim. Rejected: (b) clamp `c2pa` items only when they support (an
+       inflated contradiction from a record that signs nothing would keep 20 and, with a weak
+       tagged contradiction, reach `OUT_OF_CONTEXT`); (c) a contradiction tag for a signed time
+       outside the claim (parked: a new rule, not needed to stop the wrong verdict).
+    2. *Another family on the same intake record* (B-244, open before section 7). Use case: the
+       same board signed a day late, plus a page at 1.5; an item of family `metadata` at 20 on the
+       time claim, citing the record that signs nothing in that day, lifts the subject group to
+       20 (20 x 1.5 = 30, `AUTHENTIC`); M6-05 saw agents rate unsigned EXIF at 10-20 (R3, R6,
+       R8). Decision (a): the clamp covers any item citing an `irr.intake/1` record, of any kind
+       or family. Rejected: (b) a cap on the whole intake group at verdict time (the same effect,
+       more machinery); (c) a stated cost.
+    3. *A tag spares an item in either direction* (B-245, open before section 7). Use case: rows
+       showing copies archived years before the claimed day carry `EARLIER_COPY`; one cited by
+       mistake as *supporting* the time claim keeps 20 and cancels the contradiction (1/20 x 20
+       = 1: `OUT_OF_CONTEXT` becomes `UNVERIFIED`; two such rows from two sites make the claim
+       `SUPPORTED`). Decision (a): a tag spares an item only in the direction it decides:
+       `EARLIER_COPY` and `FACTCHECK_MATCH` when contradicting, `C2PA_CAPTURE` when supporting.
+       Rejected: (b) leave it (it only lowers or withholds a verdict).
+
+    One principle covers the three: a clamp applies unless the cited record shows the claim's
+    value (signed, or as an earlier copy or review) in the item's own direction. Implemented by
+    M6-22 once wording R-11 is approved.
+
 ## Consequences
 
 - On the M6-05 data the projected verdicts reach the expected ones for all 8 items (with the procedure changes of
@@ -134,6 +170,15 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
   `ORIGIN_TRACED` but never gives `LOCAL_EDIT`.
 - Stated gap: the sweep of every latest timeline (8.1 step 1) reads `irr.firstseen/1` only, so an uncited
   `FACTCHECK_AI` or `FACTCHECK_EDIT` row does not join the conflict check (as an uncited `FACTCHECK_MATCH` row does not).
+
+- Section 12, stated costs: an honest unsigned EXIF date or GPS position supports a time or
+  place claim at strength 2 at most, so such a claim needs a second source (a page at 5 with it
+  reaches ratio 10); a `match` or `firstseen` item never supports a time claim above 2; an item
+  that contradicts a claim with a signed value outside it keeps its strength and, beside any
+  contradicting gate item carrying `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH`, can
+  help reach `OUT_OF_CONTEXT` (the signed value is strong evidence against the claim); a board
+  started before M6-22 with an item the new clamp lowers fails `check` with `STRENGTH_UNCLAMPED`
+  (withdraw the item and add it again).
 
 ## Approved wording
 
@@ -316,3 +361,31 @@ becomes "only when the page carries one review or all its reviews fall in one ra
 denial word gives neither `FACTCHECK_AI` nor `FACTCHECK_EDIT`;".
 
 The denial words themselves are data (`data/factcheck-ratings.json` version 3, `denials`).
+
+### Wording R-11 (section 12, M6-22): the clamps by direction and for every intake citation
+
+**Proposed, awaiting the maintainer's approval** (the rule was decided on 2026-11-27). It
+replaces the clamp sentence of wording R-7 in EVIDENCE-RULES section 3 ("Two more clamps, to 2,
+... (the claim's value is not signed)."); the rest of R-7 (the floor of 8.0) is unchanged.
+
+EVIDENCE-RULES section 3, after "Strength above the kind's cap is **clamped** and the clamp is
+reported; the requested value is kept as `strength_requested`.":
+
+"Two more clamps, to 2, reported as `STRENGTH_CLAMPED` with the reason (ADR-0030 sections 7 and
+12). Each spares an item only when its cited record shows the claim's value in the item's own
+direction. (1) An item of family `match` or `firstseen` whose target is a time claim, unless it
+contradicts the claim and carries `EARLIER_COPY` or `FACTCHECK_MATCH` (its row shows an earlier
+existence or a review of the claim, which only contradict it). (2) An item of any kind or family
+that cites an `irr.intake/1` record and whose target is a time or place claim, unless it supports
+the claim and carries `C2PA_CAPTURE` for it (the record signs a value that matches the claim), or
+it contradicts the claim, carries no `C2PA_CAPTURE` for it, and the record signs a value of the
+claim's kind (a signed value outside the claim). A record signs a value of a claim's kind when
+the cited file would carry `C2PA_CAPTURE` for `H:authentic` and its active manifest signs, for a
+time claim, a capture time with a valid RFC 3339 zone or, under the claim-value match of section
+7, a signature time that stands in for one, and, for a place claim with coordinates, a GPS
+position. A time or GPS position that the manifest does not sign (EXIF or XMP of the file) is
+never a signed value, whatever family cites it."
+
+EVIDENCE-RULES section 9, the `STRENGTH_UNCLAMPED` violation: "a clamp of section 4" becomes "a
+clamp of section 3"; the warnings' "the clamp of ADR-0030 section 7" becomes "a clamp of ADR-0030
+sections 7 and 12".
