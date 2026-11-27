@@ -483,8 +483,9 @@ def test_arch_an_outage_that_leaves_no_earliest_copy_drops_the_cited_capture_sid
 
 # --- 4. Properties ----------------------------------------------------------------------------
 
-_CLASSES = ["identical", "recompressed", "resized", "crop", "near_duplicate", "edited",
-            "different"]  # fmt: skip
+# Weighted towards credited whole copies and edited rows: the shapes section 13 is about.
+_CLASSES = ["identical", "recompressed", "recompressed", "recompressed", "resized", "crop",
+            "near_duplicate", "edited", "edited", "different"]  # fmt: skip
 _AI_SIDES = ["META_AI", "WATERMARK_AI", "C2PA_AI", "FACTCHECK_AI", "ORIGIN_AI-cited", None]
 
 
@@ -497,14 +498,16 @@ def _rows(draw: st.DrawFn, statuses: tuple[str, ...]) -> list[dict[str, Any]]:
         cls = draw(st.sampled_from(_CLASSES))
         fields: dict[str, Any] = {
             "covers_subject": cls != "crop" or draw(st.booleans()),
-            "near_threshold": draw(st.sampled_from([None, False, True])),
+            "near_threshold": draw(st.sampled_from([None, None, False, True])),
             "attributions": draw(st.sampled_from([[], [CREDIT], [CREDIT]])),
             "ai_statements": draw(st.sampled_from([[], [], [AI]])),
             "overlay": cls == "near_duplicate" and draw(st.booleans()),
-            "mirrored": draw(st.sampled_from([False, False, True, None])),
-            "page_origin_basis": draw(st.sampled_from(["engine", "listed", "same_domain", None])),
+            "mirrored": draw(st.sampled_from([False, False, False, True, None])),
+            "page_origin_basis": draw(
+                st.sampled_from(["engine", "engine", "listed", "same_domain", None])
+            ),
         }
-        if draw(st.integers(0, 9)) == 0:
+        if draw(st.integers(0, 19)) == 0:
             fields["keyframe"] = n
         status = draw(st.sampled_from(["found", "found", *statuses]))
         at = draw(st.sampled_from([T10, T11, T12])) if status == "found" else None
@@ -557,7 +560,7 @@ _CITES = st.tuples(
 
 
 @pytest.mark.slow
-@settings(max_examples=120, deadline=None,
+@settings(max_examples=200, deadline=None,
           suppress_health_check=[HealthCheck.function_scoped_fixture])  # fmt: skip
 @given(rows=_rows(("none", "digest_mismatch")), data=st.data(), cite=_CITES,
        ai=st.sampled_from(_AI_SIDES))  # fmt: skip

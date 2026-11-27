@@ -1,6 +1,6 @@
 # M6-23: A failed lookup never removes the capture side of a conflict (ADR-0030 section 13)
 
-- Status: in-progress
+- Status: done
 - Tags: none (rule decided by the maintainer on 2026-11-27, option (a), after PR #161; a maintainer-role session
   may merge when every EVIDENCE-RULES edit maps to ADR-0030 section 13, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-21
@@ -107,4 +107,28 @@ Reading capture-side tags of uncited timelines; retrying failed lookups in `firs
 
 ## Outcome
 
+`GateTag.TRACED_HOLD` (never a gate) shows where a failed archive lookup withholds or may withhold `ORIGIN_TRACED`:
+placement 1 at `/result/earliest` (only B-138 a's failed-lookup clause withholds the credited earliest copy's tag)
+and placement 2 at `/result/earliest` and the candidate's own row (a credited whole-subject candidate that could
+trace has a failed lookup) (`gates/firstseen._traced_held`). 8.1 step 1 reads it on cited items with the pairs of
+`ORIGIN_TRACED`, `NEAR_LIMIT_HOLD` included (`board_rules._CONFLICT_PAIRS`). EVIDENCE-RULES (section 7 row, 8.1
+step 1, I14e), the report's tag reason, `references/reading-results.md`, `references/evidence-for-agents.md` and
+`ARCHITECTURE.md` follow. The M6-21 strict xfail is a plain test, and the I14e shape property holds with no
+exemption. Tests: `tests/test_board_traced_hold.py`, `tests/adversarial/test_board_m6_23_attacks.py` (74 hold, 3
+strict xfails for two questions, see Follow-ups). No deviation from the spec.
+
 ## Follow-ups
+
+- B-251 (evidence-auditor, rule gap) `TRACED_HOLD` pairs with every `NEAR_LIMIT_HOLD`, also an edit-side one (an
+  `edited` row of unknown order, ADR-0028 Q6), while section 13 reasons that the hold there stands for a withheld
+  `ORIGIN_AI` and `ORIGIN_TRACED` does not pair with `LOCAL_EDIT`. A credited earliest copy beside a failed `edited`
+  row, cited, with an independent `LOCAL_EDIT`, gives `CONFLICT` (note: "an AI tag says...") where it gave
+  `MANIPULATED`; it only lowers. Strict xfail
+  `test_rule_gap_an_edited_rows_outage_turns_manipulated_into_an_ai_conflict`.
+- B-252 (evidence-auditor, [ARCH]) When the outage leaves no earliest copy (a lone credited copy, or remaining copies
+  that tie), a citation of `/result/earliest` is refused without naming the failed credited row, and the uncited
+  row's `TRACED_HOLD` is not read: `META_AI` and an outside page give `AI_GENERATED` unless the agent cites the row.
+  Options: a refusal hint naming the row, or reading an uncited `TRACED_HOLD` at such a row when the record has no
+  earliest copy. Strict xfail `test_arch_an_outage_that_leaves_no_earliest_copy_drops_the_cited_capture_side`.
+- Not attacked (auditor): a `TRACED_HOLD` from a partial timeline (B-099; by reading, the partial filter removes only
+  `ORIGIN_TRACED`, `ORIGIN_AI`, `LOCAL_EDIT`), and boards saved before M6-23 (`GATES_CHANGED` expected).
