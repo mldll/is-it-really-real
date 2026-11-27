@@ -44,6 +44,7 @@ __all__ = [
     "MISSING_HINTS",
     "MODES",
     "NEAR_LIMIT",
+    "NEAR_LIMIT_HOLD_LOOKUP",
     "NOTE_HEADING",
     "NOTE_LABEL",
     "NOT_MEANING",
@@ -524,8 +525,18 @@ WITHDRAWN_TAG = (
 # Tags that never satisfy a gate wherever they are (EVIDENCE-RULES sections 7-8).
 TAG_NEVER_A_GATE: dict[str, str] = {
     "NEAR_DUP": "feeds the predicates of other tags; it decides no status by itself",
-    "NEAR_LIMIT_HOLD": "a row decided near a limit; it counts for the conflict check only",
+    "NEAR_LIMIT_HOLD": (
+        "a row decided near a limit, a copy of unknown order or a failed archive lookup; it "
+        "counts for the conflict check only"
+    ),
 }
+# The `NEAR_LIMIT_HOLD` reason of an item whose cited timeline has a failed archive lookup
+# (`archive_status: unavailable`; ADR-0030 section 10, ADR-0025 amendment A5, ADR-0028 Q6).
+NEAR_LIMIT_HOLD_LOOKUP = (
+    "an archive lookup of this timeline failed, so a copy's order is unknown; it counts for the "
+    "conflict check only. Run firstseen.py again once the archive answers, and cite the new "
+    "record"
+)
 
 # --- 7. Searches ---------------------------------------------------------------------------
 

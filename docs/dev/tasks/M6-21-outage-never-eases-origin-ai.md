@@ -1,6 +1,6 @@
 # M6-21: An archive outage never eases an AI verdict (ADR-0030 section 10)
 
-- Status: ready
+- Status: in-progress
 - Tags: none (rule decided by the maintainer on 2026-11-25, option (a); wording R-9 approved word for word on
   2026-11-25: a maintainer-role session may merge when every EVIDENCE-RULES edit maps to ADR-0030 section 10,
   `docs/dev/WORKFLOW.md`, "Merge policy")
@@ -48,6 +48,26 @@ later copy with an AI statement become the earliest copy and give `ORIGIN_AI`, s
 `firstseen.py`.
 
 ## Decisions
+
+- Two existing tests encoded the A5 reading that R-9 replaces ("a failed AI copy beside a dated AI earliest
+  copy keeps `ORIGIN_AI`"): `test_a5_a_dated_ai_earliest_copy_keeps_origin_ai_and_its_gate_role`
+  (`tests/adversarial/test_board_m5_05_attacks.py`) and
+  `test_a_dated_ai_earliest_copy_keeps_origin_ai_beside_an_unavailable_one`
+  (`tests/test_board_uncited_timelines.py`). Both now assert `NEAR_LIMIT_HOLD` alone, as R-9 says ("never while a
+  whole-subject candidate of the record ... is `unavailable`"); renamed accordingly.
+- The withholding test reuses `firstseen_model.may_be_earliest` (`_whole`), the set R-9 lists. Only
+  `archive_status: unavailable` counts as an outage; `none` and `digest_mismatch` are answers (as for A5).
+- `_unavailable_holds_ai` covers both A5 and section 10 (one predicate for "a failed lookup where an AI
+  statement may name the earliest copy"); the hold is added only where `ORIGIN_AI` is absent, as before. A flagged
+  earliest copy with an AI statement also holds under section 10 (it held already through B-106 when flagged).
+- Report: `TAG_NEVER_A_GATE["NEAR_LIMIT_HOLD"]` now reads "a row decided near a limit, a copy of unknown order or a
+  failed archive lookup; ...". No existing note said "run `firstseen.py` again" for a hold (the one existing hint
+  is for the `AUTHENTIC` time-claim note), so a new reason `NEAR_LIMIT_HOLD_LOOKUP` replaces it on an evidence row
+  whose cited timeline has an `unavailable` candidate. An uncited holding timeline shows only in the conflict note,
+  which has no per-timeline hint (unchanged).
+- New tests: `tests/test_board_outage_origin_ai.py` (AC1-AC5; the verdict-level I14e property is marked `slow`, the
+  gate-level one is not) and `test_m6_21_a_hold_from_a_failed_lookup_says_to_run_firstseen_again` in
+  `tests/test_report.py`.
 
 ## Outcome
 

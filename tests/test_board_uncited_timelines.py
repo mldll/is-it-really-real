@@ -844,14 +844,16 @@ def test_an_ai_copy_whose_lookup_failed_shows_a_hold(
     assert found.tags == (frozenset({C.NEAR_LIMIT_HOLD}) if held else frozenset())
 
 
-def test_a_dated_ai_earliest_copy_keeps_origin_ai_beside_an_unavailable_one(run: RunDir) -> None:
-    """A5 adds the hold only where `ORIGIN_AI` is absent."""
+def test_a_dated_ai_earliest_copy_holds_beside_an_unavailable_one(run: RunDir) -> None:
+    """ADR-0030 section 10 (M6-21) replaces the A5 reading "a dated AI earliest copy keeps
+    `ORIGIN_AI` beside a failed copy": the failed copy may be the earlier one, so the earliest
+    copy gives no `ORIGIN_AI` and shows the hold."""
     from tests.gate_records import evaluate
 
     failed = cand("M2", "resized", None, archive_status="unavailable", ai_statements=[AI])
     record = rec(cand("M1", "recompressed", T11, ai_statements=[AI]), failed)
     found = evaluate(run, FIRSTSEEN, record, pointer="/result/earliest", family="firstseen")
-    assert found.tags == {C.ORIGIN_AI}
+    assert found.tags == {C.NEAR_LIMIT_HOLD}
 
 
 # --- M6-09: every board's subject files are measured by intake (ADR-0028 Q3 (b) 1) ------------

@@ -74,6 +74,7 @@ from irr_common.report_text import (
     LIMITS,
     MISSING_FALLBACK,
     NEAR_LIMIT,
+    NEAR_LIMIT_HOLD_LOOKUP,
     NOT_MEANING,
     OPEN_METEO_CREDIT,
     OPEN_METEO_URL,
@@ -440,6 +441,15 @@ def _cited_row(
     return _match_row(rows[int(match.group(1))])
 
 
+def _lookup_failed(timeline: Envelope[FirstseenResult] | None) -> bool:
+    """Whether a cited timeline has a candidate whose archive lookup failed (`unavailable`):
+    a `NEAR_LIMIT_HOLD` it shows may then clear once `firstseen.py` runs again (it may also
+    stay, or come from a flagged row as well; the reason says only what to try)."""
+    return timeline is not None and any(
+        c.archive_status == "unavailable" for c in timeline.result.candidates
+    )
+
+
 def _evidence(
     current: CurrentVerdict,
     matches: dict[str, Envelope[MatchResult]],
@@ -451,6 +461,8 @@ def _evidence(
         tags = []
         for tag in sorted(current.tags.get(item.id, frozenset())):
             reason = TAG_NEVER_A_GATE.get(tag) or reasons.get((item.id, str(tag)))
+            if tag == "NEAR_LIMIT_HOLD" and _lookup_failed(timelines.get(item.file)):
+                reason = NEAR_LIMIT_HOLD_LOOKUP
             if item.withdrawn is not None:
                 reason = WITHDRAWN_TAG
             tags.append(TagRow(tag=tag, counted=reason is None, reason=reason))

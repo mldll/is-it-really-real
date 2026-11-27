@@ -1059,17 +1059,17 @@ def test_a5_is_as_wide_as_the_earliest_copy_it_stands_for(
     assert report(run).verdict == "AUTHENTIC"
 
 
-def test_a5_a_dated_ai_earliest_copy_keeps_origin_ai_and_its_gate_role(
+def test_a5_a_dated_ai_earliest_copy_beside_a_failed_copy_holds(
     run: RunDir, tmp_path: Path
 ) -> None:
-    """A5 "only where ORIGIN_AI is absent" (Holds): a failed AI copy beside a dated AI earliest
-    copy changes nothing at `/result/earliest` (`ORIGIN_AI` alone, no hold added), so the
-    record keeps exactly the gate role it had (an AI declaration needing corroboration)."""
+    """A5 as amended by ADR-0030 section 10 (M6-21; before it: "only where ORIGIN_AI is
+    absent", `ORIGIN_AI` kept): a failed copy, with or without an AI statement, beside a dated
+    AI earliest copy may be the earlier one, so `/result/earliest` gives no `ORIGIN_AI` and
+    shows `NEAR_LIMIT_HOLD` alone (no gate, no corroboration)."""
     ai_first = cand("M1", "recompressed", T11, ai_statements=[AI])
     assert _earliest_gate_tags(tmp_path, rec(ai_first)) == frozenset({C.ORIGIN_AI})
-    assert _earliest_gate_tags(tmp_path, rec(ai_first, _failed("M2", ai_statements=[AI]))) == {
-        C.ORIGIN_AI
-    }
+    for failed in (_failed("M2", ai_statements=[AI]), _failed("M2")):
+        assert _earliest_gate_tags(tmp_path, rec(ai_first, failed)) == {C.NEAR_LIMIT_HOLD}
 
 
 _FAILED_AI = (cand("M1", "recompressed", T11, attributions=[CREDIT]),

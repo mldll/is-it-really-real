@@ -234,6 +234,11 @@ already withholds `ORIGIN_TRACED` for that reason, but its statement gave nothin
 capture stayed `AUTHENTIC`. Decision: the record shows `NEAR_LIMIT_HOLD` at
 `/result/earliest`, as for a tie (A3): conflict pairs only, cited or not, no gate, no
 corroboration. `none` (no capture) is an answer and holds nothing.
+*Amended by ADR-0030 section 10 (M6-21):* a failed lookup of a whole-subject candidate holds
+whatever that candidate's statements: while one is `unavailable`, `/result/earliest` gives no
+`ORIGIN_AI`, and shows `NEAR_LIMIT_HOLD` when the earliest copy carries an AI statement (a
+credited first publication whose lookup failed no longer lets a later repost calling the picture
+AI become the earliest copy; EVIDENCE-RULES invariant I14e).
 
 ### Amendment (2026-11-19, M5-08)
 

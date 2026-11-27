@@ -113,8 +113,10 @@ and in a timeline a flagged `edited` row (or a flagged earliest copy with an AI 
 shows **`NEAR_LIMIT_HOLD`**, which counts on the side of the AI and edit tags in the conflict
 check, and no item of its origin counts as an origin for an AI declaration (ADR-0029). `NEAR_LIMIT_HOLD` also marks an `edited`
 row whose order is unknown (its own archive lookup failed, or a copy was archived in the same
-second), an earliest copy left undecided by a tie with an AI statement, and a copy with an AI
-statement whose lookup failed. It is never a gate; read it as "this run cannot rule the
+second), an earliest copy left undecided by a tie with an AI statement, a copy with an AI
+statement whose lookup failed, and an earliest copy with an AI statement while a whole copy's
+lookup failed (that copy may be older, so no `ORIGIN_AI`: an outage never eases an AI verdict;
+run `firstseen.py` again once the archive answers). It is never a gate; read it as "this run cannot rule the
 conflict out".
 
 ## Timelines and the earliest copy
