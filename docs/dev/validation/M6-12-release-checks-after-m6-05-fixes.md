@@ -1,0 +1,407 @@
+# M6-12: Release checks and a reduced re-validation after the M6-05 fixes
+
+- Status: ready
+- Prepared by: Claude, 2026-11-27
+- Run by: Maintainer, <date> (tier A, the replays and the release checks by a local Claude session)
+
+## Purpose
+
+Show, on one commit of `main` with every M6-05 fix merged (M6-13 to M6-24), that the M6-05 gaps are closed:
+
+- each M6-05 item reaches its expected verdict;
+- Windows and Linux agree;
+- the release checks pass.
+
+Two tiers, decided by the maintainer in M6-11:
+
+- **Tier A** (a local Claude session, no maintainer time): the 16 M6-05 runs, copied and re-measured with the new skill
+  from their own recorded inputs, offline.
+- **Tier B** (the maintainer, one live session each): R2, R5, R7 and R8, the items whose fix changes what the agent
+  does.
+
+Out of scope: new items; the benchmark (M7-01); fixing what the re-validation finds (follow-up tasks, as M6-11 did
+for M6-05). Changing a rule, cap, gate or table entry is out of scope too (`docs/dev/WORKFLOW.md`, "Real-data
+validation").
+
+## Prerequisites
+
+- **Repository.** `main` with M6-13 to M6-24 merged (`git switch main && git pull`), on the Windows machine, `uv sync`
+  run once. `uv run skills/is-it-really-real/scripts/doctor.py` exits 0. Every step below runs on this one commit.
+- **M6-05's local data**, kept until M6 closes (`docs/dev/validation/README.md`, "Local test media"):
+  - the work folders `$HOME\irr-m6-05\nokeys` and `$HOME\irr-m6-05\keys`, each with its `irr-runs\` and HTTP cache
+    (`irr-runs\.irr-cache\`), and the neutral item copies in `keys\items\`;
+  - `validation-media/M6-05/`: `<ID>/case.md` (the prompt under "Prompt", the fact-check's conclusion) and
+    `results-draft.md` (each run's ID; keyed R5 and R8 were restarted, and the last run of each is the one
+    measured).
+- **Claude Code** (`claude` CLI) and **Chrome** with Claude in Chrome, as in M6-05. The tier-B agent can then search in
+  the person's own browser (answer (3)).
+- **Fact Check key** (`IRR_FACTCHECK_API_KEY`), set in the terminal only (step B.2), never in a file or a message.
+  No reverse-search key (M6-05: Cloud Vision needs a billing account, TinEye a paid key).
+- **Docker Desktop**, started, for the Linux container (steps A.4, C and D).
+- **Idle machine** for step D.
+
+## The items: fix and observation
+
+Expected verdicts are M6-05's. "Row" is the copy M6-05's agent found, named in `results-draft.md`, Items and
+"Step 3". Tier A reads it in the re-measured record. Tier B shows whether a live agent reaches it on its own.
+
+| ID | Expected | Fix (task; ADR-0030 section) | Observation that shows it (tier A) | Tier B (live) |
+|---|---|---|---|---|
+| R1 | OUT_OF_CONTEXT | M6-19, refined alignment and the small-residual flag (5); M6-13, the Git Bash pointer | The deciding copy (keyless: the 2018 blog copy; keyed: the same blog's 2024 copy) has one class on Windows and in the container (A.4). Where it is `edited`, the row carries `near_threshold: true`. On Windows: `EARLIER_COPY`, OUT_OF_CONTEXT. | - |
+| R2 | OUT_OF_CONTEXT | M6-18, an overlay at the border is no edit, and overlay rows (1, 11); M6-17, the stop test | Keyless: the broadcaster's logo card is `near_duplicate` with `overlay: true` and gives `EARLIER_COPY` on the time claim: OUT_OF_CONTEXT. Keyed: the two January 2026 copies are unchanged: OUT_OF_CONTEXT (high). | The one question says "no reverse-search API key is set" and names the fact-check database. Bing, then `firstseen.py --stop-test`; Lens in the person's browser only if no copy can decide; OUT_OF_CONTEXT. |
+| R3 | OUT_OF_CONTEXT or MANIPULATED | M6-18, a review's own picture (2, 11) | The review page's body copy (keyless identical; keyed recompressed) gives `FACTCHECK_MATCH` ("Old Photo", class `false_context`) on the time claim: OUT_OF_CONTEXT. | - |
+| R4 | AI_GENERATED | M6-18, `FACTCHECK_AI` (3); M6-14, citing the copy's own row | Keyless: the review's recompressed copy (archived 2026-09-04), cited by its own row, gives `FACTCHECK_AI` ("Made With AI") and `ORIGIN_AI`: AI_GENERATED. Keyed: only if a rated review page was fetched (the API did not list this review), otherwise UNVERIFIED as a search miss. | - |
+| R5 | AI_GENERATED | M6-14, the mod_pagespeed name; M6-18, `FACTCHECK_AI` (3); M6-21, an outage never eases an AI verdict (10) | Keyless: `ORIGIN_AI` on the identical review copy as before, now with `FACTCHECK_AI`: AI_GENERATED. Keyed: the PageSpeed-named copy is dated through its original name (`archive_url_used`) and gives `ORIGIN_AI`; with `FACTCHECK_AI`: AI_GENERATED. | Step 4 runs with the API and a text web search; the review is fetched and matched; AI_GENERATED. |
+| R6 | MANIPULATED | M6-18, `FACTCHECK_EDIT` and a review's own picture (2, 3) | The review page's copy (keyless identical; keyed `resized`) gives `FACTCHECK_EDIT` ("Altered Image") on `H:manipulated`: MANIPULATED. G15 is unchanged: the agency original stays `different`/`near_duplicate`. | - |
+| R7 | OUT_OF_CONTEXT | M6-19, sampled video frames (4); M6-16, page text | The 2015 news page's lead image (M6-05: `no_keyframe_near`) matches a sampled frame (`sampled_from`, `frame_time_s`). Its timeline row gives `EARLIER_COPY`: OUT_OF_CONTEXT. A `read` quote of the page's date alone is accepted. | Searches go on past the undated short-video copy (the stop test), and the frames are sampled; OUT_OF_CONTEXT. |
+| R8 | AUTHENTIC | M6-20, the signature time, the strength floor and clamps (6, 7); M6-22, the clamps by direction (12); M6-15, `answer.md` and withdraw | The `Trusted` capture's `signature_time` gives `C2PA_CAPTURE` on the time claim. The place rests on the unsigned GPS (clamped to 2), the page that documents the landmark and the inscription crop: AUTHENTIC (medium), both runs. | One run, no restart (a wrong item is withdrawn); the agent relays `report/answer.md`; the evidence image shows the subject and the signature; AUTHENTIC (medium). |
+
+## Conventions
+
+- **Work folders** (outside the repository, kept until M6 closes):
+  - `$HOME\irr-m6-12\tier-a\` holds tier A's copies;
+  - `$HOME\irr-m6-12\live\` is tier B's fresh work folder, with its own `irr-runs\` and HTTP cache;
+  - `$HOME\irr-m6-12\linux\` holds the container's outputs;
+  - `$HOME\irr-m6-12\release\` holds the release-check logs.
+- **The skill as a user installs it**: `git archive` of `skills/is-it-really-real` at the commit, in each folder.
+- **Never touch M6-05's runs.** Tier A works on copies. New records go to new paths (`*-m612.json`), and the M6-05
+  records stay as they are.
+- **Privacy.** Tier A reads records and prints only the rows the table needs: their class, flags, dates and tags.
+  It opens no picture. Results name no person and no private post (`docs/dev/validation/README.md`).
+- **Tier A commands are Git Bash** (the session runs them). **Tier B commands are Windows PowerShell 5.1.** Variables
+  are set by hand from a named output line.
+
+## Steps
+
+### A. Tier A: the 16 M6-05 runs re-measured (local Claude session)
+
+**A.1 Setup** (Git Bash, from the repository root):
+
+```bash
+commit=$(git rev-parse --short HEAD); echo "commit $commit"
+W=~/irr-m6-12/tier-a; mkdir -p "$W/skill" "$W/nokeys" "$W/keys"
+git archive HEAD skills/is-it-really-real | tar -x -C "$W/skill"
+cp -r ~/irr-m6-05/nokeys/irr-runs "$W/nokeys/"
+cp -r ~/irr-m6-05/keys/irr-runs "$W/keys/"
+S=$(cygpath -m "$W/skill/skills/is-it-really-real/scripts")
+```
+
+The copies carry their HTTP caches (`irr-runs/.irr-cache/`), and the offline steps below replay them.
+
+**A.2 Per run.** Set the folder (`nokeys` or `keys`) and the run ID from `results-draft.md`:
+
+```bash
+f=nokeys; run=<run ID>
+r=$(cygpath -m "$W/$f/irr-runs/$run")
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" check --run "$r"
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" verdict --run "$r" --out report/verdict-m612-before.json
+MSYS_NO_PATHCONV=1 uv run "$S/match.py" --run "$r" --out match/match-m612.json
+MSYS_NO_PATHCONV=1 uv run "$S/firstseen.py" --run "$r" --match match/match-m612.json --offline --out timeline/firstseen-m612.json
+```
+
+- The first `verdict` applies the new rules to the M6-05 records. A `check` violation goes into the Notes column as
+  it was printed, for example `STRENGTH_UNCLAMPED`, which M6-22 says to fix by withdrawing and re-adding the item.
+- `match.py` compares every recorded fetch output again with the new code, with no network: sampled frames for R7,
+  overlay rows, page reviews and refined alignment. `firstseen.py --offline` dates the rows from the cache.
+- A lookup the cache lacks, such as keyed R5's original-name lookup (M6-14), reads as `unavailable`. Run that one
+  again live, into its own path, and note it. It asks only the Wayback Machine about public image addresses, and it
+  sends no picture:
+
+  ```bash
+  MSYS_NO_PATHCONV=1 uv run "$S/firstseen.py" --run "$r" --match match/match-m612.json --out timeline/firstseen-m612-live.json
+  ```
+
+**A.3 Tags on the M6-05 rows.** Find the item's row in the new records by its image address. Its `class`,
+`overlay`, `near_threshold`, `sampled_from`, `frame_time_s`, `archived_at`, `archive_url_used` and
+`page_claim_reviews` are in the record. The board derives gate tags only for cited rows. For each M6-05 item that
+cites a match or timeline record, and for each item a new tag needs:
+
+```bash
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" evidence withdraw --run "$r" --id E<n> --why "M6-12 tier A: re-cited on the re-measured record"
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" evidence add --run "$r" --target <C<n> or H:...> --direction <supports|contradicts> --kind computed --strength <M6-05 strength> --family <match|firstseen> --file <match/match-m612.json or timeline/firstseen-m612.json> --pointer /result/candidates/<i> --why "<M6-05 why> (M6-12 tier A re-cite)"
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" check --run "$r"
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" show --run "$r"
+MSYS_NO_PATHCONV=1 uv run "$S/board.py" verdict --run "$r" --out report/verdict-m612.json
+```
+
+- **Re-cite:** the same target, direction, kind and strength as M6-05's item. Only the record and pointer change. Use
+  the row's own index, never `/result/earliest` (M6-14).
+- **Add:** an item that no M6-05 item covers, but that a fix in the table above needs. Examples: a match row with
+  `FACTCHECK_EDIT` on `H:manipulated` for R6; R8's intake record on the time claim, at
+  `/result/files/0/c2pa`. Its strength follows the recipe table (`references/evidence-for-agents.md`). It is
+  recorded in the Tier A table as "added", with the row's ID.
+- A clamp (`STRENGTH_CLAMPED`) or a `check` refusal is a result: record it, change nothing to avoid it.
+- `board.py show` lists each item's gate tags. Record the tags and the verdict line.
+
+Do A.2 and A.3 for all 16 runs: R1 to R8 in `nokeys` and in `keys`, the last run of each.
+
+**A.4 R1 in the Linux container** (offline). Build the replay image of step C.1 first. Then run the R1 copies'
+`match.py` and `firstseen.py` in it:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  --mount "type=bind,src=$(cygpath -m "$W"),dst=/work/tier-a" \
+  irr-validate:m612 bash -c '
+for f in nokeys keys; do
+  r=$(ls -d /work/tier-a/$f/irr-runs/*-906682b7 | tail -1)
+  uv run skills/is-it-really-real/scripts/match.py --run $r --out match/match-m612-linux.json | head -3
+  uv run skills/is-it-really-real/scripts/firstseen.py --run $r --match match/match-m612-linux.json --offline --out timeline/firstseen-m612-linux.json | grep -E "earliest|can decide"
+done'
+```
+
+Compare the deciding row in `match-m612.json` with `match-m612-linux.json`: class, `near_threshold`, PSNR and
+inliers. Also compare the two timelines' earliest copies. Fill in the "Tier A, R1 on two platforms" table. Pass: the
+same class, or a row that is `edited` on one build and carries `near_threshold: true` there. That flagged row
+decides nothing on either build (R-5).
+
+### B. Tier B: four live sessions (the maintainer)
+
+**B.1 Setup** (PowerShell, from the repository root, at the same commit):
+
+```powershell
+$commit = git rev-parse --short HEAD
+$w = "$HOME\irr-m6-12\live"
+New-Item -ItemType Directory -Force "$w\.claude", "$w\items", "$w\logs", "$w\answers" | Out-Null
+git archive -o "$HOME\irr-m6-12\skill.tar" HEAD skills/is-it-really-real
+tar -xf "$HOME\irr-m6-12\skill.tar" -C "$w\.claude"
+foreach ($n in "R2.jpg", "R5.jpg", "R7.mp4", "R8.jpg") { Copy-Item "$HOME\irr-m6-05\keys\items\$n" "$w\items\$n" }
+"commit $commit"
+```
+
+Write the commit into the Results header. Then open a new PowerShell terminal for B.2 and B.3.
+
+**B.2 Keys and doctor** (once per terminal):
+
+```powershell
+Remove-Item Env:IRR_GOOGLE_VISION_API_KEY, Env:IRR_TINEYE_API_KEY, Env:IRR_COMMAND_LOG, Env:IRR_OFFLINE, Env:IRR_HTTP_FIXTURES, Env:IRR_REPORT -ErrorAction SilentlyContinue
+$k = Read-Host -AsSecureString "Fact Check key"; $env:IRR_FACTCHECK_API_KEY = [System.Net.NetworkCredential]::new('', $k).Password; Remove-Variable k
+Set-Location "$HOME\irr-m6-12\live"
+uv run .claude/skills/is-it-really-real/scripts/doctor.py
+```
+
+Expected: `doctor: all required checks passed`. The `browser` line names Chrome, and `api keys` says only the Fact
+Check key is set.
+
+**B.3 Each item** (R2, R5, R7, R8, in this order). Set the item and start the session:
+
+```powershell
+$id = "R2"
+$env:IRR_COMMAND_LOG = "$HOME\irr-m6-12\live\logs\$id.jsonl"
+$start = Get-Date; "start $start"
+claude
+```
+
+Paste the prompt from the "Prompt" section of `validation-media/M6-05/<ID>/case.md`, as is. During the run:
+
+- **The one question.** Answer (1) yes, (2) yes and stay at the screen, (3) yes. Record its wording. Expected:
+  - "no reverse-search API key is set";
+  - "the web and Google's fact-check database";
+  - (3) offered.
+- **Searches.** Note each provider in order:
+  - Bing in its window;
+  - the `copies that can decide:` line of each `firstseen.py --stop-test`;
+  - Lens in your browser (the agent's browser tool) or in a window;
+  - the browser's further views.
+  
+  Time a Google check if one appears (seconds, attempts).
+- **Departures, questions and interventions**, as in M6-05's Conventions. A withdrawn item is not a departure.
+  Starting a second run is one.
+
+After the answer:
+
+```powershell
+$end = Get-Date; "end $end, minutes $([math]::Round(($end - $start).TotalMinutes, 1))"
+```
+
+Copy the agent's final reply into `answers\$id.md`, close the session (`/exit`), then set the run from the `run:` line
+of `board.py init` and read it:
+
+```powershell
+Remove-Item Env:IRR_COMMAND_LOG
+$run = "C:/Users/<you>/irr-m6-12/live/irr-runs/<run ID>"
+uv run .claude/skills/is-it-really-real/scripts/board.py show --run $run
+Select-String -Encoding UTF8 -Path "logs\$id.jsonl" -Pattern '"exit_code":[1-9]'
+Select-String -Encoding UTF8 -Path "logs\$id.jsonl" -Pattern '"script":"[a-z]+\.py"' | ForEach-Object { ($_.Line | Select-String -Pattern '"script":"[a-z]+\.py"').Matches.Value } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }
+Get-Content -Encoding UTF8 "$run/report/answer.md"
+```
+
+**B.4 Check by eye** (as M6-05 step 2.5):
+
+- **`report/report.md`.** Every statement is true of the run, readable, and no outside text renders as Markdown.
+- **`report/evidence.jpg`.** Panels numbered in order. Claimed times in the claim's offset. The subject, the
+  deciding copy or signature, and no large blank area.
+- **The answer.** It relays `answer.md`:
+  - the verdict word as printed, with "No verdict ... Confidence: none" gone;
+  - at most one "Outside this check" line;
+  - no advice;
+  - nothing about a person.
+
+When all four are done, close the terminal, which drops the key.
+
+### C. Linux replay of the four tier-B runs (local container, no network)
+
+**C.1 Image** (Git Bash, repository root, same commit): as M6-05 step 6.1, tagged `irr-validate:m612`:
+
+```bash
+ctx=$(mktemp -d)
+git archive --format=tar -o "$ctx/repo.tar" HEAD skills pyproject.toml uv.lock
+cat > "$ctx/Dockerfile" <<'EOF'
+FROM ubuntu:24.04
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && apt-get install -y libimage-exiftool-perl \
+ && apt-get install -y --no-install-recommends ffmpeg
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+ENV PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /work
+COPY repo.tar /tmp/repo.tar
+RUN tar -xf /tmp/repo.tar && rm /tmp/repo.tar
+RUN uv run skills/is-it-really-real/scripts/doctor.py \
+ && for s in intake keyframes board match firstseen forensics aigen; do \
+      uv run skills/is-it-really-real/scripts/$s.py --help > /dev/null || exit 1; done
+ENV UV_OFFLINE=1
+EOF
+docker build -t irr-validate:m612 "$ctx"
+```
+
+**C.2 Per tier-B run** (`id` and the run ID from B.3):
+
+```bash
+id=R2; run=<run ID>
+mkdir -p ~/irr-m6-12/linux
+MSYS_NO_PATHCONV=1 docker run --rm --network none \
+  --mount "type=bind,src=$(cygpath -m ~/irr-m6-12/live/irr-runs),dst=/work/win-runs,readonly" \
+  --mount "type=bind,src=$(cygpath -m ~/irr-m6-12/linux),dst=/work/irr-runs" \
+  -e IRR_OFFLINE=1 -e IRR_HTTP_FIXTURES=/work/win-runs/.irr-cache -e run=$run \
+  irr-validate:m612 bash -c '
+cp -r win-runs/$run irr-runs/ && r=irr-runs/$run && P=skills/is-it-really-real/scripts
+uv run $P/board.py verdict --run $r --out report/verdict-linux.json && diff $r/report/verdict.json $r/report/verdict-linux.json
+m=$(ls -t $r/match/match-*.json | head -1)
+uv run $P/match.py --run $r --out match/match-linux.json
+uv run $P/firstseen.py --run $r --match match/match-linux.json --out timeline/firstseen-linux.json
+uv run $P/forensics.py --run $r --no-reuse --out forensics/forensics-linux.json
+uv run $P/aigen.py --run $r --out aigen/aigen-linux.json
+echo "windows match record: $m"'
+```
+
+For a photo, add `uv run $P/intake.py --run $r --out intake/intake-linux.json`. For R7, add
+`intake.py --no-keyframes` and `keyframes.py --file input/<video> --out linux/keyframes/keyframes.json`, as M6-05
+step 6.3 does. The match record to compare is the run's last one: the one its cited timeline names.
+
+**C.3 Compare** the record pairs under `~/irr-m6-12/linux/<run ID>/`. Expected differences: as in
+`docs/dev/validation/README.md` ("Comparing the platforms", "Replaying a run that used the network"). They now include
+the bytes of sampled frames (ffmpeg builds differ). A class or `near_threshold` change on a cited row, or a changed
+field that a gate reads, is a finding. Fill in the Linux table.
+
+### D. Release checks (local Claude session, one after another, idle machine)
+
+The template's checks (`docs/dev/validation/README.md`), on the same commit, logs in `~/irr-m6-12/release/`. They
+also cover M6-13 and M6-19's open Windows criteria: the Python 3.11 settings depth, and the classes of the matching
+fixtures on Windows with the refinement.
+
+```bash
+R=~/irr-m6-12/release; mkdir -p "$R/verifyctx"
+git archive --format=tar -o "$R/verifyctx/repo.tar" HEAD
+cat > "$R/verifyctx/Dockerfile" <<'EOF'
+FROM ubuntu:24.04
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git \
+ && apt-get install -y libimage-exiftool-perl \
+ && apt-get install -y --no-install-recommends ffmpeg
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+ENV PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /repo
+COPY repo.tar /tmp/repo.tar
+RUN tar -xf /tmp/repo.tar && rm /tmp/repo.tar \
+ && git init -q && git config user.email ci@example.invalid && git config user.name ci \
+ && git add -A && git commit -qm archive
+RUN uv sync --frozen
+EOF
+docker build -t irr-verify:m612 "$R/verifyctx" > "$R/linux-build.log" 2>&1
+docker run --rm -e IRR_REQUIRE_TOOLS=1 irr-verify:m612 bash -c 'grep PRETTY /etc/os-release; uv run --frozen python -V; bash scripts/dev/verify.sh' > "$R/linux.log" 2>&1; echo "exit $?" >> "$R/linux.log"
+IRR_REQUIRE_TOOLS=1 UV_PROJECT_ENVIRONMENT="$R/venv-3.11" uv run --frozen --python 3.11 pytest -q -p no:cacheprovider > "$R/win311.log" 2>&1; echo "exit $?" >> "$R/win311.log"
+IRR_REQUIRE_TOOLS=1 UV_PROJECT_ENVIRONMENT="$R/venv-3.14" uv run --frozen --python 3.14 pytest -q -p no:cacheprovider > "$R/win314.log" 2>&1; echo "exit $?" >> "$R/win314.log"
+```
+
+Under load, the two timing tests of the template fail and pass alone. B-241 is one of them. Run a failure alone before
+recording it.
+
+## What to check
+
+- **Verdicts.** Each run against its expected verdict:
+  - **Wrong:** a verdict that the fact-check contradicts. Always a finding.
+  - **Miss:** `UNVERIFIED` where the fact-check decides. Record what the `missing:` and `open:` notes name.
+  - **Pass:** the expected verdict.
+  
+  M6-11 projected a pass for all eight items. Tier A checks each fix on M6-05's own rows. Tier B checks that a live
+  agent reaches them.
+- **The fixes' observations** of the table above, each one met or not.
+- **Procedure (tier B).** The one question, once, in its new wording. The search order and stop test. Step 4 in every
+  run. One recorded timeline. Withdraw instead of restart. `answer.md` relayed.
+- **Platforms.** R1's deciding row (A.4) and the four replays (C) as stated. The release checks pass.
+
+## Results (filled in by the maintainer)
+
+Commit of `main`: ``. Windows: Python , exiftool , ffmpeg , Chrome . Report mode: . Keys held: Fact Check.
+
+### Tier A (16 M6-05 runs re-measured)
+
+| ID | Run | Expected | M6-05 verdict | New rules, M6-05 records | The M6-05 row now (class, flags, date) | Tags now | Items re-cited / added | Verdict now (confidence) | Pass? | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| R1 | no keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | | | | | | | |
+| R1 | keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | | | | | | | |
+| R2 | no keys | OUT_OF_CONTEXT | UNVERIFIED (none) | | | | | | | |
+| R2 | keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (high) | | | | | | | |
+| R3 | no keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | | | | | | | |
+| R3 | keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | | | | | | | |
+| R4 | no keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
+| R4 | keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
+| R5 | no keys | AI_GENERATED | AI_GENERATED (medium) | | | | | | | |
+| R5 | keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
+| R6 | no keys | MANIPULATED | UNVERIFIED (none) | | | | | | | |
+| R6 | keys | MANIPULATED | UNVERIFIED (none) | | | | | | | |
+| R7 | no keys | OUT_OF_CONTEXT | UNVERIFIED (none) | | | | | | | |
+| R7 | keys | OUT_OF_CONTEXT | UNVERIFIED (none) | | | | | | | |
+| R8 | no keys | AUTHENTIC | UNVERIFIED (none) | | | | | | | |
+| R8 | keys | AUTHENTIC | AUTHENTIC (medium) | | | | | | | |
+
+### Tier A, R1 on two platforms
+
+| Run | Windows: class, `near_threshold`, PSNR, inliers | Linux: class, `near_threshold`, PSNR, inliers | Earliest copy W / L | Pass? |
+|---|---|---|---|---|
+| no keys | | | | |
+| keys | | | | |
+
+### Tier B (live)
+
+| ID | Expected | Verdict (confidence) | Pass? | One question as asked | Searches in order; stop-test lines | Fix observed | Answer (`answer.md` relayed, lines) | Report by eye | Evidence image | Minutes | Departures |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| R2 | OUT_OF_CONTEXT | | | | | | | | | | |
+| R5 | AI_GENERATED | | | | | | | | | | |
+| R7 | OUT_OF_CONTEXT | | | | | | | | | | |
+| R8 | AUTHENTIC | | | | | | | | | | |
+
+### Linux replay (tier B runs)
+
+| ID | Verdict equal? | Match rows equal (class, `near_threshold`)? | Timeline equal? | Forensics, aigen equal? | Intake (and keyframes) as expected? | Findings |
+|---|---|---|---|---|---|---|
+| R2 | | | | | | |
+| R5 | | | | | | |
+| R7 | | | | | | |
+| R8 | | | | | | |
+
+## Release checks (filled in by the maintainer)
+
+Once per milestone, on one commit of `main` (`git switch main && git pull`), after the code tasks of the milestone are
+merged. The milestone close reads this table and re-runs nothing (`docs/dev/WORKFLOW.md`, "Checks"). The commands are
+in step D.
+
+| Check | Commit of `main` | Where (local / run link) | Result | Notes |
+|---|---|---|---|---|
+| Linux full suite | | | | |
+| Windows, Python 3.11 | | | | |
+| Windows, Python 3.14 | | | | |
+
+## Follow-ups
+
+Issues found and the tasks created for them.

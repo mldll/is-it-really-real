@@ -1,6 +1,6 @@
 # M6-12: [MAINTAINER] Release checks and a reduced re-validation after the M6-05 fixes
 
-- Status: ready
+- Status: awaiting-maintainer
 - Tags: [MAINTAINER]
 - Depends on: M6-13, M6-14, M6-15, M6-16, M6-17, M6-18, M6-19, M6-20, M6-21, M6-22, M6-23, M6-24
 - Read first: `docs/dev/validation/M6-05-real-end-to-end-runs.md` (items, results, expected verdicts);
@@ -44,6 +44,16 @@ live sessions only for the items whose fix changes what the agent does.
 New items; the benchmark (M7-01); fixing what the re-validation finds (follow-up tasks).
 
 ## Decisions
+
+- Runbook: `docs/dev/validation/M6-12-release-checks-after-m6-05-fixes.md`. Tier A replays each copy's own HTTP
+  cache (`firstseen.py --offline`); only a lookup the cache lacks (keyed R5's original-name lookup, M6-14) runs again
+  live, into its own path. It asks only the Wayback Machine about public image addresses and sends no picture.
+- Tier A also runs R1's re-measurement in the Linux container (step A.4), the M6-19 check the spec names for R1.
+  The release checks cover M6-13's and M6-19's Windows criteria (the Python 3.11 settings depth, and the classes
+  of the matching fixtures with the refinement).
+- Tier A sees the board's tags only on cited rows, so it re-cites M6-05's items on the re-measured records (withdraw
+  and add, with the same target, direction, kind and strength). It adds an item only where a fix needs one that no
+  M6-05 item covers, and records it as added.
 
 ## Outcome
 
