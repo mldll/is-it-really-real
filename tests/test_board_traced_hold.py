@@ -199,8 +199,8 @@ def test_a_credited_earliest_copy_withheld_only_by_an_outage_holds(
      (cand("M1", "recompressed", T10, attributions=[CREDIT], near_threshold=True),
       _failed("M3")),
      (cand("M1", "recompressed", T10), _failed("M3"))],
-    ids=["earlier-edited-no-outage", "earlier-edited-and-an-outage", "mirrored", "page-less", "same-domain", "video", "flagged",
-         "uncredited"],
+    ids=["earlier-edited-no-outage", "earlier-edited-and-an-outage", "mirrored", "page-less",
+         "same-domain", "video", "flagged", "uncredited"],
 )  # fmt: skip
 def test_no_hold_where_ordinary_conditions_withhold_origin_traced(
     gate_run: RunDir, rows: tuple[dict[str, Any], ...]
