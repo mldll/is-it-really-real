@@ -27,7 +27,9 @@ then `GATES_CHANGED`):
   near-duplicate candidate of the record was archived at the same time or earlier (a
   same-second tie has no order, B-138 c) and none is `unavailable` (a failed lookup is not "no
   capture"; ADR-0018, B-102);
-- at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements, else
+- at `/result/earliest`: `ORIGIN_AI` when the earliest copy has AI statements and no
+  whole-subject candidate is `unavailable` (its date is unknown, so it may be the earliest copy:
+  an archive outage never eases an AI verdict, ADR-0030 section 10), else
   `ORIGIN_TRACED` when it has attributions, a fetched page with `page_origin_basis` `engine`
   or `listed` (never from a page-less copy, one whose page may not stand for it, or one that
   only shares the page's registrable domain, whatever the picture's own metadata credits;
@@ -41,7 +43,9 @@ then `GATES_CHANGED`):
   between different copies leaves no earliest copy (ADR-0018, B-101); URLs are compared for ties
   as `firstseen_model.tie_url` spells them (B-107). Such a tie among which one copy carries an
   AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (ADR-0025 amendment A3, B-192), as
-  does a whole-subject candidate with an AI statement whose lookup failed (amendment A5, B-195).
+  does a whole-subject candidate with an AI statement whose lookup failed (amendment A5, B-195),
+  and an earliest copy with an AI statement while a whole-subject candidate's lookup failed (the
+  `ORIGIN_AI` withheld by ADR-0030 section 10).
 
 Whether the record covers the whole run (B-099) and whether it shows a copy older than a time
 claim (B-100) are board rules over the run, not predicates (`board_timeline`, I9).
@@ -312,15 +316,29 @@ def _edit_order_unknown(result: FirstseenResult, candidate: TimelineCandidate) -
     )
 
 
+def _whole_unavailable(result: FirstseenResult) -> bool:
+    """A candidate that could be the earliest copy (`_whole`) and whose archive lookup failed
+    (`archive_status: unavailable`, no date): its date is unknown, so it may be the earliest
+    copy. An answered lookup (`none`, `digest_mismatch`) is no outage."""
+    return any(_whole(c) and c.archive_status == "unavailable" for c in result.candidates)
+
+
 def _unavailable_holds_ai(result: FirstseenResult) -> bool:
-    """ADR-0025 amendment A5 (B-195): a candidate that could be the earliest copy, whose archive
-    lookup failed (`archive_status: unavailable`, no date), carries an AI statement. Its date is
-    unknown, so it may be the earliest copy (B-138 a withholds `ORIGIN_TRACED` for the same
-    reason): the record shows `NEAR_LIMIT_HOLD` at `/result/earliest`, as for a tie."""
-    return any(
+    """A failed archive lookup of a whole-subject candidate (`_whole_unavailable`) where an AI
+    statement may name the earliest copy: that candidate carries one (ADR-0025 amendment A5,
+    B-195), or the earliest copy does, whose `ORIGIN_AI` the outage withholds (ADR-0030 section
+    10: the failed copy may be older, as B-138 a says for `ORIGIN_TRACED`; use case: an agency's
+    credited first publication whose lookup failed, and a later repost calling the picture AI).
+    The record shows `NEAR_LIMIT_HOLD` at `/result/earliest`, as for a tie: read on the AI side
+    of the conflict check, no gate, and no origin for 8.1 step 2, so an outage never makes
+    `AI_GENERATED` easier to reach (I14e). It does not mean the picture is AI-generated."""
+    if any(
         _whole(c) and c.archive_status == "unavailable" and c.ai_statements
         for c in result.candidates
-    )
+    ):
+        return True
+    earliest = result.earliest
+    return earliest is not None and bool(earliest.ai_statements) and _whole_unavailable(result)
 
 
 def _tie_holds_ai(result: FirstseenResult) -> bool:
@@ -343,6 +361,8 @@ def _earliest_tags(result: FirstseenResult) -> frozenset[GateTag]:
     if earliest is None or earliest.near_threshold:  # B-106, as for the candidates
         return frozenset()
     if earliest.ai_statements:
+        if _whole_unavailable(result):  # ADR-0030 section 10: held instead (I14e)
+            return frozenset()
         return frozenset({GateTag.ORIGIN_AI})
     if (
         earliest.attributions

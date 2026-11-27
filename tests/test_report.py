@@ -41,9 +41,11 @@ from irr_common.report_text import (
     EVIDENCE_IMAGE_NOT_MADE,
     MISSING_HINTS,
     NEAR_LIMIT,
+    NEAR_LIMIT_HOLD_LOOKUP,
     NOT_MEANING,
     OPEN_METEO_CREDIT,
     OPEN_METEO_URL,
+    TAG_NEVER_A_GATE,
     UNMATCHED,
     VERDICT_SENTENCES,
     VERDICTS,
@@ -725,6 +727,36 @@ def test_ac9_a_cited_different_row_shows_why_it_was_not_confirmed(
     assert (row.match.match_class, row.match.unmatched_reason) == ("different", reason)
     assert row.match.sentence == UNMATCHED[reason]
     assert f"E2, cited row M1: class different; {UNMATCHED[reason]}" in md
+
+
+@pytest.mark.parametrize("failed", [True, False], ids=["failed-lookup", "flagged-row"])
+def test_m6_21_a_hold_from_a_failed_lookup_says_to_run_firstseen_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], failed: bool
+) -> None:
+    """M6-21 (ADR-0030 section 10): the cited earliest copy says "AI" while a whole copy's
+    archive lookup failed: the item's `NEAR_LIMIT_HOLD` row says to run `firstseen.py` again
+    once the archive answers. A hold from a flagged row alone keeps the general reason, which
+    no longer says only "a row decided near a limit"."""
+    from tests.test_board_timeline import AI, CREDIT, T11, cand, rec
+
+    run = new_run(tmp_path, capsys, "event")
+    m2 = cand("M2", "recompressed", T11, ai_statements=[AI], near_threshold=not failed)
+    m1 = cand("M1", "recompressed", None, archive_status="unavailable", attributions=[CREDIT])
+    record = rec(m1, m2) if failed else rec(m2)
+    write_test_output(run, "timeline/firstseen.json", record, schema="irr.firstseen/1")
+    add(run, capsys, target="H:ai_generated", direction="supports", kind="computed",
+        strength=20, file="timeline/firstseen.json", pointer="/result/earliest",
+        family="firstseen", origin="domain:site-m2.com")  # fmt: skip
+    verdict(run, capsys)
+    doc, md, _ = make_report(run, capsys)
+    [row] = [t for t in doc.result.evidence[0].tags if t.tag == "NEAR_LIMIT_HOLD"]
+    assert not row.counted
+    expected = NEAR_LIMIT_HOLD_LOOKUP if failed else TAG_NEVER_A_GATE["NEAR_LIMIT_HOLD"]
+    assert row.reason == expected
+    assert ("Run firstseen.py again when the archive can be reached" in md) is failed
+    assert (
+        "a copy of unknown order or a failed archive lookup" in TAG_NEVER_A_GATE["NEAR_LIMIT_HOLD"]
+    )
 
 
 # --- AC10: the Open-Meteo credit --------------------------------------------------------------
