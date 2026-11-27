@@ -385,35 +385,54 @@ recording it.
 
 ## Results (filled in by the maintainer)
 
-Commit of `main`: ``. Windows: Python , exiftool , ffmpeg , Chrome . Report mode: . Keys held: Fact Check.
+Commit of `main`: `f4250cf`. Windows: Python 3.14.6, exiftool 13.59, ffmpeg 9.0.2, Chrome 158. Report mode: agent
+(default). Keys held: Fact Check. Tier A: 2026-11-28, a local Claude session; every A.2 call exit 0.
 
 ### Tier A (16 M6-05 runs re-measured)
 
 | ID | Run | Expected | M6-05 verdict | New rules, M6-05 records | The M6-05 row now (class, flags, date) | Tags now | Items re-cited / added | Verdict now (confidence) | Pass? | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| R1 | no keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | | | | | | | |
-| R1 | keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | | | | | | | |
-| R2 | no keys | OUT_OF_CONTEXT | UNVERIFIED (none) | | | | | | | |
-| R2 | keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (high) | | | | | | | |
-| R3 | no keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | | | | | | | |
-| R3 | keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | | | | | | | |
-| R4 | no keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
-| R4 | keys | AI_GENERATED (search miss expected) | UNVERIFIED (none) | | | | | | | |
-| R5 | no keys | AI_GENERATED | AI_GENERATED (medium) | | | | | | | |
-| R5 | keys | AI_GENERATED | UNVERIFIED (none) | | | | | | | |
-| R6 | no keys | MANIPULATED | UNVERIFIED (none) | | | | | | | |
-| R6 | keys | MANIPULATED | UNVERIFIED (none) | | | | | | | |
-| R7 | no keys | OUT_OF_CONTEXT | UNVERIFIED (none) | | | | | | | |
-| R7 | keys | OUT_OF_CONTEXT (search miss expected) | UNVERIFIED (none) | | | | | | | |
-| R8 | no keys | AUTHENTIC | UNVERIFIED (none) | | | | | | | |
-| R8 | keys | AUTHENTIC | AUTHENTIC (medium) | | | | | | | |
+| R1 | no keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | OUT_OF_CONTEXT (medium) | 2018 blog copy (M33): `crop` 38.17 dB, 829 inliers, archived 2018-03-05 | `EARLIER_COPY`, `NEAR_DUP` | E1 re-cited | OUT_OF_CONTEXT (medium) | pass | - |
+| R1 | keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (medium) | OUT_OF_CONTEXT (medium) | the blog's 2024 copy (M1): `crop` 34.40 dB, archived 2024-01-18 | `EARLIER_COPY`, `NEAR_DUP` | E1, E3 re-cited | OUT_OF_CONTEXT (medium) | pass | - |
+| R2 | no keys | OUT_OF_CONTEXT | UNVERIFIED (none) | refused: `STRENGTH_UNCLAMPED` E3 (20 on the then `edited` card) | the broadcaster's logo card (M6): `near_duplicate`, `overlay: true`, 34.67 dB, archived 2026-06-20; the stop test counts it | `EARLIER_COPY`, `NEAR_DUP` | E3 re-cited | projected OUT_OF_CONTEXT (medium) | pass (projected) | `verdict` refused by F1 |
+| R2 | keys | OUT_OF_CONTEXT | OUT_OF_CONTEXT (high) | OUT_OF_CONTEXT (high) | the two January 2026 copies (M41, M44): `crop`, archived 2026-01-29 and 2026-01-19 | `EARLIER_COPY`, `NEAR_DUP` (two origins) | E3, E4 re-cited | OUT_OF_CONTEXT (high) | pass | - |
+| R3 | no keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | refused: `STRENGTH_UNCLAMPED` E1 | the review's body copy (M12, a PageSpeed name): `identical`; the page's own review "Old Photo" | `FACTCHECK_MATCH`, `NEAR_DUP` | E1-E3 re-cited | projected OUT_OF_CONTEXT (medium) | pass (projected) | `verdict` refused by F1 |
+| R3 | keys | OUT_OF_CONTEXT or MANIPULATED | UNVERIFIED (none) | refused: `STRENGTH_UNCLAMPED` E7 | the review's body copy (M38): `recompressed` | `FACTCHECK_MATCH`, `NEAR_DUP` | E7-E9 re-cited | projected OUT_OF_CONTEXT (medium) | pass (projected) | `verdict` refused by F1 |
+| R4 | no keys | AI_GENERATED | UNVERIFIED (none) | UNVERIFIED (none) | the review's copy (M29): `recompressed` 46.7 dB, archived 2026-09-04; `/result/earliest` still the flagged thumbnail (M30) | M29: `FACTCHECK_AI`, `NEAR_DUP`; earliest: `NEAR_LIMIT_HOLD` | E1 (earliest), E2 (M29) re-cited | AI_GENERATED (medium), by `FACTCHECK_AI` | pass | G13 unchanged, as expected |
+| R4 | keys | AI_GENERATED (search miss expected) | UNVERIFIED (none) | UNVERIFIED (none) | no rated review page in the run (a syndicated copy, M54) | `NEAR_DUP` | E5 re-cited | UNVERIFIED (none) | search miss (expected) | the API did not list the review |
+| R5 | no keys | AI_GENERATED | AI_GENERATED (medium) | AI_GENERATED (medium) | the review's identical copy (M6), archived 2026-02-27, the earliest | earliest: `ORIGIN_AI`; M6: `NEAR_DUP` only; the second review's copy (M4): `FACTCHECK_MATCH` | E1, E3, E4 re-cited; M6 on `H:ai_generated` added | AI_GENERATED (medium), by `ORIGIN_AI` | pass | no `FACTCHECK_AI` on M6: the page's host (`hoax-alert.leadstories.com`) differs from its review's `url` (`leadstories.com`), a stated cost of section 11 |
+| R5 | keys | AI_GENERATED | UNVERIFIED (none) | UNVERIFIED (none) | the PageSpeed-named copy (M42): `identical`, archived 2026-02-27 under the original name (live re-run), the earliest | earliest: `ORIGIN_AI`; M42: `FACTCHECK_AI`, `NEAR_DUP` | E1 re-cited; the earliest and M42 on `H:ai_generated` added | AI_GENERATED (high), by `FACTCHECK_AI` and `ORIGIN_AI` | pass | timeline re-run live (A.2) |
+| R6 | no keys | MANIPULATED | UNVERIFIED (none) | UNVERIFIED (none) | the review's identical copy (M8) | `FACTCHECK_EDIT`, `NEAR_DUP` | E2, E4 re-cited | MANIPULATED (medium), by `FACTCHECK_EDIT` | pass | the agency original (M23) stays `different` at 16.8 dB (G15) |
+| R6 | keys | MANIPULATED | UNVERIFIED (none) | UNVERIFIED (none) | the review's copy (M30): `resized` 49.1 dB | `FACTCHECK_EDIT`, `NEAR_DUP` | E4, E5 re-cited (E5 at strength 1: no gate); M30 at 10 added | MANIPULATED (medium), by the added item | pass | the M6-05 agent's strength 1 decides nothing (floor 1.5) |
+| R7 | no keys | OUT_OF_CONTEXT | UNVERIFIED (none) | UNVERIFIED (none) | the 2015 page's still (M1): `different`, `no_keyframe_near`. Compared with all 175 frames sampled across the video, it aligns only with those at 0.5-1.0 s (inside keyframe 0's window), at 18-24 dB: `pixels_differ` | none | E6 re-cited | UNVERIFIED (none) | **miss** | the sampling works; the 768x768 still and the circulating 320x564 re-encode differ too much in pixels (F2) |
+| R7 | keys | OUT_OF_CONTEXT (search miss expected) | UNVERIFIED (none) | UNVERIFIED (none) | the 2015 page was never fetched; two undated crops | none | none | UNVERIFIED (none) | search miss (expected) | - |
+| R8 | no keys | AUTHENTIC | UNVERIFIED (none) | refused: `GATES_CHANGED` E5, `STRENGTH_UNCLAMPED` E6 | the `Trusted` capture's `signature_time`, inside the claimed day | re-added E5: `C2PA_CAPTURE` on the time claim; re-added E6 (GPS): clamped to 2 | E5, E6 re-added; the landmark page and the inscription crop added on the place claim (G21) | projected AUTHENTIC (medium); without the two added items UNVERIFIED (place ratio 2) | pass (projected) | `verdict` refused by F1 |
+| R8 | keys | AUTHENTIC | AUTHENTIC (medium) | refused: `GATES_CHANGED` E2 | the signature time | re-added E2: `C2PA_CAPTURE` on the time claim | E2 re-added, E10 re-cited | projected AUTHENTIC (medium) | pass (projected) | `verdict` refused by F1 |
+
+Tally (tier A): 13 of 16 runs reach the expected verdict, 8 of them by `board.py verdict` and 5 projected (below).
+Two runs are the expected search misses (keyed R4 and R7), and one is a miss (keyless R7, F2). 0 wrong. Without tier
+A's added items, 3 of the 13 would not pass:
+
+- keyless R8: the place claim;
+- keyed R5: no M6-05 item cited the earliest copy;
+- keyed R6: the M6-05 item had strength 1.
+
+**Projected verdicts (F1).** In five copies, `check` still reports a violation on the withdrawn M6-05 item, so
+`verdict` refuses:
+
+- `STRENGTH_UNCLAMPED`: keyless R2, keyless R3, keyed R3;
+- `GATES_CHANGED`: both R8 runs.
+
+For these five, a diagnosis script called the board's own `check_board` and `derive_verdict` on the copy, reading
+only and writing nothing. It confirmed that every remaining violation is on a withdrawn item. It gives the verdict
+`board.py verdict` would print without them.
 
 ### Tier A, R1 on two platforms
 
 | Run | Windows: class, `near_threshold`, PSNR, inliers | Linux: class, `near_threshold`, PSNR, inliers | Earliest copy W / L | Pass? |
 |---|---|---|---|---|
-| no keys | | | | |
-| keys | | | | |
+| no keys | `crop`, false, 38.17 dB, 829 | `crop`, false, 38.16 dB, 825 | M33 2018-03-05 / M33 2018-03-05 | pass |
+| keys | `crop`, false, 34.40 dB, 348 | `crop`, false, 34.38 dB, 347 | M1 2024-01-18 / M1 2024-01-18 | pass |
 
 ### Tier B (live)
 
@@ -448,3 +467,17 @@ in step D.
 ## Follow-ups
 
 Issues found and the tasks created for them.
+
+- **F1 (tier A, code).** A withdrawn item still raises its own `check` violations, so `verdict` refuses for good:
+  - `STRENGTH_UNCLAMPED`, whose hint and ADR-0030's consequences of section 12 say "withdraw it and add it again";
+  - `GATES_CHANGED`.
+
+  `board_check.check_board` runs `_check_evidence` on every item, withdrawn ones included. A board started before a
+  rule change, or one that spans a skill update, cannot recover. The withdrawn item's tags must still count in the
+  conflict check (R-8), so the fix is a decision on which violations a withdrawn item may still raise.
+- **F2 (tier A, R7).** A frame between keyframes is now sampled (R-4). But the copy a page shows can be a different
+  rendition of the footage: a 768x768 still against the circulating 320x564 re-encode. It aligns at 18-24 dB, under
+  the copy limits, so it stays `different`. This is the same limit as G15 (B-240): revisit with M7-01's benchmark.
+- **F3 (tier A, R5).** A review page reached under another host spelling (`hoax-alert.leadstories.com`) lends its
+  rating to no body picture, because its review's `url` names `leadstories.com`. This is a stated cost of ADR-0030
+  section 11. For one review site, `FACTCHECK_AI` depends on which address an engine returned.
