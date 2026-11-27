@@ -124,8 +124,11 @@ def test_origin_traced_waits_for_every_lookup_that_could_withhold_it(
     assert doc["result"]["wayback"] == "availability_only"
     assert doc["result"]["earliest"]["image_url"] == cdn("a.jpg")
     # B-138 a (ADR-0023 section 3.2): the failed lookup withholds ORIGIN_TRACED; an AI-labelled
-    # copy whose lookup failed shows NEAR_LIMIT_HOLD (ADR-0025 amendment A5, M5-05)
-    held = frozenset({C.NEAR_LIMIT_HOLD}) if hidden == "ai-labelled" else frozenset()
+    # copy whose lookup failed shows NEAR_LIMIT_HOLD (ADR-0025 amendment A5, M5-05); the
+    # withheld ORIGIN_TRACED shows TRACED_HOLD (ADR-0030 section 13, M6-23)
+    held = frozenset({C.TRACED_HOLD}) | (
+        frozenset({C.NEAR_LIMIT_HOLD}) if hidden == "ai-labelled" else frozenset()
+    )
     assert tags_at(run, rel, "/result/earliest", "H:authentic") == held
     add(run, target="H:authentic", file=rel, pointer="/result/earliest")
     support_context(run, "C1")

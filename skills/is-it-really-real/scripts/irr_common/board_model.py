@@ -116,6 +116,8 @@ class GateTag(StrEnum):
     ORIGIN_AI = "ORIGIN_AI"
     # A flagged row withheld ORIGIN_AI or LOCAL_EDIT (M4-14): read by the conflict check.
     NEAR_LIMIT_HOLD = "NEAR_LIMIT_HOLD"
+    # A failed archive lookup withheld ORIGIN_TRACED (ADR-0030 section 13): the capture side.
+    TRACED_HOLD = "TRACED_HOLD"
     WATERMARK_AI = "WATERMARK_AI"  # an open generator watermark (ADR-0021 section 6, M4-04)
     CONTEXT_CONTRA = "CONTEXT_CONTRA"
     FACTCHECK_MATCH = "FACTCHECK_MATCH"

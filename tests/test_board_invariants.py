@@ -130,6 +130,7 @@ CONFLICT_TAGS = frozenset(
         C.LOCAL_EDIT,
         C.FACTCHECK_EDIT,  # M6-18 (ADR-0030 section 3): as LOCAL_EDIT
         C.NEAR_LIMIT_HOLD,  # M4-14: on the AI and edit side of every pair
+        C.TRACED_HOLD,  # M6-23 (ADR-0030 section 13): on the capture side, as ORIGIN_TRACED
         # M6-06 (ADR-0028 Q3 (b) 3, EVIDENCE-RULES 8.1 step 5): a C2PA_AI_EDIT on an item of any
         # kind, target, direction or strength withholds AUTHENTIC
         C.C2PA_AI_EDIT,
@@ -145,11 +146,13 @@ OUTSIDE = ("domain:", "account:", "service:")
 
 
 def shows_conflict(shown: frozenset[GateTag]) -> bool:
-    """8.1 step 1 written out (ADR-0016 section 4): C2PA_CAPTURE or ORIGIN_TRACED with an AI
-    tag or NEAR_LIMIT_HOLD, or C2PA_CAPTURE with LOCAL_EDIT or FACTCHECK_EDIT (M4-14: the hold
-    sits on the AI and edit side of every pair; ADR-0030 section 3)."""
+    """8.1 step 1 written out (ADR-0016 section 4): C2PA_CAPTURE, ORIGIN_TRACED or TRACED_HOLD
+    with an AI tag or NEAR_LIMIT_HOLD, or C2PA_CAPTURE with LOCAL_EDIT or FACTCHECK_EDIT (M4-14:
+    the hold sits on the AI and edit side of every pair; ADR-0030 section 3; TRACED_HOLD forms
+    ORIGIN_TRACED's pairs, ADR-0030 section 13)."""
     against = AI_TAGS | {C.NEAR_LIMIT_HOLD}
-    capture = bool(shown & {C.C2PA_CAPTURE, C.ORIGIN_TRACED}) and bool(shown & against)
+    capture_tags = {C.C2PA_CAPTURE, C.ORIGIN_TRACED, C.TRACED_HOLD}
+    capture = bool(shown & capture_tags) and bool(shown & against)
     return capture or (C.C2PA_CAPTURE in shown and bool(shown & EDIT_TAGS))
 
 

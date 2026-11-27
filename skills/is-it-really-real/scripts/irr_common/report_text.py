@@ -529,6 +529,12 @@ TAG_NEVER_A_GATE: dict[str, str] = {
         "a row decided near a limit, a copy of unknown order or a failed archive lookup; it "
         "counts for the conflict check only"
     ),
+    # ADR-0030 section 13: always from a failed archive lookup.
+    "TRACED_HOLD": (
+        "a credited copy whose archive lookup failed may be the first publication; it counts "
+        "for the conflict check only. Run firstseen.py again when the archive can be reached, "
+        "and cite the new record"
+    ),
 }
 # The `NEAR_LIMIT_HOLD` reason of an item whose cited timeline has a failed archive lookup
 # (`archive_status: unavailable`; ADR-0030 section 10, ADR-0025 amendment A5, ADR-0028 Q6).

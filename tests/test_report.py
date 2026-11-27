@@ -751,6 +751,11 @@ def test_m6_21_a_hold_from_a_failed_lookup_says_to_run_firstseen_again(
     doc, md, _ = make_report(run, capsys)
     [row] = [t for t in doc.result.evidence[0].tags if t.tag == "NEAR_LIMIT_HOLD"]
     assert not row.counted
+    # M6-23 (ADR-0030 section 13): the failed credited copy puts TRACED_HOLD on the same item
+    traced = [t for t in doc.result.evidence[0].tags if t.tag == "TRACED_HOLD"]
+    assert [(t.counted, t.reason) for t in traced] == (
+        [(False, TAG_NEVER_A_GATE["TRACED_HOLD"])] if failed else []
+    )
     expected = NEAR_LIMIT_HOLD_LOOKUP if failed else TAG_NEVER_A_GATE["NEAR_LIMIT_HOLD"]
     assert row.reason == expected
     assert ("Run firstseen.py again when the archive can be reached" in md) is failed

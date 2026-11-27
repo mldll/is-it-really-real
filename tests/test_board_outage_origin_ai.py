@@ -81,10 +81,12 @@ def test_a_failed_whole_copy_withholds_origin_ai_and_holds(
     gate_run: RunDir, m1: dict[str, Any]
 ) -> None:
     """AC1, AC2: M1 (whole, `unavailable`, a credit or no statement) and M2 (whole, found, an
-    AI statement): `/result/earliest` (M2) shows `NEAR_LIMIT_HOLD`, not `ORIGIN_AI`."""
+    AI statement): `/result/earliest` (M2) shows `NEAR_LIMIT_HOLD`, not `ORIGIN_AI`; a credited
+    M1 also shows `TRACED_HOLD` there (ADR-0030 section 13, M6-23)."""
     record = rec(m1, M2_AI)
     assert record["earliest"]["candidate"] == "M2"
-    assert earliest_tags(gate_run, record) == frozenset({C.NEAR_LIMIT_HOLD})
+    traced = {C.TRACED_HOLD} if m1["attributions"] else set()
+    assert earliest_tags(gate_run, record) == frozenset({C.NEAR_LIMIT_HOLD, *traced})
 
 
 def test_with_the_credited_copy_found_earlier_origin_traced_is_unchanged(
@@ -175,10 +177,17 @@ def test_the_use_case_board_is_ai_generated_without_m1(run: RunDir) -> None:
 @pytest.mark.parametrize("m1", [M1_FAILED_CREDIT, M1_FAILED_PLAIN], ids=["credit", "plain"])
 def test_the_outage_never_gives_ai_generated(run: RunDir, m1: dict[str, Any]) -> None:
     """AC3: M1's lookup failed: the cited earliest copy (M2) carries the hold, not `ORIGIN_AI`,
-    so the verdict is not `AI_GENERATED` (`UNKNOWN`), and the note names the hold."""
+    so the verdict is not `AI_GENERATED` (`UNKNOWN`), and the note names the hold. A credited M1
+    also puts `TRACED_HOLD` on the same item, so the board is `CONFLICT` (ADR-0030 section 13,
+    M6-23: the run cannot tell which publication came first); the verdict is `UNVERIFIED`
+    either way."""
     _ai_board(run, rec(m1, M2_AI))
     found = report(run)
-    assert found.verdict != "AI_GENERATED"
+    assert found.verdict == "UNVERIFIED"
+    if m1["attributions"]:
+        assert found.integrity == "CONFLICT"
+        assert any("TRACED_HOLD (E1) and NEAR_LIMIT_HOLD (E1)" in n for n in found.notes)
+        return
     assert found.integrity == "UNKNOWN"
     assert any(
         n.startswith("missing: AI_GENERATED") and "NEAR_LIMIT_HOLD" in n for n in found.notes

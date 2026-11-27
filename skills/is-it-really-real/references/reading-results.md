@@ -116,8 +116,17 @@ row whose order is unknown (its own archive lookup failed, or a copy was archive
 second), an earliest copy left undecided by a tie with an AI statement, a copy with an AI
 statement whose lookup failed, and an earliest copy with an AI statement while a whole copy's
 lookup failed (that copy may be older, so no `ORIGIN_AI`: an outage never eases an AI verdict;
-run `firstseen.py` again once the archive answers). It is never a gate; read it as "this run cannot rule the
+run `firstseen.py` again when the archive can be reached). It is never a gate; read it as "this run cannot rule the
 conflict out".
+
+**`TRACED_HOLD`** is the same on the capture side: a failed archive lookup withholds, or may
+withhold, `ORIGIN_TRACED`. It shows at `/result/earliest` when the credited earliest copy loses
+`ORIGIN_TRACED` only because another copy's lookup failed, and at `/result/earliest` and the
+copy's own row when a credited whole copy's own lookup failed (it may be the first publication;
+when it is the only copy there is no earliest copy, so cite its row). Cited, it conflicts with
+every AI tag and with `NEAR_LIMIT_HOLD`, so an outage never turns a conflict into
+`AI_GENERATED`; it is never a gate and never supports `AUTHENTIC`. Run `firstseen.py` again when
+the archive can be reached, and cite the new record.
 
 ## Timelines and the earliest copy
 

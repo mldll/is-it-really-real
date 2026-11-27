@@ -45,7 +45,11 @@ then `GATES_CHANGED`):
   AI statement shows `NEAR_LIMIT_HOLD` at `/result/earliest` (ADR-0025 amendment A3, B-192), as
   does a whole-subject candidate with an AI statement whose lookup failed (amendment A5, B-195),
   and an earliest copy with an AI statement while a whole-subject candidate's lookup failed (the
-  `ORIGIN_AI` withheld by ADR-0030 section 10).
+  `ORIGIN_AI` withheld by ADR-0030 section 10). Where a failed lookup withholds, or may
+  withhold, `ORIGIN_TRACED`, the record shows `TRACED_HOLD` on the capture side (ADR-0030
+  section 13, `_traced_held`): at `/result/earliest` when only B-138 a's failed-lookup clause
+  withholds the earliest copy's `ORIGIN_TRACED`, and at `/result/earliest` and the candidate's
+  own row when a credited whole-subject candidate's lookup failed.
 
 Whether the record covers the whole run (B-099) and whether it shows a copy older than a time
 claim (B-100) are board rules over the run, not predicates (`board_timeline`, I9).
@@ -182,17 +186,88 @@ def _edited_or_overlay(c: TimelineCandidate) -> bool:
 
 
 def _withholds_origin_traced(result: FirstseenResult, earliest_at: str) -> bool:
-    """ADR-0023 sections 3.2, 3.3 and 3.9: an `edited` candidate or an overlay row (ADR-0030
-    section 11) archived no later than the earliest copy (B-138 b), such a candidate or a
-    whole-subject candidate whose lookup failed (B-138 a), or a video subject (a candidate with a
-    `keyframe`, B-127, or with a frame sampled near one, `sampled_from`: ADR-0030 section 4)."""
+    """ADR-0023 sections 3.2, 3.3 and 3.9: a known order or a video withholds the tag
+    (`_order_withholds`), or a failed lookup does (`_outage_withholds`, B-138 a)."""
+    return _order_withholds(result, earliest_at) or _outage_withholds(result)
+
+
+def _order_withholds(result: FirstseenResult, earliest_at: str) -> bool:
+    """An `edited` candidate or an overlay row (ADR-0030 section 11) archived no later than the
+    earliest copy (B-138 b), or a video subject (a candidate with a `keyframe`, B-127, or with a
+    frame sampled near one, `sampled_from`: ADR-0030 section 4). No failed lookup is needed."""
     first = _utc(earliest_at)
-    return any(
-        (_edited_or_overlay(c) and c.archived_at is not None and _utc(c.archived_at) <= first)
-        or ((_edited_or_overlay(c) or _whole(c)) and c.archive_status == "unavailable")
-        or c.keyframe is not None
-        or c.sampled_from is not None
+    return _video(result) or any(
+        _edited_or_overlay(c) and c.archived_at is not None and _utc(c.archived_at) <= first
         for c in result.candidates
+    )
+
+
+def _outage_withholds(result: FirstseenResult) -> bool:
+    """B-138 a: an `edited` candidate, an overlay row or a whole-subject candidate whose lookup
+    failed: its date could withhold `ORIGIN_TRACED` or name another earliest copy."""
+    return any(
+        (_edited_or_overlay(c) or _whole(c)) and c.archive_status == "unavailable"
+        for c in result.candidates
+    )
+
+
+def _video(result: FirstseenResult) -> bool:
+    """The record's subject is a video (a candidate matched a keyframe or a frame near one)."""
+    return any(c.keyframe is not None or c.sampled_from is not None for c in result.candidates)
+
+
+def _could_trace(result: FirstseenResult, c: TimelineCandidate) -> bool:
+    """`c` would give `ORIGIN_TRACED` as the earliest copy apart from the conditions its date
+    decides (ADR-0030 section 13, placement 2): a credit, a fetched page with basis `engine` or
+    `listed`, no AI statement, not `mirrored`, not flagged, and no video subject."""
+    return (
+        bool(c.attributions)
+        and c.page_url is not None
+        and lends_credit(c.page_origin_basis)
+        and c.mirrored is not True
+        and not c.ai_statements
+        and not c.near_threshold
+        and not _video(result)
+    )
+
+
+def _failed_credited(result: FirstseenResult, c: TimelineCandidate) -> bool:
+    """A whole-subject candidate whose lookup failed and that could give `ORIGIN_TRACED` as the
+    earliest copy (`_could_trace`): its date is unknown, so it may be the first publication."""
+    return _whole(c) and c.archive_status == "unavailable" and _could_trace(result, c)
+
+
+def _traced_held(result: FirstseenResult, candidate: TimelineCandidate | None) -> bool:
+    """ADR-0030 section 13 (B-250): whether this item shows `TRACED_HOLD`, the capture-side hold
+    of an `ORIGIN_TRACED` that a failed archive lookup withholds or may withhold.
+
+    - at a candidate (`candidate` given): the candidate is a failed credited whole-subject copy
+      (`_failed_credited`, placement 2), so a lone such copy can be cited though no earliest copy
+      exists;
+    - at `/result/earliest` (`candidate` None): any such candidate exists (placement 2), or the
+      earliest copy meets every `ORIGIN_TRACED` condition and only the failed-lookup clause of
+      B-138 a withholds it (placement 1).
+
+    The conflict check reads it, on cited items only, on the capture side with the pairs of
+    `ORIGIN_TRACED` and against `NEAR_LIMIT_HOLD`, so an outage never removes the capture side of
+    a conflict (I14e). It decides no verdict, satisfies no gate and adds no origin: it does not
+    mean the picture is a person's capture, only that this run cannot rule a credited first
+    publication out."""
+    if candidate is not None:
+        return _failed_credited(result, candidate)
+    if any(_failed_credited(result, c) for c in result.candidates):
+        return True
+    earliest = result.earliest
+    return (
+        earliest is not None
+        and not earliest.near_threshold
+        and not earliest.ai_statements
+        and bool(earliest.attributions)
+        and earliest.page_url is not None
+        and lends_credit(earliest.page_origin_basis)
+        and earliest.mirrored is not True
+        and not _order_withholds(result, earliest.archived_at)
+        and _outage_withholds(result)
     )
 
 
@@ -277,14 +352,18 @@ def firstseen_tags(ctx: GateContext) -> frozenset[GateTag]:
         if GateTag.LOCAL_EDIT not in tags and (
             _held(result, candidate) or _edit_order_unknown(result, candidate)
         ):
-            return tags | {GateTag.NEAR_LIMIT_HOLD}
+            tags |= {GateTag.NEAR_LIMIT_HOLD}
+        if _traced_held(result, candidate):  # ADR-0030 section 13
+            tags |= {GateTag.TRACED_HOLD}
         return tags
     _check_earliest(result)
     tags = _earliest_tags(result)
     if GateTag.ORIGIN_AI not in tags and (
         _held(result, None) or _tie_holds_ai(result) or _unavailable_holds_ai(result)
     ):
-        return tags | {GateTag.NEAR_LIMIT_HOLD}
+        tags |= {GateTag.NEAR_LIMIT_HOLD}
+    if _traced_held(result, None):  # ADR-0030 section 13
+        tags |= {GateTag.TRACED_HOLD}
     return tags
 
 
