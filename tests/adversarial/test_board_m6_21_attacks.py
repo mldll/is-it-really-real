@@ -14,7 +14,6 @@ answered is. Boards are built through the library API as in
 `irr.firstseen/1` records evaluated by the production predicate.
 """
 
-import contextlib
 import itertools
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -132,11 +131,13 @@ def test_r9_no_variant_of_either_copy_lets_origin_ai_survive_or_drops_the_hold(
     whole-subject row (a credit, no statement, each whole class, a flagged `different` row, a
     mirrored, page-less, video or review-named row, one with its own AI statement) gives
     exactly `NEAR_LIMIT_HOLD` at `/result/earliest`: never `ORIGIN_AI`, never `ORIGIN_TRACED`
-    beside the hold."""
+    beside the hold. Since ADR-0030 section 13 (M6-23) a failed credited row of a still also
+    shows `TRACED_HOLD` there (it may be the first publication)."""
     earliest = dict(M2_AI, **_AI_EARLIEST[variant])
     record = rec(_FAILED_WHOLE[failed], earliest)
     assert record["earliest"]["candidate"] == "M2"
-    assert earliest_tags(gate_run, record) == frozenset({C.NEAR_LIMIT_HOLD})
+    traced = {C.TRACED_HOLD} if failed == "credit" and not variant.startswith("video") else set()
+    assert earliest_tags(gate_run, record) == frozenset({C.NEAR_LIMIT_HOLD, *traced})
 
 
 def test_r9_several_failed_rows_and_their_order_change_nothing(gate_run: RunDir) -> None:
@@ -144,23 +145,26 @@ def test_r9_several_failed_rows_and_their_order_change_nothing(gate_run: RunDir)
     copy, so the record lists the earliest copy first and both failed rows last) and a failed
     non-whole row give the hold alone, as one failed row does; the candidate numbering, and so
     the list order, never matters."""
-    for rows in (
-        (_failed("M1"), M2_AI, _failed("M3", "resized")),
-        (cand("M5", "recompressed", T11, ai_statements=[AI]), _failed("M1"), _failed("M9")),
-        (_failed("M1", "edited"), M2_AI, _failed("M3", attributions=[CREDIT])),
-    ):
-        assert earliest_tags(gate_run, rec(*rows)) == frozenset({C.NEAR_LIMIT_HOLD}), rows
+    for rows, traced in (
+        ((_failed("M1"), M2_AI, _failed("M3", "resized")), False),
+        ((cand("M5", "recompressed", T11, ai_statements=[AI]), _failed("M1"), _failed("M9")),
+         False),
+        ((_failed("M1", "edited"), M2_AI, _failed("M3", attributions=[CREDIT])), True),
+    ):  # fmt: skip
+        # a failed credited row also shows TRACED_HOLD (ADR-0030 section 13, M6-23)
+        expected = {C.NEAR_LIMIT_HOLD, *([C.TRACED_HOLD] if traced else [])}
+        assert earliest_tags(gate_run, rec(*rows)) == frozenset(expected), rows
 
 
 def test_r9_a_hand_reordered_record_gives_the_same_tags(gate_run: RunDir) -> None:
     """R-9 and I9 (the predicate reads only the cited file), Holds: a record whose candidate
     list is written in another order than `firstseen.py` sorts it (the failed row first) still
     validates and gives the hold, not `ORIGIN_AI`: the withholding reads every row, wherever it
-    stands."""
+    stands (and the failed credited row's `TRACED_HOLD`, ADR-0030 section 13)."""
     record = rec(_failed("M1", attributions=[CREDIT]), M2_AI)
     record["candidates"] = list(reversed(record["candidates"]))
     assert record["candidates"][0]["archive_status"] == "unavailable"
-    assert earliest_tags(gate_run, record) == frozenset({C.NEAR_LIMIT_HOLD})
+    assert earliest_tags(gate_run, record) == {C.NEAR_LIMIT_HOLD, C.TRACED_HOLD}
 
 
 def _old_tags(record: dict[str, Any], run: RunDir) -> frozenset[GateTag]:
@@ -272,7 +276,7 @@ def test_r9_the_held_copy_and_its_own_site_never_corroborate_meta_ai(run: RunDir
     _meta_ai(run)
     write_timeline(run, rec(_failed("M1", attributions=[CREDIT]), M2_AI))
     held = add(run, file=TIMELINE, pointer="/result/earliest", target="H:ai_generated")
-    assert held.gate_tags == [C.NEAR_LIMIT_HOLD]
+    assert set(held.gate_tags) == {C.NEAR_LIMIT_HOLD, C.TRACED_HOLD}  # ADR-0030 section 13
     _read(run, url)
     found = report(run)
     assert found.verdict != "AI_GENERATED"
@@ -343,7 +347,7 @@ def test_r9_the_hold_is_no_capture_gate(run: RunDir) -> None:
     `AUTHENTIC_CAPTURE` (no deciding gate)."""
     write_timeline(run, rec(_failed("M1", attributions=[CREDIT]), M2_AI))
     held = add(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
-    assert held.gate_tags == [C.NEAR_LIMIT_HOLD]
+    assert set(held.gate_tags) == {C.NEAR_LIMIT_HOLD, C.TRACED_HOLD}  # ADR-0030 section 13
     for target in ("H:authentic", "C1"):
         for host in ("a.example.org", "b.example.net"):
             add(run, kind="read", quote=QUOTE, strength=10.0, family=None, target=target,
@@ -412,10 +416,20 @@ def _board(
     """A board over a timeline of `rows`: its earliest copy cited for `cite` (a refused
     citation, where there is no earliest copy, is left out), `META_AI` of the subject when
     `meta`, and AI quotes of an outside page and of M2's page."""
-    write_timeline(run, rec(*rows))
-    if cite is not None:
-        with contextlib.suppress(BadInputError):
-            add(run, file=TIMELINE, pointer="/result/earliest", target=cite)
+    record = rec(*rows)
+    write_timeline(run, record)
+    if cite is not None:  # the earliest copy, else the first credited row (ADR-0030 section 13)
+        pointers = ["/result/earliest"] + [
+            f"/result/candidates/{i}"
+            for i, c in enumerate(record["candidates"])
+            if c["attributions"]
+        ]
+        for pointer in pointers:
+            try:
+                add(run, file=TIMELINE, pointer=pointer, target=cite)
+                break
+            except BadInputError:
+                continue
     if meta:
         _meta_ai(run)
     for name in reads:
@@ -437,46 +451,27 @@ def _eased(
     return before, after
 
 
-def _withheld_traced(before: VerdictReport) -> bool:
-    """Whether the board without the outage was `CONFLICT` through a cited `ORIGIN_TRACED`
-    (the B-138 a path, out of scope of M6-21: the xfail below)."""
-    return before.integrity == "CONFLICT" and any("ORIGIN_TRACED" in n for n in before.notes)
-
-
 @pytest.mark.slow
-def test_i14e_no_board_shape_is_eased_by_the_outage_but_through_origin_traced(
+def test_i14e_no_board_shape_is_eased_by_the_outage(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     """I14e ("An archive lookup that failed never makes `AI_GENERATED` easier to reach"), as a
-    differential property, Holds except one path: over 7 record pairs (the use case, an
-    uncredited or later credited first copy, a clean repost, an AI first copy and a credited
-    repost, a lone credited copy, a same-second tie) and every board of the earliest copy
-    cited for `H:ai_generated`, for `H:authentic` or not at all, with or without `META_AI`,
-    with AI quotes of an outside page, of M2's own page or both, the board with the failed
-    lookup is `AI_GENERATED` only where the board without it is, or where the board without it
-    was `CONFLICT` through a cited `ORIGIN_TRACED` (the path the strict xfail below names)."""
+    differential property (Holds since ADR-0030 section 13, M6-23): over 7 record pairs (the use
+    case, an uncredited or later credited first copy, a clean repost, an AI first copy and a
+    credited repost, a lone credited copy, a same-second tie) and every board of the credited
+    copy cited (the earliest copy, else its own row) for `H:ai_generated`, for `H:authentic` or
+    not at all, with or without `META_AI`, with AI quotes of an outside page, of M2's own page
+    or both, the board with the failed lookup is `AI_GENERATED` only where the board without it
+    is."""
     eased = []
     for shape in _shapes():
         before, after = _eased(tmp_path_factory.mktemp, *shape)
-        if (
-            after.integrity == "AI_GENERATED"
-            and before.integrity != "AI_GENERATED"
-            and not _withheld_traced(before)
-        ):
+        if after.integrity == "AI_GENERATED" and before.integrity != "AI_GENERATED":
             eased.append((shape, before.integrity, before.notes))
     assert eased == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="[ARCH] I14e's first sentence ('An archive lookup that failed never makes "
-    "AI_GENERATED easier to reach') is wider than its mechanism (no ORIGIN_AI, a hold on the AI "
-    "side): the failed lookup of a cited credited earliest copy withholds ORIGIN_TRACED (B-138 "
-    "a, EVIDENCE-RULES section 7 ORIGIN_TRACED row), which removes the capture side of the "
-    "ORIGIN_TRACED / META_AI conflict pair, so META_AI plus an outside page turns CONFLICT into "
-    "AI_GENERATED; nothing in the rules holds the withheld ORIGIN_TRACED on the capture side "
-    "(B-138 a, out of scope of M6-21)",
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 13, B-250; was a strict [ARCH] xfail).
 @pytest.mark.parametrize("m2", ["ai-repost", "clean-repost"])
 def test_i14e_a_failed_credited_first_copy_turns_conflict_into_ai_generated(
     tmp_path_factory: pytest.TempPathFactory, m2: str

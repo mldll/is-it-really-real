@@ -167,11 +167,14 @@ ORIGIN_TRACED_CASES: list[tuple[str, list[dict[str, Any]], bool]] = [
 def test_origin_traced_rows(
     gate_run: RunDir, case: str, others: list[dict[str, Any]], traced: bool
 ) -> None:
-    """B-138 a, B-138 b, B-127 (EVIDENCE-RULES section 7 `ORIGIN_TRACED`)."""
+    """B-138 a, B-138 b, B-127 (EVIDENCE-RULES section 7 `ORIGIN_TRACED`). Where only a failed
+    lookup withholds the tag (B-138 a), the earliest copy shows `TRACED_HOLD` instead (ADR-0030
+    section 13, M6-23)."""
     record = rec(cand("M1", "recompressed", T11, attributions=[CREDIT]), *others)
     assert record["earliest"]["candidate"] == "M1"
+    held = frozenset({C.TRACED_HOLD}) if case.startswith("unavailable-") else frozenset()
     assert earliest_tags(gate_run, record) == (frozenset({C.ORIGIN_TRACED}) if traced
-                                               else frozenset())  # fmt: skip
+                                               else held)  # fmt: skip
 
 
 def test_a_video_earliest_copy_keeps_origin_ai_and_earlier_copy(gate_run: RunDir) -> None:

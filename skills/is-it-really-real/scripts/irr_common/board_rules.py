@@ -454,6 +454,14 @@ _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
         # the credit names a capture (a credit can name the person who generated an AI work).
         "the earliest copy carries a credit, an AI tag says the media is AI-generated",
     ),
+    (
+        # ADR-0030 section 13: a withheld ORIGIN_TRACED keeps its pairs (and pairs with a
+        # withheld ORIGIN_AI), so an archive outage never removes the capture side.
+        GateTag.TRACED_HOLD,
+        (*_CONFLICT_AI_TAGS, GateTag.NEAR_LIMIT_HOLD),
+        "a credited copy whose archive lookup failed may be the first publication, an AI tag "
+        "says the media is AI-generated",
+    ),
 )
 _AUTH_TAGS = (GateTag.C2PA_CAPTURE, GateTag.ORIGIN_TRACED)
 _C2PA_TAGS = frozenset({GateTag.C2PA_CAPTURE, GateTag.C2PA_AI, GateTag.C2PA_AI_EDIT})

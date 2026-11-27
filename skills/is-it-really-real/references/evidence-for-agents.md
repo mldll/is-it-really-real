@@ -177,7 +177,10 @@ is listed as `not counted`.
 | claim `SUPPORTED` | gate items from two distinct origins, or `C2PA_CAPTURE` (time and place claims) |
 
 Every status also needs its score at or beyond ln 10. A conflict pair (a capture against an AI
-or edit tag) anywhere in the run's records gives `UNVERIFIED`, cited or not.
+or edit tag) anywhere in the run's records gives `UNVERIFIED`, cited or not; the capture side
+(`C2PA_CAPTURE`, `ORIGIN_TRACED`, and `TRACED_HOLD`, a credit withheld by a failed archive
+lookup) counts only on a cited item, so cite a credited copy (its own row when the timeline has
+no earliest copy).
 
 ## Merging origins
 

@@ -1,6 +1,6 @@
 # M6-23: A failed lookup never removes the capture side of a conflict (ADR-0030 section 13)
 
-- Status: ready
+- Status: in-progress
 - Tags: none (rule decided by the maintainer on 2026-11-27, option (a), after PR #161; a maintainer-role session
   may merge when every EVIDENCE-RULES edit maps to ADR-0030 section 13, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-21
@@ -76,6 +76,26 @@ Reading capture-side tags of uncited timelines; retrying failed lookups in `firs
 
 - The maintainer confirmed on 2026-11-27 (after PR #162) that `TRACED_HOLD` pairs with `NEAR_LIMIT_HOLD` (ADR-0030
   section 13), and that M6-23 lands before M6-12.
+- `GateTag.TRACED_HOLD` sits after `NEAR_LIMIT_HOLD` in the enum and in the EVIDENCE-RULES section 7 table
+  (`test_gate_tags_are_exactly_the_rules_table`). `gates/firstseen.py` splits `_withholds_origin_traced` into
+  `_order_withholds` (B-138 b, video) and `_outage_withholds` (B-138 a); `_traced_held` places the tag;
+  `_could_trace` lists the conditions placement 2 needs. A failed `different` row flagged near a limit is
+  whole-subject for `may_be_earliest` but flagged, so it never gives the hold.
+- 8.1 step 1: one new entry in `board_rules._CONFLICT_PAIRS` (`TRACED_HOLD` against the AI tags and
+  `NEAR_LIMIT_HOLD`); `UNCITED_CONFLICT_TAGS` unchanged, so an uncited record's `TRACED_HOLD` is not read.
+- Report: `TAG_NEVER_A_GATE["TRACED_HOLD"]` already says to run `firstseen.py` again (the tag only comes from a
+  failed lookup). `references/evidence-for-agents.md` now says the capture side counts only on a cited item and to
+  cite a credited copy's own row when there is no earliest copy.
+- Tests changed because section 13 changes what they pin (the hold beside a failed credited copy): exact tag sets
+  now include `TRACED_HOLD` in `tests/test_board_timeline.py::test_origin_traced_rows` (the three
+  `unavailable-*` cases), `tests/adversarial/test_board_m3_13_attacks.py` (both cases),
+  `tests/adversarial/test_board_m5_05_attacks.py` (`credited-earliest`, and
+  `test_a5_the_hold_satisfies_no_capture_gate`, now `CONFLICT` from the two holds on one item, still no gate),
+  `tests/test_board_outage_origin_ai.py` (the `credit` cases: `CONFLICT`, verdict `UNVERIFIED` as before), and
+  `tests/adversarial/test_board_m6_21_attacks.py` (the gate-level shapes with a credited failed row; the strict
+  xfail is now a plain test, and the 126-shape I14e property holds with no exemption, citing a credited row when
+  there is no earliest copy). `tests/test_board_invariants.py`'s written-out 8.1 step 1 oracle gained the new
+  pair.
 
 ## Outcome
 

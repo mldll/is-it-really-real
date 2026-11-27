@@ -1010,11 +1010,14 @@ def test_a5_no_variant_of_the_failed_ai_copy_hides_its_statement(
     keyframe of a video, mirrored, a flagged row, a flagged `different` row, page-less or
     without a page basis, beside a credited, a flagged or no dated earliest copy, among other
     failed lookups) whose lookup failed and that carries an AI statement shows exactly
-    `NEAR_LIMIT_HOLD` at `/result/earliest` (never `ORIGIN_TRACED` beside it); against a signed
-    capture the timeline gives `CONFLICT`, uncited or cited there by the agent's `inferred`
-    note or, where the earliest copy exists, by a `computed` item."""
+    `NEAR_LIMIT_HOLD` at `/result/earliest` (never `ORIGIN_TRACED` beside it; beside a credited
+    earliest copy, whose `ORIGIN_TRACED` only the failed lookup withholds, also `TRACED_HOLD`,
+    ADR-0030 section 13); against a signed capture the timeline gives `CONFLICT`, uncited or
+    cited there by the agent's `inferred` note or, where the earliest copy exists, by a
+    `computed` item."""
     record = rec(*_A5_HELD[variant])
-    assert _earliest_gate_tags(tmp_path, record) == frozenset({C.NEAR_LIMIT_HOLD})
+    traced = {C.TRACED_HOLD} if variant == "credited-earliest" else set()
+    assert _earliest_gate_tags(tmp_path, record) == frozenset({C.NEAR_LIMIT_HOLD, *traced})
     signed_capture(run)
     write_timeline(run, record)
     if cited == "inferred":
@@ -1025,7 +1028,7 @@ def test_a5_no_variant_of_the_failed_ai_copy_hides_its_statement(
             refused(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
         else:
             held = add(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
-            assert held.gate_tags == [C.NEAR_LIMIT_HOLD]
+            assert set(held.gate_tags) == {C.NEAR_LIMIT_HOLD, *traced}
     result = report(run)
     assert (result.verdict, result.integrity) == ("UNVERIFIED", "CONFLICT")
 
@@ -1079,16 +1082,17 @@ _FAILED_AI = (cand("M1", "recompressed", T11, attributions=[CREDIT]),
 def test_a5_the_hold_satisfies_no_capture_gate(run: RunDir) -> None:
     """A5 "satisfies no gate" (Holds): the earliest copy exists (a dated credited copy), so a
     `computed` item can cite `/result/earliest` with that copy's outside origin; it carries the
-    hold only (the failed whole copy withholds `ORIGIN_TRACED`, B-138 a). With two outside
-    pages for `H:authentic` and the claim, no `AUTHENTIC_CAPTURE`: `UNVERIFIED`, no deciding
-    gate, and no conflict (no capture-side tag to pair with)."""
+    hold and, since ADR-0030 section 13 (M6-23), `TRACED_HOLD` (the failed whole copy withholds
+    `ORIGIN_TRACED`, B-138 a). With two outside pages for `H:authentic` and the claim, no
+    `AUTHENTIC_CAPTURE`: `UNVERIFIED`, no deciding gate; the two holds on one item conflict
+    (the run cannot tell whether the credited or the AI-labelled copy came first)."""
     _pages(run, "H:authentic")
     _pages(run, "C1")
     write_timeline(run, rec(*_FAILED_AI))
     held = add(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
-    assert held.gate_tags == [C.NEAR_LIMIT_HOLD]
+    assert set(held.gate_tags) == {C.NEAR_LIMIT_HOLD, C.TRACED_HOLD}
     found = report(run)
-    assert (found.verdict, found.integrity) == ("UNVERIFIED", "UNKNOWN")
+    assert (found.verdict, found.integrity) == ("UNVERIFIED", "CONFLICT")
     assert found.deciding_gates == []
 
 
