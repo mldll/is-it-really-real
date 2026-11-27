@@ -543,6 +543,30 @@ genuine CDN names.
 
 **Trigger.** A recording or a review finds a token in a path segment.
 
+## I-023 A signed capture time outside the claim contradicts it
+
+- Status: parked
+- Origin: M6-20 (after the merge; ADR-0030 section 12.1, option (c))
+- Related: EVIDENCE-RULES section 7 (`C2PA_CAPTURE`, "Claim-value match"), section 8.2
+
+**Problem.** A `Trusted` capture whose signed time lies outside a time claim (or whose signed GPS
+lies outside a place claim) is strong evidence against the claim, but no gate tag reads it: since
+ADR-0030 section 12 it keeps its strength against the claim and withholds `SUPPORTED`, yet alone it
+never makes the claim `CONTRADICTED`, so the verdict is `UNVERIFIED`, not `OUT_OF_CONTEXT`.
+
+**Use case.** A genuine signed photo taken on 21 November is shared as "20 November"; the signature
+answers the question, and the user gets "not decided".
+
+**Proposal.** A contradiction tag (for example `C2PA_CONTRA`) for a claim whose signed values all
+lie outside it, under the `C2PA_CAPTURE` conditions for `H:authentic`, counted by 8.2 as
+`EARLIER_COPY` is; a margin for clocks set wrong (a camera clock is the signer's, not a time
+server's) and for the signature time, which is only an upper bound.
+
+**Why parked.** A new rule with its own margins; section 12 already stops the wrong `AUTHENTIC`.
+
+**Trigger.** A validation or a user case where a signed time outside the claim ends `UNVERIFIED`
+and the fact-check says out of context.
+
 ## Rejected
 
 Ideas the maintainer decided against, with the reason and the data behind it. They are not

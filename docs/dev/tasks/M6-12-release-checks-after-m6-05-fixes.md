@@ -2,7 +2,7 @@
 
 - Status: ready
 - Tags: [MAINTAINER]
-- Depends on: M6-13, M6-14, M6-15, M6-16, M6-17, M6-18, M6-19, M6-20, M6-21
+- Depends on: M6-13, M6-14, M6-15, M6-16, M6-17, M6-18, M6-19, M6-20, M6-21, M6-22
 - Read first: `docs/dev/validation/M6-05-real-end-to-end-runs.md` (items, results, expected verdicts);
   `docs/dev/tasks/M6-11-decisions-from-m6-05.md` (the fixes and which M6-05 item each must fix); ADR-0030
 
