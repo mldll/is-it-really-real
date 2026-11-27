@@ -1,6 +1,6 @@
 # M6-20: C2PA signature time, strength floor and clamps (ADR-0030 sections 6-7)
 
-- Status: in-progress
+- Status: done
 - Tags: none (rules decided and wording approved in M6-11; a maintainer-role session may merge when every
   EVIDENCE-RULES edit maps to ADR-0030 sections 6-7, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-11
@@ -86,4 +86,21 @@ Signed GPS from other devices; the trust list (B-229).
 
 ## Outcome
 
+R-6 in `gates/intake.py` (`_capture_matches`, `_bare_capture`) with `intake_model.signs_capture_time`
+and `signature_span`; R-7's floor as `board_model.GATE_FLOOR` (read by `board_rules` `gate_items`,
+`not counted:` notes, `WEAK_ONLY`), the clamps as `board_model.strength_clamp` and `Evidence.clamp`,
+applied at add time (`board_evidence._apply_clamp`), reported by `check` (`STRENGTH_CLAMPED` with the
+reason; `STRENGTH_UNCLAMPED` for a board that undoes one) and in the report's evidence table. The
+B-228 strict xfail passes. Deviation: the R-6 sentence sits at the end of the time-claim clause
+(Decisions). Tests: `tests/test_m6_20_signature_time.py`, `tests/test_m6_20_strength.py`,
+`tests/adversarial/test_board_m6_20_attacks.py` (23 holds, 4 strict xfails).
+
 ## Follow-ups
+
+- B-244 [ARCH]: the `unsigned_value` clamp names family `c2pa` only; an item of family `metadata`
+  or `jpeg` on the same intake record keeps 20 (the R8 board signed a day late reaches `AUTHENTIC`).
+  Pre-existing; for the maintainer before M6-12.
+- B-245 [ARCH]: the clamp exemptions ignore the direction (a row with `EARLIER_COPY` supporting a
+  time claim keeps 20; `AUTHENTIC` stays withheld by B-100).
+- Non-blocking (reviewer, display only): when the kind cap is already 2 (`inferred`),
+  `STRENGTH_CLAMPED` names the cap, not the R-7 reason.
