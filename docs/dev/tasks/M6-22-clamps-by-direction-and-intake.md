@@ -1,6 +1,6 @@
 # M6-22: Clamps by direction and for every intake citation (ADR-0030 section 12)
 
-- Status: in-progress (wording R-11 approved by the maintainer on 2026-11-27)
+- Status: done (wordings R-11, R-11b and R-11c approved by the maintainer on 2026-11-27)
 - Tags: none (a maintainer-role session may merge when every EVIDENCE-RULES edit maps to ADR-0030
   section 12 and wording R-11, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-20
@@ -109,4 +109,21 @@ for claims of other kinds; signed GPS from other devices.
 
 ## Outcome
 
+The clamps of EVIDENCE-RULES section 3 follow wording R-11 as amended by R-11b and R-11c:
+`board_model.strength_clamp` reads the direction, the cited schema (the intake group) and whether
+the record signs values of the claim's kind outside it (`gates.intake.signs_value`, registered
+through `board_gates.register_signed_value`); `evidence add` and `check` share
+`board_evidence.clamp_reason`; a spared contradiction counts as `C2PA_CAPTURE` in the conflict
+check (`RunFacts.signed_contradictions`). B-244, B-245 and B-246 closed. Deviation: two more
+wording rounds (R-11b, R-11c) after the evidence-auditor runs, each approved by the maintainer.
+Tests: `tests/test_m6_22_clamps.py`, `tests/adversarial/test_board_m6_22_attacks.py`.
+
 ## Follow-ups
+
+- B-247 [ARCH]: an envelope input that is not a subject file of the board gets intake tags
+  (pre-existing; a hand-written envelope).
+- B-248 [ARCH]: an uncited second reading of the same file with `C2PA_AI_EDIT` does not stop a
+  kept contradiction (needs two differing readings of one file).
+- B-249: the conflict note does not say why a contradicting item counts as the capture side.
+- EVIDENCE-RULES section 9's `STRENGTH_UNCLAMPED` text still reads "by the tags its file shows
+  now" and "ADR-0030 section 7" (a wording follow-up for the maintainer).

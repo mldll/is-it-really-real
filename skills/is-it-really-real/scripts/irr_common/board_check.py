@@ -745,6 +745,6 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         uncited_conflict_tags=uncited,
         timeline_errors=errors,
         no_exiftool=fallback,
-        signed_contradictions=signed_contradictions,
+        signed_contradictions=sorted(signed_contradictions, key=lambda eid: int(eid[1:])),
     )
     return result, tags

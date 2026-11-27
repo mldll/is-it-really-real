@@ -1096,18 +1096,21 @@ def h_authentic_probe(run: RunDir) -> str:
 
 
 @pytest.mark.parametrize("scene", ["clean", "watermark", "second-reading"])
-def test_holds_r11c_a_spared_contradiction_conflicts_only_where_its_record_cited_for_h_authentic_does(  # noqa: E501
+def test_holds_r11c_a_spared_contradiction_conflicts_only_where_h_authentic_does(
     tmp_path: Path, media: MediaFixtures, scene: str
 ) -> None:
     """R-11c (A) only lowers: a spared contradiction gives `CONFLICT` exactly where citing its
     record for `H:authentic` does, so it creates no conflict the agent could not already
     create, and it never stands in for `C2PA_CAPTURE` anywhere else (no `AUTHENTIC_CAPTURE`,
     no deciding gate)."""
-    build = {
+    from collections.abc import Callable
+
+    builds: dict[str, Callable[[Path], RunDir]] = {
         "clean": lambda p: signed_run(p, media, captured(AFTER)),
         "watermark": lambda p: watermarked_capture(p, media),
         "second-reading": lambda p: two_readings(p, media),
-    }[scene]
+    }
+    build = builds[scene]
     spared_run = build(tmp_path / "a")
     add(spared_run, target="C1", direction="contradicts", **ADD_INTAKE)
     report = run_verdict(spared_run)
