@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 from irr_common.board_check import check_board
-from irr_common.board_model import Board, PlaceValue, Subject, TimeValue, add_claim
+from irr_common.board_model import Board, GateTag, PlaceValue, Subject, TimeValue, add_claim
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
 from irr_common.envelope import InputRef, UntrustedText
@@ -938,6 +938,299 @@ def test_a_watermarked_signed_capture_cannot_decide_out_of_context(
     yet the capture's signed time outside the claim keeps 20 and, with a weak earlier copy,
     gives `OUT_OF_CONTEXT`, while the same record cited for `H:authentic` gives `CONFLICT`."""
     run = watermarked_capture(tmp_path, media)
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    weak_earlier_copy(run, media)
+    report = run_verdict(run)
+    assert kept(against) is False or report.verdict != "OUT_OF_CONTEXT", report.notes
+
+
+# === R-11c audit ==============================================================================
+#
+# Wording R-11c (ADR-0030 section 12.5): (A) a contradicting item that clamp (2) spares counts as
+# showing `C2PA_CAPTURE` in the conflict check (EVIDENCE-RULES 8.1 step 1); (B) on a board with
+# more than one subject file no contradicting item is spared; (C) an exiftool reading with the
+# note "tags may be incomplete" signs no value. Attacks on the new conflict-check path: hiding a
+# spared contradiction from it, a conflict it creates that citing the record would not, and
+# `check` and `verdict` reading the fact differently.
+
+
+def spared_beside_watermark(tmp_path: Path, media: MediaFixtures) -> RunDir:
+    """`watermarked_capture` with E1, a `c2pa` item citing the clean signed capture against the
+    day claim (kept at 20, spared), and E2, a weak earlier copy (1.5)."""
+    run = watermarked_capture(tmp_path, media)
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    assert (against.id, kept(against)) == ("E1", True)
+    weak_earlier_copy(run, media)
+    return run
+
+
+def check_result(run: RunDir) -> Any:
+    result_, _ = check_board(load_board(run), run)
+    return result_
+
+
+def test_holds_r11c_a_spared_contradiction_is_a_signed_contradiction_of_check(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11c (A): `check` names the spared item in `signed_contradictions` and warns of the
+    conflict (`INTEGRITY_CONFLICT`); the verdict is `UNVERIFIED` with integrity `CONFLICT`."""
+    run = spared_beside_watermark(tmp_path, media)
+    result_ = check_result(run)
+    assert result_.signed_contradictions == ["E1"]
+    assert result_.run_facts.signed_contradictions == frozenset({"E1"})
+    assert "INTEGRITY_CONFLICT" in [w.code for w in result_.warnings]
+    report = run_verdict(run)
+    assert (report.verdict, report.integrity, report.confidence) == (
+        "UNVERIFIED",
+        "CONFLICT",
+        "none",
+    )
+
+
+def test_holds_r11c_a_withdrawn_spared_contradiction_still_counts_in_the_conflict_check(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11c (A) with ADR-0030 section 8 ("withdrawing never hides a conflict"): withdrawing the
+    spared item leaves it in `signed_contradictions` and the conflict stands."""
+    from irr_common.board_model import withdraw_evidence
+
+    run = spared_beside_watermark(tmp_path, media)
+    board = load_board(run)
+    board, _ = withdraw_evidence(board, "E1", "cited by mistake", "2026-11-27T00:00:00Z")
+    save_board(run, board, expected_revision=board.revision)
+    assert check_result(run).signed_contradictions == ["E1"]
+    assert run_verdict(run).integrity == "CONFLICT"
+
+
+def test_holds_r11c_check_json_and_verdict_read_the_fact_alike(
+    tmp_path: Path, media: MediaFixtures, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`board.py check --json` carries `signed_contradictions`; a `CheckResult` read back from
+    it gives the same run facts as `check_board`, and `derive_verdict` on them gives exactly the
+    report `board.py verdict --json` writes (integrity `CONFLICT`)."""
+    import json
+
+    import board as board_cli
+    from irr_common.board_check import CheckResult
+    from irr_common.board_rules import VerdictReport, derive_verdict
+    from irr_common.report_inputs import current_verdict
+
+    from tests.test_board_cli_check_verdict import cli
+
+    run = spared_beside_watermark(tmp_path, media)
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0, out
+    round_trip = CheckResult.model_validate(json.loads(out)["result"])
+    direct, tags = check_board(load_board(run), run)
+    assert round_trip.signed_contradictions == ["E1"]
+    assert round_trip.run_facts == direct.run_facts
+    code, out, _ = cli(["verdict", "--run", str(run.path), "--json"], capsys)
+    assert code == 0, out
+    written = VerdictReport.model_validate(json.loads(out)["result"])
+    derived = derive_verdict(load_board(run), tags, round_trip.predicate_errors,
+                             round_trip.run_facts)  # fmt: skip
+    assert written == derived
+    assert written.integrity == "CONFLICT"
+    assert json.loads(cli(["check", "--run", str(run.path), "--json"], capsys)[1])["schema"] == (
+        board_cli.CHECK_SCHEMA
+    )
+    current_verdict(run)  # report.py re-derives the same verdict: not stale
+
+
+def test_holds_r11c_a_spared_contradiction_with_a_violation_gives_no_verdict(
+    tmp_path: Path, media: MediaFixtures, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An item with a violation is not computed as spared (its tags are unknown), but
+    `verdict` refuses the board, so the missing conflict never reaches a verdict."""
+    from irr_common.cli import ExitCode
+
+    from tests.test_board_cli_check_verdict import cli
+
+    run = spared_beside_watermark(tmp_path, media)
+    hand_edit(run, "E1", gate_tags=[GateTag.C2PA_CAPTURE])
+    result_ = check_result(run)
+    assert "GATES_CHANGED" in [v.code for v in result_.violations]
+    assert result_.signed_contradictions == []
+    code, out, _ = cli(["verdict", "--run", str(run.path)], capsys)
+    assert code == ExitCode.CHECK_FAILED, out
+    assert not (run.path / "report" / "verdict.json").exists()
+
+
+@pytest.mark.parametrize(("kind", "strength"), [("computed", 1.0), ("inferred", 1.0)])
+def test_holds_r11c_a_weak_or_non_gate_spared_contradiction_still_conflicts(
+    tmp_path: Path, media: MediaFixtures, kind: str, strength: float
+) -> None:
+    """8.1 step 1 reads any item "of any kind, target, direction and strength": a spared
+    contradiction below the gate floor, or of a kind that satisfies no gate, counts too."""
+    run = watermarked_capture(tmp_path, media)
+    family = "c2pa" if kind == "computed" else None
+    add(run, target="C1", direction="contradicts", kind=kind, family=family, strength=strength,
+        **INTAKE)  # fmt: skip
+    assert check_result(run).signed_contradictions == ["E1"]
+    assert run_verdict(run).integrity == "CONFLICT"
+
+
+def test_holds_r11c_a_spared_place_contradiction_beside_a_watermark_conflicts(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11c (A) for a place claim: signed GPS beyond the radius spares the contradiction, and
+    it meets the uncited `WATERMARK_AI` of the same file."""
+    from tests.test_gates_aigen import picture as aigen_picture
+    from tests.test_gates_aigen import record as aigen_record
+
+    run = signed_run(tmp_path, media, captured(capture=signed(lat=25.2, lon=121.5654)))
+    [subject] = load_board(run).subject.files
+    ident = {"path": subject.path, "sha256": subject.sha256}
+    write_test_output(run, "aigen/aigen.json", aigen_record(aigen_picture(**ident), subject=ident),
+                      schema="irr.aigen/1")  # fmt: skip
+    against = add(run, target="C2", direction="contradicts", **ADD_INTAKE)
+    assert kept(against) is True
+    assert check_result(run).signed_contradictions == [against.id]
+    assert run_verdict(run).integrity == "CONFLICT"
+
+
+def h_authentic_probe(run: RunDir) -> str:
+    """The integrity when the same record is cited for `H:authentic` instead."""
+    add(run, target="H:authentic", **ADD_INTAKE)
+    return run_verdict(run).integrity
+
+
+@pytest.mark.parametrize("scene", ["clean", "watermark", "second-reading"])
+def test_holds_r11c_a_spared_contradiction_conflicts_only_where_its_record_cited_for_h_authentic_does(  # noqa: E501
+    tmp_path: Path, media: MediaFixtures, scene: str
+) -> None:
+    """R-11c (A) only lowers: a spared contradiction gives `CONFLICT` exactly where citing its
+    record for `H:authentic` does, so it creates no conflict the agent could not already
+    create, and it never stands in for `C2PA_CAPTURE` anywhere else (no `AUTHENTIC_CAPTURE`,
+    no deciding gate)."""
+    build = {
+        "clean": lambda p: signed_run(p, media, captured(AFTER)),
+        "watermark": lambda p: watermarked_capture(p, media),
+        "second-reading": lambda p: two_readings(p, media),
+    }[scene]
+    spared_run = build(tmp_path / "a")
+    add(spared_run, target="C1", direction="contradicts", **ADD_INTAKE)
+    report = run_verdict(spared_run)
+    expected = h_authentic_probe(build(tmp_path / "b")) == "CONFLICT"
+    assert (report.integrity == "CONFLICT") == expected
+    assert report.integrity in ("CONFLICT", "UNKNOWN"), report.integrity
+    assert not [u for u in report.deciding_gates if u.tag == "C2PA_CAPTURE"]
+
+
+def test_holds_r11c_an_unreadable_watermark_record_is_a_predicate_error(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Editing the uncited watermark record that would meet the spared contradiction does not
+    hide the conflict: a latest output that holds other bytes than the ledger records is a
+    predicate error (8.3 step 0), so no `OUT_OF_CONTEXT`."""
+    run = spared_beside_watermark(tmp_path, media)
+    path = run.path / "aigen" / "aigen.json"
+    path.write_bytes(path.read_bytes().replace(b"watermark", b"Watermark", 1))
+    report = run_verdict(run)
+    assert report.verdict == "UNVERIFIED", report.notes
+    assert check_result(run).timeline_errors
+
+
+def test_holds_r11c_the_board_order_does_not_change_the_conflict(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """The verdict reads `signed_contradictions` as a set: a hand-reversed evidence list of
+    `board.json` gives the same report."""
+    run = spared_beside_watermark(tmp_path, media)
+    before = run_verdict(run)
+    board = load_board(run)
+    board = board.model_copy(update={"evidence": list(reversed(board.evidence))})
+    save_board(run, board, expected_revision=board.revision)
+    assert run_verdict(run) == before
+
+
+def test_holds_r11c_an_exiftool_warning_alone_still_signs_a_value(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11c (C) names only the error note ("tags may be incomplete"); a warning keeps every tag
+    exiftool found, so the contradiction is spared (and counts in the conflict check). The note
+    the gate tests is the one `irr_common.metadata` writes."""
+    from irr_common import intake_model, metadata
+
+    assert intake_model.NOTE_EXIFTOOL_ERROR == metadata.NOTE_EXIFTOOL_ERROR
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    [subject] = load_board(run).subject.files
+    rec = record(store("Trusted", captured(AFTER)), path=subject.path, sha256=subject.sha256)
+    rec["metadata"]["notes"] = [metadata.NOTE_EXIFTOOL_WARNING]
+    write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    assert kept(against) is True
+    assert check_result(run).signed_contradictions == [against.id]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap (wording): EVIDENCE-RULES 8.1 step 1 gives the note format "
+    "'<capture tag> (E<n>)', which names a spared contradiction as showing C2PA_CAPTURE although "
+    "its own gate tags (in check, show and the report's evidence table) hold none; nothing says "
+    "it counts because clamp (2) spared it (R-11c (A))",
+)
+def test_r11c_the_conflict_note_says_why_a_contradiction_counts_as_a_capture(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11c (A), the conflict note: E1 contradicts the day claim and carries no tag; the note
+    reads "WATERMARK_AI in aigen/aigen.json at ... (not cited) against C2PA_CAPTURE (E1); the
+    media cannot be both a signed capture and AI-generated". A reader who looks up E1 finds a
+    contradicting item without `C2PA_CAPTURE`; the note should say E1 is a signed contradiction
+    (clamp (2) spared it) that counts as the capture."""
+    run = spared_beside_watermark(tmp_path, media)
+    assert load_board(run).evidence[0].gate_tags == []
+    [note] = [n for n in run_verdict(run).notes if n.startswith("conflict: ")]
+    assert "C2PA_CAPTURE (E1)" in note
+    assert "contradict" in note, note
+
+
+def ai_edit_in_second_reading(tmp_path: Path, media: MediaFixtures) -> RunDir:
+    """A run with two latest intake outputs of the one subject file: `intake/intake.json`, a
+    clean signed capture of the next day, and `intake/second.json`, whose reading of the same
+    store also records a generative edit on the active manifest (`C2PA_AI_EDIT`)."""
+    run = make_run(tmp_path, media.camera, [("time", DAY)])
+    [subject] = load_board(run).subject.files
+    path, sha256 = subject.path, subject.sha256
+    clean = record(store("Trusted", captured(AFTER)), path=path, sha256=sha256)
+    edited = manifest("urn:active", act(dst=CAPTURE, when=AFTER), act("c2pa.edited", dst=COMPOSITE))
+    write_test_output(run, "intake/intake.json", result(clean), schema="irr.intake/1")
+    write_test_output(run, "intake/second.json",
+                      result(record(store("Trusted", edited), path=path, sha256=sha256)),
+                      schema="irr.intake/1")  # fmt: skip
+    return run
+
+
+def test_holds_r11c_an_uncited_ai_edit_withholds_authentic_for_the_clean_reading(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Premise of the gap below (8.3 step 5, ADR-0028 Q3): citing the clean reading for
+    `H:authentic` gives `AUTHENTIC_CAPTURE`, no conflict (`C2PA_AI_EDIT` forms no pair), and the
+    uncited `C2PA_AI_EDIT` of the second reading withholds `AUTHENTIC`."""
+    run = ai_edit_in_second_reading(tmp_path, media)
+    probe = add(run, target="H:authentic", **ADD_INTAKE)
+    assert probe.gate_tags == ["C2PA_CAPTURE"]
+    report = run_verdict(run)
+    assert (report.integrity, report.verdict) == ("AUTHENTIC_CAPTURE", "UNVERIFIED")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="rule gap: R-11b (a) lets a record carrying C2PA_AI_EDIT sign no value, but only the "
+    "cited record; R-11c (A) reads a spared contradiction in the conflict check, where "
+    "C2PA_AI_EDIT forms no pair, so a generative edit shown by another latest reading of the "
+    "same file neither clamps the contradiction nor stops OUT_OF_CONTEXT",
+)
+def test_r11c_an_uncited_ai_edit_of_the_cited_file_stops_out_of_context(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """R-11b (a) and the agent-facing wording of R-11c ("such a contradiction counts as a signed
+    capture in the conflict check, so an AI signal anywhere in the run stops the verdict",
+    `references/evidence-for-agents.md`): the cited clean reading keeps 20 against the day
+    claim and, with a weak earlier copy (1.5), gives `OUT_OF_CONTEXT`, while the second latest
+    reading of the same file records a generative edit, which would have clamped it had it been
+    the cited record."""
+    run = ai_edit_in_second_reading(tmp_path, media)
     against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
     weak_earlier_copy(run, media)
     report = run_verdict(run)
