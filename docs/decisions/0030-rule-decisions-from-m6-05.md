@@ -9,7 +9,7 @@
   PR #158, the recommended option (a) of each question), its wording R-11 approved
   by the maintainer on 2026-11-27 (after PR #159), and its amendments R-11b and R-11c the same
   day (after the M6-22 evidence-auditor and its re-audit); section 13 decided by the maintainer on
-  2026-11-27 (after PR #161, option (a)); section 14 decided by the maintainer on 2026-11-27 (after PR #162)
+  2026-11-27 (after PR #161, option (a); its follow-ups after PR #164); section 14 decided by the maintainer on 2026-11-27 (after PR #162)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
@@ -212,6 +212,24 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
     The pairing with `NEAR_LIMIT_HOLD` and its consequence were confirmed by the maintainer on 2026-11-27
     (the verdict the person sees is `UNVERIFIED` either way; only the stated reason changes, from
     "not enough evidence" to "conflicting evidence").
+    Two follow-ups from the M6-23 evidence-auditor (decided by the maintainer on 2026-11-27 after
+    PR #164; implemented by M6-24):
+    - *The hold against an edit-side hold* (B-251). `TRACED_HOLD` pairs with every
+      `NEAR_LIMIT_HOLD`, also one that stands for a withheld `LOCAL_EDIT` (an `edited` row of
+      unknown order): a cited credited earliest copy beside a failed `edited` row, with an
+      independent `LOCAL_EDIT`, gives `CONFLICT` where it gave `MANIPULATED`, and the note says
+      "an AI tag says the media is AI-generated". Decision: keep the pairing (it only lowers a
+      verdict); the conflict note gives a pair against `NEAR_LIMIT_HOLD` its own reason (a held
+      AI or edit tag: this run cannot rule the AI-labelled copy or the later edit out), for
+      `ORIGIN_TRACED` and `TRACED_HOLD` alike. Rejected: pairing only with an AI-side hold (the
+      hold would have to record which tag it stands for).
+    - *No earliest copy left to cite* (B-252). When the outage leaves no earliest copy (a lone
+      credited copy, or remaining copies that tie), the agent's citation of `/result/earliest`
+      is refused without naming the failed credited row, so unless the agent cites that row the
+      capture side is lost. Decision (a): the refusal's hint names each failed credited row that
+      shows `TRACED_HOLD` (`/result/candidates/<i>`, its `M<n>`) and says to cite it. Rejected:
+      (b) reading an uncited `TRACED_HOLD` at such a row (a capture-side tag would then count
+      uncited).
 14. **Three follow-ups of section 12** (decided by the maintainer on 2026-11-27 after PR #162, the
     recommended option each time; from the M6-22 re-audits; B-247, B-248, B-249). Each needs a
     record written by hand: none arises in a run that `intake.py` measures.
@@ -235,6 +253,24 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
 
     Each only clamps more or changes wording. Implemented by M6-24; Claude writes the EVIDENCE-RULES
     wording.
+    4. *Four questions of the M6-24 review and audit* (decided by the maintainer on 2026-11-27, the
+       recommended option each time). (a) *Every reading must pass*: a record signs a value only when
+       every latest intake output's reading of the same bytes (the same sha256, under any path) would
+       itself sign it: it is a reading the predicate reads of a subject file of the board, carries
+       `C2PA_CAPTURE` for `H:authentic`, shows no AI side, was read with exiftool without an error, and
+       signs values all outside the claim. Use cases (M6-24 audit): a second reading without a trusted
+       signature, the same bytes recorded under `input/./<name>`, a reading made with other rule
+       tables, and a reading that signs the claimed day each let a clean cited reading keep 20 and
+       reach `OUT_OF_CONTEXT`. Rejected: keep the narrow check (AI side and exiftool, by path). (b) *The
+       uncited reading keeps reading every file*: 14.1 applies to cited records; the conflict check's
+       uncited reading of every latest intake output (8.1 step 1) keeps reading every file its
+       envelope lists, as its tags only lower a verdict. Rejected: apply 14.1 there too (a
+       hand-written AI record of another file would then stop no verdict). (c) *An unreadable reading*:
+       while a latest intake output cannot be read as recorded (changed, missing, linked), no record
+       signs a value (what it shows is unknown; the run is `UNVERIFIED` anyway by 8.3 step 0).
+       Rejected: skip that output. (d) *A hand edit of the subject files* (`board.json`'s
+       `subject.files` changed after `init`) is not detected by `check`; it needs a forger: backlog
+       B-253, strict `[ARCH]` xfail. Each only clamps more.
 
 ## Consequences
 

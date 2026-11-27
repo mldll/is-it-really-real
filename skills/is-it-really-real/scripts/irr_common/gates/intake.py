@@ -8,7 +8,9 @@ pointer, or none, yields no tags and no warning. A record that does not validate
 `IntakeFile` raises, which the board reports as a predicate error (ADR-0012).
 
 Before any tag, the record must name a subject file of the envelope (its path and sha256 among
-the envelope's `inputs`, under `input/`), and the trust anchors and AI-metadata rules it was
+the envelope's `inputs`, under `input/`) that is a subject file of the board
+(`GateContext.subject_files`, ADR-0030 section 14.1, B-247; not checked in the uncited reading,
+whose tags only lower a verdict), and the trust anchors and AI-metadata rules it was
 measured with (`tools.trust_list_sha256`, `tools.ai_rules_sha256`) and the source-type table
 it was made with (`tools.source_types_sha256`, ADR-0022; missing in records made before M4-08)
 must be the installed ones: a skill update under a run, or an intake run against other anchors,
@@ -357,12 +359,23 @@ def intake_tags(ctx: GateContext) -> frozenset[GateTag]:
     tools = ToolVersions.model_validate(_thaw(ctx.document["result"]["tools"]))
     # The hash and the sets come from one read of the table (M4-08 audit).
     types_sha256, types = c2pa_trust.source_type_snapshot()
-    if not _reads(ctx.document["inputs"], record, tools, types_sha256):
+    if not _reads(ctx.document["inputs"], record, tools, types_sha256) or not _of_subject(
+        ctx, record
+    ):
         return frozenset()
     return _tags(record, ctx, types)
 
 
-def signs_value(ctx: GateContext) -> bool:
+def _of_subject(ctx: GateContext, record: IntakeFile) -> bool:
+    """Whether `record` measures a subject file of the board (ADR-0030 section 14.1, B-247): an
+    envelope written by hand may list another `input/` file among its inputs, whose record says
+    nothing of the subject. True where no board is read (`subject_files` None: the uncited
+    reading, whose tags only lower a verdict)."""
+    files = ctx.subject_files
+    return files is None or (record.path, record.sha256) in files
+
+
+def signs_value(ctx: GateContext, readings: Sequence[Mapping[str, Any]] = ()) -> bool:
     """Whether the intake record at `/result/files/<i>` signs values of the target claim's kind,
     every one outside the claim (EVIDENCE-RULES section 3, ADR-0030 section 12, wordings R-11
     and R-11b): what lets a contradicting item keep its strength.
@@ -374,6 +387,11 @@ def signs_value(ctx: GateContext) -> bool:
     (`all_capture_spans`) and lies outside `[start, end]`; or, for a capture alone that signs no
     time, its signature time (an upper bound of the capture, ADR-0030 section 6) lies before
     `start`. For a place claim with coordinates: the signed GPS position lies beyond `radius_m`.
+    Every latest reading of the same bytes (`readings`: the run's latest intake outputs, every
+    record with the same sha256, under any path) must pass the same test (ADR-0030 sections 14.2
+    and 14.4 (a), B-248): one file is one subject, whichever reading is cited; a reading the
+    predicate cannot read, or of another path than a subject file's, signs nothing, so it
+    withholds the value.
     False for any other target, pointer or record, and for a record the predicate does not read;
     raises (as `intake_tags` does) when the record does not validate. EXIF and XMP values the
     manifest does not sign are never signed values. True says the signed record places the
@@ -385,9 +403,35 @@ def signs_value(ctx: GateContext) -> bool:
     if not isinstance(value, TimeValue | PlaceValue):
         return False
     record = IntakeFile.model_validate(_thaw(ctx.target_object))
-    tools = ToolVersions.model_validate(_thaw(ctx.document["result"]["tools"]))
     types_sha256, types = c2pa_trust.source_type_snapshot()
-    if not _reads(ctx.document["inputs"], record, tools, types_sha256):
+    if not _reading_signs(ctx, ctx.document, record, value, types, types_sha256):
+        return False
+    # ADR-0030 section 14.4 (a), B-248: every latest reading of the same bytes, under any path,
+    # must itself sign values outside the claim; one file is one subject, whichever is cited.
+    for document in readings:
+        for raw in document["result"]["files"]:
+            other = IntakeFile.model_validate(_thaw(raw))
+            if other.sha256 == record.sha256 and not _reading_signs(
+                ctx, document, other, value, types, types_sha256
+            ):
+                return False
+    return True
+
+
+def _reading_signs(
+    ctx: GateContext,
+    document: Mapping[str, Any],
+    record: IntakeFile,
+    value: TimeValue | PlaceValue,
+    types: Mapping[str, frozenset[str]],
+    types_sha256: str,
+) -> bool:
+    """Whether one reading (`record` in `document`) signs values of `value`'s kind, every one
+    outside it (see `signs_value`): read by the predicate, of a subject file of the board, with
+    `C2PA_CAPTURE` for `H:authentic`, no AI side, exiftool without an error. `types` and
+    `types_sha256` come from one read of the source-type table (M4-08 audit)."""
+    tools = ToolVersions.model_validate(_thaw(document["result"]["tools"]))
+    if not _reads(document["inputs"], record, tools, types_sha256) or not _of_subject(ctx, record):
         return False
     active = record.c2pa.active
     if active is None or not _signed_capture(record, types):

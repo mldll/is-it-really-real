@@ -20,7 +20,7 @@ is `board.py check`'s job, and a score computed from a board with violations mea
 """
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from fractions import Fraction
@@ -433,6 +433,13 @@ _CONFLICT_AI_TAGS = (
     GateTag.WATERMARK_AI,
     GateTag.FACTCHECK_AI,
 )
+# ADR-0030 section 13 (B-251): why a credit pairs with a held tag, which may stand for a withheld
+# AI tag or a withheld edit, so "an AI tag says" would not be true of it.
+_HOLD_REASON = (
+    "NEAR_LIMIT_HOLD marks an AI or edit tag withheld by a row near a limit, a copy of unknown "
+    "order or a failed archive lookup: this run cannot rule out an AI-labelled copy or a later "
+    "edit"
+)
 # 8.1 step 1: the conflict pairs (capture side, tags against it, why both cannot hold).
 _CONFLICT_PAIRS: tuple[tuple[GateTag, tuple[GateTag, ...], str], ...] = (
     (
@@ -823,33 +830,67 @@ def _conflict(view: _View, uncited: Sequence[UncitedTag] = ()) -> tuple[bool, st
     citing a record never hides a conflict either. The note names every pair that holds, and
     the file and pointer of each uncited tag. A contradiction that clamp (2) of section 3
     spares (`view.signed_contradictions`) counts as showing `C2PA_CAPTURE` (ADR-0030 section 12,
-    wording R-11c): it rests on a signed capture."""
+    wording R-11c): it rests on a signed capture, and the note ends with why it counts (ADR-0030
+    section 14.3, B-249). A pair of `ORIGIN_TRACED` or `TRACED_HOLD` against `NEAR_LIMIT_HOLD`
+    gives the hold's reason (`_HOLD_REASON`, ADR-0030 section 13, B-251), as the hold may stand
+    for a withheld edit."""
     parts: list[str] = []
     ordered = sorted(uncited, key=lambda u: (u.file, u.pointer, u.tag))
+    named_spared: dict[str, Evidence] = {}
     for capture_tag, against, reason in _CONFLICT_PAIRS:
         capture = view.showing(view.everything, capture_tag)
+        spared: list[Evidence] = []
         if capture_tag == GateTag.C2PA_CAPTURE:  # R-11c: a spared contradiction is a capture
             spared = [e for e in view.everything if e.id in view.signed_contradictions]
             by_id = {e.id: e for e in (*capture, *spared)}
             capture = sorted(by_id.values(), key=lambda e: _id_number(e.id))
         if not capture:
             continue
+        # B-251: a credit against a held tag gets the hold's reason, not "an AI tag says".
+        held = capture_tag in (GateTag.ORIGIN_TRACED, GateTag.TRACED_HOLD)
+
+        def why(tag: GateTag, reason: str = reason, held: bool = held) -> str:
+            return _HOLD_REASON if held and tag == GateTag.NEAR_LIMIT_HOLD else reason
+
+        ids = ", ".join(_ids(capture))
         other = [(tag, c) for tag in against if (c := view.showing(view.everything, tag))]
-        if other:
-            shown = ", ".join(f"{tag} ({', '.join(_ids(c))})" for tag, c in other)
-            parts.append(
-                f"{capture_tag} ({', '.join(_ids(capture))}) and {shown} are shown by the cited "
-                f"evidence; {reason}"
-            )
-        parts.extend(
-            f"{u.tag} in {u.file} at {u.pointer} (not cited) against {capture_tag} "
-            f"({', '.join(_ids(capture))}); {reason}"
+        pair_parts = [
+            f"{capture_tag} ({ids}) and {_shown_tags(group)} are shown by the cited evidence; "
+            f"{text}"
+            for text, group in _by_reason(other, why)
+        ]
+        uncited_parts = [
+            f"{u.tag} in {u.file} at {u.pointer} (not cited) against {capture_tag} ({ids}); "
+            f"{why(GateTag(u.tag))}"
             for u in ordered
             if u.tag in against
-        )
+        ]
+        if pair_parts or uncited_parts:
+            named_spared.update((e.id, e) for e in spared)
+        parts += pair_parts + uncited_parts
     if not parts:
         return False, ""
+    # B-249 (ADR-0030 section 14.3): say why a contradiction counts as the capture side.
+    parts += [
+        f"{e.id} contradicts {e.target} with a signed value outside it, which counts as "
+        "C2PA_CAPTURE"
+        for e in sorted(named_spared.values(), key=lambda e: _id_number(e.id))
+    ]
     return True, "conflict: " + "; ".join(parts) + ", so no verdict is given"
+
+
+def _shown_tags(group: Sequence[tuple[GateTag, Sequence[Evidence]]]) -> str:
+    return ", ".join(f"{tag} ({', '.join(_ids(items))})" for tag, items in group)
+
+
+def _by_reason(
+    shown: Sequence[tuple[GateTag, Sequence[Evidence]]], why: Callable[[GateTag], str]
+) -> list[tuple[str, list[tuple[GateTag, Sequence[Evidence]]]]]:
+    """The shown tags of one pair grouped by their reason, in the pair's tag order."""
+    groups: dict[str, list[tuple[GateTag, Sequence[Evidence]]]] = {}
+    for tag, items in shown:
+        groups.setdefault(why(tag), []).append((tag, items))
+    return list(groups.items())
 
 
 def _ai_generated(view: _View) -> _Check:

@@ -113,6 +113,7 @@ __all__ = [
     "known_families",
     "merge_links",
     "origin_group",
+    "origin_hint",
     "read_citable",
     "register_detector_families",
     "register_families",
@@ -121,6 +122,7 @@ __all__ = [
     "register_item_rule",
     "register_merge_links",
     "register_origin",
+    "register_origin_hint",
     "register_origin_resolver",
     "register_signed_value",
     "registered_schemas",
@@ -194,6 +196,11 @@ class GateContext:
     target claim's value only): `why`, `family`, `origin`, `strength`, `direction` and `kind`,
     which the agent chooses freely; the target claim's text and kind, which the agent writes
     (the value's type gives the kind where a value exists); and the board's other claims.
+
+    `subject_files` holds the `(path, sha256)` of the board's subject files, fixed at `init`
+    (not the agent's choice after it), so a predicate can refuse a record of another file
+    (ADR-0030 section 14.1, B-247); None where no board is read (`evaluate_uncited`, whose tags
+    only lower a verdict).
     """
 
     schema: str
@@ -202,6 +209,7 @@ class GateContext:
     pointer: str | None
     target: str
     claim_value: ClaimValue | None
+    subject_files: frozenset[tuple[str, str]] | None = None
 
 
 GatePredicate = Callable[[GateContext], frozenset[GateTag]]
@@ -227,7 +235,9 @@ ItemRule = Callable[[ItemView, GateContext, frozenset[GateTag]], str | None]
 # (context) -> one line saying what a tag of the item rests on (`register_gate_note`).
 GateNote = Callable[[GateContext], str]
 # Whether the cited record signs a value of the target claim's kind (ADR-0030 section 12).
-SignedValue = Callable[[GateContext], bool]
+# The cited record's context and every latest output of its schema in the run (parsed, read-only),
+# so a reading of the same file elsewhere can withhold the signed value (ADR-0030 section 14.2).
+SignedValue = Callable[[GateContext, Sequence[Mapping[str, Any]]], bool]
 # (document, target_object, pointer) -> origin key or None; both read-only views (`_freeze`).
 OriginResolver = Callable[[Mapping[str, Any], Any, str | None], str | None]
 # (document, target_object, pointer) -> the origin pairs the object links.
@@ -266,6 +276,9 @@ _RESOLVERS: dict[str, tuple[OriginResolver, str]] = {}
 _MERGE_LINKS: dict[str, MergeLinker] = {}
 _ITEM_RULES: dict[str, ItemRule] = {}
 _SIGNED_VALUES: dict[str, SignedValue] = {}
+# A schema's hint for a citation its origin resolver refuses (ADR-0030 section 13, B-252).
+OriginHint = Callable[[Mapping[str, Any], str | None], str | None]
+_ORIGIN_HINTS: dict[str, OriginHint] = {}
 _GATE_NOTES: dict[str, dict[GateTag, GateNote]] = {}
 _STRICT = False
 _BOM = b"\xef\xbb\xbf"
@@ -593,7 +606,9 @@ def signs_claim_value(data: bytes, evidence: Evidence, board: Board, run: RunDir
     is not an `irr` envelope, a schema without such a function, a pointer
     that cannot be followed, or a function that raises or returns anything but a bool: then a
     clamp applies, which only lowers a strength. Like a tag it reads the file, the pointer, the
-    target and its value only (I9), never the agent's fields.
+    target and its value and the board's subject files (I9), and besides every latest output of
+    the schema in the run (ADR-0030 section 14.2; while one cannot be read as recorded, it is
+    False), never the agent's fields.
     """
     if data.startswith(_BOM):
         data = data[len(_BOM) :]
@@ -609,14 +624,43 @@ def signs_claim_value(data: bytes, evidence: Evidence, board: Board, run: RunDir
     digest = hashlib.sha256(data).hexdigest()
     if untraced_reason(run, board, evidence.file, digest, schema) is not None:
         return False
+    readings = _latest_documents(run, schema)
+    if readings is None:
+        return False  # a latest reading cannot be read: what it shows is unknown
     try:
         context = _gate_context(document, schema, evidence, board)
-        answer = signed(context)
+        answer = signed(context, readings)
     except KeyboardInterrupt:
         raise
     except BaseException:
         return False
     return answer is True
+
+
+def _latest_documents(run: RunDir, schema: str) -> list[Mapping[str, Any]] | None:
+    """Every latest output of `schema` in `run` (the last ledger line of each path), parsed and
+    read-only, in path order; None when the ledger, or one of them, cannot be read as recorded
+    (ADR-0030 section 14.2: a reading whose content is unknown may show the AI side)."""
+    try:
+        latest = outputs.latest_records(run)
+    except (BadInputError, RefusedError):
+        return None
+    found: list[Mapping[str, Any]] = []
+    for path in sorted(latest):
+        record = latest[path]
+        if record.schema_ != schema:
+            continue
+        data = outputs.recorded_bytes(run, record)
+        if data is None:
+            return None
+        try:
+            document = parse_any_envelope(data, path)
+        except BadInputError:
+            return None
+        if document.get("schema") != schema:
+            return None
+        found.append(_freeze(document))
+    return found
 
 
 def item_rule_refusal(
@@ -679,7 +723,8 @@ def _gate_context(
     # Only the target claim's value: neither its wording nor another claim may change this
     # item's tags (I9).
     value = next((c.value for c in board.claims if c.id == evidence.target), None)
-    return _context_at(document, schema, evidence.pointer, evidence.target, value)
+    files = frozenset((f.path, f.sha256) for f in board.subject.files)
+    return _context_at(document, schema, evidence.pointer, evidence.target, value, files)
 
 
 def _context_at(
@@ -688,6 +733,7 @@ def _context_at(
     pointer: str | None,
     target: str,
     claim_value: ClaimValue | None,
+    subject_files: frozenset[tuple[str, str]] | None = None,
 ) -> GateContext:
     target_object = document["result"] if pointer is None else resolve_pointer(document, pointer)
     return GateContext(
@@ -697,7 +743,34 @@ def _context_at(
         pointer=pointer,
         target=target,
         claim_value=claim_value,
+        subject_files=subject_files,
     )
+
+
+def register_origin_hint(schema: str, hint: OriginHint) -> None:
+    """Register for `schema` the function that names what to cite instead when its origin
+    resolver finds no source at a pointer (ADR-0030 section 13, B-252: a timeline with no
+    earliest copy names its failed credited rows). One per schema; raises ValueError for a
+    schema that is not an `irr` schema name."""
+    _check_schema(schema)
+    _ORIGIN_HINTS[schema] = hint
+
+
+def origin_hint(schema: str, document: Mapping[str, Any], pointer: str | None) -> str | None:
+    """The registered hint of `schema` for a refused citation of `document` at `pointer`, or
+    None (no hint registered, none applies, or the hint function failed). A hint says where to
+    look, never what the record shows."""
+    importlib.import_module("irr_common.gates")
+    hint = _ORIGIN_HINTS.get(schema)
+    if hint is None:
+        return None
+    try:
+        found = hint(_freeze(document), pointer)
+    except KeyboardInterrupt:
+        raise
+    except Exception:
+        return None
+    return found if isinstance(found, str) and found else None
 
 
 def has_origin_resolver(schema: str) -> bool:
@@ -820,6 +893,7 @@ def clear_gates_for_tests() -> None:
         _ITEM_RULES,
         _GATE_NOTES,
         _SIGNED_VALUES,
+        _ORIGIN_HINTS,
     )
     for registry in registries:
         for schema in [s for s in registry if s.startswith(TEST_SCHEMA_PREFIX)]:

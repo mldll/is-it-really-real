@@ -410,14 +410,7 @@ def _edit_board(run: RunDir, edited: dict[str, Any]) -> VerdictReport:
     return report(run)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "rule gap: 8.1 step 1 pairs TRACED_HOLD with every NEAR_LIMIT_HOLD, also an edit-side "
-        "one (a withheld LOCAL_EDIT, which ORIGIN_TRACED does not pair with); section 13 says "
-        "NEAR_LIMIT_HOLD there 'stands for a withheld ORIGIN_AI'"
-    ),
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 13, B-251; was a strict xfail).
 def test_rule_gap_an_edited_rows_outage_turns_manipulated_into_an_ai_conflict(
     tmp_path: Path,
 ) -> None:
@@ -429,12 +422,17 @@ def test_rule_gap_an_edited_rows_outage_turns_manipulated_into_an_ai_conflict(
     (ADR-0028 Q6); they pair, so the board is `CONFLICT` and `UNVERIFIED`, its note saying an AI
     tag calls the media AI-generated although no record says AI. Before M6-23 the outage board
     was `MANIPULATED`. Only lowers (not an I14e breach); every credited earliest copy cited
-    beside a failed `edited` row is now a conflict. Asserted: the outage of an edited variant
-    alone, with no AI evidence, gives no conflict."""
+    beside a failed `edited` row is now a conflict. Decided by the maintainer on 2026-11-27: keep
+    the pairing (it only lowers), and give the pair against the hold its own reason. Asserted:
+    the outage board is `CONFLICT` and its note says what the hold stands for, not "an AI tag
+    says the media is AI-generated"."""
     before = _edit_board(_sub(tmp_path, "before"), cand("M3", "edited", T12))
     assert (before.verdict, before.integrity) == ("MANIPULATED", "MANIPULATED")
     after = _edit_board(_sub(tmp_path, "after"), _failed("M3", "edited"))
-    assert after.integrity != "CONFLICT", after.notes[0]
+    assert (after.verdict, after.integrity) == ("UNVERIFIED", "CONFLICT")
+    [note] = [n for n in after.notes if n.startswith("conflict: ")]
+    assert "an AI tag says" not in note, note
+    assert "cannot rule out an AI-labelled copy or a later edit" in note, note
 
 
 def _lone_board(
@@ -450,14 +448,8 @@ def _lone_board(
     return report(run)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "[ARCH] uncited TRACED_HOLD is not read: when the outage leaves no earliest copy, the "
-        "citation that formed the conflict is refused ('no source at /result/earliest', no hint "
-        "to cite the row) and only a re-citation of the failed row keeps the capture side"
-    ),
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 13, B-252 option (a); was a strict
+# [ARCH] xfail): the refusal names the row, and the agent who cites it keeps the conflict.
 @pytest.mark.parametrize(
     "others",
     [(), (cand("M2", "recompressed", T11), cand("M3", "resized", T11))],
@@ -474,11 +466,21 @@ def test_arch_an_outage_that_leaves_no_earliest_copy_drops_the_cited_capture_sid
     (`no derivable origin: no source at /result/earliest`) and the record's only `TRACED_HOLD`
     is at M1's row, which no item cites and the conflict check does not read uncited: the board
     is `AI_GENERATED`. An agent following `references/reading-results.md` re-cites the row and
-    gets `CONFLICT` (`tests/test_board_traced_hold.py`); the refusal itself names no row."""
+    gets `CONFLICT` (`tests/test_board_traced_hold.py`). Since B-252 (a) the refusal's hint names
+    M1's row; the board of an agent who follows it is `CONFLICT`, as before the outage."""
     before = _lone_board(_sub(tmp_path, "before"), M1_FOUND, others)
     assert before.integrity == "CONFLICT"
-    after = _lone_board(_sub(tmp_path, "after"), M1_FAILED, others)
-    assert after.integrity != "AI_GENERATED"
+    run = _sub(tmp_path, "after")
+    record = rec(M1_FAILED, *others)
+    write_timeline(run, record)
+    with pytest.raises(BadInputError) as refused:
+        add(run, file=TIMELINE, pointer=EARLIEST, target="H:authentic")
+    row = next(i for i, c in enumerate(record["candidates"]) if c["id"] == "M1")
+    assert f"M1 (/result/candidates/{row})" in str(refused.value.hint)
+    add(run, file=TIMELINE, pointer=f"/result/candidates/{row}", target="H:authentic")
+    _ai_tag(run, "META_AI")
+    _read(run)
+    assert report(run).integrity == "CONFLICT"
 
 
 # --- 4. Properties ----------------------------------------------------------------------------
