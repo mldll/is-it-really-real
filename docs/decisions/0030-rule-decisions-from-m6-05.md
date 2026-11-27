@@ -9,13 +9,13 @@
   PR #158, the recommended option (a) of each question), its wording R-11 approved
   by the maintainer on 2026-11-27 (after PR #159), and its amendments R-11b and R-11c the same
   day (after the M6-22 evidence-auditor and its re-audit); section 13 decided by the maintainer on
-  2026-11-27 (after PR #161, option (a))
+  2026-11-27 (after PR #161, option (a)); section 14 decided by the maintainer on 2026-11-27 (after PR #162)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
   M6-18 follow-up (section 11; decided by the maintainer on 2026-11-26 after PR #154), M6-22
   (section 12; decided by the maintainer on 2026-11-27 after PR #158), M6-23 (section 13; decided by the
-  maintainer on 2026-11-27 after PR #161)
+  maintainer on 2026-11-27 after PR #161), M6-24 (section 14; decided by the maintainer on 2026-11-27 after PR #162)
 - Amends: ADR-0007, ADR-0008, ADR-0011, ADR-0013 section 4, ADR-0016 section 1, ADR-0017, ADR-0019 section 9,
   ADR-0023 sections 3.2, 3.3 (section 11), 3.9 and 4.3, ADR-0025 amendment A5 (section 10), ADR-0026 section 6; EVIDENCE-RULES
   sections 3, 4, 7, 8.0, 8.1, 9 (I14b, I14e, I25)
@@ -209,6 +209,32 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
     first; both are not `AI_GENERATED`, and the change only lowers a verdict. Rejected: (b) narrow
     I14e's first sentence to `ORIGIN_AI` (keeps the easing as a stated cost). Implemented by M6-23;
     Claude writes the EVIDENCE-RULES wording (`docs/dev/WORKFLOW.md`, "Merge policy").
+    The pairing with `NEAR_LIMIT_HOLD` and its consequence were confirmed by the maintainer on 2026-11-27
+    (the verdict the person sees is `UNVERIFIED` either way; only the stated reason changes, from
+    "not enough evidence" to "conflicting evidence").
+14. **Three follow-ups of section 12** (decided by the maintainer on 2026-11-27 after PR #162, the
+    recommended option each time; from the M6-22 re-audits; B-247, B-248, B-249). Each needs a
+    record written by hand: none arises in a run that `intake.py` measures.
+    1. *A record of a file that is not a subject file of the board* (B-247, pre-existing). Use case:
+       an intake envelope written by hand whose inputs are the subject and another file under
+       `input/` traces to the subject, so the other file's record carries `C2PA_CAPTURE` for
+       `H:authentic` and, since section 12, keeps a contradiction at 20. Decision: EVIDENCE-RULES
+       section 7's "a subject file of the envelope" reads as a subject file of the board
+       (`board.subject.files`); a record of any other file gives no intake tag and signs no value.
+    2. *A generative edit in another reading of the cited file* (B-248). Use case: two latest intake
+       readings of one subject file, the cited one clean and an uncited one recording
+       `C2PA_AI_EDIT` (a second, differing reading of the same bytes only comes from a hand-written
+       record). The cited reading keeps a contradiction at 20 and, with a weak earlier copy, gives
+       `OUT_OF_CONTEXT`, although the other reading would have clamped it. Decision: section 12.4
+       (a)'s check (`C2PA_AI`, `C2PA_AI_EDIT`, `META_AI`, a reading without exiftool) reads every
+       latest intake output of the run's readings of that subject file, not only the cited one.
+    3. *The conflict note of a spared contradiction* (B-249, display). The note names such an item
+       as the capture side (`against C2PA_CAPTURE (E1)`) while E1 shows no tag in `check`, `show` or
+       the evidence table. Decision: the note says why, e.g. "E1 contradicts C1 with a signed value
+       outside it, which counts as C2PA_CAPTURE"; the 8.1 step 1 note format gains that form.
+
+    Each only clamps more or changes wording. Implemented by M6-24; Claude writes the EVIDENCE-RULES
+    wording.
 
 ## Consequences
 
