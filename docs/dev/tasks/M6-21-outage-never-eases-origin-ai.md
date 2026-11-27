@@ -1,6 +1,6 @@
 # M6-21: An archive outage never eases an AI verdict (ADR-0030 section 10)
 
-- Status: in-progress
+- Status: done
 - Tags: none (rule decided by the maintainer on 2026-11-25, option (a); wording R-9 approved word for word on
   2026-11-25: a maintainer-role session may merge when every EVIDENCE-RULES edit maps to ADR-0030 section 10,
   `docs/dev/WORKFLOW.md`, "Merge policy")
@@ -70,6 +70,15 @@ later copy with an AI statement become the earliest copy and give `ORIGIN_AI`, s
   `tests/test_report.py`.
 
 ## Outcome
+
+`gates/firstseen.py` gives no `ORIGIN_AI` at `/result/earliest` while a whole-subject candidate (`may_be_earliest`)
+is `unavailable`, and shows `NEAR_LIMIT_HOLD` instead when the earliest copy carries an AI statement
+(`_whole_unavailable`, `_unavailable_holds_ai`; docstrings follow). EVIDENCE-RULES carries wording R-9 exactly (the
+two rows and I14e), ADR-0025 A5 notes the amendment, `ARCHITECTURE.md` and `references/reading-results.md` name the
+case, and the report's hold reason names a failed lookup and, for a cited timeline with one, says to run
+`firstseen.py` again. Tests: `tests/test_board_outage_origin_ai.py`, `tests/test_report.py`, and the auditor's
+`tests/adversarial/test_board_m6_21_attacks.py` (one strict `[ARCH]` xfail, see Follow-ups). No deviation from the
+spec.
 
 ## Follow-ups
 
