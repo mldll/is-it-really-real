@@ -84,6 +84,17 @@ for claims of other kinds; signed GPS from other devices.
   clamped: R-11 keys the clamp on the cited schema. It stays capped at 3 and is never a gate. A
   board from M6-20 that stored `clamp: unsigned_value` on such an item no longer loads (the model
   checks the cited schema); runs are short-lived and the skill version is one per run.
+- **Wording R-11b** (approved by the maintainer on 2026-11-27, after this task's first
+  evidence-auditor run found four cases R-11 kept against its own principle; ADR-0030 section
+  12.4). "Every one outside the claim" is read strictly: when the manifest signs a capture time
+  the match cannot use (no zone, or zones that disagree, B-061), not every signed time is known
+  to lie outside, so the record signs no contradiction (`intake_model.all_capture_spans` returns
+  None). A signed GPS position counts against a place claim when its haversine distance exceeds
+  `radius_m`. `INTAKE_GROUP_SCHEMAS` is spelled in `board_model` (which cannot import the
+  registry) and a test keeps it equal to the registered intake origin group.
+- **Not changed:** EVIDENCE-RULES section 9's `STRENGTH_UNCLAMPED` text ("by the tags its file
+  shows now", "ADR-0030 section 7"); the check now also reads the signed value. R-11 and R-11b
+  did not cover it: a wording follow-up.
 - **Re-wrapped** the EVIDENCE-RULES section 3 paragraph that R-11 joined onto an existing line (no
   wording change).
 
