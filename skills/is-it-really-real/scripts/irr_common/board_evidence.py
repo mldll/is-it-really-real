@@ -47,6 +47,7 @@ from irr_common.board_gates import (
     item_rule_refusal,
     merge_links,
     origin_group,
+    origin_hint,
     read_citable,
     resolve_origin,
     signs_claim_value,
@@ -784,10 +785,13 @@ def required_origin(
                 if document is None
                 else (f"no source at {pointer or 'its result'}")
             )
+            hint = (None if document is None else origin_hint(schema, document, pointer)) or (
+                "cite one object that names its source (e.g. /result/items/<i>, "
+                "/result/candidates/<i>)"
+            )
             raise OriginRuleError(
                 f"evidence citing {canonical} ({schema}) has no derivable origin: {where}",
-                hint="cite one object that names its source (e.g. /result/items/<i>, "
-                "/result/candidates/<i>)",
+                hint=hint,
                 violation="ORIGIN_UNRESOLVED",
             )
         if schema == FETCH_SCHEMA and pointer is not None:

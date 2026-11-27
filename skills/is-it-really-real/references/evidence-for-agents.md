@@ -81,7 +81,8 @@ with the reason), unless the cited record shows the claim's value in the item's 
   record places the capture outside it: every signed capture time on another day (a signature
   time only when it lies before the claim, as it is an upper bound), or signed GPS elsewhere.
   That holds only for a one-file subject and a clean reading (exiftool without errors, no AI
-  declaration); such a contradiction counts as a signed capture in the conflict check, so an AI
+  declaration, in every latest intake output of the file, not only the cited one); such a
+  contradiction counts as a signed capture in the conflict check, so an AI
   declaration, an AI picture's signature, a watermark or an AI rating anywhere in the run stops
   the verdict. EXIF, XMP and a video's container time weigh 2
   at most, in either direction.

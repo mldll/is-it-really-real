@@ -123,7 +123,8 @@ conflict out".
 withhold, `ORIGIN_TRACED`. It shows at `/result/earliest` when the credited earliest copy loses
 `ORIGIN_TRACED` only because another copy's lookup failed, and at `/result/earliest` and the
 copy's own row when a credited whole copy's own lookup failed (it may be the first publication;
-when it is the only copy there is no earliest copy, so cite its row). Cited, it conflicts with
+when it is the only copy there is no earliest copy, so cite its row; a refused citation of
+`/result/earliest` names it). Cited, it conflicts with
 every AI tag and with `NEAR_LIMIT_HOLD`, so an outage never turns a conflict into
 `AI_GENERATED`; it is never a gate and never supports `AUTHENTIC`. Run `firstseen.py` again when
 the archive can be reached, and cite the new record.

@@ -1165,13 +1165,7 @@ def test_holds_r11c_an_exiftool_warning_alone_still_signs_a_value(
     assert check_result(run).signed_contradictions == [against.id]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="rule gap (wording): EVIDENCE-RULES 8.1 step 1 gives the note format "
-    "'<capture tag> (E<n>)', which names a spared contradiction as showing C2PA_CAPTURE although "
-    "its own gate tags (in check, show and the report's evidence table) hold none; nothing says "
-    "it counts because clamp (2) spared it (R-11c (A))",
-)
+# Decided by the maintainer on 2026-11-27 (ADR-0030 section 14.3, B-249; was a strict xfail).
 def test_r11c_the_conflict_note_says_why_a_contradiction_counts_as_a_capture(
     tmp_path: Path, media: MediaFixtures
 ) -> None:

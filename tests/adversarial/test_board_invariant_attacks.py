@@ -820,4 +820,8 @@ def test_gate_context_exposes_no_claim_wording() -> None:
     """Holds. I9 (M1-07 fix): the context a predicate receives holds the target claim's value
     only; no field of it is a `Claim`, so neither the claim's text nor its kind is reachable."""
     fields = set(GateContext.__dataclass_fields__)
-    assert fields == {"schema", "document", "target_object", "pointer", "target", "claim_value"}
+    # subject_files: the board's subject files, fixed at init, not the agent's choice after it
+    # (ADR-0030 section 14.1, B-247; I9)
+    assert fields == {
+        "schema", "document", "target_object", "pointer", "target", "claim_value", "subject_files"
+    }  # fmt: skip

@@ -110,3 +110,98 @@ def test_the_capture_tags_of_the_cited_reading_are_unchanged(
     carries `C2PA_CAPTURE` beside an AI reading (which the conflict check reads uncited)."""
     run = _two_readings(tmp_path, media, _second("META_AI"))
     assert add(run, target="H:authentic", **ADD_INTAKE).gate_tags == ["C2PA_CAPTURE"]
+
+
+# --- B-249: the spared contradiction's note ---------------------------------------------------
+
+
+def test_the_conflict_note_says_why_a_spared_contradiction_is_the_capture(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """AC3: E1 contradicts the day claim with a signed value outside it (clamp (2) spares it)
+    beside an uncited open watermark: the note names E1 as `C2PA_CAPTURE` and says why."""
+    from tests.adversarial.test_board_m6_22_attacks import spared_beside_watermark
+
+    run = spared_beside_watermark(tmp_path, media)
+    [note] = [n for n in run_verdict(run).notes if n.startswith("conflict: ")]
+    assert "against C2PA_CAPTURE (E1)" in note
+    assert note.endswith(
+        "; E1 contradicts C1 with a signed value outside it, which counts as C2PA_CAPTURE, so "
+        "no verdict is given"
+    ), note
+
+
+# --- B-251 and B-252: the hold's reason and the refusal hint ---------------------------------
+
+
+def _timeline_run(tmp_path: Path) -> RunDir:
+    from tests.test_board_uncited_timelines import make_run as make_timeline_run
+
+    (tmp_path / "t").mkdir()
+    return make_timeline_run(tmp_path / "t")
+
+
+def test_a_credit_against_a_hold_gets_the_holds_reason(tmp_path: Path) -> None:
+    """AC3a (B-251): a cited credited earliest copy (`ORIGIN_TRACED`) and an uncited timeline's
+    `NEAR_LIMIT_HOLD` conflict with the hold's reason, not "an AI tag says ..."; an AI tag against
+    the credit keeps its own reason."""
+    from tests.test_board_timeline import AI, CREDIT, T10, T11, cand, rec
+    from tests.test_board_uncited_timelines import add as add_item
+    from tests.test_board_uncited_timelines import report, write_timeline
+
+    run = _timeline_run(tmp_path)
+    write_timeline(run, rec(cand("M1", "recompressed", T10, attributions=[CREDIT])),
+                   "timeline/traced.json")  # fmt: skip
+    add_item(run, file="timeline/traced.json", pointer="/result/earliest", target="H:authentic")
+    write_timeline(run, rec(cand("M1", "recompressed", T11, ai_statements=[AI]),
+                            cand("M2", "recompressed", T11)), "timeline/tie.json")  # fmt: skip
+    [note] = [n for n in report(run).notes if n.startswith("conflict: ")]
+    expected = (
+        "NEAR_LIMIT_HOLD in timeline/tie.json at /result/earliest (not cited) against "
+        "ORIGIN_TRACED (E1); NEAR_LIMIT_HOLD marks an AI or edit tag withheld"
+    )
+    assert expected in note
+    assert "an AI tag says" not in note
+
+
+@pytest.mark.parametrize("tie", [False, True], ids=["lone-copy", "tie-after-outage"])
+def test_a_refused_earliest_citation_names_the_failed_credited_row(
+    tmp_path: Path, tie: bool
+) -> None:
+    """AC3b (B-252): with no earliest copy left, citing `/result/earliest` is refused with a hint
+    naming the failed credited row; a record without such a row keeps the general hint."""
+    from irr_common.cli import BadInputError
+
+    from tests.test_board_timeline import CREDIT, T11, cand, rec
+    from tests.test_board_uncited_timelines import TIMELINE, write_timeline
+    from tests.test_board_uncited_timelines import add as add_item
+
+    run = _timeline_run(tmp_path)
+    failed = cand("M1", "recompressed", None, archive_status="unavailable", attributions=[CREDIT])
+    others = (cand("M2", "recompressed", T11), cand("M3", "resized", T11)) if tie else ()
+    record = rec(failed, *others)
+    assert record["earliest"] is None
+    write_timeline(run, record)
+    with pytest.raises(BadInputError) as refused:
+        add_item(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
+    row = next(i for i, c in enumerate(record["candidates"]) if c["id"] == "M1")
+    assert refused.value.hint == (
+        "the timeline has no earliest copy; this row shows TRACED_HOLD, a credited copy whose "
+        f"archive lookup failed and that may be the first publication: cite M1 "
+        f"(/result/candidates/{row})"
+    )
+
+
+def test_without_a_held_row_the_refusal_keeps_the_general_hint(tmp_path: Path) -> None:
+    """AC3b: a tie of clean copies (no failed credited row) gets the general hint."""
+    from irr_common.cli import BadInputError
+
+    from tests.test_board_timeline import T11, cand, rec
+    from tests.test_board_uncited_timelines import TIMELINE, write_timeline
+    from tests.test_board_uncited_timelines import add as add_item
+
+    run = _timeline_run(tmp_path)
+    write_timeline(run, rec(cand("M2", "recompressed", T11), cand("M3", "resized", T11)))
+    with pytest.raises(BadInputError) as refused:
+        add_item(run, file=TIMELINE, pointer="/result/earliest", target="H:authentic")
+    assert str(refused.value.hint).startswith("cite one object that names its source")

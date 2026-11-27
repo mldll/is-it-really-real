@@ -113,6 +113,7 @@ __all__ = [
     "known_families",
     "merge_links",
     "origin_group",
+    "origin_hint",
     "read_citable",
     "register_detector_families",
     "register_families",
@@ -121,6 +122,7 @@ __all__ = [
     "register_item_rule",
     "register_merge_links",
     "register_origin",
+    "register_origin_hint",
     "register_origin_resolver",
     "register_signed_value",
     "registered_schemas",
@@ -274,6 +276,9 @@ _RESOLVERS: dict[str, tuple[OriginResolver, str]] = {}
 _MERGE_LINKS: dict[str, MergeLinker] = {}
 _ITEM_RULES: dict[str, ItemRule] = {}
 _SIGNED_VALUES: dict[str, SignedValue] = {}
+# A schema's hint for a citation its origin resolver refuses (ADR-0030 section 13, B-252).
+OriginHint = Callable[[Mapping[str, Any], str | None], str | None]
+_ORIGIN_HINTS: dict[str, OriginHint] = {}
 _GATE_NOTES: dict[str, dict[GateTag, GateNote]] = {}
 _STRICT = False
 _BOM = b"\xef\xbb\xbf"
@@ -740,6 +745,32 @@ def _context_at(
     )
 
 
+def register_origin_hint(schema: str, hint: OriginHint) -> None:
+    """Register for `schema` the function that names what to cite instead when its origin
+    resolver finds no source at a pointer (ADR-0030 section 13, B-252: a timeline with no
+    earliest copy names its failed credited rows). One per schema; raises ValueError for a
+    schema that is not an `irr` schema name."""
+    _check_schema(schema)
+    _ORIGIN_HINTS[schema] = hint
+
+
+def origin_hint(schema: str, document: Mapping[str, Any], pointer: str | None) -> str | None:
+    """The registered hint of `schema` for a refused citation of `document` at `pointer`, or
+    None (no hint registered, none applies, or the hint function failed). A hint says where to
+    look, never what the record shows."""
+    importlib.import_module("irr_common.gates")
+    hint = _ORIGIN_HINTS.get(schema)
+    if hint is None:
+        return None
+    try:
+        found = hint(_freeze(document), pointer)
+    except KeyboardInterrupt:
+        raise
+    except Exception:
+        return None
+    return found if isinstance(found, str) and found else None
+
+
 def has_origin_resolver(schema: str) -> bool:
     """Whether items citing `schema` take their origin from its resolver."""
     importlib.import_module("irr_common.gates")
@@ -860,6 +891,7 @@ def clear_gates_for_tests() -> None:
         _ITEM_RULES,
         _GATE_NOTES,
         _SIGNED_VALUES,
+        _ORIGIN_HINTS,
     )
     for registry in registries:
         for schema in [s for s in registry if s.startswith(TEST_SCHEMA_PREFIX)]:

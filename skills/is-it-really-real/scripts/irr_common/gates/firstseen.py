@@ -71,6 +71,7 @@ from irr_common.board_gates import (
     GateTag,
     register_families,
     register_gate,
+    register_origin_hint,
     register_origin_resolver,
     thaw,
 )
@@ -454,6 +455,33 @@ def _earliest_tags(result: FirstseenResult) -> frozenset[GateTag]:
     return frozenset()
 
 
+def earliest_hint(document: Mapping[str, Any], pointer: str | None) -> str | None:
+    """The hint for a refused citation of `/result/earliest` of a record with no earliest copy
+    (ADR-0030 section 13, B-252): each candidate that shows `TRACED_HOLD` at its own row, a
+    credited copy whose archive lookup failed and that may be the first publication, so the
+    agent cites that row and its capture side counts. None for any other pointer or record, or
+    when no row holds. It names rows to cite; it does not say the copy came first."""
+    if pointer != "/result/earliest":
+        return None
+    result = FirstseenResult.model_validate(thaw(document["result"]))
+    if result.earliest is not None or result.rules_sha256 != installed_rules_sha256():
+        return None
+    held = [
+        f"{c.id} (/result/candidates/{i})"
+        for i, c in enumerate(result.candidates)
+        if _traced_held(result, c)
+    ]
+    if not held:
+        return None
+    rows = ", ".join(held)
+    return (
+        "the timeline has no earliest copy; "
+        f"{'these rows show' if len(held) > 1 else 'this row shows'} TRACED_HOLD, a credited "
+        f"copy whose archive lookup failed and that may be the first publication: cite {rows}"
+    )
+
+
 register_gate(SCHEMA, firstseen_tags)
+register_origin_hint(SCHEMA, earliest_hint)
 register_families(SCHEMA, ("firstseen",))
 register_origin_resolver(SCHEMA, page_origin, group=GROUP)

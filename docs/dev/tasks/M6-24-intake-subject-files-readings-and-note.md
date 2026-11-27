@@ -1,6 +1,6 @@
 # M6-24: Intake records of the board's subject files, every reading's AI side, the spared contradiction's note; the hold's conflict reason and refusal hint (ADR-0030 sections 13-14)
 
-- Status: ready
+- Status: in-progress
 - Tags: none (rules decided by the maintainer on 2026-11-27, after PR #162; a maintainer-role session may merge when
   every EVIDENCE-RULES edit maps to ADR-0030 section 14, `docs/dev/WORKFLOW.md`, "Merge policy")
 - Depends on: M6-22, M6-23
@@ -60,6 +60,28 @@ Other intake tags' behaviour on several subject files (ADR-0028 Q3); a new tag f
 (ADR-0030 section 12.1 (c), parked).
 
 ## Decisions
+
+- B-251 and B-252 were added to this task on 2026-11-27 (decided by the maintainer after PR #164, ADR-0030 section
+  13): both touch the conflict note or the refusal path this task already changes.
+- B-247: `GateContext.subject_files` (the board's `(path, sha256)`, fixed at `init`) lets `gates/intake.py` refuse a
+  record of another file (`_of_subject`), for tags and for `signs_value`. The uncited reading of 8.1 step 1
+  (`evaluate_uncited`) passes None and keeps reading the envelope's inputs: its tags only lower a verdict, so a
+  hand-written record's AI side still stops one. I9 names the new dependency; the two tests that pin the context's
+  field set name the field.
+- B-248: `SignedValue` takes the run's latest outputs of the schema (`board_gates._latest_documents`); a latest
+  output that cannot be read as recorded makes `signs_claim_value` False (clamp: only lowers).
+  `gates/intake._other_readings_clean` reads every record of the same path and sha256: an AI side (as the
+  predicate reads it), no exiftool or the error note withholds the signed value. `check` reports an item kept
+  before such a reading appeared (`STRENGTH_UNCLAMPED`).
+- B-249: the conflict note ends with one clause per spared contradiction named as `C2PA_CAPTURE`.
+- B-251: only pairs of `ORIGIN_TRACED` or `TRACED_HOLD` against `NEAR_LIMIT_HOLD` get the hold's reason (the
+  decision's scope); `C2PA_CAPTURE`'s pairs keep their reasons.
+- B-252: `board_gates.register_origin_hint` / `origin_hint`; `gates/firstseen.earliest_hint` names each row
+  `_traced_held` marks when the record has no earliest copy.
+- Tests changed because the decisions change what they pin: `test_second_file_record_is_tagged_at_its_own_index`
+  (`tests/test_gates_intake.py`: a non-subject record gives no tags, B-247), the `second-reading` case of
+  `test_holds_r11c_a_spared_contradiction_conflicts_only_where_h_authentic_does` (no longer spared, B-248), the
+  field-set tests of `GateContext`, and the strict xfails of M6-22 (three) and M6-23 (two), now plain tests.
 
 ## Outcome
 
