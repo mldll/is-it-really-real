@@ -1266,7 +1266,7 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
         )
         notes = [*notes, *gates.notes, *gates.warnings]
         check_item_rule(data, evidence, board, gates.tags)
-    evidence, clamp_note = _apply_clamp(board, evidence, spec.strength, data)
+    evidence, clamp_note = _apply_clamp(board, run, evidence, spec.strength, data)
     if clamp_note is not None:
         notes = [n for n in notes if not n.startswith(f"strength {spec.strength:g} clamped to")]
         notes.append(clamp_note)
@@ -1275,14 +1275,18 @@ def add_evidence(board: Board, run: RunDir, spec: EvidenceSpec) -> tuple[Board, 
     return updated, AddResult(evidence=evidence, clamped=clamped, notes=notes)
 
 
-def clamp_reason(board: Board, item: Evidence, data: bytes | None) -> ClampReason | None:
+def clamp_reason(
+    board: Board, run: RunDir, item: Evidence, data: bytes | None
+) -> ClampReason | None:
     """The clamp of EVIDENCE-RULES section 3 (ADR-0030 sections 7 and 12) for `item`, whose
     `gate_tags` hold the tags computed from `data`, the bytes of its cited file (None when they
     were not read: no tags, no signed value): `strength_clamp` with the item's fields, its
     claim's kind and whether the cited record signs a value of that kind
     (`board_gates.signs_claim_value`). Shared by `evidence add` and `check`."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
-    signed = data is not None and kind in ("time", "place") and signs_claim_value(data, item, board)
+    signed = (
+        data is not None and kind in ("time", "place") and signs_claim_value(data, item, board, run)
+    )
     return strength_clamp(
         family=item.family,
         cited_schema=item.cited_schema,
@@ -1294,14 +1298,14 @@ def clamp_reason(board: Board, item: Evidence, data: bytes | None) -> ClampReaso
 
 
 def _apply_clamp(
-    board: Board, item: Evidence, requested: float, data: bytes | None
+    board: Board, run: RunDir, item: Evidence, requested: float, data: bytes | None
 ) -> tuple[Evidence, str | None]:
     """The two clamps of ADR-0030 sections 7 and 12 (EVIDENCE-RULES section 3) on an item whose
     gate tags were just computed from `data` (`clamp_reason`): above `CLAMP_STRENGTH`, a
     clamped item stores that strength, the requested one and the reason. Returns the item and a
     note, or the item unchanged and None."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
-    reason = clamp_reason(board, item, data)
+    reason = clamp_reason(board, run, item, data)
     if reason is None or item.strength <= CLAMP_STRENGTH:
         return item, None
     clamped = item.model_copy(

@@ -443,18 +443,18 @@ def _check_evidence(
             )
         )
     if not any(i.level == "violation" for i in issues):
-        issues.extend(_unclamped(item, board, data))
+        issues.extend(_unclamped(item, board, run, data))
     return issues, gate_tags, copies, notes
 
 
-def _unclamped(item: Evidence, board: Board, data: bytes | None) -> list[CheckIssue]:
+def _unclamped(item: Evidence, board: Board, run: RunDir, data: bytes | None) -> list[CheckIssue]:
     """`STRENGTH_UNCLAMPED`: an item above strength 2 that a clamp of ADR-0030 sections 7 and 12
     lowers to 2 by what its file shows now (`board_evidence.clamp_reason`; the stored tags equal
     the recomputed ones, or `GATES_CHANGED` was reported first). `evidence add` stores the
     clamp, so only a hand edit of `board.json`, or an item added by an older skill version,
     reaches this (the model checks the kind caps itself, but not tags, which need the file)."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
-    reason = clamp_reason(board, item, data)
+    reason = clamp_reason(board, run, item, data)
     if reason is None or item.strength <= CLAMP_STRENGTH:
         return []
     return [

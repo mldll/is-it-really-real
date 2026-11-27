@@ -582,11 +582,14 @@ def register_signed_value(schema: str, signed: SignedValue) -> None:
     _SIGNED_VALUES[schema] = signed
 
 
-def signs_claim_value(data: bytes, evidence: Evidence, board: Board) -> bool:
+def signs_claim_value(data: bytes, evidence: Evidence, board: Board, run: RunDir) -> bool:
     """Whether the record `evidence` cites (`data`, the bytes it hashed) signs a value of its
     target claim's kind, by the function its schema registered (`register_signed_value`).
 
-    False for a file that is not an `irr` envelope, a schema without such a function, a pointer
+    False, as for its tags (`evaluate_gate_bytes`), for an envelope of another run or one that
+    is not a traced output of `run` (`untraced_reason`): such a record carries no
+    `C2PA_CAPTURE`, so it signs nothing for the board (M6-22 audit). False also for a file that
+    is not an `irr` envelope, a schema without such a function, a pointer
     that cannot be followed, or a function that raises or returns anything but a bool: then a
     clamp applies, which only lowers a strength. Like a tag it reads the file, the pointer, the
     target and its value only (I9), never the agent's fields.
@@ -600,7 +603,10 @@ def signs_claim_value(data: bytes, evidence: Evidence, board: Board) -> bool:
     schema = str(document["schema"])
     importlib.import_module("irr_common.gates")
     signed = _SIGNED_VALUES.get(schema)
-    if signed is None:
+    if signed is None or document["run_id"] != board.run_id:
+        return False
+    digest = hashlib.sha256(data).hexdigest()
+    if untraced_reason(run, board, evidence.file, digest, schema) is not None:
         return False
     try:
         context = _gate_context(document, schema, evidence, board)
