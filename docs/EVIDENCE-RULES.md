@@ -106,8 +106,9 @@ withdrawing never hides a conflict or an earlier copy. A withdrawn item cannot b
 1): a missing, changed or outside file, a changed cited schema, a cited board output, a pointer that no longer
 resolves, and a `computed` item's record that no longer traces to the subject or is no output envelope (which
 yields no tags) are violations as for any item. It reports no violation about how the item would count, which it no
-longer does: its strength (`STRENGTH_UNCLAMPED`), its stored tags (`GATES_CHANGED`), its origin, a family its
-schema does not declare, and the citation, detector, quote and item rules. Board-level checks (an unknown target, a family split,
+longer does: its strength (`STRENGTH_UNCLAMPED`), its stored tags (`GATES_CHANGED`) unless the recomputed tags
+lack one of them (a lost tag could hide a conflict, so then `GATES_CHANGED` stays and the remedy is a new run), its
+origin, a family its schema does not declare, and the citation, detector, quote and item rules. Board-level checks (an unknown target, a family split,
 merges) and warnings are unchanged. Since its stored origin is no longer compared, the `NEAR_LIMIT_HOLD` of a
 withdrawn item withholds the origin the rules derive for it (section 5), its stored one only where the agent
 chooses the origin; when none can be derived, no item counts among the two origins of `AI_GENERATED`'s

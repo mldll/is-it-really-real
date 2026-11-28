@@ -273,8 +273,15 @@ class CheckResult(BaseModel):
             timeline_errors=tuple(self.timeline_errors),
             no_exiftool=frozenset(self.no_exiftool),
             signed_contradictions=frozenset(self.signed_contradictions),
-            withdrawn_origins=tuple(self.withdrawn_origins.items()),
+            withdrawn_origins=_by_number(self.withdrawn_origins),
         )
+
+
+def _by_number(origins: Mapping[str, str | None]) -> tuple[tuple[str, str | None], ...]:
+    """`withdrawn_origins` in evidence ID order (E2 before E10), whatever the mapping's order:
+    `check --json` sorts its keys as text, and run facts read back from it must equal those of
+    `check_board`."""
+    return tuple(sorted(origins.items(), key=lambda kv: int(kv[0][1:])))
 
 
 def _violation(code: ViolationCode, evidence_id: str | None, message: str) -> CheckIssue:
@@ -471,6 +478,7 @@ def _check_evidence(
                 )
     withdrawn = item.withdrawn is not None
     stored = frozenset(item.gate_tags)
+    lost = stored - gate_tags
     if stored != gate_tags and not withdrawn:
         issues.append(
             _violation(
@@ -486,14 +494,32 @@ def _check_evidence(
         )
     if withdrawn:  # ADR-0031 section 1: only what makes its recomputed tags untrustworthy
         issues = [i for i in issues if i.level == "warning" or i.code in WITHDRAWN_FILE_CODES]
+        if lost:  # a lost tag could hide a conflict (decided on 2026-11-28)
+            issues.append(
+                _violation(
+                    "GATES_CHANGED",
+                    eid,
+                    f"stored gate tags ({_tags_text(stored)}) differ from the tags {item.file} "
+                    f"shows now ({_tags_text(gate_tags)}): withdrawn {eid} no longer shows "
+                    f"{_tags_text(lost)}, and a withdrawn item's tags still count in the "
+                    "conflict check, so a lost tag could hide a conflict; start a new run "
+                    "(ADR-0031 section 1)",
+                )
+            )
     spared = False
     if not any(i.level == "violation" for i in issues):
         if not withdrawn:  # a withdrawn item counts for nothing, so no strength is checked
             issues.extend(_unclamped(item, board, run, data))
         # The spared test reads the item's tags: the recomputed ones, since a withdrawn item's
         # stored tags are no longer compared (no GATES_CHANGED; ADR-0031 section 1). For an
-        # active item without violations the two are equal.
-        recomputed = item.model_copy(update={"gate_tags": sorted(gate_tags)})
+        # active item without violations the two are equal. Nor is a withdrawn item's family
+        # checked (no FAMILY_UNDECLARED), so it is left out: a family can only add the
+        # `no_earlier_copy` clamp, which would take the capture side away; without it the item
+        # is spared at least as often, which only adds a conflict (the M6-25 re-audit, A).
+        update: dict[str, object] = {"gate_tags": sorted(gate_tags)}
+        if withdrawn:
+            update["family"] = None
+        recomputed = item.model_copy(update=update)
         spared = spared_contradiction(board, run, recomputed, data)
     return issues, gate_tags, copies, notes, spared, derived
 
@@ -783,7 +809,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         timeline_errors=tuple(errors),
         no_exiftool=frozenset(fallback),
         signed_contradictions=frozenset(signed_contradictions),
-        withdrawn_origins=tuple(withdrawn_origins.items()),
+        withdrawn_origins=_by_number(withdrawn_origins),
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(

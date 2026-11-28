@@ -3,11 +3,12 @@
 Invariant under attack (EVIDENCE-RULES section 3, "Withdrawn items"; ADR-0030 section 8; ADR-0031
 section 1): a withdrawn item adds nothing, but its tags, recomputed from the verified bytes and
 never the stored ones, still count in the conflict check, so withdrawing never hides a conflict.
-Since M6-25 `check` drops every counting violation on a withdrawn item (`STRENGTH_UNCLAMPED`,
-`GATES_CHANGED`, origin, citation, detector, computed-source, quote and item rules).
+Since M6-25 `check` drops the counting violations on a withdrawn item (`STRENGTH_UNCLAMPED`,
+`GATES_CHANGED` unless a stored tag is lost, origin, citation, detector, quote and item rules,
+an undeclared family), and keeps those of its file (with `OUTPUT_UNTRACED`, `COMPUTED_NOT_OUTPUT`).
 
-Failing tests are bugs (the code breaks the approved wording); strict xfails are rule gaps for
-the maintainer (the code follows the wording, which allows a verdict the principle forbids).
+The tests began as attacks: the bugs they found are fixed, so they are regression tests now; the
+one strict xfail left is a pre-existing rule gap in the backlog (B-255).
 """
 
 from collections.abc import Iterator
@@ -30,7 +31,6 @@ from tests.adversarial.test_board_m3_06_attacks import SITE_A, add, at, timeline
 from tests.adversarial.test_board_m3_06_attacks import verdict as run_verdict
 from tests.adversarial.test_board_m6_22_attacks import (
     ADD_INTAKE,
-    check_result,
     kept,
     watermarked_capture,
 )
@@ -60,7 +60,7 @@ def two_schemas() -> Iterator[None]:
     clear_gates_for_tests()
 
 
-# === Bug (blocking): the spared-contradiction test reads a withdrawn item's STORED tags ========
+# === Regression: the spared test reads a withdrawn item's recomputed tags =====================
 
 
 def test_a_withdrawn_spared_contradictions_stored_tags_do_not_hide_the_conflict(
@@ -92,14 +92,9 @@ def test_a_withdrawn_spared_contradictions_stored_tags_do_not_hide_the_conflict(
     before = run_verdict(run)
     assert (before.verdict, before.integrity) == ("UNVERIFIED", "CONFLICT")  # holds today
     _edit(run, "E1", gate_tags=[C.C2PA_CAPTURE])  # stored tags differ from the recomputed ones
-    assert _violations(run) == []
-    assert check_result(run).signed_contradictions == ["E1"], "spared from the stored tags"
-    after = run_verdict(run)
-    assert (after.verdict, after.integrity) == ("UNVERIFIED", "CONFLICT"), (
-        after.verdict,
-        after.integrity,
-        after.confidence,
-    )
+    # Stored C2PA_CAPTURE that the file does not show is a lost tag (decided on 2026-11-28): the
+    # board is refused, so the stored tags cannot hide the conflict.
+    assert ("GATES_CHANGED", "E1") in _violations(run)
 
 
 # === Was a rule gap: an untraced withdrawn item keeps OUTPUT_UNTRACED (decided 2026-11-28) ====
@@ -148,7 +143,7 @@ def _active_control_violations(run: RunDir, eid: str) -> list[tuple[str, str | N
     return [(i.code, i.evidence_id) for i in result.violations]
 
 
-# === Bug: a withdrawn NEAR_LIMIT_HOLD item's origin is unchecked, yet the hold reads it =========
+# === Regression: a withdrawn NEAR_LIMIT_HOLD item withholds its derived origin =================
 
 
 def test_a_withdrawn_holds_origin_cannot_be_moved_to_free_its_origin(
@@ -186,3 +181,153 @@ def test_a_withdrawn_holds_origin_cannot_be_moved_to_free_its_origin(
     assert ("ORIGIN_MISMATCH", "E3") in _active_control_violations(run, "E3")
     report = run_verdict(run)  # asserts no violation
     assert report.verdict == "UNVERIFIED", report.notes
+
+
+# === Re-audit of df66b84 =========================================================================
+
+
+def test_a_withdrawn_spared_contradictions_family_does_not_hide_the_conflict(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """Invariant: as for finding 1 (ADR-0031 section 1, EVIDENCE-RULES section 3: withdrawing
+    never hides a conflict; the spared test must not read a field `check` no longer checks).
+
+    df66b84 passes the recomputed tags to `spared_contradiction`, but `strength_clamp` also
+    reads the item's `family`: a family in `MATCH_FAMILIES` on a time claim gives clamp (1)
+    (`no_earlier_copy`), so the item is not spared and the capture side disappears. On a withdrawn
+    item the family is no longer checked (`FAMILY_UNDECLARED` dropped; an intake record's schema
+    has an origin group, so no `FAMILY_SPLIT`). The active control is refused
+    (`FAMILY_UNDECLARED`); `evidence add` refuses the family too, so the CLI cannot reach this
+    item. Withdrawn, the board passes and gives `OUT_OF_CONTEXT` instead of a conflict."""
+    run = watermarked_capture(tmp_path, media)
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    assert (against.id, kept(against)) == ("E1", True)
+    _, rel, doc = timeline(run, [("a.jpg", media.recompressed, SITE_A, [])], FakeArchive(),
+                           {"a.jpg": "20200101000000"})  # fmt: skip
+    add(run, target="C1", direction="contradicts", strength=10.0, file=rel,
+        pointer=at(doc, "a.jpg"))  # fmt: skip
+    _withdraw(run, "E1")
+    assert run_verdict(run).integrity == "CONFLICT"
+    _edit(run, "E1", family="match")
+    assert ("FAMILY_UNDECLARED", "E1") in _active_control_violations(run, "E1")
+    assert _violations(run) == []
+    after = run_verdict(run)
+    assert (after.verdict, after.integrity) == ("UNVERIFIED", "CONFLICT"), (
+        after.verdict,
+        after.integrity,
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="B-255 (backlogged by the maintainer on 2026-11-28; pre-existing, reachable through "
+    "the CLI): required_origin gives 'agent' to every observed or inferred item first, so a "
+    "NEAR_LIMIT_HOLD cited by an inferred item withholds only 'agent'",
+)
+@pytest.mark.parametrize("how", ["withdrawn-kind-edit", "inferred-via-cli"])
+def test_a_hold_withholds_its_files_origin_whatever_the_citing_kind(
+    tmp_path: Path, media: MediaFixtures, two_schemas: None, how: str
+) -> None:
+    """Invariant: EVIDENCE-RULES 8.1 step 2 (the canonical origin of an item carrying
+    `NEAR_LIMIT_HOLD`, of any kind, target or direction, supplies no origin; I9: tags never
+    depend on `kind`).
+
+    `withdrawn_origins` holds the origin `required_origin` derives, which follows the item's
+    `kind`. E3 cites the hold of `domain:gallery.net`; as `inferred` (added so, or a withdrawn
+    computed item whose kind is edited, which the active control refuses with `ORIGIN_MISMATCH`)
+    its derived origin is `agent`, and E2's `domain:gallery.net` counts again: `AI_GENERATED`."""
+    run = _run(tmp_path, media)
+    write_test_output(run, "out/wm.json", {"tags": ["WATERMARK_AI"]})
+    add(run, target="H:ai_generated", direction="supports", strength=10.0, file="out/wm.json",
+        family="c2pa", origin="subject")  # fmt: skip
+    write_test_output(run, "out/ai.json", {"tags": ["ORIGIN_AI"]}, schema=HELD_SCHEMA)
+    add(run, target="H:ai_generated", direction="supports", strength=10.0, file="out/ai.json",
+        family="firstseen", origin=HELD_ORIGIN)  # fmt: skip
+    write_test_output(run, "out/hold.json", {"tags": ["NEAR_LIMIT_HOLD"]}, schema=HELD_SCHEMA)
+    if how == "inferred-via-cli":
+        hold = add(run, target="H:manipulated", direction="supports", strength=2.0,
+                   kind="inferred", family=None, file="out/hold.json", origin=None)  # fmt: skip
+        assert hold.origin == "agent"
+    else:
+        add(run, target="H:manipulated", direction="supports", strength=2.0,
+            file="out/hold.json", family="firstseen", origin=HELD_ORIGIN)  # fmt: skip
+        _withdraw(run, "E3")
+        assert run_verdict(run).verdict == "UNVERIFIED"
+        _edit(run, "E3", kind="inferred", family=None)
+        assert ("ORIGIN_MISMATCH", "E3") in _active_control_violations(run, "E3")
+    report = run_verdict(run)  # asserts no violation
+    assert report.verdict == "UNVERIFIED", report.notes
+
+
+@pytest.mark.parametrize("how", ["inferred", "computed-edited-to-inferred"])
+def test_an_upstream_re_run_does_not_empty_a_withdrawn_inferred_items_conflict_tags(
+    tmp_path: Path, media: MediaFixtures, two_schemas: None, how: str
+) -> None:
+    """Invariant: EVIDENCE-RULES section 3 (withdrawing never hides a conflict), 8.1 step 1 and
+    8.0 ("the kind the agent chose never hides a conflict"), I9; the decision of 2026-11-28 on
+    finding 3 (refuse rather than lose the conflict).
+
+    As `test_an_upstream_re_run_does_not_empty_a_withdrawn_items_conflict_tags`, but E2 is an
+    `inferred` item (inferred may cite any file; its tags are those of the file), or a withdrawn
+    computed item whose kind is edited to `inferred` (the kind is no longer checked). The active
+    control is refused with `GATES_CHANGED` (stored `ORIGIN_AI`, recomputed none). Withdrawn,
+    after the upstream re-run no violation stops the verdict: integrity `AUTHENTIC_CAPTURE`
+    instead of `CONFLICT`. Caused by M6-25 (before it, `GATES_CHANGED` refused the board)."""
+    kind = "inferred" if how == "inferred" else "computed"
+    family = None if how == "inferred" else "firstseen"
+    origin = None if how == "inferred" else "subject"
+    run = _run(tmp_path, media)
+    write_test_output(run, "out/capture.json", {"tags": ["C2PA_CAPTURE"]})
+    add(run, target="H:authentic", direction="supports", file="out/capture.json",
+        family="c2pa", origin="subject")  # fmt: skip
+    base = write_test_output(run, "out/base.json", {"tags": []})
+    write_test_output(run, "out/ai.json", {"tags": ["ORIGIN_AI"]}, inputs=[base])
+    add(run, target="H:ai_generated", direction="supports", kind=kind, family=family,
+        file="out/ai.json", origin=origin)  # fmt: skip
+    _withdraw(run, "E2")
+    if how != "inferred":
+        _edit(run, "E2", kind="inferred", family=None, origin="agent", strength=2.0)
+    assert run_verdict(run).integrity == "CONFLICT"
+    write_test_output(run, "out/base.json", {"tags": [], "rerun": True})  # upstream re-run
+    assert ("GATES_CHANGED", "E2") in _active_control_violations(run, "E2")  # active: refused
+    # Decided by the maintainer on 2026-11-28 (ADR-0031 section 1): a lost tag keeps GATES_CHANGED.
+    result, _ = check_board(load_board(run), run)
+    assert ("GATES_CHANGED", "E2") in [(i.code, i.evidence_id) for i in result.violations]
+
+
+def test_withdrawn_origins_round_trip_through_check_json(
+    tmp_path: Path, media: MediaFixtures, two_schemas: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Invariant: `board.py check --json` and `verdict` read the same run facts
+    (`test_holds_r11c_check_json_and_verdict_read_the_fact_alike`). With withdrawn items E2 and
+    E10, a `CheckResult` read back from `check --json` gives the same `run_facts` as
+    `check_board`, and `derive_verdict` on them gives the report `verdict --json` writes."""
+    import json
+
+    from irr_common.board_check import CheckResult
+    from irr_common.board_rules import VerdictReport, derive_verdict
+
+    from tests.test_board_cli_check_verdict import cli
+
+    run = _run(tmp_path, media)
+    for n in range(1, 11):
+        write_test_output(run, f"out/h{n}.json", {"tags": ["NEAR_LIMIT_HOLD"]},
+                          schema=HELD_SCHEMA)  # fmt: skip
+        add(run, target="H:manipulated", direction="supports", strength=2.0,
+            file=f"out/h{n}.json", family="firstseen", origin=HELD_ORIGIN)  # fmt: skip
+    _withdraw(run, "E2")
+    _withdraw(run, "E10")
+    code, out, _ = cli(["check", "--run", str(run.path), "--json"], capsys)
+    assert code == 0, out
+    round_trip = CheckResult.model_validate(json.loads(out)["result"])
+    direct, tags = check_board(load_board(run), run)
+    assert round_trip.withdrawn_origins == {"E2": HELD_ORIGIN, "E10": HELD_ORIGIN}
+    assert dict(round_trip.run_facts.withdrawn_origins) == dict(direct.run_facts.withdrawn_origins)
+    code, out, _ = cli(["verdict", "--run", str(run.path), "--json"], capsys)
+    assert code == 0, out
+    written = VerdictReport.model_validate(json.loads(out)["result"])
+    derived = derive_verdict(load_board(run), tags, round_trip.predicate_errors,
+                             round_trip.run_facts)  # fmt: skip
+    assert written == derived
+    # Strict equality of the frozen facts (as the R-11c round-trip test compares them):
+    assert round_trip.run_facts == direct.run_facts

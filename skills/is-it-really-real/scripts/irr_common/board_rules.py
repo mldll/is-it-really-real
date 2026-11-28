@@ -967,6 +967,11 @@ def _ai_generated(view: _View) -> _Check:
                 f"; {_plural(sorted(held), 'supplies', 'supply')} no origin (an item carrying "
                 "NEAR_LIMIT_HOLD)"
             )
+        if None in holding:
+            text += (
+                "; no origin counts: a withdrawn item carrying NEAR_LIMIT_HOLD has no origin "
+                "the rules can derive (ADR-0031 section 1)"
+            )
         missing.append(text)
     if view.ratio(target) < _TEN:
         missing.append(_below("AI_GENERATED", view, target))

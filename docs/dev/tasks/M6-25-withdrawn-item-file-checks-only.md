@@ -76,6 +76,11 @@ After this task, those five boards give their verdict directly.
 
 ## Follow-ups
 
+- B-255 (the re-audit, C, pre-existing): an `inferred` or `observed` item carrying `NEAR_LIMIT_HOLD` withholds only
+  `agent`, since `required_origin` gives those kinds `agent` first; the strict xfail
+  `test_a_hold_withholds_its_files_origin_whatever_the_citing_kind` pins it. Backlogged by the maintainer on
+  2026-11-28.
+
 - A re-add under another family than the withdrawn item's is refused (`FAMILY_SPLIT` counts withdrawn
   items). Leaving withdrawn items out of `family_splits` would need a decision (ADR-0031 keeps board-level checks).
 
@@ -92,6 +97,19 @@ Withdrawing an item twice or superseding it (still refused); board-level checks.
   ADR-0031 section 1 now lists both. The strict xfail
   `tests/adversarial/test_board_m6_25_attacks.py::test_an_upstream_re_run_does_not_empty_a_withdrawn_items_conflict_tags`
   is a plain test. A computed-source `FAMILY_UNDECLARED` stays dropped (it does not change the tags).
+- **A lost tag keeps `GATES_CHANGED`** (decided by the maintainer on 2026-11-28, after the M6-25 re-audit, B). A
+  withdrawn `inferred` (or `read`, `observed`, `detector`) item citing an output whose upstream input was re-run onto
+  its path gets no tags (B-093), and only `GATES_CHANGED` caught it. A withdrawn item now keeps `GATES_CHANGED` when
+  its recomputed tags lack a stored tag; the message says why and names a new run as the remedy. Gained tags (R8)
+  still recover. ADR-0031 section 1 and EVIDENCE-RULES section 3 state it. Test (was a strict xfail):
+  `test_an_upstream_re_run_does_not_empty_a_withdrawn_inferred_items_conflict_tags`.
+- **The spared test ignores a withdrawn item's family** (the re-audit, A, blocking). `strength_clamp` reads the
+  family: `match` or `firstseen` on a time claim adds the `no_earlier_copy` clamp, which takes the capture side
+  away. A withdrawn item's family is no longer checked, so the spared test gets a copy without it. The item is then
+  spared at least as often, which only adds a conflict. Test:
+  `test_a_withdrawn_spared_contradictions_family_does_not_hide_the_conflict`.
+- **`withdrawn_origins` in ID order** (the re-audit, D): `check --json` sorts keys as text, so the run facts read
+  back from it are ordered by ID number (`_by_number`), equal to `check_board`'s.
 - **The spared test reads the recomputed tags** (the audit, finding 1, blocking). `spared_contradiction` read the
   stored `gate_tags` through `clamp_reason`. With `GATES_CHANGED` dropped for a withdrawn item, stored
   `C2PA_CAPTURE` hid its spared contradiction: `CONFLICT` became `OUT_OF_CONTEXT`. `_check_evidence` now passes a

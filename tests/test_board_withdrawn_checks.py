@@ -293,16 +293,19 @@ def test_ac5_a_withdrawn_items_recomputed_tags_count_in_the_conflict_check(
 def test_ac6_a_withdrawn_spared_contradiction_with_changed_stored_tags_still_counts(
     tmp_path: Path, media: MediaFixtures
 ) -> None:
-    """R-11c (A): before M6-25 a counting violation on the withdrawn item skipped the spared
-    test; now the item is still read as the capture side, and the conflict stands."""
+    """R-11c (A): stored tags that differ but lose none still leave the item spared, and the
+    conflict stands; stored tags the file does not show are a lost tag (decided on 2026-11-28):
+    the board is refused, so the conflict cannot be hidden either way."""
     from tests.adversarial.test_board_m6_22_attacks import check_result, spared_beside_watermark
 
     run = spared_beside_watermark(tmp_path, media)
     _withdraw(run, "E1")
-    _edit(run, "E1", gate_tags=[GateTag.NEAR_DUP])
+    _edit(run, "E1", gate_tags=[])  # emptied: whatever it showed is only gained back
     assert _violations(run) == []
     assert check_result(run).signed_contradictions == ["E1"]
     assert run_verdict(run).integrity == "CONFLICT"
+    _edit(run, "E1", gate_tags=[GateTag.NEAR_DUP])  # a tag the file does not show: lost
+    assert ("GATES_CHANGED", "E1") in _violations(run)
 
 
 @pytest.mark.parametrize("strength", [1.5, 2.0, 20.0])
@@ -322,6 +325,9 @@ def test_ac6_a_withdrawn_items_counting_fields_change_no_verdict(
     _withdraw(run, "E2")
     baseline = _report_key(run)
     _edit(run, "E2", strength=strength, gate_tags=[GateTag(t) for t in stored], origin=origin)
+    if set(stored) - {"NEAR_DUP"}:  # a stored tag the file does not show: lost, refused
+        assert _violations(run) == [("GATES_CHANGED", "E2")]
+        return
     assert _violations(run) == []
     assert _report_key(run) == baseline
 
@@ -351,7 +357,7 @@ def test_ac5_a_timeline_a_withdrawn_item_cites_still_withholds_authentic_after_a
     item = add(run, target="H:manipulated", kind="inferred", family=None, strength=2.0,
                file=other, pointer="/result/candidates/0")  # fmt: skip
     _withdraw(run, item.id)
-    _edit(run, item.id, gate_tags=[GateTag.C2PA_CAPTURE])
+    _edit(run, item.id, gate_tags=[])  # stored tags differ, none lost: no GATES_CHANGED
     assert _violations(run) == []
     after = run_verdict(run)
     assert after.verdict == "UNVERIFIED"
@@ -416,4 +422,7 @@ def test_a_withdrawn_hold_whose_origin_cannot_be_derived_holds_every_origin(
     register_origin_resolver(HOLD_SCHEMA, no_source_for_the_hold)  # a skill update
     result, _ = check_board(load_board(run), run)
     assert result.withdrawn_origins == {"E3": None}
-    assert run_verdict(run).verdict == "UNVERIFIED"
+    report = run_verdict(run)
+    assert report.verdict == "UNVERIFIED"
+    assert any("no origin counts: a withdrawn item carrying NEAR_LIMIT_HOLD" in n
+               for n in report.notes), report.notes  # fmt: skip

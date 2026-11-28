@@ -51,7 +51,10 @@ verdict was wrong. Two findings were rule questions:
    It raises none of the violations about how the item would count, because a withdrawn item counts for nothing:
    - its strength (the caps, the floor, `STRENGTH_UNCLAMPED`);
    - its stored gate tags (`GATES_CHANGED`: the conflict check reads the tags recomputed from the verified bytes,
-     never the stored ones);
+     never the stored ones), except when the recomputed tags lack a stored tag. Then `GATES_CHANGED` stays: a lost
+     tag could hide a conflict, for example when an upstream script re-run onto its input's path leaves an
+     `inferred` item's record untraced, with no tags (decided by the maintainer on 2026-11-28, after the M6-25
+     re-audit). Tags that are only gained, as in R8, still recover by withdrawing and adding again;
    - its origin;
    - the citation, detector, quote and item rules, and a family the cited schema does not declare.
 
