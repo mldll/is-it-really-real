@@ -567,6 +567,55 @@ server's) and for the signature time, which is only an upper bound.
 **Trigger.** A validation or a user case where a signed time outside the claim ends `UNVERIFIED`
 and the fact-check says out of context.
 
+## I-024 A web archive's copy of a review page that refuses automated fetches
+
+- Status: parked (M6-12, 2026-11-28)
+- Origin: M6-12 tier B, R7 (follow-up F4)
+- Related: ADR-0031 "Consequences"; backlog B-254
+
+**Problem.** A fact-checker's review page can refuse `fetch.py` (HTTP 403 to automated clients). Its picture then
+has no match row, and the review lends no rating, even when the Fact Check API lists it as the review of the very
+post being checked.
+
+**Use case.** R7 (M6-12 tier B): the API listed AFP's review "Video shows explosion following strikes in Tel Aviv"
+(claim date 2026-03-01), but `factcheck.afp.com` answered 403. The run ended `UNVERIFIED`, while the review decides
+OUT_OF_CONTEXT.
+
+**Proposal.** When a listed review page refuses the fetch, `fetch.py` asks a web archive for its latest copy (the
+Wayback Machine's availability API, already used by `firstseen.py`), records the archive URL as the page's address,
+and lets `match.py` read its pictures and ClaimReview markup as for a live page.
+
+**Why parked.** The site refuses automated clients. Reading its pages through an archive is a policy question (the
+project does not get around refusals), the archived copy may lack the picture, and a new page basis needs its own
+origin rules.
+
+**Trigger.** Validation runs where a refusing review site decides several items, or a fact-checker that publishes
+an explicit policy for archive reads.
+
+## I-025 A skill-content hash in every output record
+
+- Status: parked (M6-12, 2026-11-28)
+- Origin: M6-12, the scope of ADR-0031 section 1 after a skill update
+- Related: ADR-0013 section 8, ADR-0031 section 1 ("the re-run instruction", stated costs)
+
+**Problem.** "One skill version per run" is an instruction, not a check. Every output envelope carries
+`tool_version` 0.0.1 whatever the build, so `check` cannot tell that a cited record was written by an older skill
+build. A script whose algorithm changed while the old record's tags did not goes unnoticed, and a re-added item
+after `GATES_CHANGED` may read an old record with new gate code when the agent skips the re-run instruction.
+
+**Use case.** An alignment change (as in M6-19) would now give `crop` where the old record says `edited`. A board
+that cites the old record is checked against the new skill without any notice.
+
+**Proposal.** Each script writes a hash of the installed skill's code and data into its envelope's `tools`.
+`check` then reports a cited record whose hash differs from the installed one, with the re-run instruction as the
+remedy.
+
+**Why parked.** It touches every script's envelope and every recorded fixture. A skill update under a run is rare,
+and the re-run instruction covers the cases seen so far.
+
+**Trigger.** A validation or user case where a run spans a skill update and a cited old record gives a wrong
+verdict, or a release process that updates installed skills automatically.
+
 ## Rejected
 
 Ideas the maintainer decided against, with the reason and the data behind it. They are not
