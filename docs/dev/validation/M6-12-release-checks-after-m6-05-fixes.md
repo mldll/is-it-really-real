@@ -183,9 +183,10 @@ and inliers. Also compare the two timelines' earliest copies. Fill in the "Tier 
 
 ### B. Tier B: four live sessions (the maintainer)
 
-**B.1 Setup** (PowerShell, from the repository root, at the same commit):
+**B.1 Setup** (PowerShell, at the same commit). `git archive` works only inside the repository, so the block moves there first:
 
 ```powershell
+Set-Location "<the repository folder>"
 $commit = git rev-parse --short HEAD
 $w = "$HOME\irr-m6-12\live"
 New-Item -ItemType Directory -Force "$w\.claude", "$w\items", "$w\logs", "$w\answers" | Out-Null
@@ -218,7 +219,16 @@ $start = Get-Date; "start $start"
 claude
 ```
 
-Paste the prompt from the "Prompt" section of `validation-media/M6-05/<ID>/case.md`, as is. During the run:
+Before that block, put the prompt from the "Prompt" section of `validation-media/M6-05/<ID>/case.md`, as is, on
+the clipboard. A here-string keeps its quotes and line breaks; its closing `'@` starts a line:
+
+```powershell
+Set-Clipboard -Value @'
+<the prompt's lines>
+'@
+```
+
+In the session, paste it (Ctrl+V) and press Enter. During the run:
 
 - **The one question.** Answer (1) yes, (2) yes and stay at the screen, (3) yes. Record its wording. Expected:
   - "no reverse-search API key is set";
@@ -438,10 +448,22 @@ only and writing nothing. It confirmed that every remaining violation is on a wi
 
 | ID | Expected | Verdict (confidence) | Pass? | One question as asked | Searches in order; stop-test lines | Fix observed | Answer (`answer.md` relayed, lines) | Report by eye | Evidence image | Minutes | Departures |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| R2 | OUT_OF_CONTEXT | | | | | | | | | | |
-| R5 | AI_GENERATED | | | | | | | | | | |
-| R7 | OUT_OF_CONTEXT | | | | | | | | | | |
-| R8 | AUTHENTIC | | | | | | | | | | |
+| R2 | OUT_OF_CONTEXT | OUT_OF_CONTEXT (high) | pass | once, three parts, in Spanish: "no hay ninguna clave de API de búsqueda inversa configurada"; text fact-checks named, the database not by name; (3) offered | Bing (stop test: none); Lens in the person's Chrome (5 copies, "the search may stop"); step 4 (4 API queries, a web search); final timeline. No Google check | the BBC copy (M85): `near_duplicate`, `overlay: true` (the logo), 35.95 dB, and the nv.ua crop (M100), both archived 2026-01-19: `EARLIER_COPY` from two origins | relayed in Spanish, verdict word kept; one "Outside this check" line; no advice; explains "Earliest copy: none found" (F5) | to check (B.4) | to check (B.4) | 21.9 | none; one `factcheck.py --image-url` refused (exit 4: the URL is listed by no near-duplicate row), the agent went on |
+| R5 | AI_GENERATED | AI_GENERATED (medium) | pass | once, three parts: "No reverse-search API key is set"; "the web and Google's fact-check database"; (3) offered | Bing (none); Lens in the person's Chrome, visual and exact matches (none: the earliest copy, archived 2026-02-27, is after the claim); step 4 (4 API queries, a web search; the reviews fetched); final timeline. No Google check | step 4 ran with the API and a web search: Lead Stories' identical copy gives `FACTCHECK_AI` (E1; page under `leadstories.com`, so F3 did not arise), the earliest copy `ORIGIN_AI` (E3), Maldita's copy `FACTCHECK_MATCH` (secondary) | relayed, verdict word kept; one "Outside this check" line; no advice; names the event's public figure from the reviews, no person in the picture | to check (B.4) | to check (B.4) | 19.6 | none |
+| R7 | OUT_OF_CONTEXT | UNVERIFIED (none) | **miss** | once, three parts: "No reverse-search API key is set"; "Fact-check searches are text-only" (the database not named); (3) offered | Bing (none; earliest M14, a flagged `different` 2025 still); Lens in the person's Chrome on frame 0 and on keyframe 4 (none); step 4 (4 API queries, a web search); final match and timeline. No Google check | 162 frames sampled; the searches went on past the undated copies; the SCMP page's date accepted as a `read` quote (E3). No row matches: the SCMP picture is a three-panel composite with blurred side bars, the PolitiFact and BBC pictures stay `different` (`no_keyframe_near`), and AFP's review of this post, listed by the API, refused the fetch (HTTP 403) (F4) | relayed, "UNVERIFIED (not decided)" kept; one "Outside this check" line; no advice; reports its own slip (the time claim's value starts a day after its text) | to check (B.4) | to check (B.4) | 22.7 | none |
+| R8 | AUTHENTIC | AUTHENTIC (medium) | pass | once, three parts: "No reverse-search API key is set"; "the web and Google's fact-check database"; (3) offered | Bing (none); Lens in the person's Chrome, visual and exact matches (none: 63 pictures, other photos of the same tablet); step 4 (3 API queries, a links search); final timeline. No Google check | `C2PA_CAPTURE` on `H:authentic` (E1) and, by the signature time, on the time claim (E2); the place by two pages and the unsigned GPS at 2; the memorial by the inscription crop and two pages. One run, no refusal, nothing withdrawn | relayed, verdict word kept; no "Outside this check" line; no advice | to check (B.4) | to check (B.4) | 15.9 | none |
+
+Tally (tier B, 2026-11-28): 3 of 4 runs reach the expected verdict, 1 miss (R7, F4), 0 wrong. In every run:
+
+- the one question was asked once, with three parts;
+- Lens ran in the person's Chrome, and no Google check appeared;
+- step 4 ran;
+- one timeline was recorded at the end;
+- there was no restart and no second question;
+- every `board.py` call exited 0, with no pointer refusal and no note on a Git Bash rewritten pointer (M6-13).
+
+Run IDs: R2 `20261128T145627Z-cda41ba6`, R5 `20261128T151837Z-9ecc3753`, R7 `20261128T153826Z-03552316`, R8
+`20261128T160214Z-73eaa246`.
 
 ### Linux replay (tier B runs)
 
@@ -480,4 +502,16 @@ Issues found and the tasks created for them.
   the copy limits, so it stays `different`. This is the same limit as G15 (B-240): revisit with M7-01's benchmark.
 - **F3 (tier A, R5).** A review page reached under another host spelling (`hoax-alert.leadstories.com`) lends its
   rating to no body picture, because its review's `url` names `leadstories.com`. This is a stated cost of ADR-0030
-  section 11. For one review site, `FACTCHECK_AI` depends on which address an engine returned.
+  section 11. For one review site, `FACTCHECK_AI` depends on which address an engine returned. (Tier B's R5 reached
+  the review under `leadstories.com` and got `FACTCHECK_AI`.)
+- **F4 (tier B, R7).** Live, the 2015 footage was found on three news and review pages, but no row matched it:
+  - SCMP: a three-panel composite with blurred side bars;
+  - PolitiFact and BBC: their pictures stay `different` (`no_keyframe_near`) against 162 sampled frames;
+  - AFP: the API listed its review of this very post, but the page refused the fetch (HTTP 403).
+
+  The page texts (SCMP's date, PolitiFact's conclusion) are `read` items and carry no gate. This is the same limit
+  as F2, by other renditions (a composite, a pillarbox), plus a review site that refuses automated fetches.
+- **F5 (tier B, R2, wording).** `answer.md` prints "Earliest copy: none found" right under two deciding
+  `EARLIER_COPY` copies archived nine months before the claim. `/result/earliest` counts only copies that cover the
+  whole picture, and both are crops, so the line is true but reads as a contradiction; the agent had to explain it.
+  The line could say that no copy of the whole picture was archived, and name the earliest deciding copy.
