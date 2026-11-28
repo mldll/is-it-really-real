@@ -484,7 +484,12 @@ def _evidence(
                 file=item.file,
                 pointer=item.pointer,
                 why=agent(item.why, WHY_CHARS),
-                quote=untrusted(item.quote, QUOTE_CHARS) if item.quote is not None else None,
+                # A withdrawn item's quote is not checked (ADR-0031 section 1): not shown.
+                quote=(
+                    untrusted(item.quote, QUOTE_CHARS)
+                    if item.quote is not None and item.withdrawn is None
+                    else None
+                ),
                 match=_cited_row(item, matches, timelines),
                 withdrawn=(
                     WithdrawnRow(at=item.withdrawn.at, why=agent(item.withdrawn.why, WHY_CHARS))

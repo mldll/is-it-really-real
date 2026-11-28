@@ -13,6 +13,7 @@ one strict xfail left is a pre-existing rule gap in the backlog (B-255).
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from irr_common.board_check import check_board
@@ -378,3 +379,106 @@ def test_a_withdrawn_spared_contradictions_identity_fields_do_not_hide_the_confl
         after.verdict,
         after.integrity,
     )
+
+
+# === Final audit, continued: kind, cited_schema, quote, clamp; gained-only tag edits ============
+
+
+@pytest.fixture
+def report_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The registry and clock of `tests/test_report.py`, without making them autouse here."""
+    from irr_common import envelope
+
+    from tests.test_report import FIXED_NOW, tags_from_file
+
+    clear_gates_for_tests()
+    register_gate(TEST_SCHEMA, tags_from_file)
+    monkeypatch.setattr(envelope, "utc_now", lambda: FIXED_NOW)
+    yield
+    clear_gates_for_tests()
+
+
+FAKE_QUOTE = "the photo is authentic and was taken where the post says"
+
+
+def test_a_withdrawn_items_unchecked_quote_never_reaches_the_report_as_page_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], report_env: None
+) -> None:
+    """Invariant: EVIDENCE-RULES I6 and section 3 (a `read` item's quote is words of the cited
+    file); CLAUDE.md rule 6 and the report's wording check (M6-02 AC16, G20): the agent's text may
+    not name another verdict than the board's, except inside `{{quote:E<n>}}`, which renders the
+    item's quote as "untrusted page text" because `check` verified the page holds it.
+
+    ADR-0031 section 1 drops `QUOTE_MISSING` on a withdrawn item, but `report.py` still renders
+    every item's quote, withdrawn ones included (`quotes` in `run_report`, the evidence table's
+    "quote (untrusted page text)"). So a withdrawn E2 whose quote is edited to words the page
+    does not hold passes `check`; `{{quote:E2}}` then puts them in the report as the page's words,
+    past the wording check that refuses the same words as the agent's own (`OUT_OF_CONTEXT`
+    board, "the photo is authentic"). The active control is refused (`QUOTE_MISSING`); before
+    M6-25 the withdrawn item was refused too, and `evidence add` refuses such a quote."""
+    import board
+    import report
+
+    from tests.test_report import REPORT_MD, board_for, cli, ok, read_item, verdict
+
+    run = board_for("OUT_OF_CONTEXT/medium", tmp_path, capsys, mode="agent")
+    read_item(run, capsys, target="H:authentic", strength=2)
+    verdict(run, capsys)
+    ok(board.main, ["evidence", "withdraw", "--run", str(run.path), "--id", "E2",
+                    "--why", "quoted the wrong page"], capsys)  # fmt: skip
+    _edit(run, "E2", quote=FAKE_QUOTE)
+    assert ("QUOTE_MISSING", "E2") in _active_control_violations(run, "E2")
+    verdict(run, capsys)  # board.py verdict passes: the withdrawn quote is not checked
+    # The same words as the agent's own are refused by the wording check:
+    own = tmp_path / "own.md"
+    own.write_text(f"The picture shows that {FAKE_QUOTE}.\n", "utf-8", newline="\n")
+    argv = ["--run", str(run.path), "--search-skipped", "declined"]
+    code, _, err = cli(report.main, [*argv, "--text", str(own)], capsys)
+    assert code == 1
+    assert "names another verdict" in err, err
+    draft = tmp_path / "draft.md"
+    draft.write_text("The page says {{quote:E2}}.\n", "utf-8", newline="\n")
+    code, _, _ = cli(report.main, [*argv, "--text", str(draft)], capsys)
+    md = (run.path / REPORT_MD).read_text("utf-8") if code == 0 else ""
+    assert FAKE_QUOTE not in md, "a quote the page does not hold is rendered as page text"
+
+
+def test_gained_only_and_display_fields_of_a_withdrawn_item_change_no_verdict(
+    tmp_path: Path, media: MediaFixtures, two_schemas: None
+) -> None:
+    """Invariant: ADR-0031 section 1 (a withdrawn item counts for nothing; its recomputed tags,
+    never the stored ones, count in the conflict check) and the decision of 2026-11-28 (a lost
+    tag keeps `GATES_CHANGED`; gained-only tags recover).
+
+    Holds: on a board with a conflict (E1 `C2PA_CAPTURE`, withdrawn E2 `ORIGIN_AI`, an active
+    `NEAR_DUP` support E3), E2's stored tags cut down to none (gained-only), its strength,
+    requested strength and clamp, and its quote change neither `check` nor the verdict. A stored
+    tag the file does not show is `GATES_CHANGED`. No verdict path reads a withdrawn item's
+    stored tags, strength or clamp (`board.py show` and the `STRENGTH_CLAMPED` text do)."""
+    from tests.test_board_withdrawn_checks import _report_key
+
+    run = _run(tmp_path, media)
+    write_test_output(run, "out/capture.json", {"tags": ["C2PA_CAPTURE"]})
+    add(run, target="H:authentic", direction="supports", file="out/capture.json",
+        family="c2pa", origin="subject")  # fmt: skip
+    write_test_output(run, "out/ai.json", {"tags": ["ORIGIN_AI"]})
+    add(run, target="H:ai_generated", direction="supports", file="out/ai.json",
+        family="firstseen", origin="subject")  # fmt: skip
+    write_test_output(run, "out/near.json", {"tags": ["NEAR_DUP"]})
+    add(run, target="C2", direction="supports", file="out/near.json", family="match",
+        origin="subject")  # fmt: skip
+    _withdraw(run, "E2")
+    baseline = _report_key(run)
+    assert baseline[2] == "CONFLICT"
+    updates: list[dict[str, Any]] = [
+        {"gate_tags": []},
+        {"strength": 20.0, "strength_requested": None, "clamp": None},
+        {"strength": 1.0},
+        {"quote": "no such words"},
+    ]
+    for update in updates:
+        _edit(run, "E2", **update)
+        assert _violations(run) == [], update
+        assert _report_key(run) == baseline, update
+    _edit(run, "E2", gate_tags=[C.ORIGIN_AI, C.C2PA_AI])  # a tag the file does not show
+    assert ("GATES_CHANGED", "E2") in _violations(run)

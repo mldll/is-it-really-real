@@ -103,6 +103,12 @@ Withdrawing an item twice or superseding it (still refused); board-level checks.
   ADR-0031 section 1 now lists both. The strict xfail
   `tests/adversarial/test_board_m6_25_attacks.py::test_an_upstream_re_run_does_not_empty_a_withdrawn_items_conflict_tags`
   is a plain test. A computed-source `FAMILY_UNDECLARED` stays dropped (it does not change the tags).
+- **The report shows no quote of a withdrawn item** (the final audit, blocking). `QUOTE_MISSING` is dropped on a
+  withdrawn item, but `report.py` offered every item's quote to `{{quote:E<n>}}` and printed it in the evidence
+  table as untrusted page text. So a hand-edited quote put any words into the report past the wording check.
+  `report.py` now offers no quote of a withdrawn item (`{{quote:E<n>}}` is refused as for an item without a quote),
+  and `report_build` leaves its quote out of the evidence row. No rule changes: page text is shown only where
+  `check` verified it. Test: `test_a_withdrawn_items_unchecked_quote_never_reaches_the_report_as_page_text`.
 - **A lost tag keeps `GATES_CHANGED`** (decided by the maintainer on 2026-11-28, after the M6-25 re-audit, B). A
   withdrawn `inferred` (or `read`, `observed`, `detector`) item citing an output whose upstream input was re-run onto
   its path gets no tags (B-093), and only `GATES_CHANGED` caught it. A withdrawn item now keeps `GATES_CHANGED` when

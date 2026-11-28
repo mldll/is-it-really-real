@@ -295,7 +295,11 @@ def run_report(
     params: dict[str, JsonValue] = {"search_skipped": search_skipped}
     if mode == "agent" and text is not None:  # check_mode: agent always has a text
         raw = read_text_file(text, "--text", AGENT_TEXT_CHARS)
-        quotes = {e.id: (clean(e.quote, 500) if e.quote else None) for e in current.board.evidence}
+        # A withdrawn item's quote is not checked (ADR-0031 section 1): never page text here.
+        quotes = {
+            e.id: (clean(e.quote, 500) if e.quote and e.withdrawn is None else None)
+            for e in current.board.evidence
+        }
         # The words the reader sees, as rendered, without the quotes (page text, marked).
         check_wording(
             raw,
@@ -310,7 +314,8 @@ def run_report(
         except KeyError as err:
             raise BadInputError(
                 f"--text: {{{{quote:{clean(str(err.args[0]), 20)}}}}} names no item with a quote",
-                hint="use {{quote:E<n>}} for an item E<n> of the board that has a quote",
+                hint="use {{quote:E<n>}} for an item E<n> of the board that has a quote and is "
+                "not withdrawn",
             ) from err
         stored = AgentText(text=draft)
         params["text_sha256"] = sha256_bytes(raw.encode("utf-8"))
