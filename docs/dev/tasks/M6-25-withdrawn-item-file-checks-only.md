@@ -1,6 +1,6 @@
 # M6-25: A withdrawn item is checked only for its file (ADR-0031 section 1)
 
-- Status: todo
+- Status: in-progress
 - Tags: none. The rule was decided by the maintainer on 2026-11-28 (M6-12 F1). A maintainer-role session may merge
   when every EVIDENCE-RULES edit maps to ADR-0031 section 1 (`docs/dev/WORKFLOW.md`, "Merge policy").
 - Depends on: M6-12 (results merged)
@@ -74,10 +74,36 @@ After this task, those five boards give their verdict directly.
    path, and the re-added item cites the new record.
 9. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only.
 
+## Follow-ups
+
+- A re-add under another family than the withdrawn item's is refused (`FAMILY_SPLIT` counts withdrawn
+  items). Leaving withdrawn items out of `family_splits` would need a decision (ADR-0031 keeps board-level checks).
+
 ## Out of scope
 
 Withdrawing an item twice or superseding it (still refused); board-level checks.
 
 ## Decisions
 
-(Recorded during the task.)
+- The kept codes are one set, `board_check.WITHDRAWN_FILE_CODES`, filtered by code after every check ran. So a
+  `BOARD_OUTPUT_CITED` that `check_citation` raises (a file under `report/`) stays, as one that
+  `check_board_output` raises does. Warnings of a withdrawn item stay (`PREDICATE_ERROR` keeps the verdict
+  `UNVERIFIED` while its tags are unknown, the safe side, since they count in the conflict check).
+- `_unclamped` never runs for a withdrawn item. `spared_contradiction` runs when no file violation remains, so a
+  withdrawn spared contradiction with changed stored tags still counts as the capture side (AC6). Before, the
+  counting violation skipped it, and the verdict was refused anyway.
+- The `GATES_CHANGED` message names both remedies and the cited file: "run the script that wrote <file> again onto
+  a new path (--out), withdraw E<n> and add it again citing the new record, or start a new run (ADR-0031 section
+  1)". `STRENGTH_UNCLAMPED`'s message already said "withdraw it and add it again".
+- `FAMILY_SPLIT` still counts withdrawn items (a board-level check, ADR-0031 section 1). An item whose family the
+  rules no longer accept can therefore be added again only under the withdrawn item's family; under another one,
+  `evidence add` refuses it. Follow-up below.
+- Tests changed because ADR-0031 section 1 changes what they pin:
+  - `tests/adversarial/test_board_m6_20_attacks.py::test_a_withdrawn_clamped_item_cannot_be_unclamped_by_hand`
+    now asserts no violation and an unchanged verdict (the hand edit gains nothing), where it asserted
+    `STRENGTH_UNCLAMPED`;
+  - `tests/test_board_cli_check_verdict.py::test_predicate_error_after_add_is_gates_changed_naming_a_skill_update`
+    has the new message ending.
+- AC7's property: the active controls of AC4 (each rule family still raised on an active item), AC6's grid over a
+  withdrawn item's counting fields, and the full suite unchanged apart from the two tests above.
+- Tests: `tests/test_board_withdrawn_checks.py` (AC1 to AC8).

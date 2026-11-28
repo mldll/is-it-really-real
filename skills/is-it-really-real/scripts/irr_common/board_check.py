@@ -8,7 +8,9 @@ recorded output of this run that traces to the subject, with a family its schema
 item citing a schema with a declared origin carries it (ADR-0011). Each file is read once and
 every check, including the recomputed gate tags (`board_gates`), uses those bytes. Stored tags
 that differ from the recomputed ones (a hand edit, or predicates that changed since the item
-was added, e.g. by a skill update during the run) are the violation `GATES_CHANGED`. A
+was added, e.g. by a skill update during the run) are the violation `GATES_CHANGED`; a
+withdrawn item raises only the violations of its file (`WITHDRAWN_FILE_CODES`, ADR-0031 section
+1), so withdrawing an item and adding it again clears the others. A
 predicate that fails on an item is the warning `PREDICATE_ERROR`; `CheckResult.predicate_errors`
 names those items, and `derive_verdict` answers `UNVERIFIED` while there is one (ADR-0012).
 Origin merges get the file checks too. Warnings (exit 0) point at boards that cannot reach a
@@ -140,6 +142,11 @@ WarningCode = Literal[
     "NO_EXIFTOOL",
 ]
 VIOLATION_CODES: frozenset[str] = frozenset(get_args(ViolationCode))
+# ADR-0031 section 1: the only item violations a withdrawn item still raises (its file).
+WITHDRAWN_FILE_CODES: frozenset[str] = frozenset(
+    {"FILE_MISSING", "FILE_OUTSIDE_RUN", "FILE_CHANGED", "SCHEMA_CHANGED", "BOARD_OUTPUT_CITED",
+     "POINTER_UNRESOLVED"}
+)  # fmt: skip
 WARNING_CODES: frozenset[str] = frozenset(get_args(WarningCode))
 # Claims that make the claimed context testable: AUTHENTIC needs one (EVIDENCE-RULES 8.3, ADR-0008).
 _CONTEXT_KINDS = frozenset({"time", "place", "event"})
@@ -290,6 +297,14 @@ def _check_evidence(
 
     The tags, copies and notes are empty when the file is missing, outside the run or changed:
     then nothing about its content can be trusted.
+
+    A withdrawn item (ADR-0030 section 8, ADR-0031 section 1) keeps only the violations of
+    `WITHDRAWN_FILE_CODES`, the ones that make its recomputed tags untrustworthy, since those
+    tags still count in the conflict check; it raises none about how it would count (strength,
+    stored tags, origin, the citation, detector, computed-source, quote and item rules), since it
+    counts for nothing. Its warnings, tags, copies, notes and spared contradiction are computed
+    as for an active item. Passing says the withdrawn item's file is still the one cited, not
+    that the item would be accepted today.
     """
     eid = item.id
     try:
@@ -436,21 +451,27 @@ def _check_evidence(
                         "validate: its copies are unknown (EVIDENCE-RULES 8.3 step 5)",
                     )
                 )
+    withdrawn = item.withdrawn is not None
     stored = frozenset(item.gate_tags)
-    if stored != gate_tags:
+    if stored != gate_tags and not withdrawn:
         issues.append(
             _violation(
                 "GATES_CHANGED",
                 eid,
                 f"stored gate tags ({_tags_text(stored)}) differ from the tags {item.file} "
                 f"shows now ({_tags_text(gate_tags)}); gate tags are computed, never set; if "
-                "the skill was updated during this run, predicates or their data changed; "
-                "start a new run",
+                "the skill was updated during this run, predicates or their data changed: run "
+                f"the script that wrote {item.file} again onto a new path (--out), withdraw "
+                f"{eid} and add it again citing the new record, or start a new run "
+                "(ADR-0031 section 1)",
             )
         )
+    if withdrawn:  # ADR-0031 section 1: only what makes its recomputed tags untrustworthy
+        issues = [i for i in issues if i.level == "warning" or i.code in WITHDRAWN_FILE_CODES]
     spared = False
     if not any(i.level == "violation" for i in issues):
-        issues.extend(_unclamped(item, board, run, data))
+        if not withdrawn:  # a withdrawn item counts for nothing, so no strength is checked
+            issues.extend(_unclamped(item, board, run, data))
         spared = spared_contradiction(board, run, item, data)
     return issues, gate_tags, copies, notes, spared
 

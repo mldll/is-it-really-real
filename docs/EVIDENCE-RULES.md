@@ -102,6 +102,13 @@ marks an item withdrawn with a reason and a time; the item stays in `board.json`
 it under "Withdrawn". A withdrawn item adds no score, satisfies no gate, is no origin and no corroboration. Its tags
 still count in the conflict check (8.1 step 1), and a timeline it cites still withholds `AUTHENTIC` (8.3 step 5):
 withdrawing never hides a conflict or an earlier copy. A withdrawn item cannot be withdrawn again or superseded.
+`check` checks a withdrawn item only for its file, since its tags are recomputed from that file (ADR-0031 section
+1): a missing, changed or outside file, a changed cited schema, a cited board output and a pointer that no longer
+resolves are violations as for any item. It reports no violation about how the item would count, which it no
+longer does: its strength (`STRENGTH_UNCLAMPED`), its stored tags (`GATES_CHANGED`), its origin, and the
+citation, detector, computed-source, quote and item rules. Board-level checks (an unknown target, a family split,
+merges) and warnings are unchanged. So an item that a rule change or a skill update made invalid is withdrawn and
+added again (section 9, "One skill version per run").
 
 ## 4. Evidence kinds and caps
 
@@ -969,7 +976,9 @@ record (`FAMILY_UNDECLARED`); a `read` item quoting a fetch with a URL too long 
 by the tags its file shows now: a hand edit of `board.json`, an item added before the clamp
 existed, or a contradiction kept before another latest intake reading of its file showed the AI
 side (`STRENGTH_UNCLAMPED`, ADR-0030 sections 7 and 14.2); a weather or sun item whose record names another value of
-its other claim (`CONTEXT_RULE`, "made for another value of C<n>").
+its other claim (`CONTEXT_RULE`, "made for another value of C<n>"). On a withdrawn item only the file violations
+apply (section 3, "Withdrawn items"; ADR-0031 section 1): the remedy for any other violation of an item is to
+withdraw it and add it again, after `GATES_CHANGED` citing a record written again onto a new path.
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
 board; targets supported only by `observed`, `inferred` or `detector` items; integrity
@@ -1002,7 +1011,13 @@ they use (source-type tables, AI-metadata rules, trust lists) belong to the inst
 version, and a run uses one version (ADR-0013 section 8). An item added while its predicate
 worked stores its tags; if the skill is updated under the run, the recomputed tags can differ
 (also when a predicate now fails: its tags are then empty), which is `GATES_CHANGED`, and its
-message names that cause and the remedy: start a new run. Only a predicate error present since
+message names that cause and the two remedies (ADR-0031 section 1): run the script that wrote the
+cited file again onto a new path, withdraw the item and add it again citing the new record; or
+start a new run. The new item stores the tags the installed version computes; the withdrawn one
+keeps its stored tags, which nothing reads (its recomputed tags count in the conflict check). So
+the one version holds for each active item, not for the whole board. Without the re-run, the
+installed predicates read a record an older script wrote, which usually yields no tag or a
+predicate error, but not always: the re-run removes that case. Only a predicate error present since
 the item was added (stored tags empty too) reaches 8.3 step 0.
 
 `check` compares the board with its cited files, not with earlier states of `board.json`:

@@ -706,9 +706,10 @@ def test_predicate_error_after_add_is_gates_changed_naming_a_skill_update(
     assert code == ExitCode.CHECK_FAILED
     [changed] = issues(out)["GATES_CHANGED"]
     assert changed["evidence_id"] == "E3"
-    assert changed["message"].endswith(
-        "if the skill was updated during this run, predicates or their data changed; "
-        "start a new run"
+    assert changed["message"].endswith(  # the two remedies of ADR-0031 section 1
+        "if the skill was updated during this run, predicates or their data changed: run the "
+        "script that wrote intake/c.json again onto a new path (--out), withdraw E3 and add it "
+        "again citing the new record, or start a new run (ADR-0031 section 1)"
     )
     code, _, _ = cli(["verdict", "--run", str(run.path)], capsys)
     assert code == ExitCode.CHECK_FAILED

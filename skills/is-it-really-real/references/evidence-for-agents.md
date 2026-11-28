@@ -229,7 +229,7 @@ longer says what it said when cited. Common ones:
 | Code | Means | Do |
 |---|---|---|
 | changed or missing file | a cited file was re-written (a re-run onto the same path) | never re-run a script onto a cited output; write the re-run with `--out` to a new path; else start a new run |
-| `GATES_CHANGED` | the tags recomputed now differ from the stored ones (the skill was updated under the run) | start a new run |
+| `GATES_CHANGED` | the tags recomputed now differ from the stored ones (the skill was updated under the run) | run the script that wrote the cited file again with `--out` onto a new path, withdraw the item, and add it again citing the new record; or start a new run |
 | `OUTPUT_UNTRACED`, `COMPUTED_NOT_OUTPUT` | a `computed` item cites a file that is not a recorded output tracing to the subject | cite the output the script wrote |
 | `READ_NOT_FETCHED` | a `read` item cites a file `fetch.py` did not record, or quotes the request's own words | quote the fetched `.txt`, another passage, or file it as `inferred` |
 | `ORIGIN_MISMATCH`, `ORIGIN_UNRESOLVED` | a given origin is not the derived one, or none can be derived (an archive short link) | leave `--origin` out; cite the long archive URL's copy |
@@ -238,14 +238,16 @@ longer says what it said when cited. Common ones:
 | `CONTEXT_RULE` | a sun or weather record cited to support, for another claim, or made for another claim value | cite it only against its own time or place claim; a sun rule only where it shows a mismatch |
 | `OBSERVED_NOT_PICTURE`, `BOARD_OUTPUT_CITED` | an observation cites a non-picture, or any item cites `report/` | cite a crop, keyframe or the subject |
 | `MERGE_UNSUPPORTED` | a merge whose object does not link both origins, or a redirect hub or open redirect | do not merge |
-| `STRENGTH_UNCLAMPED` | an item above 2 that a clamp lowers to 2 (a hand edit of `board.json`) | never edit `board.json`; withdraw the item and add it again |
+| `STRENGTH_UNCLAMPED` | an item above 2 that a clamp lowers to 2 (a hand edit of `board.json`, or an item added before the clamp existed) | never edit `board.json`; withdraw the item and add it again |
 
 **A wrong item is withdrawn, never the run restarted.** `board.py evidence withdraw --run <run>
 --id E<n> --why "<what was wrong>"` keeps the item on the board and in the ledger with the
 reason; it then adds no score, gate, origin or corroboration, but its tags still count in the
 conflict check and a timeline it cites still withholds `AUTHENTIC`. Its file is still checked:
-withdrawing an item whose file changed does not clear the violation. A withdrawal is final: add
-a corrected item with `evidence add`, then run `verdict` again.
+withdrawing an item whose file changed does not clear the violation. Nothing else about it is
+checked any more (its strength, stored tags, origin, the citation rules), so withdrawing clears
+every other violation of the item. A withdrawal is final: add a corrected item with
+`evidence add`, then run `verdict` again.
 
 ## Warnings
 
