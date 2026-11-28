@@ -293,20 +293,30 @@ def test_hand_written_earlier_copy_tags_do_not_lift_a_clamp(
 def test_a_withdrawn_clamped_item_cannot_be_unclamped_by_hand(
     tmp_path: Path, media: MediaFixtures, test_tags: None
 ) -> None:
-    """Holds. `STRENGTH_UNCLAMPED` reads withdrawn items too (R-7 with R-8): undoing the clamp of
-    a withdrawn item is a hand edit as well."""
+    """Holds. Undoing the clamp of a withdrawn item by hand gains nothing: since ADR-0031
+    section 1 a withdrawn item raises no `STRENGTH_UNCLAMPED` (it counts for nothing), and the
+    verdict is the one before the edit (it was a violation until M6-25)."""
     from irr_common.board_model import withdraw_evidence
 
     run = _test_run(tmp_path, media)
     _cite(run, [])
     board = load_board(run)
     board, _ = withdraw_evidence(board, "E1", "Wrong row.", "2026-11-27T00:00:00Z")
+    save_board(run, board, expected_revision=board.revision)
+    before = run_verdict(run)
+    board = load_board(run)
     [item] = board.evidence
     edited = item.model_copy(update={"strength": 20.0, "strength_requested": None, "clamp": None})
     board = board.model_copy(update={"evidence": [edited]})
     save_board(run, board, expected_revision=board.revision)
     result, _ = check_board(load_board(run), run)
-    assert [v.code for v in result.violations] == ["STRENGTH_UNCLAMPED"], result.violations
+    assert result.violations == []
+    after = run_verdict(run)
+    assert (after.verdict, after.claims, after.scores) == (
+        before.verdict,
+        before.claims,
+        before.scores,
+    )
 
 
 def test_the_clamp_does_not_depend_on_evidence_order(

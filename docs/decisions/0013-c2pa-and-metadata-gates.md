@@ -191,6 +191,10 @@ under a run changes the recomputed tags, and `check` reports `GATES_CHANGED` wit
 naming that cause and the remedy (start a new run). The same check refuses tags from an intake
 run against other trust anchors.
 
+*Amended by ADR-0031 section 1 (2026-11-28):* a second remedy is to run the script that wrote the
+cited file again onto a new path, withdraw the item and add it again citing the new record; a
+withdrawn item raises no `GATES_CHANGED`. The one version then holds for each active item.
+
 ### Where the rules change
 
 Sections 1-5 and 8 are implemented by tasks M2-02 (`data/ai-metadata.json`), M2-03 (trust

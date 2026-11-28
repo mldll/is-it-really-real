@@ -13,7 +13,9 @@ Commands:
     evidence withdraw
                   mark an item withdrawn with a reason (ADR-0030 section 8): it stays on the
                   board, adds no score, gate, origin or corroboration; its tags still count in
-                  the conflict check and a timeline it cites still withholds AUTHENTIC
+                  the conflict check and a timeline it cites still withholds AUTHENTIC;
+                  `check` then checks only its file (ADR-0031 section 1), so withdrawing and
+                  adding it again is the remedy after a rule change or a skill update
     origins merge declare that one origin copies another, citing a file that shows it
     show          print the board; `--json` prints the stored envelope
     check         re-check every cited file and recompute gate tags; exit 1 on any violation
@@ -326,8 +328,12 @@ def build_parser() -> argparse.ArgumentParser:
             "(board/withdraw-E<n>.json); the report lists it under Withdrawn. A withdrawn item "
             "adds no score, satisfies no gate, is no origin and no corroboration; its tags still "
             "count in the conflict check and a timeline it cites still withholds AUTHENTIC, so "
-            "withdrawing never hides a conflict or an earlier copy. Refused (exit 2) for an ID "
-            "that is not on the board, an item already withdrawn, or an empty reason."
+            "withdrawing never hides a conflict or an earlier copy. check then checks only the "
+            "item's file (ADR-0031 section 1): withdrawing an item and adding it again is the "
+            "remedy when a rule change or a skill update made it invalid (after GATES_CHANGED, "
+            "run the cited script again onto a new path first and cite the new record). Refused "
+            "(exit 2) for an ID that is not on the board, an item already withdrawn, or an empty "
+            "reason."
         ),
     )
     evidence_withdraw.add_argument(
