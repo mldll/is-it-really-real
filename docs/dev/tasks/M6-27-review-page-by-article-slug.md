@@ -18,7 +18,9 @@ A review page lends its rating to its body picture whichever host spelling a sea
 
 Use case: keyless R5 in M6-12 tier A. The page `hoax-alert.leadstories.com/2026/02/<slug>.html` carries a review
 whose own `url` is `leadstories.com/hoax-alert/2026/02/<slug>.html`, and the page's identical copy of the subject
-gets no `FACTCHECK_AI`. After this task it does, and keyless R5 is `AI_GENERATED` (high), as keyed R5.
+gets no `FACTCHECK_AI`. After this task it does, and keyless R5 is `AI_GENERATED`, decided by `FACTCHECK_AI` as well as `ORIGIN_AI` (the
+confidence as the board derives it: in keyless R5 the review copy and the earliest copy are one row, M6, so one
+origin).
 
 ## Deliverables
 
@@ -27,9 +29,11 @@ gets no `FACTCHECK_AI`. After this task it does, and keyless R5 is `AI_GENERATED
   - all three conditions of ADR-0031 section 2 hold: both hosts fall under the same fact-checker table entry, the
     query is exact, and the same last non-empty path segment is an article slug.
 
-  A generic last segment never counts. Decide here, with tests, where the list of generic segments lives (a data
-  file with a version and a sha256 in `tools`, as the other tables) and the minimum slug length. Record both under
-  "Decisions". Docstrings say what a match means and does not mean (one article, not the same bytes).
+  A generic last segment never counts. The list of generic segments is a versioned data file with its sha256 in
+  the match record's `tools` (choose its name). Set the minimum slug length with tests; it can only narrow the
+  rule. Record both under "Decisions", and the length in EVIDENCE-RULES. The slug path applies only to a record
+  whose sha256 of the table equals the installed one; any other record keeps the exact `page_key` comparison
+  (ADR-0031 section 2). Docstrings say what a match means and does not mean (one article, not the same bytes).
 - EVIDENCE-RULES section 7 (the three rows) and section 9 (I25), mapped to ADR-0031 section 2 in the PR body.
   Claude writes the wording.
 - `references/reading-results.md` (the review's own URL), `data/README.md` (the new table).
@@ -44,7 +48,10 @@ gets no `FACTCHECK_AI`. After this task it does, and keyless R5 is `AI_GENERATED
    stated cost of ADR-0031 section 2, pinned by a test that names it).
 4. A review of another article (a different slug) still lends its rating only to the pictures it names or to the
    page's lead pictures. The rating-class and denial rules are unchanged (the existing M6-18 suites pass).
-5. A run whose `tools` table hashes differ gives `GATES_CHANGED` as for the other tables.
+5. A match record without the new table's sha256 (made before this task), or with another one, keeps every tag it
+   gives today through the exact comparison and gets none through the slug path. The tier-A records made at
+   `f4250cf` keep their `FACTCHECK_*` tags (R3, keyless R4, R6, keyed R5's M42), pinned on synthetic records of
+   their shape.
 6. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only, from the recorded R5 shapes
    and synthetic fixtures.
 

@@ -13,13 +13,16 @@
 
 The answer must not read as a contradiction. Use case: R2 in M6-12 tier B. `answer.md` printed "Earliest copy: none
 found" right under two deciding `EARLIER_COPY` copies archived nine months before the claim. `/result/earliest`
-counts only copies that cover the whole picture, and both deciding copies are crops. So the line was true, but the
-agent had to explain it to the person.
+counts only copies of the classes that show the whole subject (`firstseen_model.EARLIEST_CLASSES`: `identical`,
+`recompressed`, `resized`, and `crop` with `covers_subject`). The deciding copies are the BBC copy (M85,
+`near_duplicate` with `overlay: true`, a class outside that set) and the nv.ua crop (M100, without
+`covers_subject`). So the line was true, but the agent had to explain it to the person.
 
 ## Deliverables
 
 - `report_render._earliest`: when no cited timeline has an earliest copy but a cited item's copy is dated, the line
-  says that no copy of the whole picture was archived and names the earliest dated copy that a cited item shows:
+  names the earliest by `archived_at`, then by timeline path and candidate number (R2: M85 at 07:57:09Z before
+  M100 at 08:17:00Z, the same day), and says that no copy of the whole picture was archived and names the earliest dated copy that a cited item shows:
   candidate, timeline, archived date and domain. Example: "Earliest copy: none of the whole picture; earliest dated
   copy cited: M85 of `timeline/firstseen-b750fc6d.json`, archived 2026-01-19T07:57:09Z, bbc.com". Without dated
   cited copies, the line stays "none found".
@@ -28,7 +31,8 @@ agent had to explain it to the person.
 
 ## Acceptance criteria
 
-1. The R2 shape (two dated crop copies cited as `EARLIER_COPY`, no whole-picture copy): the answer names no
+1. The R2 shape (a dated `near_duplicate` overlay copy and a dated crop without `covers_subject`, both cited as
+   `EARLIER_COPY`, no copy of an earliest class): the answer names no
    earliest whole-picture copy and names the earliest dated cited copy.
 2. A whole-picture earliest copy: the line is unchanged.
 3. Nothing dated and cited: "none found", unchanged.

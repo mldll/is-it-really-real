@@ -33,23 +33,41 @@ After this task, those five boards give their verdict directly.
   The tags are still recomputed from the bytes and still feed the conflict check and the spared-contradiction
   list. Warnings are unchanged. Board-level checks (`TARGET_UNKNOWN`, `FAMILY_SPLIT`, merges) are unchanged. The
   docstrings say what a withdrawn item's check means and does not mean.
-- EVIDENCE-RULES section 3, "Withdrawn items": the checks a withdrawn item still raises, mapped to ADR-0031
-  section 1 in the PR body (Claude writes the wording). Section 9 if an invariant lists `check`'s violations.
-- `references/evidence-for-agents.md` (withdraw and re-add) and the `board.py` hints, if their wording needs it.
+- `_unclamped` and `spared_contradiction` now also run for a withdrawn item that raises no file violation (today a
+  counting violation skips them). Decide whether a withdrawn item's spared contradiction still counts as the
+  capture side in the conflict check, following ADR-0030 section 8 (its tags count there). Pin the choice with a
+  test and record it under "Decisions".
+- EVIDENCE-RULES, mapped to ADR-0031 section 1 in the PR body (Claude writes the wording):
+  - section 3, "Withdrawn items": the checks a withdrawn item still raises;
+  - section 9, "One skill version per run": the remedy is a new run or withdrawing the item and adding it again,
+    and the one-version rule holds per active item;
+  - section 9, `check`'s violation list: the remedies it names.
+- ADR-0013 section 8: a pointer to ADR-0031 section 1 (amended remedy).
+- `references/evidence-for-agents.md` (the `GATES_CHANGED` row, which says "start a new run", and withdraw and
+  re-add) and the `board.py` hints of `GATES_CHANGED` and `STRENGTH_UNCLAMPED`.
 
 ## Acceptance criteria
 
 1. A board with an item at strength 20 that a clamp now limits to 2: the item withdrawn and the same item added
    at 2 gives no violation, and `verdict` gives the verdict of the board with the clamped item alone.
-2. The same with stored gate tags that differ from the recomputed ones (the shape of R8's `GATES_CHANGED`).
-3. A withdrawn item whose file changed, went missing or lies outside the run, whose schema changed, or whose
-   pointer no longer resolves still gives its violation (one test per code).
-4. A withdrawn item's recomputed tags still count in the conflict check. A withdrawn `ORIGIN_AI` item beside a
-   cited `C2PA_CAPTURE` still gives `CONFLICT` whether or not it would raise `STRENGTH_UNCLAMPED`, and a timeline
-   it cites still withholds `AUTHENTIC`.
-5. No board without withdrawn items changes its check result or verdict: the existing suites pass unchanged, plus
+2. The same with stored gate tags that differ from the recomputed ones (the shape of R8's `GATES_CHANGED`, a
+   skill update under the run): withdrawn, then added again, the new item stores the recomputed tags and the board
+   gives its verdict.
+3. A withdrawn item whose file changed, went missing or lies outside the run, whose schema changed, that cites a
+   board output, or whose pointer no longer resolves still gives its violation (one test per code:
+   `FILE_CHANGED`, `FILE_MISSING`, `FILE_OUTSIDE_RUN`, `SCHEMA_CHANGED`, `BOARD_OUTPUT_CITED`,
+   `POINTER_UNRESOLVED`).
+4. A withdrawn item raises none of the dropped families: one test per family (origin, citation, detector,
+   computed-source, `QUOTE_MISSING`, the item rule), each with an active control that still raises it.
+   `TARGET_UNKNOWN` and `FAMILY_SPLIT` still fire on a withdrawn item.
+5. A withdrawn item's tags count in the conflict check as recomputed, never as stored. A withdrawn `ORIGIN_AI` item
+   beside a cited `C2PA_CAPTURE` gives `CONFLICT` whether or not it would raise `STRENGTH_UNCLAMPED`. A withdrawn
+   item whose stored tags differ feeds its recomputed tags. A timeline it cites still withholds `AUTHENTIC`.
+6. `_unclamped` and `spared_contradiction` on a withdrawn item: the choice under Deliverables, pinned by a test;
+   no verdict becomes easier to reach (a before/after property).
+7. No board without withdrawn items changes its check result or verdict: the existing suites pass unchanged, plus
    a property test over generated boards.
-6. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only.
+8. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only.
 
 ## Out of scope
 
