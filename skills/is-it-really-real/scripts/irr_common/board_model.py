@@ -377,9 +377,10 @@ class Evidence(BaseModel):
     tags that differ (`board_check`, `GATES_CHANGED`).
 
     `withdrawn` is set by `board.py evidence withdraw` (ADR-0030 section 8): the item stays on
-    the board and is still checked, but adds no score, satisfies no gate and is no origin or
-    corroboration (`active_evidence`); its tags still count in the conflict check and a timeline
-    it cites still withholds `AUTHENTIC` (`board_rules`).
+    the board and is checked only for its file (ADR-0031 section 1), but adds no score,
+    satisfies no gate and is no origin or corroboration (`active_evidence`); its tags still count
+    in the conflict check, its `NEAR_LIMIT_HOLD` withholds its derived origin, and a timeline it
+    cites still withholds `AUTHENTIC` (`board_rules`).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

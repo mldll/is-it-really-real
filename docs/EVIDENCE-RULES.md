@@ -103,11 +103,15 @@ it under "Withdrawn". A withdrawn item adds no score, satisfies no gate, is no o
 still count in the conflict check (8.1 step 1), and a timeline it cites still withholds `AUTHENTIC` (8.3 step 5):
 withdrawing never hides a conflict or an earlier copy. A withdrawn item cannot be withdrawn again or superseded.
 `check` checks a withdrawn item only for its file, since its tags are recomputed from that file (ADR-0031 section
-1): a missing, changed or outside file, a changed cited schema, a cited board output and a pointer that no longer
-resolves are violations as for any item. It reports no violation about how the item would count, which it no
-longer does: its strength (`STRENGTH_UNCLAMPED`), its stored tags (`GATES_CHANGED`), its origin, and the
-citation, detector, computed-source, quote and item rules. Board-level checks (an unknown target, a family split,
-merges) and warnings are unchanged. So an item that a rule change or a skill update made invalid is withdrawn and
+1): a missing, changed or outside file, a changed cited schema, a cited board output, a pointer that no longer
+resolves, and a `computed` item's record that no longer traces to the subject or is no output envelope (which
+yields no tags) are violations as for any item. It reports no violation about how the item would count, which it no
+longer does: its strength (`STRENGTH_UNCLAMPED`), its stored tags (`GATES_CHANGED`), its origin, a family its
+schema does not declare, and the citation, detector, quote and item rules. Board-level checks (an unknown target, a family split,
+merges) and warnings are unchanged. Since its stored origin is no longer compared, the `NEAR_LIMIT_HOLD` of a
+withdrawn item withholds the origin the rules derive for it (section 5), its stored one only where the agent
+chooses the origin; when none can be derived, no item counts among the two origins of `AI_GENERATED`'s
+corroboration (8.1 step 2). So an item that a rule change or a skill update made invalid is withdrawn and
 added again (section 9, "One skill version per run").
 
 ## 4. Evidence kinds and caps
@@ -978,7 +982,8 @@ existed, or a contradiction kept before another latest intake reading of its fil
 side (`STRENGTH_UNCLAMPED`, ADR-0030 sections 7 and 14.2); a weather or sun item whose record names another value of
 its other claim (`CONTEXT_RULE`, "made for another value of C<n>"). On a withdrawn item only the file violations
 apply (section 3, "Withdrawn items"; ADR-0031 section 1): the remedy for any other violation of an item is to
-withdraw it and add it again, after `GATES_CHANGED` citing a record written again onto a new path.
+withdraw it and add a corrected item (after a rule change, the same item again; after `GATES_CHANGED`, citing a
+record written again onto a new path), or a new run.
 
 Warnings (reported, exit 0): claims with no evidence; no `time`, `place` or `event` claim on the
 board; targets supported only by `observed`, `inferred` or `detector` items; integrity
@@ -1016,8 +1021,9 @@ cited file again onto a new path, withdraw the item and add it again citing the 
 start a new run. The new item stores the tags the installed version computes; the withdrawn one
 keeps its stored tags, which nothing reads (its recomputed tags count in the conflict check). So
 the one version holds for each active item, not for the whole board. Without the re-run, the
-installed predicates read a record an older script wrote, which usually yields no tag or a
-predicate error, but not always: the re-run removes that case. Only a predicate error present since
+installed predicates read a record an older script wrote. A record made with other tables than
+the installed ones yields no tags (ADR-0013 section 8); a script whose algorithm changed while
+its record's fields did not is read as written, which the re-run removes. Only a predicate error present since
 the item was added (stored tags empty too) reaches 8.3 step 0.
 
 `check` compares the board with its cited files, not with earlier states of `board.json`:

@@ -24,7 +24,12 @@ from irr_common.board_evidence import (
     ItemRuleError,
     OriginRuleError,
 )
-from irr_common.board_gates import GateContext, clear_gates_for_tests, register_gate
+from irr_common.board_gates import (
+    GateContext,
+    clear_gates_for_tests,
+    register_gate,
+    register_origin_resolver,
+)
 from irr_common.board_model import GateTag, withdraw_evidence
 from irr_common.board_store import load_board, save_board
 from irr_common.cli import BadInputError
@@ -39,7 +44,8 @@ from tests.test_m6_20_strength import test_tags as test_tags  # the fixture
 
 AT = "2026-11-28T12:00:00Z"
 KEPT = ("FILE_MISSING", "FILE_OUTSIDE_RUN", "FILE_CHANGED", "SCHEMA_CHANGED",
-        "BOARD_OUTPUT_CITED", "POINTER_UNRESOLVED")  # fmt: skip
+        "BOARD_OUTPUT_CITED", "POINTER_UNRESOLVED", "OUTPUT_UNTRACED",
+        "COMPUTED_NOT_OUTPUT")  # fmt: skip
 
 
 def _withdraw(run: RunDir, eid: str) -> None:
@@ -164,6 +170,13 @@ def _break_file(run: RunDir, how: str, monkeypatch: pytest.MonkeyPatch) -> None:
             raise CitedFileError("reached through a link", outside=True)
 
         monkeypatch.setattr(board_check, "resolve_cited_file", outside)
+    elif how in ("OUTPUT_UNTRACED", "COMPUTED_NOT_OUTPUT"):
+        violation = how
+
+        def untraced(*_: Any, **__: Any) -> None:
+            raise ComputedSourceError("no longer traces", violation=violation)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(board_check, "check_computed_source", untraced)
     elif how == "BOARD_OUTPUT_CITED":
 
         def board_output(*_: Any, **__: Any) -> None:
@@ -201,8 +214,8 @@ DROPPED: list[tuple[str, str, Callable[[], Exception]]] = [
      lambda: CitationRuleError("citation", violation="OBSERVED_NOT_PICTURE")),
     ("DETECTOR_TARGET", "check_detector_rules",
      lambda: DetectorRuleError("detector", violation="DETECTOR_TARGET")),
-    ("OUTPUT_UNTRACED", "check_computed_source",
-     lambda: ComputedSourceError("source", violation="OUTPUT_UNTRACED")),
+    ("FAMILY_UNDECLARED", "check_computed_source",
+     lambda: ComputedSourceError("source", violation="FAMILY_UNDECLARED")),
     ("CONTEXT_RULE", "check_item_rule", lambda: ItemRuleError("item rule")),
 ]  # fmt: skip
 
@@ -286,7 +299,7 @@ def test_ac6_a_withdrawn_spared_contradiction_with_changed_stored_tags_still_cou
 
     run = spared_beside_watermark(tmp_path, media)
     _withdraw(run, "E1")
-    _edit(run, "E1", gate_tags=["NEAR_DUP"])
+    _edit(run, "E1", gate_tags=[GateTag.NEAR_DUP])
     assert _violations(run) == []
     assert check_result(run).signed_contradictions == ["E1"]
     assert run_verdict(run).integrity == "CONFLICT"
@@ -308,6 +321,99 @@ def test_ac6_a_withdrawn_items_counting_fields_change_no_verdict(
     _cite(run, ["NEAR_DUP"], target="C2", strength=10.0)
     _withdraw(run, "E2")
     baseline = _report_key(run)
-    _edit(run, "E2", strength=strength, gate_tags=stored, origin=origin)
+    _edit(run, "E2", strength=strength, gate_tags=[GateTag(t) for t in stored], origin=origin)
     assert _violations(run) == []
     assert _report_key(run) == baseline
+
+
+def test_ac5_a_timeline_a_withdrawn_item_cites_still_withholds_authentic_after_an_edit(
+    tmp_path: Path, media: MediaFixtures
+) -> None:
+    """8.3 step 5 (B-100) on the path M6-25 opens: the withdrawn item's stored tags differ (a
+    dropped `GATES_CHANGED`), `verdict` proceeds, and the earlier copy of the timeline it cites
+    still withholds AUTHENTIC."""
+    from tests.adversarial.test_board_m3_04_attacks import FakeArchive
+    from tests.adversarial.test_board_m3_06_attacks import (
+        SITE_B,
+        make_run,
+        support_context,
+        timeline,
+    )
+    from tests.test_board_timeline import START_2026, credited
+
+    run = make_run(tmp_path, media.camera, [("time", START_2026), ("time", None)])
+    _, rel, _ = timeline(run, [credited(media)], FakeArchive(), {"a.jpg": "20260301100000"})
+    add(run, target="H:authentic", file=rel, pointer="/result/earliest")
+    support_context(run, "C1", "C2")
+    assert run_verdict(run).verdict == "AUTHENTIC"
+    _, other, _ = timeline(run, [("b.jpg", media.resized, SITE_B, [])], FakeArchive(),
+                           {"b.jpg": "20200101000000"})  # fmt: skip
+    item = add(run, target="H:manipulated", kind="inferred", family=None, strength=2.0,
+               file=other, pointer="/result/candidates/0")  # fmt: skip
+    _withdraw(run, item.id)
+    _edit(run, item.id, gate_tags=[GateTag.C2PA_CAPTURE])
+    assert _violations(run) == []
+    after = run_verdict(run)
+    assert after.verdict == "UNVERIFIED"
+    assert any(other in n and "cite it against C1" in n for n in after.notes), after.notes
+
+
+# --- The hold of a withdrawn item withholds its derived origin (review of M6-25) ---------------
+
+HOLD_SCHEMA = "irr.test/8"
+
+
+def _hold_board(tmp_path: Path, media: MediaFixtures) -> RunDir:
+    """META_AI of the file (origin `subject`) and a page item of `domain:gallery.net` give
+    AI_GENERATED by two origins (ADR-0029); E3, a `NEAR_LIMIT_HOLD` item whose origin the
+    schema's resolver derives as `domain:gallery.net`, removes that origin: UNVERIFIED."""
+
+    def site(doc: Any, obj: Any, ptr: Any) -> str | None:
+        try:
+            return str(obj["site"])
+        except (KeyError, TypeError):
+            return None
+
+    register_gate(
+        HOLD_SCHEMA, lambda ctx: frozenset(GateTag(t) for t in ctx.target_object.get("tags", ()))
+    )
+    register_origin_resolver(HOLD_SCHEMA, site)
+    run = _run(tmp_path, media)
+    write_test_output(run, "out/meta.json", {"tags": ["META_AI"]})
+    add(run, target="H:ai_generated", direction="supports", file="out/meta.json", family="match",
+        origin="subject", strength=10.0)  # fmt: skip
+    rows = {"rows": [{"site": "domain:gallery.net", "tags": []},
+                     {"site": "domain:gallery.net", "tags": ["NEAR_LIMIT_HOLD"]}]}  # fmt: skip
+    write_test_output(run, "out/rows.json", rows, schema=HOLD_SCHEMA)
+    for i in (0, 1):
+        add(run, target="H:ai_generated", direction="supports", file="out/rows.json",
+            pointer=f"/result/rows/{i}", family="match", origin=None, strength=5.0)  # fmt: skip
+    assert run_verdict(run).verdict == "UNVERIFIED"
+    return run
+
+
+def test_a_withdrawn_holds_edited_origin_moves_nothing(
+    tmp_path: Path, media: MediaFixtures, test_tags: None
+) -> None:
+    run = _hold_board(tmp_path, media)
+    _withdraw(run, "E3")
+    assert run_verdict(run).verdict == "UNVERIFIED"  # the hold still removes its origin
+    _edit(run, "E3", origin="domain:other.com")  # a hand edit, or a skill update's derivation
+    assert _violations(run) == []
+    report = run_verdict(run)
+    assert report.verdict == "UNVERIFIED", report.notes  # the derived origin is held
+
+
+def test_a_withdrawn_hold_whose_origin_cannot_be_derived_holds_every_origin(
+    tmp_path: Path, media: MediaFixtures, test_tags: None
+) -> None:
+    run = _hold_board(tmp_path, media)
+    _withdraw(run, "E3")
+
+    def no_source_for_the_hold(doc: Any, obj: Any, ptr: Any) -> str | None:
+        return None if "NEAR_LIMIT_HOLD" in obj["tags"] else str(obj["site"])
+
+    register_origin_resolver(HOLD_SCHEMA, no_source_for_the_hold)  # a skill update
+    result, _ = check_board(load_board(run), run)
+    assert result.withdrawn_origins == {"E3": None}
+    assert run_verdict(run).verdict == "UNVERIFIED"

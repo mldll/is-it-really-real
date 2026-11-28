@@ -142,10 +142,12 @@ WarningCode = Literal[
     "NO_EXIFTOOL",
 ]
 VIOLATION_CODES: frozenset[str] = frozenset(get_args(ViolationCode))
-# ADR-0031 section 1: the only item violations a withdrawn item still raises (its file).
+# ADR-0031 section 1: the only item violations a withdrawn item still raises: those of its file
+# that make its recomputed tags untrustworthy (an untraced output or a non-envelope yields none,
+# B-093; added on 2026-11-28 after the M6-25 audit).
 WITHDRAWN_FILE_CODES: frozenset[str] = frozenset(
     {"FILE_MISSING", "FILE_OUTSIDE_RUN", "FILE_CHANGED", "SCHEMA_CHANGED", "BOARD_OUTPUT_CITED",
-     "POINTER_UNRESOLVED"}
+     "POINTER_UNRESOLVED", "OUTPUT_UNTRACED", "COMPUTED_NOT_OUTPUT"}
 )  # fmt: skip
 WARNING_CODES: frozenset[str] = frozenset(get_args(WarningCode))
 # Claims that make the claimed context testable: AUTHENTIC needs one (EVIDENCE-RULES 8.3, ADR-0008).
@@ -229,6 +231,9 @@ class CheckResult(BaseModel):
     # M6-22 (ADR-0030 section 12, R-11c): contradictions clamp (2) spares; the conflict check
     # reads them as showing C2PA_CAPTURE.
     signed_contradictions: list[str] = Field(default_factory=list)
+    # M6-25 (ADR-0031 section 1): the derived origin of each withdrawn item (None: unknown),
+    # which its NEAR_LIMIT_HOLD withholds instead of the stored one.
+    withdrawn_origins: dict[str, str | None] = Field(default_factory=dict)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -268,6 +273,7 @@ class CheckResult(BaseModel):
             timeline_errors=tuple(self.timeline_errors),
             no_exiftool=frozenset(self.no_exiftool),
             signed_contradictions=frozenset(self.signed_contradictions),
+            withdrawn_origins=tuple(self.withdrawn_origins.items()),
         )
 
 
@@ -290,7 +296,9 @@ def _tags_text(tags: frozenset[GateTag]) -> str:
 
 def _check_evidence(
     item: Evidence, board: Board, run: RunDir
-) -> tuple[list[CheckIssue], frozenset[GateTag], list[TimelineCopy], list[TagNote], bool]:
+) -> tuple[
+    list[CheckIssue], frozenset[GateTag], list[TimelineCopy], list[TagNote], bool, str | None
+]:
     """The file rules for one item, its tags recomputed from the verified bytes, for a cited
     `irr.firstseen/1` record its dated or failed-lookup near-duplicate copies (B-100), and the
     notes of its tags (`board_gates.gate_notes`, M5-04).
@@ -300,11 +308,18 @@ def _check_evidence(
 
     A withdrawn item (ADR-0030 section 8, ADR-0031 section 1) keeps only the violations of
     `WITHDRAWN_FILE_CODES`, the ones that make its recomputed tags untrustworthy, since those
-    tags still count in the conflict check; it raises none about how it would count (strength,
-    stored tags, origin, the citation, detector, computed-source, quote and item rules), since it
+    tags still count in the conflict check (among them an output that no longer traces or is no
+    envelope, which yields no tags); it raises none about how it would count (strength, stored
+    tags, origin, a family the schema does not declare, the citation, detector, quote and item
+    rules), since it
     counts for nothing. Its warnings, tags, copies, notes and spared contradiction are computed
     as for an active item. Passing says the withdrawn item's file is still the one cited, not
     that the item would be accepted today.
+
+    The last value is the origin the rules derive for the item (`required_origin`), its stored
+    origin when the agent chooses it, or None when none can be derived (or the file fails):
+    `check_board` passes it on for withdrawn items, whose `NEAR_LIMIT_HOLD` withholds it
+    (`RunFacts.withdrawn_origins`), since no `ORIGIN_MISMATCH` checks their stored origin.
     """
     eid = item.id
     try:
@@ -313,12 +328,12 @@ def _check_evidence(
         sha256, data = read_cited_file(path, canonical, keep=keep, keep_small=True)
     except CitedFileError as err:
         code: ViolationCode = "FILE_OUTSIDE_RUN" if err.outside else "FILE_MISSING"
-        return [_violation(code, eid, err.message)], frozenset(), [], [], False
+        return [_violation(code, eid, err.message)], frozenset(), [], [], False, None
     except RefusedError as err:  # over the size limit: intake checked it, so it grew since
         message = f"{item.file} changed: {err.message}"
-        return [_violation("FILE_CHANGED", eid, message)], frozenset(), [], [], False
+        return [_violation("FILE_CHANGED", eid, message)], frozenset(), [], [], False, None
     except BadInputError as err:  # pragma: no cover - the model refuses board.json citations
-        return [_violation("FILE_MISSING", eid, err.message)], frozenset(), [], [], False
+        return [_violation("FILE_MISSING", eid, err.message)], frozenset(), [], [], False, None
     if sha256 != item.file_sha256:
         return (
             [
@@ -333,6 +348,7 @@ def _check_evidence(
             [],
             [],
             False,
+            None,
         )
     issues: list[CheckIssue] = []
     gate_tags: frozenset[GateTag] = frozenset()
@@ -376,6 +392,7 @@ def _check_evidence(
         )
     except DetectorRuleError as err:
         issues.append(_violation(err.violation, eid, err.message))
+    derived: str | None = None
     try:
         expected = required_origin(
             run,
@@ -387,6 +404,7 @@ def _check_evidence(
             pointer=item.pointer,
             quote=item.quote,
         )
+        derived = item.origin if expected is None else expected
         check_item_origin(expected, item.origin, canonical, item.kind)
     except OriginRuleError as err:
         issues.append(_violation(err.violation, eid, err.message))
@@ -472,8 +490,12 @@ def _check_evidence(
     if not any(i.level == "violation" for i in issues):
         if not withdrawn:  # a withdrawn item counts for nothing, so no strength is checked
             issues.extend(_unclamped(item, board, run, data))
-        spared = spared_contradiction(board, run, item, data)
-    return issues, gate_tags, copies, notes, spared
+        # The spared test reads the item's tags: the recomputed ones, since a withdrawn item's
+        # stored tags are no longer compared (no GATES_CHANGED; ADR-0031 section 1). For an
+        # active item without violations the two are equal.
+        recomputed = item.model_copy(update={"gate_tags": sorted(gate_tags)})
+        spared = spared_contradiction(board, run, recomputed, data)
+    return issues, gate_tags, copies, notes, spared, derived
 
 
 def _unclamped(item: Evidence, board: Board, run: RunDir, data: bytes | None) -> list[CheckIssue]:
@@ -481,7 +503,8 @@ def _unclamped(item: Evidence, board: Board, run: RunDir, data: bytes | None) ->
     lowers to 2 by what its file shows now (`board_evidence.clamp_reason`; the stored tags equal
     the recomputed ones, or `GATES_CHANGED` was reported first). `evidence add` stores the
     clamp, so only a hand edit of `board.json`, or an item added by an older skill version,
-    reaches this (the model checks the kind caps itself, but not tags, which need the file)."""
+    reaches this (the model checks the kind caps itself, but not tags, which need the file).
+    Never run for a withdrawn item, which counts for nothing (ADR-0031 section 1)."""
     kind = next((c.kind for c in board.claims if c.id == item.target), None)
     reason = clamp_reason(board, run, item, data)
     if reason is None or item.strength <= CLAMP_STRENGTH:
@@ -706,6 +729,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     copies: set[TimelineCopy] = set()
     notes: list[TagNote] = []
     signed_contradictions: list[str] = []
+    withdrawn_origins: dict[str, str | None] = {}
     known = {c.id for c in board.claims}
     for item in board.evidence:
         if item.target.startswith("C") and item.target not in known:
@@ -714,9 +738,11 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
                     "TARGET_UNKNOWN", item.id, f"target {item.target} is not a claim on the board"
                 )
             )
-        item_issues, tags[item.id], item_copies, item_notes, spared = _check_evidence(
+        item_issues, tags[item.id], item_copies, item_notes, spared, derived = _check_evidence(
             item, board, run
         )
+        if item.withdrawn is not None:
+            withdrawn_origins[item.id] = derived
         if spared:
             signed_contradictions.append(item.id)
         issues.extend(item_issues)
@@ -757,6 +783,7 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         timeline_errors=tuple(errors),
         no_exiftool=frozenset(fallback),
         signed_contradictions=frozenset(signed_contradictions),
+        withdrawn_origins=tuple(withdrawn_origins.items()),
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
@@ -767,5 +794,6 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         timeline_errors=errors,
         no_exiftool=fallback,
         signed_contradictions=sorted(signed_contradictions, key=lambda eid: int(eid[1:])),
+        withdrawn_origins=withdrawn_origins,
     )
     return result, tags

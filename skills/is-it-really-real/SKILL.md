@@ -41,7 +41,8 @@ its query).
    about the honesty of a person or account.
 8. **One run per subject.** Never start a second run for the same subject: retry a failed
    search in the same run, and withdraw a wrong evidence item (`board.py evidence withdraw`)
-   instead of starting over; a new run only when a script's hint says "start a new run".
+   instead of starting over; a new run only when a script's hint says "start a new run" and
+   gives no other remedy (after `GATES_CHANGED`, re-run the cited script, withdraw and add again).
 9. **Only the named tools.** Use the skill's scripts and the browser and web search steps
    named here, nothing else.
 

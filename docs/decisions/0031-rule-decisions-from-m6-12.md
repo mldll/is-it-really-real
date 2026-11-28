@@ -42,14 +42,23 @@ verdict was wrong. Two findings were rule questions:
    - the cited file missing, outside the run or changed;
    - the cited schema changed;
    - a board output cited;
-   - the pointer unresolved.
+   - the pointer unresolved;
+   - a `computed` item's record that no longer traces to the subject (`OUTPUT_UNTRACED`) or is no output envelope
+     (`COMPUTED_NOT_OUTPUT`): such a record yields no tags (B-093). Added by the maintainer on 2026-11-28, after
+     the M6-25 audit: an upstream script re-run onto the path of the record's input emptied a withdrawn item's
+     conflict tags without a violation.
 
    It raises none of the violations about how the item would count, because a withdrawn item counts for nothing:
    - its strength (the caps, the floor, `STRENGTH_UNCLAMPED`);
    - its stored gate tags (`GATES_CHANGED`: the conflict check reads the tags recomputed from the verified bytes,
      never the stored ones);
    - its origin;
-   - the citation, detector, computed-source, quote and item rules.
+   - the citation, detector, quote and item rules, and a family the cited schema does not declare.
+
+   Since its stored origin is no longer compared, the `NEAR_LIMIT_HOLD` of a withdrawn item withholds the origin
+   the rules derive for it (its stored one where the agent chooses it). When none can be derived, no item counts
+   among the two origins of `AI_GENERATED`'s corroboration. This only lowers or keeps a verdict (confirmed by the
+   maintainer on 2026-11-28, after the M6-25 review).
 
    Board-level checks (an unknown target, a family split, merges) and every warning are unchanged.
 

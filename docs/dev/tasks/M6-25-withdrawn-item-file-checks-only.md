@@ -85,6 +85,18 @@ Withdrawing an item twice or superseding it (still refused); board-level checks.
 
 ## Decisions
 
+- **Two more kept codes** (decided by the maintainer on 2026-11-28, after the M6-25 audit, finding 3):
+  `OUTPUT_UNTRACED` and `COMPUTED_NOT_OUTPUT`. A record that no longer traces to the subject, or is no
+  envelope, yields no tags (B-093). The audit re-ran an upstream script onto the path of a withdrawn item's
+  record's input: its `ORIGIN_AI` vanished and `CONFLICT` became `AUTHENTIC_CAPTURE` without a violation.
+  ADR-0031 section 1 now lists both. The strict xfail
+  `tests/adversarial/test_board_m6_25_attacks.py::test_an_upstream_re_run_does_not_empty_a_withdrawn_items_conflict_tags`
+  is a plain test. A computed-source `FAMILY_UNDECLARED` stays dropped (it does not change the tags).
+- **The spared test reads the recomputed tags** (the audit, finding 1, blocking). `spared_contradiction` read the
+  stored `gate_tags` through `clamp_reason`. With `GATES_CHANGED` dropped for a withdrawn item, stored
+  `C2PA_CAPTURE` hid its spared contradiction: `CONFLICT` became `OUT_OF_CONTEXT`. `_check_evidence` now passes a
+  copy carrying the recomputed tags (equal to the stored ones for an active item without violations). Test:
+  `test_a_withdrawn_spared_contradictions_stored_tags_do_not_hide_the_conflict`.
 - The kept codes are one set, `board_check.WITHDRAWN_FILE_CODES`, filtered by code after every check ran. So a
   `BOARD_OUTPUT_CITED` that `check_citation` raises (a file under `report/`) stays, as one that
   `check_board_output` raises does. Warnings of a withdrawn item stay (`PREDICATE_ERROR` keeps the verdict
@@ -104,6 +116,22 @@ Withdrawing an item twice or superseding it (still refused); board-level checks.
     `STRENGTH_UNCLAMPED`;
   - `tests/test_board_cli_check_verdict.py::test_predicate_error_after_add_is_gates_changed_naming_a_skill_update`
     has the new message ending.
+- **The hold of a withdrawn item withholds its derived origin** (reviewer, round 1, blocking). The verdict reads
+  one stored field of a withdrawn item: the origin its `NEAR_LIMIT_HOLD` removes from `AI_GENERATED`'s
+  two-origin corroboration (8.1 step 2, `board_rules._ai_generated`). With `ORIGIN_MISMATCH` dropped, a hand
+  edit of that origin (or a skill update that changes its derivation) would move the hold and make
+  `AI_GENERATED` reachable. `check_board` now returns each withdrawn item's derived origin
+  (`CheckResult.withdrawn_origins`, `RunFacts.withdrawn_origins`), and the hold reads it (`_View.hold_origin`):
+  - the origin `required_origin` derives;
+  - the stored one where the agent chooses it (as for an active item);
+  - None where none can be derived, and then no item counts among the two origins.
+
+  This raises no violation and only lowers or keeps a verdict (confirmed by the maintainer on 2026-11-28, now in
+  ADR-0031 section 1).
+  EVIDENCE-RULES section 3 states it. Tests: `test_a_withdrawn_holds_edited_origin_moves_nothing` and
+  `test_a_withdrawn_hold_whose_origin_cannot_be_derived_holds_every_origin`. Every other read of a withdrawn
+  item in the verdict uses its recomputed tags (the conflict check, the shown `C2PA_AI_EDIT`), or its spared
+  contradiction, which only adds a capture side.
 - AC7's property: the active controls of AC4 (each rule family still raised on an active item), AC6's grid over a
   withdrawn item's counting fields, and the full suite unchanged apart from the two tests above.
 - Tests: `tests/test_board_withdrawn_checks.py` (AC1 to AC8).

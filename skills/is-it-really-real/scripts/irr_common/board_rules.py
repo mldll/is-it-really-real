@@ -603,7 +603,9 @@ class RunFacts:
     Q3). `no_exiftool`: items whose `C2PA_CAPTURE` comes from an intake record read without
     exiftool; it counts for the conflict check only (ADR-0028 Q2). `signed_contradictions`:
     the contradictions clamp (2) of EVIDENCE-RULES section 3 spares, which the conflict check reads
-    as showing `C2PA_CAPTURE` (ADR-0030 section 12, R-11c). The default is a run without any.
+    as showing `C2PA_CAPTURE` (ADR-0030 section 12, R-11c). `withdrawn_origins`: each withdrawn
+    item's derived origin (None: unknown), which its `NEAR_LIMIT_HOLD` withholds (ADR-0031 section
+    1). The default is a run without any.
     """
 
     partial_timelines: frozenset[str] = frozenset()
@@ -617,6 +619,10 @@ class RunFacts:
     # ADR-0030 section 12 (R-11c): contradictions clamp (2) spares, which rest on a signed
     # capture: the conflict check reads them as showing C2PA_CAPTURE.
     signed_contradictions: frozenset[str] = frozenset()
+    # ADR-0031 section 1 (M6-25): for each withdrawn item, the origin the rules derive for it
+    # (its stored one when the agent chooses it; None when none can be derived). `check` no
+    # longer compares a withdrawn item's stored origin, so its NEAR_LIMIT_HOLD withholds this one.
+    withdrawn_origins: tuple[tuple[str, str | None], ...] = field(default=())
 
 
 class GateUse(BaseModel):
@@ -720,6 +726,15 @@ class _View:
     no_exiftool: frozenset[str] = frozenset()
     everything: tuple[Evidence, ...] = ()
     signed_contradictions: frozenset[str] = frozenset()
+    withdrawn_origins: Mapping[str, str | None] = field(default_factory=dict)
+
+    def hold_origin(self, item: Evidence) -> str | None:
+        """The origin an item's `NEAR_LIMIT_HOLD` withholds: the stored one of an active item
+        (checked by `ORIGIN_MISMATCH`), the derived one of a withdrawn item when `check` gave it
+        (ADR-0031 section 1), None when it is unknown."""
+        if item.withdrawn is not None and item.id in self.withdrawn_origins:
+            return self.withdrawn_origins[item.id]
+        return item.origin
 
     def score(self, target: str) -> float:
         return self.scores.get(target, 0.0)
@@ -908,17 +923,23 @@ def _ai_generated(view: _View) -> _Check:
     (origin `subject`) or of one site stay one origin, and an item of origin `agent` (the
     agent's own reading) counts as no origin. The canonical origin of an item carrying
     `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`, M4-14), of any kind, target or direction,
-    supplies no origin: no item of it counts among the two.
+    supplies no origin: no item of it counts among the two. For a withdrawn item that origin is
+    the one the rules derive (`_View.hold_origin`, ADR-0031 section 1); when none can be derived,
+    no item counts.
     """
     target = "H:ai_generated"
     items = view.gate_items(target, "supports")
     uses = view.tag_uses(target, "supports", _AI_STRONG_TAGS)
-    held = {
-        view.canon.get(e.origin, e.origin)
+    holding = [
+        view.hold_origin(e)
         for e in view.everything
         if GateTag.NEAR_LIMIT_HOLD in view.shown_tags_of(e)
-    }
-    counted = [e for e in items if view.origin_of(e) not in held | {"agent"}]
+    ]
+    held = {view.canon.get(o, o) for o in holding if o is not None}
+    # ADR-0031 section 1: a withdrawn hold whose origin cannot be derived withholds them all.
+    counted = (
+        [] if None in holding else [e for e in items if view.origin_of(e) not in held | {"agent"}]
+    )
     origins = {view.origin_of(e) for e in counted}
     two_origins = len(origins) >= 2 and any(o.startswith(_OUTSIDE) for o in origins)
     weak = {tag: view.carrying(counted, tag) for tag in _AI_CORROBORATED_TAGS}
@@ -1449,6 +1470,7 @@ def derive_verdict(
         no_exiftool=facts.no_exiftool,
         everything=tuple(sorted(board.evidence, key=lambda e: _id_number(e.id))),
         signed_contradictions=facts.signed_contradictions,
+        withdrawn_origins=dict(facts.withdrawn_origins),
     )
     conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)
