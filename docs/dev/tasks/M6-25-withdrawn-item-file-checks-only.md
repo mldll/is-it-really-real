@@ -34,9 +34,9 @@ After this task, those five boards give their verdict directly.
   list. Warnings are unchanged. Board-level checks (`TARGET_UNKNOWN`, `FAMILY_SPLIT`, merges) are unchanged. The
   docstrings say what a withdrawn item's check means and does not mean.
 - `_unclamped` and `spared_contradiction` now also run for a withdrawn item that raises no file violation (today a
-  counting violation skips them). Decide whether a withdrawn item's spared contradiction still counts as the
-  capture side in the conflict check, following ADR-0030 section 8 (its tags count there). Pin the choice with a
-  test and record it under "Decisions".
+  counting violation skips them). A withdrawn item's spared contradiction still counts as the capture side in
+  the conflict check, as a withdrawn item without violations already does today (ADR-0030 section 8: its tags
+  count there). Pin this with a test.
 - EVIDENCE-RULES, mapped to ADR-0031 section 1 in the PR body (Claude writes the wording):
   - section 3, "Withdrawn items": the checks a withdrawn item still raises;
   - section 9, "One skill version per run": the remedy is a new run or withdrawing the item and adding it again,
@@ -63,8 +63,8 @@ After this task, those five boards give their verdict directly.
 5. A withdrawn item's tags count in the conflict check as recomputed, never as stored. A withdrawn `ORIGIN_AI` item
    beside a cited `C2PA_CAPTURE` gives `CONFLICT` whether or not it would raise `STRENGTH_UNCLAMPED`. A withdrawn
    item whose stored tags differ feeds its recomputed tags. A timeline it cites still withholds `AUTHENTIC`.
-6. `_unclamped` and `spared_contradiction` on a withdrawn item: the choice under Deliverables, pinned by a test;
-   no verdict becomes easier to reach (a before/after property).
+6. A withdrawn item's spared contradiction counts as the capture side in the conflict check (a test), and no
+   verdict becomes easier to reach (a before/after property).
 7. No board without withdrawn items changes its check result or verdict: the existing suites pass unchanged, plus
    a property test over generated boards.
 8. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only.

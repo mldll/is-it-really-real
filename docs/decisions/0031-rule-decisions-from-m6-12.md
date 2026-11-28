@@ -98,7 +98,10 @@ verdict was wrong. Two findings were rule questions:
   avoid would return for every rule change under a long run. Not chosen.
 - Section 2, the label-to-path equivalence (`sub.domain/P` = `domain/sub/P`, the query exact): the narrowest
   option. It fixes the Lead Stories layout only. It was recommended, but the maintainer chose the slug.
-- Section 2, a subdomain of the review's host with the path exact: it would not fix keyless R5, because the path
-  differs as well. Not chosen.
-- Section 2, a procedure only (the agent also fetches the review's own URL): no rule change, but it depends on the
-  agent and on one more fetch per review. Not chosen by the maintainer.
+- Section 2, a subdomain of the review's host with the path exact (offered in the second question): it would not
+  fix keyless R5, because the path differs as well. Not chosen.
+- Section 2, a procedure only (the agent also fetches the review's own URL; offered and recommended in the first
+  question): no rule change, but it depends on the agent and on one more fetch per review. Not chosen by the
+  maintainer.
+- Section 2, the backlog (the cost stays as ADR-0030 section 11 states it; offered in the first question): not
+  chosen by the maintainer.

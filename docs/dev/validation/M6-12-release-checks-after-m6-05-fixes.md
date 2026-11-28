@@ -515,10 +515,11 @@ Issues found and the tasks created for them.
   The page texts (SCMP's date, PolitiFact's conclusion) are `read` items and carry no gate. This is the same limit
   as F2, by other renditions (a composite, a pillarbox), plus a review site that refuses automated fetches.
 - **F5 (tier B, R2, wording).** `answer.md` prints "Earliest copy: none found" right under two deciding
-  `EARLIER_COPY` copies archived nine months before the claim. `/result/earliest` counts only copies that cover the
-  subject's earliest classes, and neither is one (M85 is `near_duplicate` with an overlay, M100 a crop without
-  `covers_subject`), so the line is true but reads as a contradiction; the agent had to explain it.
-  The line could say that no copy of the whole picture was archived, and name the earliest deciding copy.
+  `EARLIER_COPY` copies archived nine months before the claim. `/result/earliest` counts only copies of an earliest
+  class (`identical`, `recompressed`, `resized`, and `crop` with `covers_subject`), and neither deciding copy is one
+  (M85 is `near_duplicate` with an overlay, M100 a crop without `covers_subject`). So the line is true, but it
+  reads as a contradiction, and the agent had to explain it. The line could say that no copy of an earliest class
+  was found, and name the earliest dated deciding copy.
 
 Tasks and decisions (the maintainer, 2026-11-28):
 
