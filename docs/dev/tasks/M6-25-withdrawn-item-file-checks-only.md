@@ -44,7 +44,9 @@ After this task, those five boards give their verdict directly.
   - section 9, `check`'s violation list: the remedies it names.
 - ADR-0013 section 8: a pointer to ADR-0031 section 1 (amended remedy).
 - `references/evidence-for-agents.md` (the `GATES_CHANGED` row, which says "start a new run", and withdraw and
-  re-add) and the `board.py` hints of `GATES_CHANGED` and `STRENGTH_UNCLAMPED`.
+  re-add) and the `board.py` hints of `GATES_CHANGED` and `STRENGTH_UNCLAMPED`. The `GATES_CHANGED` hint and the
+  row give the re-run instruction of ADR-0031 section 1: run the script whose output the item cites again, onto a
+  new path; withdraw the item; add it again, citing the new record. A new run stays the other remedy.
 
 ## Acceptance criteria
 
@@ -67,7 +69,10 @@ After this task, those five boards give their verdict directly.
    verdict becomes easier to reach (a before/after property).
 7. No board without withdrawn items changes its check result or verdict: the existing suites pass unchanged, plus
    a property test over generated boards.
-8. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only.
+8. The `GATES_CHANGED` message names the three steps of the re-run instruction and a new run as the other remedy
+   (a test on the message). AC2 has a variant that follows the instruction: the script runs again onto a new
+   path, and the re-added item cites the new record.
+9. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only.
 
 ## Out of scope
 

@@ -2,7 +2,10 @@
 
 - Status: accepted
 - Approved: maintainer, 2026-11-28 (M6-12, after tiers A and B, with the use cases below, the options and a
-  recommendation). Section 1 is the recommended option. For section 2 the maintainer chose the broader option, the
+  recommendation). Section 1 is the recommended option; its scope after a skill update (the broad option with the
+  re-run instruction, over the narrow option and the broad option without it) was confirmed by the maintainer the
+  same day, after the use cases of a stricter clamp, a gate that reads more, a changed table and a changed
+  algorithm. For section 2 the maintainer chose the broader option, the
   same article slug, over the recommended label-to-path equivalence. The maintainer approves decisions, not words:
   Claude writes the EVIDENCE-RULES wording in the implementing task (`docs/dev/WORKFLOW.md`, "Merge policy").
 - Date: 2026-11-28
@@ -54,8 +57,13 @@ verdict was wrong. Two findings were rule questions:
    either a new run or withdrawing the item and adding it again. The new item stores the tags that the installed
    version computes. No command re-tags an existing item: the withdrawn item keeps its stored tags, and ADR-0013
    section 8's "a run uses one version" now holds for each active item, not for the whole board. A record made
-   with other tables than the installed ones still yields no tags for the new item (ADR-0013 section 8). Its script
-   then runs again onto a new path, which the new item cites.
+   with other tables than the installed ones still yields no tags for the new item (ADR-0013 section 8).
+
+   **The re-run instruction.** Before adding an item again after `GATES_CHANGED`, the agent runs the script whose
+   output the item cites again, onto a new path, and the new item cites that record. Its tags then come from the
+   installed version's scripts and gate code together, without repeating the searches or the upload. This is an
+   instruction to the agent (the `GATES_CHANGED` hint and `references/evidence-for-agents.md`), not a check: an
+   output record does not name the skill build that wrote it (every envelope carries `tool_version` 0.0.1).
 2. **A review's own URL names its page by the same article slug** (F3). ADR-0030 section 11 (3) says a page lends
    its review's rating to a body picture only when the review's own `url` is the page's final URL. The two now also
    count as the same page when all three hold:
@@ -84,8 +92,15 @@ verdict was wrong. Two findings were rule questions:
   single review on the page, and a match row of a `NEAR_DUP` class not near a limit. For a fact-checker listed by
   its whole registrable domain, `publisher_for` takes every host of that domain, so the cost covers any article
   of the domain with the same slug, not only its reviews.
-- Stated cost of section 1: an active item may have been added under another skill version than a withdrawn item
-  of the same board. Each item's tags are those of the version that added it, checked against its cited bytes.
+- Stated cost of section 1: a re-added item can carry tags that the installed gate code computes from a record an
+  older script wrote, when the agent skips the re-run instruction. For R8 this is correct (the signature time was in
+  the older intake record). It goes wrong only if the newer gate code reads a field the older script wrote
+  differently, which usually yields no tag or a predicate error (the safe side), but not always. A new run removes
+  this cost, at the price of the searches and the upload again.
+- Not changed, and not caused by section 1: a script whose algorithm changed while the tags of its old record did
+  not (for example, an alignment that would now give `crop` for an `edited` row) goes unnoticed, with or without
+  withdraw. "One skill version per run" stays an instruction there. Enforcing it would need a skill-content hash
+  in every output record (idea I-025).
 - Not decided here, and kept as backlog or ideas:
   - F2 and F4, renditions of a video that the matcher does not align (B-254, M7-01's benchmark);
   - F4's review site that refuses automated fetches (I-024).
@@ -94,6 +109,10 @@ verdict was wrong. Two findings were rule questions:
 
 - Section 1, dropping only `STRENGTH_UNCLAMPED` and `GATES_CHANGED` on a withdrawn item: it fixes the five tier-A
   boards, but a withdrawn item would still block `verdict` on the next counting rule that changes. Not chosen.
+- Section 1, the narrow option (a withdrawn item still raises `GATES_CHANGED`, so a new run stays the only remedy
+  after a gate or table change): it fixes clamp changes only (keyless R2, R3, keyed R3), not R8. Not chosen.
+- Section 1, the broad option without the re-run instruction: re-added items would read older records with newer
+  gate code more often. Not chosen.
 - Section 1, a new run as the only remedy (no change): the M6-05 restarts that ADR-0030 section 8 was written to
   avoid would return for every rule change under a long run. Not chosen.
 - Section 2, the label-to-path equivalence (`sub.domain/P` = `domain/sub/P`, the query exact): the narrowest

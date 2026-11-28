@@ -592,6 +592,30 @@ origin rules.
 **Trigger.** Validation runs where a refusing review site decides several items, or a fact-checker that publishes
 an explicit policy for archive reads.
 
+## I-025 A skill-content hash in every output record
+
+- Status: parked (M6-12, 2026-11-28)
+- Origin: M6-12, the scope of ADR-0031 section 1 after a skill update
+- Related: ADR-0013 section 8, ADR-0031 section 1 ("the re-run instruction", stated costs)
+
+**Problem.** "One skill version per run" is an instruction, not a check. Every output envelope carries
+`tool_version` 0.0.1 whatever the build, so `check` cannot tell that a cited record was written by an older skill
+build. A script whose algorithm changed while the old record's tags did not goes unnoticed, and a re-added item
+after `GATES_CHANGED` may read an old record with new gate code when the agent skips the re-run instruction.
+
+**Use case.** An alignment change (as in M6-19) would now give `crop` where the old record says `edited`. A board
+that cites the old record is checked against the new skill without any notice.
+
+**Proposal.** Each script writes a hash of the installed skill's code and data into its envelope's `tools`.
+`check` then reports a cited record whose hash differs from the installed one, with the re-run instruction as the
+remedy.
+
+**Why parked.** It touches every script's envelope and every recorded fixture. A skill update under a run is rare,
+and the re-run instruction covers the cases seen so far.
+
+**Trigger.** A validation or user case where a run spans a skill update and a cited old record gives a wrong
+verdict, or a release process that updates installed skills automatically.
+
 ## Rejected
 
 Ideas the maintainer decided against, with the reason and the data behind it. They are not
