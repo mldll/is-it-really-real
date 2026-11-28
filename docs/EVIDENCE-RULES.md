@@ -982,7 +982,7 @@ by the tags its file shows now: a hand edit of `board.json`, an item added befor
 existed, or a contradiction kept before another latest intake reading of its file showed the AI
 side (`STRENGTH_UNCLAMPED`, ADR-0030 sections 7 and 14.2); a weather or sun item whose record names another value of
 its other claim (`CONTEXT_RULE`, "made for another value of C<n>"). On a withdrawn item only the file violations
-apply (section 3, "Withdrawn items"; ADR-0031 section 1): the remedy for any other violation of an item is to
+and the `GATES_CHANGED` of a lost tag apply (section 3, "Withdrawn items"; ADR-0031 section 1): the remedy for any other violation of an item is to
 withdraw it and add a corrected item (after a rule change, the same item again; after `GATES_CHANGED`, citing a
 record written again onto a new path), or a new run.
 

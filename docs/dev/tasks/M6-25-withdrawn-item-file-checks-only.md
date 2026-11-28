@@ -1,6 +1,6 @@
 # M6-25: A withdrawn item is checked only for its file (ADR-0031 section 1)
 
-- Status: in-progress
+- Status: done
 - Tags: none. The rule was decided by the maintainer on 2026-11-28 (M6-12 F1). A maintainer-role session may merge
   when every EVIDENCE-RULES edit maps to ADR-0031 section 1 (`docs/dev/WORKFLOW.md`, "Merge policy").
 - Depends on: M6-12 (results merged)
@@ -73,6 +73,16 @@ After this task, those five boards give their verdict directly.
    (a test on the message). AC2 has a variant that follows the instruction: the script runs again onto a new
    path, and the re-added item cites the new record.
 9. The `evidence-auditor` subagent is run, and nothing blocking remains. Offline only.
+
+## Outcome
+
+`board_check._check_evidence` checks a withdrawn item only for its file (`WITHDRAWN_FILE_CODES`, eight codes), plus
+`GATES_CHANGED` when a stored tag is lost. The re-run instruction is in the `GATES_CHANGED` message, `SKILL.md`, the
+agent reference and the `board.py` help. What a withdrawn item still contributes reads only checked values: the
+hold's derived origin (`withdrawn_origins`), the spared test's recomputed tags without family, and no report
+quote. Beyond the spec, four rounds of the evidence-auditor led to three maintainer decisions on 2026-11-28 (the
+untraced-output codes, the lost-tag rule, the hold's unknown origin), now in ADR-0031 section 1. Tests:
+`tests/test_board_withdrawn_checks.py`, `tests/adversarial/test_board_m6_25_attacks.py`.
 
 ## Follow-ups
 
