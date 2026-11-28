@@ -76,6 +76,12 @@ After this task, those five boards give their verdict directly.
 
 ## Follow-ups
 
+- B-256 (the final audit): hand edits of a withdrawn spared contradiction's direction, target or pointer remove
+  its capture side with no violation. The board equals one the CLI reaches, or a hand deletion of the item
+  (section 9). The strict xfail
+  `test_a_withdrawn_spared_contradictions_identity_fields_do_not_hide_the_conflict` pins it. The final audit was
+  cut short by a usage limit after this finding.
+
 - B-255 (the re-audit, C, pre-existing): an `inferred` or `observed` item carrying `NEAR_LIMIT_HOLD` withholds only
   `agent`, since `required_origin` gives those kinds `agent` first; the strict xfail
   `test_a_hold_withholds_its_files_origin_whatever_the_citing_kind` pins it. Backlogged by the maintainer on

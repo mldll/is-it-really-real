@@ -331,3 +331,50 @@ def test_withdrawn_origins_round_trip_through_check_json(
     assert written == derived
     # Strict equality of the frozen facts (as the R-11c round-trip test compares them):
     assert round_trip.run_facts == direct.run_facts
+
+
+# === Final audit of d115e71 ======================================================================
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="B-256: a withdrawn spared contradiction shows no tag of "
+    "its own (its signed value lies outside the claim), so the lost-tag GATES_CHANGED does not "
+    "cover it, and its capture side follows direction, target and pointer, which check no "
+    "longer checks on a withdrawn item (the active control is STRENGTH_UNCLAMPED, dropped by "
+    "ADR-0031 section 1). The edited board equals one the CLI reaches (add the item so, "
+    "withdraw it) or deleting the item, which EVIDENCE-RULES section 9 leaves undefended",
+)
+@pytest.mark.parametrize(
+    "edit",
+    [{"direction": "supports"}, {"target": "C2"}, {"pointer": "/params"}],
+    ids=["direction", "target", "pointer"],
+)
+def test_a_withdrawn_spared_contradictions_identity_fields_do_not_hide_the_conflict(
+    tmp_path: Path, media: MediaFixtures, edit: dict[str, str]
+) -> None:
+    """Invariant: EVIDENCE-RULES section 3 ("withdrawing never hides a conflict") with 8.1 step 1
+    and R-11c (a spared contradiction counts as `C2PA_CAPTURE`).
+
+    The board of `test_a_withdrawn_spared_contradictions_family_does_not_hide_the_conflict`.
+    Editing the withdrawn E1's direction (to `supports`), target (to the place claim C2) or
+    pointer (to `/params`, which resolves) leaves its recomputed tags as stored (none), so no
+    `GATES_CHANGED`; `spared_contradiction` then says no and the conflict with the uncited
+    watermark is gone: `OUT_OF_CONTEXT` instead of `UNVERIFIED` with `CONFLICT`."""
+    run = watermarked_capture(tmp_path, media)
+    against = add(run, target="C1", direction="contradicts", **ADD_INTAKE)
+    assert (against.id, kept(against)) == ("E1", True)
+    _, rel, doc = timeline(run, [("a.jpg", media.recompressed, SITE_A, [])], FakeArchive(),
+                           {"a.jpg": "20200101000000"})  # fmt: skip
+    add(run, target="C1", direction="contradicts", strength=10.0, file=rel,
+        pointer=at(doc, "a.jpg"))  # fmt: skip
+    _withdraw(run, "E1")
+    assert run_verdict(run).integrity == "CONFLICT"
+    _edit(run, "E1", **edit)
+    assert ("STRENGTH_UNCLAMPED", "E1") in _active_control_violations(run, "E1")
+    assert _violations(run) == []
+    after = run_verdict(run)
+    assert (after.verdict, after.integrity) == ("UNVERIFIED", "CONFLICT"), (
+        after.verdict,
+        after.integrity,
+    )
