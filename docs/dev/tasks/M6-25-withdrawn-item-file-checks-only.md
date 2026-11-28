@@ -115,6 +115,12 @@ Withdrawing an item twice or superseding it (still refused); board-level checks.
   its recomputed tags lack a stored tag; the message says why and names a new run as the remedy. Gained tags (R8)
   still recover. ADR-0031 section 1 and EVIDENCE-RULES section 3 state it. Test (was a strict xfail):
   `test_an_upstream_re_run_does_not_empty_a_withdrawn_inferred_items_conflict_tags`.
+- **The spared test differs between an active and a withdrawn item** (the final review, non-blocking).
+  `evidence add` accepts a family on an `inferred`, `read` or `observed` item. Such an item of family `match` or
+  `firstseen` contradicting a time claim with an intake record that signs a value outside it is not spared while
+  active (clamp (1)), but is spared once withdrawn (no family), so withdrawing it can add a `CONFLICT`. This is
+  stricter, not looser, and follows 8.1 step 1's text ("a contradicting item that clamp (2) spares"). The active
+  path reads `clamp_reason is None`, an older divergence, unchanged here.
 - **The spared test ignores a withdrawn item's family** (the re-audit, A, blocking). `strength_clamp` reads the
   family: `match` or `firstseen` on a time claim adds the `no_earlier_copy` clamp, which takes the capture side
   away. A withdrawn item's family is no longer checked, so the spared test gets a copy without it. The item is then

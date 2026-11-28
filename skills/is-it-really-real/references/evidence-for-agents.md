@@ -229,7 +229,7 @@ longer says what it said when cited. Common ones:
 | Code | Means | Do |
 |---|---|---|
 | changed or missing file | a cited file was re-written (a re-run onto the same path) | never re-run a script onto a cited output; write the re-run with `--out` to a new path; else start a new run |
-| `GATES_CHANGED` | the tags recomputed now differ from the stored ones (the skill was updated under the run) | run the script that wrote the cited file again with `--out` onto a new path, withdraw the item, and add it again citing the new record; or start a new run |
+| `GATES_CHANGED` | the tags recomputed now differ from the stored ones (the skill was updated under the run) | run the script that wrote the cited file again with `--out` onto a new path, withdraw the item, and add it again citing the new record; or start a new run. On a withdrawn item (a tag it showed is gone, which could hide a conflict): start a new run |
 | `OUTPUT_UNTRACED`, `COMPUTED_NOT_OUTPUT` | a `computed` item cites a file that is not a recorded output tracing to the subject | cite the output the script wrote |
 | `READ_NOT_FETCHED` | a `read` item cites a file `fetch.py` did not record, or quotes the request's own words | quote the fetched `.txt`, another passage, or file it as `inferred` |
 | `ORIGIN_MISMATCH`, `ORIGIN_UNRESOLVED` | a given origin is not the derived one, or none can be derived (an archive short link) | leave `--origin` out; cite the long archive URL's copy |
@@ -244,9 +244,11 @@ longer says what it said when cited. Common ones:
 --id E<n> --why "<what was wrong>"` keeps the item on the board and in the ledger with the
 reason; it then adds no score, gate, origin or corroboration, but its tags still count in the
 conflict check and a timeline it cites still withholds `AUTHENTIC`. Its file is still checked:
-withdrawing an item whose file changed does not clear the violation. Nothing else about it is
-checked any more (its strength, stored tags, origin, the citation rules), so withdrawing clears
-every other violation of the item. A withdrawal is final: add a corrected item with
+withdrawing an item whose file changed, or whose output no longer traces to the subject, does
+not clear the violation, nor does a stored tag its file no longer shows (`GATES_CHANGED`: it
+could hide a conflict; start a new run). Nothing else about it is checked any more (its
+strength, the tags it only gains, origin, the citation rules), so withdrawing clears the
+other violations of the item. A withdrawal is final: add a corrected item with
 `evidence add`, then run `verdict` again.
 
 ## Warnings

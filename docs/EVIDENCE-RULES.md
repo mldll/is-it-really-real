@@ -1019,7 +1019,8 @@ worked stores its tags; if the skill is updated under the run, the recomputed ta
 (also when a predicate now fails: its tags are then empty), which is `GATES_CHANGED`, and its
 message names that cause and the two remedies (ADR-0031 section 1): run the script that wrote the
 cited file again onto a new path, withdraw the item and add it again citing the new record; or
-start a new run. The new item stores the tags the installed version computes; the withdrawn one
+start a new run. On a withdrawn item `GATES_CHANGED` remains only when a stored tag is lost
+(section 3), and its message names a new run as the remedy. The new item stores the tags the installed version computes; the withdrawn one
 keeps its stored tags, which nothing reads (its recomputed tags count in the conflict check). So
 the one version holds for each active item, not for the whole board. Without the re-run, the
 installed predicates read a record an older script wrote. A record made with other tables than

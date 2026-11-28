@@ -438,8 +438,12 @@ def test_a_withdrawn_items_unchecked_quote_never_reaches_the_report_as_page_text
     assert "names another verdict" in err, err
     draft = tmp_path / "draft.md"
     draft.write_text("The page says {{quote:E2}}.\n", "utf-8", newline="\n")
-    code, _, _ = cli(report.main, [*argv, "--text", str(draft)], capsys)
-    md = (run.path / REPORT_MD).read_text("utf-8") if code == 0 else ""
+    code, _, err = cli(report.main, [*argv, "--text", str(draft)], capsys)
+    # M6-25: a withdrawn item has no quote for {{quote:E<n>}} (refused, exit 2, with the hint).
+    assert code == 2, err
+    assert "names no item with a quote" in err, err
+    assert "not withdrawn" in err, err
+    md = (run.path / REPORT_MD).read_text("utf-8") if (run.path / REPORT_MD).exists() else ""
     assert FAKE_QUOTE not in md, "a quote the page does not hold is rendered as page text"
 
 
