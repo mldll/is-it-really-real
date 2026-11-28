@@ -57,3 +57,4 @@ Each with the reason it was not chosen.
 | [0028](0028-rule-decisions-carried-into-m6.md) | Rule decisions carried into M6: observed items cite pictures, captures need exiftool, every subject file counts, output guards, and the open echo and context gaps | accepted |
 | [0029](0029-open-notes-and-two-origin-ai.md) | Open notes in every verdict, and two origins for an unsigned AI signal | accepted |
 | [0030](0030-rule-decisions-from-m6-05.md) | Rule decisions from the M6-05 runs: border overlays, a review's own picture, fact-check AI and edit ratings, video frames, alignment stability, the signature time of a capture, a strength floor and clamps | accepted |
+| [0031](0031-rule-decisions-from-m6-12.md) | Rule decisions from the M6-12 re-validation: a withdrawn item is checked only for its file, a review page named by its article slug | accepted |

@@ -1,6 +1,6 @@
 # M6-12: [MAINTAINER] Release checks and a reduced re-validation after the M6-05 fixes
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [MAINTAINER]
 - Depends on: M6-13, M6-14, M6-15, M6-16, M6-17, M6-18, M6-19, M6-20, M6-21, M6-22, M6-23, M6-24
 - Read first: `docs/dev/validation/M6-05-real-end-to-end-runs.md` (items, results, expected verdicts);
@@ -62,7 +62,24 @@ New items; the benchmark (M7-01); fixing what the re-validation finds (follow-up
 - Tier A cannot show M6-16's page text (pages are written at fetch time), so R7's date quote moves to tier B. Keyed R4
   and keyed R7 never fetched the deciding page, so their expected result there is a search miss.
 - "The newest Python" on Windows is 3.14, the newest installed on the machine (as in M6-05).
+- Tier B's setup step (B.1) failed outside the repository (`git archive`), so it now moves into the repository
+  first, and B.3 puts the prompt on the clipboard with a here-string (2026-11-28).
+- The release checks move to M6-28, so that they run on the last code commit of M6 (the maintainer, 2026-11-28).
 
 ## Outcome
 
+Results in the runbook, "Results" (2026-11-28). 0 wrong verdicts.
+
+- **Tier A:** 13 of the 16 M6-05 runs reach their expected verdict, 5 of them projected (F1). Two are the expected
+  search misses (keyed R4 and R7), and keyless R7 is a miss (F2). R1's deciding row has the same class on Windows
+  and Linux.
+- **Tier B:** 3 of 4 live runs pass (R2, R5, R8), and R7 is a miss (F4). The procedure held in every run: one
+  question, the search order and stop test, step 4, one timeline, no restart, and the answer relayed.
+- **The Linux replay of the four tier-B runs:** the verdicts, match classes and timelines are equal; the other
+  differences are as expected.
+- **The release checks** moved to M6-28, after the fix tasks M6-25 to M6-27 (decided by the maintainer on
+  2026-11-28, with ADR-0031).
+
 ## Follow-ups
+
+F1 to F5 in the runbook, "Follow-ups": M6-25, M6-26, M6-27, B-254, I-024.

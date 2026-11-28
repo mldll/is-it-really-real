@@ -1,8 +1,8 @@
 # M6-12: Release checks and a reduced re-validation after the M6-05 fixes
 
-- Status: ready
+- Status: done (tiers A, B and the Linux replay; the release checks moved to M6-28)
 - Prepared by: Claude, 2026-11-27
-- Run by: Maintainer, <date> (tier A, the replays and the release checks by a local Claude session)
+- Run by: Maintainer, 2026-11-28 (tier B); tier A and the Linux replay by a local Claude session, 2026-11-28
 
 ## Purpose
 
@@ -469,10 +469,10 @@ Run IDs: R2 `20261128T145627Z-cda41ba6`, R5 `20261128T151837Z-9ecc3753`, R7 `202
 
 | ID | Verdict equal? | Match rows equal (class, `near_threshold`)? | Timeline equal? | Forensics, aigen equal? | Intake (and keyframes) as expected? | Findings |
 |---|---|---|---|---|---|---|
-| R2 | | | | | | |
-| R5 | | | | | | |
-| R7 | | | | | | |
-| R8 | | | | | | |
+| R2 | yes | yes: the classes, `near_threshold`, overlay flags and reasons of all 132 rows equal; PSNR and inliers within 0.04 dB and 3 inliers on the five matched rows that differ | yes: no row changes; no earliest copy on both | forensics: only the map bytes; aigen equal | as expected: exiftool 13.59 / 12.76 | none |
+| R5 | yes | yes: the classes, `near_threshold`, overlay flags and reasons of all 138 rows equal; PSNR and inliers within 0.04 dB and 3 inliers on two `edited` rows | yes: earliest M5 on both | forensics: only the map bytes; aigen equal | as expected: the exiftool version | none |
+| R7 | yes | yes: all 60 rows equal (all `different`) | yes: earliest M14 on both | forensics: only the map bytes; aigen equal | as expected: 13 keyframes with equal times, reasons and dHash/pHash; only the frame bytes differ (ffmpeg 9.0.2 / 6.1.1) | none |
+| R8 | yes | yes: all 63 rows equal | yes: no earliest copy on both | forensics: only the map bytes; aigen equal | as expected: the C2PA reading equal; exiftool 12.76 names 20 Google container tags differently, which no gate reads | none |
 
 ## Release checks (filled in by the maintainer)
 
@@ -482,9 +482,9 @@ in step D.
 
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
-| Linux full suite | | | | |
-| Windows, Python 3.11 | | | | |
-| Windows, Python 3.14 | | | | |
+| Linux full suite | - | - | moved to M6-28 | to run after M6-25 to M6-27 |
+| Windows, Python 3.11 | - | - | moved to M6-28 | to run after M6-25 to M6-27 |
+| Windows, Python 3.14 | - | - | moved to M6-28 | to run after M6-25 to M6-27 |
 
 ## Follow-ups
 
@@ -515,3 +515,12 @@ Issues found and the tasks created for them.
   `EARLIER_COPY` copies archived nine months before the claim. `/result/earliest` counts only copies that cover the
   whole picture, and both are crops, so the line is true but reads as a contradiction; the agent had to explain it.
   The line could say that no copy of the whole picture was archived, and name the earliest deciding copy.
+
+Tasks and decisions (the maintainer, 2026-11-28):
+
+- F1: ADR-0031 section 1, task M6-25.
+- F3: ADR-0031 section 2 (the same article slug), task M6-27.
+- F5: task M6-26.
+- F2, F4: backlog B-254, by M7-01.
+- F4's refusing review site: idea I-024.
+- The release checks run in M6-28, after the three fixes.
