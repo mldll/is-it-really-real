@@ -38,6 +38,7 @@ __all__ = [
     "CLAIM_OPEN_HINT",
     "CLAIM_OPEN_NOTE",
     "CLAIM_STATUSES",
+    "EARLIEST_NONE",
     "EVIDENCE_IMAGE_NOT_MADE",
     "IPTC_CREDIT",
     "LIMITS",
@@ -514,6 +515,9 @@ WITHDRAWN_SENTENCE = (
     "corroboration; their tags still count in the conflict check, and a timeline they cite still "
     "withholds AUTHENTIC."
 )
+# The answer's earliest-copy line when no cited timeline has an earliest copy but a cited item
+# shows a dated copy of another class (`report_render._earliest_cited`, M6-26).
+EARLIEST_NONE = "none of an earliest class (a whole copy or a crop that covers the subject)"
 # The answer's last line when no reverse search ran (`report_render.render_answer`).
 SKIP_LINE = "{notice}"
 # The tags of a withdrawn item (ADR-0030 section 8).

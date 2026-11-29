@@ -1,6 +1,6 @@
 # M6-26: The answer's earliest-copy line beside deciding partial copies
 
-- Status: todo
+- Status: done
 - Tags: none. Report wording only; no rule changes.
 - Depends on: M6-12 (results merged)
 - Read first:
@@ -43,6 +43,30 @@ counts only copies of the classes that show the whole subject (`firstseen_model.
 
 What `firstseen.py` counts as the earliest copy (G13, unchanged).
 
+## Outcome
+
+`report_render._earliest` falls back to `_earliest_cited`: with no earliest copy in the cited timelines, the
+answer's line says "none of an earliest class (a whole copy or a crop that covers the subject)" and names the
+earliest dated copy a non-withdrawn cited item shows, with its timeline, date, domain and class; else "none found".
+Tests: `tests/test_report_m6_26.py`. Docs: `report.py` docstring, `docs/ARCHITECTURE.md`, `media-method.md`
+("Writing the report"), `reading-results.md`. No deviation from the spec; `report.md` unchanged (no such line).
+
 ## Decisions
 
-(Recorded during the task.)
+- The line reads "Earliest copy: none of an earliest class (a whole copy or a crop that covers the subject);
+  earliest dated copy cited: <M> of `<timeline>`, archived <time>, <domain> (<class>)". The class is added so the
+  person sees why the copy is not the earliest one; the fixed words are `report_text.EARLIEST_NONE`.
+- "Cited" means an item that is not withdrawn and whose pointer resolves to that timeline row (`EvidenceRow.match`,
+  so also `/result/earliest` when it resolves); a withdrawn item adds nothing (ADR-0030 section 8). Only rows of
+  section 5 count (the `NEAR_DUP` classes): a cited `edited` or `different` row is never named a copy.
+- Undated cited copies are skipped; with none dated, the line stays "none found".
+- `report.md` has no such line (section 5 is the copies table with its "Earliest" column), so it is unchanged.
+  `reading-results.md` did not quote the line; one sentence there and in `media-method.md` ("Writing the report",
+  item 4) now says what the line means, so the agent does not have to explain a bare "none found".
+- No golden test changed: no existing golden run has a dated cited copy without an earliest copy.
+
+## Follow-ups
+
+- (reviewer, non-blocking) No test pins that an item citing an `irr.match/1` record whose candidate ID equals a dated
+  row of a cited timeline leaves the line at "none found". It holds by construction: the key is the item's own file
+  and candidate, and a file is either a match record or a timeline.

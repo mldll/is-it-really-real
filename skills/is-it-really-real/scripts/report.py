@@ -33,7 +33,8 @@ the JSON and escaped in the Markdown. Withdrawn items are listed under "Withdraw
 
 Also writes `report/answer.md` (G6, M6-15; `<stem>-answer.md` for another `--out`): the verdict
 and its sentence, at most 3 lines of deciding (else the strongest) evidence, at most 2 of what
-is missing, the earliest copy or "none found", the files, and the skip notice when no reverse
+is missing, the earliest copy (else the earliest dated copy a cited item shows, said to be of
+no earliest class, M6-26) or "none found", the files, and the skip notice when no reverse
 search ran; board facts only, for the agent to relay. Its sha256 is in the record's params, as
 report.md's is.
 
