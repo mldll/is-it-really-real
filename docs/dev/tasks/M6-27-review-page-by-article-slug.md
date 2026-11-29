@@ -1,6 +1,6 @@
 # M6-27: A review page named by its article slug (ADR-0031 section 2)
 
-- Status: in-progress
+- Status: in-progress (implemented, `/verify` green at e0464e2; the `reviewer` and `evidence-auditor` runs are still to do: both stopped at a usage limit on 2026-11-29)
 - Tags: none. The rule was decided by the maintainer on 2026-11-28 (M6-12 F3; the maintainer chose the same
   article slug over the label-to-path equivalence). A maintainer-role session may merge when every EVIDENCE-RULES
   edit maps to ADR-0031 section 2 (`docs/dev/WORKFLOW.md`, "Merge policy").
