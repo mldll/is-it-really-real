@@ -18,7 +18,7 @@ from typing import Any
 import board
 import pytest
 from irr_common.board_gates import GateTag
-from irr_common.factcheck_rules import generic_slugs, generic_slugs_sha256
+from irr_common.factcheck_rules import generic_slugs, generic_slugs_sha256, is_article_slug
 from irr_common.gates.match import same_article
 from irr_common.rundir import RunDir
 
@@ -415,3 +415,94 @@ def test_held_one_review_under_two_host_spellings_is_one_origin(tmp_path: Any, c
                   image_requested_url=BODY.replace("hoax-alert.", ""))  # fmt: skip
     result = board_verdict(tmp_path, capsys, [first, second])
     assert (result["verdict"], result["confidence"]) == ("AI_GENERATED", "medium")
+
+
+# --- Re-audit of the fix (M6-27 decision 8, `factcheck_rules.is_article_slug`) ----------------
+
+
+def _escaped(word: str, at: int) -> str:
+    """`word` with its character at `at` written as a percent-escape (upper-case hex)."""
+    return word[:at] + "".join(f"%{b:02X}" for b in word[at].encode()) + word[at + 1 :]
+
+
+def test_held_the_decode_step_never_makes_a_refused_segment_count() -> None:
+    """ADR-0031 section 2 (the table and the minimum can only narrow the rule): every segment
+    the rule before the fix refused (fewer than 12 characters as written, or a generic entry in
+    any case) is still refused. Decoding never lengthens a segment, and no generic entry holds a
+    `%`, so decoding cannot turn a generic spelling into a non-generic one."""
+    minimum, generic = generic_slugs()
+    assert not any("%" in g for g in generic)
+    corpus = {"", "a", "%", "%%", "%2", "%ZZ", "%25", "%2525", "a" * (minimum - 1)}
+    for word in generic:
+        corpus |= {word, word.upper(), word.title(), word + ".html", word.upper() + ".HTM"}
+        corpus |= {_escaped(word, i) for i in range(len(word))}
+        corpus |= {"".join(f"%{b:02x}" for b in word.encode())}
+    for segment in sorted(corpus):
+        if len(segment) < minimum or segment.lower() in generic:
+            assert not is_article_slug(segment), segment
+
+
+@pytest.mark.parametrize(
+    "segment",
+    [
+        "verification%2Ehtml", "verification%2EHTML", "%76erification.htm", "Verification.PHP",
+        "comment-page-%32", "comment-page-1%2Ehtml", "Comment-Page-12.aspx",
+        "index%C0%AEhtml", "verification%C0%AE", "%ED%A0%80" + "a" * 12, "%FF" + "a" * 12,
+        "%C2%A0" + "verification", "verification%E2%80%A8", "verification%0A", "verification%00",
+        "verification%7F", "verification%C2%85", "a%2Fverification", "a%5Cverification",
+        "verification%09",
+    ],
+    ids=["escaped-dot-ext", "escaped-dot-upper-ext", "escaped-letter-htm", "upper-php",
+         "escaped-digit", "numbered-escaped-ext", "numbered-upper-ext", "overlong-dot",
+         "overlong-tail", "surrogate", "invalid-byte", "nbsp", "line-separator", "newline",
+         "nul", "del", "c1-control", "escaped-slash", "escaped-backslash", "tab"],
+)  # fmt: skip
+def test_held_a_decoding_trick_is_no_article_slug(run: RunDir, segment: str) -> None:
+    """M6-27 decision 8: an escaped dot inside an extension, an escaped digit of a numbered
+    prefix, mixed case, overlong or invalid UTF-8, a surrogate, and an escape that decodes to a
+    slash, backslash, whitespace or control character: no slug, no tag."""
+    assert not is_article_slug(segment)
+    own, page = pair(segment)
+    assert tags(run, body("Made With AI", url=own, page=page)) == set()
+
+
+def test_held_double_encoding_names_another_path() -> None:
+    """RFC 3986 section 2.4: a URI is decoded once. `index%252Ehtml` is the path `index%2Ehtml`
+    (a literal percent sign), not `index.html`; it decodes once to 12 characters and counts,
+    as any other unknown name does. Pinned so that a second decode is a deliberate change."""
+    assert is_article_slug("index%252Ehtml")
+    assert not is_article_slug("index%2Ehtml")
+
+
+@pytest.mark.parametrize(
+    "segment",
+    ["comment-page-\u0661", "comment-page-%D9%A1", "comment-page-\u00b2", "comment-page--1",
+     "comment-page-+1"],
+    ids=["arabic-indic-digit", "escaped-arabic-indic", "superscript-two", "negative", "plus"],
+)  # fmt: skip
+def test_held_a_numbered_prefix_takes_ascii_digits_only(segment: str) -> None:
+    """M6-27 decision 8 (`comment-page-` followed by ASCII digits only): other digit characters
+    or a sign leave the segment a slug, as every such segment was before the fix (no widening:
+    the prefix rule only adds refusals)."""
+    assert is_article_slug(segment)
+
+
+@pytest.mark.parametrize(
+    "segment",
+    ["verification.html.html", "verification.php.html", "verification.html;jsessionid=ABC1",
+     "comment-page-", "verification%E2%80%8B", "verifi%C2%ADcation"],
+    ids=["stacked-extension", "two-extensions", "path-parameter", "empty-digit-run",
+         "zero-width-space", "soft-hyphen"],
+)  # fmt: skip
+def test_a_generic_name_with_a_rendition_suffix_or_hidden_character_is_no_slug(
+    run: RunDir, segment: str
+) -> None:
+    """ADR-0031 section 2 (a generic last segment never counts): `verification` with two
+    extensions or a `;jsessionid=` parameter, the bare `comment-page-`, and `verification` with
+    an invisible character name no single article, yet two pages ending in them were one.
+
+    Resolved by M6-27 decision 9 (narrowings): listed extensions are removed one after another,
+    a `;` path parameter is cut off, a numbered prefix with no digits is generic, and a decoded
+    format, separator, private-use or unassigned character makes the segment no slug."""
+    own, page = pair(segment)
+    assert tags(run, body("Made With AI", url=own, page=page)) == set()

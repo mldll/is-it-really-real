@@ -121,3 +121,15 @@ Fetching the review's own URL in addition (not needed with this rule); review si
    - Not closed, stated: the generic table holds Latin-script names only, so a section name of 12 or more
      decoded characters on a non-Latin site is not generic. Such a name ends both URLs only on an index page of
      that section.
+9. **From the re-audit of decision 8 (no bug; one question, closed by narrowing):** the decode step never makes
+   a segment count that the earlier rule refused (pinned by the auditor's corpus test). Six spellings still
+   counted, though none names one article. Each now gives no slug:
+   - stacked or mixed extensions (`verification.html.html`, `verification.php.html`): listed extensions are
+     removed one after another;
+   - a servlet path parameter (`verification.html;jsessionid=...`): the generic check also reads the part before
+     the `;`;
+   - the bare `comment-page-`: a numbered prefix followed by nothing is generic;
+   - invisible characters (zero-width space, soft hyphen): a decoded format, separator, surrogate, private-use or
+     unassigned character makes the segment no slug.
+   The auditor's strict xfail became an ordinary test. Double encoding (`index%252Ehtml`) is decoded once and
+   counts, as another path by RFC 3986; a test pins it.

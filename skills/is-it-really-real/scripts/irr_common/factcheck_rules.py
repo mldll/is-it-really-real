@@ -18,6 +18,7 @@ class (an excluding or ambiguous word anywhere in the rating wins).
 import functools
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -280,16 +281,34 @@ def generic_slugs() -> tuple[int, frozenset[str]]:
 
 
 _UNSAFE_DECODED = re.compile(r"[/\\\s\x00-\x1f\x7f-\x9f]")
+# Control, format (zero-width, soft hyphen), separator, surrogate, private-use and unassigned
+# characters: a decoded segment holding one is no slug (M6-27 decision 9).
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zs", "Zl", "Zp"})
+
+
+def _stems(folded: str, extensions: tuple[str, ...]) -> set[str]:
+    """`folded`, its part before a `;` path parameter, and each of them with listed page
+    extensions removed from the end one after another (`x.php.html`, `x.php`, `x`)."""
+    found: set[str] = set()
+    pending = [folded, folded.split(";", 1)[0]]
+    while pending:
+        stem = pending.pop()
+        if stem in found:
+            continue
+        found.add(stem)
+        pending.extend(stem.removesuffix(e) for e in extensions if stem.endswith(e))
+    return found
 
 
 def is_article_slug(segment: str) -> bool:
     """Whether a last path segment, as written in a URL, is an article slug by
     `data/factcheck-generic-slugs.json` (ADR-0031 section 2). The segment is percent-decoded
-    (UTF-8) first: one that does not decode, or decodes to a slash, a backslash, whitespace or
-    a control character, is none. The decoded form must be at least `min_slug_chars`
-    characters long, and its lower-cased form neither a generic segment nor a numbered prefix
-    followed by digits only (`comment-page-2`), also once a listed page extension is removed
-    from its end.
+    (UTF-8) first: one that does not decode, or decodes to a slash, a backslash, whitespace, a
+    control, format (zero-width, soft hyphen), separator, private-use or unassigned character,
+    is none. The decoded form must be at least `min_slug_chars` characters long, and its
+    lower-cased form neither a generic segment nor a numbered prefix followed by ASCII digits
+    only or by nothing (`comment-page-2`, `comment-page-`), also with a `;` path parameter cut
+    off and with listed page extensions removed from its end, one after another.
 
     True says only that the segment is not known to be generic and is long enough to name one
     article; it does not say the slug is unique on its site (the stated cost of ADR-0031
@@ -300,18 +319,25 @@ def is_article_slug(segment: str) -> bool:
         return False
     if not decoded or _UNSAFE_DECODED.search(decoded):
         return False
+    if any(unicodedata.category(c) in _UNSAFE_CATEGORIES for c in decoded):
+        return False
     table = _generic_slugs()[0]
     if len(decoded) < table.minimum:
         return False
     folded = decoded.lower()
-    stems = {folded} | {folded.removesuffix(e) for e in table.extensions if folded.endswith(e)}
+    stems = _stems(folded, table.extensions)
     if stems & table.generic:
         return False
     return not any(
-        stem.startswith(prefix) and stem[len(prefix) :].isdigit() and stem[len(prefix) :].isascii()
+        stem.startswith(prefix) and _digits_or_none(stem[len(prefix) :])
         for stem in stems
         for prefix in table.prefixes
     )
+
+
+def _digits_or_none(rest: str) -> bool:
+    """`rest` is empty or ASCII digits only (a numbered prefix's page number)."""
+    return not rest or (rest.isascii() and rest.isdigit())
 
 
 def generic_slugs_sha256() -> str:
