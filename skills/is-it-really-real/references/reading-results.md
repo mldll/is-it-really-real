@@ -222,8 +222,8 @@ page shows when the page carries one review or all its reviews have one rating c
 review's own URL names that page: the same URL (a fragment or a doubled or trailing slash
 aside), or the same article slug on the same fact-checker with the same query (the review's
 `url` may spell the host otherwise, as `leadstories.com/hoax-alert/...` for a page fetched at
-`hoax-alert.leadstories.com/...`; a generic last segment such as `index.html` or `amp`, or one
-under 12 characters, is no slug). One slug under another path of the same fact-checker (`/2025/<slug>`,
+`hoax-alert.leadstories.com/...`; a generic last segment such as `index.html`, `amp` or
+`comment-page-2`, or one under 12 characters once decoded, is no slug). One slug under another path of the same fact-checker (`/2025/<slug>`,
 `/2026/<slug>`) also counts as the same page, so check that the review's claim is about this
 picture. A review of another article lends nothing to a body picture,
 and a match record written before this rule (no `factcheck_slugs_sha256` in its `tools`) gets

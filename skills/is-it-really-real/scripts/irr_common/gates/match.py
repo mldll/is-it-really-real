@@ -83,8 +83,8 @@ from irr_common.factcheck_rules import (
     Publisher,
     classify_rating,
     factcheckers_sha256,
-    generic_slugs,
     generic_slugs_sha256,
+    is_article_slug,
     publisher_for,
     ratings_sha256,
 )
@@ -264,9 +264,10 @@ def same_article(a: str | None, b: str | None) -> bool:
     """Whether URLs `a` and `b` name one article by the slug path of ADR-0031 section 2: both
     hosts fall under one fact-checker table entry (`publisher_for`), the queries are equal as
     written, and the last non-empty path segment (after `tie_url`, the fragment dropped) is the
-    same string, an article slug: at least `min_slug_chars` characters as written, and not a
-    generic segment of `data/factcheck-generic-slugs.json` in any case. A URL whose authority
-    is not a plain lower-case host (a port, userinfo, a trailing dot) never matches.
+    same string as written, and an article slug (`factcheck_rules.is_article_slug`: decoded, at
+    least `min_slug_chars` characters long and not generic by
+    `data/factcheck-generic-slugs.json`). A URL whose authority is not a plain lower-case host
+    (a port, userinfo, a trailing dot) never matches.
 
     True says the two URLs are taken as one article of one listed fact-checker. It does not say
     they serve the same bytes, nor that the article is a review: two articles of one site with
@@ -277,9 +278,7 @@ def same_article(a: str | None, b: str | None) -> bool:
         return False
     if left[1:] != right[1:]:
         return False
-    minimum, generic = generic_slugs()
-    slug = left[2]
-    if len(slug) < minimum or slug.lower() in generic:
+    if not is_article_slug(left[2]):
         return False
     first, second = publisher_for(a), publisher_for(b)
     return first is not None and second is not None and first.domain == second.domain

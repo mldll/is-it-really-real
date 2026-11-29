@@ -1,6 +1,6 @@
 # M6-27: A review page named by its article slug (ADR-0031 section 2)
 
-- Status: in-progress (implemented, `/verify` green at e0464e2; the `reviewer` and `evidence-auditor` runs are still to do: both stopped at a usage limit on 2026-11-29)
+- Status: done
 - Tags: none. The rule was decided by the maintainer on 2026-11-28 (M6-12 F3; the maintainer chose the same
   article slug over the label-to-path equivalence). A maintainer-role session may merge when every EVIDENCE-RULES
   edit maps to ADR-0031 section 2 (`docs/dev/WORKFLOW.md`, "Merge policy").
@@ -69,7 +69,8 @@ Fetching the review's own URL in addition (not needed with this rule); review si
    `malditobulo`, `webqoof`, ...). The loader (`factcheck_rules._parse_generic_slugs`) treats as a broken install
    another schema, a missing key, a minimum that is not a positive integer, and an entry that is empty, not lower
    case, padded or holds a `/` (each pinned by a test).
-2. **The minimum slug length: 12 characters**, counted as written (a percent-escape as three). It lives in the
+2. **The minimum slug length: 12 characters**, counted on the percent-decoded segment since decision 8 (first
+   counted as written, a percent-escape as three). It lives in the
    same table (`min_slug_chars`), so changing it changes the hash and takes the slug path from older records. The
    real review slugs of the recorded pages are 22 to 77 characters long. 12 refuses single words and bare dates (not a date with an extension: `2026-02-15.html` has 15 characters), and
    the generic table also refuses the longer generic names (`default.aspx`, `verification`, `index.amp.html`).
@@ -77,8 +78,9 @@ Fetching the review's own URL in addition (not needed with this rule); review si
 3. **Narrowings on the safe side, beyond the three conditions of ADR-0031 section 2.** The slug path reads a URL
    only when, after `tie_url` with the fragment dropped, it is `https://` (an `http` URL counts, since `tie_url`
    reads it as https) and its authority is a plain lower-case host name. A port (other than the default one
-   `tie_url` drops), userinfo, upper case or a trailing dot gives no slug path. The last segment is compared
-   exactly as written, with no case-folding and no percent-decoding, so a differently cased slug is another one.
+   `tie_url` drops), userinfo, upper case or a trailing dot gives no slug path. The two last segments are
+   compared with each other exactly as written, with no case-folding and no percent-decoding, so a differently
+   cased slug is another one. The generic and length checks read the decoded segment (decision 8).
    "The query is exact" compares the query with its `?` as written, so an empty query (`?`) differs from none.
    These rules affect neither the use case nor any recorded shape. They keep the spelling tricks of the M6-18
    audit (`test_held_page_key_never_merges_what_section_11_does_not_name`) from getting tags.
@@ -100,3 +102,22 @@ Fetching the review's own URL in addition (not needed with this rule); review si
    `page_key`, or `same_article` for a record with the installed slug table). `factcheck_review` and
    `scripts/dev/factcheck_tables.py` (`why_no_factcheck`) both call it, so the tool's table agrees with the
    gate on a slug-path row (from the review).
+8. **From the `evidence-auditor` (one bug, two questions; all three closed by narrowing):**
+   - Bug: a generic segment written with percent-escapes (`index%2Ehtml`, `%68%6F%6D%65` for `home`) passed the
+     generic check and the minimum, so a review of another index page lent its rating to a body picture and could
+     decide `AI_GENERATED`.
+   - Question 1: a short word written escaped (a two-character CJK word, 18 characters as escapes) counted as a
+     slug while the same word written raw did not.
+   - Question 2: `comment-page-1`, `printer-friendly` and section names with an extension (`verification.html`)
+     named no article yet counted.
+   - Fix (`factcheck_rules.is_article_slug`): the generic and length checks read the percent-decoded segment
+     (UTF-8). A segment that does not decode, or decodes to a slash, a backslash, whitespace or a control
+     character, is no slug. The table gained `extensions` (`.asp`, `.aspx`, `.htm`, `.html`, `.php`, `.shtml`,
+     removed before the generic comparison), `numbered_prefixes` (`comment-page-` followed by ASCII digits only,
+     so a real slug starting with those words still counts) and four printer renditions (41 generic entries).
+     Each change only narrows the rule, as ADR-0031 section 2 allows for the table and the minimum. The two
+     segments are still compared with each other as written.
+   - The auditor's strict xfails for the two questions became ordinary tests. Its 53 held attacks still hold.
+   - Not closed, stated: the generic table holds Latin-script names only, so a section name of 12 or more
+     decoded characters on a non-Latin site is not generic. Such a name ends both URLs only on an index page of
+     that section.

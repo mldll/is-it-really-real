@@ -20,10 +20,12 @@ import pytest
 from irr_common.board_gates import GateTag
 from irr_common.factcheck_rules import (
     GENERIC_SLUGS_PATH,
+    SlugTable,
     _parse_generic_slugs,
     factcheckers_sha256,
     generic_slugs,
     generic_slugs_sha256,
+    is_article_slug,
     ratings_sha256,
 )
 from irr_common.gates.match import page_key, same_article
@@ -378,13 +380,17 @@ def test_the_slug_table_is_sorted_lower_case_and_hashed() -> None:
 
 def _table(**fields: Any) -> dict[str, Any]:
     base: dict[str, Any] = {"schema": "irr.factcheck-generic-slugs/1", "min_slug_chars": 12,
-                            "generic": ["amp", "index.html"]}  # fmt: skip
+                            "generic": ["amp", "index.html"], "extensions": [".html"],
+                            "numbered_prefixes": ["comment-page-"]}  # fmt: skip
     base.update(fields)
     return {k: v for k, v in base.items() if v is not ...}
 
 
 def test_the_loader_reads_a_well_formed_table() -> None:
-    assert _parse_generic_slugs(_table()) == (12, frozenset({"amp", "index.html"}))
+    assert _parse_generic_slugs(_table()) == SlugTable(
+        minimum=12, generic=frozenset({"amp", "index.html"}), extensions=(".html",),
+        prefixes=("comment-page-",),
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -392,14 +398,38 @@ def test_the_loader_reads_a_well_formed_table() -> None:
     [{"schema": "irr.other/1"}, {"min_slug_chars": ...}, {"min_slug_chars": 0},
      {"min_slug_chars": -3}, {"min_slug_chars": 12.0}, {"min_slug_chars": True},
      {"min_slug_chars": "12"}, {"generic": ...}, {"generic": "amp"}, {"generic": ["AMP"]},
-     {"generic": ["a/b"]}, {"generic": [" amp"]}, {"generic": [""]}, {"generic": [3]}],
+     {"generic": ["a/b"]}, {"generic": [" amp"]}, {"generic": [""]}, {"generic": [3]},
+     {"extensions": ...}, {"extensions": ["html"]}, {"extensions": ["."]},
+     {"numbered_prefixes": ...}, {"numbered_prefixes": ["Comment-"]}],
     ids=["schema", "no-minimum", "zero", "negative", "float", "bool", "string", "no-generic",
-         "generic-string", "upper-case", "slash", "padded", "empty", "not-a-string"],
+         "generic-string", "upper-case", "slash", "padded", "empty", "not-a-string",
+         "no-extensions", "extension-without-dot", "bare-dot", "no-prefixes", "prefix-case"],
 )  # fmt: skip
 def test_the_loader_refuses_a_broken_table(fields: dict[str, Any]) -> None:
     """Decision 1: a broken slug table is a broken install, never a silently wider rule."""
     with pytest.raises(RuntimeError, match="broken skill install"):
         _parse_generic_slugs(_table(**fields))
+
+
+@pytest.mark.parametrize(
+    ("segment", "slug"),
+    [("index%2Ehtml", False), ("%6E%65%77%73", False), ("verification.html", False),
+     ("Fact-Checks.PHP", False), ("comment-page-12", False), ("comment-page-3.html", False),
+     ("printer-friendly", False),
+     ("%E6%96%B0%E9%97%BB", False), ("%FF%FE-not-utf-8-at-all", False),
+     ("an-article%2Fslug-here", False), ("an-article%20slug-here", False),
+     ("an-article%09slug-here", False), ("a" * 11 + "%41", True), (SLUG, True),
+     ("hurricane-milton-from-space", True), ("comment-page-on-a-fake-photo", True),
+     ("%E6%96%B0%E9%97%BB-" + "a" * 9, True)],
+    ids=["encoded-index", "encoded-news", "extension", "extension-case", "comment-page",
+         "comment-page-ext",
+         "printer", "short-cjk", "not-utf8", "encoded-slash", "encoded-space", "encoded-tab",
+         "decoded-twelve", "lead-stories", "snopes", "not-a-prefix-match", "cjk-long-enough"],
+)  # fmt: skip
+def test_is_article_slug_reads_the_decoded_segment(segment: str, slug: bool) -> None:
+    """Decision 8: the generic and length checks read the percent-decoded segment; one that
+    does not decode as UTF-8, or decodes to a slash or whitespace, is no slug."""
+    assert is_article_slug(segment) is slug
 
 
 def test_match_py_records_the_slug_table() -> None:

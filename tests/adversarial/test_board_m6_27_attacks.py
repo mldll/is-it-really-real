@@ -127,16 +127,9 @@ def test_an_encoded_index_page_never_decides_ai_generated(tmp_path: Any, capsys:
     assert result["verdict"] == "UNVERIFIED", result["deciding_gates"]
 
 
-# --- Questions: what the minimum length and the generic table count ---------------------------
+# --- Resolved questions: the minimum length and the generic table (M6-27 decision 8) ------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Question: the 12-character minimum counts a percent-escape as three characters "
-    "(M6-27 decision 2), so a two-character CJK word or a four-letter word written escaped "
-    "counts as an article slug, while the same word written raw does not; EVIDENCE-RULES says "
-    "only 'at least 12 characters long'.",
-)
 @pytest.mark.parametrize(
     "segment",
     ["%E6%96%B0%E9%97%BB", "%66%61%6B%65", "%E0%A4%96%E0%A4%AC%E0%A4%B0"],
@@ -146,8 +139,10 @@ def test_a_short_word_written_escaped_is_no_article_slug(run: RunDir, segment: s
     """ADR-0031 section 2 (a minimum slug length that only narrows) / I25 (never one under 12
     characters): the Chinese word for "news" (two characters, 18 as escapes), the Hindi word
     for "news" (three characters, 27 as escapes) and "fake" written escaped (4 letters, 12 as
-    escapes) name another article's page by the slug path. The table lists generic names in
-    Latin script only, so a section name of a non-Latin site is never generic either."""
+    escapes) named another article's page by the slug path while the minimum counted a
+    percent-escape as three characters. Resolved by M6-27 decision 8: the minimum counts the
+    decoded characters (a narrowing). The table lists generic names in Latin script only, so a
+    longer section name of a non-Latin site is still not generic (stated in the decision)."""
     own, page = pair(segment)
     assert tags(run, body("Made With AI", url=own, page=page)) == set()
 
@@ -160,12 +155,6 @@ def test_held_the_same_short_word_written_raw_is_refused(run: RunDir) -> None:
     assert tags(run, body("Made With AI", url=own, page=page)) == set()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Question: the generic table (M6-27 decision 1) has no pagination, printer or "
-    "extension variants of its names; the approved wording says only 'a generic last segment "
-    "never counts' and leaves the list to the table.",
-)
 @pytest.mark.parametrize(
     "segment",
     ["comment-page-1", "printer-friendly", "verification.html", "fact-checks.html"],
@@ -175,7 +164,9 @@ def test_a_rendition_or_section_name_not_in_the_table_is_no_article_slug(
 ) -> None:
     """ADR-0031 section 2 (a generic last segment never counts): WordPress' comment pagination
     (`/<article>/comment-page-1/`), a printer rendition and a section name with an extension
-    name no single article, yet two different articles ending in them count as one page."""
+    name no single article, yet two different articles ending in them counted as one page.
+    Resolved by M6-27 decision 8: generic names also match with a page extension removed, the
+    table lists printer renditions and the prefix `comment-page-` (narrowings)."""
     own, page = pair(segment)
     assert tags(run, body("Made With AI", url=own, page=page)) == set()
 

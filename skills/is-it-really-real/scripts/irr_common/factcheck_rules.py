@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from irr_common.hashing import sha256_bytes
 from irr_common.origin import extractor
@@ -38,10 +38,12 @@ __all__ = [
     "RATING_CLASSES",
     "SITES_PATH",
     "Publisher",
+    "SlugTable",
     "classify_rating",
     "factcheckers_sha256",
     "generic_slugs",
     "generic_slugs_sha256",
+    "is_article_slug",
     "load_sites",
     "publisher_for",
     "ratings_sha256",
@@ -214,50 +216,108 @@ def classify_rating(text: object) -> str | None:
     return FALSE_CONTEXT if compiled[FALSE_CONTEXT].search(clean) else None
 
 
+@dataclass(frozen=True)
+class SlugTable:
+    """`data/factcheck-generic-slugs.json` (ADR-0031 section 2): the minimum length of an
+    article slug, the generic last segments, the page extensions removed before comparing
+    with them, and the prefixes that are generic when followed by digits only."""
+
+    minimum: int
+    generic: frozenset[str]
+    extensions: tuple[str, ...]
+    prefixes: tuple[str, ...]
+
+
 @functools.cache
-def _generic_slugs() -> tuple[int, frozenset[str], str]:
+def _generic_slugs() -> tuple[SlugTable, str]:
     blob = GENERIC_SLUGS_PATH.read_bytes()
-    minimum, generic = _parse_generic_slugs(json.loads(blob))
-    return minimum, generic, sha256_bytes(blob)
+    return _parse_generic_slugs(json.loads(blob)), sha256_bytes(blob)
 
 
-def _parse_generic_slugs(data: Any) -> tuple[int, frozenset[str]]:
-    """`(min_slug_chars, generic)` of a parsed `irr.factcheck-generic-slugs/1` table; raises a
+def _words(data: dict[str, Any], key: str) -> list[str]:
+    """The list `data[key]` of non-empty, lower-case, unpadded strings without a `/`."""
+    found = data.get(key)
+    if not isinstance(found, list):
+        raise _broken(GENERIC_SLUGS_PATH, f"has no `{key}` list")
+    for word in found:
+        if (
+            not isinstance(word, str)
+            or not word
+            or word != word.lower()
+            or "/" in word
+            or word.strip() != word
+        ):
+            raise _broken(GENERIC_SLUGS_PATH, f"holds the {key} entry {word!r}")
+    return found
+
+
+def _parse_generic_slugs(data: Any) -> SlugTable:
+    """The `SlugTable` of a parsed `irr.factcheck-generic-slugs/1` table; raises a
     broken-install error for any other shape (a missing key, a minimum that is not a positive
-    integer, a segment that is empty, not lower case, padded or holds a `/`)."""
+    integer, an entry that is empty, not lower case, padded or holds a `/`, an extension that
+    does not start with a dot)."""
     if not isinstance(data, dict) or data.get("schema") != "irr.factcheck-generic-slugs/1":
         raise _broken(GENERIC_SLUGS_PATH, "is not irr.factcheck-generic-slugs/1")
     minimum = data.get("min_slug_chars")
     if type(minimum) is not int or minimum < 1:
         raise _broken(GENERIC_SLUGS_PATH, f"holds the minimum {minimum!r}")
-    generic = data.get("generic")
-    if not isinstance(generic, list):
-        raise _broken(GENERIC_SLUGS_PATH, "has no `generic` list")
-    for segment in generic:
-        if (
-            not isinstance(segment, str)
-            or not segment
-            or segment != segment.lower()
-            or "/" in segment
-            or segment.strip() != segment
-        ):
-            raise _broken(GENERIC_SLUGS_PATH, f"holds the segment {segment!r}")
-    return minimum, frozenset(generic)
+    extensions = _words(data, "extensions")
+    if any(not e.startswith(".") or len(e) < 2 for e in extensions):
+        raise _broken(GENERIC_SLUGS_PATH, "holds an extension without a leading dot")
+    return SlugTable(
+        minimum=minimum,
+        generic=frozenset(_words(data, "generic")),
+        extensions=tuple(extensions),
+        prefixes=tuple(_words(data, "numbered_prefixes")),
+    )
 
 
 def generic_slugs() -> tuple[int, frozenset[str]]:
-    """`(min_slug_chars, generic)` of `data/factcheck-generic-slugs.json` (ADR-0031 section 2):
-    a last path segment shorter than the minimum, or whose lower-cased form is generic, names
-    no article. Both can only narrow the same-article rule; neither says that a longer,
-    non-generic segment is unique on its site."""
-    minimum, generic, _ = _generic_slugs()
-    return minimum, generic
+    """`(min_slug_chars, generic)` of `data/factcheck-generic-slugs.json` (`is_article_slug`
+    applies the whole table)."""
+    table = _generic_slugs()[0]
+    return table.minimum, table.generic
+
+
+_UNSAFE_DECODED = re.compile(r"[/\\\s\x00-\x1f\x7f-\x9f]")
+
+
+def is_article_slug(segment: str) -> bool:
+    """Whether a last path segment, as written in a URL, is an article slug by
+    `data/factcheck-generic-slugs.json` (ADR-0031 section 2). The segment is percent-decoded
+    (UTF-8) first: one that does not decode, or decodes to a slash, a backslash, whitespace or
+    a control character, is none. The decoded form must be at least `min_slug_chars`
+    characters long, and its lower-cased form neither a generic segment nor a numbered prefix
+    followed by digits only (`comment-page-2`), also once a listed page extension is removed
+    from its end.
+
+    True says only that the segment is not known to be generic and is long enough to name one
+    article; it does not say the slug is unique on its site (the stated cost of ADR-0031
+    section 2). Every check can only narrow the same-article rule."""
+    try:
+        decoded = unquote(segment, encoding="utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return False
+    if not decoded or _UNSAFE_DECODED.search(decoded):
+        return False
+    table = _generic_slugs()[0]
+    if len(decoded) < table.minimum:
+        return False
+    folded = decoded.lower()
+    stems = {folded} | {folded.removesuffix(e) for e in table.extensions if folded.endswith(e)}
+    if stems & table.generic:
+        return False
+    return not any(
+        stem.startswith(prefix) and stem[len(prefix) :].isdigit() and stem[len(prefix) :].isascii()
+        for stem in stems
+        for prefix in table.prefixes
+    )
 
 
 def generic_slugs_sha256() -> str:
     """The sha256 of `data/factcheck-generic-slugs.json`: which slug table a record was made
     with (`tools.factcheck_slugs_sha256` of `irr.match/1`)."""
-    return _generic_slugs()[2]
+    return _generic_slugs()[1]
 
 
 @functools.cache
