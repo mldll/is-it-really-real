@@ -155,6 +155,8 @@ dated by the Wayback Machine. Find the index `<i>` by the row's `id`; it is not 
   **To cite a copy, cite its own `/result/candidates/<i>` row** and check its `class` and
   `near_threshold` first; cite `/result/earliest` only for what the earliest copy states
   (a credit, an AI statement). `wayback: offline` means recorded answers were replayed.
+  When no cited timeline has one, `answer.md`'s "Earliest copy:" line says "none of an
+  earliest class" and names the earliest dated copy a cited item shows, with its class.
 - `PARTIAL_TIMELINE` (from `check`): the timeline's match record did not compare every fetch
   output of the run; its `ORIGIN_TRACED`, `ORIGIN_AI` and `LOCAL_EDIT` count for the conflict
   check only (`media-method.md`, "Re-running match and timeline").

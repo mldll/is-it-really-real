@@ -289,6 +289,9 @@ these headings:
 3. **What is missing**: each `missing:` and `open:` note of the verdict in plain words, and
    what would settle it (`open:` notes name the claims a decided verdict left open).
 4. **The earliest copy**: its archived date, site and match class, or that none was found.
+   Without one, `answer.md` names the earliest dated copy a cited item shows (a
+   near-duplicate, or a crop that does not cover the subject): when the archive first held
+   that copy, not the earliest copy of the whole picture.
 5. **Limits**: what the run could not show (an engine's default view, a page behind bot
    protection, a partial timeline, detectors that do not decide).
 

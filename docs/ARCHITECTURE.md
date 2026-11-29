@@ -125,7 +125,8 @@ irr-runs/<run-id>/
   header and is refused (exit 1) when it names another verdict than the board's
   (`data/report-verdict-terms.json`; stderr names each phrase, its line and the rule, M6-15).
   It also writes `report/answer.md` (`render_answer`, its sha256 in the record's params): the
-  verdict and sentence, at most 3 evidence and 2 missing lines, the earliest copy, the files
+  verdict and sentence, at most 3 evidence and 2 missing lines, the earliest copy (else the earliest dated
+  copy a cited item shows, named as of no earliest class, M6-26), the files
   and the skip notice, which the agent relays (SKILL.md, "Answer"; M6-15). It refuses (exit 1)
   a `board.json` whose settings differ from `board/init.json` or whose withdrawals differ from
   the withdraw records (B-226). An `UNVERIFIED` verdict reads "Not decided", with the

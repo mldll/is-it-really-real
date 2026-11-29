@@ -25,6 +25,7 @@ from irr_common.report_model import EvidenceRow, ReportResult
 from irr_common.report_text import (
     AGENT_LINE,
     APPENDIX_HEADING,
+    EARLIEST_NONE,
     EVIDENCE_IMAGE_NOT_MADE,
     NO_NOTE,
     NOTE_HEADING,
@@ -583,18 +584,46 @@ def _earliest(r: ReportResult) -> str:
     archived first (an undated one last; then by timeline path), named with its timeline."""
     found = [(t.file, c) for t in r.copies.timelines for c in t.copies if c.earliest]
     if not found:
-        return "none found"
+        return _earliest_cited(r)
     file, c = min(found, key=lambda fc: (fc[1].archived_at is None, fc[1].archived_at or "", fc[0]))
     when = f"archived {c.archived_at}" if c.archived_at else "not dated"
     return f"{c.candidate} of {_code(file)}, {when}, {escape(c.domain)}"
 
 
+def _earliest_cited(r: ReportResult) -> str:
+    """Without an earliest copy (M6-26): the earliest dated copy a cited item shows (not a
+    withdrawn one), by archived date, then timeline path, then candidate number, with its
+    class; "none found" when no cited copy is dated. Such a copy (a near-duplicate, or a crop
+    that does not cover the subject) is not the earliest copy of `firstseen.py`, which counts
+    only an earliest class: it says when the archive first held that copy, nothing about the
+    rest of the picture."""
+    shown = {
+        (e.file, e.match.candidate)
+        for e in r.evidence
+        if e.withdrawn is None and e.match is not None
+    }
+    dated = [
+        (c.archived_at, t.file, int(c.candidate[1:]), c)
+        for t in r.copies.timelines
+        for c in t.copies
+        if c.archived_at is not None and (t.file, c.candidate) in shown
+    ]
+    if not dated:
+        return "none found"
+    when, file, _, c = min(dated, key=lambda d: d[:3])
+    return (
+        f"{EARLIEST_NONE}; earliest dated copy cited: {c.candidate} of {_code(file)}, "
+        f"archived {when}, {escape(c.domain)} ({c.match_class})"
+    )
+
+
 def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:
     """`report/answer.md`, from the report's result only: the verdict and its sentence; at most
     `ANSWER_EVIDENCE_LINES` evidence lines (`_answer_items`) and `ANSWER_MISSING_LINES` lines of
-    what is missing (the first rows of section 4); the earliest copy of the cited timelines or
-    "none found"; the files; the skip notice when no reverse search ran. Board facts only, no
-    advice: the agent relays it in the person's language (SKILL.md, "Answer")."""
+    what is missing (the first rows of section 4); the earliest copy of the cited timelines, else
+    the earliest dated copy a cited item shows (`_earliest_cited`), else "none found"; the files;
+    the skip notice when no reverse search ran. Board facts only, no advice: the agent relays it
+    in the person's language (SKILL.md, "Answer")."""
     heading, items = _answer_items(r)
     missing = [
         escape(_short(re.sub(r"^(?:missing|open): ", "", m.note)), line_start=True)
