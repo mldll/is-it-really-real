@@ -60,6 +60,16 @@ origin).
 Fetching the review's own URL in addition (not needed with this rule); review sites that refuse automated fetches
 (I-024).
 
+## Outcome
+
+`gates/match.names_page` decides whether a review's own `url` names its page: either the same `page_key`, or
+`same_article` for a record made with the installed slug table (`tools.factcheck_slugs_sha256`). It serves the
+body-picture branch of `FACTCHECK_MATCH`, `FACTCHECK_AI` and `FACTCHECK_EDIT`, and `scripts/dev/factcheck_tables.py`
+calls it too. `factcheck_rules.is_article_slug` reads `data/factcheck-generic-slugs.json`: 41 generic segments,
+page extensions, `comment-page-` pagination, and a minimum of 12 characters on the percent-decoded segment.
+Keyless R5's review copy now gets `FACTCHECK_AI` and decides `AI_GENERATED`. Deviation: narrowings beyond the
+three conditions of ADR-0031 section 2 (decisions 3, 8, 9), all on the safe side.
+
 ## Decisions
 
 1. **The table:** `data/factcheck-generic-slugs.json` (`irr.factcheck-generic-slugs/1`, version 1), with its
@@ -133,3 +143,10 @@ Fetching the review's own URL in addition (not needed with this rule); review si
      unassigned character makes the segment no slug.
    The auditor's strict xfail became an ordinary test. Double encoding (`index%252Ehtml`) is decoded once and
    counts, as another path by RFC 3986; a test pins it.
+
+## Follow-ups
+
+- The generic table holds Latin-script names only (decision 8). A non-Latin section name of 12 or more decoded
+  characters is no generic segment. Extend the table when a real run meets one.
+- M6-28 re-checks keyless R5 and the tier-A records made at `f4250cf` on the maintainer's machine (AC5's real
+  records).
