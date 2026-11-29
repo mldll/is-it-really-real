@@ -100,6 +100,7 @@ __all__ = [
     "copy_links",
     "factcheck_review",
     "match_tags",
+    "names_page",
     "page_origin",
     "row_origin",
     "same_article",
@@ -284,6 +285,20 @@ def same_article(a: str | None, b: str | None) -> bool:
     return first is not None and second is not None and first.domain == second.domain
 
 
+def names_page(
+    review_url: str | None, page_final_url: str | None, document: Mapping[str, Any]
+) -> bool:
+    """Whether a review's own `url` names the page at `page_final_url` (ADR-0030 section 11 (3)
+    as amended by ADR-0031 section 2): the same `page_key`, or, for a record `document` made
+    with the installed slug table, the same article by `same_article`. True says the review is
+    taken as the page's own; it does not say the two URLs serve the same bytes."""
+    if review_url is None or page_final_url is None:
+        return False
+    if page_key(review_url) == page_key(page_final_url):
+        return True
+    return _slugs_installed(document) and same_article(review_url, page_final_url)
+
+
 def factcheck_review(
     candidate: MatchCandidate, document: Mapping[str, Any], wanted: str = FALSE_CONTEXT
 ) -> tuple[Publisher, PageClaimReview] | None:
@@ -323,11 +338,8 @@ def factcheck_review(
     lead = {tie_url(u) for u in candidate.page_lead_image_urls}
     # ADR-0030 section 2: any picture the page shows, with one review or one rating class.
     shown = candidate.named_by is None and (len(reviews) == 1 or len(set(classes)) == 1)
-    # ADR-0030 section 11 (3): only a review of this page lends its rating to a body picture;
-    # ADR-0031 section 2: also one naming it by the same article slug, for a record made with
-    # the installed slug table.
-    own_page = page_key(candidate.page_final_url)
-    slug_path = _slugs_installed(document)
+    # ADR-0030 section 11 (3), ADR-0031 section 2: only a review naming this page (`names_page`)
+    # lends its rating to a body picture.
     for number, (review, cls) in enumerate(zip(reviews, classes, strict=True)):
         if candidate.named_by is not None and number != candidate.claim_review_index:
             continue  # ADR-0028 Q13 (5): a named picture takes its own review's rating only
@@ -340,11 +352,7 @@ def factcheck_review(
             if picture & {tie_url(u) for u in review.image_urls}:
                 return publisher, review
         elif picture & lead or (
-            shown
-            and (
-                page_key(review.url) == own_page
-                or (slug_path and same_article(review.url, candidate.page_final_url))
-            )
+            shown and names_page(review.url, candidate.page_final_url, document)
         ):
             return publisher, review
     return None

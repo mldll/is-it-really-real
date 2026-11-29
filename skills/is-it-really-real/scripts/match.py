@@ -46,9 +46,9 @@ A row whose picture came from a fetched page that may stand for it (basis `liste
 ClaimReview objects (`page_claim_reviews`, the claim cut to 200 characters; whether they are
 all of the page's, `page_claim_reviews_complete`), its lead pictures
 (`page_lead_image_urls`), its final URL (`page_final_url`) and the URL requested for the
-picture (`image_requested_url`); `tools` records the hashes of the fact-checker and rating
-tables. The board's `FACTCHECK_MATCH` predicate decides from them; a row copies, it judges
-nothing.
+picture (`image_requested_url`); `tools` records the hashes of the fact-checker, rating
+and generic-slug tables (the last since M6-27, ADR-0031 section 2). The board's
+`FACTCHECK_MATCH` predicate decides from them; a row copies, it judges nothing.
 
 Meaning: a class says how two pictures relate pixel by pixel. `edited` says they differ in one
 region, not which one was changed; `different` does not prove the candidate is unrelated (a

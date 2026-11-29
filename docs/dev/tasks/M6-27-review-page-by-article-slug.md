@@ -66,11 +66,12 @@ Fetching the review's own URL in addition (not needed with this rule); review si
    sha256 as `tools.factcheck_slugs_sha256` in `irr.match/1` (`match.py tools()`). It lists 37 generic last
    segments, compared lower-cased: index and default pages, AMP and print renditions, feeds, embeds, and the
    section names of the recorded review pages and of M6-12 (`fact-check`, `hoax-alert`, `faktencheck`,
-   `malditobulo`, `webqoof`, ...). The loader (`factcheck_rules.generic_slugs`) refuses an entry that is not
-   lower case, holds a `/` or padding, and a minimum that is not a positive integer.
+   `malditobulo`, `webqoof`, ...). The loader (`factcheck_rules._parse_generic_slugs`) treats as a broken install
+   another schema, a missing key, a minimum that is not a positive integer, and an entry that is empty, not lower
+   case, padded or holds a `/` (each pinned by a test).
 2. **The minimum slug length: 12 characters**, counted as written (a percent-escape as three). It lives in the
    same table (`min_slug_chars`), so changing it changes the hash and takes the slug path from older records. The
-   real review slugs of the recorded pages are 22 to 77 characters long. 12 refuses single words and dates, and
+   real review slugs of the recorded pages are 22 to 77 characters long. 12 refuses single words and bare dates (not a date with an extension: `2026-02-15.html` has 15 characters), and
    the generic table also refuses the longer generic names (`default.aspx`, `verification`, `index.amp.html`).
    Pinned by `test_the_minimum_length_is_the_first_that_counts`.
 3. **Narrowings on the safe side, beyond the three conditions of ADR-0031 section 2.** The slug path reads a URL
@@ -93,4 +94,9 @@ Fetching the review's own URL in addition (not needed with this rule); review si
 6. **Tier-A records at `f4250cf`:** the real records are on the maintainer's machine. AC5 pins synthetic
    records of their shape: R3 and R6 body copies, R4 lead and body copies, keyed R5's M42, each review's own
    `url` equal to the page's by `page_key`, with and without the slug hash. These records keep their tags through
-   the exact comparison. M6-28 re-checks the real ones.
+   the exact comparison. M6-28 re-checks the real ones. The test runs each shape with no slug hash, a foreign one and the installed one, so a
+   foreign hash is shown to take only the slug path.
+7. **One page test for the gate and the developer tool.** `gates/match.names_page` holds the comparison (the same
+   `page_key`, or `same_article` for a record with the installed slug table). `factcheck_review` and
+   `scripts/dev/factcheck_tables.py` (`why_no_factcheck`) both call it, so the tool's table agrees with the
+   gate on a slug-path row (from the review).

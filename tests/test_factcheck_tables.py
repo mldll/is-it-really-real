@@ -117,6 +117,15 @@ def test_the_diagnostic_agrees_with_the_predicate_on_every_row(
     )
     assert ft.why_no_factcheck(body_picture, doc) is None  # the page's own review: R-2 holds
     assert ft.factcheck_review(body_picture, doc) is not None
+    # ADR-0031 section 2 (M6-27): the review names the page by its slug under another host
+    # spelling; the tool agrees with the gate (the record carries the installed slug table).
+    (own,) = good.page_claim_reviews or []
+    slug = (good.page_final_url or "").rstrip("/").rsplit("/", 1)[-1]
+    by_slug = own.model_copy(update={"url": f"https://www.fullfact.org/elsewhere/{slug}"})
+    slug_body = body_picture.model_copy(update={"page_claim_reviews": [by_slug]})
+    assert ft.why_no_factcheck(slug_body, doc) is None
+    assert ft.factcheck_review(slug_body, doc) is not None
+    assert ft.tag_cell(slug_body, doc).startswith("yes")
 
 
 def test_sun_and_weather_records_are_tabled(

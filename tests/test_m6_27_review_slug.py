@@ -20,6 +20,7 @@ import pytest
 from irr_common.board_gates import GateTag
 from irr_common.factcheck_rules import (
     GENERIC_SLUGS_PATH,
+    _parse_generic_slugs,
     factcheckers_sha256,
     generic_slugs,
     generic_slugs_sha256,
@@ -347,14 +348,17 @@ TIER_A = [
     [t[1:] for t in TIER_A],
     ids=[t[0] for t in TIER_A],
 )
-@pytest.mark.parametrize("slugs", [None, "installed"], ids=["f4250cf", "now"])
+@pytest.mark.parametrize(
+    "slugs", [None, "0" * 64, "installed"], ids=["f4250cf", "another-table", "now"]
+)
 def test_the_tier_a_records_keep_their_factcheck_tags(
     run: RunDir, cls: str, rating: str, page: str, own: str, lead: bool, tag: GateTag,
     slugs: str | None,
 ) -> None:  # fmt: skip
     """AC5: the tier-A records made at `f4250cf` (R3, keyless R4, R6, keyed R5's M42) keep
-    their `FACTCHECK_*` tags through the exact `page_key` comparison, with or without the slug
-    table's hash."""
+    their `FACTCHECK_*` tags through the exact `page_key` comparison, without the slug table's
+    hash, with another one, or with the installed one: a foreign slug hash takes only the slug
+    path, never a tag the exact comparison gives."""
     picture = {"image_url": LEAD, "image_final_url": LEAD, "image_requested_url": LEAD}
     candidate = body(rating, url=own, page=page, **{"class": cls}, **(picture if lead else {}))
     assert tags(run, candidate, slugs=slugs) == {tag}
@@ -370,6 +374,32 @@ def test_the_slug_table_is_sorted_lower_case_and_hashed() -> None:
     assert all(s == s.lower() and "/" not in s for s in data["generic"])
     assert {"index.html", "amp"} <= set(data["generic"])
     assert generic_slugs_sha256() == sha256_bytes(GENERIC_SLUGS_PATH.read_bytes())
+
+
+def _table(**fields: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {"schema": "irr.factcheck-generic-slugs/1", "min_slug_chars": 12,
+                            "generic": ["amp", "index.html"]}  # fmt: skip
+    base.update(fields)
+    return {k: v for k, v in base.items() if v is not ...}
+
+
+def test_the_loader_reads_a_well_formed_table() -> None:
+    assert _parse_generic_slugs(_table()) == (12, frozenset({"amp", "index.html"}))
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"schema": "irr.other/1"}, {"min_slug_chars": ...}, {"min_slug_chars": 0},
+     {"min_slug_chars": -3}, {"min_slug_chars": 12.0}, {"min_slug_chars": True},
+     {"min_slug_chars": "12"}, {"generic": ...}, {"generic": "amp"}, {"generic": ["AMP"]},
+     {"generic": ["a/b"]}, {"generic": [" amp"]}, {"generic": [""]}, {"generic": [3]}],
+    ids=["schema", "no-minimum", "zero", "negative", "float", "bool", "string", "no-generic",
+         "generic-string", "upper-case", "slash", "padded", "empty", "not-a-string"],
+)  # fmt: skip
+def test_the_loader_refuses_a_broken_table(fields: dict[str, Any]) -> None:
+    """Decision 1: a broken slug table is a broken install, never a silently wider rule."""
+    with pytest.raises(RuntimeError, match="broken skill install"):
+        _parse_generic_slugs(_table(**fields))
 
 
 def test_match_py_records_the_slug_table() -> None:

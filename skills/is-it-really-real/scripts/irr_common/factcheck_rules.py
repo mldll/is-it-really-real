@@ -217,19 +217,32 @@ def classify_rating(text: object) -> str | None:
 @functools.cache
 def _generic_slugs() -> tuple[int, frozenset[str], str]:
     blob = GENERIC_SLUGS_PATH.read_bytes()
-    data: Any = json.loads(blob)
-    if data.get("schema") != "irr.factcheck-generic-slugs/1":
+    minimum, generic = _parse_generic_slugs(json.loads(blob))
+    return minimum, generic, sha256_bytes(blob)
+
+
+def _parse_generic_slugs(data: Any) -> tuple[int, frozenset[str]]:
+    """`(min_slug_chars, generic)` of a parsed `irr.factcheck-generic-slugs/1` table; raises a
+    broken-install error for any other shape (a missing key, a minimum that is not a positive
+    integer, a segment that is empty, not lower case, padded or holds a `/`)."""
+    if not isinstance(data, dict) or data.get("schema") != "irr.factcheck-generic-slugs/1":
         raise _broken(GENERIC_SLUGS_PATH, "is not irr.factcheck-generic-slugs/1")
-    minimum = data["min_slug_chars"]
+    minimum = data.get("min_slug_chars")
     if type(minimum) is not int or minimum < 1:
         raise _broken(GENERIC_SLUGS_PATH, f"holds the minimum {minimum!r}")
-    generic: list[Any] = data["generic"]
+    generic = data.get("generic")
+    if not isinstance(generic, list):
+        raise _broken(GENERIC_SLUGS_PATH, "has no `generic` list")
     for segment in generic:
-        if not isinstance(segment, str) or not segment or segment != segment.lower():
+        if (
+            not isinstance(segment, str)
+            or not segment
+            or segment != segment.lower()
+            or "/" in segment
+            or segment.strip() != segment
+        ):
             raise _broken(GENERIC_SLUGS_PATH, f"holds the segment {segment!r}")
-        if "/" in segment or segment.strip() != segment:
-            raise _broken(GENERIC_SLUGS_PATH, f"holds the segment {segment!r}")
-    return minimum, frozenset(generic), sha256_bytes(blob)
+    return minimum, frozenset(generic)
 
 
 def generic_slugs() -> tuple[int, frozenset[str]]:
