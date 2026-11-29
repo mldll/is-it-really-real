@@ -1,9 +1,11 @@
 """The fact-checker and rating tables (ADR-0026 section 6, M5-03): which sites are listed
 fact-checkers, and which class a review's rating text falls in.
 
-Two data files, each closed and dated: `data/factcheckers.json` (IFCN signatories with status
-`Verified Signatory` or `In Renewal`, built by `scripts/dev/refresh_factcheckers.py`) and
-`data/factcheck-ratings.json` (rating classes over normalised text, several languages).
+Three data files, each closed and dated: `data/factcheckers.json` (IFCN signatories with status
+`Verified Signatory` or `In Renewal`, built by `scripts/dev/refresh_factcheckers.py`),
+`data/factcheck-ratings.json` (rating classes over normalised text, several languages) and
+`data/factcheck-generic-slugs.json` (the last path segments that never name one article, and the
+minimum slug length, for the same-article rule of ADR-0031 section 2, M6-27).
 `factcheck.py` uses them for display; the `FACTCHECK_MATCH` predicate of M5-04 and the
 `FACTCHECK_AI` and `FACTCHECK_EDIT` predicates of M6-18 (ADR-0030 section 3) decide with them.
 
@@ -31,12 +33,15 @@ __all__ = [
     "ALTERED",
     "FACTCHECKERS_PATH",
     "FALSE_CONTEXT",
+    "GENERIC_SLUGS_PATH",
     "RATINGS_PATH",
     "RATING_CLASSES",
     "SITES_PATH",
     "Publisher",
     "classify_rating",
     "factcheckers_sha256",
+    "generic_slugs",
+    "generic_slugs_sha256",
     "load_sites",
     "publisher_for",
     "ratings_sha256",
@@ -46,6 +51,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 FACTCHECKERS_PATH = DATA_DIR / "factcheckers.json"
 RATINGS_PATH = DATA_DIR / "factcheck-ratings.json"
 SITES_PATH = DATA_DIR / "factcheck-sites.json"
+GENERIC_SLUGS_PATH = DATA_DIR / "factcheck-generic-slugs.json"
 FALSE_CONTEXT = "false_context"
 AI_GENERATED = "ai_generated"  # FACTCHECK_AI (ADR-0030 section 3)
 ALTERED = "altered"  # FACTCHECK_EDIT (ADR-0030 section 3)
@@ -206,6 +212,39 @@ def classify_rating(text: object) -> str | None:
                 return "ambiguous"  # ADR-0030 section 11: a denial of an AI origin or an edit
             return name
     return FALSE_CONTEXT if compiled[FALSE_CONTEXT].search(clean) else None
+
+
+@functools.cache
+def _generic_slugs() -> tuple[int, frozenset[str], str]:
+    blob = GENERIC_SLUGS_PATH.read_bytes()
+    data: Any = json.loads(blob)
+    if data.get("schema") != "irr.factcheck-generic-slugs/1":
+        raise _broken(GENERIC_SLUGS_PATH, "is not irr.factcheck-generic-slugs/1")
+    minimum = data["min_slug_chars"]
+    if type(minimum) is not int or minimum < 1:
+        raise _broken(GENERIC_SLUGS_PATH, f"holds the minimum {minimum!r}")
+    generic: list[Any] = data["generic"]
+    for segment in generic:
+        if not isinstance(segment, str) or not segment or segment != segment.lower():
+            raise _broken(GENERIC_SLUGS_PATH, f"holds the segment {segment!r}")
+        if "/" in segment or segment.strip() != segment:
+            raise _broken(GENERIC_SLUGS_PATH, f"holds the segment {segment!r}")
+    return minimum, frozenset(generic), sha256_bytes(blob)
+
+
+def generic_slugs() -> tuple[int, frozenset[str]]:
+    """`(min_slug_chars, generic)` of `data/factcheck-generic-slugs.json` (ADR-0031 section 2):
+    a last path segment shorter than the minimum, or whose lower-cased form is generic, names
+    no article. Both can only narrow the same-article rule; neither says that a longer,
+    non-generic segment is unique on its site."""
+    minimum, generic, _ = _generic_slugs()
+    return minimum, generic
+
+
+def generic_slugs_sha256() -> str:
+    """The sha256 of `data/factcheck-generic-slugs.json`: which slug table a record was made
+    with (`tools.factcheck_slugs_sha256` of `irr.match/1`)."""
+    return _generic_slugs()[2]
 
 
 @functools.cache

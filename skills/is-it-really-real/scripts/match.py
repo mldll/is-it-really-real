@@ -87,7 +87,7 @@ from irr_common.cli import (
     run_main,
 )
 from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
-from irr_common.factcheck_rules import factcheckers_sha256, ratings_sha256
+from irr_common.factcheck_rules import factcheckers_sha256, generic_slugs_sha256, ratings_sha256
 from irr_common.fetch_model import (
     INCOMPLETE_REVIEW_NOTES,
     CandidateRef,
@@ -906,6 +906,9 @@ def tools() -> dict[str, str]:
         # ADR-0026 section 6 (M5-04): the tables `FACTCHECK_MATCH` decides with; a record made
         # with other tables gives no tag.
         "factcheck_ratings_sha256": ratings_sha256(),
+        # ADR-0031 section 2 (M6-27): the slug table of the same-article rule; a record made
+        # with another one (or none) keeps the exact page comparison only.
+        "factcheck_slugs_sha256": generic_slugs_sha256(),
         "factcheckers_sha256": factcheckers_sha256(),
         "numpy": np.__version__,
         "opencv": str(cv2.__version__),

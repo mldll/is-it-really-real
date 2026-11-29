@@ -1,6 +1,6 @@
 # M6-27: A review page named by its article slug (ADR-0031 section 2)
 
-- Status: todo
+- Status: in-progress
 - Tags: none. The rule was decided by the maintainer on 2026-11-28 (M6-12 F3; the maintainer chose the same
   article slug over the label-to-path equivalence). A maintainer-role session may merge when every EVIDENCE-RULES
   edit maps to ADR-0031 section 2 (`docs/dev/WORKFLOW.md`, "Merge policy").
@@ -62,4 +62,35 @@ Fetching the review's own URL in addition (not needed with this rule); review si
 
 ## Decisions
 
-(Recorded during the task.)
+1. **The table:** `data/factcheck-generic-slugs.json` (`irr.factcheck-generic-slugs/1`, version 1), with its
+   sha256 as `tools.factcheck_slugs_sha256` in `irr.match/1` (`match.py tools()`). It lists 37 generic last
+   segments, compared lower-cased: index and default pages, AMP and print renditions, feeds, embeds, and the
+   section names of the recorded review pages and of M6-12 (`fact-check`, `hoax-alert`, `faktencheck`,
+   `malditobulo`, `webqoof`, ...). The loader (`factcheck_rules.generic_slugs`) refuses an entry that is not
+   lower case, holds a `/` or padding, and a minimum that is not a positive integer.
+2. **The minimum slug length: 12 characters**, counted as written (a percent-escape as three). It lives in the
+   same table (`min_slug_chars`), so changing it changes the hash and takes the slug path from older records. The
+   real review slugs of the recorded pages are 22 to 77 characters long. 12 refuses single words and dates, and
+   the generic table also refuses the longer generic names (`default.aspx`, `verification`, `index.amp.html`).
+   Pinned by `test_the_minimum_length_is_the_first_that_counts`.
+3. **Narrowings on the safe side, beyond the three conditions of ADR-0031 section 2.** The slug path reads a URL
+   only when, after `tie_url` with the fragment dropped, it is `https://` (an `http` URL counts, since `tie_url`
+   reads it as https) and its authority is a plain lower-case host name. A port (other than the default one
+   `tie_url` drops), userinfo, upper case or a trailing dot gives no slug path. The last segment is compared
+   exactly as written, with no case-folding and no percent-decoding, so a differently cased slug is another one.
+   "The query is exact" compares the query with its `?` as written, so an empty query (`?`) differs from none.
+   These rules affect neither the use case nor any recorded shape. They keep the spelling tricks of the M6-18
+   audit (`test_held_page_key_never_merges_what_section_11_does_not_name`) from getting tags.
+4. **Where the rule applies:** only the body-picture branch of ADR-0030 section 2 (a picture the page shows,
+   neither named by the review nor a lead picture). A named picture and a lead picture never read the review's own
+   URL, as before. `same_article` checks the table entry itself (`publisher_for` of both URLs), besides the
+   review's existing same-entry check.
+5. **Changed tests.** The shared helper `tests/test_gates_factcheck_match.py::tools` now writes the slug table's
+   hash, as `match.py` does. Two M6-18 audit cases, `dot-segment` and `dot-dot` (`/online/./<slug>/`,
+   `/x/../online/<slug>/`), end in the page's own slug on the same entry with the same (empty) query. They now
+   name the page by the slug path, as ADR-0031 section 2 says. They moved to
+   `test_a_dot_segment_spelling_names_the_page_by_its_slug`. Every other case of that audit still gives no tag.
+6. **Tier-A records at `f4250cf`:** the real records are on the maintainer's machine. AC5 pins synthetic
+   records of their shape: R3 and R6 body copies, R4 lead and body copies, keyed R5's M42, each review's own
+   `url` equal to the page's by `page_key`, with and without the slug hash. These records keep their tags through
+   the exact comparison. M6-28 re-checks the real ones.

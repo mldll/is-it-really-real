@@ -219,8 +219,13 @@ page's picture (`FACTCHECK_MATCH`: a listed fact-checker, a false-context rating
 `NEAR_DUP` class (not `edited`) not near a limit, against a time, place or event claim). The
 picture is the one the review names, else a lead picture of the page, or any other picture the
 page shows when the page carries one review or all its reviews have one rating class, and the
-review's own URL is that page's (a fragment or a doubled or trailing slash aside; a review of
-another article lends nothing to a body picture). A rating
+review's own URL names that page: the same URL (a fragment or a doubled or trailing slash
+aside), or the same article slug on the same fact-checker with the same query (the review's
+`url` may spell the host otherwise, as `leadstories.com/hoax-alert/...` for a page fetched at
+`hoax-alert.leadstories.com/...`; a generic last segment such as `index.html` or `amp`, or one
+under 12 characters, is no slug). A review of another article lends nothing to a body picture,
+and a match record written before this rule (no `factcheck_slugs_sha256` in its `tools`) gets
+no tag by the slug: run `match.py` again onto a new path. A rating
 of AI generation gives `FACTCHECK_AI` (supports `H:ai_generated`, decides `AI_GENERATED` alone),
 a rating of an edit `FACTCHECK_EDIT` (supports `H:manipulated`, decides `MANIPULATED` alone), on
 the same conditions; a page that also rates the picture in another class gives none of the
