@@ -1,6 +1,6 @@
 # M7-00: [ARCH] Expand M7 specs (benchmark design, release checklist)
 
-- Status: awaiting-maintainer
+- Status: done
 - Tags: [ARCH]
 - Depends on: M6-99
 - Read first: `docs/dev/tasks/README.md` ("Milestone kickoff tasks"), `docs/dev/PLAN.md` (M7 and the backlog items
@@ -17,7 +17,7 @@ approves ADR-0033.
 
 - ADR-0032 (`accepted` 2026-11-30): twelve rule questions (Q1-Q12) and three wording changes (W1-W3), with the
   maintainer's decisions.
-- ADR-0033 (`proposed`): the benchmark (a frozen held-out set scored against published fact-checks, outcomes, known
+- ADR-0033 (`accepted` 2026-11-30, after PR #175): the benchmark (a frozen held-out set scored against published fact-checks, outcomes, known
   limits, the published headline), keyless attended runs, installation with `npx skills add`, the release
   procedure. The four points the maintainer decided in this session are marked in it.
 - `ready` specs:
@@ -90,7 +90,7 @@ and a recommendation.
 ## Outcome
 
 M7 is specified: ADR-0032 accepted (twelve rule questions and three wordings decided on 2026-11-30); ADR-0033
-proposed, with its four maintainer-decided points marked. Ready specs exist for M7-01 to M7-06, two of them new
+accepted by the maintainer on 2026-11-30 after PR #175. Ready specs exist for M7-01 to M7-06, two of them new
 (M7-05 and M7-06), and the plan order is M7-05, M7-01, M7-03, M7-02, M7-06, M7-99, M7-04. 34 backlog items are
 placed. Deviation from the plan line: M7-01 no longer selects or runs items, which moved to M7-06.
 
