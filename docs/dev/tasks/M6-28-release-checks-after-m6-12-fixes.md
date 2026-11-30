@@ -1,6 +1,6 @@
 # M6-28: [MAINTAINER] Release checks and the tier-A re-check after M6-25 to M6-27
 
-- Status: todo
+- Status: awaiting-maintainer (runbook ready: `docs/dev/validation/M6-28-release-checks-after-m6-12-fixes.md`)
 - Tags: [MAINTAINER] (a local Claude session runs the checks; the machine is idle for the release checks)
 - Depends on: M6-25, M6-26, M6-27 (merged)
 - Read first: `docs/dev/validation/M6-12-release-checks-after-m6-05-fixes.md` (steps A.3 and D, the Results and
@@ -35,6 +35,24 @@ gate, which tier A's records cover.
 2. The three release checks pass on one commit of `main` (a timing test that fails under load passes alone, as the
    template says).
 
+## Outcome
+
+The runbook `docs/dev/validation/M6-28-release-checks-after-m6-12-fixes.md` (prepared 2026-11-30) holds the exact
+commands: A.2 the five copies of M6-25, A.3 the eleven other copies compared with their M6-12 verdict records, A.4
+keyless R5 on a new match record, A.5 the answer of tier B's R2 on a copy, and B the release checks (step D of the
+M6-12 runbook). Results go into its tables, and the release checks into the M6-12 runbook's table.
+
 ## Decisions
 
-(Recorded during the task.)
+- **Work folder** `~/irr-m6-12/m628/`: the skill at the new commit is extracted into a new folder rather than over
+  `tier-a/skill/`, so no file of the `f4250cf` skill lingers; tier B's R2 is copied there (its live run stays as it
+  is).
+- **"Unchanged" means an equal `result`** of `report/verdict-m612.json` and `report/verdict-m628.json` (every
+  key: verdict, confidence, claims, deciding gates, secondary findings, scores, integrity, notes). A changed note
+  wording alone is recorded, not a failure.
+- **Keyless R5 re-cites E11 only** (M6 on `H:ai_generated`, the item that needs `FACTCHECK_AI`). E10 (M6 on the
+  claim) and E9 (M4) stay on the M6-12 record. The runbook also prints whether the new record carries the slug
+  table's sha256 (`tools.factcheck_slugs_sha256`), the condition of the slug path.
+- **R2's answer from a one-line draft.** `report.py` in mode agent needs a draft, and the live run's draft lay in
+  that session's scratchpad. The answer's lines come from the board, so a neutral one-line draft is enough. The
+  output goes to `report/report-m628.json` (`report-m628-answer.md`), next to the live run's report in the copy.
