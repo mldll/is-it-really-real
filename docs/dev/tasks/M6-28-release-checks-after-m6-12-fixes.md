@@ -1,6 +1,6 @@
 # M6-28: [MAINTAINER] Release checks and the tier-A re-check after M6-25 to M6-27
 
-- Status: awaiting-maintainer (runbook ready: `docs/dev/validation/M6-28-release-checks-after-m6-12-fixes.md`)
+- Status: done
 - Tags: [MAINTAINER] (a local Claude session runs the checks; the machine is idle for the release checks)
 - Depends on: M6-25, M6-26, M6-27 (merged)
 - Read first: `docs/dev/validation/M6-12-release-checks-after-m6-05-fixes.md` (steps A.3 and D, the Results and
@@ -41,6 +41,16 @@ The runbook `docs/dev/validation/M6-28-release-checks-after-m6-12-fixes.md` (pre
 commands: A.2 the five copies of M6-25, A.3 the eleven other copies compared with their M6-12 verdict records, A.4
 keyless R5 on a new match record, A.5 the answer of tier B's R2 on a copy, and B the release checks (step D of the
 M6-12 runbook). Results go into its tables, and the release checks into the M6-12 runbook's table.
+
+Run on 2026-11-30 at `6459e7e` by a local Claude session, at the maintainer's request. Every check passed, so there
+are no findings:
+
+- A.2: the five copies give their projected verdict directly (AC1).
+- A.3: the eleven others give a verdict `result` equal to M6-12's.
+- A.4: keyless R5's re-cited M6 item E12 gets `FACTCHECK_AI`, and the verdict is AI_GENERATED (medium), by
+  `FACTCHECK_AI` and `ORIGIN_AI`.
+- A.5: R2's answer names M85, the earliest dated cited copy.
+- Release checks (AC2): Linux full suite, and Windows on Python 3.11 and 3.14, all pass on `6459e7e`.
 
 ## Decisions
 

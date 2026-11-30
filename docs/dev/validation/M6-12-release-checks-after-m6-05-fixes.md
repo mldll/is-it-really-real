@@ -485,9 +485,9 @@ in step D; M6-28 runs them at its commit (its runbook's step B) and fills in thi
 
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
-| Linux full suite | - | - | moved to M6-28 | to run after M6-25 to M6-27 |
-| Windows, Python 3.11 | - | - | moved to M6-28 | to run after M6-25 to M6-27 |
-| Windows, Python 3.14 | - | - | moved to M6-28 | to run after M6-25 to M6-27 |
+| Linux full suite | `6459e7e` | local container, Ubuntu 24.04.5, Python 3.15.2 (M6-28) | pass: `verify: all checks passed (full)`; 9102 passed, 9 skipped, 39 xfailed | 5 min 39 s of tests |
+| Windows, Python 3.11 | `6459e7e` | local, Windows 11, CPython 3.11.15 (M6-28) | pass: 9005 passed, 106 skipped, 6 deselected (`live`), 39 xfailed | 44 min 41 s; 23 of the skips are ImageHash tests that need scipy (Python >= 3.12); covers M6-13's settings depth |
+| Windows, Python 3.14 | `6459e7e` | local, Windows 11, CPython 3.14.6 (M6-28) | pass: 9028 passed, 83 skipped, 6 deselected (`live`), 39 xfailed | 54 min 33 s; covers M6-19's matching fixtures on Windows |
 
 ## Follow-ups
 
