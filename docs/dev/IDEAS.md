@@ -616,6 +616,17 @@ and the re-run instruction covers the cases seen so far.
 **Trigger.** A validation or user case where a run spans a skill update and a cited old record gives a wrong
 verdict, or a release process that updates installed skills automatically.
 
+## I-026 A platform's AI label in the container metadata
+
+- Status: parked
+- Use case: a video downloaded from TikTok carries the container tag `aigc_info={"aigc_label_type":N}`, the
+  platform's own AI-content label (B-257's file: `0`). A set label would be an explicit declaration, like the
+  metadata statements behind `META_AI`.
+- Proposal: `intake.py` records the tag; a value the platform documents as AI-labelled becomes a declaration item.
+- Why parked: the values are undocumented, one sample is all there is, and an absent or zero label is not evidence of
+  a real capture (ADR-0021 section 6 applies the same way).
+- Trigger: an M7-01 case whose file carries a non-zero value, or published documentation of the field.
+
 ## Rejected
 
 Ideas the maintainer decided against, with the reason and the data behind it. They are not
