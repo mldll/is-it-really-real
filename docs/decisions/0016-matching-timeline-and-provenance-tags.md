@@ -27,6 +27,12 @@
 - Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) section 11, 2026-11-26: an overlay row
   withholds `ORIGIN_TRACED` as an `edited` row does (archived no later than the earliest copy, or
   `unavailable`)
+- Amended: 2026-11-25 (M6-14, noted at the M6 close): section 2's `archived_at` may come from
+  the original name of a mod_pagespeed picture name (`x<name>.pagespeed.<..>.<hash>.<ext>`):
+  `firstseen.py` looks up both names, takes the earlier capture with the candidate's own digest,
+  and records the name it used in `archive_url_used`; a failed lookup of either name makes the
+  row `unavailable`. The original name is not looked up when another candidate is the same copy
+  under that name (every timeline field and the bytes equal; `firstseen.CopyKey`, B-243)
 
 ## Context
 

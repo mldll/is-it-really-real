@@ -3,7 +3,7 @@
 - Status: accepted
 - Approved: maintainer, 2026-11-25 (M6-11 decision rounds 3-5, with the use cases of the M6-05 runs, the
   recommendation and the result before and after); the exact EVIDENCE-RULES wording is approved in
-  `docs/dev/tasks/M6-11-decisions-from-m6-05.md`, "Rule texts for approval"
+  the M6-11 task spec (archived at the M6 close: `git show c734c1e:docs/dev/tasks/M6-11-decisions-from-m6-05.md`), "Rule texts for approval", and copied below under "Approved wording"
   (R-1 to R-7 as drafted, R-8 with the corrections after the review); section 11 and its wording R-10 approved by
   the maintainer on 2026-11-26 (PR #155); section 12 decided by the maintainer on 2026-11-27 (after
   PR #158, the recommended option (a) of each question), its wording R-11 approved

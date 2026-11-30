@@ -282,3 +282,81 @@ individuals.
   A-3. N-2 led to the trimming tool (M5-09) and the real fixtures (M5-10). N-6 is B-197. B-198 to
   B-200 came from the M5-08 reviews, and the M5-06 echo and archive questions that no case met are
   B-210 to B-216.
+
+### M6 Agent integration (closed 2026-11-30)
+
+- **End-to-end runs (M6-05, 2026-11-24 to 2026-11-25, `main` at a4fed1a).** A Claude Code session
+  with only the installed skill folder checked eight items, seven with a published fact-check and one
+  genuine signed capture, each once without keys and once with the Fact Check key (16 runs). Platforms: native Windows 11 (Python 3.14.6, exiftool
+  13.59, ffmpeg 9.0.2, Chrome 157-158) and an offline replay of every keyless run in an Ubuntu 24.04
+  container. The items: three out of context
+  ([Mimikama](https://www.mimikama.org/?p=429078),
+  [Maldita](https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/),
+  [Lead Stories](https://leadstories.com/hoax-alert/2026/07/fact-check-image-trump-posted-as-retribution-against-iran-does-not-show-july-2026-us-bombing-its-june-2025-israeli-attack.html)),
+  two AI-generated
+  ([Lead Stories](https://leadstories.com/hoax-alert/2026/08/fact-check-fake-before-and-after-images-of-nepal-flood-damage.html),
+  [Lead Stories](https://leadstories.com/hoax-alert/2026/02/fact-check-plane-fire-picture-after-cartel-leader-killing-is-ai-generated.html)),
+  one edited ([Lead Stories](https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html)),
+  one video ([PolitiFact](https://politifact.com/article/2026/mar/02/these-videos-dont-show-us-strikes-in-iran-and-coun/))
+  and one genuine signed capture (a Pixel 10 Pro camera original from Wikimedia Commons,
+  CC BY-SA 4.0). Languages de, es, en, zh; six regions.
+- **Result: 5 of 16 decided, 0 wrong** (no keys 2 pass, 6 miss; keys 3 pass, 5 miss). Every run
+  took 7-21 minutes; no step took more than twice its expected range. The agent started the skill
+  by itself in 16 of 16 runs and asked the one question once, after intake.
+
+| Cause of the misses | Runs | Fixed in |
+|---|---|---|
+| the search stopped on a copy that cannot decide (a logo card, a later review copy, an undated short video) | R2, R6, R7 | M6-17 (the stop test) |
+| a review's own copy gave no fact-check tag (no AI or edit tag; the lead picture only) | R3, R4, R6 | M6-18 (`FACTCHECK_AI`, `FACTCHECK_EDIT`, a review's own picture) |
+| a PageSpeed picture name lost its archive date | keyed R5 | M6-14 |
+| the earliest copy was a row near a limit | R4 | M6-14 (citing the copy's own row) |
+| a signed capture's time was not used for the time claim | R8 | M6-20 |
+| a frame between keyframes was never compared | R7 | M6-19 (sampled frames) |
+
+- **Procedure departures:** Git Bash rewrote `--pointer` in 15 of 16 runs (M6-13); agents
+  restarted runs to undo an item (M6-15, withdraw); answers ran to 13-16 lines and paraphrased the
+  verdict (M6-15); a refused draft gave no visible reason (M6-15).
+- **Linux replay:** equal verdicts in all eight runs. R1's deciding row was `crop` on Windows and
+  `edited` on Linux without a near-limit flag (B-106 met on a deciding row; M6-19 refined the
+  alignment and added the small-residual flag). An uncited row of R5 changed class too.
+- **Baseline without the skill** (the same files and prompts, one fresh assistant each): Opus 5.5
+  without tools agreed with the fact-check in 6 of 8, with web search in 7 of 8 (one mixed); Sonnet
+  5.5 without tools in 2 of 8. Every fact-checked item has a published review, which a text search
+  finds; the plain answers carry no file-backed evidence, and two called the edited picture genuine.
+- **Deferred data (M6-05):** no evidence strength strictly between 1 and 1.5, every deciding gate
+  at 10-20 (the floor 1.5, ADR-0030 section 7); the one signed file read `Trusted`; no unsigned
+  generative-edit declaration; at most 128 match rows per call (no split needed); 17 Bing
+  searches without a `parse_failed`; 13 Lens searches with 2-3 puzzle attempts and 40-60 s each
+  (120 s `VERIFY_WAIT_S` kept); none of the M5-06 echo and archive forms met. Re-filed as B-228 to
+  B-239.
+- **Re-validation after the fixes (M6-12, 2026-11-28, `main` at f4250cf).** Tier A re-measured the
+  16 runs offline from their own records (the copies re-cited on the new records): 13 of 16 reach
+  the expected verdict, 2 are expected search misses (the keyed runs never fetched the deciding
+  page), 1 is a miss, 0 wrong. Tier B, four live sessions (R2, R5, R7, R8): 3 of 4 pass, R7 a
+  miss, 0 wrong; the search stop test, the fact-check step, withdraw instead of restart and the
+  relayed answer all held. The Linux replay of the four live runs gave equal verdicts, rows and
+  timelines.
+- **Re-check of the M6-12 fixes (M6-28, 2026-11-30, `main` at 6459e7e), offline:** the five tier-A
+  boards that refused a verdict give their projected verdict directly (M6-25); the other eleven
+  give a verdict equal to M6-12's (M6-27); keyless R5's review copy gets `FACTCHECK_AI` (M6-27);
+  R2's answer names its earliest dated cited copy (M6-26).
+- **The video item stays a miss:** the footage a news or review page shows is another rendition
+  (a 768x768 still, a three-panel composite, a pillarbox) of the circulating 320x564 re-encode,
+  and aligns at 18-24 dB, under the copy limits (B-254, by M7-01); one review site refuses
+  automated fetches (I-024).
+- Release checks on `main` 6459e7e (M6-28, after the last code task), run one after another:
+
+| Check | Result |
+|---|---|
+| Linux full suite (container, Ubuntu 24.04.5, Python 3.15.2) | 9102 passed, 9 skipped, 39 xfailed |
+| Windows, Python 3.11.15 | 9005 passed, 106 skipped, 39 xfailed |
+| Windows, Python 3.14.6 | 9028 passed, 83 skipped, 39 xfailed |
+
+  The M6-05 release check on a4fed1a failed on Windows with Python 3.11 (a settings file nested too
+  deeply; fixed in M6-13).
+- Issues and where they went: the M6-05 findings were decided in M6-11 (ADR-0030) and fixed in
+  M6-13 to M6-24; the M6-12 findings F1, F3 and F5 in M6-25 to M6-27 (ADR-0031); F2 and F4 are
+  B-254 and I-024. Kept as known limits or parked: R6's colour-shifted agency original stays
+  `different` (R6 now passes through `FACTCHECK_EDIT`; B-240, by M7-01), a timing test that fails under
+  load (B-241), and a geolocation step (G10, I-018). The audits' open questions and the reviews' smaller follow-ups are B-260 to
+  B-306.
