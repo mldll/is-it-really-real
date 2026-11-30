@@ -1,6 +1,7 @@
 # 0033. Benchmark, installation and the first release
 
-- Status: proposed
+- Status: accepted
+- Approved: maintainer, 2026-11-30 (after PR #175, the whole record)
 - Date: 2026-11-30
 - Task: M7-00; implemented by M7-01 (benchmark), M7-03 (installation), M7-02 (README), M7-06 and M7-04 (the
   maintainer's runs and the release)
