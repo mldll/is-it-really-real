@@ -89,6 +89,11 @@ and a recommendation.
 
 ## Outcome
 
+M7 is specified: ADR-0032 accepted (twelve rule questions and three wordings decided on 2026-11-30); ADR-0033
+proposed, with its four maintainer-decided points marked. Ready specs exist for M7-01 to M7-06, two of them new
+(M7-05 and M7-06), and the plan order is M7-05, M7-01, M7-03, M7-02, M7-06, M7-99, M7-04. 34 backlog items are
+placed. Deviation from the plan line: M7-01 no longer selects or runs items, which moved to M7-06.
+
 ### Review
 
 The `reviewer` found five blocking issues, all fixed before the PR:
