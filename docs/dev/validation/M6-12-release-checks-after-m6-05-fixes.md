@@ -481,7 +481,7 @@ Run IDs: R2 `20261128T145627Z-cda41ba6`, R5 `20261128T151837Z-9ecc3753`, R7 `202
 
 Once per milestone, on one commit of `main` (`git switch main && git pull`), after the code tasks of the milestone are
 merged. The milestone close reads this table and re-runs nothing (`docs/dev/WORKFLOW.md`, "Checks"). The commands are
-in step D.
+in step D; M6-28 runs them at its commit (its runbook's step B) and fills in this table.
 
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
