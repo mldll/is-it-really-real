@@ -19,10 +19,21 @@ class. This is the last code change to the rules before the frozen benchmark bui
 - `irr_common/board_*` and `irr_common/gates/*` (exact modules found by the implementer): Q1, Q2, Q3, Q4, Q5, Q6,
   Q8, Q10, Q11, Q12.
 - `irr_common/align.py` or `match.py` (`_best_outcome` and the sampled-frame path of M6-19): Q9.
-- `irr_common/rundir.py` (`write_output`) and `firstseen.py` (default output path): Q7.
+- `irr_common/rundir.py` (`write_output`, `check_rerun`): the Q2 and Q7 output guards; `firstseen.py` (default
+  output path): Q7.
 - `docs/EVIDENCE-RULES.md`: every decision and W1-W3; invariants in section 10 for the new rules.
-- `docs/ARCHITECTURE.md` (timeline paths), `skills/is-it-really-real/references/evidence-for-agents.md` and
-  `reading-results.md` (the new notes and remedies), `SKILL.md` where a step's command changes (Q7's re-run path).
+- `docs/SCRIPT-CONTRACT.md` section 9: the two new guards; the sentence "only a re-run on the same match record
+  replaces a timeline" goes.
+- `docs/ARCHITECTURE.md` (timeline paths).
+- `skills/is-it-really-real/references/evidence-for-agents.md` and `reading-results.md` (the new notes and remedies;
+  the outage remedy now names the new path).
+- `firstseen.py --help`.
+- `SKILL.md` where a step's command changes (Q7's re-run path).
+- `docs/dev/validation/README.md` ("Re-checking fixes on recorded runs": a live timeline re-run writes a new
+  path, and copies of runs whose ledger holds superseded timeline lines cannot be re-measured).
+- Tests that assert supersession move to the decided behaviour: `tests/test_board_uncited_timelines.py`,
+  `tests/adversarial/test_board_m5_05_attacks.py`, `tests/adversarial/test_board_m6_17_attacks.py`,
+  `tests/test_output_guard.py`, and any other the change makes fail. Each change is listed in the PR.
 - Tests: one per acceptance criterion; the strict xfails named below become passing tests.
 
 ## Interface
@@ -32,12 +43,16 @@ class. This is the last code change to the rules before the frozen benchmark bui
   `no metadata extractor read this subject file (extractor none): install exiftool and run intake.py again`. A C2PA
   `read_error` alone does not change measuring.
 - **Q2.** A latest intake record whose `metadata.extractor` is `pillow` or `none` measures a file only when no
-  ledger line of the run (latest or superseded, any table) records an `irr.intake/1` output with an `exiftool`
-  reading of that file (matched by the file's sha256). Reason: `an exiftool reading of this subject file exists in
-  the run: run intake.py again with exiftool`.
-- **Q3.** The origins that a `NEAR_LIMIT_HOLD` removes from the AI corroboration (8.1 step 2) include the canonical
-  origin of every `NEAR_LIMIT_HOLD` shown in a latest `irr.firstseen/1` output of the run, cited or not. That origin
-  is the one the board derives for the row (`row_origin`, with Q4 for an AI statement).
+  latest `irr.intake/1` output of the run holds an `exiftool` reading of that file (matched by the file's sha256),
+  whatever tables it was made with. Reason: `an exiftool reading of this subject file exists in the run: run
+  intake.py again with exiftool`. Output guard: `write_output` (through `check_rerun`, which reads the old record
+  before writing) refuses, with exit 4, an `irr.intake/1` output that replaces a recorded one in which a subject
+  file has an `exiftool` reading while the new one reads that file with `pillow` or `none` (`refused: <path> holds
+  an exiftool reading of <file>; run intake.py with exiftool, or write the fallback reading to another path`).
+- **Q3.** Every `NEAR_LIMIT_HOLD` shown in a latest `irr.firstseen/1` output of the run, cited or not, removes
+  from the AI corroboration (8.1 step 2) both origins the row can stand for: its `row_origin` (the origin a cited
+  hold removes today, `_View.hold_origin`) and, when the row was read from a page, the page's canonical origin
+  (Q4). A cited hold removes the same two.
 - **Q4.** For the AI corroboration only, the origin of an `ORIGIN_AI` tag is the canonical origin of the page its
   statement was read from (the row's `page_url` after redirects), whatever `page_origin_basis` says. Scoring, other
   gates and `check`'s origin comparison keep `row_origin`.
@@ -51,22 +66,28 @@ class. This is the last code change to the rules before the frozen benchmark bui
   `missing: AUTHENTIC needs a recorded timeline of every copy the run matched: <match file> candidate <id> has none;
   run firstseen.py on <match file>`, one per match file, naming the first uncovered candidate. Rows near a limit
   count as copies here.
-- **Q7.** `RunDir.write_output` refuses, with exit 4, to replace a recorded output of schema `irr.firstseen/1`
-  (`refused: <path> holds a recorded timeline; every timeline of a run is kept (ADR-0032 Q7): write to a new path`).
-  `firstseen.py` without `--out` writes to the first free path of `timeline/firstseen-<sha8>.json`,
-  `timeline/firstseen-<sha8>-2.json`, and so on. A ledger with more than one `irr.firstseen/1` line at one path is a
-  predicate error: `a superseded timeline at <path> can no longer be read: start a new run`. `--stop-test` keeps
-  writing nothing.
+- **Q7 (b').** `RunDir.write_output` refuses, with exit 4, to replace a recorded output of schema
+  `irr.firstseen/1` (`refused: <path> holds a recorded timeline; every timeline of a run is kept (ADR-0032 Q7):
+  write to a new path`). `firstseen.py` without `--out` writes to the first free path of
+  `timeline/firstseen-<sha8>.json`, `timeline/firstseen-<sha8>-2.json`, and so on. A ledger with more than one
+  `irr.firstseen/1` line at one path is a predicate error: `a superseded timeline at <path> can no longer be read:
+  start a new run`. `--stop-test` keeps writing nothing. **Outage lift:** a hold that an older latest timeline
+  shows because a candidate's lookup answered `unavailable` (`NEAR_LIMIT_HOLD` or `TRACED_HOLD` from an outage, not
+  from a near-limit class) is not read when a later latest timeline (later ledger line) on the same match record
+  (equal `inputs` hash of the `irr.match/1` record) holds an answered lookup (`archived`, `none` or
+  `digest_mismatch`) for the same candidate. Every other tag of the older timeline stays.
 - **Q8.** In "Rows near a limit", a row flagged small-residual with class `edited` counts as a copy wherever a copy
-  withholds a tag (another row's `LOCAL_EDIT`, `ORIGIN_TRACED` and the rest of that list). Its own `LOCAL_EDIT` stays
-  withheld (M6-19).
+  withholds a tag (another row's `LOCAL_EDIT` and the rest of that list), in addition to what it withholds as an
+  `edited` row (`ORIGIN_TRACED`, B-138 (b)). It never counts as a copy that gives a tag (`EARLIER_COPY`, an earliest
+  copy's `ORIGIN_AI` or `ORIGIN_TRACED`). Its own `LOCAL_EDIT` stays withheld (M6-19).
 - **Q9.** For a video subject, a candidate whose best keyframe outcome is `edited` or hash-only is also compared
   with the sampled frames near the keyframes, within the M6-19 frame limits. The row keeps the better class, where
   the order is `match.py`'s existing class order, and records which frame gave it, as M6-19 rows do.
 - **Q10.** Section 5 step 4's subject-file origin table gains `match/frames/` with group `schema:irr.intake/1`.
-- **Q11.** New `check` violation `WITHDRAWAL_UNRECORDED`: a withdrawn item with no latest ledger-recorded
-  `board/withdraw-E<n>.json` whose content matches the withdrawal in `board.json` (the comparison `report.py` already
-  makes). `verdict` refuses, as for every violation. The hint names the remedy (`withdraw the item again with
+- **Q11.** New `check` violation `WITHDRAWAL_UNRECORDED`, in both directions `report.py` already compares: a
+  withdrawn item with no latest ledger-recorded `board/withdraw-E<n>.json` whose content matches the withdrawal in
+  `board.json`, and a recorded withdrawal record whose item is not withdrawn. `report.py` and `check` share one
+  helper. `verdict` refuses, as for every violation. The hint names the remedy (`withdraw the item again with
   board.py withdraw`).
 - **Q12.** `family_splits` (the `FAMILY_SPLIT` board check) leaves withdrawn items out.
 - **W1-W3.** Wording only: W1 is section 7 `ORIGIN_TRACED`, credit lines read from the page's content text without
@@ -79,10 +100,13 @@ class. This is the last code change to the rules before the frozen benchmark bui
 1. Q1: an intake record with `extractor: none` for a subject file gives a predicate error, so the verdict is
    `UNVERIFIED`. The same record with `extractor: exiftool` and a C2PA `read_error` does not. Strict xfail
    `test_an_intake_record_that_read_nothing_measures_the_subject` passes (rewritten to the decided behaviour).
-2. Q2: a run with an exiftool reading made with another AI-rules table and a later Pillow reading of the same file
-   gives a predicate error. A run with only a Pillow reading still measures the file, unchanged from today.
-3. Q3: an uncited `NEAR_LIMIT_HOLD` row of a latest timeline removes its origin from the AI corroboration. The
-   verdict is equal whether the row is cited or not.
+2. Q2: `intake.py` without exiftool, re-run onto the default path over an exiftool record of the same file, exits 4
+   and leaves the record. The same fallback written to another path gives a predicate error while the exiftool
+   record (made with another AI-rules table) is a latest output. A run with only a Pillow reading still measures
+   the file, unchanged from today.
+3. Q3: an uncited `NEAR_LIMIT_HOLD` row of a latest timeline removes its row origin and its page origin from the AI
+   corroboration. The verdict is equal whether the row is cited by a `computed` item or not cited (an `inferred`
+   citing item meets B-255 and is not used here).
 4. Q4: strict xfail `test_origin_ai_read_from_a_page_without_origin_basis_and_a_quote_of_it_are_one_site` passes.
    The row's `EARLIER_COPY` origin is unchanged.
 5. Q5: a watermark plus an outside `computed` item without an AI tag does not give `AI_GENERATED`. The four
@@ -94,13 +118,15 @@ class. This is the last code change to the rules before the frozen benchmark bui
    paths, and both count in the conflict check. Strict xfail
    `test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture` passes: the second run lands on a new
    path, and the first record's `ORIGIN_AI` still gives `CONFLICT`. A hand-made ledger with two firstseen lines at
-   one path gives the predicate error.
+   one path gives the predicate error. Outage lift: a first timeline whose earliest candidate's lookup was
+   `unavailable` (a hold) and a second on the same match record that answers it give the verdict the second alone
+   gives. The same second timeline on another match record lifts nothing.
 8. Q8: strict xfail `test_held_a_small_residual_row_withholds_the_same_tags_on_either_build` passes.
 9. Q9: strict xfail `test_held_an_edited_keyframe_row_is_checked_against_the_frames_between_keyframes` passes. A
    real local edit on a video frame (a synthetic fixture with an inserted object) stays `edited`.
 10. Q10: a detector item citing `match/frames/...` gets origin `subject` with group `schema:irr.intake/1`.
-11. Q11: a board whose withdrawal differs from its ledger record raises `WITHDRAWAL_UNRECORDED`, and `verdict`
-    refuses. A board whose withdrawal matches its record is unaffected.
+11. Q11: a board whose withdrawal differs from its ledger record, and a record whose item is not withdrawn, each raise
+    `WITHDRAWAL_UNRECORDED`, and `verdict` refuses. A board whose withdrawals match their records is unaffected.
 12. Q12: re-adding a withdrawn item's target and file under a corrected family raises no `FAMILY_SPLIT`.
 13. Every offline case (`scripts/dev/run_case.py`, all cases and variants) reaches its expected verdict, and the
     property tests of section 10 pass with the new invariants.

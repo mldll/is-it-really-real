@@ -41,7 +41,9 @@ approves ADR-0033.
 Asked in the maintainer's session in four rounds. Each question gave the use case, the behaviour today, the options
 and a recommendation.
 - **ADR-0032.** Q1-Q6 and Q8-Q12 as recommended. Q7: option (b), every timeline kept, over the recommended (a), the
-  stated gap. W1-W3 are written in M7-05.
+  stated gap. The review then showed that (b) keeps an archive outage's hold for good, so the documented outage
+  remedy would no longer work. Asked again, the maintainer chose (b'): every timeline is kept, and an outage hold
+  is lifted by a later timeline on the same match record that answers the lookup. W1-W3 are written in M7-05.
 - **B-258.** A video whose reviews show no clean frame is scored against the fact-check's rating; its
   `UNVERIFIED` is a miss under the declared limit `video-no-clean-frame`.
 - **Headline.** The first run on the frozen build; fixes are re-measured and shown separately.
@@ -86,5 +88,17 @@ and a recommendation.
   decided quote path stays (`e2e-0002` variant `watermark-gallery-quote`).
 
 ## Outcome
+
+### Review
+
+The `reviewer` found five blocking issues, all fixed before the PR:
+- verify failed on references to pages that M7-01 and M7-03 create;
+- Q2 could not be realised: a fallback run overwrites the exiftool record, so an output guard was added;
+- Q7's cost to the outage remedy and to the re-check practice had not been shown (asked again: (b'));
+- Q3 swapped the removed origin instead of removing both;
+- M7-01 misquoted the privacy rule of `cases/README.md`.
+
+The fourteen non-blocking findings were fixed in the same pass. Q11 now covers both directions `report.py`
+compares; this stays within the decision "one answer from all three commands" and is listed in the PR.
 
 ## Follow-ups

@@ -16,7 +16,8 @@ selects items, runs them and scores them.
 
 ## Deliverables
 
-- `cases/README.md`: a "Benchmark items" section (schema below); `cases/bench-set.schema` described there.
+- `cases/README.md`: a "Benchmark items" section describing `case.json` of an item and `cases/bench-set.json`
+  (both below).
 - `scripts/dev/bench_case.py`: pydantic models `BenchItem` (one `case.json`) and `BenchSet` (`cases/bench-set.json`),
   plus `bench_case.py check [--set cases/bench-set.json]`, which validates every item and checks the set's hashes.
 - `scripts/dev/score_benchmark.py`: the scorer (interface below).
@@ -58,8 +59,10 @@ selects items, runs them and scores them.
   `review-in-other-language`. An unknown value is invalid.
 - No media, page or recording is ever stored in a benchmark case directory. `bench_case.py check` refuses any file
   other than `case.json` and an optional `README.md`.
-- Privacy: `post.text` is the public post's text; a post by a private individual is not eligible
-  (`cases/README.md`, "Rules"). No account names are stored.
+- Privacy (`cases/README.md`, "Rules"): no private individuals, minors or graphic content as subjects. `post.text` is
+  the public post's text with account handles and names of private people replaced by `[account]`. The `media.url`
+  and the post's address are stored as the fact-check links them, since a reader needs them to fetch the same file.
+  An item whose only public address is a private individual's account is not eligible.
 
 ### `cases/bench-set.json`
 
@@ -81,14 +84,18 @@ uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs <dir> [-
   it. A missing run is outcome `not_run`, which is never counted as a miss.
 - Per run: read `report/verdict.json`. It must be current, using the same check as `report.py`
   (`irr_common.report_inputs`); a stale or missing verdict gives outcome `invalid` with the reason.
-- Outcomes: `pass`, `pass_also`, `miss`, `wrong`, `invalid`, `not_run`, as defined in ADR-0033 section 2.
+- Outcomes: `pass`, `pass_also`, `miss` and `wrong` as defined in ADR-0033 section 2, plus two that are never
+  scored: `invalid` (the run's verdict cannot be read or is stale) and `not_run`.
+- B-258: an item with `known_limits: ["video-no-clean-frame"]` expects the fact-check's verdict like any other;
+  its `UNVERIFIED` is a `miss`, grouped under that limit.
 - Output `irr.benchmark/1` (envelope per `docs/SCRIPT-CONTRACT.md`): per item, the outcome, the verdict,
   confidence, deciding gate tags, `known_limits` and the run's skill commit if recorded. Totals per split and per
   kind give counts, the decided rate, the pass rate and the wrong rate, each with a 95 % Wilson interval. Misses
   are also grouped by known limit (an item with none falls under `none`). The set's hash and the skill commit go
   in `inputs`. Output is deterministic (sorted, no timing).
-- Exit codes: 0 scored; 1 the set fails its check or a run cannot be read; 2 usage. The summary line is
-  `benchmark: held 12 items: 7 pass, 0 pass_also, 5 miss, 0 wrong` (one line per split).
+- Exit codes: 0 scored; 1 the set fails its check; 2 usage. A run that cannot be read is outcome `invalid`, not an
+  exit. The summary line is `benchmark: held 12 items: 7 pass, 0 pass_also, 5 miss, 0 wrong, 0 invalid, 0 not_run`
+  (one line per split).
 - `--markdown` writes the per-item and totals tables in the form `docs/BENCHMARK.md` uses.
 - Development tooling: it imports from the skill folder (allowed outside it), makes no network call and never
   starts an agent.
@@ -99,12 +106,14 @@ uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs <dir> [-
    expected, the expected verdict in `also_correct`, an unknown known limit, a bad sha256, and an unknown split or
    kind.
 2. `bench_case.py check` exits 1 when an item's hash differs from the set, and when a case directory holds a file
-   other than `case.json` or `README.md`. It exits 0 on the committed set.
+   other than `case.json` or `README.md`. It exits 0 on a valid set built in the test, and on the repository when no
+   set file exists yet (M7-06 adds it).
 3. The scorer gives each of the six outcomes on synthetic run directories built by the test helpers (the board API,
    no network). A stale `verdict.json` (inputs changed after `verdict`) is `invalid`.
 4. The totals and Wilson intervals equal hand-computed values for a fixed small set, including the 0/n and n/n
    edge cases.
-5. Misses are grouped by known limit, and an item without limits is grouped under `none`.
+5. Misses are grouped by known limit, and an item without limits is grouped under `none`. An item with
+   `video-no-clean-frame` that ends `UNVERIFIED` is a `miss` under that limit (B-258).
 6. The output is byte-identical across two runs and under another `PYTHONHASHSEED`. The JSON validates against its
    model.
 7. Exit codes 0, 1 and 2 as specified, plus the one-line summary per split.

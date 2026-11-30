@@ -628,8 +628,8 @@ verdict, or a release process that updates installed skills automatically.
 - Proposal: `intake.py` records the tag; a value the platform documents as AI-labelled becomes a declaration item.
 - Why parked: the values are undocumented, one sample is all there is, and an absent or zero label is not evidence of
   a real capture (ADR-0021 section 6 applies the same way).
-- Trigger: an M7-01 case whose file carries a non-zero value, or published documentation of the field.
-- M7-00 (2026-11-30): stays parked; M7-06 records the value of every TikTok file in the benchmark (the benchmark runs moved from M7-01 to M7-06).
+- Trigger: an M7-06 benchmark item whose file carries a non-zero value, or published documentation of the field.
+- M7-00 (2026-11-30): stays parked; M7-06 records the value of every TikTok file in the benchmark (the trigger moved from M7-01, which no longer runs items).
 
 ## I-027 Rating denials in the ratings table's other languages
 
@@ -642,8 +642,8 @@ verdict, or a release process that updates installed skills automatically.
   erróneamente; pt falsamente, erroneamente), read only for AI and edit ratings like the English words.
 - Why parked: no real review with such a rating was met; each word needs checking against real ratings of the
   other classes.
-- Trigger: an M7-01 case (or any real run) whose non-English rating denies an AI or edit claim.
-- M7-00 (2026-11-30): stays parked; M7-06 records any such rating among the benchmark's reviews.
+- Trigger: an M7-06 benchmark item (or any real run) whose non-English rating denies an AI or edit claim.
+- M7-00 (2026-11-30): stays parked; M7-06 records any such rating among the benchmark's reviews (the trigger moved from M7-01).
 
 ## Rejected
 

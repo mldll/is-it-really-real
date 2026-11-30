@@ -59,17 +59,20 @@ repository, and with a symlinked variant where the platform allows it.
 2. In the copied folder (and the symlinked one where the platform allows it), every script's `--help` exits 0
    (`uv run --script` style, as `SKILL.md` runs them, offline with the uv cache warm), and `doctor.py` runs. No
    script imports or reads a path outside its folder; an import of a project module from outside fails the test.
-3. Every path that `SKILL.md` and `references/` give to the agent is relative to the skill folder or a run. A test
-   scans them for `skills/is-it-really-real/` or repository paths (`docs/`, `tests/`, `scripts/dev/`) and fails on
-   any.
-4. The skill folder holds no file that the `skills` CLI leaves out when copying (`.git`, `__pycache__`,
-   `__pypackages__`, `metadata.json`, a symlink), and no file over 10 MiB.
+3. Every command that `SKILL.md` and `references/` tell the agent to run names its script as
+   `${CLAUDE_SKILL_DIR}/scripts/<name>.py`, and no command names `skills/is-it-really-real/` or a repository path.
+   A test parses the fenced commands. Repository paths in prose are M7-02's criterion 5.
+4. The skill folder's tracked files (`git ls-files`) include none that the `skills` CLI leaves out when copying
+   (`.git`, `__pycache__`, `__pypackages__`, `metadata.json`, a symlink), and none over 10 MiB.
 5. B-227: `report.py --out REPORT/r.json` and the MSYS forms give one exit code on Linux and in the Windows tests;
    `evidence.py` keeps its behaviour through the shared helper.
 6. `docs/INSTALL.md` states every item listed under Deliverables. A docs test checks that its commands name
    `--skill is-it-really-real`.
 7. Whether `metadata.internal` hides the development skills from `npx skills add --list` is checked against the
    CLI's source at a named commit or version and recorded under "Decisions". The live listing is checked in M7-06.
+   Claude Code's documentation is checked to confirm that a `metadata` field leaves a project skill loadable, and
+   this is recorded too; the development skills are run once after the change (`/verify` in the task's own
+   session).
 
 ## Out of scope
 

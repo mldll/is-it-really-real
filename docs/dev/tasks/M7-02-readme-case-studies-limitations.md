@@ -62,17 +62,23 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
 
 ## Acceptance criteria
 
-1. `scripts/dev/readme_demo.py` regenerates the transcript and image byte for byte from `e2e-0001`'s recordings
-   (offline; a test compares them with the committed files).
-2. Every link in `README.md` resolves to a file in the repository or to a URL already listed in
-   `docs/VALIDATION.md` (a docs test checks the repository links and the URL set).
+1. `scripts/dev/readme_demo.py` regenerates the transcript and image from `e2e-0001`'s recordings, offline. A test
+   compares the transcript with the committed one after normalising run IDs, temporary paths and timestamps, and the
+   image byte for byte on Linux only (JPEG encoders differ across platforms; the test skips elsewhere).
+2. Every link in `README.md` resolves to a file in the repository or to a URL already listed in `docs/VALIDATION.md`
+   or `docs/DATA-SOURCES.md` (a docs test checks the repository links and the URL set).
 3. The README contains no media of a fact-checked item and no name of a private person. Case studies link the
    review.
 4. The Limitations section names every item listed under Deliverables, each with a link to the document that states
    it.
-5. A test renders `report.md` for the `e2e` cases and collects every script's `--help`. It also reads `SKILL.md`,
-   `references/` and `data/`. It fails on a repository path (`docs/`, `tests/`, `scripts/dev/`) or a backlog ID
-   (`B-<n>`) in any of them, so B-263 stays fixed.
+5. A test reads every text an agent or a person gets from the installed skill:
+   - `SKILL.md` and `references/*.md`;
+   - `report.md` rendered for the `e2e` cases;
+   - the `--help` of every script and every subcommand.
+
+   It fails on a repository path (`docs/`, `tests/`, `scripts/dev/`) or a backlog ID (`B-<n>`), so B-263 stays
+   fixed; every hit found today is fixed in this task. `data/` is read by code, not shown, and is out of scope.
+   M7-03's criterion 3 checks command paths only, so the two tests do not overlap.
 6. `SKILL.md` states the B-273 sentence. The `e2e` cases still replay.
 
 ## Out of scope

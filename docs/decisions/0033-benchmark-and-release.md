@@ -32,10 +32,11 @@ needs a person's consent before an upload, so a run cannot be fully scripted. Pr
 
 ### 1. The benchmark set
 
-- **Items by reference.** Each item is `cases/bench-<NNNN>/case.json` (schema below): the circulating media's URL
-  and SHA-256, the post's text, language, region and date, the fact-check URLs, the rating as shown, and the
-  expected verdict. No media, page or recording is committed. `cases/README.md`'s rules apply: published
-  fact-checks only, no private individuals, minors or graphic content.
+- **Items by reference.** Each item is `cases/bench-<split>-<NNNN>/case.json`, with split `held` or `dev` (format
+  in M7-01): the circulating media's URL and SHA-256, the post's text, language, region and date, the fact-check
+  URLs, the rating as shown, and the expected verdict. No media, page or recording is committed.
+  `cases/README.md`'s rules apply: published fact-checks only; no private individuals, minors or graphic content as
+  subjects.
 - **Two parts.** The **held-out set** is 12 new items: 4 out of context, 3 AI-generated, 2 edited, 2 videos and
   1 genuine. They come from fact-checks published in the 12 months before selection and none from M3-08, M5-07,
   M6-05 or the bunnies case of B-257. The **development set** is the eight M6-05 items. They shaped the M6 fixes,
@@ -62,7 +63,8 @@ needs a person's consent before an upload, so a run cannot be fully scripted. Pr
 
   An item whose review supports two verdicts (an AI picture shared as a new event) names one `expected` verdict
   and lists the other under `also_correct`.
-- **Outcome per run** (`score_benchmark.py`):
+- **Outcome per run** (`score_benchmark.py`; two more, `invalid` for a run whose verdict cannot be read and
+  `not_run`, are never scored):
   - `pass`: the verdict is the expected one;
   - `pass_also`: it is listed in `also_correct`;
   - `miss`: `UNVERIFIED`;
@@ -129,7 +131,11 @@ On a clean tree after the milestone close, the maintainer:
 3. tags `v0.1.0` and publishes GitHub release notes drafted by the runbook.
 
 The release checks run in M7-06 on the frozen build. M7-02's README change lands before M7-06, so the close
-reads checks that still hold. Only `docs/` changes after M7-06, such as the benchmark page with the results.
+reads checks that still hold. After M7-06 only `docs/` changes (the benchmark page with the results), with two
+exceptions:
+- an audit finding of M7-04 that must be fixed outside `docs/` before the tag; its PR re-runs the release checks;
+- after the tag, M7-04 changes `README.md`'s status line and adds badges. That is the last change of M7, after
+  the close, and touches no code.
 
 ## Consequences
 
