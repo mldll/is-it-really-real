@@ -1,8 +1,8 @@
 # M6-28: Release checks and the tier-A re-check after M6-25 to M6-27
 
-- Status: ready
+- Status: done
 - Prepared by: Claude, 2026-11-30
-- Run by: (a local Claude session, on the maintainer's machine)
+- Run by: a local Claude session on the maintainer's machine, 2026-11-30
 
 ## Purpose
 
@@ -228,45 +228,49 @@ IRR_REQUIRE_TOOLS=1 UV_PROJECT_ENVIRONMENT=~/irr-m6-12/release/venv-3.11 uv run 
 
 ## Results (filled in by the maintainer)
 
-Commit of `main`: . Date: . Run by: .
+Commit of `main`: `6459e7e`. Date: 2026-11-30. Run by: a local Claude session. Every command exited 0.
+
+Tally (tier A): every check passes, on all 16 copies and the R2 copy. The five copies of A.2 give their projected
+verdict directly. The eleven copies of A.3 give a `result` equal to M6-12's, so the M6-27 change gives no record made at `f4250cf` another tag. Keyless R5 is
+decided by `FACTCHECK_AI` as well as `ORIGIN_AI` (A.4), and R2's answer names M85 (A.5). No finding.
 
 ### A.2 The five copies (M6-25)
 
 | ID | Run | Projected (M6-12) | `check` | Verdict now (confidence) | Pass? | Notes |
 |---|---|---|---|---|---|---|
-| R2 | no keys | OUT_OF_CONTEXT (medium) | | | | |
-| R3 | no keys | OUT_OF_CONTEXT (medium) | | | | |
-| R3 | keys | OUT_OF_CONTEXT (medium) | | | | |
-| R8 | no keys | AUTHENTIC (medium) | | | | |
-| R8 | keys | AUTHENTIC (medium) | | | | |
+| R2 | no keys | OUT_OF_CONTEXT (medium) | 0 violations, 0 warnings | OUT_OF_CONTEXT (medium), `EARLIER_COPY` (E4) | pass | - |
+| R3 | no keys | OUT_OF_CONTEXT (medium) | 0 violations, 0 warnings | OUT_OF_CONTEXT (medium), `FACTCHECK_MATCH` on C1-C3 | pass | - |
+| R3 | keys | OUT_OF_CONTEXT (medium) | 0 violations, 1 warning (`WEAK_ONLY` on `H:manipulated`) | OUT_OF_CONTEXT (medium), `FACTCHECK_MATCH` on C1-C3 | pass | the warning is the M6-05 observed item; it decides nothing |
+| R8 | no keys | AUTHENTIC (medium) | 0 violations, 1 warning (`STRENGTH_CLAMPED` E8: 20 to 2, the unsigned GPS) | AUTHENTIC (medium), `C2PA_CAPTURE` on `H:authentic` and C1 | pass | the clamp M6-12 recorded |
+| R8 | keys | AUTHENTIC (medium) | 0 violations, 0 warnings | AUTHENTIC (medium), `C2PA_CAPTURE` on `H:authentic` and C1 | pass | - |
 
 ### A.3 The other copies (M6-27 AC5)
 
 | ID | Run | M6-12 verdict | `check` | Result equal? | Pass? | Notes |
 |---|---|---|---|---|---|---|
-| R1 | no keys | OUT_OF_CONTEXT (medium) | | | | |
-| R4 | no keys | AI_GENERATED (medium) | | | | |
-| R5 | no keys | AI_GENERATED (medium) | | | | before A.4 |
-| R6 | no keys | MANIPULATED (medium) | | | | |
-| R7 | no keys | UNVERIFIED (none) | | | | |
-| R1 | keys | OUT_OF_CONTEXT (medium) | | | | |
-| R2 | keys | OUT_OF_CONTEXT (high) | | | | |
-| R4 | keys | UNVERIFIED (none) | | | | |
-| R5 | keys | AI_GENERATED (high) | | | | |
-| R6 | keys | MANIPULATED (medium) | | | | |
-| R7 | keys | UNVERIFIED (none) | | | | |
+| R1 | no keys | OUT_OF_CONTEXT (medium) | 0 violations | yes | pass | - |
+| R4 | no keys | AI_GENERATED (medium) | 0 violations | yes | pass | - |
+| R5 | no keys | AI_GENERATED (medium) | 0 violations | yes | pass | before A.4 |
+| R6 | no keys | MANIPULATED (medium) | 0 violations | yes | pass | - |
+| R7 | no keys | UNVERIFIED (none) | 0 violations | yes | pass | - |
+| R1 | keys | OUT_OF_CONTEXT (medium) | 0 violations | yes | pass | - |
+| R2 | keys | OUT_OF_CONTEXT (high) | 0 violations | yes | pass | - |
+| R4 | keys | UNVERIFIED (none) | 0 violations | yes | pass | - |
+| R5 | keys | AI_GENERATED (high) | 0 violations | yes | pass | - |
+| R6 | keys | MANIPULATED (medium) | 0 violations | yes | pass | - |
+| R7 | keys | UNVERIFIED (none) | 0 violations | yes | pass | - |
 
 ### A.4 Keyless R5 (M6-27)
 
 | M6 row: old index, new index, class | Slug table in the record | New item: ID, tags | `check` | Verdict (confidence), deciding gates | Pass? | Notes |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| M6: 5, 5, `identical` | yes: `factcheck_slugs_sha256` equals the installed table's | E12 (E11 withdrawn): `FACTCHECK_AI`, `NEAR_DUP` | 0 violations, 0 warnings | AI_GENERATED (medium), by `FACTCHECK_AI` (E12) and `ORIGIN_AI` (E8, corroborated by E2) | pass | E9 (M4) stays the secondary `FACTCHECK_MATCH` on C1. The new match record has 76 rows (5 copies), and one row is near a limit |
 
 ### A.5 Tier B's R2 answer (M6-26)
 
 | Verdict line | Earliest-copy line | Pass? | Notes |
 |---|---|---|---|
-| | | | |
+| **OUT_OF_CONTEXT** (confidence: high) | "Earliest copy: none of an earliest class (a whole copy or a crop that covers the subject); earliest dated copy cited: M85 of `timeline/firstseen-b750fc6d.json`, archived 2026-01-19T07:57:09Z, bbc.com (near_duplicate)" | pass | `check` 0 violations; `report.py` exit 0 with the existing verdict (no fallback needed) |
 
 ## Release checks (filled in by the maintainer)
 
@@ -274,9 +278,14 @@ The commands are in step B. Record the results in the M6-12 runbook's "Release c
 "moved to M6-28" rows), as the task spec says; that table is the milestone's. The milestone close reads it and
 re-runs nothing (`docs/dev/WORKFLOW.md`, "Checks").
 
+Run on 2026-11-30 at `6459e7e`, one after another on an idle machine, logs in `~/irr-m6-12/release/`: all three
+passed, with no failure to re-run alone (the M6-12 table holds the counts).
+
 When every table is filled in, write a short summary of the results into the task spec's "Outcome" (spec, step 3)
 and set it to `Status: done`.
 
 ## Follow-ups
 
 Issues found and the tasks or backlog items created for them.
+
+None: every tier-A check and every release check passed.
