@@ -30,6 +30,31 @@ M4 (forensics and AI signals) uses no web service: every M4 script runs offline 
 M6 (agent integration) adds no web service; M6-00 (2026-11-20) re-read the Open-Meteo terms and the Fact Check Tools reference from the cloud session; `tineye.com` and `services.tineye.com` did not resolve and the Cloud Vision pricing page rendered empty there, so those rows kept the M3-16 check until M6-05 used them live (2026-11-25; the rows hold the
 results).
 
+M7 (launch) adds no service that a script calls. Its benchmark (M7-06) runs every media-mode service live, so
+M7-00 (2026-11-30) re-read from the cloud session:
+- **Open-Meteo terms:** non-commercial only, CC BY 4.0, and the free limits unchanged (fewer than 10,000 calls a
+  day, 5,000 an hour, 600 a minute). The page now also lists 300,000 a month. The historical endpoint
+  `archive-api.open-meteo.com/v1/archive` is unchanged.
+- **Fact Check Tools:** `claims:search` and `claims:imageSearch` are still `v1alpha1` with unchanged parameters and
+  no deprecation notice.
+- **Wayback:** the CDX server README (`fl`, `filter`, `limit`, `output=json`; no rate limit stated) and the
+  availability API page are still published.
+- **Not readable from the session:** the Cloud Vision pricing page (it rendered empty), and `tineye.com`,
+  `services.tineye.com` and the IFCN signatories page (they did not resolve). Their rows keep the M6-05 live check;
+  M7-06's runs are keyless.
+
+The `skills` CLI (vercel-labs/skills; `docs/commands.md`, `agents.md`, `creating-skills.md`,
+`troubleshooting.md`, read 2026-11-30) installs the skill and is called by no script. Facts used by ADR-0033
+section 5:
+- it discovers skills under `skills/` and `.claude/skills/`, among others, up to three levels deep;
+- `--skill`, `-a`, `-g`, `--copy` and `--list` behave as documented, and `@<tag or commit>` pins a version;
+- it needs Node.js 22.20 or later;
+- it sends anonymous telemetry, with source and skill identifiers for public GitHub repositories, disabled by
+  `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1`.
+
+`agentskills.io` and `skills.sh` did not resolve from the session (M7-03 reads the specification from its GitHub
+source).
+
 Re-checked on 2026-10-30 for M3 (ADR-0014). Several primary pages could not be opened from the
 cloud session; such facts were marked (snippet). M3-16 (2026-11-05) re-checked them from a local
 machine; only the Cloud Vision Web Detection price still rests on a snippet.
