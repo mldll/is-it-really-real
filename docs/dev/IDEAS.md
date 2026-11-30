@@ -28,6 +28,7 @@ are never reused.
 - Related: backlog B-013 (origins derived from cited files, M3-00);
   `tests/adversarial/test_board_evidence_attacks.py::test_platform_and_service_aliases_have_one_key`
 - M6-05 (2026-11-25): no alias double count in 16 runs; a related case: a syndicated copy of a fact-check review on another domain (a news portal) counts as a second origin of the same review (the agent gave it strength 2 and said it repeats the source); no status changed.
+- M6-18 (2026-11-26, review): two domains of one fact-checker (AP `ap.org` and `apnews.com`; Reuters) count as two origins, so two reviews of one publisher give `high` confidence (as for `FACTCHECK_MATCH` before); a publisher entry of the fact-checker table could serve as the alias here.
 
 **Problem.** Origins are typed by the agent. Since the M1-02 follow-up fix, platform and
 service names must be words joined by hyphens (`x`, `open-meteo`), which refuses domain and
@@ -626,6 +627,19 @@ verdict, or a release process that updates installed skills automatically.
 - Why parked: the values are undocumented, one sample is all there is, and an absent or zero label is not evidence of
   a real capture (ADR-0021 section 6 applies the same way).
 - Trigger: an M7-01 case whose file carries a non-zero value, or published documentation of the field.
+
+## I-027 Rating denials in the ratings table's other languages
+
+- Status: parked (decided by the maintainer on 2026-11-26, M6-18 follow-up 13: English only for now, a stated cost)
+- Use case: the `denials` list of `data/factcheck-ratings.json` holds English words, while the `ai_generated` class
+  reads five more languages. "Faussement présenté comme généré par IA" and "Fälschlicherweise als KI-generiert
+  bezeichnet" give `FACTCHECK_AI`, which can decide `AI_GENERATED` alone (pinned by
+  `test_a_denial_in_another_language_still_gives_factcheck_ai`).
+- Proposal: add the plain equivalents (fr faussement, à tort; de fälschlicherweise, irrtümlich; es falsamente,
+  erróneamente; pt falsamente, erroneamente), read only for AI and edit ratings like the English words.
+- Why parked: no real review with such a rating was met; each word needs checking against real ratings of the
+  other classes.
+- Trigger: an M7-01 case (or any real run) whose non-English rating denies an AI or edit claim.
 
 ## Rejected
 

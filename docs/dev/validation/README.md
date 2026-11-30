@@ -119,6 +119,48 @@ intake writes a second output into the same run: `intake.py --run <run> --out
 intake/intake-pillow.json`. When ffmpeg shares exiftool's folder (winget's `Links`, `/usr/bin`),
 videos take `--no-keyframes`.
 
+## End-to-end runs with a live agent (M6-05)
+
+An end-to-end validation measures an agent that has only the skill folder, as a user installs
+it:
+
+- **Work folders outside the repository** hold a `git archive` of `skills/is-it-really-real` at
+  the commit. A session in the repository would load `CLAUDE.md` and could read the docs and
+  tests. The maintainer's user-level settings and skills still load; using another skill is a
+  departure.
+- **One work folder per key set** (for example `nokeys` and `keys`), each with its own HTTP
+  cache, so each run is live and the keyless cache stays the fixture set of the Linux replay.
+- **One session and one `IRR_COMMAND_LOG` file per run**: the log gives the call order and exit
+  codes (departures, refused calls). It holds no times; step times come from the outputs'
+  `created_at` and include the agent's own reading, so they are indicative only.
+- **Neutral item IDs** (`R1`, ...) and file names (`items/<ID>.<ext>`), so a file name tells the
+  agent nothing.
+- **The Linux replay works on a copy** of each run: it derives the verdict again from the copied
+  board, recomputes the scripts' outputs into new paths of the copy, and compares them. A video's
+  intake runs with `--no-keyframes`, and `keyframes.py` writes to its own folder, so the
+  keyframes the evidence cites stay as they are.
+
+## Re-checking fixes on recorded runs (M6-12, M6-28)
+
+After fix tasks, the recorded runs of a validation show whether each fix does what it promises,
+without new live sessions ("tier A"; live sessions, "tier B", only where a fix changes what the
+agent does):
+
+- Work on copies of the runs, with the skill at the new commit extracted into a new folder. New
+  records go to new paths (`*-<task>.json`); the recorded ones stay.
+- Scripts run again offline from each copy's HTTP cache (`firstseen.py --offline`); only a
+  timeline whose lookups the cache lacks runs again live, onto the same path, and asks only the
+  Wayback Machine about public image addresses.
+- The board derives gate tags only for cited rows, so the old items are withdrawn and added again
+  on the new records with the same target, direction, kind, strength and pointer kind
+  (`/result/earliest` stays there; fact-check tags come from match rows only). An item that
+  `check` now flags is re-added with the same requested strength, so the board clamps it. An item
+  is added only where a fix needs one that no old item covers, and is recorded as added.
+- "Unchanged" means an equal verdict `result` (every key); a changed note wording alone is
+  recorded, not a failure.
+- A run whose deciding row depends on the platform is re-measured in the Linux container too,
+  and passes only with the same class on both builds.
+
 ## Runbook template
 
 ```markdown
