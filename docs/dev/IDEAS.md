@@ -598,7 +598,7 @@ an explicit policy for archive reads.
 
 - Status: parked (M6-12, 2026-11-28)
 - Origin: M6-12, the scope of ADR-0031 section 1 after a skill update
-- M7-00 (2026-11-30): the trigger's "release process that updates installed skills automatically" is not met: `npx skills update` runs only when the person starts it (ADR-0033 section 5). Stays parked; `docs/INSTALL.md` says a run does not span an update (M7-03).
+- M7-00 (2026-11-30): the trigger's "release process that updates installed skills automatically" is not met: `npx skills update` runs only when the person starts it (ADR-0033 section 5). Stays parked; the install guide of M7-03 says a run does not span an update.
 - Related: ADR-0013 section 8, ADR-0031 section 1 ("the re-run instruction", stated costs)
 
 **Problem.** "One skill version per run" is an instruction, not a check. Every output envelope carries

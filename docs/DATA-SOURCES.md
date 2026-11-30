@@ -43,7 +43,7 @@ M7-00 (2026-11-30) re-read from the cloud session:
   `services.tineye.com` and the IFCN signatories page (they did not resolve). Their rows keep the M6-05 live check;
   M7-06's runs are keyless.
 
-The `skills` CLI (vercel-labs/skills; `docs/commands.md`, `agents.md`, `creating-skills.md`,
+The `skills` CLI (vercel-labs/skills; its `commands.md`, `agents.md`, `creating-skills.md`,
 `troubleshooting.md`, read 2026-11-30) installs the skill and is called by no script. Facts used by ADR-0033
 section 5:
 - it discovers skills under `skills/` and `.claude/skills/`, among others, up to three levels deep;

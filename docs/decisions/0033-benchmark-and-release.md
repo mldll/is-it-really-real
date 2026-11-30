@@ -81,9 +81,9 @@ needs a person's consent before an upload, so a run cannot be fully scripted. Pr
 - **The headline is the first run on the frozen build** (decided by the maintainer on 2026-11-30). Fixes the run
   leads to are re-measured offline from the recorded runs, as M6-12 tier A did. They are published beside the
   headline as "after fixes on this set", marked as tuned on it.
-- `docs/BENCHMARK.md` holds the method, the set (links to the fact-checks, no media), the per-item outcomes, the
-  totals with 95 % Wilson intervals (12 items give wide intervals; the page says so), the misses by limit and the
-  development set apart. It also states that cost and time are indicative only.
+- The benchmark page, `BENCHMARK.md` in `docs/` (added by M7-01), holds the method, the set (links to the
+  fact-checks, no media), the per-item outcomes, the totals with 95 % Wilson intervals (12 items give wide
+  intervals; the page says so), the misses by limit and the development set apart. It also states that cost and time are indicative only.
 - **A baseline without the skill** (the same file and prompt to a fresh assistant without the skill) is
   recorded where the maintainer runs it, as in M6-05. It is reported as agreement with the fact-check, not
   scored with the same outcomes, since a plain answer carries no file-backed evidence.
@@ -129,7 +129,7 @@ On a clean tree after the milestone close, the maintainer:
 3. tags `v0.1.0` and publishes GitHub release notes drafted by the runbook.
 
 The release checks run in M7-06 on the frozen build. M7-02's README change lands before M7-06, so the close
-reads checks that still hold. Only `docs/` changes after M7-06, such as `docs/BENCHMARK.md` with the results.
+reads checks that still hold. Only `docs/` changes after M7-06, such as the benchmark page with the results.
 
 ## Consequences
 
@@ -138,7 +138,7 @@ reads checks that still hold. Only `docs/` changes after M7-06, such as `docs/BE
 - The maintainer's time goes to approving items and to the 20 attended runs (about 7-21 minutes each in M6-05).
   Finding and drafting items and every check of the outputs is an agent's work.
 - Keyless runs measure the path most users have. The keyed path (Cloud Vision, TinEye, the Fact Check API) is
-  covered only by the M6-05 and M6-12 keyed runs; `docs/BENCHMARK.md` says so.
+  covered only by the M6-05 and M6-12 keyed runs; the benchmark page says so.
 - A fix after the frozen run changes code, so the release checks are re-run as in M6-28 before the close.
 
 ## Alternatives considered
