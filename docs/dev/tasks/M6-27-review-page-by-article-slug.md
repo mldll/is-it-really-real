@@ -85,7 +85,8 @@ three conditions of ADR-0031 section 2 (decisions 3, 8, 9), all on the safe side
    real review slugs of the recorded pages are 22 to 77 characters long. 12 refuses single words and bare dates (not a date with an extension: `2026-02-15.html` has 15 characters), and
    the generic table also refuses the longer generic names (`default.aspx`, `verification`, `index.amp.html`).
    Pinned by `test_the_minimum_length_is_the_first_that_counts`.
-3. **Narrowings on the safe side, beyond the three conditions of ADR-0031 section 2.** The slug path reads a URL
+3. **Narrowings on the safe side, beyond the three conditions of ADR-0031 section 2** (the plain-host rule
+   confirmed by the maintainer on 2026-11-30, PR #170). The slug path reads a URL
    only when, after `tie_url` with the fragment dropped, it is `https://` (an `http` URL counts, since `tie_url`
    reads it as https) and its authority is a plain lower-case host name. A port (other than the default one
    `tie_url` drops), userinfo, upper case or a trailing dot gives no slug path. The two last segments are
