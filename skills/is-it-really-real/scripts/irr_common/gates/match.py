@@ -44,9 +44,13 @@ ADR-0030 section 2 (M6-18): when R names no picture, the row's picture qualifies
 picture of the page or as any other picture the page shows (every row carrying page reviews
 came from the page with basis `listed` or `engine`), the latter only when the page carries
 exactly one review or all its reviews fall in one rating class (a picture ClaimReview markup
-only names, `named_by`, is not one the page shows), and only when R's own `url` is the page's
-final URL, both compared as `page_key` spells them (ADR-0030 section 11: a review of another
-article of the same fact-checker lends its rating to no body picture).
+only names, `named_by`, is not one the page shows), and only when R's own `url` names the page:
+its `page_key` is the page's final URL's (ADR-0030 section 11: a review of another article of
+the same fact-checker lends its rating to no body picture), or, for a record made with the
+installed slug table (`tools.factcheck_slugs_sha256`), the two URLs name one article by the
+slug path (`same_article`, ADR-0031 section 2: one table entry, the query exact, the same last
+path segment, an article slug). A record without that hash, or with another one, keeps the
+exact comparison only.
 
 ADR-0030 section 3 (M6-18): `FACTCHECK_AI` and `FACTCHECK_EDIT` under every condition of
 `FACTCHECK_MATCH`, with R's rating in the class `ai_generated` (`FACTCHECK_AI`) or `altered`
@@ -79,6 +83,8 @@ from irr_common.factcheck_rules import (
     Publisher,
     classify_rating,
     factcheckers_sha256,
+    generic_slugs_sha256,
+    is_article_slug,
     publisher_for,
     ratings_sha256,
 )
@@ -94,8 +100,10 @@ __all__ = [
     "copy_links",
     "factcheck_review",
     "match_tags",
+    "names_page",
     "page_origin",
     "row_origin",
+    "same_article",
 ]
 
 SCHEMA = "irr.match/1"
@@ -223,6 +231,73 @@ def page_key(url: str | None) -> str | None:
     return f"{scheme}://{host}{path}" + (mark + query if mark else "")
 
 
+def _slugs_installed(document: Mapping[str, Any]) -> bool:
+    """The record was made with the installed slug table (ADR-0031 section 2)."""
+    result = document.get("result")
+    tools = result.get("tools") if isinstance(result, Mapping) else None
+    return isinstance(tools, Mapping) and (
+        tools.get("factcheck_slugs_sha256") == generic_slugs_sha256()
+    )
+
+
+# A plain lower-case host name: no userinfo, port, upper case or trailing dot (M6-27 decision 3).
+_PLAIN_HOST = re.compile(r"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$")
+
+
+def _article(url: str | None) -> tuple[str, str, str] | None:
+    """`(host, query, slug)` of `url` after `tie_url` with the fragment dropped: the host only
+    when the authority is a plain lower-case host name, the query with its `?` as written
+    (empty without one), the last non-empty path segment as written. None for any other URL,
+    or one without a path segment."""
+    tied = tie_url(url)
+    if tied is None or not tied.startswith("https://"):
+        return None
+    location, mark, query = tied.removeprefix("https://").split("#", 1)[0].partition("?")
+    host, _, path = location.partition("/")
+    segments = [s for s in path.split("/") if s]
+    if not _PLAIN_HOST.fullmatch(host) or not segments:
+        return None
+    return host, mark + query, segments[-1]
+
+
+def same_article(a: str | None, b: str | None) -> bool:
+    """Whether URLs `a` and `b` name one article by the slug path of ADR-0031 section 2: both
+    hosts fall under one fact-checker table entry (`publisher_for`), the queries are equal as
+    written, and the last non-empty path segment (after `tie_url`, the fragment dropped) is the
+    same string as written, and an article slug (`factcheck_rules.is_article_slug`: decoded, at
+    least `min_slug_chars` characters long and not generic by
+    `data/factcheck-generic-slugs.json`). A URL whose authority is not a plain lower-case host
+    (a port, userinfo, a trailing dot) never matches.
+
+    True says the two URLs are taken as one article of one listed fact-checker. It does not say
+    they serve the same bytes, nor that the article is a review: two articles of one site with
+    one slug under different paths (`/2025/<slug>`, `/2026/<slug>`) are taken as one (the
+    stated cost of ADR-0031 section 2)."""
+    left, right = _article(a), _article(b)
+    if left is None or right is None:
+        return False
+    if left[1:] != right[1:]:
+        return False
+    if not is_article_slug(left[2]):
+        return False
+    first, second = publisher_for(a), publisher_for(b)
+    return first is not None and second is not None and first.domain == second.domain
+
+
+def names_page(
+    review_url: str | None, page_final_url: str | None, document: Mapping[str, Any]
+) -> bool:
+    """Whether a review's own `url` names the page at `page_final_url` (ADR-0030 section 11 (3)
+    as amended by ADR-0031 section 2): the same `page_key`, or, for a record `document` made
+    with the installed slug table, the same article by `same_article`. True says the review is
+    taken as the page's own; it does not say the two URLs serve the same bytes."""
+    if review_url is None or page_final_url is None:
+        return False
+    if page_key(review_url) == page_key(page_final_url):
+        return True
+    return _slugs_installed(document) and same_article(review_url, page_final_url)
+
+
 def factcheck_review(
     candidate: MatchCandidate, document: Mapping[str, Any], wanted: str = FALSE_CONTEXT
 ) -> tuple[Publisher, PageClaimReview] | None:
@@ -262,8 +337,8 @@ def factcheck_review(
     lead = {tie_url(u) for u in candidate.page_lead_image_urls}
     # ADR-0030 section 2: any picture the page shows, with one review or one rating class.
     shown = candidate.named_by is None and (len(reviews) == 1 or len(set(classes)) == 1)
-    # ADR-0030 section 11 (3): only a review of this page lends its rating to a body picture.
-    own_page = page_key(candidate.page_final_url)
+    # ADR-0030 section 11 (3), ADR-0031 section 2: only a review naming this page (`names_page`)
+    # lends its rating to a body picture.
     for number, (review, cls) in enumerate(zip(reviews, classes, strict=True)):
         if candidate.named_by is not None and number != candidate.claim_review_index:
             continue  # ADR-0028 Q13 (5): a named picture takes its own review's rating only
@@ -275,7 +350,9 @@ def factcheck_review(
         if review.image_urls:
             if picture & {tie_url(u) for u in review.image_urls}:
                 return publisher, review
-        elif picture & lead or (shown and page_key(review.url) == own_page):
+        elif picture & lead or (
+            shown and names_page(review.url, candidate.page_final_url, document)
+        ):
             return publisher, review
     return None
 

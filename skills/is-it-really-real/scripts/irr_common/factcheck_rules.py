@@ -1,9 +1,11 @@
 """The fact-checker and rating tables (ADR-0026 section 6, M5-03): which sites are listed
 fact-checkers, and which class a review's rating text falls in.
 
-Two data files, each closed and dated: `data/factcheckers.json` (IFCN signatories with status
-`Verified Signatory` or `In Renewal`, built by `scripts/dev/refresh_factcheckers.py`) and
-`data/factcheck-ratings.json` (rating classes over normalised text, several languages).
+Three data files, each closed and dated: `data/factcheckers.json` (IFCN signatories with status
+`Verified Signatory` or `In Renewal`, built by `scripts/dev/refresh_factcheckers.py`),
+`data/factcheck-ratings.json` (rating classes over normalised text, several languages) and
+`data/factcheck-generic-slugs.json` (the last path segments that never name one article, and the
+minimum slug length, for the same-article rule of ADR-0031 section 2, M6-27).
 `factcheck.py` uses them for display; the `FACTCHECK_MATCH` predicate of M5-04 and the
 `FACTCHECK_AI` and `FACTCHECK_EDIT` predicates of M6-18 (ADR-0030 section 3) decide with them.
 
@@ -16,10 +18,11 @@ class (an excluding or ambiguous word anywhere in the rating wins).
 import functools
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from irr_common.hashing import sha256_bytes
 from irr_common.origin import extractor
@@ -31,12 +34,17 @@ __all__ = [
     "ALTERED",
     "FACTCHECKERS_PATH",
     "FALSE_CONTEXT",
+    "GENERIC_SLUGS_PATH",
     "RATINGS_PATH",
     "RATING_CLASSES",
     "SITES_PATH",
     "Publisher",
+    "SlugTable",
     "classify_rating",
     "factcheckers_sha256",
+    "generic_slugs",
+    "generic_slugs_sha256",
+    "is_article_slug",
     "load_sites",
     "publisher_for",
     "ratings_sha256",
@@ -46,6 +54,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 FACTCHECKERS_PATH = DATA_DIR / "factcheckers.json"
 RATINGS_PATH = DATA_DIR / "factcheck-ratings.json"
 SITES_PATH = DATA_DIR / "factcheck-sites.json"
+GENERIC_SLUGS_PATH = DATA_DIR / "factcheck-generic-slugs.json"
 FALSE_CONTEXT = "false_context"
 AI_GENERATED = "ai_generated"  # FACTCHECK_AI (ADR-0030 section 3)
 ALTERED = "altered"  # FACTCHECK_EDIT (ADR-0030 section 3)
@@ -206,6 +215,135 @@ def classify_rating(text: object) -> str | None:
                 return "ambiguous"  # ADR-0030 section 11: a denial of an AI origin or an edit
             return name
     return FALSE_CONTEXT if compiled[FALSE_CONTEXT].search(clean) else None
+
+
+@dataclass(frozen=True)
+class SlugTable:
+    """`data/factcheck-generic-slugs.json` (ADR-0031 section 2): the minimum length of an
+    article slug, the generic last segments, the page extensions removed before comparing
+    with them, and the prefixes that are generic when followed by digits only."""
+
+    minimum: int
+    generic: frozenset[str]
+    extensions: tuple[str, ...]
+    prefixes: tuple[str, ...]
+
+
+@functools.cache
+def _generic_slugs() -> tuple[SlugTable, str]:
+    blob = GENERIC_SLUGS_PATH.read_bytes()
+    return _parse_generic_slugs(json.loads(blob)), sha256_bytes(blob)
+
+
+def _words(data: dict[str, Any], key: str) -> list[str]:
+    """The list `data[key]` of non-empty, lower-case, unpadded strings without a `/`."""
+    found = data.get(key)
+    if not isinstance(found, list):
+        raise _broken(GENERIC_SLUGS_PATH, f"has no `{key}` list")
+    for word in found:
+        if (
+            not isinstance(word, str)
+            or not word
+            or word != word.lower()
+            or "/" in word
+            or word.strip() != word
+        ):
+            raise _broken(GENERIC_SLUGS_PATH, f"holds the {key} entry {word!r}")
+    return found
+
+
+def _parse_generic_slugs(data: Any) -> SlugTable:
+    """The `SlugTable` of a parsed `irr.factcheck-generic-slugs/1` table; raises a
+    broken-install error for any other shape (a missing key, a minimum that is not a positive
+    integer, an entry that is empty, not lower case, padded or holds a `/`, an extension that
+    does not start with a dot)."""
+    if not isinstance(data, dict) or data.get("schema") != "irr.factcheck-generic-slugs/1":
+        raise _broken(GENERIC_SLUGS_PATH, "is not irr.factcheck-generic-slugs/1")
+    minimum = data.get("min_slug_chars")
+    if type(minimum) is not int or minimum < 1:
+        raise _broken(GENERIC_SLUGS_PATH, f"holds the minimum {minimum!r}")
+    extensions = _words(data, "extensions")
+    if any(not e.startswith(".") or len(e) < 2 for e in extensions):
+        raise _broken(GENERIC_SLUGS_PATH, "holds an extension without a leading dot")
+    return SlugTable(
+        minimum=minimum,
+        generic=frozenset(_words(data, "generic")),
+        extensions=tuple(extensions),
+        prefixes=tuple(_words(data, "numbered_prefixes")),
+    )
+
+
+def generic_slugs() -> tuple[int, frozenset[str]]:
+    """`(min_slug_chars, generic)` of `data/factcheck-generic-slugs.json` (`is_article_slug`
+    applies the whole table)."""
+    table = _generic_slugs()[0]
+    return table.minimum, table.generic
+
+
+_UNSAFE_DECODED = re.compile(r"[/\\\s\x00-\x1f\x7f-\x9f]")
+# Control, format (zero-width, soft hyphen), separator, surrogate, private-use and unassigned
+# characters: a decoded segment holding one is no slug (M6-27 decision 9).
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zs", "Zl", "Zp"})
+
+
+def _stems(folded: str, extensions: tuple[str, ...]) -> set[str]:
+    """`folded`, its part before a `;` path parameter, and each of them with listed page
+    extensions removed from the end one after another (`x.php.html`, `x.php`, `x`)."""
+    found: set[str] = set()
+    pending = [folded, folded.split(";", 1)[0]]
+    while pending:
+        stem = pending.pop()
+        if stem in found:
+            continue
+        found.add(stem)
+        pending.extend(stem.removesuffix(e) for e in extensions if stem.endswith(e))
+    return found
+
+
+def is_article_slug(segment: str) -> bool:
+    """Whether a last path segment, as written in a URL, is an article slug by
+    `data/factcheck-generic-slugs.json` (ADR-0031 section 2). The segment is percent-decoded
+    (UTF-8) first: one that does not decode, or decodes to a slash, a backslash, whitespace, a
+    control, format (zero-width, soft hyphen), separator, private-use or unassigned character,
+    is none. The decoded form must be at least `min_slug_chars` characters long, and its
+    lower-cased form neither a generic segment nor a numbered prefix followed by ASCII digits
+    only or by nothing (`comment-page-2`, `comment-page-`), also with a `;` path parameter cut
+    off and with listed page extensions removed from its end, one after another.
+
+    True says only that the segment is not known to be generic and is long enough to name one
+    article; it does not say the slug is unique on its site (the stated cost of ADR-0031
+    section 2). Every check can only narrow the same-article rule."""
+    try:
+        decoded = unquote(segment, encoding="utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return False
+    if not decoded or _UNSAFE_DECODED.search(decoded):
+        return False
+    if any(unicodedata.category(c) in _UNSAFE_CATEGORIES for c in decoded):
+        return False
+    table = _generic_slugs()[0]
+    if len(decoded) < table.minimum:
+        return False
+    folded = decoded.lower()
+    stems = _stems(folded, table.extensions)
+    if stems & table.generic:
+        return False
+    return not any(
+        stem.startswith(prefix) and _digits_or_none(stem[len(prefix) :])
+        for stem in stems
+        for prefix in table.prefixes
+    )
+
+
+def _digits_or_none(rest: str) -> bool:
+    """`rest` is empty or ASCII digits only (a numbered prefix's page number)."""
+    return not rest or (rest.isascii() and rest.isdigit())
+
+
+def generic_slugs_sha256() -> str:
+    """The sha256 of `data/factcheck-generic-slugs.json`: which slug table a record was made
+    with (`tools.factcheck_slugs_sha256` of `irr.match/1`)."""
+    return _generic_slugs()[1]
 
 
 @functools.cache

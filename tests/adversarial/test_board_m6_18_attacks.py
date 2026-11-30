@@ -682,8 +682,6 @@ def test_held_a_false_context_rating_with_a_denial_word_keeps_factcheck_match(
 @pytest.mark.parametrize(
     "url",
     [
-        PAGE.replace("/online/", "/online/./"),
-        PAGE.replace("/online/", "/x/../online/"),
         PAGE.removesuffix("/") + "%2F",
         PAGE.replace("/online/", "%2Fonline/"),
         PAGE + "%23review",
@@ -701,7 +699,7 @@ def test_held_a_false_context_rating_with_a_denial_word_keeps_factcheck_match(
         PAGE + " ",
         "https:" + PAGE.removeprefix("https://"),
     ],
-    ids=["dot-segment", "dot-dot", "encoded-trailing-slash", "encoded-slash", "encoded-hash",
+    ids=["encoded-trailing-slash", "encoded-slash", "encoded-hash",
          "empty-query", "empty-query-fragment", "port", "empty-port", "padded-port",
          "userinfo", "userinfo-port", "http-on-443", "backslashes", "trailing-dot-host",
          "path-parameter", "trailing-space", "no-authority"],
@@ -709,11 +707,26 @@ def test_held_a_false_context_rating_with_a_denial_word_keeps_factcheck_match(
 def test_held_page_key_never_merges_what_section_11_does_not_name(run: RunDir, url: str) -> None:
     """ADR-0030 section 11 (3) / I25: `page_key` merges only the scheme spelling and default
     port (`tie_url`), the fragment and repeated or trailing slashes. A review `url` that
-    differs in anything else (dot segments, percent-encoding, an empty query, a port, userinfo,
-    backslashes, a trailing dot) is another page: the body picture takes no rating."""
+    differs in anything else (percent-encoding, an empty query, a port, userinfo, backslashes,
+    a trailing dot) is another page, and none of these names the page by its slug either
+    (ADR-0031 section 2, M6-27): the body picture takes no rating."""
     assert page_key(url) != page_key(PAGE)
     for rating in ("Made With AI", "Altered Image", "Old Photo"):
         assert factcheck_tags(tags_of(run, body(review(rating, url=url)))) == set()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [PAGE.replace("/online/", "/online/./"), PAGE.replace("/online/", "/x/../online/")],
+    ids=["dot-segment", "dot-dot"],
+)
+def test_a_dot_segment_spelling_names_the_page_by_its_slug(run: RunDir, url: str) -> None:
+    """ADR-0031 section 2 (M6-27), amending ADR-0030 section 11 (3): `page_key` still keeps dot
+    segments, but the review's `url` ends in the page's own article slug, on the same table
+    entry with the same (no) query, so the body picture takes the rating by the slug path."""
+    assert page_key(url) != page_key(PAGE)
+    for rating in ("Made With AI", "Altered Image", "Old Photo"):
+        assert factcheck_tags(tags_of(run, body(review(rating, url=url)))) != set()
 
 
 def test_held_a_review_url_without_a_page_url_lends_nothing() -> None:

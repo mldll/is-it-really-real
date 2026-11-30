@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from irr_common.board_gates import GateTag
-from irr_common.factcheck_rules import factcheckers_sha256, ratings_sha256
+from irr_common.factcheck_rules import factcheckers_sha256, generic_slugs_sha256, ratings_sha256
 from irr_common.gates import match as match_gates
 from irr_common.match_model import MatchCandidate
 from irr_common.rundir import RunDir
@@ -70,8 +70,10 @@ def row(*reviews: dict[str, Any], **fields: Any) -> dict[str, Any]:
 
 
 def tools(**fields: str) -> dict[str, str]:
+    """The table hashes `match.py` writes today (the slug table since M6-27)."""
     return {
         "factcheck_ratings_sha256": ratings_sha256(),
+        "factcheck_slugs_sha256": generic_slugs_sha256(),
         "factcheckers_sha256": factcheckers_sha256(),
         **fields,
     }

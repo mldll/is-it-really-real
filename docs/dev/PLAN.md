@@ -123,7 +123,7 @@ privacy-checked trimming tool (`docs/TESTING.md`). Task specs and runbooks:
 - [x] M6-12 [MAINTAINER] Release checks and a reduced re-validation after the M6-05 fixes (tiers A, B and the Linux replay; the release checks moved to M6-28)
 - [x] M6-25 A withdrawn item is checked only for its file (ADR-0031 section 1; decided by the maintainer on 2026-11-28, from M6-12 F1)
 - [x] M6-26 The answer's earliest-copy line beside deciding partial copies (from M6-12 F5)
-- [ ] M6-27 A review page named by its article slug (ADR-0031 section 2; decided by the maintainer on 2026-11-28, from M6-12 F3)
+- [x] M6-27 A review page named by its article slug (ADR-0031 section 2; decided by the maintainer on 2026-11-28, from M6-12 F3)
 - [ ] M6-28 [MAINTAINER] Release checks and the tier-A re-check after M6-25 to M6-27
 - [ ] M6-99 Close milestone (harvest decisions and follow-ups, archive specs)
 

@@ -46,9 +46,9 @@ A row whose picture came from a fetched page that may stand for it (basis `liste
 ClaimReview objects (`page_claim_reviews`, the claim cut to 200 characters; whether they are
 all of the page's, `page_claim_reviews_complete`), its lead pictures
 (`page_lead_image_urls`), its final URL (`page_final_url`) and the URL requested for the
-picture (`image_requested_url`); `tools` records the hashes of the fact-checker and rating
-tables. The board's `FACTCHECK_MATCH` predicate decides from them; a row copies, it judges
-nothing.
+picture (`image_requested_url`); `tools` records the hashes of the fact-checker, rating
+and generic-slug tables (the last since M6-27, ADR-0031 section 2). The board's
+`FACTCHECK_MATCH` predicate decides from them; a row copies, it judges nothing.
 
 Meaning: a class says how two pictures relate pixel by pixel. `edited` says they differ in one
 region, not which one was changed; `different` does not prove the candidate is unrelated (a
@@ -87,7 +87,7 @@ from irr_common.cli import (
     run_main,
 )
 from irr_common.envelope import Envelope, InputRef, UntrustedText, read_envelope
-from irr_common.factcheck_rules import factcheckers_sha256, ratings_sha256
+from irr_common.factcheck_rules import factcheckers_sha256, generic_slugs_sha256, ratings_sha256
 from irr_common.fetch_model import (
     INCOMPLETE_REVIEW_NOTES,
     CandidateRef,
@@ -906,6 +906,9 @@ def tools() -> dict[str, str]:
         # ADR-0026 section 6 (M5-04): the tables `FACTCHECK_MATCH` decides with; a record made
         # with other tables gives no tag.
         "factcheck_ratings_sha256": ratings_sha256(),
+        # ADR-0031 section 2 (M6-27): the slug table of the same-article rule; a record made
+        # with another one (or none) keeps the exact page comparison only.
+        "factcheck_slugs_sha256": generic_slugs_sha256(),
         "factcheckers_sha256": factcheckers_sha256(),
         "numpy": np.__version__,
         "opencv": str(cv2.__version__),
