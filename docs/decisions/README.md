@@ -58,3 +58,5 @@ Each with the reason it was not chosen.
 | [0029](0029-open-notes-and-two-origin-ai.md) | Open notes in every verdict, and two origins for an unsigned AI signal | accepted |
 | [0030](0030-rule-decisions-from-m6-05.md) | Rule decisions from the M6-05 runs: border overlays, a review's own picture, fact-check AI and edit ratings, video frames, alignment stability, the signature time of a capture, a strength floor and clamps | accepted |
 | [0031](0031-rule-decisions-from-m6-12.md) | Rule decisions from the M6-12 re-validation: a withdrawn item is checked only for its file, a review page named by its article slug | accepted |
+| [0032](0032-rule-decisions-carried-into-m7.md) | Rule decisions carried into M7: what measures the subject, the origins of an unsigned AI signal, a timeline for every matched copy, every timeline kept, video frames between keyframes, withdrawal checks | accepted |
+| [0033](0033-benchmark-and-release.md) | Benchmark, installation and the first release: a frozen held-out set scored against published fact-checks, `npx skills add`, the release procedure | proposed |

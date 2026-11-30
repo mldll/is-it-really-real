@@ -573,6 +573,7 @@ and the fact-check says out of context.
 - Status: parked (M6-12, 2026-11-28)
 - Origin: M6-12 tier B, R7 (follow-up F4)
 - Related: ADR-0031 "Consequences"; backlog B-254
+- M7-00 (2026-11-30): stays parked; M7-06 records each benchmark item whose review refused the fetch (known limit `review-refuses-fetch`, ADR-0033 section 2).
 
 **Problem.** A fact-checker's review page can refuse `fetch.py` (HTTP 403 to automated clients). Its picture then
 has no match row, and the review lends no rating, even when the Fact Check API lists it as the review of the very
@@ -597,6 +598,7 @@ an explicit policy for archive reads.
 
 - Status: parked (M6-12, 2026-11-28)
 - Origin: M6-12, the scope of ADR-0031 section 1 after a skill update
+- M7-00 (2026-11-30): the trigger's "release process that updates installed skills automatically" is not met: `npx skills update` runs only when the person starts it (ADR-0033 section 5). Stays parked; the install guide of M7-03 says a run does not span an update.
 - Related: ADR-0013 section 8, ADR-0031 section 1 ("the re-run instruction", stated costs)
 
 **Problem.** "One skill version per run" is an instruction, not a check. Every output envelope carries
@@ -626,7 +628,8 @@ verdict, or a release process that updates installed skills automatically.
 - Proposal: `intake.py` records the tag; a value the platform documents as AI-labelled becomes a declaration item.
 - Why parked: the values are undocumented, one sample is all there is, and an absent or zero label is not evidence of
   a real capture (ADR-0021 section 6 applies the same way).
-- Trigger: an M7-01 case whose file carries a non-zero value, or published documentation of the field.
+- Trigger: an M7-06 benchmark item whose file carries a non-zero value, or published documentation of the field.
+- M7-00 (2026-11-30): stays parked; M7-06 records the value of every TikTok file in the benchmark (the trigger moved from M7-01, which no longer runs items).
 
 ## I-027 Rating denials in the ratings table's other languages
 
@@ -639,7 +642,8 @@ verdict, or a release process that updates installed skills automatically.
   erróneamente; pt falsamente, erroneamente), read only for AI and edit ratings like the English words.
 - Why parked: no real review with such a rating was met; each word needs checking against real ratings of the
   other classes.
-- Trigger: an M7-01 case (or any real run) whose non-English rating denies an AI or edit claim.
+- Trigger: an M7-06 benchmark item (or any real run) whose non-English rating denies an AI or edit claim.
+- M7-00 (2026-11-30): stays parked; M7-06 records any such rating among the benchmark's reviews (the trigger moved from M7-01).
 
 ## Rejected
 
