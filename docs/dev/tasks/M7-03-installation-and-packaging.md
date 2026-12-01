@@ -134,7 +134,7 @@ repository, and with a symlinked variant where the platform allows it.
 - Development skills marked internal; the CLI offers only `is-it-really-real` (local `--list` at 1.9.1).
 - `docs/INSTALL.md`; `docs/DATA-SOURCES.md` "Installation tooling"; `CLAUDE.md`, `docs/ARCHITECTURE.md` and
   `docs/TESTING.md` point to it.
-- `tests/test_skill_package.py`: criteria 1-4 and 6 (91 tests; the 34 script runs are `slow`).
+- `tests/test_skill_package.py`: criteria 1-4 and 6 (93 tests; the 35 script runs are `slow`).
 - B-227: `RunDir.spelled_first`, used by `report.py` and `evidence.py`; tests in `tests/test_report.py` (including a
   `REPORT -> report` link that reproduces the Windows behaviour on Linux and failed before the change) and
   `tests/test_evidence_image.py`.
