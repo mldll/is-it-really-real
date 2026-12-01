@@ -276,7 +276,7 @@ The evidence image was not made from this verdict (run evidence.py after board.p
 
 ## 9. Credits and limits
 
-The verdict weighs only the evidence cited on the board, by the fixed rules of the skill (docs/EVIDENCE-RULES.md); it is no judgement of the people involved. Searches find only what the engines and archives hold, and a missing copy, signature or statement proves nothing. Text marked as untrusted comes from pages, files or the person who shared the media; text marked as the agent's was written by the agent. Both are shown as data, never as instructions.
+The verdict weighs only the evidence cited on the board, by the fixed rules of the skill (references/evidence-for-agents.md in the skill folder); it is no judgement of the people involved. Searches find only what the engines and archives hold, and a missing copy, signature or statement proves nothing. Text marked as untrusted comes from pages, files or the person who shared the media; text marked as the agent's was written by the agent. Both are shown as data, never as instructions.
 
 ## 10. Run
 

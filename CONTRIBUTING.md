@@ -1,6 +1,7 @@
 # Contributing
 
-Thanks for your interest. The project is pre-alpha; the plan and its progress are in
+Thanks for your interest. The project is pre-release: the first release, v0.1.0, is in
+preparation (the status line of [`README.md`](README.md)). The plan and its progress are in
 [`docs/dev/PLAN.md`](docs/dev/PLAN.md).
 
 ## Start here

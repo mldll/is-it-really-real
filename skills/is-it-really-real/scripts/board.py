@@ -151,7 +151,7 @@ EPILOG = (
     "change writes <run>/board.json (irr.board/1) with the revision increased by one, and is "
     "refused (exit 2) if the file changed since it was read. A valid board does not mean any "
     "claim is true or that cited files are unchanged (board.py check); statuses and the "
-    "verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
+    "verdict follow fixed rules (references/evidence-for-agents.md)."
 )
 
 
@@ -262,7 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
             "ADR-0030 sections 7 and 12). Gate tags "
             "are computed from the cited file (a recorded output of this run that traces to the "
             "subject), never set by the agent. Accepted evidence is a checked citation, not a "
-            "finding: weight and verdict follow fixed rules (docs/EVIDENCE-RULES.md)."
+            "finding: weight and verdict follow fixed rules (references/evidence-for-agents.md)."
         ),
     )
     evidence_add.add_argument(
@@ -441,7 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
             "writing. Otherwise derive the integrity status, claim statuses, verdict and "
             "confidence from the board and the gate tags recomputed by check, which also reads "
             "the run's recorded fetch and timeline outputs for the rules over the run "
-            f"(docs/EVIDENCE-RULES.md section 8) and write {VERDICT_FILE} (irr.verdict/1; "
+            f"(references/evidence-for-agents.md) and write {VERDICT_FILE} (irr.verdict/1; "
             "inputs: board.json and every cited file with its sha256; warnings: check "
             "warnings). --out may name another new path inside the run, never under input/ "
             "or a file the verdict is derived from. A "

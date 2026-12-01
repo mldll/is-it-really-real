@@ -224,7 +224,8 @@ upstream, hail and fog. Weather that fits a claim is not support; heavy snow on 
 summer day may contradict it (`detector`, family `weather`, cap 3, never a gate). Read the
 hourly rows before calling an hour dry. Data: "Weather data by Open-Meteo.com" (CC BY 4.0,
 <https://open-meteo.com/>), which the report credits; Open-Meteo's free service is for
-non-commercial use only (fewer than 10,000 calls a day, 5,000 an hour, 600 a minute).
+non-commercial use only (fewer than 10,000 calls a day, 5,000 an hour, 600 a minute, 300,000
+a month).
 
 ## Fact-check records
 

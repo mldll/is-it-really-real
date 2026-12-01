@@ -3,7 +3,7 @@
 Method documents that `SKILL.md` points the agent to when a step needs them (progressive
 disclosure). Each is linked from `SKILL.md` only, one level deep: no reference links another,
 and every file over 100 lines starts with a table of contents of its `##` headings
-(`tests/test_skill_docs.py`).
+(checked by the project's tests).
 
 | File | Content |
 |---|---|
