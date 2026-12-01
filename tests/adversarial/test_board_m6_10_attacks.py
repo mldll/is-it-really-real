@@ -36,7 +36,8 @@ from irr_common.board_gates import (
     resolve_origin,
 )
 from irr_common.board_model import Board, Evidence
-from irr_common.board_rules import T, VerdictReport, derive_verdict
+from irr_common.board_rules import RunFacts, T, VerdictReport, derive_verdict
+from irr_common.gates.firstseen import statement_origin
 from irr_common.origin import domain_origin
 from irr_common.report_build import note_kind
 from irr_common.report_text import MISSING_FALLBACK, open_hint
@@ -122,23 +123,13 @@ def is_ai(report: VerdictReport) -> bool:
 # --- Broken ------------------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "[ARCH] for the maintainer (M6-10 audit; the remaining gap of ADR-0023 section 2.1, which "
-        "the replaced rule left open too): an ORIGIN_AI row without page_origin_basis has the "
-        "picture host's origin while its statement is the page's, so the page's statement and a "
-        "quote of it count as two origins. Options: give such a row the page's origin when its "
-        "statement comes from the page, or read no page AI statements without a basis"
-    ),
-)
 def test_origin_ai_read_from_a_page_without_origin_basis_and_a_quote_of_it_are_one_site(
     run: RunDir,
 ) -> None:
     """8.1 step 2 (ADR-0029): "two readings of one site (the page an `ORIGIN_AI` statement was
     read from and a quote of it)" are one origin; I15; ADR-0029 "Two readings ... of one site
-    stay one origin".
+    stay one origin". Holds since ADR-0032 Q4 (the end-to-end board through `check` is in
+    `tests/test_board_adr_0032.py`).
 
     `firstseen.py` (`date`) reads the AI statements of a candidate's fetched page whatever its
     `page_origin_basis` (`ai_statements=_statements(page.ai_statements if page else [], ...)`,
@@ -170,11 +161,18 @@ def test_origin_ai_read_from_a_page_without_origin_basis_and_a_quote_of_it_are_o
     assert row is not None
     assert page_origin is not None
 
-    report = decide(
-        origin_ai(1, origin=row, strength=10.0),
-        quote(2, origin=page_origin, strength=10.0),  # the page's own "Made with AI" sentence
-    )
+    # ADR-0032 Q4 (was a strict xfail): for the AI corroboration the ORIGIN_AI counts under
+    # the page its statement was read from (`statement_origin`), which `check` passes on.
+    stated = statement_origin(rec["earliest"])
+    require(stated == page_origin, f"statement origin {stated}")
+    items = (origin_ai(1, origin=row, strength=10.0),
+             quote(2, origin=page_origin, strength=10.0))  # fmt: skip  # the page's sentence
+    board = make_board(items, ("event",), ())
+    tags = {i.evidence.id: frozenset(GateTag(t) for t in i.file_tags) for i in items}
+    report = derive_verdict(board, tags, facts=RunFacts(ai_origins=(("E1", page_origin),)))
     assert not is_ai(report), (report.verdict, report.confidence, report.deciding_gates)
+    # The row's own origin (EARLIER_COPY, scoring) is unchanged: the picture's host.
+    assert resolve_origin("irr.firstseen/1", {"result": rec}, "/result/candidates/0") == row
 
 
 def test_the_ai_open_note_hint_does_not_claim_one_origin_when_two_are_there() -> None:

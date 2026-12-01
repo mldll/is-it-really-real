@@ -19,9 +19,9 @@ Each test is an attack that tries to obtain a verdict the two rules of M5-05 for
 
 The docstring of each test names the rule. A plain test that passes is an attack that failed
 ("Holds"). A strict xfail with an `[ARCH]` reason is an attack that succeeds because the rules
-as written allow it: closing it is a rule change for the maintainer. Stated gap, not attacked:
-a newer `irr.firstseen/1` record at the same path supersedes the older one (a re-run of
-`firstseen.py`).
+as written allow it: closing it is a rule change for the maintainer. Since ADR-0032 Q7 (b')
+a recorded `irr.firstseen/1` record is never replaced (the M5-05 stated gap "a newer record at
+the same path supersedes the older one" is closed).
 
 Boards are built through the library API and `board.py`, as in
 `tests/test_board_uncited_timelines.py`, whose fixtures and helpers are reused: the signed
@@ -267,9 +267,9 @@ def test_a_cited_tag_from_a_partial_timeline_still_conflicts(run: RunDir) -> Non
 
 
 def test_a_clean_record_at_another_path_does_not_supersede_the_ai_timeline(run: RunDir) -> None:
-    """I14c (Holds): only a newer firstseen record at the *same* path supersedes (stated gap);
-    a clean re-run written to a new path, cited for the capture's context, leaves the older AI
-    timeline counting."""
+    """I14c (Holds): a clean re-run written to a new path, cited for the capture's context,
+    leaves the older AI timeline counting (since ADR-0032 Q7 no record at the same path can
+    supersede it either: `RunDir.write_output` refuses)."""
     signed_capture(run)
     write_timeline(run, AI_RECORD)
     write_timeline(run, CLEAN_RECORD, "timeline/firstseen-2.json")
@@ -1110,9 +1110,12 @@ def test_a5_the_holding_copy_never_corroborates_an_ai_declaration(run: RunDir, h
     item citing a timeline's earliest copy (outside origin `domain:site-m1.com`) for
     `H:ai_generated`. Without the failed AI copy the outside item corroborates
     (`AI_GENERATED`); with it the item carries the hold, its origin is excluded, and
-    `AI_GENERATED` is not reached: the hold neither corroborates nor becomes an AI gate."""
+    `AI_GENERATED` is not reached: the hold neither corroborates nor becomes an AI gate. The
+    earliest copy carries an AI statement (`ORIGIN_AI` in the control): since ADR-0032 Q5 only
+    an item that says the picture is AI-made is an origin of the corroboration."""
     _meta_ai(run)
-    clean = cand("M1", "recompressed", T11)  # no credit: no ORIGIN_TRACED to conflict with
+    # No credit: no ORIGIN_TRACED to conflict with; an AI statement: ORIGIN_AI unless held.
+    clean = cand("M1", "recompressed", T11, ai_statements=[AI])
     record = rec(clean, _failed("M2", ai_statements=[AI])) if held else rec(clean)
     write_timeline(run, record)
     item = add(run, file=TIMELINE, pointer="/result/earliest", target="H:ai_generated")

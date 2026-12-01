@@ -31,9 +31,11 @@ nothing, so the run's one recorded timeline is made after the last `match.py` an
 cite. Each recorded timeline keeps its own path (named after its match record's bytes), so a
 recorded stage timeline would stay a latest record and its conflict-side tags would count
 (EVIDENCE-RULES 8.1 step 1): recording more never hides a conflict, and may leave one that the
-last timeline alone would not show. `RunDir.check_rerun` refuses (exit 4) a timeline written
-with `--out` onto one of another match record or fetch outputs, or onto one it cannot read as
-recorded.
+last timeline alone would not show. Every timeline of a run is kept (ADR-0032 Q7):
+`RunDir.write_output` refuses (exit 4) to replace a recorded timeline, and without `--out` a
+re-run on the same match record writes the first free path (`timeline/firstseen-<sha8>-2.json`,
+`-3`, ...; `free_path`). A re-run that answers every lookup an older timeline on the same match
+record failed lifts that timeline's outage holds; its other tags stay.
 
 Meaning: `archived_at` is when an archive first stored those exact bytes, not when the picture
 was taken or first published; the earliest copy is the earliest one in the archive, not
@@ -84,7 +86,7 @@ from irr_common.firstseen_model import (
 from irr_common.hashing import sha256_file
 from irr_common.http import HttpClient, Throttle
 from irr_common.match_model import NEAR_DUP_CLASSES, MatchCandidate, MatchResult
-from irr_common.outputs import FETCH_SCHEMA, recorded_output
+from irr_common.outputs import FETCH_SCHEMA, read_ledger, recorded_output
 from irr_common.rundir import RunDir
 from irr_common.wayback import (
     AVAILABILITY_URL,
@@ -528,6 +530,25 @@ def _timeline(
     )
 
 
+def free_path(run: RunDir, match_sha256: str) -> Path:
+    """The default output path (ADR-0032 Q7): the first of `timeline/firstseen-<sha8>.json`,
+    `timeline/firstseen-<sha8>-2.json`, `-3`, ... that neither the output ledger names (any
+    line, compared case-insensitively) nor exists in the run. Every timeline of a run is kept,
+    so a re-run on the same match record lands on a new path and the earlier one stays a
+    latest output the board reads."""
+    recorded = {r.path.casefold() for r in read_ledger(run)}
+    sha8 = match_sha256[:8]
+    number = 1
+    while True:
+        name = DEFAULT_OUT.format(sha8=sha8)
+        if number > 1:
+            name = name.removesuffix(".json") + f"-{number}.json"
+        path = run.output_path(name)
+        if name.casefold() not in recorded and not path.exists():
+            return path
+        number += 1
+
+
 def run_firstseen(
     run: RunDir,
     *,
@@ -538,9 +559,9 @@ def run_firstseen(
 ) -> tuple[Envelope[FirstseenResult], Path]:
     """Date the match record's candidates and write the timeline (a recorded output)."""
     doc, match_ref = load_match(run, match)
-    out_path = run.output_path(out or DEFAULT_OUT.format(sha8=match_ref.sha256[:8]))
+    out_path = run.output_path(out) if out is not None else free_path(run, match_ref.sha256)
     fetches = load_fetches(run, doc)
-    # Before any request: only a re-run on the same match record replaces a timeline (M6-17).
+    # Before any request: a recorded timeline is never replaced (ADR-0032 Q7).
     run.check_rerun_inputs(out_path, SCHEMA, [match_ref, *fetches])
     out_doc = _timeline(run, doc, match_ref, fetches, client, throttle)
     run.write_output(out_path, out_doc)
@@ -656,8 +677,12 @@ def build_parser() -> argparse.ArgumentParser:
             "statements are shown. "
             "Picks the earliest archived copy that shows the whole subject; none when different "
             "copies (page, image URL or statements) tie for it. Writes "
-            "timeline/firstseen-<sha8>.json, named after the match record's bytes; an --out onto "
-            "a timeline of another match record is refused (exit 4). The summary line 'copies "
+            "timeline/firstseen-<sha8>.json, named after the match record's bytes, or for a re-run "
+            "the first free timeline/firstseen-<sha8>-2.json, -3, ...: every timeline of a run is "
+            "kept and counts in the board's conflict check, and an --out onto a recorded timeline "
+            "is refused (exit 4). A re-run that answers lookups an earlier timeline on the same "
+            "match record could not make (unavailable) lifts only that timeline's outage holds. "
+            "The summary line 'copies "
             "that can decide' is the reverse search's stop test: a near-duplicate copy, not near "
             "a limit, archived more than 24 hours before a time claim of the board (a page's own "
             "date does not count; with no time claim value, nothing stops the search). After "
@@ -675,8 +700,8 @@ def build_parser() -> argparse.ArgumentParser:
             "gives page captures only. Exit codes: 2 a --match file that is not a recorded "
             "irr.match/1 output of this run, changed fetch outputs, fetch outputs made with "
             "different rule files, over 100 candidates, no board in the run, --stop-test with "
-            "--out; 4 an --out path outside the rules, or replacing a timeline of another match "
-            "record. 'copies that can decide: none' does not mean no copy exists; a number does "
+            "--out; 4 an --out path outside the rules, or an --out onto a recorded timeline. "
+            "'copies that can decide: none' does not mean no copy exists; a number does "
             "not mean the copy is evidence: the board decides what it counts for."
         ),
     )

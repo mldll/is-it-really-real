@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from irr_common.board_check import check_board
 from irr_common.board_model import Board, GateTag, PlaceValue, Subject, TimeValue, add_claim
-from irr_common.board_store import load_board, save_board
+from irr_common.board_store import load_board, save_board, withdraw_recorded
 from irr_common.cli import BadInputError
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.gates import intake as intake_gate
@@ -987,12 +987,9 @@ def test_holds_r11c_a_withdrawn_spared_contradiction_still_counts_in_the_conflic
 ) -> None:
     """R-11c (A) with ADR-0030 section 8 ("withdrawing never hides a conflict"): withdrawing the
     spared item leaves it in `signed_contradictions` and the conflict stands."""
-    from irr_common.board_model import withdraw_evidence
 
     run = spared_beside_watermark(tmp_path, media)
-    board = load_board(run)
-    board, _ = withdraw_evidence(board, "E1", "cited by mistake", "2026-11-27T00:00:00Z")
-    save_board(run, board, expected_revision=board.revision)
+    withdraw_recorded(run, "E1", "cited by mistake", "2026-11-27T00:00:00Z")
     assert check_result(run).signed_contradictions == ["E1"]
     assert run_verdict(run).integrity == "CONFLICT"
 

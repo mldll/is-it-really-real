@@ -456,6 +456,8 @@ SAMPLES: dict[str, tuple[str, ...]] = {
     "first.candidate": ("M3",),
     "first.file": ("timeline/firstseen.json",),
     "where": ("input/a.jpg (E1)",),
+    "c.file": ("match/match-1a2b3c4d.json",),
+    "c.candidate": ("M2",),
     "', '.join(errors)": ("E1, timeline/x.json",),
 }
 
@@ -648,6 +650,8 @@ def test_ac8_a_browser_search_with_a_copy_gives_no_browser_only_sentence(
 ) -> None:
     search = revsearch(search_run, "search/bing.json", mode="browser", candidates=2)
     match_record(search_run, search, ["different", "near_duplicate"])
+    # ADR-0032 Q6: a copy no timeline dates is a missing: note, so the verdict is derived again.
+    verdict(search_run, capsys)
     doc, _, _ = make_report(search_run, capsys, skipped=None)
     assert doc.result.searches.reverse[0].copies == 1
     assert doc.result.searches.browser_only_notice is None
@@ -951,7 +955,9 @@ def test_the_walkthrough_shows_the_golden_report_of_scenario_2() -> None:
 def test_c4_a_search_record_from_another_tool_is_exit_2(
     search_run: RunDir, capsys: pytest.CaptureFixture[str], schema: str
 ) -> None:
-    write_test_output(search_run, "search/odd.json", {"anything": True}, schema=schema)
+    # A match record the board can read (ADR-0032 Q6 reads every latest match record).
+    odd: dict[str, Any] = {"candidates": []} if schema == "irr.match/1" else {"anything": True}
+    write_test_output(search_run, "search/odd.json", odd, schema=schema)
     before = snapshot(search_run)
     code, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
                                      "declined"], capsys)  # fmt: skip

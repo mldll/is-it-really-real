@@ -23,9 +23,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from irr_common.board_gates import GateTag, clear_gates_for_tests, register_gate
-from irr_common.board_model import withdraw_evidence
 from irr_common.board_rules import VerdictReport
-from irr_common.board_store import load_board, save_board
+from irr_common.board_store import withdraw_recorded
 from irr_common.cli import BadInputError
 from irr_common.firstseen_model import FirstseenResult, TimelineCandidate, may_be_earliest
 from irr_common.gates import firstseen as gate
@@ -375,9 +374,7 @@ def test_i14e_a_withdrawn_citation_of_the_earliest_copy_eases_nothing(
     write_timeline(run, rec(m1, M2_AI))
     item = add(run, file=TIMELINE, pointer="/result/earliest", target="H:ai_generated")
     _read(run, REPOST)
-    current = load_board(run)
-    updated, _ = withdraw_evidence(current, item.id, "cited the wrong pointer", WITHDRAWN_AT)
-    save_board(run, updated, expected_revision=current.revision)
+    withdraw_recorded(run, item.id, "cited the wrong pointer", WITHDRAWN_AT)
     found = report(run)
     assert (found.verdict == "AI_GENERATED") is not failed
 

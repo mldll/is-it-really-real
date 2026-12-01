@@ -111,7 +111,7 @@ items (seven published fact-checks and a signed capture) and re-validated after 
 ## M7 Launch
 
 - [x] M7-00 [ARCH] Expand M7 specs (benchmark design, release checklist)
-- [ ] M7-05 Board rules of ADR-0032
+- [x] M7-05 Board rules of ADR-0032
 - [ ] M7-01 Benchmark format and scorer (the set is chosen and run in M7-06)
 - [ ] M7-03 Installation via `npx skills add` and the installed-folder contract
 - [ ] M7-02 README with demo, case studies, limitations
@@ -339,6 +339,8 @@ Format: `- [ ] B-<NNN> (<origin task>) <description> - by: <milestone, task ID, 
 - [ ] B-303 (M6-26 review) No test pins that an item citing an `irr.match/1` record whose candidate ID equals a dated row of a cited timeline leaves the answer's earliest-copy line at "none found" (it holds by construction: the key is the item's own file and candidate) - by: any
 - [ ] B-304 (M6-27) The generic slug table (`data/factcheck-generic-slugs.json`) holds Latin-script names only: a non-Latin section name of 12 or more decoded characters is no generic segment, so it ends both URLs only on an index page of that section. Extend the table when a real run meets one - by: any
 - [ ] B-305 (M6-99) Non-docs text left at the M6 close (a non-docs change would void the release checks): the docstrings of `tests/adversarial/test_m6_08_settings_attacks.py` and `tests/adversarial/test_report_m6_02_attacks.py` name the deleted M6-08 and M6-02 specs (archived: `git show c734c1e:docs/dev/tasks/`) - by: any
+- [ ] B-307 (M7-05) [ARCH] The Q7 (b') outage lift drops an older timeline's hold that stood for an `ORIGIN_AI` the outage withheld: re-read the older timeline with the later answers in place of its failed lookups (lift the hold, keep the tags the answers reveal). Strict xfail `test_an_outage_in_the_first_run_lets_a_dropped_capture_lift_origin_ai` - by: any
+- [ ] B-308 (M7-05) [ARCH] A narrower `match.py` re-run (`--fetch <one>`) replaces the default match record, so a matched copy leaves Q6, and a fetch output never matched escapes Q6: guard match re-runs (as Q2 and Q7 guard intake and timelines) or have Q6 read every fetch output with an image. Strict xfail `test_a_narrower_match_rerun_removes_a_matched_copy_from_q6` - by: any
 - [x] B-306 (M6-04) No regression case runs the sun check: the synthetic case pictures show no sky, sunlight or shadow, so the e2e sessions skipped it, as `SKILL.md` says. A case with a sun check needs a fixture with a visible sky (M7-01's benchmark or a new synthetic scene) - by: M7-01 (placed in M7-06 (data from the benchmark runs))
 
 Parked options with no deadline (ideas that may never be built) are in `docs/dev/IDEAS.md`.

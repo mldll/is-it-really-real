@@ -1,6 +1,6 @@
 # M7-05: Board rules of ADR-0032
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M7-00 (ADR-0032 accepted)
 - Read first: `docs/decisions/0032-rule-decisions-carried-into-m7.md`, `docs/EVIDENCE-RULES.md` (section 5 step 4,
@@ -141,6 +141,108 @@ class. This is the last code change to the rules before the frozen benchmark bui
 
 ## Decisions
 
+- **Q2 matching.** An exiftool reading of a file anywhere among the run's latest intake outputs
+  (matched by sha256, any tables, traced or not) stops a `pillow` or `none` reading from
+  measuring it. The output guard compares the replaced and the new record by sha256 too.
+- **Q3 rows of an earliest hold without an earliest copy.** A `NEAR_LIMIT_HOLD` at
+  `/result/earliest` of a record with no earliest copy (a tie, or a failed whole-subject AI
+  lookup) stands for the whole-subject candidates carrying an AI statement that tie for the first
+  date or whose lookup failed; their row and page origins are removed (the safe side: every row
+  the withheld `ORIGIN_AI` could belong to). A row URL without a registrable domain gives no
+  origin (no item can cite such a row). Cited holds at other paths than a latest timeline are
+  read from the cited bytes in `check` (`_firstseen_origins`).
+- **Q4 rows without a page.** A row with no `page_url` keeps its row origin (its statements are
+  the picture's own metadata).
+- **Q5 wording.** The `missing:` note now reads "... and a second origin that says it is
+  AI-generated: ... each carrying an AI tag or a read item with a checked quote", and names the
+  supporting gate items without an AI tag ("carries no AI tag and is no such origin"). The two
+  report hints for that note changed with it; the `e2e-0003` checkpoint and three report goldens
+  were regenerated (note and hint text only).
+- **Q6 reading.** Match records are read leniently (`result.candidates[].id`, `class`,
+  `near_threshold`). Coverage is by (path, sha256) of the timeline's `irr.match/1` input. A latest
+  match record that cannot be read as recorded or does not parse withholds `AUTHENTIC` with its
+  own note (`... cannot be read as recorded, so its copies are unknown; start a new run`); first
+  skipped, changed after the evidence-auditor showed that deleting or editing the record lifted
+  Q6 (it withholds only `AUTHENTIC`, as Q6 does, rather than being a predicate error). A new
+  report hint covers the new note.
+- **Q7 outage lift.** A hold is lifted only when every candidate whose lookup the older timeline
+  failed is answered (`found`, `none`, `digest_mismatch`) by later latest timelines on the same
+  match record (equal sha256 of the `irr.match/1` input); a partial answer lifts nothing (the
+  conservative reading of "for the same candidate"). Outage-only holds: every `TRACED_HOLD`; at
+  `/result/earliest` a `NEAR_LIMIT_HOLD` neither a flagged row (`_held`) nor a tie gives; at a
+  candidate one of `_edit_order_unknown` whose unknown order is a failed lookup, not a
+  same-second copy. Lifted holds are left out of the uncited tags, stripped from citing items in
+  `derive_verdict` (`RunFacts.lifted_holds`), and remove no origin (Q3); the older timeline's
+  failed-lookup copies no longer withhold `AUTHENTIC` (B-100). The free default path is the first
+  of `firstseen-<sha8>.json`, `-2`, `-3`, ... that no ledger line names (case-insensitive) and no
+  file occupies. The guard sits in `RunDir.check_rerun_inputs`, which `firstseen.py` calls before
+  any request.
+- **Q8 scope.** The timeline row does not record which limit flagged an `edited` row, so every
+  flagged `edited` row counts as a copy for withholding (`firstseen_model.flagged_copy`). It is not
+  made a possible earliest copy (`may_be_earliest` unchanged): an earliest flagged row would give
+  no tag anyway, an `edited` row already withholds `ORIGIN_TRACED` (B-138 b) and a record with a
+  flagged row already holds `ORIGIN_AI` (`_held`), and changing the earliest copy's selection
+  would make recorded timelines fail `_check_earliest`. The strict xfail compared every tag; the
+  Linux record still shows `NEAR_LIMIT_HOLD` at M1 (a record with a flagged row holds every
+  `edited` row), which only withholds, so the test compares the tags less the hold and asserts
+  that neither build gives `LOCAL_EDIT`.
+- **Q9 hash-only.** "Hash-only" is a `near_duplicate` outcome that is not an overlay row (no
+  pixel comparison confirmed it). A sampled outcome replaces the keyframes' only when its class
+  ranks strictly before it in `CLASS_ORDER`; a hash-only row is a copy, so only a copy class
+  (`identical`, `recompressed`, `resized`, `crop`) replaces it, never `edited` (review finding:
+  `edited` ranks before `near_duplicate`, and turning a copy into an edit is an easing no decision
+  covers). The existing flag rule (a flagged outcome never gives way to an unflagged `edited` one)
+  applies to every case.
+- **Q7 and B-100.** A failed lookup that a later timeline on the same match record answers is
+  read by B-100 (8.3 step 5) as the answering rows, cited or not: acceptance criterion 7 asks for
+  "the verdict the second alone gives", and the first draft dropped the failed copy, which the
+  evidence-auditor showed let an uncited answer dating the copy before the claim give
+  `AUTHENTIC`. Reading the answer keeps that date withholding `AUTHENTIC` (the safe side of
+  criterion 7). I14c now names the outage lift as its one exception.
+- **Decided by the maintainer on 2026-12-01** (PR review, asked under the EVIDENCE-RULES merge
+  policy): B-100 reads an answered lookup's rows in place of the failed copy (recommended option;
+  alternatives: drop the failed copy, or keep it); an unreadable latest match record withholds
+  `AUTHENTIC` with its own note (recommended; alternatives: predicate error, or skip it); the
+  auditor's two rule questions go to the backlog as B-307 and B-308, each a stated gap in
+  EVIDENCE-RULES with its strict xfail.
+- **Q11 shared helper.** `board_store.withdrawal_mismatches` returns every disagreement (paths
+  recorded twice, a record that is not a withdraw record or names another item, a withdrawn item
+  without a matching record, a record whose item is not withdrawn); `report.py` raises on the
+  first, `check` reports each as `WITHDRAWAL_UNRECORDED`. A ledger that cannot be read is one too
+  when the board withdraws an item. `board.py evidence withdraw`'s body moved into
+  `board_store.withdraw_recorded`, which tests now use so their boards carry the record.
+- **Test changes from decided behaviour** (listed in the PR): the six strict xfails pass as
+  tests; `test_only_the_latest_ledger_line_of_each_output_counts` became
+  `test_a_recorded_timeline_is_never_superseded`; tests whose corroborating item carried no AI tag
+  now give it one (Q5) or expect no `AI_GENERATED`; tests that withdrew by hand now record the
+  withdrawal; the M6-25 test that asserted `FAMILY_SPLIT` on a withdrawn item now asserts the
+  opposite (Q12); report tests that expected `verdict` to accept an edited withdrawal now expect
+  `WITHDRAWAL_UNRECORDED`.
+
 ## Outcome
 
+The twelve decisions of ADR-0032 and W1-W3 are in the board (`board_timeline.run_timeline_facts`,
+`board_rules._ai_generated` and 8.3 step 5 notes, `board_check`, `board_store`), the output guards
+(`RunDir.check_rerun`), `firstseen.py` (free default path), `match.py` (Q9) and
+`docs/EVIDENCE-RULES.md` (with invariants I26, I27). The six strict xfails pass as tests; new tests
+are in `tests/test_board_adr_0032.py` and the modules named in its docstring, and the
+evidence-auditor's attacks in `tests/adversarial/test_board_m7_05_attacks.py`. Beyond the literal
+decisions, all on the lowering side: a hash-only keyframe row takes only a copy class (Q9), B-100
+reads an answered lookup's row (Q7), and an unreadable match record withholds `AUTHENTIC` (Q6);
+two auditor rule questions stay strict xfails (Follow-ups).
+
 ## Follow-ups
+
+- [ARCH] Q11's remedy wording ("withdraw the item again with board.py evidence withdraw") cannot
+  succeed in any mismatch: `withdraw_evidence` refuses an item already withdrawn and
+  `withdraw_recorded` refuses a path the ledger records; only a new run works (what `report.py`
+  says). The spec dictated the wording; the maintainer may want it to name the new run only.
+- [ARCH] Q3 with an earliest copy: `hold_rows` returns only the earliest copy, so for an A5
+  hold (an AI statement on an `unavailable` whole-subject row while another copy is the
+  earliest) that row's own and page origins are not removed. This matches the literal Q3 ("as
+  cited holds remove today"); widening it only lowers.
+- B-307 and B-308 (backlog, maintainer 2026-12-01): the auditor's two rule questions, the
+  outage lift and `ORIGIN_AI`, and a narrower match re-run under Q6.
+- Property tests for I26 and I27 (e.g. non-empty `untimed_copies` never gives `AUTHENTIC`;
+  adding `hold_origins` never raises a verdict) in `tests/test_board_invariants.py`; and a test of
+  a lifted `TRACED_HOLD` (the cited and candidate-pointer lifts are tested).

@@ -172,7 +172,7 @@ is listed as `not counted`.
 | Verdict or status | Needs a gate item carrying |
 |---|---|
 | `AUTHENTIC` | `C2PA_CAPTURE` (read with exiftool) or `ORIGIN_TRACED`, supporting `H:authentic`, and every time, place and event claim `SUPPORTED` |
-| `AI_GENERATED` | `C2PA_AI` or `FACTCHECK_AI` (a listed fact-checker's review that shows this picture rates it AI-made); or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with supporting gate items from two distinct origins, at least one outside (`domain:`, `account:`, `service:`): the file's watermark and a page that states it was made with AI are two; the file read twice, or a page and a quote of it, are one; `agent` and the origin of an item carrying `NEAR_LIMIT_HOLD` count as none. Adding a supporting gate item never removes `AI_GENERATED`, except one carrying `NEAR_LIMIT_HOLD` |
+| `AI_GENERATED` | `C2PA_AI` or `FACTCHECK_AI` (a listed fact-checker's review that shows this picture rates it AI-made); or `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with supporting gate items from two distinct origins, at least one outside (`domain:`, `account:`, `service:`), each saying it is AI-generated: an AI tag or a `read` quote (a `computed` row without an AI tag, such as an `EARLIER_COPY` copy, is no second origin): the file's watermark and a page that states it was made with AI are two; the file read twice, or a page and a quote of it, are one (an `ORIGIN_AI` counts under the page its statement was read from, whatever the picture's host); `agent`, the origin of an item carrying `NEAR_LIMIT_HOLD`, and the row and page of every hold a timeline of the run shows, cited or not, count as none. Adding a supporting gate item never removes `AI_GENERATED`, except one carrying `NEAR_LIMIT_HOLD` |
 | `MANIPULATED` | `LOCAL_EDIT`, `C2PA_AI_EDIT` or `FACTCHECK_EDIT` (a listed fact-checker's review that shows this picture rates it altered), supporting `H:manipulated` |
 | claim `CONTRADICTED` (`OUT_OF_CONTEXT`) | `EARLIER_COPY`, `CONTEXT_CONTRA` or `FACTCHECK_MATCH` (the last only for time, place and event claims), contradicting the claim |
 | claim `SUPPORTED` | gate items from two distinct origins, or `C2PA_CAPTURE` (time and place claims) |
@@ -239,6 +239,7 @@ longer says what it said when cited. Common ones:
 | `OBSERVED_NOT_PICTURE`, `BOARD_OUTPUT_CITED` | an observation cites a non-picture, or any item cites `report/` | cite a crop, keyframe or the subject |
 | `MERGE_UNSUPPORTED` | a merge whose object does not link both origins, or a redirect hub or open redirect | do not merge |
 | `STRENGTH_UNCLAMPED` | an item above 2 that a clamp lowers to 2 (a hand edit of `board.json`, or an item added before the clamp existed) | never edit `board.json`; withdraw the item and add it again |
+| `WITHDRAWAL_UNRECORDED` | `board.json`'s withdrawals and the recorded `board/withdraw-E<n>.json` disagree (a hand edit) | withdraw the item again with `board.py evidence withdraw`; never edit `board.json`; else start a new run |
 
 **A wrong item is withdrawn, never the run restarted.** `board.py evidence withdraw --run <run>
 --id E<n> --why "<what was wrong>"` keeps the item on the board and in the ledger with the
@@ -259,7 +260,9 @@ claim: no `AUTHENTIC`), `WEAK_ONLY` (only weak items), `PARTIAL_TIMELINE`
 (a timeline that misses a later fetch: re-run `match.py` and `firstseen.py`, cite the new
 record), `NO_EXIFTOOL` (a capture read without exiftool counts for nothing), `WIDE_CLAIM`,
 `PREDICATE_ERROR` (a record whose tags are unknown: the verdict is `UNVERIFIED` until it is
-fixed), `UNTRACED_ENVELOPE` (a cited envelope that is not a recorded output of this run),
+fixed; a subject file read with no metadata extractor, or only without exiftool while the run
+holds an exiftool reading of it, is one too: install exiftool and run `intake.py` again; never
+write a reading without exiftool over an exiftool one, which is exit 4), `UNTRACED_ENVELOPE` (a cited envelope that is not a recorded output of this run),
 `STRENGTH_CLAMPED` (a strength above the kind's cap, or above 2 on a row that shows no signed
 value or earlier copy for the claim), and `INTEGRITY_CONFLICT` (a conflict pair: no verdict).
 

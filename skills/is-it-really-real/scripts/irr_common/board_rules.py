@@ -60,6 +60,7 @@ __all__ = [
     "TimelineCopy",
     "TimelineError",
     "UncitedTag",
+    "UntimedCopy",
     "Verdict",
     "VerdictReport",
     "canonical_origins",
@@ -420,6 +421,8 @@ _CONTRA_TAGS = (GateTag.EARLIER_COPY, GateTag.CONTEXT_CONTRA, GateTag.FACTCHECK_
 # ADR-0030 section 3: a listed fact-checker's AI rating of its own picture decides alone too.
 _AI_STRONG_TAGS = (GateTag.C2PA_AI, GateTag.FACTCHECK_AI)
 _AI_CORROBORATED_TAGS = (GateTag.META_AI, GateTag.ORIGIN_AI, GateTag.WATERMARK_AI)
+# ADR-0032 Q5: the tags that make a supporting gate item an origin that says it is AI-made.
+_AI_TAGS = frozenset({*_AI_STRONG_TAGS, *_AI_CORROBORATED_TAGS})
 # 8.1 step 2: origins of outside sources, the only ones that corroborate (ADR-0015 section 6).
 _OUTSIDE = ("domain:", "account:", "service:")
 # 8.1 step 3: the edit gates (ADR-0017 section 4; FACTCHECK_EDIT, ADR-0030 section 3).
@@ -552,6 +555,23 @@ class TimelineCopy(BaseModel):
     archived_at: UtcTimestamp | None
 
 
+class UntimedCopy(BaseModel):
+    """ADR-0032 Q6: the first candidate `candidate` of the latest `irr.match/1` output `file`
+    whose row is a copy (a class above `different`, or a flagged `different` row) and that no
+    latest `irr.firstseen/1` output of the run covers (one whose inputs name that match record
+    and whose rows include the candidate). It withholds `AUTHENTIC` (8.3 step 5): nothing dated
+    the copy, so it may be older than the capture. It says no timeline was recorded, not that
+    the copy is older. With `readable` false the match record itself cannot be read as recorded
+    (missing, changed, not parsing; `candidate` is then empty): its copies are unknown, so it
+    withholds `AUTHENTIC` too (M7-05 audit: fails closed like the other records of 8.1 step 1)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file: str
+    candidate: str
+    readable: bool = True
+
+
 class UncitedTag(BaseModel):
     """A conflict-side tag (`ORIGIN_AI`, `LOCAL_EDIT` or `NEAR_LIMIT_HOLD`) that the latest
     recorded `irr.firstseen/1` output `file` shows at `pointer` and that no item of the board
@@ -605,7 +625,13 @@ class RunFacts:
     the contradictions clamp (2) of EVIDENCE-RULES section 3 spares, which the conflict check reads
     as showing `C2PA_CAPTURE` (ADR-0030 section 12, R-11c). `withdrawn_origins`: each withdrawn
     item's derived origin (None: unknown), which its `NEAR_LIMIT_HOLD` withholds (ADR-0031 section
-    1). The default is a run without any.
+    1). `hold_origins`: the origins every `NEAR_LIMIT_HOLD` of the run's latest timelines (cited
+    or not) and of the cited items removes from the AI corroboration, a held row's and its
+    page's (ADR-0032 Q3). `ai_origins`: the page origin an item's `ORIGIN_AI` counts under in
+    the AI corroboration (ADR-0032 Q4). `untimed_copies`: copies the run matched that no
+    recorded timeline dates (`UntimedCopy`, ADR-0032 Q6). `lifted_holds`: outage holds of an
+    older timeline that a later timeline on the same match record answered (ADR-0032 Q7 (b')),
+    read nowhere. The default is a run without any.
     """
 
     partial_timelines: frozenset[str] = frozenset()
@@ -623,6 +649,17 @@ class RunFacts:
     # (its stored one when the agent chooses it; None when none can be derived). `check` no
     # longer compares a withdrawn item's stored origin, so its NEAR_LIMIT_HOLD withholds this one.
     withdrawn_origins: tuple[tuple[str, str | None], ...] = field(default=())
+    # ADR-0032 Q3: every origin a NEAR_LIMIT_HOLD of the run removes from the AI corroboration,
+    # cited or not: each held row's origin and its page's.
+    hold_origins: frozenset[str] = frozenset()
+    # ADR-0032 Q4: for an item whose ORIGIN_AI was read from a page, the page's origin, which
+    # the AI corroboration counts instead of the row's.
+    ai_origins: tuple[tuple[str, str], ...] = field(default=())
+    # ADR-0032 Q6: matched copies no recorded timeline covers; each withholds AUTHENTIC.
+    untimed_copies: tuple[UntimedCopy, ...] = field(default=())
+    # ADR-0032 Q7 (b'): outage holds a later timeline on the same match record answered; not
+    # read on the items that cite them (the uncited ones are left out of `uncited_tags`).
+    lifted_holds: tuple[UncitedTag, ...] = field(default=())
 
 
 class GateUse(BaseModel):
@@ -727,6 +764,17 @@ class _View:
     everything: tuple[Evidence, ...] = ()
     signed_contradictions: frozenset[str] = frozenset()
     withdrawn_origins: Mapping[str, str | None] = field(default_factory=dict)
+    hold_origins: frozenset[str] = frozenset()
+    ai_origins: Mapping[str, str] = field(default_factory=dict)
+
+    def ai_origin(self, item: Evidence) -> str:
+        """The origin `item` counts under in the AI corroboration (8.1 step 2): the canonical
+        origin of the page its `ORIGIN_AI` statement was read from (ADR-0032 Q4), else its
+        counted origin."""
+        page = self.ai_origins.get(item.id)
+        if page is not None and GateTag.ORIGIN_AI in self.tags_of(item):
+            return self.canon.get(page, page)
+        return self.origin_of(item)
 
     def hold_origin(self, item: Evidence) -> str | None:
         """The origin an item's `NEAR_LIMIT_HOLD` withholds: the stored one of an active item
@@ -912,20 +960,21 @@ def _ai_generated(view: _View) -> _Check:
     """8.1 step 2: score(H:ai_generated) >= T and an AI gate on a supporting gate item.
 
     `C2PA_AI` and `FACTCHECK_AI` (ADR-0030 section 3) decide alone. `META_AI`, `ORIGIN_AI` and
-    `WATERMARK_AI` decide when the
-    supporting gate items for `H:ai_generated` come from at least two distinct canonical
-    origins, at least one of them outside (`domain:`, `account:`, `service:`), as `SUPPORTED`
-    needs two origins (ADR-0029, decided by the maintainer on 2026-11-23; it replaces the rule of
-    ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3 and ADR-0021 section 6, under
-    which an origin of any tag-carrying item could corroborate nothing). Adding a supporting
-    gate item never removes `AI_GENERATED`, except an item carrying `NEAR_LIMIT_HOLD` (below),
-    which removes its origin. Two readings of one file
-    (origin `subject`) or of one site stay one origin, and an item of origin `agent` (the
-    agent's own reading) counts as no origin. The canonical origin of an item carrying
-    `NEAR_LIMIT_HOLD` (a withheld `ORIGIN_AI`, M4-14), of any kind, target or direction,
-    supplies no origin: no item of it counts among the two. For a withdrawn item that origin is
-    the one the rules derive (`_View.hold_origin`, ADR-0031 section 1); when none can be derived,
-    no item counts.
+    `WATERMARK_AI` decide when the supporting gate items for `H:ai_generated` that say it is
+    AI-generated come from at least two distinct canonical origins, at least one of them outside
+    (`domain:`, `account:`, `service:`), as `SUPPORTED` needs two origins (ADR-0029, decided by
+    the maintainer on 2026-11-23). Since ADR-0032 Q5 only items that carry an AI tag (`C2PA_AI`,
+    `META_AI`, `ORIGIN_AI`, `WATERMARK_AI`, `FACTCHECK_AI`) or are `read` items (whose quote
+    passed the quote check) count; a `computed` item without one is no origin. An item's
+    `ORIGIN_AI` counts under the page its statement was read from (`_View.ai_origin`,
+    ADR-0032 Q4). Two readings of one file (origin `subject`) or of one site stay one origin,
+    and an item of origin `agent` counts as no origin. No item whose origin a `NEAR_LIMIT_HOLD`
+    removes counts: the canonical origin of an item carrying one (`_View.hold_origin`; for a
+    withdrawn item the one the rules derive, ADR-0031 section 1, and when none can be derived
+    no item counts), and every origin a hold of the run's latest timelines or of a cited item
+    stands for, cited or not, a held row's and its page's (`RunFacts.hold_origins`, ADR-0032
+    Q3). Adding a supporting gate item never removes `AI_GENERATED`, except an item carrying
+    `NEAR_LIMIT_HOLD`, which removes its origins.
     """
     target = "H:ai_generated"
     items = view.gate_items(target, "supports")
@@ -935,37 +984,54 @@ def _ai_generated(view: _View) -> _Check:
         for e in view.everything
         if GateTag.NEAR_LIMIT_HOLD in view.shown_tags_of(e)
     ]
-    held = {view.canon.get(o, o) for o in holding if o is not None}
+    held = {view.canon.get(o, o) for o in [*holding, *view.hold_origins] if o is not None}
+    # ADR-0032 Q5: an origin says it is AI-generated: an AI tag, or a read item's checked quote.
+    saying = [e for e in items if e.kind == "read" or view.tags_of(e) & _AI_TAGS]
     # ADR-0031 section 1: a withdrawn hold whose origin cannot be derived withholds them all.
     counted = (
-        [] if None in holding else [e for e in items if view.origin_of(e) not in held | {"agent"}]
+        []
+        if None in holding
+        else [
+            e
+            for e in saying
+            if view.origin_of(e) not in held | {"agent"}
+            and view.ai_origin(e) not in held | {"agent"}
+        ]
     )
-    origins = {view.origin_of(e) for e in counted}
+    origins = {view.ai_origin(e) for e in counted}
     two_origins = len(origins) >= 2 and any(o.startswith(_OUTSIDE) for o in origins)
     weak = {tag: view.carrying(counted, tag) for tag in _AI_CORROBORATED_TAGS}
     for tag, carriers in weak.items():
         if carriers and two_origins:
-            own = {view.origin_of(e) for e in carriers}
-            others = [e for e in counted if view.origin_of(e) not in own]
+            own = {view.ai_origin(e) for e in carriers}
+            others = [e for e in counted if view.ai_origin(e) not in own]
             uses.append(view.use(target, tag, carriers, others))
     missing: list[str] = []
     if not uses:
         text = (
             "missing: AI_GENERATED needs a supporting gate item (computed or read, strength at "
             "least 1.5) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, "
-            "ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical "
-            "origins, at least one of them outside (domain:, account: or service:)"
+            "ORIGIN_AI or WATERMARK_AI and a second origin that says it is AI-generated: "
+            "supporting gate items from two distinct canonical origins, at least one of them "
+            "outside (domain:, account: or service:), each carrying an AI tag or a read item "
+            "with a checked quote"
         )
         shown = [f"{tag} on {', '.join(_ids(c))}" for tag, c in weak.items() if c]
         if shown:
             text += (
-                f" ({'; '.join(shown)}; the supporting gate items have "
+                f" ({'; '.join(shown)}; the items that say it is AI-generated have "
                 f"{_plural(sorted(origins), 'as their only origin', 'as their origins')})"
+            )
+        silent = [e for e in items if e not in saying]
+        if shown and silent:
+            text += (
+                f"; {_plural(_ids(silent), 'carries', 'carry')} no AI tag and "
+                f"{'is' if len(silent) == 1 else 'are'} no such origin"
             )
         if held:
             text += (
-                f"; {_plural(sorted(held), 'supplies', 'supply')} no origin (an item carrying "
-                "NEAR_LIMIT_HOLD)"
+                f"; {_plural(sorted(held), 'supplies', 'supply')} no origin (an item or a "
+                "timeline row carrying NEAR_LIMIT_HOLD)"
             )
         if None in holding:
             text += (
@@ -1244,6 +1310,25 @@ def _earlier_copies_shown(view: _View, copies: Iterable[TimelineCopy]) -> list[s
     return notes
 
 
+def _untimed_copies_shown(copies: Iterable[UntimedCopy]) -> list[str]:
+    """ADR-0032 Q6: a `missing:` note that withholds `AUTHENTIC` for each match record of the
+    run holding a copy no recorded timeline covers (`UntimedCopy`, one per file, its first
+    uncovered candidate). A copy nobody dated may be older than the capture (the timeline of
+    step 5 is how the run finds out). `OUT_OF_CONTEXT` and `AI_GENERATED` do not need it."""
+    first: dict[str, UntimedCopy] = {}
+    for copy in sorted(copies, key=lambda c: (c.file, c.readable, c.candidate[1:].zfill(9))):
+        first.setdefault(copy.file, copy)
+    return [
+        "missing: AUTHENTIC needs a recorded timeline of every copy the run matched: "
+        + (
+            f"{c.file} candidate {c.candidate} has none; run firstseen.py on {c.file}"
+            if c.readable
+            else f"{c.file} cannot be read as recorded, so its copies are unknown; start a new run"
+        )
+        for c in first.values()
+    ]
+
+
 def _ai_edits_shown(view: _View, uncited: Sequence[UncitedTag]) -> list[str]:
     """ADR-0028 Q3 (b) 3: a `missing:` note that withholds `AUTHENTIC` for every place a
     `C2PA_AI_EDIT` shows: a cited item of any kind, target, direction or strength, or an intake
@@ -1463,9 +1548,16 @@ def derive_verdict(
     """
     target_scores = score_targets(board)
     claims = sorted(board.claims, key=lambda c: _id_number(c.id))
+    # ADR-0032 Q7 (b'): an outage hold a later timeline answered is not read on a citing item.
+    lifted = {(u.file, u.pointer, u.tag) for u in facts.lifted_holds}
     view = _View(
         evidence=tuple(sorted(active_evidence(board), key=lambda e: _id_number(e.id))),
-        tags={e.id: frozenset(tags.get(e.id, frozenset())) for e in board.evidence},
+        tags={
+            e.id: frozenset(
+                t for t in tags.get(e.id, frozenset()) if (e.file, e.pointer or "", t) not in lifted
+            )
+            for e in board.evidence
+        },
         canon=canonical_origins(board),
         scores={t: s.score for t, s in target_scores.items()},
         ratios=likelihood_ratios(board),
@@ -1476,6 +1568,8 @@ def derive_verdict(
         everything=tuple(sorted(board.evidence, key=lambda e: _id_number(e.id))),
         signed_contradictions=facts.signed_contradictions,
         withdrawn_origins=dict(facts.withdrawn_origins),
+        hold_origins=facts.hold_origins,
+        ai_origins=dict(facts.ai_origins),
     )
     conflict, conflict_note = _conflict(view, facts.uncited_tags)
     ai, manipulated, authentic = _ai_generated(view), _manipulated(view), _authentic_capture(view)
@@ -1504,6 +1598,7 @@ def derive_verdict(
     earlier = [
         *_earlier_copies_shown(view, facts.timeline_copies),
         *_ai_edits_shown(view, facts.uncited_tags),
+        *_untimed_copies_shown(facts.untimed_copies),
     ]
 
     verdict: Verdict = "UNVERIFIED"

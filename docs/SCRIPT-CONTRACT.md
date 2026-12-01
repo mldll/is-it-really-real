@@ -138,11 +138,16 @@ Playwright.
   output. A re-run onto an output of its own schema is allowed unless the script refuses it
   (`fetch.py`, ADR-0023 amendment 1) or it drops a subject file (`input/...`) that the
   replaced output listed among its inputs (`RunDir.check_rerun`, M6-06: a narrower run is
-  written to another `--out`), and for a timeline (`irr.firstseen/1`) any input (match record,
-  fetch output) the replaced timeline listed; nor does any write replace a timeline, intake or
-  watermark record that cannot be read as recorded (M6-17: only a re-run on the same match record
-  replaces a timeline, and replacing a damaged record the board reads for the conflict check
-  never removes its predicate error). `report/verdict.json` (`board.py verdict`),
+  written to another `--out`); nor does any write replace an intake or watermark record that
+  cannot be read as recorded (M6-17: replacing a damaged record the board reads for the conflict
+  check never removes its predicate error). Two more guards (ADR-0032): a recorded timeline
+  (`irr.firstseen/1`) is never replaced (Q7: `refused: <path> holds a recorded timeline; every
+  timeline of a run is kept (ADR-0032 Q7): write to a new path`; `firstseen.py` without `--out`
+  writes the first free `timeline/firstseen-<sha8>[-<n>].json`), and an intake record
+  (`irr.intake/1`) that holds an `exiftool` reading of a subject file is not replaced by one that
+  reads the same file (by sha256) with `pillow` or `none` (Q2: `refused: <path> holds an exiftool
+  reading of <file>; run intake.py with exiftool, or write the fallback reading to another
+  path`), so the exiftool record stays a latest output the board reads. `report/verdict.json` (`board.py verdict`),
   `report/evidence.json` (`evidence.py`, M6-03) and `report/report.json` (`report.py`, M6-02)
   are recorded and covered like any output, and no output of another schema is written under
   `report/` (B-225: only the board's own schemas, `outputs.BOARD_SCHEMA_PREFIXES`); under

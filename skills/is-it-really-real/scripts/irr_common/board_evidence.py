@@ -425,14 +425,18 @@ def family_splits(board: Board) -> dict[str, str]:
     Returns, for every `computed` item whose family differs from that of the lowest-numbered
     `computed` item citing the same bytes, a message naming both. Without this rule one output
     cited under several families would count once per family (backlog B-024). Grouping stays
-    by family, so adding an item never joins or splits existing groups.
+    by family, so adding an item never joins or splits existing groups. Withdrawn items are
+    left out (ADR-0032 Q12): a withdrawn item counts for nothing (ADR-0031 section 1), so its
+    output can be cited again under the family the rules accept.
     """
     first: dict[str, Evidence] = {}
     splits: dict[str, str] = {}
     computed = [
         e
         for e in board.evidence
-        if e.kind == "computed" and (e.cited_schema is None or origin_group(e.cited_schema) is None)
+        if e.kind == "computed"
+        and e.withdrawn is None
+        and (e.cited_schema is None or origin_group(e.cited_schema) is None)
     ]
     for item in sorted(computed, key=lambda e: int(e.id[1:])):
         earliest = first.setdefault(item.file_sha256, item)

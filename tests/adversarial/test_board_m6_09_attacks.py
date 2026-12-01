@@ -148,36 +148,42 @@ def test_an_intake_record_of_other_rule_tables_measures_the_subject(
     assert report(run).verdict != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stated gap (EVIDENCE-RULES 8.1 step 1, 'Every subject file is measured'): a record "
-    "the intake predicate reads counts as measuring, whatever intake could read of the file; "
-    "whether a record with no metadata extractor or an unparsed C2PA store measures it is the "
-    "maintainer's decision (M6-09 Follow-ups)",
-)
-def test_an_intake_record_that_read_nothing_measures_the_subject(tmp_path: Path) -> None:
-    """EVIDENCE-RULES 8.1 step 1 "Every subject file is measured" ("no verdict, `AUTHENTIC`
-    through `ORIGIN_TRACED` included, rests on a subject whose metadata and C2PA store nobody
-    read"), I22.
+@pytest.mark.parametrize("extractor", ["none", "exiftool"])
+def test_an_intake_record_that_read_nothing_measures_the_subject(
+    tmp_path: Path, extractor: str
+) -> None:
+    """EVIDENCE-RULES 8.1 step 1 "Every subject file is measured", I22, as ADR-0032 Q1 decided
+    (was a strict xfail, M6-09 Follow-ups).
 
     Attack: intake ran, but read neither part of the file: no metadata extractor
     (`extractor: none`, a file Pillow cannot open while exiftool is missing) and a C2PA store
-    the SDK could not parse (`read_error` set, `validation_state: Invalid`). The record lists
-    the file, so it counts as measured, and `ORIGIN_TRACED` alone gives `AUTHENTIC` on a
-    subject whose metadata and C2PA store nobody read. (Weaker than the attacks above: the
-    rule text says "records", the parenthesis says "read"; the maintainer may rule this
-    acceptable.)
+    the SDK could not parse (`read_error` set, `validation_state: Invalid`). Since Q1 a record
+    with `extractor: none` does not measure the file: a predicate error naming the remedy, so
+    `ORIGIN_TRACED` alone no longer gives `AUTHENTIC`. A C2PA `read_error` alone does not change
+    measuring: the same record read with exiftool measures the file (`AUTHENTIC`).
     """
     run = make_run(tmp_path, measured=False)
     records = []
     for f in subject_files(run):
         item = record(path=f.path, sha256=f.sha256)
-        item["metadata"] = {**item["metadata"], "extractor": "none", "exiftool_version": None}
+        if extractor == "none":
+            item["metadata"] = {**item["metadata"], "extractor": "none", "exiftool_version": None}
         unparsed = {"text": "cannot parse the store", "untrusted": True}
         item["c2pa"] = {**item["c2pa"], "present": True, "validation_state": "Invalid",
                         "read_error": unparsed}  # fmt: skip
         records.append(item)
-    unread = result(*records, tools={"exiftool": None})
-    write_test_output(run, "intake/intake.json", unread, schema=SCHEMA)
+    tools = {"exiftool": None} if extractor == "none" else {}
+    write_test_output(run, "intake/intake.json", result(*records, tools=tools), schema=SCHEMA)
     traced_origin(run)
-    assert report(run).verdict != "AUTHENTIC"
+    found = report(run)
+    if extractor == "exiftool":
+        assert found.verdict == "AUTHENTIC", found.notes
+        return
+    assert found.verdict == "UNVERIFIED"
+    assert any(
+        n.startswith("predicate error: input/subject.jpg")
+        and "no metadata extractor read this subject file (extractor none): install exiftool "
+        "and run intake.py again"
+        in n
+        for n in found.notes
+    ), found.notes

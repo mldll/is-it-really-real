@@ -31,6 +31,17 @@ def flagged_different(c: "TimelineCandidate") -> bool:
     return c.cls == "different" and bool(c.near_threshold)
 
 
+def flagged_copy(c: "TimelineCandidate") -> bool:
+    """A flagged row that counts as a copy wherever a copy withholds a tag ("Rows near a
+    limit"): a flagged `different` row (`flagged_different`), or a flagged `edited` row
+    (ADR-0032 Q8: another build can class it as the copy class its rest meets, ADR-0030 section
+    5). It withholds another row's `LOCAL_EDIT` as an earlier or unavailable copy, and a cited
+    timeline that dates it before a time claim withholds `AUTHENTIC` (B-100). It never gives a
+    tag, and never makes a verdict easier to reach. The record does not say which limit flagged
+    an `edited` row, so every flagged `edited` row counts (the safe side)."""
+    return flagged_different(c) or (c.cls == "edited" and bool(c.near_threshold))
+
+
 def may_be_earliest(c: "TimelineCandidate") -> bool:
     """A candidate that can be the earliest copy: one that shows the whole subject (ADR-0016
     section 2: `crop` only with `covers_subject`), or a flagged `different` row (taken as whole,

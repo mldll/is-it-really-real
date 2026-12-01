@@ -149,13 +149,6 @@ def test_the_bing_stage_alone_shows_the_gallery_copy_as_the_earliest(
 # --- 2. No rule asks for a recorded timeline (pre-existing; B-242 moves it to step 5) --------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="maintainer to decide (pre-existing): no rule asks for a recorded timeline over the "
-    "run's fetched pictures, so a verdict that needs none (C2PA_CAPTURE) never meets a "
-    "LOCAL_EDIT that only a stop test (B-242: nothing recorded) or no firstseen.py run dated; "
-    "before B-242 step 3 recorded Bing's timeline, now only step 5 does",
-)
 def test_a_capture_with_only_stop_tested_copies_hides_an_earlier_edited_variant(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
@@ -164,8 +157,10 @@ def test_a_capture_with_only_stop_tested_copies_hides_an_earlier_edited_variant(
     2016 (before every unedited copy: `LOCAL_EDIT`) and the agency copy (after the claim). The
     stop test prints `none` (an edited copy never decides) and records nothing; Google Lens adds
     nothing. Step 5 (`firstseen.py` without `--stop-test`) is skipped. The board holds fetched
-    pictures that no timeline covers, but a signed capture needs no timeline, so nothing reads
-    the edited variant and the verdict is AUTHENTIC; a recorded timeline gives CONFLICT.
+    pictures that no timeline covers, but a signed capture needs no timeline, so nothing read
+    the edited variant and the verdict was AUTHENTIC; a recorded timeline gives CONFLICT.
+    Holds since ADR-0032 Q6 (was a strict xfail): `AUTHENTIC` is withheld while a matched copy
+    has no recorded timeline, with a note naming the remedy; recording it gives `CONFLICT`.
     """
     search = ArchivedSearch(tmp_path, capsys, media, CONTEXT)
     card = Copy("https://card-site.com/post", "https://card-site.com/card.jpg", media.edited)
@@ -192,6 +187,23 @@ def test_a_capture_with_only_stop_tested_copies_hides_an_earlier_edited_variant(
     _supported_context(search)
     found = search.verdict()
     assert found["verdict"] != "AUTHENTIC", found["notes"]
+    matched = search.run.relative(match_path)
+    note = (
+        "missing: AUTHENTIC needs a recorded timeline of every copy the run matched: "
+        f"{matched} candidate M1 has none; run firstseen.py on {matched}"
+    )
+    assert note in found["notes"], found["notes"]
+    # Control: step 5 recorded over the same match record gives CONFLICT, as before.
+    step5 = HttpClient(tmp_path / "wayback-cache-step5",
+                       transport=httpx.MockTransport(_archive(search.captures)),
+                       resolver=lambda host: [PUBLIC_IP], sleep=lambda s: None)  # fmt: skip
+    with step5 as archive:
+        firstseen.run_firstseen(search.run, match=matched, out=None, client=archive,
+                                throttle=Throttle(enabled=False))  # fmt: skip
+    found = search.verdict()
+    assert found["integrity"] == "CONFLICT", found["notes"]
+    assert not any(n.startswith("missing: AUTHENTIC needs a recorded timeline") for n in
+                   found["notes"])  # fmt: skip
 
 
 # --- 3. The narrowed skip (same page, original name, same digest): same page, other statements

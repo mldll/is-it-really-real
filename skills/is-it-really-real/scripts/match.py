@@ -20,20 +20,20 @@ decodable image). An `edited` candidate gets a mask of the differing region. A p
 be `edited` whose one differing region touches the border of the compared overlap and covers
 at most 5 % of it (a logo, a caption bar, a watermark) is `near_duplicate` with `overlay: true`
 and the region's box (`overlay_box`); a row near a limit is never re-classed (ADR-0030 section
-1, M6-18). For a video subject, a candidate that matches no keyframe is compared with frames
-decoded every 0.25 s within 2 s of the keyframe nearest to it by perceptual hash (at most 17
-with the keyframe, into `match/frames/`; `FrameSampler`), and the best that reaches a class
-above `different` gives the row (`keyframe` null, `sampled_from`, `frame_time_s`,
-`sampled_frame`; ADR-0030 section 4, M6-19). The similarity transform is RANSAC's refined by
-least squares on its inliers, and an `edited` row that is no overlay, whose difference covers
-at most 1.5 % while the rest meets its copy limit, is near a limit (ADR-0030 section 5). A
-candidate
-turned by a quarter turn or mirrored is classed as its upright copy would be, and its
-alignment records `quarter_turns` and `mirrored` (M3-12). A pair that gets no pixel class
-from the plain comparison is compared again with a much larger candidate first reduced by area
-averaging, and with the candidate's tones mapped onto the subject's by one gain and offset
-(M3-18); these fallbacks can only give `recompressed`, `resized` or `crop`, and the alignment
-records the map used (`tone_gain`, `tone_offset`).
+1, M6-18). For a video subject, a candidate that matches no keyframe, or whose best keyframe
+row is `edited` or hash-only (ADR-0032 Q9), is compared with frames decoded every 0.25 s within
+2 s of the keyframe nearest to it by perceptual hash (at most 17 with the keyframe, into
+`match/frames/`; `FrameSampler`), and the best that ranks before the keyframe row's class (for
+a hash-only row, a copy class before `edited`) gives the row (`keyframe` null, `sampled_from`,
+`frame_time_s`, `sampled_frame`; ADR-0030 section 4, M6-19). The similarity transform is
+RANSAC's refined by least squares on its inliers, and an `edited` row that is no overlay, whose
+difference covers at most 1.5 % while the rest meets its copy limit, is near a limit (ADR-0030
+section 5). A candidate turned by a quarter turn or mirrored is classed as its upright copy
+would be, and its alignment records `quarter_turns` and `mirrored` (M3-12). A pair that gets no
+pixel class from the plain comparison is compared again with a much larger candidate first
+reduced by area averaging, and with the candidate's tones mapped onto the subject's by one gain
+and offset (M3-18); these fallbacks can only give `recompressed`, `resized` or `crop`, and the
+alignment records the map used (`tone_gain`, `tone_offset`).
 
 A row with `page_image_index` is a page picture of a candidate that named only a page (ADR-0020):
 a picture the page names; it says this page carries the file, not that it is the picture the
@@ -131,7 +131,8 @@ DEFAULT_OUT = "match/match-{sha8}.json"
 # mask (masks written before are read by the path in their record).
 MASK_PATH = "match/diffs/{subject_sha8}-{sha8}.png"
 RESERVED_DIRS = ("match/diffs/", "match/frames/")  # masks and sampled frames; never --out
-# ADR-0030 section 4 (M6-19): a candidate that matches no keyframe of a video is compared with
+# ADR-0030 section 4 (M6-19), ADR-0032 Q9: a candidate that matches no keyframe of a video, or
+# whose keyframe row is `edited` or hash-only, is compared with
 # frames every 0.25 s within 2 s of the keyframe nearest to it by perceptual hash: 17 times with
 # the keyframe's own, so at most 16 frames are decoded and compared per candidate (the keyframe
 # was compared already). Frames are decoded once per call and time (`FrameSampler`): a call
@@ -799,31 +800,48 @@ def _best_outcome(
 ) -> Outcome | None:
     """The best outcome of one body over every subject picture; None when it does not decode.
 
-    For a video (`sampler`), a body that every keyframe gives `different` is compared with the
-    frames sampled around the keyframe nearest to it (ADR-0030 section 4); the best of them that
-    reaches a class above `different` is kept (the earliest time on a tie), else the keyframes'
-    outcome. A flagged `different` outcome (the keyframes' or a sampled frame's: another build
-    can class it as a copy) never gives way to an unflagged `edited` one: a chosen `edited`
-    frame then keeps the flag, so it gives no `LOCAL_EDIT` another build would not give
-    ("Rows near a limit", B-106)."""
+    For a video (`sampler`), a body whose best keyframe outcome is `different`, `edited` or
+    hash-only (`_samples_after`) is compared with the frames sampled around the keyframe
+    nearest to it (ADR-0030 section 4; ADR-0032 Q9 for `edited` and hash-only); the best of them
+    whose class ranks before the keyframes' (`CLASS_ORDER`; for a hash-only row, before
+    `edited`: only a confirmed copy class replaces a copy) is kept (the earliest time on a tie),
+    with the frame that gave it, else the keyframes' outcome. Motion between keyframes
+    is not an edit, while a real local edit stays `edited` on every frame. A flagged outcome
+    (the keyframes' or a sampled `different` one: another build can class it as a copy) never
+    gives way to an unflagged `edited` one: a chosen `edited` frame then keeps the flag, so it
+    gives no `LOCAL_EDIT` another build would not give ("Rows near a limit", B-106)."""
     try:
         image = open_image(path).convert("RGB")
     except (BadInputError, RefusedError):  # not an image, or over the pixel limit
         return None
     grey = align.luminance(np.asarray(image))
     found = best([classify(align, p, sha, image, grey) for p in pictures])
-    if sampler is None or found.cls != "different":
+    if sampler is None or not _samples_after(found):
         return found
     index = sampler.nearest(image, is_flat(image))
     sampled = [classify(align, p, sha, image, grey) for p in sampler.pictures(index)]
-    copies = [o for o in sampled if o.cls != "different"]
-    if not copies:
+    # A hash-only row is a copy: only a confirmed copy class replaces it, never `edited`
+    # (motion between frames is not an edit; ADR-0032 Q9 eases nothing else).
+    rank = CLASS_ORDER.index("edited" if found.cls == "near_duplicate" else found.cls)
+    better = [o for o in sampled if o.cls != "different" and CLASS_ORDER.index(o.cls) < rank]
+    if not better:
         return found
-    chosen = min(copies, key=_sampled_rank)
+    chosen = min(better, key=_sampled_rank)
     flagged = found.near_threshold or any(o.near_threshold for o in sampled if o.cls == "different")
     if chosen.cls == "edited" and flagged and not chosen.near_threshold:
         chosen = replace(chosen, near_threshold=True)
     return chosen
+
+
+def _samples_after(found: Outcome) -> bool:
+    """Whether the keyframes' best outcome is compared with the sampled frames (ADR-0030 section
+    4; ADR-0032 Q9): a `different` outcome (no keyframe matches), an `edited` one (a frame
+    between keyframes may differ from the nearest keyframe only where something moved), or a
+    hash-only `near_duplicate` (no pixel comparison confirmed it; an overlay row was compared
+    and is kept)."""
+    if found.cls in ("different", "edited"):
+        return True
+    return found.cls == "near_duplicate" and not found.overlay
 
 
 def _deciding_psnr(outcome: Outcome) -> float:
@@ -1077,12 +1095,15 @@ def build_parser() -> argparse.ArgumentParser:
             "is compared again with a much larger candidate reduced by area averaging, and "
             "with its tones mapped onto the subject's by one gain and offset (alignment "
             "tone_gain, tone_offset); these fallbacks give only recompressed, resized or crop. "
-            "For a video, a candidate that matches no keyframe is compared with frames decoded "
+            "For a video, a candidate that matches no keyframe, or whose keyframe row is edited "
+            "or near_duplicate by hashes only, is compared with frames decoded "
             "with ffmpeg every 0.25 s within 2 s of the keyframe nearest to it (at most 17, into "
             "match/frames/); a match gives the row keyframe null, sampled_from, frame_time_s and "
-            "sampled_frame: the copy shows the video near that time, not that the video was "
-            "made from it or that no other frame shows it; a copy unlike every sampled frame "
-            "was not found elsewhere in the video either way. Writes match/match-<sha8>.json."
+            "sampled_frame, when its class ranks before the keyframe row's (a hash-only row "
+            "takes only a copy class): the copy shows the video near that time, not that the "
+            "video was made from it or that no other frame shows it; a copy unlike every "
+            "sampled frame was not found elsewhere in the video either way. Writes "
+            "match/match-<sha8>.json."
         ),
         epilog=(
             "Meaning: a class says how two pictures relate pixel by pixel. edited says the two "

@@ -22,12 +22,6 @@ from irr_common.hashing import sha256_file
 __all__ = ["RUN_ID_RE", "PathOutsideRunError", "RunDir"]
 
 
-def _all_inputs(data: bytes, name: str) -> set[tuple[str, str]]:
-    """Every input (path, sha256) of the envelope `data`."""
-    document = envelope.parse_any_envelope(data, name)
-    return {(str(ref["path"]), str(ref["sha256"])) for ref in document["inputs"]}
-
-
 def _subject_inputs(data: bytes, name: str) -> set[tuple[str, str]]:
     """The subject inputs (`input/...` path, sha256) of the envelope `data`."""
     document = envelope.parse_any_envelope(data, name)
@@ -38,6 +32,23 @@ def _subject_inputs(data: bytes, name: str) -> set[tuple[str, str]]:
     }
 
 
+def _extractors(files: Any) -> dict[str, set[str]]:
+    """`metadata.extractor` of each file record of an intake `result.files` list, by sha256."""
+    found: dict[str, set[str]] = {}
+    for item in files:
+        found.setdefault(str(item["sha256"]), set()).add(str(item["metadata"]["extractor"]))
+    return found
+
+
+def _intake_files(data: bytes, name: str) -> Any:
+    """`result.files` of the intake envelope `data`."""
+    return envelope.parse_any_envelope(data, name)["result"]["files"]
+
+
+def _paths_by_sha(files: Any) -> dict[str, str]:
+    return {str(item["sha256"]): str(item["path"]) for item in files}
+
+
 _SEGMENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # The board's file at the run's top level (`board_model.BOARD_FILE`; not imported: the board
 # model imports this layer). No script output may replace it (SCRIPT-CONTRACT section 9).
@@ -45,8 +56,10 @@ _BOARD_FILE = "board.json"
 _REPORT_DIR = "report"  # the board's outputs: verdict, evidence image, report (B-225)
 _BOARD_RECORDS_DIR = "board"  # board.py's init and withdraw records (B-226, ADR-0030 section 8)
 _BOARD_RECORD_SCHEMAS = ("irr.board-init/", "irr.board-withdraw/")
-# A timeline must keep every input of the timeline it replaces (`check_rerun`).
+# Every recorded timeline of a run is kept (ADR-0032 Q7): `check_rerun` refuses to replace one.
 _TIMELINE_SCHEMA = "irr.firstseen/1"
+_INTAKE_SCHEMA = "irr.intake/1"
+_FALLBACK_EXTRACTORS = frozenset({"pillow", "none"})  # readings without exiftool (ADR-0032 Q2)
 # The records the board reads for the conflict check, cited or not (`board_timeline`): one that
 # cannot be read as recorded is a predicate error, so `check_rerun` never lets a write replace it.
 _FAIL_CLOSED_SCHEMAS = frozenset({_TIMELINE_SCHEMA, "irr.intake/1", "irr.aigen/1"})
@@ -266,17 +279,56 @@ class RunDir:
         one whose `inputs` leave out a subject file (`input/...`, path and sha256) that the
         replaced output lists (M6-06 audit, ADR-0028 Q3 (b)): a narrower run (`intake.py
         --file a` onto the record of a and b, `aigen.py --file a --out` onto b's record) is no
-        re-run, and the conflict check reads only the latest output of each path. For a
-        timeline (`irr.firstseen/1`, M6-17) the same holds for every input the replaced timeline
-        lists, its match record and fetch outputs: only a re-run on the same match record
-        replaces a timeline, so no `--out` lets a timeline of fewer fetch outputs or of another
-        subject file supersede one that shows a conflict. A replaced timeline, intake or
+        re-run, and the conflict check reads only the latest output of each path. A recorded
+        timeline (`irr.firstseen/1`) is never replaced (ADR-0032 Q7): every timeline of a run
+        is kept, so its conflict-side tags always count, and `firstseen.py` writes a re-run to
+        a free path. An intake record (`irr.intake/1`) whose exiftool reading of a file would
+        be replaced by a reading of the same file (by sha256) without exiftool (`pillow` or
+        `none`) is refused too (ADR-0032 Q2): the fallback reading is written to another path,
+        where the exiftool record stays a latest output the board reads. A replaced intake or
         watermark record (the records the board reads for the conflict check, cited or not)
         that cannot be read as recorded is refused too: replacing it would remove the predicate
         error it is (fail closed; M6-17 audit). For other schemas a replaced output that cannot
         be read as recorded does not refuse here (the board reads them only when cited, and a
         cited file that changed is a violation whatever replaces it)."""
         self.check_rerun_inputs(out, envelope.schema_, envelope.inputs)
+        if envelope.schema_ == _INTAKE_SCHEMA:
+            self._check_intake_fallback(out, envelope)
+
+    def _check_intake_fallback(self, out: Path, envelope: Envelope[Any]) -> None:
+        """ADR-0032 Q2: refuse an intake record that replaces an exiftool reading of a file
+        with a `pillow` or `none` reading of it (see `check_rerun`)."""
+        rel = self.relative(out)
+        latest = {key.casefold(): record for key, record in outputs.latest_records(self).items()}
+        previous = latest.get(rel.casefold())
+        if previous is None or previous.schema_ != _INTAKE_SCHEMA:
+            return
+        data = outputs.recorded_bytes(self, previous)
+        if data is None:  # pragma: no cover - check_rerun_inputs refused it (fail closed)
+            return
+        try:
+            old_files = _intake_files(data, rel)
+            old = _extractors(old_files)
+            names = _paths_by_sha(old_files)
+            result = envelope.result
+            new_result = (
+                result.model_dump(mode="json", by_alias=True)
+                if hasattr(result, "model_dump")
+                else result
+            )
+            new = _extractors(new_result["files"])
+        except (BadInputError, KeyError, TypeError, ValueError) as err:
+            raise RefusedError(
+                f"refusing to replace {rel}: it cannot be read as recorded",
+                hint="write the output to another --out path; the run keeps both",
+            ) from err
+        for sha, extractors in sorted(new.items()):
+            if "exiftool" in old.get(sha, set()) and extractors & _FALLBACK_EXTRACTORS:
+                raise RefusedError(
+                    f"{rel} holds an exiftool reading of {names[sha]}; run intake.py with "
+                    "exiftool, or write the fallback reading to another path",
+                    hint="install exiftool (doctor.py says how), or pass --out with a new path",
+                )
 
     def check_rerun_inputs(self, out: Path, schema: str, inputs: Sequence[InputRef]) -> None:
         """`check_rerun` for an output of `schema` with `inputs` that is not built yet (a
@@ -286,6 +338,13 @@ class RunDir:
         previous = latest.get(rel.casefold())
         if previous is None or previous.schema_ != schema:
             return
+        if schema == _TIMELINE_SCHEMA:  # ADR-0032 Q7: every timeline of a run is kept
+            raise RefusedError(
+                f"{rel} holds a recorded timeline; every timeline of a run is kept (ADR-0032 "
+                "Q7): write to a new path",
+                hint="run firstseen.py without --out: it writes the first free "
+                "timeline/firstseen-<sha8>[-<n>].json",
+            )
         data = outputs.recorded_bytes(self, previous)
         if data is None:
             if schema in _FAIL_CLOSED_SCHEMAS:
@@ -296,8 +355,6 @@ class RunDir:
             return
         try:
             old = _subject_inputs(data, rel)
-            if schema == _TIMELINE_SCHEMA:  # a re-run keeps its match record and fetch outputs
-                old |= _all_inputs(data, rel)
         except (BadInputError, KeyError, TypeError, ValueError) as err:
             if schema in _FAIL_CLOSED_SCHEMAS:
                 raise RefusedError(

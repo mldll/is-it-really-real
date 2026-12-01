@@ -278,7 +278,8 @@ def test_origin_ai_alone_is_not_ai_generated() -> None:
     assert report.scores["H:ai_generated"] > T
     assert (report.integrity, report.verdict) == ("UNKNOWN", "UNVERIFIED")
     assert any(
-        "ORIGIN_AI on E1; the supporting gate items have domain:a.com as their only origin" in n
+        "ORIGIN_AI on E1; the items that say it is AI-generated have domain:a.com as their "
+        "only origin" in n
         for n in missing(report)
     )
 
@@ -422,17 +423,22 @@ def test_ai_generated_missed_without_a_gate() -> None:
 
 
 @pytest.mark.parametrize(
-    "other",
+    ("other", "decides"),
     [
-        {"origin": "domain:example.com", "kind": "read"},  # AC4: a page
-        {"origin": "service:x", "kind": "computed", "family": "c2pa"},  # a service
+        ({"origin": "domain:example.com", "kind": "read"}, True),  # AC4: a page
+        # ADR-0032 Q5: a computed item without an AI tag says nothing about AI: no origin
+        ({"origin": "service:x", "kind": "computed", "family": "c2pa"}, False),
     ],
 )
-def test_ai_generated_meta_ai_with_another_origin(other: dict[str, str]) -> None:
+def test_ai_generated_meta_ai_with_another_origin(other: dict[str, str], decides: bool) -> None:
     report = verdict(
         ev(1, "H:ai_generated", strength=10.0, family="exif", tags=[C.META_AI]),
         ev(2, "H:ai_generated", strength=2.0, **other),
     )
+    if not decides:
+        assert report.verdict == "UNVERIFIED"
+        assert any("E2 carries no AI tag and is no such origin" in n for n in missing(report))
+        return
     assert report.verdict == "AI_GENERATED"
     [use] = report.deciding_gates
     assert (use.tag, use.evidence_ids, use.corroborated_by) == (C.META_AI, ["E1"], ["E2"])
@@ -482,7 +488,8 @@ def test_ai_generated_meta_ai_alone_is_not_enough() -> None:
     report = verdict(ev(1, "H:ai_generated", tags=[C.META_AI]))
     assert report.verdict == "UNVERIFIED"
     assert any(
-        "META_AI on E1; the supporting gate items have subject as their only origin" in n
+        "META_AI on E1; the items that say it is AI-generated have subject as their only "
+        "origin" in n
         for n in missing(report)
     )
 
@@ -1358,7 +1365,8 @@ def test_strength_one_does_not_corroborate_meta_ai() -> None:
     report = verdict(meta, page)
     assert report.verdict == "UNVERIFIED"
     assert any(
-        "META_AI on E1; the supporting gate items have subject as their only origin" in n
+        "META_AI on E1; the items that say it is AI-generated have subject as their only "
+        "origin" in n
         for n in missing(report)
     )
     page_2 = ev(2, "H:ai_generated", kind="read", strength=2.0, origin="domain:b.com")

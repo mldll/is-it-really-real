@@ -43,7 +43,7 @@ from irr_common.board_rules import (
     derive_verdict,
 )
 from irr_common.board_store import load_board, save_board
-from irr_common.cli import BadInputError
+from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, UntrustedText
 from irr_common.rundir import RunDir
 
@@ -546,13 +546,27 @@ def test_the_cli_verdict_names_the_uncited_tag(run: RunDir, capsys: Any) -> None
 # --- AC6: which records count ------------------------------------------------------------------
 
 
-def test_only_the_latest_ledger_line_of_each_output_counts(run: RunDir) -> None:
-    """AC6: a superseded record (an earlier ledger line of the same path) lowers nothing."""
+def test_a_recorded_timeline_is_never_superseded(run: RunDir) -> None:
+    """AC6 as ADR-0032 Q7 (b') amends it (was: a superseded record lowers nothing): replacing a
+    recorded timeline is refused (exit 4), so a clean re-run lands on another path and the
+    first record's conflict stays; a ledger that holds two timelines at one path (a run of an
+    older build, or a hand edit) is a predicate error."""
     signed_capture(run)
     write_timeline(run, AI_RECORD)
     assert report(run).integrity == "CONFLICT"
-    write_timeline(run, CLEAN_RECORD)
-    assert report(run).verdict == "AUTHENTIC"
+    with pytest.raises(RefusedError) as caught:
+        write_timeline(run, CLEAN_RECORD)
+    assert caught.value.code == 4
+    assert "holds a recorded timeline; every timeline of a run is kept" in caught.value.message
+    write_timeline(run, CLEAN_RECORD, rel="timeline/firstseen-again.json")
+    assert report(run).integrity == "CONFLICT"
+    replace_test_output(run, TIMELINE, CLEAN_RECORD, schema=FIRSTSEEN)  # the older build
+    found = report(run)
+    assert found.verdict == "UNVERIFIED"
+    assert any(
+        f"a superseded timeline at {TIMELINE} can no longer be read: start a new run" in n
+        for n in found.notes
+    ), found.notes
 
 
 @pytest.mark.parametrize("form", ["untraced", "other-run"])

@@ -37,8 +37,8 @@ Secondary findings:
 
 ## 4. What is missing
 
-- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength at least 1.5) for H:ai\_generated carrying C2PA\_AI or FACTCHECK\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
-  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI or FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with supporting gate items from a second origin, at least one of them an outside source (a page, an account, a dataset).
+- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength at least 1.5) for H:ai\_generated carrying C2PA\_AI or FACTCHECK\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI and a second origin that says it is AI-generated: supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:), each carrying an AI tag or a read item with a checked quote
+  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI or FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with a second origin that says it is AI-generated (another AI tag, or a quote of a page that says so), at least one of them an outside source (a page, an account, a dataset).
 - missing: AI\_GENERATED needs score(H:ai\_generated) \>= 2.303 (likelihood ratio \>= 10); it is 0.000 (ratio 1)
   - What would settle it: Cite more evidence for this hypothesis from another origin or method, or accept that the evidence does not decide it.
 - missing: MANIPULATED needs a supporting gate item (computed or read, strength at least 1.5) for H:manipulated carrying LOCAL\_EDIT, C2PA\_AI\_EDIT or FACTCHECK\_EDIT

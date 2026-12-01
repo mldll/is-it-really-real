@@ -657,3 +657,23 @@ def test_firstseen_rows_tie_the_sampled_fields_together() -> None:
             TimelineCandidate.model_validate({**row, **bad})
         with pytest.raises(ValueError, match=r"sampled|keyframe|greater"):
             Earliest.model_validate({**top, **bad})
+
+
+@pytest.mark.slow
+@requires_tool("ffmpeg", "ffprobe")
+def test_a_real_local_edit_of_a_video_frame_stays_edited(
+    faded: tuple[RunDir, list[dict[str, Any]], Path], tmp_path: Path, capsys: Any
+) -> None:
+    """ADR-0032 Q9: an `edited` keyframe row is also compared with the frames sampled near the
+    keyframe, and keeps the better class. A real local edit (an object inserted into the first
+    keyframe's frame) differs from every sampled frame in the same place, so the row stays
+    `edited` (from the keyframe, or a sampled frame equal to it)."""
+    run, frames, _ = faded
+    edited = tmp_path / "inserted.jpg"
+    pixels = np.asarray(Image.open(run.path / frames[0]["path"]).convert("RGB")).copy()
+    pixels[90:150, 130:200] = (250, 20, 20)  # a red object, about 5 % of the frame
+    Image.fromarray(pixels).save(edited, "JPEG", quality=92)
+    row = by_name(result_of(run_match(run, capsys, fetch_output(run, [image_item(run, edited)]))))[
+        "inserted.jpg"
+    ]
+    assert row.cls == "edited", row

@@ -167,16 +167,6 @@ def test_a_flagged_different_outcome_is_not_dropped_for_an_unflagged_sampled_edi
 # --- 2. An `edited` keyframe outcome is never compared with the frames between keyframes -------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] ADR-0030 section 4 compares sampled frames only for a candidate that 'matches "
-    "no keyframe'; the M6-19 task reads an `edited` keyframe row as a match, so a real frame "
-    "between keyframes that differs from the nearest keyframe in one region (motion) stays "
-    "`edited` and can give LOCAL_EDIT (MANIPULATED), while a sampled frame shows it is a copy "
-    "of the video (B-127: OUT_OF_CONTEXT, not MANIPULATED). Should an `edited` (or hash-only) "
-    "keyframe row also be compared with the sampled frames, the better class kept?",
-)
 def test_held_an_edited_keyframe_row_is_checked_against_the_frames_between_keyframes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -185,7 +175,9 @@ def test_held_an_edited_keyframe_row_is_checked_against_the_frames_between_keyfr
     two keyframes is to be matched as a copy. The candidate is the video's real frame at 5.04 s;
     the keyframe at 5.0 s differs from it where something moved (one region, the rest above
     28 dB): `edited`. The frame sampled at 5.0 + 0.25 k that equals the candidate would give
-    `recompressed`, but `_best_outcome` never samples after an `edited` keyframe outcome."""
+    `recompressed`, but `_best_outcome` never sampled after an `edited` keyframe outcome.
+    Holds since ADR-0032 Q9 (was a strict xfail): an `edited` or hash-only keyframe row is also
+    compared with the sampled frames, and the better class is kept with its frame."""
     k0 = _picture(0)
     s1 = _picture(None, 0, 5.25)
     found, _ = _choose(monkeypatch, tmp_path, [(k0, _outcome("edited", k0))],
@@ -193,6 +185,54 @@ def test_held_an_edited_keyframe_row_is_checked_against_the_frames_between_keyfr
     require(found is not None, "the candidate decodes")
     assert found is not None
     assert found.cls != "edited", "the edited keyframe row was kept; no frame was sampled"
+    assert (found.cls, found.sampled_from, found.frame_time_s) == ("recompressed", 0, 5.25)
+
+
+def test_a_hash_only_keyframe_row_is_checked_against_the_sampled_frames(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """ADR-0032 Q9: a hash-only `near_duplicate` keyframe row (no pixel comparison) is compared
+    with the sampled frames too; a sampled `crop` ranks before it and is kept."""
+    k0 = _picture(0)
+    s1 = _picture(None, 0, 1.25)
+    found, sampler = _choose(monkeypatch, tmp_path, [(k0, _outcome("near_duplicate", k0))],
+                             [(s1, _outcome("crop", s1))])  # fmt: skip
+    assert sampler.asked == 1
+    assert found is not None
+    assert (found.cls, found.frame_time_s) == ("crop", 1.25)
+
+
+def test_a_hash_only_keyframe_row_is_never_replaced_by_a_sampled_edit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """ADR-0032 Q9 eases only a motion-only `edited` row: a hash-only row is a copy, and a
+    sampled `edited` frame (which ranks before `near_duplicate`) never turns it into an edit."""
+    k0 = _picture(0)
+    s1 = _picture(None, 0, 1.25)
+    found, sampler = _choose(monkeypatch, tmp_path, [(k0, _outcome("near_duplicate", k0))],
+                             [(s1, _outcome("edited", s1))])  # fmt: skip
+    assert sampler.asked == 1
+    assert found is not None
+    assert (found.cls, found.keyframe) == ("near_duplicate", 0)
+
+
+def test_a_sampled_frame_of_a_lower_class_never_replaces_the_keyframe_row(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """ADR-0032 Q9: only a better class is kept: an `edited` keyframe row stays when every
+    sampled frame is `edited` too or `different`, and a matched keyframe samples nothing."""
+    k0 = _picture(0)
+    s1, s2 = _picture(None, 0, 1.0), _picture(None, 0, 1.25)
+    found, _ = _choose(monkeypatch, tmp_path, [(k0, _outcome("edited", k0))],
+                       [(s1, _outcome("edited", s1)),
+                        (s2, _outcome("different", s2, reason="pixels_differ"))])  # fmt: skip
+    assert found is not None
+    assert (found.cls, found.keyframe) == ("edited", 0)
+    found, sampler = _choose(monkeypatch, tmp_path, [(k0, _outcome("recompressed", k0))],
+                             [(s1, _outcome("identical", s1))])  # fmt: skip
+    assert sampler.asked == 0
+    assert found is not None
+    assert found.cls == "recompressed"
 
 
 # --- 3. The small-residual flag on one build, a copy on the other (the R1 shape) ---------------
@@ -209,17 +249,6 @@ def _r1_records() -> tuple[dict[str, Any], dict[str, Any]]:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] ADR-0030 section 5 flags an `edited` row whose rest meets its copy class's "
-    "limit because another build classes it as that copy, but 'Rows near a limit' lets only a "
-    "flagged `different` row withhold as a copy (maintainer, 2026-11-13); a flagged small-"
-    "residual `edited` row archived first does not withhold LOCAL_EDIT of a later edited row, "
-    "so that row gives LOCAL_EDIT on the build where the copy is `edited` and not on the build "
-    "where it is `crop`. Should a small-residual row also count as a copy wherever copies "
-    "withhold (LOCAL_EDIT order, B-100)?",
-)
 def test_held_a_small_residual_row_withholds_the_same_tags_on_either_build(run: RunDir) -> None:
     """Rule: the M4-14 goal ("a copy whose class depends on the OpenCV build no longer decides a
     verdict on one platform and not on the other") as ADR-0030 section 5 extends it to the R1
@@ -228,11 +257,19 @@ def test_held_a_small_residual_row_withholds_the_same_tags_on_either_build(run: 
     `LOCAL_EDIT` (an earlier copy says the edit is the later picture); on Linux the earlier row
     is a flagged `edited` row, which withholds nothing as a copy, and M1 gives `LOCAL_EDIT`, a
     gate for `MANIPULATED`. The flag stops the Linux row's own `LOCAL_EDIT` (AC4), not the tag
-    its class difference gives another row."""
+    its class difference gives another row.
+
+    Holds since ADR-0032 Q8 (was a strict xfail): a flagged `edited` row counts as a copy
+    wherever copies withhold, so neither build gives M1 `LOCAL_EDIT`. The Linux record still
+    shows `NEAR_LIMIT_HOLD` at M1 (a record with a flagged row holds every `edited` row,
+    "Rows near a limit"): it only withholds, so the tags compared are those that can decide."""
     windows, linux = _r1_records()
-    assert tags_at(run, windows, "/result/candidates/0", EDIT) == tags_at(
-        run, linux, "/result/candidates/0", EDIT
-    )
+    on_windows = tags_at(run, windows, "/result/candidates/0", EDIT)
+    on_linux = tags_at(run, linux, "/result/candidates/0", EDIT)
+    assert C.LOCAL_EDIT not in on_linux
+    assert on_windows - {C.NEAR_LIMIT_HOLD} == on_linux - {C.NEAR_LIMIT_HOLD}
+    # Never a copy that gives a tag: the flagged row itself gives nothing.
+    assert tags_at(run, linux, "/result/candidates/1", EDIT) == {C.NEAR_LIMIT_HOLD}
 
 
 # --- 4. One frame sampled near two keyframes is not linked ------------------------------------

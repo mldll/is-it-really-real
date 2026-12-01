@@ -16,13 +16,15 @@ from irr_common import envelope
 from irr_common.board_model import (
     BOARD_FILE,
     Board,
+    Evidence,
     EvidenceId,
     Mode,
     RecordedSetting,
     Withdrawal,
     next_id,
+    withdraw_evidence,
 )
-from irr_common.cli import BadInputError
+from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import (
     Envelope,
     InputRef,
@@ -31,6 +33,7 @@ from irr_common.envelope import (
     write_envelope,
 )
 from irr_common.hashing import sha256_file
+from irr_common.outputs import latest_records, read_ledger, recorded_bytes
 from irr_common.rundir import RunDir
 
 BOARD_SCHEMA = "irr.board/1"
@@ -59,6 +62,8 @@ __all__ = [
     "save_board",
     "subject_file",
     "withdraw_file",
+    "withdraw_recorded",
+    "withdrawal_mismatches",
     "write_board_record",
 ]
 
@@ -247,6 +252,56 @@ def withdraw_file(evidence_id: str) -> str:
     return f"board/withdraw-{evidence_id}.json"
 
 
+def withdrawal_mismatches(run: RunDir, board: Board) -> list[tuple[str | None, str]]:
+    """Where `board.json`'s withdrawals and the run's ledger-recorded withdraw records
+    (`board/withdraw-E<n>.json`) disagree, as `(evidence ID or None, message)` in ID order
+    (ADR-0030 section 8; ADR-0032 Q11): a path the ledger records more than once (a withdrawal
+    is final), a latest record that is not a withdraw record or names another item than its
+    path, a withdrawn item without a latest record whose content (ID, time, reason) matches
+    its withdrawal, and a record whose item is not withdrawn. `report.py` refuses to write on
+    the first one, `board.py check` reports each as `WITHDRAWAL_UNRECORDED`, so all three
+    commands answer alike. Empty says board.json and the ledger agree, not that the ledger
+    was not forged (EVIDENCE-RULES section 4). Raises BadInputError or RefusedError when the
+    ledger cannot be read (`outputs.read_ledger`)."""
+    found: list[tuple[str | None, str]] = []
+    lines: dict[str, int] = {}
+    for line in read_ledger(run):
+        if line.schema_ == WITHDRAW_SCHEMA:
+            lines[line.path] = lines.get(line.path, 0) + 1
+    found.extend(
+        (None, f"the ledger records {path} {count} times: a withdrawal is final")
+        for path, count in sorted(lines.items())
+        if count > 1
+    )
+    recorded: dict[str, WithdrawRecord] = {}
+    for path, record in sorted(latest_records(run).items()):
+        if record.schema_ != WITHDRAW_SCHEMA:
+            continue
+        raw = recorded_bytes(run, record)
+        try:
+            doc = Envelope[WithdrawRecord].model_validate(parse_json_bytes(raw or b"", path))
+        except (BadInputError, ValidationError):
+            found.append((None, f"{path} is not the withdraw record the ledger names"))
+            continue
+        if path != withdraw_file(doc.result.evidence_id):
+            found.append((None, f"{path} names {doc.result.evidence_id}"))
+            continue
+        recorded[doc.result.evidence_id] = doc.result
+    on_board = {e.id: e.withdrawn for e in board.evidence if e.withdrawn is not None}
+    for eid in sorted({*recorded, *on_board}, key=lambda i: int(i[1:])):
+        kept = recorded.get(eid)
+        if kept is None:
+            found.append((eid, f"{eid} is withdrawn on the board, but the run records no "
+                          f"{withdraw_file(eid)}"))  # fmt: skip
+        elif eid not in on_board:
+            found.append((eid, f"the run records {withdraw_file(eid)}, but {eid} is not "
+                          "withdrawn on the board"))  # fmt: skip
+        elif on_board[eid] != kept.withdrawn:
+            found.append((eid, f"{eid}: board.json's withdrawal differs from the recorded "
+                          f"{withdraw_file(eid)}"))  # fmt: skip
+    return found
+
+
 def write_board_record(
     run: RunDir, path: str, schema: str, board: Board, result: "InitRecord | WithdrawRecord"
 ) -> InputRef:
@@ -264,3 +319,36 @@ def write_board_record(
         result=result,
     )
     return run.write_output(path, doc)
+
+
+def withdraw_recorded(run: RunDir, evidence_id: str, why: str, at: str) -> tuple[Board, Evidence]:
+    """`board.py evidence withdraw`: mark `evidence_id` withdrawn (`withdraw_evidence`), save the
+    board and record `board/withdraw-E<n>.json` in the output ledger (ADR-0030 section 8), so
+    `check` and `report.py` find the two in agreement (ADR-0032 Q11). Returns the saved board
+    and the withdrawn item.
+
+    BadInputError (exit 2) for an ID that is not on the board, an item already withdrawn, an
+    empty reason, or a withdrawal the ledger already records (a withdrawal is final, also when
+    board.json lost it by hand); the record's refusals (`RunDir.check_replace`) come before the
+    board changes, so a refused withdrawal changes nothing."""
+    board = load_board(run)
+    updated, item = withdraw_evidence(board, evidence_id, why, at)
+    path = withdraw_file(item.id)
+    if any(r.path == path for r in read_ledger(run)):
+        raise BadInputError(
+            f"{item.id} was already withdrawn: the ledger records {path}",
+            hint="a withdrawal is final; board.json was edited by hand, so start a new run",
+        )
+    run.check_replace(run.output_path(path), WITHDRAW_SCHEMA)
+    saved = save_board(run, updated, expected_revision=board.revision)
+    withdrawal = item.withdrawn
+    if withdrawal is None:  # pragma: no cover - withdraw_evidence always sets it
+        raise RefusedError(f"{item.id} was not withdrawn")
+    write_board_record(
+        run,
+        path,
+        WITHDRAW_SCHEMA,
+        saved,
+        WithdrawRecord(evidence_id=item.id, withdrawn=withdrawal, board_revision=saved.revision),
+    )
+    return saved, item.model_copy(update={"withdrawn": withdrawal})

@@ -319,7 +319,8 @@ def test_a_withdrawal_record_of_another_item_does_not_vouch_for_a_hand_withdrawa
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Holds. E1 withdrawn through the CLI; E2 withdrawn by hand with E1's exact time and
-    reason: no record names E2, so the report refuses."""
+    reason: no record names E2, so `verdict` refuses (`WITHDRAWAL_UNRECORDED`, ADR-0032 Q11)
+    and the report refuses."""
     run = new_run(tmp_path, capsys, "time")
     computed(run, capsys, ["EARLIER_COPY"], origin="domain:a-site.com")
     computed(run, capsys, ["EARLIER_COPY"], strength=10, origin="domain:b-site.org")
@@ -327,10 +328,12 @@ def test_a_withdrawal_record_of_another_item_does_not_vouch_for_a_hand_withdrawa
     stored = load_board(run).evidence[0].withdrawn
     assert stored is not None
     edit_board(run, "E2", stored.model_dump(mode="json"))
-    verdict(run, capsys)
+    code, out, err = cli(board.main, ["verdict", "--run", str(run.path)], capsys)
+    assert code == 1
+    assert "WITHDRAWAL_UNRECORDED" in out + err
+    assert "E2" in out + err
     code, err = report_code(run, capsys)
     assert code == 1
-    assert "E2" in err
 
 
 def test_init_cannot_re_record_the_settings_of_an_existing_run(

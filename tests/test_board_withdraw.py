@@ -13,7 +13,13 @@ import board
 import pytest
 from irr_common.board_model import Evidence, GateTag, withdraw_evidence
 from irr_common.board_rules import VerdictReport, derive_verdict, rank_targets
-from irr_common.board_store import INIT_FILE, INIT_SCHEMA, WITHDRAW_SCHEMA, load_board, save_board
+from irr_common.board_store import (
+    INIT_FILE,
+    INIT_SCHEMA,
+    WITHDRAW_SCHEMA,
+    load_board,
+    withdraw_recorded,
+)
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.outputs import read_ledger
 from irr_common.rundir import RunDir
@@ -155,9 +161,7 @@ def test_a_timeline_a_withdrawn_item_cites_still_withholds_authentic(
     item = add(run, target="H:manipulated", kind="inferred", family=None, strength=2.0,
                file=other, pointer="/result/candidates/0")  # fmt: skip
     before = run_verdict(run)
-    current = load_board(run)
-    updated, _ = withdraw_evidence(current, item.id, "cited the wrong record", AT)
-    save_board(run, updated, expected_revision=current.revision)
+    withdraw_recorded(run, item.id, "cited the wrong record", AT)
     after = run_verdict(run)
     assert before.verdict == after.verdict == "UNVERIFIED"
     assert any(other in n and "cite it against C1" in n for n in after.notes), after.notes

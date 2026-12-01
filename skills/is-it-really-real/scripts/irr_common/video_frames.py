@@ -1,7 +1,8 @@
 """Decoding single frames of a video subject with ffmpeg (M2-05 guards; M6-19, ADR-0030 s4).
 
 `keyframes.py` extracts the keyframes; `match.py` decodes frames near a keyframe when a
-candidate matches no keyframe (ADR-0030 section 4). Both read only the subject file itself:
+candidate matches no keyframe, or its keyframe row is `edited` or hash-only (ADR-0030 section 4,
+ADR-0032 Q9). Both read only the subject file itself:
 the container is sniffed from its first bytes (`DEMUXERS`), the demuxer is forced to match it
 and the only protocol allowed is `file` (`INPUT_GUARD`), so a playlist or concat file cannot
 make ffmpeg open URLs or other files. Arguments are passed as a list (no shell), every call has
