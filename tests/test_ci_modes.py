@@ -83,8 +83,8 @@ def test_full_is_the_default_and_runs_the_whole_suite() -> None:
         assert lines[-1] == "verify: all checks passed (full)"
         # The installed-folder tests run the scripts offline: their cache is warmed first.
         warm = [line for line in lines if line.startswith("uv sync --quiet --script ")]
-        assert warm == [f"uv sync --quiet --script {SCRIPTS}/{p.name}"
-                        for p in sorted((REPO_ROOT / SCRIPTS).glob("*.py"))]  # fmt: skip
+        assert sorted(warm) == sorted(f"uv sync --quiet --script {SCRIPTS}/{p.name}"
+                                      for p in (REPO_ROOT / SCRIPTS).glob("*.py"))  # fmt: skip
         assert lines.index(warm[-1]) < lines.index(_pytest_lines(lines)[0])
 
 

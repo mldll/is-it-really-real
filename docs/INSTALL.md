@@ -2,8 +2,8 @@
 
 The product is one folder, `skills/is-it-really-real/`. An agent that reads Agent Skills
 (`SKILL.md` with YAML frontmatter) loads it from its skills folder; the scripts run with `uv`.
-Nothing else from this repository is needed, and nothing in the folder reads outside it
-(`tests/test_skill_package.py`).
+Nothing else from this repository is needed: no script imports or reads anything from the rest
+of the repository (`tests/test_skill_package.py`).
 
 ## Contents
 
@@ -53,9 +53,9 @@ npx skills add mldll/is-it-really-real --skill is-it-really-real
 | `npx skills add mldll/is-it-really-real --list` | lists the skills offered, without installing |
 
 By default the CLI keeps one copy in `.agents/skills/is-it-really-real/` (`~/.agents/skills/`
-with `-g`) and links each agent's folder to it; `--copy` gives each agent its own copy (use it
-where links are not available, such as Windows without Developer Mode). The skill works either
-way. The flags combine, for example
+with `-g`) and links each agent's folder to it (a symlink; on Windows a directory junction, which
+needs no special rights; where a link fails, the CLI copies instead). `--copy` gives each agent
+its own copy. The skill works either way. The flags combine, for example
 `npx skills add mldll/is-it-really-real@v0.1.0 --skill is-it-really-real -g -a codex --copy`.
 
 ## 3. Where each agent keeps skills
@@ -146,9 +146,9 @@ is removed by deleting its folder. Runs (`irr-runs/`), the cache (`.irr-cache/`)
 
 ## 9. Telemetry of the `skills` CLI
 
-The CLI (not the skill) sends anonymous usage data when it installs; for public GitHub
-repositories this includes the repository and skill names, and `update` asks skills.sh for
-security-audit results. Set `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`) to turn both off:
+The CLI (not the skill) sends anonymous usage data on `add`, `update`, `remove` and `find`; for
+public GitHub repositories this includes the repository and skill names, and `add` and `update`
+ask skills.sh for security-audit results. Set `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`) to turn both off:
 
 ```bash
 DISABLE_TELEMETRY=1 npx skills add mldll/is-it-really-real --skill is-it-really-real

@@ -106,14 +106,16 @@ repository, and with a symlinked variant where the platform allows it.
   `_resolve` as `RunDir` resolves, a reviewer note of the original fix) is used by both `report.py` and `evidence.py`
   `out_paths`, so `REPORT/r.json` is exit 4 on every platform. A Git Bash spelling that reaches a script unconverted
   (`MSYS_NO_PATHCONV=1`: `/c/...`, `/tmp/...`) is read as a path of the platform: on Windows `\c\...` or
-  `\tmp\...` on the current drive, outside the run, exit 4 as a path outside the run is on Linux. Mapping was
+  `\tmp\...` on the run's drive, outside the run, exit 4 as a path outside the run is on Linux. Mapping was
   rejected: it would apply to `--out` only while `--run` and the inputs stay unmapped, `/c/` can be a real folder,
   and without `MSYS_NO_PATHCONV=1` Git Bash already converts both forms correctly. A `/tmp/...` that names the run on
   Linux is a real path there and is accepted. For `--pointer`, only the install-folder rewrite is read back (M6-13); no
   record has a top-level key that Git Bash maps another way (`tmp`, one letter). Written in
   `references/evidence-for-agents.md` ("Paths on Windows Git Bash").
 - **AC2 runs the scripts with `uv run --offline --script`** from a project folder outside the repository, the copy made
-  from the tracked files the CLI would copy. Reading outside the folder is detected by an audit hook
+  from the tracked files the CLI would copy; the link variant is a symlink, or on Windows a directory junction as the
+  CLI makes there (`installer.ts`). The environment drops `VIRTUAL_ENV`, `PYTHONPATH` and the repository's entries on
+  `PATH`, and sends bytecode to `PYTHONPYCACHEPREFIX` so no repository `__pycache__` is read. Reading outside the folder is detected by an audit hook
   (`sitecustomize.py` on `PYTHONPATH`) that records `open`, `os.listdir` and `os.scandir` under the repository; a
   planted script that imports `scripts/dev/check_inline_deps.py` and reads `pyproject.toml` is caught (test). Paths
   outside the repository (the uv cache, the standard library, `/etc`) are not counted: the scripts legitimately read
@@ -140,3 +142,12 @@ repository, and with a symlinked variant where the platform allows it.
   a run by the maintainer (M7-06 release checks).
 
 ## Follow-ups
+
+- Reviewer round 1 (all fixed in this task): the audit test failed in the full run because another test had compiled
+  `check_inline_deps` (the import opened its `.pyc`); also a missing audit log now fails, the cold-cache pattern no
+  longer matches `--offline` in a usage line, command and repository-path patterns tightened, `PATH` cleaned, Windows
+  junction variant, `normcase` in the hook, INSTALL.md wording on links and telemetry, "the run's drive", the warm
+  loop stops at its first failure, a direct `RunDir.spelled_first` test file section (loop link included).
+- (reviewer, non-blocking, accepted) The Git Bash `--out` tests guard against regressions but would have passed
+  before the change; the one cross-platform divergence (`/tmp/<run>` accepted on Linux, exit 4 on Windows) is
+  recorded under Decisions, not tested. AC5's Windows half runs in the maintainer's `windows` run (M7-06).

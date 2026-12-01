@@ -85,7 +85,11 @@ case "$tier" in
     # where IRR_REQUIRE_TOOLS=1, naming this command.
     step "uv cache for the skill's scripts"
     for script in skills/is-it-really-real/scripts/*.py; do
-      run uv sync --quiet --script "$script" || printf 'NOTE: could not prepare %s\n' "$script"
+      # One failure (offline, a cold cache) is enough to know: the rest would wait the same way.
+      run uv sync --quiet --script "$script" || {
+        printf 'NOTE: could not prepare %s; tests/test_skill_package.py says what follows\n' "$script"
+        break
+      }
     done
     step "pytest (offline; live tests excluded)"
     run uv run --frozen pytest -q -n auto

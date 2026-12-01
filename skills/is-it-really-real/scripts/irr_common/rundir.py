@@ -209,7 +209,8 @@ class RunDir:
 
         A Git Bash spelling that reaches a script unconverted (`MSYS_NO_PATHCONV=1`: `/c/...`,
         `/tmp/...`) is not mapped to a Windows path: it is read as a path of the platform,
-        which on Windows is `\\c\\...` or `\\tmp\\...` on the current drive.
+        which on Windows is `\\c\\...` or `\\tmp\\...` on the run's drive (`resolve_inside`
+        joins a path without a drive to the run's path).
         """
         raw = Path(os.path.normpath(given))
         parts = raw.parts

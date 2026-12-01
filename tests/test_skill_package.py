@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -54,13 +55,16 @@ CLI_EXCLUDED_FILES = {"metadata.json"}
 MAX_FILE_BYTES = 10 * 1024 * 1024
 # Fence kinds that hold no command: the checklist (text) and example records (json).
 NON_COMMAND_FENCES = {"text", "json"}
-COMMAND_RE = re.compile(r"(?:[A-Z_][A-Z0-9_]*=\S*\s+)*uv run \$\{CLAUDE_SKILL_DIR\}/scripts/\S+")
+COMMAND_RE = re.compile(
+    r"(?:[A-Z_][A-Z0-9_]*=\S*\s+)*uv run \$\{CLAUDE_SKILL_DIR\}/scripts/[a-z_]+\.py(?=\s|$)"
+)
 SCRIPT_REF_RE = re.compile(r"\S*\.py\b")
 REPO_PATH_RE = re.compile(
-    r"skills/is-it-really-real|scripts/dev|(?<![\w.])(tests|docs|cases|\.claude)/|validation-media"
+    r"skills/is-it-really-real|scripts/dev|(?<![\w.])(tests|docs|cases|\.claude|\.github)/"
+    r"|validation-media|pyproject\.toml|uv\.lock|\.\./\.\."
 )
 # uv's words when the cache cannot satisfy a script's dependencies offline.
-COLD_CACHE_RE = re.compile(r"network (was|is) disabled|--offline", re.IGNORECASE)
+COLD_CACHE_RE = re.compile(r"network (connectivity )?(was|is) disabled", re.IGNORECASE)
 TIMEOUT_S = 600
 
 
@@ -247,6 +251,8 @@ def test_the_documents_hold_commands() -> None:
      ("bash", "uv run ${CLAUDE_SKILL_DIR}/scripts/nothing.py\n", "script not named"),
      ("bash", "uv run ${CLAUDE_SKILL_DIR}/scripts/board.py --x ../dev/x.py\n", "script not named"),
      ("bash", "uv run ${CLAUDE_SKILL_DIR}/scripts/board.py --f docs/x.md\n", "repository path"),
+     ("bash", "uv run ${CLAUDE_SKILL_DIR}/scripts/board init\n", "not a skill command"),
+     ("bash", "uv run ${CLAUDE_SKILL_DIR}/../../pyproject.toml\n", "repository path"),
      ("text", "see scripts/dev/verify.sh\n", "repository path")],
 )  # fmt: skip
 def test_a_wrong_command_is_caught(info: str, content: str, problem: str) -> None:
@@ -264,12 +270,12 @@ def test_a_right_command_passes() -> None:
 # lists under the forbidden root (the repository) and writes them to the log when it exits.
 AUDIT_HOOK = """\
 import atexit, os, sys
-_root = os.path.realpath(os.environ["IRR_AUDIT_ROOT"]) + os.sep
+_root = os.path.normcase(os.path.realpath(os.environ["IRR_AUDIT_ROOT"])) + os.sep
 _seen = []
 def _hook(event, args):
     if event in ("open", "os.listdir", "os.scandir") and args and args[0] is not None:
         try:
-            path = os.path.realpath(os.fsdecode(args[0]))
+            path = os.path.normcase(os.path.realpath(os.fsdecode(args[0])))
         except (TypeError, ValueError):
             return
         if (path + os.sep).startswith(_root):
@@ -295,7 +301,8 @@ def install_copy(dest: Path) -> Path:
 @pytest.fixture(scope="module")
 def installed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     """A project outside the repository with the skill copied to `.agents/skills/` and, where
-    the platform allows it, `.claude/skills/<name>` a symlink to that copy (the CLI's layout)."""
+    the platform allows it, `.claude/skills/<name>` a link to that copy (the CLI's layout: a
+    symlink, a directory junction on Windows)."""
     base = tmp_path_factory.mktemp("installed")
     project = base / "project"
     copy = install_copy(project / ".agents" / "skills")
@@ -303,10 +310,15 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     link = project / ".claude" / "skills" / SKILL_NAME
     link.parent.mkdir(parents=True)
     try:
-        link.symlink_to(copy, target_is_directory=True)
+        if sys.platform == "win32":  # the CLI links with a junction there (installer.ts)
+            import _winapi
+
+            _winapi.CreateJunction(str(copy), str(link))
+        else:
+            link.symlink_to(copy, target_is_directory=True)
         folders["symlink"] = link
     except OSError:
-        pass  # Windows without the symlink privilege: the copy alone is checked
+        pass  # no links on this machine: the copy alone is checked
     hook = base / "hook"
     hook.mkdir()
     (hook / "sitecustomize.py").write_text(AUDIT_HOOK, encoding="utf-8")
@@ -326,8 +338,15 @@ def run_script(
     env = {k: v for k, v in os.environ.items()
            if k not in {"VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT",
                         "PYTHONSTARTUP"} and not k.startswith("PYTEST")}  # fmt: skip
+    # The repository's .venv/bin, which `uv run pytest` puts first, is no part of an install.
+    env["PATH"] = os.pathsep.join(
+        p for p in env.get("PATH", "").split(os.pathsep)
+        if p and not Path(p).resolve().is_relative_to(REPO_ROOT)
+    )  # fmt: skip
+    # Bytecode goes to the hook folder: a script never reads a repository __pycache__.
     env.update(PYTHONPATH=str(installed["hook"]), IRR_AUDIT_ROOT=str(REPO_ROOT),
-               IRR_AUDIT_LOG=str(log), IRR_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1")  # fmt: skip
+               IRR_AUDIT_LOG=str(log), IRR_OFFLINE="1",
+               PYTHONPYCACHEPREFIX=str(installed["hook"] / "pycache"))  # fmt: skip
     uv = shutil.which("uv")
     assert uv is not None
     proc = subprocess.run(  # noqa: S603 - fixed argument list
@@ -344,7 +363,8 @@ def run_script(
         if os.environ.get(REQUIRE_TOOLS_ENV) == "1":
             pytest.fail(message)
         pytest.skip(message)
-    seen = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    assert log.is_file(), f"the audit hook did not run for {script}.py"
+    seen = log.read_text(encoding="utf-8").splitlines()
     return proc, seen
 
 
@@ -353,7 +373,7 @@ VARIANTS = ["copy", "symlink"]
 
 def folder_of(installed: dict[str, Path], variant: str) -> Path:
     if variant not in installed:
-        pytest.skip("symlinks are not available")
+        pytest.skip("links are not available")
     return installed[variant]
 
 
@@ -401,7 +421,7 @@ def test_a_script_that_reaches_into_the_repository_is_caught(installed: dict[str
     finally:
         probe.unlink()
     assert proc.returncode == 0, proc.stderr[-2000:]
-    assert any("check_inline_deps.py" in line for line in seen)
+    assert any("check_inline_deps" in line for line in seen)  # the .py or its cached .pyc
     assert any(line.endswith("pyproject.toml") for line in seen)
 
 
