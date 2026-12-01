@@ -185,7 +185,7 @@ skills/is-it-really-real/
     irr_common/              # shared library (inside the skill: self-contained install)
       jsonio.py              # canonical JSON and atomic file writes            (M0-03)
       envelope.py            # output envelope model, read/write, utc_now()     (M0-03); JSON nested deeper than MAX_JSON_DEPTH (128) refused before parsing, the same on every interpreter (M5-08)
-      rundir.py              # run directory creation, path guards, write_output (M0-03, M2-10)
+      rundir.py              # run directory creation, path guards, write_output (M0-03, M2-10); `spelled_first`, the typed first part of an `--out` inside the run (B-227, M7-03)
       outputs.py             # output ledger: records, lookup, tracing to the subject (M2-10); fetched files (M3-09); every recorded fetch output (M4-11); fetch outputs a timeline does not cover (M4-13)
       hashing.py             # sha256 of files and bytes                        (M0-03)
       perceptual.py          # pHash, dHash, Hamming distance, is_flat (numpy, Pillow) (M2-01, M3-03)
@@ -248,7 +248,9 @@ skills/is-it-really-real/
 ```
 
 `uv run scripts/<name>.py` puts `scripts/` on `sys.path`, so scripts import `irr_common` without
-installation. Tests do the same through `tests/conftest.py`.
+installation. Tests do the same through `tests/conftest.py`. People install the skill folder
+alone (`npx skills add`, or a copy; `docs/INSTALL.md`), so nothing in it may read or import
+outside it: `tests/test_skill_package.py` runs every script from a copy outside the repository.
 
 `irr_common` currently imports only the standard library, pydantic and httpx (and httpcore, its
 connection layer, in `http.py` for address pinning), plus tldextract in

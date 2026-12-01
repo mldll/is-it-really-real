@@ -22,6 +22,7 @@ tests/
   test_<script>.py           # one file per script
   test_irr_common_<mod>.py   # one file per shared module
   test_board_invariants.py   # one property test per invariant I1-I12 (EVIDENCE-RULES section 10)
+  test_skill_package.py      # the installed-folder contract: frontmatter, a copy outside the repo, commands (M7-03)
   adversarial/               # tests written by the evidence-auditor subagent
   fixtures/
     make_fixtures.py         # generates synthetic media deterministically (task M0-05)
@@ -309,6 +310,22 @@ Detector plugins (M4-05) are tested with two tiny standard-library plugins in
 PNG) and `bad_output.py` (one misbehaviour per mode: text, an out-of-range score, `NaN`, two
 objects, a timeout, exit 1, too much output and more). The helpers there write manifests that
 name `sys.executable` as the program, so the same tests run on Windows without a shebang.
+
+## The installed-folder contract (M7-03)
+
+`tests/test_skill_package.py` copies the skill's tracked files out of the repository as the
+`skills` CLI does (`<tmp>/project/.agents/skills/is-it-really-real/`, and
+`.claude/skills/is-it-really-real` as a symlink to it where the platform allows it) and runs
+every script's `--help` and `doctor.py --offline --json` from there with
+`uv run --offline --script`, from a working directory outside the repository and with no
+repository path in the environment. A `sitecustomize.py` on `PYTHONPATH` installs an audit hook
+that records every file opened or folder listed under the repository; any record fails the test.
+The script runs need each script's dependencies in the uv cache: `verify.sh` (full tier) and the
+`windows` workflow warm it first with `uv sync --script`. Offline with a cold cache the tests
+skip, or fail where `IRR_REQUIRE_TOOLS=1`, naming that command. The same file checks the
+frontmatter against the Agent Skills specification (parsed with PyYAML, a dev dependency), the
+`metadata.internal` flag of the development skills, the commands in `SKILL.md` and
+`references/`, the files the CLI would leave out, and `docs/INSTALL.md`.
 
 ## Windows
 

@@ -49,6 +49,7 @@ building it.
 | `docs/EVIDENCE-RULES.md` | Verdict model, evidence kinds, caps, gates (spec for `board.py`) |
 | `docs/BOARD-WALKTHROUGH.md` | Six worked board cases with real output; the maintainer's decisions on each rule question |
 | `docs/DATA-SOURCES.md` | External services: auth, cost, terms, domains, offline fixtures |
+| `docs/INSTALL.md` | Installing the skill: prerequisites, `npx skills add`, agent folders, updates, removal |
 | `docs/TESTING.md` | Test strategy, fixtures, markers, coverage |
 | `docs/VALIDATION.md` | Summary of real-data validation results (updated at milestone close) |
 | `docs/BENCHMARK.md` | The public benchmark: method, outcomes, known limits, reproduction, results |

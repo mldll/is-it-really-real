@@ -1,6 +1,8 @@
 ---
 name: finish-task
 description: Close the current development task - update PLAN.md and the task spec, commit, push, open a PR with a structured summary, merge according to the merge policy, and report to the maintainer.
+metadata:
+  internal: "true"
 ---
 
 # Finish a task

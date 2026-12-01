@@ -59,6 +59,12 @@ jobs:
           ffprobe -version | head -n 1
       - name: Sync dependencies
         run: uv sync --frozen
+      - name: Warm the uv cache for the skill's scripts
+        # tests/test_skill_package.py runs every script offline from an installed copy (M7-03).
+        run: |
+          for script in skills/is-it-really-real/scripts/*.py; do
+            uv sync --quiet --script "$script"
+          done
       - name: Test (offline)
         # A test that needs a missing system tool fails here instead of skipping (tests/conftest.py).
         env:

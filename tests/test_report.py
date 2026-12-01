@@ -54,7 +54,7 @@ from irr_common.report_text import (
 )
 from irr_common.rundir import RunDir
 
-from tests.conftest import REPO_ROOT, record_fetched_text, write_test_output
+from tests.conftest import REPO_ROOT, msys_spellings, record_fetched_text, write_test_output
 from tests.test_gates_intake import write_plain_intake
 
 TEST_SCHEMA = "irr.test/1"
@@ -863,6 +863,70 @@ def test_ac13_out_must_name_a_record_under_report(
         assert snapshot(search_run) == before
     else:
         assert (search_run.path / "report" / "second.md").is_file()
+
+
+def test_b227_report_must_be_spelled_so_on_every_platform(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`REPORT/r.json` is exit 4 also where the file system ignores case (Windows resolved it
+    to the existing `report/` and accepted it, Linux refused it; B-227), relative or absolute."""
+    before = snapshot(search_run)
+    for out in ("REPORT/r.json", str(search_run.path / "Report" / "r.json")):
+        got, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
+                                        "declined", "--out", out], capsys)  # fmt: skip
+        assert got == 4, err
+        assert "--out must name a file under report/" in err
+    assert snapshot(search_run) == before
+
+
+def test_b227_a_folder_that_resolves_to_report_is_read_by_its_typed_name(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What Windows does to `REPORT/` (it resolves to `report/`), a link does on Linux: the
+    resolved path lies under `report/`, the typed one does not, so it is exit 4 (B-227)."""
+    try:
+        (search_run.path / "REPORT").symlink_to(
+            search_run.path / "report", target_is_directory=True
+        )
+    except OSError:
+        pytest.skip("symlinks are not available")
+    before = snapshot(search_run)
+    got, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
+                                    "declined", "--out", "REPORT/r.json"], capsys)  # fmt: skip
+    assert got == 4, err
+    assert snapshot(search_run) == before
+
+
+def test_b227_git_bash_forms_are_exit_4_on_every_platform(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`/c/...` and `/tmp/...` that reach the script unconverted are not mapped: they lead
+    outside the run on Linux and on Windows alike."""
+    before = snapshot(search_run)
+    for out in msys_spellings(search_run.path / "report" / "r.json"):
+        got, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
+                                        "declined", "--out", out], capsys)  # fmt: skip
+        assert got == 4, (out, err)
+    assert snapshot(search_run) == before
+
+
+def test_b227_a_prefix_that_leads_into_the_run_is_accepted(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Only the part inside the run is read for its spelling: `../<run-id>/report/...` and an
+    absolute path through a linked runs folder are accepted."""
+    outs = [f"../{search_run.path.name}/report/back.json"]
+    link = tmp_path / "linked-runs"
+    try:
+        link.symlink_to(search_run.path.parent, target_is_directory=True)
+        outs.append(str(link / search_run.path.name / "report" / "linked.json"))
+    except OSError:
+        pass  # no symlinks on this machine: the climbing form is still checked
+    for out in outs:
+        got, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
+                                        "declined", "--out", out], capsys)  # fmt: skip
+        assert got == 0, (out, err)
+        assert (search_run.path / "report" / Path(out).name).with_suffix(".md").is_file()
 
 
 def test_ac13_help_says_what_the_report_means_and_does_not_mean(

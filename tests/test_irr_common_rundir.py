@@ -435,3 +435,32 @@ def test_a_prefix_from_resolve_is_kept_when_the_plain_path_names_another_file(
     monkeypatch.setattr(Path, "resolve", prefixed)
     with pytest.raises(PathOutsideRunError):
         run.resolve_inside("link./x.json")
+
+
+# --- spelled_first: the typed first part of an --out inside the run (B-227, M7-03) -----------
+
+
+@pytest.mark.parametrize(
+    ("given", "spelled"),
+    [("report/e.json", "report"), ("REPORT/e.json", "REPORT"), ("./report/x/../e.json", "report"),
+     ("../{run}/Report/e.json", "Report"), ("{abs}/report/e.json", "report"), ("e.json", "e.json"),
+     ("/c/no-such-run/report/e.json", ""), ("../elsewhere/report/e.json", "..")],
+)  # fmt: skip
+def test_spelled_first_reads_the_typed_name(run: RunDir, given: str, spelled: str) -> None:
+    text = given.format(run=run.path.name, abs=run.path.as_posix())
+    assert run.spelled_first(text) == spelled
+
+
+@needs_symlinks
+def test_spelled_first_reads_a_link_by_its_typed_name(run: RunDir) -> None:
+    """`REPORT` leading to `report/` (what Windows does by ignoring case) is read as typed."""
+    (run.path / "report").mkdir()
+    (run.path / "REPORT").symlink_to(run.path / "report", target_is_directory=True)
+    assert run.spelled_first("REPORT/e.json") == "REPORT"
+
+
+@needs_symlinks
+def test_spelled_first_survives_a_link_loop(run: RunDir) -> None:
+    """A prefix that cannot be resolved (a loop) is not the run; nothing is raised."""
+    (run.path / "loop").symlink_to(run.path / "loop", target_is_directory=True)
+    assert run.spelled_first("loop/x/e.json") == "loop"

@@ -2,6 +2,8 @@
 name: close-milestone
 description: Close a finished milestone (task Mx-99) - harvest decisions and follow-ups from its task specs and validation runbooks into durable docs, code docstrings, ADRs and the PLAN.md backlog, summarise validation results, then delete the working documents. Use only for an Mx-99 task or when the maintainer runs /close-milestone.
 argument-hint: "<milestone, e.g. M1>"
+metadata:
+  internal: "true"
 ---
 
 # Close a milestone

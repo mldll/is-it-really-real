@@ -44,7 +44,13 @@ from irr_common.report_inputs import VERDICT_FILE, StaleVerdictError, current_ve
 from irr_common.rundir import RunDir
 from PIL import Image
 
-from tests.conftest import REPO_ROOT, need_tool, record_fetched_text, record_test_file
+from tests.conftest import (
+    REPO_ROOT,
+    msys_spellings,
+    need_tool,
+    record_fetched_text,
+    record_test_file,
+)
 from tests.context_fixtures import KYIV_NIGHT, KYIV_PLACE, make_crop
 from tests.context_fixtures import make_run as make_sun_run
 from tests.fixtures import forensics_fixtures as ff
@@ -756,6 +762,16 @@ def test_an_absolute_out_spelled_other_than_report_is_exit_4(crop_run: RunDir, c
     assert snapshot(crop_run) == before
 
 
+def test_b227_git_bash_forms_are_exit_4_on_every_platform(crop_run: RunDir, capsys: Any) -> None:
+    """`/c/...` and `/tmp/...` that reach the script unconverted are not mapped (B-227): the
+    same exit code on Linux and on Windows, through the helper `report.py` shares."""
+    before = snapshot(crop_run)
+    for out in msys_spellings(crop_run.path / "report" / "e.json"):
+        code, _, _ = cli(evidence.main, ["--run", str(crop_run.path), "--out", out], capsys)
+        assert code == 4, out
+    assert snapshot(crop_run) == before
+
+
 def test_an_out_that_climbs_back_into_the_run_is_accepted(crop_run: RunDir, capsys: Any) -> None:
     """Only the in-run tail of `--out` must spell `report`; a prefix that resolves into the run
     is not read for its spelling."""
@@ -791,7 +807,7 @@ def test_spelled_first_reads_the_callers_spelling_inside_the_run(
 ) -> None:
     """Checked on every platform, also where the file system keeps case (Linux)."""
     text = given.format(run=crop_run.path.name, abs=crop_run.path.as_posix())
-    assert evidence.spelled_first(crop_run, text) == spelled
+    assert crop_run.spelled_first(text) == spelled
 
 
 def test_a_link_under_report_that_changes_depth_is_read_by_its_name(
@@ -804,7 +820,7 @@ def test_a_link_under_report_that_changes_depth_is_read_by_its_name(
         (crop_run.path / "report" / "lnk").symlink_to(deep, target_is_directory=True)
     except OSError:
         pytest.skip("symlinks are not available")
-    assert evidence.spelled_first(crop_run, "report/lnk/e.json") == "report"
+    assert crop_run.spelled_first("report/lnk/e.json") == "report"
     ok(evidence.main, ["--run", str(crop_run.path), "--out", "report/lnk/e.json"], capsys)
     assert (deep / "e.json").is_file()
 

@@ -156,13 +156,15 @@ def check_board_records(run: RunDir, board: Board) -> None:
 
 def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:
     """The record's path (`--out`, default `report/report.json`) and `report.md`'s (same stem,
-    `.md`). RunDir rules first; then RefusedError (exit 4) unless it lies under `report/`, has
-    a `.json` name and its stem is not `verdict` or `evidence` (the board's other outputs)."""
+    `.md`). RunDir rules first; then RefusedError (exit 4) unless it lies under `report/`
+    (spelled exactly so, `RunDir.spelled_first`: `REPORT/r.json` is refused on every platform,
+    B-227), has a `.json` name and its stem is not `verdict` or `evidence` (the board's other
+    outputs)."""
     given = out or REPORT_FILE
     path = run.output_path(given)
     rel = run.relative(path)
     parts = rel.split("/")
-    if len(parts) < 2 or parts[0] != REPORT_DIR:
+    if len(parts) < 2 or parts[0] != REPORT_DIR or run.spelled_first(given) != REPORT_DIR:
         raise RefusedError(
             f"--out must name a file under {REPORT_DIR}/: {clean(given, 120)}",
             hint=f"the report is a board output; use {REPORT_FILE}",

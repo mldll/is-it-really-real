@@ -63,7 +63,6 @@ Example:
 
 import argparse
 import math
-import os
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -1311,26 +1310,6 @@ BUILDERS = (
 )
 
 
-def spelled_first(run: RunDir, given: str) -> str:
-    """How `--out` spells its first part inside the run: the part of `given` (with `.` and `..`
-    collapsed lexically) right after the last prefix of it that resolves to the run directory,
-    or "" when none does. Resolving gives an existing folder's own spelling where the file
-    system ignores case (Windows: `REPORT/` resolves to `report/`), so the caller's spelling is
-    read here. The prefix itself may be spelled in any way that leads to the run (case, drive,
-    links, 8.3 short names, `../<run-id>/`), and links further down are read by the name the
-    caller typed. It says nothing about where the path leads (`output_path` checks that)."""
-    raw = Path(os.path.normpath(given))
-    parts = raw.parts
-    root = run.path.resolve()
-    first = 1 if raw.is_absolute() else 0
-    spelled = ""
-    for i in range(first, len(parts)):
-        prefix = Path(*parts[:i]) if raw.is_absolute() else run.path.joinpath(*parts[:i])
-        if prefix.resolve() == root:
-            spelled = parts[i]
-    return spelled
-
-
 def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:
     """The record's path (`--out`, default `report/evidence.json`) and the picture's (same
     stem, `.jpg`). RunDir rules first; then RefusedError (exit 4) unless it lies under `report/`
@@ -1340,7 +1319,7 @@ def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:
     path = run.output_path(given)
     rel = run.relative(path)
     parts = rel.split("/")
-    if len(parts) < 2 or parts[0] != REPORT_DIR or spelled_first(run, given) != REPORT_DIR:
+    if len(parts) < 2 or parts[0] != REPORT_DIR or run.spelled_first(given) != REPORT_DIR:
         raise RefusedError(
             f"--out must name a file under {REPORT_DIR}/: {ascii_text(given)[:120]}",
             hint=f"the evidence image is a board output; use {EVIDENCE_FILE}",
