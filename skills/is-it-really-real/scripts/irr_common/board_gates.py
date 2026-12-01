@@ -166,6 +166,7 @@ SUBJECT_SIDE_PATHS: tuple[tuple[str, str], ...] = (
     ("input/", "irr.intake/1"),
     ("intake/thumbs/", "irr.intake/1"),
     ("intake/keyframes/", "irr.intake/1"),
+    ("match/frames/", "irr.intake/1"),  # ADR-0032 Q10: frames sampled near a keyframe
     ("search/upload/", "irr.intake/1"),
     ("forensics/maps/", "irr.forensics/1"),
     ("aigen/plugin-input/", "irr.aigen/1"),

@@ -6,10 +6,10 @@ timeline of the run", B-183, invariant I14c).
 The evidence-auditor's attacks on a first draft of M6-17, which named the timeline after the
 match record's file so each stage's timeline superseded the one before. All three succeeded;
 the draft was dropped: each timeline keeps its own path (named after its match record's bytes),
-and a timeline replaces a recorded one only as a re-run on the same match record and fetch
-outputs, never one that cannot be read as recorded. Each test now makes the attack against that
-design (an `--out` onto the earlier timeline's path, the one way left to supersede it); a
-failing test is an attack that succeeds, and each docstring names the rule it breaks.
+and (since ADR-0032 Q7) a recorded timeline is never replaced: `RunDir.check_rerun_inputs`
+refuses every write onto one, and `firstseen.py` writes a re-run to a free path. Each test
+makes the attack against that design (an `--out` onto the earlier timeline's path); a failing
+test is an attack that succeeds, and each docstring names the rule it breaks.
 """
 
 import base64
@@ -366,14 +366,6 @@ def test_a_damaged_watermark_record_is_superseded_by_a_run_on_the_other_file(
     assert authentic_attempt(run, capsys) != "AUTHENTIC"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stated gap (EVIDENCE-RULES 8.1 step 1: 'a newer irr.firstseen/1 record at the same "
-    "path supersedes the older one, as a re-run of firstseen.py does'): a re-run on the same "
-    "match record keeps every input, so the guard allows it, and an archive answer that lost a "
-    "capture (an exclusion, a cleared cache) turns ORIGIN_AI into ORIGIN_TRACED; an outage "
-    "(unavailable) holds instead (A5, ADR-0028 Q6)",
-)
 def test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture(
     tmp_path: Path, capsys: Any, media: MediaFixtures
 ) -> None:
@@ -382,8 +374,11 @@ def test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture(
     copy (14:00): the timeline's earliest copy shows `ORIGIN_AI`. `firstseen.py` is run again on
     the same match record (same default path, same inputs: a re-run) after the archive dropped
     the gallery capture (CDX answers `[]`: `none`, not `unavailable`, so no hold). The new
-    record supersedes the old one, the agency copy is the earliest (`ORIGIN_TRACED`), and the
-    verdict is AUTHENTIC although the run once measured the AI-labelled copy as the earliest."""
+    record superseded the old one, the agency copy was the earliest (`ORIGIN_TRACED`), and the
+    verdict was AUTHENTIC although the run once measured the AI-labelled copy as the earliest.
+    Holds since ADR-0032 Q7 (b') (was a strict xfail): every timeline of a run is kept, so the
+    re-run lands on a new path and the first record's `ORIGIN_AI` against the new record's
+    `ORIGIN_TRACED` gives `CONFLICT`."""
     search = ArchivedSearch(tmp_path, capsys, media, CONTEXT)
     gallery = Copy("https://gallery-site.com/art", "https://gallery-site.com/a.jpg",
                    media.resized,
@@ -410,9 +405,15 @@ def test_a_rerun_on_the_same_match_record_after_the_archive_lost_a_capture(
         _, again = firstseen.run_firstseen(search.run, match=match_rel, out=None,
                                            client=archive,
                                            throttle=Throttle(enabled=False))  # fmt: skip
-    assert search.run.relative(again) == first  # the re-run supersedes the first record
+    second = search.run.relative(again)
+    assert second == first.removesuffix(".json") + "-2.json"  # a new path: both are kept
+    later = read_envelope(search.run.path / second, FirstseenResult).result.earliest
+    assert later is not None
+    assert later.attributions
+    assert not later.ai_statements
     search.add(target="H:authentic", direction="supports", kind="computed", strength="20",
-               family="firstseen", file=first, pointer="/result/earliest")  # fmt: skip
+               family="firstseen", file=second, pointer="/result/earliest")  # fmt: skip
     _supported_context(search)
     result = search.verdict()
     assert result["verdict"] != "AUTHENTIC", result["notes"]
+    assert result["integrity"] == "CONFLICT", result["notes"]

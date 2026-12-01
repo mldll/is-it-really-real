@@ -665,7 +665,8 @@ def test_merged_origin_of_the_same_family_does_not_corroborate_meta_ai() -> None
     `domain:a.com` is declared a copy of `subject`, both items are one group, so the same
     board is not AI_GENERATED."""
     items = [_ai_item(1, "subject"), _ai_item(2, "domain:a.com")]
-    tags = {"E1": frozenset({GateTag.META_AI})}
+    # E2 carries META_AI too: since ADR-0032 Q5 a tagless item is no origin that says "AI".
+    tags = {"E1": frozenset({GateTag.META_AI}), "E2": frozenset({GateTag.META_AI})}
     claims = [Claim(id="C1", kind="event", text="A flood in X.")]
 
     def report(merges: list[OriginMerge]) -> str:

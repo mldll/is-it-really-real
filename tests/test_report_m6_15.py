@@ -13,6 +13,7 @@ import board
 import pytest
 import report
 import run_case
+from irr_common.board_store import load_board
 from irr_common.envelope import read_envelope
 from irr_common.report_model import ReportResult
 from irr_common.report_render import ANSWER_EVIDENCE_LINES, ANSWER_MISSING_LINES
@@ -377,11 +378,22 @@ def test_a_hand_edited_withdrawal_makes_report_exit_1(
     else:
         item["withdrawn"] = {"at": "2026-03-04T05:06:07Z", "why": "By hand."}
     path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", "utf-8")
-    verdict(run, capsys)
+    expected = {
+        "un-withdraw": "the run records board/withdraw-E2.json, but E2 is not withdrawn",
+        "reason": "E2: board.json's withdrawal differs from the recorded board/withdraw-E2.json",
+        "withdraw-by-hand": "E2 is withdrawn on the board, but the run records no "
+        "board/withdraw-E2.json",
+    }[edit]
+    # ADR-0032 Q11: check and verdict refuse too (WITHDRAWAL_UNRECORDED), as report.py does.
+    code, out, err = cli(board.main, ["verdict", "--run", str(run.path)], capsys)
+    assert code == 1
+    assert "WITHDRAWAL_UNRECORDED" in out + err
+    assert expected in out + err
     code, _, err = cli(report.main, ["--run", str(run.path), "--search-skipped", "declined"],
                        capsys)  # fmt: skip
-    assert code == 1
-    assert "E2: board.json's withdrawal differs from the recorded board/withdraw-E2.json" in err
+    assert code == 1  # no verdict.json: the refused verdict wrote none
+    with pytest.raises(report.RecordMismatchError, match=re.escape(expected)):
+        report.check_board_records(run, load_board(run))  # the check report.py makes
 
 
 def test_a_run_without_its_init_record_makes_report_exit_1(

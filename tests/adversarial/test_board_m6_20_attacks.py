@@ -22,7 +22,7 @@ import pytest
 from irr_common.board_check import check_board
 from irr_common.board_gates import GateContext, clear_gates_for_tests, register_gate
 from irr_common.board_model import GateTag, add_claim
-from irr_common.board_store import load_board, save_board
+from irr_common.board_store import load_board, save_board, withdraw_recorded
 from irr_common.fetch_model import FetchItem
 from irr_common.rundir import RunDir
 
@@ -296,13 +296,10 @@ def test_a_withdrawn_clamped_item_cannot_be_unclamped_by_hand(
     """Holds. Undoing the clamp of a withdrawn item by hand gains nothing: since ADR-0031
     section 1 a withdrawn item raises no `STRENGTH_UNCLAMPED` (it counts for nothing), and the
     verdict is the one before the edit (it was a violation until M6-25)."""
-    from irr_common.board_model import withdraw_evidence
 
     run = _test_run(tmp_path, media)
     _cite(run, [])
-    board = load_board(run)
-    board, _ = withdraw_evidence(board, "E1", "Wrong row.", "2026-11-27T00:00:00Z")
-    save_board(run, board, expected_revision=board.revision)
+    withdraw_recorded(run, "E1", "Wrong row.", "2026-11-27T00:00:00Z")
     before = run_verdict(run)
     board = load_board(run)
     [item] = board.evidence

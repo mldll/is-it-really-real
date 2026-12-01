@@ -82,13 +82,16 @@ from irr_common.board_rules import (
     TimelineCopy,
     TimelineError,
     UncitedTag,
+    UntimedCopy,
     derive_verdict,
     describe_run_error,
 )
-from irr_common.board_timeline import run_timeline_tags
+from irr_common.board_store import withdrawal_mismatches
+from irr_common.board_timeline import run_timeline_facts
 from irr_common.cli import BadInputError, RefusedError
 from irr_common.envelope import InputRef, parse_any_envelope
-from irr_common.firstseen_model import FirstseenResult, flagged_different
+from irr_common.firstseen_model import FirstseenResult, flagged_copy
+from irr_common.gates.firstseen import hold_origins, statement_origin
 from irr_common.match_model import NEAR_DUP_CLASSES
 from irr_common.outputs import uncovered_fetch_outputs
 from irr_common.rundir import RunDir
@@ -128,6 +131,7 @@ ViolationCode = Literal[
     "OBSERVED_NOT_PICTURE",
     "DETECTOR_MISMATCH",
     "STRENGTH_UNCLAMPED",
+    "WITHDRAWAL_UNRECORDED",
 ]
 WarningCode = Literal[
     "CLAIM_UNTESTED",
@@ -179,7 +183,10 @@ class CheckIssue(BaseModel):
     contradict its own time or place claim, a sun record cited otherwise than by a `computed`
     item of family `sun` contradicting its own claim at a rule with a mismatch; ADR-0026
     sections 2 and 3), `STRENGTH_UNCLAMPED` (an item above strength 2 that a clamp of ADR-0030
-    section 7 lowers by the tags its file shows now: a hand edit); `FAMILY_UNDECLARED` also
+    section 7 lowers by the tags its file shows now, and by whether the record signs the claim's
+    value: a hand edit), `WITHDRAWAL_UNRECORDED` (board.json's withdrawals and the run's
+    ledger-recorded withdraw records disagree, either way: ADR-0032 Q11,
+    `board_store.withdrawal_mismatches`, the check `report.py` makes); `FAMILY_UNDECLARED` also
     reports a detector family on another kind and a `detector` item naming an undeclared
     detector family. Warning codes: `CLAIM_UNTESTED`, `NO_CONTEXT_CLAIM`, `WEAK_ONLY`,
     `INTEGRITY_CONFLICT`,
@@ -234,6 +241,11 @@ class CheckResult(BaseModel):
     # M6-25 (ADR-0031 section 1): the derived origin of each withdrawn item (None: unknown),
     # which its NEAR_LIMIT_HOLD withholds instead of the stored one.
     withdrawn_origins: dict[str, str | None] = Field(default_factory=dict)
+    # M7-05 (ADR-0032 Q3, Q4, Q6, Q7): what the AI corroboration and 8.3 step 5 read.
+    hold_origins: list[str] = Field(default_factory=list)
+    ai_origins: dict[str, str] = Field(default_factory=dict)
+    untimed_copies: list[UntimedCopy] = Field(default_factory=list)
+    lifted_holds: list[UncitedTag] = Field(default_factory=list)
 
     @property
     def violations(self) -> list[CheckIssue]:
@@ -274,6 +286,10 @@ class CheckResult(BaseModel):
             no_exiftool=frozenset(self.no_exiftool),
             signed_contradictions=frozenset(self.signed_contradictions),
             withdrawn_origins=_by_number(self.withdrawn_origins),
+            hold_origins=frozenset(self.hold_origins),
+            ai_origins=tuple(sorted(self.ai_origins.items(), key=lambda kv: int(kv[0][1:]))),
+            untimed_copies=tuple(self.untimed_copies),
+            lifted_holds=tuple(self.lifted_holds),
         )
 
 
@@ -593,7 +609,7 @@ def _timeline_copies(canonical: str, result: FirstseenResult) -> list[TimelineCo
     return [
         TimelineCopy(file=canonical, candidate=c.id, archived_at=c.archived_at)
         for c in result.candidates
-        if (c.cls in NEAR_DUP_CLASSES or flagged_different(c))  # M4-14: withholds too
+        if (c.cls in NEAR_DUP_CLASSES or flagged_copy(c))  # M4-14, ADR-0032 Q8: withholds too
         and (c.archived_at is not None or c.archive_status == "unavailable")
     ]
 
@@ -654,6 +670,22 @@ def _check_merge(number: int, merge: OriginMerge, run: RunDir) -> list[CheckIssu
     except BadInputError as err:
         return [_violation("MERGE_UNSUPPORTED", None, f"{what}: {err.message}")]
     return []
+
+
+def _withdrawals(board: Board, run: RunDir) -> list[CheckIssue]:
+    """ADR-0032 Q11: `WITHDRAWAL_UNRECORDED` for each disagreement between board.json's
+    withdrawals and the run's recorded withdraw records (`withdrawal_mismatches`, the helper
+    `report.py` uses), so `verdict` refuses where `report.py` does. A ledger that cannot be read
+    is one too when the board withdraws an item (its records cannot be compared)."""
+    hint = "; withdraw the item again with board.py evidence withdraw, or start a new run"
+    try:
+        found = withdrawal_mismatches(run, board)
+    except (BadInputError, RefusedError) as err:
+        if not any(e.withdrawn is not None for e in board.evidence):
+            return []
+        found = [(None, f"the output ledger cannot be read ({err.message}), so the withdrawals "
+                  "cannot be compared with their records")]  # fmt: skip
+    return [_violation("WITHDRAWAL_UNRECORDED", eid, message + hint) for eid, message in found]
 
 
 def _wide_claims(board: Board) -> list[CheckIssue]:
@@ -778,9 +810,17 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         issues.append(_violation("FAMILY_SPLIT", eid, message))
     for number, merge in enumerate(board.merges, start=1):
         issues.extend(_check_merge(number, merge, run))
-    ordered = sorted(copies, key=lambda c: (c.file, int(c.candidate[1:])))
+    issues.extend(_withdrawals(board, run))
     shown = {(e.file, e.pointer or "", tag) for e in board.evidence for tag in tags[e.id]}
-    uncited, errors = run_timeline_tags(run, shown, board.subject.files)
+    found = run_timeline_facts(run, shown, board.subject.files)
+    uncited, errors = list(found.uncited), list(found.errors)
+    # ADR-0032 Q7 (b'): a failed lookup a later timeline answered withholds AUTHENTIC no more.
+    ordered = sorted(
+        (c for c in copies if (c.file, c.candidate) not in found.answered),
+        key=lambda c: (c.file, int(c.candidate[1:])),
+    )
+    lifted = {(u.file, u.pointer, u.tag) for u in found.lifted}
+    held, ai_origins = _firstseen_origins(board, run, tags, lifted)
     issues.extend(
         _warning(
             "PREDICATE_ERROR",
@@ -810,6 +850,10 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         no_exiftool=frozenset(fallback),
         signed_contradictions=frozenset(signed_contradictions),
         withdrawn_origins=_by_number(withdrawn_origins),
+        hold_origins=found.hold_origins | held,
+        ai_origins=tuple(sorted(ai_origins.items(), key=lambda kv: int(kv[0][1:]))),
+        untimed_copies=found.untimed,
+        lifted_holds=found.lifted,
     )
     issues.extend(_board_warnings(board, tags, facts))
     result = CheckResult(
@@ -821,5 +865,51 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
         no_exiftool=fallback,
         signed_contradictions=sorted(signed_contradictions, key=lambda eid: int(eid[1:])),
         withdrawn_origins=withdrawn_origins,
+        hold_origins=sorted(facts.hold_origins),
+        ai_origins=ai_origins,
+        untimed_copies=list(found.untimed),
+        lifted_holds=list(found.lifted),
     )
     return result, tags
+
+
+def _firstseen_origins(
+    board: Board,
+    run: RunDir,
+    tags: Mapping[str, frozenset[GateTag]],
+    lifted: set[tuple[str, str, GateTag]],
+) -> tuple[frozenset[str], dict[str, str]]:
+    """For items citing an `irr.firstseen/1` record (read again; unchanged bytes only): the
+    origins each cited `NEAR_LIMIT_HOLD` that is not lifted removes from the AI corroboration,
+    a held row's and its page's (ADR-0032 Q3; a latest timeline's are in the run facts
+    already, this adds a cited record at another path), and the page origin each `ORIGIN_AI`
+    counts under there (ADR-0032 Q4: `statement_origin`, only for a row with a page)."""
+    held: set[str] = set()
+    pages: dict[str, str] = {}
+    for item in board.evidence:
+        shown = tags.get(item.id, frozenset())
+        pointer = item.pointer or ""
+        hold = (
+            GateTag.NEAR_LIMIT_HOLD in shown
+            and (item.file, pointer, GateTag.NEAR_LIMIT_HOLD) not in lifted
+        )
+        if item.cited_schema != FIRSTSEEN_SCHEMA or not (hold or GateTag.ORIGIN_AI in shown):
+            continue
+        try:
+            path, canonical = resolve_cited_file(run, item.file)
+            sha256, data = read_cited_file(path, canonical, keep=True)
+        except (CitedFileError, RefusedError, BadInputError):
+            continue
+        if sha256 != item.file_sha256 or data is None:
+            continue
+        timeline = _timeline(data, canonical)
+        if timeline is None:
+            continue
+        _, result = timeline
+        if hold:
+            held |= hold_origins(result, pointer)
+        if GateTag.ORIGIN_AI in shown and pointer == "/result/earliest" and result.earliest:
+            page = statement_origin(result.earliest.model_dump(mode="json", by_alias=True))
+            if page is not None:
+                pages[item.id] = page
+    return frozenset(held), pages

@@ -81,12 +81,13 @@ from irr_common.firstseen_model import (
     EARLIER_COPY_MARGIN,
     FirstseenResult,
     TimelineCandidate,
-    flagged_different,
+    flagged_copy,
     may_be_earliest,
     tie_url,
 )
 from irr_common.gates.match import row_origin
 from irr_common.match_model import NEAR_DUP_CLASSES
+from irr_common.origin import domain_origin
 
 SCHEMA = "irr.firstseen/1"
 GROUP = "irr.match/1"
@@ -172,9 +173,9 @@ def _whole(c: TimelineCandidate) -> bool:
 
 
 def _copy_like(c: TimelineCandidate) -> bool:
-    """A near-duplicate-class candidate, or a flagged `different` row (it withholds as a copy,
-    M4-14)."""
-    return c.cls in NEAR_DUP_CLASSES or flagged_different(c)
+    """A near-duplicate-class candidate, or a flagged `different` or `edited` row (it withholds
+    as a copy, M4-14, ADR-0032 Q8: `flagged_copy`)."""
+    return c.cls in NEAR_DUP_CLASSES or flagged_copy(c)
 
 
 def _edited_or_overlay(c: TimelineCandidate) -> bool:
@@ -479,6 +480,83 @@ def earliest_hint(document: Mapping[str, Any], pointer: str | None) -> str | Non
         f"{'these rows show' if len(held) > 1 else 'this row shows'} TRACED_HOLD, a credited "
         f"copy whose archive lookup failed and that may be the first publication: cite {rows}"
     )
+
+
+def statement_origin(row: Mapping[str, Any]) -> str | None:
+    """ADR-0032 Q4: the origin of the page an `ORIGIN_AI` statement of a firstseen row was read
+    from (`domain:` of the row's `page_url`, the page's final URL after redirects), whatever
+    its `page_origin_basis`; None for a row without a page (its statements are the picture's
+    own metadata, read from the picture's host: `row_origin`). Used by the AI corroboration of
+    8.1 step 2 only; scoring, other gates and `check`'s origin comparison keep `row_origin`."""
+    page = row.get("page_url")
+    return domain_origin(page) if isinstance(page, str) else None
+
+
+def hold_rows(result: FirstseenResult, pointer: str) -> list[Mapping[str, Any]]:
+    """The rows a `NEAR_LIMIT_HOLD` at `pointer` can stand for (ADR-0032 Q3): the candidate at
+    `/result/candidates/<i>`; at `/result/earliest` the earliest copy, or, when there is none
+    (a tie, or a whole-subject candidate whose lookup failed), every whole-subject candidate
+    carrying an AI statement that ties for the earliest date or whose lookup failed (each may
+    be the withheld `ORIGIN_AI`'s copy). Rows as JSON objects (`by_alias`)."""
+    found = _CANDIDATE.fullmatch(pointer)
+    if found is not None:
+        index = int(found.group(1))
+        rows = result.candidates[index : index + 1]
+        return [c.model_dump(mode="json", by_alias=True) for c in rows]
+    if result.earliest is not None:
+        return [result.earliest.model_dump(mode="json", by_alias=True)]
+    dated = [c.archived_at for c in result.candidates if c.archived_at and _whole(c)]
+    first = min(dated) if dated else None
+    return [
+        c.model_dump(mode="json", by_alias=True)
+        for c in result.candidates
+        if _whole(c)
+        and c.ai_statements
+        and (c.archive_status == "unavailable" or (first is not None and c.archived_at == first))
+    ]
+
+
+def hold_origins(result: FirstseenResult, pointer: str) -> frozenset[str]:
+    """ADR-0032 Q3: every origin a `NEAR_LIMIT_HOLD` at `pointer` removes from the AI
+    corroboration (8.1 step 2): the `row_origin` of each row it can stand for (`hold_rows`)
+    and, for a row read from a page, the page's origin (`statement_origin`, Q4). A row URL
+    without a registrable domain gives no origin (no item can cite such a row: its origin
+    does not resolve)."""
+    origins: set[str | None] = set()
+    for row in hold_rows(result, pointer):
+        origins.add(row_origin(row))
+        origins.add(statement_origin(row))
+    return frozenset(o for o in origins if o is not None)
+
+
+def outage_only(result: FirstseenResult, pointer: str, tag: GateTag) -> bool:
+    """ADR-0032 Q7 (b'): whether the hold `tag` (`NEAR_LIMIT_HOLD` or `TRACED_HOLD`) shown at
+    `pointer` comes from an archive outage only (a lookup that answered `unavailable`), not
+    from a row near a limit, a tie or copies archived in the same second: `TRACED_HOLD` always
+    (ADR-0030 section 13); at `/result/earliest` a `NEAR_LIMIT_HOLD` of `_unavailable_holds_ai`
+    alone; at a candidate one of `_edit_order_unknown` whose unknown order is a failed lookup.
+    Such a hold is lifted when a later timeline on the same match record answers every failed
+    lookup of this one (`board_timeline`)."""
+    if tag == GateTag.TRACED_HOLD:
+        return True
+    if tag != GateTag.NEAR_LIMIT_HOLD:
+        return False
+    found = _CANDIDATE.fullmatch(pointer)
+    if found is None:
+        return not _held(result, None) and not _tie_holds_ai(result)
+    candidate = result.candidates[int(found.group(1))]
+    if _held(result, candidate) or candidate.cls != "edited":
+        return False
+    if candidate.archive_status == "unavailable":
+        return True
+    if candidate.archived_at is None:  # pragma: no cover - no hold without an order question
+        return False
+    edited_at = _utc(candidate.archived_at)
+    same_second = any(
+        _copy_like(c) and c.archived_at is not None and _utc(c.archived_at) == edited_at
+        for c in result.candidates
+    )
+    return not same_second
 
 
 register_gate(SCHEMA, firstseen_tags)

@@ -799,31 +799,45 @@ def _best_outcome(
 ) -> Outcome | None:
     """The best outcome of one body over every subject picture; None when it does not decode.
 
-    For a video (`sampler`), a body that every keyframe gives `different` is compared with the
-    frames sampled around the keyframe nearest to it (ADR-0030 section 4); the best of them that
-    reaches a class above `different` is kept (the earliest time on a tie), else the keyframes'
-    outcome. A flagged `different` outcome (the keyframes' or a sampled frame's: another build
-    can class it as a copy) never gives way to an unflagged `edited` one: a chosen `edited`
-    frame then keeps the flag, so it gives no `LOCAL_EDIT` another build would not give
-    ("Rows near a limit", B-106)."""
+    For a video (`sampler`), a body whose best keyframe outcome is `different`, `edited` or
+    hash-only (`_samples_after`) is compared with the frames sampled around the keyframe
+    nearest to it (ADR-0030 section 4; ADR-0032 Q9 for `edited` and hash-only); the best of them
+    whose class ranks before the keyframes' (`CLASS_ORDER`) is kept (the earliest time on a
+    tie), with the frame that gave it, else the keyframes' outcome. Motion between keyframes
+    is not an edit, while a real local edit stays `edited` on every frame. A flagged outcome
+    (the keyframes' or a sampled `different` one: another build can class it as a copy) never
+    gives way to an unflagged `edited` one: a chosen `edited` frame then keeps the flag, so it
+    gives no `LOCAL_EDIT` another build would not give ("Rows near a limit", B-106)."""
     try:
         image = open_image(path).convert("RGB")
     except (BadInputError, RefusedError):  # not an image, or over the pixel limit
         return None
     grey = align.luminance(np.asarray(image))
     found = best([classify(align, p, sha, image, grey) for p in pictures])
-    if sampler is None or found.cls != "different":
+    if sampler is None or not _samples_after(found):
         return found
     index = sampler.nearest(image, is_flat(image))
     sampled = [classify(align, p, sha, image, grey) for p in sampler.pictures(index)]
-    copies = [o for o in sampled if o.cls != "different"]
-    if not copies:
+    rank = CLASS_ORDER.index(found.cls)
+    better = [o for o in sampled if o.cls != "different" and CLASS_ORDER.index(o.cls) < rank]
+    if not better:
         return found
-    chosen = min(copies, key=_sampled_rank)
+    chosen = min(better, key=_sampled_rank)
     flagged = found.near_threshold or any(o.near_threshold for o in sampled if o.cls == "different")
     if chosen.cls == "edited" and flagged and not chosen.near_threshold:
         chosen = replace(chosen, near_threshold=True)
     return chosen
+
+
+def _samples_after(found: Outcome) -> bool:
+    """Whether the keyframes' best outcome is compared with the sampled frames (ADR-0030 section
+    4; ADR-0032 Q9): a `different` outcome (no keyframe matches), an `edited` one (a frame
+    between keyframes may differ from the nearest keyframe only where something moved), or a
+    hash-only `near_duplicate` (no pixel comparison confirmed it; an overlay row was compared
+    and is kept)."""
+    if found.cls in ("different", "edited"):
+        return True
+    return found.cls == "near_duplicate" and not found.overlay
 
 
 def _deciding_psnr(outcome: Outcome) -> float:

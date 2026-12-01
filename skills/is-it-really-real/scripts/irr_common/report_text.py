@@ -362,9 +362,10 @@ MISSING_HINTS: tuple[tuple[str, str], ...] = (
     (
         r"^missing: AI_GENERATED needs a supporting gate item ",
         "Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI or "
-        "FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with "
-        "supporting gate items from a second origin, at least one of them an outside source "
-        "(a page, an account, a dataset).",
+        "FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with a "
+        "second origin that says it is AI-generated (another AI tag, or a quote of a page "
+        "that says so), at least one of them an outside source (a page, an account, a "
+        "dataset).",
     ),
     (
         r"^missing: MANIPULATED needs a supporting gate item ",
@@ -416,6 +417,11 @@ MISSING_HINTS: tuple[tuple[str, str], ...] = (
         "Run firstseen.py again when the archive can be reached, and cite the new record.",
     ),
     (
+        r"^missing: AUTHENTIC needs a recorded timeline of every copy the run matched: ",
+        "Run firstseen.py on the match record the note names (step 5): nothing dated that "
+        "copy, so it may be older than the capture.",
+    ),
+    (
         r"^missing: AUTHENTIC needs no subject file with a signed AI edit: ",
         "A subject file declares a signed AI edit, so AUTHENTIC cannot hold; cite it for "
         "H:manipulated if it is to decide.",
@@ -462,8 +468,9 @@ OPEN_HINTS: tuple[tuple[str, str], ...] = (
     (
         r"^open: H:ai_generated reaches the threshold ",
         "The note names what AI_GENERATED lacks: an AI tag (C2PA_AI, or META_AI, ORIGIN_AI or "
-        "WATERMARK_AI) on a supporting gate item, or supporting gate items from a second origin, "
-        "at least one of them an outside source.",
+        "WATERMARK_AI) on a supporting gate item, or a second origin that says it is "
+        "AI-generated (another AI tag, or a quote of a page that says so), at least one of them "
+        "an outside source.",
     ),
     (
         r"^open: H:manipulated reaches the threshold ",

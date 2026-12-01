@@ -141,6 +141,67 @@ class. This is the last code change to the rules before the frozen benchmark bui
 
 ## Decisions
 
+- **Q2 matching.** An exiftool reading of a file anywhere among the run's latest intake outputs
+  (matched by sha256, any tables, traced or not) stops a `pillow` or `none` reading from
+  measuring it. The output guard compares the replaced and the new record by sha256 too.
+- **Q3 rows of an earliest hold without an earliest copy.** A `NEAR_LIMIT_HOLD` at
+  `/result/earliest` of a record with no earliest copy (a tie, or a failed whole-subject AI
+  lookup) stands for the whole-subject candidates carrying an AI statement that tie for the first
+  date or whose lookup failed; their row and page origins are removed (the safe side: every row
+  the withheld `ORIGIN_AI` could belong to). A row URL without a registrable domain gives no
+  origin (no item can cite such a row). Cited holds at other paths than a latest timeline are
+  read from the cited bytes in `check` (`_firstseen_origins`).
+- **Q4 rows without a page.** A row with no `page_url` keeps its row origin (its statements are
+  the picture's own metadata).
+- **Q5 wording.** The `missing:` note now reads "... and a second origin that says it is
+  AI-generated: ... each carrying an AI tag or a read item with a checked quote", and names the
+  supporting gate items without an AI tag ("carries no AI tag and is no such origin"). The two
+  report hints for that note changed with it; the `e2e-0003` checkpoint and three report goldens
+  were regenerated (note and hint text only).
+- **Q6 reading.** Match records are read leniently (`result.candidates[].id`, `class`,
+  `near_threshold`); a latest match record that does not parse withholds nothing (it is read only
+  for this rule; a cited one that changed is a violation). Coverage is by (path, sha256) of the
+  timeline's `irr.match/1` input. A new report hint covers the new note.
+- **Q7 outage lift.** A hold is lifted only when every candidate whose lookup the older timeline
+  failed is answered (`found`, `none`, `digest_mismatch`) by later latest timelines on the same
+  match record (equal sha256 of the `irr.match/1` input); a partial answer lifts nothing (the
+  conservative reading of "for the same candidate"). Outage-only holds: every `TRACED_HOLD`; at
+  `/result/earliest` a `NEAR_LIMIT_HOLD` neither a flagged row (`_held`) nor a tie gives; at a
+  candidate one of `_edit_order_unknown` whose unknown order is a failed lookup, not a
+  same-second copy. Lifted holds are left out of the uncited tags, stripped from citing items in
+  `derive_verdict` (`RunFacts.lifted_holds`), and remove no origin (Q3); the older timeline's
+  failed-lookup copies no longer withhold `AUTHENTIC` (B-100). The free default path is the first
+  of `firstseen-<sha8>.json`, `-2`, `-3`, ... that no ledger line names (case-insensitive) and no
+  file occupies. The guard sits in `RunDir.check_rerun_inputs`, which `firstseen.py` calls before
+  any request.
+- **Q8 scope.** The timeline row does not record which limit flagged an `edited` row, so every
+  flagged `edited` row counts as a copy for withholding (`firstseen_model.flagged_copy`). It is not
+  made a possible earliest copy (`may_be_earliest` unchanged): an earliest flagged row would give
+  no tag anyway, an `edited` row already withholds `ORIGIN_TRACED` (B-138 b) and a record with a
+  flagged row already holds `ORIGIN_AI` (`_held`), and changing the earliest copy's selection
+  would make recorded timelines fail `_check_earliest`. The strict xfail compared every tag; the
+  Linux record still shows `NEAR_LIMIT_HOLD` at M1 (a record with a flagged row holds every
+  `edited` row), which only withholds, so the test compares the tags less the hold and asserts
+  that neither build gives `LOCAL_EDIT`.
+- **Q9 hash-only.** "Hash-only" is a `near_duplicate` outcome that is not an overlay row (no
+  pixel comparison confirmed it). A sampled outcome replaces the keyframes' only when its class
+  ranks strictly before it in `CLASS_ORDER`; so a sampled `edited` frame can replace a hash-only
+  `near_duplicate` keyframe row (pixels confirmed over a hash), and the existing flag rule (a
+  flagged outcome never gives way to an unflagged `edited` one) applies to every case.
+- **Q11 shared helper.** `board_store.withdrawal_mismatches` returns every disagreement (paths
+  recorded twice, a record that is not a withdraw record or names another item, a withdrawn item
+  without a matching record, a record whose item is not withdrawn); `report.py` raises on the
+  first, `check` reports each as `WITHDRAWAL_UNRECORDED`. A ledger that cannot be read is one too
+  when the board withdraws an item. `board.py evidence withdraw`'s body moved into
+  `board_store.withdraw_recorded`, which tests now use so their boards carry the record.
+- **Test changes from decided behaviour** (listed in the PR): the six strict xfails pass as
+  tests; `test_only_the_latest_ledger_line_of_each_output_counts` became
+  `test_a_recorded_timeline_is_never_superseded`; tests whose corroborating item carried no AI tag
+  now give it one (Q5) or expect no `AI_GENERATED`; tests that withdrew by hand now record the
+  withdrawal; the M6-25 test that asserted `FAMILY_SPLIT` on a withdrawn item now asserts the
+  opposite (Q12); report tests that expected `verdict` to accept an edited withdrawal now expect
+  `WITHDRAWAL_UNRECORDED`.
+
 ## Outcome
 
 ## Follow-ups

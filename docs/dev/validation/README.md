@@ -149,8 +149,12 @@ agent does):
 - Work on copies of the runs, with the skill at the new commit extracted into a new folder. New
   records go to new paths (`*-<task>.json`); the recorded ones stay.
 - Scripts run again offline from each copy's HTTP cache (`firstseen.py --offline`); only a
-  timeline whose lookups the cache lacks runs again live, onto the same path, and asks only the
-  Wayback Machine about public image addresses.
+  timeline whose lookups the cache lacks runs again live, and asks only the Wayback Machine about
+  public image addresses. Since M7-05 (ADR-0032 Q7) a recorded timeline is never replaced: the
+  re-run writes a new path (`timeline/firstseen-<sha8>-2.json`), and both count in the conflict
+  check. Copies of runs whose ledger already holds superseded timeline lines (two
+  `irr.firstseen/1` lines at one path, as M6 re-checks wrote) cannot be re-measured: the board
+  reads them as a predicate error, so such a run is re-checked from a fresh run.
 - The board derives gate tags only for cited rows, so the old items are withdrawn and added again
   on the new records with the same target, direction, kind, strength and pointer kind
   (`/result/earliest` stays there; fact-check tags come from match rows only). An item that

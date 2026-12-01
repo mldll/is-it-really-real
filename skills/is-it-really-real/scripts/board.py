@@ -91,7 +91,6 @@ from irr_common.board_model import (
     format_validation_error,
     offset_of,
     parse_claim_value,
-    withdraw_evidence,
 )
 from irr_common.board_rules import (
     RankResult,
@@ -107,15 +106,13 @@ from irr_common.board_store import (
     BOARD_TOOL,
     INIT_FILE,
     INIT_SCHEMA,
-    WITHDRAW_SCHEMA,
     InitRecord,
-    WithdrawRecord,
     board_path,
     load_board,
     load_board_envelope,
     load_board_snapshot,
     save_board,
-    withdraw_file,
+    withdraw_recorded,
     write_board_record,
 )
 from irr_common.cli import (
@@ -135,7 +132,6 @@ from irr_common.envelope import (
 )
 from irr_common.hashing import sha256_file
 from irr_common.jsonio import canonical_dumps
-from irr_common.outputs import read_ledger
 from irr_common.report_inputs import VERDICT_FILE, VERDICT_SCHEMA, issue_text, verdict_inputs
 from irr_common.rundir import RunDir
 from pydantic import ValidationError
@@ -626,29 +622,11 @@ def shown_families() -> str:
 
 def cmd_evidence_withdraw(args: argparse.Namespace) -> int:
     run = RunDir.open(args.run)
-    board = load_board(run)
     at = envelope.utc_now().isoformat().replace("+00:00", "Z")
-    updated, item = withdraw_evidence(board, args.id, args.why, at)
-    path = withdraw_file(item.id)
-    # A withdrawal is final also when board.json lost it by hand: the ledger keeps every line.
-    if any(r.path == path for r in read_ledger(run)):
-        raise BadInputError(
-            f"{item.id} was already withdrawn: the ledger records {path}",
-            hint="a withdrawal is final; board.json was edited by hand, so start a new run",
-        )
-    # The record's refusals before the board changes, so a refused record changes nothing.
-    run.check_replace(run.output_path(path), WITHDRAW_SCHEMA)
-    saved = save_board(run, updated, expected_revision=board.revision)
+    saved, item = withdraw_recorded(run, args.id, args.why, at)
     withdrawal = item.withdrawn
-    if withdrawal is None:  # pragma: no cover - withdraw_evidence always sets it
+    if withdrawal is None:  # pragma: no cover - withdraw_recorded always sets it
         raise RefusedError(f"{item.id} was not withdrawn")
-    write_board_record(
-        run,
-        path,
-        WITHDRAW_SCHEMA,
-        saved,
-        WithdrawRecord(evidence_id=item.id, withdrawn=withdrawal, board_revision=saved.revision),
-    )
     print_summary(
         [
             f"{item.id} withdrawn: {one_line(withdrawal.why, 200)}",

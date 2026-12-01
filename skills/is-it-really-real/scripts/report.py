@@ -63,11 +63,9 @@ from irr_common.board_rules import ClaimStatus, Verdict
 from irr_common.board_store import (
     INIT_FILE,
     INIT_SCHEMA,
-    WITHDRAW_SCHEMA,
     InitRecord,
-    WithdrawRecord,
     load_board,
-    withdraw_file,
+    withdrawal_mismatches,
 )
 from irr_common.cli import (
     BadInputError,
@@ -151,38 +149,9 @@ def check_board_records(run: RunDir, board: Board) -> None:
             f"({', '.join(changed) or 'mode'})",
             hint=hint,
         )
-    lines: dict[str, int] = {}
-    for line in outputs.read_ledger(run):
-        if line.schema_ == WITHDRAW_SCHEMA:
-            lines[line.path] = lines.get(line.path, 0) + 1
-    repeated = sorted(path for path, count in lines.items() if count > 1)
-    if repeated:
-        raise RecordMismatchError(
-            f"the ledger records {repeated[0]} {lines[repeated[0]]} times: a withdrawal is final",
-            hint=hint,
-        )
-    recorded: dict[str, WithdrawRecord] = {}
-    for path, record in sorted(outputs.latest_records(run).items()):
-        if record.schema_ != WITHDRAW_SCHEMA:
-            continue
-        raw = outputs.recorded_bytes(run, record)
-        try:
-            doc = Envelope[WithdrawRecord].model_validate(parse_json_bytes(raw or b"", path))
-        except (BadInputError, ValidationError) as err:
-            raise RecordMismatchError(
-                f"{path} is not the withdraw record the ledger names"
-            ) from err
-        if path != withdraw_file(doc.result.evidence_id):
-            raise RecordMismatchError(f"{path} names {doc.result.evidence_id}", hint=hint)
-        recorded[doc.result.evidence_id] = doc.result
-    on_board = {e.id: e.withdrawn for e in board.evidence if e.withdrawn is not None}
-    for eid in sorted({*recorded, *on_board}, key=lambda i: int(i[1:])):
-        kept = recorded.get(eid)
-        if kept is None or on_board.get(eid) != kept.withdrawn:
-            raise RecordMismatchError(
-                f"{eid}: board.json's withdrawal differs from the recorded {withdraw_file(eid)}",
-                hint=hint,
-            )
+    mismatches = withdrawal_mismatches(run, board)  # ADR-0032 Q11: shared with check
+    if mismatches:
+        raise RecordMismatchError(mismatches[0][1], hint=hint)
 
 
 def out_paths(run: RunDir, out: str | None) -> tuple[Path, Path]:

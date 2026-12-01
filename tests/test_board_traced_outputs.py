@@ -514,7 +514,7 @@ def test_one_method_from_merged_origins_does_not_corroborate_meta_ai(
     `exif` output the same group (reviewer finding). Since ADR-0015 section 5 `subject` is never
     merged, so the merge is refused and the board is unchanged."""
     write_test_output(run, "out/a.json", {"tags": ["META_AI"]})
-    write_test_output(run, "out/b.json", {"tags": []})
+    write_test_output(run, "out/b.json", {"tags": ["META_AI"]})  # ADR-0032 Q5: says "AI"
     add(run, target="H:ai_generated", family="exif")
     add(run, target="H:ai_generated", family="exif", file="out/b.json", origin="domain:a.com")
     current = load_board(run)

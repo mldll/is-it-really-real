@@ -33,9 +33,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from irr_common.board_gates import GateTag, clear_gates_for_tests, register_gate
-from irr_common.board_model import withdraw_evidence
 from irr_common.board_rules import VerdictReport
-from irr_common.board_store import load_board, save_board
+from irr_common.board_store import load_board, withdraw_recorded
 from irr_common.cli import BadInputError
 from irr_common.firstseen_model import TimelineCandidate, may_be_earliest
 from irr_common.gates import firstseen as gate
@@ -135,9 +134,7 @@ def _ai_tag(run: RunDir, tag: str, name: str = "out/ai.json") -> None:
 
 
 def _withdraw(run: RunDir, item_id: str) -> None:
-    current = load_board(run)
-    updated, _ = withdraw_evidence(current, item_id, "cited the wrong pointer", WITHDRAWN_AT)
-    save_board(run, updated, expected_revision=current.revision)
+    withdraw_recorded(run, item_id, "cited the wrong pointer", WITHDRAWN_AT)
 
 
 def _sub(tmp_path: Path, name: str) -> RunDir:

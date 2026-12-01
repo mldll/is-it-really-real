@@ -207,7 +207,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 **5. Timeline.** The run's one recorded `firstseen.py` (without `--stop-test`), on the record
 the last `match.py` printed, after steps 3 and 4; cite only this record. Skip the step when no
 match record exists. A fetch after it makes the timeline partial: run `match.py` and
-`firstseen.py` again and cite the new one (the earlier one's conflict tags still count).
+`firstseen.py` again and cite the new path it prints (the earlier one's tags still count).
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-<sha8>.json

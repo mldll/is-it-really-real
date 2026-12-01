@@ -31,7 +31,7 @@ from irr_common.board_gates import (
     register_origin_resolver,
 )
 from irr_common.board_model import GateTag, withdraw_evidence
-from irr_common.board_store import load_board, save_board
+from irr_common.board_store import load_board, save_board, withdraw_recorded
 from irr_common.cli import BadInputError
 from irr_common.rundir import RunDir
 
@@ -49,9 +49,7 @@ KEPT = ("FILE_MISSING", "FILE_OUTSIDE_RUN", "FILE_CHANGED", "SCHEMA_CHANGED",
 
 
 def _withdraw(run: RunDir, eid: str) -> None:
-    board = load_board(run)
-    board, _ = withdraw_evidence(board, eid, "added again after a rule change", AT)
-    save_board(run, board, expected_revision=board.revision)
+    withdraw_recorded(run, eid, "added again after a rule change", AT)
 
 
 def _edit(run: RunDir, eid: str, **update: Any) -> None:
@@ -248,16 +246,18 @@ def test_ac4_a_withdrawn_items_quote_is_not_checked(
     assert (("QUOTE_MISSING", "E1") in _violations(run)) is not withdrawn
 
 
-def test_ac4_target_unknown_and_family_split_still_fire_on_a_withdrawn_item(
+def test_ac4_target_unknown_still_fires_and_family_split_no_longer_does_on_a_withdrawn_item(
     tmp_path: Path, media: MediaFixtures, test_tags: None
 ) -> None:
+    """`TARGET_UNKNOWN` still fires on a withdrawn item; `FAMILY_SPLIT` leaves withdrawn items
+    out since ADR-0032 Q12 (was: it fired, M6-25)."""
     run = _run(tmp_path, media)
     first = _cite(run, [], target="C2")
     add(run, target="C3", direction="supports", file=first.file, family="match",
         origin="subject")  # fmt: skip
     _withdraw(run, "E2")
     _edit(run, "E2", family="firstseen")
-    assert ("FAMILY_SPLIT", "E2") in _violations(run)
+    assert ("FAMILY_SPLIT", "E2") not in _violations(run)
     _edit(run, "E2", family="match", target="C9")
     assert ("TARGET_UNKNOWN", "E2") in _violations(run)
 
@@ -426,3 +426,89 @@ def test_a_withdrawn_hold_whose_origin_cannot_be_derived_holds_every_origin(
     assert report.verdict == "UNVERIFIED"
     assert any("no origin counts: a withdrawn item carrying NEAR_LIMIT_HOLD" in n
                for n in report.notes), report.notes  # fmt: skip
+
+
+# --- ADR-0032 Q11 and Q12 ----------------------------------------------------------------------
+
+
+def _verdict_refused(run: RunDir) -> None:
+    with pytest.raises(AssertionError):
+        run_verdict(run)  # the helper asserts that check reports no violation
+
+
+def test_q11_a_withdrawal_that_differs_from_its_record_is_withdrawal_unrecorded(
+    tmp_path: Path, media: MediaFixtures, test_tags: None
+) -> None:
+    """ADR-0032 Q11: board.json's withdrawal edited by hand (the reason) no longer matches
+    `board/withdraw-E1.json`: `check` reports `WITHDRAWAL_UNRECORDED` and `verdict` refuses, as
+    `report.py` does."""
+    run = _run(tmp_path, media)
+    _cite(run, [])
+    _withdraw(run, "E1")
+    assert _violations(run) == []
+    board = load_board(run)
+    withdrawal = board.evidence[0].withdrawn
+    assert withdrawal is not None
+    _edit(run, "E1", withdrawn=withdrawal.model_copy(update={"why": "another reason"}))
+    assert _violations(run) == [("WITHDRAWAL_UNRECORDED", "E1")]
+    result, _ = check_board(load_board(run), run)
+    [issue] = result.violations
+    assert "withdraw the item again with board.py evidence withdraw" in issue.message
+    _verdict_refused(run)
+
+
+def test_q11_a_withdrawn_item_without_a_record_is_withdrawal_unrecorded(
+    tmp_path: Path, media: MediaFixtures, test_tags: None
+) -> None:
+    """ADR-0032 Q11: an item withdrawn in board.json only (no ledger record)."""
+    run = _run(tmp_path, media)
+    _cite(run, [])
+    board = load_board(run)
+    board, _ = withdraw_evidence(board, "E1", "by hand", AT)
+    save_board(run, board, expected_revision=board.revision)
+    assert _violations(run) == [("WITHDRAWAL_UNRECORDED", "E1")]
+    _verdict_refused(run)
+
+
+def test_q11_a_record_whose_item_is_not_withdrawn_is_withdrawal_unrecorded(
+    tmp_path: Path, media: MediaFixtures, test_tags: None
+) -> None:
+    """ADR-0032 Q11, the other direction: the ledger records `board/withdraw-E1.json`, but
+    board.json was edited back so E1 is not withdrawn."""
+    run = _run(tmp_path, media)
+    _cite(run, [])
+    _withdraw(run, "E1")
+    _edit(run, "E1", withdrawn=None)
+    assert _violations(run) == [("WITHDRAWAL_UNRECORDED", "E1")]
+    _verdict_refused(run)
+
+
+def test_q11_matching_withdrawals_and_records_are_unaffected(
+    tmp_path: Path, media: MediaFixtures, test_tags: None
+) -> None:
+    run = _run(tmp_path, media)
+    _cite(run, [])
+    _cite(run, [])
+    _withdraw(run, "E1")
+    _withdraw(run, "E2")
+    assert _violations(run) == []
+    run_verdict(run)
+
+
+def test_q12_a_withdrawn_items_family_raises_no_family_split(
+    tmp_path: Path, media: MediaFixtures, test_tags: None
+) -> None:
+    """ADR-0032 Q12: an output first cited under a family later found wrong is withdrawn, then
+    cited again under the right family: `FAMILY_SPLIT` leaves the withdrawn item out, at add
+    time and in `check`."""
+    run = _run(tmp_path, media)
+    first = _cite(run, [], target="C2")
+    assert first.family == "match"
+    with pytest.raises(BadInputError, match="one output, one family"):
+        add(run, target="C2", direction="supports", file=first.file, family="firstseen",
+            origin="subject")  # fmt: skip
+    _withdraw(run, "E1")
+    again = add(run, target="C2", direction="supports", file=first.file, family="firstseen",
+                origin="subject")  # fmt: skip
+    assert again.family == "firstseen"
+    assert _violations(run) == []

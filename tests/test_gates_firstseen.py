@@ -2,6 +2,7 @@
 `ORIGIN_TRACED`, `ORIGIN_AI` (task M3-06, ADR-0016 sections 2-3)."""
 
 import hashlib
+import itertools
 import shutil
 import subprocess
 import sys
@@ -301,6 +302,9 @@ def provenance_records(draw: st.DrawFn) -> tuple[str, dict[str, Any], str | None
     return "irr.match/1", match_record(*cands), pointer
 
 
+_I9_PATHS = itertools.count()
+
+
 @pytest.mark.slow
 @settings(
     max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
@@ -313,8 +317,9 @@ def test_i9_provenance_tags_ignore_the_agents_choices(
     family, origin, strength, direction or kind, nor with the wording of the board's claims."""
     schema, result, pointer = case
     target = data.draw(st.sampled_from(["C1", "C2", "C3", "C4", "H:authentic", "H:ai_generated"]))
-    # One path per schema: RunDir.write_output never replaces another schema's output (Q5).
-    rel = f"out/i9-{schema.replace('/', '-')}-{data.draw(st.integers(0, 10**9))}.json"
+    # One new path per example: RunDir.write_output never replaces another schema's output
+    # (ADR-0028 Q5), nor a recorded timeline (ADR-0032 Q7).
+    rel = f"out/i9-{schema.replace('/', '-')}-{next(_I9_PATHS)}.json"
     write_test_output(run, rel, result, schema=schema)
     blob = (run.path / rel).read_bytes()
     board = load_board(run)

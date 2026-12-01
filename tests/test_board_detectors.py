@@ -677,3 +677,19 @@ def test_i16_and_i17_detector_output_is_detector_evidence_for_its_hypothesis(
         assert (target, direction) == ("H:manipulated", "supports")
     if kind == "detector" and folded.startswith("aigen/plugin-input/"):
         assert (target, direction) == ("H:ai_generated", "supports")
+
+
+def test_a_frame_sampled_near_a_keyframe_counts_as_the_subject_in_intakes_group(
+    run: RunDir,
+) -> None:
+    """ADR-0032 Q10: `match/frames/` joins the subject-file origin table of section 5 step 4,
+    with group `schema:irr.intake/1`, as `intake/keyframes/` has: a detector item citing a
+    sampled frame gets origin `subject`, never an agent-named one."""
+    frame = side_file(run, "match/frames/1a2b3c4d/f-00005040.png")
+    err = refused(run, file=frame, target=M, origin="domain:example.com")
+    assert isinstance(err, OriginRuleError)
+    assert err.violation == "ORIGIN_MISMATCH"
+    item = add(run, file=frame, family="ela", target=M, origin=None)
+    assert item.origin == "subject"
+    groups = score_targets(load_board(run))[M].groups
+    assert [(g.origin, g.family_or_kind) for g in groups] == [("subject", "schema:irr.intake/1")]

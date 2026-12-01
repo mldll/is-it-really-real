@@ -37,7 +37,11 @@ shows the same for reading.
 - **AI declarations** in metadata (`META_AI`): a rule of the skill's table matched in XMP or
   PNG text. Metadata can be written by anyone: it says what the file claims.
 - **Capture time, camera, GPS**: what the metadata states, not what happened; `metadata.extractor`
-  `pillow` means exiftool was missing and fewer fields were read (`NO_EXIFTOOL`).
+  `pillow` means exiftool was missing and fewer fields were read (`NO_EXIFTOOL`), `none` that
+  nothing read the metadata: the board then counts the file as not measured (install exiftool
+  and run `intake.py` again). A reading without exiftool never replaces an exiftool reading at
+  the same path (exit 4), and while the run holds an exiftool reading of a file, a reading
+  without exiftool does not measure it.
 - **JPEG fingerprint**: the quality estimate and a hint of the encoder; a re-saved file loses
   the camera's tables. Information only.
 - **Keyframes** (video): `intake/keyframes/<sha8>/keyframes.json` and `kf-NNNN.png`, each with
@@ -127,7 +131,17 @@ when it is the only copy there is no earliest copy, so cite its row; a refused c
 `/result/earliest` names it). Cited, it conflicts with
 every AI tag and with `NEAR_LIMIT_HOLD`, so an outage never turns a conflict into
 `AI_GENERATED`; it is never a gate and never supports `AUTHENTIC`. Run `firstseen.py` again when
-the archive can be reached, and cite the new record.
+the archive can be reached, and cite the new record: the re-run writes a new path
+(`timeline/firstseen-<sha8>-2.json`; every timeline of a run is kept), and when it answers every
+lookup the older record failed, the older record's outage holds are no longer read.
+
+Every timeline a run recorded counts in the conflict check, cited or not: a recorded timeline is
+never replaced (`--out` onto one is exit 4), so a re-run never hides what an earlier one showed;
+only an answered outage lifts a hold. A run whose ledger holds two timelines at one path (made
+by an older skill version) is a predicate error: start a new run. Every copy a match record
+holds (a class above `different`, or a flagged `different` row) needs a recorded timeline before
+`AUTHENTIC` can hold: `missing: AUTHENTIC needs a recorded timeline of every copy the run
+matched` names the match record; run `firstseen.py` on it (step 5).
 
 ## Timelines and the earliest copy
 
@@ -141,7 +155,7 @@ dated by the Wayback Machine. Find the index `<i>` by the row's `id`; it is not 
 - `archive_status`: `found`; `none` (no capture of the URL); `digest_mismatch` (captures, but
   of other bytes); `unavailable` (the archive could not be asked, for a mod_pagespeed name also
   when only the lookup of its original name failed; not "no capture": run `firstseen.py` again
-  later and cite the new record).
+  later and cite the new record, which lands on a new path).
 - `archive_url_used`: the URL whose capture gave `archived_at`: the copy's `image_url`, or, for
   a picture served under a mod_pagespeed name (`x<name>.pagespeed.ic.<hash>.jpg`), its original
   name when the archive holds the same bytes there earlier. When mod_pagespeed re-encoded the

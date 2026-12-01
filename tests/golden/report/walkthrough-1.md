@@ -4,7 +4,7 @@ Report mode: strict (every sentence from the board, the verdict, a cited file or
 
 ## 1. Verdict
 
-**Verdict: UNVERIFIED** (not decided). Not decided: the evidence points to AI generation (likelihood ratio 15), but it does not meet the rules for a verdict (UNVERIFIED). Missing: a supporting gate item (computed or read, strength at least 1.5) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:).
+**Verdict: UNVERIFIED** (not decided). Not decided: the evidence points to AI generation (likelihood ratio 15), but it does not meet the rules for a verdict (UNVERIFIED). Missing: a supporting gate item (computed or read, strength at least 1.5) for H:ai_generated carrying C2PA_AI or FACTCHECK_AI, or carrying META_AI, ORIGIN_AI or WATERMARK_AI and a second origin that says it is AI-generated: supporting gate items from two distinct canonical origins, at least one of them outs…
 
 UNVERIFIED does not mean that nothing was found: the evidence the run found and what it lacks are listed below.
 
@@ -37,12 +37,12 @@ Secondary findings:
 
 ## 4. What is missing
 
-- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength at least 1.5) for H:ai\_generated carrying C2PA\_AI or FACTCHECK\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
-  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI or FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with supporting gate items from a second origin, at least one of them an outside source (a page, an account, a dataset).
+- missing: AI\_GENERATED needs a supporting gate item (computed or read, strength at least 1.5) for H:ai\_generated carrying C2PA\_AI or FACTCHECK\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI and a second origin that says it is AI-generated: supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:), each carrying an AI tag or a read item with a checked quote
+  - What would settle it: Cite, as computed evidence for H:ai_generated, a record that shows C2PA_AI or FACTCHECK_AI, or one that shows META_AI, ORIGIN_AI or WATERMARK_AI together with a second origin that says it is AI-generated (another AI tag, or a quote of a page that says so), at least one of them an outside source (a page, an account, a dataset).
 - open: C1 (event) is UNVERIFIED: SUPPORTED needs score(C1) \>= 2.303, likelihood ratio \>= 10 (it is 0.000 (ratio 1)); supporting gate items (computed or read, strength at least 1.5) from two distinct canonical origins (it has 0); CONTRADICTED needs a contradicting gate item (computed or read, strength at least 1.5) with EARLIER\_COPY, CONTEXT\_CONTRA or FACTCHECK\_MATCH for claim C1; score(C1) \<= -2.303 (likelihood ratio \<= 1/10); it is 0.000 (ratio 1); no evidence cites it
   - What would settle it: An earlier copy archived before the claimed time, an independent source for the claimed time, place or event, or a trusted signed capture would settle it; cite it for or against the claim.
-- open: H:ai\_generated reaches the threshold (it is 2.708 (ratio 15)) but AI\_GENERATED needs a supporting gate item (computed or read, strength at least 1.5) for H:ai\_generated carrying C2PA\_AI or FACTCHECK\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI with supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:)
-  - What would settle it: The note names what AI_GENERATED lacks: an AI tag (C2PA_AI, or META_AI, ORIGIN_AI or WATERMARK_AI) on a supporting gate item, or supporting gate items from a second origin, at least one of them an outside source.
+- open: H:ai\_generated reaches the threshold (it is 2.708 (ratio 15)) but AI\_GENERATED needs a supporting gate item (computed or read, strength at least 1.5) for H:ai\_generated carrying C2PA\_AI or FACTCHECK\_AI, or carrying META\_AI, ORIGIN\_AI or WATERMARK\_AI and a second origin that says it is AI-generated: supporting gate items from two distinct canonical origins, at least one of them outside (domain:, account: or service:), each carrying an AI tag or a read item with a checked quote
+  - What would settle it: The note names what AI_GENERATED lacks: an AI tag (C2PA_AI, or META_AI, ORIGIN_AI or WATERMARK_AI) on a supporting gate item, or a second origin that says it is AI-generated (another AI tag, or a quote of a page that says so), at least one of them an outside source.
 
 ## 5. Earliest copies
 

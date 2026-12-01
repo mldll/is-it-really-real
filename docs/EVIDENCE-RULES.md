@@ -425,7 +425,7 @@ value.
 
      | Path | Group label |
      |---|---|
-     | `input/` (subject files), `intake/thumbs/`, `intake/keyframes/`, `search/upload/` | `schema:irr.intake/1` |
+     | `input/` (subject files), `intake/thumbs/`, `intake/keyframes/`, `match/frames/` (frames `match.py` sampled near a keyframe; ADR-0032 Q10), `search/upload/` | `schema:irr.intake/1` |
      | `forensics/maps/` | `schema:irr.forensics/1` |
      | `aigen/plugin-input/` | `schema:irr.aigen/1` |
 
@@ -519,7 +519,10 @@ value.
   targets, so one output cannot count once per invented family (B-024). A second family is
   refused at add time (exit 2) and reported by `check` (`FAMILY_SPLIT`). This replaces the
   per-file group key of ADR-0011 decision 5, which would have split one method's outputs of one
-  origin into several groups (maintainer decision in the M2-11 review).
+  origin into several groups (maintainer decision in the M2-11 review). Withdrawn items are left
+  out (ADR-0032 Q12): a withdrawn item counts for nothing (ADR-0031 section 1), so an output
+  first cited under a family the rules no longer accept is withdrawn and cited again under the
+  right one.
 
 ## 6. Scoring
 
@@ -580,9 +583,9 @@ only tags on **gate items** satisfy a gate (section 8.0).
 | `NEAR_DUP` | `irr.match/1`, `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate's class is `identical`, `near_duplicate`, `resized`, `recompressed` or `crop` (a firstseen candidate carries its match class); never from a row near a limit ("Rows near a limit" below, M4-14). A `near_duplicate` row with `overlay: true` (a difference confined to one region at the border, at most 5 % of the overlap: a logo, a caption bar, a watermark; ADR-0030 section 1) counts like any `NEAR_DUP` class. | M3 |
 | `LOCAL_EDIT` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is `edited`, has an `archived_at` and no `page_image_index` and no `named_by` (a picture `fetch.py` took from a page's own list, often a stamped social card, never gives it; ADR-0023 section 3.7, B-139; nor does a picture only a review page's ClaimReview markup names, often the fact-checker's stamped copy, decided by the maintainer on 2026-11-20, B-224), and the candidate is not a row with `overlay: true` (a border overlay is a publisher's mark, not an edit of the scene; ADR-0030 section 1), no candidate of a `NEAR_DUP` class has an `archived_at` at the same time or earlier (copies archived in the same second have no known order; ADR-0023 section 3.4, B-138 c), and no candidate of a `NEAR_DUP` class is `unavailable` (an edited variant archived before any unedited copy says the subject is the later one; a failed lookup is not "no capture", ADR-0018; `irr.match/1` reports the difference without a tag); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `EARLIER_COPY` | `irr.firstseen/1` (pointer `/result/candidates/<i>`) | the candidate is of a `NEAR_DUP` class and its `archived_at` is before the target time claim's `start` minus 24 hours; only for a target that is a time claim with a value (B-043): another claim kind, a claim without a value or a hypothesis gets no tag; a candidate matching one frame of a video counts (a keyframe, or a frame `match.py` sampled near one; ADR-0030 section 4) (that footage existed earlier, ADR-0023 section 3.9), and so does a `mirrored` one (section 3.10); it counts from any timeline, also one that does not cover the run (a subset can hide an earlier copy, never invent one); a cited timeline that shows such a copy withholds `AUTHENTIC` even when no item cites it against the claim (8.3 step 5, B-100); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
-| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json`) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with `page_origin_basis` `engine` or `listed` (never from a page-less copy, one whose page may not stand for the picture, or one that only shares the page's registrable domain, `same_domain`, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with `engine` or `listed`; ADR-0023 sections 2.1 and 2.3, B-096, B-112; ADR-0025 section 6, B-163); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`, nor a `sampled_from`, a frame sampled near one, ADR-0030 section 4: a still's credit names who published the still, not the video, B-127); no `edited` candidate and no row with `overlay: true` has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` candidate, row with `overlay: true` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10; an overlay row withholds the tag as it did while classed `edited`, ADR-0030 section 11). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
+| `ORIGIN_TRACED` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy (the earliest archived candidate that shows the whole subject: `identical`, `recompressed`, `resized`, or `crop` with `covers_subject`; ADR-0016 section 2; none when copies that differ in page URL, image URL or statements tie for it, ADR-0018) exists and names a creator or credit, read by fixed rules from its page (meta `author`, JSON-LD `author`/`creator`/`copyrightHolder`, a credit line matched by `data/attribution-rules.json` in the page's content text, read without page chrome such as navigation, headers and footers: `PageFacts.content_text`, M6-16, ADR-0032 W1) or from the candidate image's own IPTC/XMP creator or credit fields; the earliest copy has a fetched page with `page_origin_basis` `engine` or `listed` (never from a page-less copy, one whose page may not stand for the picture, or one that only shares the page's registrable domain, `same_domain`, whatever the picture's own metadata credits; `firstseen.py` reads the page's credits only with `engine` or `listed`; ADR-0023 sections 2.1 and 2.3, B-096, B-112; ADR-0025 section 6, B-163); no `ORIGIN_AI` rule matched on it; the earliest copy is not `mirrored` (B-137); the record's subject is not a video (no candidate carries a `keyframe`, nor a `sampled_from`, a frame sampled near one, ADR-0030 section 4: a still's credit names who published the still, not the video, B-127); no `edited` candidate and no row with `overlay: true` has an `archived_at` no later than the earliest copy's, whatever other candidates show (B-138 b); and no `edited` candidate, row with `overlay: true` or whole-subject candidate is `unavailable` (its date could withhold the tag or name another earliest copy, B-138 a; ADR-0023 sections 3.2, 3.3, 3.9, 3.10; an overlay row withholds the tag as it did while classed `edited`, ADR-0030 section 11). For ties, page and image URLs are compared with the scheme lower-cased, `http` read as `https` and default ports dropped (B-107). It satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
 | `ORIGIN_AI` | `irr.firstseen/1` (pointer `/result/earliest`) | the earliest copy's visible page text or image metadata matches a rule of `data/ai-statements.json` (explicit statements such as "AI-generated", "created with Midjourney", a platform's AI label); the record stores the matched rule and an excerpt of at most 300 characters (untrusted), so no linked `read` item is needed (B-015); decides `AI_GENERATED` only with an outside corroboration (8.1 step 2); kept for a video subject (B-127); never while a whole-subject candidate of the record (one that may be the earliest copy: `identical`, `recompressed`, `resized`, `crop` with `covers_subject`, or a flagged `different` row) is `unavailable`: its date is unknown, so it may be the earliest copy, as for `ORIGIN_TRACED` (B-138 a; ADR-0030 section 10); it satisfies a gate only from a timeline that covers the run (8.0); never from a row near a limit ("Rows near a limit" below, M4-14) | M3, M4 |
-| `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); also, at `/result/earliest`, a record whose earliest copy is left undecided by a tie between differing copies one of which carries an AI statement (ADR-0025 amendment A3, B-192), or a record with a whole-subject candidate that carries an AI statement and whose archive lookup failed (`archive_status: unavailable`; amendment A5, B-195), or a record whose earliest copy carries an AI statement while a whole-subject candidate's archive lookup failed (the `ORIGIN_AI` withheld by ADR-0030 section 10), with or without a flagged row; also, at `/result/candidates/<i>`, an `edited` candidate (not a page picture) without `LOCAL_EDIT` whose order is unknown: its own archive lookup failed, or no copy is dated before it while a copy was archived in the same second or a copy's lookup failed (ADR-0028 Q6, B-196: an archive outage never turns `CONFLICT` into `AUTHENTIC`; an edited row archived after a dated copy, or whose lookup found no capture, holds nothing); it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration | M4, M5 |
+| `NEAR_LIMIT_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | the record has a flagged row (`near_threshold`) and the item is where a withheld conflict tag would be: an `edited` candidate without `LOCAL_EDIT`, or the earliest copy without `ORIGIN_AI` of a record whose candidates carry an AI statement (deliberately broad: "Rows near a limit" below, B-106); also, at `/result/earliest`, a record whose earliest copy is left undecided by a tie between differing copies one of which carries an AI statement (ADR-0025 amendment A3, B-192), or a record with a whole-subject candidate that carries an AI statement and whose archive lookup failed (`archive_status: unavailable`; amendment A5, B-195), or a record whose earliest copy carries an AI statement while a whole-subject candidate's archive lookup failed (the `ORIGIN_AI` withheld by ADR-0030 section 10), with or without a flagged row; also, at `/result/candidates/<i>`, an `edited` candidate (not a page picture) without `LOCAL_EDIT` whose order is unknown: its own archive lookup failed, or no copy is dated before it while a copy was archived in the same second or a copy's lookup failed (ADR-0028 Q6, B-196: an archive outage never turns `CONFLICT` into `AUTHENTIC`; an edited row archived after a dated copy, or whose lookup found no capture, holds nothing); it decides no verdict and satisfies no gate; the conflict check (8.1 step 1) reads it on the side of the AI and edit tags, and 8.1 step 2 does not let the origin of an item carrying it corroborate an AI declaration, nor (cited or not, ADR-0032 Q3) the origins of the row it stands for and of that row's page | M4, M5 |
 | `TRACED_HOLD` | `irr.firstseen/1` (pointer `/result/candidates/<i>` or `/result/earliest`) | a failed archive lookup (`archive_status: unavailable`) withholds, or may withhold, `ORIGIN_TRACED` (ADR-0030 section 13, B-250): at `/result/earliest`, the earliest copy meets every condition of `ORIGIN_TRACED` above except the failed-lookup one (an `edited` candidate, a row with `overlay: true` or a whole-subject candidate is `unavailable`, B-138 a); and, at `/result/earliest` and at the candidate's own `/result/candidates/<i>`, a whole-subject candidate (`identical`, `recompressed`, `resized`, `crop` with `covers_subject`) is `unavailable` and would meet the conditions of `ORIGIN_TRACED` as the earliest copy apart from those its date decides: it names a creator or credit, has a fetched page with `page_origin_basis` `engine` or `listed`, carries no AI statement, is not `mirrored` and not a row near a limit, and the record's subject is not a video (its date is unknown, so it may be the first publication; a lone such copy leaves no earliest copy, so its row can be cited, and a refused citation of `/result/earliest` names such rows in its hint, ADR-0030 section 13, B-252); it decides no verdict, satisfies no gate and adds no origin; the conflict check (8.1 step 1) reads it on cited items, on the capture side, with the pairs `ORIGIN_TRACED` forms and against `NEAR_LIMIT_HOLD` (an outage never removes the capture side of a conflict; an uncited record's `TRACED_HOLD` is not read, as an uncited `ORIGIN_TRACED` is not) | M6 |
 | `WATERMARK_AI` | `irr.aigen/1` (pointer `/result/pictures/<i>/watermarks/<j>`) | the picture's decoded open generator watermark matches a payload of `data/ai-watermarks.json` within the rule's maximum bit errors, measured with the installed table (`tools.watermark_rules_sha256`; another table gives no tags); it counts exactly like `META_AI`, an unsigned declaration in the file: it decides `AI_GENERATED` only with an outside corroboration (8.1 step 2) and forms conflict pairs with `C2PA_CAPTURE` and `ORIGIN_TRACED` (8.1 step 1); an absent watermark is not evidence of a real photo (ADR-0021 section 6), so items of family `watermark` only support `H:ai_generated` (`DETECTOR_TARGET`, section 4) | M4 |
 | `CONTEXT_CONTRA` | `irr.context/1` (pointer `/result/rules/<k>`) | the sun record (`check: sun`) validates; the target is the record's time claim (`claims.time`) or place claim (`claims.place`) and the claim's current value equals the record's `claim_values` entry for that role (another target, or another value, gives none; the other claim's value is the record's); and, recomputed with `irr_common/sun.py` from `claim_values` (the stored `elevation`, `extreme_deg` and `mismatch` are never read), the rule at `<k>` rules its observation out: `direct-sunlight` when the highest geometric elevation over every minute of the interval and every point of the circle is at or below -2 degrees, `night-sky` when the lowest is at or above +10 degrees (ADR-0026 sections 2 and 4); an interval longer than 7 days gives none; a record that does not validate at such a pointer is a predicate error. Weather never gives it (section 4) | M5 |
@@ -607,6 +610,14 @@ A flagged `different` row (another build can class it as a copy) is dated by `fi
 counts as a copy wherever copies withhold: it can be the earliest copy, it withholds
 `LOCAL_EDIT` as an earlier or unavailable copy, and a cited timeline that shows it before a
 time claim withholds `AUTHENTIC` (8.3 step 5). It never gives a tag (maintainer, 2026-11-13).
+A flagged `edited` row (the small-residual flag of ADR-0030 section 5, or any other limit: the
+record does not say which) counts as a copy wherever a copy withholds a tag in the same way,
+since another build can class it as the copy class its rest meets (ADR-0032 Q8): it withholds
+another row's `LOCAL_EDIT` as an earlier or unavailable copy, and a cited timeline that dates it
+before a time claim withholds `AUTHENTIC`, in addition to what it withholds as an `edited` row
+(`ORIGIN_TRACED`, B-138 b). It never counts as a copy that gives a tag (`EARLIER_COPY`, an
+earliest copy's `ORIGIN_AI` or `ORIGIN_TRACED`; it is not taken as a possible earliest copy),
+and its own `LOCAL_EDIT` stays withheld (M6-19).
 A flagged row never lifts a conflict or eases a verdict: in a record with a flagged row, an
 `edited` candidate without `LOCAL_EDIT`, and the earliest copy without `ORIGIN_AI` when a
 candidate carries an AI statement, show `NEAR_LIMIT_HOLD`; 8.1 step 1 reads it as the withheld
@@ -767,17 +778,32 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    conflict by citing the record at another pointer or not at all. The tags are evaluated with
    target `H:authentic` and no claim value (the conflict check needs no claim). A record that
    is not a traced output (it does not trace to the subject, or names another run) counts too,
-   since its tags can only lower a verdict; only the latest ledger line of each path counts, so
-   a superseded record lowers nothing. A pair found this way gives `CONFLICT`, and the note
+   since its tags can only lower a verdict. Every timeline the run recorded is kept (ADR-0032
+   Q7 (b'), decided by the maintainer on 2026-11-30): `RunDir.write_output` refuses to replace a
+   recorded `irr.firstseen/1` output (exit 4, SCRIPT-CONTRACT section 9) and `firstseen.py`
+   writes a re-run to the first free path (`timeline/firstseen-<sha8>.json`,
+   `timeline/firstseen-<sha8>-2.json`, ...), so each timeline stays the latest line of its own
+   path and its conflict-side tags always count; a ledger with more than one `irr.firstseen/1`
+   line at one path (a run of an older build) is a predicate error (`a superseded timeline at
+   <path> can no longer be read: start a new run`). One exception, the **outage lift**: a hold
+   that an older latest timeline shows only because a lookup answered `unavailable`
+   (`TRACED_HOLD`, or a `NEAR_LIMIT_HOLD` of a failed whole-subject lookup or of an `edited`
+   row whose order a failed lookup leaves unknown; not one of a row near a limit, a tie or a
+   same-second order) is not read, cited or not, when a later latest timeline (a later ledger
+   line) on the same match record (the same sha256 of its `irr.match/1` input) holds an
+   answered lookup (`found`, `none` or `digest_mismatch`) for every candidate whose lookup the
+   older one failed; every other tag of the older timeline stays, and its failed-lookup copies
+   no longer withhold `AUTHENTIC` (8.3 step 5). A pair found this way gives `CONFLICT`, and the note
    names the file and pointer of the uncited tag (`<tag> in <file> at <pointer> (not cited)
    against <capture tag> (E<n>); <why>`). A latest line whose file is missing, holds other bytes
    than the ledger records, is reached through a link (or another hard link), does not
    validate, or on which a predicate fails is a predicate error (8.3 step 0), as is a path
    whose firstseen output was replaced by an output of another schema and a ledger that cannot
    be read: deleting, editing or overwriting an uncited timeline never removes a conflict.
-   Stated gaps: a newer `irr.firstseen/1` record at the same path supersedes the older one, as
-   a re-run of `firstseen.py` does; a ledger line removed by hand removes the record from this
-   check (the ledger stops accidents, not a forger, section 4).
+   Stated cost (ADR-0032 Q7): a timeline re-run to correct an earlier one (a fixed script, a
+   capture the archive dropped) no longer lifts the earlier record's conflict; only an answered
+   outage does, and the remedy is a new run. Stated gap: a ledger line removed by hand removes
+   the record from this check (the ledger stops accidents, not a forger, section 4).
    **Every latest intake and watermark record of the run** (ADR-0028 Q2 (b) and Q3 (b),
    decided by the maintainer on 2026-11-20): the same holds for every recorded `irr.intake/1`
    output, read at every `/result/files/<i>` (`C2PA_AI` and `META_AI` of any subject file;
@@ -795,15 +821,22 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    record measures a file only when the intake predicate reads it: the file among the
    envelope's `inputs`, measured with the installed trust list, AI rules and source-type table
    (section 7); a record the predicate ignores shows no tags, so it stands in for nothing (a
-   skill update under a run therefore asks for a new `intake.py` run). Measuring only one file
+   skill update under a run therefore asks for a new `intake.py` run). A record that read the
+   file with no metadata extractor (`metadata.extractor: none`) does not measure it (ADR-0032
+   Q1): `no metadata extractor read this subject file (extractor none): install exiftool and run
+   intake.py again`; a C2PA store the SDK could not parse (`read_error`) alone does not change
+   measuring (the report shows it `Invalid`). A reading without exiftool (`pillow` or `none`)
+   measures a file only while no latest intake output of the run holds an `exiftool` reading of
+   that file (matched by its sha256), whatever tables it was made with (ADR-0032 Q2): `an
+   exiftool reading of this subject file exists in the run: run intake.py again with exiftool`;
+   and `RunDir.write_output` refuses an intake output that replaces an exiftool reading of a
+   subject file with a reading of it without exiftool (exit 4, SCRIPT-CONTRACT section 9), so
+   the exiftool record stays a latest output. Measuring only one file
    of a two-file subject, or re-running intake for one file onto the record of both, never hides
    the other; and `RunDir.write_output` refuses an output that replaces a recorded output of its
    own schema while dropping a subject file its inputs listed (SCRIPT-CONTRACT section 9), so a
-   narrower `intake.py` or `aigen.py` run cannot supersede the record of another file. Stated
-   gap: a record the predicate reads counts whatever intake could read of the file (no metadata
-   extractor, or a C2PA store the SDK could not parse; strict xfail
-   `test_an_intake_record_that_read_nothing_measures_the_subject`). These tags add no evidence, satisfy no gate and only lower a
-   verdict. Like B-099 and B-100 this is a board rule over the run's ledger, outside the
+   narrower `intake.py` or `aigen.py` run cannot supersede the record of another file. These
+   tags add no evidence, satisfy no gate and only lower a verdict. Like B-099 and B-100 this is a board rule over the run's ledger, outside the
    predicates (I9): `check` computes it (`uncited_conflict_tags` and `timeline_errors` in
    `check --json`) and `verdict` applies it.
    Cost, stated: a stale or partial timeline still in the run can lower a verdict; the remedy
@@ -811,21 +844,33 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
 2. **`AI_GENERATED`:** `score(H:ai_generated) >= T` and a supporting gate item for
    `H:ai_generated` carries at least one of:
    - `C2PA_AI` or `FACTCHECK_AI`, or
-   - `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with the supporting gate items for
-     `H:ai_generated` coming from at least two distinct canonical origins, at least one of them
-     outside (`domain:`, `account:` or `service:`), as `SUPPORTED` needs two origins (8.2;
-     ADR-0029, decided by the maintainer on 2026-11-23, replacing ADR-0013 section 7, ADR-0015
-     section 6, ADR-0016 section 3 and ADR-0021 section 6). Another group of the same origin is
-     not enough: all intake and watermark evidence has origin `subject`, so a second reading of
-     the file (a `read` item quoting `intake.json`, another family, the watermark of the same
-     picture) is one origin, and so are two readings of one site (the page an `ORIGIN_AI`
-     statement was read from and a quote of it, when the timeline row has the page's origin;
-     stated gap, ADR-0029 "Consequences": a row without `page_origin_basis` has the picture
-     host's origin while its statement is the page's). An item of origin `agent` counts as no origin,
-     and so does every item of the canonical origin of an item carrying `NEAR_LIMIT_HOLD` (of
-     any kind, target or direction). Adding a supporting gate item never removes `AI_GENERATED`,
-     except an item carrying `NEAR_LIMIT_HOLD`, which removes its origin (a withheld
-     `ORIGIN_AI` decides nothing; only cited items count, ADR-0029 "Consequences"). Stated cost: a picture carrying the open watermark payload and a
+   - `META_AI`, `ORIGIN_AI` or `WATERMARK_AI`, with a second origin that says it is
+     AI-generated: the supporting gate items for `H:ai_generated` that say so come from at
+     least two distinct canonical origins, at least one of them outside (`domain:`, `account:`
+     or `service:`), as `SUPPORTED` needs two origins (8.2; ADR-0029, decided by the maintainer
+     on 2026-11-23, replacing ADR-0013 section 7, ADR-0015 section 6, ADR-0016 section 3 and
+     ADR-0021 section 6). An item says so when it carries an AI tag (`C2PA_AI`, `META_AI`,
+     `ORIGIN_AI`, `WATERMARK_AI` or `FACTCHECK_AI`) or is a `read` item (its quote passed the
+     quote check); a `computed` item without one (an `EARLIER_COPY` row, a timeline without an
+     AI tag) is no origin (ADR-0032 Q5). Another group of the same origin is not enough: all
+     intake and watermark evidence has origin `subject`, so a second reading of the file (a
+     `read` item quoting `intake.json`, another family, the watermark of the same picture) is
+     one origin, and so are two readings of one site: for this rule an `ORIGIN_AI` counts under
+     the canonical origin of the page its statement was read from (the row's `page_url`, the
+     page's final URL after redirects), whatever its `page_origin_basis` says, so it and a quote
+     of the page are one origin (ADR-0032 Q4; scoring, other gates and `check`'s origin
+     comparison keep the row's origin). An item of origin `agent` counts as no origin, and no
+     item counts whose origin a `NEAR_LIMIT_HOLD` removes: the canonical origin of an item
+     carrying one (of any kind, target or direction), and both origins every hold shown in a
+     latest `irr.firstseen/1` output of the run (cited or not) or in a cited record can stand
+     for, the held row's own (`row_origin`) and, for a row read from a page, the page's
+     (ADR-0032 Q3; at `/result/earliest` without an earliest copy, the rows the hold stands
+     for are the whole-subject candidates carrying an AI statement that tie for the earliest
+     date or whose lookup failed). Adding a supporting gate item never removes `AI_GENERATED`,
+     except an item carrying `NEAR_LIMIT_HOLD`, which removes its origins (a withheld
+     `ORIGIN_AI` decides nothing). Stated cost (ADR-0032 Q5): a `read` quote counts as an origin
+     whatever it says; the quote check proves the words are on the page, not that they are about
+     AI, which is the agent's judgement (ADR-0029). Stated cost: a picture carrying the open watermark payload and a
      page of another site saying it was made with AI are two origins, so `AI_GENERATED` from
      them is as strong as those two sources; a phrase on a page can be negated or quoted, a
      watermark copied, and rules cannot read context.
@@ -858,9 +903,9 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
 
 0. **Predicate error** on any evidence item (section 7, warning `PREDICATE_ERROR`) →
    `UNVERIFIED` with confidence `none`, whatever the statuses (ADR-0012). The item's tags are
-   unknown, and a lost `META_AI`, `ORIGIN_AI`, `WATERMARK_AI`, `LOCAL_EDIT`, `C2PA_AI_EDIT` or
-   `EARLIER_COPY` could let a
-   stronger verdict through. Integrity and claim statuses are still derived from the tags that
+   unknown, and a lost `META_AI`, `ORIGIN_AI`, `WATERMARK_AI`, `FACTCHECK_AI`, `LOCAL_EDIT`,
+   `FACTCHECK_EDIT`, `C2PA_AI_EDIT` or `EARLIER_COPY` could let a stronger verdict through
+   (ADR-0032 W2). Integrity and claim statuses are still derived from the tags that
    were computed; the statuses that hold and the verdict they would give are secondary
    findings, and the report carries one note per affected item:
    `predicate error: E<n> (<file>): gate tags unknown (<schema>); the verdict is UNVERIFIED
@@ -892,8 +937,17 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    record holds a `NEAR_DUP`-class candidate whose archive lookup failed (`archive_status:
    unavailable`) and the board has a time claim with a value: its date could be such a copy
    (`... the lookup of candidate <id> in the cited timeline <file> failed, so it may be a copy
-   archived before C<n>; run firstseen.py again and cite the new record`; ADR-0023 amendment 2);
-   `none` and `digest_mismatch` are answers and hold nothing. `AUTHENTIC` is withheld as well
+   archived before C<n>; run firstseen.py again and cite the new record`; ADR-0023 amendment 2;
+   the re-run writes a new path, and its answer lifts the older record's outage, 8.1 step 1,
+   ADR-0032 Q7 (b')); `none` and `digest_mismatch` are answers and hold nothing. `AUTHENTIC` is
+   withheld as well while a latest `irr.match/1` output of the run, cited or not, holds a row
+   of a class above `different` (a flagged `different` row counts: rows near a limit count as
+   copies here) whose candidate no latest `irr.firstseen/1` output of the run covers, one whose
+   inputs name that match record and whose rows include the candidate's ID (ADR-0032 Q6):
+   `missing: AUTHENTIC needs a recorded timeline of every copy the run matched: <match file>
+   candidate <id> has none; run firstseen.py on <match file>`, one per match file, naming its
+   first uncovered candidate. Nothing dated such a copy, so it may be older than the capture;
+   `OUT_OF_CONTEXT` and `AI_GENERATED` do not need it and are never withheld by it. `AUTHENTIC` is withheld as well
    while any subject file shows `C2PA_AI_EDIT`, cited by an item of any kind, target,
    direction or strength, or in a latest intake output of the run that no item cites (8.1 step
    1; ADR-0028 Q3 (b) 3): `missing: AUTHENTIC needs no subject file with a signed AI edit:
@@ -978,10 +1032,18 @@ method's, or that cites a result that is not `ok`, or a map of another method
 (`DETECTOR_MISMATCH`, section 4); the family `weather` on an item citing anything but a weather
 record (`FAMILY_UNDECLARED`); a `read` item quoting a fetch with a URL too long to record
 (`READ_URL_UNRECORDED`, section 4); an item above strength 2 that a clamp of section 3 lowers to 2
-by the tags its file shows now: a hand edit of `board.json`, an item added before the clamp
+by the tags its file shows now and by whether the record signs the claim's value (R-11, R-11b;
+ADR-0032 W3): a hand edit of `board.json`, an item added before the clamp
 existed, or a contradiction kept before another latest intake reading of its file showed the AI
 side (`STRENGTH_UNCLAMPED`, ADR-0030 sections 7 and 14.2); a weather or sun item whose record names another value of
-its other claim (`CONTEXT_RULE`, "made for another value of C<n>"). On a withdrawn item only the file violations
+its other claim (`CONTEXT_RULE`, "made for another value of C<n>"); `board.json`'s withdrawals
+and the run's ledger-recorded withdraw records (`board/withdraw-E<n>.json`) disagree, in either
+direction: a withdrawn item without a latest recorded withdraw record whose content (ID, time,
+reason) matches its withdrawal, a recorded withdraw record whose item is not withdrawn, a path
+the ledger records more than once, or a record that names another item than its path
+(`WITHDRAWAL_UNRECORDED`, ADR-0032 Q11; the hint names the remedy, "withdraw the item again with
+board.py evidence withdraw", or a new run; `report.py` makes the same comparison through one
+helper, so `check`, `verdict` and `report.py` give one answer). On a withdrawn item only the file violations
 and the `GATES_CHANGED` of a lost tag apply (section 3, "Withdrawn items"; ADR-0031 section 1): the remedy for any other violation of an item is to
 withdraw it and add a corrected item (after a rule change, the same item again; after `GATES_CHANGED`, citing a
 record written again onto a new path), or a new run.
@@ -1077,7 +1139,7 @@ since every such board is reachable through the CLI by not adding the item or me
 - **I14** An `observed` or `inferred` item carries `agent`, whatever it cites (B-088). Any other
   item citing a fetched file, or an object of a schema with an origin resolver, and a
   `detector` item citing a file about the subject (`input/`, `intake/thumbs/`,
-  `intake/keyframes/`, `search/upload/`, `forensics/maps/`, `aigen/plugin-input/`), carries the
+  `intake/keyframes/`, `match/frames/`, `search/upload/`, `forensics/maps/`, `aigen/plugin-input/`), carries the
   derived origin (section 5): a web-archive capture's is the archived site's, and one that
   hides the original URL has none (B-090, B-161), a fetched
   picture's or a fetch image item's is its candidate's page origin wherever its bytes were
@@ -1119,8 +1181,11 @@ since every such board is reachable through the CLI by not adding the item or me
   (ADR-0030 section 13).
 - **I15** Without `C2PA_AI` or `FACTCHECK_AI` on a supporting gate item, `AI_GENERATED` needs
   `ORIGIN_AI`, `META_AI` or `WATERMARK_AI` on a supporting gate item and supporting gate items from
-  at least two distinct canonical origins, at least one outside; `agent` and the origin of an item
-  carrying `NEAR_LIMIT_HOLD` count as none (8.1 step 2, ADR-0029).
+  at least two distinct canonical origins, at least one outside, each carrying an AI tag or being
+  a `read` item (ADR-0032 Q5); `agent`, the origin of an item carrying `NEAR_LIMIT_HOLD`, and the
+  row and page origins of every hold of a latest timeline, cited or not (ADR-0032 Q3), count as
+  none; an `ORIGIN_AI` counts under the origin of the page its statement was read from
+  (ADR-0032 Q4) (8.1 step 2, ADR-0029).
 - **I16** An item of family `ela`, `noise`, `jpeg-dq`, `copy-move` or `ai-detector:*`, or citing
   a detector-only schema, is never anything but `detector` (sections 4 and 5).
 - **I17** An item of a forensic family supports `H:manipulated` and an item of family
@@ -1174,3 +1239,14 @@ since every such board is reachable through the CLI by not adding the item or me
   them; `FACTCHECK_AI` decides `AI_GENERATED` and `FACTCHECK_EDIT` decides `MANIPULATED` alone
   (at medium confidence from one origin), and each gives `CONFLICT` against `C2PA_CAPTURE`
   (and `FACTCHECK_AI` against `ORIGIN_TRACED`) on any items.
+- **I26** (M7-05, ADR-0032 Q1, Q2, Q6, Q7) A subject file that only intake records with no
+  metadata extractor read (`none`), or only readings without exiftool while the run holds an
+  exiftool reading of it, gives `UNVERIFIED`; `RunDir.write_output` never replaces a recorded
+  timeline, nor an exiftool reading of a subject file with a reading without exiftool; a ledger
+  holding two timelines at one path gives `UNVERIFIED`; `AUTHENTIC` is never produced while a
+  latest match record holds a copy no latest timeline covers; a hold of an older timeline is
+  dropped only when it comes from failed lookups that a later timeline on the same match record
+  answered, and every other tag of a recorded timeline counts in the conflict check.
+- **I27** (M7-05, ADR-0032 Q8, Q11, Q12) A flagged `edited` row withholds another row's
+  `LOCAL_EDIT` as a copy would and gives no tag; a board whose withdrawals and recorded withdraw
+  records disagree is a violation (`verdict` refuses); a withdrawn item raises no `FAMILY_SPLIT`.
