@@ -156,7 +156,8 @@ def test_holds_a_cited_answer_showing_an_older_copy_withholds_authentic(tmp_path
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="[ARCH] ADR-0032 Q7 (b') lifts an outage hold of an older timeline when a later "
+    reason="B-307 (backlogged by the maintainer on 2026-12-01): "
+    "ADR-0032 Q7 (b') lifts an outage hold of an older timeline when a later "
     "timeline on the same match record answers the failed lookup, and keeps 'every other tag' "
     "of the older timeline; but the hold stood for an ORIGIN_AI the outage withheld (ADR-0030 "
     "section 10), not a tag of its own. When the answer dates the failed copy after the older "
@@ -235,7 +236,8 @@ def test_an_unreadable_match_record_hides_its_untimed_copies(tmp_path: Path, how
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="[ARCH] ADR-0032 Q6 reads the latest irr.match/1 output of each path, and "
+    reason="B-308 (backlogged by the maintainer on 2026-12-01): "
+    "ADR-0032 Q6 reads the latest irr.match/1 output of each path, and "
     "RunDir.check_rerun lets a match record be replaced by one of fewer fetch outputs "
     "(`match.py --fetch <one>` onto the default match/match-<subject sha8>.json): the rows of "
     "the dropped fetch outputs leave the run, and a timeline of the narrower record covers "

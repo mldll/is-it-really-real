@@ -199,6 +199,12 @@ class. This is the last code change to the rules before the frozen benchmark bui
   evidence-auditor showed let an uncited answer dating the copy before the claim give
   `AUTHENTIC`. Reading the answer keeps that date withholding `AUTHENTIC` (the safe side of
   criterion 7). I14c now names the outage lift as its one exception.
+- **Decided by the maintainer on 2026-12-01** (PR review, asked under the EVIDENCE-RULES merge
+  policy): B-100 reads an answered lookup's rows in place of the failed copy (recommended option;
+  alternatives: drop the failed copy, or keep it); an unreadable latest match record withholds
+  `AUTHENTIC` with its own note (recommended; alternatives: predicate error, or skip it); the
+  auditor's two rule questions go to the backlog as B-307 and B-308, each a stated gap in
+  EVIDENCE-RULES with its strict xfail.
 - **Q11 shared helper.** `board_store.withdrawal_mismatches` returns every disagreement (paths
   recorded twice, a record that is not a withdraw record or names another item, a withdrawn item
   without a matching record, a record whose item is not withdrawn); `report.py` raises on the
@@ -235,18 +241,8 @@ two auditor rule questions stay strict xfails (Follow-ups).
   hold (an AI statement on an `unavailable` whole-subject row while another copy is the
   earliest) that row's own and page origins are not removed. This matches the literal Q3 ("as
   cited holds remove today"); widening it only lowers.
-- [ARCH] (evidence-auditor, strict xfail
-  `test_an_outage_in_the_first_run_lets_a_dropped_capture_lift_origin_ai`) The outage lift drops
-  an older timeline's hold that stood for an `ORIGIN_AI` the outage withheld; when the answer
-  dates the failed copy after the older AI-labelled earliest copy, that `ORIGIN_AI` would have
-  been shown. With the Q7 use case (the archive then drops the AI capture) an outage in the first
-  run turns the `CONFLICT` (b') keeps into `AUTHENTIC`. Option: re-read the older timeline with
-  the answers in place of its failed lookups.
-- [ARCH] (evidence-auditor, strict xfail `test_a_narrower_match_rerun_removes_a_matched_copy_from_q6`)
-  Q6 reads the latest match record of each path, and `check_rerun` lets `match.py --fetch <one>`
-  replace the default match record with a narrower one, so a matched copy leaves Q6. Options: guard
-  match re-runs as Q2 and Q7 guard intake and timelines, or have Q6 read every fetch output with
-  an image (a fetch output never matched escapes Q6 too).
+- B-307 and B-308 (backlog, maintainer 2026-12-01): the auditor's two rule questions, the
+  outage lift and `ORIGIN_AI`, and a narrower match re-run under Q6.
 - Property tests for I26 and I27 (e.g. non-empty `untimed_copies` never gives `AUTHENTIC`;
   adding `hold_origins` never raises a verdict) in `tests/test_board_invariants.py`; and a test of
   a lifted `TRACED_HOLD` (the cited and candidate-pointer lifts are tested).

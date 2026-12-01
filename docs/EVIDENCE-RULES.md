@@ -814,7 +814,10 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    be read: deleting, editing or overwriting an uncited timeline never removes a conflict.
    Stated cost (ADR-0032 Q7): a timeline re-run to correct an earlier one (a fixed script, a
    capture the archive dropped) no longer lifts the earlier record's conflict; only an answered
-   outage does, and the remedy is a new run. Stated gap: a ledger line removed by hand removes
+   outage does, and the remedy is a new run. Stated gap (B-307, strict xfail
+   `test_an_outage_in_the_first_run_lets_a_dropped_capture_lift_origin_ai`): a lifted hold may
+   stand for an `ORIGIN_AI` the outage withheld, which the answer would have shown; the lift does
+   not re-read the older timeline with the answers in place. Stated gap: a ledger line removed by hand removes
    the record from this check (the ledger stops accidents, not a forger, section 4).
    **Every latest intake and watermark record of the run** (ADR-0028 Q2 (b) and Q3 (b),
    decided by the maintainer on 2026-11-20): the same holds for every recorded `irr.intake/1`
@@ -962,7 +965,11 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    changed, not parsing) withholds it too (`... <match file> cannot be read as recorded, so its
    copies are unknown; start a new run`). Nothing dated such a copy, so it may be older than the
    capture;
-   `OUT_OF_CONTEXT` and `AI_GENERATED` do not need it and are never withheld by it. `AUTHENTIC` is withheld as well
+   `OUT_OF_CONTEXT` and `AI_GENERATED` do not need it and are never withheld by it. An unreadable
+   match record's rule was decided by the maintainer on 2026-12-01 (M7-05 review). Stated gap
+   (B-308, strict xfail `test_a_narrower_match_rerun_removes_a_matched_copy_from_q6`): Q6 reads
+   the latest match record of each path, so a narrower `match.py` re-run onto the default path
+   drops a copy from it, and a fetch output never matched is not read. `AUTHENTIC` is withheld as well
    while any subject file shows `C2PA_AI_EDIT`, cited by an item of any kind, target,
    direction or strength, or in a latest intake output of the run that no item cites (8.1 step
    1; ADR-0028 Q3 (b) 3): `missing: AUTHENTIC needs no subject file with a signed AI edit:
