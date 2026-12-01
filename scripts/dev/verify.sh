@@ -79,6 +79,14 @@ case "$tier" in
     run uv run --frozen pytest -q -n auto -m "not live and not slow"
     ;;
   full)
+    # tests/test_skill_package.py runs every script from an installed copy with `uv run
+    # --offline`, which needs each script's dependencies in the uv cache. Warming may use the
+    # package index (as `uv sync` does); offline with a cold cache those tests skip, or fail
+    # where IRR_REQUIRE_TOOLS=1, naming this command.
+    step "uv cache for the skill's scripts"
+    for script in skills/is-it-really-real/scripts/*.py; do
+      run uv sync --quiet --script "$script" || printf 'NOTE: could not prepare %s\n' "$script"
+    done
     step "pytest (offline; live tests excluded)"
     run uv run --frozen pytest -q -n auto
     ;;

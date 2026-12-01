@@ -252,6 +252,15 @@ strength, the tags it only gains, origin, the citation rules), so withdrawing cl
 other violations of the item. A withdrawal is final: add a corrected item with
 `evidence add`, then run `verdict` again.
 
+**Paths on Windows Git Bash.** Give `--out` relative to the run (`report/report-2.json`), with
+`report/` in lower case: `REPORT/...` is refused (exit 4) on every platform, also where the
+file system ignores case. A Git Bash path that reaches a script unconverted (with
+`MSYS_NO_PATHCONV=1`: `/c/Users/...`, `/tmp/...`) is not mapped to a Windows path: Windows
+reads it as `\c\...` or `\tmp\...` on the current drive, outside the run, so it is refused
+(exit 4) as a path outside the run is on Linux. For `--pointer`, `board.py` reads back only the
+rewrite into the Git install folder (`C:/Program Files/Git/result/...`); no record has a top-level
+key that Git Bash maps another way.
+
 ## Warnings
 
 Warnings do not stop `verdict`; read each one, since several explain a weak verdict:

@@ -3,6 +3,8 @@ name: next-task
 description: Start the next development task from docs/dev/PLAN.md (or the task ID given as an argument), load its spec, and work it through to a verified, committed result following docs/dev/WORKFLOW.md.
 argument-hint: "[task-id]"
 disable-model-invocation: true
+metadata:
+  internal: "true"
 ---
 
 # Start a task

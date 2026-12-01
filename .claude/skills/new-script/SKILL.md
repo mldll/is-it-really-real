@@ -2,6 +2,8 @@
 name: new-script
 description: Scaffold a new single-purpose skill script (CLI + JSON envelope + tests) that follows docs/SCRIPT-CONTRACT.md. Use whenever a task adds a script under skills/is-it-really-real/scripts/.
 argument-hint: "<script-name> <one-line purpose>"
+metadata:
+  internal: "true"
 ---
 
 # Add a skill script

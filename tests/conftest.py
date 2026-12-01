@@ -179,6 +179,19 @@ def replace_test_output(
     return record_test_file(run, rel, path.read_bytes())
 
 
+def msys_spellings(target: Path) -> list[str]:
+    """Git Bash spellings that reach a script unconverted (`MSYS_NO_PATHCONV=1`, B-227): the
+    drive form of `target` (`/c/<path>`; on Linux `/c` before the path, as Git Bash would show
+    a run on drive C:) and a `/tmp/...` path that names no run. Neither leads into a run on any
+    platform: Windows reads them as `\\c\\...` and `\\tmp\\...` on the current drive."""
+    if target.drive:
+        drive = "/" + target.drive[0].lower() + target.as_posix()[len(target.drive) :]
+    else:
+        drive = "/c" + target.as_posix()
+    no_run = "/tmp/irr-no-such-run-b227/"  # noqa: S108 - a path that names no run
+    return [drive, no_run + "/".join(target.parts[-2:])]
+
+
 def record_test_file(run: RunDir, rel: str, data: bytes) -> InputRef:
     """Write `data` at `rel` and, if it is an `irr` envelope, record it in the output ledger.
 

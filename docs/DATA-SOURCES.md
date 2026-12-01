@@ -23,6 +23,15 @@ change often.
 From task M2-09, CI installs exiftool and ffmpeg from Ubuntu packages (Linux) and Chocolatey
 packages pinned by version (Windows), [ADR 0010](decisions/0010-ci-system-tools-restored.md).
 
+## Installation tooling
+
+Used by people to install the skill (`docs/INSTALL.md`); no script calls it, and the tests never
+run it.
+
+| Tool | Used by | Purpose | Notes |
+|---|---|---|---|
+| `skills` CLI (`npx skills`) | the person installing the skill | copies `skills/is-it-really-real/` into each agent's skills folder; `check`, `update`, `remove` | <https://github.com/vercel-labs/skills>, npm package `skills`; checked at 1.9.1 (commit `6de9f49`, 2026-12-01, ADR-0033 section 5). Needs Node.js 22.20 or later (`engines`). A skill whose frontmatter has `metadata.internal` set to `true`, `"true"` or `"1"` is not listed or installed unless named with `--skill` or `INSTALL_INTERNAL_SKILLS=1` (`src/skills/discovery.ts`), so the development skills are not offered. Copies leave out `.git/`, `__pycache__/`, `__pypackages__/`, `metadata.json` and links that leave the skill (`src/skills/hash.ts`, `src/agents/installer.ts`). Sends anonymous install telemetry (repository and skill names for public GitHub repositories) and, on `update`, security-audit requests to skills.sh; `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` turns both off (the CLI's troubleshooting page). Not reachable from tests (offline) |
+
 ## Web services (media mode)
 
 M4 (forensics and AI signals) uses no web service: every M4 script runs offline (M4-00, 2026-11-06). The IPTC Digital Source Type vocabulary (<https://cv.iptc.org/newscodes/digitalsourcetype/>, CC BY 4.0) is read by people and sessions, never by code; `cv.iptc.org` and `iptc.org` are on the `irr-dev` allow list since 2026-11-06 (`docs/dev/DEV-SETUP.md`), and ADR-0022 quotes the definitions read that day; `data/c2pa/source-types.json` ships those of the `known_other` terms in its `notes` (CC BY 4.0, attributed in `data/c2pa/README.md`; re-read 2026-11-10, M4-08).

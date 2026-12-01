@@ -3,6 +3,8 @@ name: verify
 description: Run the offline quality gate (ruff format check, ruff lint, mypy strict, pytest without live tests, inline-dependency check) and report the result. Use before committing and whenever correctness of the current change is in question.
 argument-hint: "[--full | --fast | --static]"
 allowed-tools: Bash(bash scripts/dev/verify.sh:*) Bash(uv sync:*) Bash(uv run:*)
+metadata:
+  internal: "true"
 ---
 
 # Verify

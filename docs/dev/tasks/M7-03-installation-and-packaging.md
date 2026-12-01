@@ -1,6 +1,6 @@
 # M7-03: Installation via `npx skills add` and the installed-folder contract
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M7-00 (ADR-0033 section 5)
 - Read first: `docs/decisions/0033-benchmark-and-release.md` (section 5), `docs/decisions/0001-agent-skill-packaging.md`,
@@ -83,6 +83,60 @@ repository, and with a symlinked variant where the platform allows it.
 
 ## Decisions
 
+- **`metadata.internal` hides the development skills (AC7).** Read in the `skills` CLI's source at 1.9.1 (commit
+  `6de9f49`, 2026-12-01): `parseSkillMd` drops a skill whose `isInternalSkill(metadata)` is true unless
+  `INSTALL_INTERNAL_SKILLS` is `1`/`true` or a skill is named with `--skill` (`src/skills/discovery.ts`,
+  `src/commands/add/add.ts` `includesNamedInternalSkills`); `update --discover` skips internal skills too. Run in this
+  session: `npx -y skills@1.9.1 add <checkout> --list` (Node.js 22.23, `DISABLE_TELEMETRY=1`) listed only
+  `is-it-really-real` ("Found 1 skill"); with `INSTALL_INTERNAL_SKILLS=1` it listed all six. `npx skills add <checkout>
+  --skill is-it-really-real -a codex -y --copy` installed only the product into `.agents/skills/`. The live listing
+  from GitHub stays with M7-06.
+- **The flag is the string `"true"`, not the boolean.** The specification types `metadata` as a map of strings; the
+  CLI accepts `true`, `"true"` and `"1"` and its docs name the string form "for metadata that must stay
+  string-valued". AC1's "`metadata.internal: true`" is met in that form; the test asserts `{"internal": "true"}`.
+- **Claude Code still loads the development skills (AC7).** Claude Code's skills page
+  (`code.claude.com/docs/en/skills`, read 2026-12-01 through a fetch summary) lists `metadata` among the frontmatter
+  fields it reads, says it does not act on its contents (a value that is not a map is dropped), and that unknown fields
+  are ignored without an error. `/verify` was run in this session after the change (the full tier, through
+  `verify.sh`).
+- **Frontmatter parsing with PyYAML (dev only).** AC1 asks for the specification's rules on YAML; a hand-written
+  `key: value` reader cannot read the nested `metadata` map. `pyyaml` and `types-pyyaml` are dev dependencies; the
+  skill does not use them.
+- **B-227: Git Bash forms are refused, not mapped.** `RunDir.spelled_first` (moved from `evidence.py`, now on
+  `_resolve` as `RunDir` resolves, a reviewer note of the original fix) is used by both `report.py` and `evidence.py`
+  `out_paths`, so `REPORT/r.json` is exit 4 on every platform. A Git Bash spelling that reaches a script unconverted
+  (`MSYS_NO_PATHCONV=1`: `/c/...`, `/tmp/...`) is read as a path of the platform: on Windows `\c\...` or
+  `\tmp\...` on the current drive, outside the run, exit 4 as a path outside the run is on Linux. Mapping was
+  rejected: it would apply to `--out` only while `--run` and the inputs stay unmapped, `/c/` can be a real folder,
+  and without `MSYS_NO_PATHCONV=1` Git Bash already converts both forms correctly. A `/tmp/...` that names the run on
+  Linux is a real path there and is accepted. For `--pointer`, only the install-folder rewrite is read back (M6-13); no
+  record has a top-level key that Git Bash maps another way (`tmp`, one letter). Written in
+  `references/evidence-for-agents.md` ("Paths on Windows Git Bash").
+- **AC2 runs the scripts with `uv run --offline --script`** from a project folder outside the repository, the copy made
+  from the tracked files the CLI would copy. Reading outside the folder is detected by an audit hook
+  (`sitecustomize.py` on `PYTHONPATH`) that records `open`, `os.listdir` and `os.scandir` under the repository; a
+  planted script that imports `scripts/dev/check_inline_deps.py` and reads `pyproject.toml` is caught (test). Paths
+  outside the repository (the uv cache, the standard library, `/etc`) are not counted: the scripts legitimately read
+  them.
+- **Warm uv cache.** The offline runs need each script's dependencies in the uv cache. `verify.sh` (full tier) and the
+  `windows` workflow run `uv sync --quiet --script` for every script first (about 1 s warm); the release-check
+  template says the same for a local Windows run. Offline with a cold cache the tests skip, or fail with
+  `IRR_REQUIRE_TOOLS=1`, naming the command, as a missing system tool does.
+- **Criterion 3 found no gap**, so the `${CLAUDE_SKILL_DIR}` paragraph of `SKILL.md` is unchanged. The test also
+  refuses a new kind of code block in the agent's documents (only `bash`, `text`, `json`).
+- **INSTALL.md agent table:** Claude Code, Codex and Gemini CLI, as the spec's minimum; re-read at 1.9.1 the same as
+  on 2026-11-30.
+
 ## Outcome
+
+- Development skills marked internal; the CLI offers only `is-it-really-real` (local `--list` at 1.9.1).
+- `docs/INSTALL.md`; `docs/DATA-SOURCES.md` "Installation tooling"; `CLAUDE.md`, `docs/ARCHITECTURE.md` and
+  `docs/TESTING.md` point to it.
+- `tests/test_skill_package.py`: criteria 1-4 and 6 (91 tests; the 34 script runs are `slow`).
+- B-227: `RunDir.spelled_first`, used by `report.py` and `evidence.py`; tests in `tests/test_report.py` (including a
+  `REPORT -> report` link that reproduces the Windows behaviour on Linux and failed before the change) and
+  `tests/test_evidence_image.py`.
+- `verify.sh` full tier and `.github/workflows/windows.yml` warm the script cache; the `windows` workflow change needs
+  a run by the maintainer (M7-06 release checks).
 
 ## Follow-ups

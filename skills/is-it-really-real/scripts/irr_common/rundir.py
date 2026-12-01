@@ -195,6 +195,35 @@ class RunDir:
             )
         return resolved
 
+    def spelled_first(self, given: str) -> str:
+        """How the caller spelled the first part of `given` inside the run: the part of
+        `given` (with `.` and `..` collapsed lexically) right after the last prefix of it that
+        resolves to the run directory, or "" when none does.
+
+        Resolving gives an existing folder's own spelling where the file system ignores case
+        (Windows: `REPORT/` resolves to `report/`), so a check of the resolved path alone gives
+        another exit code on Windows than on Linux (B-227); this reads what was typed. The
+        prefix itself may be spelled in any way that leads to the run (case, drive, links, 8.3
+        short names, `../<run-id>/`), and links further down are read by the name the caller
+        typed. It says nothing about where the path leads (`output_path` checks that).
+
+        A Git Bash spelling that reaches a script unconverted (`MSYS_NO_PATHCONV=1`: `/c/...`,
+        `/tmp/...`) is not mapped to a Windows path: it is read as a path of the platform,
+        which on Windows is `\\c\\...` or `\\tmp\\...` on the current drive.
+        """
+        raw = Path(os.path.normpath(given))
+        parts = raw.parts
+        first = 1 if raw.is_absolute() else 0
+        spelled = ""
+        for i in range(first, len(parts)):
+            prefix = Path(*parts[:i]) if raw.is_absolute() else self.path.joinpath(*parts[:i])
+            try:
+                if _resolve(prefix) == self.path:
+                    spelled = parts[i]
+            except (OSError, RuntimeError, ValueError):  # a loop or a bad name: not the run
+                continue
+        return spelled
+
     def output_path(self, p: str | Path) -> Path:
         """Resolve an output path (`--out`) inside the run; nothing is created.
 

@@ -68,6 +68,9 @@ def _dry_run(*args: str, **env: str) -> list[str]:
     return proc.stdout.splitlines()
 
 
+SCRIPTS = "skills/is-it-really-real/scripts"
+
+
 def _pytest_lines(lines: list[str]) -> list[str]:
     return [line for line in lines if line.startswith("uv run --frozen pytest")]
 
@@ -78,6 +81,16 @@ def test_full_is_the_default_and_runs_the_whole_suite() -> None:
         assert _pytest_lines(lines) == ["uv run --frozen pytest -q -n auto"]
         assert "uv run --frozen mypy --platform win32 --cache-dir .mypy_cache/win32" in lines
         assert lines[-1] == "verify: all checks passed (full)"
+        # The installed-folder tests run the scripts offline: their cache is warmed first.
+        warm = [line for line in lines if line.startswith("uv sync --quiet --script ")]
+        assert warm == [f"uv sync --quiet --script {SCRIPTS}/{p.name}"
+                        for p in sorted((REPO_ROOT / SCRIPTS).glob("*.py"))]  # fmt: skip
+        assert lines.index(warm[-1]) < lines.index(_pytest_lines(lines)[0])
+
+
+def test_fast_and_static_do_not_warm_the_script_cache() -> None:
+    for tier in ("--fast", "--static"):
+        assert not any(line.startswith("uv sync") for line in _dry_run(tier))
 
 
 def test_fast_excludes_slow_and_still_live_tests() -> None:

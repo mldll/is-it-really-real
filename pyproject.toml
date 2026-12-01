@@ -37,6 +37,8 @@ dev = [
     "pytest-xdist>=3.8.0",
     "astral>=3.2",
     "markdown-it-py>=4.3.0",
+    "pyyaml>=6.0.4",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.uv]
