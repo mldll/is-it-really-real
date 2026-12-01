@@ -114,7 +114,7 @@ items (seven published fact-checks and a signed capture) and re-validated after 
 - [x] M7-05 Board rules of ADR-0032
 - [x] M7-01 Benchmark format and scorer (the set is chosen and run in M7-06)
 - [x] M7-03 Installation via `npx skills add` and the installed-folder contract
-- [ ] M7-02 README with demo, case studies, limitations
+- [x] M7-02 README with demo, case studies, limitations
 - [ ] M7-06 [MAINTAINER] Benchmark runs, multi-agent install check, release checks
 - [ ] M7-99 Close milestone (harvest decisions and follow-ups, archive specs)
 - [ ] M7-04 [MAINTAINER] Audit the full history, make the repository public, release v0.1.0 (runs after M7-99, on a clean tree)
