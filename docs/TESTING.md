@@ -162,6 +162,13 @@ Production code never registers `irr.test/*` predicates (`tests/test_board_gates
 The board walkthrough demo `scripts/dev/board_demo.py` is developer tooling, not production
 code: it registers stand-in predicates for `irr.test/1` in its own process, and
 `tests/test_board_demo.py` checks that `docs/BOARD-WALKTHROUGH.md` still matches its output.
+The README demo `scripts/dev/readme_demo.py` replays the case `e2e-0001` as `run_case.py` does
+and writes its transcript and evidence image to `docs/assets/readme/`; `tests/test_readme.py`
+compares a fresh replay with the committed files (the image byte for byte on Linux only, since
+JPEG encoders differ across platforms), checks the README's links and limitations, and checks
+that no text of the installed skill (`SKILL.md`, `references/`, the `e2e` cases' `report.md`,
+every `--help`) names a repository path or a backlog ID. After a change to what the scripts print
+for that case, run `uv run python scripts/dev/readme_demo.py` and commit both files.
 `scripts/dev/ghost_variants.py` is developer tooling too: it measures the parked JPEG-ghost
 redesign (`docs/dev/IDEAS.md` I-016) on given photos for M4-06; `tests/test_ghost_variants.py`
 runs it on the synthetic fixtures. Nothing in `skills/` imports it.

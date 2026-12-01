@@ -375,11 +375,21 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         (
             "SKILL.md",
             "free for non-commercial use only (fewer than 10,000 calls a day, 5,000 an "
-            "hour, 600 a minute; a site with ads or subscriptions is commercial)",
+            "hour, 600 a minute, 300,000 a month; a site with ads or subscriptions is "
+            "commercial)",
         ),
         ("SKILL.md", '"Weather data by Open-Meteo.com"'),
-        ("reading-results.md", "fewer than 10,000 calls a day, 5,000 an hour, 600 a minute"),
+        (
+            "reading-results.md",
+            "fewer than 10,000 calls a day, 5,000 an hour, 600 a minute, 300,000 a month",
+        ),
         ("reading-results.md", '"Weather data by Open-Meteo.com" (CC BY 4.0'),
+    ],
+    "B-273": [
+        ("SKILL.md", "The verdict stays `UNVERIFIED` until `intake.py` has measured every subject"),
+        ("SKILL.md", "a file Pillow cannot read (a video) needs exiftool"),
+        ("SKILL.md", "a reading without exiftool does not count while the run holds one with it"),
+        ("SKILL.md", "a skill update under a run asks for a new `intake.py` run (a new table)"),
     ],
     "I-017": [
         ("media-method.md", "look at the thumbnail or **every keyframe** intake made"),

@@ -88,6 +88,36 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
 
 ## Decisions
 
+- **Demo driver.** `scripts/dev/readme_demo.py` reuses `run_case.py`'s helpers (`load_case`, `call`,
+  `offline_env`, `record_misses`, `check`) and replays the main scenario of `e2e-0001` with the same commands, but
+  prints the verdict as `board.py verdict` shows it to a person (it also takes `--json` to check the expected
+  outcome) and ends with `cat report/answer.md`. Temporary folders are replaced while writing (`irr-runs/<run-id>`,
+  the subject's name, `cases/e2e-0001`), so the committed transcript is stable; the test normalises run IDs,
+  temporary paths and ISO times on both sides as the spec asks. The replay needs exiftool (intake's summary names
+  the extractor), so the transcript and image comparisons require it. A replay that misses the expected verdict or
+  a recording writes nothing (exit 1).
+- **README excerpt.** The README shows an excerpt of the transcript (match, timeline, verdict) and links the full
+  file; a test checks that the excerpt's lines appear in the committed transcript in order.
+- **Link URL set.** `https://agentskills.io` and `https://docs.astral.sh/uv/` were linked by the old README but
+  listed in neither allowed document; they are now rows of `docs/DATA-SOURCES.md`, "Installation tooling" (the
+  Agent Skills specification and uv), rather than dropped. Anchors of `.md` targets are checked too (GitHub slug).
+- **Case studies.** Four M6-05 items, one per kind: the train derailment (Maldita, out of context), the plane fire
+  (Lead Stories, AI-generated), the edited agency photo (Lead Stories, edited; its `MANIPULATED` is the M6-12 tier A
+  offline re-measure, said so) and the video (PolitiFact, a miss). The README says these items shaped the M6 fixes,
+  so they illustrate rather than measure. Facts are from `docs/VALIDATION.md` and the M6-05 and M6-12 runbooks (git
+  history, commit before 7c34870); claims are paraphrased from the reviews' titles, no media, no private person.
+- **B-263 wording.** The report's limits paragraph names "references/evidence-for-agents.md in the skill folder";
+  `board.py --help` names `references/evidence-for-agents.md`; the heading drops "(B-100)". The walkthrough's
+  report block in `docs/BOARD-WALKTHROUGH.md` and the golden reports follow. `references/README.md` no longer names
+  `tests/test_skill_docs.py`. ADR numbers in `--help` texts (`ADR-0030`) are not repository paths or backlog IDs
+  and stay (criterion 5's scope).
+- **Path pattern.** `(?<![\w./-])(docs|tests|scripts/dev)/` or `B-<n>`: a URL such as Open-Meteo's `/en/docs/...`
+  or a run path such as `pages/docs/...` is not a repository path.
+- **SKILL.md length.** The B-273 sentence and the monthly Open-Meteo limit pushed the body past the 300-line limit
+  of `test_skill_docs.py`; three reference bullets were joined onto one line each and two paragraphs reflowed.
+- **Status line.** "pre-release" with v0.1.0 in preparation, on one line, so M7-04 replaces only that line;
+  `CONTRIBUTING.md` points at it.
+
 ## Outcome
 
 ## Follow-ups

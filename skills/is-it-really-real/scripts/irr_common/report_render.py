@@ -329,7 +329,7 @@ def _copies_lines(r: ReportResult) -> list[str]:
             for statement in statements:
                 lines += [statement, ""]
     if r.copies.verdict_copies:
-        lines += ["Copies the verdict read for the time claims (B-100):", ""]
+        lines += ["Copies the verdict read for the time claims:", ""]
         for vc in r.copies.verdict_copies:
             when = vc.archived_at or "archive lookup failed"
             lines.append(f"- {vc.candidate} of {escape(vc.file)}: {when}")
