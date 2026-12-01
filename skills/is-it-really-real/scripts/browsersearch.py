@@ -18,7 +18,9 @@ picture's own address and its page; visually similar pictures are among them and
 decides which are copies), saves the page and a screenshot in `search/browser/`, and writes
 the results as an `irr.revsearch/1` candidate list for `fetch.py --candidates`. Each search
 runs in a new temporary browser profile, deleted when the browser closes, and asks the engine's
-page for English. `--from-page` parses a saved result page instead, without a browser.
+page for English. `--from-page` parses a saved result page instead, without a browser. A rendered
+page whose cleaned copy (without footer and session tokens) gives fewer candidates is saved
+with the warning `RESULT_PAGE_CLEAN_LOST` and the count (B-260).
 
 Meaning: results are leads, not evidence: they record that the engine showed a similar
 picture on a page, not that it is the same picture, that the page shows it, nor when.
@@ -34,9 +36,11 @@ Example:
 """
 
 import argparse
+import json
 import os
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
@@ -81,6 +85,7 @@ SETTLE_S = 5.0  # pause after the upload page loaded, before the file is set (M3
 VERIFY_WAIT_S = 120.0  # with a window, time for a person to solve a verification page (M3-17)
 STABLE_S = 3.0  # results count as complete once their number held this long (M3-17)
 OK_OUTCOMES = ("ok", "no_results")
+CLEAN_LOST = "RESULT_PAGE_CLEAN_LOST"  # B-260
 OFFLINE_HINT = (
     "browser mode needs the network; parse a saved result page with --from-page PATH instead"
 )
@@ -243,18 +248,21 @@ def network_log(
 
 def save_page(
     run: RunDir, session: browser_layer.BrowserSession, engine: str, sha8: str
-) -> tuple[InputRef | None, InputRef | None, int]:
+) -> tuple[InputRef | None, InputRef | None, int, str | None]:
     """Save the rendered HTML (not above MAX_PAGE_BYTES) and a screenshot, as far as the
-    browser gives them; their references and the HTML's size (0 when not saved). The HTML is
-    saved without its footer containers and known session-token attributes
-    (`result_page.clean`, B-115: Google's footer names the person's approximate location); the
-    parsers read the same results from it. The screenshot is kept as the browser took it."""
+    browser gives them; their references, the saved HTML's size (0 when not saved) and the
+    rendered HTML as the browser gave it (None when it gave none). The HTML is saved without
+    its footer containers and known session-token attributes (`result_page.clean`, B-115:
+    Google's footer names the person's approximate location); the parsers are expected to read
+    the same results from it, and `clean_lost` checks that they do (B-260). The screenshot is
+    kept as the browser took it."""
     page = shot = None
     size = 0
     try:
-        html = result_page.clean(session.content()).encode("utf-8", "replace")
+        raw: str | None = session.content()
     except browser_layer.BrowserNetworkError:
-        html = None
+        raw = None
+    html = result_page.clean(raw).encode("utf-8", "replace") if raw is not None else None
     if html is not None and len(html) <= MAX_PAGE_BYTES:
         path = run.output_path(PAGE_PATH.format(engine=engine, sha8=sha8))
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -269,7 +277,32 @@ def save_page(
         shot_path.unlink(missing_ok=True)
     if shot_path.is_file():
         shot = InputRef(path=run.relative(shot_path), sha256=sha256_bytes(shot_path.read_bytes()))
-    return page, shot, size
+    return page, shot, size, raw
+
+
+def clean_lost(adapter: ModuleType, engine: str, raw: str, limit: int) -> int:
+    """How many candidates read from the rendered page `raw` are not read from its cleaned
+    copy (B-260): results that sat inside a container `result_page.clean` removes. Candidates
+    compare by everything but their ID and rank, among the first `limit` of each page (a result
+    lost beyond the limit is not counted). 0 means cleaning lost no result the parser reads; it
+    does not mean the parser read every result the engine showed."""
+
+    def read(html: str) -> Counter[str]:
+        candidates, _ = candidates_from_hits(adapter.parse(html, limit), engine, limit)
+        return Counter(
+            json.dumps(c.model_dump(mode="json", exclude={"id", "rank"}), sort_keys=True)
+            for c in candidates
+        )
+
+    return sum((read(raw) - read(result_page.clean(raw))).values())
+
+
+def clean_lost_warning(lost: int) -> str:
+    return (
+        f"{CLEAN_LOST}: {lost} candidate(s) of the rendered page are not on the saved page, "
+        "whose footer and session tokens were removed; the candidates are those of the saved "
+        "page (B-260)"
+    )
 
 
 def results_of(
@@ -346,6 +379,7 @@ def browser_search(
     page = shot = None
     size = 0
     html: str | None = None
+    raw: str | None = None
     try:
         try:
             outcome = run_search(
@@ -353,7 +387,7 @@ def browser_search(
             )
         except browser_layer.BrowserNetworkError:
             outcome = "unavailable"
-        page, shot, size = save_page(run, session, engine, ref.sha256[:8])
+        page, shot, size, raw = save_page(run, session, engine, ref.sha256[:8])
         navigations = session.navigations()
     finally:
         session.close()
@@ -361,7 +395,12 @@ def browser_search(
         outcome = "parse_failed"  # the page was not saved (over MAX_PAGE_BYTES)
     if page is not None:
         html = run.resolve_inside(page.path).read_text(encoding="utf-8")
+    # The browser's own outcome: a cleaned page that lost every result is `parse_failed` below,
+    # and the loss is still reported.
+    lost = clean_lost(adapter, engine, raw, limit) if outcome == "ok" and raw is not None else 0
     outcome, candidates, warnings = results_of(adapter, engine, outcome, html, limit)
+    if lost:
+        warnings = [clean_lost_warning(lost), *warnings]
     result = RevsearchResult(
         subject=ref,
         upload=upload,

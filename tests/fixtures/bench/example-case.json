@@ -1,0 +1,36 @@
+{
+  "id": "bench-held-0001",
+  "split": "held",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://media.example.org/flood-photo.jpg",
+      "sha256": "0b5d7a6e1c2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "social.example.net",
+    "date": "2026-03-14",
+    "language": "es",
+    "region": "ES",
+    "text": "[account] Así está ahora mismo el centro de Valencia tras la tormenta de esta mañana."
+  },
+  "prompt": "¿Es real esta foto? Dicen que es el centro de Valencia esta mañana, tras la tormenta. El post: \"Así está ahora mismo el centro de Valencia tras la tormenta de esta mañana.\"",
+  "factchecks": [
+    {
+      "url": "https://factcheck.example.org/2026/03/valencia-flood-photo",
+      "publisher": "Example Fact Check",
+      "published": "2026-03-15",
+      "rating": "Falso: la foto es de 2019"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The review traces the photo to a 2019 flood in another city."
+  },
+  "known_limits": [],
+  "notes": "Synthetic example under RFC 2606 domains; not a benchmark item."
+}

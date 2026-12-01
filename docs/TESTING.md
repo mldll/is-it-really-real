@@ -386,3 +386,14 @@ web of `tests/fixtures/case_web.py`: before the session, `--session` records a r
 pipeline and every Open-Meteo window an agent could choose; afterwards the default run
 re-records exactly what the case's `case.json` pipeline requests, so every recording is used.
 The session itself is not deterministic and never runs in CI; the recorded commands are.
+
+**Benchmark items (M7-01).** The public benchmark's items (`cases/bench-*`, `cases/README.md`,
+"Benchmark items") are held by reference and are not replayed: their runs are live agent
+sessions on third-party media and stay on the maintainer's machine (`docs/BENCHMARK.md`).
+`scripts/dev/bench_case.py check` validates the items and the frozen set's hashes
+(`tests/test_bench_case.py`, on the synthetic `tests/fixtures/bench/example-case.json`), and
+`scripts/dev/score_benchmark.py` scores a directory of runs (`tests/test_score_benchmark.py`:
+the runs are copies of the `cases/ooc-0001` replay, an `OUT_OF_CONTEXT` and an `UNVERIFIED`
+run, placed under item names to give every outcome, a stale verdict among them; the output is
+compared across `PYTHONHASHSEED` values in subprocesses). Both are development tooling: nothing
+in `skills/` imports them, and the scorer makes no network call.

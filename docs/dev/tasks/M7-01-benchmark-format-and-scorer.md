@@ -1,6 +1,6 @@
 # M7-01: Benchmark format and scorer
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M7-00 (ADR-0033)
 - Read first: `docs/decisions/0033-benchmark-and-release.md` (sections 1-4), `cases/README.md`, `docs/TESTING.md`
@@ -130,6 +130,52 @@ uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs <dir> [-
 
 ## Decisions
 
+- **Finding runs.** A run directory is either named after the item ID (a renamed copy: the
+  scorer builds the `RunDir` from the run ID that `board.json` records, since `RunDir.open`
+  requires a run-ID name) or keeps its run ID as name and holds `item.txt` (item ID on the first
+  line). Directories that name no item, and runs of items not in the set, are ignored with an
+  envelope warning. Two runs of one item make the item `invalid` (never a silent choice).
+- **Skill commit.** Recorded by the person as `skill-commit.txt` in the run directory (7-40 hex),
+  shown per item. `InputRef` holds a file path and its SHA-256, so the commits go in
+  `params.skill_commits` (with `params.set_sha256`) rather than `inputs`, which holds the set file.
+- **Deterministic envelope.** No run ID; `created_at` is the newest scored verdict's `created_at`
+  (or the set's `frozen_at` at midnight UTC when nothing is scored), so equal runs give equal
+  bytes. Rates are rounded to 4 digits; Wilson bounds are exactly 0 for 0/n and 1 for n/n.
+- **Rates.** "pass rate" counts `pass` + `pass_also` (shown as "Correct" in the Markdown);
+  "decided" counts every decided verdict. Totals are per split and per kind within a split; the
+  splits are never added together, also with `--split all`. A miss is listed under every limit
+  its item declares.
+- **Item checks beyond the spec.** `post.text` and `prompt` may hold no `@handle` (the privacy
+  rule, made checkable); kind `video` needs a media entry of type `video`; the `id` names the
+  split and equals the directory name. An item missing from the set is a note, not a failure.
+- **B-260.** Candidates are compared by every field but ID and rank, as a multiset; the warning
+  goes first in `warnings` so the summary shows it. Only browser mode cleans a page, so
+  `--from-page` (which parses the page as given) never warns. The loss is computed on the
+  browser's own outcome, so a cleaning that loses every result (saved page `parse_failed`) is
+  still warned (review finding). The committed fixture pages are trimmed and hold no removed
+  container, so "every fixture page gives no warning" holds trivially; the real check is the
+  live runs of M7-06.
+- **Test runs.** The scorer tests copy the `cases/ooc-0001` replay (`OUT_OF_CONTEXT` and its
+  `UNVERIFIED` variant) built once per module with the session's media fixtures; a stale verdict
+  is made by changing a cited file after `verdict`.
+
 ## Outcome
 
+- `scripts/dev/bench_case.py`: models `BenchItem`, `BenchSet`, the closed list `KNOWN_LIMITS`, and
+  `check` (items, stray files, set hashes); synthetic example `tests/fixtures/bench/example-case.json`.
+- `scripts/dev/score_benchmark.py`: six outcomes from current verdicts (`irr_common.report_inputs`),
+  totals per split and kind with 95 % Wilson intervals, misses by limit, `irr.benchmark/1` JSON and
+  the Markdown tables; deterministic across hash seeds.
+- `docs/BENCHMARK.md` (method, outcomes, limits, reproduction, empty results) and the
+  "Benchmark items" section of `cases/README.md`.
+- B-260: `browsersearch.py` warns `RESULT_PAGE_CLEAN_LOST` with the count. Deviation: the skill
+  commits go in `params`, not `inputs` (Decisions).
+
 ## Follow-ups
+
+- The privacy check refuses any `@` followed by an ASCII letter, digit or `_` in `post.text` and
+  `prompt`: a post address of the form `/@user/` (TikTok, Mastodon) in the prompt is refused too,
+  and a handle that starts with a non-ASCII letter is not caught. The M7-06 prompt template
+  should leave addresses out of the prompt (the address is in `media.url`).
+- The skill commit sits in `params.skill_commits`, not `inputs` (Decisions); the M7-06 review
+  should accept or change that.
