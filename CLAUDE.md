@@ -51,6 +51,7 @@ building it.
 | `docs/DATA-SOURCES.md` | External services: auth, cost, terms, domains, offline fixtures |
 | `docs/TESTING.md` | Test strategy, fixtures, markers, coverage |
 | `docs/VALIDATION.md` | Summary of real-data validation results (updated at milestone close) |
+| `docs/BENCHMARK.md` | The public benchmark: method, outcomes, known limits, reproduction, results |
 | `docs/decisions/` | Architecture decision records (ADRs) |
 | `docs/research/` | Background research that informs the design |
 | `docs/dev/PLAN.md` | Milestones, task checklist and backlog; the single source of progress |

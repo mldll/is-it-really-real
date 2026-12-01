@@ -130,6 +130,31 @@ uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs <dir> [-
 
 ## Decisions
 
+- **Finding runs.** A run directory is either named after the item ID (a renamed copy: the
+  scorer builds the `RunDir` from the run ID that `board.json` records, since `RunDir.open`
+  requires a run-ID name) or keeps its run ID as name and holds `item.txt` (item ID on the first
+  line). Directories that name no item, and runs of items not in the set, are ignored with an
+  envelope warning. Two runs of one item make the item `invalid` (never a silent choice).
+- **Skill commit.** Recorded by the person as `skill-commit.txt` in the run directory (7-40 hex),
+  shown per item. `InputRef` holds a file path and its SHA-256, so the commits go in
+  `params.skill_commits` (with `params.set_sha256`) rather than `inputs`, which holds the set file.
+- **Deterministic envelope.** No run ID; `created_at` is the newest scored verdict's `created_at`
+  (or the set's `frozen_at` at midnight UTC when nothing is scored), so equal runs give equal
+  bytes. Rates are rounded to 4 digits; Wilson bounds are exactly 0 for 0/n and 1 for n/n.
+- **Rates.** "pass rate" counts `pass` + `pass_also` (shown as "Correct" in the Markdown);
+  "decided" counts every decided verdict. Totals are per split and per kind within a split; the
+  splits are never added together, also with `--split all`. A miss is listed under every limit
+  its item declares.
+- **Item checks beyond the spec.** `post.text` and `prompt` may hold no `@handle` (the privacy
+  rule, made checkable); kind `video` needs a media entry of type `video`; the `id` names the
+  split and equals the directory name. An item missing from the set is a note, not a failure.
+- **B-260.** Candidates are compared by every field but ID and rank, as a multiset; the warning
+  goes first in `warnings` so the summary shows it. Only browser mode cleans a page, so
+  `--from-page` (which parses the page as given) never warns.
+- **Test runs.** The scorer tests copy the `cases/ooc-0001` replay (`OUT_OF_CONTEXT` and its
+  `UNVERIFIED` variant) built once per module with the session's media fixtures; a stale verdict
+  is made by changing a cited file after `verdict`.
+
 ## Outcome
 
 ## Follow-ups

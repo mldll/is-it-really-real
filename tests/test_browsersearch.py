@@ -22,6 +22,7 @@ from irr_common.browser import BrowserNetworkError, Navigation
 from irr_common.browser import launch as real_launch
 from irr_common.browser_find import PLAYWRIGHT_VERSION, BrowserChoice, find_browsers
 from irr_common.cli import ExitCode, run_main
+from irr_common.engines import bing_web, lens_web
 from irr_common.gates.revsearch import reporter_origin
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.outputs import traces_to_subject
@@ -916,3 +917,61 @@ def test_from_page_drops_an_engine_thumbnail_as_image_url(harness: Harness, caps
     assert code == 0, err
     (candidate,) = output(harness, "google-lens")["result"]["candidates"]
     assert (candidate["page_url"], candidate["image_url"]) == ("https://news-a.org/flood", None)
+
+
+# --- B-260 (M7-01 AC8): results lost by cleaning the saved page ----------------------------
+
+BROWSER_PAGES = sorted((REPO_ROOT / "tests" / "fixtures" / "browser").glob("*/*.html"))
+
+
+def test_a_result_inside_a_removed_container_is_warned_with_the_count(
+    harness: Harness, capsys: Any
+) -> None:
+    """A live page whose results sit partly inside `#fbar` and a `<footer>`: the cleaned, saved
+    page loses them; the envelope and the summary say how many."""
+    hidden = page(
+        "results", [("https://lost-a.org/p", None, "A"), ("https://lost-b.org/p", None, "B")]
+    )
+    inner = hidden[hidden.index('<a class="hit"') : hidden.index("</body>")]
+    first, second = inner.split("</a>", 1)
+    live = results().html.replace(
+        "</body>", f'<div id="fbar">{first}</a></div><footer>{second}</footer></body>'
+    )
+    harness.play(UPLOAD, Screen(live, "https://search.example.com/results?id=1"))
+    code, out, err = search(harness, capsys)
+    assert code == 0, err
+    warnings = output(harness)["warnings"]
+    assert warnings[0].startswith("RESULT_PAGE_CLEAN_LOST: 2 candidate(s)")
+    assert "RESULT_PAGE_CLEAN_LOST: 2 candidate(s)" in out
+    # the candidates are the saved page's, as before (the verdict path is unchanged)
+    assert [c.page_url for c in result(harness).candidates] == [
+        "https://news-a.org/flood",
+        "https://blog-b.net/post",
+        "https://site-c.com/p",
+    ]
+    assert browsersearch.clean_lost(fake_web, "bing", live, 25) == 2
+
+
+def test_no_warning_when_cleaning_loses_nothing(harness: Harness, capsys: Any) -> None:
+    harness.play(UPLOAD, results())
+    code, out, err = search(harness, capsys)
+    assert code == 0, err
+    assert not any(w.startswith("RESULT_PAGE_CLEAN_LOST") for w in output(harness)["warnings"])
+    assert "RESULT_PAGE_CLEAN_LOST" not in out
+
+
+def test_tokens_alone_lose_no_candidate() -> None:
+    """Cutting token attributes leaves every result in place: no warning."""
+    live = results().html.replace('<a class="hit"', '<a data-ved="0ahU" ping="/x" class="hit"')
+    assert browsersearch.clean_lost(fake_web, "bing", live, 25) == 0
+
+
+@pytest.mark.parametrize("path", BROWSER_PAGES, ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_every_fixture_page_loses_no_candidate(path: Path) -> None:
+    engine = path.parent.name
+    adapter = {"bing": bing_web, "google-lens": lens_web}[engine]
+    assert browsersearch.clean_lost(adapter, engine, path.read_text("utf-8"), 25) == 0
+
+
+def test_fixture_pages_are_found() -> None:
+    assert {p.parent.name for p in BROWSER_PAGES} == {"bing", "google-lens"}
