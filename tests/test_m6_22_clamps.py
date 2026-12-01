@@ -343,8 +343,10 @@ def test_a_reading_without_exiftool_signs_no_value(tmp_path: Path, media: MediaF
     rec = record(store("Trusted", captured()), path=subject.path, sha256=subject.sha256)
     rec["metadata"]["extractor"] = "pillow"
     rec["metadata"]["exiftool_version"] = None
-    write_test_output(run, "intake/intake.json", result(rec), schema="irr.intake/1")
-    item = add(run, target="C1", direction="contradicts", family="c2pa", **INTAKE)
+    # ADR-0032 Q2: a Pillow reading never replaces the run's exiftool record; another path.
+    write_test_output(run, "intake/pillow.json", result(rec), schema="irr.intake/1")
+    item = add(run, target="C1", direction="contradicts", family="c2pa",
+               **{**INTAKE, "file": "intake/pillow.json"})  # fmt: skip
     assert (item.strength, item.clamp) == (2.0, "unsigned_value")
 
 

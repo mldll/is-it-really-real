@@ -516,13 +516,14 @@ def _firstseen_cli(search: Search, record: str, out: str, capsys: Any) -> tuple[
 
 
 @pytest.mark.parametrize("damage", [None, "edited", "deleted"])
-def test_a_timeline_replaces_a_recorded_one_only_as_a_re_run(
+def test_a_recorded_timeline_is_never_replaced(
     tmp_path: Path, capsys: Any, media: MediaFixtures, damage: str | None
 ) -> None:
-    """`RunDir.check_rerun` for timelines (M6-17): an `--out` onto a recorded timeline is
-    refused (exit 4, before any request, nothing written) unless it keeps every input of it,
-    the match record and the fetch outputs; a narrower match record (`match.py --fetch` one
-    output) or a damaged old timeline is refused, so no conflict can be hidden this way."""
+    """`RunDir.check_rerun` for timelines (M6-17, ADR-0032 Q7): an `--out` onto a recorded
+    timeline is refused (exit 4, before any request, nothing written), whether a narrower match
+    record (`match.py --fetch` one output), a damaged old timeline or a re-run on the same match
+    record (allowed before ADR-0032 Q7); without `--out` the re-run writes a new path, so no
+    conflict can be hidden this way."""
     search = Search(tmp_path, capsys, media, CONTEXT)
     search.fetch("bing", [Copy(image=media.resized, **_repost())])
     search.fetch("google-lens", [_agency(media)])
@@ -546,11 +547,17 @@ def test_a_timeline_replaces_a_recorded_one_only_as_a_re_run(
                                 out="match/match-narrow.json")  # fmt: skip
     code, err = _firstseen_cli(search, search.run.relative(narrow), out, capsys)
     assert code == 4
-    assert "refusing to replace" in err
+    assert "holds a recorded timeline; every timeline of a run is kept" in err
     assert (timeline.read_bytes() if timeline.exists() else None) == before
-    if damage is None:  # the same match record again is a re-run: allowed
+    if damage is None:  # the same match record again: refused onto the path, kept beside it
         code, err = _firstseen_cli(search, broad_rel, out, capsys)
-        assert code == 0, err
+        assert code == 4, err
+        with archive:
+            _, again = firstseen.run_firstseen(search.run, match=broad_rel, out=None,
+                                               client=archive,
+                                               throttle=Throttle(enabled=False))  # fmt: skip
+        assert search.run.relative(again) == out.removesuffix(".json") + "-2.json"
+        assert timeline.read_bytes() == before
 
 
 # --- 3. The procedure table reaches Google Lens -------------------------------------------------
