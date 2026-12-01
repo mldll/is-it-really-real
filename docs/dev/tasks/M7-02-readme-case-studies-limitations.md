@@ -121,3 +121,9 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
 ## Outcome
 
 ## Follow-ups
+
+- (review, non-blocking) Runtime texts outside criterion 5's scope still name repository paths or backlog IDs: an
+  error or note of `scripts/browsersearch.py` (B-260), `irr_common/board_evidence.py` (`docs/EVIDENCE-RULES.md
+  section 4`), `irr_common/http.py` (`tests/fixtures/...`, `docs/dev/DEV-SETUP.md`) and `doctor.py`
+  (`docs/dev/DEV-SETUP.md`, printed on a first run). Extend the scan of `tests/test_readme.py` to printed messages
+  and fix them - by: any

@@ -139,13 +139,14 @@ measure it (the measure is the benchmark below). Details per run:
 derailed near Toledo on 28 October 2026. The skill found copies of the same picture on two
 independent news sites, both archived on 19 January 2026, nine months before the claimed day.
 Verdict: `OUT_OF_CONTEXT` (high). The first run without API keys stopped on a broadcaster's
-logo-branded card and ended `UNVERIFIED`; a later run with the corrected stop test reached the
-verdict. Review: [Maldita](https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/).
+logo-branded card and ended `UNVERIFIED`; after two fixes (a search goes on past a copy that
+cannot decide, and a logo overlay is no edit) a later run reached the verdict. Review: [Maldita](https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/).
 
 **A picture of a burning plane after a cartel leader's death.** The claim: the picture shows an
 aircraft on fire after the killing of a cartel leader in Mexico, February 2026. The skill found
-the earliest archived copy on a page that states the picture was made with AI, the review's own
-identical copy with its AI rating, and a second fact-checker's copy. No detector decided it.
+the review's own identical copy, which is also the earliest archived copy, on a page that states
+the picture was made with AI and rates it so, and a second fact-checker's copy as an independent
+origin. No detector decided it.
 Verdict: `AI_GENERATED` (medium). Review:
 [Lead Stories](https://leadstories.com/hoax-alert/2026/02/fact-check-plane-fire-picture-after-cartel-leader-killing-is-ai-generated.html).
 
@@ -156,8 +157,8 @@ then a review's own copy carrying an "altered" rating counts as evidence of an e
 `MANIPULATED` (medium), when the recorded runs were re-measured offline. Review:
 [Lead Stories](https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html).
 
-**A video shared as footage of the March 2026 strikes.** The claim: the video shows strikes of
-early March 2026. The skill found a 2015 news page with a still of the same footage, but in
+**A video shared as footage of US strikes in Iran.** The claim: the video shows recent US
+strikes in Iran. The skill found a 2015 news page with a still of the same footage, but in
 another rendition (a square still against the circulating vertical re-encode) that does not
 align closely enough to count as a copy, and one fact-checker's review page refused automated
 fetching. Verdict: `UNVERIFIED`, a miss: the review shows the video is older. Review:
@@ -171,20 +172,19 @@ The public benchmark, its method and its results on held-out fact-checked items 
 ## Limitations
 
 - **Detectors never decide.** Forensic regions, AI-image detector scores and the weather are
-  capped and never pass a gate; a picture with no provenance, no earlier copy and no review stays
-  `UNVERIFIED` however a detector scores it
+  capped and never pass a gate: no detector score moves a verdict out of `UNVERIFIED`
   ([`docs/EVIDENCE-RULES.md`](docs/EVIDENCE-RULES.md#4-evidence-kinds-and-caps)).
 - **The keyless browser path is limited.** Without an API key the skill searches Bing and Google
   Lens in a visible browser window: Bing returns mostly similar pictures rather than copies, and
-  Google Lens shows a picture puzzle that a person must solve within 2 minutes
+  Google Lens usually shows a picture puzzle that a person must solve within 2 minutes
   ([`docs/VALIDATION.md`](docs/VALIDATION.md#m3-provenance-closed-2026-11-05)).
 - **Another rendition of a video does not match.** A still, a crop or a re-encode of the footage
   that a news or review page shows can differ too much in pixels from the circulating file to
   count as a copy
   ([`docs/VALIDATION.md`](docs/VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
-- **Colour-shifted originals do not match.** An original known only in other colours or tones
-  (a re-graded agency still) is not confirmed as the same photo, so an edit against it is not
-  located ([`docs/VALIDATION.md`](docs/VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
+- **Edits against colour-shifted originals are not located.** An original known only in other
+  colours or tones (a re-graded agency still) may not be confirmed as the same photo, and an edit
+  against it is not located ([`docs/VALIDATION.md`](docs/VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
 - **Review sites that refuse fetches lend no rating.** A fact-check page that refuses automated
   clients cannot be read, so its rating counts for nothing
   ([`docs/dev/IDEAS.md`](docs/dev/IDEAS.md#i-024-a-web-archives-copy-of-a-review-page-that-refuses-automated-fetches)).

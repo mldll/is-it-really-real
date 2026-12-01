@@ -6,8 +6,8 @@
    differ across platforms), and the README's excerpt is part of the transcript;
 2. every link in `README.md` resolves to a file of the repository (and its heading) or to a URL
    that `docs/VALIDATION.md` or `docs/DATA-SOURCES.md` already lists;
-3. the README shows no media but the synthetic demo's, names no account, and each case study
-   links its review;
+3. the README shows no media but the synthetic demo's, names no account (`@handle`), and each
+   case study links its review; that it names no private person otherwise is checked by review;
 4. the Limitations section names each limitation of the task spec with a link to the document
    that states it;
 5. no text an agent or a person gets from the installed skill (`SKILL.md`, `references/`, the
@@ -23,6 +23,7 @@ import argparse
 import importlib
 import re
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -61,7 +62,9 @@ def _slug(heading: str) -> str:
 
 
 def _anchors(path: Path) -> set[str]:
-    return {_slug(h) for h in re.findall(r"^#+ (.+)$", _text(path), re.M)}
+    """The anchors of the headings of `path`, outside fenced code (a `# comment` is none)."""
+    prose = re.sub(r"^```.*?^```", "", _text(path), flags=re.M | re.S)
+    return {_slug(h) for h in re.findall(r"^#+ (.+)$", prose, re.M)}
 
 
 def _links(markdown: str) -> list[str]:
@@ -138,8 +141,13 @@ def test_the_demo_replays_offline_and_writes_both_files(
     assert (tmp_path / readme_demo.IMAGE).read_bytes()[:3] == b"\xff\xd8\xff"
     assert "verdict: OUT_OF_CONTEXT" in transcript
     assert "/report/answer.md\n**OUT_OF_CONTEXT** (confidence: medium)" in transcript
-    assert str(tmp_path) not in transcript
     assert str(REPO_ROOT) not in transcript
+
+
+def test_the_committed_transcript_holds_no_local_path() -> None:
+    committed = _text(ASSETS / readme_demo.TRANSCRIPT)
+    assert tempfile.gettempdir() not in committed
+    assert str(REPO_ROOT) not in committed
 
 
 def test_normalising_hides_run_ids_temporary_paths_and_times() -> None:
@@ -149,6 +157,7 @@ def test_normalising_hides_run_ids_temporary_paths_and_times() -> None:
     assert normalise("verdict: OUT_OF_CONTEXT") != normalise("verdict: UNVERIFIED")
 
 
+@pytest.mark.slow
 def test_a_demo_that_no_longer_reaches_its_verdict_is_not_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -245,9 +254,9 @@ def test_each_case_study_links_its_review() -> None:
 # Each limitation of the task spec: words its bullet holds, and the document its link names.
 LIMITATIONS = {
     "detectors never decide": ("Detectors never decide", "docs/EVIDENCE-RULES.md"),
-    "keyless browser path": ("Google Lens shows a picture puzzle", "docs/VALIDATION.md"),
+    "keyless browser path": ("Google Lens usually shows a picture puzzle", "docs/VALIDATION.md"),
     "video renditions (B-254)": ("Another rendition of a video", "docs/VALIDATION.md"),
-    "colour-shifted originals (B-240)": ("Colour-shifted originals", "docs/VALIDATION.md"),
+    "colour-shifted originals (B-240)": ("colour-shifted originals", "docs/VALIDATION.md"),
     "review sites that refuse fetches (I-024)": ("refuse fetches", "docs/dev/IDEAS.md#i-024"),
     "rating denials in English only (I-027)": ("English only", "docs/dev/IDEAS.md#i-027"),
     "no geolocation step (I-018)": ("No geolocation step", "docs/dev/IDEAS.md#i-018"),
