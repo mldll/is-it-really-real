@@ -351,7 +351,8 @@ def test_the_output_is_byte_identical_across_runs_and_hash_seeds(
         done = subprocess.run(  # noqa: S603 - fixed interpreter and script path
             [sys.executable, str(SCRIPT), "--set", str(set_path), "--runs", str(runs),
              "--out", str(out), "--markdown", str(md)],
-            env=env, capture_output=True, text=True, encoding="utf-8", timeout=300, check=False,
+            cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8",
+            timeout=300, check=False,
         )  # fmt: skip
         assert done.returncode == 0, done.stderr
         outputs.append((out.read_bytes(), md.read_bytes()))
