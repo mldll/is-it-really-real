@@ -29,7 +29,8 @@ ID; its `created_at` is the newest scored verdict's, or the set's `frozen_at`, s
 give equal bytes) and the Markdown tables of `docs/BENCHMARK.md` (`--markdown`). Development
 tooling: it imports from the skill folder, makes no network call and never starts an agent.
 
-Exit codes: 0 scored; 1 the set fails its check; 2 usage (a missing set file or runs directory).
+Exit codes: 0 scored; 1 the set fails its check; 2 usage (a missing set file or runs directory,
+an output file that cannot be written).
 
 Example:
     uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs ~/bench-runs \\
@@ -155,6 +156,10 @@ class BenchmarkResult(_Model):
     items: list[ItemOutcome]
     totals: dict[str, SplitTotals]
     misses_by_limit: dict[str, dict[str, list[str]]]
+
+
+class SetCheckError(Exception):
+    """The set fails the check of `bench_case.py check` (exit 1); one problem per line."""
 
 
 @dataclass(frozen=True)
@@ -341,7 +346,8 @@ def score_item(
         current = current_verdict(open_run(entry.path))
     except (IrrError, OSError, ValueError) as err:
         reason = str(err)
-        for form in {str(entry.path), str(entry.path.resolve())}:
+        # the longer form first: a relative path is a substring of the absolute one
+        for form in sorted({str(entry.path), str(entry.path.resolve())}, key=len, reverse=True):
             reason = reason.replace(form, entry.name)
         row = _row(item, "invalid", run=entry.name, skill_commit=commit, reason=reason)
         return row, None, warnings
@@ -374,7 +380,7 @@ def score(
     set_path: Path, runs: Path, split: str = "all", cases: Path | None = None
 ) -> Envelope[BenchmarkResult]:
     """Score the runs in `runs` against the set at `set_path` (items under `cases`, by default
-    the set file's directory). UsageError for a missing path; ValueError listing the set's
+    the set file's directory). UsageError for a missing path; SetCheckError listing the set's
     problems when it fails its check."""
     if not set_path.is_file():
         raise UsageError(f"--set {set_path}: no such file")
@@ -382,7 +388,7 @@ def score(
         raise UsageError(f"--runs {runs}: not a directory")
     bench, set_sha, items, problems = check_set(cases or set_path.parent, set_path)
     if problems or bench is None or set_sha is None:
-        raise ValueError("\n".join(problems) or f"{set_path}: not a set")
+        raise SetCheckError("\n".join(problems) or f"{set_path}: not a set")
     splits = list(SPLITS) if split == "all" else [split]
     found, warnings = find_runs(runs)
     listed = {i.id for i in bench.items}
@@ -505,7 +511,9 @@ def render_markdown(doc: Envelope[BenchmarkResult]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="score_benchmark.py", description=__doc__.split("\n\n")[0]
+        prog="score_benchmark.py",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--set", type=Path, required=True, help="the set file (bench-set.json)")
     parser.add_argument("--runs", type=Path, required=True, help="the directory of runs")
@@ -519,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     except UsageError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
-    except ValueError as err:
+    except SetCheckError as err:
         for line in str(err).splitlines():
             print(f"error: {line}", file=sys.stderr)
         print("the set fails its check (bench_case.py check)", file=sys.stderr)
@@ -527,7 +535,11 @@ def main(argv: list[str] | None = None) -> int:
     lines = summary_lines(doc) + doc.warnings[:10]
     for path, text in ((args.out, dumps(doc)), (args.markdown, render_markdown(doc))):
         if path is not None:
-            atomic_write_text(path, text)
+            try:
+                atomic_write_text(path, text)
+            except OSError as err:
+                print(f"error: cannot write {path}: {err.strerror or err}", file=sys.stderr)
+                return 2
             lines.append(f"-> {path.as_posix()}")
     print("\n".join(lines))
     return 0

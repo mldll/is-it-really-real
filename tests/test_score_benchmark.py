@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 import run_case
 import score_benchmark
+from bench_case import KNOWN_LIMITS
 from irr_common.envelope import Envelope
 from score_benchmark import BenchmarkResult, ItemOutcome, Rate, misses_by_limit, totals, wilson
 
@@ -477,3 +478,70 @@ def test_the_scorer_makes_no_network_call_and_starts_no_agent() -> None:
     source = SCRIPT.read_text("utf-8")
     for name in ("irr_common.http", "HttpClient", "subprocess", "socket", "urllib", "anthropic"):
         assert name not in source
+
+
+@pytest.mark.slow
+def test_an_unreadable_board_is_invalid_without_a_machine_path_under_every_seed(
+    tmp_path: Path, base_runs: dict[str, Path]
+) -> None:
+    """A relative `--runs` and an error that names the absolute path: the reason names the run
+    directory only, and is the same under every hash seed (AC6)."""
+    build_set(tmp_path / "cases", [item("bench-held-0001", "OUT_OF_CONTEXT")])
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    run = place(base_runs["ooc"], runs, RUN_ID, "bench-held-0001")
+    (run / "board.json").write_text("{", encoding="utf-8")  # its error names the full path
+    reasons = set()
+    for seed in ("0", "1", "2", "3", "4", "5"):
+        out = tmp_path / f"b-{seed}.json"
+        done = subprocess.run(  # noqa: S603 - fixed interpreter and script path
+            [sys.executable, str(SCRIPT), "--set", "cases/bench-set.json", "--runs", "runs",
+             "--out", str(out)],
+            cwd=tmp_path, env={**os.environ, "PYTHONHASHSEED": seed}, capture_output=True,
+            text=True, encoding="utf-8", timeout=300, check=False,
+        )  # fmt: skip
+        assert done.returncode == 0, done.stderr
+        (row,) = json.loads(out.read_text("utf-8"))["result"]["items"]
+        assert row["outcome"] == "invalid"
+        reasons.add(row["reason"])
+    (reason,) = reasons
+    assert str(tmp_path) not in reason
+    assert reason.startswith(f"{RUN_ID}/board.json"), reason
+
+
+def test_help_says_what_a_score_does_not_mean(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        score_benchmark.main(["--help"])
+    out = capsys.readouterr().out
+    assert "does\nnot measure the keyed search path" in out or "not measure the keyed" in out
+    assert "never a miss" in out
+
+
+def test_an_output_that_cannot_be_written_is_usage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    set_path = build_set(tmp_path / "cases", [item("bench-held-0001", "OUT_OF_CONTEXT")])
+    (tmp_path / "runs").mkdir()
+    code, _, err = cli(capsys, "--set", str(set_path), "--runs", str(tmp_path / "runs"),
+                       "--out", str(tmp_path / "missing" / "b.json"))  # fmt: skip
+    assert code == 2
+    assert "cannot write" in err
+
+
+def test_the_benchmark_page_names_every_outcome_and_known_limit() -> None:
+    """AC9: `docs/BENCHMARK.md` describes the scorer's outcomes, its closed list of limits, the
+    reproduction steps and the stated limits of the measure."""
+    page = (REPO_ROOT / "docs" / "BENCHMARK.md").read_text("utf-8")
+    for name in (*score_benchmark.OUTCOMES, *KNOWN_LIMITS):
+        assert f"| `{name}` |" in page, name
+    phrases = (
+        "## Reproducing a score",
+        "score_benchmark.py --set",
+        "bench_case.py check",
+        "The set is small",
+        "keyed path",
+        "The runs are not committed",
+        "## Results",
+    )
+    for phrase in phrases:
+        assert phrase in page, phrase

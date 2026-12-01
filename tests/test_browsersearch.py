@@ -975,3 +975,18 @@ def test_every_fixture_page_loses_no_candidate(path: Path) -> None:
 
 def test_fixture_pages_are_found() -> None:
     assert {p.parent.name for p in BROWSER_PAGES} == {"bing", "google-lens"}
+
+
+def test_a_cleaning_that_loses_every_result_is_still_warned(harness: Harness, capsys: Any) -> None:
+    """Every result inside `#fbar`: the saved page reads none (`parse_failed`), and the warning
+    says that cleaning lost them, not only that the parser read nothing."""
+    hits = page("results", HITS)
+    inner = hits[hits.index('<a class="hit"') : hits.index("</body>")]
+    live = page("results").replace("</body>", f'<div id="fbar">{inner}</div></body>')
+    harness.play(UPLOAD, Screen(live, "https://search.example.com/results?id=1"))
+    _, out, _ = search(harness, capsys)  # parse_failed has its own exit code (AC above)
+    assert result(harness).browser.outcome == "parse_failed"  # type: ignore[union-attr]
+    warnings = output(harness)["warnings"]
+    assert warnings[0].startswith("RESULT_PAGE_CLEAN_LOST: 3 candidate(s)")
+    assert "the page shows results but the parser read none" in warnings
+    assert "RESULT_PAGE_CLEAN_LOST: 3 candidate(s)" in out

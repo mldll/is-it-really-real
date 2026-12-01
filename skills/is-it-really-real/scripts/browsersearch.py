@@ -283,8 +283,9 @@ def save_page(
 def clean_lost(adapter: ModuleType, engine: str, raw: str, limit: int) -> int:
     """How many candidates read from the rendered page `raw` are not read from its cleaned
     copy (B-260): results that sat inside a container `result_page.clean` removes. Candidates
-    compare by everything but their ID and rank. 0 means cleaning lost no result the parser
-    reads; it does not mean the parser read every result the engine showed."""
+    compare by everything but their ID and rank, among the first `limit` of each page (a result
+    lost beyond the limit is not counted). 0 means cleaning lost no result the parser reads; it
+    does not mean the parser read every result the engine showed."""
 
     def read(html: str) -> Counter[str]:
         candidates, _ = candidates_from_hits(adapter.parse(html, limit), engine, limit)
@@ -394,11 +395,12 @@ def browser_search(
         outcome = "parse_failed"  # the page was not saved (over MAX_PAGE_BYTES)
     if page is not None:
         html = run.resolve_inside(page.path).read_text(encoding="utf-8")
+    # The browser's own outcome: a cleaned page that lost every result is `parse_failed` below,
+    # and the loss is still reported.
+    lost = clean_lost(adapter, engine, raw, limit) if outcome == "ok" and raw is not None else 0
     outcome, candidates, warnings = results_of(adapter, engine, outcome, html, limit)
-    if outcome == "ok" and raw is not None:
-        lost = clean_lost(adapter, engine, raw, limit)
-        if lost:
-            warnings = [clean_lost_warning(lost), *warnings]
+    if lost:
+        warnings = [clean_lost_warning(lost), *warnings]
     result = RevsearchResult(
         subject=ref,
         upload=upload,

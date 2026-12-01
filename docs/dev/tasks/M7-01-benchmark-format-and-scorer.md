@@ -150,7 +150,11 @@ uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs <dir> [-
   split and equals the directory name. An item missing from the set is a note, not a failure.
 - **B-260.** Candidates are compared by every field but ID and rank, as a multiset; the warning
   goes first in `warnings` so the summary shows it. Only browser mode cleans a page, so
-  `--from-page` (which parses the page as given) never warns.
+  `--from-page` (which parses the page as given) never warns. The loss is computed on the
+  browser's own outcome, so a cleaning that loses every result (saved page `parse_failed`) is
+  still warned (review finding). The committed fixture pages are trimmed and hold no removed
+  container, so "every fixture page gives no warning" holds trivially; the real check is the
+  live runs of M7-06.
 - **Test runs.** The scorer tests copy the `cases/ooc-0001` replay (`OUT_OF_CONTEXT` and its
   `UNVERIFIED` variant) built once per module with the session's media fixtures; a stale verdict
   is made by changing a cited file after `verdict`.
@@ -158,3 +162,10 @@ uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs <dir> [-
 ## Outcome
 
 ## Follow-ups
+
+- The privacy check refuses any `@` followed by an ASCII letter, digit or `_` in `post.text` and
+  `prompt`: a post address of the form `/@user/` (TikTok, Mastodon) in the prompt is refused too,
+  and a handle that starts with a non-ASCII letter is not caught. The M7-06 prompt template
+  should leave addresses out of the prompt (the address is in `media.url`).
+- The skill commit sits in `params.skill_commits`, not `inputs` (Decisions); the M7-06 review
+  should accept or change that.
