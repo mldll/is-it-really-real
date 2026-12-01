@@ -302,30 +302,20 @@ def test_holds_a_narrower_intake_cannot_clear_the_exiftool_record_first(tmp_path
 # --- 5. A hash-only keyframe row taken over by a sampled `edited` frame --------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="[ARCH] ADR-0032 Q9 compares a hash-only `near_duplicate` keyframe row with the "
-    "sampled frames and keeps 'the better class' in CLASS_ORDER, where `edited` ranks before "
-    "`near_duplicate` (task decision 'Q9 hash-only'). The row then stops being a copy: it can "
-    "give LOCAL_EDIT (MANIPULATED) and no longer withholds another row's LOCAL_EDIT. ADR-0032 "
-    "'Consequences' lists only a motion-only `edited` row taking its copy class (and Q4) as "
-    "ways a verdict gets easier. Should a sampled frame replace a hash-only copy row only with "
-    "a copy class (or an `edited` frame keep the flag)?",
-)
-def test_a_hash_only_copy_row_becomes_an_unflagged_edit(
+def test_holds_a_hash_only_copy_row_never_becomes_an_unflagged_edit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Rule: ADR-0032 "Consequences" ("No verdict becomes easier to reach, except ... Q9. A
-    motion-only `edited` keyframe row stops giving `MANIPULATED` and takes the copy's real
-    class"); "Rows near a limit" (a row whose class another comparison can decide otherwise
-    never eases a verdict).
+    """Holds since c235f0e (found by this audit as a strict xfail against the first M7-05
+    commit). Rule: ADR-0032 "Consequences" ("No verdict becomes easier to reach, except ...
+    Q9. A motion-only `edited` keyframe row stops giving `MANIPULATED` and takes the copy's
+    real class"); "Rows near a limit" (a row whose class another comparison can decide
+    otherwise never eases a verdict).
 
     Keyframe 0 gives a hash-only `near_duplicate` row (no pixel comparison confirmed it: a copy
     that gives `NEAR_DUP` and withholds `LOCAL_EDIT` of later rows); a frame sampled near it
-    gives an unflagged `edited` outcome. `_best_outcome` keeps the `edited` frame: a row that
-    was a copy before Q9 becomes an edit that gives `LOCAL_EDIT`, the reverse of the easing the
-    ADR names."""
+    gives an unflagged `edited` outcome. Ranked by `CLASS_ORDER` alone, `edited` is "better"
+    than `near_duplicate`, so the row would stop being a copy and could give `LOCAL_EDIT`, the
+    reverse of the easing the ADR names; only a copy class may replace a hash-only row."""
     k0 = _picture(0)
     s1 = _picture(None, 0, 1.25)
     found, sampler = _choose(monkeypatch, tmp_path, [(k0, _outcome("near_duplicate", k0))],
