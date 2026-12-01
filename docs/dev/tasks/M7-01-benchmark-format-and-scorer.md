@@ -1,6 +1,6 @@
 # M7-01: Benchmark format and scorer
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M7-00 (ADR-0033)
 - Read first: `docs/decisions/0033-benchmark-and-release.md` (sections 1-4), `cases/README.md`, `docs/TESTING.md`
@@ -160,6 +160,16 @@ uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs <dir> [-
   is made by changing a cited file after `verdict`.
 
 ## Outcome
+
+- `scripts/dev/bench_case.py`: models `BenchItem`, `BenchSet`, the closed list `KNOWN_LIMITS`, and
+  `check` (items, stray files, set hashes); synthetic example `tests/fixtures/bench/example-case.json`.
+- `scripts/dev/score_benchmark.py`: six outcomes from current verdicts (`irr_common.report_inputs`),
+  totals per split and kind with 95 % Wilson intervals, misses by limit, `irr.benchmark/1` JSON and
+  the Markdown tables; deterministic across hash seeds.
+- `docs/BENCHMARK.md` (method, outcomes, limits, reproduction, empty results) and the
+  "Benchmark items" section of `cases/README.md`.
+- B-260: `browsersearch.py` warns `RESULT_PAGE_CLEAN_LOST` with the count. Deviation: the skill
+  commits go in `params`, not `inputs` (Decisions).
 
 ## Follow-ups
 
