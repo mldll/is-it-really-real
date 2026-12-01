@@ -111,7 +111,7 @@ items (seven published fact-checks and a signed capture) and re-validated after 
 ## M7 Launch
 
 - [x] M7-00 [ARCH] Expand M7 specs (benchmark design, release checklist)
-- [ ] M7-05 Board rules of ADR-0032
+- [x] M7-05 Board rules of ADR-0032
 - [ ] M7-01 Benchmark format and scorer (the set is chosen and run in M7-06)
 - [ ] M7-03 Installation via `npx skills add` and the installed-folder contract
 - [ ] M7-02 README with demo, case studies, limitations

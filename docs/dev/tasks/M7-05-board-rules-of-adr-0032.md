@@ -1,6 +1,6 @@
 # M7-05: Board rules of ADR-0032
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M7-00 (ADR-0032 accepted)
 - Read first: `docs/decisions/0032-rule-decisions-carried-into-m7.md`, `docs/EVIDENCE-RULES.md` (section 5 step 4,
@@ -214,6 +214,16 @@ class. This is the last code change to the rules before the frozen benchmark bui
   `WITHDRAWAL_UNRECORDED`.
 
 ## Outcome
+
+The twelve decisions of ADR-0032 and W1-W3 are in the board (`board_timeline.run_timeline_facts`,
+`board_rules._ai_generated` and 8.3 step 5 notes, `board_check`, `board_store`), the output guards
+(`RunDir.check_rerun`), `firstseen.py` (free default path), `match.py` (Q9) and
+`docs/EVIDENCE-RULES.md` (with invariants I26, I27). The six strict xfails pass as tests; new tests
+are in `tests/test_board_adr_0032.py` and the modules named in its docstring, and the
+evidence-auditor's attacks in `tests/adversarial/test_board_m7_05_attacks.py`. Beyond the literal
+decisions, all on the lowering side: a hash-only keyframe row takes only a copy class (Q9), B-100
+reads an answered lookup's row (Q7), and an unreadable match record withholds `AUTHENTIC` (Q6);
+two auditor rule questions stay strict xfails (Follow-ups).
 
 ## Follow-ups
 
