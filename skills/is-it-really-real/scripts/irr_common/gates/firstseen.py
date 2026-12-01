@@ -521,7 +521,8 @@ def hold_origins(result: FirstseenResult, pointer: str) -> frozenset[str]:
     corroboration (8.1 step 2): the `row_origin` of each row it can stand for (`hold_rows`)
     and, for a row read from a page, the page's origin (`statement_origin`, Q4). A row URL
     without a registrable domain gives no origin (no item can cite such a row: its origin
-    does not resolve)."""
+    does not resolve). It names sources that may stand for a withheld AI label, not that
+    any of them labelled the picture AI-made."""
     origins: set[str | None] = set()
     for row in hold_rows(result, pointer):
         origins.add(row_origin(row))
@@ -536,7 +537,8 @@ def outage_only(result: FirstseenResult, pointer: str, tag: GateTag) -> bool:
     (ADR-0030 section 13); at `/result/earliest` a `NEAR_LIMIT_HOLD` of `_unavailable_holds_ai`
     alone; at a candidate one of `_edit_order_unknown` whose unknown order is a failed lookup.
     Such a hold is lifted when a later timeline on the same match record answers every failed
-    lookup of this one (`board_timeline`)."""
+    lookup of this one (`board_timeline`). True does not mean the hold is lifted, nor that the
+    archive holds no earlier copy: only an answered lookup says that."""
     if tag == GateTag.TRACED_HOLD:
         return True
     if tag != GateTag.NEAR_LIMIT_HOLD:

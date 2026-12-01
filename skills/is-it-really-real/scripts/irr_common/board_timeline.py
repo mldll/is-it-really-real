@@ -144,7 +144,8 @@ def run_timeline_facts(
     `shown` holds `(file, pointer, tag)` for every tag an item of the board shows (file as
     the item cites it, run-relative): those are in the conflict check already. Files are read,
     never written; the result depends only on the run's ledger, its files and the registered
-    predicates.
+    predicates. What it reads only lowers a verdict: an empty result does not mean the run's
+    records show nothing, only that none of them withholds anything here.
     """
     try:
         records = read_ledger(run)

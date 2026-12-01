@@ -360,8 +360,7 @@ def test_q7_a_later_timeline_never_lifts_a_hold_of_a_flagged_row(tmp_path: Path)
     first = rec(_failed("M1"), cand("M2", "recompressed", T11, ai_statements=[AI],
                                      near_threshold=True))  # fmt: skip
     _timeline_over(run, match, first, "timeline/firstseen-1a2b3c4d.json")
-    second = rec(cand("M1", "recompressed", T12), cand("M2", "recompressed", T11,
-                 ai_statements=[AI], near_threshold=True))  # fmt: skip
+    second = rec(cand("M1", "recompressed", T12), cand("M2", "recompressed", T11))  # clean
     _timeline_over(run, match, second, "timeline/firstseen-1a2b3c4d-2.json")
     assert report(run).integrity == "CONFLICT"
 
@@ -371,3 +370,36 @@ def _match_of_two(run: RunDir, rel: str = MATCH, *, extra: bool = False) -> Inpu
     if extra:
         rows.append({"id": "M3", "class": "recompressed"})
     return write_test_output(run, rel, {"candidates": rows}, schema="irr.match/1")
+
+
+def test_q7_a_lifted_hold_is_not_read_on_an_item_citing_it(tmp_path: Path) -> None:
+    """The outage lift holds for a cited hold too: the first timeline cited at its earliest copy
+    (for the event claim, so it decides nothing else) gives `CONFLICT` until the second
+    timeline answers M1; then the item no longer carries the hold."""
+    run = make_run(tmp_path)
+    signed_capture(run)
+    match = _match_of_two(run)
+    first = _timeline_over(run, match, FIRST, "timeline/firstseen-1a2b3c4d.json")
+    item = add(run, file=first, pointer="/result/earliest", target="C1", strength=2.0,
+               kind="inferred", family=None, origin="agent")  # fmt: skip
+    assert GateTag.NEAR_LIMIT_HOLD in item.gate_tags
+    assert report(run).integrity == "CONFLICT"
+    _timeline_over(run, match, SECOND, "timeline/firstseen-1a2b3c4d-2.json")
+    assert report(run).verdict == "AUTHENTIC"
+
+
+def test_q7_an_edited_rows_outage_hold_is_lifted_at_its_candidate(tmp_path: Path) -> None:
+    """A hold at `/result/candidates/<i>`: an `edited` row whose own lookup failed shows
+    `NEAR_LIMIT_HOLD` (its order is unknown) against the capture; a later timeline that dates it
+    after the copy (no `LOCAL_EDIT`, no hold) lifts it."""
+    run = make_run(tmp_path)
+    signed_capture(run)
+    rows = [{"id": "M1", "class": "edited"}, {"id": "M2", "class": "recompressed"}]
+    match = write_test_output(run, MATCH, {"candidates": rows}, schema="irr.match/1")
+    failed = cand("M1", "edited", None, archive_status="unavailable")
+    _timeline_over(run, match, rec(failed, cand("M2", "recompressed", T10)),
+                   "timeline/firstseen-1a2b3c4d.json")  # fmt: skip
+    assert report(run).integrity == "CONFLICT"
+    _timeline_over(run, match, rec(cand("M1", "edited", T12), cand("M2", "recompressed", T10)),
+                   "timeline/firstseen-1a2b3c4d-2.json")  # fmt: skip
+    assert report(run).verdict == "AUTHENTIC"

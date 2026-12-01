@@ -202,6 +202,20 @@ def test_a_hash_only_keyframe_row_is_checked_against_the_sampled_frames(
     assert (found.cls, found.frame_time_s) == ("crop", 1.25)
 
 
+def test_a_hash_only_keyframe_row_is_never_replaced_by_a_sampled_edit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """ADR-0032 Q9 eases only a motion-only `edited` row: a hash-only row is a copy, and a
+    sampled `edited` frame (which ranks before `near_duplicate`) never turns it into an edit."""
+    k0 = _picture(0)
+    s1 = _picture(None, 0, 1.25)
+    found, sampler = _choose(monkeypatch, tmp_path, [(k0, _outcome("near_duplicate", k0))],
+                             [(s1, _outcome("edited", s1))])  # fmt: skip
+    assert sampler.asked == 1
+    assert found is not None
+    assert (found.cls, found.keyframe) == ("near_duplicate", 0)
+
+
 def test_a_sampled_frame_of_a_lower_class_never_replaces_the_keyframe_row(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

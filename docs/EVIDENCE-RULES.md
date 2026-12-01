@@ -618,6 +618,17 @@ before a time claim withholds `AUTHENTIC`, in addition to what it withholds as a
 (`ORIGIN_TRACED`, B-138 b). It never counts as a copy that gives a tag (`EARLIER_COPY`, an
 earliest copy's `ORIGIN_AI` or `ORIGIN_TRACED`; it is not taken as a possible earliest copy),
 and its own `LOCAL_EDIT` stays withheld (M6-19).
+
+**Frames between keyframes** (ADR-0030 section 4; ADR-0032 Q9). For a video subject,
+`match.py` compares a candidate with the frames sampled near the keyframe nearest to it (within
+the M6-19 limits: every 0.25 s within 2 s, at most 17) when its best keyframe outcome is
+`different`, `edited` or hash-only (`near_duplicate` with no pixel comparison), and the row
+keeps the better class in `match.py`'s class order, with the frame that gave it
+(`sampled_from`, `frame_time_s`, `sampled_frame`); a hash-only row is replaced only by a copy
+class (`identical`, `recompressed`, `resized`, `crop`), never by `edited`. Motion between
+keyframes is not an edit: a motion-only `edited` keyframe row takes the copy's real class and
+then counts as any copy (the one easing of ADR-0032, stated in its "Consequences"); a real
+local edit differs from every sampled frame and stays `edited`.
 A flagged row never lifts a conflict or eases a verdict: in a record with a flagged row, an
 `edited` candidate without `LOCAL_EDIT`, and the earliest copy without `ORIGIN_AI` when a
 candidate carries an AI statement, show `NEAR_LIMIT_HOLD`; 8.1 step 1 reads it as the withheld

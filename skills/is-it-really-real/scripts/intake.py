@@ -630,7 +630,9 @@ def build_parser() -> argparse.ArgumentParser:
             "can sign one. Exit codes: 2 bad arguments, no board, a file that is not a subject "
             "file or of an unsupported type, an undecodable image; 3 ffmpeg or ffprobe missing "
             "for a video (unless --no-keyframes), exiftool too old or failing; 4 a file over a "
-            "size limit, or an --out path outside the rules."
+            "size limit, an --out path outside the rules, or a reading without exiftool onto the "
+            "path of a recorded exiftool reading of the same file (ADR-0032 Q2: write it with "
+            "--out to another path, or install exiftool)."
         ),
     )
     add_run_arguments(parser, out_default=DEFAULT_OUT)

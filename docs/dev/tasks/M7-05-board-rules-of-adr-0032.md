@@ -185,9 +185,14 @@ class. This is the last code change to the rules before the frozen benchmark bui
   that neither build gives `LOCAL_EDIT`.
 - **Q9 hash-only.** "Hash-only" is a `near_duplicate` outcome that is not an overlay row (no
   pixel comparison confirmed it). A sampled outcome replaces the keyframes' only when its class
-  ranks strictly before it in `CLASS_ORDER`; so a sampled `edited` frame can replace a hash-only
-  `near_duplicate` keyframe row (pixels confirmed over a hash), and the existing flag rule (a
-  flagged outcome never gives way to an unflagged `edited` one) applies to every case.
+  ranks strictly before it in `CLASS_ORDER`; a hash-only row is a copy, so only a copy class
+  (`identical`, `recompressed`, `resized`, `crop`) replaces it, never `edited` (review finding:
+  `edited` ranks before `near_duplicate`, and turning a copy into an edit is an easing no decision
+  covers). The existing flag rule (a flagged outcome never gives way to an unflagged `edited` one)
+  applies to every case.
+- **Q7 and B-100.** The outage lift also drops the older timeline's failed-lookup copies from
+  the B-100 rule (8.3 step 5): acceptance criterion 7 asks for "the verdict the second alone
+  gives", which a cited older timeline's failed lookup would otherwise still withhold.
 - **Q11 shared helper.** `board_store.withdrawal_mismatches` returns every disagreement (paths
   recorded twice, a record that is not a withdraw record or names another item, a withdrawn item
   without a matching record, a record whose item is not withdrawn); `report.py` raises on the
@@ -205,3 +210,15 @@ class. This is the last code change to the rules before the frozen benchmark bui
 ## Outcome
 
 ## Follow-ups
+
+- [ARCH] Q11's remedy wording ("withdraw the item again with board.py evidence withdraw") cannot
+  succeed in any mismatch: `withdraw_evidence` refuses an item already withdrawn and
+  `withdraw_recorded` refuses a path the ledger records; only a new run works (what `report.py`
+  says). The spec dictated the wording; the maintainer may want it to name the new run only.
+- [ARCH] Q3 with an earliest copy: `hold_rows` returns only the earliest copy, so for an A5
+  hold (an AI statement on an `unavailable` whole-subject row while another copy is the
+  earliest) that row's own and page origins are not removed. This matches the literal Q3 ("as
+  cited holds remove today"); widening it only lowers.
+- Property tests for I26 and I27 (e.g. non-empty `untimed_copies` never gives `AUTHENTIC`;
+  adding `hold_origins` never raises a verdict) in `tests/test_board_invariants.py`; and a test of
+  a lifted `TRACED_HOLD` (the cited and candidate-pointer lifts are tested).

@@ -94,14 +94,17 @@ undated overlay row withholds `ORIGIN_TRACED`; a real edit confined to such a re
 the same, so look at `overlay_box` in a crop when it matters. A row near a limit is never an
 overlay row (it stays `edited`). No class says which copy is older. `pages_without_picture` lists page-only candidates not compared and why.
 
-**Sampled frames** (video subjects). A copy that matches no keyframe is also compared with
+**Sampled frames** (video subjects). A copy that matches no keyframe, or whose keyframe row
+is `edited` or `near_duplicate` by hashes only, is also compared with
 frames `match.py` decodes every 0.25 s within 2 s of the keyframe nearest to it (at most 17,
 into `match/frames/`). A row matched that way has `keyframe: null`, `sampled_from` (the
 keyframe it was sampled near), `frame_time_s` (the time asked for; the frame is the first at or
 after it) and `sampled_frame` (the PNG): it counts as a keyframe match does (`EARLIER_COPY`; a
 video's record, so no `ORIGIN_TRACED`). It says the copy shows the video near that time; a
-copy unlike every sampled frame keeps its keyframe row (`different`), which does not mean the
-video does not show it elsewhere.
+copy unlike every sampled frame keeps its keyframe row (`different`, `edited` or
+`near_duplicate`), which does not mean the video does not show it elsewhere. An `edited`
+keyframe row a sampled frame matches better takes that frame's class: motion between keyframes
+is not an edit; a real local edit stays `edited` on every frame.
 
 ## Rows near a limit
 
