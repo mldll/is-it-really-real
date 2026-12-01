@@ -94,8 +94,10 @@ class RunTimeline:
     `NEAR_LIMIT_HOLD` of a latest timeline removes from the AI corroboration, a held row's and
     its page's (ADR-0032 Q3), lifted holds left out. `untimed`: matched copies no latest
     timeline covers (ADR-0032 Q6). `lifted`: outage holds of an older latest timeline that a
-    later one on the same match record answered (ADR-0032 Q7 (b')). `answered`: `(timeline,
-    candidate)` of each failed lookup so answered, whose undated copy B-100 then reads no more.
+    later one on the same match record answered (ADR-0032 Q7 (b')). `answered`: for each failed
+    lookup so answered, `(timeline, candidate)` and the answering rows as `(later timeline,
+    archived_at)`: B-100 reads those answers in place of the failed copy, so an answer that dates
+    the copy before a time claim still withholds `AUTHENTIC` (M7-05 audit).
     """
 
     uncited: tuple[UncitedTag, ...] = ()
@@ -103,7 +105,7 @@ class RunTimeline:
     hold_origins: frozenset[str] = frozenset()
     untimed: tuple[UntimedCopy, ...] = ()
     lifted: tuple[UncitedTag, ...] = ()
-    answered: frozenset[tuple[str, str]] = frozenset()
+    answered: tuple[tuple[tuple[str, str], tuple[tuple[str, str | None], ...]], ...] = ()
 
 
 def run_timeline_tags(
@@ -234,7 +236,9 @@ def run_timeline_facts(
         hold_origins=frozenset(holds),
         untimed=tuple(_untimed_copies(run, latest, timelines)),
         lifted=tuple(sorted(lifted, key=lambda t: (t.file, _pointer_key(t.pointer), t.tag))),
-        answered=frozenset(answered),
+        answered=tuple(
+            sorted((key, tuple(sorted(rows, key=str))) for key, rows in answered.items())
+        ),
     )
 
 
@@ -253,14 +257,17 @@ def _match_input(
     return None
 
 
-def _lifted_holds(timelines: Sequence[_Timeline]) -> tuple[list[UncitedTag], set[tuple[str, str]]]:
+def _lifted_holds(
+    timelines: Sequence[_Timeline],
+) -> tuple[list[UncitedTag], dict[tuple[str, str], list[tuple[str, str | None]]]]:
     """ADR-0032 Q7 (b'): the outage holds (`gates.firstseen.outage_only`) of each latest
     timeline whose every failed lookup (`unavailable`) a later latest timeline (a later ledger
     line) on the same match record (equal sha256 of its `irr.match/1` input) answers (`found`,
-    `none` or `digest_mismatch` for the same candidate ID); and those answered lookups as
+    `none` or `digest_mismatch` for the same candidate ID); and those answered lookups with the
+    answering rows' `(timeline, archived_at)`, as
     `(timeline, candidate)`. Every other tag of the older timeline stays."""
     lifted: list[UncitedTag] = []
-    answered: set[tuple[str, str]] = set()
+    answered: dict[tuple[str, str], list[tuple[str, str | None]]] = {}
     for old in timelines:
         failed = [c.id for c in old.result.candidates if c.archive_status == "unavailable"]
         if old.match is None or not failed:
@@ -269,11 +276,12 @@ def _lifted_holds(timelines: Sequence[_Timeline]) -> tuple[list[UncitedTag], set
             t for t in timelines if t.line > old.line and t.match is not None
             and t.match[1] == old.match[1]
         ]  # fmt: skip
-        statuses = {c.id: c.archive_status for t in later for c in t.result.candidates
-                    if c.archive_status in _ANSWERED}  # fmt: skip
-        if not all(cid in statuses for cid in failed):
+        rows = [(t.path, c) for t in later for c in t.result.candidates
+                if c.archive_status in _ANSWERED]  # fmt: skip
+        if not all(any(c.id == cid for _, c in rows) for cid in failed):
             continue
-        answered.update((old.path, cid) for cid in failed)
+        for cid in failed:
+            answered[(old.path, cid)] = [(path, c.archived_at) for path, c in rows if c.id == cid]
         lifted.extend(
             UncitedTag(file=old.path, pointer=pointer, tag=tag)
             for pointer, tags in old.tags.items()
@@ -297,8 +305,8 @@ def _untimed_copies(
 ) -> list[UntimedCopy]:
     """ADR-0032 Q6: every copy row of a latest `irr.match/1` output that no latest timeline
     covers: one whose inputs name that match record (path and sha256) and whose rows include the
-    candidate's ID. A match record that cannot be read as recorded or does not parse is skipped
-    (the board reads it only when cited, where a change is a violation)."""
+    candidate's ID. A match record that cannot be read as recorded or does not parse gives one
+    unreadable entry (M7-05 audit: its copies are unknown, so it withholds `AUTHENTIC` too)."""
     covered: dict[tuple[str, str], set[str]] = {}
     for timeline in timelines:
         if timeline.match is not None:
@@ -310,13 +318,16 @@ def _untimed_copies(
             continue
         data = recorded_bytes(run, record)
         try:
-            rows = parse_any_envelope(data or b"", record.path)["result"]["candidates"]
+            if data is None:
+                raise BadInputError("missing or changed since it was recorded")
+            rows = parse_any_envelope(data, record.path)["result"]["candidates"]
             copies = [str(r["id"]) for r in rows if _copy_row(r)]
         except (BadInputError, KeyError, TypeError, AttributeError):
+            found.append(UntimedCopy(file=record.path, candidate="", readable=False))
             continue
         dated = covered.get((record.path, record.sha256), set())
         found.extend(UntimedCopy(file=record.path, candidate=i) for i in copies if i not in dated)
-    return sorted(found, key=lambda c: (c.file, int(c.candidate[1:])))
+    return sorted(found, key=lambda c: (c.file, c.readable, c.candidate[1:].zfill(9)))
 
 
 # ADR-0032 Q1, Q2: the remedies a run error names for a subject file no reading measures.

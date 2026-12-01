@@ -561,12 +561,15 @@ class UntimedCopy(BaseModel):
     latest `irr.firstseen/1` output of the run covers (one whose inputs name that match record
     and whose rows include the candidate). It withholds `AUTHENTIC` (8.3 step 5): nothing dated
     the copy, so it may be older than the capture. It says no timeline was recorded, not that
-    the copy is older."""
+    the copy is older. With `readable` false the match record itself cannot be read as recorded
+    (missing, changed, not parsing; `candidate` is then empty): its copies are unknown, so it
+    withholds `AUTHENTIC` too (M7-05 audit: fails closed like the other records of 8.1 step 1)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     file: str
     candidate: str
+    readable: bool = True
 
 
 class UncitedTag(BaseModel):
@@ -1313,11 +1316,15 @@ def _untimed_copies_shown(copies: Iterable[UntimedCopy]) -> list[str]:
     uncovered candidate). A copy nobody dated may be older than the capture (the timeline of
     step 5 is how the run finds out). `OUT_OF_CONTEXT` and `AI_GENERATED` do not need it."""
     first: dict[str, UntimedCopy] = {}
-    for copy in sorted(copies, key=lambda c: (c.file, int(c.candidate[1:]))):
+    for copy in sorted(copies, key=lambda c: (c.file, c.readable, c.candidate[1:].zfill(9))):
         first.setdefault(copy.file, copy)
     return [
         "missing: AUTHENTIC needs a recorded timeline of every copy the run matched: "
-        f"{c.file} candidate {c.candidate} has none; run firstseen.py on {c.file}"
+        + (
+            f"{c.file} candidate {c.candidate} has none; run firstseen.py on {c.file}"
+            if c.readable
+            else f"{c.file} cannot be read as recorded, so its copies are unknown; start a new run"
+        )
         for c in first.values()
     ]
 

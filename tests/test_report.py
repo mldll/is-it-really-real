@@ -955,7 +955,9 @@ def test_the_walkthrough_shows_the_golden_report_of_scenario_2() -> None:
 def test_c4_a_search_record_from_another_tool_is_exit_2(
     search_run: RunDir, capsys: pytest.CaptureFixture[str], schema: str
 ) -> None:
-    write_test_output(search_run, "search/odd.json", {"anything": True}, schema=schema)
+    # A match record the board can read (ADR-0032 Q6 reads every latest match record).
+    odd = {"candidates": []} if schema == "irr.match/1" else {"anything": True}
+    write_test_output(search_run, "search/odd.json", odd, schema=schema)
     before = snapshot(search_run)
     code, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
                                      "declined"], capsys)  # fmt: skip

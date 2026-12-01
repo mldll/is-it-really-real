@@ -159,9 +159,12 @@ class. This is the last code change to the rules before the frozen benchmark bui
   report hints for that note changed with it; the `e2e-0003` checkpoint and three report goldens
   were regenerated (note and hint text only).
 - **Q6 reading.** Match records are read leniently (`result.candidates[].id`, `class`,
-  `near_threshold`); a latest match record that does not parse withholds nothing (it is read only
-  for this rule; a cited one that changed is a violation). Coverage is by (path, sha256) of the
-  timeline's `irr.match/1` input. A new report hint covers the new note.
+  `near_threshold`). Coverage is by (path, sha256) of the timeline's `irr.match/1` input. A latest
+  match record that cannot be read as recorded or does not parse withholds `AUTHENTIC` with its
+  own note (`... cannot be read as recorded, so its copies are unknown; start a new run`); first
+  skipped, changed after the evidence-auditor showed that deleting or editing the record lifted
+  Q6 (it withholds only `AUTHENTIC`, as Q6 does, rather than being a predicate error). A new
+  report hint covers the new note.
 - **Q7 outage lift.** A hold is lifted only when every candidate whose lookup the older timeline
   failed is answered (`found`, `none`, `digest_mismatch`) by later latest timelines on the same
   match record (equal sha256 of the `irr.match/1` input); a partial answer lifts nothing (the
@@ -190,9 +193,12 @@ class. This is the last code change to the rules before the frozen benchmark bui
   `edited` ranks before `near_duplicate`, and turning a copy into an edit is an easing no decision
   covers). The existing flag rule (a flagged outcome never gives way to an unflagged `edited` one)
   applies to every case.
-- **Q7 and B-100.** The outage lift also drops the older timeline's failed-lookup copies from
-  the B-100 rule (8.3 step 5): acceptance criterion 7 asks for "the verdict the second alone
-  gives", which a cited older timeline's failed lookup would otherwise still withhold.
+- **Q7 and B-100.** A failed lookup that a later timeline on the same match record answers is
+  read by B-100 (8.3 step 5) as the answering rows, cited or not: acceptance criterion 7 asks for
+  "the verdict the second alone gives", and the first draft dropped the failed copy, which the
+  evidence-auditor showed let an uncited answer dating the copy before the claim give
+  `AUTHENTIC`. Reading the answer keeps that date withholding `AUTHENTIC` (the safe side of
+  criterion 7). I14c now names the outage lift as its one exception.
 - **Q11 shared helper.** `board_store.withdrawal_mismatches` returns every disagreement (paths
   recorded twice, a record that is not a withdraw record or names another item, a withdrawn item
   without a matching record, a record whose item is not withdrawn); `report.py` raises on the
@@ -219,6 +225,18 @@ class. This is the last code change to the rules before the frozen benchmark bui
   hold (an AI statement on an `unavailable` whole-subject row while another copy is the
   earliest) that row's own and page origins are not removed. This matches the literal Q3 ("as
   cited holds remove today"); widening it only lowers.
+- [ARCH] (evidence-auditor, strict xfail
+  `test_an_outage_in_the_first_run_lets_a_dropped_capture_lift_origin_ai`) The outage lift drops
+  an older timeline's hold that stood for an `ORIGIN_AI` the outage withheld; when the answer
+  dates the failed copy after the older AI-labelled earliest copy, that `ORIGIN_AI` would have
+  been shown. With the Q7 use case (the archive then drops the AI capture) an outage in the first
+  run turns the `CONFLICT` (b') keeps into `AUTHENTIC`. Option: re-read the older timeline with
+  the answers in place of its failed lookups.
+- [ARCH] (evidence-auditor, strict xfail `test_a_narrower_match_rerun_removes_a_matched_copy_from_q6`)
+  Q6 reads the latest match record of each path, and `check_rerun` lets `match.py --fetch <one>`
+  replace the default match record with a narrower one, so a matched copy leaves Q6. Options: guard
+  match re-runs as Q2 and Q7 guard intake and timelines, or have Q6 read every fetch output with
+  an image (a fetch output never matched escapes Q6 too).
 - Property tests for I26 and I27 (e.g. non-empty `untimed_copies` never gives `AUTHENTIC`;
   adding `hold_origins` never raises a verdict) in `tests/test_board_invariants.py`; and a test of
   a lifted `TRACED_HOLD` (the cited and candidate-pointer lifts are tested).

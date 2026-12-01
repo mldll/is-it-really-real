@@ -803,8 +803,9 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    same-second order) is not read, cited or not, when a later latest timeline (a later ledger
    line) on the same match record (the same sha256 of its `irr.match/1` input) holds an
    answered lookup (`found`, `none` or `digest_mismatch`) for every candidate whose lookup the
-   older one failed; every other tag of the older timeline stays, and its failed-lookup copies
-   no longer withhold `AUTHENTIC` (8.3 step 5). A pair found this way gives `CONFLICT`, and the note
+   older one failed; every other tag of the older timeline stays, and 8.3 step 5 (B-100) reads
+   the answering rows in place of its failed-lookup copies, cited or not, so an answer that
+   dates the copy before a time claim still withholds `AUTHENTIC`. A pair found this way gives `CONFLICT`, and the note
    names the file and pointer of the uncited tag (`<tag> in <file> at <pointer> (not cited)
    against <capture tag> (E<n>); <why>`). A latest line whose file is missing, holds other bytes
    than the ledger records, is reached through a link (or another hard link), does not
@@ -957,7 +958,10 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    inputs name that match record and whose rows include the candidate's ID (ADR-0032 Q6):
    `missing: AUTHENTIC needs a recorded timeline of every copy the run matched: <match file>
    candidate <id> has none; run firstseen.py on <match file>`, one per match file, naming its
-   first uncovered candidate. Nothing dated such a copy, so it may be older than the capture;
+   first uncovered candidate; a latest match record that cannot be read as recorded (missing,
+   changed, not parsing) withholds it too (`... <match file> cannot be read as recorded, so its
+   copies are unknown; start a new run`). Nothing dated such a copy, so it may be older than the
+   capture;
    `OUT_OF_CONTEXT` and `AI_GENERATED` do not need it and are never withheld by it. `AUTHENTIC` is withheld as well
    while any subject file shows `C2PA_AI_EDIT`, cited by an item of any kind, target,
    direction or strength, or in a latest intake output of the run that no item cites (8.1 step
@@ -1178,7 +1182,8 @@ since every such board is reachable through the CLI by not adding the item or me
   `irr.firstseen/1` output of the run shows, cited at that pointer, at another pointer or not at
   all, never give a verdict (`CONFLICT`, 8.1 step 1); a latest such output whose tags are
   unknown gives `UNVERIFIED` (8.3 step 0); adding an uncited timeline never moves a verdict to
-  a stronger one, never changes a claim status or a score, and never satisfies a gate
+  a stronger one (except the outage lift: a later timeline on the same match record that answers
+  every failed lookup of an older one lifts that one's outage holds, ADR-0032 Q7 (b')), never changes a claim status or a score, and never satisfies a gate
   (ADR-0025 section 7, B-183).
 - **I14d** (M5-05) `AUTHENTIC_CAPTURE` (and so `AUTHENTIC`) is never derived while the
   supporting evidence alone of `H:manipulated` or of `H:ai_generated` has a likelihood ratio of

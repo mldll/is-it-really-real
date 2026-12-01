@@ -814,11 +814,21 @@ def check_board(board: Board, run: RunDir) -> tuple[CheckResult, dict[str, froze
     shown = {(e.file, e.pointer or "", tag) for e in board.evidence for tag in tags[e.id]}
     found = run_timeline_facts(run, shown, board.subject.files)
     uncited, errors = list(found.uncited), list(found.errors)
-    # ADR-0032 Q7 (b'): a failed lookup a later timeline answered withholds AUTHENTIC no more.
-    ordered = sorted(
-        (c for c in copies if (c.file, c.candidate) not in found.answered),
-        key=lambda c: (c.file, int(c.candidate[1:])),
-    )
+    # ADR-0032 Q7 (b'): a failed lookup a later timeline answered is read as that answer
+    # (B-100 then sees its date, cited or not; M7-05 audit), never simply dropped.
+    answers = dict(found.answered)
+    read: set[TimelineCopy] = set()
+    for copy in copies:
+        key = (copy.file, copy.candidate)
+        if copy.archived_at is not None or key not in answers:
+            read.add(copy)
+            continue
+        read.update(
+            TimelineCopy(file=path, candidate=copy.candidate, archived_at=at)
+            for path, at in answers[key]
+            if at is not None
+        )
+    ordered = sorted(read, key=lambda c: (c.file, int(c.candidate[1:]), c.archived_at or ""))
     lifted = {(u.file, u.pointer, u.tag) for u in found.lifted}
     held, ai_origins = _firstseen_origins(board, run, tags, lifted)
     issues.extend(
