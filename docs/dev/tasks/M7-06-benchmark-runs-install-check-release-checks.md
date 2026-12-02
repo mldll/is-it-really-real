@@ -1,6 +1,6 @@
 # M7-06: [MAINTAINER] Benchmark runs, multi-agent install check and release checks
 
-- Status: ready
+- Status: awaiting-maintainer (runbook ready; next: its step 1, item selection, by a local Claude session)
 - Tags: [MAINTAINER]
 - Depends on: M7-01, M7-02, M7-03, M7-05
 - Read first: `docs/decisions/0033-benchmark-and-release.md`, `docs/BENCHMARK.md`, `cases/README.md` ("Benchmark
@@ -94,6 +94,35 @@ The runbook marks each step **AI** or **Maintainer**.
 - Keyed runs (ADR-0033 section 4).
 
 ## Decisions
+
+Made while writing the runbook (`docs/dev/validation/M7-06-benchmark-runs-install-check-release-checks.md`):
+
+- **Install source: a git worktree of the frozen commit** (`~/irr-m7-06/src`), not `mldll/is-it-really-real`.
+  The repository stays private until M7-04, and a worktree pins the exact commit. The listing from GitHub
+  (`--list`) is tried in step 10.1. If the CLI cannot read the private repository, that listing moves to M7-04.
+- **CLI pinned to `skills@1.9.1`**, the version M7-03 read, with `DISABLE_TELEMETRY=1`.
+- **Neutral file names fixed in the prompts:** `items/HNN.<ext>` for held-out item `bench-held-00NN` and
+  `items/DNN.<ext>` for development items. The prompt template holds no address and no `@` (M7-01 follow-up).
+- **Held-out IDs numbered by kind** (0001-0004 out of context, ..., 0012 genuine). The agent sees only `HNN`.
+- **A candidate is replaced only when its file cannot be obtained**: only stamped copies exist, or a video falls
+  outside 30 s to 3 min. One spare per kind. This keeps the "by topic before difficulty" rule.
+- **Declared limits come only from what the drafting session saw** (the review's pictures, its own fetch of the
+  review, the review's words). No reverse search is made to find them.
+- **One run per item.** A run that broke off before a verdict may be started again once, and its directory is moved
+  aside, because the scorer treats two runs of one item as `invalid`.
+- **The `windows` workflow is run once on the frozen commit**, besides the local Windows suites. It is the only
+  check of M7-03's workflow change (M7-03 Outcome).
+- **Open questions for the maintainer at step 1.2:**
+  - Q1: R8 has no fact-check. Recommendation: enter its Commons file page as the source, as a development item.
+  - Q2: whether to run B-257. It is always drafted as `bench-dev-0009`, because ADR-0033 section 1 commits it by
+    reference; the spec's "optional" applies to its run.
+- **The install is compared with a `git archive` extract of the frozen commit**, not with the worktree: the
+  release-check suites leave `__pycache__` folders in the worktree. That diff is the proof that the runs use the
+  frozen build. `skill-commit.txt` only records it.
+- **Session memory is checked empty before each run.** All runs share one work folder, and Claude Code keeps one
+  memory folder per work folder (reviewer finding).
+- **The scorer runs from the worktree of the frozen commit**, so a later `irr_common` change cannot alter the
+  check of whether a verdict is current.
 
 ## Outcome
 
