@@ -196,26 +196,28 @@ def sha256_bytes(data: bytes) -> str:
 def load_item(case_dir: Path) -> BenchItem:
     """The item of `case_dir`; ValueError naming the file when it is invalid."""
     path = case_dir / ITEM_FILE
+    shown = path.as_posix()  # the same message on every platform
     try:
         item = BenchItem.model_validate_json(path.read_bytes())
     except OSError as err:
-        raise ValueError(f"{path}: cannot be read ({err.strerror or err})") from err
+        raise ValueError(f"{shown}: cannot be read ({err.strerror or err})") from err
     except ValidationError as err:
-        raise ValueError(f"{path}: {err}") from err
+        raise ValueError(f"{shown}: {err}") from err
     if item.id != case_dir.name:
-        raise ValueError(f"{path}: id {item.id} differs from the directory name")
+        raise ValueError(f"{shown}: id {item.id} differs from the directory name")
     return item
 
 
 def load_set(path: Path) -> tuple[BenchSet, str]:
     """The set file and the SHA-256 of its bytes; ValueError when it is invalid."""
+    shown = path.as_posix()  # the same message on every platform
     try:
         data = path.read_bytes()
         return BenchSet.model_validate_json(data), sha256_bytes(data)
     except OSError as err:
-        raise ValueError(f"{path}: cannot be read ({err.strerror or err})") from err
+        raise ValueError(f"{shown}: cannot be read ({err.strerror or err})") from err
     except ValidationError as err:
-        raise ValueError(f"{path}: {err}") from err
+        raise ValueError(f"{shown}: {err}") from err
 
 
 def item_dirs(cases: Path) -> list[Path]:
