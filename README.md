@@ -131,7 +131,10 @@ deciding: EARLIER_COPY for C1 (E1)
 ```
 
 The committed transcript is
-[`docs/assets/readme/e2e-0001-transcript.txt`](docs/assets/readme/e2e-0001-transcript.txt).
+[`docs/assets/readme/e2e-0001-transcript.txt`](docs/assets/readme/e2e-0001-transcript.txt), and
+the evidence image the run draws (the picture beside its earliest copy, the timeline of the
+copies and the crop the agent looked at) is
+[`docs/assets/readme/e2e-0001-evidence.jpg`](docs/assets/readme/e2e-0001-evidence.jpg).
 
 ## Results
 

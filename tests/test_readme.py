@@ -1,14 +1,15 @@
 """The README, its result pages and the texts of the installed skill (task M7-02).
 
-1. `scripts/dev/readme_demo.py` regenerates the demo's transcript from `e2e-0001`'s recordings,
-   offline: it equals the committed one after normalising run IDs, temporary paths and
-   timestamps, and the README's excerpt is part of it;
+1. `scripts/dev/readme_demo.py` regenerates the demo's transcript and evidence image from
+   `e2e-0001`'s recordings, offline: the transcript equals the committed one after normalising
+   run IDs, temporary paths and timestamps, the image byte for byte on Linux only (JPEG encoders
+   differ across platforms), and the README's excerpt is part of the transcript;
 2. every link in `README.md`, `docs/CASE-STUDIES.md` and `docs/LIMITATIONS.md` resolves to a file
    of the repository (and its heading) or to a URL that `docs/VALIDATION.md` or
    `docs/DATA-SOURCES.md` already lists; the README's "Results" links the four result pages;
-3. those pages show no media at all (the README shows no picture, a choice of the maintainer of
-   2026-12-02), name no account (`@handle`), and each case study links its review; that they
-   name no private person otherwise is checked by review;
+3. those pages embed no picture (the README links the demo's evidence image instead of showing
+   it, a choice of the maintainer of 2026-12-02), name no account (`@handle`), and each case
+   study links its review; that they name no private person otherwise is checked by review;
 4. `docs/LIMITATIONS.md` names each limitation of the task spec with a link to the document that
    states it;
 5. no text an agent or a person gets from the installed skill (`SKILL.md`, `references/`, the
@@ -25,6 +26,7 @@ import argparse
 import ast
 import importlib
 import re
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -116,21 +118,36 @@ def normalise(text: str) -> str:
     return text
 
 
+@pytest.fixture(scope="module")
+def demo() -> readme_demo.Demo:
+    return readme_demo.replay()
+
+
 @pytest.mark.slow
 @requires_tool("exiftool")
-def test_the_demo_transcript_is_the_committed_one() -> None:
+def test_the_demo_transcript_is_the_committed_one(demo: readme_demo.Demo) -> None:
     committed = _text(ASSETS / readme_demo.TRANSCRIPT)
-    assert normalise(readme_demo.replay()) == normalise(committed), (
-        "the demo changed: run `uv run python scripts/dev/readme_demo.py` and commit the file"
+    assert normalise(demo.transcript) == normalise(committed), (
+        "the demo changed: run `uv run python scripts/dev/readme_demo.py` and commit the files"
     )
 
 
 @pytest.mark.slow
-def test_the_demo_replays_offline_and_writes_the_transcript(
+@requires_tool("exiftool")
+@pytest.mark.skipif(sys.platform != "linux", reason="JPEG bytes differ across platforms")
+def test_the_demo_image_is_the_committed_one_on_linux(demo: readme_demo.Demo) -> None:
+    assert demo.image == (ASSETS / readme_demo.IMAGE).read_bytes()
+
+
+@pytest.mark.slow
+def test_the_demo_replays_offline_and_writes_both_files(
     tmp_path: Path, no_real_network: None
 ) -> None:
     assert readme_demo.main(["--out", str(tmp_path)]) == 0
-    assert sorted(p.name for p in tmp_path.iterdir()) == [readme_demo.TRANSCRIPT]
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        [readme_demo.TRANSCRIPT, readme_demo.IMAGE]
+    )
+    assert (tmp_path / readme_demo.IMAGE).read_bytes()[:3] == b"\xff\xd8\xff"
     transcript = _text(tmp_path / readme_demo.TRANSCRIPT)
     assert "verdict: OUT_OF_CONTEXT" in transcript
     assert "/report/answer.md\n**OUT_OF_CONTEXT** (confidence: medium)" in transcript
@@ -175,8 +192,17 @@ def test_the_readme_excerpt_is_part_of_the_committed_transcript() -> None:
     assert "uv run python scripts/dev/readme_demo.py" in demo_section
 
 
-def test_the_assets_folder_holds_only_the_transcript() -> None:
-    assert sorted(p.name for p in ASSETS.iterdir()) == [readme_demo.TRANSCRIPT]
+def test_the_assets_folder_holds_only_the_demo() -> None:
+    assert sorted(p.name for p in ASSETS.iterdir()) == sorted(
+        [readme_demo.TRANSCRIPT, readme_demo.IMAGE]
+    )
+
+
+def test_the_readme_links_the_demo_files_without_showing_the_image() -> None:
+    demo_section = _section(_text(README), "Demo")
+    links = _links(demo_section)
+    assert f"docs/assets/readme/{readme_demo.TRANSCRIPT}" in links
+    assert f"docs/assets/readme/{readme_demo.IMAGE}" in links
 
 
 # --- 2. Links ---------------------------------------------------------------------------------

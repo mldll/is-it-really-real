@@ -120,7 +120,8 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
 
 - **Changed after the merge** (maintainer, 2026-12-02, branch `fix/readme-layout-and-runtime-texts`): the README
   starts with "Quick start" (only uv beforehand; `doctor.py` prints the install commands for the rest); the demo
-  shows no picture, so `readme_demo.py` writes the transcript only and the image criterion is dropped; the case
+  embeds no picture: the README links the transcript and the evidence image, which `readme_demo.py` still writes and
+  the tests still compare; the case
   studies moved to `docs/CASE-STUDIES.md` and the limitations to `docs/LIMITATIONS.md`, both linked from a README
   "Results" section with `docs/BENCHMARK.md` and `docs/VALIDATION.md`.
 
