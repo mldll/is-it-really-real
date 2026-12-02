@@ -214,10 +214,13 @@ class RunDir:
         """
         raw = Path(os.path.normpath(given))
         parts = raw.parts
-        first = 1 if raw.is_absolute() else 0
+        # An anchored path's first part is its anchor (`/`, `C:\`, or on Windows `\` without a
+        # drive), never a name typed inside the run. Joining to the run's path keeps an absolute
+        # prefix as it is and puts a driveless `\c\...` on the run's drive, as resolve_inside does.
+        first = 1 if raw.anchor else 0
         spelled = ""
         for i in range(first, len(parts)):
-            prefix = Path(*parts[:i]) if raw.is_absolute() else self.path.joinpath(*parts[:i])
+            prefix = self.path.joinpath(*parts[:i])
             try:
                 if _resolve(prefix) == self.path:
                     spelled = parts[i]

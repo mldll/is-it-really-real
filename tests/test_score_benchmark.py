@@ -546,3 +546,12 @@ def test_the_benchmark_page_names_every_outcome_and_known_limit() -> None:
     )
     for phrase in phrases:
         assert phrase in page, phrase
+
+
+def test_a_windows_path_below_the_run_is_written_with_slashes() -> None:
+    """Only the path that starts at the run directory changes; other text is kept (Windows)."""
+    name = "20260101T000000Z-0000000a"
+    reason = name + r"\report\verdict.json: not valid JSON; see C:\elsewhere and a\b"
+    assert score_benchmark._posix_after(reason, name) == (
+        name + r"/report/verdict.json: not valid JSON; see C:\elsewhere and a\b"
+    )
