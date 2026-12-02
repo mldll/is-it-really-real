@@ -12,7 +12,7 @@ produced.
 
 ## Quick start
 
-1. Install [`uv`](https://docs.astral.sh/uv/). It is the one tool needed beforehand: every
+1. Install [`uv`](https://docs.astral.sh/uv/). It is the one tool the skill needs beforehand: every
    script, the setup check included, runs through it, and it fetches Python and each script's
    packages on first use.
 2. Add the skill to your project (`npx` needs Node.js; `-g` adds it for every project):
@@ -21,19 +21,21 @@ produced.
    npx skills add mldll/is-it-really-real --skill is-it-really-real
    ```
 
-3. Check the machine. `doctor.py` looks for exiftool, ffmpeg and a browser, and prints the
-   install command for your system for each one that is missing (it installs nothing itself):
+3. Check the machine. `doctor.py` looks for exiftool and ffmpeg, which every run needs, and for
+   a browser, which only the keyless reverse search uses; for each one that is missing it prints
+   an install command (it installs nothing itself):
 
    ```bash
    uv run .claude/skills/is-it-really-real/scripts/doctor.py
    ```
 
-   This is the Claude Code folder; [`docs/INSTALL.md`](docs/INSTALL.md) lists the folders of
-   other agents, manual installation, pinned versions, updates and removal.
+   This is the Claude Code project folder (`~/.claude/skills/` after `-g`);
+   [`docs/INSTALL.md`](docs/INSTALL.md) lists the folders of other agents, manual installation,
+   pinned versions, updates and removal.
 4. Give your agent a photo or video and ask, for example, "Is this photo really from the flood
    in Valencia yesterday?". It asks once before uploading anything.
 
-`npx skills` only copies the skill folder; it runs no install step. exiftool and ffmpeg are
+`npx skills` only places the skill folder (a copy or a link to one); it runs no install step. exiftool and ffmpeg are
 system programs, so they come from your package manager (`apt-get`, `brew`, `winget`).
 
 ## What it does
@@ -105,13 +107,13 @@ The picture is a generated test pattern and the pages are made-up pages on reser
 (`example.org`, `example.net`), recorded once so that the replay needs no network. The commands
 are those an agent ran while following `SKILL.md` ([`cases/e2e-0001`](cases/README.md)). After
 cloning the repository, one command replays them and writes the full transcript, from
-`board.py init` to the answer:
+`board.py init` to the answer (it needs uv and exiftool):
 
 ```bash
 uv run python scripts/dev/readme_demo.py --out demo
 ```
 
-The last two steps of the transcript: dating the copies, then the verdict.
+Two steps of the transcript: dating the copies, then the verdict.
 
 ```text
 $ uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run irr-runs/20260101T000000Z-0000000a --match match/match-3f4254b2.json --out timeline/firstseen-22f520d4.json

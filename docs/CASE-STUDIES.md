@@ -2,7 +2,7 @@
 
 Four real items, each with a published fact-check, checked end to end by an agent that had only
 the installed skill. They come from the end-to-end validation of November 2026 (M6-05) and its
-re-validation after the fixes (M6-12); every run is recorded in
+re-validation after the fixes (M6-12); the runs are summarised in
 [`VALIDATION.md`](VALIDATION.md#m6-agent-integration-closed-2026-11-30).
 
 How the runs were made: one fresh Claude Code session per run, on Windows 11, given the file and
@@ -24,7 +24,7 @@ items ([`BENCHMARK.md`](BENCHMARK.md)). No media is reproduced here: each item l
 
 ## Summary
 
-| Item | Kind | Fact-check verdict | First runs (no key; Fact Check key) | After the fixes |
+| Item | Kind | Expected verdict (from the fact-check) | First runs (no key; Fact Check key) | After the fixes |
 |---|---|---|---|---|
 | 1 | out of context | `OUT_OF_CONTEXT` | `UNVERIFIED`; `OUT_OF_CONTEXT` (high) | `OUT_OF_CONTEXT` (high), live run |
 | 2 | AI-generated | `AI_GENERATED` | `AI_GENERATED` (medium); `UNVERIFIED` | `AI_GENERATED` (medium), live run |
@@ -39,16 +39,16 @@ No run gave a verdict that contradicts its fact-check.
   Spanish, Spain).
 - **Fact-check:** [Maldita](https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/),
   28 October 2026, rated "Falso".
-- **What the skill found:** copies of the same picture on two independent news sites, both
-  archived on 19 January 2026, nine months before the claimed day. One of them carries a
-  broadcaster's logo over the picture.
+- **What the skill found** (the live run after the fixes): copies of the same picture on two
+  independent news sites, both archived on 19 January 2026, nine months before the claimed day.
+  One of them carries a broadcaster's logo at the border of the picture.
 - **Verdict:** `OUT_OF_CONTEXT` (high): two earlier copies from two origins.
 - **How it got there:** the first run without keys stopped its search on the broadcaster's
-  logo-branded copy, which the pixel comparison then classed as edited, and ended `UNVERIFIED`.
-  The run with the Fact Check key went on to Google Lens and found the two January copies. Two
-  fixes followed: the search goes on past a copy that cannot date the picture, and a logo laid
-  over a picture is no edit. The live run after them reached `OUT_OF_CONTEXT` (high) without a
-  reverse-search key.
+  logo-branded copy, which the pixel comparison classed as edited, so it could not decide, and
+  ended `UNVERIFIED`. In the run with the Fact Check key, Bing found no copy, so Google Lens ran
+  and found two January 2026 copies on two sites: `OUT_OF_CONTEXT` (high). Two fixes followed:
+  the search goes on past a copy that cannot decide, and a logo at the picture's border is no
+  edit. The live run after them reached `OUT_OF_CONTEXT` (high) without a reverse-search key.
 
 ## 2. A picture of a burning plane after a cartel leader's death
 
@@ -62,8 +62,8 @@ No run gave a verdict that contradicts its fact-check.
 - **Verdict:** `AI_GENERATED` (medium).
 - **How it got there:** the first run without keys reached the verdict. The run with the key
   found the same copy under a renamed address that lost its archive date, and ended
-  `UNVERIFIED`; reading such names was fixed, and the recorded run, re-measured offline, gives
-  `AI_GENERATED` (high).
+  `UNVERIFIED`; reading such names was fixed, and the re-measured run (its timeline fetched again
+  and the copies cited on the AI hypothesis) gives `AI_GENERATED` (high).
   The live run after the fixes reached `AI_GENERATED` (medium).
 
 ## 3. A picture shared as an original news-agency photo
@@ -78,7 +78,8 @@ No run gave a verdict that contradicts its fact-check.
 - **How it got there:** both first runs ended `UNVERIFIED`: a review's copy counted only for a
   context claim, not for an edit. Since the fix, a review's own copy with an "altered" or
   "AI-generated" rating counts for that finding. The verdict comes from the recorded runs
-  re-measured offline after the fix; no live run was repeated for this item. The edit itself is
+  re-measured offline after the fix (in the keyed run, through an item the re-measure added: the
+  agent's own item had a strength too low to decide); no live run was repeated for this item. The edit itself is
   still not located against the colour-shifted original ([`LIMITATIONS.md`](LIMITATIONS.md)).
 
 ## 4. A video shared as footage of US strikes in Iran

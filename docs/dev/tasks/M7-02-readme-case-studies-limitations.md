@@ -134,6 +134,7 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
   B-273 in `SKILL.md` step 2; the Open-Meteo monthly limit in `SKILL.md`, `reading-results.md`, `DATA-SOURCES.md`.
 - `tests/test_readme.py` encodes criteria 1-5 (criterion 6: `tests/test_skill_docs.py` B-273 and `test_cases.py`);
   `docs/TESTING.md` describes the demo and the scan. No deviation from the spec.
+- The README layout above was changed after the merge: see "Changed after the merge" under Decisions.
 
 ## Follow-ups
 
