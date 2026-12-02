@@ -330,6 +330,14 @@ def _row(item: BenchItem, outcome: Outcome, **fields: object) -> ItemOutcome:
     )
 
 
+def _posix_after(reason: str, name: str) -> str:
+    """`reason` with each path that starts at the run directory `name` written with `/`, so the
+    reason reads the same on Windows (`<run>\\board.json`) as elsewhere. Only the path after
+    `name` changes; the rest of the message is kept as it is."""
+    pattern = re.compile(re.escape(name) + r"(?:[\\/][^\s:'\"]+)+")
+    return pattern.sub(lambda m: m.group(0).replace("\\", "/"), reason)
+
+
 def score_item(
     item: BenchItem, entries: Sequence[RunEntry]
 ) -> tuple[ItemOutcome, CurrentVerdict | None, list[str]]:
@@ -349,6 +357,7 @@ def score_item(
         # the longer form first: a relative path is a substring of the absolute one
         for form in sorted({str(entry.path), str(entry.path.resolve())}, key=len, reverse=True):
             reason = reason.replace(form, entry.name)
+        reason = _posix_after(reason, entry.name)
         row = _row(item, "invalid", run=entry.name, skill_commit=commit, reason=reason)
         return row, None, warnings
     report = current.verdict.result

@@ -29,6 +29,7 @@ Example:
 
 import argparse
 import json
+import re
 import shlex
 import shutil
 import sys
@@ -86,13 +87,25 @@ def replay(case_dir: Path = CASE_DIR) -> Demo:
         subject = run_case.subject_file(case, work / "media")
         run = work / "main" / run_case.RUN_ID
         values = {"run": str(run), "case": str(case_dir), "recorded": str(case_dir / "recorded")}
-        pairs = [(str(run), RUN_SHOWN), (str(subject), subject.name),
-                 (str(case_dir), f"cases/{case_dir.name}")]  # fmt: skip
+        shown = [(run, RUN_SHOWN), (subject, subject.name), (case_dir, f"cases/{case_dir.name}")]
+        # Each path as given and as the scripts print it (with `/`, on Windows also resolved),
+        # longest first, so a transcript made on Windows equals one made elsewhere.
+        forms = {
+            form: short
+            for path, short in shown
+            for form in (str(path), path.as_posix(), path.resolve().as_posix())
+        }
+        pairs = sorted(forms.items(), key=lambda pair: len(pair[0]), reverse=True)
+
+        # A path joined below a shortened one keeps Windows' `\` (`cases/e2e-0001\report-draft.md`).
+        below = re.compile(
+            "(?:" + "|".join(re.escape(short) for _, short in shown) + r")(?:\\[^\s'\"\\]+)+"
+        )
 
         def replace(text: str) -> str:
             for long, short in pairs:
                 text = text.replace(long, short)
-            return text
+            return below.sub(lambda m: m.group(0).replace("\\", "/"), text)
 
         blocks: list[str] = [HEADER]
 
@@ -118,8 +131,8 @@ def replay(case_dir: Path = CASE_DIR) -> Demo:
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, target)
                     blocks.append(
-                        f"$ mkdir -p {replace(str(target.parent))}\n"
-                        f"$ cp {replace(str(source))} {replace(str(target))}\n"
+                        f"$ mkdir -p {replace(target.parent.as_posix())}\n"
+                        f"$ cp {replace(source.as_posix())} {replace(target.as_posix())}\n"
                     )
                 for command in case.pipeline:
                     step([part.format_map(values) for part in command])

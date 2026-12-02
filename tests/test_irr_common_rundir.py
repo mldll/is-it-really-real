@@ -453,9 +453,11 @@ def test_spelled_first_reads_the_typed_name(run: RunDir, given: str, spelled: st
 
 @needs_symlinks
 def test_spelled_first_reads_a_link_by_its_typed_name(run: RunDir) -> None:
-    """`REPORT` leading to `report/` (what Windows does by ignoring case) is read as typed."""
+    """`REPORT` leading to `report/` (what Windows does by ignoring case) is read as typed. On a
+    file system that ignores case, `REPORT` already leads there and no link is made."""
     (run.path / "report").mkdir()
-    (run.path / "REPORT").symlink_to(run.path / "report", target_is_directory=True)
+    if not (run.path / "REPORT").exists():
+        (run.path / "REPORT").symlink_to(run.path / "report", target_is_directory=True)
     assert run.spelled_first("REPORT/e.json") == "REPORT"
 
 
