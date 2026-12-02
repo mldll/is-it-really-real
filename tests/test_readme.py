@@ -1,28 +1,30 @@
-"""The README and the texts of the installed skill (task M7-02).
+"""The README, its result pages and the texts of the installed skill (task M7-02).
 
-1. `scripts/dev/readme_demo.py` regenerates the demo's transcript and evidence image from
-   `e2e-0001`'s recordings, offline: the transcript equals the committed one after normalising
-   run IDs, temporary paths and timestamps, the image byte for byte on Linux only (JPEG encoders
-   differ across platforms), and the README's excerpt is part of the transcript;
-2. every link in `README.md` resolves to a file of the repository (and its heading) or to a URL
-   that `docs/VALIDATION.md` or `docs/DATA-SOURCES.md` already lists;
-3. the README shows no media but the synthetic demo's, names no account (`@handle`), and each
-   case study links its review; that it names no private person otherwise is checked by review;
-4. the Limitations section names each limitation of the task spec with a link to the document
-   that states it;
+1. `scripts/dev/readme_demo.py` regenerates the demo's transcript from `e2e-0001`'s recordings,
+   offline: it equals the committed one after normalising run IDs, temporary paths and
+   timestamps, and the README's excerpt is part of it;
+2. every link in `README.md`, `docs/CASE-STUDIES.md` and `docs/LIMITATIONS.md` resolves to a file
+   of the repository (and its heading) or to a URL that `docs/VALIDATION.md` or
+   `docs/DATA-SOURCES.md` already lists; the README's "Results" links the four result pages;
+3. those pages show no media at all (the README shows no picture, a choice of the maintainer of
+   2026-12-02), name no account (`@handle`), and each case study links its review; that they
+   name no private person otherwise is checked by review;
+4. `docs/LIMITATIONS.md` names each limitation of the task spec with a link to the document that
+   states it;
 5. no text an agent or a person gets from the installed skill (`SKILL.md`, `references/`, the
-   `report.md` of the `e2e` cases, the `--help` of every script and subcommand) names a
+   `report.md` of the `e2e` cases, the `--help` of every script and subcommand, and every string
+   in the skill's code other than a docstring, which covers the messages scripts print) names a
    repository path (`docs/`, `tests/`, `scripts/dev/`) or a backlog ID (`B-<n>`) (B-263).
 
-Passing says the README's links and the skill's texts point at things a reader can open; it does
-not say that the README's prose is true (the case studies are checked against
-`docs/VALIDATION.md` by review).
+Passing says the pages' links and the skill's texts point at things a reader can open; it does
+not say that the prose is true (the case studies are checked against `docs/VALIDATION.md` by
+review).
 """
 
 import argparse
+import ast
 import importlib
 import re
-import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -34,6 +36,9 @@ import run_case
 from tests.conftest import REPO_ROOT, SCRIPTS_DIR, SKILL_DIR, requires_tool
 
 README = REPO_ROOT / "README.md"
+CASE_STUDIES = REPO_ROOT / "docs" / "CASE-STUDIES.md"
+LIMITATIONS_MD = REPO_ROOT / "docs" / "LIMITATIONS.md"
+PAGES = [README, CASE_STUDIES, LIMITATIONS_MD]
 ASSETS = REPO_ROOT / "docs" / "assets" / "readme"
 URL_SOURCES = [REPO_ROOT / "docs" / "VALIDATION.md", REPO_ROOT / "docs" / "DATA-SOURCES.md"]
 LINK_RE = re.compile(r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(([^)\s]+)\)")
@@ -78,8 +83,8 @@ def _known_urls() -> set[str]:
     return {u.rstrip(".,;:") for p in URL_SOURCES for u in URL_RE.findall(_text(p))}
 
 
-def link_problems(markdown: str, base: Path, urls: set[str]) -> list[str]:
-    """The links of `markdown` (a file in `base`) that resolve to nothing; empty when all do."""
+def link_problems(markdown: str, page: Path, urls: set[str]) -> list[str]:
+    """The links of `markdown`, the text of `page`, that resolve to nothing; empty when all do."""
     problems: list[str] = []
     for target in _links(markdown):
         if target.startswith(("http://", "https://")):
@@ -87,7 +92,7 @@ def link_problems(markdown: str, base: Path, urls: set[str]) -> list[str]:
                 problems.append(f"{target}: not listed in VALIDATION.md or DATA-SOURCES.md")
             continue
         path_part, _, anchor = target.partition("#")
-        path = (base / path_part).resolve() if path_part else base / README.name
+        path = (page.parent / path_part).resolve() if path_part else page
         if not path.is_relative_to(REPO_ROOT) or not path.is_file():
             problems.append(f"{target}: no such file in the repository")
         elif anchor and path.suffix == ".md" and anchor not in _anchors(path):
@@ -111,34 +116,22 @@ def normalise(text: str) -> str:
     return text
 
 
-@pytest.fixture(scope="module")
-def demo() -> readme_demo.Demo:
-    return readme_demo.replay()
-
-
 @pytest.mark.slow
 @requires_tool("exiftool")
-def test_the_demo_transcript_is_the_committed_one(demo: readme_demo.Demo) -> None:
+def test_the_demo_transcript_is_the_committed_one() -> None:
     committed = _text(ASSETS / readme_demo.TRANSCRIPT)
-    assert normalise(demo.transcript) == normalise(committed), (
-        "the demo changed: run `uv run python scripts/dev/readme_demo.py` and commit the files"
+    assert normalise(readme_demo.replay()) == normalise(committed), (
+        "the demo changed: run `uv run python scripts/dev/readme_demo.py` and commit the file"
     )
 
 
 @pytest.mark.slow
-@requires_tool("exiftool")
-@pytest.mark.skipif(sys.platform != "linux", reason="JPEG bytes differ across platforms")
-def test_the_demo_image_is_the_committed_one_on_linux(demo: readme_demo.Demo) -> None:
-    assert demo.image == (ASSETS / readme_demo.IMAGE).read_bytes()
-
-
-@pytest.mark.slow
-def test_the_demo_replays_offline_and_writes_both_files(
+def test_the_demo_replays_offline_and_writes_the_transcript(
     tmp_path: Path, no_real_network: None
 ) -> None:
     assert readme_demo.main(["--out", str(tmp_path)]) == 0
+    assert sorted(p.name for p in tmp_path.iterdir()) == [readme_demo.TRANSCRIPT]
     transcript = _text(tmp_path / readme_demo.TRANSCRIPT)
-    assert (tmp_path / readme_demo.IMAGE).read_bytes()[:3] == b"\xff\xd8\xff"
     assert "verdict: OUT_OF_CONTEXT" in transcript
     assert "/report/answer.md\n**OUT_OF_CONTEXT** (confidence: medium)" in transcript
     assert str(REPO_ROOT) not in transcript
@@ -182,19 +175,34 @@ def test_the_readme_excerpt_is_part_of_the_committed_transcript() -> None:
     assert "uv run python scripts/dev/readme_demo.py" in demo_section
 
 
-def test_the_assets_folder_holds_only_the_demo() -> None:
-    assert sorted(p.name for p in ASSETS.iterdir()) == sorted(
-        [readme_demo.TRANSCRIPT, readme_demo.IMAGE]
-    )
+def test_the_assets_folder_holds_only_the_transcript() -> None:
+    assert sorted(p.name for p in ASSETS.iterdir()) == [readme_demo.TRANSCRIPT]
 
 
 # --- 2. Links ---------------------------------------------------------------------------------
 
 
-def test_every_readme_link_resolves() -> None:
-    links = _links(_text(README))
-    assert len(links) >= 30
-    assert link_problems(_text(README), REPO_ROOT, _known_urls()) == []
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
+def test_every_link_of_the_readme_and_its_result_pages_resolves(page: Path) -> None:
+    assert len(_links(_text(page))) >= 8
+    assert link_problems(_text(page), page, _known_urls()) == []
+
+
+def test_the_readme_starts_with_the_quick_start() -> None:
+    headings = re.findall(r"^## (.+)$", _text(README), re.M)
+    assert headings[0] == "Quick start"
+    for gone in ("Case studies", "Limitations", "Install"):
+        assert gone not in headings
+    quick = _section(_text(README), "Quick start")
+    assert "npx skills add mldll/is-it-really-real --skill is-it-really-real" in quick
+    assert "scripts/doctor.py" in quick
+
+
+def test_the_results_section_links_the_four_result_pages() -> None:
+    links = _links(_section(_text(README), "Results"))
+    for page in ("docs/BENCHMARK.md", "docs/VALIDATION.md", "docs/CASE-STUDIES.md",
+                 "docs/LIMITATIONS.md"):  # fmt: skip
+        assert page in links, page
 
 
 @pytest.mark.parametrize(
@@ -205,16 +213,17 @@ def test_every_readme_link_resolves() -> None:
         ("[a](https://example.com/unlisted)", "not listed"),
         ("<https://example.com/unlisted>", "not listed"),
         ("[a](../outside.md)", "no such file"),
+        ("[a](#no-such-heading)", "no heading"),
     ],
 )
 def test_a_broken_link_is_caught(markdown: str, problem: str) -> None:
-    found = link_problems(markdown, REPO_ROOT, _known_urls())
+    found = link_problems(markdown, README, _known_urls())
     assert len(found) == 1, found
     assert problem in found[0], found
 
 
 def test_a_link_in_code_is_not_a_link() -> None:
-    assert link_problems("`[a](nowhere.md)`\n```\n[b](nowhere.md)\n```\n", REPO_ROOT, set()) == []
+    assert link_problems("`[a](nowhere.md)`\n```\n[b](nowhere.md)\n```\n", README, set()) == []
 
 
 # --- 3. No third-party media, no accounts, reviews linked -----------------------------------
@@ -227,26 +236,26 @@ CASE_STUDY_REVIEWS = [
 ]  # fmt: skip
 
 
-def test_the_readme_shows_only_the_demo_image() -> None:
-    text = _text(README)
-    images = re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", text) + re.findall(r"<img\b", text)
-    assert images == [f"docs/assets/readme/{readme_demo.IMAGE}"]
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
+def test_the_pages_show_no_picture(page: Path) -> None:
+    text = _text(page)
+    assert re.findall(r"!\[[^\]]*\]\(", text) + re.findall(r"<(?:img|video)\b", text) == []
 
 
-def test_the_readme_names_no_account() -> None:
-    prose = re.sub(r"https?://\S+", "", _text(README))
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
+def test_the_pages_name_no_account(page: Path) -> None:
+    prose = re.sub(r"https?://\S+", "", _text(page))
     assert re.findall(r"(?<![\w.])@[A-Za-z0-9_]{2,}", prose) == []
 
 
 def test_each_case_study_links_its_review() -> None:
-    section = _section(_text(README), "Case studies")
-    studies = [p for p in section.split("\n\n") if p.startswith("**")]
-    assert 3 <= len(studies) <= 4
+    studies = re.split(r"^## \d+\. ", _text(CASE_STUDIES), flags=re.M)[1:]
+    assert len(studies) == 4
     known = _known_urls()
     for study, review in zip(studies, CASE_STUDY_REVIEWS, strict=True):
         assert f"]({review})" in study
         assert review in known
-        assert re.search(r"Verdict: `[A-Z_]+`", _flat(study)), study[:60]
+        assert re.search(r"\*\*Verdict:\*\* `[A-Z_]+`", _flat(study)), study[:60]
 
 
 # --- 4. Limitations ---------------------------------------------------------------------------
@@ -273,9 +282,14 @@ def _bullets(section: str) -> list[str]:
 @pytest.mark.parametrize("item", sorted(LIMITATIONS))
 def test_the_limitations_name_each_item_with_a_link(item: str) -> None:
     words, target = LIMITATIONS[item]
-    bullets = [b for b in _bullets(_section(_text(README), "Limitations")) if words in b]
+    bullets = [b for b in _bullets(_text(LIMITATIONS_MD)) if words in b]
     assert len(bullets) == 1, (item, words)
-    assert any(link.startswith(target) for link in _links(bullets[0])), (item, target)
+    targets = [
+        (LIMITATIONS_MD.parent / link).resolve().relative_to(REPO_ROOT).as_posix()
+        + ("#" + link.partition("#")[2] if "#" in link else "")
+        for link in _links(bullets[0])
+    ]
+    assert any(t.startswith(target) for t in targets), (item, target, targets)
 
 
 # --- 5. What the installed skill shows names nothing outside it (B-263) ----------------------
@@ -366,3 +380,48 @@ def test_the_report_texts_name_the_skills_own_reference() -> None:
 
     assert "references/evidence-for-agents.md" in report_text.LIMITS
     assert outside_references(report_text.LIMITS) == []
+
+
+def _code_strings(path: Path) -> list[tuple[int, str]]:
+    """Every string constant of a module other than a docstring, with its line."""
+    tree = ast.parse(_text(path))
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    return [
+        (node.lineno, node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and id(node) not in docstrings
+    ]  # fmt: skip
+
+
+CODE_FILES = sorted(SCRIPTS_DIR.rglob("*.py"))
+
+
+@pytest.mark.parametrize("path", CODE_FILES, ids=lambda p: p.relative_to(SCRIPTS_DIR).as_posix())
+def test_no_string_the_skill_can_print_names_anything_outside_it(path: Path) -> None:
+    """Messages, hints and help texts are strings in the code; docstrings and comments may keep
+    their references (the task spec)."""
+    found = [f"line {line}: {hit}" for line, text in _code_strings(path)
+             for hit in outside_references(text)]  # fmt: skip
+    assert found == []
+
+
+def test_a_message_string_is_caught_and_a_docstring_is_not(tmp_path: Path) -> None:
+    module = tmp_path / "probe.py"
+    module.write_text(
+        '"""See docs/EVIDENCE-RULES.md (B-1)."""\n'
+        "def f() -> str:\n"
+        '    """A docstring naming tests/x.py."""\n'
+        '    return "check docs/dev/DEV-SETUP.md"\n',
+        encoding="utf-8",
+    )
+    hits = [hit for _, text in _code_strings(module) for hit in outside_references(text)]
+    assert len(hits) == 1
+    assert "DEV-SETUP" in hits[0]

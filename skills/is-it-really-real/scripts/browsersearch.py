@@ -301,7 +301,7 @@ def clean_lost_warning(lost: int) -> str:
     return (
         f"{CLEAN_LOST}: {lost} candidate(s) of the rendered page are not on the saved page, "
         "whose footer and session tokens were removed; the candidates are those of the saved "
-        "page (B-260)"
+        "page"
     )
 
 

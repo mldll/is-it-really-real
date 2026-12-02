@@ -1,0 +1,36 @@
+# Limitations
+
+What the skill cannot do, or does only in part. Each item comes from a rule's stated cost or from
+the real-data validation, and links the document that states it. A limitation usually shows as an
+`UNVERIFIED` verdict, the skill declining to decide, rather than a wrong one.
+
+- **Detectors never decide.** Forensic regions, AI-image detector scores and the weather are
+  capped and never pass a gate: no detector score moves a verdict out of `UNVERIFIED`
+  ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#4-evidence-kinds-and-caps)).
+- **The keyless browser path is limited.** Without an API key the skill searches Bing and Google
+  Lens in a visible browser window: Bing returns mostly similar pictures rather than copies, and
+  Google Lens usually shows a picture puzzle that a person must solve within 2 minutes
+  ([`VALIDATION.md`](VALIDATION.md#m3-provenance-closed-2026-11-05)).
+- **Another rendition of a video does not match.** A still, a crop or a re-encode of the footage
+  that a news or review page shows can differ too much in pixels from the circulating file to
+  count as a copy ([`VALIDATION.md`](VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
+- **Edits against colour-shifted originals are not located.** An original known only in other
+  colours or tones (a re-graded agency still) may not be confirmed as the same photo, and an edit
+  against it is not located ([`VALIDATION.md`](VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
+- **Review sites that refuse fetches lend no rating.** A fact-check page that refuses automated
+  clients cannot be read, so its rating counts for nothing
+  ([`dev/IDEAS.md`](dev/IDEAS.md#i-024-a-web-archives-copy-of-a-review-page-that-refuses-automated-fetches)).
+- **Rating denials are read in English only.** A non-English rating such as "falsely labelled as
+  AI-generated" can be read as an AI rating
+  ([`dev/IDEAS.md`](dev/IDEAS.md#i-027-rating-denials-in-the-ratings-tables-other-languages)).
+- **No geolocation step.** The skill does not locate a picture from what it shows; a place claim
+  is decided only by provenance, earlier copies, reviews or the sun check, and shadow directions
+  are information only ([`dev/IDEAS.md`](dev/IDEAS.md#i-018-shadow-direction-as-a-decisive-sun-rule)).
+- **One skill version per run.** Updating the skill in the middle of a run can change the
+  evidence the board accepts; finish a run with the version that started it
+  ([`INSTALL.md`](INSTALL.md#7-updates)).
+- **Validated on Windows and Linux, not macOS.** Real-data runs were made on Windows 11 and
+  replayed on Ubuntu; the offline tests run on both. macOS is expected to work but is untested
+  ([`VALIDATION.md`](VALIDATION.md)).
+- **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
+  intervals ([`BENCHMARK.md`](BENCHMARK.md)).

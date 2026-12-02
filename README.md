@@ -10,6 +10,32 @@ evidence. Give your coding agent an image or a video plus the claim that came wi
 copies it could find, and a table of evidence in which every line points at a file a script
 produced.
 
+## Quick start
+
+1. Install [`uv`](https://docs.astral.sh/uv/). It is the one tool needed beforehand: every
+   script, the setup check included, runs through it, and it fetches Python and each script's
+   packages on first use.
+2. Add the skill to your project (`npx` needs Node.js; `-g` adds it for every project):
+
+   ```bash
+   npx skills add mldll/is-it-really-real --skill is-it-really-real
+   ```
+
+3. Check the machine. `doctor.py` looks for exiftool, ffmpeg and a browser, and prints the
+   install command for your system for each one that is missing (it installs nothing itself):
+
+   ```bash
+   uv run .claude/skills/is-it-really-real/scripts/doctor.py
+   ```
+
+   This is the Claude Code folder; [`docs/INSTALL.md`](docs/INSTALL.md) lists the folders of
+   other agents, manual installation, pinned versions, updates and removal.
+4. Give your agent a photo or video and ask, for example, "Is this photo really from the flood
+   in Valencia yesterday?". It asks once before uploading anything.
+
+`npx skills` only copies the skill folder; it runs no install step. exiftool and ffmpeg are
+system programs, so they come from your package manager (`apt-get`, `brew`, `winget`).
+
 ## What it does
 
 The skill is a standard [Agent Skill](https://agentskills.io) folder: a `SKILL.md` that tells the
@@ -68,25 +94,26 @@ The skill is built around three rules:
 
 ## Demo
 
-A synthetic case that anyone can replay, with no third-party media: a generated test picture is
-shared as "Yesterday's flood in Lausanne. The river burst its banks." The person had already run
-a Bing search and saved the result page. Bing's results lead to a copy of the same picture on a
-news page (`example.org`) that the Wayback Machine archived in 2016, nine years before the
-claimed day. The board allows `OUT_OF_CONTEXT` (medium confidence): one earlier copy, from one
-site. The place and the event stay unverified, and the report says what would settle them.
+A worked example you can replay on your own machine, offline and with no third-party media. A
+picture is shared with the words "Yesterday's flood in Lausanne. The river burst its banks." A
+Bing search leads to a copy of the same picture on a news page that a web archive stored in
+2016, nine years before the claimed day. The board therefore allows `OUT_OF_CONTEXT`: the claimed
+time is contradicted by an earlier copy. Confidence is medium, since the copy comes from one site
+only; the place and the event stay unverified, and the report says what would settle them.
 
-The commands come from a dogfooding session in which an agent followed `SKILL.md` alone
-([`cases/e2e-0001`](cases/README.md)). An excerpt of the transcript:
+The picture is a generated test pattern and the pages are made-up pages on reserved test domains
+(`example.org`, `example.net`), recorded once so that the replay needs no network. The commands
+are those an agent ran while following `SKILL.md` ([`cases/e2e-0001`](cases/README.md)). After
+cloning the repository, one command replays them and writes the full transcript, from
+`board.py init` to the answer:
+
+```bash
+uv run python scripts/dev/readme_demo.py --out demo
+```
+
+The last two steps of the transcript: dating the copies, then the verdict.
 
 ```text
-$ uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run irr-runs/20260101T000000Z-0000000a
-subject: input/no_meta.jpg
-candidates: 3 (recompressed 1, resized 1, different 1)
-copies: 2 (recompressed 1, resized 1)
-M1 resized: https://forum.example.net/t/flood-pictures/88
-M2 different: not confirmed as the same photo (pixels_differ): https://photos.example.com/river-landscape
-M3 recompressed: https://www.example.org/news/2016/04/river-flood
-
 $ uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run irr-runs/20260101T000000Z-0000000a --match match/match-3f4254b2.json --out timeline/firstseen-22f520d4.json
 candidates dated: 2 (2 with an archived copy of the same bytes; archive: offline)
 M3 recompressed 2016-04-12T09:30:00Z: https://www.example.org/news/2016/04/river-flood
@@ -103,106 +130,21 @@ claim C3 (event): UNVERIFIED
 deciding: EARLIER_COPY for C1 (E1)
 ```
 
-The full transcript, from `board.py init` to the answer, is
-[`docs/assets/readme/e2e-0001-transcript.txt`](docs/assets/readme/e2e-0001-transcript.txt). The
-evidence image of the run shows the subject beside its earliest copy, the timeline of the copies
-against the claimed day, and the crop the agent looked at:
-
-![Evidence image of the synthetic case e2e-0001: the subject and its 2016 copy, the timeline of copies, and a crop](docs/assets/readme/e2e-0001-evidence.jpg)
-
-Both files are regenerated offline from the case's committed recordings with one command, after
-cloning the repository (it needs only [`uv`](https://docs.astral.sh/uv/) and exiftool):
-
-```bash
-uv run python scripts/dev/readme_demo.py --out demo
-```
-
-## Install
-
-1. Install [`uv`](https://docs.astral.sh/uv/), exiftool and ffmpeg (a Chromium-based browser is optional).
-2. Run `npx skills add mldll/is-it-really-real --skill is-it-really-real` in your project (`-g` installs it for every project).
-3. Ask your agent "Is this photo really from ...?" with the file; it runs `doctor.py` first and asks before any upload.
-
-Agent folders, manual installation, pinned versions, updates and removal:
-[`docs/INSTALL.md`](docs/INSTALL.md).
-
-## Case studies
-
-Four items of the end-to-end validation of November 2026, each with a published fact-check: an
-agent with only the installed skill checked the file and the claim that came with it, and the
-maintainer answered the skill's one question. No media is reproduced here; each item links its
-review. These items also shaped the fixes that followed, so they illustrate the skill rather than
-measure it (the measure is the benchmark below). Details per run:
-[`docs/VALIDATION.md`](docs/VALIDATION.md#m6-agent-integration-closed-2026-11-30).
-
-**A train derailment photo shared with a new date.** The claim: the photo shows a train that
-derailed near Toledo on 28 October 2026. The skill found copies of the same picture on two
-independent news sites, both archived on 19 January 2026, nine months before the claimed day.
-Verdict: `OUT_OF_CONTEXT` (high). The first run without API keys stopped on a broadcaster's
-logo-branded card and ended `UNVERIFIED`; after two fixes (a search goes on past a copy that
-cannot decide, and a logo overlay is no edit) a later run reached the verdict. Review: [Maldita](https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/).
-
-**A picture of a burning plane after a cartel leader's death.** The claim: the picture shows an
-aircraft on fire after the killing of a cartel leader in Mexico, February 2026. The skill found
-the review's own identical copy, which is also the earliest archived copy, on a page that states
-the picture was made with AI and rates it so, and a second fact-checker's copy as an independent
-origin. No detector decided it.
-Verdict: `AI_GENERATED` (medium). Review:
-[Lead Stories](https://leadstories.com/hoax-alert/2026/02/fact-check-plane-fire-picture-after-cartel-leader-killing-is-ai-generated.html).
-
-**A picture shared as an original news-agency photo.** The claim: the picture is an original AP
-News photo of a US president. The skill found the agency original, but in shifted colours, so
-the pixel comparison could not locate the edit, and the first runs ended `UNVERIFIED`. Since
-then a review's own copy carrying an "altered" rating counts as evidence of an edit. Verdict:
-`MANIPULATED` (medium), when the recorded runs were re-measured offline. Review:
-[Lead Stories](https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html).
-
-**A video shared as footage of US strikes in Iran.** The claim: the video shows recent US
-strikes in Iran. The skill found a 2015 news page with a still of the same footage, but in
-another rendition (a square still against the circulating vertical re-encode) that does not
-align closely enough to count as a copy, and one fact-checker's review page refused automated
-fetching. Verdict: `UNVERIFIED`, a miss: the review shows the video is older. Review:
-[PolitiFact](https://politifact.com/article/2026/mar/02/these-videos-dont-show-us-strikes-in-iran-and-coun/).
+The committed transcript is
+[`docs/assets/readme/e2e-0001-transcript.txt`](docs/assets/readme/e2e-0001-transcript.txt).
 
 ## Results
 
-The public benchmark, its method and its results on held-out fact-checked items are in
-[`docs/BENCHMARK.md`](docs/BENCHMARK.md).
+How the skill does on real, fact-checked media, and what it cannot do:
 
-## Limitations
-
-- **Detectors never decide.** Forensic regions, AI-image detector scores and the weather are
-  capped and never pass a gate: no detector score moves a verdict out of `UNVERIFIED`
-  ([`docs/EVIDENCE-RULES.md`](docs/EVIDENCE-RULES.md#4-evidence-kinds-and-caps)).
-- **The keyless browser path is limited.** Without an API key the skill searches Bing and Google
-  Lens in a visible browser window: Bing returns mostly similar pictures rather than copies, and
-  Google Lens usually shows a picture puzzle that a person must solve within 2 minutes
-  ([`docs/VALIDATION.md`](docs/VALIDATION.md#m3-provenance-closed-2026-11-05)).
-- **Another rendition of a video does not match.** A still, a crop or a re-encode of the footage
-  that a news or review page shows can differ too much in pixels from the circulating file to
-  count as a copy
-  ([`docs/VALIDATION.md`](docs/VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
-- **Edits against colour-shifted originals are not located.** An original known only in other
-  colours or tones (a re-graded agency still) may not be confirmed as the same photo, and an edit
-  against it is not located ([`docs/VALIDATION.md`](docs/VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
-- **Review sites that refuse fetches lend no rating.** A fact-check page that refuses automated
-  clients cannot be read, so its rating counts for nothing
-  ([`docs/dev/IDEAS.md`](docs/dev/IDEAS.md#i-024-a-web-archives-copy-of-a-review-page-that-refuses-automated-fetches)).
-- **Rating denials are read in English only.** A non-English rating such as "falsely labelled as
-  AI-generated" can be read as an AI rating
-  ([`docs/dev/IDEAS.md`](docs/dev/IDEAS.md#i-027-rating-denials-in-the-ratings-tables-other-languages)).
-- **No geolocation step.** The skill does not locate a picture from what it shows; a place claim
-  is decided only by provenance, earlier copies, reviews or the sun check, and shadow directions
-  are information only
-  ([`docs/dev/IDEAS.md`](docs/dev/IDEAS.md#i-018-shadow-direction-as-a-decisive-sun-rule)).
-- **One skill version per run.** Updating the skill in the middle of a run can change the
-  evidence the board accepts; finish a run with the version that started it
-  ([`docs/INSTALL.md`](docs/INSTALL.md#7-updates)).
-- **Validated on Windows and Linux, not macOS.** Real-data runs were made on Windows 11 and
-  replayed on Ubuntu; the offline tests run on both. macOS is expected to work but is untested
-  ([`docs/VALIDATION.md`](docs/VALIDATION.md)).
-- **The public benchmark is small.** It has 12 held-out items, so its rates come with wide
-  intervals ([`docs/BENCHMARK.md`](docs/BENCHMARK.md)).
+- [`docs/BENCHMARK.md`](docs/BENCHMARK.md): the public benchmark, run on held-out items with
+  published fact-checks; method, outcomes and how to reproduce a score.
+- [`docs/VALIDATION.md`](docs/VALIDATION.md): every real-data validation so far, by milestone:
+  real files, real services, both platforms.
+- [`docs/CASE-STUDIES.md`](docs/CASE-STUDIES.md): four fact-checked items followed from claim to
+  verdict, including a miss.
+- [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md): what the skill cannot do, and where each limit
+  is stated.
 
 ## Reverse image search: what to expect
 
@@ -241,6 +183,8 @@ Verdicts describe media and its context, never the honesty of a person.
 - [`docs/EVIDENCE-RULES.md`](docs/EVIDENCE-RULES.md): the verdict model and its rules
 - [`docs/SCRIPT-CONTRACT.md`](docs/SCRIPT-CONTRACT.md): what every script must do
 - [`docs/DATA-SOURCES.md`](docs/DATA-SOURCES.md): the external services, their terms and limits
+- [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) and [`docs/CASE-STUDIES.md`](docs/CASE-STUDIES.md):
+  what the skill cannot do, and four real items from claim to verdict
 - [`docs/TESTING.md`](docs/TESTING.md), [`docs/VALIDATION.md`](docs/VALIDATION.md) and
   [`docs/BENCHMARK.md`](docs/BENCHMARK.md): how it is tested, offline, on real data and on a
   public benchmark
