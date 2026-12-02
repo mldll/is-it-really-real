@@ -163,6 +163,7 @@ The session records the answers under "Decisions" in the task spec, in the freez
   - (b) leave R8 out of the development set, with the reason recorded (7 development items).
 
   Recommendation: (a). The development set is never in the headline, and ADR-0033 names the eight M6-05 items.
+  Decided by the maintainer on 2026-12-02: (a).
 - **Q2. Whether to run B-257.** ADR-0033 section 1 commits it by reference as the ninth development item
   (`bench-dev-0009`), run only if the maintainer has time. It is drafted in any case; the answer says whether `D09`
   is planned for step 4.

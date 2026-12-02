@@ -113,7 +113,8 @@ Made while writing the runbook (`docs/dev/validation/M7-06-benchmark-runs-instal
 - **The `windows` workflow is run once on the frozen commit**, besides the local Windows suites. It is the only
   check of M7-03's workflow change (M7-03 Outcome).
 - **Open questions for the maintainer at step 1.2:**
-  - Q1: R8 has no fact-check. Recommendation: enter its Commons file page as the source, as a development item.
+  - Q1: R8 has no fact-check. Decided by the maintainer on 2026-12-02: option (a), its Commons file page is entered
+    as the source of `bench-dev-0008`, with `notes` saying that no fact-check exists.
   - Q2: whether to run B-257. It is always drafted as `bench-dev-0009`, because ADR-0033 section 1 commits it by
     reference; the spec's "optional" applies to its run.
 - **The install is compared with a `git archive` extract of the frozen commit**, not with the worktree: the
@@ -121,6 +122,9 @@ Made while writing the runbook (`docs/dev/validation/M7-06-benchmark-runs-instal
   frozen build. `skill-commit.txt` only records it.
 - **Session memory is checked empty before each run.** All runs share one work folder, and Claude Code keeps one
   memory folder per work folder (reviewer finding).
+- **Windows-only test failures fixed first** (`fix/windows-m7-tests`, PR #183): the full verify of this task on
+  Windows found five failures from M7-01 to M7-03 code that would have failed step 2's Windows release check. Fixed
+  before the freeze at the maintainer's request on 2026-12-02.
 - **The scorer runs from the worktree of the frozen commit**, so a later `irr_common` change cannot alter the
   check of whether a verdict is current.
 
