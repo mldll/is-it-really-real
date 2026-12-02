@@ -467,8 +467,8 @@ class HttpClient:
                     return self._logged(method, hit)
             raise OfflineMissError(
                 f"offline: no recorded response for {method} {redacted} (cache key {key})",
-                hint="record it on a machine with network access (tests/fixtures/http/README.md)"
-                " or unset IRR_OFFLINE",
+                hint="run it once with network access, so the cache holds the answer, or unset "
+                "IRR_OFFLINE",
             )
         hit = _read_entry(self.cache_dir, key, ttl_s)
         if hit is not None:
@@ -541,7 +541,7 @@ class HttpClient:
                 raise UnavailableError(
                     f"request failed: {method} {redacted}: {failure}"
                     f" after {attempt + 1} attempt(s)",
-                    hint="check network access (docs/dev/DEV-SETUP.md) or run with --offline",
+                    hint="check network access or run with --offline",
                 )
             if (status == 429 or status >= 500) and attempt < self.max_retries:
                 wait = _retry_after_s(resp_headers.get("retry-after"))

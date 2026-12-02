@@ -620,7 +620,7 @@ def check_item_rule(
         raise ItemRuleError(
             f"{evidence.file} cannot be cited this way: {refusal}",
             hint="a context record informs; it is cited only as its schema allows "
-            "(docs/EVIDENCE-RULES.md section 4)",
+            "(references/evidence-for-agents.md)",
         )
 
 

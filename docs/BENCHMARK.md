@@ -128,8 +128,8 @@ The runs cannot be shared, but a score can be reproduced with your own copies of
 
 1. Check out the commit the results name, and check the set:
    `uv run python scripts/dev/bench_case.py check`.
-2. Install the skill at that commit into a work folder outside the repository (the installation
-   section of `README.md`), with no API key set.
+2. Install the skill at that commit into a work folder outside the repository (`docs/INSTALL.md`, or
+   the "Quick start" of `README.md`), with no API key set.
 3. For each item, fetch the file at `media[].url` and check that its SHA-256 equals
    `media[].sha256` (a different file is a different item). Start one fresh agent session per
    item in the work folder, give it the file and the item's `prompt`, and answer the skill's

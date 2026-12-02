@@ -118,6 +118,13 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
 - **Status line.** "pre-release" with v0.1.0 in preparation, on one line, so M7-04 replaces only that line;
   `CONTRIBUTING.md` points at it.
 
+- **Changed after the merge** (maintainer, 2026-12-02, branch `fix/readme-layout-and-runtime-texts`): the README
+  starts with "Quick start" (only uv beforehand; `doctor.py` prints the install commands for the rest); the demo
+  embeds no picture: the README links the transcript and the evidence image, which `readme_demo.py` still writes and
+  the tests still compare; the case
+  studies moved to `docs/CASE-STUDIES.md` and the limitations to `docs/LIMITATIONS.md`, both linked from a README
+  "Results" section with `docs/BENCHMARK.md` and `docs/VALIDATION.md`.
+
 ## Outcome
 
 - `README.md` rewritten: status line, what it does, verdicts, demo of `e2e-0001` (excerpt, full transcript and
@@ -127,6 +134,7 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
   B-273 in `SKILL.md` step 2; the Open-Meteo monthly limit in `SKILL.md`, `reading-results.md`, `DATA-SOURCES.md`.
 - `tests/test_readme.py` encodes criteria 1-5 (criterion 6: `tests/test_skill_docs.py` B-273 and `test_cases.py`);
   `docs/TESTING.md` describes the demo and the scan. No deviation from the spec.
+- The README layout above was changed after the merge: see "Changed after the merge" under Decisions.
 
 ## Follow-ups
 
@@ -134,4 +142,5 @@ release checks would void them (`docs/dev/WORKFLOW.md`, "Checks"). The benchmark
   error or note of `scripts/browsersearch.py` (B-260), `irr_common/board_evidence.py` (`docs/EVIDENCE-RULES.md
   section 4`), `irr_common/http.py` (`tests/fixtures/...`, `docs/dev/DEV-SETUP.md`) and `doctor.py`
   (`docs/dev/DEV-SETUP.md`, printed on a first run). Extend the scan of `tests/test_readme.py` to printed messages
-  and fix them - by: any
+  and fix them - by: any. **Done** on `fix/readme-layout-and-runtime-texts` (2026-12-02): the five strings fixed,
+  and `tests/test_readme.py` now scans every non-docstring string of the skill's code.

@@ -71,7 +71,7 @@ Runner = Callable[[Sequence[str], float], tuple[int, str]]
 HINTS = {
     "python": "install Python 3.11 or newer (for example `uv python install 3.12`)",
     "workdir": "run from a directory you can write to; irr-runs/ and .irr-cache/ are created there",
-    "net": "check network access or the cloud allowlist (docs/dev/DEV-SETUP.md); optional service",
+    "net": "check network access (in a cloud session, its allowed hosts); optional service",
 }
 
 

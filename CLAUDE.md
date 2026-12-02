@@ -53,6 +53,8 @@ building it.
 | `docs/TESTING.md` | Test strategy, fixtures, markers, coverage |
 | `docs/VALIDATION.md` | Summary of real-data validation results (updated at milestone close) |
 | `docs/BENCHMARK.md` | The public benchmark: method, outcomes, known limits, reproduction, results |
+| `docs/CASE-STUDIES.md` | Four fact-checked items of the M6 validation, from claim to verdict (no media) |
+| `docs/LIMITATIONS.md` | What the skill cannot do, each limit linked to where it is stated |
 | `docs/decisions/` | Architecture decision records (ADRs) |
 | `docs/research/` | Background research that informs the design |
 | `docs/dev/PLAN.md` | Milestones, task checklist and backlog; the single source of progress |
