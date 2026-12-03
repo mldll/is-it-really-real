@@ -1,6 +1,6 @@
 # M7-06: Benchmark runs, multi-agent install check and release checks
 
-- Status: ready (next: step 1, AI)
+- Status: in progress (step 1 done: the set is frozen by the freeze PR; next: step 2, release checks on the frozen commit)
 - Prepared by: Claude, 2026-12-02
 - Run by: -
 

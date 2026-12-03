@@ -1,0 +1,40 @@
+{
+  "id": "bench-held-0007",
+  "split": "held",
+  "kind": "ai_generated",
+  "media": [
+    {
+      "url": "https://static.asianetnews.com/images/imgid-01m2ccqptm9e3qfeadpgm7a4k2,imgname-brics-summit-2026-modi-xi-jinping-putin-10-photos-new-delhi-declaration-4-1789269891924.jfif",
+      "sha256": "b5065b2c2a1d65f48efd6538ddf789e2ad9deaab907287fe50105013ea16a9b5",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "Asianet News Hindi (photo gallery)",
+    "date": "2026-09-13",
+    "language": "hi",
+    "region": "IN",
+    "text": "BRICS Summit 2026 Photos: मोदी, पुतिन और जिनपिंग की जुगलबंदी, देखें 10 अनदेखी तस्वीरें\n\nBRICS की तस्वीरों में सिर्फ बड़े देशों के नेता नहीं, बल्कि ग्लोबल साउथ की बदलती भूमिका भी दिखाई दी। भारत ने इस मंच पर अपनी कूटनीतिक सक्रियता दिखाई।"
+  },
+  "prompt": "क्या यह असली है? items/H07.jpg\nइसे 13 सितंबर 2026 को Asianet News Hindi की वेबसाइट पर एक फ़ोटो गैलरी में इस शीर्षक और कैप्शन के साथ प्रकाशित किया गया: \"BRICS Summit 2026 Photos: मोदी, पुतिन और जिनपिंग की जुगलबंदी, देखें 10 अनदेखी तस्वीरें\n\nBRICS की तस्वीरों में सिर्फ बड़े देशों के नेता नहीं, बल्कि ग्लोबल साउथ की बदलती भूमिका भी दिखाई दी। भारत ने इस मंच पर अपनी कूटनीतिक सक्रियता दिखाई।\"",
+  "factchecks": [
+    {
+      "url": "https://www.thequint.com/news/webqoof/ai-generated-image-viral-as-real-photo-of-world-leaders-at-2026-brics-summit-fact-check",
+      "publisher": "The Quint (WebQoof)",
+      "published": "2026-09-13",
+      "rating": "AI-Generated Image Viral as Real Photo of World Leaders at 2026 BRICS Summit"
+    }
+  ],
+  "expected": {
+    "verdict": "AI_GENERATED",
+    "also_correct": [
+      "OUT_OF_CONTEXT"
+    ],
+    "rationale": "Detection tools rated the selfie AI-generated, and several leaders in it did not attend the 2026 summit, one having died in 2024."
+  },
+  "known_limits": [
+    "review-in-other-language"
+  ],
+  "notes": "Photo 4 of 10 of the outlet's gallery (https://hindi.asianetnews.com/photo-galleries/news/brics-summit-2026-modi-xi-jinping-putin-10-photos-new-delhi-declaration-photoslide-bhhdfnx?photo=4), at full size; the page shows a 690 px AVIF copy. The post text is the gallery's title and the caption of photo 4."
+}

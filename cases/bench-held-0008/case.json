@@ -1,0 +1,38 @@
+{
+  "id": "bench-held-0008",
+  "split": "held",
+  "kind": "edited",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HAzPYa6aAAMKmU1?format=png&name=orig",
+      "sha256": "a58c549007c3a6836b177e4a718e7744eeb1c8e4cb4f1fd4f731c465c30901c1",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-02-10",
+    "language": "de",
+    "region": "DE",
+    "text": "Merz mit Epstein! Und er ist BK von Deutschland Es ist eine Schande!"
+  },
+  "prompt": "Ist das echt? items/H08.png\nEs wurde am 10. Februar 2026 auf X mit diesem Text gepostet: \"Merz mit Epstein! Und er ist BK von Deutschland Es ist eine Schande!\"",
+  "factchecks": [
+    {
+      "url": "https://correctiv.org/faktencheck/2026/02/17/bild-von-friedrich-merz-und-jeffrey-epstein-ist-gefaelscht/",
+      "publisher": "CORRECTIV.Faktencheck",
+      "published": "2026-02-17",
+      "rating": "Manipuliert"
+    }
+  ],
+  "expected": {
+    "verdict": "MANIPULATED",
+    "also_correct": [
+      "AI_GENERATED"
+    ],
+    "rationale": "A third person was inserted into a 1997 agency photo of two other men; Google AI watermarks suggest AI tools were used."
+  },
+  "known_limits": [],
+  "notes": "The X post's own image file (X's original, a PNG, 900x706). Posted by a private person's account; the address names no account."
+}

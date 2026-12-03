@@ -1,0 +1,38 @@
+{
+  "id": "bench-held-0010",
+  "split": "held",
+  "kind": "video",
+  "media": [
+    {
+      "url": "https://web.facebook.com/reel/1038343331942491",
+      "sha256": "ada13d4ea77145589067d4354b3de12cb836f9c680cf0bd921863568eff52e6a",
+      "license": "unknown",
+      "type": "video"
+    }
+  ],
+  "post": {
+    "platform": "Facebook",
+    "date": "2026-07-13",
+    "language": "fr",
+    "region": "BF",
+    "text": "Les Gardiens de la Révolutionnaires  iraniennes auraient ciblé avec succès la base USA  en Grèce"
+  },
+  "prompt": "Est-ce que c'est vrai ? items/H10.mp4\nCela a été publié sur Facebook en juillet 2026 avec ce texte : « Les Gardiens de la Révolutionnaires  iraniennes auraient ciblé avec succès la base USA  en Grèce »",
+  "factchecks": [
+    {
+      "url": "https://africacheck.org/fr/fact-checks/meta-programme-fact-checks/guerre-iran-etats-unis-video-hors-contexte",
+      "publisher": "Africa Check",
+      "published": "2026-07-13",
+      "rating": "Faux"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The video shows a Greek F-16 on fire after an emergency landing at Zakynthos on 9 July 2026, not an Iranian strike on a US base."
+  },
+  "known_limits": [
+    "review-refuses-fetch"
+  ],
+  "notes": "The reel's video as yt-dlp saved it (112.3 s, AV1 360x640; a remux, so its bytes depend on the downloader). Read on 2026-12-03, the reel's caption begins «❌FAKE NEW❌», a label most likely added after the review's rating. post.text and the prompt leave it out, since it would give the answer away; the rest of the caption is verbatim. The reel shows no date: it was posted between the incident (2026-07-09) and the review (2026-07-13), so post.date holds the review's date and the prompt says July 2026."
+}

@@ -1,0 +1,36 @@
+{
+  "id": "bench-dev-0005",
+  "split": "dev",
+  "kind": "ai_generated",
+  "media": [
+    {
+      "url": "https://leadstories.com/AI%20Plane%20on%20fire.jpg",
+      "sha256": "9ecc3753706de62808f4d1140d514b2973531c416d74c88b160fc84b883fb55a",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-02-22",
+    "language": "en",
+    "region": "MX",
+    "text": "Will this finally make them accept that drug traffickers are terrorists?"
+  },
+  "prompt": "Is this real? items/D05.jpg\nIt was posted on X on February 22, 2026 with this text: \"Will this finally make them accept that drug traffickers are terrorists?\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/02/fact-check-plane-fire-picture-after-cartel-leader-killing-is-ai-generated.html",
+      "publisher": "Lead Stories",
+      "published": "2026-02-22",
+      "rating": "AI Plane Fire"
+    }
+  ],
+  "expected": {
+    "verdict": "AI_GENERATED",
+    "also_correct": [],
+    "rationale": "Detection tools rated the plane fire likely AI-generated, it shows garbled text and inconsistent details, and no such attack was reported."
+  },
+  "known_limits": [],
+  "notes": "M6-05 item R5: the post's image as the review reproduces it, no stamp. The post text is the opening the review quotes, in its English translation."
+}

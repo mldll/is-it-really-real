@@ -1,0 +1,36 @@
+{
+  "id": "bench-held-0001",
+  "split": "held",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HGoFIT1XYAADTHK.jpg?name=orig",
+      "sha256": "9481a9c599d8dc1a0208be8677e1732d7ff85d296f973e99b1f2529b07869f78",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-04-23",
+    "language": "en",
+    "region": "US",
+    "text": "🚨WHITE HOUSE PHOTO OF TRUMP JUST RELEASED"
+  },
+  "prompt": "Is this real? items/H01.jpg\nIt was posted on X on April 23, 2026 with this text: \"🚨WHITE HOUSE PHOTO OF TRUMP JUST RELEASED\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/04/fact-check-photo-or-droopy-eye-trump-not-just-released.html",
+      "publisher": "Lead Stories",
+      "published": "2026-04-25",
+      "rating": "Nothing New"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The photo appeared in social media posts as early as November 2020, during the first term, and was not newly released by the White House."
+  },
+  "known_limits": [],
+  "notes": "The X post's own image file (X's original, 478x774). The posting account is a commentator's; its handle is left out."
+}

@@ -1,0 +1,36 @@
+{
+  "id": "bench-held-0009",
+  "split": "held",
+  "kind": "edited",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HN7VvuAawAAlk6o.jpg?name=orig",
+      "sha256": "1f39f8513521a61247737d87035d6eb0be6548302aa6e80dacb0d39584982078",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-07-23",
+    "language": "en",
+    "region": "US",
+    "text": "Yesterday trump mocked Jon Ossoff's appearance."
+  },
+  "prompt": "Is this real? items/H09.jpg\nIt was posted on X on July 23, 2026 with this text: \"Yesterday trump mocked Jon Ossoff's appearance.\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/07/fact-check-doctored-trump-pic-exaggerates-face-wrinkles-makes-him-paler.html",
+      "publisher": "Lead Stories",
+      "published": "2026-07-24",
+      "rating": "Altered Pic"
+    }
+  ],
+  "expected": {
+    "verdict": "MANIPULATED",
+    "also_correct": [],
+    "rationale": "The image is a Reuters photo of 22 July 2026 altered to exaggerate wrinkles, add bumps to the skin and lighten the face."
+  },
+  "known_limits": [],
+  "notes": "The X post's own image file (X's original, 986x1047). Posted by a private person's account; the address names no account."
+}

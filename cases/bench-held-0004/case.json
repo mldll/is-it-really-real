@@ -1,0 +1,38 @@
+{
+  "id": "bench-held-0004",
+  "split": "held",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://web.facebook.com/permalink.php?story_fbid=pfbid02XZ674ttnYuhj2Tc35MtkQbcCE3T9YuscCGifkg7cnZq989ZMihkKuxLH3xx67DF6l&id=61582479778336",
+      "sha256": "5abf1f105efd49585133221acd2cb0efc20da883d0819a0e4a06b79cc04f2ce4",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "Facebook",
+    "date": "2026-07-26",
+    "language": "fr",
+    "region": "NE",
+    "text": "Urgent/Niger : Les combattants du FPL arrivent  ?\nCe sont des images qu'il faut impérativement envoyer au chef te*rroriste Nigérien, Abdouramane Tiani, satr[@]pe de Poutine au Niger. \nAprès les déclarations, place à l'action. Selon des sources proches de l'insurrection Sahélienne, ces images montreraient des combattants de la Coordination des Forces de Libération du Niger, CFLN, en mouvement vers le front. \nLeurs objectifs, restaurer l'état démocratique et libérer le chef de l'état, Mohamed Bazoum en otage depuis trois ans.\nAfrique-Liberte"
+  },
+  "prompt": "Est-ce que c'est vrai ? items/H04.jpg\nCela a été publié sur Facebook le 26 juillet 2026 avec ce texte : « Urgent/Niger : Les combattants du FPL arrivent  ?\nCe sont des images qu'il faut impérativement envoyer au chef te*rroriste Nigérien, Abdouramane Tiani, satr[@]pe de Poutine au Niger. \nAprès les déclarations, place à l'action. Selon des sources proches de l'insurrection Sahélienne, ces images montreraient des combattants de la Coordination des Forces de Libération du Niger, CFLN, en mouvement vers le front. \nLeurs objectifs, restaurer l'état démocratique et libérer le chef de l'état, Mohamed Bazoum en otage depuis trois ans.\nAfrique-Liberte »",
+  "factchecks": [
+    {
+      "url": "https://africacheck.org/fr/fact-checks/meta-programme-fact-checks/faux-ces-images-ne-montrent-pas-larrivee-du-front-patriotique-pour-la-liberation-au-niger",
+      "publisher": "Africa Check",
+      "published": "2026-07-31",
+      "rating": "Faux"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The images are stills from videos of a tribal gathering in northern Yemen on 6 July, not the arrival of the FPL in Niger."
+  },
+  "known_limits": [
+    "review-refuses-fetch"
+  ],
+  "notes": "The first of the post's two images, as Facebook serves it (590x333; the address is the post, by a news-style page). The review page refuses automated fetching (a bot check that only a browser passes). The post's word «satr@pe» is written «satr[@]pe»: the item check refuses an @ followed by a letter (account handles)."
+}

@@ -1,0 +1,36 @@
+{
+  "id": "bench-held-0011",
+  "split": "held",
+  "kind": "video",
+  "media": [
+    {
+      "url": "https://video.twimg.com/ext_tw_video/1725480262849503232/pu/vid/avc1/368x640/sMzwMzpTDBgNfVo3.mp4?tag=12",
+      "sha256": "9585ab0d3411c1c2723a3305e9153cfe32a5f32c82498007916b46b40d5b31ca",
+      "license": "unknown",
+      "type": "video"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-06-07",
+    "language": "en",
+    "region": "PH",
+    "text": "7.8 earthquake hits the Philippines today!!"
+  },
+  "prompt": "Is this real? items/H11.mp4\nIt was posted on X on June 7, 2026 with this text: \"7.8 earthquake hits the Philippines today!!\"",
+  "factchecks": [
+    {
+      "url": "https://www.politifact.com/factchecks/2026/jun/08/tweets/philippines-earthquake-old-video/",
+      "publisher": "PolitiFact",
+      "published": "2026-06-08",
+      "rating": "False"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The video shows a mall in General Santos City after the magnitude 6.8 earthquake of 17 November 2023, not a June 2026 earthquake."
+  },
+  "known_limits": [],
+  "notes": "X's direct MP4 of the post's video (35.4 s, H.264 368x640); the video id dates from November 2023, so the post reused an existing upload. Replaces a Full Fact candidate whose post could be found only by searching (selection notes)."
+}

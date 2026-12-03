@@ -1,0 +1,38 @@
+{
+  "id": "bench-held-0005",
+  "split": "held",
+  "kind": "ai_generated",
+  "media": [
+    {
+      "url": "https://www.instagram.com/p/DcAsngdyjQ0/",
+      "sha256": "d856c1bda41d363b5cb5b9e2abf8445064ac2e3fd6d3894ba928ce08e8bd130e",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "Instagram",
+    "date": "2026-08-14",
+    "language": "en",
+    "region": "IN",
+    "text": "An old photograph of our country's Prime Minister Ji and Home Minister Amit Shah Ji. \nThis duo has changed the history of India \nSuch leadership comes once in centuries 😊 \nJai Ho \nJai Bharat...🪷🔥🇮🇳"
+  },
+  "prompt": "Is this real? items/H05.jpg\nIt was posted on Instagram on August 14, 2026 with this text: \"An old photograph of our country's Prime Minister Ji and Home Minister Amit Shah Ji. \nThis duo has changed the history of India \nSuch leadership comes once in centuries 😊 \nJai Ho \nJai Bharat...🪷🔥🇮🇳\"",
+  "factchecks": [
+    {
+      "url": "https://www.boomlive.in/fact-check/ai-image-of-narendra-modi-amit-shah-passed-off-as-old-photo-32067",
+      "publisher": "BOOM",
+      "published": "2026-08-17",
+      "rating": "False"
+    }
+  ],
+  "expected": {
+    "verdict": "AI_GENERATED",
+    "also_correct": [
+      "OUT_OF_CONTEXT"
+    ],
+    "rationale": "OpenAI's detection tool found a SynthID watermark in the image passed off as an old photo, and an earlier copy carries an AI-generated label."
+  },
+  "known_limits": [],
+  "notes": "The Instagram post's image as Instagram serves it (1440x1440). The posting account is a private person's: the address names no account."
+}

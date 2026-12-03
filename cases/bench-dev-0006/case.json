@@ -1,0 +1,38 @@
+{
+  "id": "bench-dev-0006",
+  "split": "dev",
+  "kind": "edited",
+  "media": [
+    {
+      "url": "https://leadstories.com/trumpaltered.jpg",
+      "sha256": "26731cc237a1e6952ee2831dc5837dd26c96423c8c044c8e1c58a0a09310e340",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-05-16",
+    "language": "en",
+    "region": "US",
+    "text": "Bro lookin like Mrs. Doubtfire in hospice care"
+  },
+  "prompt": "Is this real? items/D06.jpg\nIt was posted on X on May 16, 2026 with this text: \"Bro lookin like Mrs. Doubtfire in hospice care\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html",
+      "publisher": "Lead Stories",
+      "published": "2026-05-18",
+      "rating": "Altered Image"
+    }
+  ],
+  "expected": {
+    "verdict": "MANIPULATED",
+    "also_correct": [],
+    "rationale": "The image is a digital edit of an AP still of 8 May 2026: hair removed and dishevelled, skin smoothed."
+  },
+  "known_limits": [
+    "colour-shifted-original"
+  ],
+  "notes": "M6-05 item R6: the post's image as the review reproduces it, no stamp. The known original (an AP video thumbnail) carries a logo and another grading (B-240)."
+}

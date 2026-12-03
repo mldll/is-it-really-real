@@ -1,0 +1,39 @@
+{
+  "id": "bench-held-0003",
+  "split": "held",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HIeslSQXUAALnBL.jpg?name=orig",
+      "sha256": "660a6b64ebd08dc092300345bd8d590aaea509944fc937f679af960464fde8e2",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-05-16",
+    "language": "en",
+    "region": "GB",
+    "text": "Unite the Kingdom Rally in London today.\n\nLondon Met Police: Only 50,000 attended the march.\n\nGrok: Estimates the number of people in this photograph alone at 200,000 - 400,000.\n\nGlobalists, you’re on notice."
+  },
+  "prompt": "Is this real? items/H03.jpg\nIt was posted on X on May 16, 2026 with this text: \"Unite the Kingdom Rally in London today.\n\nLondon Met Police: Only 50,000 attended the march.\n\nGrok: Estimates the number of people in this photograph alone at 200,000 - 400,000.\n\nGlobalists, you’re on notice.\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/05/fact-check-image-of-crowds-does-not-show-unite-the-kingdom-rally-in-london-on-may-16-2026.html",
+      "publisher": "Lead Stories",
+      "published": "2026-05-18",
+      "rating": "Predates It"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [
+      "AI_GENERATED",
+      "MANIPULATED"
+    ],
+    "rationale": "The crowd image was online since at least February 2026, before the rally; AI detection tools identified it as edited or generated using AI."
+  },
+  "known_limits": [],
+  "notes": "The X post's own image file (X's original). Posted by a public commentator; the post carries a Community Note added later. also_correct follows the review's statement on the AI detection tools."
+}

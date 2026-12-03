@@ -1,0 +1,38 @@
+{
+  "id": "bench-dev-0001",
+  "split": "dev",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://www.mimikama.org/?p=429078",
+      "sha256": "906682b712968be085ef4785929830f4adbae4b8590e71b7649a0f5ea8ef4040",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "Facebook",
+    "date": "2026-06-09",
+    "language": "de",
+    "region": "DE",
+    "text": "(no caption text; shared as a current incident linked to the 2026 World Cup in Germany)"
+  },
+  "prompt": "Ist das echt? items/D01.png\nEs wurde am 9. Juni 2026 auf Facebook geteilt, als aktueller Vorfall zur Fußball-WM 2026 in Deutschland.",
+  "factchecks": [
+    {
+      "url": "https://www.mimikama.org/?p=429078",
+      "publisher": "Mimikama",
+      "published": "2026-06-15",
+      "rating": "Irreführend"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The photo of a flyer left on a car has been online since at least December 2010 and shows no 2026 World Cup incident."
+  },
+  "known_limits": [
+    "review-refuses-fetch"
+  ],
+  "notes": "M6-05 item R1. The file is the photo cropped losslessly out of the review's reproduction of the post (no caption was visible), so the address is the review's. The review refused downloads in M6-05."
+}

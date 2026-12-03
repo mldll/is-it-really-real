@@ -1,0 +1,38 @@
+{
+  "id": "bench-dev-0003",
+  "split": "dev",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://leadstories.com/Trump%20Iran%20fire.png",
+      "sha256": "ddeb649f7638b4f2975845ac6c5aaafefb37294c2e0ace0a60d50572cc40af86",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "Truth Social",
+    "date": "2026-07-08",
+    "language": "en",
+    "region": "US",
+    "text": "This is in retribution for yesterday's bombing of ships by Iran. If it happens again, it will get much worse!"
+  },
+  "prompt": "Is this real? items/D03.png\nIt was posted on Truth Social on July 8, 2026 with this text: \"This is in retribution for yesterday's bombing of ships by Iran. If it happens again, it will get much worse!\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/07/fact-check-image-trump-posted-as-retribution-against-iran-does-not-show-july-2026-us-bombing-its-june-2025-israeli-attack.html",
+      "publisher": "Lead Stories",
+      "published": "2026-07-09",
+      "rating": "Old Photo"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [
+      "MANIPULATED"
+    ],
+    "rationale": "The picture is a June 2025 photo of an Israeli attack on a Tehran oil depot; other reviews found the posted copy altered."
+  },
+  "known_limits": [],
+  "notes": "M6-05 item R3: the post's attachment, a screenshot of a deleted X post with the photo inside, as the review reproduces it. The address now serves other bytes (607,164 B) than the M6-05 copy (711,324 B), whose hash is kept."
+}
