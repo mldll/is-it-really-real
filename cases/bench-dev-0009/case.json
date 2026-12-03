@@ -1,0 +1,38 @@
+{
+  "id": "bench-dev-0009",
+  "split": "dev",
+  "kind": "video",
+  "media": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2025/07/fact-check-bunnies-trampoline-video.html",
+      "sha256": "374d8dd2e0d9a2a72eacc17ecbca75b5ded0e4b1d4ec2bea82744ae965f3fc19",
+      "license": "unknown",
+      "type": "video"
+    }
+  ],
+  "post": {
+    "platform": "TikTok",
+    "date": "2025-07-27",
+    "language": "en",
+    "region": "US",
+    "text": "Just checked the home security cam and… I think we've got guest performers out back! [account]"
+  },
+  "prompt": "Is this real? items/D09.mp4\nIt was posted on TikTok on July 27, 2025 with this text: \"Just checked the home security cam and… I think we've got guest performers out back! [account]\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2025/07/fact-check-bunnies-trampoline-video.html",
+      "publisher": "Lead Stories",
+      "published": "2025-07-28",
+      "rating": "AI Clip"
+    }
+  ],
+  "expected": {
+    "verdict": "AI_GENERATED",
+    "also_correct": [],
+    "rationale": "The security-camera clip shows a bunny vanishing into another and one changing shape: it is AI-generated."
+  },
+  "known_limits": [
+    "video-no-clean-frame"
+  ],
+  "notes": "B-257, the ninth development item (ADR-0033 section 1; run decided by the maintainer on 2026-12-02). TikTok's download (8.0 s, 636x576, container tag aigc_info aigc_label_type 0). The TikTok account is a private person's, so media.url is the review's address, which links the post (Q3); the brand mention in the caption is replaced by [account]."
+}

@@ -1,0 +1,36 @@
+{
+  "id": "bench-dev-0002",
+  "split": "dev",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HVtHIZ6XUAASY0D.jpg?name=orig",
+      "sha256": "cda41ba64c6d11e58e2c348975369e15eee9e2ee41ce8439e8f5439f5e2171ee",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-10-28",
+    "language": "es",
+    "region": "ES",
+    "text": "Colisión de dos trenes del alta velocidad en Urda (Toledo) dos vagones, han caído por un terraplén."
+  },
+  "prompt": "¿Es real esto? items/D02.jpg\nSe publicó en X el 28 de octubre de 2026 con este texto: \"Colisión de dos trenes del alta velocidad en Urda (Toledo) dos vagones, han caído por un terraplén.\"",
+  "factchecks": [
+    {
+      "url": "https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/",
+      "publisher": "Maldita.es",
+      "published": "2026-10-28",
+      "rating": "Falso"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The picture is a Reuters photo of 19 January 2026 of the Adamuz rail accident, not the 28 October collision in Toledo."
+  },
+  "known_limits": [],
+  "notes": "M6-05 item R2. The X post's own image file."
+}

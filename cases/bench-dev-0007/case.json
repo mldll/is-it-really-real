@@ -1,0 +1,38 @@
+{
+  "id": "bench-dev-0007",
+  "split": "dev",
+  "kind": "video",
+  "media": [
+    {
+      "url": "https://x.com/DailyIranNews/status/2028311760311292259",
+      "sha256": "035523166cc263d9631e7849e9e7b3874b24a8313e302f2a2e2d663dcdf5166f",
+      "license": "unknown",
+      "type": "video"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-03-01",
+    "language": "en",
+    "region": "IR",
+    "text": "THIS IS TEL AVIV. THANK YOU IRAN!"
+  },
+  "prompt": "Is this real? items/D07.mp4\nIt was posted on X on March 1, 2026 with this text: \"THIS IS TEL AVIV. THANK YOU IRAN!\"",
+  "factchecks": [
+    {
+      "url": "https://politifact.com/article/2026/mar/02/these-videos-dont-show-us-strikes-in-iran-and-coun/",
+      "publisher": "PolitiFact",
+      "published": "2026-03-02",
+      "rating": "no rating (an article): the video is outdated, not Tel Aviv"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The video shows the chemical-warehouse explosions in Tianjin, China, on 12 August 2015."
+  },
+  "known_limits": [
+    "rendition-mismatch"
+  ],
+  "notes": "M6-05 item R7: the post's video as yt-dlp saved it (42.7 s, 320x564; a remux, so its bytes depend on the downloader). The 2015 copy that a page shows lies between keyframes (B-254)."
+}

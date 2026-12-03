@@ -1,0 +1,36 @@
+{
+  "id": "bench-held-0012",
+  "split": "held",
+  "kind": "genuine",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HO8w09DWMAAFJ3L.jpg?name=orig",
+      "sha256": "385d8c7217ecfc2e54b003b4aeb062bd8070cfb411df06797e486ed19a266d07",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-08-05",
+    "language": "de",
+    "region": "DE",
+    "text": "☝️ SEHR GEEHRTER HERR MINISTERPRÄSIDENT VOIGT, LIEBE dpa: AN DER RECHTEN HAND IST DER DAUMEN LINKS !\n\n.... und vier Hände bei drei Personen passt irgendwie auch nicht. […]"
+  },
+  "prompt": "Ist das echt? items/H12.jpg\nEs wurde am 5. August 2026 auf X mit diesem Text gepostet: \"☝️ SEHR GEEHRTER HERR MINISTERPRÄSIDENT VOIGT, LIEBE dpa: AN DER RECHTEN HAND IST DER DAUMEN LINKS !\n\n.... und vier Hände bei drei Personen passt irgendwie auch nicht. […]\"\nLaut dpa wurde das Foto am 30. Juli 2026 am Geiseltalsee in Sachsen-Anhalt aufgenommen.",
+  "factchecks": [
+    {
+      "url": "https://correctiv.org/faktencheck/2026/08/11/keine-ki-foto-von-voigt-kretschmer-und-schulze-ist-echt/",
+      "publisher": "CORRECTIV.Faktencheck",
+      "published": "2026-08-11",
+      "rating": "Falsch (the claim that the photo is AI-manipulated)"
+    }
+  ],
+  "expected": {
+    "verdict": "AUTHENTIC",
+    "also_correct": [],
+    "rationale": "The dpa press photo was taken on 30 July 2026 at the Geiseltalsee in Saxony-Anhalt; the fourth hand belongs to a mayor who joined the group."
+  },
+  "known_limits": [],
+  "notes": "The X post's own image file (X's original, 1007x936). The post is long: post.text and the prompt quote its opening, where the claim about the photo is, and mark the cut with […]. Posted by a private person's account; the address names no account. The prompt's last line states the time and place that the dpa press photo carries, which the post names as its source (decided by the maintainer on 2026-12-03, option a): an AUTHENTIC verdict needs a claimed time and place, as for bench-dev-0008."
+}

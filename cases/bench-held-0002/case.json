@@ -1,0 +1,36 @@
+{
+  "id": "bench-held-0002",
+  "split": "held",
+  "kind": "out_of_context",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HDYkNt4aIAAope4.jpg?name=orig",
+      "sha256": "59b48ea6e7176387595560821f15bbefc0fe1ab9685ecc3708c3c5c1220d2514",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-03-14",
+    "language": "en",
+    "region": "IL",
+    "text": "🚨Breaking This Is The avidence Now\n\nBenjamin Netanyahu is still Alive he is meeting with IDF officer's at a secret place\n\nnews of Netanyahu's death is fake news."
+  },
+  "prompt": "Is this real? items/H02.jpg\nIt was posted on X on March 14, 2026 with this text: \"🚨Breaking This Is The avidence Now\n\nBenjamin Netanyahu is still Alive he is meeting with IDF officer's at a secret place\n\nnews of Netanyahu's death is fake news.\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/03/fact-check-image-of-netanyahu-shaking-hands-with-idf-soldiers-is-not-from-march-2026.html",
+      "publisher": "Lead Stories",
+      "published": "2026-03-16",
+      "rating": "Old Photo"
+    }
+  ],
+  "expected": {
+    "verdict": "OUT_OF_CONTEXT",
+    "also_correct": [],
+    "rationale": "The photo has been online since October 2018, when the Israeli prime minister's own accounts published it."
+  },
+  "known_limits": [],
+  "notes": "The X post's own image file (X's original). The post carries a Community Note added after it was published. Replaces a Mimikama candidate whose post could be found only by searching Facebook (selection notes)."
+}

@@ -1,0 +1,36 @@
+{
+  "id": "bench-held-0006",
+  "split": "held",
+  "kind": "ai_generated",
+  "media": [
+    {
+      "url": "https://pbs.twimg.com/media/HLo7UhLXMAASmVy.jpg?name=orig",
+      "sha256": "4dd562a06c2055246a7a4d6c490beaf70e4c747d987d9f7479f00ab3bfb48c98",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "X",
+    "date": "2026-06-25",
+    "language": "en",
+    "region": "IN",
+    "text": "People who did this are trying to lecture us about humanity."
+  },
+  "prompt": "Is this real? items/H06.jpg\nIt was posted on X on June 25, 2026 with this text: \"People who did this are trying to lecture us about humanity.\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/06/fact-check-fake-photo-labeled-with-recycled-caption-bengali-woman-carrying-a-british-merchant-and-dated-1903-was-made-with-openai-tools.html",
+      "publisher": "Lead Stories",
+      "published": "2026-06-26",
+      "rating": "AI Made It"
+    }
+  ],
+  "expected": {
+    "verdict": "AI_GENERATED",
+    "also_correct": [],
+    "rationale": "OpenAI's verification tool found a SynthID watermark; the caption dating it to 1903 was recycled from a real photo of another scene."
+  },
+  "known_limits": [],
+  "notes": "The X post's own image file (X's original, 794x1600). Other posts of the same image (Facebook) carried the 1903 caption."
+}

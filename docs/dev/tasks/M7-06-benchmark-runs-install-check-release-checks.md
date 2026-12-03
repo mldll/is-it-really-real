@@ -1,6 +1,6 @@
 # M7-06: [MAINTAINER] Benchmark runs, multi-agent install check and release checks
 
-- Status: awaiting-maintainer (runbook ready; next: its step 1, item selection, by a local Claude session)
+- Status: awaiting-maintainer (the set is frozen by the freeze PR; next: runbook step 2, the release checks on the frozen commit)
 - Tags: [MAINTAINER]
 - Depends on: M7-01, M7-02, M7-03, M7-05
 - Read first: `docs/decisions/0033-benchmark-and-release.md`, `docs/BENCHMARK.md`, `cases/README.md` ("Benchmark
@@ -122,6 +122,40 @@ Made while writing the runbook (`docs/dev/validation/M7-06-benchmark-runs-instal
   frozen build. `skill-commit.txt` only records it.
 - **Session memory is checked empty before each run.** All runs share one work folder, and Claude Code keeps one
   memory folder per work folder (reviewer finding).
+- **Q2 decided by the maintainer on 2026-12-02:** B-257 runs, as `bench-dev-0009` (`D09`).
+- **Q3 decided by the maintainer on 2026-12-02 (option a):** an item cited only through a private person's post
+  is eligible when the stored address names no private person: a media-file address without a handle, or the
+  review's unannotated copy. The post's address is not stored.
+- **Q4 (reviews that refuse automated fetching):** these items are kept, with `review-refuses-fetch` declared.
+  Mimikama refused the skill's downloads in M6-05 (R1). Africa Check passes its bot check only in a browser.
+- **Replacements by the selection rule (a file that cannot be obtained, or a video outside 30 s to 3 min):**
+  - The maintainer has no Facebook or X account, so posts found only by searching those platforms were replaced
+    by the next candidates whose review links the post: O2, O3, the out-of-context spare, and V2.
+  - V1 (5.5 s) was replaced by the video spare.
+  - Each candidate passed over is listed in `validation-media/M7-06/candidates.md` and the items' `source.md`.
+- **Item files:** each is the platform's or outlet's own file at its largest size. Examples: X's `name=orig`; the
+  outlet's full-size JPEG rather than its 690 px AVIF; X's direct MP4 rather than a yt-dlp remux, where one
+  exists. Facebook, Instagram and TikTok files are what the platform served to the maintainer.
+  - Their file addresses expire, so `media.url` is the post's address when a page posted it (`bench-held-0004`).
+  - When the poster is or may be a private person, `media.url` is the review's address, which links the post
+    (Q3; `bench-held-0005`, `bench-held-0010`, `bench-dev-0009`).
+  - Such an item's notes say that a fresh fetch may give other bytes.
+- **Q5, O3's circulating post, answered by the maintainer on 2026-12-02:** the post was not found on the open web,
+  and searching X and Facebook needs an account, so O3 was replaced by the out-of-context spare. The spare, in turn,
+  was replaced as Q3/Q4 above describe.
+- **An `@` inside a word of a post is written `[@]`** (`bench-held-0004`: «satr[@]pe»). The item check refuses an
+  `@` followed by a letter, to keep account handles out. The change is stated in the item's notes; the rest of the
+  text stays verbatim.
+- **A caption label added after the rating is left out of the prompt** (`bench-held-0010`: «❌FAKE NEW❌»), since
+  it would give the answer away; stated in the item's notes.
+- **Q6, the genuine item's claimed time and place, decided by the maintainer on 2026-12-03 (option a).** The post of
+  `bench-held-0012` claims the photo is manipulated but states no time or place. The prompt adds the time and place
+  of the dpa press photo, which the post names as its source, as `bench-dev-0008` does with its Commons caption.
+  The other option, the post text only, would leave `AUTHENTIC` almost out of reach.
+- **The drafted items were reviewed by the maintainer on 2026-12-03:** the expected verdicts, `also_correct`, the
+  declared limits and the prompts.
+- **Long posts:** `post.text` and the prompt quote the opening, where the claim is, with the cut marked `[…]`
+  (`bench-held-0012`).
 - **Windows-only test failures fixed first** (`fix/windows-m7-tests`, PR #183): the full verify of this task on
   Windows found five failures from M7-01 to M7-03 code that would have failed step 2's Windows release check. Fixed
   before the freeze at the maintainer's request on 2026-12-02.

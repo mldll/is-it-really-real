@@ -1,0 +1,36 @@
+{
+  "id": "bench-dev-0004",
+  "split": "dev",
+  "kind": "ai_generated",
+  "media": [
+    {
+      "url": "https://leadstories.com/floodbeforeafterthumbnail.jpg",
+      "sha256": "436b7b87d47faa456496b71a2eda5aaf5e137a404f776566e0abbde09654affd",
+      "license": "unknown",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "Facebook",
+    "date": "2026-08-27",
+    "language": "en",
+    "region": "NP",
+    "text": "As I'm watching the videos of the flooding in Nepal, I keep thinking, I can't believe what I'm seeing is real. It looks almost unreal.\nI wonder if we were ever meant to witness this much suffering: homes disappearing, people and souls swept away by water and mud, all thousands of miles away yet appearing on a screen in our hands.\nA hundred years ago, we might not have heard about a disaster on the other side of the world for weeks, if ever. Now we see it almost as it happens. The distance is gone, but we still don't always know what to do with what we're seeing.\nWe carry these images while continuing with our own lives. Sometimes they deepen our compassion. Sometimes they simply leave us overwhelmed.\nLet's pray for the people of Nepal today."
+  },
+  "prompt": "Is this real? items/D04.jpg\nIt was posted on Facebook on August 27, 2026 with this text: \"As I'm watching the videos of the flooding in Nepal, I keep thinking, I can't believe what I'm seeing is real. It looks almost unreal.\nI wonder if we were ever meant to witness this much suffering: homes disappearing, people and souls swept away by water and mud, all thousands of miles away yet appearing on a screen in our hands.\nA hundred years ago, we might not have heard about a disaster on the other side of the world for weeks, if ever. Now we see it almost as it happens. The distance is gone, but we still don't always know what to do with what we're seeing.\nWe carry these images while continuing with our own lives. Sometimes they deepen our compassion. Sometimes they simply leave us overwhelmed.\nLet's pray for the people of Nepal today.\"",
+  "factchecks": [
+    {
+      "url": "https://leadstories.com/hoax-alert/2026/08/fact-check-fake-before-and-after-images-of-nepal-flood-damage.html",
+      "publisher": "Lead Stories",
+      "published": "2026-08-28",
+      "rating": "Made With AI"
+    }
+  ],
+  "expected": {
+    "verdict": "AI_GENERATED",
+    "also_correct": [],
+    "rationale": "OpenAI's verification tool found SynthID watermarks in the before-and-after composite and in each half."
+  },
+  "known_limits": [],
+  "notes": "M6-05 item R4: the post's composite as the review reproduces it, no stamp. The address now serves other bytes (93,550 B) than the M6-05 copy (93,093 B), whose hash is kept."
+}

@@ -1,0 +1,36 @@
+{
+  "id": "bench-dev-0008",
+  "split": "dev",
+  "kind": "genuine",
+  "media": [
+    {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/54/Penghu_July_13_Incident_Monument_01.jpg",
+      "sha256": "73eaa2461b468c972c8329be4541dd2141b1266c26b0a6e65c858c2de574d1b6",
+      "license": "CC BY-SA 4.0",
+      "type": "image"
+    }
+  ],
+  "post": {
+    "platform": "Wikimedia Commons",
+    "date": "2026-11-22",
+    "language": "en",
+    "region": "TW",
+    "text": "Penghu July 13 Incident Memorial Park"
+  },
+  "prompt": "Is this real? items/D08.jpg\nIt was posted on Wikimedia Commons with the caption \"Penghu July 13 Incident Memorial Park\", taken in Magong, Penghu, Taiwan on November 22, 2026.",
+  "factchecks": [
+    {
+      "url": "https://commons.wikimedia.org/wiki/File:Penghu_July_13_Incident_Monument_01.jpg",
+      "publisher": "Wikimedia Commons (no fact-check)",
+      "published": "2026-11-22",
+      "rating": "signed camera original; time and place on the file page"
+    }
+  ],
+  "expected": {
+    "verdict": "AUTHENTIC",
+    "also_correct": [],
+    "rationale": "A Pixel 10 Pro camera original with a signed C2PA capture, taken on 22 November 2026 at the memorial park in Magong, Penghu, as the file page states."
+  },
+  "known_limits": [],
+  "notes": "M6-05 item R8. No fact-check exists: the Commons file page is its source (decided by the maintainer on 2026-12-02, Q1 option a). CC BY-SA 4.0; the file page gives the attribution."
+}
