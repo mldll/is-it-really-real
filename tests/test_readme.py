@@ -151,13 +151,29 @@ def test_the_demo_replays_offline_and_writes_both_files(
     transcript = _text(tmp_path / readme_demo.TRANSCRIPT)
     assert "verdict: OUT_OF_CONTEXT" in transcript
     assert "/report/answer.md\n**OUT_OF_CONTEXT** (confidence: medium)" in transcript
-    assert str(REPO_ROOT) not in transcript
+    assert not _holds_path(transcript, REPO_ROOT)
+
+
+def _holds_path(text: str, path: str | Path) -> bool:
+    """Whether `text` names `path` (in its own or `/` spelling) as a whole path: followed by a
+    separator, a quote, white space or the end. `/repo` inside `/report` is not the path `/repo`
+    (a container's repository root, M7-06)."""
+    forms = {str(path), Path(path).as_posix()}
+    return any(re.search(re.escape(f) + r"(?=[/\\\s'\"]|$)", text) for f in forms)
+
+
+def test_holds_path_reads_whole_paths_only() -> None:
+    assert _holds_path("see /repo/report/x.json", "/repo")
+    assert _holds_path("run: /repo", "/repo")
+    assert _holds_path("cd /repo && ls", "/repo")
+    assert not _holds_path("/repos/x", "/repo")
+    assert not _holds_path("irr-runs/20260101T000000Z-0000000a/report/verdict.json", "/repo")
 
 
 def test_the_committed_transcript_holds_no_local_path() -> None:
     committed = _text(ASSETS / readme_demo.TRANSCRIPT)
-    assert tempfile.gettempdir() not in committed
-    assert str(REPO_ROOT) not in committed
+    assert not _holds_path(committed, tempfile.gettempdir())
+    assert not _holds_path(committed, REPO_ROOT)
 
 
 def test_normalising_hides_run_ids_temporary_paths_and_times() -> None:
