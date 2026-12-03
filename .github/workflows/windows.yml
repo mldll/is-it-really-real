@@ -27,7 +27,9 @@ jobs:
       matrix:
         python: ["3.11", "3.14"]
     # Tests took 22 of 25 minutes in run 28; runs 29 and 30 (2026-11-11) hit the old limit.
-    timeout-minutes: 40
+    # Run 47147876102 (2026-12-03, M7-06) reached 84 % of the tests at the 40-minute limit: the
+    # suite now needs about 46 minutes in one process (M7-03's installed-folder tests run every script).
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
