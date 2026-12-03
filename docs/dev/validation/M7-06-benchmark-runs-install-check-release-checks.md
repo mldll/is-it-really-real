@@ -313,7 +313,7 @@ the uv cache is warmed first:
 
 ```bash
 R=~/irr-m7-06/release; cd ~/irr-m7-06/src
-for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --script "$s" || break; done
+for v in 3.11 3.14; do for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --python $v --script "$s" || break 2; done; done
 IRR_REQUIRE_TOOLS=1 UV_PROJECT_ENVIRONMENT="$R/venv-3.11" uv run --frozen --python 3.11 pytest -q -p no:cacheprovider > "$R/win311.log" 2>&1; echo "exit $?" >> "$R/win311.log"
 IRR_REQUIRE_TOOLS=1 UV_PROJECT_ENVIRONMENT="$R/venv-3.14" uv run --frozen --python 3.14 pytest -q -p no:cacheprovider > "$R/win314.log" 2>&1; echo "exit $?" >> "$R/win314.log"
 tail -n 3 "$R/linux.log" "$R/win311.log" "$R/win314.log"
@@ -324,7 +324,7 @@ tail -n 3 "$R/linux.log" "$R/win311.log" "$R/win314.log"
 - Under load, the template's two timing tests fail and pass alone. Run a failure alone before recording it, with
   `pytest -q -p no:cacheprovider "<node ID>"` and the same environment.
 - **The `windows` workflow.** M7-03 changed `.github/workflows/windows.yml` (the cache warm-up). Only a run of the
-  workflow checks that change. Run workflow `windows` on `main` once (about 100 included minutes). It runs at
+  workflow checks that change. Run workflow `windows` on `main` once (about 200 included minutes). It runs at
   `main`'s head, not at a chosen commit, so start it right after the freeze PR's merge, before `main` moves.
   Record its link and the commit the run shows in the table. If it fails while the local suites pass, record it and continue: it
   becomes a fix task.
@@ -789,7 +789,8 @@ Once per milestone, on the frozen commit (step 2). The milestone close reads thi
    `IRR_REQUIRE_TOOLS=1 bash scripts/dev/verify.sh`.
 2. Native Windows, offline suite with the pinned tools, in Git Bash, after warming the uv cache for the skill's
    scripts once:
-   - warm the cache: `for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --script "$s"; done`;
+   - warm the cache once per Python version:
+     `for v in 3.11 3.14; do for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --python $v --script "$s"; done; done`;
    - then `IRR_REQUIRE_TOOLS=1 uv run --frozen --python 3.11 pytest -q`, and the same with `--python 3.14`.
 3. Run workflow `windows` on `main` once, right after the freeze PR's merge, while `main`'s head is the frozen
    commit: it is the only check of M7-03's workflow change.

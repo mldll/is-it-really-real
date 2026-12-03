@@ -358,7 +358,8 @@ def run_script(
     if proc.returncode != 0 and COLD_CACHE_RE.search(proc.stderr):
         message = (
             f"the uv cache cannot run {script}.py offline; warm it once online with "
-            "`uv sync --script skills/is-it-really-real/scripts/<name>.py` (verify.sh does)"
+            "`uv sync --script skills/is-it-really-real/scripts/<name>.py` (verify.sh does), "
+            "with `--python <version>` for each Python the tests run with"
         )
         if os.environ.get(REQUIRE_TOOLS_ENV) == "1":
             pytest.fail(message)

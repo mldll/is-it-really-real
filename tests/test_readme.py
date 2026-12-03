@@ -151,13 +151,41 @@ def test_the_demo_replays_offline_and_writes_both_files(
     transcript = _text(tmp_path / readme_demo.TRANSCRIPT)
     assert "verdict: OUT_OF_CONTEXT" in transcript
     assert "/report/answer.md\n**OUT_OF_CONTEXT** (confidence: medium)" in transcript
-    assert str(REPO_ROOT) not in transcript
+    assert not _holds_path(transcript, REPO_ROOT)
+
+
+def _holds_path(text: str, path: str | Path) -> bool:
+    """Whether `text` names `path` (in its own or `/` spelling) as a whole path, not followed by
+    a name character. `/repo` inside `/report` is not the path `/repo` (a container's repository
+    root, M7-06). It says the text names the path, not that a path it names is this machine's."""
+    forms = {str(path), Path(path).as_posix(), str(path).replace("\\", "/")}
+    # Not followed by a name character: `/repo/x`, `/repo:`, `(/repo)` match; `/report`, `/repos`,
+    # `/repo-x` and `/repo.git` do not.
+    return any(re.search(re.escape(f) + r"(?![\w-]|\.\w)", text) for f in forms)
+
+
+def test_holds_path_reads_whole_paths_only() -> None:
+    assert _holds_path("see /repo/report/x.json", "/repo")
+    assert _holds_path("run: /repo", "/repo")
+    assert _holds_path("cd /repo && ls", "/repo")
+    assert not _holds_path("/repos/x", "/repo")
+    assert not _holds_path("irr-runs/20260101T000000Z-0000000a/report/verdict.json", "/repo")
+    assert _holds_path("(/repo)", "/repo")
+    assert _holds_path("cd /repo;ls", "/repo")
+    assert _holds_path("'/repo'", "/repo")
+    assert not _holds_path("/repo-x/a", "/repo")
+    assert not _holds_path("/repo.git", "/repo")
+    windows = r"C:\Users\u\repo"
+    assert _holds_path(r"C:\Users\u\repo\cases\x.json", windows)
+    assert _holds_path("C:/Users/u/repo/cases/x.json", windows)
+    assert _holds_path(r"`C:\Users\u\repo`", windows)
+    assert not _holds_path(r"C:\Users\u\repository", windows)
 
 
 def test_the_committed_transcript_holds_no_local_path() -> None:
     committed = _text(ASSETS / readme_demo.TRANSCRIPT)
-    assert tempfile.gettempdir() not in committed
-    assert str(REPO_ROOT) not in committed
+    assert not _holds_path(committed, tempfile.gettempdir())
+    assert not _holds_path(committed, REPO_ROOT)
 
 
 def test_normalising_hides_run_ids_temporary_paths_and_times() -> None:
