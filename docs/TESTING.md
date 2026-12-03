@@ -330,8 +330,11 @@ every script's `--help` and `doctor.py --offline --json` from there with
 repository path in the environment. A `sitecustomize.py` on `PYTHONPATH` installs an audit hook
 that records every file opened or folder listed under the repository; any record fails the test.
 The script runs need each script's dependencies in the uv cache: `verify.sh` (full tier) and the
-`windows` workflow warm it first with `uv sync --script`. Offline with a cold cache the tests
-skip, or fail where `IRR_REQUIRE_TOOLS=1`, naming that command. The same file checks the
+`windows` workflow warm it first with `uv sync --script`. The cache holds one environment per
+Python version, and the offline runs use whichever Python uv picks outside the repository, so a
+local run with another Python than the cache was warmed for warms it for that version too
+(`uv sync --python 3.11 --script ...`; the release-check template does both versions, M7-06).
+Offline with a cold cache the tests skip, or fail where `IRR_REQUIRE_TOOLS=1`, naming that command. The same file checks the
 frontmatter against the Agent Skills specification (parsed with PyYAML, a dev dependency), the
 `metadata.internal` flag of the development skills, the commands in `SKILL.md` and
 `references/`, the files the CLI would leave out, and `docs/INSTALL.md`.

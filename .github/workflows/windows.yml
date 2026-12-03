@@ -3,8 +3,8 @@ name: windows
 # Runs the offline test suite on native Windows, where Claude Code runs the skill's scripts.
 # Started by the maintainer only (Run workflow), as an alternative to the local Windows run of a
 # milestone's release checks (docs/dev/WORKFLOW.md, "Checks"; ADR-0024). Agents never start it:
-# a run costs about 100 included minutes on a private repository (two jobs, Windows minutes
-# count double). A change to this file is checked by starting it on the branch before merging.
+# a run costs about 200 included minutes on a private repository (two jobs of about 50 minutes,
+# Windows minutes count double). A change to this file is checked by starting it on the branch before merging.
 # Format, lint and mypy (including `mypy --platform win32`) run in verify.sh and the Linux `ci`
 # workflow. exiftool and ffmpeg come from pinned Chocolatey packages; a test that needs a missing
 # tool fails instead of skipping (docs/decisions/0010-ci-system-tools-restored.md).

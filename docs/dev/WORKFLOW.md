@@ -219,7 +219,7 @@ it first, in a `fix/` PR.
 
 **Only the maintainer starts workflows.** Sessions never start, re-run, enable or disable a
 workflow and never change Actions variables: on a private repository every run spends the
-owner's included minutes, and a `windows` run costs about 100 of them. A `PreToolUse` hook
+owner's included minutes, and a `windows` run costs about 200 of them. A `PreToolUse` hook
 (`.claude/hooks/guard-workflow-runs.sh`) blocks such commands and GitHub MCP tools. When a
 change needs a run (a PR that changes a workflow file, for example), the PR body asks the
 maintainer for it under "Needs maintainer attention", naming the workflow, branch and tier.

@@ -155,11 +155,13 @@ def test_the_demo_replays_offline_and_writes_both_files(
 
 
 def _holds_path(text: str, path: str | Path) -> bool:
-    """Whether `text` names `path` (in its own or `/` spelling) as a whole path: followed by a
-    separator, a quote, white space or the end. `/repo` inside `/report` is not the path `/repo`
-    (a container's repository root, M7-06)."""
-    forms = {str(path), Path(path).as_posix()}
-    return any(re.search(re.escape(f) + r"(?=[/\\\s'\"]|$)", text) for f in forms)
+    """Whether `text` names `path` (in its own or `/` spelling) as a whole path, not followed by
+    a name character. `/repo` inside `/report` is not the path `/repo` (a container's repository
+    root, M7-06). It says the text names the path, not that a path it names is this machine's."""
+    forms = {str(path), Path(path).as_posix(), str(path).replace("\\", "/")}
+    # Not followed by a name character: `/repo/x`, `/repo:`, `(/repo)` match; `/report`, `/repos`,
+    # `/repo-x` and `/repo.git` do not.
+    return any(re.search(re.escape(f) + r"(?![\w-]|\.\w)", text) for f in forms)
 
 
 def test_holds_path_reads_whole_paths_only() -> None:
@@ -168,6 +170,16 @@ def test_holds_path_reads_whole_paths_only() -> None:
     assert _holds_path("cd /repo && ls", "/repo")
     assert not _holds_path("/repos/x", "/repo")
     assert not _holds_path("irr-runs/20260101T000000Z-0000000a/report/verdict.json", "/repo")
+    assert _holds_path("(/repo)", "/repo")
+    assert _holds_path("cd /repo;ls", "/repo")
+    assert _holds_path("'/repo'", "/repo")
+    assert not _holds_path("/repo-x/a", "/repo")
+    assert not _holds_path("/repo.git", "/repo")
+    windows = r"C:\Users\u\repo"
+    assert _holds_path(r"C:\Users\u\repo\cases\x.json", windows)
+    assert _holds_path("C:/Users/u/repo/cases/x.json", windows)
+    assert _holds_path(r"`C:\Users\u\repo`", windows)
+    assert not _holds_path(r"C:\Users\u\repository", windows)
 
 
 def test_the_committed_transcript_holds_no_local_path() -> None:

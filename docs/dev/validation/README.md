@@ -200,11 +200,12 @@ tasks of the milestone are merged. The milestone close reads this table and re-r
 1. Linux, full suite, in WSL2 (or the container of "Linux run with private inputs", or Run
    workflow `ci` with `tier=full` on `main`): `IRR_REQUIRE_TOOLS=1 bash scripts/dev/verify.sh`
 2. Native Windows, offline suite with the pinned tools, in Git Bash (or Run workflow `windows`
-   on `main`, about 100 included minutes):
+   on `main`, about 200 included minutes):
    `IRR_REQUIRE_TOOLS=1 uv run --frozen --python 3.11 pytest -q` and the same with `--python 3.14`,
-   after warming the uv cache for the skill's scripts once per Python version (the installed-folder
-   tests run them offline with the suite's Python; `verify.sh` and the `windows` workflow do this
-   themselves; a cache warmed for another version fails them, M7-06):
+   after warming the uv cache for the skill's scripts for each Python version (the installed-folder
+   tests run them offline with whichever Python uv picks there, which may be the suite's or uv's
+   default; `verify.sh` and the `windows` workflow do this themselves; a cache warmed for one
+   version only failed 34 tests on Python 3.11 in M7-06):
    `for v in 3.11 3.14; do for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --python $v --script "$s"; done; done`
 
 Run the checks one after another on an otherwise idle machine. Under load, two timing tests
