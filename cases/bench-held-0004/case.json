@@ -34,5 +34,5 @@
   "known_limits": [
     "review-refuses-fetch"
   ],
-  "notes": "The first of the post's two images, as Facebook serves it (590x333; the address is the post, by a news-style page). The review page refuses automated fetching (a bot check that only a browser passes). The post's word «satr@pe» is written «satr[@]pe»: the item check refuses an @ followed by a letter (account handles)."
+  "notes": "The first of the post's two images, as Facebook serves it (590x333; the address is the post, by a news-style page). A fresh fetch from the platform may give other bytes (the platform re-encodes and its file addresses expire). The review page refuses automated fetching (a bot check that only a browser passes). The post's word «satr@pe» is written «satr[@]pe»: the item check refuses an @ followed by a letter (account handles)."
 }

@@ -4,7 +4,7 @@
   "kind": "ai_generated",
   "media": [
     {
-      "url": "https://www.instagram.com/p/DcAsngdyjQ0/",
+      "url": "https://www.boomlive.in/fact-check/ai-image-of-narendra-modi-amit-shah-passed-off-as-old-photo-32067",
       "sha256": "d856c1bda41d363b5cb5b9e2abf8445064ac2e3fd6d3894ba928ce08e8bd130e",
       "license": "unknown",
       "type": "image"
@@ -34,5 +34,5 @@
     "rationale": "OpenAI's detection tool found a SynthID watermark in the image passed off as an old photo, and an earlier copy carries an AI-generated label."
   },
   "known_limits": [],
-  "notes": "The Instagram post's image as Instagram serves it (1440x1440). The posting account is a private person's: the address names no account."
+  "notes": "The image of the Instagram post that the review embeds, as Instagram served it (1440x1440). The posting account is a private person's, so media.url is the review's address, which links the post (Q3). A fresh fetch from the platform may give other bytes (the platform re-encodes and its file addresses expire)."
 }

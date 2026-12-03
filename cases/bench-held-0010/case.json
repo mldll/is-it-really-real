@@ -4,7 +4,7 @@
   "kind": "video",
   "media": [
     {
-      "url": "https://web.facebook.com/reel/1038343331942491",
+      "url": "https://africacheck.org/fr/fact-checks/meta-programme-fact-checks/guerre-iran-etats-unis-video-hors-contexte",
       "sha256": "ada13d4ea77145589067d4354b3de12cb836f9c680cf0bd921863568eff52e6a",
       "license": "unknown",
       "type": "video"
@@ -34,5 +34,5 @@
   "known_limits": [
     "review-refuses-fetch"
   ],
-  "notes": "The reel's video as yt-dlp saved it (112.3 s, AV1 360x640; a remux, so its bytes depend on the downloader). Read on 2026-12-03, the reel's caption begins «❌FAKE NEW❌», a label most likely added after the review's rating. post.text and the prompt leave it out, since it would give the answer away; the rest of the caption is verbatim. The reel shows no date: it was posted between the incident (2026-07-09) and the review (2026-07-13), so post.date holds the review's date and the prompt says July 2026."
+  "notes": "The video of one of the reels the review links (its first), as yt-dlp saved it (112.3 s, AV1 360x640; a remux, so its bytes depend on the downloader). The reel's owner may be a private person, so media.url is the review's address (Q3). Read on 2026-12-03, the reel's caption begins «❌FAKE NEW❌», a label most likely added after the review's rating. post.text and the prompt leave it out, since it would give the answer away; the rest of the caption is verbatim. The reel shows no date: it was posted between the incident (2026-07-09) and the review (2026-07-13), so post.date holds the review's date and the prompt says July 2026."
 }

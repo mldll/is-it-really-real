@@ -4,7 +4,7 @@
   "kind": "video",
   "media": [
     {
-      "url": "https://m.tiktok.com/v/7531584773500751118.html",
+      "url": "https://leadstories.com/hoax-alert/2025/07/fact-check-bunnies-trampoline-video.html",
       "sha256": "374d8dd2e0d9a2a72eacc17ecbca75b5ded0e4b1d4ec2bea82744ae965f3fc19",
       "license": "unknown",
       "type": "video"
@@ -34,5 +34,5 @@
   "known_limits": [
     "video-no-clean-frame"
   ],
-  "notes": "B-257, the ninth development item (ADR-0033 section 1; run decided by the maintainer on 2026-12-02). TikTok's download (8.0 s, 636x576, container tag aigc_info aigc_label_type 0). The address names no account; the brand mention in the caption is replaced by [account]."
+  "notes": "B-257, the ninth development item (ADR-0033 section 1; run decided by the maintainer on 2026-12-02). TikTok's download (8.0 s, 636x576, container tag aigc_info aigc_label_type 0). The TikTok account is a private person's, so media.url is the review's address, which links the post (Q3); the brand mention in the caption is replaced by [account]."
 }

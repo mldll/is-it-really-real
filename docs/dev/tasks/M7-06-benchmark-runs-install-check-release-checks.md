@@ -1,6 +1,6 @@
 # M7-06: [MAINTAINER] Benchmark runs, multi-agent install check and release checks
 
-- Status: awaiting-maintainer (runbook ready; next: its step 1, item selection, by a local Claude session)
+- Status: awaiting-maintainer (the set is frozen by the freeze PR; next: runbook step 2, the release checks on the frozen commit)
 - Tags: [MAINTAINER]
 - Depends on: M7-01, M7-02, M7-03, M7-05
 - Read first: `docs/decisions/0033-benchmark-and-release.md`, `docs/BENCHMARK.md`, `cases/README.md` ("Benchmark
@@ -135,8 +135,19 @@ Made while writing the runbook (`docs/dev/validation/M7-06-benchmark-runs-instal
   - Each candidate passed over is listed in `validation-media/M7-06/candidates.md` and the items' `source.md`.
 - **Item files:** each is the platform's or outlet's own file at its largest size. Examples: X's `name=orig`; the
   outlet's full-size JPEG rather than its 690 px AVIF; X's direct MP4 rather than a yt-dlp remux, where one
-  exists. Facebook and Instagram files are what the platform served to the maintainer, and their `media.url` is
-  the post's address (the platforms' file addresses expire).
+  exists. Facebook, Instagram and TikTok files are what the platform served to the maintainer.
+  - Their file addresses expire, so `media.url` is the post's address when a page posted it (`bench-held-0004`).
+  - When the poster is or may be a private person, `media.url` is the review's address, which links the post
+    (Q3; `bench-held-0005`, `bench-held-0010`, `bench-dev-0009`).
+  - Such an item's notes say that a fresh fetch may give other bytes.
+- **Q5, O3's circulating post, answered by the maintainer on 2026-12-02:** the post was not found on the open web,
+  and searching X and Facebook needs an account, so O3 was replaced by the out-of-context spare. The spare, in turn,
+  was replaced as Q3/Q4 above describe.
+- **An `@` inside a word of a post is written `[@]`** (`bench-held-0004`: «satr[@]pe»). The item check refuses an
+  `@` followed by a letter, to keep account handles out. The change is stated in the item's notes; the rest of the
+  text stays verbatim.
+- **A caption label added after the rating is left out of the prompt** (`bench-held-0010`: «❌FAKE NEW❌»), since
+  it would give the answer away; stated in the item's notes.
 - **Q6, the genuine item's claimed time and place, decided by the maintainer on 2026-12-03 (option a).** The post of
   `bench-held-0012` claims the photo is manipulated but states no time or place. The prompt adds the time and place
   of the dpa press photo, which the post names as its source, as `bench-dev-0008` does with its Commons caption.
