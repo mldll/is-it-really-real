@@ -313,7 +313,7 @@ the uv cache is warmed first:
 
 ```bash
 R=~/irr-m7-06/release; cd ~/irr-m7-06/src
-for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --script "$s" || break; done
+for v in 3.11 3.14; do for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --python $v --script "$s" || break; done; done
 IRR_REQUIRE_TOOLS=1 UV_PROJECT_ENVIRONMENT="$R/venv-3.11" uv run --frozen --python 3.11 pytest -q -p no:cacheprovider > "$R/win311.log" 2>&1; echo "exit $?" >> "$R/win311.log"
 IRR_REQUIRE_TOOLS=1 UV_PROJECT_ENVIRONMENT="$R/venv-3.14" uv run --frozen --python 3.14 pytest -q -p no:cacheprovider > "$R/win314.log" 2>&1; echo "exit $?" >> "$R/win314.log"
 tail -n 3 "$R/linux.log" "$R/win311.log" "$R/win314.log"
@@ -789,7 +789,8 @@ Once per milestone, on the frozen commit (step 2). The milestone close reads thi
    `IRR_REQUIRE_TOOLS=1 bash scripts/dev/verify.sh`.
 2. Native Windows, offline suite with the pinned tools, in Git Bash, after warming the uv cache for the skill's
    scripts once:
-   - warm the cache: `for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --script "$s"; done`;
+   - warm the cache once per Python version:
+     `for v in 3.11 3.14; do for s in skills/is-it-really-real/scripts/*.py; do uv sync --quiet --python $v --script "$s"; done; done`;
    - then `IRR_REQUIRE_TOOLS=1 uv run --frozen --python 3.11 pytest -q`, and the same with `--python 3.14`.
 3. Run workflow `windows` on `main` once, right after the freeze PR's merge, while `main`'s head is the frozen
    commit: it is the only check of M7-03's workflow change.
