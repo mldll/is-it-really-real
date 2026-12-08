@@ -812,8 +812,8 @@ before the release.
 | bench-dev-0006, bench-held-0004, bench-held-0005 | 7, crops | `crop.py` exit 2, `--box` outside the picture; corrected | recovered exit | as designed |
 | bench-dev-0004, bench-dev-0009, bench-held-0005, bench-held-0006 | 10, report | `report.py` exit 1: the text named another verdict or a claim status ("made with ai", "is fake", `UNVERIFIED` tied to a claim); rephrased | wording guard | as designed (data for B-262) |
 | bench-held-0001, -0004, -0009, -0010, bench-dev-0006 | any | The agent's own Python over result JSON failed (`KeyError`: a title is an object; no PIL in the system Python) | agent code | The references give the record fields; nothing asks for own scripts |
-| 17 of 21 | Answer | 17 answers carry more than `answer.md`'s five lines (over all 21: 2-14 bullets, median 7) | answer length | "reword its lines, but add no evidence": not followed (fix task M7-10) |
-| bench-held-0008, -0009, -0012 | Answer | Statements about a named person (H08's "Outside this check" line about a person's mention in other documents; H12 names the mayor whose hand is in the picture, from the review; H09 "The person is real, but the skin you see is not") | about a person | "Describe media, not people" (fix task M7-10) |
+| 17 of 21 | Answer | 17 answers carry more than `answer.md`'s five lines (over all 21: 2-14 bullets, median 7) | answer length | "reword its lines, but add no evidence": not followed (fix task M7-10: up to eight lines, decided by the maintainer) |
+| bench-held-0008 | Answer | The "Outside this check" line went beyond the picture to the person shown: other fact-checked pictures of that person, and statements about the person from other sources. (bench-held-0009 and -0012 also mention a person: the subject of an altered photo, and a public official named by the review; reviewed on 2026-12-08 and found fine) | about a person | "Describe media, not people" (fix task M7-10: no private-person information, and the "Outside this check" line stays about the picture) |
 
 Procedure, all 21 runs: the one question once, after intake and before any search; `factcheck.py`, `forensics.py`,
 `aigen.py`, `evidence.py`, `report.py` in every run; one recorded `firstseen.py` after the last `match.py`; no
@@ -945,6 +945,6 @@ Issues found and the tasks created for them:
 - **M7-08** Keyframe `change` and `fill` frames that differ between ffmpeg builds (step 7).
 - **M7-09** Rating labels met in the runs: "Nothing New", "Predates It" (false context), "AI Made It", "AI Clip"
   (AI-generated).
-- **M7-10** The answer: the length of `answer.md` and nothing about a person.
+- **M7-10** The answer: at most eight lines, and no statements about a person beyond the picture.
 - **M7-11** [MAINTAINER] Release checks and the tier-A re-measure after M7-07 to M7-10.
 - Other follow-ups, for M7-99: the task spec's "Follow-ups".
