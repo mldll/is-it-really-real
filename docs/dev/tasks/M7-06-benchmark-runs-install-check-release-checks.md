@@ -1,6 +1,6 @@
 # M7-06: [MAINTAINER] Benchmark runs, multi-agent install check and release checks
 
-- Status: awaiting-maintainer (the set is frozen by the freeze PR; next: runbook step 2, the release checks on the frozen commit)
+- Status: done (2026-12-08; results in the runbook; fix tasks M7-07 to M7-11)
 - Tags: [MAINTAINER]
 - Depends on: M7-01, M7-02, M7-03, M7-05
 - Read first: `docs/decisions/0033-benchmark-and-release.md`, `docs/BENCHMARK.md`, `cases/README.md` ("Benchmark
@@ -164,4 +164,81 @@ Made while writing the runbook (`docs/dev/validation/M7-06-benchmark-runs-instal
 
 ## Outcome
 
+Run on 2026-12-03 to 2026-12-08 by the maintainer (runs, installs, release checks) and a local Claude session (every
+AI step). Results in the runbook (`docs/dev/validation/M7-06-benchmark-runs-install-check-release-checks.md`,
+"Results") and in `docs/BENCHMARK.md`, "Results".
+
+- **Acceptance criteria:**
+  1. Set frozen in #184 (`a513128`) before the first run; every run's skill copy equals it, and every
+     `skill-commit.txt` names it.
+  2. All 12 held-out and 9 development items ran (bench-dev-0009 included).
+  3. Both splits scored with no `invalid`: held-out 3 pass, 9 miss, 0 wrong; development 7 pass, 2 miss, 0 wrong.
+     The scorer's tables are in `docs/BENCHMARK.md`.
+  4. The release checks on `a513128` found two harness problems: README test false positives, and the uv cache
+     warmed for one Python only. They also hit the `windows` workflow's 40-minute limit. All three were fixed in #185;
+     the workflow then passed.
+  5. Install check: Claude Code (21 runs) and Codex (one run to a verdict and report). Gemini CLI installed and
+     started, but its free-tier quota ran out before a run finished. The maintainer accepted this on 2026-12-08: the
+     README says the runs were made with Claude Code.
+  6. Every data item of step 11 is recorded as met or none met.
+- **Departures from the runbook:**
+  - Step 4's notes were read from the session transcripts, not written by hand (agreed after H01).
+  - The Linux replay ran 3-4 days after the runs.
+  - bench-dev-0008 needed three sessions, two of which broke off before a verdict.
+  - In the install check, the Bing upload was answered "yes" (the runbook said "no").
+  - Step 9 (baseline) was skipped.
+- **Maintainer decisions (2026-12-08):**
+  - bench-held-0012 (an annotated screenshot of a genuine photo, `UNVERIFIED`) stays a miss under `none` and is
+    recorded as a limit of the method, not fixed before the release.
+  - Fixed before the release: the rating labels (M7-09) and the answer (M7-10), besides the required M7-07 and
+    M7-08.
+  - Marked-up review pictures and the smaller findings go to the backlog (Follow-ups).
+
 ## Follow-ups
+
+For M7-99 (from the runs; each with the item IDs of the runbook):
+
+1. **Marked-up review pictures** (6 of 9 held-out misses): the review shows the subject stamped, labelled, collaged,
+   or inside a screenshot of the post. `match.py` classes it `different`, so no `FACTCHECK_*` tag arises (0004,
+   0005, 0007, 0008, 0010, 0011). A matching change moves copy classes and needs real pairs that show no false
+   copies. [ARCH]
+2. **An annotated copy of a genuine photo cannot reach `AUTHENTIC`** (bench-held-0012). Every claim was supported,
+   but the clean copies match the screenshot only as `crop`, so no `ORIGIN_TRACED`. Decided by the maintainer as a
+   limit of the method: state it in `docs/LIMITATIONS.md`, and consider a declared limit (an annotated or
+   screenshot copy) for the next set.
+3. **A "false" rating of a fakery claim about a genuine picture** (bench-held-0012: Correctiv, "Falsch", on the
+   claim that the photo is AI-manipulated). "Falsch" is in `false_context`, so the same review with ClaimReview
+   markup and a near-duplicate picture would tag `FACTCHECK_MATCH` on a genuine photo. It did not happen here: the
+   page had no markup. A rule question, beside I-027, to raise in the M7-99 decision round before M7-04 (it could
+   give a `wrong` verdict). [ARCH]
+4. **Rating labels left unclassed:** "Misinformation" (Thai PBS), "SynthID" (Lead Stories, made or edited with
+   Google's AI), "Yanlış" (Teyit; no Turkish in the table), "Відеофейк" (Vox Ukraine).
+5. **B-262 phrases:**
+   - verdict wording the list lacks, in drafts that passed: "was AI-generated", "rate the clip as synthetic",
+     "AI-made", "synthetic picture", "an AI-generated one";
+   - drafts in other languages are checked only for verdict names.
+6. **B-289:** an overlay row records its box, not its flagged area, so its margin to 5 % cannot be read; record
+   `local_difference.area` for overlay rows too.
+7. **Video matching time:** `match.py` calls of 5.5 to 10 minutes on videos, and one hit the 600 s limit
+   (bench-held-0010). `SKILL.md`'s "Time to expect" says 10-65 s.
+8. **Bing `parse_failed`** in 2 of 21 searches (bench-held-0001, bench-held-0009), each recovered by a second call:
+   data for B-231.
+9. **Agents' own scripts over records:** in five runs the agent's own Python over result JSON failed (a title is
+   an object, not a string; no PIL in the system Python). A documented way to list candidates (a script option, or
+   the fields in `references/`) would spare it.
+10. **Outputs outside the run:** bench-held-0003's agent wrote its match logs into `irr-runs/`.
+11. **Lens before the stop test** (bench-held-0002): step 3's order was not followed once.
+12. **`report.py --text` with a relative path:** Codex wrote `draft.md` into the run and passed `draft.md`, which
+    was read from the work folder (exit 2, then the full path).
+13. **Transcript-based collection** for live runs, as M7-06 did after H01: a template for
+    `docs/dev/validation/README.md`, "End-to-end runs with a live agent" (times, the question and answers, the
+    final answer read from the agent's session log, outside the work folder).
+14. **M7-01's open question:** whether the skill commit stays in `params.skill_commits` of the scorer's output
+    (it did here: `a513128`, useful for "after fixes" tables).
+15. **The `windows` workflow takes 35 to 45 minutes** per Python version (run 47175402013): `pytest -n auto` or a
+    split would shorten it.
+16. **The scorer's "Deciding gates" column** repeats a tag once per item ("FACTCHECK_MATCH, FACTCHECK_MATCH"):
+    deduplicate or count (`scripts/dev/score_benchmark.py`).
+17. **M7-11 writes its own runbook;** the M7-06 runbook gets a pointer to it.
+18. **Step 11 data** went under each backlog entry and idea (B-233 to B-240, B-254, B-259, B-260, B-262, B-289,
+    B-306, I-026, I-027) for the decision round.

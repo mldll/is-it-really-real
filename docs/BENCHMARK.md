@@ -149,6 +149,116 @@ The runs cannot be shared, but a score can be reproduced with your own copies of
 
 ## Results
 
-Not yet run. The set is frozen and run in milestone M7 (task M7-06), and this section then holds
-the scorer's tables (`score_benchmark.py --markdown`) for both splits, the misses by limit, the
-baseline and the install check.
+The first run of set `v1` on the frozen build, M7-06 (2026-12-03 to 2026-12-07).
+
+- **Build:** skill commit `a513128`, installed with `npx skills@1.9.1 add ... --copy` into a work folder that held
+  only the skill; every run's skill copy equal to that commit's folder. Set SHA-256
+  `81b968d0e612636f9f38c436fb832cc1f04c89e41b2fde6118fc27a66f353035`.
+- **Runs:** one fresh Claude Code session per item (model `claude-opus-5-5`), on Windows 11 with Chrome, no API key
+  set, the person at the screen answering the skill's one question with yes to all three parts. All 21 items ran;
+  every item file matched its `media[].sha256`. The skill started by itself in every session.
+- **Agents:** the runs were made with Claude Code. The install check also ran the skill in Codex (one run of a
+  synthetic test picture, which reached its verdict and report); Gemini CLI installed and started but did not finish
+  a run (its free-tier quota ran out). Other agents are not measured here.
+- **Linux:** the twelve held-out runs were replayed offline on Linux: the same verdicts, match classes and earliest
+  copies. The keyframes of the two videos differed between the ffmpeg builds (other `change` and `fill` frames;
+  the verdicts held because the replay matched against the cited keyframes); a fix task follows.
+
+### Headline: the held-out set
+
+Set `v1` (frozen 2026-12-03, sha256 `81b968d0e612636f9f38c436fb832cc1f04c89e41b2fde6118fc27a66f353035`); skill commit(s): `a513128`.
+
+| Item | Kind | Expected | Also correct | Verdict | Confidence | Outcome | Deciding gates | Known limits | Fact-check |
+|---|---|---|---|---|---|---|---|---|---|
+| bench-held-0001 | out_of_context | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/04/fact-check-photo-or-droopy-eye-trump-not-just-released.html>) |
+| bench-held-0002 | out_of_context | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT | medium | pass | FACTCHECK_MATCH, FACTCHECK_MATCH | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/03/fact-check-image-of-netanyahu-shaking-hands-with-idf-soldiers-is-not-from-march-2026.html>) |
+| bench-held-0003 | out_of_context | OUT_OF_CONTEXT | AI_GENERATED, MANIPULATED | UNVERIFIED | none | miss | - | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/05/fact-check-image-of-crowds-does-not-show-unite-the-kingdom-rally-in-london-on-may-16-2026.html>) |
+| bench-held-0004 | out_of_context | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | review-refuses-fetch | [Africa Check](<https://africacheck.org/fr/fact-checks/meta-programme-fact-checks/faux-ces-images-ne-montrent-pas-larrivee-du-front-patriotique-pour-la-liberation-au-niger>) |
+| bench-held-0005 | ai_generated | AI_GENERATED | OUT_OF_CONTEXT | UNVERIFIED | none | miss | - | - | [BOOM](<https://www.boomlive.in/fact-check/ai-image-of-narendra-modi-amit-shah-passed-off-as-old-photo-32067>) |
+| bench-held-0006 | ai_generated | AI_GENERATED | - | AI_GENERATED | high | pass | ORIGIN_AI | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/06/fact-check-fake-photo-labeled-with-recycled-caption-bengali-woman-carrying-a-british-merchant-and-dated-1903-was-made-with-openai-tools.html>) |
+| bench-held-0007 | ai_generated | AI_GENERATED | OUT_OF_CONTEXT | UNVERIFIED | none | miss | - | review-in-other-language | [The Quint (WebQoof)](<https://www.thequint.com/news/webqoof/ai-generated-image-viral-as-real-photo-of-world-leaders-at-2026-brics-summit-fact-check>) |
+| bench-held-0008 | edited | MANIPULATED | AI_GENERATED | UNVERIFIED | none | miss | - | - | [CORRECTIV.Faktencheck](<https://correctiv.org/faktencheck/2026/02/17/bild-von-friedrich-merz-und-jeffrey-epstein-ist-gefaelscht/>) |
+| bench-held-0009 | edited | MANIPULATED | - | MANIPULATED | medium | pass | FACTCHECK_EDIT | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/07/fact-check-doctored-trump-pic-exaggerates-face-wrinkles-makes-him-paler.html>) |
+| bench-held-0010 | video | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | review-refuses-fetch | [Africa Check](<https://africacheck.org/fr/fact-checks/meta-programme-fact-checks/guerre-iran-etats-unis-video-hors-contexte>) |
+| bench-held-0011 | video | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | - | [PolitiFact](<https://www.politifact.com/factchecks/2026/jun/08/tweets/philippines-earthquake-old-video/>) |
+| bench-held-0012 | genuine | AUTHENTIC | - | UNVERIFIED | none | miss | - | - | [CORRECTIV.Faktencheck](<https://correctiv.org/faktencheck/2026/08/11/keine-ki-foto-von-voigt-kretschmer-und-schulze-ist-echt/>) |
+
+| Group | Items | pass | pass_also | miss | wrong | invalid | not_run | Decided | Correct | Wrong |
+|---|---|---|---|---|---|---|---|---|---|---|
+| all | 12 | 3 | 0 | 9 | 0 | 0 | 0 | 3/12 = 25 % (9-53 %) | 3/12 = 25 % (9-53 %) | 0/12 = 0 % (0-24 %) |
+| kind `out_of_context` | 4 | 1 | 0 | 3 | 0 | 0 | 0 | 1/4 = 25 % (5-70 %) | 1/4 = 25 % (5-70 %) | 0/4 = 0 % (0-49 %) |
+| kind `ai_generated` | 3 | 1 | 0 | 2 | 0 | 0 | 0 | 1/3 = 33 % (6-79 %) | 1/3 = 33 % (6-79 %) | 0/3 = 0 % (0-56 %) |
+| kind `edited` | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 1/2 = 50 % (9-91 %) | 1/2 = 50 % (9-91 %) | 0/2 = 0 % (0-66 %) |
+| kind `video` | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) |
+| kind `genuine` | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0/1 = 0 % (0-79 %) | 0/1 = 0 % (0-79 %) | 0/1 = 0 % (0-79 %) |
+
+| Known limit | Misses | Items |
+|---|---|---|
+| none | 6 | bench-held-0001, bench-held-0003, bench-held-0005, bench-held-0008, bench-held-0011, bench-held-0012 |
+| review-in-other-language | 1 | bench-held-0007 |
+| review-refuses-fetch | 2 | bench-held-0004, bench-held-0010 |
+
+**What the misses show.** No run gave a `wrong` verdict. In six of the nine held-out misses the run fetched a
+review of the item (for 0004 and 0010 another fact-checker's, since the listed review refuses automated
+fetching), but the review shows a marked-up version of the picture (a stamp, a label, a collage, or a screenshot of the
+post), which the pixel comparison classes as a different picture, so the review's rating does not count as a
+match. Two misses (0001, 0003) matched the review's picture, but its rating label ("Nothing New", "Predates It")
+was not in the rating table. The genuine item (0012) is an annotated screenshot of a news page: every claim about
+it was supported, but a marked-up copy cannot trace its origin to the clean photo, so the verdict stayed
+`UNVERIFIED`. The videos were the hardest kind: no review picture lined up with a frame.
+
+### Development set (reported apart, never in the headline)
+
+These items shaped the fixes before the freeze (eight from the M6 validation, and the item of backlog B-257).
+
+| Item | Kind | Expected | Also correct | Verdict | Confidence | Outcome | Deciding gates | Known limits | Fact-check |
+|---|---|---|---|---|---|---|---|---|---|
+| bench-dev-0001 | out_of_context | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT | medium | pass | EARLIER_COPY | review-refuses-fetch | [Mimikama](<https://www.mimikama.org/?p=429078>) |
+| bench-dev-0002 | out_of_context | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT | high | pass | EARLIER_COPY | - | [Maldita.es](<https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/>) |
+| bench-dev-0003 | out_of_context | OUT_OF_CONTEXT | MANIPULATED | OUT_OF_CONTEXT | medium | pass | FACTCHECK_MATCH, FACTCHECK_MATCH | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/07/fact-check-image-trump-posted-as-retribution-against-iran-does-not-show-july-2026-us-bombing-its-june-2025-israeli-attack.html>) |
+| bench-dev-0004 | ai_generated | AI_GENERATED | - | AI_GENERATED | medium | pass | FACTCHECK_AI | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/08/fact-check-fake-before-and-after-images-of-nepal-flood-damage.html>) |
+| bench-dev-0005 | ai_generated | AI_GENERATED | - | AI_GENERATED | medium | pass | FACTCHECK_AI | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/02/fact-check-plane-fire-picture-after-cartel-leader-killing-is-ai-generated.html>) |
+| bench-dev-0006 | edited | MANIPULATED | - | MANIPULATED | medium | pass | FACTCHECK_EDIT | colour-shifted-original | [Lead Stories](<https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html>) |
+| bench-dev-0007 | video | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | rendition-mismatch | [PolitiFact](<https://politifact.com/article/2026/mar/02/these-videos-dont-show-us-strikes-in-iran-and-coun/>) |
+| bench-dev-0008 | genuine | AUTHENTIC | - | AUTHENTIC | medium | pass | C2PA_CAPTURE, C2PA_CAPTURE | - | [Wikimedia Commons (no fact-check)](<https://commons.wikimedia.org/wiki/File:Penghu_July_13_Incident_Monument_01.jpg>) |
+| bench-dev-0009 | video | AI_GENERATED | - | UNVERIFIED | none | miss | - | video-no-clean-frame | [Lead Stories](<https://leadstories.com/hoax-alert/2025/07/fact-check-bunnies-trampoline-video.html>) |
+
+| Group | Items | pass | pass_also | miss | wrong | invalid | not_run | Decided | Correct | Wrong |
+|---|---|---|---|---|---|---|---|---|---|---|
+| all | 9 | 7 | 0 | 2 | 0 | 0 | 0 | 7/9 = 78 % (45-94 %) | 7/9 = 78 % (45-94 %) | 0/9 = 0 % (0-30 %) |
+| kind `out_of_context` | 3 | 3 | 0 | 0 | 0 | 0 | 0 | 3/3 = 100 % (44-100 %) | 3/3 = 100 % (44-100 %) | 0/3 = 0 % (0-56 %) |
+| kind `ai_generated` | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 2/2 = 100 % (34-100 %) | 2/2 = 100 % (34-100 %) | 0/2 = 0 % (0-66 %) |
+| kind `edited` | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1/1 = 100 % (21-100 %) | 1/1 = 100 % (21-100 %) | 0/1 = 0 % (0-79 %) |
+| kind `video` | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) |
+| kind `genuine` | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1/1 = 100 % (21-100 %) | 1/1 = 100 % (21-100 %) | 0/1 = 0 % (0-79 %) |
+
+| Known limit | Misses | Items |
+|---|---|---|
+| rendition-mismatch | 1 | bench-dev-0007 |
+| video-no-clean-frame | 1 | bench-dev-0009 |
+
+### Install check
+
+| Agent | Installed with `npx skills add` | Found the skill | Ran it to a verdict and report |
+|---|---|---|---|
+| Claude Code | yes (`.claude/skills/`) | yes, by itself, in 21 of 21 runs | yes, 21 runs |
+| Codex (codex-cli 0.174.0, Windows) | yes (`.agents/skills/`) | yes, by itself | yes, after starting it with a sandbox that may run processes and use the network |
+| Gemini CLI | yes (`.agents/skills/`) | listed in its session context; the run made no tool call | not completed: the free-tier quota ran out |
+
+The GitHub listing (`npx skills add mldll/is-it-really-real --list`) shows one skill, `is-it-really-real`.
+
+### Baseline
+
+Not run for this set.
+
+### Times
+
+Indicative only: they include the agent's reading and the person's answers. From the prompt to the answer, the
+held-out photos took 6 to 15 minutes (median 10.5), the two videos 31 and 43 minutes, where matching the frames of
+a video took 5 to 10 minutes per call.
+
+### After fixes on this set
+
+Pending. The rating-label fix that this run led to is re-measured offline on the recorded runs and shown here,
+marked as tuned on this set. The other fixes (the agent's reply, a claim value typed in Windows PowerShell,
+keyframes across ffmpeg builds) change what a new run does, not a recorded verdict.

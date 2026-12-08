@@ -630,6 +630,7 @@ verdict, or a release process that updates installed skills automatically.
   a real capture (ADR-0021 section 6 applies the same way).
 - Trigger: an M7-06 benchmark item whose file carries a non-zero value, or published documentation of the field.
 - M7-00 (2026-11-30): stays parked; M7-06 records the value of every TikTok file in the benchmark (the trigger moved from M7-01, which no longer runs items).
+- M7-06 (2026-12-08): the one TikTok file of the benchmark (bench-dev-0009, B-257's file) carries `aigc_label_type` 0: trigger not met.
 
 ## I-027 Rating denials in the ratings table's other languages
 
@@ -644,6 +645,7 @@ verdict, or a release process that updates installed skills automatically.
   other classes.
 - Trigger: an M7-06 benchmark item (or any real run) whose non-English rating denies an AI or edit claim.
 - M7-00 (2026-11-30): stays parked; M7-06 records any such rating among the benchmark's reviews (the trigger moved from M7-01).
+- M7-06 (2026-12-08): no denial word met. Related: bench-held-0012's German review rates the claim that a genuine photo is AI-manipulated "Falsch", which the table classes `false_context`; with ClaimReview markup and a near-duplicate picture it would tag `FACTCHECK_MATCH` on a genuine photo (the page had no markup). Raised as a rule question in M7-06's follow-ups.
 
 ## Rejected
 
