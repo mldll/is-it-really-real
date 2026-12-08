@@ -67,6 +67,22 @@ class Demo:
     image: bytes
 
 
+VALUE_OPTION_ORDER = ("start", "end", "lat", "lon", "radius_m", "name")
+
+
+def value_options(value: dict[str, object]) -> list[str]:
+    """A claim value as `board.py claim add` options, as a person types it (M7-07: no JSON)."""
+    unknown = sorted(set(value) - set(VALUE_OPTION_ORDER))
+    if unknown:
+        raise ValueError(f"claim value keys without an option: {unknown}")
+    return [
+        part
+        for key in VALUE_OPTION_ORDER
+        if key in value
+        for part in ("--" + key.replace("_", "-"), str(value[key]))
+    ]
+
+
 def _shown(argv: list[str], replace: Callable[[str], str]) -> str:
     """The command line a person would type: the script through the skill folder."""
     script, *args = argv
@@ -123,7 +139,7 @@ def replay(case_dir: Path = CASE_DIR) -> Demo:
                     argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
                             "--text", claim.text]  # fmt: skip
                     if claim.value is not None:
-                        argv += ["--value", json.dumps(claim.value)]
+                        argv += value_options(claim.value)
                     step(argv)
                 for placed in case.files:
                     target = run / placed.to
