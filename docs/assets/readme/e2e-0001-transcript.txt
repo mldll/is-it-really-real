@@ -7,15 +7,15 @@ run: irr-runs/20260101T000000Z-0000000a
 board initialised: mode media, 1 subject file(s)
 subject: input/no_meta.jpg sha256 3f4254b2dfe4
 setting: report agent (run)
-next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
+next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> irr-runs/20260101T000000Z-0000000a/board.json
 
-$ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run irr-runs/20260101T000000Z-0000000a --kind time --text 'The photo was taken on 2 June 2025 (the day before the post of 3 June 2025)' --value '{"end": "2025-06-02T21:59:59Z", "start": "2025-06-01T22:00:00Z"}'
+$ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run irr-runs/20260101T000000Z-0000000a --kind time --text 'The photo was taken on 2 June 2025 (the day before the post of 3 June 2025)' --start 2025-06-01T22:00:00Z --end 2025-06-02T21:59:59Z
 C1 added (time)
 board revision 2
 -> irr-runs/20260101T000000Z-0000000a/board.json
 
-$ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run irr-runs/20260101T000000Z-0000000a --kind place --text 'The photo was taken in Lausanne, Switzerland' --value '{"lat": 46.5197, "lon": 6.6323, "name": "Lausanne", "radius_m": 10000.0}'
+$ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run irr-runs/20260101T000000Z-0000000a --kind place --text 'The photo was taken in Lausanne, Switzerland' --lat 46.5197 --lon 6.6323 --radius-m 10000.0 --name Lausanne
 C2 added (place)
 board revision 3
 -> irr-runs/20260101T000000Z-0000000a/board.json

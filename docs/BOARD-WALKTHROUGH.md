@@ -75,7 +75,7 @@ run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
-next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
+next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> <run>/board.json
 # file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind event \
@@ -145,7 +145,7 @@ run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
-next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
+next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> <run>/board.json
 # file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \
@@ -300,7 +300,7 @@ run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
-next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
+next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> <run>/board.json
 # file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind event \
@@ -350,7 +350,7 @@ run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
-next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
+next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> <run>/board.json
 # file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind event \
@@ -528,7 +528,7 @@ run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
-next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
+next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> <run>/board.json
 # file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \
@@ -586,7 +586,7 @@ run: <run>
 board initialised: mode media, 1 subject file(s)
 subject: input/photo.jpg sha256 daca5c46e931
 setting: report agent (default)
-next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]
+next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> <run>/board.json
 # file intake/intake.json (irr.intake/1): the subject measured, no C2PA store, no AI metadata
 $ board.py claim add --run <run> --kind time --text 'The photo was taken on 1 March 2026.' \

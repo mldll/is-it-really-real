@@ -137,8 +137,8 @@ draws the `WIDE_CLAIM` warning. Claims are neutral statements (`references/evide
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs --subject <file> --context "<claimed context>"
-uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind time --text "The photo was taken on 29 October 2024" --value '{"start": "2024-10-29T00:00:00+01:00", "end": "2024-10-29T23:59:59+01:00"}'
-uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind place --text "The photo was taken in Valencia, Spain" --value '{"lat": 39.47, "lon": -0.376, "radius_m": 15000, "name": "Valencia"}'
+uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind time --text "The photo was taken on 29 October 2024" --start 2024-10-29T00:00:00+01:00 --end 2024-10-29T23:59:59+01:00
+uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind place --text "The photo was taken in Valencia, Spain" --lat 39.47 --lon -0.376 --radius-m 15000 --name Valencia
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py claim add --run <run> --kind event --text "The photo shows the flood of 29 October 2024 in Valencia"
 ```
 

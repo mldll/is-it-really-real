@@ -41,7 +41,9 @@ Example:
     uv run scripts/board.py init --run irr-runs --subject photo.jpg --context "Flood in X, 1 March"
     uv run scripts/board.py claim add --run irr-runs/<run-id> --kind time \\
         --text "The photo was taken on 2026-03-01." \\
-        --value '{"start": "2026-03-01T00:00Z", "end": "2026-03-01T23:59Z"}'
+        --start 2026-03-01T00:00+01:00 --end 2026-03-01T23:59+01:00
+    uv run scripts/board.py claim add --run irr-runs/<run-id> --kind place \\
+        --text "The photo was taken in X." --lat 46.2 --lon 6.15 --radius-m 15000 --name X
     uv run scripts/board.py evidence add --run irr-runs/<run-id> --target C1 \\
         --direction supports --kind read --strength 4 --file pages/abc.txt \\
         --quote "taken on 1 March 2026" --origin domain:example.com --why "The page dates it."
@@ -209,20 +211,48 @@ def build_parser() -> argparse.ArgumentParser:
         help="add a claim C<n>",
         description=(
             "Add a neutral, atomic claim (at most 300 characters; longer text is rejected, never "
-            'truncated). --value is JSON: time -> {"start": ISO-8601, "end": ISO-8601} with a '
-            'timezone; place -> {"lat": .., "lon": .., "radius_m": > 0} and/or {"name": ..}; '
-            "other kinds take no value. Prints the new claim ID."
+            "truncated). A time claim takes --start and --end (ISO-8601 with a timezone); a place "
+            "claim takes --lat, --lon and --radius-m (> 0, metres) together, and/or --name; other "
+            "kinds take no value. --value gives the same value as JSON instead (kept for "
+            "compatibility; some shells, such as Windows PowerShell 5.1, remove the quotes inside "
+            "it). Prints the new claim ID. Examples: --kind time --start 2024-05-17T00:00+02:00 "
+            "--end 2024-05-17T23:59+02:00; --kind place --lat 46.2 --lon 6.15 --radius-m 15000 "
+            "--name Geneva"
         ),
     )
     claim_add.add_argument("--run", type=Path, required=True, metavar="DIR", help="run directory")
     claim_add.add_argument("--kind", required=True, choices=get_args(ClaimKind))
     claim_add.add_argument("--text", required=True, help="the claim as a neutral statement")
     claim_add.add_argument(
+        "--start",
+        metavar="ISO-8601",
+        help=(
+            "time claim: start of the claimed interval, with a timezone; write it in the claim's "
+            "own offset: that offset is kept on the claim for display (no rule reads it)"
+        ),
+    )
+    claim_add.add_argument(
+        "--end", metavar="ISO-8601", help="time claim: end of the claimed interval (with --start)"
+    )
+    claim_add.add_argument(
+        "--lat", type=float, metavar="DEG", help="place claim: latitude (WGS84 degrees)"
+    )
+    claim_add.add_argument(
+        "--lon", type=float, metavar="DEG", help="place claim: longitude (WGS84 degrees)"
+    )
+    claim_add.add_argument(
+        "--radius-m",
+        type=float,
+        metavar="M",
+        help="place claim: radius of the claimed circle in metres (with --lat and --lon)",
+    )
+    claim_add.add_argument("--name", help="place claim: the place's name (not geocoded)")
+    claim_add.add_argument(
         "--value",
         metavar="JSON",
         help=(
-            "structured value (time, place); write a time in the claim's own offset: the "
-            "offset of start is kept on the claim for display (no rule reads it)"
+            'the same value as JSON (time {"start", "end"}; place {"lat", "lon", "radius_m"} '
+            'and/or {"name"}); not with the options above'
         ),
     )
 
@@ -536,22 +566,74 @@ def cmd_init(args: argparse.Namespace) -> int:
             f"board initialised: mode {board.mode}, {len(refs)} subject file(s)",
             *(f"subject: {ref.path} sha256 {ref.sha256[:12]}" for ref in refs),
             *settings_lines(board),
-            "next: board.py claim add --run <run> --kind KIND --text TEXT [--value JSON]",
+            "next: board.py claim add --run <run> --kind KIND --text TEXT "
+            "[--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]",
         ],
         board_path(run),
     )
     return int(ExitCode.OK)
 
 
+TIME_VALUE_OPTIONS = ("start", "end")
+PLACE_CIRCLE_OPTIONS = ("lat", "lon", "radius_m")
+PLACE_VALUE_OPTIONS = (*PLACE_CIRCLE_OPTIONS, "name")
+VALUE_JSON_HINT = (
+    "some shells (Windows PowerShell 5.1) remove the quotes inside an argument; give the value "
+    "as --start and --end (time) or --lat, --lon, --radius-m and/or --name (place) instead"
+)
+
+
+def option_flag(dest: str) -> str:
+    """The command-line spelling of an argparse destination (`radius_m` -> `--radius-m`)."""
+    return "--" + dest.replace("_", "-")
+
+
+def value_from_options(args: argparse.Namespace) -> dict[str, object] | None:
+    """The claim value `--start`/`--end` or `--lat`/`--lon`/`--radius-m`/`--name` give (M7-07).
+
+    Returns the dictionary `--value` JSON would give, for `parse_claim_value` to check as it
+    checks JSON; None when no such option is given. Raises BadInputError (exit 2) naming the
+    option when one is combined with `--value`, is given for another kind of claim, or lacks
+    its partner. It does not check the values themselves (a timezone, a latitude range).
+    """
+    given = [d for d in (*TIME_VALUE_OPTIONS, *PLACE_VALUE_OPTIONS) if getattr(args, d) is not None]
+    if not given:
+        return None
+    if args.value is not None:
+        flags = ", ".join(option_flag(d) for d in given)
+        raise BadInputError(f"--value cannot be combined with {flags}: give the value one way")
+    wrong = [
+        d
+        for d in given
+        if (d in TIME_VALUE_OPTIONS and args.kind != "time")
+        or (d in PLACE_VALUE_OPTIONS and args.kind != "place")
+    ]
+    if wrong:
+        owner = "time" if wrong[0] in TIME_VALUE_OPTIONS else "place"
+        raise BadInputError(
+            f"{', '.join(option_flag(d) for d in wrong)}: only for a {owner} claim, "
+            f"not a {args.kind} claim"
+        )
+    for group, joined in (
+        (TIME_VALUE_OPTIONS, "--start and --end"),
+        (PLACE_CIRCLE_OPTIONS, "--lat, --lon and --radius-m"),
+    ):
+        present = [d for d in group if d in given]
+        if present and len(present) != len(group):
+            missing = ", ".join(option_flag(d) for d in group if d not in given)
+            raise BadInputError(f"{joined} must be given together (missing {missing})")
+    return {d: getattr(args, d) for d in given}
+
+
 def cmd_claim_add(args: argparse.Namespace) -> int:
     run = RunDir.open(args.run)
     board = load_board(run)
-    raw: object = None
+    raw: object = value_from_options(args)
     if args.value is not None:
         try:
             raw = json.loads(args.value)
         except json.JSONDecodeError as err:
-            raise BadInputError(f"--value is not valid JSON: {err}") from err
+            raise BadInputError(f"--value is not valid JSON: {err}; {VALUE_JSON_HINT}") from err
     value = parse_claim_value(args.kind, raw)
     # M6-16: the offset start was written in, kept on the claim for display only
     offset = (

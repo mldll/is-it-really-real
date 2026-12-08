@@ -1,6 +1,6 @@
 # M7-07: A claim value without JSON quoting (`board.py claim add`)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M7-06 (results merged)
 - Read first:
@@ -69,6 +69,28 @@ board.py claim add --run DIR --kind place --text TEXT --lat 46.2 --lon 6.15 --ra
 
 ## Decisions
 
+- Value options on a kind that takes another value, or none (`event`, `source`, `other`), are refused like
+  the wrong one of time and place (exit 2, naming the option and the claim's kind).
+- The `next:` line of `board.py init` names the new options instead of `[--value JSON]`, so an agent that follows
+  it never reaches JSON; `docs/BOARD-WALKTHROUGH.md` shows the new line (its test reproduces the demo output).
+- `scripts/dev/board_demo.py`, `run_case.py` and the walkthrough's demo commands keep `--value`: they pass
+  arguments as a list, with no shell, and they show that `--value` still works. `readme_demo.py` switches to the
+  new options, since its transcript shows every command as a person types it, and the README links it.
+- `references/evidence-for-agents.md`, "Values", names the options instead of the JSON keys (beyond the spec's
+  list, found in review).
+- `--lat`, `--lon` and `--radius-m` are read by argparse as floats, so `nan` and `inf` get past argparse; the
+  model refuses them (`allow_inf_nan=False`), as it refuses `NaN` and `Infinity` through JSON.
+
 ## Outcome
 
+- `board.py claim add` takes `--start`/`--end` (time) and `--lat`/`--lon`/`--radius-m`/`--name` (place)
+  (`value_from_options`); they build the dictionary `--value` gives and pass through `parse_claim_value` unchanged.
+- `--value` stays; an invalid JSON value names the new options and the quote removal of some shells.
+- `SKILL.md` step 1, `references/evidence-for-agents.md` ("Values"), the help text, the module docstring, the
+  `init` `next:` line, the walkthrough's `next:` lines and the README demo transcript show the options.
+- Tests: `tests/test_board_claim_options.py` (AC1-AC5); the existing `--value` tests are unchanged (AC6).
+
 ## Follow-ups
+
+- A value starting with `-` (for example a `--name` beginning with a dash) needs the `--name=-X` form, as `--text`
+  does already (argparse); negative coordinates parse as given. Not worth a change.
