@@ -151,6 +151,10 @@ How the skill does on real, fact-checked media, and what it cannot do:
 - [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md): what the skill cannot do, and where each limit
   is stated.
 
+The validation runs and the benchmark were made mostly with Claude Code. Before the first release
+the skill was also installed into Codex and Gemini CLI, and it ran to a verdict in Codex; other
+agents are tested less so far ([`docs/INSTALL.md`](docs/INSTALL.md), section 5).
+
 ## Reverse image search: what to expect
 
 To find earlier copies of a picture, the skill uploads a copy of it, with all metadata removed,

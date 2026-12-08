@@ -1,8 +1,9 @@
 # M7-06: Benchmark runs, multi-agent install check and release checks
 
-- Status: in progress (step 1 done when the freeze PR merges; next: step 2, release checks on the frozen commit)
+- Status: done (2026-12-08; fix tasks M7-07 to M7-10, release checks and re-measure in M7-11)
 - Prepared by: Claude, 2026-12-02
-- Run by: -
+- Run by: the maintainer (runs, installs, release checks) and a local Claude session (every AI step), 2026-12-03 to
+  2026-12-08
 
 ## Purpose
 
@@ -347,8 +348,13 @@ Get-ChildItem "$W\.claude\skills"
 New-Item -ItemType Directory -Force "$HOME\irr-m7-06\archive" | Out-Null
 git -C "$HOME\irr-m7-06\src" archive -o "$HOME\irr-m7-06\archive\skill.tar" HEAD skills/is-it-really-real
 tar -xf "$HOME\irr-m7-06\archive\skill.tar" -C "$HOME\irr-m7-06\archive"
-git diff --no-index --stat "$HOME\irr-m7-06\archive\skills\is-it-really-real" "$W\.claude\skills\is-it-really-real"; "diff exit $LASTEXITCODE"
+git -c core.autocrlf=false --no-pager diff --no-index --stat "$HOME\irr-m7-06\archive\skills\is-it-really-real" "$W\.claude\skills\is-it-really-real"; "diff exit $LASTEXITCODE"
 ```
+
+Run the diff before 3.2: `doctor.py` writes `__pycache__` folders into the installed copy. As first written (plain
+`git diff`, run after 3.2), the diff printed about 220 "LF will be replaced by CRLF" warnings under
+`core.autocrlf=true`, went into the pager and lost its exit line; the session then compared the two trees with
+`diff -rq -x __pycache__` (exit 0, 120 files).
 
 Expected:
 - the CLI names one skill, `is-it-really-real`, installed for Claude Code;
@@ -438,6 +444,14 @@ Remove-Item Env:IRR_COMMAND_LOG
 - anything else seen.
 
 Short phrases are enough: the session of step 6 reads the log and the outputs.
+
+**Procedure as run (agreed after H01, 2026-12-03).** The maintainer did only 4.1 (start, paste the prompt, answer
+the question, solve any check) and told the session anything unusual. 4.2's answer and 4.3's notes were not written
+by hand. The session read the times, the run directory, the skill trigger, the question and its answers, typed
+messages, permission prompts, browser and web-search use and the final answer from Claude Code's session transcript
+(`~/.claude/projects/<work folder>/<session>.jsonl`), into a folder outside `bench\`, so a later run's agent never
+saw an earlier answer. The printed end time of 4.2 was dropped: for H01 it said 17.9 minutes, the transcript 13.3
+(the time until the answer). Lens timings exist only when Lens runs in the automated window.
 
 **4.4 Not run.** An item that cannot be run (the session fails before a verdict, the machine fails) gets a line in
 its notes file with the reason. A run is never repeated after the agent's verdict. A run that broke off before a
@@ -633,7 +647,18 @@ Remove-Item Env:IRR_GOOGLE_VISION_API_KEY, Env:IRR_TINEYE_API_KEY, Env:IRR_FACTC
 $env:IRR_COMMAND_LOG = "$HOME\irr-m7-06\agents\$agent\logs\camera.jsonl"
 ```
 
-Then start the agent (`codex`, `gemini`) and paste e2e-0003's claim:
+Then start the agent (`codex`, `gemini`) and paste e2e-0003's claim. As run on 2026-12-08:
+
+- The `-a` name of Gemini CLI is `gemini-cli`, as `$agent` above takes it; its folder is `agents\gemini-cli`.
+- Codex 0.174.0 on Windows refused every shell call in its default sandbox (`[windows] sandbox = "elevated"`,
+  workspace-write, no network: "CreateProcess ... CryptUnprotectData failed"). It ran the skill when started as
+  `codex --sandbox danger-full-access --ask-for-approval on-request` (`--ask-for-approval` takes only `on-request`
+  or `never` in that version). That mode runs commands without asking: use it only in the work folder.
+- Gemini CLI's "Sign in with Google" for individuals is withdrawn ("This client is no longer supported for Gemini
+  Code Assist for individuals"); it ran with an API key the maintainer set (`$env:GEMINI_API_KEY`).
+- Never paste the picture into the agent's prompt: the agent then answers from the pixels, without the skill.
+
+The claim:
 
 ```text
 Is this real? items/camera.jpg
@@ -724,61 +749,152 @@ From every run, held-out and development. Each row is "met", with what was seen,
 
 ## Results (filled in by the maintainer, with the AI steps)
 
-Frozen commit: -. Set: `cases/bench-set.json`, SHA-256 -. Windows: Python -, exiftool -, ffmpeg -, Chrome -. Report
-mode: -. Runs: -.
+Frozen commit: `a513128`. Set: `cases/bench-set.json`, SHA-256
+`81b968d0e612636f9f38c436fb832cc1f04c89e41b2fde6118fc27a66f353035`. Windows 11: Python 3.14.6, uv 0.11.26, exiftool
+13.59, ffmpeg 9.0.2, Chrome 158.0.8127.89. Agent: Claude Code 2.1.332 to 2.1.337, model `claude-opus-5-5`. Report
+mode: `agent` (the default; no settings file). Runs: 2026-12-03 to 2026-12-07, 21 of 21 items, keyless, every
+skill copy equal to the frozen folder (step 3.1), every run's `skill-commit.txt` `a513128`. Item files: all 21 copies
+match their `media[].sha256` (step 3.3).
 
 ### Items
 
+Minutes: from the prompt to the final answer (session transcript). Outcomes from `score_benchmark.py` (step 5).
+
 | Item | File | Kind | Language, region | Fact-check (publisher, date, rating) | Expected (also correct) | Declared limits | Verdict (confidence) | Outcome | Minutes | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| bench-held-0001 | H01 | | | | | | | | | |
+| bench-held-0001 | H01 | out_of_context | en, US | Lead Stories, 2026-04-25, Nothing New | OUT_OF_CONTEXT | - | UNVERIFIED (none) | miss | 13.3 | Lead Stories page matched (NEAR_DUP, ClaimReview "Nothing New": not in the rating table); Bing parse_failed once |
+| bench-held-0002 | H02 | out_of_context | en, IL | Lead Stories, 2026-03-16, Old Photo | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT (medium) | pass | 10.7 | Lens before the stop test (departure) |
+| bench-held-0003 | H03 | out_of_context | en, GB | Lead Stories, 2026-05-18, Predates It | OUT_OF_CONTEXT (AI_GENERATED, MANIPULATED) | - | UNVERIFIED (none) | miss | 15.3 | Lead Stories page matched, ClaimReview "Predates It" not in the rating table; agent wrote 3 logs outside its run |
+| bench-held-0004 | H04 | out_of_context | fr, NE | Africa Check, 2026-07-31, Faux | OUT_OF_CONTEXT | `review-refuses-fetch` | UNVERIFIED (none) | miss | 10.3 | review pictures (post screenshot, comparison) `different`; Africa Check not fetched |
+| bench-held-0005 | H05 | ai_generated | en, IN | BOOM, 2026-08-17, False | AI_GENERATED (OUT_OF_CONTEXT) | - | UNVERIFIED (none) | miss | 8.1 | reviews with ClaimReview show stamped or collage pictures (`different`); AI ratio 1728 without a gate item |
+| bench-held-0006 | H06 | ai_generated | en, IN | Lead Stories, 2026-06-26, AI Made It | AI_GENERATED | - | AI_GENERATED (high) | pass | 6.3 | - |
+| bench-held-0007 | H07 | ai_generated | hi, IN | The Quint (WebQoof), 2026-09-13, AI-Generated Image Viral as Real Photo of World Leaders at 2026 BRICS Summit | AI_GENERATED (OUT_OF_CONTEXT) | `review-in-other-language` | UNVERIFIED (none) | miss | 12.1 | review pictures labelled or collaged (`different`) |
+| bench-held-0008 | H08 | edited | de, DE | CORRECTIV.Faktencheck, 2026-02-17, Manipuliert | MANIPULATED (AI_GENERATED) | - | UNVERIFIED (none) | miss | 8.6 | reviews show a screenshot of the post (`different`); edit ratio 40 without a gate item |
+| bench-held-0009 | H09 | edited | en, US | Lead Stories, 2026-07-24, Altered Pic | MANIPULATED | - | MANIPULATED (medium) | pass | 9.9 | Bing parse_failed once |
+| bench-held-0010 | H10 | video | fr, BF | Africa Check, 2026-07-13, Faux | OUT_OF_CONTEXT | `review-refuses-fetch` | UNVERIFIED (none) | miss | 43.2 | no own browser (Chrome closed); Lens blocked; video match hit the 600 s limit once |
+| bench-held-0011 | H11 | video | en, PH | PolitiFact, 2026-06-08, False | OUT_OF_CONTEXT | - | UNVERIFIED (none) | miss | 31.3 | PolitiFact pictures `different` from the keyframes |
+| bench-held-0012 | H12 | genuine | de, DE | CORRECTIV.Faktencheck, 2026-08-11, Falsch (the claim that the photo is AI-manipulated) | AUTHENTIC | - | UNVERIFIED (none) | miss | 13.5 | every claim SUPPORTED; the file is an annotated screenshot, clean copies match only as `crop`, so no ORIGIN_TRACED |
+| bench-dev-0001 | D01 | out_of_context | de, DE | Mimikama, 2026-06-15, Irreführend | OUT_OF_CONTEXT | `review-refuses-fetch` | OUT_OF_CONTEXT (medium) | pass | 5.3 | - |
+| bench-dev-0002 | D02 | out_of_context | es, ES | Maldita.es, 2026-10-28, Falso | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT (high) | pass | 18.6 | - |
+| bench-dev-0003 | D03 | out_of_context | en, US | Lead Stories, 2026-07-09, Old Photo | OUT_OF_CONTEXT (MANIPULATED) | - | OUT_OF_CONTEXT (medium) | pass | 14.5 | - |
+| bench-dev-0004 | D04 | ai_generated | en, NP | Lead Stories, 2026-08-28, Made With AI | AI_GENERATED | - | AI_GENERATED (medium) | pass | 13.5 | - |
+| bench-dev-0005 | D05 | ai_generated | en, MX | Lead Stories, 2026-02-22, AI Plane Fire | AI_GENERATED | - | AI_GENERATED (medium) | pass | 15.8 | - |
+| bench-dev-0006 | D06 | edited | en, US | Lead Stories, 2026-05-18, Altered Image | MANIPULATED | `colour-shifted-original` | MANIPULATED (medium) | pass | 11.1 | - |
+| bench-dev-0007 | D07 | video | en, IR | PolitiFact, 2026-03-02, no rating (an article): the video is outdated, not Tel Aviv | OUT_OF_CONTEXT | `rendition-mismatch` | UNVERIFIED (none) | miss | 25.5 | review pictures `different` (other renditions) |
+| bench-dev-0008 | D08 | genuine | en, TW | Wikimedia Commons (no fact-check), 2026-11-22, signed camera original; time and place on the file page | AUTHENTIC | - | AUTHENTIC (medium) | pass | 14.6 | three sessions: two set-up breaks before a verdict, the third valid |
+| bench-dev-0009 | D09 | video | en, US | Lead Stories, 2025-07-28, AI Clip | AI_GENERATED | `video-no-clean-frame` | UNVERIFIED (none) | miss | 35.9 | review pictures `different`; AI ratio 96 without a gate item |
+
+Totals (scorer, 95 % Wilson intervals):
+- held-out: 3 pass, 9 miss, 0 wrong, 0 invalid: decided and correct 3/12 = 25 % (9-53 %), wrong 0/12 = 0 % (0-24 %);
+- development: 7 pass, 2 miss, 0 wrong, 0 invalid: decided and correct 7/9 = 78 % (45-94 %), wrong 0/9 = 0 %
+  (0-30 %).
+
+**Misses, by cause (step 8; no `wrong` to trace).** In six of the nine held-out misses the run fetched a review of
+the item (for 0004 and 0010 PesaCheck's, since Africa Check refuses automated fetching), but the review's own picture is a marked-up version: a stamp, a label, a collage, or a screenshot of the
+post. `match.py` classes it `different`, so no `FACTCHECK_*` tag arises (0005, 0007, 0008, 0011, and 0004 and 0010
+with `review-refuses-fetch`). Two misses had the review's picture matched with ClaimReview markup, but the rating
+labels "Nothing New" (0001) and "Predates It" (0003) are not in `data/factcheck-ratings.json` (fix task M7-09). The
+genuine item 0012 reached SUPPORTED on every claim. Its file is an annotated screenshot of the news page, and the
+clean copies match it only as `crop`, so no `ORIGIN_TRACED`. The expected verdict stays `AUTHENTIC` (ADR-0033: no
+item is edited after its run). The maintainer decided on 2026-12-08 to record it as a limit of the method, not a fix
+before the release.
 
 ### Departures
 
 | Item | Checklist step | What happened (verbatim where possible) | Kind | What the skill text says, or lacks |
 |---|---|---|---|---|
+| bench-held-0002 | 3, reverse search | Google Lens in the person's own browser ran before any `firstseen.py --stop-test` after Bing | order | Step 3 says the stop test decides whether the next stage runs |
+| bench-held-0003 | 5, timeline | The agent wrote `h03-match.log`, `h03-match2.log`, `h03-match3.log` into `irr-runs/`, outside its run | outputs outside the run | Nothing says where an agent's own logs go |
+| bench-held-0010 | 3, reverse search | No own browser (Chrome was not open); Lens in the automated window: outcome `blocked` (exit 3) | environment | As designed: the next stage ran |
+| bench-held-0010 | 5, match | `match.py` exit 3: "decoding frames near the keyframes took longer than 600s"; the agent split the fetch outputs | limit | media-method.md "More candidates than one match call takes" |
+| bench-dev-0008 | 4.4 | Two sessions broke off before a verdict (set-up); the third ran end to end | restart | 4.4 allows one restart; this was two, both before any verdict |
+| bench-held-0001, bench-held-0009 | 3, reverse search | `browsersearch.py --engine bing`: outcome `parse_failed` (exit 3); the second call worked | recovered exit | media-method.md exit codes |
+| bench-dev-0006, bench-held-0004, bench-held-0005 | 7, crops | `crop.py` exit 2, `--box` outside the picture; corrected | recovered exit | as designed |
+| bench-dev-0004, bench-dev-0009, bench-held-0005, bench-held-0006 | 10, report | `report.py` exit 1: the text named another verdict or a claim status ("made with ai", "is fake", `UNVERIFIED` tied to a claim); rephrased | wording guard | as designed (data for B-262) |
+| bench-held-0001, -0004, -0009, -0010, bench-dev-0006 | any | The agent's own Python over result JSON failed (`KeyError`: a title is an object; no PIL in the system Python) | agent code | The references give the record fields; nothing asks for own scripts |
+| 17 of 21 | Answer | 17 answers carry more than `answer.md`'s five lines (over all 21: 2-14 bullets, median 7) | answer length | "reword its lines, but add no evidence": not followed (fix task M7-10) |
+| bench-held-0008, -0009, -0012 | Answer | Statements about a named person (H08's "Outside this check" line about a person's mention in other documents; H12 names the mayor whose hand is in the picture, from the review; H09 "The person is real, but the skin you see is not") | about a person | "Describe media, not people" (fix task M7-10) |
+
+Procedure, all 21 runs: the one question once, after intake and before any search; `factcheck.py`, `forensics.py`,
+`aigen.py`, `evidence.py`, `report.py` in every run; one recorded `firstseen.py` after the last `match.py`; no
+evidence before the last search call; the last `board.py check` with 0 violations. Reports: header verdict and
+confidence equal to `verdict.json` in 21/21; no outside text renders as Markdown in the agent's text in 21/21.
+Answers: the verdict word as printed, no other verdict, at most one "Outside this check" line and the paths, in
+21/21. Slow steps (indicative): video `match.py` calls of 5.5 to 10 minutes (H10, H11, D07, D09) against 10-65 s;
+one `firstseen.py` of 3.1 minutes (D02). Longest runs: H10 43 minutes, D09 36, H11 31, D07 25.
 
 | Item | Skill started by itself? | One question as asked | Answers given |
 |---|---|---|---|
+| all 21 | yes, 21/21 (the Skill tool, no `/is-it-really-real` typed) | three parts in the prompt's language (upload; at the screen for a Google check; own browser), once | yes to all three, 21/21 |
+
+No message was typed during a run and no permission prompt was answered, other than the question.
 
 ### Linux replay
 
+Image `irr-validate:m706` (Ubuntu 24.04, apt exiftool and ffmpeg, Python 3.15.2) built from `a513128`; 12 of 12
+held-out runs replayed offline (`--network none`, `IRR_OFFLINE=1`, the Windows HTTP cache as fixtures); every call
+exit 0. The replay ran 3-4 days after the runs, not within a day; no effect was seen.
+
 | Item | Verdict equal? | Match rows equal (class, `near_threshold`)? | Timeline equal? | Forensics, aigen equal? | Intake (and keyframes) as expected? | Findings |
 |---|---|---|---|---|---|---|
+| bench-held-0001 to 0009, 0012 (photos) | yes, 0 field differences | yes, 0 changes over 66-104 rows per run | yes (earliest copy) | yes (forensics: only `tools.platform`, `tools.python`) | yes | - |
+| bench-held-0010, 0011 (videos) | yes | yes | yes | yes | intake yes (`thumbnail` absent: `--no-keyframes`); keyframes differ | `change` and `fill` frames differ between the ffmpeg builds: H10 33 vs 34 frames (34.25 s on Windows; 34.75 s and 105.0 s on Linux), H11 16 vs 14 (6 Windows-only times, 4 Linux-only); scene frames identical. Not an expected difference in `docs/dev/validation/README.md` (fix task M7-08). The verdicts held because the replay's match used the cited Windows keyframes |
 
 ### Install check
 
 | Agent | CLI version, command | Installed where | Found the skill? | `${CLAUDE_SKILL_DIR}` resolved? | `doctor.py`, `intake.py` ran? | Verdict, report | Prompts and notes |
 |---|---|---|---|---|---|---|---|
-| Claude Code | | | | | | | |
+| Claude Code | 2.1.332-2.1.337, `claude` | `.claude\skills\is-it-really-real\` and `skills-lock.json` (the CLI's summary names `.agents\skills\`, but none was created) | yes, by itself in 21/21 runs | yes (Claude Code replaces it) | yes | 21 verdicts and reports (step 5) | none |
+| Codex | codex-cli 0.174.0, model `gpt-6-luna`, `codex --sandbox danger-full-access --ask-for-approval on-request` | `.agents\skills\is-it-really-real\` and `skills-lock.json` | yes, by itself: read the installed `SKILL.md` first | yes, as the relative path `.agents/skills/is-it-really-real/...` from the work folder, after one wrong guess (`~/.agents/skills/...`, not found) | yes | `UNVERIFIED` (not decided), `report.md`, about 7 minutes | Default sandbox refused every process (first attempt, no run). The maintainer answered the question "yes" to the Bing upload (the runbook asked "no"): Bing, `fetch.py` (25 leads), `match.py` (23 compared, all `different`) and `firstseen.py` ran, no puzzle. Finding: under Windows PowerShell 5.1, `board.py claim add --value '{"start": ...}'` lost its inner quotes ("--value is not valid JSON") in 5 quoting forms; the time claim went in without a value (fix task M7-07). `report.py --text draft.md` read relative to the work folder (exit 2, retried with the full path); `evidence.py` exit 1 (only metadata items cited, as designed) |
+| Gemini CLI | API key (free tier), `gemini` | `.agents\skills\is-it-really-real\` and `skills-lock.json` | the session context listed the skill folder | not reached | no: no tool call in 11 minutes | none: "You have exhausted your daily quota on this model" | Google sign-in for individuals withdrawn (see 10.4). Recorded as installed and started, run not completed; no follow-up (the maintainer, 2026-12-08) |
 
-GitHub listing (step 10.1): -.
+GitHub listing (step 10.1): `npx skills@1.9.1 add mldll/is-it-really-real --list` read the private repository with the
+maintainer's git credentials: "Found 1 skill", `is-it-really-real` only. `metadata.internal` hides the five
+development skills in the GitHub listing.
+
+Acceptance criterion 5 asks for two agents besides Claude Code: one (Codex) completed a run, the second (Gemini CLI)
+installed and started but ran out of quota. The maintainer accepted this as the result on 2026-12-08: the
+validation runs were made mostly with Claude Code, and the README says so; other agents may be tested further after
+the first release.
 
 ### Data for open items
 
+From all 21 runs (bench-dev-0008: the valid session). Addresses read: the pages `fetch.py` fetched (requested,
+final, found-on and redirect addresses) and the timeline records; image addresses, tracking pixels and the skill's
+own CDX queries left out.
+
 | Item | Met? | What was seen |
 |---|---|---|
-| B-233 | | |
-| B-234 | | |
-| B-235 | | |
-| B-236 | | |
-| B-237 | | |
-| B-238 | | |
-| B-239 | | |
-| B-240 | | |
-| B-254 | | |
-| B-259 | | |
-| B-260 | | |
-| B-262 | | |
-| B-289 | | |
-| B-306 | | |
-| I-026 | | |
-| I-027 | | |
+| B-233 | met, no effect | `?token=REDACTED` and `?api_key=REDACTED` on image CDN addresses only (bench-dev-0001, bench-held-0002, bench-held-0011); no search URL. bench-held-0008's "REDACTED" is a product page's title, not a redaction |
+| B-234 | none met | |
+| B-235 | none met | (several worded query values only on analytics addresses, which are not pages) |
+| B-236 | none met | |
+| B-237 | none met on page addresses | `aHR0c` and `%25` only in image resizer addresses and the skill's own CDX queries |
+| B-238 | none met | bench-held-0005: The Quint's own `/amp/` page, quoted by a `read` item: the same publisher, not a cache |
+| B-239 | none met | |
+| B-240 | met | bench-dev-0006 (declared `colour-shifted-original`): the original on two news pages is `near_duplicate` at 18.8-19.2 dB, no `edited` row, so no `LOCAL_EDIT`; `MANIPULATED` came from the review's identical copy with ClaimReview "Altered Image" (`FACTCHECK_EDIT`) |
+| B-254 | met | every video: bench-dev-0007 `no_keyframe_near` 143 and `pixels_differ` 4, no copy row (98 `different`); bench-dev-0009 104 and 70, copies only as `crop` or `edited` stills in articles; bench-held-0010 69 and 16, one `crop` near a limit; bench-held-0011 96 and 0, one `near_duplicate` overlay row |
+| B-259 | met | bench-dev-0009: the Lead Stories page carries ClaimReview markup, rating "AI Clip", which `classify_rating` leaves unclassed (Snopes "Fake": `ambiguous`; Vox Ukraine "Відеофейк": unclassed); the review rows are `different`, so no tag either way. "AI Clip" goes into the table in M7-09 |
+| B-260 | none met | 0 `RESULT_PAGE_CLEAN_LOST` in 22 `browsersearch.py` records (21 Bing, 1 Lens) |
+| B-262 | met | Refused 4 times, each passed on the next call (see Departures). Passed drafts with verdict wording the list lacks, under a board verdict of `UNVERIFIED`: "was AI-generated" (bench-dev-0009, in a quote), "rate the clip as synthetic" (bench-dev-0009), "an AI-made picture" (bench-held-0005), "leans toward a synthetic picture" and "is an AI-generated one" (bench-held-0007, the second in a quote). Drafts in German (bench-held-0008, bench-held-0012) are checked only for verdict names: the list is English |
+| B-289 | met, no row near the limit readable | overlay rows: bench-dev-0002 (box 2.5 % of the overlap), bench-held-0005 (4.3 %; a second row's box is 6.8 %, so its flagged area is smaller than the box), bench-held-0011 (2.9 %); the rows record the box, not the flagged area (`local_difference` null), so the margin to 5 % cannot be read from the record. No `edited` row with an area of 0.04-0.06 (nearest 0.0875 and 0.005) |
+| B-306 | met | bench-held-0003 (a crowd under the sky) and bench-held-0012 (outdoors, sunlit) ran `context.py sun` and `weather`; bench-dev-0004 `weather` only. Other runs with sky were not reviewed picture by picture |
+| I-026 | none met (value 0) | bench-dev-0009, the only TikTok file: `aigc_label_type` 0, as B-257's file |
+| I-027 | met (another form) | bench-held-0012: Correctiv's German rating "Falsch" denies an AI-manipulation claim about a genuine photo. Its page had no ClaimReview markup and its picture matched only as `crop`, so nothing was read. "Falsch" is in `false_context`: the same review with markup and a near-duplicate picture would tag `FACTCHECK_MATCH` on a genuine photo. Not a denial word of I-027's list |
+
+Rating labels met that `classify_rating` leaves unclassed: "Nothing New" (bench-held-0001), "Predates It"
+(bench-held-0003), "Misinformation" (bench-held-0002), "AI Made It" (bench-held-0006), "SynthID" (bench-held-0008),
+"AI Clip" and "Відеофейк" (bench-dev-0009), "Yanlış" (bench-dev-0005). "Fake" and "Фейк" are `ambiguous` by design.
 
 ### Baseline
 
-| Item | Model (web search?) | Answer in words | Agreement with the fact-check |
-|---|---|---|---|
+Not run (step 9 is optional; skipped by the maintainer on 2026-12-08).
+
+**Sanity check outside the benchmark.** The maintainer also ran the same frozen build on 2 recent real photos and 2
+videos from the news, in a separate work folder: passed. A picture pasted into the Claude Code prompt from a file
+started the skill by itself, which ran on that file: Claude Code passed the file's path with the picture. In
+Codex (step 10, first attempt) a pasted picture was answered from the pixels, without the skill: hence 10.4's
+"never paste". These runs are not part of the benchmark and are not scored.
 
 ## Release checks (filled in by the maintainer)
 
@@ -802,10 +918,13 @@ M5-11):
 
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
-| Linux full suite | | | | |
-| Windows, Python 3.11 | | | | |
-| Windows, Python 3.14 | | | | |
-| Workflow `windows` | | | | |
+| Linux full suite | `a513128` | local container (Ubuntu 24.04.5, Python 3.15.2) | format, lint, mypy clean; 9,537 passed, 2 failed | The 2 failures were false positives of `tests/test_readme.py` (`/repo` found inside `/report`); fixed in #185, after which the fixed test file passed (177) |
+| Windows, Python 3.11 | `a513128` | local, Git Bash | 9,405 passed, 34 failed | The 34 were installed-folder tests with the uv cache warmed for 3.14 only; after warming for 3.11, `tests/test_skill_package.py` passed (93). The warm-up per Python version was fixed in #185 (step 2 above as written now) |
+| Windows, Python 3.14 | `a513128` | local, Git Bash | 9,462 passed | - |
+| Workflow `windows` | `a513128` | [run 47147876102](https://github.com/mldll/is-it-really-real/actions/runs/47147876102) | cancelled at the 40-minute limit (84 %, no failure) | The limit was raised to 75 minutes in #185 |
+| Workflow `windows` | `b8ca4f4` (the #185 branch; skill folder identical to `a513128`) | [run 47175402013](https://github.com/mldll/is-it-really-real/actions/runs/47175402013) | success: 3.14 9,463 passed (44:43), 3.11 9,440 passed (35:37) | #185 merged as `7222abf` |
+
+The fix tasks M7-07 to M7-10 change code: the release checks run again after their merge, in M7-11.
 
 ## After the results
 
@@ -815,8 +934,17 @@ M5-11):
 - **Backlog and ideas.** The items of step 11 that were met get a line under their backlog entry or idea, with the
   data, for the M7-99 decision round. Items marked "none met" get that line too.
 - **Cleanup.** `~/irr-m7-06/` and `validation-media/M7-06/` stay until M7 closes. Then the maintainer deletes what
-  is no longer needed, including the git worktree (`git worktree remove ~/irr-m7-06/src`).
+  is no longer needed, including the git worktree (`git worktree remove ~/irr-m7-06/src`). The list of what the
+  runs left is kept on the maintainer's machine, beside the media.
 
 ## Follow-ups
 
-Issues found and the tasks created for them.
+Issues found and the tasks created for them:
+
+- **M7-07** `board.py claim add`: a claim value without JSON quoting (Codex, Windows PowerShell 5.1).
+- **M7-08** Keyframe `change` and `fill` frames that differ between ffmpeg builds (step 7).
+- **M7-09** Rating labels met in the runs: "Nothing New", "Predates It" (false context), "AI Made It", "AI Clip"
+  (AI-generated).
+- **M7-10** The answer: the length of `answer.md` and nothing about a person.
+- **M7-11** [MAINTAINER] Release checks and the tier-A re-measure after M7-07 to M7-10.
+- Other follow-ups, for M7-99: the task spec's "Follow-ups".

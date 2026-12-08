@@ -103,6 +103,19 @@ export CLAUDE_SKILL_DIR="$HOME/.agents/skills/is-it-really-real"
 variable, so there the agent must put the path in itself). How each agent behaves is checked in
 the release checks (M7-06), not by the offline tests.
 
+**What the agent's sandbox must allow.** The scripts run through `uv`, which downloads each
+script's packages on first use, and the searches and page fetches use the network. An agent whose
+sandbox blocks new processes or network access cannot run the skill. In the release checks
+(M7-06, Windows, December 2026):
+
+- **Claude Code** ran every benchmark run; the skill started by itself.
+- **Codex** (codex-cli 0.174.0) refused every command in its default Windows sandbox. Started as
+  `codex --sandbox danger-full-access --ask-for-approval on-request`, it found the skill by itself
+  and ran it to a verdict and a report. That mode runs commands without asking: start it in the
+  folder the runs should go into.
+- **Gemini CLI** installed the skill and started; its "Sign in with Google" for individuals is
+  withdrawn, so it needs an API key, and its free tier ran out before a run finished.
+
 ## 6. Check the machine with `doctor.py`
 
 Run it once after installing, from the folder the runs should go into (it checks that
