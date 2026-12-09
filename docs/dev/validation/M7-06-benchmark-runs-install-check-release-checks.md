@@ -924,7 +924,8 @@ M5-11):
 | Workflow `windows` | `a513128` | [run 47147876102](https://github.com/mldll/is-it-really-real/actions/runs/47147876102) | cancelled at the 40-minute limit (84 %, no failure) | The limit was raised to 75 minutes in #185 |
 | Workflow `windows` | `b8ca4f4` (the #185 branch; skill folder identical to `a513128`) | [run 47175402013](https://github.com/mldll/is-it-really-real/actions/runs/47175402013) | success: 3.14 9,463 passed (44:43), 3.11 9,440 passed (35:37) | #185 merged as `7222abf` |
 
-The fix tasks M7-07 to M7-10 change code: the release checks run again after their merge, in M7-11.
+The fix tasks M7-07 to M7-10 change code: the release checks run again after their merge, in M7-11 (results
+in `M7-11-release-checks-after-m7-fixes.md`).
 
 ## After the results
 

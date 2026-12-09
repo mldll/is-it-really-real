@@ -1,6 +1,6 @@
 # M7-11: [MAINTAINER] Release checks and the tier-A re-measure after M7-07 to M7-10
 
-- Status: ready
+- Status: awaiting-maintainer (runbook ready, 2026-12-09; results pending)
 - Tags: [MAINTAINER] (a local Claude session on the maintainer's machine prepares the runbook and does the offline
   re-measure; the maintainer runs the release checks on an idle machine and the `windows` workflow)
 - Depends on: M7-07, M7-08, M7-09, M7-10 (merged)
@@ -59,6 +59,47 @@ verdict. Tier A cannot measure them; their effect shows only in later live runs.
 
 ## Decisions
 
+- **Copies under their run ID** (2026-12-09). The scripts refuse a directory not named like a run ID, so the renamed
+  copies in `~/irr-m7-06/scored/` cannot be worked on in place. The runbook copies each one to
+  `~/irr-m7-06/m711/irr-runs/<run ID>/` with `item.txt`, the scorer's other form of a run directory; `scored/`
+  stays as the M7-06 reference.
+- **The verdict goes to `report/verdict.json` of each copy**, since the scorer reads only that file and checks it is
+  current; the M7-06 verdict to compare with stays in `scored/`. `skill-commit.txt` stays `a513128` (the agent's
+  build); the re-measure's commit is recorded in the runbook and in `docs/BENCHMARK.md`.
+- **No item is added for bench-held-0001 and bench-held-0003.** Their M7-06 items already cite the Lead Stories
+  review's own picture (0001: E1 on C1; 0003: E1 and E2 on C1 and C3); re-citing them on the new match record gives
+  `FACTCHECK_MATCH`. Deliverable 2's added item applies only where no old item covers the row
+  (`docs/dev/validation/README.md`, "Re-checking fixes on recorded runs").
+- **The comparison maps item IDs.** Re-cited items get new IDs, which the verdict's deciding gates and notes name;
+  the runbook maps each new ID back to the withdrawn one before comparing `result`.
+- **Dry run while writing the runbook** (2026-12-09, at `fe80859`, on scratch copies outside `~/irr-m7-06/`):
+  bench-held-0001 and -0003 gave OUT_OF_CONTEXT (medium) through `FACTCHECK_MATCH`; bench-held-0006 gained
+  `FACTCHECK_AI` beside `ORIGIN_AI` with the same verdict; bench-held-0004 gave `result equal`. The recorded
+  results come from the runbook's own run.
+- **Six runs recorded apart, no rule change** (the maintainer, 2026-12-09). The reviewer found, and a check on
+  bench-held-0009 confirmed, that deliverable 2's re-cite does not work for the six runs it names (bench-held-0002,
+  -0009, bench-dev-0003 to 0006). Their items carry a `FACTCHECK_*` tag from a record made with the old rating
+  table, so `check` finds `GATES_CHANGED`. A withdrawn item that lost a tag keeps it and asks for a new run
+  (ADR-0031 section 1). Options put to the maintainer:
+  - record them apart;
+  - drop the rating-table pin of the `FACTCHECK_*` gates;
+  - allow a withdrawn item's tag loss when the only cause is a stale table hash.
+
+  The maintainer chose the first. The six keep their M7-06 outcome with the stated reason and are `not_run` in the
+  re-measured scores. A new match record of each shows whether its row still gives the tag (runbook, A.3b). The
+  limit is stated in `docs/dev/validation/README.md`, "Re-checking fixes on recorded runs".
+
 ## Outcome
 
+- Runbook written (2026-12-09): `docs/dev/validation/M7-11-release-checks-after-m7-fixes.md`, with the tier-A
+  re-measure (A.1 to A.6), the release checks (B) and the `windows` workflow (C); the M7-06 runbook points to it.
+- Deviation from deliverable 2: six of the eleven runs that cite match rows are recorded apart, not re-measured (the
+  maintainer's decision above); `docs/dev/validation/README.md` states the limit.
+- Results pending: the re-measure, the release checks and the `docs/BENCHMARK.md` update come in the results PR.
+
 ## Follow-ups
+
+- For the M7-99 decision round: whether the `FACTCHECK_*` gates need the rating-table hash pin (ADR-0026 section 6).
+  `check` already compares an item's stored tags with the tags the installed table gives now. The pin's cost was
+  met here: after a table change, a run whose items carry a fact-check tag cannot be re-measured or continued,
+  even when the row's class is unchanged. Without the pin, such a run would show no change.

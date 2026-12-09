@@ -171,6 +171,12 @@ agent does):
   check. Copies of runs whose ledger already holds superseded timeline lines (two
   `irr.firstseen/1` lines at one path, as M6 re-checks wrote) cannot be re-measured: the board
   reads them as a predicate error, so such a run is re-checked from a fresh run.
+- A fix that changes a table a gate pins by its hash (the rating table and fact-checker list of
+  the `FACTCHECK_*` gates, for example) takes the tag from every item made on an older record:
+  `check` finds `GATES_CHANGED`, and withdrawing does not help, since a withdrawn item that lost
+  a tag keeps `GATES_CHANGED` (ADR-0031 section 1). Such a run cannot be re-measured. It is recorded apart,
+  with its earlier outcome and the reason, and a new record of its row shows whether the row
+  still gives the tag under the new table (M7-11).
 - The board derives gate tags only for cited rows, so the old items are withdrawn and added again
   on the new records with the same target, direction, kind, strength and pointer kind
   (`/result/earliest` stays there; fact-check tags come from match rows only). An item that
