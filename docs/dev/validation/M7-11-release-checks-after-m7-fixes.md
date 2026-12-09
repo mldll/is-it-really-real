@@ -1,8 +1,8 @@
 # M7-11: Release checks and the tier-A re-measure after M7-07 to M7-10
 
-- Status: ready
+- Status: done
 - Prepared by: Claude, 2026-12-09
-- Run by: a local Claude session on the maintainer's machine (step A), the maintainer (steps B and C)
+- Run by: a local Claude session on the maintainer's machine (steps A and B), the maintainer (step C), 2026-12-09
 
 ## Purpose
 
@@ -405,64 +405,72 @@ the local suites pass, record it: it becomes a fix task before M7-99.
 
 ## Results (filled in by the maintainer, with the AI steps)
 
-Commit of `main`: . Date: . Run by: . Platform: Windows 11 (step A), and the Linux container for A.6.
+Commit of `main`: `b106cfa` (the runbook's merge; the results were taken from a checkout of it). Date: 2026-12-09.
+Run by: a local Claude session (steps A and B), the maintainer (step C). Platform: Windows 11 (step A), and the
+Linux container `irr-validate:m711` (Ubuntu 24.04, ffmpeg 6.1.1) for A.6; Windows ffmpeg 9.0.2.
+
+Tally: every step passed as expected. bench-held-0001 and bench-held-0003 give OUT_OF_CONTEXT (medium) through
+`FACTCHECK_MATCH`; bench-held-0006 gains `FACTCHECK_AI` with the same verdict; the six copies recorded apart keep
+their fact-check tag on a new record; 11 of the other 12 re-measured copies give `result equal`, and
+bench-held-0012 differs only by one explained note. Both videos give equal keyframes on both builds. No finding.
 
 ### A.2 and A.3a New match records and re-cited items
 
 | Item | Rows: old index, new index, class, `near_threshold` | Ratings table equal? | Items: withdrawn -> new, tags | Pass? | Notes |
 |---|---|---|---|---|---|
-| bench-held-0001 | | | | | |
-| bench-held-0003 | | | | | |
-| bench-held-0006 | | | | | |
-| bench-held-0010 | | | | | |
-| bench-held-0012 | | | | | |
+| bench-held-0001 | 21, 21, `M22` `recompressed`, false | yes | E1 -> E5: `FACTCHECK_MATCH`, `NEAR_DUP` | pass | a second row of the same page and image (`M45`, index 44) not used |
+| bench-held-0003 | 51, 51, `M52` `resized`, false | yes | E1 -> E8, E2 -> E9: `FACTCHECK_MATCH`, `NEAR_DUP` | pass | - |
+| bench-held-0006 | 1, 1, `M2` `resized`, false | yes | E1 -> E7, E4 -> E8: `FACTCHECK_AI`, `NEAR_DUP` | pass | - |
+| bench-held-0010 | 5, 5, `M6` `crop`, true | yes | E5 -> E9: no tag (as in M7-06) | pass | a video: frames sampled again, exit 0 |
+| bench-held-0012 | 0, 0, `M1` `crop`, false | yes | E12 -> E15: `NEAR_DUP` | pass | two more rows of the same page and image (`M54`, `M58`) not used |
 
 ### A.2 and A.3b The six copies recorded apart
 
 | Item | Rows: old index, new index, class | Ratings table equal? | New items and their tags | `check` violations | Tag kept? | Notes |
 |---|---|---|---|---|---|---|
-| bench-held-0002 | | | | | | |
-| bench-held-0009 | | | | | | |
-| bench-dev-0003 | | | | | | |
-| bench-dev-0004 | | | | | | |
-| bench-dev-0005 | | | | | | |
-| bench-dev-0006 | | | | | | |
+| bench-held-0002 | 50, 50, `M51` `resized` | yes | E6 (for E1), E7 (for E2): `FACTCHECK_MATCH`, `NEAR_DUP` | `GATES_CHANGED` E1, E2 | yes | - |
+| bench-held-0009 | 28, 28, `M29` `crop` | yes | E7 (for E1), E8 (for E5): `FACTCHECK_EDIT`, `NEAR_DUP` | `GATES_CHANGED` E1, E5 | yes | a second row of the same page and image (`M42`) |
+| bench-dev-0003 | 55, 55, `M56` `recompressed` | yes | E8 (for E1), E9 (for E2): `FACTCHECK_MATCH`, `NEAR_DUP` | `GATES_CHANGED` E1, E2 | yes | - |
+| bench-dev-0004 | 15, 15, `M16` `recompressed` | yes | E3 (for E1): `FACTCHECK_AI`, `NEAR_DUP` | `GATES_CHANGED` E1 | yes | a second row (`M54`) |
+| bench-dev-0005 | 26, 26, `M27` `identical`; 77, 77, `M78` `resized` | yes | E5 (for E1): `FACTCHECK_AI`, `NEAR_DUP`; E6 (for E2): `FACTCHECK_MATCH`, `NEAR_DUP` | `GATES_CHANGED` E1, E2 | yes | a second row of `M27`'s page and image (`M44`) |
+| bench-dev-0006 | 122, 122, `M123` `identical` | yes | E4 (for E1): `FACTCHECK_EDIT`, `NEAR_DUP` | `GATES_CHANGED` E1 | yes | - |
 
 ### A.4 The re-measured copies
 
 | Item | `check` | M7-06 verdict | Verdict now (confidence), deciding gates | Result equal? | `report.py` | Pass? | Notes |
 |---|---|---|---|---|---|---|---|
-| bench-held-0001 | | UNVERIFIED (none) | | | | | |
-| bench-held-0003 | | UNVERIFIED (none) | | | | | |
-| bench-held-0004 | | UNVERIFIED (none) | | | | | |
-| bench-held-0005 | | UNVERIFIED (none) | | | | | |
-| bench-held-0006 | | AI_GENERATED (high) | | | | | |
-| bench-held-0007 | | UNVERIFIED (none) | | | | | |
-| bench-held-0008 | | UNVERIFIED (none) | | | | | |
-| bench-held-0010 | | UNVERIFIED (none) | | | | | |
-| bench-held-0011 | | UNVERIFIED (none) | | | | | |
-| bench-held-0012 | | UNVERIFIED (none) | | | | | |
-| bench-dev-0001 | | OUT_OF_CONTEXT (medium) | | | | | |
-| bench-dev-0002 | | OUT_OF_CONTEXT (high) | | | | | |
-| bench-dev-0007 | | UNVERIFIED (none) | | | | | |
-| bench-dev-0008 | | AUTHENTIC (medium) | | | | | |
-| bench-dev-0009 | | UNVERIFIED (none) | | | | | |
+| bench-held-0001 | 0 violations, 1 warning (`STRENGTH_CLAMPED` on the withdrawn E1) | UNVERIFIED (none) | OUT_OF_CONTEXT (medium), `FACTCHECK_MATCH` on C1 (E5) | differs as expected: verdict, confidence, claims, deciding gates, scores, notes | exit 0 | pass | M7-09: "Nothing New" |
+| bench-held-0003 | 0 violations, 2 warnings (`CLAIM_UNTESTED` C4; `STRENGTH_CLAMPED` on the withdrawn E1) | UNVERIFIED (none) | OUT_OF_CONTEXT (medium), `FACTCHECK_MATCH` on C1 (E8) and C3 (E9) | differs as expected (as for 0001) | exit 0 | pass | M7-09: "Predates It" |
+| bench-held-0004 | 0 violations, 1 warning (`WIDE_CLAIM`) | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
+| bench-held-0005 | 0 violations, 1 warning (`WIDE_CLAIM`) | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
+| bench-held-0006 | 0 violations | AI_GENERATED (high) | AI_GENERATED (high), `FACTCHECK_AI` (E7) and `ORIGIN_AI` (E2, corroborated by E3) | differs as expected: deciding gates, notes | exit 0 | pass | M7-09: "AI Made It" |
+| bench-held-0007 | 0 violations, 2 warnings (`CLAIM_UNTESTED`, `WIDE_CLAIM`) | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
+| bench-held-0008 | 0 violations | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
+| bench-held-0010 | 0 violations, 1 warning (`WIDE_CLAIM`) | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
+| bench-held-0011 | 0 violations, 2 warnings (`WEAK_ONLY`, `WIDE_CLAIM`) | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
+| bench-held-0012 | 0 violations | UNVERIFIED (none) | UNVERIFIED (none) | `notes` only | exit 0 | pass | one note added: AUTHENTIC needs a recorded timeline of every copy the run matched, and the new record `match/match-m711.json` has none (the run's timeline was made from the old record). True of the copy; a side effect of the re-cite, not of a fix |
+| bench-dev-0001 | 0 violations, 2 warnings (`CLAIM_UNTESTED`, `WIDE_CLAIM`) | OUT_OF_CONTEXT (medium) | OUT_OF_CONTEXT (medium), `EARLIER_COPY` | yes | exit 0 | pass | - |
+| bench-dev-0002 | 0 violations, 1 warning (`CLAIM_UNTESTED`) | OUT_OF_CONTEXT (high) | OUT_OF_CONTEXT (high), `EARLIER_COPY` | yes | exit 0 | pass | - |
+| bench-dev-0007 | 0 violations | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
+| bench-dev-0008 | 0 violations | AUTHENTIC (medium) | AUTHENTIC (medium), `C2PA_CAPTURE` on `H:authentic` and C1 | yes | exit 0 | pass | - |
+| bench-dev-0009 | 0 violations, 2 warnings (`CLAIM_UNTESTED`) | UNVERIFIED (none) | UNVERIFIED (none) | yes | exit 0 | pass | - |
 
 The run IDs of A.4 are those of A.1's output (the same as in the tables of A.2 and A.3a for the copies there).
+`report.py` printed "evidence image: not made" for every copy (the runs' images are of their M7-06 verdict files).
 
 ### A.5 Scores
 
 | Split | pass | pass_also | miss | wrong | invalid | not_run | Decided and correct | Wrong |
 |---|---|---|---|---|---|---|---|---|
-| held-out | | | | | | | | |
-| development | | | | | | | | |
+| held-out | 3 | 0 | 7 | 0 | 0 | 2 (0002, 0009: recorded apart) | 3/10 = 30 % (11-60 %) | 0/10 = 0 % (0-28 %) |
+| development | 3 | 0 | 2 | 0 | 0 | 4 (0003 to 0006: recorded apart) | 3/5 = 60 % (23-88 %) | 0/5 = 0 % (0-43 %) |
 
 ### A.6 Keyframes (M7-08)
 
 | Item | Windows: frames (first, scene, change, fill), dropped | Linux: frames, dropped, ffmpeg | Times, reasons, phashes equal? | Pass? | Notes |
 |---|---|---|---|---|---|
-| bench-held-0010 | | | | | |
-| bench-held-0011 | | | | | |
+| bench-held-0010 | 36 (1, 1, 11, 23), 1 dropped | 36, 1 dropped, ffmpeg 6.1.1-3ubuntu5 | yes | pass | Windows ffmpeg 9.0.2 |
+| bench-held-0011 | 13 (1, 4, 7, 1), 0 dropped | 13, 0 dropped, ffmpeg 6.1.1-3ubuntu5 | yes | pass | - |
 
 ## Release checks (filled in by the maintainer)
 
@@ -472,10 +480,10 @@ commit's checks, this one the checks after the M7 fixes. The milestone close rea
 
 | Check | Commit of `main` | Where (local / run link) | Result | Notes |
 |---|---|---|---|---|
-| Linux full suite | | | | |
-| Windows, Python 3.11 | | | | |
-| Windows, Python 3.14 | | | | |
-| Workflow `windows` | | | | |
+| Linux full suite | `b106cfa` | local container (Ubuntu 24.04.5, Python 3.15.2) | format, lint, mypy clean; 9,707 passed, 9 skipped, 40 xfailed | - |
+| Windows, Python 3.11 | `b106cfa` | local, Git Bash | 9,607 passed, 109 skipped, 6 deselected, 40 xfailed (1:02:36) | - |
+| Windows, Python 3.14 | `b106cfa` | local, Git Bash | 9,630 passed, 86 skipped, 6 deselected, 40 xfailed (0:48:42) | - |
+| Workflow `windows` | `b106cfa` | [run 48377715174](https://github.com/mldll/is-it-really-real/actions/runs/48377715174) | success: 3.14 (44:36), 3.11 (54:16) | started by the maintainer |
 
 ## After the results
 
@@ -503,3 +511,6 @@ M7-11`). It:
 ## Follow-ups
 
 Issues found and the tasks or backlog items created for them.
+
+None from the results: every step passed. The question of the rating-table hash pin is in the task spec's
+"Follow-ups", for M7-99.
