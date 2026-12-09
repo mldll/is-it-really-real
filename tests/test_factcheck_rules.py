@@ -429,6 +429,84 @@ def test_excluding_ratings(text: str, expected: str) -> None:
     assert expected in EXCLUDING
 
 
+# --- M7-09: the labels met in the M7-06 benchmark runs ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Nothing New", "false_context"),  # Lead Stories, bench-held-0001
+        ("Predates It", "false_context"),  # Lead Stories, bench-held-0003
+        ("AI Made It", "ai_generated"),  # Lead Stories, bench-held-0006
+        ("AI Clip", "ai_generated"),  # Lead Stories, bench-dev-0009 (B-259)
+        ("NOTHING NEW", "false_context"),
+        ("predates it.", "false_context"),
+        ("ai made it", "ai_generated"),
+        ("AI\u00a0Clip", "ai_generated"),
+    ],
+)
+def test_the_labels_met_in_m7_06_have_their_class(text: str, expected: str) -> None:
+    assert classify_rating(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Not AI Clip",  # a negation wins (the table's order)
+        "Wrongly called an AI clip",  # a denial word (ADR-0030 section 11)
+        "Falsely described as AI Made It",
+        "AI made it? No",
+        "Nothing new here, it is real",  # an authenticity word wins
+        "Not nothing new",
+        "It never predates it",
+        # The M7-09 audit: a caption made up (a denial, ADR-0030 section 11 as amended on
+        # 2026-12-09), a negation without its apostrophe.
+        "AI made it up",
+        "AI clip? Doesnt seem so",
+        "AI made it? Didnt happen",
+        "AI clip? These arent made with AI",
+        "AI clip? Werent made with AI",
+    ],
+)
+def test_the_negated_and_denied_forms_of_the_m7_06_labels_are_ambiguous(text: str) -> None:
+    assert classify_rating(text) == "ambiguous"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # `denials` is read only for the AI and edit classes (ADR-0030 section 11).
+        ("False: he made it up", "false_context"),
+        ("Old photo; the poster made it up", "false_context"),
+        # Authenticity words outside `ambiguous` (the M7-09 decision): the tag stays.
+        ("Unedited video shared out of context", "false_context"),
+        ("Unaltered old photo", "false_context"),
+        # Stated cost: an edit denied with "nothing new" (the M7-09 audit).
+        ("Unaltered: nothing new added", "false_context"),
+        # Stated cost: "ai made it" opens any clause, as "AI-Doctored" is an AI rating.
+        ("AI made it sharper", "ai_generated"),
+    ],
+)
+def test_what_the_m7_09_decision_keeps(text: str, expected: str) -> None:
+    assert classify_rating(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text", ["Nothing", "New", "Predates", "AI", "Clip", "Made it", "Nothing newer", "AI clips"]
+)
+def test_parts_of_the_m7_06_labels_have_no_class(text: str) -> None:
+    assert classify_rating(text) is None
+
+
+def test_checked_names_m7_06_and_the_four_labels() -> None:
+    checked = RATINGS["checked"]
+    line = checked[checked.index("M7-09") :]
+    assert "M7-06" in line
+    for label in ("Nothing New", "Predates It", "AI Made It", "AI Clip"):
+        assert label in line, label
+    assert RATINGS["version"] == 4
+
+
 @pytest.mark.parametrize(
     "text",
     ["", "   ", "\u200b", "Pants on fire", "Unproven", "Research in progress", "Falsehood",

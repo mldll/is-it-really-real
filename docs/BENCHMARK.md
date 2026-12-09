@@ -203,7 +203,8 @@ review of the item (for 0004 and 0010 another fact-checker's, since the listed r
 fetching), but the review shows a marked-up version of the picture (a stamp, a label, a collage, or a screenshot of the
 post), which the pixel comparison classes as a different picture, so the review's rating does not count as a
 match. Two misses (0001, 0003) matched the review's picture, but its rating label ("Nothing New", "Predates It")
-was not in the rating table. The genuine item (0012) is an annotated screenshot of a news page: every claim about
+was not in the rating table (both labels were added to it after these runs; the results above are the runs as
+made). The genuine item (0012) is an annotated screenshot of a news page: every claim about
 it was supported, but a marked-up copy cannot trace its origin to the clean photo, so the verdict stayed
 `UNVERIFIED`. The videos were the hardest kind: no review picture lined up with a frame.
 

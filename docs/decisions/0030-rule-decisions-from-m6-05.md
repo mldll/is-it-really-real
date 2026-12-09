@@ -9,7 +9,8 @@
   PR #158, the recommended option (a) of each question), its wording R-11 approved
   by the maintainer on 2026-11-27 (after PR #159), and its amendments R-11b and R-11c the same
   day (after the M6-22 evidence-auditor and its re-audit); section 13 decided by the maintainer on
-  2026-11-27 (after PR #161, option (a); its follow-ups after PR #164); section 14 decided by the maintainer on 2026-11-27 (after PR #162)
+  2026-11-27 (after PR #161, option (a); its follow-ups after PR #164); section 14 decided by the maintainer on 2026-11-27 (after PR #162); section 11 (2) amended by the
+  maintainer on 2026-12-09 (M7-09: "made it up" in `denials`)
 - Date: 2026-11-25
 - Task: M6-11 (from M6-05); implemented by M6-18 (sections 1-3), M6-19 (sections 4-5), M6-20 (sections 6-7),
   M6-15 (section 8), M6-17 (section 9), M6-21 (section 10; decided by the maintainer on 2026-11-25 after M6-14),
@@ -105,6 +106,11 @@ The maintainer's aim: the expected verdict with no misses, by surgical changes; 
        AI-generated" is a common AI rating. Rejected: (b) the first round's phrases in `ambiguous` (they took
        `FACTCHECK_MATCH` from false-context ratings that use them and missed "mislabelled", "mistakenly
        labelled", "... baseless"); (c) no denial handling.
+       Amended by the maintainer on 2026-12-09 (M7-09, table version 4): "made it up" joins `denials`, so "AI
+       made it up" (a caption invented, after "ai made it" became an AI label) gives no tag while "False: he made
+       it up" keeps its class. The M7-09 audit's other finding stays a stated cost, as option (b) was rejected
+       here: "Unaltered: nothing new added" is `false_context`, since "unaltered" and "unedited" in `ambiguous`
+       would take `FACTCHECK_MATCH` from ratings such as "Unedited video shared out of context".
     3. *Only a review of the page itself lends its rating to a body picture.* Use case: a page whose one
        ClaimReview reviews another article of the same fact-checker (a related-article card, a roundup) lent
        that article's AI rating to every picture the page shows. Decision: section 2's alternative ("any other
