@@ -150,6 +150,11 @@ it:
   board, recomputes the scripts' outputs into new paths of the copy, and compares them. A video's
   intake runs with `--no-keyframes`, and `keyframes.py` writes to its own folder, so the
   keyframes the evidence cites stay as they are.
+- **The answer check** counts the reply's lines against the eight-line limit of `SKILL.md`,
+  "Answer" (a bullet or sentence line each, the skip notice included; the verdict line, the paths
+  and the one "Outside this check" line are outside it), and reads it for the two person rules:
+  nothing about a private person beyond the claim or post, and nothing about a person beyond the
+  picture.
 
 ## Re-checking fixes on recorded runs (M6-12, M6-28)
 

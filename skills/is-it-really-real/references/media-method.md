@@ -295,6 +295,10 @@ these headings:
 5. **Limits**: what the run could not show (an engine's default view, a page behind bot
    protection, a partial timeline, detectors that do not decide).
 
+The two person rules of `SKILL.md`, "Answer", hold in your own text of the report too: nothing
+about a private person beyond what the claim or post holds, and nothing about a person beyond the
+picture (what they did elsewhere, their reputation or legal matters), even when a source says it.
+
 Rules the script enforces:
 
 - **State the board's verdict and no other.** The draft is refused (exit 1; stderr names each

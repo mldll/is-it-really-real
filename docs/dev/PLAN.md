@@ -119,7 +119,7 @@ items (seven published fact-checks and a signed capture) and re-validated after 
 - [x] M7-07 A claim value without JSON quoting (`board.py claim add`; Windows PowerShell 5.1)
 - [x] M7-08 Keyframe `change` and `fill` frames across ffmpeg builds
 - [x] M7-09 Rating labels met in the benchmark runs
-- [ ] M7-10 The answer: at most eight lines, and no statements about a person beyond the picture
+- [x] M7-10 The answer: at most eight lines, and no statements about a person beyond the picture
 - [ ] M7-11 [MAINTAINER] Release checks and the tier-A re-measure after M7-07 to M7-10
 - [ ] M7-12 [ARCH] Split the planning documents into a private repository (before M7-99; details kept privately)
 - [ ] M7-13 Move the planning documents as decided in M7-12 (after its ADR is approved; spec written by M7-12)
