@@ -42,8 +42,7 @@ its query).
 8. **One run per subject.** Never start a second run for the same subject: retry a failed
    search in the same run, withdraw a wrong item (`board.py evidence withdraw`) and add it again
    (after `GATES_CHANGED`, citing the re-run script's new record); a new run only when a hint says so.
-9. **Only the named tools.** Use the skill's scripts and the browser and web search steps
-   named here, nothing else.
+9. **Only the named tools.** Use the skill's scripts and the browser and web search steps named here.
 
 ## Before you start
 
@@ -282,12 +281,15 @@ set an origin the board derives, nor family `watermark` for a stock watermark (`
 
 ## Answer
 
-After `report.py`, relay `report/answer.md` in the person's language: keep the verdict word
-(`AUTHENTIC`, `UNVERIFIED`, ...) as printed; reword its lines, but add no evidence and no other
-verdict. At most one line "Outside this check: ..." may add what you know from elsewhere; it
-never contradicts the verdict. State the board's verdict and no other. Describe media, not
-people, and quote page text only inside a quote. `answer.md` carries the skip notice when
-reverse search did not run; keep it.
+After `report.py`, relay `report/answer.md` in the person's language: keep the verdict word as
+printed, add no evidence and no other verdict, and use at most eight lines (a bullet or sentence
+each; keep the skip notice, which counts) besides the verdict line and the paths; the detail is in
+the report. At most one line "Outside this check: ..." may add, outside the eight, what you know
+from elsewhere about the picture and its context, never what a person did, their reputation or legal
+matters, even when a source says it; it never contradicts the verdict. State the board's verdict and
+no other. Add nothing about a private person (name, identity, account, other details) beyond what
+the claim or post holds; name a public figure only as the claim or review does; anyone not clearly
+public is private. Quote pages only in quotes.
 
 ## References
 

@@ -6,6 +6,8 @@
   current-verdict, intake, untrusted-text and search-notice parts of section 3 as recommended; the
   report's author changed from "templates only" to three modes with the agent's report as the
   default (section 3), selectable by the user through a general settings file (section 7)
+- Amended: maintainer, 2026-12-08 (after the M7-06 runs; implemented by M7-10): section 6, the
+  reply's length and the person rules
 - Date: 2026-11-20
 - Task: M6-00 (implemented by M6-01, M6-02, M6-03, M6-07, M6-08; exercised by M6-04 and M6-05)
 - Stand: ADR-0001 (no model calls), ADR-0011 (output ledger), ADR-0019 section 9 (provider
@@ -262,6 +264,17 @@ After `report.py`, the agent's reply gives: the verdict sentence and confidence 
 states them, at most five lines of the deciding evidence and what is missing, the earliest copy
 if any, the evidence image, and the paths of `report.md` and the run. It describes media, not
 people (hard rule 7), and quotes no untrusted text outside a quote.
+
+Amendment (maintainer, 2026-12-08, after the M7-06 runs, where 17 of 21 replies went past
+`answer.md`'s five lines and one reply's "Outside this check" line reported what other sources said
+about the person shown): the reply has at most eight lines besides the verdict line and the paths,
+built from `answer.md` with no evidence beyond the board's (the detail is in the report), plus the
+one optional "Outside this check" line, which is about the picture and its context, never about
+what a person did, their reputation or legal matters, even when a source says it. Neither the reply nor the agent's report text
+adds information about a private person (name, identity, account, other details) beyond what the
+claim or post contains; a public figure may be named as the claim or the review names them, and a
+person not clearly public counts as private. `answer.md` itself is unchanged (3 evidence and 2
+missing lines). Wording: `SKILL.md`, "Answer"; `references/media-method.md`, "Writing the report".
 
 ### 7. One settings file for the skill, outside the skill folder
 

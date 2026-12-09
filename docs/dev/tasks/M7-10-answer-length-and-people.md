@@ -1,6 +1,6 @@
 # M7-10: The answer: at most eight lines, and no statements about a person beyond the picture
 
-- Status: ready
+- Status: done
 - Tags: none (agent-facing wording; no rule changes)
 - Depends on: M7-06 (results merged)
 - Read first:
@@ -70,7 +70,46 @@ Use case (M7-06, 21 runs with Claude Code):
 - 2026-12-08, the maintainer: relax the length to "up to N lines" (N = 8, proposed in the task, accepted by the maintainer); for people,
   only private-person information and statements about a person beyond the picture are excluded (after reviewing
   the three M7-06 replies).
+- `SKILL.md` length: the body was 297 lines (the test requires fewer than 300). The new Answer text is 9 lines where
+  the old one was 6, so one line had to come from elsewhere:
+  - hard rule 9 drops ", nothing else", which its "Only" already says, and fits on one line (its pinned words
+    stay, `tests/test_search_procedure_m6_17.py`);
+  - the body ends at 299.
+
+  Reflowing the opening paragraph was tried and dropped, because it split the `uv run ${CLAUDE_SKILL_DIR}/...` code
+  span across two lines.
+- Two wordings in the Answer are shorter than the spec's, in the same sense:
+  - "keep the skip notice, which counts" for "`answer.md`'s skip notice counts";
+  - "anyone not clearly public is private" for "when it is unclear whether someone is a public figure, the
+    private-person rule applies".
+- The reviewer found that the first draft dropped two parts of the decision, and both are restored and pinned:
+  - "even when a source says it", which bench-held-0008's sourced statements show is needed;
+  - in the report sentence, the scope "beyond the picture", without which saying what a person does in the
+    picture would read as banned.
+- "Describe media, not people" stays in hard rule 7 and leaves the Answer, which now states the rule's two concrete
+  forms.
+- ADR-0027 section 6 said "at most five lines" for the reply. It gains an amendment with the maintainer's decision
+  of 2026-12-08, and its header names it.
+- The answer check of a live-agent validation is a bullet of the validation README's "End-to-end runs with a live
+  agent". The next runbook (M7-11) copies it into its own step.
 
 ## Outcome
 
+`SKILL.md`, "Answer", now limits the reply to eight lines besides the verdict line and the paths, plus the one
+optional "Outside this check" line. That line is about the picture and its context only, even when a source says
+more, and the reply adds nothing about a private person beyond the claim or post (a public figure only as the claim
+or review names them). Hard rule 9 is one line shorter.
+
+The same two person rules are one sentence in `references/media-method.md`, "Writing the report". The answer check
+is a bullet in `docs/dev/validation/README.md`, and ADR-0027 section 6 records the amendment.
+
+Tests: `tests/test_m7_10_answer.py`. No code changed; `answer.md` is unchanged.
+
 ## Follow-ups
+
+- For the backlog at M7-99 (reviewer, non-blocking): the lines relayed from `answer.md` carry the agent's own
+  `why.text`, which could name a private person, such as a photographer credited on a cited page. The Answer
+  does not say whether relaying such a line counts as adding; decide whether the private-person rule also applies to
+  the evidence text the agent records.
+- For M7-11: copy the validation README's answer check (eight lines, the two person rules) into the runbook's answer
+  step, which in M7-06 still said "at most five lines".
