@@ -553,6 +553,7 @@ def test_envelope_is_recorded_with_the_video_as_input(video_run: RunDir, capsys:
         "max_gap_s": 5.0,
         "motion_fps": 4.0,
         "scene": 0.25,
+        "sharp_margin": 0.05,
         "sharp_window_s": 0.5,
     }
     assert doc["network"] == {"requests": [], "used": False}
@@ -1172,3 +1173,233 @@ def test_planned_change_and_fill_frames_move_to_the_sharpest_sample() -> None:
 def test_the_shift_across_a_cut_is_not_drift() -> None:
     samples = _samples([0.0, 0.0, 0.0, 0.0, 120.0, 0.0])  # a cut at 1.0 s with a large shift
     assert keyframes.change_times(samples, [0.0, 1.0]) == []
+
+
+# --- M7-08: the same samples and times on every ffmpeg build ------------------------------
+
+
+def test_the_motion_pass_names_its_scaler_rounding_and_range() -> None:
+    """AC2: the motion filter pins the `fps` rounding, the scaler and its flags, and scales in
+    YUV with one range on both sides, so no build converts the luma's range (M7-08: ffmpeg 6.1
+    and 9.0 expand TV-range luma to gray differently)."""
+    assert keyframes.motion_filter(4.0) == (
+        "fps=fps=4.000000:round=near,"
+        "scale=128:128:flags=area+accurate_rnd+bitexact:in_range=pc:out_range=pc,"
+        "format=yuv420p,extractplanes=y"
+    )
+    assert keyframes.motion_filter(1.25).startswith("fps=fps=1.250000:round=near,")
+
+
+def _encode_yuv(path: Path, luma: list[NDArray[np.uint8]], *codec: str) -> Path:
+    """Encode yuv420p frames with the given luma planes and neutral chroma."""
+    ffmpeg = need_tool("ffmpeg")
+    height, width = luma[0].shape
+    chroma = np.full((height // 2, width // 2), 128, dtype=np.uint8).tobytes()
+    subprocess.run(  # noqa: S603 - fixed argument list
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "yuv420p",
+            "-s",
+            f"{width}x{height}",
+            "-r",
+            str(VIDEO_FPS),
+            "-i",
+            "-",
+            *codec,
+            "-bitexact",
+            "-map_metadata",
+            "-1",
+            str(path),
+        ],
+        input=b"".join(y.tobytes() + chroma + chroma for y in luma),
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    return path
+
+
+def _motion_frames(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[list[keyframes.Sample], NDArray[np.uint8]]:
+    """The samples and the small frames the motion pass gives for `path`."""
+    seen: list[NDArray[np.uint8]] = []
+    real = keyframes.samples_from_frames
+
+    def spy(frames: NDArray[np.uint8], fps: float) -> list[keyframes.Sample]:
+        seen.append(frames.copy())
+        return real(frames, fps)
+
+    monkeypatch.setattr(keyframes, "samples_from_frames", spy)
+    media_type = keyframes.sniff_video(path)
+    ffprobe, ffmpeg = keyframes.find_tool("ffprobe"), keyframes.find_tool("ffmpeg")
+    probe = keyframes.parse_probe(
+        keyframes.ffprobe_json(ffprobe, path, media_type), keyframes.ffmpeg_version(ffmpeg)
+    )
+    samples = keyframes.motion_samples(ffmpeg, path, media_type, probe)
+    return samples, seen[0]
+
+
+@needs_ffmpeg
+def test_the_motion_pass_keeps_the_luma_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The small frames carry the video's own luma: a TV-range value of 16 stays 16, not 0
+    (a gray conversion would expand the range, by a formula that changed between ffmpeg
+    builds). Blocks of 2x2 equal pixels make the area scaler's average exact."""
+    rng = np.random.default_rng(708)
+    luma = []
+    for _ in range(2 * VIDEO_FPS):
+        small = rng.integers(16, 236, size=(128, 128), dtype=np.uint8)
+        luma.append(np.kron(small, np.ones((2, 2), dtype=np.uint8)))
+    video = _encode_yuv(tmp_path / "luma.mp4", luma, "-c:v", "libx264", "-qp", "0")
+    samples, frames = _motion_frames(video, monkeypatch)
+    assert len(samples) == len(frames) == 8  # 2 s at MOTION_FPS
+    assert frames.shape[1:] == (keyframes.MOTION_SIDE, keyframes.MOTION_SIDE)
+    # The `fps` filter keeps the last frame of each output slot (frame 3 of slot 0 at 25 fps):
+    # whichever it is, its luma arrives unchanged.
+    assert any(np.array_equal(frames[0], y[::2, ::2]) for y in luma[: VIDEO_FPS // 2])
+    assert int(np.min(frames)) >= 16
+    assert int(np.max(frames)) <= 235
+
+
+@needs_ffmpeg
+def test_an_rgb_video_gets_motion_samples(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A video stored as RGB has no luma plane to extract: it is scaled into YUV first."""
+    frames = [make_scene(70 + i, (160, 120)) for i in range(2 * VIDEO_FPS)]
+    ffmpeg = need_tool("ffmpeg")
+    path = tmp_path / "rgb.mp4"
+    subprocess.run(  # noqa: S603 - fixed argument list
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            "160x120",
+            "-r",
+            str(VIDEO_FPS),
+            "-i",
+            "-",
+            "-c:v",
+            "libx264rgb",
+            "-pix_fmt",
+            "rgb24",
+            "-bitexact",
+            "-map_metadata",
+            "-1",
+            str(path),
+        ],
+        input=b"".join(frame.tobytes() for frame in frames),
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    samples, small = _motion_frames(path, monkeypatch)
+    assert len(samples) == 8
+    assert small.shape == (8, keyframes.MOTION_SIDE, keyframes.MOTION_SIDE)
+
+
+def _sharp(values: list[float], fps: float = 4.0) -> list[keyframes.Sample]:
+    return [keyframes.Sample(i / fps, 0.0, 0.0, v) for i, v in enumerate(values)]
+
+
+def test_a_near_tie_in_sharpness_keeps_the_nearest_sample() -> None:
+    """AC3: a sample sharper than the nearest by less than SHARP_MARGIN does not take its
+    place (M7-06: 942.19 against 940.23 picked 34.25 s on one build and 34.75 s on the
+    other)."""
+    margin = keyframes.SHARP_MARGIN
+    # 34.375 s lies between 34.25 and 34.5 (equally near: the earlier is the nearest).
+    samples = [
+        keyframes.Sample(34.0 + i / 4, 0.0, 0.0, v) for i, v in enumerate([935, 940, 910, 942])
+    ]
+    assert keyframes.sharpest_near(34.375, samples, 100.0) == 34.25
+    nearer = [
+        keyframes.Sample(s.time_s, 0, 0, 100.0 if s.time_s == 34.25 else 0.0) for s in samples
+    ]
+    just_under = [*nearer[:3], keyframes.Sample(34.75, 0, 0, 100.0 * (1 + margin) * 0.999)]
+    assert keyframes.sharpest_near(34.375, just_under, 100.0) == 34.25
+
+
+def test_a_clearly_sharper_sample_replaces_the_nearest() -> None:
+    """AC3: a sample sharper than the nearest by more than SHARP_MARGIN takes its place; among
+    samples within the margin of the sharpest, the nearest wins, then the earlier."""
+    margin = keyframes.SHARP_MARGIN
+    clear = _sharp([10.0, 10.0, 10.0 * (1 + margin) * 1.01, 1.0, 1.0])
+    assert keyframes.sharpest_near(0.25, clear, 10.0) == 0.5
+    assert keyframes.sharpest_near(0.25, _sharp([5.0, 1.0, 9.0, 1.0]), 10.0) == 0.5
+    # 0.0 and 0.5 are both within the margin of the sharpest (0.5) and equally near 0.25.
+    both = _sharp([9.0 / (1 + margin / 2), 1.0, 9.0, 1.0])
+    assert keyframes.sharpest_near(0.25, both, 10.0) == 0.0
+    assert keyframes.sharpest_near(0.5, [], 10.0) == 0.5  # no sample near: unchanged
+    assert keyframes.sharpest_near(9.9, _sharp([1.0] * 39 + [1.0, 50.0]), 9.95) == 9.95
+
+
+def test_the_sharpness_margin_is_five_percent() -> None:
+    assert keyframes.SHARP_MARGIN == 0.05
+
+
+def _rolled_frames(shifts: list[int], noise: float, seed: int) -> NDArray[np.uint8]:
+    """Small grey frames of one texture, each moved right by the next shift (whole pixels),
+    plus uniform noise of up to `noise` grey levels."""
+    side = keyframes.MOTION_SIDE
+    base = _texture(seed, (side, side)).mean(axis=2)
+    rng = np.random.default_rng(seed)
+    frames = []
+    offset = 0
+    for shift in [0, *shifts]:
+        offset += shift
+        frame = np.roll(base, offset, axis=1) + rng.uniform(-noise, noise, base.shape)
+        frames.append(np.clip(np.round(frame), 0, 255).astype(np.uint8))
+    return np.stack(frames)
+
+
+def test_a_drift_a_hair_from_the_threshold_gives_the_same_times_under_noise() -> None:
+    """Deliverable 5: a pan whose summed drift reaches 89 px (the limit is 0.7 * 128 = 89.6)
+    and then 90 px gives one change frame, at the sample that crosses the limit; one grey
+    level of noise on every pixel changes no shift and so no time."""
+    limit = keyframes.CHANGE_SHIFT * keyframes.MOTION_SIDE
+    shifts = [11] * 8 + [1, 1, 0, 0]  # 88, 89 (a hair under the limit), 90 (over it)
+    assert sum(shifts[:9]) < limit < sum(shifts[:10])
+    clean = keyframes.samples_from_frames(_rolled_frames(shifts, 0.0, 11), 4.0)
+    noisy = keyframes.samples_from_frames(_rolled_frames(shifts, 1.0, 11), 4.0)
+    assert [abs(s.dx) for s in clean] == [0.0, *map(float, shifts)]
+    assert [(s.dx, s.dy) for s in noisy] == [(s.dx, s.dy) for s in clean]
+    assert keyframes.change_times(clean, [0.0]) == keyframes.change_times(noisy, [0.0]) == [2.5]
+
+
+def test_planned_times_hold_under_a_sharpness_perturbation_below_the_margin() -> None:
+    """Deliverable 5: perturbing every sample's sharpness by up to a quarter of SHARP_MARGIN
+    (two samples' ratio by up to about half of it, more than the 2.3 % one sample differed by
+    between two builds before M7-08) leaves every planned time as it was, near-ties
+    included."""
+    margin = keyframes.SHARP_MARGIN
+    rng = np.random.default_rng(8)
+    duration = 40.0
+    base = []
+    for i in range(int(duration * 4)):
+        t = i / 4
+        dx = 12.0 if 10.0 <= t < 14.0 else 0.0  # one pan: change frames, then fills
+        sharp = 900.0 + 3.0 * (i % 3)  # near-ties: 900, 903, 906 (within 0.7 %)
+        if i % 17 == 0:
+            sharp *= 1.5  # clear winners
+        base.append(keyframes.Sample(t, dx, 0.0, sharp))
+    planned, _ = keyframes.plan_candidates([0.0], duration, 40, base)
+    assert {c.reason for c in planned} >= {"first", "change", "fill"}
+    for _ in range(20):
+        factors = rng.uniform(1 - margin / 4, 1 + margin / 4, len(base))
+        moved = [
+            keyframes.Sample(s.time_s, s.dx, s.dy, s.sharpness * float(f))
+            for s, f in zip(base, factors, strict=True)
+        ]
+        assert keyframes.plan_candidates([0.0], duration, 40, moved)[0] == planned

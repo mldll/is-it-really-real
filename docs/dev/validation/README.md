@@ -108,6 +108,17 @@ records, and `keyframes.json` for a video. These differences are expected:
 - `created_at`, the run ID, and the versions in `tools.exiftool`, `tools.ffmpeg` and
   `metadata.exiftool_version`;
 - keyframe bytes and hashes, and the `keyframes.json` hash in `inputs` (ffmpeg builds differ);
+- keyframe times and counts only where one of these applies (M7-08):
+  - the video is stored as RGB: its small motion frames are converted to YUV by each build's own
+    coefficients, so a `change` frame, and the `fill` frames planned around it, may differ;
+  - a planned frame other than the first lies at the `--dedupe` distance from an earlier kept
+    frame: deduplication reads the extracted PNGs, which each build converts to RGB itself, so
+    the frame (of any reason, `scene` included) may be dropped on one build only
+    (`dropped_duplicates` differs by as much).
+
+  Otherwise the planned times must not differ: `first` and `scene` frames come from the decoded
+  video, and the motion pass gave the same small frames of a YUV video on ffmpeg 6.1 and 9.0
+  (`keyframes.motion_filter`). Any other difference is a finding;
 - raw `metadata.tags` that only one exiftool version reads or names (seen on Pixel files in M2-08);
 - for `match.py`, inliers, residual rotation and PSNR of `similarity` copies (OpenCV's Windows and
   Linux builds differ, B-106); a class change is still recorded as a finding for B-106.

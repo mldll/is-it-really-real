@@ -4,8 +4,10 @@ section 7, the `EARLIER_COPY` row and "Rows near a limit").
 R-4: a candidate that matches no keyframe of a video is compared with frames sampled every
 0.25 s within 2 s of the keyframe nearest to it by perceptual hash; a match to such a frame
 counts as a keyframe match does (`EARLIER_COPY`; a video row, so no `ORIGIN_TRACED`). The video
-is synthetic: scene A, a 6 s cross-fade to scene B, a cut to scene C at 6.5 s, so a frame in the
-middle of the fade lies between two keyframes and differs from both.
+is synthetic: scene A, a cut to scene D at 2 s, a 2 s cross-fade from D to scene B, a cut to
+scene C at 6.5 s, so a frame in the fade lies between two keyframes and differs from both. Every
+keyframe is a `first` or `scene` frame (no gap exceeds 5 s), so their times do not depend on
+how `keyframes.py` places fill frames (M7-08 moved the fill frame of the earlier fixture).
 
 R-5: RANSAC's transform is refined by least squares on its inliers until the inlier set is
 stable, so the transform no longer depends on which samples RANSAC drew; an `edited` row that
@@ -52,26 +54,28 @@ from tests.test_match import (
 C = GateTag
 FPS = 25
 SIZE = (320, 240)
-FADE_START_S, FADE_S, CUT_S, DURATION_S = 1.0, 6.0, 6.5, 8.0
-COPY_AT_S = 5.04  # inside the fade, between the fill keyframe and the cut
+D_AT_S, FADE_START_S, FADE_S, CUT_S, DURATION_S = 2.0, 2.5, 2.0, 6.5, 8.0
+COPY_AT_S = 3.75  # in the fade (62.5 % B), 1.75 s after the cut to D, before the cut to C
 
 
 # --- The synthetic video ----------------------------------------------------------------------
 
 
 def fade_video(path: Path) -> Path:
-    """Scene A, a cross-fade A -> B from 1 s to 7 s, a cut to scene C at 6.5 s, 8 s at 25 fps."""
-    a = make_scene(11, SIZE).astype(np.float32)
+    """Scene A, a cut to D at 2 s, a cross-fade D -> B from 2.5 s to 4.5 s, B, a cut to scene
+    C at 6.5 s; 8 s at 25 fps."""
+    a = make_scene(11, SIZE)
+    d = make_scene(83, SIZE).astype(np.float32)
     b = make_scene(29, SIZE).astype(np.float32)
     c = make_scene(47, SIZE)
     frames = bytearray()
     for i in range(round(DURATION_S * FPS)):
         t = i / FPS
-        if t >= CUT_S:
-            frames += c.tobytes()
+        if t < D_AT_S or t >= CUT_S:
+            frames += (a if t < D_AT_S else c).tobytes()
             continue
         w = min(max((t - FADE_START_S) / FADE_S, 0.0), 1.0)
-        frames += np.clip(np.rint((1 - w) * a + w * b), 0, 255).astype(np.uint8).tobytes()
+        frames += np.clip(np.rint((1 - w) * d + w * b), 0, 255).astype(np.uint8).tobytes()
     width, height = SIZE
     subprocess.run(  # noqa: S603
         [need_tool("ffmpeg"), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -125,6 +129,7 @@ def test_a_frame_between_keyframes_is_matched(
     after = [t for t in times if t > COPY_AT_S]
     assert before, times  # the copy's frame lies between two keyframes
     assert after, times
+    assert {f["reason"] for f in frames} <= {"first", "scene"}  # no fill frame (module docstring)
     copy = frame_copy(video, COPY_AT_S, tmp_path / "news-2015.jpg")
     path = run_match(run, capsys, fetch_output(run, [image_item(run, copy)]))
     row = by_name(result_of(path))["news-2015.jpg"]

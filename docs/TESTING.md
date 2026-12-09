@@ -178,6 +178,9 @@ runs it on the synthetic fixtures. Nothing in `skills/` imports it.
 (`docs/dev/IDEAS.md` I-015, ADR-0023 section 4.1) on given picture pairs for M4-06, through the
 `align.Variant` parameters whose defaults are today's rules; `tests/test_match_variants.py`
 checks that its "today" column is `match.py`'s class.
+`scripts/dev/keyframe_plan.py` prints one ffmpeg build's motion samples and keyframe plan for a
+video (`plan`, optionally with another motion filter) and compares two plans (`compare`): the
+tool M7-08 measured the Windows and Linux builds with, for comparing keyframes across platforms.
 `scripts/dev/forensics_batch.sh` runs `board.py init`, `intake.py`, `forensics.py` and `aigen.py`
 on a labelled set of files (one run each, an `index.tsv` of runs and step times), and
 `scripts/dev/forensics_rates.py` turns those runs into rates: files with a region per group and
