@@ -1,6 +1,6 @@
 # M7-11: [MAINTAINER] Release checks and the tier-A re-measure after M7-07 to M7-10
 
-- Status: awaiting-maintainer (runbook ready, 2026-12-09; results pending)
+- Status: done
 - Tags: [MAINTAINER] (a local Claude session on the maintainer's machine prepares the runbook and does the offline
   re-measure; the maintainer runs the release checks on an idle machine and the `windows` workflow)
 - Depends on: M7-07, M7-08, M7-09, M7-10 (merged)
@@ -95,7 +95,11 @@ verdict. Tier A cannot measure them; their effect shows only in later live runs.
   re-measure (A.1 to A.6), the release checks (B) and the `windows` workflow (C); the M7-06 runbook points to it.
 - Deviation from deliverable 2: six of the eleven runs that cite match rows are recorded apart, not re-measured (the
   maintainer's decision above); `docs/dev/validation/README.md` states the limit.
-- Results pending: the re-measure, the release checks and the `docs/BENCHMARK.md` update come in the results PR.
+- Results (2026-12-09, at `b106cfa`; runbook, "Results"): bench-held-0001 and -0003 now give OUT_OF_CONTEXT
+  through `FACTCHECK_MATCH` (AC1); bench-held-0006 gains `FACTCHECK_AI`; the six runs recorded apart keep their tag
+  on a new record; every other copy is unchanged (bench-held-0012: one explained note). Both videos give equal
+  keyframes on both builds. `docs/BENCHMARK.md`, "After fixes on this set", holds the tables (AC2). The Linux
+  suite, both Windows suites and the `windows` workflow passed on `b106cfa` (AC3).
 
 ## Follow-ups
 
@@ -103,3 +107,6 @@ verdict. Tier A cannot measure them; their effect shows only in later live runs.
   `check` already compares an item's stored tags with the tags the installed table gives now. The pin's cost was
   met here: after a table change, a run whose items carry a fact-check tag cannot be re-measured or continued,
   even when the row's class is unchanged. Without the pin, such a run would show no change.
+- For M7-99: M7-10's follow-up (copy the answer check into a runbook's answer step) had no answer step here, since
+  M7-11 made no live run. The check is in `docs/dev/validation/README.md` ("End-to-end runs with a live agent");
+  the next live runbook uses it.

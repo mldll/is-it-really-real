@@ -260,6 +260,86 @@ a video took 5 to 10 minutes per call.
 
 ### After fixes on this set
 
-Pending. The rating-label fix that this run led to is re-measured offline on the recorded runs and shown here,
-marked as tuned on this set. The other fixes (the agent's reply, a claim value typed in Windows PowerShell,
-keyframes across ffmpeg builds) change what a new run does, not a recorded verdict.
+**Tuned on this set.** These are the same M7-06 runs, re-measured offline on 2026-12-09 with the skill at commit
+`b106cfa`, after the fixes this run led to; no agent session ran again. The scripts compared the recorded pages
+again with the new rating table, the runs' evidence was cited again on the new records, and the board derived each
+verdict again. The headline above stays the first run on the frozen build. The tables' "skill commit(s)" line names
+the build the agent ran (`a513128`); the verdicts below were derived at `b106cfa`.
+
+- **Changed.** bench-held-0001 and bench-held-0003 now give `OUT_OF_CONTEXT` (medium) through `FACTCHECK_MATCH`:
+  their reviews' rating labels ("Nothing New", "Predates It") were added to the rating table after the runs.
+  bench-held-0006 keeps `AI_GENERATED` (high) and is now also decided by `FACTCHECK_AI` ("AI Made It").
+- **Not re-measured (`not_run` below).** Six runs keep their recorded pass: bench-held-0002, bench-held-0009 and
+  bench-dev-0003 to bench-dev-0006. Their fact-check tags came from match records made with the earlier rating
+  table; after a table change the board no longer counts such a tag and asks for a new run rather than a re-cited
+  item. A new match record of each cited row gives the same tag under the new table.
+- **Together**, counting those six as recorded (their verdicts were not derived again, so this is not a scored
+  result): 5 of 12 held-out items correct and 7 of 9 development items, with no wrong verdict.
+- **Keyframes.** Both held-out videos now give the same keyframes on Windows and Linux (other ffmpeg builds); no
+  recorded verdict cites the new keyframes.
+- The other fixes (the agent's reply, a claim value typed in Windows PowerShell) change what a new run does, not a
+  recorded verdict.
+
+Set `v1` (frozen 2026-12-03, sha256 `81b968d0e612636f9f38c436fb832cc1f04c89e41b2fde6118fc27a66f353035`); skill commit(s): `a513128`.
+
+#### Held-out set (`held`)
+
+| Item | Kind | Expected | Also correct | Verdict | Confidence | Outcome | Deciding gates | Known limits | Fact-check |
+|---|---|---|---|---|---|---|---|---|---|
+| bench-held-0001 | out_of_context | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT | medium | pass | FACTCHECK_MATCH | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/04/fact-check-photo-or-droopy-eye-trump-not-just-released.html>) |
+| bench-held-0002 | out_of_context | OUT_OF_CONTEXT | - | - | - | not_run | - | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/03/fact-check-image-of-netanyahu-shaking-hands-with-idf-soldiers-is-not-from-march-2026.html>) |
+| bench-held-0003 | out_of_context | OUT_OF_CONTEXT | AI_GENERATED, MANIPULATED | OUT_OF_CONTEXT | medium | pass | FACTCHECK_MATCH, FACTCHECK_MATCH | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/05/fact-check-image-of-crowds-does-not-show-unite-the-kingdom-rally-in-london-on-may-16-2026.html>) |
+| bench-held-0004 | out_of_context | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | review-refuses-fetch | [Africa Check](<https://africacheck.org/fr/fact-checks/meta-programme-fact-checks/faux-ces-images-ne-montrent-pas-larrivee-du-front-patriotique-pour-la-liberation-au-niger>) |
+| bench-held-0005 | ai_generated | AI_GENERATED | OUT_OF_CONTEXT | UNVERIFIED | none | miss | - | - | [BOOM](<https://www.boomlive.in/fact-check/ai-image-of-narendra-modi-amit-shah-passed-off-as-old-photo-32067>) |
+| bench-held-0006 | ai_generated | AI_GENERATED | - | AI_GENERATED | high | pass | FACTCHECK_AI, ORIGIN_AI | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/06/fact-check-fake-photo-labeled-with-recycled-caption-bengali-woman-carrying-a-british-merchant-and-dated-1903-was-made-with-openai-tools.html>) |
+| bench-held-0007 | ai_generated | AI_GENERATED | OUT_OF_CONTEXT | UNVERIFIED | none | miss | - | review-in-other-language | [The Quint (WebQoof)](<https://www.thequint.com/news/webqoof/ai-generated-image-viral-as-real-photo-of-world-leaders-at-2026-brics-summit-fact-check>) |
+| bench-held-0008 | edited | MANIPULATED | AI_GENERATED | UNVERIFIED | none | miss | - | - | [CORRECTIV.Faktencheck](<https://correctiv.org/faktencheck/2026/02/17/bild-von-friedrich-merz-und-jeffrey-epstein-ist-gefaelscht/>) |
+| bench-held-0009 | edited | MANIPULATED | - | - | - | not_run | - | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/07/fact-check-doctored-trump-pic-exaggerates-face-wrinkles-makes-him-paler.html>) |
+| bench-held-0010 | video | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | review-refuses-fetch | [Africa Check](<https://africacheck.org/fr/fact-checks/meta-programme-fact-checks/guerre-iran-etats-unis-video-hors-contexte>) |
+| bench-held-0011 | video | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | - | [PolitiFact](<https://www.politifact.com/factchecks/2026/jun/08/tweets/philippines-earthquake-old-video/>) |
+| bench-held-0012 | genuine | AUTHENTIC | - | UNVERIFIED | none | miss | - | - | [CORRECTIV.Faktencheck](<https://correctiv.org/faktencheck/2026/08/11/keine-ki-foto-von-voigt-kretschmer-und-schulze-ist-echt/>) |
+
+| Group | Items | pass | pass_also | miss | wrong | invalid | not_run | Decided | Correct | Wrong |
+|---|---|---|---|---|---|---|---|---|---|---|
+| all | 12 | 3 | 0 | 7 | 0 | 0 | 2 | 3/10 = 30 % (11-60 %) | 3/10 = 30 % (11-60 %) | 0/10 = 0 % (0-28 %) |
+| kind `out_of_context` | 4 | 2 | 0 | 1 | 0 | 0 | 1 | 2/3 = 67 % (21-94 %) | 2/3 = 67 % (21-94 %) | 0/3 = 0 % (0-56 %) |
+| kind `ai_generated` | 3 | 1 | 0 | 2 | 0 | 0 | 0 | 1/3 = 33 % (6-79 %) | 1/3 = 33 % (6-79 %) | 0/3 = 0 % (0-56 %) |
+| kind `edited` | 2 | 0 | 0 | 1 | 0 | 0 | 1 | 0/1 = 0 % (0-79 %) | 0/1 = 0 % (0-79 %) | 0/1 = 0 % (0-79 %) |
+| kind `video` | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) |
+| kind `genuine` | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0/1 = 0 % (0-79 %) | 0/1 = 0 % (0-79 %) | 0/1 = 0 % (0-79 %) |
+
+| Known limit | Misses | Items |
+|---|---|---|
+| none | 4 | bench-held-0005, bench-held-0008, bench-held-0011, bench-held-0012 |
+| review-in-other-language | 1 | bench-held-0007 |
+| review-refuses-fetch | 2 | bench-held-0004, bench-held-0010 |
+
+Set `v1` (frozen 2026-12-03, sha256 `81b968d0e612636f9f38c436fb832cc1f04c89e41b2fde6118fc27a66f353035`); skill commit(s): `a513128`.
+
+#### Development set (`dev`)
+
+| Item | Kind | Expected | Also correct | Verdict | Confidence | Outcome | Deciding gates | Known limits | Fact-check |
+|---|---|---|---|---|---|---|---|---|---|
+| bench-dev-0001 | out_of_context | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT | medium | pass | EARLIER_COPY | review-refuses-fetch | [Mimikama](<https://www.mimikama.org/?p=429078>) |
+| bench-dev-0002 | out_of_context | OUT_OF_CONTEXT | - | OUT_OF_CONTEXT | high | pass | EARLIER_COPY | - | [Maldita.es](<https://maldita.es/desinfo/20261028/imagen-muestra-un-el-tren-descarrilado-en-toledo-el-28-de-octubre-de-2026/>) |
+| bench-dev-0003 | out_of_context | OUT_OF_CONTEXT | MANIPULATED | - | - | not_run | - | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/07/fact-check-image-trump-posted-as-retribution-against-iran-does-not-show-july-2026-us-bombing-its-june-2025-israeli-attack.html>) |
+| bench-dev-0004 | ai_generated | AI_GENERATED | - | - | - | not_run | - | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/08/fact-check-fake-before-and-after-images-of-nepal-flood-damage.html>) |
+| bench-dev-0005 | ai_generated | AI_GENERATED | - | - | - | not_run | - | - | [Lead Stories](<https://leadstories.com/hoax-alert/2026/02/fact-check-plane-fire-picture-after-cartel-leader-killing-is-ai-generated.html>) |
+| bench-dev-0006 | edited | MANIPULATED | - | - | - | not_run | - | colour-shifted-original | [Lead Stories](<https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html>) |
+| bench-dev-0007 | video | OUT_OF_CONTEXT | - | UNVERIFIED | none | miss | - | rendition-mismatch | [PolitiFact](<https://politifact.com/article/2026/mar/02/these-videos-dont-show-us-strikes-in-iran-and-coun/>) |
+| bench-dev-0008 | genuine | AUTHENTIC | - | AUTHENTIC | medium | pass | C2PA_CAPTURE, C2PA_CAPTURE | - | [Wikimedia Commons (no fact-check)](<https://commons.wikimedia.org/wiki/File:Penghu_July_13_Incident_Monument_01.jpg>) |
+| bench-dev-0009 | video | AI_GENERATED | - | UNVERIFIED | none | miss | - | video-no-clean-frame | [Lead Stories](<https://leadstories.com/hoax-alert/2025/07/fact-check-bunnies-trampoline-video.html>) |
+
+| Group | Items | pass | pass_also | miss | wrong | invalid | not_run | Decided | Correct | Wrong |
+|---|---|---|---|---|---|---|---|---|---|---|
+| all | 9 | 3 | 0 | 2 | 0 | 0 | 4 | 3/5 = 60 % (23-88 %) | 3/5 = 60 % (23-88 %) | 0/5 = 0 % (0-43 %) |
+| kind `out_of_context` | 3 | 2 | 0 | 0 | 0 | 0 | 1 | 2/2 = 100 % (34-100 %) | 2/2 = 100 % (34-100 %) | 0/2 = 0 % (0-66 %) |
+| kind `ai_generated` | 2 | 0 | 0 | 0 | 0 | 0 | 2 | - | - | - |
+| kind `edited` | 1 | 0 | 0 | 0 | 0 | 0 | 1 | - | - | - |
+| kind `video` | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) | 0/2 = 0 % (0-66 %) |
+| kind `genuine` | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1/1 = 100 % (21-100 %) | 1/1 = 100 % (21-100 %) | 0/1 = 0 % (0-79 %) |
+
+| Known limit | Misses | Items |
+|---|---|---|
+| rendition-mismatch | 1 | bench-dev-0007 |
+| video-no-clean-frame | 1 | bench-dev-0009 |
