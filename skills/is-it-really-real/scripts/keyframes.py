@@ -14,8 +14,11 @@ is added, up to `--max-frames` planned, so a pan across several scenes without a
 sampled along its length. Change frames follow a pan (ADR-0023 section 4.6 as amended on
 2026-11-13): small grey frames (4 per second, at most 2,000) give the view's shift from frame to
 frame, and a `change` frame is planned when the summed shift since the last planned frame
-reaches 0.7 of the frame. A `change` or `fill` frame moves to the sharpest small frame within
-0.5 s. The kept PNGs and the `irr.keyframes/1` envelope go to `intake/keyframes/<sha8>/`.
+reaches 0.7 of the frame. A `change` or `fill` frame stays at the nearest small frame unless the
+sharpest within 0.5 s is sharper by more than 5 %; then it moves to the nearest small frame
+within 5 % of the sharpest (M7-08). The small frames
+are the video's own luma, scaled by a named method (`motion_filter`), so ffmpeg builds give the
+same ones. The kept PNGs and the `irr.keyframes/1` envelope go to `intake/keyframes/<sha8>/`.
 
 ffprobe and ffmpeg only ever read the subject file itself: the container is sniffed from its
 first bytes (MP4, QuickTime, WebM), the demuxer is forced to match it and the only protocol
@@ -23,7 +26,12 @@ allowed is `file`, so a playlist or concat file cannot make them open URLs or ot
 
 Meaning: keyframes are samples. A scene missing from them was not checked; it was not found to
 be absent. `creation_time` is a container field anyone can set: it is not evidence of when the
-video was made. Hashes of the frames are reproducible with the same ffmpeg build only.
+video was made. Hashes of the frames are reproducible with the same ffmpeg build only. For a YUV
+video, the planned times were the same on the builds measured in M7-08 (ffmpeg 6.1 and 9.0), with
+two exceptions: a video stored as RGB, whose small frames each build converts by its own
+coefficients, can get other `change` and `fill` times; and any frame but the first, at the
+`--dedupe` distance from an earlier one, can be dropped on one build only, since deduplication
+reads the extracted PNGs.
 
 Example:
     uv run scripts/keyframes.py --run irr-runs/20260101T000000Z-1a2b3c4d --file input/clip.mp4
@@ -102,7 +110,12 @@ MOTION_FPS = 4.0
 MOTION_MAX_FRAMES = 2000
 MOTION_SIDE = 128  # px, square: rotation and aspect ratio do not matter for the drift
 CHANGE_SHIFT = 0.7
-SHARP_WINDOW_S = 0.5  # a change or fill frame moves to the sharpest sample within this
+SHARP_WINDOW_S = 0.5  # a change or fill frame may move to a sharper sample within this
+# ... but only when that sample is sharper than the nearest one by more than this fraction
+# (M7-08, ADR-0023 section 4.6 as amended on 2026-12-09): near-ties ordered differently by two
+# ffmpeg builds (0.1 % and 0.2 % apart in M7-06) keep the planned time. Before the motion
+# filter was pinned, one sample's sharpness differed by up to 2.3 % between builds.
+SHARP_MARGIN = 0.05
 MOTION_MAX_OUTPUT_BYTES = MOTION_MAX_FRAMES * MOTION_SIDE * MOTION_SIDE + 1024
 # Pass 2 seeks this far before a candidate's time, so rounding of the seek position can never
 # skip the candidate frame (frames are much further apart than this).
@@ -539,6 +552,25 @@ def samples_from_frames(frames: NDArray[np.uint8], fps: float) -> list[Sample]:
     return out
 
 
+def motion_filter(fps: float) -> str:
+    """The motion pass's filter chain for a sample rate of `fps` (M7-08).
+
+    Every choice that ffmpeg would otherwise make for itself is named, so builds give the same
+    small frames: the `fps` filter's rounding, the scaler (`area`, with exact rounding), and one
+    range on both sides of the scaler, which keeps it in YUV. The luma plane is then taken as
+    it is (`extractplanes=y`). A conversion to gray would expand TV-range luma to full range,
+    and ffmpeg 6.1 and 9.0 do that by different formulas (M7-08: up to 8 grey levels on a
+    bt709 video). Same frames on two builds hold for YUV videos; an RGB video is converted to
+    YUV by the build's own coefficients, which can differ by one grey level.
+    """
+    side = MOTION_SIDE
+    return (
+        f"fps=fps={fps:.6f}:round=near,"
+        f"scale={side}:{side}:flags=area+accurate_rnd+bitexact:in_range=pc:out_range=pc,"
+        "format=yuv420p,extractplanes=y"
+    )
+
+
 def motion_samples(ffmpeg: str, path: Path, media_type: str, probe: Probe) -> list[Sample]:
     """Pass 1b: small grey frames at `motion_fps` (no file written), as samples."""
     fps = motion_fps(probe.info.duration_s)
@@ -552,7 +584,7 @@ def motion_samples(ffmpeg: str, path: Path, media_type: str, probe: Probe) -> li
         "-sn",
         "-dn",
         "-vf",
-        f"fps={fps:.6f},scale={side}:{side},format=gray",
+        motion_filter(fps),
         "-frames:v",
         str(MOTION_MAX_FRAMES),
         "-f",
@@ -597,12 +629,20 @@ def change_times(samples: list[Sample], planned: list[float]) -> list[float]:
 
 
 def sharpest_near(time_s: float, samples: list[Sample], duration_s: float) -> float:
-    """The time of the sharpest sample within SHARP_WINDOW_S of `time_s` (the nearer on a
-    tie), or `time_s` when no sample lies there; never past `duration_s`."""
+    """The time of the nearest sample within SHARP_WINDOW_S of `time_s` whose sharpness is
+    within SHARP_MARGIN of the sharpest there (the earlier on a tie), or `time_s` when no
+    sample lies there; never past `duration_s`.
+
+    So the sample nearest to `time_s` stays unless another is sharper by more than the margin:
+    a near-tie that ffmpeg builds could order either way keeps the planned time (M7-08). A
+    sharper sample is a less blurred view, not a more relevant one.
+    """
     near = [s for s in samples if abs(s.time_s - time_s) <= SHARP_WINDOW_S]
     if not near:
         return time_s
-    best = max(near, key=lambda s: (s.sharpness, -abs(s.time_s - time_s)))
+    sharpest = max(s.sharpness for s in near)
+    contenders = [s for s in near if s.sharpness * (1 + SHARP_MARGIN) >= sharpest]
+    best = min(contenders, key=lambda s: (abs(s.time_s - time_s), s.time_s))
     return min(best.time_s, duration_s) if duration_s > 0 else best.time_s
 
 
@@ -646,9 +686,9 @@ def plan_candidates(
     times rounded to 6 decimals). Fill frames say where the video was sampled, not that
     anything changed there; deduplication runs on the extracted frames afterwards. With
     `samples` (the motion pass, M4-15), `change` frames (`change_times`) are planned with
-    the scene times, and change and fill frames then move to the sharpest sample within
-    SHARP_WINDOW_S (`sharpest_near`), so a gap can reach MAX_GAP_S + SHARP_WINDOW_S; first
-    and scene frames stay at their times.
+    the scene times, and change and fill frames then move to a sample within SHARP_WINDOW_S,
+    the nearest unless another is sharper by more than SHARP_MARGIN (`sharpest_near`), so a gap
+    can reach MAX_GAP_S + SHARP_WINDOW_S; first and scene frames stay at their times.
     """
     budget = THIN_FACTOR * max_frames
     candidates = [Candidate(t, "first" if i == 0 else "scene") for i, t in enumerate(times)]
@@ -932,6 +972,7 @@ def extract_keyframes(
             "change_shift": CHANGE_SHIFT,
             "motion_fps": MOTION_FPS,
             "sharp_window_s": SHARP_WINDOW_S,
+            "sharp_margin": SHARP_MARGIN,
         },
         warnings=warnings,
         result=result,

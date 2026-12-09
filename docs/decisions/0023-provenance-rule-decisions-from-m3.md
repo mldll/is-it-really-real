@@ -10,6 +10,9 @@
   implemented by M4-14)
 - Amended: maintainer, 2026-11-13 (ADR-0025 sections 3-7): echoes, other web archives, open
   redirects, credits on `same_domain`, every latest timeline in the conflict check
+- Amended: maintainer, 2026-12-09 (M7-08; section 4.6, the 5 % margin approved in the task's
+  session): a `change` or `fill` frame leaves the nearest sample only when the sharpest within
+  0.5 s is sharper by more than 5 %
 - Amended by: [ADR-0030](0030-rule-decisions-from-m6-05.md) section 11, 2026-11-26: in sections
   3.2 and 3.3 (B-138 a, b) an overlay row (`overlay: true`) withholds `ORIGIN_TRACED` as an
   `edited` row does
@@ -188,7 +191,9 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    of the gap is added, up to `--max-frames`; the perceptual-hash deduplication runs after. The
    M3-08 pan video (35.6 s, 5 scenes, 4 keyframes covering 2) would get about 8 frames.
    As amended on 2026-11-13: a `change` frame when the view has drifted by 0.7 of the
-   frame ("Amendment (2026-11-13, M4-15)").
+   frame ("Amendment (2026-11-13, M4-15)"); as amended on 2026-12-09, a `change` or `fill`
+   frame leaves the nearest sample only for one sharper by more than 5 % ("Amendment
+   (2026-12-09, M7-08)").
 
 ### Amendment (2026-11-10, M4-13)
 
@@ -322,6 +327,36 @@ sample within 0.5 s (variance of the Laplacian), so a gap can reach 5.5 s; the s
 scene cut does not count as drift. On the pan video: 11 keyframes (2 duplicates
 dropped), the five scenes each covered, the frames on the fastest part of the pan the sharpest
 within 0.5 s. `irr.keyframes/1` frames gain the reason `change`.
+
+### Amendment (2026-12-09, M7-08): the same keyframe times across ffmpeg builds
+
+M7-06 replayed two held-out videos on Linux (Ubuntu 24.04's ffmpeg 6.1.1) after their Windows
+runs (ffmpeg 9.0.2): the first and scene frames were the same, the `change` and `fill` frames
+were not (33 against 34 frames on one video, 16 against 14 on the other). M7-08 found two
+causes:
+
+- **The small grey frames differed.** Both builds decode the videos to the same luma, but the
+  conversion to gray expands TV-range luma to full range, and the two builds do it by
+  different formulas (up to 8 grey levels on a bt709 AV1 video). The motion pass now names
+  every choice ffmpeg would make for itself and stays in YUV:
+  `fps=fps=<rate>:round=near,scale=128:128:flags=area+accurate_rnd+bitexact:in_range=pc:out_range=pc,format=yuv420p,extractplanes=y`.
+  Its frames were byte-identical on the two builds for both videos and for synthetic H.264
+  (full and TV range, 10-bit) and VP9 videos. An RGB video is converted to YUV by the build's
+  own coefficients (one grey level apart on 0.2 % of pixels in M7-08).
+- **Near-ties in sharpness.** The sharpest sample within 0.5 s won by 0.2 % and 0.1 %, so a
+  tiny difference between builds moved a fill frame by 0.5 s. A `change` or `fill` frame now
+  keeps the sample nearest to its planned time unless the sharpest sample within 0.5 s is
+  sharper by more than 5 % (`SHARP_MARGIN`); then it moves to the nearest sample within 5 % of
+  the sharpest (the earlier on a tie of distance). Basis: before the filter was pinned, one
+  sample's sharpness differed by up to 2.3 % between the builds; 5 % is about twice that. On
+  the two videos the margin kept 9 of 35 frames at the nearest sample (sharpest 0.5-4.8 %
+  sharper); the moves it still makes are 5-52 % sharper on one video and 1.3-26 times on the
+  other (motion blur).
+
+The thresholds stay (0.7 of the frame, 5 s gaps, 0.5 s window). With both changes the two
+videos give the same keyframe times, reasons and perceptual hashes on both builds (36 and 13
+frames); PNG bytes still differ, as the frames are converted to RGB by each build. What can
+still differ is listed in `docs/dev/validation/README.md`, "Comparing the platforms".
 
 ## Consequences
 
