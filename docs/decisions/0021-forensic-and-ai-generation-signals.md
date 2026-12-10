@@ -137,7 +137,7 @@ rates (ELA on a high-contrast edge of a genuine signed photo) therefore cannot t
 withholds `AUTHENTIC` from signed or traced evidence), and a copy-move gate now (a photo of
 identical windows would become `MANIPULATED`).
 
-A copy-move gate is parked (`docs/dev/IDEAS.md` I-011) until M4-06 has measured false
+A copy-move gate is parked as ideas until M4-06 has measured false
 positives on real photos.
 
 ### 4. Results rank regions; they do not judge
@@ -195,7 +195,7 @@ A video subject is analysed through its keyframes with `noise` and `copy-move`; 
   not use the network; the skill cannot see what a command does, so this is the person's
   declaration. `SKILL.md` (M6-01) tells the agent never to write a manifest. Online detection
   services (an upload to a third party, traffic outside `irr_common.http` that cannot be
-  replayed, per-image fees and keys) are parked as `docs/dev/IDEAS.md` I-014.
+  replayed, per-image fees and keys) are parked as ideas.
 - **Plugin evidence only supports `H:ai_generated`.** An item of family `ai-detector:*`, or a
   `detector` item citing `irr.detectors/1` or a copy under `aigen/plugin-input/` (ADR-0025
   section 2: an `observed` item on the plugin's copy of the subject is an observation of the
@@ -217,7 +217,7 @@ the maps (M6-00 decides, with B-046).
 
 **Decision (maintainer, after M4-02).** `jpeg_dq` reports only its global reading
 (`periodic`, per-position periods and scores). It gives no regions and no map. The JPEG-ghost
-code of M4-02 is removed; its candidate redesign is parked as `docs/dev/IDEAS.md` I-016, with
+code of M4-02 is removed; its candidate redesign is parked as ideas, with
 `scripts/dev/ghost_variants.py` to measure it in M4-06.
 
 **Schema: a deliberate exception to SCRIPT-CONTRACT section 4.** The change breaks `result`:

@@ -366,7 +366,7 @@ def branched(tmp_path: Path) -> Path:
     git(repo, "init", "--quiet", "--initial-branch=main")
     git(repo, "config", "user.name", "t")
     git(repo, "config", "user.email", "t@example.invalid")
-    _commit(repo, {"docs/dev/PLAN.md": "plan\n", "skills/a.py": "A = 1\n"}, "init")
+    _commit(repo, {"docs/notes.md": "notes\n", "skills/a.py": "A = 1\n"}, "init")
     git(repo, "switch", "--quiet", "-c", "task")
     return repo
 
@@ -389,7 +389,7 @@ def test_main_not_moved_needs_nothing(branched: Path) -> None:
 
 
 def test_two_code_changes_meeting_need_the_full_suite(branched: Path) -> None:
-    _commit(branched, {"skills/a.py": "A = 2\n", "docs/dev/PLAN.md": "ticked\n"}, "task work")
+    _commit(branched, {"skills/a.py": "A = 2\n", "docs/notes.md": "edited\n"}, "task work")
     _on_main(branched, {"tests/test_b.py": "B = 1\n"})
     assert _tier(branched, "main") == "full"
 
@@ -398,7 +398,7 @@ def test_two_code_changes_meeting_need_the_full_suite(branched: Path) -> None:
     ("ours", "theirs"),
     [
         ({"docs/decisions/0099-x.md": "adr\n"}, {"skills/b.py": "B = 1\n"}),
-        ({"skills/a.py": "A = 2\n"}, {"docs/dev/PLAN.md": "ticked elsewhere\n"}),
+        ({"skills/a.py": "A = 2\n"}, {"docs/notes.md": "edited elsewhere\n"}),
     ],
 )
 def test_a_docs_only_side_needs_only_the_static_tier(
@@ -414,7 +414,7 @@ def test_a_main_already_merged_into_the_branch_counts_from_the_merge(branched: P
     _on_main(branched, {"skills/b.py": "B = 1\n"})
     git(branched, "merge", "--quiet", "--no-edit", "main")
     assert _tier(branched, "main") == "none"
-    _on_main(branched, {"docs/dev/PLAN.md": "ticked\n"})
+    _on_main(branched, {"docs/notes.md": "edited\n"})
     assert _tier(branched, "main") == "static"
 
 

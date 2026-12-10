@@ -407,8 +407,8 @@ DQ_MIN_NONZERO = 1000  # blocks with a non-zero value a position needs to be def
 DQ_PERIODIC = 0.15
 # The local reading of the M4-02 spec (JPEG ghosts) is switched off (ADR-0021 as amended on
 # 2026-11-09): on real photos it marked areas of most untouched pictures and found a pasted area
-# in about half of the cases it is meant for. Its candidate redesign is parked as
-# docs/dev/IDEAS.md I-016 (`scripts/dev/ghost_variants.py` measures it).
+# in about half of the cases it is meant for. Its candidate redesign is parked as ideas
+# (`scripts/dev/ghost_variants.py` measures it).
 
 
 def dct8() -> Floats:

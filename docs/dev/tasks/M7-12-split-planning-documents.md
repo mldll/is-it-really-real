@@ -1,7 +1,6 @@
 # M7-12: [ARCH] Split the planning documents into a private repository
 
-- Status: awaiting-maintainer (decisions recorded in the private planning repository; approval sets this spec to
-  `done`)
+- Status: done (approved by the maintainer on 2026-12-10, after PR #194)
 - Tags: [ARCH]
 - Depends on: nothing for the decision; the move (M7-13) runs after M7-07 to M7-11 and before M7-99
 - Read first: the maintainer's private planning repository (task M7-12 there)

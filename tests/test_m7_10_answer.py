@@ -4,7 +4,7 @@ runs).
 
 The reply never passes through a script, so these tests pin the wording the agent reads:
 `SKILL.md`, "Answer"; `references/media-method.md`, "Writing the report"; and the answer check of
-`docs/dev/validation/README.md`. The length limit of `SKILL.md` is
+`docs/VALIDATION.md`, "End-to-end runs with a live agent". The length limit of `SKILL.md` is
 `tests/test_skill_docs.py::test_frontmatter_is_valid_and_within_the_limits` (criterion 4).
 """
 
@@ -16,7 +16,7 @@ import pytest
 from tests.test_skill_docs import REFERENCES, SKILL_MD, _flat, _text
 
 ROOT = Path(__file__).resolve().parents[1]
-VALIDATION_README = ROOT / "docs" / "dev" / "validation" / "README.md"
+VALIDATION_MD = ROOT / "docs" / "VALIDATION.md"
 
 
 def _section(path: Path, heading: str) -> str:
@@ -91,7 +91,10 @@ def test_the_person_rules_hold_in_the_report() -> None:
 
 
 def test_the_validation_answer_check_counts_eight_lines() -> None:
-    section = _section(VALIDATION_README, "End-to-end runs with a live agent (M6-05)")
+    heading = "### End-to-end runs with a live agent\n"
+    match = re.search(rf"^{re.escape(heading)}(.*?)(?=^##|\Z)", _text(VALIDATION_MD), re.M | re.S)
+    assert match, heading
+    section = _flat(match.group(1))
     assert (
         "**The answer check** counts the reply's lines against the eight-line limit of "
         '`SKILL.md`, "Answer"'

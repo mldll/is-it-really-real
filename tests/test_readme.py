@@ -320,9 +320,9 @@ LIMITATIONS = {
     "keyless browser path": ("Google Lens usually shows a picture puzzle", "docs/VALIDATION.md"),
     "video renditions (B-254)": ("Another rendition of a video", "docs/VALIDATION.md"),
     "colour-shifted originals (B-240)": ("colour-shifted originals", "docs/VALIDATION.md"),
-    "review sites that refuse fetches (I-024)": ("refuse fetches", "docs/dev/IDEAS.md#i-024"),
-    "rating denials in English only (I-027)": ("English only", "docs/dev/IDEAS.md#i-027"),
-    "no geolocation step (I-018)": ("No geolocation step", "docs/dev/IDEAS.md#i-018"),
+    "review sites that refuse fetches": ("refuse fetches", "docs/BENCHMARK.md#known-limits"),
+    "rating denials in English only": ("English only", "docs/DATA-SOURCES.md#web-services-media"),
+    "no geolocation step": ("No geolocation step", "docs/EVIDENCE-RULES.md#4-evidence-kinds"),
     "one skill version per run": ("One skill version per run", "docs/INSTALL.md#7-updates"),
     "platforms": ("Windows and Linux, not macOS", "docs/VALIDATION.md"),
     "a public benchmark of 12 items": ("12 held-out items", "docs/BENCHMARK.md"),
@@ -479,3 +479,23 @@ def test_a_message_string_is_caught_and_a_docstring_is_not(tmp_path: Path) -> No
     hits = [hit for _, text in _code_strings(module) for hit in outside_references(text)]
     assert len(hits) == 1
     assert "DEV-SETUP" in hits[0]
+
+
+# --- 6. Who can contribute, with which permission (M7-13) --------------------------------------
+
+CONTRIBUTING = REPO_ROOT / "CONTRIBUTING.md"
+ROLES = {
+    "Outside contributors": "Read",
+    "Helpers": "Triage",
+    "Contributors (collaborators)": "Write",
+    "The maintainer": "Admin",
+}
+
+
+@pytest.mark.parametrize("role", sorted(ROLES))
+def test_contributing_names_each_role_with_its_permission(role: str) -> None:
+    rows = [line for line in _text(CONTRIBUTING).splitlines() if line.startswith(f"| {role} |")]
+    assert len(rows) == 1, role
+    cells = [cell.strip() for cell in rows[0].strip("|").split("|")]
+    assert cells[1] == ROLES[role], cells
+    assert cells[2], f"{role}: what they do"

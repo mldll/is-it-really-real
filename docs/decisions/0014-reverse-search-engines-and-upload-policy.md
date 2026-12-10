@@ -47,7 +47,7 @@ Re-checked on 2026-10-30 (DATA-SOURCES, sources linked there):
    without, as SCRIPT-CONTRACT section 3 says), also when only a public URL is sent, and an API
    key from the environment (`IRR_TINEYE_API_KEY`, `IRR_GOOGLE_VISION_API_KEY`; never a CLI
    argument, never stored; added to `SECRET_PARAMS` and header redaction). Yandex Cloud stays
-   out of M3 (billing and jurisdiction make it a poor default): `docs/dev/IDEAS.md` I-006.
+   out of M3 (billing and jurisdiction make it a poor default); parked as ideas.
    Scraping services (SerpApi and similar) are never used.
 4. **What is uploaded.** API mode never sends the subject file itself: it sends a copy
    re-encoded by `irr_common.media` with no metadata (JPEG quality 90, longest side at most 2048

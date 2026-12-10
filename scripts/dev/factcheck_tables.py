@@ -1,5 +1,5 @@
 """Print the result rows of fact-check, sun and weather runs (written for M5-07: the runbook
-`docs/dev/validation/M5-07-validate-context-and-factchecks.md`).
+`git show dfc0cee:docs/dev/validation/M5-07-validate-context-and-factchecks.md`).
 
 Usage (from the repository root):
     uv run python scripts/dev/factcheck_tables.py run RUN [--out FILE.md]

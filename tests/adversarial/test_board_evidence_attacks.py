@@ -313,7 +313,7 @@ def test_platform_and_service_names_have_one_spelling(a: str, b: str) -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="parked as docs/dev/IDEAS.md I-001 (ADR-0015 section 3): typed account: and service: "
+    reason="parked as ideas (ADR-0015 section 3): typed account: and service: "
     "aliases are not resolved by a table; fetched files take a derived domain: origin instead "
     "(test_a_fetched_alias_has_the_final_sites_key)",
 )

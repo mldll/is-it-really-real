@@ -1,0 +1,9 @@
+# Paths the maintainer reviews (docs/dev/WORKFLOW.md, "Working in parallel"). With the ruleset on
+# main, a pull request that changes one of them needs the maintainer's review.
+/CLAUDE.md                          @mldll
+/.claude/                           @mldll
+/.github/                           @mldll
+/docs/dev/WORKFLOW.md               @mldll
+/docs/EVIDENCE-RULES.md             @mldll
+/docs/decisions/                    @mldll
+/skills/is-it-really-real/data/     @mldll

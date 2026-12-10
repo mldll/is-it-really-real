@@ -1,5 +1,5 @@
 """Measure the two parked loosenings of `match.py` on pairs of pictures (ADR-0023 section 4.1,
-B-134; docs/dev/IDEAS.md I-015; M4-06).
+B-134; parked as ideas; M4-06).
 
 Usage:
     uv run python scripts/dev/match_variants.py --pair SUBJECT CANDIDATE [--pair ...]

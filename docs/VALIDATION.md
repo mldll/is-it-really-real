@@ -8,6 +8,73 @@ Entries are added when a milestone closes (`docs/dev/WORKFLOW.md`, "Milestone cl
 published fact-checks rather than reproducing media, and never include material about private
 individuals.
 
+## Method
+
+How the maintainer runs a validation. Each one follows a runbook with exact commands, kept with
+the maintainer's planning; its results are summarised below when the milestone closes.
+
+### Platforms and private inputs
+
+- **Two platforms** ([ADR 0006](decisions/0006-windows-runtime-support.md)): every validation
+  since M2-08 runs in Claude Code on native Windows and again on Linux, and its results name the
+  platform.
+- **Private inputs stay on the maintainer's machine.** Real inputs (the maintainer's own media,
+  which can hold positions, dates and faces, and public samples downloaded for the task) are kept
+  in the git-ignored `validation-media/` folder. They are never committed or attached to an issue
+  or PR, and private ones are never copied into a cloud session (a Linux run with public inputs may
+  use one). A Claude session runs the tools on them and opens a private
+  picture or prints private values only on the maintainer's explicit instruction. Results name the
+  kind of file and its source, never personal data.
+- **The Linux run with private inputs** uses a local container: Ubuntu 24.04 with apt's exiftool
+  and ffmpeg, as in CI, the committed code, no network, and the inputs mounted read-only.
+- **A run that used the network is replayed** on Linux from the Windows run's HTTP cache
+  (`IRR_OFFLINE=1`), so both platforms see the same web answers. Answers the cache does not keep
+  (most 4xx and 5xx) are expected misses; any other difference is a finding.
+
+### Comparing the platforms
+
+The same file must give the same records on both platforms. Expected differences: creation times,
+run IDs and tool versions; keyframe bytes and hashes (ffmpeg builds differ); keyframe times and
+counts only for a video stored as RGB, or a frame at the deduplication distance from an earlier
+one (M7-08); raw metadata tags that only one exiftool version reads; and for `match.py`, inliers,
+rotation and PSNR of `similarity` copies (OpenCV builds differ). Anything else is a finding, and
+a difference in a field a gate reads always is.
+
+### End-to-end runs with a live agent
+
+An end-to-end validation (M6-05, the benchmark of [`BENCHMARK.md`](BENCHMARK.md)) measures an agent
+that has only the installed skill:
+
+- one fresh session per item, in a work folder outside the repository that holds only the skill at
+  the tested commit, so the agent cannot read the repository's docs or tests;
+- neutral item IDs and file names, so a file name tells the agent nothing;
+- `IRR_COMMAND_LOG` per run, for the call order and exit codes;
+- the Linux replay works on a copy of each run and derives the verdict again from the copied
+  board;
+- **The answer check** counts the reply's lines against the eight-line limit of `SKILL.md`,
+  "Answer" (a bullet or sentence line each, the skip notice included; the verdict line, the paths
+  and the one "Outside this check" line are outside it), and reads it for the two person rules:
+  nothing about a private person beyond the claim or post, and nothing about a person beyond the
+  picture.
+
+### Re-checking fixes on recorded runs
+
+After fix tasks, the recorded runs show whether each fix does what it promises, without new live
+sessions ("tier A"; live sessions, "tier B", only where a fix changes what the agent does). The
+scripts run again on copies of the runs with the skill at the new commit, offline from each copy's
+HTTP cache; only a timeline whose lookups the cache lacks runs again live, asking only the Wayback
+Machine about public image addresses. New records go to new paths (since M7-05 a re-run timeline
+too, and both count in the conflict check); the old items are withdrawn and added again on the new
+records. "Unchanged" means an equal
+verdict result. A run that a fix cannot re-measure (a table a gate pins by its hash changed, so
+`check` reports `GATES_CHANGED`) is recorded apart with its earlier outcome and the reason.
+
+### Release checks
+
+Once per milestone, on one commit of `main`, the maintainer runs the full suite on Linux and the
+offline suite on native Windows with Python 3.11 and 3.14 (`docs/dev/WORKFLOW.md`, "Checks"). The
+milestone closes on those results when no file outside `docs/` changed since that commit.
+
 ## Results by milestone
 
 ### M0 Foundation (closed 2026-10-26)
@@ -38,7 +105,7 @@ individuals.
   For each file the gate tags were read from one `evidence add`, without verdicts.
 - Platforms: native Windows (exiftool 13.59, ffmpeg 9.0.2) and an Ubuntu 24.04 container
   (exiftool 12.76, ffmpeg 6.1.1, no network, inputs read-only; on a WSL2 kernel, not a native
-  Linux machine; `docs/dev/validation/README.md`).
+  Linux machine; "Method" above).
 - `doctor.py` on Windows: winget hints for exiftool and ffmpeg and exit 1 without them; all
   required checks OK and exit 0 after installing (the maintainer's test, plus a run with both
   tools hidden from PATH). B-012 closed.

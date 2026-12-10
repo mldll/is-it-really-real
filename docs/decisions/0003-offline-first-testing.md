@@ -15,7 +15,7 @@ their responses over time, which makes live tests flaky.
   responses replayed by `irr_common.http`.
 - Tests that need live services carry the `live` marker and run only on a local machine.
 - Each milestone that touches real-world behaviour ends with a `[MAINTAINER]` validation task with a
-  runbook in `docs/dev/validation/`.
+  runbook (kept with the maintainer's planning since M7-13; method in `docs/VALIDATION.md`).
 
 ## Consequences
 

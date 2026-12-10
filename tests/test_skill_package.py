@@ -132,8 +132,9 @@ def test_the_skill_is_not_marked_internal() -> None:
     assert "internal" not in (frontmatter(SKILL_DIR / "SKILL.md").get("metadata") or {})
 
 
-def test_there_are_five_development_skills() -> None:
-    assert DEV_SKILLS == ["close-milestone", "finish-task", "new-script", "next-task", "verify"]
+def test_there_are_four_development_skills() -> None:
+    """The milestone close moved to the maintainer's planning in M7-13."""
+    assert DEV_SKILLS == ["finish-task", "new-script", "next-task", "verify"]
 
 
 @pytest.mark.parametrize("name", DEV_SKILLS)

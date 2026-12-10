@@ -25,17 +25,14 @@ if [[ -f scripts/dev/main_check.sh ]]; then
   timeout 15 bash scripts/dev/main_check.sh 2>/dev/null
 fi
 
-next=$(grep -m1 -E '^- \[ \] M[0-9]+-[0-9]{2}' docs/dev/PLAN.md 2>/dev/null | sed 's/^- \[ \] //')
-if [[ -n "$next" ]]; then
-  echo "First unchecked task in docs/dev/PLAN.md: $next"
-fi
-
-# Parallel sessions (docs/dev/WORKFLOW.md, "Working in parallel"). Bounded so a slow network
-# never delays the session; /next-task re-checks claims anyway.
+# Published tasks and parallel sessions (docs/dev/WORKFLOW.md, "Working in parallel"). Bounded so a
+# slow network never delays the session; /next-task re-checks claims anyway.
 if [[ -f scripts/dev/claim.sh ]]; then
   role=$(timeout 15 bash scripts/dev/claim.sh role 2>/dev/null) || role=""
   claimed=$(timeout 15 bash scripts/dev/claim.sh list 2>/dev/null | paste -sd' ' -) || claimed=""
+  next=$(timeout 30 bash scripts/dev/claim.sh next 2>/dev/null) || next=""
   [[ -n "$role" ]] && echo "Session role: $role"
   echo "Claimed tasks (do not take): ${claimed:-none}"
+  echo "Next published task: ${next:-none}"
 fi
 exit 0

@@ -105,7 +105,7 @@ EVIDENCE-RULES 8.1 step 3 as a `MANIPULATED` gate next to `LOCAL_EDIT`. Its cond
 (b) above, and no failure on the chain. M3-00 decides the remaining details together with
 `LOCAL_EDIT`: whether a recorded region of interest or the size of the edit matters, and how
 `C2PA_AI_EDIT` interacts with `C2PA_CAPTURE` in the conflict check. Until then the edit only
-blocks `C2PA_CAPTURE` (backlog B-049, `docs/dev/IDEAS.md` I-003).
+blocks `C2PA_CAPTURE` (backlog B-049; parked as ideas).
 
 ### 3. `META_AI`
 
@@ -212,7 +212,7 @@ Sections 5 (generic pointer rule), 6, 7 and 8 change `docs/EVIDENCE-RULES.md` (s
   genuine. This false negative is the price of section 1; M2-08 measures it on real files.
 - A trusted capture whose signed time or place differs from the claim gives no tag for that
   claim. It is not yet evidence against the claim either (`CONTRADICTED` needs `EARLIER_COPY`,
-  `CONTEXT_CONTRA` or `FACTCHECK_MATCH`); `docs/dev/IDEAS.md` I-002 keeps that option.
+  `CONTEXT_CONTRA` or `FACTCHECK_MATCH`); the option is parked as ideas.
 - AI-generated media with only unsigned metadata reaches `AI_GENERATED` only with a source
   outside the file (section 7), for example the generator's or creator's page.
 - The bundled trust lists age; a refresh is a skill release, and listed signers whose

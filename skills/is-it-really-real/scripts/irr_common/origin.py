@@ -152,7 +152,7 @@ def normalize_origin(raw: str) -> str:
     bare public suffixes are refused. Leading `@` of an account handle are dropped. Platform and
     service names are words of `[a-z0-9]` joined by single hyphens (`x`, `open-meteo`), never
     domains (`x.com`) or underscore variants (`open_meteo`); aliases such as `twitter` for `x`
-    are not resolved (docs/dev/IDEAS.md, I-001). No network access happens. Raises
+    are not resolved (an alias table is parked as ideas). No network access happens. Raises
     BadInputError (exit 2) naming the problem.
 
     The key identifies a source, not its reliability: two keys can still be copies of each

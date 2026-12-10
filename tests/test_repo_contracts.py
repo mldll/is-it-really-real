@@ -4,12 +4,15 @@ These tests protect structure that agents and installers rely on:
 - the product skill's SKILL.md frontmatter (Agent Skills spec limits),
 - the development skills and subagents under .claude/,
 - the shared package version,
-- the plan, the document lifecycle (docs/dev/WORKFLOW.md) and internal references in docs,
+- the published task specs, the document lifecycle (docs/dev/WORKFLOW.md), internal references in
+  docs, and that no file names a document moved to the maintainer's planning (M7-13),
 - the CI workflows' pinned images and actions, and the system tool rule (ADR-0010).
 """
 
 import ast
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -82,28 +85,38 @@ def test_subagents_have_name_and_description(agent_md: Path) -> None:
     assert fields["description"]
 
 
-def test_every_plan_task_with_detailed_status_has_a_spec() -> None:
-    plan = (REPO_ROOT / "docs" / "dev" / "PLAN.md").read_text(encoding="utf-8")
-    task_ids = re.findall(r"^- \[[ x]\] (M\d+-\d{2})\b", plan, flags=re.MULTILINE)
-    assert task_ids, "PLAN.md must list tasks as '- [ ] Mx-yy ...'"
-    assert len(task_ids) == len(set(task_ids)), "task IDs in PLAN.md must be unique"
-    spec_ids: set[str] = set()
-    for spec in (REPO_ROOT / "docs" / "dev" / "tasks").glob("M*-*.md"):
+TASKS_DIR = REPO_ROOT / "docs" / "dev" / "tasks"
+WORKING_DIRS = (TASKS_DIR, REPO_ROOT / "docs" / "dev" / "validation")
+SPEC_STATUSES = {"ready", "in-progress", "blocked", "awaiting-maintainer", "done"}
+
+
+def test_published_specs_have_a_known_status_and_a_unique_id() -> None:
+    """The published specs are the task list (`scripts/dev/claim.sh` reads them on origin/main)."""
+    ids: list[str] = []
+    for spec in sorted(TASKS_DIR.glob("M*-*.md")):
         match = re.match(r"(M\d+-\d{2})-", spec.name)
         assert match, f"spec file name must start with a task ID: {spec.name}"
-        spec_ids.add(match.group(1))
-    unknown = spec_ids - set(task_ids)
-    assert not unknown, f"task specs without a PLAN.md entry: {sorted(unknown)}"
+        ids.append(match.group(1))
+        text = spec.read_text(encoding="utf-8")
+        assert text.startswith(f"# {match.group(1)}: "), (
+            f"{spec.name}: first line '# <ID>: <title>'"
+        )
+        status = re.search(r"^- Status: (\S+)", text, flags=re.MULTILINE)
+        assert status, f"{spec.name} has no '- Status:' line"
+        assert status.group(1) in SPEC_STATUSES, f"{spec.name}: unknown status {status.group(1)}"
+    assert len(ids) == len(set(ids)), f"duplicate task IDs: {sorted(ids)}"
 
 
-PLAN_PATH = REPO_ROOT / "docs" / "dev" / "PLAN.md"
-WORKING_DIRS = (REPO_ROOT / "docs" / "dev" / "tasks", REPO_ROOT / "docs" / "dev" / "validation")
+def _closed_milestones() -> list[str]:
+    """Milestones `docs/VALIDATION.md` lists as closed, as `claim.sh next` reads them."""
+    text = (REPO_ROOT / "docs" / "VALIDATION.md").read_text(encoding="utf-8")
+    return re.findall(r"^### (M\d+) .*\(closed \d{4}-\d{2}-\d{2}\)", text, flags=re.MULTILINE)
 
 
 def test_closed_milestones_have_no_working_documents() -> None:
-    """After `Mx-99` is ticked, the milestone's specs and runbooks must be gone (harvested)."""
-    plan = PLAN_PATH.read_text(encoding="utf-8")
-    closed = re.findall(r"^- \[x\] (M\d+)-99\b", plan, flags=re.MULTILINE)
+    """After a milestone's close, its specs and runbooks must be gone (harvested)."""
+    closed = _closed_milestones()
+    assert "M6" in closed, closed
     leftovers = [
         str(path.relative_to(REPO_ROOT))
         for milestone in closed
@@ -113,15 +126,64 @@ def test_closed_milestones_have_no_working_documents() -> None:
     assert not leftovers, f"closed milestones still have working documents: {leftovers}"
 
 
-def test_backlog_ids_are_unique_and_well_formed() -> None:
-    plan = PLAN_PATH.read_text(encoding="utf-8")
-    assert "\n## Backlog\n" in plan, "PLAN.md must have a '## Backlog' section"
-    backlog = plan.split("\n## Backlog\n", 1)[1]
-    items = re.findall(r"^- \[[ x]\] (\S+)", backlog, flags=re.MULTILINE)
-    ids = [item for item in items if item.startswith("B-")]
-    assert ids == items, f"backlog items must start with a B-<NNN> ID: {items}"
-    assert all(re.fullmatch(r"B-\d{3}", i) for i in ids), f"malformed backlog IDs: {ids}"
-    assert len(ids) == len(set(ids)), f"duplicate backlog IDs: {ids}"
+# Documents moved to the maintainer's private planning in M7-13: no tracked file names them, except
+# an archive reference (`git show <commit>:<path>`), the working documents of the current milestone
+# (which name them until its close deletes them), and this file.
+# Bare names too: "update PLAN.md" names the plan as much as its path does.
+MOVED_PATHS = (
+    "PLAN.md",
+    "IDEAS.md",
+    "docs/dev/validation/README.md",
+    "close-milestone",
+)
+_ARCHIVE_REF_RE = re.compile(r"git show [0-9a-f]{7,40}:\S+")
+
+
+def _tracked_text_files() -> list[Path]:
+    proc = subprocess.run(  # noqa: S603 - fixed executable and arguments
+        [shutil.which("git") or "git", "ls-files", "-z"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+    )
+    files = [REPO_ROOT / name for name in proc.stdout.decode("utf-8").split("\0") if name]
+    skipped = (*WORKING_DIRS,)
+    return [
+        f
+        for f in files
+        if f.suffix in {".md", ".py", ".sh", ".json", ".yml", ".toml", ".txt", ""}
+        and f.is_file()
+        and f != Path(__file__).resolve()
+        and not any(d in f.parents for d in skipped)
+    ]
+
+
+def test_no_file_names_a_document_moved_to_the_planning_repository() -> None:
+    found: list[str] = []
+    for path in _tracked_text_files():
+        text = _ARCHIVE_REF_RE.sub("", path.read_text(encoding="utf-8", errors="replace")).lower()
+        found += [
+            f"{path.relative_to(REPO_ROOT).as_posix()}: {moved}"
+            for moved in MOVED_PATHS
+            if moved.lower() in text
+        ]
+    assert not found, f"files name moved documents: {found}"
+
+
+def test_sessions_select_published_tasks_through_claim_next() -> None:
+    """The hook and `/next-task` select with `claim.sh next`, not from a plan file (M7-13)."""
+    for path in (
+        REPO_ROOT / ".claude" / "hooks" / "session-start.sh",
+        REPO_ROOT / ".claude" / "skills" / "next-task" / "SKILL.md",
+    ):
+        assert "claim.sh next" in path.read_text(encoding="utf-8"), path.name
+
+
+def test_the_moved_path_check_finds_a_mention_and_spares_an_archive_reference() -> None:
+    mention = "parked in Docs/dev/IDEAS.md I-001"
+    archived = "see `git show 54f5813:docs/dev/IDEAS.md`"
+    assert "docs/dev/ideas.md" in _ARCHIVE_REF_RE.sub("", mention).lower()
+    assert "docs/dev/ideas.md" not in _ARCHIVE_REF_RE.sub("", archived).lower()
 
 
 # Documentation paths mentioned in docs, e.g. `docs/TESTING.md` or [x](../decisions/0005-x.md).
