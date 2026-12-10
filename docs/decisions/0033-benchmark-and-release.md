@@ -94,7 +94,7 @@ needs a person's consent before an upload, so a run cannot be fully scripted. Pr
 ### 4. How a run is made
 
 - **One fresh agent session per item**, in a work folder outside the repository holding only the installed skill
-  (`docs/dev/validation/README.md`, "End-to-end runs with a live agent"), with `IRR_COMMAND_LOG`.
+  (`docs/VALIDATION.md`, "End-to-end runs with a live agent"), with `IRR_COMMAND_LOG`.
 - **Keyless runs with the maintainer at the screen** (decided by the maintainer on 2026-11-30). No API key is set,
   so the run measures the path most users have: Bing and Google Lens in a browser window, `factcheck.py links`.
   The maintainer answers the one question with yes to all three parts: the upload, being at the screen for a

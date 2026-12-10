@@ -102,7 +102,7 @@ class JpegDqSummary(BaseModel):
     shared photo is; it points at no area. False does not mean the file was saved once: a
     second save at a lower quality, or a resize, often leaves little periodicity. The method has
     no local reading and gives no regions: JPEG ghosts, the local reading of the M4-02 spec, were
-    switched off (ADR-0021 as amended on 2026-11-09; docs/dev/IDEAS.md I-016).
+    switched off (ADR-0021 as amended on 2026-11-09; a redesign is parked as ideas).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

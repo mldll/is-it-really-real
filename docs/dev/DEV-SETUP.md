@@ -110,10 +110,10 @@ and `main`, and begin with `/next-task`.
 
 `.claude/hooks/session-start.sh` runs `uv sync --frozen` in cloud sessions, reports missing
 system tools and a cloud environment without `IRR_REQUIRE_TOOLS=1` (`scripts/dev/check_env.sh`),
-reports a failed check on the newest commit of `main` (`scripts/dev/main_check.sh`), prints the
-first unchecked task from `docs/dev/PLAN.md`, and prints the session's role and the claimed
-tasks (`scripts/dev/claim.sh`). A `PreToolUse` hook (`.claude/hooks/guard-workflow-runs.sh`)
-blocks starting or changing GitHub workflows from a session (`docs/dev/WORKFLOW.md`, "Checks").
+reports a failed check on the newest commit of `main` (`scripts/dev/main_check.sh`), and prints
+the session's role, the claimed tasks and the next published task (`scripts/dev/claim.sh`). A
+`PreToolUse` hook (`.claude/hooks/guard-workflow-runs.sh`) blocks starting or changing GitHub
+workflows from a session (`docs/dev/WORKFLOW.md`, "Checks").
 
 `uv` may warn that `UV_NATIVE_TLS` is deprecated in favour of `UV_SYSTEM_CERTS`. The variable is
 set by the cloud platform (for its HTTPS proxy), not by this repository; the warning is harmless.
@@ -166,7 +166,7 @@ so a personal project file in the checkout is never committed.
 
 Real-data validation: real inputs stay in the git-ignored `validation-media/<task-id>/`, and the
 Linux run for private inputs uses a local container, so that step also needs Docker
-(`docs/dev/validation/README.md`).
+(`docs/VALIDATION.md`, "Method").
 
 ### Recording Wayback responses (M3-04, M3-08)
 

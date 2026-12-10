@@ -1,4 +1,4 @@
-"""Measure the parked JPEG-ghost redesign on real photos (docs/dev/IDEAS.md I-016; M4-06).
+"""Measure the parked JPEG-ghost redesign on real photos (parked as ideas; M4-06).
 
 Usage:
     uv run python scripts/dev/ghost_variants.py PHOTO.jpg [PHOTO.jpg ...] [--json OUT.json]

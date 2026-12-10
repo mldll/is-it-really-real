@@ -1,16 +1,20 @@
 # Architecture decision records
 
 One file per decision: `NNNN-short-title.md`, never renumbered. Status is one of `proposed`,
-`accepted`, `superseded by NNNN`. A decision that changes `docs/EVIDENCE-RULES.md` or the verdict
-model needs maintainer approval before its status becomes `accepted`.
+`accepted`, `superseded by NNNN`. An ADR records a decision about how the skill works or how this
+repository works for contributors (evidence rules, architecture, the checks a PR must pass). From
+M7-13 on it is published once the maintainer has decided, with `Status: accepted`; its options are
+worked out before that in the maintainer's planning (`docs/dev/WORKFLOW.md`, "Task lifecycle").
+Earlier ADRs were merged as `proposed` and accepted later.
 
 Template:
 
 ```markdown
 # NNNN. Title
 
-- Status: proposed
+- Status: accepted
 - Date: YYYY-MM-DD
+- Decided by the maintainer on YYYY-MM-DD
 
 ## Context
 What forces the decision.

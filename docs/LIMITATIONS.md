@@ -19,13 +19,14 @@ the real-data validation, and links the document that states it. A limitation us
   against it is not located ([`VALIDATION.md`](VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
 - **Review sites that refuse fetches lend no rating.** A fact-check page that refuses automated
   clients cannot be read, so its rating counts for nothing
-  ([`dev/IDEAS.md`](dev/IDEAS.md#i-024-a-web-archives-copy-of-a-review-page-that-refuses-automated-fetches)).
+  ([`BENCHMARK.md`](BENCHMARK.md#known-limits), `review-refuses-fetch`).
 - **Rating denials are read in English only.** A non-English rating such as "falsely labelled as
   AI-generated" can be read as an AI rating
-  ([`dev/IDEAS.md`](dev/IDEAS.md#i-027-rating-denials-in-the-ratings-tables-other-languages)).
+  ([`DATA-SOURCES.md`](DATA-SOURCES.md#web-services-media-mode), "Fact-check ratings").
 - **No geolocation step.** The skill does not locate a picture from what it shows; a place claim
   is decided only by provenance, earlier copies, reviews or the sun check, and shadow directions
-  are information only ([`dev/IDEAS.md`](dev/IDEAS.md#i-018-shadow-direction-as-a-decisive-sun-rule)).
+  are information only ([`EVIDENCE-RULES.md`](EVIDENCE-RULES.md#4-evidence-kinds-and-caps), the sun
+  record).
 - **One skill version per run.** Updating the skill in the middle of a run can change the
   evidence the board accepts; finish a run with the version that started it
   ([`INSTALL.md`](INSTALL.md#7-updates)).

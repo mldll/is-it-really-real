@@ -203,7 +203,8 @@ Verdicts describe media and its context, never the honesty of a person.
 ## Contributing
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md). The project is developed with AI coding agents under a
-spec, test and review workflow; the process documents are in [`docs/dev/`](docs/dev/WORKFLOW.md).
+spec, test and review workflow; the process documents are in [`docs/dev/`](docs/dev/WORKFLOW.md), and
+the tasks open to take are the published specs in [`docs/dev/tasks/`](docs/dev/tasks/README.md).
 
 ## License
 

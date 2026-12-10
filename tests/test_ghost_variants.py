@@ -1,5 +1,5 @@
 """Tests for `scripts/dev/ghost_variants.py`, the measurement aid for the parked JPEG-ghost
-redesign (docs/dev/IDEAS.md I-016). Synthetic pictures only; the real-photo numbers are in
+redesign (parked as ideas). Synthetic pictures only; the real-photo numbers are in
 ADR-0021's amendment of 2026-11-09."""
 
 import io

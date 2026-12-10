@@ -113,7 +113,7 @@ Social platforms count as one origin per registrable domain (`domain:x.com`), no
 deriving `account:` keys from URL paths needs a hand-kept table of platform URL forms, which
 the maintainer declined for I-001. This undercounts independence (two accounts on one platform
 are one origin) and never overcounts it. `account:` origins stay valid for typed items without
-a fetched file. Docs/dev/IDEAS.md I-001 stays parked with this as its trigger.
+a fetched file. An alias table stays parked as ideas, with this as its trigger.
 
 ### 4. Origins of the agent's own items
 

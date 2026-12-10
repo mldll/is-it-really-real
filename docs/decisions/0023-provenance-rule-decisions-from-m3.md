@@ -165,7 +165,7 @@ missing lookup or a doubtful match must lower a verdict, never raise one.
    fog): (a) a spread rule that counts only grid cells where the subject has detail (M3-08 C3's
    nasa.gov copy failed by one cell over black space), (b) a monotone non-linear tone curve
    instead of the linear map (C3's other NASA rendering). Each is adopted only if no look-alike
-   or neighbouring frame passes it; otherwise it stays parked (`docs/dev/IDEAS.md` I-015).
+   or neighbouring frame passes it; otherwise it stays parked as ideas.
 2. **A pure reduction is not an edit (B-135).** For a candidate reduced below scale 0.75, a
    whole class from the area-reduced comparison is preferred over a plain `edited`.
 3. **Near a limit (B-106).** A row whose class was decided within 1.5 dB of its PSNR limit, or
@@ -308,8 +308,8 @@ decided on 2026-11-12, and M4-14's measurements refined two points.
    blown out in a brighter copy) become whole classes, which would give `NEAR_DUP` and
    `EARLIER_COPY` instead of no class or `edited`; (b) it decides the C3 Earth Observatory copy
    differently on Windows and Linux; (c) under item 1 every row it decides is flagged, so it
-   could not support a verdict anyway. It stays measured, not used (`docs/dev/IDEAS.md`
-   I-015), until a curve that keeps the M3-18 safeguards is found; confirmed by the maintainer
+   could not support a verdict anyway. It stays measured, not used (parked as ideas),
+   until a curve that keeps the M3-18 safeguards is found; confirmed by the maintainer
    on 2026-11-13.
 
 ### Amendment (2026-11-13, M4-15): a keyframe per scene of a pan
@@ -356,7 +356,7 @@ causes:
 The thresholds stay (0.7 of the frame, 5 s gaps, 0.5 s window). With both changes the two
 videos give the same keyframe times, reasons and perceptual hashes on both builds (36 and 13
 frames); PNG bytes still differ, as the frames are converted to RGB by each build. What can
-still differ is listed in `docs/dev/validation/README.md`, "Comparing the platforms".
+still differ is listed in `docs/VALIDATION.md`, "Comparing the platforms".
 
 ## Consequences
 

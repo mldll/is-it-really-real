@@ -1,6 +1,6 @@
 ---
 name: next-task
-description: Start the next development task from docs/dev/PLAN.md (or the task ID given as an argument), load its spec, and work it through to a verified, committed result following docs/dev/WORKFLOW.md.
+description: Start the next published development task (docs/dev/tasks/, or the task ID given as an argument), load its spec, and work it through to a verified, committed result following docs/dev/WORKFLOW.md.
 argument-hint: "[task-id]"
 disable-model-invocation: true
 metadata:
@@ -17,40 +17,30 @@ Several sessions (the maintainer's and contributors') may work at the same time.
 to the session that holds its claim, the remote branch `task/<ID>` (`docs/dev/WORKFLOW.md`,
 "Working in parallel"). Never work on a task another session has claimed.
 
-1. `git fetch origin main`, then read `docs/dev/PLAN.md` from `origin/main`
-   (`git show origin/main:docs/dev/PLAN.md`), not from a possibly stale checkout.
-2. `bash scripts/dev/claim.sh role` gives this session's role (`maintainer` or `contributor`);
-   `bash scripts/dev/claim.sh list` gives the claimed task IDs.
-3. If an argument was given (`$ARGUMENTS`), select that task ID. A contributor session may not
-   select a `[MAINTAINER]` task. If it is claimed, stop and say so; do not pick another task.
-4. Otherwise select the **first unchecked task** (`- [ ]`) that is not claimed and whose listed
-   dependencies are all checked (tasks of a milestone collapsed as `done` count as checked; a
-   claimed but unmerged dependency is not checked). Skip tasks tagged `[MAINTAINER]`. A
-   contributor session also skips `[ARCH]` tasks and milestone close tasks (`Mx-99`); those are
-   taken only in the maintainer's sessions or when the maintainer names them as the argument.
-5. If a skipped `[MAINTAINER]` task blocks the selected task (it appears in its "Depends on"),
-   stop and tell the maintainer which `[MAINTAINER]` task is needed and where its runbook is.
-6. A milestone close task (`Mx-99`) depends on every other task of its milestone (except tasks
-   `PLAN.md` places after it). If it is the first unchecked task but some of those are unchecked,
-   claimed or awaiting the maintainer, report what is missing and select nothing else from later
-   milestones.
-7. If no task is selectable (everything open is claimed, blocked by dependencies, or reserved
-   for the maintainer), stop and report the claimed tasks and what blocks the rest. Do not
-   start work outside the plan to stay busy.
-8. **Claim it:** `bash scripts/dev/claim.sh take <ID>`. It creates the branch `task/<ID>` from
+The task list is the published specs (`docs/dev/tasks/<ID>-*.md` on `origin/main`): a task can
+be taken when its spec says `Status: ready`. Planning work (the plan, milestone kickoffs,
+`[ARCH]` and `[MAINTAINER]` tasks, milestone closes) is not done in this repository
+(`docs/dev/WORKFLOW.md`, "Task lifecycle").
+
+1. `bash scripts/dev/claim.sh role` gives this session's role (`maintainer` or `contributor`);
+   `bash scripts/dev/claim.sh list` gives the claimed task IDs. Both roles take published tasks.
+2. If an argument was given (`$ARGUMENTS`), select that task ID. If its spec is not published
+   and `ready`, or it is claimed, stop and say so; do not pick another task.
+3. Otherwise `bash scripts/dev/claim.sh next` prints the first ready, unclaimed task whose
+   dependencies are done (a `done` spec, or a milestone `docs/VALIDATION.md` lists as closed).
+   Select it.
+4. If it prints nothing, stop and report the claimed tasks and the ready specs that wait for a
+   dependency. Do not start work outside the published tasks to stay busy.
+5. **Claim it:** `bash scripts/dev/claim.sh take <ID>`. It creates the branch `task/<ID>` from
    `origin/main` with a claim commit and pushes it. Exit 3 means another session claimed it
-   first: go back to step 4 (without an argument) or stop (with one). Exit 1 or 2: stop and report.
-9. State the selected task ID, title and role in one line.
+   first: go back to step 3 (without an argument) or stop (with one). Exit 1 or 2: stop and report.
+6. State the selected task ID, title and role in one line.
 
 ## 2. Load context
 
 1. Read the task spec `docs/dev/tasks/<ID>-*.md`.
-   - Milestone kickoff tasks (`Mx-00 [ARCH]`) may have no spec file: follow "Milestone kickoff
-     tasks" in `docs/dev/tasks/README.md`, including the backlog items targeted at the milestone.
-   - Milestone close tasks (`Mx-99`) have no spec file: run `/close-milestone Mx` and follow it
-     instead of steps 3a-6 below.
-   - Any other task whose spec is missing or has `Status: outline`: stop. Report that the
-     milestone's `-00` [ARCH] task must expand the specs first.
+   A spec that names an open question for the maintainer, or contradicts the code in a way the
+   spec cannot settle: stop and ask (`docs/dev/WORKFLOW.md`, "When to ask the maintainer").
 2. Read every document listed under "Read first" in the spec, plus `docs/SCRIPT-CONTRACT.md`
    when the task adds or changes a script, and `docs/EVIDENCE-RULES.md` when it touches the
    board, gates, or verdicts.
@@ -67,21 +57,6 @@ If the task cannot be finished in this session, push what is complete with a cle
 spec (`Status: blocked` and `Blocked by:` when blocked); the claim stays. To give a task up
 entirely, say so in the report: cloud sessions cannot delete branches, so the maintainer deletes
 `task/<ID>` on GitHub (or runs `claim.sh release <ID>` locally) to free it.
-
-## 3a. Branch on the task type
-
-- **`[ARCH]` task:** produce the deliverable named in the spec (expanded task specs, an ADR, a
-  walkthrough). Run `/verify` (docs-only changes still must keep tests green). Then run
-  `/finish-task`: the PR is merged when verify passes (`docs/dev/WORKFLOW.md`, "Checks"), with the ADR `proposed` and the spec
-  `awaiting-maintainer`. **Stop** and ask the maintainer to approve or comment. Do not implement code, and do
-  not start tasks that depend on the decision until it is approved.
-- **`[MAINTAINER]` task:** write or update the runbook `docs/dev/validation/<ID>-*.md` with
-  exact commands, expected observations, and a results table for the maintainer to fill in, plus
-  the milestone's "Release checks" section from the template in `docs/dev/validation/README.md`
-  (the full suite on Linux and the Windows suite, run by the maintainer once per milestone;
-  `docs/dev/WORKFLOW.md`, "Checks"). Do not start any workflow. Run `/finish-task` (the PR is
-  merged when verify passes) and stop.
-- **Regular task:** continue with step 4.
 
 ## 4. Plan briefly, then implement test-first
 

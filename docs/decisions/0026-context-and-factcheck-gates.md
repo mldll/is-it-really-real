@@ -235,7 +235,7 @@ plan ("Historical, climate, ensemble, and satellite radiation APIs require the P
 Plan"; "Use the free tier for evaluation and prototyping", pricing page read 2026-11-13). A
 subscription path could not be tested, so it is not built: `context.py weather` uses the free
 service, and `SKILL.md` and `DATA-SOURCES.md` tell commercial users that Open-Meteo requires a
-Professional subscription (`docs/dev/IDEAS.md` I-020). The maintainer asked to skip paid-only
+Professional subscription (parked as ideas). The maintainer asked to skip paid-only
 services without a free way to test them.
 
 ## Consequences

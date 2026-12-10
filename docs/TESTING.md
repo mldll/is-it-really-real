@@ -10,15 +10,15 @@
    set; do not assert only that no exception was raised.
 4. **The board is tested hardest.** Property-based tests (Hypothesis) cover the invariants in
    `docs/EVIDENCE-RULES.md` section 10; the `evidence-auditor` subagent adds adversarial tests.
-5. **Real data is validated by the maintainer.** Synthetic fixtures prove logic; `[MAINTAINER]` tasks prove
-   behaviour on real media (see `docs/dev/validation/`).
+5. **Real data is validated by the maintainer.** Synthetic fixtures prove logic; the maintainer's
+   validations prove behaviour on real media (`docs/VALIDATION.md`, "Method" and the results).
 
 ## Layout
 
 ```
 tests/
   conftest.py                # puts the skill's scripts/ on sys.path; shared fixtures
-  test_repo_contracts.py     # repo contracts (frontmatter, plan/spec, tool lookups, writes, pins)
+  test_repo_contracts.py     # repo contracts (frontmatter, specs, tool lookups, writes, pins)
   test_<script>.py           # one file per script
   test_irr_common_<mod>.py   # one file per shared module
   test_board_invariants.py   # one property test per invariant I1-I12 (EVIDENCE-RULES section 10)
@@ -172,10 +172,10 @@ skill's code other than a docstring) names a repository path or a backlog ID. Af
 what the scripts print for that case, run `uv run python scripts/dev/readme_demo.py` and commit
 both files.
 `scripts/dev/ghost_variants.py` is developer tooling too: it measures the parked JPEG-ghost
-redesign (`docs/dev/IDEAS.md` I-016) on given photos for M4-06; `tests/test_ghost_variants.py`
+redesign (parked as ideas) on given photos for M4-06; `tests/test_ghost_variants.py`
 runs it on the synthetic fixtures. Nothing in `skills/` imports it.
 `scripts/dev/match_variants.py` likewise measures the two parked `match.py` loosenings
-(`docs/dev/IDEAS.md` I-015, ADR-0023 section 4.1) on given picture pairs for M4-06, through the
+(parked as ideas, ADR-0023 section 4.1) on given picture pairs for M4-06, through the
 `align.Variant` parameters whose defaults are today's rules; `tests/test_match_variants.py`
 checks that its "today" column is `match.py`'s class.
 `scripts/dev/keyframe_plan.py` prints one ffmpeg build's motion samples and keyframe plan for a

@@ -232,7 +232,7 @@ M7-05 implements them and the wording, turns each affected strict xfail into a p
     no longer lifts the earlier record's conflict. Only an answered outage does. The remedy is a new run.
   - **Runs from an older build.** A ledger that holds superseded `irr.firstseen/1` lines from before the change
     (a run that spans the update) is a predicate error, the safe side; the remedy is a new run.
-  - **What changes for re-checks.** The re-check practice of `docs/dev/validation/README.md` ("Re-checking fixes
+  - **What changes for re-checks.** The re-check practice (`docs/VALIDATION.md`, "Re-checking fixes
     on recorded runs") re-runs a timeline live "onto the same path"; that step now writes a new path. The M6 runs'
     copies may already hold superseded lines, so they become predicate errors if re-measured. ADR-0033's re-checks
     concern runs made on the M7 build, which hold none.
