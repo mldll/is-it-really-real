@@ -29,7 +29,7 @@ the real-data validation, and links the document that states it. A limitation us
   comme généré par IA" (French for "falsely presented as AI-generated") can be read as an AI rating
   ([`DATA-SOURCES.md`](DATA-SOURCES.md#web-services-media-mode), "Fact-check ratings").
 - **A "false" rating is read as false context.** A review that rates as false the claim that a
-  genuine picture is fake or AI-made can count against the picture's stated context: the skill
+  genuine picture is fake, AI-made or edited can count against the picture's stated context: the skill
   reads the rating, not the claim the review rated, so the agent has to check what was rated
   ([`DATA-SOURCES.md`](DATA-SOURCES.md#web-services-media-mode), "Fact-check ratings").
 - **No geolocation step.** The skill does not locate a picture from what it shows; a place claim
