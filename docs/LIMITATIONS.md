@@ -20,8 +20,8 @@ the real-data validation, and links the document that states it. A limitation us
 - **Review sites that refuse fetches lend no rating.** A fact-check page that refuses automated
   clients cannot be read, so its rating counts for nothing
   ([`BENCHMARK.md`](BENCHMARK.md#known-limits), `review-refuses-fetch`).
-- **Rating denials are read in English only.** A non-English rating such as "falsely labelled as
-  AI-generated" can be read as an AI rating
+- **Rating denials are read in English only.** A non-English rating such as "Faussement présenté
+  comme généré par IA" (French for "falsely presented as AI-generated") can be read as an AI rating
   ([`DATA-SOURCES.md`](DATA-SOURCES.md#web-services-media-mode), "Fact-check ratings").
 - **No geolocation step.** The skill does not locate a picture from what it shows; a place claim
   is decided only by provenance, earlier copies, reviews or the sun check, and shadow directions
