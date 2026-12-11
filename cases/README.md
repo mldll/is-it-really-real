@@ -109,7 +109,7 @@ Every field is required (`scripts/dev/bench_case.py`, model `BenchItem`):
 | `kind` | the selection quota it fills: `out_of_context`, `ai_generated`, `edited`, `video` (needs a media entry of type `video`) or `genuine` |
 | `media` | the circulating file(s) as the fact-check links them: `url`, `sha256` (64 lowercase hex), `license`, `type` (`image` or `video`) |
 | `post` | the public post: `platform`, `date`, `language` (`es`, `pt-BR`), `region` (`ES`), `text` verbatim with account handles and names of private people replaced by `[account]` |
-| `prompt` | the prompt a run starts from, in the post's language: "Is this real? items/<file>" and "It was posted on <platform> on <date> with this text:" with `post.text` in quotes; a neutral file name (`H01.jpg`), no address, no fact-check, rating or conclusion, nothing the post does not say |
+| `prompt` | the prompt a run starts from, in the post's language (conventions below) |
 | `factchecks` | at least one review: `url`, `publisher`, `published`, `rating` as the review shows it |
 | `expected` | `verdict`: the verdict the rating gives (`AUTHENTIC`, `OUT_OF_CONTEXT`, `MANIPULATED` or `AI_GENERATED`, never `UNVERIFIED`); `also_correct`: other decided verdicts the review supports, never the expected one; `rationale`: one sentence from the review |
 | `known_limits` | declared before the run, from the scorer's closed list: `video-no-clean-frame`, `review-refuses-fetch`, `rendition-mismatch`, `colour-shifted-original`, `no-earlier-copy-online`, `review-in-other-language` (meanings: `docs/BENCHMARK.md`) |
@@ -118,6 +118,23 @@ Every field is required (`scripts/dev/bench_case.py`, model `BenchItem`):
 The post's text and the prompt may hold no account handle (`@name`). The `media.url` and the
 post's address are stored as the fact-check links them, since a reader needs them to fetch the
 same file; an item whose only public address is a private individual's account is not eligible.
+
+Conventions of the items (set `v1`, decided while it was drafted):
+
+- **The prompt** names a neutral file (`items/H01.jpg`, `items/D01.png`), then says where and when
+  the media was posted and quotes `post.text` ("Is this real? items/H01.jpg" / "It was posted on
+  <platform> on <date> with this text: ..."). For an outlet's gallery or a file page, its title and
+  caption stand for the post; a date known only to the month stays so. It holds no fact-check,
+  rating or conclusion, no address and no `@`.
+- **Nothing the post does not say**, with one exception: for a genuine item, the claimed time and
+  place may come from the source the post names (bench-held-0012: the press agency's caption),
+  since without them `AUTHENTIC` is almost out of reach (decided by the maintainer on 2026-12-03).
+- **Development items** keep the prompt of the earlier validation they come from, with the file
+  name changed.
+- **`post.text` is verbatim**, except: an `@` inside a word is written `[@]` (the handle check); a
+  long post is quoted from its opening, where the claim is, with the cut marked `[…]`; a label
+  added to the caption after the rating (such as "FAKE NEWS") is left out, since it gives the
+  answer away. The item's `notes` state each such change.
 
 `cases/bench-set.json` freezes the set before any run, in the PR that adds its items:
 

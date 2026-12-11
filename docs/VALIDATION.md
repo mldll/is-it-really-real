@@ -430,7 +430,7 @@ milestone closes on those results when no file outside `docs/` changed since tha
 
 ### M7 Launch (closed 2026-12-11)
 
-- **The benchmark (M7-06, 2026-12-03 to 2026-12-08, frozen build `a513128`).** Set `v1`: 12 held-out
+- **The benchmark (M7-06, runs 2026-12-03 to 2026-12-07, frozen build `a513128`).** Set `v1`: 12 held-out
   items (published fact-checks of the 12 months before selection; 4 out of context, 3 AI-generated,
   2 edited, 2 videos, 1 genuine; 4 languages, 8 regions) and 9 development items (the eight M6-05
   items and B-257's video). One fresh Claude Code session per item, keyless, on native Windows 11
@@ -464,7 +464,8 @@ milestone closes on those results when no file outside `docs/` changed since tha
   nothing that changes a verdict (B-326 to B-332); a colour-shifted original (B-333) and other
   video renditions (B-334) were met as declared; overlay rows record no flagged area (B-318);
   unlisted verdict wording in drafts (B-317); unclassed rating labels (B-316); a "Falsch" rating
-  of a fakery claim about a genuine photo, which with markup would tag `FACTCHECK_MATCH` (B-315); no
+  of a fakery claim about a genuine photo, which with ClaimReview markup and a near-duplicate picture
+  would tag `FACTCHECK_MATCH` (B-315); no
   TikTok AI label was set.
 - **Re-measure after the fixes (M7-11, 2026-12-09, `main` at `b106cfa`)**, offline on copies of the
   runs: bench-held-0001 and -0003 now give `OUT_OF_CONTEXT` through `FACTCHECK_MATCH` (the M7-09
@@ -483,7 +484,7 @@ milestone closes on those results when no file outside `docs/` changed since tha
 | Windows, Python 3.14 | 9,462 passed | 9,630 passed, 86 skipped, 40 xfailed |
 | Workflow `windows` | cancelled at its 40-minute limit; passed on `b8ca4f4` | success (3.14, 3.11) |
 
-  The failures on `a513128` were in the test harness, fixed in #185 before any run. After
+  The failures on `a513128` were in the test harness and were fixed in #185. After
   `b106cfa` only M7-13's move changed files outside `docs/`: tests, development tooling and four
   comments and docstrings in the skill, no code; the maintainer confirmed on 2026-12-11 that the
   `b106cfa` checks still hold.
