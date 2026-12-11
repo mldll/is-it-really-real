@@ -41,6 +41,22 @@ reproduce a score, and the results. The design is recorded in
   as subjects; account handles and names of private people in the post's text are replaced by
   `[account]`. An item whose only public address is a private individual's account is not
   eligible.
+- **Item conventions** (set `v1`, decided while it was drafted):
+  - **The prompt** names a neutral file (`items/H01.jpg`, `items/D01.png`), then says where and
+    when the media was posted and quotes `post.text` ("Is this real? items/H01.jpg" / "It was
+    posted on <platform> on <date> with this text: ..."). For an outlet's gallery or a file page,
+    its title and caption stand for the post; a date known only to the month stays so. It holds no
+    fact-check, rating or conclusion, no address and no `@`.
+  - **Nothing the post does not say**, with one exception: for a genuine item, the claimed time
+    and place may come from the source the post names (bench-held-0012: the press agency's
+    caption), since without them `AUTHENTIC` is almost out of reach (decided by the maintainer on
+    2026-12-03).
+  - **Development items** keep the prompt of the earlier validation they come from, with the file
+    name changed.
+  - **`post.text` is verbatim**, except: an `@` inside a word is written `[@]` (the handle check);
+    a long post is quoted from its opening, where the claim is, with the cut marked `[…]`; a label
+    added to the caption after the rating (such as "FAKE NEWS") is left out, since it gives the
+    answer away. The item's `notes` state each such change.
 
 ## Expected verdicts
 
