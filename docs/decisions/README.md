@@ -64,3 +64,4 @@ Each with the reason it was not chosen.
 | [0031](0031-rule-decisions-from-m6-12.md) | Rule decisions from the M6-12 re-validation: a withdrawn item is checked only for its file, a review page named by its article slug | accepted |
 | [0032](0032-rule-decisions-carried-into-m7.md) | Rule decisions carried into M7: what measures the subject, the origins of an unsigned AI signal, a timeline for every matched copy, every timeline kept, video frames between keyframes, withdrawal checks | accepted |
 | [0033](0033-benchmark-and-release.md) | Benchmark, installation and the first release: a frozen held-out set scored against published fact-checks, `npx skills add`, the release procedure | accepted |
+| [0034](0034-releases-and-update-channels.md) | Releases and update channels: a `stable` branch for updates, one minor release per milestone, a version-only release PR | accepted |

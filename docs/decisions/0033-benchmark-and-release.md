@@ -3,6 +3,8 @@
 - Status: accepted
 - Approved: maintainer, 2026-11-30 (after PR #175, the whole record)
 - Date: 2026-11-30
+- Amended by: [ADR-0034](0034-releases-and-update-channels.md), 2026-12-11 (section 5, "Pinned installs": the update
+  channel is a `stable` branch; section 6: the release steps and a version-only release PR before the tag)
 - Task: M7-00; implemented by M7-01 (benchmark), M7-03 (installation), M7-02 (README), M7-06 and M7-04 (the
   maintainer's runs and the release)
 - Decided by the maintainer on 2026-11-30 (in the M7-00 session): the scoring of a video whose reviews show no
