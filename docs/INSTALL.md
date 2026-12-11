@@ -116,6 +116,10 @@ sandbox blocks new processes or network access cannot run the skill. In the rele
 - **Gemini CLI** installed the skill and started; its "Sign in with Google" for individuals is
   withdrawn, so it needs an API key, and its free tier ran out before a run finished.
 
+**Name the file's path; do not paste the picture.** In Codex a picture pasted into the prompt was
+answered from its pixels, without the skill. Claude Code passes a pasted file's path, so the skill
+started on that file there. Naming the path (`Is this real? photos/post.jpg`) works in every agent.
+
 ## 6. Check the machine with `doctor.py`
 
 Run it once after installing, from the folder the runs should go into (it checks that

@@ -17,6 +17,11 @@ the real-data validation, and links the document that states it. A limitation us
 - **Edits against colour-shifted originals are not located.** An original known only in other
   colours or tones (a re-graded agency still) may not be confirmed as the same photo, and an edit
   against it is not located ([`VALIDATION.md`](VALIDATION.md#m6-agent-integration-closed-2026-11-30)).
+- **A marked-up copy of a genuine photo stays unverified.** When the file is a screenshot or an
+  annotated copy of a genuine photo (a news page with its caption, arrows or a stamp), the clean
+  copies match only part of it (a crop that does not cover the whole file), so its origin is not
+  traced to them and `AUTHENTIC` is out of reach even when every claim about it is supported
+  ([`BENCHMARK.md`](BENCHMARK.md#headline-the-held-out-set), the genuine item).
 - **Review sites that refuse fetches lend no rating.** A fact-check page that refuses automated
   clients cannot be read, so its rating counts for nothing
   ([`BENCHMARK.md`](BENCHMARK.md#known-limits), `review-refuses-fetch`).

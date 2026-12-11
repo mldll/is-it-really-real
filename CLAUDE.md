@@ -60,7 +60,6 @@ building it.
 | `docs/dev/WORKFLOW.md` | How a task is run, reviewed, merged; maintainer gates; document lifecycle |
 | `docs/dev/DEV-SETUP.md` | Local and cloud development environment |
 | `docs/dev/tasks/` | Published task specs: the public task list (temporary, removed at milestone close) |
-| `docs/dev/validation/` | M7's runbooks until the M7 close; runbooks are kept privately from M8 on |
 | `validation-media/` | Real inputs of `[MAINTAINER]` validations: git-ignored, the maintainer's machine only (`docs/VALIDATION.md`, "Method") |
 | `cases/` | Regression cases (inputs by reference, expected outcomes, checkpoints) |
 | `tests/` | Offline test suite; `tests/fixtures/` holds synthetic inputs and recorded responses |
