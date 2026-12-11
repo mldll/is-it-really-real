@@ -109,7 +109,7 @@ Every field is required (`scripts/dev/bench_case.py`, model `BenchItem`):
 | `kind` | the selection quota it fills: `out_of_context`, `ai_generated`, `edited`, `video` (needs a media entry of type `video`) or `genuine` |
 | `media` | the circulating file(s) as the fact-check links them: `url`, `sha256` (64 lowercase hex), `license`, `type` (`image` or `video`) |
 | `post` | the public post: `platform`, `date`, `language` (`es`, `pt-BR`), `region` (`ES`), `text` verbatim with account handles and names of private people replaced by `[account]` |
-| `prompt` | the prompt a run starts from, in the post's language, as the M7-06 runbook template builds it |
+| `prompt` | the prompt a run starts from, in the post's language: "Is this real? items/<file>" and "It was posted on <platform> on <date> with this text:" with `post.text` in quotes; a neutral file name (`H01.jpg`), no address, no fact-check, rating or conclusion, nothing the post does not say |
 | `factchecks` | at least one review: `url`, `publisher`, `published`, `rating` as the review shows it |
 | `expected` | `verdict`: the verdict the rating gives (`AUTHENTIC`, `OUT_OF_CONTEXT`, `MANIPULATED` or `AI_GENERATED`, never `UNVERIFIED`); `also_correct`: other decided verdicts the review supports, never the expected one; `rationale`: one sentence from the review |
 | `known_limits` | declared before the run, from the scorer's closed list: `video-no-clean-frame`, `review-refuses-fetch`, `rendition-mismatch`, `colour-shifted-original`, `no-earlier-copy-online`, `review-in-other-language` (meanings: `docs/BENCHMARK.md`) |

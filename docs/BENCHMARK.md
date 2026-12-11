@@ -162,7 +162,7 @@ The first run of set `v1` on the frozen build, M7-06 (2026-12-03 to 2026-12-07).
   a run (its free-tier quota ran out). Other agents are not measured here.
 - **Linux:** the twelve held-out runs were replayed offline on Linux: the same verdicts, match classes and earliest
   copies. The keyframes of the two videos differed between the ffmpeg builds (other `change` and `fill` frames;
-  the verdicts held because the replay matched against the cited keyframes); a fix task follows.
+  the verdicts held because the replay matched against the cited keyframes); fixed since, see "After fixes on this set".
 
 ### Headline: the held-out set
 

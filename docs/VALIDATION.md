@@ -427,3 +427,65 @@ milestone closes on those results when no file outside `docs/` changed since tha
   `different` (R6 now passes through `FACTCHECK_EDIT`; B-240, by M7-01), a timing test that fails under
   load (B-241), and a geolocation step (G10, I-018). The audits' open questions and the reviews' smaller follow-ups are B-260 to
   B-306.
+
+### M7 Launch (closed 2026-12-11)
+
+- **The benchmark (M7-06, 2026-12-03 to 2026-12-08, frozen build `a513128`).** Set `v1`: 12 held-out
+  items (published fact-checks of the 12 months before selection; 4 out of context, 3 AI-generated,
+  2 edited, 2 videos, 1 genuine; 4 languages, 8 regions) and 9 development items (the eight M6-05
+  items and B-257's video). One fresh Claude Code session per item, keyless, on native Windows 11
+  (Python 3.14.6, exiftool 13.59, ffmpeg 9.0.2, Chrome 158) with the maintainer at the screen; every
+  skill copy equal to the frozen folder and every item file equal to its recorded SHA-256.
+  Method, items, fact-check links and the scorer's tables: [`BENCHMARK.md`](BENCHMARK.md).
+- **Result: held-out 3 of 12 decided and correct, 0 wrong** (25 %, 95 % interval 9-53 %);
+  development 7 of 9, 0 wrong. The skill started by itself and asked the one question once in all
+  21 runs; runs took 5-43 minutes (videos 25-43).
+
+| Cause of the held-out misses | Items | Where it went |
+|---|---|---|
+| the review shows the picture marked up (a stamp, label, collage or a screenshot of the post), which matches as `different` | 0004, 0005, 0007, 0008, 0010, 0011 | B-313 (two of them also `review-refuses-fetch`) |
+| the review's picture matched, but its rating label was not in the table ("Nothing New", "Predates It") | 0001, 0003 | M7-09 |
+| the genuine item is an annotated screenshot: every claim supported, the clean copies match only as `crop` | 0012 | a stated limit ([`LIMITATIONS.md`](LIMITATIONS.md)); B-314 |
+
+- **Departures and findings:** 17 of 21 replies ran past `answer.md`'s five lines, and one went
+  beyond the picture to the person shown (M7-10: at most eight lines, no statements about a person
+  beyond the picture); under Windows PowerShell 5.1 a JSON claim value lost its quotes (M7-07);
+  agents' own scripts over result records failed in five runs (B-320); video `match.py` calls took
+  5.5-10 minutes, one at the 600 s limit (B-319); logs written outside the run (B-321); Google Lens
+  before the stop test once (B-322).
+- **Linux replay** (Ubuntu 24.04, ffmpeg 6.1.1) of the 12 held-out runs: equal verdicts, match
+  rows and timelines. The two videos' `change` and `fill` keyframes differed between the ffmpeg
+  builds (the gray conversion and near-ties in the sharpness choice); M7-08 pinned the filter chain
+  and added a 5 % sharpness margin (ADR-0023, amendment of 2026-12-09).
+- **Install check:** Claude Code found and ran the installed skill in 21 of 21 runs; Codex
+  (codex-cli 0.174.0) found it and ran it to a verdict and report; Gemini CLI installed and started
+  but its free-tier quota ran out before a tool call. The GitHub listing shows one skill.
+- **Data for open items:** the M6 audit questions on search echoes, redactions and proxies met
+  nothing that changes a verdict (B-326 to B-332); a colour-shifted original (B-333) and other
+  video renditions (B-334) were met as declared; overlay rows record no flagged area (B-318);
+  unlisted verdict wording in drafts (B-317); unclassed rating labels (B-316); a "Falsch" rating
+  of a fakery claim about a genuine photo, which with markup would tag `FACTCHECK_MATCH` (B-315); no
+  TikTok AI label was set.
+- **Re-measure after the fixes (M7-11, 2026-12-09, `main` at `b106cfa`)**, offline on copies of the
+  runs: bench-held-0001 and -0003 now give `OUT_OF_CONTEXT` through `FACTCHECK_MATCH` (the M7-09
+  labels), bench-held-0006 gains `FACTCHECK_AI`; every other re-measured copy is unchanged (one
+  explained note). Six runs whose fact-check tag came from a record made under the earlier rating
+  table cannot be re-measured and keep their recorded pass (B-339); a new match record of each
+  gives the same tag. Scored: held-out 3 pass, 7 miss, 0 wrong, 2 not run; development 3 pass,
+  2 miss, 0 wrong, 4 not run ([`BENCHMARK.md`](BENCHMARK.md#after-fixes-on-this-set)). Both videos
+  now give equal keyframes on Windows and Linux.
+- Release checks, run one after another:
+
+| Check | `a513128` (M7-06) | `b106cfa` (M7-11) |
+|---|---|---|
+| Linux full suite (container, Ubuntu 24.04.5, Python 3.15.2) | 9,537 passed, 2 failed (README test false positives) | 9,707 passed, 9 skipped, 40 xfailed |
+| Windows, Python 3.11 | 9,405 passed, 34 failed (uv cache warmed for 3.14 only) | 9,607 passed, 109 skipped, 40 xfailed |
+| Windows, Python 3.14 | 9,462 passed | 9,630 passed, 86 skipped, 40 xfailed |
+| Workflow `windows` | cancelled at its 40-minute limit; passed on `b8ca4f4` | success (3.14, 3.11) |
+
+  The failures on `a513128` were in the test harness, fixed in #185 before any run. After
+  `b106cfa` only M7-13's move changed files outside `docs/`: tests, development tooling and four
+  comments and docstrings in the skill, no code; the maintainer confirmed on 2026-12-11 that the
+  `b106cfa` checks still hold.
+- Issues and where they went: the four fixes M7-07 to M7-10 before the release; the rest is
+  B-309 to B-340 (B-315 to be decided before the release).
