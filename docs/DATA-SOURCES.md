@@ -111,7 +111,15 @@ subject itself, which only `revsearch.py --allow-upload` may send.
 (`skills/is-it-really-real/data/factcheck-ratings.json`, ADR-0026 section 6). Its patterns come from
 several languages, but its denials (words such as "wrongly labelled" that keep an AI or edit rating
 from giving a tag) are English only: a denial in another language is read as an AI or edit rating
-(stated cost, ADR-0030 section 11).
+(stated cost, ADR-0030 section 11). A plain "false" rating, in any language of the table (such as
+"False", "Falsch", "Faux" or "Falso"), is read as false context: the class of a review that debunks the
+picture's stated time, place or event. A review that rates as false the claim that a genuine
+picture is fake, AI-made or edited is read the same way, because the table reads the rating, not
+the claim the review rated. Such a review, on a page that shows a near-duplicate of the picture,
+can then give `FACTCHECK_MATCH` against the picture's stated context, so the agent has to check what
+the review rated before citing it (stated cost, decided by the maintainer on 2026-12-11 for the
+first release; seen in the benchmark's genuine item, where no tag arose: its review page carried no
+ClaimReview markup and its picture matched only as a crop).
 
 ## Models (optional)
 
