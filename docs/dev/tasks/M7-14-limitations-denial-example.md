@@ -48,7 +48,7 @@ None.
 
 ## Decisions
 
-- Lines rewrapped at the file's width counted in characters (97 and 99), not bytes; the accented
+- Lines rewrapped at the file's width counted in characters (96 and 99), not bytes; the accented
   letters make a byte count look longer.
 
 ## Outcome
@@ -60,4 +60,5 @@ None.
 
 ## Follow-ups
 
-- None.
+- After the release (ADR-0033 section 6 allows only `docs/` changes until then): add "Rating
+  denials" to the `LIMITATIONS` map in `tests/test_readme.py`, so a test names this bullet's link.
