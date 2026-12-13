@@ -1,6 +1,6 @@
 [project]
 name = "is-it-really-real"
-version = "0.0.1"
+version = "0.1.0"
 description = "Agent skill that checks whether an image or video is authentic, edited, AI-generated, or real but out of context, and shows file-backed evidence."
 readme = "README.md"
 license = "MIT"

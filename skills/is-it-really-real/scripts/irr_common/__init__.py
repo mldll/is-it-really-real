@@ -7,4 +7,4 @@ scripts directory on `sys.path`.
 Modules are added by tasks (M0-03 onwards); see docs/ARCHITECTURE.md.
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
