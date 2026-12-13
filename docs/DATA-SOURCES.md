@@ -34,6 +34,17 @@ run it.
 | uv | the person installing the skill, and every script (`uv run`) | runs each script with the dependencies of its PEP 723 header; fetches Python 3.11+ when none is installed | <https://docs.astral.sh/uv/>; install commands in `docs/INSTALL.md` section 1 |
 | Agent Skills specification | the agent that loads the skill | the `SKILL.md` frontmatter fields and limits the skill folder follows | <https://agentskills.io>; checked at commit `83021e2` of its repository (2026-12-01, `tests/test_skill_package.py`) |
 
+## README badges
+
+Status pictures on `README.md` (the maintainer's decision of 2026-12-13); no script or test calls
+them. GitHub serves external pictures of a rendered page to readers through its own image proxy.
+
+| Badge | Picture | Link |
+|---|---|---|
+| CI on `main` | <https://github.com/mldll/is-it-really-real/actions/workflows/ci.yml/badge.svg?branch=main> (GitHub Actions) | <https://github.com/mldll/is-it-really-real/actions/workflows/ci.yml> |
+| Latest release | <https://img.shields.io/github/v/release/mldll/is-it-really-real> (shields.io) | <https://github.com/mldll/is-it-really-real/releases/latest> |
+| Licence | <https://img.shields.io/github/license/mldll/is-it-really-real> (shields.io) | `LICENSE` |
+
 ## Web services (media mode)
 
 M4 (forensics and AI signals) uses no web service: every M4 script runs offline (M4-00, 2026-11-06). The IPTC Digital Source Type vocabulary (<https://cv.iptc.org/newscodes/digitalsourcetype/>, CC BY 4.0) is read by people and sessions, never by code; `cv.iptc.org` and `iptc.org` are on the `irr-dev` allow list since 2026-11-06 (`docs/dev/DEV-SETUP.md`), and ADR-0022 quotes the definitions read that day; `data/c2pa/source-types.json` ships those of the `known_other` terms in its `notes` (CC BY 4.0, attributed in `data/c2pa/README.md`; re-read 2026-11-10, M4-08).

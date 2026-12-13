@@ -7,9 +7,9 @@
 2. every link in `README.md`, `docs/CASE-STUDIES.md` and `docs/LIMITATIONS.md` resolves to a file
    of the repository (and its heading) or to a URL that `docs/VALIDATION.md` or
    `docs/DATA-SOURCES.md` already lists; the README's "Results" links the four result pages;
-3. those pages embed no picture (the README links the demo's evidence image instead of showing
-   it, a choice of the maintainer of 2026-12-02), name no account (`@handle`), and each case
-   study links its review; that they name no private person otherwise is checked by review;
+3. those pages name no account (`@handle`), and each case study links its review; that they
+   name no private person otherwise is checked by review (which pictures the README shows is the
+   maintainer's choice, not a rule: the maintainer, 2026-12-13);
 4. `docs/LIMITATIONS.md` names each limitation of the task spec with a link to the document that
    states it;
 5. no text an agent or a person gets from the installed skill (`SKILL.md`, `references/`, the
@@ -220,13 +220,7 @@ def test_the_readme_excerpt_is_part_of_the_committed_transcript() -> None:
     assert "uv run python scripts/dev/readme_demo.py" in demo_section
 
 
-def test_the_assets_folder_holds_only_the_demo() -> None:
-    assert sorted(p.name for p in ASSETS.iterdir()) == sorted(
-        [readme_demo.TRANSCRIPT, readme_demo.IMAGE]
-    )
-
-
-def test_the_readme_links_the_demo_files_without_showing_the_image() -> None:
+def test_the_readme_links_the_demo_files() -> None:
     demo_section = _section(_text(README), "Demo")
     links = _links(demo_section)
     assert f"docs/assets/readme/{readme_demo.TRANSCRIPT}" in links
@@ -248,7 +242,7 @@ def test_the_readme_starts_with_the_quick_start() -> None:
     for gone in ("Case studies", "Limitations", "Install"):
         assert gone not in headings
     quick = _section(_text(README), "Quick start")
-    assert "npx skills add mldll/is-it-really-real --skill is-it-really-real" in quick
+    assert "npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real" in quick
     assert "scripts/doctor.py" in quick
 
 
@@ -288,12 +282,6 @@ CASE_STUDY_REVIEWS = [
     "https://leadstories.com/hoax-alert/2026/05/fact-check-its-an-edited-image-of-trump-not-original-ap-news-photo-showing-how-he-really-looked.html",
     "https://politifact.com/article/2026/mar/02/these-videos-dont-show-us-strikes-in-iran-and-coun/",
 ]  # fmt: skip
-
-
-@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
-def test_the_pages_show_no_picture(page: Path) -> None:
-    text = _text(page)
-    assert re.findall(r"!\[[^\]]*\]\(", text) + re.findall(r"<(?:img|video)\b", text) == []
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)

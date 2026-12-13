@@ -1,8 +1,12 @@
 # is-it-really-real
 
+[![CI](https://github.com/mldll/is-it-really-real/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mldll/is-it-really-real/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/mldll/is-it-really-real)](https://github.com/mldll/is-it-really-real/releases/latest)
+[![Licence](https://img.shields.io/github/license/mldll/is-it-really-real)](LICENSE)
+
 **Is it real, edited, AI-made, or just out of context?**
 
-> **Status: pre-release.** The first release, v0.1.0, is in preparation; until it is tagged, commands and outputs may still change.
+> **Status: v0.1.0, the first release.** The install command below follows releases: `npx skills update` brings the next one, never unreleased work.
 
 An agent skill that checks whether a photo or video is what it claims to be, and shows its
 evidence. Give your coding agent an image or a video plus the claim that came with it
@@ -18,7 +22,7 @@ produced.
 2. Add the skill to your project (`npx` needs Node.js; `-g` adds it for every project):
 
    ```bash
-   npx skills add mldll/is-it-really-real --skill is-it-really-real
+   npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real
    ```
 
 3. Check the machine. `doctor.py` looks for exiftool and ffmpeg, which every run needs, and for
