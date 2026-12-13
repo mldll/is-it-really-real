@@ -36,9 +36,8 @@ run it.
 
 ## README badges
 
-Status pictures on `README.md` (the maintainer's decision of 2026-12-13); no script calls them, and
-the tests only check that the README names exactly these. GitHub serves external pictures of a
-rendered page to readers through its own image proxy.
+Status pictures on `README.md` (the maintainer's decision of 2026-12-13); no script or test calls
+them. GitHub serves external pictures of a rendered page to readers through its own image proxy.
 
 | Badge | Picture | Link |
 |---|---|---|
