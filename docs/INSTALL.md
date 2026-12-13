@@ -40,16 +40,20 @@ the folders of the agents it finds. Always name the skill: the repository also h
 skills, which are marked internal and not offered for installation.
 
 ```bash
-npx skills add mldll/is-it-really-real --skill is-it-really-real
+npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real
 ```
+
+`#stable` names the branch `stable`, which points at the latest release (`v0.1.0` now) and moves
+only when a release is made. The quotes keep a shell from reading `#` as the start of a comment.
 
 | Form | What it does |
 |---|---|
-| `npx skills add mldll/is-it-really-real --skill is-it-really-real` | installs into the current project (`./<agent folder>/skills/`) |
-| `npx skills add mldll/is-it-really-real --skill is-it-really-real -g` | installs for the user (`~/<agent folder>/skills/`), for every project |
-| `npx skills add mldll/is-it-really-real --skill is-it-really-real -a claude-code -a codex` | installs only for the named agents (names in section 3) |
+| `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real` | installs the latest release into the current project (`./<agent folder>/skills/`) |
+| `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real -g` | installs for the user (`~/<agent folder>/skills/`), for every project |
+| `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real -a claude-code -a codex` | installs only for the named agents (names in section 3) |
 | `npx skills add mldll/is-it-really-real@v0.1.0 --skill is-it-really-real` | installs the release `v0.1.0` exactly, for a reproducible setup |
-| `npx skills add mldll/is-it-really-real --skill is-it-really-real --copy` | copies the folder into each agent's folder instead of linking it |
+| `npx skills add mldll/is-it-really-real --skill is-it-really-real` | installs the latest commit of `main`: unreleased work, for testing it |
+| `npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real --copy` | copies the folder into each agent's folder instead of linking it |
 | `npx skills add mldll/is-it-really-real --list` | lists the skills offered, without installing |
 
 By default the CLI keeps one copy in `.agents/skills/is-it-really-real/` (`~/.agents/skills/`
@@ -143,8 +147,13 @@ npx skills update
 
 `check` lists installed skills that have changed upstream (and exits 1 when one has); `update`
 installs the new version (`-g` for global installs, `-p` for project installs, or a skill name).
-An install pinned to a tag (`@v0.1.0`) stays on that tag: install a later release with `add` and
-its tag.
+What "new" means depends on how the skill was added:
+
+| Installed from | `update` brings |
+|---|---|
+| `#stable` | the latest release |
+| no ref (`mldll/is-it-really-real`) | the latest commit of `main`, released or not |
+| a tag (`@v0.1.0`) | nothing: the install stays on that tag; install a later release with `add` and its tag |
 
 **Do not update in the middle of a run.** A run belongs to one skill version: the board's checks
 and tables come from the installed folder, and an update under a run makes `board.py check`
@@ -168,7 +177,7 @@ public GitHub repositories this includes the repository and skill names, and `ad
 ask skills.sh for security-audit results. Set `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`) to turn both off:
 
 ```bash
-DISABLE_TELEMETRY=1 npx skills add mldll/is-it-really-real --skill is-it-really-real
+DISABLE_TELEMETRY=1 npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real
 ```
 
 The skill itself sends nothing about its use; which services its scripts contact, and when, is

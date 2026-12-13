@@ -248,7 +248,7 @@ def test_the_readme_starts_with_the_quick_start() -> None:
     for gone in ("Case studies", "Limitations", "Install"):
         assert gone not in headings
     quick = _section(_text(README), "Quick start")
-    assert "npx skills add mldll/is-it-really-real --skill is-it-really-real" in quick
+    assert "npx skills add 'mldll/is-it-really-real#stable' --skill is-it-really-real" in quick
     assert "scripts/doctor.py" in quick
 
 

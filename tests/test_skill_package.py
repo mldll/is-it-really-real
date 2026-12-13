@@ -435,7 +435,8 @@ NPX_ADD_RE = re.compile(r"npx skills add [^`\n|]+")
 INSTALL_ITEMS = {
     "prerequisites": ["uv", "exiftool", "ffmpeg", "Chromium-based browser", "Node.js 22.20",
                       "apt-get install", "brew install", "winget install"],
-    "install forms": [" -g", "-a claude-code", "@v0.1.0", "--copy", "links each agent's folder"],
+    "install forms": [" -g", "-a claude-code", "@v0.1.0", "--copy", "links each agent's folder",
+                      "'mldll/is-it-really-real#stable'", "the latest commit of `main`"],
     "agent folders": ["| Claude Code | `claude-code` | `.claude/skills/` | `~/.claude/skills/` |",
                       "| Codex | `codex` | `.agents/skills/` | `~/.agents/skills/` |",
                       "| Gemini CLI | `gemini-cli` | `.agents/skills/` | `~/.gemini/skills/` |",
@@ -444,7 +445,7 @@ INSTALL_ITEMS = {
     "skill dir": ["${CLAUDE_SKILL_DIR}", "export CLAUDE_SKILL_DIR="],
     "doctor": ["scripts/doctor.py"],
     "updates": ["npx skills check", "npx skills update", "ADR-0031 section 1",
-                "Do not update in the middle of a run"],
+                "Do not update in the middle of a run", "| `#stable` | the latest release |"],
     "removal": ["npx skills remove is-it-really-real"],
     "telemetry": ["DISABLE_TELEMETRY=1", "anonymous"],
 }  # fmt: skip
