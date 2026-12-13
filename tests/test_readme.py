@@ -7,9 +7,11 @@
 2. every link in `README.md`, `docs/CASE-STUDIES.md` and `docs/LIMITATIONS.md` resolves to a file
    of the repository (and its heading) or to a URL that `docs/VALIDATION.md` or
    `docs/DATA-SOURCES.md` already lists; the README's "Results" links the four result pages;
-3. those pages embed no picture (the README links the demo's evidence image instead of showing
-   it, a choice of the maintainer of 2026-12-02), name no account (`@handle`), and each case
-   study links its review; that they name no private person otherwise is checked by review;
+3. those pages embed no picture of a subject (the README links the demo's evidence image instead
+   of showing it, a choice of the maintainer of 2026-12-02); the only pictures are the README's
+   status badges (`BADGES`, the maintainer's decision of 2026-12-13), each listed in
+   `docs/DATA-SOURCES.md`; the pages name no account (`@handle`), and each case study links its
+   review; that they name no private person otherwise is checked by review;
 4. `docs/LIMITATIONS.md` names each limitation of the task spec with a link to the document that
    states it;
 5. no text an agent or a person gets from the installed skill (`SKILL.md`, `references/`, the
@@ -290,10 +292,34 @@ CASE_STUDY_REVIEWS = [
 ]  # fmt: skip
 
 
+# The only pictures a page may embed: the README's status badges, which show the repository's
+# state (CI, latest release, licence) and never media of a subject (the maintainer, 2026-12-13).
+BADGES = {
+    "https://github.com/mldll/is-it-really-real/actions/workflows/ci.yml/badge.svg?branch=main",
+    "https://img.shields.io/github/v/release/mldll/is-it-really-real",
+    "https://img.shields.io/github/license/mldll/is-it-really-real",
+}
+IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]*)\)")
+
+
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
-def test_the_pages_show_no_picture(page: Path) -> None:
+def test_the_pages_show_no_picture_but_the_status_badges(page: Path) -> None:
     text = _text(page)
-    assert re.findall(r"!\[[^\]]*\]\(", text) + re.findall(r"<(?:img|video)\b", text) == []
+    allowed = BADGES if page == README else set()
+    assert [image for image in IMAGE_RE.findall(text) if image not in allowed] == []
+    assert re.findall(r"<(?:img|video)\b", text) == []
+
+
+def test_the_readme_shows_each_status_badge_listed_in_data_sources() -> None:
+    assert set(IMAGE_RE.findall(_text(README))) == BADGES
+    assert sorted(BADGES - _known_urls()) == []
+
+
+def test_a_picture_that_is_no_badge_is_caught() -> None:
+    page = "[![CI](https://example.com/photo.jpg)](https://example.com/)\n![a](docs/x.png)\n"
+    images = IMAGE_RE.findall(page)
+    assert images == ["https://example.com/photo.jpg", "docs/x.png"]
+    assert [image for image in images if image not in BADGES] == images
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)

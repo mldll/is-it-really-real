@@ -1,5 +1,9 @@
 # is-it-really-real
 
+[![CI](https://github.com/mldll/is-it-really-real/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mldll/is-it-really-real/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/mldll/is-it-really-real)](https://github.com/mldll/is-it-really-real/releases/latest)
+[![Licence](https://img.shields.io/github/license/mldll/is-it-really-real)](LICENSE)
+
 **Is it real, edited, AI-made, or just out of context?**
 
 > **Status: v0.1.0, the first release.** The install command below follows releases: `npx skills update` brings the next one, never unreleased work.
