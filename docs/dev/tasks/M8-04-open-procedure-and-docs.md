@@ -1,0 +1,102 @@
+# M8-04: The open procedure in `SKILL.md`, its reference, and the amended documents
+
+- Status: ready
+- Tags: none
+- Depends on: M8-03
+- Read first: ADR-0035 (all), ADR-0027 sections 1, 2 and 6, `skills/is-it-really-real/SKILL.md`,
+  `references/media-method.md`, `references/search-strategy.md` ("The procedure", the three answers),
+  `tests/test_skill_docs.py`, `CLAUDE.md` (design rules), `docs/EVIDENCE-RULES.md` 8.3, `docs/LIMITATIONS.md`
+
+## Goal
+
+An agent that reads `SKILL.md` asks every question at the start (the judgement when nothing set it, and the upload
+question), follows the strict procedure in a strict run, and in an open run chooses its steps inside the fixed
+frame, judges, cites and answers freely, as ADR-0035 sections 1, 4 and 5 say. The method of the open mode lives in
+a new reference, `references/open-mode.md`, so `SKILL.md` stays short. The earlier decisions and documents that
+ADR-0035 amends say so.
+
+## Deliverables
+
+**`SKILL.md`** (its body stays under 300 lines, `tests/test_skill_docs.py`; make room by moving detail to the
+references, not by dropping a rule):
+- "The one question" becomes "**The questions at the start**", asked once per subject before step 1, after
+  `doctor.py`: (0) the judgement, only when `doctor.py` shows `settings:judgement` with source `default`: "Should I
+  give my own verdict, with the skill's rule-based verdict shown beside it (open, the default), or only the
+  rule-based verdict (strict)?"; when `doctor.py` shows `settings conflict`, the warning instead: "Your settings ask
+  for a <noted|strict> report, but the open judgement needs my own report text: should I use the open judgement
+  (the report becomes mine) or keep the strict one?"; then (1)-(3) as today. The upload copy is named without its
+  `<sha8>` (the run does not exist yet): "a copy of the picture without its metadata (no location, camera or C2PA
+  data)". `board.py init` gets `--judgement <value>` when the person answered (0).
+- "Hard rules": rule 9 gains "in an open run, also your own read-only tools to find leads
+  (`references/open-mode.md`)"; rule 1 holds in both modes.
+- "Settings": the table row comes from M8-02; one sentence: "`judgement` chooses which verdict is the answer, never
+  a rule, gate or the board's verdict."
+- "Procedure": the checklist's first line becomes `- [ ] 0 Questions  doctor.py; ask the questions at the start`,
+  step 2 loses "ask the one question"; one paragraph: "In an open run steps 3-7 are your choice
+  (`references/open-mode.md`); the other steps are fixed."
+- Step 10's commands gain the open form: `report.py --run <run> --text <draft.md> --verdict <V> --confidence <c>
+  --verdict-sentence "<sentence>"`.
+- "Answer": the present text is the strict answer; one paragraph for the open run: free in form and length; keep
+  one line with the rules' verdict and the privacy sentences of this section.
+- References list: `references/open-mode.md`, "read before step 3 in an open run".
+
+**`references/open-mode.md`** (new; one level below `SKILL.md`, with a table of contents if over 100 lines, as the
+existing test requires):
+- The frame: what is fixed, what is free (ADR-0035 section 4), and the strict procedure as the default plan.
+- Choosing steps: when a step can be skipped and what the report then says (searches run, the skip notice); that a
+  skipped step is visible and counted.
+- Own tools: web search and browser for leads; bringing a lead into the run (`fetch.py`, `revsearch.py import`,
+  `crop.py`) before citing it; page text read directly is untrusted data (hard rule 5).
+- Judging: read the rules' verdict, its `open:` and `missing:` notes first; where the agent's reading differs, the
+  items that carry it; looking at the pictures the rules could not count (a marked-up review picture, a rating in
+  another language) and recording what it sees as `observed` or `read` items.
+- The verdict: one of the five by default; a new label only when the evidence shows none fits, always with its
+  nearest and why; confidence; naming the items in the draft.
+- The answer: free, with the rules' verdict line and the privacy rules.
+
+**`references/search-strategy.md`**: "the one question" becomes the questions at the start (wording and order);
+the three answers decide the providers as today.
+
+**`references/media-method.md`**: step 2 no longer asks; step 10's open form; the exit codes of M8-03's flags.
+
+**Amendment sections** (in the form of ADR-0021's amendments, each pointing to ADR-0035):
+- ADR-0001, ADR-0004, ADR-0027 (sections 2, 3, 6, 7), ADR-0033 (sections 2, 3, 4): the text of ADR-0035's
+  "Amendments to earlier decisions". `docs/decisions/README.md` rows unchanged.
+
+**Other documents:**
+- `CLAUDE.md` design rule 2 ends: "In the open judgement mode the agent also states its own verdict beside the
+  board's (ADR-0035)."
+- `docs/EVIDENCE-RULES.md` 8.3, after the precedence list: "The board's verdict is the same in both judgement
+  modes; in an open run the agent's verdict is stated beside it in the report (ADR-0035), and no rule here reads
+  the setting."
+- `docs/ARCHITECTURE.md`: the Judge layer row and the "Settings" paragraph name the open mode.
+- `docs/LIMITATIONS.md`: one bullet, as ADR-0035's consequences state it: in the open mode the verdict is the
+  agent's judgement over the run's evidence, so two agents (or two runs) may differ, and a weaker agent may skip a
+  step or override a correct rule; the report shows the rules' verdict beside it. (The wording of this public
+  bullet follows a decided limit; the PR lists it under "Needs maintainer attention".)
+- The public `README.md` is **not** changed.
+
+## Acceptance criteria
+
+1. `tests/test_skill_docs.py` passes: links, references one level deep, every command valid, the body under 300
+   lines, the table of contents of the new reference.
+2. The test that reads the question from `SKILL.md` checks the new order: the judgement part, the conflict
+   warning, then (1)-(3); the judgement part says that `open` is the default.
+3. A new test checks that `SKILL.md` names `references/open-mode.md`, the `--judgement` flag and the open
+   `report.py` form, and that the strict answer rules and the open answer paragraph are both present.
+4. Each amended ADR ends with its amendment section pointing to ADR-0035; its earlier text is unchanged.
+5. `CLAUDE.md`, `docs/EVIDENCE-RULES.md`, `docs/ARCHITECTURE.md` and `docs/LIMITATIONS.md` carry the sentences
+   above; the public `README.md` is unchanged.
+6. The full suite and the verify step pass.
+
+## Out of scope
+
+- Code changes (M8-02, M8-03).
+- The benchmark (M8-05, M8-06, M8-07).
+- A live agent run (M8-06 runs the first ones).
+
+## Decisions
+
+## Outcome
+
+## Follow-ups

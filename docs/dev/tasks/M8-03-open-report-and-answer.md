@@ -1,0 +1,121 @@
+# M8-03: The report and answer of an open run
+
+- Status: ready
+- Tags: none
+- Depends on: M8-02
+- Read first: ADR-0035 sections 2 and 5, ADR-0027 sections 3 and 6, `skills/is-it-really-real/scripts/report.py`,
+  `irr_common/report_model.py`, `irr_common/report_build.py`, `irr_common/report_render.py` (`render_answer`),
+  `irr_common/report_text.py` (`AGENT_LINE`, the wording check), `data/report-verdict-terms.json`,
+  `tests/test_report_modes.py`, `tests/test_report_m6_15.py`, `tests/test_m7_10_answer.py`
+
+## Goal
+
+In an open run the agent states its own verdict through `report.py`, and the report and `answer.md` show it beside
+the rules' verdict (ADR-0035 sections 2 and 5). The agent's verdict is one of the five values, or a new label with
+its nearest value; a decided one names the items it rests on. A strict run is unchanged, byte for byte.
+
+## Deliverables
+
+- `report.py`: the new flags, their checks, the open header and wording check, the module docstring, `--help`.
+- `irr_common/report_model.py`: `ReportResult.judgement` and `ReportResult.agent_verdict`.
+- `irr_common/report_build.py`, `report_render.py`, `report_text.py`: the open header, the answer's open lines, the
+  new fixed sentences.
+- `docs/ARCHITECTURE.md` (the `report.py` row and the run-directory note on `report/`).
+- Tests: a new `tests/test_report_open.py`; the strict tests pass unchanged.
+
+## Interface
+
+**Flags** (taken in an open run only; each in a strict run is exit 2 `this run's judgement is strict: --verdict is
+not taken`):
+
+| Flag | Value | Rule |
+|---|---|---|
+| `--verdict` | one of the five verdict values, or a new label `^[A-Z][A-Z0-9_]{2,39}$` | required in an open run (exit 2 without it). A label may not be an integrity or claim-status name (`AUTHENTIC_CAPTURE`, `UNKNOWN`, `CONFLICT`, `SUPPORTED`, `CONTRADICTED`) |
+| `--nearest` | one of the five | required with a new label, refused with one of the five |
+| `--why-new` | text, at most 300 characters | required with a new label, refused with one of the five: why none of the five fits |
+| `--confidence` | `low`, `medium`, `high` | required when the verdict (or its nearest) is not `UNVERIFIED`; refused for `UNVERIFIED` |
+| `--verdict-sentence` | text, at most 300 characters | required in an open run: the verdict in the agent's words |
+
+The run must have report mode `agent` (M8-02 guarantees it; `--text` stays required). Text flags are cleaned like
+the draft (Unicode Cc and Cf removed, whitespace collapsed) and stored as the agent's words (`{"text", "agent":
+true}`).
+
+**Citations.** A decided agent verdict (the verdict, or its nearest, other than `UNVERIFIED`) needs the draft to
+name at least one active evidence item, as `E<n>` or `{{quote:E<n>}}`. Exit 2 when none is named: `the agent's
+verdict <V> names no evidence item: name the items it rests on (E<n>)`. Any `E<n>` the draft names that is not on
+the board, or is withdrawn, is exit 2 naming it.
+
+**The record** (`irr.report/1`, fields with defaults so earlier records still load):
+
+```python
+class AgentVerdict(BaseModel):
+    value: str  # one of the five, or the new label
+    nearest: Verdict  # = value for one of the five
+    new_label: bool
+    why_new: AgentText | None
+    confidence: Literal["low", "medium", "high"] | None  # None for UNVERIFIED
+    sentence: AgentText
+    cited: list[str]  # the active E<n> the draft names, in order of first mention
+    differs: bool  # nearest != the rules' verdict, or new_label
+
+
+class ReportResult(BaseModel):
+    ...
+    judgement: Literal["strict", "open"] = "strict"
+    agent_verdict: AgentVerdict | None = None  # set exactly when judgement is open
+```
+
+**The open header** of `report.md` (mode `agent`), replacing the strict header's first lines:
+
+```
+**Agent's verdict: <VALUE>** (<confidence>) - <sentence>
+[New label; nearest verdict: <NEAREST>. Why none of the five fits: <why_new>]
+The rules give: <BOARD VERDICT> (<board confidence>). [The agent's verdict differs from the rules'.]
+Integrity (rules): ... ; claims (rules): C1 ..., C2 ...
+The text below was written by the agent; the verdict above is the agent's, the rules' verdict is shown beside it.
+```
+
+The fixed sentences live in `report_text.py`. Sections 1-10 of `report.json` stay the rules' template report (the
+same facts in both modes).
+
+**The wording check in an open run** compares the draft and the flags' text with the agent's verdict: a phrase of
+a verdict other than the agent's nearest and the rules' verdict is refused; the label itself is allowed;
+claim-status names are not checked. A strict run's check is unchanged.
+
+**`answer.md` in an open run** begins with two lines, then the board facts as today:
+
+```
+Agent's verdict: <VALUE> (<confidence>) - <sentence>   [+ " Nearest: <NEAREST>." for a new label]
+The rules give: <BOARD VERDICT> (<board confidence>).  [+ " The agent's verdict differs from the rules'."]
+```
+
+## Acceptance criteria
+
+1. In a strict run, every new flag is exit 2, and `report.json`, `report.md` and `answer.md` are byte-identical to
+   today's for the existing fixtures (`judgement` and `agent_verdict` are not written when they hold their
+   defaults, or the record's hash is unchanged by another means the task chooses and states).
+2. In an open run: `--verdict` missing, `--confidence` missing or wrongly given, `--nearest` or `--why-new` missing
+   with a label or given with one of the five, a refused label, text over 300 characters: each exit 2, nothing
+   written.
+3. A decided agent verdict without a named active item is exit 2; an unknown or withdrawn `E<n>` is exit 2 naming
+   it; an `UNVERIFIED` agent verdict needs no item.
+4. The header and the answer's two lines for: the same verdict as the rules'; a different one ("differs"); a new
+   label with its nearest; an agent `UNVERIFIED` beside a decided rules' verdict.
+5. The open wording check: the rules' verdict named in the draft passes; a third verdict's phrase is refused; a
+   claim-status name passes.
+6. `report.json` holds `judgement: "open"` and `agent_verdict` with `cited` in order of first mention and
+   `differs` as defined; a strict record loads with `judgement: "strict"`.
+7. The record and `answer.md` are deterministic (same inputs, same bytes) and their sha256 are in the params as
+   today.
+
+## Out of scope
+
+- The procedure and the person's questions (M8-04); the scorer (M8-05).
+- `evidence.py` (unchanged: it draws what the board cites).
+- Any board rule.
+
+## Decisions
+
+## Outcome
+
+## Follow-ups
