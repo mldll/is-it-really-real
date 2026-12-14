@@ -39,6 +39,7 @@ from irr_common.match_model import CLASS_ORDER, NEAR_DUP_CLASSES, MatchCandidate
 from irr_common.report_inputs import CurrentVerdict
 from irr_common.report_model import (
     AgentText,
+    AgentVerdict,
     ClaimRow,
     ClaimValueRow,
     ContextSection,
@@ -622,9 +623,11 @@ def build_report(
     agent_text: AgentText | None,
     skip_reason: SkipReason | None,
     terms: VerdictTerms,
+    agent_verdict: AgentVerdict | None = None,
 ) -> Built:
     """The template report of a current verdict (see the module docstring), with `agent_text`
-    (the cleaned draft or note) stored as the agent's. BadInputError (exit 2) for a cited or
+    (the cleaned draft or note) stored as the agent's, and in an open run the agent's verdict
+    (`agent_verdict`, which sets `judgement` open; M8-03). BadInputError (exit 2) for a cited or
     recorded file that cannot be read as cited or recorded, and for a `--search-skipped`
     reason that does not fit the run's searches."""
     reader = _Reader(run, latest=outputs.latest_records(run))
@@ -678,5 +681,7 @@ def build_report(
         ),
         agent_text=agent_text,
         tools={"verdict_terms_sha256": terms.sha256},
+        judgement="strict" if agent_verdict is None else "open",
+        agent_verdict=agent_verdict,
     )
     return Built(result, dict(sorted(reader.read.items())))

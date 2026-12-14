@@ -11,12 +11,21 @@ draft or note). Both had control and format characters removed, whitespace colla
 agent's draft keeps its line breaks) and their length bounded before they were stored.
 
 It is a board output like `irr.verdict/1`: never evidence (`BOARD_OUTPUT_CITED`). A report
-repeats what the board, the verdict and the cited files say; it adds no finding.
+repeats what the board, the verdict and the cited files say; it adds no finding. In an open run
+(ADR-0035, M8-03) it also holds the agent's own verdict beside the rules' (`agent_verdict`): the
+agent's reading, marked as such, never the board's.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from irr_common.board_model import Direction, EvidenceKind, GateTag
 from irr_common.board_rules import ClaimStatus, Confidence, GateUse, IntegrityStatus, Verdict
@@ -309,11 +318,46 @@ class RunSection(BaseModel):
     verdict_sha256: Sha256Hex
 
 
+class AgentVerdict(BaseModel):
+    """The agent's own verdict in an open run (ADR-0035 section 2, M8-03): one of the five
+    verdict values, or a new label with its `nearest` value and why none of the five fits; its
+    confidence (None for `UNVERIFIED`), its sentence, the active items the agent's text names
+    (`cited`, in order of first mention) and whether it `differs` from the rules' verdict (the
+    nearest is another value, or a new label). It is the agent's judgement of the evidence: the
+    board did not derive it, and the rules' verdict beside it is unchanged."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    value: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{2,39}$")]
+    nearest: Verdict
+    new_label: bool
+    why_new: AgentText | None
+    confidence: Literal["low", "medium", "high"] | None
+    sentence: AgentText
+    cited: list[Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]]
+    differs: bool
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "AgentVerdict":
+        """The fields agree: a value of the five is its own nearest and has no reason; a new
+        label has a reason and differs; a confidence exactly when the nearest is decided."""
+        if self.new_label:
+            if self.value in get_args(Verdict) or self.why_new is None or not self.differs:
+                raise ValueError("a new label is not a verdict value, has why_new and differs")
+        elif self.nearest != self.value or self.why_new is not None:
+            raise ValueError("a verdict value is its own nearest and has no why_new")
+        if (self.confidence is None) != (self.nearest == "UNVERIFIED"):
+            raise ValueError("confidence is set exactly when the nearest verdict is decided")
+        return self
+
+
 class ReportResult(BaseModel):
     """The template report (ADR-0027 section 3), the same in every mode apart from `mode` and
     `agent_text` (the draft in `agent` mode, the note in `noted`). `evidence_image` is the
     picture of a current `report/evidence.json`, None when none was made from this verdict.
-    `tools`: the sha256 of the verdict terms the wording check used."""
+    `tools`: the sha256 of the verdict terms the wording check used. `judgement` is the run's
+    judgement mode and `agent_verdict` the agent's verdict, set exactly when it is `open`; at
+    their defaults neither is written, so a strict record is as it was before M8-03."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -332,3 +376,21 @@ class ReportResult(BaseModel):
     run: RunSection
     agent_text: AgentText | None
     tools: dict[str, Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]
+    judgement: Literal["strict", "open"] = "strict"
+    agent_verdict: AgentVerdict | None = None
+
+    @model_serializer(mode="wrap")
+    def _strict_as_before(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # A strict record is written as before M8-03: no `judgement`, no `agent_verdict` key.
+        data = handler(self)
+        if isinstance(data, dict) and data.get("judgement") == "strict":
+            data.pop("judgement", None)
+            if data.get("agent_verdict") is None:
+                data.pop("agent_verdict", None)
+        return data
+
+    @model_validator(mode="after")
+    def _agent_verdict_when_open(self) -> "ReportResult":
+        if (self.judgement == "open") != (self.agent_verdict is not None):
+            raise ValueError("agent_verdict is set exactly when the judgement is open")
+        return self

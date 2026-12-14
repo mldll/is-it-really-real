@@ -1,6 +1,6 @@
 # M8-03: The report and answer of an open run
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M8-02
 - Read first: ADR-0035 sections 2 and 5, ADR-0027 sections 3 and 6, `skills/is-it-really-real/scripts/report.py`,
@@ -116,6 +116,48 @@ The rules give: <BOARD VERDICT> (<board confidence>).  [+ " The agent's verdict 
 
 ## Decisions
 
+- **D1. Strict records stay byte-identical** by leaving `judgement` and `agent_verdict` out of the JSON at their
+  defaults (`ReportResult._strict_as_before`, the pattern of `Claim.offset`); a validator requires `agent_verdict`
+  exactly when `judgement` is `open`. The existing golden and report tests pass unchanged.
+- **D2. Header layout:** each header line is its own Markdown paragraph (blank lines between), so a viewer does not
+  join them. `UNVERIFIED` (the agent's nearest or the rules') shows `(not decided)` where a confidence stands, as
+  the strict header does (G12). Claims read `C1 (time) CONTRADICTED`, comma-separated, or `none`.
+- **D3. An open report's first line** is its own (`OPEN_MODE_LINE`): the agent-mode line says "the board's header",
+  which an open run no longer has. Strict and agent-strict reports keep theirs.
+- **D4. `UNVERIFIED` in the open wording check:** tied to a claim ID in its sentence it is a claim status and is not
+  checked; untied it reads as a verdict, allowed only when it is the agent's nearest or the rules' verdict.
+  `SUPPORTED` and `CONTRADICTED` are never checked. The strict check is the same function with one allowed verdict
+  (`wording_violations(..., also=None, label=None)`), unchanged in behaviour.
+- **D5. The items a draft names** are read on the draft as `report.md` shows it (`clean_draft`, then `seen_text`),
+  a quote placeholder read as its item, with web addresses removed: an `E<n>` in an HTML comment, a link target or a
+  URL is no citation (reviewer finding). The first unknown or withdrawn one is named. An `UNVERIFIED` agent verdict
+  may name items or none.
+- **D6. Text flags** are measured after cleaning (Cc and Cf removed, whitespace collapsed): empty or over 300
+  characters is exit 2. Order of checks: the flags (exit 2) before the verdict is read; then the items (exit 2);
+  then the wording (exit 1), the draft first, then `--verdict-sentence` and `--why-new`.
+- **D7.** `report.py`'s summary gains one line for an open run (`agent's verdict: <V> (nearest <N>[, differs from
+  the rules' verdict])`); a strict run's summary is unchanged. `tests/test_report.py`'s `new_run` and `board_for` take a
+  `judgement` argument (default `strict`).
+
+- **D8. `AgentVerdict` checks its own fields:** a value of the five is its own nearest with no reason; a new label
+  has a reason and differs; a confidence exactly when the nearest is decided.
+
 ## Outcome
 
+`report.py` takes the agent's verdict in an open run (`--verdict`, `--confidence`, `--verdict-sentence`, and
+`--nearest` with `--why-new` for a new label) and refuses each of them in a strict run. `report.md` opens with the
+agent's verdict, then the rules' verdict, integrity and claim statuses, and says when the two verdicts differ.
+`answer.md` gets the same two lines. A decided agent verdict must name the active items it rests on (`E<n>`). The
+open wording check allows the agent's nearest verdict and the rules' verdict, and nothing else. The record gains
+`judgement` and `agent_verdict`; a strict record is byte-identical to before. Tests: `tests/test_report_open.py`
+(73 tests, by AC).
+
 ## Follow-ups
+
+- **A label that is a wording-check phrase word or contains a verdict name** (e.g. `NOT`, `AUTHENTIC_COPY`) can
+  hide words from the open wording check, because `_without_label` removes the label from the text before the
+  check. Restricting which labels are allowed is a rule question for the maintainer (ADR-0035 section 2 names only
+  the integrity and claim-status names).
+- No test pins the order of checks across exit 2 and exit 1 when one input breaks several rules (D6).
+- `SKILL.md` and `references/media-method.md` still describe `--report <mode>` alone and none of the open flags:
+  M8-04.
