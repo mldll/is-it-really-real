@@ -31,7 +31,7 @@ PROJECT_FILE = "irr.toml"
 USER_FILE = "config.toml"
 MAX_FILE_BYTES = 64 * 1024
 TABLES = ("media", "claims")
-# Reserved for claims mode (M8): accepted and not read until a setting is added to it.
+# Reserved for claims mode (M9): accepted and not read until a setting is added to it.
 IGNORED_TABLES = frozenset({"claims"})
 DEFAULT_SOURCE = "default"
 RUN_SOURCE = "run"
@@ -329,7 +329,7 @@ def validate_settings_doc(doc: dict[str, object], shown: str, text: str) -> dict
 
     Raises SettingsError (exit 2) for a key named like a secret (anywhere), a table other than
     `[media]` or `[claims]`, a key outside a table, an unknown key in `[media]`, or a value
-    outside the allowed set. `[claims]` is accepted and not read (M8). `text` is the file's
+    outside the allowed set. `[claims]` is accepted and not read (M9). `text` is the file's
     text, used only to name the line.
     """
     lines = text.splitlines()

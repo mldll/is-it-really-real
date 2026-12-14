@@ -1,6 +1,6 @@
 # M8-01: Claims mode is milestone M9 in the public files
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: none
 - Read first: `CLAUDE.md`, `docs/ARCHITECTURE.md` ("Modes", "Cross-cutting concerns": Settings),
@@ -61,6 +61,25 @@ None. `board.py init --help` shows the new help text; no flag, value or output c
 
 ## Decisions
 
+- The amendment sections go at the very end of each ADR (after "Alternatives considered"), as the spec and
+  criterion 2 ask, with the spec's `###` heading; earlier ADRs place amendments inside "Decision" (ADR-0021).
+- Criterion 1's grep still hits four decided ADR lines that name "M8" for claims mode (ADR-0002 lines 17 and 27,
+  ADR-0027 line 60, ADR-0034 line 33). Criterion 2 and the deliverables keep them as written, so criterion 2
+  takes precedence; each ADR's amendment says how they read now.
+- The grep's other hits name no milestone of claims mode: ADR-0035's M8 task IDs (the open judgement mode),
+  candidate IDs (`M8` in the files criterion 1 names, `M85` in `tests/test_report_m6_26.py`) and base64 text in
+  `skills/is-it-really-real/data/c2pa/*.pem`.
+- No `- Amended:` line was added to the ADR headers (ADR-0021 has one): the header is earlier text, which
+  criterion 2 keeps unchanged; the amendment heading at each ADR's end carries the change.
+
 ## Outcome
 
+Eight lines in six files now name M9 for claims mode (`CLAUDE.md`, `docs/ARCHITECTURE.md` twice,
+`docs/DATA-SOURCES.md`, `references/README.md`, `board.py`'s `--mode` help, two comments in `settings.py`).
+ADR-0002, ADR-0027 and ADR-0034 each end with "Amendment (2026-12-14, M8-01): claims mode is milestone M9";
+ADR-0034's amendment gives the version example without a mode. No rule, behaviour or test changed; the public
+`README.md` and `docs/decisions/README.md` are unchanged.
+
 ## Follow-ups
+
+None.

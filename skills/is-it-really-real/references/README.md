@@ -14,4 +14,4 @@ and every file over 100 lines starts with a table of contents of its `##` headin
 | `observation-checklist.md` | What to look at in the picture, cutting crops, the sun vocabulary, what an observation can show |
 | `detector-plugins.md` | Local AI-image detector plugins and their manifest (for the person who installs one) |
 
-Claims mode (milestone M8) will add its own method file here.
+Claims mode (milestone M9) will add its own method file here.
