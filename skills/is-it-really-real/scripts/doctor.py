@@ -19,8 +19,10 @@ Meaning: exit 0 says the required tools were found and answered; it does not say
 every input or that a service will accept a real request. A reachable probe means the host
 returned some HTTP status; it says nothing about API keys, quotas or terms. An unreachable
 probe is a warning, never a failure: those services are optional. An invalid settings file or
-variable is a failed check (exit 1): `board.py init` would refuse it. The settings shown are
-what a new run would record now; a run keeps the values recorded at its `board.py init`.
+variable is a failed check (exit 1): `board.py init` would refuse it. Settings that conflict
+(judgement `open` with report `noted` or `strict`) are a warning, never a failure: the agent asks
+the person and passes `--judgement` to `board.py init`. The settings shown are what a new run
+would record now; a run keeps the values recorded at its `board.py init`.
 
 Example:
     uv run scripts/doctor.py --network
@@ -340,7 +342,9 @@ def check_settings(env: Environment) -> list[Check]:
 
     One check `settings:<name>` per setting (detail `report: noted (IRR_REPORT)`). Required: an
     invalid file or variable is one failed check `settings` (status WARN, exit 1), never an
-    exception, since `board.py init` would refuse it (exit 2).
+    exception, since `board.py init` would refuse it (exit 2). Settings that conflict add one
+    check `settings conflict` (not required, status WARN): `board.py init --judgement` settles
+    it, so it does not change the exit code.
     """
     ctx = user_settings.SettingsContext(
         environ=env.environ, home=env.home, cwd=env.cwd, platform=env.platform
@@ -365,6 +369,9 @@ def check_settings(env: Environment) -> list[Check]:
         )
         for name, item in resolution.values.items()
     ]
+    conflict = user_settings.conflict_warning(resolution)
+    if conflict is not None:
+        checks.append(Check(id="settings conflict", required=False, status="WARN", detail=conflict))
     files = "; ".join(
         f"{f.kind} {f.shown} ({'read' if f.found else 'not found'})" for f in resolution.files
     )

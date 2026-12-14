@@ -1,0 +1,2 @@
+{"path":"board/init.json","schema":"irr.board-init/1","sha256":"1b7092050e62def1802f6390d62bc4115037a5222fed394dc653b5612638aab7","tool":"board","tool_version":"0.1.0"}
+{"path":"report/verdict.json","schema":"irr.verdict/1","sha256":"c9aa093f54a1b046da9a93a072c8ad71e5083037a0a02f9e9518eccaf8cdd483","tool":"board","tool_version":"0.1.0"}

@@ -46,11 +46,10 @@ its query).
 
 ## Before you start
 
-Run `doctor.py` once per machine. A failed required line (Python, uv, exiftool, ffmpeg, a
-writable folder, `settings`) stops the run until it is fixed; `browser` and `api keys` are
-information: they say which search providers step 3 can use (no key and no browser: only the
-agent's own browser tool or the skip notice remain). Without exiftool no `AUTHENTIC` can come
-from a C2PA capture.
+Run `doctor.py` once per machine. A failed required line (Python, uv, exiftool, ffmpeg, a writable
+folder, `settings`) stops the run until it is fixed; `browser` and `api keys` are information: they
+say which search providers step 3 can use (no key and no browser: only the agent's own browser tool
+or the skip notice remain). Without exiftool no `AUTHENTIC` can come from a C2PA capture.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/doctor.py
@@ -103,6 +102,7 @@ never write their settings files. No setting changes a rule, gate or verdict.
 | Setting | Values | Default | Variable | What it does |
 |---|---|---|---|---|
 | `report` (`[media]`) | `agent`, `noted`, `strict` | `agent` | `IRR_REPORT` | How `report.md` is written: `agent` (the agent's own text under the board's fixed header, with the template sections as an appendix), `noted` (the template report with a short agent's note), `strict` (the template report only: every sentence from a fixed template, the board, the verdict or a cited file). |
+| `judgement` (`[media]`) | `strict`, `open` | `open` | `IRR_JUDGEMENT` | Which verdict is the answer: `open` (the agent states its own verdict, with the rules' verdict shown beside it; needs `report` `agent`) or `strict` (the board's verdict, as in v0.1.0). Asked at the start when nothing sets it. |
 
 ## Procedure
 

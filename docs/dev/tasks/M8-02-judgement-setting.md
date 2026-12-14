@@ -1,6 +1,6 @@
 # M8-02: The `judgement` setting
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M8-00 (ADR-0035, published with this spec)
 - Read first: ADR-0035 section 1, ADR-0027 section 7, `docs/ARCHITECTURE.md` ("Cross-cutting concerns": Settings),
@@ -108,6 +108,49 @@ It is not a failed check: `init` with `--judgement` settles it.
 
 ## Decisions
 
+- **D1. The override line replaces the report's `setting:` line** in `init`'s summary: with the override, `init`
+  prints `setting: report agent (judgement open overrides report <value> from <shown source>)` where it would
+  print `setting: report agent (run (judgement open))`; `show` prints the recorded source as usual.
+- **D2. Sources are checked against their values** (`board_model.checked_settings`, shared by `Board` and
+  `InitRecord`): `default` holds the default; a `default (board written before ...)` source holds the setting's
+  "before" value and names `settings` or the setting itself; `run (judgement open)` holds only report `agent`. A
+  hand-edited board that breaks this does not load (exit 2).
+- **D3. `doctor.py`'s warning text comes from `settings.conflict_warning`**, beside `judgement_conflict` (init's
+  refusal) and `apply_judgement`/`override_line`, so the conflict test is written once.
+- **D4. Regression cases replay `strict` by default.** The new conflict refuses `--report noted|strict` without a
+  settled judgement, which every case of report `noted` or `strict` hit. `cases/*/case.json` `settings` gains an
+  optional `judgement` (default `strict`, the behaviour the cases were recorded with); `run_case.py` and
+  `readme_demo.py` pass it as `--judgement`, and `record_case.py` writes it only when the recorded run was `open`.
+  The README demo's committed transcript (`docs/assets/readme/`) gains `--judgement strict` and its setting line;
+  `README.md` itself is unchanged.
+- **D5. Test fixture of a v0.1.0 run** (`tests/fixtures/runs/v0.1.0/`): written by `origin/main`'s code before
+  this change (`board.py init --report strict`, then `verdict`), so criterion 4's "board of v0.1.0" is real
+  output, and `report.py` runs on a copy of it.
+- **D6. `SKILL.md` stays under its 300-line body limit** by re-wrapping the "Before you start" paragraph (same
+  words); the settings row is the only content change. `docs/BOARD-WALKTHROUGH.md`'s six `init` outputs gain the
+  `setting: judgement open (default)` line, and the rank/verdict behavioural test covers every allowed pair of
+  the two settings (`docs/TESTING.md`).
+- **D7. The pair is checked too** (`board_model._check_pair`, from the evidence-auditor's attacks in
+  `tests/adversarial/test_m8_02_judgement_attacks.py`): a recorded judgement `open` with report `noted` or
+  `strict`, or the report's source `run (judgement open)` beside anything but the run's own judgement `open`, is a
+  pair `init` never records, so a board or init record holding one does not load (exit 2).
+
 ## Outcome
 
+`irr_common/settings.py` has the `judgement` row (`SettingDef.before`), the conflict rule (`judgement_conflict`,
+`apply_judgement`, `override_line`, `conflict_warning`); `board.py init --judgement` refuses an unsettled conflict
+before writing anything and prints the override; `doctor.py` shows `settings:judgement` and the `settings
+conflict` warning. `board_model.checked_settings` reads `board.json` and `board/init.json` alike: each setting is
+checked against its source, missing ones get their "before" value, and the pair is checked (D7). Beyond the spec:
+regression cases and the README demo pass `--judgement` (D4), and the walkthrough's `init` outputs gain the new
+line (D6).
+
 ## Follow-ups
+
+- By M8-04: `SKILL.md` ("Settings") and `references/media-method.md` still say to pass `--report <mode>` alone;
+  with `noted` or `strict` and no settled judgement `init` now exits 2, and the "Exit 2" list does not name the
+  conflict. M8-04 writes the procedure that asks first and passes `--judgement`.
+- By M8-99 (any): `scripts/dev/record_case.py` writes `settings.judgement` only for an `open` run; no test covers
+  it yet (the recording tests are `slow` and replay a strict case).
+- By M8-99 (any): the hand-edited-settings tests assert only that `settings` is named in the error; matching each
+  case's own message would show which check refused it.

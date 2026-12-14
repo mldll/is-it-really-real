@@ -134,7 +134,8 @@ def replay(case_dir: Path = CASE_DIR) -> Demo:
             try:
                 step(["board.py", "init", "--run", str(run), "--subject", str(subject),
                       "--context", case.claimed_context,
-                      "--report", case.settings.report])  # fmt: skip
+                      "--report", case.settings.report,
+                      "--judgement", case.settings.judgement])  # fmt: skip
                 for claim in scenario.claims:
                     argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
                             "--text", claim.text]  # fmt: skip

@@ -9,7 +9,7 @@ import hashlib
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 import irr_common
 from irr_common import envelope
@@ -21,6 +21,7 @@ from irr_common.board_model import (
     Mode,
     RecordedSetting,
     Withdrawal,
+    checked_settings,
     next_id,
     withdraw_evidence,
 )
@@ -227,12 +228,18 @@ class InitRecord(BaseModel):
     """The `result` of `board/init.json` (`irr.board-init/1`): the board's mode and settings as
     `board.py init` recorded them (B-226). `report.py` compares them with `board.json`, so a
     hand edit of the recorded settings is caught; a forged ledger line is not (EVIDENCE-RULES
-    section 4)."""
+    section 4). A record without a later setting is filled as `board.json` is
+    (`checked_settings`), so a run written before that setting still compares equal."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     mode: Mode
     settings: dict[str, RecordedSetting]
+
+    @field_validator("settings")
+    @classmethod
+    def _known_settings(cls, recorded: dict[str, RecordedSetting]) -> dict[str, RecordedSetting]:
+        return checked_settings(recorded)
 
 
 class WithdrawRecord(BaseModel):

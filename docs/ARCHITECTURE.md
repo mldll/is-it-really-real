@@ -273,8 +273,8 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
 
 | Script | Purpose | Network | Milestone | Status |
 |---|---|---|---|---|
-| `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode, the browser for `browsersearch.py` and whether API keys are set (informational), each user setting with its value and source and the settings files looked for (an invalid source fails the check, M6-08); optional network probes (`--network`) | optional | M0 | done |
-| `board.py` | Evidence board CLI: init (records the run's settings, `--report`, M6-08, also in `board/init.json`, M6-15), claims, evidence (add with a known `--family`; withdraw, ADR-0030 section 8), origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations); a wrong command or a script name as a command gets a hint (M6-15) | no | M1 | done |
+| `doctor.py` | Check Python, uv, exiftool, ffmpeg/ffprobe, writable workdir, offline mode, the browser for `browsersearch.py` and whether API keys are set (informational), each user setting with its value and source and the settings files looked for (an invalid source fails the check, M6-08; a judgement `open` with report `noted` or `strict` is the warning `settings conflict`, M8-02); optional network probes (`--network`) | optional | M0 | done |
+| `board.py` | Evidence board CLI: init (records the run's settings, `--report`, M6-08, `--judgement`, M8-02, also in `board/init.json`, M6-15), claims, evidence (add with a known `--family`; withdraw, ADR-0030 section 8), origins, show, check, rank, verdict (`report/verdict.json`, refused while `check` finds violations); a wrong command or a script name as a command gets a hint (M6-15) | no | M1 | done |
 | `intake.py` | Measures every subject file after `board.py init`: sha256, sniffed type, image info and thumbnail, EXIF/XMP/IPTC with AI declarations, C2PA, JPEG fingerprint; orchestrates keyframes (`irr.intake/1` in `intake/intake.json`, `intake.md` next to it) | no | M2 | done |
 | `keyframes.py` | Video keyframes by scene change (ffmpeg), by the view's drift along a pan (a `change` frame after a shift of 0.7 of the frame) and with fill frames in the middle of every gap over 5 s up to `--max-frames` (ADR-0023 section 4.6 as amended); change and fill frames at the nearest sample, unless the sharpest within 0.5 s is sharper by more than 5 % (then the nearest within 5 % of it); the motion pass names its scaler, rounding and range, so a YUV video got the same times on the ffmpeg builds measured (M7-08; RGB videos and frames at the deduplication limit may differ, `docs/VALIDATION.md`, "Comparing the platforms"); deduplicated by perceptual hash, capped (`irr.keyframes/1`, PNGs next to it) | no | M2 | done (gap fill M4-12, change frames M4-15, the same times across ffmpeg builds M7-08) |
 | `revsearch.py` | Reverse image search leads: search links and import of result lists (manual), official APIs behind `--allow-upload` (TinEye, Google Cloud Vision) (ADR-0014) | API mode only (opt-in upload) | M3 | done (manual mode M3-01; API mode M3-05) |
@@ -303,10 +303,12 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   `doctor.py` and `intake.py` never upload anything.
 - **Determinism.** Same inputs and parameters produce the same `result` (timestamps and network
   logs live in the envelope only).
-- **Settings** (ADR-0027 section 7, M6-08). The person's choices (first: the report mode
-  `report`: `agent`, the default, `noted` or `strict`) are resolved by `irr_common/settings.py`
-  per setting, first found wins: the run (`board.py init --report`), the setting's variable
-  (`IRR_REPORT`; per agent, e.g. `env` in Claude Code's `settings.json`), the project file
+- **Settings** (ADR-0027 section 7, M6-08). The person's choices (the report mode `report`:
+  `agent`, the default, `noted` or `strict`; the judgement mode `judgement`, ADR-0035 section 1:
+  `open`, the default, or `strict`, M8-02) are resolved by `irr_common/settings.py`
+  per setting, first found wins: the run (`board.py init --report`, `--judgement`), the
+  setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`; per agent, e.g. `env` in Claude Code's
+  `settings.json`), the project file
   `irr.toml` in the working directory (parents are not searched), the user file
   (`$XDG_CONFIG_HOME/is-it-really-real/config.toml` when that variable is an absolute path, else
   `~/.config/is-it-really-real/config.toml`; `%APPDATA%\is-it-really-real\config.toml` on
@@ -320,11 +322,23 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   records each value and its source (`run`, `env:IRR_REPORT`, `project:irr.toml`, `user:~/...`,
   `user:$XDG_CONFIG_HOME/...` or `user:%APPDATA%/...` outside home, never an absolute path when
   avoidable, `default`) in `board.json`
-  (`Board.settings`); a board from before loads with the defaults, source
-  `default (board written before settings)`. Later scripts read the run's values only
+  (`Board.settings`) and `board/init.json`. A board from before settings loads with each
+  setting's "before" value (`SettingDef.before`, else the default), source
+  `default (board written before settings)`; a board that has settings but not a later one
+  fills that one the same way, source `default (board written before <name>)`, so a v0.1.0
+  run loads with `judgement` `strict` and keeps its behaviour (`board_model.checked_settings`
+  reads `board.json` and `board/init.json` alike, so `report.py`'s comparison of the two still
+  holds). **The open judgement needs report `agent`** (`settings.judgement_conflict`,
+  `apply_judgement`): `--judgement open` with a report `noted` or `strict` from another source
+  records the report as `agent`, source `run (judgement open)`, and `init` prints the value it
+  overrode; `--judgement open` with `--report noted` or `strict`, and `open` from any source
+  but the run with such a report, are exit 2 naming both settings and their sources, and
+  nothing is written. Later scripts read the run's values only
   (`board_store.run_setting`), so a run keeps one behaviour; `board.py show` prints them and
   `doctor.py` shows what a new run would record (`settings:<name>`) and which files it looked
-  for (an invalid source is the failed check `settings`, exit 1). Without a home directory only
+  for (an invalid source is the failed check `settings`, exit 1; conflicting settings are the
+  warning `settings conflict`, which leaves the exit code unchanged: the agent asks the person,
+  then passes `--judgement`). Without a home directory only
   the project file is read. No setting changes a rule, cap, gate, tag or verdict: no
   board rule module reads one (`tests/test_settings.py`). A later setting is added as a row of
   `settings.SETTINGS` by the task that needs it; `documentation_rows()` gives `SKILL.md`'s table.

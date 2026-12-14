@@ -499,3 +499,38 @@ def test_show_strips_terminal_escapes_and_invisible_characters(
         assert char not in out
     assert "context (untrusted): a[2Jbevil" in out
     assert "C1 [other] a[2Jbevil" in out
+
+
+# --- M8-02: the judgement setting at init and in show ----------------------------------------
+
+
+def test_init_help_describes_the_judgement_like_the_report(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        board.main(["init", "--help"])
+    assert exc.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "--judgement {strict,open}" in text
+    assert (
+        "(default: IRR_JUDGEMENT, then irr.toml in the working directory, then the user's "
+        "config.toml, then open); recorded in the board with its source"
+    ) in text
+    assert "chooses which verdict is the answer, never a rule, gate or the board's verdict" in text
+    doc = board.__doc__ or ""
+    init_line = " ".join(doc.split("claim add")[0].split())
+    assert "--report" in init_line
+    assert "--judgement" in init_line
+
+
+def test_init_records_the_judgement_and_show_prints_it(
+    tmp_path: Path, subject: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = init_run(tmp_path / "runs", subject, capsys, "--judgement", "strict")
+    settings = load_board(run).settings
+    assert (settings["judgement"].value, settings["judgement"].source) == ("strict", "run")
+    code, out, _ = cli(["show", "--run", str(run.path)], capsys)
+    assert code == 0
+    lines = out.splitlines()
+    assert "setting: judgement strict (run)" in lines
+    assert "setting: report agent (default)" in lines

@@ -126,7 +126,8 @@ def new_run(
     subject.parent.mkdir(parents=True, exist_ok=True)
     subject.write_bytes(b"fake jpeg bytes")
     out = ok(board.main, ["init", "--run", str(tmp_path / "irr-runs"), "--subject", str(subject),
-                          "--context", context, "--report", mode], capsys)  # fmt: skip
+                          "--context", context, "--report", mode,
+                          "--judgement", "strict"], capsys)  # fmt: skip
     run_line = next(line for line in out.splitlines() if line.startswith("run: "))
     run = RunDir.open(Path(run_line.removeprefix("run: ")))
     for claim in claims:
@@ -427,6 +428,7 @@ def test_ac2_the_walkthrough_boards_match_their_golden_reports(
     clear_gates_for_tests()
     board_demo.register_demo_gates()
     monkeypatch.setenv("IRR_REPORT", "strict")
+    monkeypatch.setenv("IRR_JUDGEMENT", "strict")  # report strict needs it settled (M8-02)
     demo = board_demo.start(tmp_path, scenario.number)
     scenario.build(demo)
     doc, md, _ = make_report(demo.run, capsys)

@@ -3,7 +3,8 @@
 Reads `cases/<id>/case.json` (fields: `cases/README.md`), and for the case and each of its
 `variants` (other claims, other expected outcome): creates a run in a temporary directory with
 the case's synthetic subject (`media[].fixture`: a file of `tests/fixtures/make_fixtures.py`, or
-a committed file under `tests/fixtures/`) in the case's report mode (`settings.report`), adds the
+a committed file under `tests/fixtures/`) in the case's report mode (`settings.report`) and
+judgement mode (`settings.judgement`, default `strict`), adds the
 claims, places the case's `files` (copies of `recorded/` files) in the run, runs the `pipeline`
 commands, adds the `evidence` items, then runs `board.py check` and `board.py verdict --json`,
 `evidence.py` when `expected.image` names the evidence image, and `report.py` (M6-04) with the
@@ -149,6 +150,8 @@ class Expected(_Model):
 
 class Settings(_Model):
     report: Literal["agent", "noted", "strict"] = "agent"
+    # The cases were recorded under v0.1.0's behaviour, where the board's verdict is the answer.
+    judgement: Literal["strict", "open"] = "strict"
 
 
 class PlacedFile(_Model):
@@ -407,7 +410,8 @@ def run_scenario(
     values = {"run": str(run), "case": str(case_dir), "recorded": str(case_dir / "recorded")}
     try:
         call(["board.py", "init", "--run", str(run), "--subject", str(subject),
-              "--context", case.claimed_context, "--report", case.settings.report])  # fmt: skip
+              "--context", case.claimed_context, "--report", case.settings.report,
+              "--judgement", case.settings.judgement])  # fmt: skip
         for claim in scenario.claims:
             argv = ["board.py", "claim", "add", "--run", str(run), "--kind", claim.kind,
                     "--text", claim.text]  # fmt: skip

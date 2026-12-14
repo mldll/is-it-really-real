@@ -481,9 +481,12 @@ class OriginMerge(BaseModel):
 
 
 SETTING_SOURCE_MAX = 1000
-# run, env:<NAME>, project:<path>, user:<path>, default, or the mark of a board from before.
+# run, run (judgement open), env:<NAME>, project:<path>, user:<path>, default, or the mark of a
+# board from before settings or before one setting (`default (board written before judgement)`).
+_BEFORE_NAMES = "|".join(re.escape(s.name) for s in user_settings.SETTINGS)
 SETTING_SOURCE_RE = (
-    r"^(?:run|default|default \(board written before settings\)|env:[A-Z][A-Z0-9_]*"
+    r"^(?:run|run \(judgement open\)|default"
+    rf"|default \(board written before (?:settings|{_BEFORE_NAMES})\)|env:[A-Z][A-Z0-9_]*"
     r"|project:irr\.toml|user:[^\x00-\x1f\x7f]+)$"
 )
 
@@ -499,11 +502,83 @@ class RecordedSetting(BaseModel):
 
 
 def pre_settings_defaults() -> dict[str, RecordedSetting]:
-    """Every setting's default, marked as recorded for a board written before settings."""
+    """Every setting's "before" value (else its default), marked as recorded for a board
+    written before settings: a board of that age keeps the behaviour it was written with."""
     return {
-        s.name: RecordedSetting(value=s.default, source=user_settings.PRE_SETTINGS_SOURCE)
+        s.name: RecordedSetting(value=s.before_value, source=user_settings.PRE_SETTINGS_SOURCE)
         for s in user_settings.SETTINGS
     }
+
+
+def _check_recorded(name: str, item: RecordedSetting) -> None:
+    """ValueError when a recorded setting is unknown or its value does not fit its source."""
+    setting = user_settings.SETTINGS_BY_NAME.get(name)
+    if setting is None:
+        raise ValueError(f"unknown setting {user_settings.shown_key(name)}")
+    if item.value not in setting.allowed:
+        raise ValueError(
+            f"setting {name} = {item.value!r} is not one of {', '.join(setting.allowed)}"
+        )
+    if item.source.startswith("env:") and item.source != f"env:{setting.env}":
+        raise ValueError(f"setting {name}: source {item.source} is not {setting.env}")
+    if item.source == user_settings.DEFAULT_SOURCE and item.value != setting.default:
+        raise ValueError(f"setting {name}: a default source with a value other than the default")
+    if item.source.startswith("default (") and item.source not in (
+        user_settings.PRE_SETTINGS_SOURCE,
+        user_settings.before_source(name),
+    ):
+        raise ValueError(f"setting {name}: source {item.source} names another setting")
+    if item.source.startswith("default (") and item.value != setting.before_value:
+        raise ValueError(
+            f"setting {name}: a board written before it holds {setting.before_value}, "
+            f"not {item.value}"
+        )
+    if item.source == user_settings.JUDGEMENT_OVERRIDE_SOURCE and (name, item.value) != (
+        "report",
+        "agent",
+    ):
+        raise ValueError(f"setting {name}: source {item.source} records only report agent")
+
+
+def checked_settings(recorded: dict[str, RecordedSetting]) -> dict[str, RecordedSetting]:
+    """Every setting of `recorded` checked, and every setting missing from it filled with its
+    "before" value (else its default), source `default (board written before <name>)`, in the
+    order of `SETTINGS`. `board.json` and `board/init.json` are both read through this, so the
+    two still compare equal for a run written before a setting existed (B-226). Raises
+    ValueError for an unknown setting, a value that does not fit its source, or a pair of
+    judgement and report that `board.py init` never records (`_check_pair`)."""
+    for name, item in recorded.items():
+        _check_recorded(name, item)
+    filled = {
+        s.name: (
+            RecordedSetting(value=s.before_value, source=user_settings.before_source(s.name))
+            if recorded.get(s.name) is None
+            else recorded[s.name]
+        )
+        for s in user_settings.SETTINGS
+    }
+    _check_pair(filled)
+    return filled
+
+
+def _check_pair(settings: dict[str, RecordedSetting]) -> None:
+    """ValueError when the judgement and the report form a pair `board.py init` refuses or never
+    writes (ADR-0035 section 1): judgement `open` with report `noted` or `strict` (a conflict is
+    never recorded), or the report's source `run (judgement open)` beside a judgement other
+    than the run's own `open`."""
+    judgement, report = settings["judgement"], settings["report"]
+    if judgement.value == "open" and report.value != "agent":
+        raise ValueError(
+            f"settings: judgement open with report {report.value} is a conflict init never records"
+        )
+    if report.source == user_settings.JUDGEMENT_OVERRIDE_SOURCE and (
+        judgement.value,
+        judgement.source,
+    ) != ("open", user_settings.RUN_SOURCE):
+        raise ValueError(
+            f"settings: report source {report.source} needs the run's own judgement open, "
+            f"not {judgement.value} ({judgement.source})"
+        )
 
 
 class Board(BaseModel):
@@ -515,8 +590,9 @@ class Board(BaseModel):
     IDs are unique within the board. A valid board says nothing about the verdict: statuses
     and the verdict are derived from it by the rules (M1-05), never stored in it.
     `settings` holds every user setting as `board.py init` resolved it (M6-08), so a run keeps
-    one behaviour; a board written before settings loads with the defaults, marked so. No
-    board rule reads them.
+    one behaviour; a board written before settings, or before one setting, loads with each
+    missing setting's "before" value (else its default), marked so (`judgement` loads as
+    `strict`, the behaviour of v0.1.0). No board rule reads them.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -533,22 +609,8 @@ class Board(BaseModel):
     @field_validator("settings")
     @classmethod
     def _known_settings(cls, recorded: dict[str, RecordedSetting]) -> dict[str, RecordedSetting]:
-        for name, item in recorded.items():
-            setting = user_settings.SETTINGS_BY_NAME.get(name)
-            if setting is None:
-                raise ValueError(f"unknown setting {user_settings.shown_key(name)}")
-            if item.value not in setting.allowed:
-                raise ValueError(
-                    f"setting {name} = {item.value!r} is not one of {', '.join(setting.allowed)}"
-                )
-            if item.source.startswith("env:") and item.source != f"env:{setting.env}":
-                raise ValueError(f"setting {name}: source {item.source} is not {setting.env}")
-            if item.source.startswith("default") and item.value != setting.default:
-                raise ValueError(
-                    f"setting {name}: a default source with a value other than the default"
-                )
-        # A setting added after the board was written: its default, marked so.
-        return {**pre_settings_defaults(), **recorded}
+        # A setting added after the board was written: its "before" value, marked so.
+        return checked_settings(recorded)
 
     @model_validator(mode="after")
     def _unique_ids(self) -> "Board":
