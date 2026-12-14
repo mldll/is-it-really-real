@@ -545,14 +545,37 @@ def checked_settings(recorded: dict[str, RecordedSetting]) -> dict[str, Recorded
     "before" value (else its default), source `default (board written before <name>)`, in the
     order of `SETTINGS`. `board.json` and `board/init.json` are both read through this, so the
     two still compare equal for a run written before a setting existed (B-226). Raises
-    ValueError for an unknown setting or a value that does not fit its source."""
+    ValueError for an unknown setting, a value that does not fit its source, or a pair of
+    judgement and report that `board.py init` never records (`_check_pair`)."""
     for name, item in recorded.items():
         _check_recorded(name, item)
-    return {
+    filled = {
         s.name: recorded.get(s.name)
         or RecordedSetting(value=s.before_value, source=user_settings.before_source(s.name))
         for s in user_settings.SETTINGS
     }
+    _check_pair(filled)
+    return filled
+
+
+def _check_pair(settings: dict[str, RecordedSetting]) -> None:
+    """ValueError when the judgement and the report form a pair `board.py init` refuses or never
+    writes (ADR-0035 section 1): judgement `open` with report `noted` or `strict` (a conflict is
+    never recorded), or the report's source `run (judgement open)` beside a judgement other
+    than the run's own `open`."""
+    judgement, report = settings["judgement"], settings["report"]
+    if judgement.value == "open" and report.value != "agent":
+        raise ValueError(
+            f"settings: judgement open with report {report.value} is a conflict init never records"
+        )
+    if report.source == user_settings.JUDGEMENT_OVERRIDE_SOURCE and (
+        judgement.value,
+        judgement.source,
+    ) != ("open", user_settings.RUN_SOURCE):
+        raise ValueError(
+            f"settings: report source {report.source} needs the run's own judgement open, "
+            f"not {judgement.value} ({judgement.source})"
+        )
 
 
 class Board(BaseModel):

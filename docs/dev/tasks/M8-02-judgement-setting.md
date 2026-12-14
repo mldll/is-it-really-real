@@ -130,6 +130,10 @@ It is not a failed check: `init` with `--judgement` settles it.
   words); the settings row is the only content change. `docs/BOARD-WALKTHROUGH.md`'s six `init` outputs gain the
   `setting: judgement open (default)` line, and the rank/verdict behavioural test covers every allowed pair of
   the two settings (`docs/TESTING.md`).
+- **D7. The pair is checked too** (`board_model._check_pair`, from the evidence-auditor's attacks in
+  `tests/adversarial/test_m8_02_judgement_attacks.py`): a recorded judgement `open` with report `noted` or
+  `strict`, or the report's source `run (judgement open)` beside anything but the run's own judgement `open`, is a
+  pair `init` never records, so a board or init record holding one does not load (exit 2).
 
 ## Outcome
 
