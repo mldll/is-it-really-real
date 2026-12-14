@@ -1082,8 +1082,15 @@ def test_m8_02_open_judgement_with_agent_report_is_unchanged(
     extra = report_level("env", "agent", ctx)
     if judgement_source != "default":
         extra += judgement_level(judgement_source, "open", ctx)
-    run = init_run(tmp_path / "runs", subject, capsys, *extra)
-    assert recorded(run)["report"] == {"source": "env:IRR_REPORT", "value": "agent"}
+    code, out, err = init(tmp_path / "runs", subject, capsys, *extra)
+    assert code == 0, err
+    run = RunDir.open(Path(next(x for x in out.splitlines() if x.startswith("run: "))[5:]))
+    source = {"run": "run", "env": "env:IRR_JUDGEMENT", "default": "default"}[judgement_source]
+    assert recorded(run) == {
+        "judgement": {"source": source, "value": "open"},
+        "report": {"source": "env:IRR_REPORT", "value": "agent"},
+    }
+    assert "overrides" not in out
 
 
 SHOWN = {
@@ -1336,3 +1343,4 @@ def test_m8_02_doctor_warns_of_a_conflict_without_failing(
     assert doctor.main(["--offline"], env=env) == 0
     out = capsys.readouterr().out
     assert ("settings conflict" in out) == (conflict is not None)
+    assert checks["settings:judgement"].detail in out

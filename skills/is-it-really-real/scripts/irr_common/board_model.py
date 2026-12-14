@@ -550,8 +550,11 @@ def checked_settings(recorded: dict[str, RecordedSetting]) -> dict[str, Recorded
     for name, item in recorded.items():
         _check_recorded(name, item)
     filled = {
-        s.name: recorded.get(s.name)
-        or RecordedSetting(value=s.before_value, source=user_settings.before_source(s.name))
+        s.name: (
+            RecordedSetting(value=s.before_value, source=user_settings.before_source(s.name))
+            if recorded.get(s.name) is None
+            else recorded[s.name]
+        )
         for s in user_settings.SETTINGS
     }
     _check_pair(filled)

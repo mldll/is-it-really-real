@@ -1,6 +1,6 @@
 # M8-02: The `judgement` setting
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M8-00 (ADR-0035, published with this spec)
 - Read first: ADR-0035 section 1, ADR-0027 section 7, `docs/ARCHITECTURE.md` ("Cross-cutting concerns": Settings),
@@ -137,4 +137,20 @@ It is not a failed check: `init` with `--judgement` settles it.
 
 ## Outcome
 
+`irr_common/settings.py` has the `judgement` row (`SettingDef.before`), the conflict rule (`judgement_conflict`,
+`apply_judgement`, `override_line`, `conflict_warning`); `board.py init --judgement` refuses an unsettled conflict
+before writing anything and prints the override; `doctor.py` shows `settings:judgement` and the `settings
+conflict` warning. `board_model.checked_settings` reads `board.json` and `board/init.json` alike: each setting is
+checked against its source, missing ones get their "before" value, and the pair is checked (D7). Beyond the spec:
+regression cases and the README demo pass `--judgement` (D4), and the walkthrough's `init` outputs gain the new
+line (D6).
+
 ## Follow-ups
+
+- By M8-04: `SKILL.md` ("Settings") and `references/media-method.md` still say to pass `--report <mode>` alone;
+  with `noted` or `strict` and no settled judgement `init` now exits 2, and the "Exit 2" list does not name the
+  conflict. M8-04 writes the procedure that asks first and passes `--judgement`.
+- By M8-99 (any): `scripts/dev/record_case.py` writes `settings.judgement` only for an `open` run; no test covers
+  it yet (the recording tests are `slow` and replay a strict case).
+- By M8-99 (any): the hand-edited-settings tests assert only that `settings` is named in the error; matching each
+  case's own message would show which check refused it.

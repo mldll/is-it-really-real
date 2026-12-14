@@ -524,7 +524,11 @@ def apply_judgement(resolution: Resolution, run_values: Mapping[str, str | None]
     `run (judgement open)`; otherwise unchanged. Call `judgement_conflict` first: a conflict it
     refuses is returned unchanged here."""
     pair = _conflict(resolution)
-    if pair is None or run_values.get("judgement") != "open" or run_values.get("report"):
+    if (
+        pair is None
+        or run_values.get("judgement") != "open"
+        or run_values.get("report") is not None
+    ):
         return resolution
     values = {**resolution.values, "report": Resolved("agent", JUDGEMENT_OVERRIDE_SOURCE)}
     return Resolution(values=values, files=resolution.files)
