@@ -342,3 +342,9 @@ any agent, so the scripts read the settings, following "provide a default (with 
 - **Durable links in the report** (I-008, Save Page Now): stays parked. The report links the
   run's own copies and the original URLs; publishing every URL to a public archive is a privacy
   choice for the person, and nothing in the verdict needs it.
+
+### Amendment (2026-12-14, M8-01): claims mode is milestone M9
+
+The maintainer moved claims mode from milestone M8 to M9 on 2026-12-11. M8 is now the open
+judgement mode (ADR-0035) and M10 the optional MCP server. "M8's claims mode" in section 1
+reads M9's; the decision is otherwise unchanged.

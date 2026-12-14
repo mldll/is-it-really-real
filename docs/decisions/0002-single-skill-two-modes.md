@@ -31,3 +31,9 @@ skills without publishing a package.
 - **Two skills plus a shared PyPI package:** cleaner separation, but adds a release process and
   version skew between skills. Revisit if the skill folder grows too large.
 - **Two separate repositories:** splits users, issues and documentation. Rejected.
+
+### Amendment (2026-12-14, M8-01): claims mode is milestone M9
+
+The maintainer moved claims mode from milestone M8 to M9 on 2026-12-11. M8 is now the open
+judgement mode (ADR-0035) and M10 the optional MCP server. Every "M8" of claims mode above
+reads M9; the decision is otherwise unchanged.

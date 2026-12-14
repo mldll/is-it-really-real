@@ -191,7 +191,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=["media"],
         default="media",
-        help="board mode (only media for now; claims mode follows in M8)",
+        help="board mode (only media for now; claims mode follows in M9)",
     )
     report = user_settings.SETTINGS_BY_NAME["report"]
     init.add_argument(

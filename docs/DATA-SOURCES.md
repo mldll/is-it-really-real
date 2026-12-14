@@ -141,7 +141,7 @@ ClaimReview markup and its picture matched only as a crop).
 
 Model domains for cloud sessions: `huggingface.co`, `cdn-lfs.huggingface.co`, `*.hf.co`.
 
-## Claims mode (M8, planned)
+## Claims mode (M9, planned)
 
 | Source | Purpose | Notes |
 |---|---|---|

@@ -32,7 +32,7 @@ One skill, two modes (ADR-0002):
 | Mode | Input | Milestones |
 |---|---|---|
 | `media` | image or video + the claim that came with it | M0-M7 |
-| `claims` | text of a post or article (claims decomposed into atomic statements) | M8 |
+| `claims` | text of a post or article (claims decomposed into atomic statements) | M9 |
 
 Both modes share `irr_common` (envelope, run directory, HTTP client, board core, origin
 clustering, report rendering). Mode-specific scripts and references are added alongside.
@@ -311,7 +311,7 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   (`$XDG_CONFIG_HOME/is-it-really-real/config.toml` when that variable is an absolute path, else
   `~/.config/is-it-really-real/config.toml`; `%APPDATA%\is-it-really-real\config.toml` on
   Windows), else the default. The files are TOML with one table per mode (`[media]`; `[claims]`
-  accepted and not read until M8). Every source is validated, also below the one that wins: a
+  accepted and not read until M9). Every source is validated, also below the one that wins: a
   file that is not UTF-8 TOML, over 64 KiB or unreadable, an unknown table or key, a value
   outside the allowed set (in a file or the variable), or a key named like a secret (`*_key`,
   `*token*`, `*secret*`, `*password*`: API keys stay environment variables) is exit 2 naming the

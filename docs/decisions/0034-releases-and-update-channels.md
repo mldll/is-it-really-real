@@ -74,3 +74,9 @@ source (`skills` 1.10.1 from npm: its command reference and its source parser `p
 - **A release branch as the default branch:** the plain command would install releases, but every contributor's PR
   would target a branch that is not the default, against GitHub's defaults and the existing tooling.
 - **Tagging `v0.1.0` with the code still at `0.0.1`:** every report would name the wrong version.
+
+### Amendment (2026-12-14, M8-01): claims mode is milestone M9
+
+The maintainer moved claims mode from milestone M8 to M9 on 2026-12-11. M8 is now the open judgement mode (ADR-0035)
+and M10 the optional MCP server. The example of section 2 reads "M7: `v0.1.0`; M8: `v0.2.0`": one minor release per
+milestone, whatever the milestone holds. The decision is otherwise unchanged.
