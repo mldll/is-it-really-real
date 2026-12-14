@@ -6,7 +6,8 @@ marked as the agent's. Here: the verdict sentence per verdict and confidence and
 verdict does not mean, the hint for each form of `missing:` note the board writes, the search
 notices of ADR-0019 section 9 and B-148, the match-row sentences of B-180, the credits, the
 limits paragraph, and the wording check of the agent's words against the verdict terms of
-`data/report-verdict-terms.json`.
+`data/report-verdict-terms.json`, and the open run's header lines and its wording check against
+the agent's verdict and the rules' (ADR-0035 sections 2 and 5, M8-03).
 
 A sentence here says what the rules found from the cited evidence, never that the media or its
 context is genuine or false. The wording check compares words with the verdict; it does not
@@ -21,9 +22,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
-from irr_common.board_rules import ClaimStatus, Confidence, Verdict
+from irr_common.board_rules import ClaimStatus, Confidence, IntegrityStatus, Verdict
 from irr_common.cli import BadInputError
 from irr_common.hashing import sha256_bytes
 from irr_common.textnorm import normalize_text
@@ -38,6 +39,7 @@ __all__ = [
     "CLAIM_OPEN_HINT",
     "CLAIM_OPEN_NOTE",
     "CLAIM_STATUSES",
+    "DIFFERS",
     "EARLIEST_NONE",
     "EVIDENCE_IMAGE_NOT_MADE",
     "IPTC_CREDIT",
@@ -46,13 +48,16 @@ __all__ = [
     "MODES",
     "NEAR_LIMIT",
     "NEAR_LIMIT_HOLD_LOOKUP",
+    "NEW_LABEL_LINE",
     "NOTE_HEADING",
     "NOTE_LABEL",
     "NOT_MEANING",
     "NO_NOTE",
+    "OPEN_AGENT_LINE",
     "OPEN_HINTS",
     "OPEN_METEO_CREDIT",
     "OPEN_METEO_URL",
+    "REFUSED_LABELS",
     "SKIP_LINE",
     "SKIP_REASONS",
     "TAG_NEVER_A_GATE",
@@ -94,6 +99,11 @@ VERDICTS: tuple[Verdict, ...] = (
     "UNVERIFIED",
 )
 CLAIM_STATUSES: tuple[ClaimStatus, ...] = ("SUPPORTED", "CONTRADICTED", "UNVERIFIED")
+# Names an agent's new label may not take (M8-03): the integrity and claim-status names that are
+# not verdicts, so a label never reads as one of the board's own words.
+REFUSED_LABELS: tuple[str, ...] = tuple(
+    sorted({*get_args(IntegrityStatus), *get_args(ClaimStatus)} - set(get_args(Verdict)))
+)
 TERMS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "report-verdict-terms.json"
 TERMS_SCHEMA = "irr.report-verdict-terms/1"
 
@@ -113,12 +123,25 @@ _MODE_LINES: dict[ReportMode, str] = {
 }
 
 
-def mode_line(mode: ReportMode) -> str:
-    """The report's first line: which mode wrote it."""
-    return _MODE_LINES[mode]
+OPEN_MODE_LINE = (
+    "Report mode: agent, judgement open (the agent's verdict beside the rules', the agent's own "
+    "text, then the board's appendix)."
+)
+
+
+def mode_line(mode: ReportMode, judgement: Literal["strict", "open"] = "strict") -> str:
+    """The report's first line: which mode wrote it (an open run's own line, M8-03)."""
+    return OPEN_MODE_LINE if judgement == "open" else _MODE_LINES[mode]
 
 
 AGENT_LINE = "The text below was written by the agent; the verdict above is the board's."
+# The open run (ADR-0035 section 5, M8-03): the agent's verdict above, the rules' beside it.
+OPEN_AGENT_LINE = (
+    "The text below was written by the agent; the verdict above is the agent's, the rules' "
+    "verdict is shown beside it."
+)
+DIFFERS = "The agent's verdict differs from the rules'."
+NEW_LABEL_LINE = "New label; nearest verdict: {nearest}. Why none of the five fits: {why}"
 APPENDIX_HEADING = "From the board and the cited files"
 NOTE_HEADING = "Agent's note"
 NOTE_LABEL = "The agent's reading; not part of the verdict"
@@ -716,21 +739,40 @@ def _tied_claim(text: str, at: int) -> str | None:
 
 
 def _status_allowed(
-    name: str, text: str, at: int, verdict: Verdict, statuses: dict[str, ClaimStatus]
+    name: str,
+    text: str,
+    at: int,
+    allowed: frozenset[Verdict],
+    statuses: dict[str, ClaimStatus],
+    check_statuses: bool = True,
 ) -> bool:
     """A claim-status word at `at`: tied to a claim ID in its sentence, it must be that claim's
-    status; untied, `UNVERIFIED` must be the verdict and `SUPPORTED`/`CONTRADICTED` the status
-    of some claim."""
+    status; untied, `UNVERIFIED` must be an allowed verdict and `SUPPORTED`/`CONTRADICTED` the
+    status of some claim. Without `check_statuses` (an open run) a status is never checked:
+    tied, any status passes; untied, only `UNVERIFIED` is read as a verdict."""
     claim = _tied_claim(text, at)
     if claim is not None:
-        return statuses.get(claim) == name
+        return statuses.get(claim) == name or not check_statuses
     if name == "UNVERIFIED":
-        return verdict == "UNVERIFIED"
-    return name in statuses.values()
+        return "UNVERIFIED" in allowed
+    return name in statuses.values() or not check_statuses
+
+
+def _without_label(text: str, label: str | None) -> str:
+    """`text` with each whole-token occurrence of the agent's new label read as a space."""
+    if label is None:
+        return text
+    return re.sub(rf"(?<![A-Za-z0-9_]){re.escape(label)}(?![A-Za-z0-9_])", " ", text)
 
 
 def wording_violations(
-    text: str, verdict: Verdict, statuses: dict[str, ClaimStatus], terms: VerdictTerms
+    text: str,
+    verdict: Verdict,
+    statuses: dict[str, ClaimStatus],
+    terms: VerdictTerms,
+    *,
+    also: Verdict | None = None,
+    label: str | None = None,
 ) -> list[str]:
     """The words of `text` that name another verdict or claim status than the board's
     (ADR-0027 section 3), on the text as a reader sees it (`seen_text`, NFKC, Markdown emphasis
@@ -748,39 +790,49 @@ def wording_violations(
       states, so a draft cannot deny the board's verdict; a negated phrase of another verdict
       is refused too (stated cost).
 
+    In an open run (ADR-0035 section 5, M8-03) `also` is the second allowed verdict (`verdict`
+    the agent's nearest, `also` the rules' verdict), `label` the agent's new label (never
+    checked), and claim-status names are not checked (`_status_allowed`); an untied
+    `UNVERIFIED` still reads as a verdict. Without them the check is the strict one above.
+
     Sorted and unique; empty when the text passes. A pass says the words match the verdict,
     not that the text is right: a closed word list, not a judgement of the text."""
+    allowed = frozenset({verdict} if also is None else {verdict, also})
+    check_statuses = also is None and label is None
+    text = _without_label(text, label)
     visible = unicodedata.normalize("NFKC", _EMPHASIS.sub("", seen_text(text)))  # fullwidth too
     names = _EMPHASIS_UNDERSCORE.sub("", visible)
     found: set[str] = set()
     for name in _NAMES:
         for match in re.finditer(rf"(?<![A-Za-z0-9_]){name}(?![A-Za-z0-9_])", names):
             if name in CLAIM_STATUSES:
-                if not _status_allowed(name, names, match.start(), verdict, statuses):
+                if not _status_allowed(
+                    name, names, match.start(), allowed, statuses, check_statuses
+                ):
                     found.add(name)
-            elif name != verdict:
+            elif name not in allowed:
                 found.add(name)
     for match in _VERDICT_LABEL.finditer(names):
         named = _LABEL_NAMES[re.sub(r"[\s_-]+", " ", match.group(1).casefold())]
-        if named != verdict and not (
+        if named not in allowed and not (
             named == "UNVERIFIED"
-            and _status_allowed(named, names, match.start(), verdict, statuses)
+            and _status_allowed(named, names, match.start(), allowed, statuses, check_statuses)
         ):
             found.add(f'"{match.group(0).strip()}" ({named})')
     normalised = normalize_text(visible.replace("_", ""))
-    own = terms.phrases[verdict]
-    own_spans = [span for phrase in own for span in phrase_spans(normalised, phrase)]
+    own = {phrase for v in sorted(allowed) for phrase in terms.phrases[v]}
+    own_spans = [span for phrase in sorted(own) for span in phrase_spans(normalised, phrase)]
     for other in VERDICTS:
-        if other == verdict:
+        if other in allowed:
             continue
         for phrase in terms.phrases[other]:
             if phrase in own:
                 continue
             for start, end in phrase_spans(normalised, phrase):
                 if any(s <= start and end <= e for s, e in own_spans):
-                    continue  # part of the board's own phrase
+                    continue  # part of an allowed verdict's own phrase
                 if other == "UNVERIFIED" and _status_allowed(
-                    "UNVERIFIED", normalised, start, verdict, statuses
+                    "UNVERIFIED", normalised, start, allowed, statuses, check_statuses
                 ):
                     continue
                 found.add(f'"{phrase}" ({other})')
@@ -827,14 +879,20 @@ def wording_findings(
     verdict: Verdict,
     statuses: dict[str, ClaimStatus],
     terms: VerdictTerms,
+    *,
+    also: Verdict | None = None,
+    label: str | None = None,
 ) -> list[WordingFinding]:
     """The `wording_violations` of `prepare(raw)` (the text as the report shows it), each with
     the first line of `raw` that shows it when that line is checked alone (`prepare` applied
     to it) and the rule it breaks. Empty when the text passes. The line helps the agent find
     the words; the check itself is `wording_violations` on the whole text."""
-    found = wording_violations(prepare(raw), verdict, statuses, terms)
+    found = wording_violations(prepare(raw), verdict, statuses, terms, also=also, label=label)
     lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    per_line = [set(wording_violations(prepare(line), verdict, statuses, terms)) for line in lines]
+    per_line = [
+        set(wording_violations(prepare(line), verdict, statuses, terms, also=also, label=label))
+        for line in lines
+    ]
     findings: list[WordingFinding] = []
     for violation in found:
         line = next((n for n, seen in enumerate(per_line, start=1) if violation in seen), None)

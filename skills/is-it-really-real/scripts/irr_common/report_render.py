@@ -25,11 +25,14 @@ from irr_common.report_model import EvidenceRow, ReportResult
 from irr_common.report_text import (
     AGENT_LINE,
     APPENDIX_HEADING,
+    DIFFERS,
     EARLIEST_NONE,
     EVIDENCE_IMAGE_NOT_MADE,
+    NEW_LABEL_LINE,
     NO_NOTE,
     NOTE_HEADING,
     NOTE_LABEL,
+    OPEN_AGENT_LINE,
     SKIP_LINE,
     WITHDRAWN_HEADING,
     WITHDRAWN_SENTENCE,
@@ -486,6 +489,48 @@ def _agent_header(r: ReportResult) -> list[str]:
     ]
 
 
+def _confidence_words(verdict: str, confidence: str | None) -> str:
+    """`medium`, or `not decided` for `UNVERIFIED` (no confidence; G12, M6-15)."""
+    return "not decided" if verdict == "UNVERIFIED" or confidence is None else confidence
+
+
+def _rules_line(r: ReportResult) -> str:
+    """`The rules give: OUT_OF_CONTEXT (medium).`, and `DIFFERS` when the agent's verdict
+    differs from the rules' (ADR-0035 section 2)."""
+    v = r.verdict
+    line = f"The rules give: {v.verdict} ({_confidence_words(v.verdict, v.confidence)})."
+    differs = r.agent_verdict is not None and r.agent_verdict.differs
+    return f"{line} {DIFFERS}" if differs else line
+
+
+def _open_header(r: ReportResult) -> list[str]:
+    """The header of an open run (ADR-0035 section 5, M8-03): the agent's verdict with its
+    confidence and sentence, a new label's nearest verdict and why none of the five fits, the
+    rules' verdict and whether they differ, the rules' integrity and claim statuses, then the
+    agent line. The agent's words are escaped as page text is."""
+    av = r.agent_verdict
+    if av is None:  # pragma: no cover - the model sets it exactly in an open run
+        raise ValueError("an open run renders the agent's verdict")
+    kinds = {c.id: c.kind for c in r.context.claims}
+    claims = ", ".join(f"{cid} ({kinds.get(cid, '?')}) {s}" for cid, s in r.claims.items())
+    lines = [
+        f"**Agent's verdict: {av.value}** ({_confidence_words(av.nearest, av.confidence)}) - "
+        f"{escape(av.sentence.text)}",
+        "",
+    ]
+    if av.new_label and av.why_new is not None:
+        why = escape(av.why_new.text)
+        lines += [NEW_LABEL_LINE.format(nearest=av.nearest, why=why), ""]
+    return [
+        *lines,
+        _rules_line(r),
+        "",
+        f"Integrity (rules): {r.verdict.integrity}; claims (rules): {claims or 'none'}",
+        "",
+        OPEN_AGENT_LINE,
+    ]
+
+
 def render(result: ReportResult, base: str, *, draft: str | None = None) -> str:
     """`report.md` for `result`; `base` is the run-relative folder of `report.md` (relative
     links start there). Mode `agent` takes the cleaned `draft` (`clean_draft`)."""
@@ -498,13 +543,13 @@ def render(result: ReportResult, base: str, *, draft: str | None = None) -> str:
         _credits_lines(result),
         _run_lines(result),
     ]
-    head = [mode_line(result.mode), "", "# Report"]
+    head = [mode_line(result.mode, result.judgement), "", "# Report"]
     if result.mode == "agent":
         if draft is None:
             raise ValueError("mode agent renders a draft")
         sections = [
             head,
-            _agent_header(result),
+            _open_header(result) if result.judgement == "open" else _agent_header(result),
             ["---"],
             [draft],
             ["---"],
@@ -617,9 +662,25 @@ def _earliest_cited(r: ReportResult) -> str:
     )
 
 
+def _open_answer_lines(r: ReportResult) -> list[str]:
+    """The two first lines of an open run's answer (M8-03): the agent's verdict, its confidence
+    and sentence (and a new label's nearest verdict), then the rules' verdict and whether they
+    differ."""
+    av = r.agent_verdict
+    if av is None:  # pragma: no cover - the model sets it exactly in an open run
+        raise ValueError("an open run's answer starts with the agent's verdict")
+    nearest = f" Nearest: {av.nearest}." if av.new_label else ""
+    first = (
+        f"Agent's verdict: {av.value} ({_confidence_words(av.nearest, av.confidence)}) - "
+        f"{escape(av.sentence.text)}{nearest}"
+    )
+    return [first, _rules_line(r)]
+
+
 def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:
     """`report/answer.md`, from the report's result only: the verdict and its sentence; at most
-    `ANSWER_EVIDENCE_LINES` evidence lines (`_answer_items`) and `ANSWER_MISSING_LINES` lines of
+    `ANSWER_EVIDENCE_LINES` evidence lines (an open run begins with the agent's verdict and the
+    rules', `_open_answer_lines`, M8-03) (`_answer_items`) and `ANSWER_MISSING_LINES` lines of
     what is missing (the first rows of section 4); the earliest copy of the cited timelines, else
     the earliest dated copy a cited item shows (`_earliest_cited`), else "none found"; the files;
     the skip notice when no reverse search ran. Board facts only, no advice: the agent relays it
@@ -630,8 +691,13 @@ def render_answer(r: ReportResult, *, report_md: str, run_dir: str) -> str:
         for m in r.missing[:ANSWER_MISSING_LINES]
     ]
     image = r.evidence_image.path if r.evidence_image is not None else None
+    first = (
+        _open_answer_lines(r)
+        if r.judgement == "open"
+        else [f"{_verdict_mark(r)} {r.verdict.sentence}"]
+    )
     lines = [
-        f"{_verdict_mark(r)} {r.verdict.sentence}",
+        *first,
         "",
         heading,
         *([f"- {_answer_item(e)}" for e in items] or ["- none"]),

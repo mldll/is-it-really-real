@@ -120,14 +120,16 @@ def new_run(
     *claims: str | tuple[str, str, str],
     mode: str = "strict",
     context: str = "Flood in X on 1 March 2026",
+    judgement: str = "strict",
 ) -> RunDir:
-    """A run (report mode `mode`) with the given claims: a kind, or (kind, text, value JSON)."""
+    """A run (report mode `mode`, judgement `judgement`) with the given claims: a kind, or
+    (kind, text, value JSON)."""
     subject = tmp_path / "src" / "subject.jpg"
     subject.parent.mkdir(parents=True, exist_ok=True)
     subject.write_bytes(b"fake jpeg bytes")
     out = ok(board.main, ["init", "--run", str(tmp_path / "irr-runs"), "--subject", str(subject),
                           "--context", context, "--report", mode,
-                          "--judgement", "strict"], capsys)  # fmt: skip
+                          "--judgement", judgement], capsys)  # fmt: skip
     run_line = next(line for line in out.splitlines() if line.startswith("run: "))
     run = RunDir.open(Path(run_line.removeprefix("run: ")))
     for claim in claims:
@@ -199,45 +201,50 @@ def snapshot(run: RunDir) -> dict[str, bytes]:
 
 
 def board_for(
-    kind: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], mode: str = "strict"
+    kind: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mode: str = "strict",
+    judgement: str = "strict",
 ) -> RunDir:
-    """A run whose verdict is `kind` (`VERDICT/confidence` or an UNVERIFIED cause)."""
+    """A run whose verdict is `kind` (`VERDICT/confidence` or an UNVERIFIED cause), in report
+    mode `mode` and judgement `judgement` (`open` needs mode `agent`)."""
     if kind.startswith("AI_GENERATED"):
-        run = new_run(tmp_path, capsys, "event", mode=mode)
+        run = new_run(tmp_path, capsys, "event", mode=mode, judgement=judgement)
         computed(run, capsys, ["C2PA_AI"], target="H:ai_generated", direction="supports")
         if kind.endswith("high"):
             computed(run, capsys, [], target="H:ai_generated", direction="supports", strength=10)
     elif kind.startswith("MANIPULATED"):
-        run = new_run(tmp_path, capsys, "event", mode=mode)
+        run = new_run(tmp_path, capsys, "event", mode=mode, judgement=judgement)
         computed(run, capsys, ["LOCAL_EDIT"], target="H:manipulated", direction="supports",
                  origin="domain:a-site.com")  # fmt: skip
         if kind.endswith("high"):
             computed(run, capsys, ["LOCAL_EDIT"], target="H:manipulated", direction="supports",
                      strength=10, origin="domain:b-site.org")  # fmt: skip
     elif kind.startswith("OUT_OF_CONTEXT"):
-        run = new_run(tmp_path, capsys, "time", mode=mode)
+        run = new_run(tmp_path, capsys, "time", mode=mode, judgement=judgement)
         computed(run, capsys, ["EARLIER_COPY"], origin="domain:a-site.com")
         if kind.endswith("high"):
             computed(run, capsys, ["EARLIER_COPY"], strength=10, origin="domain:b-site.org")
     elif kind.startswith("AUTHENTIC"):
-        run = new_run(tmp_path, capsys, "time", mode=mode)
+        run = new_run(tmp_path, capsys, "time", mode=mode, judgement=judgement)
         computed(run, capsys, ["C2PA_CAPTURE"], target="H:authentic", direction="supports")
         computed(run, capsys, ["C2PA_CAPTURE"], target="C1", direction="supports")
         if kind.endswith("high"):
             computed(run, capsys, [], target="H:authentic", direction="supports", strength=10)
             computed(run, capsys, [], target="C1", direction="supports", strength=10)
     elif kind == "UNVERIFIED/conflict":
-        run = new_run(tmp_path, capsys, "time", mode=mode)
+        run = new_run(tmp_path, capsys, "time", mode=mode, judgement=judgement)
         computed(run, capsys, ["ORIGIN_TRACED"], target="H:authentic", direction="supports")
         computed(run, capsys, ["META_AI"], target="H:ai_generated", direction="supports",
                  strength=5)  # fmt: skip
     elif kind == "UNVERIFIED/predicate_error":
-        run = new_run(tmp_path, capsys, "time", mode=mode)
+        run = new_run(tmp_path, capsys, "time", mode=mode, judgement=judgement)
         register_gate(TEST_SCHEMA, raises_on_meta_ai)
         computed(run, capsys, ["META_AI"], target="H:ai_generated", direction="supports",
                  strength=5)  # fmt: skip
     else:  # UNVERIFIED/missing: one weak read item, no gate
-        run = new_run(tmp_path, capsys, "time", mode=mode)
+        run = new_run(tmp_path, capsys, "time", mode=mode, judgement=judgement)
         read_item(run, capsys)
     verdict(run, capsys)
     return run
