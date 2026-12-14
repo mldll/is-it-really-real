@@ -219,11 +219,12 @@ No rule reads a user setting. `tests/test_settings.py` holds this two ways: a st
 the rule modules (`board_rules`, `board_gates`, `board_check`, `board_evidence`,
 `board_citations`, `board_timeline`, `factcheck_rules`, `origin`, `gates/*`) and refuses an import
 of the settings module, an attribute `settings` or `run_setting`, and a setting's variable name;
-a behavioural test compares `rank` and `verdict` under every report mode. The static guard does
+a behavioural test compares `rank` and `verdict` under every allowed pair of report and judgement
+mode (M8-02). The static guard does
 not see a dynamic `getattr(board, "settings")`, so a task that adds a setting extends the
 behavioural test to it. The autouse fixture `isolated_settings` (`tests/conftest.py`) points
-every settings source into a sandbox under pytest's temporary directory and clears
-`IRR_REPORT`; subprocess tests run with a temporary `cwd`, so the checkout's own `irr.toml`
+every settings source into a sandbox under pytest's temporary directory and clears every
+setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`); subprocess tests run with a temporary `cwd`, so the checkout's own `irr.toml`
 is never read.
 
 ## Markers

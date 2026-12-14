@@ -102,7 +102,10 @@ def test_nothing_set_records_the_default(
     code, out, err = init(tmp_path / "runs", subject, capsys)
     assert code == 0, err
     run = RunDir.open(Path(next(x for x in out.splitlines() if x.startswith("run: "))[5:]))
-    assert recorded(run) == {"report": {"source": "default", "value": "agent"}}
+    assert recorded(run) == {
+        "judgement": {"source": "default", "value": "open"},
+        "report": {"source": "default", "value": "agent"},
+    }
     assert "setting: report agent (default)" in out
 
 
@@ -111,7 +114,10 @@ def test_the_default_context_of_tests_is_the_empty_sandbox(
 ) -> None:
     # Without the `ctx` fixture, init uses conftest's sandbox: no file, no variable.
     run = init_run(tmp_path / "runs", subject, capsys)
-    assert recorded(run) == {"report": {"source": "default", "value": "agent"}}
+    assert recorded(run) == {
+        "judgement": {"source": "default", "value": "open"},
+        "report": {"source": "default", "value": "agent"},
+    }
 
 
 # --- AC2: each source wins over every source below it -------------------------------------
@@ -147,7 +153,8 @@ def test_each_source_wins_over_every_source_below_it(
         extra += set_level(lower, "noted", ctx)
     if level != "default":
         extra += set_level(level, "strict", ctx)
-    run = init_run(tmp_path / "runs", subject, capsys, *extra)
+    # A report other than `agent` needs the run's judgement settled (M8-02).
+    run = init_run(tmp_path / "runs", subject, capsys, *extra, "--judgement", "strict")
     expected_source = {
         "run": "run",
         "env": "env:IRR_REPORT",
@@ -156,7 +163,7 @@ def test_each_source_wins_over_every_source_below_it(
         "default": "default",
     }[level]
     expected_value = "agent" if level == "default" else "strict"
-    assert recorded(run) == {"report": {"source": expected_source, "value": expected_value}}
+    assert recorded(run)["report"] == {"source": expected_source, "value": expected_value}
 
 
 def test_an_empty_variable_counts_as_unset(ctx: user_settings.SettingsContext) -> None:
@@ -422,7 +429,7 @@ def test_a_board_written_before_settings_loads_with_marked_defaults(
 def test_show_prints_the_recorded_settings(
     tmp_path: Path, subject: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run = init_run(tmp_path / "runs", subject, capsys, "--report", "noted")
+    run = init_run(tmp_path / "runs", subject, capsys, "--report", "noted", "--judgement", "strict")
     code, out, _ = cli(["show", "--run", str(run.path)], capsys)
     assert code == 0
     assert "setting: report noted (run)" in out
@@ -467,6 +474,7 @@ def test_a_later_change_of_sources_does_not_change_the_run(
 ) -> None:
     assert isinstance(ctx.environ, dict)
     ctx.environ["IRR_REPORT"] = "noted"
+    ctx.environ["IRR_JUDGEMENT"] = "strict"
     run = init_run(tmp_path / "runs", subject, capsys)
     ctx.environ["IRR_REPORT"] = "strict"
     write(ctx.cwd / "irr.toml", '[media]\nreport = "loud"\n')  # now even invalid
@@ -478,7 +486,7 @@ def test_a_later_change_of_sources_does_not_change_the_run(
         ["claim", "add", "--run", str(run.path), "--kind", "other", "--text", "A claim."], capsys
     )
     assert code == 0, err
-    assert recorded(run) == {"report": {"source": "env:IRR_REPORT", "value": "noted"}}
+    assert recorded(run)["report"] == {"source": "env:IRR_REPORT", "value": "noted"}
 
 
 # --- AC7: doctor prints each setting and the files; never fails on a settings file ----------
@@ -832,7 +840,11 @@ def test_a_source_too_long_to_record_is_exit_2(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     long = user_settings.Resolution(
-        values={"report": user_settings.Resolved("agent", "user:" + "x/" * 600)}, files=()
+        values={
+            "report": user_settings.Resolved("agent", "user:" + "x/" * 600),
+            "judgement": user_settings.Resolved("open", "default"),
+        },
+        files=(),
     )
     monkeypatch.setattr(user_settings, "resolve_settings", lambda *args: long)
     root = tmp_path / "runs"
@@ -842,7 +854,7 @@ def test_a_source_too_long_to_record_is_exit_2(
     assert not root.exists()
 
 
-def test_verdict_and_rank_do_not_depend_on_the_report_mode(
+def test_verdict_and_rank_do_not_depend_on_the_report_or_judgement_mode(
     tmp_path: Path,
     subject: Path,
     capsys: pytest.CaptureFixture[str],
@@ -854,8 +866,17 @@ def test_verdict_and_rank_do_not_depend_on_the_report_mode(
 
     monkeypatch.setattr(envelope, "utc_now", lambda: datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC))
     results: dict[str, list[object]] = {}
-    for mode in ("agent", "noted", "strict"):
-        run = init_run(tmp_path / mode, subject, capsys, "--report", mode)
+    # Every allowed pair of the two settings (M8-02: `open` needs report `agent`).
+    for report_mode, judgement in (
+        ("agent", "open"),
+        ("agent", "strict"),
+        ("noted", "strict"),
+        ("strict", "strict"),
+    ):
+        mode = f"{report_mode}-{judgement}"
+        run = init_run(
+            tmp_path / mode, subject, capsys, "--report", report_mode, "--judgement", judgement
+        )
         code, _, err = cli(
             ["claim", "add", "--run", str(run.path), "--kind", "other", "--text", "A claim."],
             capsys,
@@ -867,7 +888,8 @@ def test_verdict_and_rank_do_not_depend_on_the_report_mode(
             assert code == 0, err
             outs.append(json.loads(out)["result"])
         results[mode] = outs
-    assert results["agent"] == results["noted"] == results["strict"]
+    assert len(results) == 4
+    assert all(outs == results["agent-open"] for outs in results.values())
 
 
 def subprocess_calls(path: Path) -> list[ast.Call]:
@@ -917,3 +939,400 @@ def test_a_link_that_leads_nowhere_is_exit_2(ctx: user_settings.SettingsContext)
     (ctx.cwd / "irr.toml").symlink_to(ctx.cwd / "missing.toml")
     with pytest.raises(user_settings.SettingsError, match="leads nowhere"):
         user_settings.resolve_settings("media", {}, ctx)
+
+
+# --- M8-02: the `judgement` setting ---------------------------------------------------------
+
+JUDGEMENT_ALLOWED = "strict, open"
+
+
+def judgement_level(level: str, value: str, ctx: user_settings.SettingsContext) -> list[str]:
+    """Set the judgement at `level` (run, env, project, user); return the init arguments."""
+    if level == "run":
+        return ["--judgement", value]
+    if level == "env":
+        assert isinstance(ctx.environ, dict)
+        ctx.environ["IRR_JUDGEMENT"] = value
+    elif level == "project":
+        write(ctx.cwd / "irr.toml", f'[media]\njudgement = "{value}"\n')
+    elif level == "user":
+        write(user_path(ctx), f'[media]\njudgement = "{value}"\n')
+    return []
+
+
+def test_m8_02_judgement_is_open_by_default(ctx: user_settings.SettingsContext) -> None:
+    got = user_settings.resolve_settings("media", {}, ctx).values["judgement"]
+    assert (got.value, got.source) == ("open", "default")
+    assert [s.name for s in user_settings.SETTINGS] == ["report", "judgement"]
+    judgement = user_settings.SETTINGS_BY_NAME["judgement"]
+    assert (judgement.allowed, judgement.env, judgement.before) == (
+        ("strict", "open"),
+        "IRR_JUDGEMENT",
+        "strict",
+    )
+    assert user_settings.SETTINGS_BY_NAME["report"].before is None
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_m8_02_each_judgement_source_wins_over_every_source_below_it(
+    level: str, ctx: user_settings.SettingsContext
+) -> None:
+    run_values: dict[str, str | None] = {}
+    for lower in LEVELS[LEVELS.index(level) + 1 : -1]:
+        judgement_level(lower, "open", ctx)
+    if level == "run":
+        run_values["judgement"] = "strict"
+    elif level != "default":
+        judgement_level(level, "strict", ctx)
+    got = user_settings.resolve_settings("media", run_values, ctx).values["judgement"]
+    expected_source = {
+        "run": "run",
+        "env": "env:IRR_JUDGEMENT",
+        "project": "project:irr.toml",
+        "user": "user:~/.config/is-it-really-real/config.toml",
+        "default": "default",
+    }[level]
+    assert (got.value, got.source) == (
+        "open" if level == "default" else "strict",
+        expected_source,
+    )
+
+
+@pytest.mark.parametrize("level", ["run", "env", "project", "user"])
+def test_m8_02_an_invalid_judgement_in_any_source_is_exit_2_naming_it(
+    level: str, ctx: user_settings.SettingsContext
+) -> None:
+    run_values: dict[str, str | None] = {}
+    if level == "run":
+        run_values["judgement"] = "loose"
+    else:
+        judgement_level(level, "loose", ctx)
+    with pytest.raises(user_settings.SettingsError) as exc:
+        user_settings.resolve_settings("media", run_values, ctx)
+    named = {
+        "run": "--judgement",
+        "env": "IRR_JUDGEMENT",
+        "project": "irr.toml",
+        "user": "~/.config/is-it-really-real/config.toml",
+    }[level]
+    assert named in exc.value.message
+    assert JUDGEMENT_ALLOWED in exc.value.message
+
+
+def test_m8_02_init_records_both_defaults(
+    tmp_path: Path,
+    subject: Path,
+    ctx: user_settings.SettingsContext,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, out, err = init(tmp_path / "runs", subject, capsys)
+    assert code == 0, err
+    run = RunDir.open(Path(next(x for x in out.splitlines() if x.startswith("run: "))[5:]))
+    both = {
+        "judgement": {"source": "default", "value": "open"},
+        "report": {"source": "default", "value": "agent"},
+    }
+    assert recorded(run) == both
+    init_doc = json.loads((run.path / board_store.INIT_FILE).read_text(encoding="utf-8"))
+    assert init_doc["result"]["settings"] == both
+    assert "setting: judgement open (default)" in out
+    assert "setting: report agent (default)" in out
+    code, out, _ = cli(["show", "--run", str(run.path)], capsys)
+    assert code == 0
+    assert "setting: judgement open (default)" in out
+
+
+def report_level(level: str, value: str, ctx: user_settings.SettingsContext) -> list[str]:
+    return set_level(level, value, ctx)
+
+
+@pytest.mark.parametrize("report_value", ["agent", "noted", "strict"])
+@pytest.mark.parametrize("judgement_source", ["run", "env", "user"])
+def test_m8_02_strict_judgement_leaves_the_report_unchanged(
+    report_value: str,
+    judgement_source: str,
+    tmp_path: Path,
+    subject: Path,
+    ctx: user_settings.SettingsContext,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    extra = report_level("project", report_value, ctx)
+    extra += judgement_level(judgement_source, "strict", ctx)
+    code, out, err = init(tmp_path / "runs", subject, capsys, *extra)
+    assert code == 0, err
+    run = RunDir.open(Path(next(x for x in out.splitlines() if x.startswith("run: "))[5:]))
+    assert recorded(run)["report"] == {"source": "project:irr.toml", "value": report_value}
+    judgement_source_recorded = {
+        "run": "run",
+        "env": "env:IRR_JUDGEMENT",
+        "user": "user:~/.config/is-it-really-real/config.toml",
+    }[judgement_source]
+    assert recorded(run)["judgement"] == {"source": judgement_source_recorded, "value": "strict"}
+    assert "overrides" not in out
+
+
+@pytest.mark.parametrize("judgement_source", ["run", "env", "default"])
+def test_m8_02_open_judgement_with_agent_report_is_unchanged(
+    judgement_source: str,
+    tmp_path: Path,
+    subject: Path,
+    ctx: user_settings.SettingsContext,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    extra = report_level("env", "agent", ctx)
+    if judgement_source != "default":
+        extra += judgement_level(judgement_source, "open", ctx)
+    run = init_run(tmp_path / "runs", subject, capsys, *extra)
+    assert recorded(run)["report"] == {"source": "env:IRR_REPORT", "value": "agent"}
+
+
+SHOWN = {
+    "env": ("env:IRR_REPORT", "IRR_REPORT"),
+    "project": ("project:irr.toml", "irr.toml"),
+    "user": (
+        "user:~/.config/is-it-really-real/config.toml",
+        "~/.config/is-it-really-real/config.toml",
+    ),
+}
+
+
+@pytest.mark.parametrize("report_value", ["noted", "strict"])
+@pytest.mark.parametrize("report_source", sorted(SHOWN))
+def test_m8_02_open_given_by_the_run_overrides_a_report_from_elsewhere(
+    report_value: str,
+    report_source: str,
+    tmp_path: Path,
+    subject: Path,
+    ctx: user_settings.SettingsContext,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    extra = report_level(report_source, report_value, ctx)
+    code, out, err = init(tmp_path / "runs", subject, capsys, *extra, "--judgement", "open")
+    assert code == 0, err
+    run = RunDir.open(Path(next(x for x in out.splitlines() if x.startswith("run: "))[5:]))
+    both = {
+        "judgement": {"source": "run", "value": "open"},
+        "report": {"source": "run (judgement open)", "value": "agent"},
+    }
+    assert recorded(run) == both
+    init_doc = json.loads((run.path / board_store.INIT_FILE).read_text(encoding="utf-8"))
+    assert init_doc["result"]["settings"] == both
+    shown = SHOWN[report_source][1]
+    assert (
+        f"setting: report agent (judgement open overrides report {report_value} from {shown})"
+        in out.splitlines()
+    )
+    assert "setting: judgement open (run)" in out.splitlines()
+    code, out, _ = cli(["show", "--run", str(run.path)], capsys)
+    assert code == 0
+    assert "setting: report agent (run (judgement open))" in out
+
+
+@pytest.mark.parametrize("report_value", ["noted", "strict"])
+def test_m8_02_open_and_a_conflicting_report_both_given_by_the_run_is_exit_2(
+    report_value: str,
+    tmp_path: Path,
+    subject: Path,
+    ctx: user_settings.SettingsContext,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = tmp_path / "runs"
+    code, out, err = init(root, subject, capsys, "--judgement", "open", "--report", report_value)
+    assert code == ExitCode.BAD_INPUT
+    assert f"--judgement open needs --report agent; --report {report_value} was given too" in err
+    assert out == ""
+    assert not root.exists()
+
+
+@pytest.mark.parametrize(
+    ("judgement_source", "report_source", "report_value"),
+    [
+        ("default", "run", "noted"),
+        ("default", "env", "strict"),
+        ("env", "project", "noted"),
+        ("project", "user", "strict"),
+        ("user", "run", "strict"),
+    ],
+)
+def test_m8_02_open_not_chosen_by_the_run_with_a_conflicting_report_is_exit_2(
+    judgement_source: str,
+    report_source: str,
+    report_value: str,
+    tmp_path: Path,
+    subject: Path,
+    ctx: user_settings.SettingsContext,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    extra = report_level(report_source, report_value, ctx)
+    if judgement_source != "default":
+        extra += judgement_level(judgement_source, "open", ctx)
+    root = tmp_path / "runs"
+    code, out, err = init(root, subject, capsys, *extra)
+    assert code == ExitCode.BAD_INPUT
+    judgement_shown = {
+        "default": "default",
+        "env": "IRR_JUDGEMENT",
+        "project": "irr.toml",
+        "user": "~/.config/is-it-really-real/config.toml",
+    }[judgement_source]
+    report_shown = {"run": "run", **{k: v[1] for k, v in SHOWN.items()}}[report_source]
+    assert (
+        f"judgement open ({judgement_shown}) conflicts with report {report_value} "
+        f"({report_shown}): the open judgement needs report agent. Ask the person, then pass "
+        "--judgement open (the report becomes agent) or --judgement strict"
+    ) in " ".join(err.split())
+    assert out == ""
+    assert not root.exists()
+
+
+def test_m8_02_the_conflict_functions_follow_the_table(ctx: user_settings.SettingsContext) -> None:
+    assert isinstance(ctx.environ, dict)
+    ctx.environ["IRR_REPORT"] = "noted"
+    resolution = user_settings.resolve_settings("media", {"judgement": "open"}, ctx)
+    assert user_settings.judgement_conflict(resolution, {"judgement": "open"}) is None
+    applied = user_settings.apply_judgement(resolution, {"judgement": "open"})
+    assert applied.values["report"] == user_settings.Resolved("agent", "run (judgement open)")
+    assert applied.values["judgement"] == resolution.values["judgement"]
+    assert applied.files == resolution.files
+    plain = user_settings.resolve_settings("media", {}, ctx)
+    assert user_settings.judgement_conflict(plain, {}) is not None
+    strict = user_settings.resolve_settings("media", {"judgement": "strict"}, ctx)
+    assert user_settings.judgement_conflict(strict, {"judgement": "strict"}) is None
+    assert user_settings.apply_judgement(strict, {"judgement": "strict"}) == strict
+
+
+def test_m8_02_a_board_from_before_settings_loads_strict(
+    tmp_path: Path, subject: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = init_run(tmp_path / "runs", subject, capsys)
+    path = run.path / BOARD_FILE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["result"]["settings"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    settings = load_board(run).settings
+    assert {k: (v.value, v.source) for k, v in settings.items()} == {
+        "report": ("agent", "default (board written before settings)"),
+        "judgement": ("strict", "default (board written before settings)"),
+    }
+
+
+V010_RUN = (
+    Path(__file__).resolve().parent / "fixtures" / "runs" / "v0.1.0" / "20260301T120000Z-0000000a"
+)
+
+
+def v010_run(tmp_path: Path) -> RunDir:
+    """A copy of a run that v0.1.0's `board.py init --report strict` and `verdict` wrote."""
+    import shutil
+
+    target = tmp_path / "runs" / V010_RUN.name
+    shutil.copytree(V010_RUN, target)
+    return RunDir.open(target)
+
+
+def test_m8_02_a_v010_board_loads_with_judgement_strict(tmp_path: Path) -> None:
+    run = v010_run(tmp_path)
+    raw = json.loads((run.path / BOARD_FILE).read_text(encoding="utf-8"))
+    assert raw["result"]["settings"] == {"report": {"source": "run", "value": "strict"}}
+    settings = load_board(run).settings
+    assert {k: (v.value, v.source) for k, v in settings.items()} == {
+        "report": ("strict", "run"),
+        "judgement": ("strict", "default (board written before judgement)"),
+    }
+    assert run_setting(run, "judgement").value == "strict"
+
+
+def test_m8_02_report_accepts_a_v010_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import report
+
+    run = v010_run(tmp_path)
+    report.check_board_records(run, load_board(run))  # board.json and board/init.json agree
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        run_main(report.main, ["--run", str(run.path), "--search-skipped", "declined"])
+    out, err = capsys.readouterr()
+    assert exc.value.code == 0, err
+    assert "report.md" in out
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        # A "before" source must carry the "before" value (else the default).
+        {"judgement": {"value": "open", "source": "default (board written before judgement)"}},
+        {"judgement": {"value": "strict", "source": "default"}},
+        {"report": {"value": "noted", "source": "default (board written before settings)"}},
+        # ... and name the setting itself or `settings`.
+        {"report": {"value": "agent", "source": "default (board written before judgement)"}},
+        {"report": {"value": "agent", "source": "default (board written before volume)"}},
+        # The override's source holds only the report's `agent`.
+        {"report": {"value": "noted", "source": "run (judgement open)"}},
+        {"judgement": {"value": "open", "source": "run (judgement open)"}},
+        {"judgement": {"value": "open", "source": "env:IRR_REPORT"}},
+    ],
+)
+def test_m8_02_a_hand_edited_board_with_invalid_judgement_sources_does_not_load(
+    settings: dict[str, object], tmp_path: Path, subject: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = init_run(tmp_path / "runs", subject, capsys)
+    path = run.path / BOARD_FILE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["result"]["settings"] = settings
+    path.write_text(json.dumps(data), encoding="utf-8")
+    code, _, err = cli(["show", "--run", str(run.path)], capsys)
+    assert code == ExitCode.BAD_INPUT
+    assert "settings" in err
+
+
+def test_m8_02_the_init_record_fills_a_missing_setting_like_the_board() -> None:
+    record = board_store.InitRecord.model_validate(
+        {"mode": "media", "settings": {"report": {"value": "agent", "source": "default"}}}
+    )
+    item = record.settings["judgement"]
+    assert (item.value, item.source) == ("strict", "default (board written before judgement)")
+
+
+@pytest.mark.parametrize(
+    ("environ", "conflict"),
+    [
+        ({}, None),
+        ({"IRR_REPORT": "agent"}, None),
+        ({"IRR_JUDGEMENT": "strict", "IRR_REPORT": "noted"}, None),
+        (
+            {"IRR_REPORT": "noted"},
+            "judgement open (default) and report noted (IRR_REPORT) conflict: the agent asks "
+            "which to use",
+        ),
+        (
+            {"IRR_JUDGEMENT": "open", "IRR_REPORT": "strict"},
+            "judgement open (IRR_JUDGEMENT) and report strict (IRR_REPORT) conflict: the agent "
+            "asks which to use",
+        ),
+    ],
+)
+def test_m8_02_doctor_warns_of_a_conflict_without_failing(
+    environ: dict[str, str],
+    conflict: str | None,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    env = make_env(tmp_path, environ=environ)
+    env.home = tmp_path / "home"
+    result = doctor.run_checks(env, network=False, offline=True)
+    checks = {c.id: c for c in result.checks}
+    expected = environ.get("IRR_JUDGEMENT")
+    assert checks["settings:judgement"].detail == (
+        f"judgement: {expected} (IRR_JUDGEMENT)" if expected else "judgement: open (default)"
+    )
+    assert checks["settings:judgement"].required
+    assert result.required_ok
+    if conflict is None:
+        assert "settings conflict" not in checks
+    else:
+        check = checks["settings conflict"]
+        assert (check.required, check.status, check.detail) == (False, "WARN", conflict)
+    assert doctor.main(["--offline"], env=env) == 0
+    out = capsys.readouterr().out
+    assert ("settings conflict" in out) == (conflict is not None)

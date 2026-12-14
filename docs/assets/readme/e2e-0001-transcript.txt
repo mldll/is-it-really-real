@@ -2,10 +2,11 @@
 # The subject is a generated test picture and every page lives on an RFC 2606 domain
 # (example.org, example.net). Regenerate: uv run python scripts/dev/readme_demo.py
 
-$ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs/20260101T000000Z-0000000a --subject no_meta.jpg --context 'Posted on 3 June 2025: "Yesterday'"'"'s flood in Lausanne. The river burst its banks."' --report agent
+$ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs/20260101T000000Z-0000000a --subject no_meta.jpg --context 'Posted on 3 June 2025: "Yesterday'"'"'s flood in Lausanne. The river burst its banks."' --report agent --judgement strict
 run: irr-runs/20260101T000000Z-0000000a
 board initialised: mode media, 1 subject file(s)
 subject: input/no_meta.jpg sha256 3f4254b2dfe4
+setting: judgement strict (run)
 setting: report agent (run)
 next: board.py claim add --run <run> --kind KIND --text TEXT [--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]
 -> irr-runs/20260101T000000Z-0000000a/board.json

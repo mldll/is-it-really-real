@@ -1,11 +1,14 @@
 """The skill's user settings: the table, the files, and how a value is chosen (ADR-0027 section 7).
 
-A setting chooses presentation or procedure (first: the report mode). Its value comes from the
+A setting chooses presentation or procedure: the report mode (`report`) and which verdict is the
+answer (`judgement`, ADR-0035 section 1). Its value comes from the
 first source that sets it: the run's own choice (`board.py init --report`), the setting's
 environment variable, the project file `irr.toml` in the working directory, the user file
 (`$XDG_CONFIG_HOME/is-it-really-real/config.toml`, else `~/.config/...`; on Windows
 `%APPDATA%\\is-it-really-real\\config.toml`), else the default. `board.py init` records the
-result in the board; later scripts read the run's values, never these sources again.
+result in the board; later scripts read the run's values, never these sources again. The open
+judgement needs report `agent`: `judgement_conflict` and `apply_judgement` settle the two
+(never silently: a conflict the run did not settle is refused).
 
 What a setting does not do: no setting changes a cap, gate, tag, threshold or verdict
 (`docs/EVIDENCE-RULES.md` is the only source of rules), and the files hold no secrets (API keys
@@ -36,6 +39,8 @@ IGNORED_TABLES = frozenset({"claims"})
 DEFAULT_SOURCE = "default"
 RUN_SOURCE = "run"
 PRE_SETTINGS_SOURCE = "default (board written before settings)"
+# The report's source when the run's own `--judgement open` overrode it (ADR-0035 section 1).
+JUDGEMENT_OVERRIDE_SOURCE = "run (judgement open)"
 _ENV_HINT = "IRR_GOOGLE_VISION_API_KEY"
 SECRET_HINT = f"API keys stay environment variables (e.g. {_ENV_HINT}), never in a settings file"
 # `*_key` (also `-key`, `apikey`), `*token*`, `*secret*`, `*password*`: names of secrets.
@@ -52,7 +57,10 @@ SourceKind = Literal["run", "env", "project", "user", "default"]
 @dataclass(frozen=True)
 class SettingDef:
     """One user setting: its name (the key in the file's tables), the allowed values, the
-    default, its environment variable and the documentation line `SKILL.md` copies."""
+    default, its environment variable and the documentation line `SKILL.md` copies.
+
+    `before` is the value a board written before the setting existed is read with (None: the
+    default), so an older run keeps its behaviour."""
 
     name: str
     allowed: tuple[str, ...]
@@ -60,6 +68,12 @@ class SettingDef:
     env: str
     doc: str
     tables: tuple[str, ...] = ("media",)
+    before: str | None = None
+
+    @property
+    def before_value(self) -> str:
+        """The value of a board written before this setting existed."""
+        return self.default if self.before is None else self.before
 
 
 SETTINGS: tuple[SettingDef, ...] = (
@@ -73,6 +87,18 @@ SETTINGS: tuple[SettingDef, ...] = (
             "header, with the template sections as an appendix), `noted` (the template report "
             "with a short agent's note), `strict` (the template report only: every sentence "
             "from a fixed template, the board, the verdict or a cited file)."
+        ),
+    ),
+    SettingDef(
+        name="judgement",
+        allowed=("strict", "open"),
+        default="open",
+        env="IRR_JUDGEMENT",
+        before="strict",
+        doc=(
+            "Which verdict is the answer: `open` (the agent states its own verdict, with the "
+            "rules' verdict shown beside it; needs `report` `agent`) or `strict` (the board's "
+            "verdict, as in v0.1.0). Asked at the start when nothing sets it."
         ),
     ),
 )
@@ -437,6 +463,83 @@ def resolve_settings(
             )
             values[setting.name] = from_file or Resolved(setting.default, DEFAULT_SOURCE)
     return Resolution(values=values, files=tuple(files))
+
+
+def before_source(name: str) -> str:
+    """The source recorded for setting `name` on a board that has settings but was written
+    before `name` existed: `default (board written before judgement)`."""
+    return f"default (board written before {name})"
+
+
+def _conflict(resolution: Resolution) -> tuple[Resolved, Resolved] | None:
+    """The judgement and the report when they conflict (`open` with `noted` or `strict`)."""
+    judgement = resolution.values["judgement"]
+    report = resolution.values["report"]
+    if judgement.value == "open" and report.value != "agent":
+        return judgement, report
+    return None
+
+
+def judgement_conflict(resolution: Resolution, run_values: Mapping[str, str | None]) -> str | None:
+    """The refusal of a conflict the run did not settle (exit 2 for `board.py init`), else None.
+
+    The open judgement needs report `agent` (ADR-0035 section 1). `--judgement open` with
+    `--report noted` or `strict` is refused; `open` from any other source with such a report
+    is refused too, naming both settings and their sources. `--judgement open` with a report
+    from elsewhere is no conflict: `apply_judgement` records the report as `agent`. None says
+    the run may be recorded; it says nothing about which judgement suits the item.
+    """
+    pair = _conflict(resolution)
+    if pair is None:
+        return None
+    judgement, report = pair
+    if run_values.get("judgement") == "open":
+        if run_values.get("report") is None:
+            return None
+        return f"--judgement open needs --report agent; --report {report.value} was given too"
+    return (
+        f"judgement open ({shown_source(judgement.source)}) conflicts with report "
+        f"{report.value} ({shown_source(report.source)}): the open judgement needs report "
+        "agent. Ask the person, then pass --judgement open (the report becomes agent) or "
+        "--judgement strict"
+    )
+
+
+def conflict_warning(resolution: Resolution) -> str | None:
+    """`doctor.py`'s warning when a new run would record conflicting settings, else None: the
+    agent asks the person which to use before `board.py init`."""
+    pair = _conflict(resolution)
+    if pair is None:
+        return None
+    judgement, report = pair
+    return (
+        f"judgement open ({shown_source(judgement.source)}) and report {report.value} "
+        f"({shown_source(report.source)}) conflict: the agent asks which to use"
+    )
+
+
+def apply_judgement(resolution: Resolution, run_values: Mapping[str, str | None]) -> Resolution:
+    """The resolution to record: with the run's own `--judgement open` and a report of `noted`
+    or `strict` from another source, the report becomes `agent` with source
+    `run (judgement open)`; otherwise unchanged. Call `judgement_conflict` first: a conflict it
+    refuses is returned unchanged here."""
+    pair = _conflict(resolution)
+    if pair is None or run_values.get("judgement") != "open" or run_values.get("report"):
+        return resolution
+    values = {**resolution.values, "report": Resolved("agent", JUDGEMENT_OVERRIDE_SOURCE)}
+    return Resolution(values=values, files=resolution.files)
+
+
+def override_line(before: Resolution, after: Resolution) -> str | None:
+    """The line `board.py init` prints when `apply_judgement` changed the report, else None:
+    `setting: report agent (judgement open overrides report noted from IRR_REPORT)`."""
+    old = before.values["report"]
+    if after.values["report"] == old:
+        return None
+    return (
+        f"setting: report {after.values['report'].value} (judgement open overrides report "
+        f"{old.value} from {shown_source(old.source)})"
+    )
 
 
 def shown_source(source: str) -> str:

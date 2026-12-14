@@ -7,7 +7,9 @@
 Commands:
     init          create a run (or use an empty one), copy the subject files into `input/` and
                   write `board.json` (`irr.board/1`, revision 1) with the run's settings
-                  (`--report`, else IRR_REPORT, irr.toml, the user's config.toml, the default)
+                  (`--report` and `--judgement`, else IRR_REPORT and IRR_JUDGEMENT, irr.toml,
+                  the user's config.toml, the default); `--judgement open` makes the report
+                  `agent`, and a conflict of the two the run did not settle is refused
     claim add     add a neutral, atomic claim `C<n>` (kind time, place, event, source or other)
     evidence add  add an evidence item `E<n>` citing a file in the run (EVIDENCE-RULES 3-5)
     evidence withdraw
@@ -202,6 +204,17 @@ def build_parser() -> argparse.ArgumentParser:
         f"directory, then the user's config.toml, then {report.default}); recorded in the "
         "board with its source, so the run keeps it. It changes how the report is written, "
         "never the verdict",
+    )
+    judgement = user_settings.SETTINGS_BY_NAME["judgement"]
+    init.add_argument(
+        "--judgement",
+        choices=list(judgement.allowed),
+        default=None,
+        help=f"judgement mode of this run (default: {judgement.env}, then irr.toml in the "
+        f"working directory, then the user's config.toml, then {judgement.default}); recorded "
+        "in the board with its source, so the run keeps it. It chooses which verdict is the "
+        "answer, never a rule, gate or the board's verdict. open needs report agent: given "
+        "here, it records the report as agent; with --report noted or strict it is refused",
     )
 
     claim = commands.add_parser("claim", help="manage claims")
@@ -534,9 +547,16 @@ def cmd_init(args: argparse.Namespace) -> int:
     except ValidationError as err:
         raise BadInputError(f"invalid --context: {format_validation_error(err)}") from err
     # Resolved before anything is written: an invalid settings source writes nothing (exit 2).
-    resolution = user_settings.resolve_settings(
-        args.mode, {"report": args.report}, user_settings.default_context()
+    run_values = {"report": args.report, "judgement": args.judgement}
+    resolved = user_settings.resolve_settings(
+        args.mode, run_values, user_settings.default_context()
     )
+    # ADR-0035 section 1: a conflict the run did not settle writes nothing (exit 2).
+    conflict = user_settings.judgement_conflict(resolved, run_values)
+    if conflict is not None:
+        raise BadInputError(conflict)
+    resolution = user_settings.apply_judgement(resolved, run_values)
+    override = user_settings.override_line(resolved, resolution)
     try:
         recorded = {
             name: RecordedSetting(value=item.value, source=item.source)
@@ -565,7 +585,10 @@ def cmd_init(args: argparse.Namespace) -> int:
             f"run: {run.path.as_posix()}",
             f"board initialised: mode {board.mode}, {len(refs)} subject file(s)",
             *(f"subject: {ref.path} sha256 {ref.sha256[:12]}" for ref in refs),
-            *settings_lines(board),
+            *(
+                override if override is not None and line.startswith("setting: report ") else line
+                for line in settings_lines(board)
+            ),
             "next: board.py claim add --run <run> --kind KIND --text TEXT "
             "[--start ISO-8601 --end ISO-8601 | --lat DEG --lon DEG --radius-m M] [--name NAME]",
         ],

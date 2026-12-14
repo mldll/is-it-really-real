@@ -17,7 +17,8 @@ command log (`--log`, the file `IRR_COMMAND_LOG` named while the session ran:
   find it). A file the pipeline reads from the run that no
   script wrote and that equals a `recorded/` file (a result page the person saved and the
   agent put in the run) becomes a `files` entry;
-- `settings.report` from the board, the draft (`--text`) or note (`--note`) of the last
+- `settings.report` from the board (and `settings.judgement` when the board's is `open`; a
+  case's default is `strict`), the draft (`--text`) or note (`--note`) of the last
   successful `report.py` call copied to `report-draft.md` or `report-note.txt`, and its
   `--search-skipped` reason;
 - `expected` from `report/verdict.json` (verdict, confidence, deciding gate tags) and `image`
@@ -342,6 +343,8 @@ def build_case(
     kept = [c for c in ok if c.script not in DROPPED_SCRIPTS and on_this_run(c)]
     pipeline = pin_outputs(run, kept, [[c.script, *mapper.argv(c.argv)] for c in kept])
     mode = board["settings"]["report"]["value"]
+    # A board written before the setting is read as `strict` (M8-02), the case's default.
+    judgement = board["settings"].get("judgement", {}).get("value", "strict")
     extra: dict[str, Path] = {}
     reports = [c for c in ok if c.script == "report.py" and on_this_run(c)]
     if not reports:
@@ -374,7 +377,7 @@ def build_case(
         "license": CASE_LICENSE,
         "media": [{"fixture": fixture, "license": media_license}],
         "claimed_context": board["subject"]["claimed_context"]["text"],
-        "settings": {"report": mode},
+        "settings": {"report": mode, **({"judgement": judgement} if judgement != "strict" else {})},
         "claims": claims,
     }
     if mapper.files:

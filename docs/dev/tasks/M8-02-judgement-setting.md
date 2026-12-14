@@ -1,6 +1,6 @@
 # M8-02: The `judgement` setting
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M8-00 (ADR-0035, published with this spec)
 - Read first: ADR-0035 section 1, ADR-0027 section 7, `docs/ARCHITECTURE.md` ("Cross-cutting concerns": Settings),
@@ -107,6 +107,29 @@ It is not a failed check: `init` with `--judgement` settles it.
 - `[claims]` settings (milestone M9).
 
 ## Decisions
+
+- **D1. The override line replaces the report's `setting:` line** in `init`'s summary: with the override, `init`
+  prints `setting: report agent (judgement open overrides report <value> from <shown source>)` where it would
+  print `setting: report agent (run (judgement open))`; `show` prints the recorded source as usual.
+- **D2. Sources are checked against their values** (`board_model.checked_settings`, shared by `Board` and
+  `InitRecord`): `default` holds the default; a `default (board written before ...)` source holds the setting's
+  "before" value and names `settings` or the setting itself; `run (judgement open)` holds only report `agent`. A
+  hand-edited board that breaks this does not load (exit 2).
+- **D3. `doctor.py`'s warning text comes from `settings.conflict_warning`**, beside `judgement_conflict` (init's
+  refusal) and `apply_judgement`/`override_line`, so the conflict test is written once.
+- **D4. Regression cases replay `strict` by default.** The new conflict refuses `--report noted|strict` without a
+  settled judgement, which every case of report `noted` or `strict` hit. `cases/*/case.json` `settings` gains an
+  optional `judgement` (default `strict`, the behaviour the cases were recorded with); `run_case.py` and
+  `readme_demo.py` pass it as `--judgement`, and `record_case.py` writes it only when the recorded run was `open`.
+  The README demo's committed transcript (`docs/assets/readme/`) gains `--judgement strict` and its setting line;
+  `README.md` itself is unchanged.
+- **D5. Test fixture of a v0.1.0 run** (`tests/fixtures/runs/v0.1.0/`): written by `origin/main`'s code before
+  this change (`board.py init --report strict`, then `verdict`), so criterion 4's "board of v0.1.0" is real
+  output, and `report.py` runs on a copy of it.
+- **D6. `SKILL.md` stays under its 300-line body limit** by re-wrapping the "Before you start" paragraph (same
+  words); the settings row is the only content change. `docs/BOARD-WALKTHROUGH.md`'s six `init` outputs gain the
+  `setting: judgement open (default)` line, and the rank/verdict behavioural test covers every allowed pair of
+  the two settings (`docs/TESTING.md`).
 
 ## Outcome
 
