@@ -8,9 +8,10 @@ import pytest
 import report
 from irr_common.board_rules import ClaimStatus
 from irr_common.envelope import read_envelope
-from irr_common.report_model import ReportResult
+from irr_common.report_model import AgentVerdict, ReportResult
 from irr_common.report_text import AGENT_LINE, OPEN_AGENT_LINE, OPEN_MODE_LINE
 from irr_common.rundir import RunDir
+from pydantic import ValidationError
 
 from tests.test_report import (
     QUOTE,
@@ -249,6 +250,96 @@ def test_ac3_a_quote_placeholder_names_its_item(
     assert result.agent_verdict is not None
     assert result.agent_verdict.cited == ["E1"]
     assert QUOTE in md
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "The earlier copy is older. <!-- E1 -->\n",
+        "The [earlier copy](E1) is older.\n",
+        "The earlier copy at https://example.com/E1 is older.\n",
+        "The earlier copy at <https://example.com/E1> is older.\n",
+    ],
+    ids=["comment", "link-target", "url", "autolink"],
+)
+def test_ac3_an_item_the_reader_does_not_see_is_no_citation(
+    ooc_open: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str], draft: str
+) -> None:
+    code, err = refused(ooc_open, tmp_path, capsys, *agent_flags(), draft=draft)
+    assert code == 2
+    assert "the agent's verdict OUT_OF_CONTEXT names no evidence item" in err
+
+
+def test_ac3_an_item_in_a_url_is_not_read_as_unknown(
+    ooc_open: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    draft = "E1 shows the copy at https://example.com/E12 before the claimed day.\n"
+    result, _, _ = open_report(ooc_open, tmp_path, capsys, *agent_flags(), draft=draft)
+    assert result.agent_verdict is not None
+    assert result.agent_verdict.cited == ["E1"]
+
+
+def test_ac2_a_sentence_of_exactly_300_characters_passes(
+    ooc_open: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sentence = ("The picture was online before the day. " * 8)[:299] + "."
+    assert len(sentence) == report.OPEN_TEXT_CHARS
+    result, _, _ = open_report(ooc_open, tmp_path, capsys, *agent_flags(sentence=sentence))
+    assert result.agent_verdict is not None
+    assert result.agent_verdict.sentence.text == sentence
+    code, err = refused(ooc_open, tmp_path, capsys, *agent_flags(sentence=sentence + "x"))
+    assert code == 2
+    assert "300" in err
+
+
+def test_ac2_the_limit_counts_the_cleaned_text(
+    ooc_open: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Over 300 characters as given, within 300 once hidden characters are removed: passes."""
+    sentence = "The picture was online before the day the post names." + "\u200b" * 300
+    result, _, _ = open_report(ooc_open, tmp_path, capsys, *agent_flags(sentence=sentence))
+    assert result.agent_verdict is not None
+    assert result.agent_verdict.sentence.text == SENTENCE
+
+
+def test_the_summary_names_the_agents_verdict(
+    ooc_open: RunDir, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write(tmp_path, "draft.md", NEUTRAL)
+    flags = agent_flags("MANIPULATED", confidence="low")
+    _, _, out = make_report(ooc_open, capsys, "--text", str(path), *flags)
+    assert (
+        "agent's verdict: MANIPULATED (nearest MANIPULATED, differs from the rules' verdict)"
+        in out.splitlines()
+    )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"value": "OUT_OF_CONTEXT", "nearest": "MANIPULATED"},
+        {"why_new": {"text": "Because."}},
+        {"value": "STAGED", "new_label": True, "differs": True},
+        {"value": "STAGED", "new_label": True, "why_new": {"text": "Because."}, "differs": False},
+        {
+            "value": "AUTHENTIC",
+            "nearest": "AUTHENTIC",
+            "new_label": True,
+            "why_new": {"text": "B."},
+        },
+        {"confidence": None},
+        {"value": "UNVERIFIED", "nearest": "UNVERIFIED"},
+    ],
+)
+def test_the_agent_verdict_record_is_consistent(fields: dict[str, object]) -> None:
+    base: dict[str, object] = {
+        "value": "OUT_OF_CONTEXT", "nearest": "OUT_OF_CONTEXT", "new_label": False,
+        "why_new": None, "confidence": "medium", "sentence": {"text": SENTENCE}, "cited": ["E1"],
+        "differs": False,
+    }  # fmt: skip
+    AgentVerdict.model_validate(base)
+    with pytest.raises(ValidationError):
+        AgentVerdict.model_validate({**base, **fields})
 
 
 # --- AC4: the header and the answer's two lines -------------------------------------------------

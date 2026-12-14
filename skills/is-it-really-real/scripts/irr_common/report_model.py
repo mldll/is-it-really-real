@@ -16,7 +16,7 @@ repeats what the board, the verdict and the cited files say; it adds no finding.
 agent's reading, marked as such, never the board's.
 """
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
     BaseModel,
@@ -336,6 +336,19 @@ class AgentVerdict(BaseModel):
     sentence: AgentText
     cited: list[Annotated[str, Field(pattern=r"^E[1-9][0-9]*$")]]
     differs: bool
+
+    @model_validator(mode="after")
+    def _consistent(self) -> "AgentVerdict":
+        """The fields agree: a value of the five is its own nearest and has no reason; a new
+        label has a reason and differs; a confidence exactly when the nearest is decided."""
+        if self.new_label:
+            if self.value in get_args(Verdict) or self.why_new is None or not self.differs:
+                raise ValueError("a new label is not a verdict value, has why_new and differs")
+        elif self.nearest != self.value or self.why_new is not None:
+            raise ValueError("a verdict value is its own nearest and has no why_new")
+        if (self.confidence is None) != (self.nearest == "UNVERIFIED"):
+            raise ValueError("confidence is set exactly when the nearest verdict is decided")
+        return self
 
 
 class ReportResult(BaseModel):

@@ -124,6 +124,7 @@ NOTE_CHARS = 800
 MAX_INPUT_BYTES = 64 * 1024
 OPEN_TEXT_CHARS = 300  # --verdict-sentence and --why-new (M8-03)
 LABEL_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,39}$")
+URL_RE = re.compile(r"(?i)\b(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>]*")
 ITEM_RE = re.compile(r"(?<![A-Za-z0-9_])E([1-9][0-9]*)(?![A-Za-z0-9_])")
 AgentConfidence = Literal["low", "medium", "high"]
 
@@ -378,13 +379,21 @@ def check_open_flags(flags: OpenFlags) -> OpenVerdict:
     return OpenVerdict(value, nearest, new_label, why_new, confidence, sentence)
 
 
+def _shown_text(raw: str) -> str:
+    """The draft as `report.md` shows it, a placeholder read as its item's ID, with web
+    addresses taken out: an `E<n>` in an HTML comment, a link target or a URL is no citation,
+    because the reader does not see it as one."""
+    shown = seen_text(clean_draft(raw, lambda eid: f" {eid} "))
+    return URL_RE.sub(" ", shown)
+
+
 def cited_items(raw: str, board: Board, verdict: OpenVerdict) -> list[str]:
     """The active items the draft names (`E<n>`, also inside `{{quote:E<n>}}`), in order of
     first mention, on the text as a reader sees it. BadInputError (exit 2) for an item that is
     not on the board or is withdrawn, and for a decided agent verdict that names none (ADR-0035
     section 2). Naming an item says the agent rests on it, not that it supports the verdict."""
     status = {e.id: e.withdrawn is None for e in board.evidence}
-    named = list(dict.fromkeys(f"E{m.group(1)}" for m in ITEM_RE.finditer(seen_text(raw))))
+    named = list(dict.fromkeys(f"E{m.group(1)}" for m in ITEM_RE.finditer(_shown_text(raw))))
     for eid in named:
         if eid not in status:
             raise BadInputError(
@@ -617,7 +626,7 @@ def summary_lines(doc: Envelope[ReportResult], answer: str = "report/answer.md")
         *(
             [
                 f"agent's verdict: {av.value} (nearest {av.nearest}"
-                f"{', differs from the rules' if av.differs else ''})"
+                + (", differs from the rules' verdict)" if av.differs else ")")
             ]
             if av is not None
             else []
@@ -651,8 +660,9 @@ def build_parser() -> argparse.ArgumentParser:
             "it adds no finding and is never cited. A verdict other than UNVERIFIED says the "
             "cited evidence meets the rules, not that it proves the media or its context "
             "genuine or false; UNVERIFIED says the evidence does not decide, not that the "
-            "media is fake. The agent's draft and note may not name another verdict than the "
-            "board's (also not negated); quote page text with {{quote:E<n>}}. Exit codes: 1 a "
+            "media is fake. In a strict run the agent's draft and note may not name another "
+            "verdict than the rules' (also not negated); quote page text with {{quote:E<n>}}. "
+            "Exit codes: 1 a "
             "missing or stale verdict (run board.py verdict first), a draft naming another "
             "verdict (each phrase with its line and rule on stderr), or a board.json whose "
             "settings or withdrawals differ from what board.py recorded; 2 a wrong --text/--note "
@@ -667,7 +677,13 @@ def build_parser() -> argparse.ArgumentParser:
             "--verdict-sentence; --nearest and --why-new for a new label): the report shows it "
             "beside the rules' verdict, a decided one must name the items it rests on (E<n>), "
             "and the wording check allows the agent's nearest verdict and the rules'; a strict "
-            "run refuses these flags (exit 2)."
+            "run refuses these flags (exit 2). The agent's verdict is the agent's judgement: "
+            "the board did not derive it, it changes no rule, and it is not evidence that the "
+            "media is genuine or false. Open-run exits: 2 a missing, contradictory or misplaced "
+            "flag, a new label that is an integrity or claim-status name, a --why-new or "
+            "--verdict-sentence that is empty or over 300 characters, a cited item not on the "
+            "board or withdrawn, or a decided verdict that names no item; 1 a draft, sentence "
+            "or reason naming a verdict other than the agent's nearest and the rules'."
         ),
     )
     add_run_arguments(parser, out_default=REPORT_FILE)
