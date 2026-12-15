@@ -24,17 +24,36 @@ limit their item declares (`none` for an item with none).
 A score says how the runs' verdicts compare with the fact-checks' ratings on this small set; it
 does not measure the keyed search path, and with a dozen items its intervals are wide.
 
-Output: `irr.benchmark/1` JSON (`--out`, an envelope per `docs/SCRIPT-CONTRACT.md` with no run
-ID; its `created_at` is the newest scored verdict's, or the set's `frozen_at`, so equal inputs
-give equal bytes) and the Markdown tables of `docs/BENCHMARK.md` (`--markdown`). Development
-tooling: it imports from the skill folder, makes no network call and never starts an agent.
+**Judgement modes and labels** (task M8-05, ADR-0035 section 6). `--runs` may be given more than
+once, each `DIR` or `LABEL=DIR`; the label names the agent (and model) that made the runs and is
+chosen by whoever runs the benchmark (`run` for the one unlabelled directory). An open run (its
+board records `judgement` `open`) is scored twice: by the rules' verdict as above, and by the
+agent's verdict, its nearest value (`outcome_of(item, nearest)`), read from `report/report.json`.
+That record counts only as the file `report.py` last recorded (its latest ledger line, the same
+bytes) and made from the current verdict (`run.verdict_sha256`); otherwise the agent outcome is
+`invalid` with the reason, while the rules' outcome stands. A strict run has no agent outcome.
+The agent's outcome is the agent's judgement scored against the fact-check, not a measure of the
+rules. `disagreements` lists the open runs whose verdicts differ; `spread` (two or more labels)
+lists, per item, each label's agent nearest (or the rules' verdict of a strict run, marked so) and
+the number of distinct values: how far agents agree, not which is right.
+
+One unlabelled `--runs` holding no open run writes `irr.benchmark/1` exactly as before (set `v1`
+stays reproducible); any other input writes `irr.benchmark/2`.
+
+Output: `irr.benchmark/1` (or `/2`) JSON (`--out`, an envelope per `docs/SCRIPT-CONTRACT.md`
+with no run ID; its `created_at` is the newest scored verdict's, or the set's `frozen_at`, so
+equal inputs give equal bytes) and the Markdown tables of `docs/BENCHMARK.md` (`--markdown`).
+Development tooling: it imports from the skill folder, makes no network call and never
+starts an agent.
 
 Exit codes: 0 scored; 1 the set fails its check; 2 usage (a missing set file or runs directory,
-an output file that cannot be written).
+a bad, duplicate or second missing label, an output file that cannot be written).
 
 Example:
     uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs ~/bench-runs \\
         --split held --out bench.json --markdown bench.md
+    uv run scripts/dev/score_benchmark.py --set cases/bench-set.json \\
+        --runs model-a=$HOME/runs-a --runs model-b=$HOME/runs-b --out bench.json --markdown bench.md
 """
 
 import argparse
@@ -64,7 +83,11 @@ from bench_case import (  # noqa: E402 - after the sys.path setup
     UsageError,
     check_set,
 )
-from irr_common.board_store import BOARD_FILE  # noqa: E402 - after the sys.path setup
+from irr_common import outputs  # noqa: E402 - after the sys.path setup
+from irr_common.board_store import (  # noqa: E402 - after the sys.path setup
+    BOARD_FILE,
+    load_board_snapshot,
+)
 from irr_common.cli import IrrError  # noqa: E402 - after the sys.path setup
 from irr_common.envelope import (  # noqa: E402 - after the sys.path setup
     RUN_ID_RE,
@@ -74,10 +97,15 @@ from irr_common.envelope import (  # noqa: E402 - after the sys.path setup
 )
 from irr_common.jsonio import atomic_write_text, canonical_dumps  # noqa: E402 - after the sys.path setup
 from irr_common.report_inputs import CurrentVerdict, current_verdict  # noqa: E402 - after the sys.path setup
+from irr_common.report_model import REPORT_FILE, ReportResult  # noqa: E402 - after the sys.path setup
+from irr_common.report_model import SCHEMA as REPORT_SCHEMA  # noqa: E402 - after the sys.path setup
 from irr_common.rundir import RunDir  # noqa: E402 - after the sys.path setup
-from pydantic import BaseModel, ConfigDict  # noqa: E402 - after the sys.path setup
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError  # noqa: E402 - after the sys.path setup
 
 SCHEMA = "irr.benchmark/1"
+SCHEMA_V2 = "irr.benchmark/2"
+LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
+UNLABELLED = "run"  # the label of the one directory given without one
 TOOL = "score_benchmark"
 ITEM_TXT = "item.txt"
 COMMIT_TXT = "skill-commit.txt"
@@ -156,6 +184,96 @@ class BenchmarkResult(_Model):
     items: list[ItemOutcome]
     totals: dict[str, SplitTotals]
     misses_by_limit: dict[str, dict[str, list[str]]]
+
+
+Judgement = Literal["strict", "open"]
+
+
+class ItemOutcome2(ItemOutcome):
+    """One item's outcome for one label (`irr.benchmark/2`): the rules' outcome as in
+    `ItemOutcome`, the run's recorded `judgement` (None when its board cannot be read) and, for
+    an open run, the agent's verdict from `report/report.json` and its outcome (by the nearest
+    value). `agent_outcome` is None for a strict run or a run not made; `invalid` with
+    `agent_reason` when the record does not count. `differs` is the record's (the nearest is
+    not the rules' verdict, or a new label). An agent outcome says how the agent's judgement
+    compares with the fact-check, not how the rules do."""
+
+    label: str
+    judgement: Judgement | None
+    agent_verdict: str | None
+    agent_nearest: str | None
+    agent_new_label: bool | None
+    agent_confidence: str | None
+    agent_outcome: Outcome | None
+    agent_reason: str | None
+    differs: bool | None
+
+
+class ModeTotals(_Model):
+    """A label's totals in one split: by the rules' verdict over every item, and by the agent's
+    nearest over the label's open runs (empty when it made none)."""
+
+    rules: SplitTotals
+    agent: SplitTotals
+
+
+class ModeMisses(_Model):
+    rules: dict[str, list[str]]
+    agent: dict[str, list[str]]
+
+
+class Disagreement(_Model):
+    """An open run whose agent verdict differs from the rules' (its nearest, or a new label)."""
+
+    id: str
+    split: str
+    label: str
+    rules_verdict: str | None
+    rules_outcome: Outcome
+    agent_verdict: str
+    agent_nearest: str
+    agent_outcome: Outcome
+
+
+class SpreadValue(_Model):
+    """A label's verdict on an item: the agent's nearest (`agent`) or, for a strict run, the
+    rules' verdict (`rules`); None when the run is missing or does not count."""
+
+    value: str | None
+    source: Literal["agent", "rules"] | None
+
+
+class SpreadRow(_Model):
+    """Per item, each label's verdict and the number of distinct values among them: how far the
+    agents agree, not which of them is right."""
+
+    id: str
+    split: str
+    values: dict[str, SpreadValue]
+    distinct: int
+
+
+class BenchmarkResult2(_Model):
+    set: str
+    frozen_at: date
+    splits: list[str]
+    labels: list[str]
+    items: list[ItemOutcome2]
+    totals: dict[str, dict[str, ModeTotals]]
+    misses_by_limit: dict[str, dict[str, ModeMisses]]
+    disagreements: list[Disagreement]
+    spread: list[SpreadRow]
+
+
+Scored = Envelope[BenchmarkResult] | Envelope[BenchmarkResult2]
+
+
+@dataclass(frozen=True)
+class RunsSource:
+    """A `--runs` argument: the label (None when given without one) and the directory."""
+
+    label: str | None
+    path: Path
 
 
 class SetCheckError(Exception):
@@ -385,70 +503,333 @@ def _set_input(set_path: Path, set_sha: str) -> InputRef:
     return InputRef(path=rel, sha256=set_sha)
 
 
-def score(
-    set_path: Path, runs: Path, split: str = "all", cases: Path | None = None
-) -> Envelope[BenchmarkResult]:
-    """Score the runs in `runs` against the set at `set_path` (items under `cases`, by default
-    the set file's directory). UsageError for a missing path; SetCheckError listing the set's
-    problems when it fails its check."""
-    if not set_path.is_file():
-        raise UsageError(f"--set {set_path}: no such file")
-    if not runs.is_dir():
-        raise UsageError(f"--runs {runs}: not a directory")
-    bench, set_sha, items, problems = check_set(cases or set_path.parent, set_path)
-    if problems or bench is None or set_sha is None:
-        raise SetCheckError("\n".join(problems) or f"{set_path}: not a set")
-    splits = list(SPLITS) if split == "all" else [split]
+def parse_runs(arg: str) -> RunsSource:
+    """`DIR` or `LABEL=DIR`. An argument whose part before the first `=` holds no path separator
+    is read as labelled, and its label must match `LABEL_RE` (UsageError otherwise)."""
+    head, sep, tail = arg.partition("=")
+    if not sep or "/" in head or "\\" in head:
+        return RunsSource(None, Path(arg))
+    if not LABEL_RE.fullmatch(head):
+        raise UsageError(
+            f"--runs {arg}: the label {head!r} must be 1-40 of a-z, 0-9, '.', '_', '-', "
+            "starting with a letter or digit"
+        )
+    if not tail:
+        raise UsageError(f"--runs {arg}: no directory after the label")
+    return RunsSource(head, Path(tail).expanduser())  # the shell leaves `~` after `=` as it is
+
+
+def _labels(sources: Sequence[RunsSource]) -> list[str]:
+    """Each source's label (`run` for the unlabelled one); UsageError for a second unlabelled
+    directory or a label given twice."""
+    if sum(1 for src in sources if src.label is None) > 1:
+        raise UsageError("--runs: at most one directory may be given without a label")
+    labels = [src.label or UNLABELLED for src in sources]
+    seen: set[str] = set()
+    for label in labels:
+        if label in seen:
+            raise UsageError(f"--runs: the label {label!r} is given twice")
+        seen.add(label)
+    return labels
+
+
+def recorded_judgement(
+    entries: Sequence[RunEntry], current: CurrentVerdict | None
+) -> Judgement | None:
+    """The judgement the run's board records (`strict` for a board written before the setting);
+    None when no single run's board can be read."""
+    if current is not None:
+        board = current.board
+    elif len(entries) == 1:
+        try:
+            board = load_board_snapshot(open_run(entries[0].path))[0].result
+        except (IrrError, OSError, ValueError):
+            return None
+    else:
+        return None
+    value = board.settings["judgement"].value
+    return "open" if value == "open" else "strict"
+
+
+@dataclass(frozen=True)
+class AgentSide:
+    outcome: Outcome
+    reason: str | None = None
+    verdict: str | None = None
+    nearest: str | None = None
+    new_label: bool | None = None
+    confidence: str | None = None
+    differs: bool | None = None
+
+
+def _agent_invalid(reason: str) -> AgentSide:
+    return AgentSide("invalid", reason=reason)
+
+
+def agent_side(item: BenchItem, path: Path, current: CurrentVerdict | None) -> AgentSide:
+    """The agent's outcome of an open run: by the nearest value of the verdict in
+    `report/report.json`, which counts only as the file `report.py` last recorded (its latest
+    ledger line, the same bytes) and made from the current verdict; else `invalid` with the
+    reason. It reads the record; it does not check the agent's reasons."""
+    if current is None:
+        return _agent_invalid("the rules' verdict is not current, so the report cannot be checked")
+    try:
+        run = open_run(path)
+        target = run.path / REPORT_FILE
+        if not target.is_file():
+            return _agent_invalid(f"{REPORT_FILE} is missing")
+        data = target.read_bytes()
+        record = outputs.latest_records(run).get(REPORT_FILE)
+    except (IrrError, OSError, ValueError) as err:
+        return _agent_invalid(f"{REPORT_FILE} cannot be read ({type(err).__name__})")
+    recorded = (outputs.sha256_bytes(data), REPORT_SCHEMA)
+    if record is None or (record.sha256, record.schema_) != recorded:
+        return _agent_invalid(f"{REPORT_FILE} is not the file report.py last recorded")
+    try:
+        doc = Envelope[ReportResult].model_validate(parse_json_bytes(data, REPORT_FILE))
+    except (IrrError, ValidationError, ValueError) as err:
+        return _agent_invalid(f"{REPORT_FILE} cannot be read ({type(err).__name__})")
+    if doc.result.run.verdict_sha256 != current.ref.sha256:
+        return _agent_invalid(
+            f"{REPORT_FILE} was made from another verdict than the current one: run report.py again"
+        )
+    agent = doc.result.agent_verdict
+    if agent is None:
+        return _agent_invalid(f"{REPORT_FILE} records no agent verdict")
+    return AgentSide(
+        outcome_of(item, agent.nearest),
+        verdict=agent.value,
+        nearest=agent.nearest,
+        new_label=agent.new_label,
+        confidence=agent.confidence,
+        differs=agent.differs,
+    )
+
+
+@dataclass(frozen=True)
+class _Scored:
+    label: str
+    row: ItemOutcome
+    row2: ItemOutcome2
+
+
+def _score_source(
+    label: str, runs: Path, items: dict[str, BenchItem], ids: Sequence[str]
+) -> tuple[list[_Scored], list[str], datetime | None]:
     found, warnings = find_runs(runs)
-    listed = {i.id for i in bench.items}
     warnings += [
-        f"{item}: a run of an item not in the set; ignored" for item in found if item not in listed
+        f"{item}: a run of an item not in the set; ignored" for item in found if item not in items
     ]
-    rows: list[ItemOutcome] = []
+    scored: list[_Scored] = []
     newest: datetime | None = None
-    for item_id in sorted(listed):
+    for item_id in ids:
         item = items[item_id]
-        if item.split not in splits:
-            continue
-        row, current, more = score_item(item, found.get(item_id, []))
-        rows.append(row)
+        entries = found.get(item_id, [])
+        row, current, more = score_item(item, entries)
         warnings += more
         if current is not None:
             stamp = current.verdict.created_at
             newest = stamp if newest is None or stamp > newest else newest
-    result = BenchmarkResult(
+        judgement = recorded_judgement(entries, current) if entries else None
+        # `open` implies one run: `recorded_judgement` reads no judgement for two runs of an item
+        side = agent_side(item, entries[0].path, current) if judgement == "open" else None
+        row2 = ItemOutcome2.model_validate(
+            {
+                **row.model_dump(),
+                "label": label,
+                "judgement": judgement,
+                "agent_verdict": side.verdict if side else None,
+                "agent_nearest": side.nearest if side else None,
+                "agent_new_label": side.new_label if side else None,
+                "agent_confidence": side.confidence if side else None,
+                "agent_outcome": side.outcome if side else None,
+                "agent_reason": side.reason if side else None,
+                "differs": side.differs if side else None,
+            }
+        )
+        scored.append(_Scored(label, row, row2))
+    return scored, warnings, newest
+
+
+def _agent_view(rows: Sequence[ItemOutcome2]) -> list[ItemOutcome]:
+    """The open runs among `rows`, each with its agent outcome as `outcome`."""
+    return [
+        ItemOutcome.model_validate(
+            {k: v for k, v in r.model_dump().items() if k in ItemOutcome.model_fields}
+            | {"outcome": r.agent_outcome}
+        )
+        for r in rows
+        if r.agent_outcome is not None
+    ]
+
+
+def _spread(rows: Sequence[ItemOutcome2], labels: Sequence[str]) -> list[SpreadRow]:
+    out: list[SpreadRow] = []
+    for item_id in sorted({r.id for r in rows}):
+        mine = {r.label: r for r in rows if r.id == item_id}
+        values: dict[str, SpreadValue] = {}
+        for label in labels:
+            r = mine[label]
+            if r.agent_outcome is not None:
+                ok = r.agent_outcome != "invalid"
+                values[label] = SpreadValue(
+                    value=r.agent_nearest if ok else None, source="agent" if ok else None
+                )
+            elif r.verdict is not None:
+                values[label] = SpreadValue(value=r.verdict, source="rules")
+            else:
+                values[label] = SpreadValue(value=None, source=None)
+        distinct = len({v.value for v in values.values() if v.value is not None})
+        split = next(iter(mine.values())).split
+        out.append(SpreadRow(id=item_id, split=split, values=values, distinct=distinct))
+    return out
+
+
+def score_runs(
+    set_path: Path,
+    sources: Sequence[RunsSource],
+    split: str = "all",
+    cases: Path | None = None,
+) -> Scored:
+    """Score each source's runs against the set (items under `cases`, by default the set file's
+    directory): `irr.benchmark/1` for one unlabelled source holding no open run, else
+    `irr.benchmark/2`. UsageError for a missing path or a bad label; SetCheckError listing the
+    set's problems when it fails its check."""
+    if not set_path.is_file():
+        raise UsageError(f"--set {set_path}: no such file")
+    if not sources:
+        raise UsageError("--runs: give at least one directory")
+    labels = _labels(sources)
+    for src in sources:
+        if not src.path.is_dir():
+            raise UsageError(f"--runs {src.path}: not a directory")
+    bench, set_sha, items, problems = check_set(cases or set_path.parent, set_path)
+    if problems or bench is None or set_sha is None:
+        raise SetCheckError("\n".join(problems) or f"{set_path}: not a set")
+    splits = list(SPLITS) if split == "all" else [split]
+    ids = [i for i in sorted(it.id for it in bench.items) if items[i].split in splits]
+    all_scored: list[_Scored] = []
+    by_label: list[tuple[str, list[str]]] = []
+    newest: datetime | None = None
+    for label, src in zip(labels, sources, strict=True):
+        scored, more, stamp = _score_source(label, src.path, items, ids)
+        all_scored += scored
+        by_label.append((label, more))
+        if stamp is not None:
+            newest = stamp if newest is None or stamp > newest else newest
+    v1 = len(sources) == 1 and sources[0].label is None
+    v1 = v1 and all(s.row2.judgement != "open" for s in all_scored)
+    warnings = [w if v1 else f"{label}: {w}" for label, more in by_label for w in more]
+    created = newest or datetime.combine(bench.frozen_at, time(0), tzinfo=UTC)
+    commits = sorted({s.row.skill_commit for s in all_scored if s.row.skill_commit is not None})
+    params: dict[str, JsonValue] = {
+        "split": split,
+        "set_sha256": set_sha,
+        "skill_commits": list(commits),
+    }
+    if v1:
+        rows = [s.row for s in all_scored]
+        result = BenchmarkResult(
+            set=bench.set,
+            frozen_at=bench.frozen_at,
+            splits=splits,
+            items=rows,
+            totals={s: split_totals([r for r in rows if r.split == s]) for s in splits},
+            misses_by_limit={s: misses_by_limit([r for r in rows if r.split == s]) for s in splits},
+        )
+        return Envelope[BenchmarkResult](
+            schema_=SCHEMA, tool=TOOL, tool_version=irr_common.__version__, created_at=created,
+            run_id=None, inputs=[_set_input(set_path, set_sha)], params=params,
+            warnings=warnings, result=result,
+        )  # fmt: skip
+    rows2 = sorted((s.row2 for s in all_scored), key=lambda r: (r.id, labels.index(r.label)))
+    totals2: dict[str, dict[str, ModeTotals]] = {}
+    misses2: dict[str, dict[str, ModeMisses]] = {}
+    for label in labels:
+        totals2[label], misses2[label] = {}, {}
+        for sp in splits:
+            mine = [r for r in rows2 if r.label == label and r.split == sp]
+            agent = _agent_view(mine)
+            totals2[label][sp] = ModeTotals(rules=split_totals(mine), agent=split_totals(agent))
+            misses2[label][sp] = ModeMisses(
+                rules=misses_by_limit(mine), agent=misses_by_limit(agent)
+            )
+    tags: list[JsonValue] = list(labels)
+    disagreements = [
+        Disagreement(
+            id=r.id,
+            split=r.split,
+            label=r.label,
+            rules_verdict=r.verdict,
+            rules_outcome=r.outcome,
+            agent_verdict=r.agent_verdict,
+            agent_nearest=r.agent_nearest,
+            agent_outcome=r.agent_outcome,
+        )
+        for r in rows2
+        if r.differs
+        and r.agent_verdict is not None
+        and r.agent_nearest is not None
+        and r.agent_outcome is not None
+    ]
+    result2 = BenchmarkResult2(
         set=bench.set,
         frozen_at=bench.frozen_at,
         splits=splits,
-        items=rows,
-        totals={s: split_totals([r for r in rows if r.split == s]) for s in splits},
-        misses_by_limit={s: misses_by_limit([r for r in rows if r.split == s]) for s in splits},
+        labels=labels,
+        items=rows2,
+        totals=totals2,
+        misses_by_limit=misses2,
+        disagreements=disagreements,
+        spread=_spread(rows2, labels) if len(labels) >= 2 else [],
     )
-    commits = sorted({r.skill_commit for r in rows if r.skill_commit is not None})
-    return Envelope[BenchmarkResult](
-        schema_=SCHEMA,
-        tool=TOOL,
-        tool_version=irr_common.__version__,
-        created_at=newest or datetime.combine(bench.frozen_at, time(0), tzinfo=UTC),
-        run_id=None,
-        inputs=[_set_input(set_path, set_sha)],
-        params={"split": split, "set_sha256": set_sha, "skill_commits": list(commits)},
-        warnings=warnings,
-        result=result,
-    )
+    return Envelope[BenchmarkResult2](
+        schema_=SCHEMA_V2, tool=TOOL, tool_version=irr_common.__version__, created_at=created,
+        run_id=None, inputs=[_set_input(set_path, set_sha)], params={**params, "labels": tags},
+        warnings=warnings, result=result2,
+    )  # fmt: skip
 
 
-def dumps(doc: Envelope[BenchmarkResult]) -> str:
+def score(
+    set_path: Path, runs: Path, split: str = "all", cases: Path | None = None
+) -> Envelope[BenchmarkResult]:
+    """Score one unlabelled directory of strict runs (`irr.benchmark/1`, as before M8-05).
+    UsageError when it holds an open run: use `score_runs`, which writes `irr.benchmark/2`."""
+    doc = score_runs(set_path, [RunsSource(None, runs)], split, cases)
+    if not isinstance(doc.result, BenchmarkResult):
+        raise UsageError(f"--runs {runs}: it holds open runs; score them with score_runs")
+    return doc
+
+
+def dumps(doc: Scored) -> str:
     return canonical_dumps(doc.model_dump(mode="json", by_alias=True))
 
 
-def summary_lines(doc: Envelope[BenchmarkResult]) -> list[str]:
-    """One line per split: `benchmark: held 12 items: 7 pass, 0 pass_also, ...`."""
+def _counts(t: Totals) -> str:
+    return ", ".join(f"{t.counts[o]} {o}" for o in OUTCOMES)
+
+
+def summary_lines(doc: Scored) -> list[str]:
+    """One line per split: `benchmark: held 12 items: 7 pass, 0 pass_also, ...`; with labels or
+    open runs one per label and split, the agent's counts after the rules'."""
+    res = doc.result
+    if isinstance(res, BenchmarkResult):
+        return [
+            f"benchmark: {sp} {res.totals[sp].all.items} items: {_counts(res.totals[sp].all)}"
+            for sp in res.splits
+        ]
     lines = []
-    for split in doc.result.splits:
-        t = doc.result.totals[split].all
-        counts = ", ".join(f"{t.counts[o]} {o}" for o in OUTCOMES)
-        lines.append(f"benchmark: {split} {t.items} items: {counts}")
+    for label in res.labels:
+        for sp in res.splits:
+            t = res.totals[label][sp]
+            line = (
+                f"benchmark: {label} {sp} {t.rules.all.items} items: rules {_counts(t.rules.all)}"
+            )
+            if t.agent.all.items:
+                line += f"; agent ({t.agent.all.items} open) {_counts(t.agent.all)}"
+            lines.append(line)
+    if res.disagreements:
+        lines.append(f"disagreements: {len(res.disagreements)}")
     return lines
 
 
@@ -477,8 +858,15 @@ def _totals_row(name: str, t: Totals) -> str:
     return f"| {name} | {t.items} | {counts} | {rates} |"
 
 
-def render_markdown(doc: Envelope[BenchmarkResult]) -> str:
-    """The per-item, totals and misses tables of each split, as `docs/BENCHMARK.md` shows them."""
+def render_markdown(doc: Scored) -> str:
+    """The per-item, totals and misses tables of each split, as `docs/BENCHMARK.md` shows them;
+    with labels or open runs, those of each label, then "Disagreements" and "Spread"."""
+    if isinstance(doc.result, BenchmarkResult):
+        return _markdown_v1(doc)
+    return _markdown_v2(doc)
+
+
+def _markdown_v1(doc: Envelope[BenchmarkResult]) -> str:
     res = doc.result
     commits = sorted({r.skill_commit for r in res.items if r.skill_commit is not None})
     named = ", ".join(f"`{c}`" for c in commits) or "not recorded"
@@ -515,6 +903,91 @@ def render_markdown(doc: Envelope[BenchmarkResult]) -> str:
     return "\n".join(out) + "\n"
 
 
+def _misses_rows(groups: dict[str, list[str]], mode: str) -> list[str]:
+    rows = [f"| {mode} | {lim} | {len(ids)} | {', '.join(ids)} |" for lim, ids in groups.items()]
+    return rows or [f"| {mode} | - | 0 | - |"]
+
+
+def _markdown_v2(doc: Envelope[BenchmarkResult2]) -> str:
+    res = doc.result
+    commits = sorted({r.skill_commit for r in res.items if r.skill_commit is not None})
+    named = ", ".join(f"`{c}`" for c in commits) or "not recorded"
+    labels = ", ".join(f"`{label}`" for label in res.labels)
+    out = [
+        f"Set `{res.set}` (frozen {res.frozen_at.isoformat()}, sha256 "
+        f"`{doc.inputs[0].sha256}`); skill commit(s): {named}; labels: {labels}."
+    ]
+    for split in res.splits:
+        out += ["", f"### {SPLIT_TITLES[split]} (`{split}`)"]
+        for label in res.labels:
+            rows = [r for r in res.items if r.split == split and r.label == label]
+            out += ["", f"#### Label `{label}`", ""]
+            out += [
+                "| Item | Kind | Expected | Also correct | Judgement | Rules' verdict | Confidence "
+                "| Rules | Agent's verdict | Nearest | Agent confidence | Agent | Differs "
+                "| Deciding gates | Known limits | Fact-check |",
+                "|---" * 16 + "|",
+            ]
+            for r in rows:
+                checks = ", ".join(f"[{_cell(f.publisher)}](<{f.url}>)" for f in r.factchecks)
+                differs = "-" if r.differs is None else ("yes" if r.differs else "no")
+                out.append(
+                    f"| {r.id} | {r.kind} | {r.expected} | {', '.join(r.also_correct) or '-'} "
+                    f"| {r.judgement or '-'} | {r.verdict or '-'} | {r.confidence or '-'} "
+                    f"| {r.outcome} | {r.agent_verdict or '-'} | {r.agent_nearest or '-'} "
+                    f"| {r.agent_confidence or '-'} | {r.agent_outcome or '-'} | {differs} "
+                    f"| {', '.join(r.deciding_gates) or '-'} "
+                    f"| {', '.join(r.known_limits) or '-'} | {checks} |"
+                )
+            t = res.totals[label][split]
+            out += [
+                "",
+                "| Group | Scored by | Items | " + " | ".join(OUTCOMES) + " | Decided | Correct "
+                "| Wrong |",
+                "|---" * (len(OUTCOMES) + 6) + "|",
+            ]
+            for mode, mt in (("rules", t.rules), ("agent", t.agent)):
+                if mode == "agent" and not mt.all.items:
+                    continue
+                out.append(_totals_row(f"all | {mode}", mt.all))
+                out += [_totals_row(f"kind `{k}` | {mode}", kt) for k, kt in mt.kinds.items()]
+            m = res.misses_by_limit[label][split]
+            out += ["", "| Scored by | Known limit | Misses | Items |", "|---|---|---|---|"]
+            out += _misses_rows(m.rules, "rules")
+            if t.agent.all.items:
+                out += _misses_rows(m.agent, "agent")
+    out += ["", "### Disagreements", ""]
+    if res.disagreements:
+        out += [
+            "| Item | Label | Rules' verdict | Rules | Agent's verdict | Nearest | Agent |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        out += [
+            f"| {d.id} | {d.label} | {d.rules_verdict or '-'} | {d.rules_outcome} "
+            f"| {d.agent_verdict} | {d.agent_nearest} | {d.agent_outcome} |"
+            for d in res.disagreements
+        ]
+    else:
+        out.append("No open run's verdict differs from the rules'.")
+    if len(res.labels) >= 2:
+        out += ["", "### Spread", ""]
+        out += [
+            "| Item | " + " | ".join(f"`{label}`" for label in res.labels) + " | Distinct |",
+            "|---" * (len(res.labels) + 2) + "|",
+        ]
+        for row in res.spread:
+            cells = []
+            for label in res.labels:
+                v = row.values[label]
+                cells.append(
+                    "-"
+                    if v.value is None
+                    else v.value + (" (rules)" if v.source == "rules" else "")
+                )
+            out.append(f"| {row.id} | " + " | ".join(cells) + f" | {row.distinct} |")
+    return "\n".join(out) + "\n"
+
+
 # --- CLI -------------------------------------------------------------------------------------
 
 
@@ -525,14 +998,22 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--set", type=Path, required=True, help="the set file (bench-set.json)")
-    parser.add_argument("--runs", type=Path, required=True, help="the directory of runs")
+    parser.add_argument(
+        "--runs",
+        action="append",
+        required=True,
+        metavar="[LABEL=]DIR",
+        help="a directory of runs, optionally labelled with the agent (and model) that made them; "
+        "repeatable, at most one without a label",
+    )
     parser.add_argument("--split", choices=("held", "dev", "all"), default="all")
     parser.add_argument("--cases", type=Path, help="the items' directory (default: the set's)")
-    parser.add_argument("--out", type=Path, help="write the irr.benchmark/1 JSON here")
+    parser.add_argument("--out", type=Path, help="write the irr.benchmark/1 (or /2) JSON here")
     parser.add_argument("--markdown", type=Path, help="write the Markdown tables here")
     args = parser.parse_args(argv)
     try:
-        doc = score(args.set, args.runs, args.split, args.cases)
+        sources = [parse_runs(arg) for arg in args.runs]
+        doc = score_runs(args.set, sources, args.split, args.cases)
     except UsageError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
