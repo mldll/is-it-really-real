@@ -56,7 +56,9 @@ Everything the board records and checks stays as in a strict run:
 
 ## Choosing steps
 
-A step you leave out is visible in the report and is counted when runs are compared.
+A reverse search or fact-check search you leave out shows in the report, which `report.py`
+writes from the run's records. Any other step you leave out shows only where your draft says so,
+so name it there. Runs are compared by what their reports show.
 
 - **Reverse search (step 3).** `report.py` names the reason when no reverse search ran, and its
   only reasons are these:
@@ -90,8 +92,12 @@ In an open run you may also use your own read-only tools to find leads:
 - your web search;
 - your browser tool, in the person's own browser only when they said "yes" to question (3).
 
-Hard rule 6 still holds: the picture is never uploaded by your own tools unless the person said
-"yes" to question (1), and your web search sends words, not the picture.
+Hard rule 6 still holds. Your web search sends words, never the picture. Your own tools upload
+nothing unless the person said "yes" to question (1). Then they upload only the run's files without
+metadata, and only to the services the person agreed to: `search/upload/<sha8>.jpg`, or a
+keyframe or crop as a search input (`search-strategy.md`, stage 4). Never upload the subject file
+under `input/`, which keeps its metadata. A search in the person's own browser also needs their "yes" to (3)
+(`search-strategy.md`, "The agent's own browser tool").
 
 A lead is not evidence. Before an item may cite what you found, bring it into the run through
 the scripts:
@@ -206,5 +212,9 @@ Keep in the answer:
   or post holds, a public figure named only as the claim or review names them, and nothing about
   a person's conduct, reputation or legal matters, even when a source says it.
 
-Quote pages only in quotes. Say what you relied on that the rules could not count, so the person
-can see why the two verdicts differ.
+Quote pages only in quotes. Say which items of the run you relied on that the rules could not
+count, so the person can see why the two verdicts differ.
+
+Rest your verdict only on items of the run: a lead you did not bring into the run is no reason.
+Never attribute your verdict to the rules or the board; the rules' verdict is the one
+`report.py` writes.

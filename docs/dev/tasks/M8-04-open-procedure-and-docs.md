@@ -1,6 +1,6 @@
 # M8-04: The open procedure in `SKILL.md`, its reference, and the amended documents
 
-- Status: in-progress
+- Status: done
 - Tags: none
 - Depends on: M8-03
 - Read first: ADR-0035 (all), ADR-0027 sections 1, 2 and 6, `skills/is-it-really-real/SKILL.md`,
@@ -128,8 +128,25 @@ the three answers decide the providers as today.
 - **D8.** A report mode `noted` or `strict` named in the conversation while the judgement is `open` is the same
   conflict as the settings one: `media-method.md` step 1 says to ask the conflict question and to pass
   `--judgement strict` with `--report <mode>` when the person keeps the strict judgement.
+- **D9. Uploads by the agent's own tools** (evidence-auditor finding): only after a yes to (1), only the run's
+  metadata-free files (`search/upload/<sha8>.jpg`, a keyframe or crop as a search input), only to the services
+  the person agreed to, never the subject file under `input/`. `open-mode.md` also says that the verdict rests
+  only on items of the run and is never attributed to the rules, and that a step other than the two searches
+  shows only where the draft says so.
+- **D10. Three gaps the auditor found in code are strict xfails** in
+  `tests/adversarial/test_m8_04_open_doc_attacks.py`, each naming its follow-up below; its fourth test pins
+  that the rules' verdict is the same under every report and judgement pair, on all 11 board cases.
 
 ## Outcome
+
+`SKILL.md` asks every question at the start (the judgement or the settings conflict, then the upload questions),
+names the open steps, rule 9's own tools, the open `report.py` form and both answers; its body is 299 lines, with
+detail moved to `media-method.md` (D1). `references/open-mode.md` is new: the frame, choosing steps, own tools and
+bringing leads in, judging, the verdict, the answer. `search-strategy.md` and `media-method.md` follow (the
+questions at the start, `--judgement`, the open `report.py` form and its exit codes). ADR-0001, 0004, 0027 and
+0033 end with their amendment; `CLAUDE.md`, `EVIDENCE-RULES.md` 8.3, `ARCHITECTURE.md` and `LIMITATIONS.md`
+carry the spec's sentences. Tests: `tests/test_skill_docs.py`, `tests/test_m8_04_documents.py`,
+`tests/adversarial/test_m8_04_open_doc_attacks.py`.
 
 ## Follow-ups
 

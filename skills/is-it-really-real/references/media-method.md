@@ -330,6 +330,10 @@ The two person rules of `SKILL.md`, "Answer", hold in your own text of the repor
 about a private person beyond what the claim or post holds, and nothing about a person beyond the
 picture (what they did elsewhere, their reputation or legal matters), even when a source says it.
 
+In an open run (`open-mode.md`) your draft also gives your own verdict and the items it rests on
+under heading 2, and the wording rule below allows your nearest verdict and label beside the
+board's.
+
 Rules the script enforces:
 
 - **State the board's verdict and no other.** The draft is refused (exit 1; stderr names each
