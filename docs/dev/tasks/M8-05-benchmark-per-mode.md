@@ -97,7 +97,8 @@ The maintainer's pilot (M8-06) labels its run directories by model and mode, and
   runs.
 - **D8.** The public `README.md` is not changed. `docs/BENCHMARK.md` gains "Open runs, labels and spread" under
   "Outcomes" and a labelled command in "Reproducing a score"; its "Results" section is byte-identical (a test pins
-  its sha256).
+  its sha256). "How a run is made" gains a bullet on the judgement mode: set `v1`'s runs answered one question, a
+  build with the setting also asks the judgement (the M8-04 follow-up on the page's "one question").
 
 - **D9. Reviewer findings fixed:** a directory after `LABEL=` is `expanduser`'d (the shell leaves `~` after `=`
   as it is; the `--help` example uses `$HOME`); an unlabelled directory written as v2 prefixes its warnings with

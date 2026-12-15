@@ -81,6 +81,11 @@ as a new event) names one expected verdict and lists the other under `also_corre
   person answers the skill's one question with yes to all three parts (the upload, being at the
   screen for a Google check, the agent's own browser tool) and solves any puzzle. Nothing in
   `SKILL.md` changes for the benchmark.
+- **The judgement mode.** Set `v1` was run on a build from before the judgement setting, whose
+  one question had these three parts. A build with the setting (ADR-0035) also asks the
+  judgement at the start, unless the agent's settings give it; the run records its mode, and an
+  open run is scored twice ("Open runs, labels and spread" below). Runs of each mode or agent go
+  in their own labelled directory.
 - **The prompt** is the one in the item's `case.json`, in the post's language.
 - The development items run after the held-out ones.
 
