@@ -92,8 +92,8 @@ The maintainer's pilot (M8-06) labels its run directories by model and mode, and
   misses are `{label: {split: {rules, agent}}}`; `params` gains `labels`; warnings carry their label as prefix
   (`model-a: ...`; v1 warnings are unchanged). A labelled directory of strict runs writes v2 too (the spec: any
   other input). In `spread` a missing run or one whose verdict does not count is `null` (no source) and is left out
-  of the distinct count. The Markdown keeps v1's columns and adds Judgement, Agent verdict, Nearest, Agent outcome
-  and Differs; the totals table has a "Scored by" column, and its agent rows show only when the label made open
+  of the distinct count. The Markdown's item table keeps v1's columns (Verdict and Outcome read "Rules'
+  verdict" and "Rules") and adds Judgement, Agent's verdict, Nearest, Agent confidence, Agent and Differs; the totals table has a "Scored by" column, and its agent rows show only when the label made open
   runs.
 - **D8.** The public `README.md` is not changed. `docs/BENCHMARK.md` gains "Open runs, labels and spread" under
   "Outcomes" and a labelled command in "Reproducing a score"; its "Results" section is byte-identical (a test pins
