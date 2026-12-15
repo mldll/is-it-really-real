@@ -189,8 +189,8 @@ irr-runs/<run-id>/
 
 ```
 skills/is-it-really-real/
-  SKILL.md                   # agent-facing method (judge layer): the checklist, the one question, settings, evidence, answer (M6-01, ADR-0027 section 1)
-  references/                # method docs one level below SKILL.md, loaded on demand: media-method, search-strategy, reading-results, evidence-for-agents, observation-checklist, detector-plugins (tests/test_skill_docs.py keeps links, contents and every command valid)
+  SKILL.md                   # agent-facing method (judge layer): the checklist, the questions at the start, settings, evidence, answer (M6-01, ADR-0027 section 1; M8-04)
+  references/                # method docs one level below SKILL.md, loaded on demand: media-method, search-strategy, open-mode, reading-results, evidence-for-agents, observation-checklist, detector-plugins (tests/test_skill_docs.py keeps links, contents and every command valid)
   data/                      # small static tables (with sources and licences)
   scripts/
     <name>.py                # one CLI per job, PEP 723 header, runnable with `uv run`

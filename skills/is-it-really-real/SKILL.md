@@ -288,7 +288,7 @@ the claim or post holds; name a public figure only as the claim or review does; 
 public is private. Quote pages only in quotes.
 
 In an open run the answer is yours, free in form and length (`references/open-mode.md`): keep
-one line with the rules' verdict as `report/answer.md` gives it, and the person rules above.
+the rules' verdict line of `report/answer.md`, the skip notice and the person rules above.
 
 ## References
 

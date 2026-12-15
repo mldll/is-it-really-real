@@ -120,7 +120,32 @@ the three answers decide the providers as today.
 - **D5. The open answer also keeps the skip notice** when no reverse search ran (as the strict answer does), so
   a skipped search stays stated wherever the person reads the result.
 - **D6.** The public `README.md` is not changed.
+- **D7. Leads found by text reach the run through `fetch.py --url`**, never `revsearch.py import`: `report.py`
+  counts an import record as a reverse search that ran, so after a declined upload the skip notice would be
+  refused (reviewer finding). `--url` fetches only the addresses given, so `open-mode.md` asks for the page and
+  its picture. An image search in the agent's own browser is still imported, under the person's yes to (1) and
+  (3).
+- **D8.** A report mode `noted` or `strict` named in the conversation while the judgement is `open` is the same
+  conflict as the settings one: `media-method.md` step 1 says to ask the conflict question and to pass
+  `--judgement strict` with `--report <mode>` when the person keeps the strict judgement.
 
 ## Outcome
 
 ## Follow-ups
+
+- **A reason for a reverse search skipped by choice** (D3): `report.py --search-skipped` takes `declined`,
+  `no-provider` or `failed` only, so `open-mode.md` keeps reverse search in an open run when the upload is
+  allowed. ADR-0035 section 4 lets the agent skip it. The maintainer decides: a new reason in `report.py`, or an
+  amendment of section 4. Before the `v0.2.0` release.
+- **Review pages found by text in strict runs** (reviewer finding, pre-existing): `SKILL.md` step 4 and
+  `search-strategy.md`, "Fact-check search", import review pages found by text with `revsearch.py import --engine
+  manual`, which `report.py` counts as a reverse search that ran; after a declined upload the skip notice is then
+  refused. Needs a `report.py` fix (an import from a text search is not a reverse search) or a doc change to
+  `fetch.py --url`. Before the `v0.2.0` release.
+- **Open-run wording gaps of M8-03** (reviewer finding): a new label that spells a verdict (`AI_GENERATED_IMAGE`)
+  with nearest `UNVERIFIED` passes without a confidence or a cited item; a `--verdict-sentence` that copies the
+  rules' line ("The rules give: MANIPULATED (high).") passes. Both join M8-03's label follow-up for the
+  maintainer.
+- **`README.md` line 165** ("one question per picture") is out of date since the judgement question joined it;
+  the README changes only with the maintainer's approval. `docs/BENCHMARK.md`'s method ("the skill's one
+  question") follows with M8-05.

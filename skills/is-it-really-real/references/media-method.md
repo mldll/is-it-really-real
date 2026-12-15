@@ -75,7 +75,10 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs --subject <file>
   settings-conflict question, at the start. On `open` with a `report` setting of `noted` or
   `strict`, `init` makes the run's report `agent` and prints the value it overrode. Exit 2:
   `--judgement open` with `--report noted` or `strict`, or a conflict of the settings that the run
-  did not settle (ask the question at the start).
+  did not settle (ask the question at the start). When the person names the report mode `noted`
+  or `strict` in the conversation while the judgement is `open` (also by default), that is the
+  same conflict: ask the settings-conflict question at the start, and pass `--judgement strict`
+  with `--report <mode>` when they keep the strict judgement.
 - Then one `board.py claim add` per statement (`evidence-for-agents.md` gives the rules,
   `SKILL.md` step 1 the examples). `board.py show --run <run>` prints the board.
 

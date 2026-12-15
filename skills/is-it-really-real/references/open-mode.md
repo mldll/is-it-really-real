@@ -64,9 +64,10 @@ A step you leave out is visible in the report and is counted when runs are compa
   - `no-provider`: no key, no browser and no browser tool of your own;
   - `failed`: every provider ended with an error.
 
-  So a reverse search the person allowed is not skipped by choice. Run at least the first stage
-  of the procedure (`search-strategy.md`, "The procedure"). After a stage, you may decide that
-  the later stages would add nothing; the report's "Searches run" lists what ran.
+  So a reverse search the person allowed is not skipped by choice. Run at least one stage of the
+  procedure that searches (`search-strategy.md`, "The procedure"; the APIs search nothing without
+  a key). After a stage, you may decide that the later stages would add nothing; the report's
+  "Searches run" lists what ran.
 - **Fact-check search (step 4).** It sends words only, so it needs no "yes". The report counts
   the fact-check searches. A run without one says so in your draft's "What was checked", with
   the reason.
@@ -95,15 +96,19 @@ Hard rule 6 still holds: the picture is never uploaded by your own tools unless 
 A lead is not evidence. Before an item may cite what you found, bring it into the run through
 the scripts:
 
-- a page or picture at a known address: `fetch.py --url <url>`;
-- a list of result links (from a search you ran in your browser, or a page that lists copies):
-  `revsearch.py import --engine manual --results <results.txt>`, then `fetch.py --candidates`
-  on the record it prints;
-- a part of a fetched picture, a keyframe or the subject: `crop.py --from <file> --box ...`.
+- **A page or picture found by text** (your web search, a link on a page): `fetch.py --url`, once
+  per address (repeatable). `--url` fetches only the addresses given, so give the page and the
+  picture on it that shows this picture; `match.py` then compares every fetched picture.
+- **Results of an image search** you ran in your own browser, which needs the person's "yes" to
+  (1) and (3): `revsearch.py import --engine <engine> --results <results.txt>`, then
+  `fetch.py --candidates` on the record it prints. An import record counts as a reverse search
+  that ran, so never import leads found by text: after a declined upload, the report would no
+  longer state that no reverse search ran (`report.py` refuses `--search-skipped` then).
+- **A part of a fetched picture, a keyframe or the subject:** `crop.py --from <file> --box ...`.
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --url <url>
-uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine manual --results <results.txt>
+uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 uv run ${CLAUDE_SKILL_DIR}/scripts/crop.py --run <run> --from input/<name> --box <x>,<y>,<w>,<h>
 ```
 
@@ -194,7 +199,8 @@ they differ.
 
 Keep in the answer:
 
-- one line with the rules' verdict, as `report/answer.md` gives it;
+- one line with the rules' verdict, as `report/answer.md` gives it, with "The agent's verdict
+  differs from the rules'." when it does;
 - the skip notice, when no reverse search ran;
 - the person rules of `SKILL.md`, "Answer": nothing about a private person beyond what the claim
   or post holds, a public figure named only as the claim or review names them, and nothing about

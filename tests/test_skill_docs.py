@@ -323,7 +323,7 @@ def test_skill_md_names_the_open_mode() -> None:
     for phrase in ("In a strict run, after `report.py`, relay `report/answer.md`",
                    "use at most eight lines", "State the board's verdict and no other",
                    "In an open run the answer is yours, free in form and length",
-                   "keep one line with the rules' verdict"):  # fmt: skip
+                   "keep the rules' verdict line of `report/answer.md`, the skip notice"):  # fmt: skip
         assert phrase in answer, phrase
 
 
