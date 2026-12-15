@@ -39,6 +39,11 @@ the real-data validation, and links the document that states it. A limitation us
 - **One skill version per run.** Updating the skill in the middle of a run can change the
   evidence the board accepts; finish a run with the version that started it
   ([`INSTALL.md`](INSTALL.md#7-updates)).
+- **In the open mode the verdict is the agent's judgement.** With `judgement` `open` (the
+  default), the verdict is the agent's judgement over the run's evidence, so two agents, or two
+  runs of one agent, may give different verdicts on the same files, and a weaker agent may skip a
+  step that mattered or override a correct rule. The report shows the rules' verdict beside it
+  ([`ADR-0035`](decisions/0035-open-judgement-mode.md#consequences)).
 - **Validated on Windows and Linux, not macOS.** Real-data runs were made on Windows 11 and
   replayed on Ubuntu; the offline tests run on both. macOS is expected to work but is untested
   ([`VALIDATION.md`](VALIDATION.md)).

@@ -19,7 +19,7 @@ to be?" with a verdict that is backed by files produced during the run, and that
 |---|---|---|
 | **Decide** | Holds claims, hypotheses and evidence; enforces caps, independence and gates; derives the verdict | `scripts/board.py` + `irr_common/board*` |
 | **Perceive and rank** | Measures and ranks: metadata, provenance records, candidates, matches, timelines, forensic and context signals | single-purpose scripts in `scripts/` |
-| **Judge** | Breaks the claim into parts, reads top-ranked results, records observations and evidence, writes the report | the agent, following `SKILL.md` and `references/` |
+| **Judge** | Breaks the claim into parts, reads top-ranked results, records observations and evidence, writes the report; in the open judgement mode (ADR-0035) also chooses steps 3-7 and states its own verdict beside the board's | the agent, following `SKILL.md` and `references/` (`references/open-mode.md` in an open run) |
 
 The agent may never bypass the board: the report is generated from the board, and the board
 accepts only evidence that cites existing files in the run directory. `docs/BOARD-WALKTHROUGH.md`
@@ -189,8 +189,8 @@ irr-runs/<run-id>/
 
 ```
 skills/is-it-really-real/
-  SKILL.md                   # agent-facing method (judge layer): the checklist, the one question, settings, evidence, answer (M6-01, ADR-0027 section 1)
-  references/                # method docs one level below SKILL.md, loaded on demand: media-method, search-strategy, reading-results, evidence-for-agents, observation-checklist, detector-plugins (tests/test_skill_docs.py keeps links, contents and every command valid)
+  SKILL.md                   # agent-facing method (judge layer): the checklist, the questions at the start, settings, evidence, answer (M6-01, ADR-0027 section 1; M8-04)
+  references/                # method docs one level below SKILL.md, loaded on demand: media-method, search-strategy, open-mode, reading-results, evidence-for-agents, observation-checklist, detector-plugins (tests/test_skill_docs.py keeps links, contents and every command valid)
   data/                      # small static tables (with sources and licences)
   scripts/
     <name>.py                # one CLI per job, PEP 723 header, runnable with `uv run`
@@ -317,7 +317,8 @@ Status values: `planned`, `in progress`, `done`. Update this table in the task t
   logs live in the envelope only).
 - **Settings** (ADR-0027 section 7, M6-08). The person's choices (the report mode `report`:
   `agent`, the default, `noted` or `strict`; the judgement mode `judgement`, ADR-0035 section 1:
-  `open`, the default, or `strict`, M8-02) are resolved by `irr_common/settings.py`
+  `open`, the default, where the agent states its own verdict beside the board's, or `strict`,
+  where the board's verdict is the answer; M8-02) are resolved by `irr_common/settings.py`
   per setting, first found wins: the run (`board.py init --report`, `--judgement`), the
   setting's variable (`IRR_REPORT`, `IRR_JUDGEMENT`; per agent, e.g. `env` in Claude Code's
   `settings.json`), the project file

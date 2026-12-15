@@ -165,3 +165,13 @@ exceptions:
   regression role.
 - **Moving the development skills out of `.claude/skills/`**: Claude Code loads project skills only from there.
   Not workable.
+
+### Amendment (2026-12-14, ADR-0035): the open judgement mode
+
+Decided by the maintainer on 2026-12-14 ([ADR-0035](0035-open-judgement-mode.md), "Amendments to
+earlier decisions"; implemented by M8-02 to M8-04).
+
+- **Sections 2 and 3:** the outcomes per mode and the spread between agents (ADR-0035
+  section 6).
+- **Section 4:** unattended runs beside the keyless runs with the maintainer at the screen
+  (ADR-0035 section 6).

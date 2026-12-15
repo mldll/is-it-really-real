@@ -20,7 +20,8 @@ building it.
    Project code is deterministic tools + an enforced evidence board + method docs. (ADR-0001)
 2. **Scripts perceive and rank; `board.py` decides what is allowed; the agent judges only among
    top-ranked results.** Never move judgement into scripts or rules into prose that code could
-   enforce.
+   enforce. In the open judgement mode the agent also states its own verdict beside the board's
+   (ADR-0035).
 3. **Every script follows `docs/SCRIPT-CONTRACT.md`**: one job, PEP 723 header, JSON envelope
    output, short stdout summary, defined exit codes, deterministic results.
 4. **`docs/EVIDENCE-RULES.md` is the specification for `board.py`.** Never weaken a rule, cap or

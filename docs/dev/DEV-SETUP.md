@@ -207,7 +207,7 @@ running keeps the old copy). To record what the session runs, start it with
 `IRR_OFFLINE=1` and `IRR_HTTP_FIXTURES=cases/<id>/recorded`. `scripts/dev/record_case.py`
 turns the run and the log into a regression case (`docs/TESTING.md`, "Regression cases"). A
 dogfooding session follows `SKILL.md` alone: it reads nothing of the repository outside the
-skill folder, and the person's answers to the one question are given to it in advance.
+skill folder, and the person's answers to the questions at the start are given to it in advance.
 
 ## 4. Continuous integration
 

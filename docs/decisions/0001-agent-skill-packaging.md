@@ -29,3 +29,12 @@ change between runs, accept false premises, and cite sources that do not say wha
   a later option.
 - **Calling an LLM from scripts (e.g. to classify pages):** hides judgement inside code, adds API
   keys and cost, and makes results less reproducible. Rejected.
+
+### Amendment (2026-12-14, ADR-0035): the open judgement mode
+
+Decided by the maintainer on 2026-12-14 ([ADR-0035](0035-open-judgement-mode.md), "Amendments to
+earlier decisions"; implemented by M8-02 to M8-04).
+
+"Results are reproducible except for the agent's judgement, which is constrained by the board"
+holds for the strict mode. In the open mode the agent's verdict is not constrained by the board,
+only shown beside the board's, and its evidence is.
