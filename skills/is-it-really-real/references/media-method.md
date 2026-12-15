@@ -31,6 +31,8 @@ the decision between steps, and what to do on each exit code. Read it once befor
   to it.
 - Each script prints a short summary and its output path last (`-> <path>`); the full result
   is the JSON envelope there. Read the summary first and the JSON only where the summary points.
+  Copy that path into the next command: the `<sha8>` in a name is not always the subject's (a
+  timeline is named after its match record, a fact-check record after its query).
 - `--out` chooses another output path inside the run. Never point it at `board.json`, under
   `.irr/`, `report/` (except `report.py` and `evidence.py`) or at another script's output: it
   is refused (exit 4).
@@ -59,6 +61,7 @@ Tell the person before a step that takes minutes.
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs --subject <file> --context "<claimed context>"
 uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs --subject <file> --context "<claimed context>" --report <mode>
+uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs --subject <file> --context "<claimed context>" --judgement <judgement>
 ```
 
 - `--subject` is the picture or video as the person gave it. Give a second `--subject` only for
@@ -68,6 +71,11 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/board.py init --run irr-runs --subject <file>
   stored as untrusted text.
 - `--report <mode>` only when the person named a mode in this conversation (or as the skill's
   argument); otherwise the settings decide (`SKILL.md`, "Settings").
+- `--judgement <judgement>` only when the person answered the judgement question, or the
+  settings-conflict question, at the start. On `open` with a `report` setting of `noted` or
+  `strict`, `init` makes the run's report `agent` and prints the value it overrode. Exit 2:
+  `--judgement open` with `--report noted` or `strict`, or a conflict of the settings that the run
+  did not settle (ask the question at the start).
 - Then one `board.py claim add` per statement (`evidence-for-agents.md` gives the rules,
   `SKILL.md` step 1 the examples). `board.py show --run <run>` prints the board.
 
@@ -90,7 +98,8 @@ they are the pictures every later step compares.
 - Exit 3 without ffmpeg for a video (`--no-keyframes` measures without keyframes, but then
   match, forensics and the watermark check have nothing to read).
 
-Then ask the one question (`SKILL.md`, "Before you start").
+Nothing is asked here: the questions were asked at the start (`SKILL.md`, "Before you start").
+In an open run, read `open-mode.md` before step 3.
 
 ## Step 3: reverse search
 
@@ -228,14 +237,20 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/context.py weather --run <run> --time C1 --pl
 - `context.py sun` needs a time claim with a value (at most 7 days) and a place claim with
   coordinates; `--shows` takes the closed vocabulary (`observation-checklist.md`, "Sun
   vocabulary"). Only `direct-sunlight` and `night-sky` can rule a claim out.
-- `context.py weather` needs the same claims (at most 31 days, from 1940); information only,
-  and only for non-commercial use (`SKILL.md`, "Before you start").
+- `context.py weather` needs the same claims (at most 31 days, from 1940); information only.
+  **Weather data** comes from Open-Meteo, free for non-commercial use only (fewer than 10,000
+  calls a day, 5,000 an hour, 600 a minute, 300,000 a month; a site with ads or subscriptions is
+  commercial). The report carries its CC BY credit, "Weather data by Open-Meteo.com". Skip
+  `context.py weather` for commercial use.
 
 ## Step 8: evidence
 
 After every search, timeline and context record is final, add one item per finding
 (`evidence-for-agents.md`, "Recipes"). Read the record at the pointer before you cite it, and
 write `--why` as what the file shows, in your own words (at most 500 characters).
+
+On Windows Git Bash, prefix `board.py` calls with `MSYS_NO_PATHCONV=1` (it turns `/result/...`
+into `C:/Program Files/Git/result/...`); the board also reads the rewritten form and says so.
 
 ## Step 9: check and verdict
 
@@ -262,6 +277,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md>
 uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --note <note.txt>
 uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run>
 uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --search-skipped no-provider
+uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --verdict <verdict> --confidence <confidence> --verdict-sentence "<sentence>"
 ```
 
 - `evidence.py` draws only what the board cites (`report/evidence.jpg`), the subject first; a
@@ -277,6 +293,18 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/report.py --run <run> --text <draft.md> --sea
 - Exit 1 "run board.py verdict first": the verdict is missing or older than the board. Exit 1
   also when `board.json` was edited by hand (its settings or withdrawals differ from what
   `board.py` recorded): start a new run.
+- **An open run** (`judgement` `open`, `open-mode.md`) needs your verdict as well as `--text`:
+  `--verdict` (one of the five, or a new label with `--nearest` and `--why-new`),
+  `--confidence` (`low`, `medium` or `high`; not for `UNVERIFIED`) and `--verdict-sentence`. A
+  strict run refuses each of these flags (exit 2). In an open run, exit 2 means one of these:
+  - a flag is missing, contradicts another, or is given where it does not belong;
+  - a new label is an integrity or claim-status name;
+  - `--verdict-sentence` or `--why-new` is empty or over 300 characters once cleaned;
+  - the draft names an item that is not on the board or is withdrawn;
+  - a decided verdict names no item.
+
+  Exit 1: the draft, the sentence or the reason names a verdict other than your nearest and the
+  rules'.
 
 ## Writing the report
 

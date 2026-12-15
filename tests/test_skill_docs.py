@@ -49,6 +49,10 @@ PLACEHOLDERS = {
     "h": "200",
     "crop": "1a2b3c4d-10-20-300-200",
     "draft.md": "draft.md",
+    "judgement": "open",
+    "verdict": "OUT_OF_CONTEXT",
+    "confidence": "medium",
+    "sentence": "The picture was online years before the claimed day.",
     "note.txt": "note.txt",
     "reason": "declined",
     "url": "https://example.org/a.jpg",
@@ -238,7 +242,7 @@ def test_a_wrong_command_is_caught() -> None:
         _parse("uv run ${CLAUDE_SKILL_DIR}/scripts/nothing.py --run <run>")
 
 
-# --- 4. The checklist and the one question --------------------------------------------------
+# --- 4. The checklist and the questions at the start ----------------------------------------
 
 
 def test_the_procedure_names_every_script_in_the_checklist_order() -> None:
@@ -255,13 +259,72 @@ def test_the_procedure_names_every_script_in_the_checklist_order() -> None:
     assert "doctor.py" in before
 
 
-def test_the_one_question_names_the_copy_the_apis_bing_the_google_check_and_the_browser() -> None:
+def test_the_questions_name_the_copy_the_apis_bing_the_google_check_and_the_browser() -> None:
     before = _section(_text(SKILL_MD), "Before you start")
     question = _flat("\n".join(ln for ln in before.splitlines() if ln.startswith(">")))
-    for phrase in ("search/upload/<sha8>.jpg", "APIs", "Bing", "Google Lens", "Google check",
+    for phrase in ("a copy of the picture without its metadata (no location, camera or C2PA data)",
+                   "APIs", "Bing", "Google Lens", "Google check",
                    "own browser", "2 minutes", "several tries"):  # fmt: skip
         assert phrase in question, phrase
+    # M8-04: the run does not exist when the questions are asked, so the copy has no path yet.
+    assert "search/upload/" not in question
     assert "once per subject" in _flat(before)
+
+
+def test_the_questions_at_the_start_come_in_order() -> None:
+    """M8-04 (ADR-0035 section 1): the judgement, or the conflict warning in its place, then
+    (1)-(3), all before step 1; the judgement question names `open` as the default."""
+    before = _section(_text(SKILL_MD), "Before you start")
+    question = _flat("\n".join(ln for ln in before.splitlines() if ln.startswith(">")))
+    order = [
+        "Should I give my own verdict, with the skill's rule-based verdict shown beside it "
+        "(open, the default), or only the rule-based verdict (strict)?",
+        "Your settings ask for a <noted|strict> report, but the open judgement needs my own "
+        "report text: should I use the open judgement (the report becomes mine) or keep the "
+        "strict one?",
+        "(1) May I upload it to these services?",
+        "(2) If Google Lens has to run in a browser window",
+        "(3) May I search with my own browser tool",
+    ]
+    at = [question.index(phrase) for phrase in order]
+    assert at == sorted(at)
+    flat = _flat(before)
+    for phrase in ("after `doctor.py` and before step 1",
+                   "only when `doctor.py` shows `settings:judgement` with source `default`",
+                   "When `doctor.py` shows `settings conflict`, ask this instead of (0)",
+                   "Pass the answer to `board.py init --judgement <judgement>`"):  # fmt: skip
+        assert phrase in flat, phrase
+    checklist = _section(_text(SKILL_MD), "Procedure")
+    assert "- [ ] 0 Questions              doctor.py; ask the questions at the start" in checklist
+    assert "ask the one question" not in _text(SKILL_MD)
+
+
+def test_skill_md_names_the_open_mode() -> None:
+    """M8-04: the reference, the `--judgement` flag, the open `report.py` form, rule 9's own
+    tools, the settings sentence, and both answers (strict rules, the open paragraph)."""
+    text = _text(SKILL_MD)
+    flat = _flat(text)
+    for phrase in (
+        "[references/open-mode.md](references/open-mode.md): read before step 3 in an open run",
+        "--judgement <judgement>",
+        "report.py --run <run> --text <draft.md> --verdict <verdict> --confidence <confidence> "
+        '--verdict-sentence "<sentence>"',
+        "In an open run steps 3-7 are your choice (`references/open-mode.md`); the other steps "
+        "are fixed.",
+    ):
+        assert phrase in flat, phrase
+    rules = _flat(_section(text, "Hard rules"))
+    assert "in an open run, also your own read-only tools to find leads" in rules
+    assert (
+        "`judgement` chooses which verdict is the answer, never a rule, gate or the board's "
+        "verdict."
+    ) in _flat(_section(text, "Settings"))
+    answer = _flat(_section(text, "Answer"))
+    for phrase in ("In a strict run, after `report.py`, relay `report/answer.md`",
+                   "use at most eight lines", "State the board's verdict and no other",
+                   "In an open run the answer is yours, free in form and length",
+                   "keep one line with the rules' verdict"):  # fmt: skip
+        assert phrase in answer, phrase
 
 
 # --- 5. The skip notice ---------------------------------------------------------------------
@@ -312,12 +375,14 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("evidence-for-agents.md", "`WIDE_CLAIM`"),
         ("evidence-for-agents.md", "As precise as the context says"),
     ],
+    # M8-04 moved the times from SKILL.md to media-method.md's table ("Time per step").
     "B-069": [
-        ("SKILL.md", "intake 2-3 s per photo, 5-6 s for a 30 s 1080p video"),
-        ("SKILL.md", "15-23 s with Bing, 53-115 s with Google Lens"),
-        ("SKILL.md", "fetch 2-5 minutes for two engines"),
-        ("SKILL.md", "match 10-65 s; firstseen 5-50 s"),
-        ("SKILL.md", "up to 1.5 minutes for `copy_move` on a 16-keyframe video"),
+        ("media-method.md", "| `intake.py` | 2-3 s per photo, 5-6 s for a 30 s 1080p video |"),
+        ("media-method.md", "15-23 s with Bing; 53-115 s with Google Lens"),
+        ("media-method.md", "2-5 minutes for the candidates of two engines"),
+        ("media-method.md", "| `match.py` | 10-65 s for 30-45 rows |"),
+        ("media-method.md", "| `firstseen.py` | 5-50 s |"),
+        ("media-method.md", "up to 1.5 minutes for `copy_move` on a 16-keyframe video"),
     ],
     # B-103 as amended by ADR-0030 section 9 (M6-17, B-242): the stop test is a copy that can
     # decide (`firstseen.py --stop-test` after each stage), and the run records one timeline.
@@ -371,14 +436,16 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("search-strategy.md", "Bing may ignore `site:` in a browser"),
         ("search-strategy.md", "The API and the Fact Check Explorer can list different reviews"),
     ],
+    # M8-04 moved the weather terms from SKILL.md to media-method.md, step 7.
     "B-204": [
         (
-            "SKILL.md",
+            "media-method.md",
             "free for non-commercial use only (fewer than 10,000 calls a day, 5,000 an "
             "hour, 600 a minute, 300,000 a month; a site with ads or subscriptions is "
             "commercial)",
         ),
-        ("SKILL.md", '"Weather data by Open-Meteo.com"'),
+        ("media-method.md", '"Weather data by Open-Meteo.com"'),
+        ("SKILL.md", "if the use is non-commercial, the weather"),
         (
             "reading-results.md",
             "fewer than 10,000 calls a day, 5,000 an hour, 600 a minute, 300,000 a month",
@@ -421,6 +488,7 @@ PLACED: dict[str, list[tuple[str, str]]] = {
     ],
     "M6-04 printed paths": [
         ("SKILL.md", "the `<sha8>` in a name is not always the subject's"),
+        ("media-method.md", "a timeline is named after its match record"),
     ],
     "M6-04 checklist and answer": [
         ("SKILL.md", "Keep this checklist in your working notes"),
@@ -440,7 +508,7 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ),
     ],
     "M6-04 round 2": [
-        ("SKILL.md", "`mkdir -p <run>/search/browser`"),
+        ("search-strategy.md", "`mkdir -p <run>/search/browser`"),
         ("search-strategy.md", "a new run has no `search/` yet"),
         ("search-strategy.md", "since `import` copies it into the run"),
         ("SKILL.md", "or in the answer (mode `strict`, which takes no text)"),
@@ -449,8 +517,11 @@ PLACED: dict[str, list[tuple[str, str]]] = {
         ("evidence-for-agents.md", "unsigned metadata (EXIF time, GPS) agrees with a claim"),
     ],
     "M6-13 Git Bash pointer": [
-        ("SKILL.md", "On Windows Git Bash, prefix `board.py` calls with `MSYS_NO_PATHCONV=1`"),
-        ("SKILL.md", "the board also reads the rewritten form and says so"),
+        (
+            "media-method.md",
+            "On Windows Git Bash, prefix `board.py` calls with `MSYS_NO_PATHCONV=1`",
+        ),
+        ("media-method.md", "the board also reads the rewritten form and says so"),
     ],
     "M6-10 open notes and two-origin AI": [
         (

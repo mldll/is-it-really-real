@@ -1,7 +1,7 @@
 # Search strategy
 
 How to look for earlier copies of the picture and for existing fact-checks: the search
-procedure and its stop test, the one question to the person, the Google check, keys, the
+procedure and its stop test, the questions to the person, the Google check, keys, the
 agent's own browser, and what each search can and cannot show.
 
 ## Contents
@@ -23,7 +23,7 @@ agent's own browser, and what each search can and cannot show.
 
 ## The procedure
 
-ADR-0019 section 9 as amended by ADR-0030 section 9. The answers to the one question (below)
+ADR-0019 section 9 as amended by ADR-0030 section 9. The answers to the questions at the start (below)
 decide which stages run; nothing is asked later. In the table, **own browser** means: answer (3)
 is "yes" and the agent has a browser tool of its own; **no own browser**: (3) is "no", or the
 agent has no browser tool. **None can decide** means: the last `firstseen.py --stop-test`
@@ -89,9 +89,13 @@ is the board's decision (a row near a limit gives no gate tag, `reading-results.
 
 ## The consent question
 
-Asked once per subject, after intake and before any search, as the only question of the run
-(`SKILL.md` gives its wording). It names the upload copy `search/upload/<sha8>.jpg` (the subject
-re-encoded without EXIF, GPS, XMP or C2PA data; for a video its first keyframe), the APIs whose
+Asked once per subject with the other questions at the start, after `doctor.py` and before
+`board.py init` (ADR-0035 section 1; `SKILL.md` gives the wording and the order): first the
+judgement, when nothing set it (or the settings conflict in its place), then the three questions
+below. Nothing is asked later in the run. The question names the upload copy as "a copy of the
+picture without its metadata (no location, camera or C2PA data)": the run does not exist yet, so
+it has no path. Step 3 writes it as `search/upload/<sha8>.jpg` (the subject re-encoded without
+EXIF, GPS, XMP or C2PA data; for a video its first keyframe). The question names the APIs whose
 keys are set, Bing and Google Lens, and asks three things:
 
 1. **Upload**: may the copy be uploaded to reverse search? This answer gates every reverse

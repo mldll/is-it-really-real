@@ -1,6 +1,6 @@
 # M8-04: The open procedure in `SKILL.md`, its reference, and the amended documents
 
-- Status: ready
+- Status: in-progress
 - Tags: none
 - Depends on: M8-03
 - Read first: ADR-0035 (all), ADR-0027 sections 1, 2 and 6, `skills/is-it-really-real/SKILL.md`,
@@ -96,6 +96,30 @@ the three answers decide the providers as today.
 - A live agent run (M8-06 runs the first ones).
 
 ## Decisions
+
+- **D1. Room in `SKILL.md`** (body 299 lines) came from moving detail to `references/media-method.md`, never
+  from dropping a rule:
+  - the step times (already in its "Time per step" table);
+  - Open-Meteo's terms (step 7; `SKILL.md` step 7 keeps "if the use is non-commercial");
+  - the Windows Git Bash pointer (step 8);
+  - the example of names whose `<sha8>` is not the subject's ("Running the scripts").
+
+  Also: the saved-page detail of step 3 became a pointer to `search-strategy.md`, "Saved result pages", which
+  already held it, keeping the two rules; and the `--note` and `--search-skipped` command lines of step 10 stay
+  in `media-method.md` only. The `PLACED` pins of `tests/test_skill_docs.py` follow the moved text.
+- **D2. The questions' wording** is the spec's, verbatim. Each quoted question follows its lead-in line without a
+  blank line (one block quote each). The flag reads `board.py init --judgement <judgement>`, a placeholder the
+  docs test fills.
+- **D3. A reverse search the person allowed is not skipped by choice.** ADR-0035 section 4 lets the agent skip
+  any of steps 3-7. But `report.py --search-skipped` only takes `declined`, `no-provider` or `failed`, so a
+  chosen skip would have to be stated with a false reason. `open-mode.md` therefore asks for at least the first
+  stage, after which later stages may be left out. This is a follow-up for the maintainer.
+- **D4. ADR amendments** are appended at the end as `### Amendment (2026-12-14, ADR-0035): the open judgement
+  mode` (the form of ADR-0021's and ADR-0027's amendments). No header line is added, so each ADR's earlier text
+  is byte-identical; `tests/test_m8_04_documents.py` pins its sha256.
+- **D5. The open answer also keeps the skip notice** when no reverse search ran (as the strict answer does), so
+  a skipped search stays stated wherever the person reads the result.
+- **D6.** The public `README.md` is not changed.
 
 ## Outcome
 

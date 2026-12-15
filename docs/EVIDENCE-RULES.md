@@ -981,6 +981,9 @@ copy, never invent one. This is a board rule over the run's ledger, outside the 
    the copy gives `OUT_OF_CONTEXT` (step 4).
 6. Otherwise `UNVERIFIED`.
 
+The board's verdict is the same in both judgement modes; in an open run the agent's verdict is
+stated beside it in the report (ADR-0035), and no rule here reads the setting.
+
 The verdict output always lists every claim status, the integrity status, all target scores,
 and which gate tags (with evidence IDs) justified the verdict. Tags that did not count because
 their item is not a gate item (8.0) are listed with that reason. Secondary findings (e.g.

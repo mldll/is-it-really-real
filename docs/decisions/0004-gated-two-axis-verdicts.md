@@ -35,3 +35,11 @@
 - **Single probability of "fake":** hides the reason and invites over-trust. Rejected.
 - **Let the agent decide freely from evidence:** reproduces the failure modes of asking a chatbot.
   Rejected.
+
+### Amendment (2026-12-14, ADR-0035): the open judgement mode
+
+Decided by the maintainer on 2026-12-14 ([ADR-0035](0035-open-judgement-mode.md), "Amendments to
+earlier decisions"; implemented by M8-02 to M8-04).
+
+The rejected alternative "let the agent decide freely from evidence" is taken up as the open
+mode, with the evidence still file-backed and the board's verdict still derived and shown.
