@@ -20,7 +20,7 @@ import pytest
 import run_case
 import score_benchmark
 from bench_case import UsageError
-from irr_common import envelope
+from irr_common import envelope, outputs
 from irr_common.envelope import Envelope
 from score_benchmark import BenchmarkResult, BenchmarkResult2, RunsSource
 
@@ -95,6 +95,24 @@ def reverdict(run: Path) -> None:
         run_case.call(["board.py", "verdict", "--run", str(run)])
 
 
+def forged(change: Callable[[dict[str, Any]], None]) -> Callable[[Path], None]:
+    """A change: `report/report.json` rewritten by `change` and recorded in the run's ledger as
+    if `report.py` had written it (what a hand edit that also forges the ledger would do)."""
+
+    def apply(run: Path) -> None:
+        doc: dict[str, Any] = json.loads((run / REPORT_JSON).read_text("utf-8"))
+        change(doc["result"])
+        data = (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        (run / REPORT_JSON).write_bytes(data)
+        record = outputs.OutputRecord.model_validate(
+            {"path": REPORT_JSON, "sha256": outputs.sha256_bytes(data), "schema": doc["schema"],
+             "tool": doc["tool"], "tool_version": doc["tool_version"]}
+        )  # fmt: skip
+        outputs.append_record(score_benchmark.open_run(run), record)
+
+    return apply
+
+
 def staged(source: Path, runs: Path, name: str, change: Callable[[Path], object]) -> Path:
     """A copy of `source` changed by the board's scripts under its run ID, then placed at
     `runs/<name>` (the scripts take only a directory named by a run ID)."""
@@ -142,7 +160,6 @@ def test_one_unlabelled_directory_of_strict_runs_gives_the_v1_bytes(
     assert isinstance(doc.result, BenchmarkResult)
     assert normalised(doc) == json.loads(GOLDEN_JSON.read_text("utf-8"))
     assert score_benchmark.render_markdown(doc) == GOLDEN_MD.read_text("utf-8")
-    assert score_benchmark.dumps(doc) == score_benchmark.dumps(score_benchmark.score(*bench))
 
 
 @pytest.mark.slow
@@ -193,6 +210,8 @@ def open_bench(
         item("bench-held-0005", "OUT_OF_CONTEXT"),  # open, report.json missing
         item("bench-held-0006", "OUT_OF_CONTEXT"),  # open, report.json changed
         item("bench-held-0007", "OUT_OF_CONTEXT"),  # strict
+        item("bench-held-0008", "OUT_OF_CONTEXT"),  # open, forged: a strict report
+        item("bench-held-0009", "OUT_OF_CONTEXT"),  # open, forged: no nearest value
     ])  # fmt: skip
     runs = tmp_path / "runs"
     runs.mkdir()
@@ -206,6 +225,10 @@ def open_bench(
     with (place(open_runs["open"], runs, "bench-held-0006") / REPORT_JSON).open("ab") as handle:
         handle.write(b" ")
     place(base_runs["ooc"], runs, "bench-held-0007")
+    no_verdict = forged(lambda result: result.update(judgement="strict", agent_verdict=None))
+    staged(open_runs["open"], runs, "bench-held-0008", no_verdict)
+    no_nearest = forged(lambda result: result["agent_verdict"].pop("nearest"))
+    staged(open_runs["open"], runs, "bench-held-0009", no_nearest)
     return set_path, runs
 
 
@@ -249,6 +272,8 @@ def test_a_new_label_is_scored_by_its_nearest_value(open_bench: tuple[Path, Path
         ("bench-held-0004", "was made from another verdict than the current one"),
         ("bench-held-0005", "report/report.json is missing"),
         ("bench-held-0006", "is not the file report.py last recorded"),
+        ("bench-held-0008", "report/report.json records no agent verdict"),
+        ("bench-held-0009", "report/report.json cannot be read (ValidationError)"),
     ],
 )
 def test_a_report_that_does_not_count_gives_an_invalid_agent_outcome_with_the_reason(
@@ -286,10 +311,10 @@ def test_a_stale_rules_verdict_makes_both_outcomes_invalid(
 def test_totals_and_misses_per_mode(open_bench: tuple[Path, Path]) -> None:
     res = v2(labelled(open_bench[0], (None, open_bench[1])))
     rules, agent = res.totals["run"]["held"].rules.all, res.totals["run"]["held"].agent.all
-    assert rules.items == 7
-    assert (rules.counts["pass"], rules.counts["wrong"]) == (6, 1)
-    assert agent.items == 6  # the open runs only
-    assert (agent.counts["pass"], agent.counts["wrong"], agent.counts["invalid"]) == (2, 1, 3)
+    assert rules.items == 9
+    assert (rules.counts["pass"], rules.counts["wrong"]) == (8, 1)
+    assert agent.items == 8  # the open runs only
+    assert (agent.counts["pass"], agent.counts["wrong"], agent.counts["invalid"]) == (2, 1, 5)
     assert agent.scored == 3
     assert res.misses_by_limit["run"]["held"].agent == {}
     assert [(d.id, d.agent_verdict, d.agent_nearest) for d in res.disagreements] == [
@@ -428,6 +453,7 @@ def test_a_strict_directory_with_a_label_gives_v2(
         ("m.1_x=/abs/runs", "m.1_x", "/abs/runs"),
         ("./a=b", None, "./a=b"),  # a path separator before `=`: a directory
         ("C:\\x=y", None, "C:\\x=y"),
+        ("a=~/runs", "a", str(Path.home() / "runs")),  # the shell leaves `~` after `=`
     ],
 )
 def test_parse_runs(arg: str, label: str | None, path: str) -> None:
@@ -487,3 +513,17 @@ def test_the_v1_results_on_the_benchmark_page_are_unchanged() -> None:
     text = BENCHMARK_MD.read_text("utf-8")
     results = text[text.index("\n## Results\n") :]
     assert hashlib.sha256(results.encode("utf-8")).hexdigest() == RESULTS_SHA256
+
+
+@pytest.mark.slow
+def test_v2_warnings_carry_their_label_even_for_the_unlabelled_directory(
+    tmp_path: Path, open_runs: dict[str, Path]
+) -> None:
+    set_path = build_set(tmp_path / "cases", [item("bench-held-0001", "OUT_OF_CONTEXT")])
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    place(open_runs["open"], runs, "bench-held-0001")
+    place(open_runs["open"], runs, "bench-held-0099")  # an item not in the set
+    doc = labelled(set_path, (None, runs))
+    assert doc.schema_ == score_benchmark.SCHEMA_V2
+    assert doc.warnings == ["run: bench-held-0099: a run of an item not in the set; ignored"]

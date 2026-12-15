@@ -99,6 +99,12 @@ The maintainer's pilot (M8-06) labels its run directories by model and mode, and
   "Outcomes" and a labelled command in "Reproducing a score"; its "Results" section is byte-identical (a test pins
   its sha256).
 
+- **D9. Reviewer findings fixed:** a directory after `LABEL=` is `expanduser`'d (the shell leaves `~` after `=`
+  as it is; the `--help` example uses `$HOME`); an unlabelled directory written as v2 prefixes its warnings with
+  `run: `; a branch that could not run is gone; the reasons "records no agent verdict" (a strict report in an open
+  run) and "cannot be read" (a record whose agent verdict has no nearest value) have tests with the ledger forged to
+  match. `docs/BENCHMARK.md` says that the ledger catches a changed report, not a determined forger.
+
 ## Outcome
 
 `scripts/dev/score_benchmark.py` takes `--runs` more than once, as `DIR` or `LABEL=DIR`, scores every open run by
@@ -114,3 +120,6 @@ disagreements and, with two labels or more, the spread; one unlabelled directory
 - **The v2 Markdown's width**: a per-label item table has sixteen columns; with the pilot's real runs (M8-06) the
   maintainer may want a narrower layout (for example the agent's columns in their own table). Decide with the
   pilot's first results.
+- **v2 tests to add** (reviewer, non-blocking): the v2 output compared across `PYTHONHASHSEED` values in
+  subprocesses, as v1's is; a small golden of the v2 Markdown; a size limit on the `report.json` read (development
+  tooling on local runs; the ledger hash still applies).

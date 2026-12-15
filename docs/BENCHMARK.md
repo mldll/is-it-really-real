@@ -127,6 +127,10 @@ verdicts: the rules' in `report/verdict.json` and the agent's own in `report/rep
   report.py again"), while the rules' outcome stands. When the rules' verdict is not current,
   both are `invalid`.
 
+  Like the board's own check (`docs/EVIDENCE-RULES.md`), the ledger catches a report changed by
+  accident or by hand, not a determined forger: a run directory scored from someone else is
+  trusted as far as its maker is.
+
 A strict run has no agent outcome. The agent's outcome is the agent's judgement compared with the
 fact-check, not a measure of the rules, and the two are reported side by side, never added.
 

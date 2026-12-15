@@ -53,7 +53,7 @@ Example:
     uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs ~/bench-runs \\
         --split held --out bench.json --markdown bench.md
     uv run scripts/dev/score_benchmark.py --set cases/bench-set.json \\
-        --runs model-a=~/runs-a --runs model-b=~/runs-b --out bench.json --markdown bench.md
+        --runs model-a=$HOME/runs-a --runs model-b=$HOME/runs-b --out bench.json --markdown bench.md
 """
 
 import argparse
@@ -516,7 +516,7 @@ def parse_runs(arg: str) -> RunsSource:
         )
     if not tail:
         raise UsageError(f"--runs {arg}: no directory after the label")
-    return RunsSource(head, Path(tail))
+    return RunsSource(head, Path(tail).expanduser())  # the shell leaves `~` after `=` as it is
 
 
 def _labels(sources: Sequence[RunsSource]) -> list[str]:
@@ -631,13 +631,8 @@ def _score_source(
             stamp = current.verdict.created_at
             newest = stamp if newest is None or stamp > newest else newest
         judgement = recorded_judgement(entries, current) if entries else None
-        side = (
-            agent_side(item, entries[0].path, current)
-            if judgement == "open" and len(entries) == 1
-            else _agent_invalid(row.reason or "")
-            if judgement == "open"
-            else None
-        )
+        # `open` implies one run: `recorded_judgement` reads no judgement for two runs of an item
+        side = agent_side(item, entries[0].path, current) if judgement == "open" else None
         row2 = ItemOutcome2.model_validate(
             {
                 **row.model_dump(),
@@ -714,16 +709,17 @@ def score_runs(
     splits = list(SPLITS) if split == "all" else [split]
     ids = [i for i in sorted(it.id for it in bench.items) if items[i].split in splits]
     all_scored: list[_Scored] = []
-    warnings: list[str] = []
+    by_label: list[tuple[str, list[str]]] = []
     newest: datetime | None = None
-    v1 = len(sources) == 1 and sources[0].label is None
     for label, src in zip(labels, sources, strict=True):
         scored, more, stamp = _score_source(label, src.path, items, ids)
         all_scored += scored
-        warnings += more if v1 else [f"{label}: {w}" for w in more]
+        by_label.append((label, more))
         if stamp is not None:
             newest = stamp if newest is None or stamp > newest else newest
+    v1 = len(sources) == 1 and sources[0].label is None
     v1 = v1 and all(s.row2.judgement != "open" for s in all_scored)
+    warnings = [w if v1 else f"{label}: {w}" for label, more in by_label for w in more]
     created = newest or datetime.combine(bench.frozen_at, time(0), tzinfo=UTC)
     commits = sorted({s.row.skill_commit for s in all_scored if s.row.skill_commit is not None})
     params: dict[str, JsonValue] = {
