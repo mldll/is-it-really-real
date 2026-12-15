@@ -1,6 +1,6 @@
 # M8-05: The benchmark per judgement mode
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M8-03
 - Read first: ADR-0035 section 6, ADR-0033 sections 2-4, `docs/BENCHMARK.md` ("Outcomes", "Reproducing a score"),
@@ -63,6 +63,54 @@ The maintainer's pilot (M8-06) labels its run directories by model and mode, and
 
 ## Decisions
 
+- **D1. The v1 reference** for AC1 was captured with the scorer as it was before this task, on the `bench` fixture of
+  `tests/test_score_benchmark.py`: `tests/fixtures/bench/score-v1-golden.json` (the values that change between
+  replays masked: `created_at`, `tool_version` and each scored row's `verdict_sha256`) and
+  `tests/fixtures/bench/score-v1-golden.md` (verbatim; it holds none of them). `score()` keeps its signature and
+  returns `irr.benchmark/1` only; it refuses a directory holding an open run (use `score_runs`).
+- **D2. The tests are in a new file**, `tests/test_score_benchmark_modes.py`, importing the fixtures and helpers of
+  `tests/test_score_benchmark.py` (which stays as it was), so the M7-01 tests keep their criteria apart. The open
+  run is the `cases/ooc-0001` replay made with `settings` `{"report": "agent", "judgement": "open"}`, an agent
+  draft and the agent's flags; variants are made with the board's own scripts under the run ID, then renamed (the
+  scripts refuse a directory not named by a run ID). The repeated `board.py verdict` runs a minute later on a
+  patched clock, so its bytes differ even within the second the run was made.
+- **D3. `agent_reason`** joins the row fields: the reason an agent outcome is `invalid` (the spec's "invalid with the
+  reason"), apart from `reason`, which stays the rules' outcome's.
+- **D4. Label parsing.** An argument is labelled when it holds `=` and the part before the first `=` holds no `/` or
+  `\` (so `./a=b` and `C:\x=y` are directories). A bad label or an empty directory after it is exit 2, as are a
+  duplicate label (`run=` counts as the unlabelled directory's label) and a second unlabelled directory.
+- **D5. The judgement is read from `board.json`** (`settings.judgement`, `strict` for a board written before the
+  setting): from the current verdict's board, or, when the verdict is not current, from the run's board snapshot;
+  `null` when no single board can be read. An open run whose rules' outcome is `invalid` (a stale verdict) gets an
+  `invalid` agent outcome too ("the rules' verdict is not current, so the report cannot be checked"): the report's
+  `verdict_sha256` cannot be checked against a verdict that does not count.
+- **D6. The record check** compares the file's sha256 and schema with its latest ledger line
+  (`outputs.latest_records`) and its `run.verdict_sha256` with the current verdict's; a missing file, an unreadable
+  file, a file that is not the last recorded one, a report made from another verdict and a record with no agent
+  verdict each give their own reason. The reasons hold no machine path.
+- **D7. Output of `irr.benchmark/2`.** Rows are sorted by item, then by the order the labels were given; totals and
+  misses are `{label: {split: {rules, agent}}}`; `params` gains `labels`; warnings carry their label as prefix
+  (`model-a: ...`; v1 warnings are unchanged). A labelled directory of strict runs writes v2 too (the spec: any
+  other input). In `spread` a missing run or one whose verdict does not count is `null` (no source) and is left out
+  of the distinct count. The Markdown keeps v1's columns and adds Judgement, Agent verdict, Nearest, Agent outcome
+  and Differs; the totals table has a "Scored by" column, and its agent rows show only when the label made open
+  runs.
+- **D8.** The public `README.md` is not changed. `docs/BENCHMARK.md` gains "Open runs, labels and spread" under
+  "Outcomes" and a labelled command in "Reproducing a score"; its "Results" section is byte-identical (a test pins
+  its sha256).
+
 ## Outcome
 
+`scripts/dev/score_benchmark.py` takes `--runs` more than once, as `DIR` or `LABEL=DIR`, scores every open run by
+the rules' verdict and by the agent's (its nearest value), counts the agent's record only as the file `report.py`
+last recorded from the current verdict, and writes `irr.benchmark/2` with per-label totals by mode, the
+disagreements and, with two labels or more, the spread; one unlabelled directory of strict runs still writes the
+`irr.benchmark/1` bytes and Markdown of before. `docs/BENCHMARK.md` ("Outcomes", "Reproducing a score") and
+`docs/TESTING.md` describe it. Tests: `tests/test_score_benchmark_modes.py`, with the v1 reference in
+`tests/fixtures/bench/`.
+
 ## Follow-ups
+
+- **The v2 Markdown's width**: a per-label item table has sixteen columns; with the pilot's real runs (M8-06) the
+  maintainer may want a narrower layout (for example the agent's columns in their own table). Decide with the
+  pilot's first results.

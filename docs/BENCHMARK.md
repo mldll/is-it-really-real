@@ -111,6 +111,47 @@ falls short.
 Each comes with its 95 % Wilson score interval, which stays inside 0 to 100 % and is honest
 about small counts.
 
+### Open runs, labels and spread
+
+A run made in the open judgement mode (ADR-0035; its board records `judgement` `open`) holds two
+verdicts: the rules' in `report/verdict.json` and the agent's own in `report/report.json`
+(`agent_verdict`). The scorer scores such a run twice:
+
+- **`rules`**: the outcome above, from the rules' verdict, exactly as for a strict run;
+- **`agent`** (`agent_outcome`): the same outcomes, from the agent's verdict. A label of the
+  agent's own (one the verdict model has not got) is scored by the existing value it names as
+  nearest (`agent_nearest`). The agent's record counts only when `report/report.json` is the file
+  `report.py` last recorded (its latest line in the run's output ledger, the same bytes) and was
+  made from the current rules' verdict; otherwise the agent outcome is `invalid` with the reason
+  (for example "report/report.json was made from another verdict than the current one: run
+  report.py again"), while the rules' outcome stands. When the rules' verdict is not current,
+  both are `invalid`.
+
+A strict run has no agent outcome. The agent's outcome is the agent's judgement compared with the
+fact-check, not a measure of the rules, and the two are reported side by side, never added.
+
+**Labels.** `--runs` may be given more than once, each as `DIR` or `LABEL=DIR`. The label names
+the agent (and model, and mode or setting) that made the runs, and is chosen by whoever runs the
+benchmark: 1 to 40 of `a-z`, `0-9`, `.`, `_`, `-`, starting with a letter or digit, each label
+once. At most one directory may be given without a label; it is labelled `run`.
+
+**Output.** One unlabelled directory that holds no open run gives `irr.benchmark/1` and the
+tables of "Results" below, unchanged. Any other input gives `irr.benchmark/2`:
+
+- each item row gains `label`, `judgement`, `agent_verdict`, `agent_nearest`, `agent_new_label`,
+  `agent_confidence`, `agent_outcome`, `agent_reason` and `differs` (the agent's verdict is not
+  the rules', or is a label of its own);
+- totals and misses per label and split, by `rules` (every item) and by `agent` (that label's open
+  runs only), with the same rates and intervals;
+- `disagreements`: every open run whose verdicts differ, with both verdicts and both outcomes;
+- `spread`, with two or more labels: per item, each label's verdict (the agent's nearest of an
+  open run, or the rules' verdict of a strict run, marked "(rules)" in the Markdown; none when
+  the run is missing or does not count) and the number of distinct values. The spread says how
+  far the agents agree on an item, not which of them is right.
+
+The Markdown gives one table per label and split, the totals with a "Scored by" column, and the
+sections "Disagreements" and "Spread".
+
 ## Known limits
 
 An item may declare limits from a closed list before it is run, never after. Misses are reported
@@ -157,6 +198,13 @@ The runs cannot be shared, but a score can be reproduced with your own copies of
 
    ```bash
    uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs RUNS_DIR --split held --out bench.json --markdown bench.md
+   ```
+
+   Runs of several agents, or open runs, are scored together by labelling each directory
+   ("Open runs, labels and spread" above):
+
+   ```bash
+   uv run scripts/dev/score_benchmark.py --set cases/bench-set.json --runs model-a=RUNS_A --runs model-b=RUNS_B --split held --out bench.json --markdown bench.md
    ```
 
    The scorer only reads the runs: it makes no network call and starts no agent. Its output is

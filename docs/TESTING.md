@@ -434,5 +434,11 @@ sessions on third-party media and stay on the maintainer's machine (`docs/BENCHM
 `scripts/dev/score_benchmark.py` scores a directory of runs (`tests/test_score_benchmark.py`:
 the runs are copies of the `cases/ooc-0001` replay, an `OUT_OF_CONTEXT` and an `UNVERIFIED`
 run, placed under item names to give every outcome, a stale verdict among them; the output is
-compared across `PYTHONHASHSEED` values in subprocesses). Both are development tooling: nothing
+compared across `PYTHONHASHSEED` values in subprocesses). The scoring per judgement mode (M8-05,
+`tests/test_score_benchmark_modes.py`) adds an open replay of the same case, changed by the
+board's own scripts (`report.py` run again with another verdict or a new label, `board.py
+verdict` run again, `report/report.json` deleted or changed), and compares one unlabelled
+directory of strict runs with the `irr.benchmark/1` output captured before the change
+(`tests/fixtures/bench/score-v1-golden.json` with its run-dependent values masked, and
+`score-v1-golden.md`). Both are development tooling: nothing
 in `skills/` imports them, and the scorer makes no network call.

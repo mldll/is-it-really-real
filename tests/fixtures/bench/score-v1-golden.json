@@ -1,0 +1,487 @@
+{
+  "created_at": "<created_at>",
+  "inputs": [
+    {
+      "path": "bench-set.json",
+      "sha256": "86186c17cf27fdb299c7574931c51933810cff7ca476ad5711110cc69f197933"
+    }
+  ],
+  "network": {
+    "requests": [],
+    "used": false
+  },
+  "params": {
+    "set_sha256": "86186c17cf27fdb299c7574931c51933810cff7ca476ad5711110cc69f197933",
+    "skill_commits": [],
+    "split": "all"
+  },
+  "result": {
+    "frozen_at": "2026-12-01",
+    "items": [
+      {
+        "also_correct": [],
+        "confidence": "none",
+        "deciding_gates": [],
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-dev-0001",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "outcome": "miss",
+        "reason": null,
+        "run": "bench-dev-0001",
+        "skill_commit": null,
+        "split": "dev",
+        "verdict": "UNVERIFIED",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0001",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "outcome": "pass",
+        "reason": null,
+        "run": "bench-held-0001",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "also_correct": [
+          "OUT_OF_CONTEXT"
+        ],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "expected": "AI_GENERATED",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0002",
+        "kind": "ai_generated",
+        "known_limits": [],
+        "outcome": "pass_also",
+        "reason": null,
+        "run": "20260101T000000Z-0000000a",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "also_correct": [],
+        "confidence": "medium",
+        "deciding_gates": [
+          "EARLIER_COPY"
+        ],
+        "expected": "MANIPULATED",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0003",
+        "kind": "edited",
+        "known_limits": [],
+        "outcome": "wrong",
+        "reason": null,
+        "run": "bench-held-0003",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "OUT_OF_CONTEXT",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "also_correct": [],
+        "confidence": "none",
+        "deciding_gates": [],
+        "expected": "AI_GENERATED",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0004",
+        "kind": "video",
+        "known_limits": [
+          "video-no-clean-frame"
+        ],
+        "outcome": "miss",
+        "reason": null,
+        "run": "bench-held-0004",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": "UNVERIFIED",
+        "verdict_sha256": "<verdict_sha256>"
+      },
+      {
+        "also_correct": [],
+        "confidence": null,
+        "deciding_gates": [],
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0005",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "outcome": "invalid",
+        "reason": "report/verdict.json cannot be current: board.py check finds 1 violation(s): run board.py verdict first",
+        "run": "bench-held-0005",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": null,
+        "verdict_sha256": null
+      },
+      {
+        "also_correct": [],
+        "confidence": null,
+        "deciding_gates": [],
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0006",
+        "kind": "out_of_context",
+        "known_limits": [],
+        "outcome": "not_run",
+        "reason": "no run in the runs directory",
+        "run": null,
+        "skill_commit": null,
+        "split": "held",
+        "verdict": null,
+        "verdict_sha256": null
+      },
+      {
+        "also_correct": [],
+        "confidence": null,
+        "deciding_gates": [],
+        "expected": "OUT_OF_CONTEXT",
+        "factchecks": [
+          {
+            "publisher": "Example Fact Check",
+            "url": "https://factcheck.example.org/2026/03/valencia-flood-photo"
+          }
+        ],
+        "id": "bench-held-0007",
+        "kind": "genuine",
+        "known_limits": [],
+        "outcome": "invalid",
+        "reason": "report/verdict.json is missing: run board.py verdict first",
+        "run": "bench-held-0007",
+        "skill_commit": null,
+        "split": "held",
+        "verdict": null,
+        "verdict_sha256": null
+      }
+    ],
+    "misses_by_limit": {
+      "dev": {
+        "none": [
+          "bench-dev-0001"
+        ]
+      },
+      "held": {
+        "video-no-clean-frame": [
+          "bench-held-0004"
+        ]
+      }
+    },
+    "set": "v1",
+    "splits": [
+      "held",
+      "dev"
+    ],
+    "totals": {
+      "dev": {
+        "all": {
+          "counts": {
+            "invalid": 0,
+            "miss": 1,
+            "not_run": 0,
+            "pass": 0,
+            "pass_also": 0,
+            "wrong": 0
+          },
+          "decided_rate": {
+            "high": 0.7935,
+            "k": 0,
+            "low": 0.0,
+            "n": 1,
+            "value": 0.0
+          },
+          "items": 1,
+          "pass_rate": {
+            "high": 0.7935,
+            "k": 0,
+            "low": 0.0,
+            "n": 1,
+            "value": 0.0
+          },
+          "scored": 1,
+          "wrong_rate": {
+            "high": 0.7935,
+            "k": 0,
+            "low": 0.0,
+            "n": 1,
+            "value": 0.0
+          }
+        },
+        "kinds": {
+          "out_of_context": {
+            "counts": {
+              "invalid": 0,
+              "miss": 1,
+              "not_run": 0,
+              "pass": 0,
+              "pass_also": 0,
+              "wrong": 0
+            },
+            "decided_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            },
+            "items": 1,
+            "pass_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            },
+            "scored": 1,
+            "wrong_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            }
+          }
+        }
+      },
+      "held": {
+        "all": {
+          "counts": {
+            "invalid": 2,
+            "miss": 1,
+            "not_run": 1,
+            "pass": 1,
+            "pass_also": 1,
+            "wrong": 1
+          },
+          "decided_rate": {
+            "high": 0.9544,
+            "k": 3,
+            "low": 0.3006,
+            "n": 4,
+            "value": 0.75
+          },
+          "items": 7,
+          "pass_rate": {
+            "high": 0.85,
+            "k": 2,
+            "low": 0.15,
+            "n": 4,
+            "value": 0.5
+          },
+          "scored": 4,
+          "wrong_rate": {
+            "high": 0.6994,
+            "k": 1,
+            "low": 0.0456,
+            "n": 4,
+            "value": 0.25
+          }
+        },
+        "kinds": {
+          "ai_generated": {
+            "counts": {
+              "invalid": 0,
+              "miss": 0,
+              "not_run": 0,
+              "pass": 0,
+              "pass_also": 1,
+              "wrong": 0
+            },
+            "decided_rate": {
+              "high": 1.0,
+              "k": 1,
+              "low": 0.2065,
+              "n": 1,
+              "value": 1.0
+            },
+            "items": 1,
+            "pass_rate": {
+              "high": 1.0,
+              "k": 1,
+              "low": 0.2065,
+              "n": 1,
+              "value": 1.0
+            },
+            "scored": 1,
+            "wrong_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            }
+          },
+          "edited": {
+            "counts": {
+              "invalid": 0,
+              "miss": 0,
+              "not_run": 0,
+              "pass": 0,
+              "pass_also": 0,
+              "wrong": 1
+            },
+            "decided_rate": {
+              "high": 1.0,
+              "k": 1,
+              "low": 0.2065,
+              "n": 1,
+              "value": 1.0
+            },
+            "items": 1,
+            "pass_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            },
+            "scored": 1,
+            "wrong_rate": {
+              "high": 1.0,
+              "k": 1,
+              "low": 0.2065,
+              "n": 1,
+              "value": 1.0
+            }
+          },
+          "genuine": {
+            "counts": {
+              "invalid": 1,
+              "miss": 0,
+              "not_run": 0,
+              "pass": 0,
+              "pass_also": 0,
+              "wrong": 0
+            },
+            "decided_rate": null,
+            "items": 1,
+            "pass_rate": null,
+            "scored": 0,
+            "wrong_rate": null
+          },
+          "out_of_context": {
+            "counts": {
+              "invalid": 1,
+              "miss": 0,
+              "not_run": 1,
+              "pass": 1,
+              "pass_also": 0,
+              "wrong": 0
+            },
+            "decided_rate": {
+              "high": 1.0,
+              "k": 1,
+              "low": 0.2065,
+              "n": 1,
+              "value": 1.0
+            },
+            "items": 3,
+            "pass_rate": {
+              "high": 1.0,
+              "k": 1,
+              "low": 0.2065,
+              "n": 1,
+              "value": 1.0
+            },
+            "scored": 1,
+            "wrong_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            }
+          },
+          "video": {
+            "counts": {
+              "invalid": 0,
+              "miss": 1,
+              "not_run": 0,
+              "pass": 0,
+              "pass_also": 0,
+              "wrong": 0
+            },
+            "decided_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            },
+            "items": 1,
+            "pass_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            },
+            "scored": 1,
+            "wrong_rate": {
+              "high": 0.7935,
+              "k": 0,
+              "low": 0.0,
+              "n": 1,
+              "value": 0.0
+            }
+          }
+        }
+      }
+    }
+  },
+  "run_id": null,
+  "schema": "irr.benchmark/1",
+  "tool": "score_benchmark",
+  "tool_version": "<tool_version>",
+  "warnings": []
+}
