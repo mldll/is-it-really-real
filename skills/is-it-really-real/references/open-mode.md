@@ -70,8 +70,9 @@ so name it there. Runs are compared by what their reports show.
   procedure that searches (`search-strategy.md`, "The procedure"; the APIs search nothing without
   a key). After a stage, you may decide that the later stages would add nothing; the report's
   "Searches run" lists what ran.
-- **Fact-check search (step 4).** It sends words only, so it needs no "yes". The report counts
-  the fact-check searches. A run without one says so in your draft's "What was checked", with
+- **Fact-check search (step 4).** It sends words only, so it needs no "yes". In an open run, bring
+  the review pages you find by text into the run with `fetch.py --url` (the page and its picture),
+  not with `revsearch.py import` ("Your own tools"). The report counts the fact-check searches. A run without one says so in your draft's "What was checked", with
   the reason.
 - **Timeline (step 5).** Without a match record there is nothing to date. When matches exist,
   the timeline is the only way an earlier copy reaches the board as `computed` evidence. Leave

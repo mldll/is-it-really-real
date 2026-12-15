@@ -126,8 +126,9 @@ def test_m8_04_the_agent_sentence_cannot_restate_the_rules_line_with_its_own_ver
 
 @pytest.mark.xfail(
     strict=True,
-    reason="stated gap, a follow-up of M8-04 (pre-existing in strict runs through SKILL.md step "
-    "4): report.py counts an import of links found by text as a reverse search that ran; "
+    reason="stated gap, a follow-up of M8-04 (pre-existing in every run that follows SKILL.md "
+    "step 4 as written): report.py counts an import of links found by text as a reverse "
+    "search that ran; "
     "open-mode.md sends such leads through fetch.py --url instead",
 )
 def test_m8_04_a_declined_upload_stays_stated_after_importing_text_search_links(

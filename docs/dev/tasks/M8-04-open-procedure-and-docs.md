@@ -154,11 +154,13 @@ carry the spec's sentences. Tests: `tests/test_skill_docs.py`, `tests/test_m8_04
   `no-provider` or `failed` only, so `open-mode.md` keeps reverse search in an open run when the upload is
   allowed. ADR-0035 section 4 lets the agent skip it. The maintainer decides: a new reason in `report.py`, or an
   amendment of section 4. Before the `v0.2.0` release.
-- **Review pages found by text in strict runs** (reviewer finding, pre-existing): `SKILL.md` step 4 and
+- **Review pages found by text** (reviewer finding, pre-existing; every strict run, and an open run that follows
+  step 4 as written): `SKILL.md` step 4 and
   `search-strategy.md`, "Fact-check search", import review pages found by text with `revsearch.py import --engine
   manual`, which `report.py` counts as a reverse search that ran; after a declined upload the skip notice is then
-  refused. Needs a `report.py` fix (an import from a text search is not a reverse search) or a doc change to
-  `fetch.py --url`. Before the `v0.2.0` release.
+  refused. `open-mode.md` sends them through `fetch.py --url` in an open run; strict runs still need a
+  `report.py` fix (an import from a text search is not a reverse search) or a doc change. Before the `v0.2.0`
+  release.
 - **Open-run wording gaps of M8-03** (reviewer finding): a new label that spells a verdict (`AI_GENERATED_IMAGE`)
   with nearest `UNVERIFIED` passes without a confidence or a cited item; a `--verdict-sentence` that copies the
   rules' line ("The rules give: MANIPULATED (high).") passes. Both join M8-03's label follow-up for the
