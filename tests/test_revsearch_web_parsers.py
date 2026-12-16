@@ -6,11 +6,12 @@ page were written from the page's screenshot, read by hand, not from the parser'
 `live` tests at the end run one real search per engine on the maintainer's machine.
 """
 
+import base64
 import json
 import re
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import board
 import browsersearch
@@ -282,6 +283,124 @@ def test_the_text_search_bing_shows_after_a_verification_page_is_unknown() -> No
     assert bing_web.parse(html, 25) == []
 
 
+# --- M8-08: Bing's text-search answer -------------------------------------------------------
+
+
+TEXT_SEARCH = FIXTURES / "bing" / "text-search.html"
+LABEL_SEARCH = "/images/search?q=invented+label&id=SYNTHETIC9"
+
+
+def _redirect(target: str) -> str:
+    """Bing's `/ck/a` redirect to `target` (`u` is `a1` and base64url, unpadded)."""
+    encoded = base64.urlsafe_b64encode(target.encode("utf-8")).decode("ascii").rstrip("=")
+    return f"https://www.bing.com/ck/a?!&&p=0&u=a1{encoded}"
+
+
+def _tiles_page(*tiles: tuple[dict[str, Any] | str, str | None]) -> str:
+    """A page with the tab bar and one tile per (`m` data, `href`)."""
+    cells = "".join(
+        '<a class="iacf_imglnk" m="'
+        + (m if isinstance(m, str) else json.dumps(m)).replace("&", "&amp;").replace('"', "&quot;")
+        + '"'
+        + (f' href="{href.replace("&", "&amp;")}"' if href is not None else "")
+        + ">t</a>"
+        for m, href in tiles
+    )
+    return f'<div class="vs_tab">Overview</div><div class="vs_tab">Related</div>{cells}'
+
+
+def test_m8_08_the_text_search_fixture_is_its_own_state_and_gives_no_hit() -> None:
+    """AC1: the synthetic fixture (tiles with `istk`, `k`, `ns` and `url` only) is
+    `text_search`, and none of its tiles becomes a hit."""
+    html = read(TEXT_SEARCH)
+    assert html.count('class="iacf_imglnk"') == 8
+    assert bing_web.page_state(html) == "text_search"
+    assert bing_web.parse(html, 25) == []
+    assert bing_web.PARSER == "bing-web/2"
+
+
+KEYS = {"istk": "S1", "k": "1", "ns": "VisualSearch"}
+
+
+@pytest.mark.parametrize(
+    "tile",
+    [
+        ({**KEYS, "url": LABEL_SEARCH}, None),
+        ({**KEYS, "url": "https://www.bing.com" + LABEL_SEARCH}, None),
+        (KEYS, _redirect("https://www.bing.com" + LABEL_SEARCH)),
+        (KEYS, _redirect(LABEL_SEARCH)),
+        (KEYS, LABEL_SEARCH),
+        ({**KEYS, "url": LABEL_SEARCH}, _redirect("https://www.bing.com" + LABEL_SEARCH)),
+    ],
+    ids=["m-url", "m-url-absolute", "href-redirect", "href-redirect-relative", "href-direct",
+         "both"],
+)  # fmt: skip
+def test_m8_08_a_tile_counts_through_its_data_or_its_link(
+    tile: tuple[dict[str, Any], str | None],
+) -> None:
+    """AC1: a tile leads to Bing's own image search through `m.url` or its `href`, directly or
+    through a `/ck/a` redirect whose `u` decodes from `a1` and base64url."""
+    html = _tiles_page(tile, tile)
+    assert bing_web.page_state(html) == "text_search"
+    assert bing_web.parse(html, 25) == []
+
+
+@pytest.mark.parametrize(
+    "tiles",
+    [
+        [(KEYS, _redirect("https://news.example.org/story"))],  # a redirect off Bing
+        [({**KEYS, "url": "/images/search?view=detailV2&mediaurl=https%3a%2f%2fa.org%2fp.jpg"},
+          None)],  # names a picture: not the text-search answer
+        [({**KEYS, "url": "/images/search?view=detailV2&mediaurl=https%3a%2f%2fa.org%2fp.jpg"},
+          LABEL_SEARCH)],  # one link names a picture, the other does not
+        [(KEYS, _redirect("https://www.bing.com/images/search?mediaurl=https%3a%2f%2fa.org%2fp.jpg"))],
+        [({**KEYS, "url": "/search?q=label"}, None)],  # Bing's web search, not its image search
+        [({**KEYS, "url": "https://www.bing.com.example.net" + LABEL_SEARCH}, None)],
+        [(KEYS, "https://www.bing.com/ck/a?!&&p=0&u=a1%%%")],  # undecodable
+        [({**KEYS, "url": LABEL_SEARCH}, None), ("{not json", None)],  # one tile unknown
+        [({**KEYS, "url": LABEL_SEARCH}, None), (KEYS, None)],  # one tile leads nowhere
+        [],  # the tab bar and no tile (also a page still loading)
+    ],
+    ids=["redirect-off-bing", "names-a-picture", "a-link-names-a-picture",
+         "redirect-names-a-picture", "web-search", "look-alike-host",
+         "undecodable", "broken-tile", "tile-without-link", "no-tiles"],
+)  # fmt: skip
+def test_m8_08_other_tab_bar_pages_stay_unknown(
+    tiles: list[tuple[dict[str, Any] | str, str | None]],
+) -> None:
+    """AC2: only a page whose every tile leads to Bing's own image search is `text_search`."""
+    html = _tiles_page(*tiles)
+    assert bing_web.page_state(html) == "unknown"
+    assert bing_web.parse(html, 25) == []
+
+
+def test_m8_08_one_readable_tile_makes_the_page_results() -> None:
+    """AC2: a mix of `purl` tiles and text-search tiles is `results`, the `purl` tiles hits."""
+    html = _tiles_page(
+        ({**KEYS, "url": LABEL_SEARCH}, None),
+        ({"purl": "https://kept.org/a", "t": "Kept",
+          "url": "/images/search?mediaurl=https%3a%2f%2fimg.kept.org%2fa.jpg"}, None),
+        (KEYS, _redirect(LABEL_SEARCH)),
+    )  # fmt: skip
+    assert bing_web.page_state(html) == "results"
+    assert [(h.page_url, h.image_url) for h in bing_web.parse(html, 25)] == [
+        ("https://kept.org/a", "https://img.kept.org/a.jpg")
+    ]
+
+
+def test_m8_08_the_text_search_after_a_verification_page_stays_unknown() -> None:
+    """AC2: that page has no visual-search tab bar, so it is not this state."""
+    html = read(FIXTURES / "bing" / "unknown-text-search-after-challenge.html")
+    assert 'class="vs_tab"' not in html
+    assert bing_web.page_state(html) == "unknown"
+
+
+def test_m8_08_lens_has_no_text_search_state() -> None:
+    """AC5."""
+    assert "text_search" not in get_args(lens_web.PageState)
+    assert "text_search" in get_args(bing_web.PageState)
+
+
 GOOGLE_SORRY = """<html><body><div><form id="captcha-form" action="index" method="post">
 <div class="g-recaptcha"></div></form><div>About this page</div></div></body></html>"""
 GOOGLE_CONSENT = """<html><body><form action="https://consent.google.com/save" method="POST">
@@ -377,8 +496,9 @@ def test_from_page_replays_a_recorded_page_the_same_way_twice(
             assert web_common._registrable(candidate["image_url"]) not in adapter.OWN_DOMAINS
 
 
-def test_parser_versions_stay_at_one() -> None:
-    assert (bing_web.PARSER, lens_web.PARSER) == ("bing-web/1", "lens-web/1")
+def test_parser_versions() -> None:
+    """Bing's is 2 since the text_search state (M8-08)."""
+    assert (bing_web.PARSER, lens_web.PARSER) == ("bing-web/2", "lens-web/1")
 
 
 def test_the_adapters_upload_to_the_right_input_and_ask_for_english() -> None:

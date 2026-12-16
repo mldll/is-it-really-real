@@ -53,8 +53,9 @@ shows the same for reading.
 (`irr.revsearch/1`): candidates with rank, page URL, picture URL and title (untrusted). A
 candidate is a lead: the engine reports a similar picture on a page, not that the page shows it,
 nor when. `no_results` is not evidence that no copy exists; `blocked`, `consent`, `timeout`,
-`parse_failed`, `unavailable` say nothing about the picture. A `links` record holds search links
-only. Candidates carry no gate tag and are never cited.
+`parse_failed`, `unavailable`, `text_search` say nothing about the picture (`text_search`: Bing
+showed images for a text query of its own label, not visual matches, on each of its searches). A
+`links` record holds search links only. Candidates carry no gate tag and are never cited.
 
 ## Fetch records
 

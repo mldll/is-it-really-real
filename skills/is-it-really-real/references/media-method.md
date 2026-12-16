@@ -369,6 +369,7 @@ Every script: 0 done (also an empty result: "no results" is an answer); 1 `board
 `verdict` found violations, or `report.py` and `evidence.py` refused a stale verdict or a draft;
 2 bad input (fix the call: the message and its `hint:` say how); 3 a missing tool, a service
 that cannot be reached or refused, a browser outcome `blocked`, `consent`, `timeout`,
-`parse_failed` or `unavailable` (go to the next provider; the record is still written); 4 a
+`parse_failed`, `unavailable` or `text_search` (go to the next provider; the record is still
+written; after `text_search` the script has already searched again, up to three times); 4 a
 policy refusal: a path outside the rules, an upload without `--allow-upload`, a file over a
 size limit, a URL the fact-check policy refuses.

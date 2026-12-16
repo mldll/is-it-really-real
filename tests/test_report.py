@@ -724,6 +724,19 @@ def test_m8_07_a_review_import_is_no_reverse_search(
     assert "No fact-check record is a reverse search." in md
 
 
+def test_m8_08_a_text_search_answer_is_a_search_that_did_not_run(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """M8-08 AC7: a run whose only reverse search ended `text_search` shows it in the table as
+    a search that did not run and accepts `--search-skipped failed`."""
+    revsearch(search_run, "search/bing.json", mode="browser", outcome="text_search")
+    doc, md, _ = make_report(search_run, capsys, skipped="failed")
+    s = doc.result.searches
+    assert [(r.status, r.ran) for r in s.reverse] == [("text_search", False)]
+    assert s.skip_notice == SKIP_NOTICE_WORDS.format(reason="every provider ended with an error")
+    assert "| text_search | 0 |" in md
+
+
 def test_m8_07_a_revsearch_import_of_reviews_would_hide_the_failed_search(
     search_run: RunDir, capsys: pytest.CaptureFixture[str]
 ) -> None:

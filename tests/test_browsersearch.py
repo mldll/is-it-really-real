@@ -26,7 +26,7 @@ from irr_common.engines import bing_web, lens_web
 from irr_common.gates.revsearch import reporter_origin
 from irr_common.hashing import sha256_bytes, sha256_file
 from irr_common.outputs import traces_to_subject
-from irr_common.revsearch_model import RevsearchResult
+from irr_common.revsearch_model import BrowserSearch, RevsearchResult
 from irr_common.rundir import RunDir
 from PIL import Image
 
@@ -145,6 +145,7 @@ class Harness:
     launches: list[dict[str, Any]] = field(default_factory=list)
     browsers: list[BrowserChoice] = field(default_factory=lambda: [CHROME])
     sleeps: list[float] = field(default_factory=list)
+    queue: list[FakeSession] = field(default_factory=list)  # one session per launch (M8-08)
 
     def launch(
         self, choice: BrowserChoice, *, headless: bool, profile_dir: Path | None
@@ -152,6 +153,8 @@ class Harness:
         self.launches.append({"choice": choice, "headless": headless, "profile_dir": profile_dir})
         if profile_dir is not None:
             profile_dir.mkdir(parents=True, exist_ok=True)
+        if self.queue:
+            self.session = self.queue.pop(0)
         if self.session is None:
             raise browser_layer.BrowserStartError("Executable doesn't exist")
         return self.session
@@ -159,6 +162,11 @@ class Harness:
     def play(self, *screens: Screen, **options: Any) -> FakeSession:
         self.session = FakeSession(list(screens), **options)
         return self.session
+
+    def play_each(self, *searches: list[Screen]) -> list[FakeSession]:
+        """One session per launch, in order (a search repeated in a new profile, M8-08)."""
+        self.queue = [FakeSession(list(screens)) for screens in searches]
+        return list(self.queue)
 
 
 @pytest.fixture
@@ -758,7 +766,7 @@ def test_from_page_parses_a_saved_page_without_a_browser(harness: Harness, capsy
     assert info == {
         "parser": "fake-web/1", "browser": None, "browser_version": None, "headless": None,
         "outcome": "ok", "page": {"path": rel, "sha256": sha256_file(harness.run.path / rel)},
-        "screenshot": None,
+        "screenshot": None, "searches": None,
     }  # fmt: skip
     assert doc["result"]["mode"] == "browser"
     assert doc["result"]["upload"] is None
@@ -862,8 +870,10 @@ def test_help_says_what_results_do_not_mean(capsys: Any) -> None:
     assert (
         "results are leads, not evidence, and may show a similar picture rather than a copy; "
         "`no_results` is not evidence that no copy exists; "
-        "`blocked`, `consent`, `timeout` and `parse_failed` say nothing about the picture"
+        "`blocked`, `consent`, `timeout`, `parse_failed` and `text_search` say nothing about "
+        "the picture"
     ) in text
+    assert "text_search" in text.split("Exit codes:", 1)[1].split("; 4 ", 1)[0]  # exit 3
     assert "--allow-upload" in text
 
 
@@ -990,3 +1000,181 @@ def test_a_cleaning_that_loses_every_result_is_still_warned(harness: Harness, ca
     assert warnings[0].startswith("RESULT_PAGE_CLEAN_LOST: 3 candidate(s)")
     assert "the page shows results but the parser read none" in warnings
     assert "RESULT_PAGE_CLEAN_LOST: 3 candidate(s)" in out
+
+
+# --- M8-08: Bing's text-search answer --------------------------------------------------------
+
+TEXT = Screen(page("text_search"), "https://search.example.com/images?q=label")
+
+
+def rows(h: Harness) -> list[tuple[str, str, int]]:
+    return [(r["method"], r["url"], r["bytes"]) for r in output(h)["network"]["requests"]]
+
+
+def test_m8_08_a_text_search_answer_is_searched_again_in_a_new_profile(
+    harness: Harness, capsys: Any
+) -> None:
+    """AC3: a text-search page, then results: `ok` with the second search's candidates, page
+    and screenshot, `searches: 2`, one warning, two launches with a temporary profile each, and
+    both searches' navigations with each upload at the copy's size."""
+    first, second = harness.play_each([UPLOAD, TEXT], [UPLOAD, results()])
+    code, out, err = search(harness, capsys)
+    assert code == 0, err
+    doc = output(harness)
+    info = result(harness).browser
+    assert info is not None
+    assert (info.outcome, info.searches) == ("ok", 2)
+    assert len(result(harness).candidates) == 3
+    assert result(harness).candidates[0].page_url == "https://news-a.org/flood"
+    assert info.page is not None
+    assert info.screenshot is not None
+    saved = (harness.run.path / info.page.path).read_text("utf-8")
+    assert 'content="results"' in saved
+    assert doc["warnings"] == [browsersearch.REPEAT_WARNING.format(n=1, m=3)]
+    assert [launch["profile_dir"] for launch in harness.launches] == [None, None]
+    assert first.closed
+    assert second.closed
+    assert first.uploaded == second.uploaded is not None
+    upload = (harness.run.path / doc["result"]["upload"]["path"]).stat().st_size
+    page_bytes = (harness.run.path / info.page.path).stat().st_size
+    assert rows(harness) == [
+        ("GET", "https://search.example.com/upload", 0),
+        ("POST", "https://search.example.com/upload", upload),
+        ("GET", "https://search.example.com/images?q=label", 0),
+        ("GET", "https://search.example.com/upload", 0),
+        ("POST", "https://search.example.com/upload", upload),
+        ("GET", "https://search.example.com/results?id=1", page_bytes),
+    ]
+    assert "searches: 2" in out
+
+
+def test_m8_08_three_text_search_answers_end_text_search_and_no_fourth_search(
+    harness: Harness, capsys: Any
+) -> None:
+    """AC3: three text-search pages: `text_search`, `searches: 3`, exit 3, two warnings, three
+    launches and three uploads; a fourth session is never started."""
+    sessions = harness.play_each(*([UPLOAD, TEXT] for _ in range(4)))
+    code, out, err = search(harness, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert "outcome text_search" in err
+    info = result(harness).browser
+    assert info is not None
+    assert (info.outcome, info.searches) == ("text_search", 3)
+    assert result(harness).candidates == []
+    assert info.page is not None
+    assert output(harness)["warnings"] == [
+        browsersearch.REPEAT_WARNING.format(n=n, m=3) for n in (1, 2)
+    ]
+    assert len(harness.launches) == 3
+    assert all(session.closed for session in sessions[:3])
+    assert sessions[3].calls == []
+    upload = (harness.run.path / output(harness)["result"]["upload"]["path"]).stat().st_size
+    assert [b for m, _, b in rows(harness) if m == "POST"] == [upload] * 3
+    assert "outcome: text_search" in out
+
+
+@pytest.mark.parametrize(
+    ("screens", "options", "flags", "outcome"),
+    [
+        ([UPLOAD, BLOCKED], {}, ["--headless"], "blocked"),
+        ([UPLOAD, CONSENT, CONSENT], {}, [], "consent"),
+        ([UPLOAD, results()], {"loaded": False}, [], "timeout"),
+        ([UPLOAD, Screen(page(None), "https://search.example.com/r")], {}, [], "parse_failed"),
+        ([UPLOAD, results()], {"fail": "goto"}, [], "unavailable"),
+        ([UPLOAD, results()], {}, [], "ok"),
+        ([UPLOAD, NONE], {}, [], "no_results"),
+    ],
+    ids=["blocked", "consent", "timeout", "parse_failed", "unavailable", "ok", "no_results"],
+)  # fmt: skip
+def test_m8_08_no_other_outcome_searches_again(
+    harness: Harness, capsys: Any, screens: list[Screen], options: dict[str, Any],
+    flags: list[str], outcome: str,
+) -> None:  # fmt: skip
+    """AC3: any other outcome ends the call after one search (`searches: 1`, one launch)."""
+    harness.play_each(screens, [UPLOAD, results()])
+    harness.queue[0] = FakeSession(list(screens), **options)
+    search(harness, capsys, *flags)
+    info = result(harness).browser
+    assert info is not None
+    assert (info.outcome, info.searches) == (outcome, 1)
+    assert len(harness.launches) == 1
+    assert output(harness)["warnings"] == []
+
+
+def test_m8_08_a_text_search_answer_ends_the_wait_at_once(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC4: no poll after the upload: the only pauses are each search's settle pause."""
+    monkeypatch.setattr(browsersearch, "SETTLE_S", 0.05)
+    harness.play_each(*([UPLOAD, TEXT] for _ in range(3)))
+    search(harness, capsys)
+    assert harness.sleeps == [0.05, 0.05, 0.05]
+
+
+def test_m8_08_a_browser_that_does_not_start_again_keeps_the_text_search(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repeat whose browser does not start ends the call with what it had."""
+    harness.play_each([UPLOAD, TEXT])
+
+    def launch_once(choice: BrowserChoice, *, headless: bool, profile_dir: Path | None) -> Any:
+        if harness.launches:
+            raise browser_layer.BrowserStartError("Executable doesn't exist")
+        return harness.launch(choice, headless=headless, profile_dir=profile_dir)
+
+    monkeypatch.setattr(browser_layer, "launch", launch_once)
+    code, _, _ = search(harness, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    info = result(harness).browser
+    assert info is not None
+    assert (info.outcome, info.searches) == ("text_search", 1)
+    (warning,) = output(harness)["warnings"]  # no "searched again": no second search ran
+    assert warning.startswith("search 2: chrome did not start again")
+
+
+def test_m8_08_an_unsaved_last_page_leaves_no_earlier_page(harness: Harness, capsys: Any) -> None:
+    """The kept page is the last search's: when that one is not saved (over 10 MiB), the
+    earlier search's page does not stay behind."""
+    big = Screen(page("results", HITS, filler="x" * (10 * 1024 * 1024)), "https://s.example.com/r")
+    harness.play_each([UPLOAD, TEXT], [UPLOAD, big])
+    search(harness, capsys)
+    info = result(harness).browser
+    assert info is not None
+    assert (info.outcome, info.page, info.searches) == ("parse_failed", None, 2)
+    assert not list((harness.run.path / "search" / "browser").glob("*.html"))
+
+
+def test_m8_08_a_lens_search_searches_once(harness: Harness, capsys: Any) -> None:
+    """AC5."""
+    harness.play(UPLOAD, results())
+    code, _, err = search(harness, capsys, engine="google-lens")
+    assert code == 0, err
+    assert result(harness, "google-lens").browser.searches == 1  # type: ignore[union-attr]
+
+
+def test_m8_08_a_record_without_searches_still_validates() -> None:
+    """AC6: a browser record written before M8-08."""
+    old = {"parser": "bing-web/1", "browser": "chrome", "browser_version": "156",
+           "headless": False, "outcome": "parse_failed", "page": None,
+           "screenshot": None}  # fmt: skip
+    assert BrowserSearch.model_validate(old).searches is None
+    with pytest.raises(ValueError, match="less than or equal to 3"):
+        BrowserSearch.model_validate({**old, "searches": 4})
+
+
+def test_m8_08_from_page_reads_the_text_search_fixture(
+    harness: Harness, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC8: the fixture parsed with --from-page: `text_search`, `searches: null`, exit 3, no
+    browser."""
+    monkeypatch.setitem(browsersearch.ADAPTERS, "bing", bing_web)
+    fixture = REPO_ROOT / "tests" / "fixtures" / "browser" / "bing" / "text-search.html"
+    rel = saved_page(harness, fixture.read_text("utf-8"), "search/browser/bing-person.html")
+    argv = ["--run", str(harness.run.path), "--engine", "bing", "--from-page", rel]
+    code, _, err = cli(browsersearch.main, argv, capsys)
+    assert code == ExitCode.UNAVAILABLE
+    assert "outcome text_search" in err
+    info = result(harness).browser
+    assert info is not None
+    assert (info.outcome, info.searches, info.parser) == ("text_search", None, "bing-web/2")
+    assert harness.launches == []

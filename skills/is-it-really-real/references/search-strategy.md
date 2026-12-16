@@ -146,7 +146,10 @@ blocked in 3 of 3 searches and Bing failed to parse in 2 of 3. The browser stays
 as automated; nothing hides it. Outcomes: `ok` and `no_results` (exit 0); `blocked` (a check
 nobody solved), `consent`, `timeout`, `parse_failed` (the page changed), `unavailable` (exit 3,
 the record is still written): retry once in the same run (not for a missing browser), else go
-on to the next stage. Exit 3 also without a browser and
+on to the next stage. `text_search` (exit 3): Bing answered with images for a text query of its
+own label for the picture, not visual matches, and the script has already searched again, up
+to three times, each in a new profile; do not call it again for the same picture and engine, go on to
+the next stage. Exit 3 also without a browser and
 offline (`IRR_OFFLINE=1`): then the script stops before searching and writes no record. `--limit`
 keeps 1-25 results by rank.
 

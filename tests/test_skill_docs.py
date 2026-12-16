@@ -346,6 +346,17 @@ def test_review_pages_found_by_text_go_through_a_fact_check_record() -> None:
     assert "factcheck.py import --run <run> --results <results.txt>" in step
 
 
+def test_bings_text_search_answer_is_named_where_the_outcomes_are() -> None:
+    """M8-08: step 3 and the references name `text_search`, and say that the script has
+    already searched again, so the agent does not retry it."""
+    step3 = _flat(_text(SKILL_MD).split("**3. Reverse search**", 1)[1].split("**4.", 1)[0])
+    assert "not after `text_search`" in step3
+    for name in ("search-strategy.md", "media-method.md", "reading-results.md"):
+        assert "`text_search`" in _flat(_text(REFERENCES / name)), name
+    strategy = _flat(_text(REFERENCES / "search-strategy.md"))
+    assert "do not call it again for the same picture and engine" in strategy
+
+
 # --- 5. The skip notice ---------------------------------------------------------------------
 
 

@@ -1,6 +1,6 @@
 # M8-08: Bing's text-search answer: recognised, and searched again in a new profile
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M8-07
 - Read first: ADR-0019 sections 4, 5 and 11 and its amendments, `scripts/browsersearch.py` (`run_search`,
@@ -163,6 +163,27 @@ Proposed defaults, for the implementer to confirm or change with a reason:
 - **No pause between searches** beyond the new browser's start: the pilot's second calls came about a minute later
   and got results, but nothing showed that a pause helps.
 
+Confirmed in the implementation (2026-12-16): the three defaults above, unchanged. Also chosen:
+- **A tile must not name a picture.** A tile counts toward `text_search` only when its link names no `mediaurl`
+  as well as no `purl`: a page whose tiles name pictures is some other variant, and it stays `unknown` (one
+  upload, `parse_failed`) rather than being uploaded again.
+- **The `/ck/a` tiles are built in the test file.** The fixture folder's hygiene check refuses `/ck/a?` in any
+  fixture (Bing's tracking redirect), so `tests/fixtures/browser/bing/text-search.html` holds the `m.url` tiles,
+  and `tests/test_revsearch_web_parsers.py` builds the redirect tiles (absolute and relative targets).
+- **A repeat whose browser does not start** ends the call with the earlier search's outcome (`text_search`), its
+  page and a warning, rather than exit 3 without a record: the search that ran is still recorded.
+- `MAX_SEARCHES` is `revsearch_model.MAX_BROWSER_SEARCHES`, which also bounds `searches` (1-3) in the model.
+
 ## Outcome
 
+`bing_web.page_state` reads Bing's text-search answer as `text_search` (`bing-web/2`); `browsersearch.py` searches
+again in a new temporary profile with the same upload copy, at most `MAX_SEARCHES` (3), and records
+`browser.searches`, a warning per repeat and every search's navigations; `text_search` is exit 3 and a failed
+status in the report. Documents: SKILL.md step 3, three references, the ADR-0019 amendment, DATA-SOURCES,
+ARCHITECTURE, the fixtures README. Deviations (Decisions): a tile naming a picture never counts; the `/ck/a` tiles
+are built in the test file; a repeat whose browser does not start keeps the earlier search's record.
+
 ## Follow-ups
+
+- The maintainer's re-check (M8-06 runbook): whether ending on the first poll that shows `text_search` is enough,
+  or the state should hold for one more poll (reviewer's note), by M8-99.
