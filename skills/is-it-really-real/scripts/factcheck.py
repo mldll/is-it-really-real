@@ -24,6 +24,11 @@ that this run already found and matched (`--image-url`). It sends the text or th
 language and paging; never the subject file, and never a URL that could be a private link to
 it (exit 4).
 
+`import` (M8-07) records review page URLs found by text (an agent's own web search, a person's
+link), one per line of a results file, as reviews to fetch. It sends nothing. Such a record is
+neither an index's answer nor a reverse search; its review pages count as the API's do, through
+the pictures their fetched pages show.
+
 Meaning: a record is discovery only. A link is a place to look. A review row is what the index
 holds, and any site owner can publish such markup: it is not evidence that a fact-check
 exists, that it is about this picture, or that its rating is right. Fetch the review pages
@@ -35,6 +40,8 @@ Example:
     uv run scripts/factcheck.py links --run irr-runs/20260101T000000Z-1a2b3c4d --language es
     uv run scripts/factcheck.py api --run irr-runs/20260101T000000Z-1a2b3c4d \\
         --query "flooded speedway photo"        # key in IRR_FACTCHECK_API_KEY
+    uv run scripts/factcheck.py import --run irr-runs/20260101T000000Z-1a2b3c4d \\
+        --results reviews.txt --query "flooded speedway photo"
 """
 
 import argparse
@@ -74,6 +81,7 @@ from irr_common.factcheck_model import (
 from irr_common.factcheck_rules import factcheckers_sha256, load_sites, publisher_for
 from irr_common.fetch_model import CandidateRef
 from irr_common.hashing import sha256_bytes, sha256_file
+from irr_common.jsonio import atomic_write_bytes
 from irr_common.match_model import NEAR_DUP_CLASSES, MatchResult
 from irr_common.outputs import latest_records, recorded_output
 from irr_common.revsearch_common import normalise_url
@@ -91,6 +99,10 @@ MATCH_SCHEMA = "irr.match/1"
 REVSEARCH_SCHEMA = "irr.revsearch/1"
 KEY_ENV = "IRR_FACTCHECK_API_KEY"
 DEFAULT_OUT = "factcheck/factcheck-{sha8}.json"
+IMPORTED_PATH = "factcheck/imported/{sha256}.txt"
+RESERVED_DIRS = ("factcheck/imported/",)  # copies of imported results files: never an --out
+MAX_RESULTS_BYTES = 4 * 1024 * 1024
+IMPORT_PAGE_PICTURES = 8
 EXPLORER_URL = "https://toolbox.google.com/factcheck/explorer/search/{query}"
 SITE_SEARCH_URL = "https://www.bing.com/search?q={query}"
 CONTEXT_WORDS = 12
@@ -409,16 +421,134 @@ def api_search(
     return _write(run, out, request, inputs, params, warnings, result, log, out_path=out_path)
 
 
+# --- import ----------------------------------------------------------------------------------
+
+
+def read_results(results: Path) -> bytes:
+    """The bytes of a results file: a regular file of at most MAX_RESULTS_BYTES of UTF-8 text,
+    else BadInputError (exit 2), as `revsearch.py import`."""
+    if not results.is_file():
+        raise BadInputError(f"results file not found or not a regular file: {results}")
+    try:
+        with results.open("rb") as handle:
+            data = handle.read(MAX_RESULTS_BYTES + 1)
+    except OSError as err:
+        raise BadInputError(f"cannot read results file {results}: {err.strerror or err}") from err
+    if len(data) > MAX_RESULTS_BYTES:
+        raise BadInputError(f"results file over {MAX_RESULTS_BYTES} bytes: {results}")
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise BadInputError(f"results file is not UTF-8 text: {results}") from err
+    return data
+
+
+def reviews_from_text(text: str) -> tuple[list[Review], list[str]]:
+    """The review page URLs of a results file as `Review`s `K<n>`, in order, every index field
+    null: blank lines and `#` lines ignored; a line that is not one http(s) URL, or that repeats
+    a kept URL (after `normalise_url`), skipped with a warning naming its line; at most
+    MAX_REVIEWS kept, with one warning for the rest."""
+    reviews: list[Review] = []
+    warnings: list[str] = []
+    seen: dict[str, int] = {}
+    over = 0
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        url = normalise_url(line) if len(line.split()) == 1 else None
+        if url is None:
+            warnings.append(f"line {number}: not one http(s) URL; skipped")
+            continue
+        if url in seen:
+            warnings.append(f"line {number}: already listed on line {seen[url]}; skipped")
+            continue
+        if len(reviews) == MAX_REVIEWS:
+            over += 1
+            continue
+        seen[url] = number
+        listed = publisher_for(url)
+        reviews.append(
+            Review(
+                id=f"K{len(reviews) + 1}",
+                claim_text=None,
+                claimant=None,
+                claim_date=None,
+                publisher_name=None,
+                publisher_site=None,
+                url=url,
+                title=None,
+                textual_rating=None,
+                review_date=None,
+                language=None,
+                listed_publisher=listed.name if listed is not None else None,
+            )
+        )
+    if over:
+        warnings.append(f"at most {MAX_REVIEWS} reviews are kept: {over} more skipped")
+    if not reviews:
+        warnings.append("no review page URL kept")
+    return reviews, warnings
+
+
+def import_reviews(
+    run: RunDir, *, results: Path, query: str | None, language: str | None, out: str | None
+) -> tuple[Envelope[FactcheckResult], Path]:
+    """Record the review page URLs of a results file (see the module docstring). No network.
+    Exit 2 for a refused file or argument, 4 for a refused `--out`; the copy is written only
+    after both checks."""
+    language = check_language(language)
+    text = clean_query(query) if query is not None else None
+    data = read_results(results)
+    sha = sha256_bytes(data)
+    request = {"command": "import", "results_sha256": sha, "query": text, "language": language}
+    out_path = _out_path(run, out, request)
+    reviews, warnings = reviews_from_text(data.decode("utf-8"))
+    copy_path = run.output_path(IMPORTED_PATH.format(sha256=sha))
+    copy_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(copy_path, data)
+    copy = InputRef(path=run.relative(copy_path), sha256=sha)
+    result = FactcheckResult(
+        mode="import",
+        query=UntrustedText(text=text) if text is not None else None,
+        image_url=None,
+        language=language,
+        links=[],
+        reviews=reviews,
+        tools={"factcheckers_sha256": factcheckers_sha256()},
+    )
+    params: dict[str, Any] = {
+        "command": "import",
+        "results": copy.path,
+        "query": text,
+        "language": language,
+    }
+    return _write(
+        run, out, request, [copy], params, warnings, result, NetworkLog(), out_path=out_path
+    )
+
+
+# --- Output ----------------------------------------------------------------------------------
+
+
 def _out_path(run: RunDir, out: str | None, request: dict[str, Any]) -> Path:
     """`--out`, else `factcheck/factcheck-<sha8>.json` by the request (which never holds the
-    key). An `--out` that names `board.json`, or a path the output ledger records as another
-    schema's output (a fetch output, a match record), is refused (RefusedError, exit 4): a
-    discovery record must not replace the board or a record the board's rules read (a recorded
+    key). An `--out` that names `board.json`, a path inside `factcheck/imported/` (the copies of
+    imported results files, M8-07), or a path the output ledger records as another schema's
+    output (a fetch output, a match record), is refused (RefusedError, exit 4): a discovery
+    record must not replace the board, an input or a record the board's rules read (a recorded
     fetch output must stay in the run, ADR-0023 section 3.1)."""
     canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     sha8 = sha256_bytes(canonical.encode("utf-8"))[:8]
     path = run.output_path(out or DEFAULT_OUT.format(sha8=sha8))
     rel = run.relative(path)
+    folded = rel.casefold()
+    if folded.startswith(RESERVED_DIRS) or f"{folded}/" in RESERVED_DIRS:
+        raise RefusedError(
+            f"--out may not point into {', '.join(RESERVED_DIRS)}: {out}",
+            hint="that folder holds the copies of imported results files; choose another "
+            "--out path inside the run, e.g. under factcheck/",
+        )
     if rel.casefold() == BOARD_FILE.casefold():
         raise RefusedError(
             "refusing to write the record over board.json",
@@ -466,7 +596,27 @@ def _write(
 # --- CLI -------------------------------------------------------------------------------------
 
 
-def summary_lines(doc: Envelope[FactcheckResult]) -> list[str]:
+def import_summary(doc: Envelope[FactcheckResult], record: str | None) -> list[str]:
+    """The reviews of an import record, and the commands that fetch and compare their pages
+    (`--top` the number kept, so `fetch.py`'s default of 20 leaves none out)."""
+    reviews = doc.result.reviews
+    listed = sum(1 for review in reviews if review.listed_publisher is not None)
+    lines = [f"reviews imported: {len(reviews)} ({listed} listed) (review pages to fetch)"]
+    for review in reviews[:SUMMARY_REVIEWS]:
+        lines.append(f"{review.id} {review.listed_publisher or 'not listed'} | {review.url}")
+    if len(reviews) > SUMMARY_REVIEWS:
+        lines.append(f"... {len(reviews) - SUMMARY_REVIEWS} more reviews in the record")
+    lines += doc.warnings[:3]
+    if reviews:
+        lines.append(
+            f"next: fetch.py --run <run> --candidates {record or '<this file>'} "
+            f"--top {len(reviews)} --page-pictures {IMPORT_PAGE_PICTURES}, then match.py: "
+            "a review counts only when its page shows the picture (ADR-0026)"
+        )
+    return lines
+
+
+def summary_lines(doc: Envelope[FactcheckResult], record: str | None = None) -> list[str]:
     result = doc.result
     lines: list[str] = []
     if result.query is not None:
@@ -484,6 +634,8 @@ def summary_lines(doc: Envelope[FactcheckResult]) -> list[str]:
             lines.append(f"... {more} more site links in the record (narrow with --language)")
         lines.append("note: links are places to look, not findings; nothing was sent or fetched")
         return lines
+    if result.mode == "import":
+        return lines + import_summary(doc, record)
     lines.append(f"reviews reported: {len(result.reviews)} (leads from the index, untrusted)")
     for review in result.reviews[:SUMMARY_REVIEWS]:
         publisher = review.listed_publisher or (
@@ -514,7 +666,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Find existing fact-checks. `links` prints search links (the Fact Check Explorer "
             "and site: searches of listed fact-checkers) without any key or network; `api` asks "
             "Google's Fact Check Tools API with a key from the environment (see `factcheck.py "
-            "api --help`)."
+            "api --help`); `import` records review page URLs found by text, without any network."
         ),
         epilog=meaning,
     )
@@ -550,10 +702,29 @@ def build_parser() -> argparse.ArgumentParser:
         "offline miss; 4 an --image-url the policy refuses (nothing is sent), an --out path "
         "outside the rules, over board.json or over another script's recorded output.",
     )
-    for sub in (links, api):
+    imported = commands.add_parser(
+        "import",
+        help="record review page URLs found by text (no key, no network)",
+        description=(
+            "Record the review page URLs of a results file (one http(s) URL per line; blank "
+            "lines and lines starting with # are ignored) as reviews to fetch, in the file's "
+            f"order, at most {MAX_REVIEWS}. For review pages found by text: an agent's own web "
+            "search or a person's link. The file is copied into the run (factcheck/imported/). "
+            "Sends nothing. The record is neither an index's answer nor a reverse search; next, "
+            "fetch.py --candidates <record> --top <n> --page-pictures 8, then match.py."
+        ),
+        epilog=meaning + " Exit codes: 2 a missing, unreadable, oversized or non-UTF-8 results "
+        "file, a bad --language or an empty --query; 4 an --out path outside the rules, inside "
+        "factcheck/imported/, over board.json or over another script's recorded output.",
+    )
+    for sub in (links, api, imported):
         add_run_arguments(sub, out_default=None)
         sub.add_argument("--language", metavar="CODE", help="language code, e.g. en, es, pt-BR")
     links.add_argument("--query", metavar="TEXT", help="search text (default: claimed context)")
+    imported.add_argument(
+        "--results", type=Path, required=True, metavar="PATH", help="file of review page URLs"
+    )
+    imported.add_argument("--query", metavar="TEXT", help="the text the reviews were found with")
     source = api.add_mutually_exclusive_group(required=True)
     source.add_argument("--query", metavar="TEXT", help="search the index by text")
     source.add_argument(
@@ -574,6 +745,10 @@ def main(argv: list[str] | None = None) -> int:
     run = RunDir.open(args.run)
     if args.command == "links":
         doc, path = write_links(run, query=args.query, language=args.language, out=args.out)
+    elif args.command == "import":
+        doc, path = import_reviews(
+            run, results=args.results, query=args.query, language=args.language, out=args.out
+        )
     else:
         doc, path = api_search(
             run,
@@ -585,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:
             out=args.out,
             offline=args.offline,
         )
-    print_summary(summary_lines(doc), path)
+    print_summary(summary_lines(doc, run.relative(path)), path)
     return int(ExitCode.OK)
 
 

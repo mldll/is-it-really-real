@@ -426,6 +426,11 @@ def _searches_lines(r: ReportResult) -> list[str]:
         "A search ran when an api, browser or import record gave a usable answer; a links record "
         "and a failed search did not run.",
     ]
+    if s.factchecks:
+        lines += [
+            "A fact-check record of mode api or import lists reviews to fetch; a links record "
+            "lists only search links. No fact-check record is a reverse search.",
+        ]
     if s.skip_notice:
         lines += ["", f"**{s.skip_notice}**"]
     if s.browser_only_notice:

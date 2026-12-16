@@ -327,6 +327,25 @@ def test_skill_md_names_the_open_mode() -> None:
         assert phrase in answer, phrase
 
 
+def test_review_pages_found_by_text_go_through_a_fact_check_record() -> None:
+    """M8-07: `SKILL.md` step 4 and the references bring review pages found by text in with
+    `factcheck.py import`, never as a reverse search import or a `fetch.py --url` lead (a page
+    fetched that way gives no fact-check gate; a revsearch import counts as a search that ran)."""
+    for path in (SKILL_MD, REFERENCES / "open-mode.md", REFERENCES / "search-strategy.md",
+                 REFERENCES / "media-method.md"):  # fmt: skip
+        flat = _flat(_text(path))
+        assert "factcheck.py import" in flat, path.name
+        assert "--engine manual` (untrusted data)" not in flat, path.name
+        assert "review pages with `revsearch.py import" not in flat, path.name
+        assert "review pages you find by text into the run with `fetch.py --url`" not in flat
+        assert "found by hand go in a results file through `revsearch.py import" not in flat
+        assert "into a results file and import it with `revsearch.py import" not in flat
+        assert "pages it finds are imported with `revsearch.py import" not in flat
+    step = _flat(_text(SKILL_MD).split("**4. Fact-check search**", 1)[1].split("**5.", 1)[0])
+    assert "revsearch.py import --run <run> --engine manual" not in step
+    assert "factcheck.py import --run <run> --results <results.txt>" in step
+
+
 # --- 5. The skip notice ---------------------------------------------------------------------
 
 

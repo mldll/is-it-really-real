@@ -71,9 +71,12 @@ so name it there. Runs are compared by what their reports show.
   a key). After a stage, you may decide that the later stages would add nothing; the report's
   "Searches run" lists what ran.
 - **Fact-check search (step 4).** It sends words only, so it needs no "yes". In an open run, bring
-  the review pages you find by text into the run with `fetch.py --url` (the page and its picture),
-  not with `revsearch.py import` ("Your own tools"). The report counts the fact-check searches. A run without one says so in your draft's "What was checked", with
-  the reason.
+  the review pages you find by text into the run as step 4 does: their addresses in a results
+  file for `factcheck.py import`, then `fetch.py --candidates` on the record it prints, and
+  `match.py`. Only a review page fetched from a fact-check record can give a fact-check gate, and
+  a fact-check record is not a reverse search ("Your own tools"). The report counts the
+  fact-check searches. A run without one says so in your draft's "What was checked", with the
+  reason.
 - **Timeline (step 5).** Without a match record there is nothing to date. When matches exist,
   the timeline is the only way an earlier copy reaches the board as `computed` evidence. Leave
   it out only when no item will rest on a copy's date.
@@ -103,7 +106,12 @@ under `input/`, which keeps its metadata. A search in the person's own browser a
 A lead is not evidence. Before an item may cite what you found, bring it into the run through
 the scripts:
 
-- **A page or picture found by text** (your web search, a link on a page): `fetch.py --url`, once
+- **A review page found by text** (a fact-checker's article on the claim, from your web search
+  or a link): its address, one per line, in a results file for `factcheck.py import`, then
+  `fetch.py --candidates` on the record it prints, with the `--top` and `--page-pictures` it
+  prints, and `match.py`. A review page fetched with `fetch.py --url` has no candidate: its
+  pictures carry no review, and no fact-check gate can hold.
+- **Another page or picture found by text** (an earlier copy, a news page): `fetch.py --url`, once
   per address (repeatable). `--url` fetches only the addresses given, so give the page and the
   picture on it that shows this picture; `match.py` then compares every fetched picture.
 - **Results of an image search** you ran in your own browser, which needs the person's "yes" to

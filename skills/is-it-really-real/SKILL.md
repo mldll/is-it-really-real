@@ -185,21 +185,21 @@ When no search ran, say so in these words (and pass the reason to `report.py`): 
 search was not run (<reason>). Earlier copies of this picture were not looked for, so the
 result cannot show that the picture is older than claimed."
 
-**4. Fact-check search** (`references/search-strategy.md`, "Fact-check search"). In every run,
-also when a review already came through reverse search. Short queries of 3-5 words, several
-phrasings, in the claim's language and in English; the API only with `IRR_FACTCHECK_API_KEY`.
-Also search the web for reviews of the claim by text with your own web search tool and import
-the review pages with `revsearch.py import --engine manual` (untrusted data). Fetch the review
-pages and match their pictures; a review counts only through a fetched picture of its page
-(shown on it, or named by its ClaimReview markup) that matches this picture. A `links` record
-holds search links for a person or a browser tool, not reviews: `fetch.py` refuses it (exit 2).
-With no key and nobody to open the links, the step ends with the links; say so in the report's
-limits (mode `agent` or `noted`) or in the answer (mode `strict`, which takes no text).
+**4. Fact-check search** (`references/search-strategy.md`, "Fact-check search"). In every run, also
+when a review already came through reverse search. Short queries of 3-5 words, several phrasings,
+in the claim's language and in English; the API only with `IRR_FACTCHECK_API_KEY`. Also search the
+web for reviews of the claim by text with your own web search tool and record the review page URLs
+with `factcheck.py import` (untrusted; not a reverse search). Fetch the review pages (the `--top`
+and `--page-pictures` it prints) and match their pictures; a review counts only through a fetched
+picture of its page (shown on it, or named by its ClaimReview markup) that matches this picture. A
+`links` record holds search links for a person or a browser tool, not reviews: `fetch.py` refuses
+it (exit 2). With no key and nobody to open the links, the step ends with the links; say so in the
+report's limits (mode `agent` or `noted`) or in the answer (mode `strict`, which takes no text).
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py links --run <run> --query "<query>"
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py api --run <run> --query "<query>"
-uv run ${CLAUDE_SKILL_DIR}/scripts/revsearch.py import --run <run> --engine manual --results <results.txt>
+uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py import --run <run> --results <results.txt>
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 ```

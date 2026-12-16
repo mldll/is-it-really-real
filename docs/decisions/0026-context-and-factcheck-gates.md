@@ -204,7 +204,27 @@ documented format and makes no keyed call, even when a key is present (`CLAUDE.m
   `snow_depth`, `cloud_cover`, `weather_code`, `is_day`; the model actually used is recorded.
 - Schemas: `irr.context/1` (sun, origin `subject`: the observation is of the subject's pixels) and
   `irr.weather/1` (origin `domain:open-meteo.com`); `irr.factcheck/1` (API and link results,
-  discovery only, never a gate source, origin per review URL as a read source).
+  and since M8-07 imported review URLs; discovery only, never a gate source, origin per review
+  URL as a read source: the site of the review URL, which for an import record no index named).
+
+### Amendment (2026-12-16, M8-07): review pages found by text
+
+Decided by the maintainer on 2026-12-16, from the pilot of the open mode (M8-06), and
+implemented in M8-07. A review page the agent finds by text (its own web search) or a person
+links is recorded by `factcheck.py import --results <file>` as an `irr.factcheck/1` record of
+mode `import`: the review URLs, one per line, in order, as reviews `K<n>` with every index field
+null and `listed_publisher` from the URL's domain; the results file is copied into the run
+(`factcheck/imported/`); nothing is sent. `fetch.py --candidates` fetches its review pages as
+page-only candidates, as for an `api` record, so their pictures get the basis `listed` and the
+gates of section 6 can hold through the fetched page's own ClaimReview markup. It is discovery,
+as the other modes: no gate tag, not quotable. It is not an index's answer: only an `api` record
+makes a candidate "reported by an index" for `api --image-url` (section 7). It is not a reverse
+search: the report's "Searches run" lists it as a fact-check record, and the skip notice stays.
+The earlier paths were wrong for a review: `revsearch.py import --engine manual` counts as a
+reverse search that ran, and `fetch.py --url` gives a page no candidate, so its pictures get no
+basis and no review gate holds. The origin resolver is unchanged; for an import record "the
+site the index says published it" reads "the site of the review URL" (no item can carry that
+origin today). `docs/EVIDENCE-RULES.md` is unchanged: no rule changes.
 
 ### Amendment (2026-11-20, ADR-0028 Q13): a picture the review's markup names counts
 

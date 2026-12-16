@@ -1,6 +1,6 @@
 # M8-07: Review pages found by text become a fact-check record (`factcheck.py import`)
 
-- Status: ready
+- Status: done
 - Tags: none
 - Depends on: M8-04
 - Read first: ADR-0026 sections 6 and 7 (and the amendment of 2026-11-20), ADR-0035 section 4,
@@ -184,6 +184,23 @@ Proposed defaults, for the implementer to confirm or change with a reason:
 - Any `http(s)` URL is kept, listed or not: an unlisted page gives no fact-check gate, but its pictures can still
   be matched, as with an API review.
 
+Confirmed in the implementation (2026-12-16): the three defaults above, unchanged. Also chosen:
+- A URL repeated in the results file (after `normalise_url`, which drops the fragment) is kept once; the repeat is
+  skipped with a warning naming its line and the first one's. Two candidates for one page would fetch it twice.
+- A line holding more than one word (a `PAGE<TAB>IMAGE` pair) is skipped as "not one http(s) URL".
+- The new report sentence shows only when the run holds a fact-check record, beside the table it explains; so no
+  golden report changes (none has a fact-check table).
+- The summary's next step names the record by its run path, which `fetch.py --candidates` takes.
+
 ## Outcome
 
+`factcheck.py import` (`scripts/factcheck.py`, `import_reviews`, `reviews_from_text`) writes an `irr.factcheck/1`
+record of mode `import` from a results file, copied to the reserved `factcheck/imported/`; `fetch.py --candidates`
+needed no change. The report lists the record as a fact-check record with one sentence (`report_render.py`). The
+step 4 documents, ADR-0026 (amendment), ADR-0035 (note), ARCHITECTURE and DATA-SOURCES say so. Deviations: a
+repeated URL is kept once (Decisions); `tests/test_search_procedure_m6_17.py` (G11/G14) pinned the old
+`revsearch.py import --engine manual` path and now pins `factcheck.py import`.
+
 ## Follow-ups
+
+None.

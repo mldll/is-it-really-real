@@ -142,6 +142,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/firstseen.py --run <run> --match match/match-
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py links --run <run> --query "<query>" --language en
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py api --run <run> --query "<query>"
 uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py api --run <run> --image-url <url>
+uv run ${CLAUDE_SKILL_DIR}/scripts/factcheck.py import --run <run> --results <results.txt>
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --run <run> --candidates factcheck/factcheck-<sha8>.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/match.py --run <run>
 ```
@@ -150,12 +151,13 @@ Step 4 runs in every run, also when a review came through reverse search. `links
 search links (no key, no network) for a person or the agent's browser tool; `api` asks Google's
 Fact Check Tools index with `IRR_FACTCHECK_API_KEY`. The agent's own web search tool also
 searches for reviews of the claim by text (3-5 word queries in the claim's language and in
-English; `search-strategy.md`, "Fact-check search"), and the review pages it finds are imported
-with `revsearch.py import --engine manual`. `--image-url` takes
+English; `search-strategy.md`, "Fact-check search"), and the addresses of the review pages it
+finds are recorded with `factcheck.py import` (a fact-check record, not a reverse search).
+`--image-url` takes
 only the image URL of a copy a search engine found (a `NEAR_DUP`-class row of a match record);
 any other URL is refused (exit 4), since it could be a private link to the subject. Review
-pages found by hand go in a results file through `revsearch.py import --engine manual` and the
-same `fetch.py` and `match.py` calls. A review counts through its page's pictures, including a
+pages found by hand go in a results file through `factcheck.py import` and the same `fetch.py`
+and `match.py` calls. A review counts through its page's pictures, including a
 picture only its ClaimReview markup names. Query advice: `search-strategy.md`, "Fact-check
 search".
 
