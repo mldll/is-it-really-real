@@ -1,8 +1,10 @@
-"""Result models of `factcheck.py` (`irr.factcheck/1`, task M5-03; ADR-0026 section 7).
+"""Result models of `factcheck.py` (`irr.factcheck/1`, task M5-03; ADR-0026 section 7, as amended
+by M8-07).
 
 Pydantic and the pydantic-only `irr_common.envelope` and `revsearch_model` only, so `board.py`
 and `fetch.py` can load them. A record is discovery only: it lists where to look for existing
-fact-checks (search links) or what Google's ClaimReview index reports (API mode). It is not
+fact-checks (search links), what Google's ClaimReview index reports (API mode), or the review
+pages an agent or a person found by text (import mode, M8-07). It is not
 evidence that a review exists, that it is about this picture, or that its rating is right;
 `fetch.py` reads the review page and `match.py` compares its pictures, and only their records
 can give a gate tag (M5-04). A record carries no gate tag and cannot be quoted.
@@ -40,7 +42,8 @@ class FactcheckLink(BaseModel):
 
 
 class Review(BaseModel):
-    """One review the Fact Check Tools API reported, in the API's order (`id` is `K<n>`, the
+    """One review the Fact Check Tools API reported, in the API's order, or one review page URL
+    of an imported list, in the list's order, with every index field null (`id` is `K<n>`, the
     candidate id `fetch.py --candidates` gives its page).
 
     Every text is what the index holds, which any site owner can publish: untrusted, cleaned of
@@ -70,12 +73,15 @@ class FactcheckResult(BaseModel):
     """What one `factcheck.py` call found or built. `links` mode: `links`, no reviews, no
     network. `api` mode: `reviews`, no links; `query` is the text searched, or `image_url` the
     public picture URL sent. An empty `reviews` says the index reported nothing for this
-    request, not that no fact-check exists.
+    request, not that no fact-check exists. `import` mode (M8-07): `reviews` holds the review
+    page URLs of a results file, found by text, no links, no network; `query` is the text they
+    were found with, when given. An import record is neither an index's answer nor a reverse
+    search.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["links", "api"]
+    mode: Literal["links", "api", "import"]
     query: UntrustedText | None
     image_url: Url | None
     language: Language | None

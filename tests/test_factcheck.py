@@ -418,6 +418,7 @@ def matched(run: RunDir) -> RunDir:
     saved = source_record(run, "search/saved.json", "irr.revsearch/1", mode="browser",
                           browser=SAVED_PAGE)  # fmt: skip
     imported = source_record(run, "search/import.json", "irr.revsearch/1", mode="import")
+    found_by_text = source_record(run, "factcheck/import.json", "irr.factcheck/1", mode="import")
     other_run = write_test_output(run, "search/other.json", {
         "subject": board_subject(run).model_dump(), "upload": None, "links": [],
         "candidates": [], "engine": "tineye", "mode": "api",
@@ -435,6 +436,7 @@ def matched(run: RunDir) -> RunDir:
             listed(13, "unknown-record.jpg", {"revsearch_sha256": "e" * 64, "id": "K1"}),
             listed(14, "no-candidate.jpg", None),
             listed(15, "other-run.jpg", {"revsearch_sha256": other_run.sha256, "id": "K1"}),
+            listed(16, "factcheck-import.jpg", found_by_text),  # M8-07: not an index
             match_row(3, image_url="https://img.imported.org/typed.jpg",
                       page_origin_basis="same_domain"),
             match_row(4, image_url="https://private.example/signed.jpg?sig=abc", candidate=None,
@@ -490,6 +492,7 @@ def test_image_url_of_a_public_near_duplicate_row_is_sent(
         LISTED + "unknown-record.jpg",
         LISTED + "no-candidate.jpg",
         LISTED + "other-run.jpg",
+        LISTED + "factcheck-import.jpg",  # a review page found by text (M8-07)
         "https://private.example/signed.jpg?sig=abc",  # a fetch.py --url item (no candidate)
         "https://img.near.org/limit.jpg",  # near a limit
         "https://img.other.org/different.jpg",  # not the same picture

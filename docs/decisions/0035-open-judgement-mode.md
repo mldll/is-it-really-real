@@ -79,6 +79,9 @@ both modes.
 - In the open mode the agent may also use its own read-only tools (web search, its browser) to find leads. What it
   relies on reaches the run through the scripts (`fetch.py`, `revsearch.py import`, `crop.py`) before an item
   cites it. Page text the agent reads directly is untrusted data, as every retrieved text is.
+  (Note of 2026-12-16, M8-07: a review page found by text reaches the run through `factcheck.py import`, then
+  `fetch.py --candidates`; `revsearch.py import` is only for the results of an image search. ADR-0026,
+  amendment of 2026-12-16.)
 
 ### 5. The report and the answer in the open mode
 

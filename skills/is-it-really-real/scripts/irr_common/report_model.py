@@ -274,12 +274,13 @@ class RevsearchRow(BaseModel):
 
 
 class FactcheckRow(BaseModel):
-    """One `irr.factcheck/1` record of the run: its mode and the number of reviews."""
+    """One `irr.factcheck/1` record of the run: its mode and the number of reviews (`import`,
+    M8-07: review pages found by text; never a reverse search)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     file: RunRelativePath
-    mode: Literal["links", "api"]
+    mode: Literal["links", "api", "import"]
     reviews: int
 
 

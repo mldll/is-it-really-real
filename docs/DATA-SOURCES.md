@@ -105,7 +105,7 @@ re-encoded without metadata, never the subject file; manual mode only prints sea
 (ADR-0014). The skill instructs the agent to ask the person before allowing uploads.
 
 Fact-check search sends no media and needs no opt-in (ADR-0026 section 7). `factcheck.py links`
-sends nothing. `factcheck.py api` sends to Google's Fact Check Tools API only the query text (by
+and `factcheck.py import` (review page URLs found by text, M8-07) send nothing. `factcheck.py api` sends to Google's Fact Check Tools API only the query text (by
 default words of the claimed context, or what the agent passes), or with `--image-url` the public
 address of a copy the run already found: the image URL (requested or final) of a `NEAR_DUP`-class
 row, not near a limit, of a recorded `irr.match/1` output of this run, whose picture a search

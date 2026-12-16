@@ -693,6 +693,57 @@ def test_ac8_fact_check_records_are_listed(
     assert "| factcheck/links.json | links | 0 |" in md
 
 
+def factcheck_import(run: RunDir, reviews: int) -> None:
+    """An `irr.factcheck/1` record of mode `import` (M8-07): review pages found by text."""
+    rows = [{"id": f"K{i}", "url": f"https://fullfact.org/online/review-{i}/", "claim_text": None,
+             "claimant": None, "claim_date": None, "publisher_name": None,
+             "publisher_site": None, "title": None, "textual_rating": None, "review_date": None,
+             "language": None, "listed_publisher": "Full Fact"}
+            for i in range(1, reviews + 1)]  # fmt: skip
+    result: dict[str, Any] = {"mode": "import", "query": None, "image_url": None,
+              "language": None, "links": [], "reviews": rows,
+              "tools": {"factcheckers_sha256": "d" * 64}}  # fmt: skip
+    write_test_output(run, "factcheck/import.json", result, schema="irr.factcheck/1",
+                      tool="factcheck")  # fmt: skip
+
+
+def test_m8_07_a_review_import_is_no_reverse_search(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """M8-07 AC7: a failed Bing search and review pages imported as a fact-check record: the
+    run still says that no reverse search ran (`--search-skipped failed` is accepted), and the
+    import is listed as a fact-check search with its reviews."""
+    revsearch(search_run, "search/bing.json", mode="browser", outcome="parse_failed")
+    factcheck_import(search_run, 2)
+    doc, md, _ = make_report(search_run, capsys, skipped="failed")
+    s = doc.result.searches
+    assert [(r.status, r.ran) for r in s.reverse] == [("parse_failed", False)]
+    assert s.skip_notice == SKIP_NOTICE_WORDS.format(reason="every provider ended with an error")
+    assert [(f.mode, f.reviews) for f in s.factchecks] == [("import", 2)]
+    assert "| factcheck/import.json | import | 2 |" in md
+    assert "No fact-check record is a reverse search." in md
+
+
+def test_m8_07_a_revsearch_import_of_reviews_would_hide_the_failed_search(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Why M8-07 moved review pages off `revsearch.py import --engine manual`: such a record
+    counts as a reverse search that ran, so the failed search can no longer be stated."""
+    revsearch(search_run, "search/bing.json", mode="browser", outcome="parse_failed")
+    revsearch(search_run, "search/manual.json", mode="import", engine="manual", candidates=1)
+    code, _, err = cli(report.main, ["--run", str(search_run.path), "--search-skipped",
+                                     "failed"], capsys)  # fmt: skip
+    assert code == 2
+    assert "ran" in err
+
+
+def test_m8_07_the_fact_check_sentence_shows_only_with_a_fact_check_record(
+    search_run: RunDir, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, md, _ = make_report(search_run, capsys)
+    assert "No fact-check record is a reverse search." not in md
+
+
 def test_ac8_a_search_record_changed_since_recorded_is_exit_2(
     search_run: RunDir, capsys: pytest.CaptureFixture[str]
 ) -> None:
